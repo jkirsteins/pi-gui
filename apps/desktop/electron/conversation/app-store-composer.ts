@@ -45,6 +45,7 @@ import {
   toSessionQueuedMessages,
   toTranscriptAttachments,
 } from "../application/app-store-utils";
+import { phoneQueueFlags } from "../remote/phone-queue-rules";
 import { isTurnStartPaused, isTurnStartWithdrawn } from "../turn-gate/turn-gate";
 import type { RefreshStateOptions } from "../application/refresh-state-options";
 import type { PendingRuntimeCommandExecution } from "./extension-command-compatibility";
@@ -212,6 +213,12 @@ export interface ConversationOwner {
     sessionRef: SessionRef | undefined,
     messageId: string,
   ): Promise<DesktopAppState>;
+  /** Replaces a queued message's text in place for the phone; the composer and its edit stay as they are. */
+  replaceQueuedMessageText(
+    sessionRef: SessionRef,
+    messageId: string,
+    text: string,
+  ): Promise<DesktopAppState>;
   submitComposer(
     sessionRef: SessionRef | undefined,
     textInput: string,
@@ -316,6 +323,8 @@ export function createConversationOwner(store: ConversationOwnerHost): Conversat
       removeQueuedComposerMessage(store, sessionRef, messageId),
     steerQueuedComposerMessage: (sessionRef, messageId) =>
       steerQueuedComposerMessage(store, sessionRef, messageId),
+    replaceQueuedMessageText: (sessionRef, messageId, text) =>
+      replaceQueuedMessageText(store, sessionRef, messageId, text),
     submitComposer: (sessionRef, text, options) => submitComposer(store, sessionRef, text, options),
     runExtensionCommand: (sessionRef, command) => runExtensionCommand(store, sessionRef, command),
     answerQuestionCard: (sessionRef, answer, attachmentsFrom) =>
@@ -592,6 +601,31 @@ async function steerQueuedComposerMessage(
       return store.withSessionError(sessionRef, error);
     }
   });
+}
+
+async function replaceQueuedMessageText(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  messageId: string,
+  text: string,
+): Promise<DesktopAppState> {
+  await store.initialize();
+  if (!store.sessionFromState(sessionRef)) return store.emit();
+  await serializeQueueWrite(store, sessionRef, () => {
+    const current = store.getQueuedComposerMessages(sessionRef);
+    const existing = current.find((message) => message.id === messageId);
+    if (!existing) throw new Error("The queued message is gone.");
+    if (!phoneQueueFlags(existing).canEdit) {
+      throw new Error("This message cannot be edited on the phone.");
+    }
+    const next = replaceQueuedComposerMessage(current, messageId, {
+      ...existing,
+      text: text.trim(),
+      updatedAt: new Date().toISOString(),
+    });
+    return store.driver.replaceQueuedMessages(sessionRef, toSessionQueuedMessages(next));
+  });
+  return store.refreshState({ clearLastError: true, markSelectedSessionViewed: false });
 }
 
 async function submitComposer(

@@ -9,6 +9,7 @@ fn snapshot(intent: Option<ThreadIntent>) -> StateSnapshot {
         threads: Vec::new(),
         transcript: None,
         cards: Vec::new(),
+        queue: Vec::new(),
         limits: Vec::new(),
         intent,
     }
@@ -37,6 +38,7 @@ fn the_intent_round_trips_and_a_snapshot_without_it_is_unchanged() {
         thread_order: None,
         transcript: None,
         cards: None,
+        queue: None,
         limits: None,
         intent: Some(ThreadIntent {
             kind: IntentKind::Empty,

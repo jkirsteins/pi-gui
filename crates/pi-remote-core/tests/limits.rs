@@ -20,6 +20,7 @@ fn with_limits(seq: u32, limits: Vec<LimitLine>) -> Message {
         threads: vec![thread("t", "p", "T", ThreadStatus::Idle)],
         transcript: None,
         cards: Vec::new(),
+        queue: Vec::new(),
         limits,
         intent: None,
     })

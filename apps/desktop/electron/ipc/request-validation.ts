@@ -835,6 +835,30 @@ export function expectPhoneCommand(value: unknown): PhoneCommandInput {
         },
       };
     }
+    case "steer_queued":
+    case "remove_queued": {
+      const content = expectRecord(action.content, "command.action.content");
+      return {
+        ...base,
+        action: {
+          type: action.type,
+          content: { message: expectNonEmptyString(content.message, "message") },
+        },
+      };
+    }
+    case "edit_queued": {
+      const content = expectRecord(action.content, "command.action.content");
+      return {
+        ...base,
+        action: {
+          type: "edit_queued",
+          content: {
+            message: expectNonEmptyString(content.message, "message"),
+            text: expectString(content.text, "text"),
+          },
+        },
+      };
+    }
     case "set_thinking_level": {
       const content = expectRecord(action.content, "command.action.content");
       return {

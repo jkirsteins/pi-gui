@@ -169,7 +169,7 @@ fn archive_is_offered_only_on_a_fresh_online_version_9_desktop_or_the_demo() {
 
     let mut desktop = FakeDesktop::new();
     let mut shell = online(&mut desktop);
-    assert_eq!(desktop.session.as_ref().map(Session::version), Some(11));
+    assert_eq!(desktop.session.as_ref().map(Session::version), Some(12));
     all_rows(&shell, true);
     archive(&mut shell, "D");
     assert_eq!(archive_targets(&desktop.read(&shell)), ["D"]);
