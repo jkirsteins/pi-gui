@@ -12,6 +12,14 @@ import {
   timed,
 } from "../diagnostics/lag-probe-active";
 import { sessionKey } from "@pi-gui/session-driver";
+import {
+  withDecisionDefault,
+  withThreadDecision,
+  type DecisionPick,
+  type DecisionType,
+  type DecisionValue,
+  type LeadDecisionSettings,
+} from "../../contracts/lead-decisions";
 import type { ExtensionFlagValues, SessionSchemaInfo } from "@pi-gui/session-driver";
 import type { BrowserWindow } from "electron";
 import { randomUUID } from "node:crypto";
@@ -2976,6 +2984,46 @@ export class DesktopAppStore {
     return this.emit();
   }
 
+  /** Sets a project's default for one decision type; `workspaceId` may be a worktree. */
+  async setLeadDecisionDefault(
+    workspaceId: string,
+    type: DecisionType,
+    value: DecisionValue,
+  ): Promise<DesktopAppState> {
+    await this.initialize();
+    return this.updateLeadDecisions(
+      withDecisionDefault(
+        this.state.leadDecisions,
+        this.projectWorkspaceIdOf(workspaceId),
+        type,
+        value,
+      ),
+    );
+  }
+
+  /** Pins one decision type of a thread, or removes the pin with "default". */
+  async setThreadLeadDecision(
+    sessionRef: SessionRef,
+    type: DecisionType,
+    pick: DecisionPick,
+  ): Promise<DesktopAppState> {
+    await this.initialize();
+    return this.updateLeadDecisions(
+      withThreadDecision(this.state.leadDecisions, sessionKey(sessionRef), type, pick),
+    );
+  }
+
+  private updateLeadDecisions(leadDecisions: LeadDecisionSettings): DesktopAppState {
+    this.state = {
+      ...this.state,
+      leadDecisions,
+      lastError: undefined,
+      revision: this.state.revision + 1,
+    };
+    this.schedulePersistUiState();
+    return this.emit();
+  }
+
   async setQuickAnswers(on: boolean): Promise<DesktopAppState> {
     await this.initialize();
     if (this.state.quickAnswers === on) {
@@ -4263,6 +4311,10 @@ export class DesktopAppStore {
       collapsedWorkspaceIds: persisted.collapsedWorkspaceIds ?? [],
       enableTransparency: persisted.enableTransparency ?? this.state.enableTransparency,
       quickAnswers: persisted.quickAnswers ?? this.state.quickAnswers,
+      leadDecisions: {
+        defaultsByWorkspace: persisted.leadDecisionDefaultsByWorkspace ?? {},
+        pinsBySession: persisted.leadDecisionPinsBySession ?? {},
+      },
       ...this.orchestrationChildrenState(persisted.orchestrationChildren ?? []),
     };
     this.applyTurnSlotSettings(false);
@@ -6498,6 +6550,8 @@ export class DesktopAppStore {
         this.state.collapsedWorkspaceIds.length > 0 ? this.state.collapsedWorkspaceIds : undefined,
       enableTransparency: this.state.enableTransparency,
       quickAnswers: this.state.quickAnswers || undefined,
+      leadDecisionDefaultsByWorkspace: nonEmptyRecord(this.state.leadDecisions.defaultsByWorkspace),
+      leadDecisionPinsBySession: nonEmptyRecord(this.state.leadDecisions.pinsBySession),
       phoneAccessEnabled: this.phoneAccessEnabled || undefined,
       remoteRelayUrl: this.remoteRelayUrl,
     };
@@ -8019,4 +8073,8 @@ function mergeOrchestrationChildren(
   return [...stored, ...(legacy ?? []).filter((child) => !storedIds.has(child.id))].sort(
     (a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id),
   );
+}
+
+function nonEmptyRecord<V>(record: Record<string, V>): Record<string, V> | undefined {
+  return Object.keys(record).length > 0 ? record : undefined;
 }

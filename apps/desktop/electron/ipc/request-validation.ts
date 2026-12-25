@@ -1,5 +1,13 @@
 import { isAbsolute } from "node:path";
 import {
+  isDecisionPick,
+  isDecisionType,
+  isDecisionValue,
+  type DecisionPick,
+  type DecisionType,
+  type DecisionValue,
+} from "../../contracts/lead-decisions";
+import {
   parseExtensionAction,
   type ExtensionFlagValues,
   type HostUiResponse,
@@ -910,4 +918,19 @@ export function expectPhoneProjectCommand(value: unknown): PhoneProjectCommandIn
     default:
       throw new TypeError("Unknown action");
   }
+}
+
+export function expectDecisionType(value: unknown): DecisionType {
+  if (!isDecisionType(value)) throw new Error("Invalid decision type.");
+  return value;
+}
+
+export function expectDecisionValue(value: unknown): DecisionValue {
+  if (!isDecisionValue(value)) throw new Error("Invalid decision value.");
+  return value;
+}
+
+export function expectDecisionPick(value: unknown): DecisionPick {
+  if (!isDecisionPick(value)) throw new Error("Invalid decision value.");
+  return value;
 }

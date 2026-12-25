@@ -77,6 +77,7 @@ import type {
   ChangeReviewFileStageResult,
 } from "../contracts/review";
 import type { SessionRef } from "@pi-gui/session-driver/types";
+import type { DecisionPick, DecisionType, DecisionValue } from "../contracts/lead-decisions";
 import type {
   NavigateSessionTreeOptions,
   NavigateSessionTreeResult,
@@ -645,6 +646,20 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.setEnableTransparency, enabled) as Promise<DesktopAppState>,
   setQuickAnswers: (on: boolean) =>
     ipcRenderer.invoke(desktopIpc.setQuickAnswers, on) as Promise<DesktopAppState>,
+  setLeadDecisionDefault: (workspaceId: string, type: DecisionType, value: DecisionValue) =>
+    ipcRenderer.invoke(
+      desktopIpc.setLeadDecisionDefault,
+      workspaceId,
+      type,
+      value,
+    ) as Promise<DesktopAppState>,
+  setThreadLeadDecision: (target: SessionRef, type: DecisionType, pick: DecisionPick) =>
+    ipcRenderer.invoke(
+      desktopIpc.setThreadLeadDecision,
+      target,
+      type,
+      pick,
+    ) as Promise<DesktopAppState>,
   setPhoneAccessEnabled: (enabled: boolean) =>
     ipcRenderer.invoke(desktopIpc.setPhoneAccessEnabled, enabled) as Promise<DesktopAppState>,
   setRemoteRelayUrl: (url: string) =>

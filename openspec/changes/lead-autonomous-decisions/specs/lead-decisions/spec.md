@@ -1,0 +1,89 @@
+## ADDED Requirements
+
+### Requirement: Each decision type has a project default and an optional thread pin
+
+pi-gui SHALL know the eleven decision types of design.md decision 1. Each SHALL have the value "ask" (Ask me) or "lead" (Lead decides). Every default SHALL be "ask", except `subtask_question`, which SHALL be "lead". A project SHALL hold one default per type. A thread SHALL use its pin for a pinned type and its root project's default for every other type. A reset SHALL remove the pin. Defaults and pins SHALL be saved in ui-state and survive a restart.
+
+#### Scenario: A thread follows the project default until the user pins a type
+
+- **WHEN** the app store has a project P with a worktree W, a thread T in W and a thread U in P, the user sets P's default for `question` to "lead", pins `design` in T to "lead", then sets P's default for `design` to "ask" and for `done` to "lead", then resets `design` in T, and the ui-state is written and read back
+- **THEN** after the first step, T and U both resolve `question` to "lead", and every other type to its default, with no type pinned
+- **AND** after the pin, T resolves `design` to "lead" with `design` marked pinned, and U resolves `design` to "ask"
+- **AND** after the two default changes, T still resolves `design` to "lead" and resolves `done` to "lead"
+- **AND** after the reset, T resolves `design` to "ask" with no type pinned
+- **AND** the ui-state read back gives the same resolution for T and U, and a thread in a project with no saved defaults resolves every type to its default
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lead-decision-settings.spec.ts -g "a thread follows the project default until the user pins a type"`
+
+### Requirement: Settings and the thread's Decisions control set the defaults and the pins
+
+Settings SHALL have a "Lead decisions" page for the selected project with one row per decision type, each with the choices "Ask me" and "Lead decides". A task lead thread and a workflow thread SHALL have a Decisions control in the thread header. It SHALL list every type with its value, mark each pinned type, let the user pin a type to "Ask me" or "Lead decides", and let the user reset a pinned type to the project default.
+
+#### Scenario: Settings set the project defaults and a thread pins and resets a type
+
+- **WHEN** in the desktop app a project has a task lead thread T, the user sets "Questions" to "Lead decides" on the Lead decisions settings page, opens T's Decisions control, pins "Done" to "Lead decides", sets "Done" to "Ask me" in Settings, restarts the app, and then resets "Done" in T's Decisions control
+- **THEN** after the first step, T's Decisions control shows "Questions" as "Lead decides" with no pinned mark
+- **AND** after the pin and the Settings change, T's control shows "Done" as "Lead decides" with the pinned mark
+- **AND** after the restart, the Settings page shows "Questions" as "Lead decides" and "Done" as "Ask me", and T's control still shows "Done" pinned to "Lead decides"
+- **AND** after the reset, T's control shows "Done" as "Ask me" with no pinned mark
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/lead-decisions.spec.ts -g "settings set the project defaults and a thread pins and resets a type"`
+
+### Requirement: Only one lead decides
+
+The lifecycle plugin SHALL ask pi-gui for the thread's settings with the bus event `pi-gui:decision-policy`. When no host answers, every type SHALL count as "ask". A thread SHALL decide by its settings only when it is the task lead of a task that is not a workflow subtask, or when pi-gui says it runs a workflow. Every other thread, a workflow subtask lead included, SHALL show its cards as today whatever its settings say, and workers and helpers SHALL keep their refusals.
+
+#### Scenario: Only a task lead outside an epic or a workflow thread decides
+
+- **WHEN** the plugin runs with a host that answers every type as "lead", and `ask_user` is called with a valid `lead_decisions.question` by a task lead, by a task lead whose workflow flag is set, by a thread outside the lifecycle that the host marks as a workflow thread, by a thread outside the lifecycle that is not a workflow thread, by an implementer and by a helper
+- **THEN** the task lead and the workflow thread show no card and each post one decision entry
+- **AND** the lead with the workflow flag and the thread that is not a workflow thread each show the question card and post no decision entry
+- **AND** the implementer and the helper each get the refusal they get today and show no card
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lead-decisions.test.ts "only a task lead outside an epic or a workflow thread decides"`
+
+### Requirement: Ask me keeps today's cards
+
+On "ask" every lifecycle tool SHALL show the card it shows today and SHALL ignore `lead_decisions`. Every card of the lifecycle plugin that a decision type covers SHALL carry that type as `decisionType` in its dialog options: `ask_user` carries `question`, or `backlog` when its `topic` is `out-of-scope`.
+
+#### Scenario: On Ask me every card shows as before and carries its decision type
+
+- **WHEN** a task lead with no host, and again with a host that answers every type as "ask", calls `ask_user` (topic `question`), `ask_user` (topic `out-of-scope`), `set_stage` from discuss to design in a project with a backlog, `set_stage` to build in a Spec task and in a Plan task, `amend_contract`, `switch_worker_model`, `switch_task_kind`, `waive_checks` and `set_stage` to done, each with a valid `lead_decisions` entry for its type, and the monitor settle runs for a ready pull request
+- **THEN** each call shows the same card title and options as today, and each tool result is the one it returns today for the picked answer
+- **AND** the cards carry the `decisionType` values `question`, `backlog`, `backlog` and `understanding`, `design`, `design`, `amendment`, `worker_model`, `task_kind`, `waive_checks`, `done`, and the merge card carries `merge`
+- **AND** no decision entry is posted
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lead-decisions.test.ts "on Ask me every card shows as before and carries its decision type"`
+
+### Requirement: On Lead decides the lead's tool call carries the decision
+
+On "lead", a tool that would show a covered card SHALL take the lead's decision from `lead_decisions` (design.md decision 4), show no card, run every other step as today, apply the decision as the same answer on the card would, and post one decision entry (design.md decision 6). A missing entry, an empty `why`, `cost` or `impact`, or a choice that is not an option SHALL be refused before any gate, with nothing changed. The Task state SHALL name the types the lead decides.
+
+#### Scenario: On Lead decides a tool takes the lead's decision, shows no card and posts a decision entry
+
+- **WHEN** a task lead with a host that answers every type as "lead" calls, each with a valid `lead_decisions` entry, `ask_user` (topic `question`, choice "B"), `ask_user` (topic `out-of-scope`, choice "File a backlog task"), `set_stage` from discuss to design (backlog choice "Continue without one", understanding), `set_stage` to build in a Spec task whose design check passes and in a Plan task, `amend_contract` with a changed scenario whose checks pass, `switch_worker_model`, `switch_task_kind`, `waive_checks` and `set_stage` to done after a merge (choice "Done, keep open")
+- **THEN** no call shows a card, and each posts exactly one `pi-gui.decision` entry with its type, `decidedBy` "lead", the given why, cost and impact, and a what that names the card and the choice
+- **AND** each call has the effect of the same answer on today's card: `ask_user` returns "B" in the lead's own name, the stage moves to design with the understanding saved, the approved spec copy and the approved plan copy are saved, the amendment is recorded, the pending model switch is written, the kind switches, the waiver is recorded with `by` "lead", and the stage moves to done
+- **AND** the next Task state lists every type under "You decide"
+- **AND** a call with no entry for its type, one with an empty `cost`, and an `ask_user` call whose choice is not an option each return a refusal that names `lead_decisions`, run no gate, show no card, post no entry and leave the task state unchanged
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lead-decisions.test.ts "on Lead decides a tool takes the lead's decision, shows no card and posts a decision entry"`
+
+### Requirement: On Lead decides for Merge a safe pull request is merged without the merge card
+
+When the task lead's `merge` type is "lead" and the monitor settle finds the pull request safe (open, ready, no conflicts, not behind, every check passed, no open blocking finding), the plugin SHALL show no merge card, record the merge approval as made by the lead, post a decision entry and start a turn with one `merge-approved` message. A merge approval made by the lead SHALL NOT approve Done.
+
+#### Scenario: On Lead decides for merge a safe pull request is merged without the merge card
+
+- **WHEN** a task lead in monitor with `merge` on "lead" and `done` on "ask" settles while its pull request #21 is ready and the review log has no open blocking finding, then settles again, and later calls `set_stage` to done after the merge
+- **THEN** no merge card is shown, the task state holds a merge approval for #21 marked as made by the lead, one `pi-gui.decision` entry for `merge` names PR #21, and exactly one `merge-approved` message that starts a turn is sent, also after the second settle
+- **AND** the `set_stage` call to done shows the Done card
+- **AND** with an open blocking finding in the review log, the settle shows no merge card, posts no entry and sends no message
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lead-decisions.test.ts "on Lead decides for merge a safe pull request is merged without the merge card"`
+
+### Requirement: A decision entry stands out in the desktop transcript
+
+The desktop SHALL draw a `pi-gui.decision` entry as a decision entry, not as a plain custom message. It SHALL show who decided ("Decided by the lead" or "Decided by the workflow lead"), the type's label, the subtask when there is one, and the What, Why, Cost and Impact lines, with a background that differs from a plain custom message.
+
+#### Scenario: A lead's own decision shows as a decision entry and no card
+
+- **WHEN** in the desktop app the project's default for "Questions" is "Lead decides", and the scripted model of a task lead calls `ask_user` with the question "Which store?", the options "Disk" and "Memory" and `lead_decisions.question` with the choice "Disk", the why "The spec names disk.", the cost "None." and the impact "Data survives a restart.", and the thread also has a plain `lifecycle` custom message
+- **THEN** the thread shows no `[data-question-card]` and no dialog, and the tool result the model gets names "Disk"
+- **AND** the transcript has one `[data-testid="timeline-decision"]` element with `data-decided-by` "lead" that contains "Decided by the lead", "Questions", "Which store?", "Disk", "The spec names disk.", "None." and "Data survives a restart."
+- **AND** that element is not a `[data-testid="timeline-custom-message"]`, and its computed background color differs from that of the plain custom message
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/lead-decisions.spec.ts -g "a lead's own decision shows as a decision entry and no card"`
