@@ -30,3 +30,33 @@
 
 - [x] 5.1 Run every `Verified by` command in `specs/ui-state-persistence/spec.md`, then `pnpm check`.
 - [x] 5.2 Review the diff for unused code. `persistUiState()` is still used by `flushPersistence` and the orchestration owner; keep it.
+
+## Review fix round 1
+
+- [x] R1.1 (finding 1, accepted, blocking rule 2 and reproduced) Serialize transparency changes in the store, so a second change waits for the first save.
+  - Repro (designer spike against head `98e355098`): fresh user data, app started, user data folder made read-only with `chmod 0o555`, then from one window `Promise.allSettled([piApp.setEnableTransparency(true), piApp.setEnableTransparency(true)])`. Result: first call rejected with EACCES, second call fulfilled with `enableTransparency: true`, final state `false`. The IPC handler in `register-desktop-ipc.ts` calls `capabilities.setTransparency(enabled)` for the fulfilled call, so native vibrancy stays on while the setting is off.
+  - Cause: the IPC handler uses `windows.runUnscopedStateAction`, which is not in the window action queue, and `setEnableTransparency` now awaits the save after it sets the field. A second call during the await sees the unsaved `true` and takes the no-op return.
+  - Fix, in `apps/desktop/electron/application/app-store.ts`. Leave the IPC handler unchanged.
+    - Add the field `private transparencyChange: Promise<unknown> = Promise.resolve();`.
+    - Rename the current body of `setEnableTransparency` (from `await this.initialize();` to `return this.emit();`) to a new method `private async applyEnableTransparency(enabled: boolean): Promise<DesktopAppState>`, unchanged.
+    - New `setEnableTransparency(enabled: boolean): Promise<DesktopAppState>`:
+      ```ts
+      const change = this.transparencyChange.then(() => this.applyEnableTransparency(enabled));
+      this.transparencyChange = change.catch(() => undefined);
+      return change;
+      ```
+    - Add a one-line comment: the IPC handler runs outside the window queue and applies native vibrancy after this returns, so a change must not see another change's unsaved value.
+  - Test: in `apps/desktop/tests/core/settings-save-blocked.spec.ts`, add the test "two transparency changes at once both fail when the save fails". Fresh user data with `seedAgentDir` and one folder in `initialWorkspaces`. Wait until `getDesktopState(window)` resolves. Then `chmod(userDataDir, 0o555)`, and run the two calls above with `Promise.allSettled` inside one `window.evaluate`. Restore with `chmod(userDataDir, 0o755)` in `finally` before `harness.close()`. Expect both results to be `rejected`, and `getDesktopState(window)` to show `enableTransparency` false. Skip it on Windows (`test.skip(process.platform === "win32", ...)`), where chmod does not make a folder read-only. Before the fix, the second result is `fulfilled` (as in the repro), so the test fails.
+  - Run the new test, then the three `settings-save-blocked.spec.ts` scenario commands.
+
+- [x] R1.2 (finding 2, accepted, blocking rule 3) Check the exact error text in `apps/desktop/tests/unit/ui-state-settings-save.spec.ts`. The regex is built from the message without escaping, so the final `.` matches any character. The reviewer showed that `!` in place of `.` still passes.
+  - Fix: replace each of the two `await expect(owner.flushNow({ uiStateOnly: true })).rejects.toThrow(new RegExp(`^${MESSAGE}$`));` lines with
+    ```ts
+    const error = await owner.flushNow({ uiStateOnly: true }).then(() => undefined, (caught: unknown) => caught);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toBe(MESSAGE);
+    ```
+    (name the second one `blockedError`). `toBe` compares the text exactly, and a save that resolves gives `undefined`, which fails `toBeInstanceOf`. Keep the `MESSAGE` constant.
+  - Prove it: in a scratch edit, change the final `.` of `SETTINGS_NOT_SAVED_MESSAGE` in `ui-state-persistence.ts` to `!`. Run the scenario command and see it fail. Revert the edit, then run it again and see it pass.
+
+No finding refuted. The contract is unchanged: no scenario text or `Verified by` command changes. R1.1 adds a regression test outside the scenarios.

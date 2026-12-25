@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { chmod, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
@@ -235,5 +235,32 @@ test("with saving working, setting changes are saved and survive a restart", asy
     expect(state.modelSettingsScopeMode).toBe("per-repo");
   } finally {
     await second.close();
+  }
+});
+
+test("two transparency changes at once both fail when the save fails", async () => {
+  test.skip(process.platform === "win32", "chmod does not make a folder read-only on Windows");
+  test.setTimeout(180_000);
+  const fixture = await setUp(false);
+  const harness = await launch(fixture, { withWorkspace: true });
+  let locked = false;
+  try {
+    const window = await harness.firstWindow();
+    await getDesktopState(window);
+    await chmod(fixture.userDataDir, 0o555);
+    locked = true;
+    const results = await window.evaluate(async () => {
+      const app = (globalThis.window as PiAppWindow).piApp!;
+      const settled = await Promise.allSettled([
+        app.setEnableTransparency(true),
+        app.setEnableTransparency(true),
+      ]);
+      return settled.map((result) => result.status);
+    });
+    expect(results).toEqual(["rejected", "rejected"]);
+    expect((await getDesktopState(window)).enableTransparency).toBe(false);
+  } finally {
+    if (locked) await chmod(fixture.userDataDir, 0o755);
+    await harness.close();
   }
 });

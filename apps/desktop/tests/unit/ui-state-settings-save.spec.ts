@@ -17,9 +17,19 @@ test("the settings save rejects while not ready and other saves stay silent", as
   const file = join(dir, "ui-state.json");
 
   const owner = new UiStatePersistence(dir, snapshot);
-  await expect(owner.flushNow({ uiStateOnly: true })).rejects.toThrow(new RegExp(`^${MESSAGE}$`));
+  const error = await owner.flushNow({ uiStateOnly: true }).then(
+    () => undefined,
+    (caught: unknown) => caught,
+  );
+  expect(error).toBeInstanceOf(Error);
+  expect((error as Error).message).toBe(MESSAGE);
   owner.block();
-  await expect(owner.flushNow({ uiStateOnly: true })).rejects.toThrow(new RegExp(`^${MESSAGE}$`));
+  const blockedError = await owner.flushNow({ uiStateOnly: true }).then(
+    () => undefined,
+    (caught: unknown) => caught,
+  );
+  expect(blockedError).toBeInstanceOf(Error);
+  expect((blockedError as Error).message).toBe(MESSAGE);
   await owner.flushNow();
   expect(existsSync(file)).toBe(false);
 

@@ -2973,7 +2973,14 @@ export class DesktopAppStore {
     );
   }
 
+  // The IPC handler runs outside the window queue and applies native vibrancy after this returns, so a change must not see another change's unsaved value.
   async setEnableTransparency(enabled: boolean): Promise<DesktopAppState> {
+    const change = this.transparencyChange.then(() => this.applyEnableTransparency(enabled));
+    this.transparencyChange = change.catch(() => undefined);
+    return change;
+  }
+
+  private async applyEnableTransparency(enabled: boolean): Promise<DesktopAppState> {
     await this.initialize();
     if (this.state.enableTransparency === enabled) {
       return copyStateSharingChildren(this.state);
@@ -3078,6 +3085,8 @@ export class DesktopAppStore {
     this.state = { ...this.state, revision: this.state.revision + 1 };
     this.emit();
   }
+
+  private transparencyChange: Promise<unknown> = Promise.resolve();
 
   /** Saves a setting already applied; when the save fails, `restore` puts the old value back and the error is rethrown. */
   private async saveSetting(restore: () => void): Promise<void> {
