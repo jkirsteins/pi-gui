@@ -276,6 +276,24 @@ export interface QuestionEntry {
 	sections?: string[];
 }
 
+/** What a quiet mark says about a thread. */
+export enum QuietKind {
+	/** The task waits on CI checks. */
+	Ci = "ci",
+	/** The thread sleeps until a scheduled wake-up. */
+	Sleeping = "sleeping",
+}
+
+/** The mark of a thread that waits quietly: on CI checks or asleep until a scheduled run. */
+export interface QuietMark {
+	/** Whether the thread waits on CI or sleeps. */
+	kind: QuietKind;
+	/** Whether the mark comes from threads under this one, not from the thread itself. */
+	rolled_up?: boolean;
+	/** When the thread wakes, as an ISO 8601 time. Left out when unknown. */
+	wakes_at?: string;
+}
+
 /** The state of a script run. */
 export enum RunState {
 	/** The run is going. */
@@ -378,6 +396,8 @@ export interface TaskThread {
 	needs_you: boolean;
 	/** Whether the pill shows the grey running mark: threads under it run, the thread itself does not. */
 	rolled_up_running?: boolean;
+	/** The CI or sleep mark of the pill. Left out when the pill shows none. */
+	quiet_mark?: QuietMark;
 	/** The provider id of the thread, for example "claude-bridge". Left out when unknown. */
 	provider?: string;
 }
@@ -404,6 +424,8 @@ export interface ThreadSummary {
 	needs_you: boolean;
 	/** Whether the row shows the grey running mark: threads under it run, the thread itself does not. */
 	rolled_up_running?: boolean;
+	/** The CI or sleep mark of the row. Left out when the row shows none. */
+	quiet_mark?: QuietMark;
 	/** The id of the task's lead, when this thread is a worker or helper of a task. */
 	task_lead?: string;
 	/** The pills of the task, when this thread is a task's lead: the lead first, in the desktop's order. */

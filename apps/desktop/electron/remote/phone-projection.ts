@@ -2,11 +2,13 @@ import { sessionKey, type SessionRef, type SessionTranscriptMessage } from "@pi-
 import {
   EntryKind,
   IntentKind,
+  QuietKind,
   type Card,
   type LimitLine,
   ThreadStatus,
   type Message,
   type Project,
+  type QuietMark as PhoneQuietMark,
   type StateChange,
   type ThreadIntent as PhoneIntent,
   type TaskThread,
@@ -31,7 +33,9 @@ import { isQuestionDialog, questionOutcomeLabel } from "../../contracts/question
 import { splitStageTitle } from "../../contracts/stage-title";
 import {
   buildThreadSidebarModel,
+  quietMark,
   runningSource,
+  type SidebarQuietMark,
   threadIndicator,
   type ThreadListEntry,
 } from "../../contracts/thread-groups";
@@ -147,6 +151,17 @@ export function projectIntent(intent: IntentOfThread): PhoneIntent {
     : { kind: INTENT_KINDS[intent.kind], text: trimJsonText(intent.text, INTENT_MAX_BYTES) };
 }
 
+function wireQuietMark(mark: SidebarQuietMark | undefined): { quiet_mark?: PhoneQuietMark } {
+  if (!mark) return {};
+  return {
+    quiet_mark: {
+      kind: mark.kind === "ci" ? QuietKind.Ci : QuietKind.Sleeping,
+      ...(mark.source === "rolled-up" ? { rolled_up: true } : {}),
+      ...(mark.wakeAt ? { wakes_at: mark.wakeAt } : {}),
+    },
+  };
+}
+
 function ownPill(entry: ThreadListEntry | undefined, id: string, label: string): TaskThread {
   const provider = entry?.session.config?.provider ?? entry?.session.modelProvider;
   return {
@@ -154,6 +169,7 @@ function ownPill(entry: ThreadListEntry | undefined, id: string, label: string):
     label: cutTitle(label),
     status: entry ? THREAD_STATUS[entry.session.status] : ThreadStatus.Idle,
     needs_you: entry ? threadIndicator({ ...entry, children: undefined }) === "waiting" : false,
+    ...wireQuietMark(entry ? quietMark({ ...entry, children: undefined }) : undefined),
     ...(provider ? { provider } : {}),
   };
 }
@@ -200,6 +216,7 @@ function workflowFields(
       status: THREAD_STATUS[child.session.status],
       needs_you: threadIndicator(child) === "waiting",
       ...(runningSource(child) === "rolled-up" ? { rolled_up_running: true } : {}),
+      ...wireQuietMark(quietMark(child)),
     }));
   return { ...threadPart, workflow_threads: [ownPill(entry, key, "Workflow"), ...pills] };
 }
@@ -283,6 +300,7 @@ export function projectThreads(
       ...(config?.thinkingLevel ? { thinking_level: config.thinkingLevel } : {}),
       needs_you: threadIndicator(entry) === "waiting",
       ...(runningSource(entry) === "rolled-up" ? { rolled_up_running: true } : {}),
+      ...wireQuietMark(quietMark(entry)),
       ...(lead && !isLead ? { task_lead: sessionKey(lead) } : {}),
       ...(pills && pills.length > 0
         ? {

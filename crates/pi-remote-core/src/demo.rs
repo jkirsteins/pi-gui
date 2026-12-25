@@ -1,9 +1,9 @@
 use pi_remote_protocol::{
     BacklogComment, BacklogCriterion, BacklogList, BacklogProblem, BacklogProblemKind,
     BacklogProject, BacklogTask, BacklogTaskDetail, Card, CardClose, EntryKind, ImagePage,
-    ImageSource, IntentKind, Message, ModelChoice, ModelRef, Project, QuestionEntry, ScriptList,
-    SectionPage, StateChange, StateSnapshot, TaskThread, ThreadAction, ThreadIntent, ThreadStatus,
-    ThreadSummary, ToolCall, TranscriptEntry, TranscriptPage,
+    ImageSource, IntentKind, Message, ModelChoice, ModelRef, Project, QuestionEntry, QuietKind,
+    QuietMark, ScriptList, SectionPage, StateChange, StateSnapshot, TaskThread, ThreadAction,
+    ThreadIntent, ThreadStatus, ThreadSummary, ToolCall, TranscriptEntry, TranscriptPage,
 };
 use std::sync::OnceLock;
 
@@ -101,6 +101,7 @@ fn summary(
         task_lead: None,
         task_threads: Vec::new(),
         rolled_up_running: false,
+        quiet_mark: None,
         workflow_thread: None,
         workflow_archived: false,
         workflow_threads: Vec::new(),
@@ -133,6 +134,23 @@ fn task_summary(id: &str, title: &str) -> ThreadSummary {
     )
 }
 
+const DEMO_WAKE: &str = "2030-01-01T09:30:00.000Z";
+
+fn quiet(kind: QuietKind, rolled_up: bool, wakes: bool) -> QuietMark {
+    QuietMark {
+        kind,
+        rolled_up,
+        wakes_at: wakes.then(|| DEMO_WAKE.to_owned()),
+    }
+}
+
+fn with_quiet(mark: QuietMark, pill: TaskThread) -> TaskThread {
+    TaskThread {
+        quiet_mark: Some(mark),
+        ..pill
+    }
+}
+
 fn with_provider(provider: &str, pill: TaskThread) -> TaskThread {
     TaskThread {
         provider: Some(provider.into()),
@@ -147,6 +165,7 @@ fn task_thread(id: &str, label: &str, status: ThreadStatus, rolled_up_running: b
         status,
         needs_you: false,
         rolled_up_running,
+        quiet_mark: None,
         provider: None,
     }
 }
@@ -367,6 +386,128 @@ impl DemoHost {
                         None,
                         false,
                     ),
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        backlog_task: Some("TASK-21".into()),
+                        quiet_mark: Some(quiet(QuietKind::Ci, false, false)),
+                        task_threads: vec![
+                            with_quiet(
+                                quiet(QuietKind::Ci, false, false),
+                                task_thread("demo-19", "Lead", ThreadStatus::Idle, false),
+                            ),
+                            with_quiet(
+                                quiet(QuietKind::Ci, false, true),
+                                task_thread("demo-23", "PR Babysitter", ThreadStatus::Idle, false),
+                            ),
+                        ],
+                        ..summary(
+                            "demo-19",
+                            "demo-website",
+                            "Add a search box",
+                            ThreadStatus::Idle,
+                            Some("merge"),
+                            None,
+                            false,
+                        )
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        task_lead: Some("demo-19".into()),
+                        quiet_mark: Some(quiet(QuietKind::Ci, false, true)),
+                        ..summary(
+                            "demo-23",
+                            "demo-website",
+                            "PR Babysitter: Add a search box",
+                            ThreadStatus::Idle,
+                            None,
+                            None,
+                            false,
+                        )
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        quiet_mark: Some(quiet(QuietKind::Ci, true, false)),
+                        workflow_threads: vec![task_thread(
+                            "demo-20",
+                            "Workflow",
+                            ThreadStatus::Idle,
+                            false,
+                        )],
+                        ..summary(
+                            "demo-20",
+                            "demo-website",
+                            "Run epic TASK-40",
+                            ThreadStatus::Idle,
+                            None,
+                            None,
+                            false,
+                        )
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        quiet_mark: Some(quiet(QuietKind::Sleeping, true, true)),
+                        task_threads: vec![
+                            task_thread("demo-21", "Lead", ThreadStatus::Idle, false),
+                            with_quiet(
+                                quiet(QuietKind::Sleeping, false, true),
+                                task_thread("demo-24", "PR Babysitter", ThreadStatus::Idle, false),
+                            ),
+                        ],
+                        ..summary(
+                            "demo-21",
+                            "demo-website",
+                            "Ship the onboarding flow",
+                            ThreadStatus::Idle,
+                            Some("merge"),
+                            None,
+                            false,
+                        )
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        task_lead: Some("demo-21".into()),
+                        quiet_mark: Some(quiet(QuietKind::Sleeping, false, true)),
+                        ..summary(
+                            "demo-24",
+                            "demo-website",
+                            "PR Babysitter: Ship the onboarding flow",
+                            ThreadStatus::Idle,
+                            None,
+                            None,
+                            false,
+                        )
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        quiet_mark: Some(quiet(QuietKind::Sleeping, false, true)),
+                        ..summary(
+                            "demo-22",
+                            "demo-website",
+                            "Watch the nightly build",
+                            ThreadStatus::Idle,
+                            None,
+                            None,
+                            false,
+                        )
+                    },
                     history(4),
                     None,
                 ),

@@ -16,6 +16,7 @@ fn pill(id: &str, label: &str, status: ThreadStatus, needs_you: bool) -> TaskThr
         status,
         needs_you,
         rolled_up_running: false,
+        quiet_mark: None,
         provider: None,
     }
 }
@@ -898,6 +899,93 @@ fn worker_and_helper_pills_get_the_model_mark_of_their_provider() {
     assert_eq!(
         model_marks(&shell),
         expected(&["Workflow", "TASK-9.2"], &[None, None])
+    );
+}
+
+#[test]
+fn pills_get_the_quiet_mark_and_higher_marks_win() {
+    use ThreadIndicatorView as I;
+    const WAKE: &str = "2026-12-24T14:30:00.000Z";
+    let marked = |p: TaskThread, kind, wake: Option<&str>| TaskThread {
+        quiet_mark: Some(QuietMark {
+            kind,
+            rolled_up: false,
+            wakes_at: wake.map(str::to_owned),
+        }),
+        ..p
+    };
+    let idle = ThreadStatus::Idle;
+    let pills = vec![
+        marked(pill("L", "Lead", idle, false), QuietKind::Ci, None),
+        marked(
+            pill("B", "PR Babysitter", idle, false),
+            QuietKind::Ci,
+            Some(WAKE),
+        ),
+        marked(
+            pill("I", "Implementer", ThreadStatus::Running, false),
+            QuietKind::Sleeping,
+            None,
+        ),
+        marked(pill("D", "Designer", idle, true), QuietKind::Sleeping, None),
+        marked(
+            pill("R", "Reviewer", idle, false),
+            QuietKind::Sleeping,
+            Some(WAKE),
+        ),
+        marked(
+            TaskThread {
+                rolled_up_running: true,
+                ..pill("H", "Check docs", idle, false)
+            },
+            QuietKind::Ci,
+            None,
+        ),
+        marked(
+            pill("F", "Fixer", ThreadStatus::Failed, false),
+            QuietKind::Sleeping,
+            None,
+        ),
+    ];
+    let (mut shell, mut desktop) = online(vec![
+        lead("L", idle, pills),
+        member("B", "L"),
+        member("I", "L"),
+        member("D", "L"),
+        member("R", "L"),
+        member("H", "L"),
+        member("F", "L"),
+    ]);
+    shell.send(Event::OpenThread { thread: "L".into() });
+    desktop.read(&shell);
+    let got: Vec<_> = marks(&shell).into_iter().map(|(l, _, i)| (l, i)).collect();
+    assert_eq!(
+        got,
+        vec![
+            ("Lead".to_owned(), I::CiWaiting),
+            ("PR Babysitter".to_owned(), I::CiWaiting),
+            ("Implementer".to_owned(), I::Running),
+            ("Designer".to_owned(), I::Waiting),
+            ("Reviewer".to_owned(), I::Sleeping),
+            ("Check docs".to_owned(), I::RunningRolledUp),
+            ("Fixer".to_owned(), I::Sleeping),
+        ]
+    );
+    let wakes: Vec<_> = shell
+        .view()
+        .thread
+        .unwrap()
+        .pills
+        .iter()
+        .map(|p| (p.label.clone(), p.wakes_at.clone()))
+        .filter(|(_, w)| w.is_some())
+        .collect();
+    assert_eq!(
+        wakes,
+        vec![
+            ("PR Babysitter".to_owned(), Some(WAKE.to_owned())),
+            ("Reviewer".to_owned(), Some(WAKE.to_owned())),
+        ]
     );
 }
 

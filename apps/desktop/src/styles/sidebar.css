@@ -806,6 +806,23 @@
   border-color: var(--status-running-muted);
 }
 
+.session-row__status--sleeping {
+  width: var(--thread-status-width);
+  height: var(--thread-status-width);
+  display: grid;
+  place-items: center;
+  color: var(--status-running-muted);
+}
+
+.session-row__status--sleeping svg {
+  width: 11px;
+  height: 11px;
+}
+
+.session-row__status--sleeping.session-row__status--rolled-up {
+  opacity: 0.55;
+}
+
 .session-row__status--waiting {
   width: 8px;
   height: 8px;
