@@ -39,13 +39,15 @@ import {
   typeChoiceLabels,
   type BacklogFilters,
   type BacklogGroup,
-  type BacklogReadiness,
-} from "./backlog-view-model";
+  filterChoices,
+  FILTER_GROUPS,
+  type FilterChoice,
+} from "../../../contracts/backlog-view-model";
 import {
   useBacklogTask,
   useBacklogTasks,
   type BacklogListState,
-  type BacklogProblem,
+  type BacklogLoadProblem,
 } from "./use-backlog-data";
 
 /** Asks the view to show a repository and select a task, as the sidebar and top bar do. */
@@ -251,94 +253,7 @@ function TaskCard({
   );
 }
 
-type FilterGroup = "Type" | "Priority" | "Label" | "Milestone" | "Readiness";
-
-interface FilterChoice {
-  readonly key: string;
-  readonly group: FilterGroup;
-  readonly label: string;
-  readonly active: boolean;
-  readonly toggle: (filters: BacklogFilters) => BacklogFilters;
-}
-
-const READINESS_CHOICES: readonly { readonly value: BacklogReadiness; readonly label: string }[] = [
-  { value: "ready", label: "Ready" },
-  { value: "blocked", label: "Blocked" },
-];
-
-function toggled<T>(list: readonly T[], value: T): T[] {
-  return list.includes(value) ? list.filter((entry) => entry !== value) : [...list, value];
-}
-
-function filterChoices(
-  filters: BacklogFilters,
-  options: ReturnType<typeof filterOptions>,
-): FilterChoice[] {
-  const typeLabels = typeChoiceLabels(options.types);
-  return [
-    {
-      key: "type-flag:epic",
-      group: "Type",
-      label: "Epic",
-      active: filters.epics,
-      toggle: (current) => ({ ...current, epics: !current.epics }),
-    },
-    ...options.types.map((value, index) => ({
-      key: `Type:${value}`,
-      group: "Type" as const,
-      label: typeLabels[index]!,
-      active: filters.types.includes(value),
-      toggle: (current: BacklogFilters) => ({ ...current, types: toggled(current.types, value) }),
-    })),
-    ...options.priorities.map((value) => ({
-      key: `Priority:${value}`,
-      group: "Priority" as const,
-      label: titleCase(value),
-      active: filters.priorities.includes(value),
-      toggle: (current: BacklogFilters) => ({
-        ...current,
-        priorities: toggled(current.priorities, value),
-      }),
-    })),
-    ...options.labels.map((value) => ({
-      key: `Label:${value}`,
-      group: "Label" as const,
-      label: value,
-      active: filters.labels.includes(value),
-      toggle: (current: BacklogFilters) => ({ ...current, labels: toggled(current.labels, value) }),
-    })),
-    ...options.milestones.map((value) => ({
-      key: `Milestone:${value}`,
-      group: "Milestone" as const,
-      label: value,
-      active: filters.milestones.includes(value),
-      toggle: (current: BacklogFilters) => ({
-        ...current,
-        milestones: toggled(current.milestones, value),
-      }),
-    })),
-    ...READINESS_CHOICES.map(({ value, label }) => ({
-      key: `Readiness:${value}`,
-      group: "Readiness" as const,
-      label,
-      active: filters.readiness.includes(value),
-      toggle: (current: BacklogFilters) => ({
-        ...current,
-        readiness: toggled(current.readiness, value),
-      }),
-    })),
-  ];
-}
-
-const FILTER_GROUPS: readonly FilterGroup[] = [
-  "Type",
-  "Priority",
-  "Label",
-  "Milestone",
-  "Readiness",
-];
-
-function ProblemPanel({ problem }: { readonly problem: BacklogProblem }) {
+function ProblemPanel({ problem }: { readonly problem: BacklogLoadProblem }) {
   if (problem.kind === "cli-missing") {
     return (
       <div className="backlog-empty" role="alert" data-testid="backlog-problem">

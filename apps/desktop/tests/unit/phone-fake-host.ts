@@ -5,11 +5,19 @@ import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi
 import {
   createEmptyDesktopAppState,
   type DesktopAppState,
+  type QueuedComposerMessage,
   type SessionExtensionUiUpdate,
   type SessionRecord,
   type WorkspaceRecord,
 } from "../../contracts/desktop-state";
+import type {
+  BacklogRepository,
+  BacklogResult,
+  BacklogTaskFull,
+  BacklogTaskList,
+} from "../../contracts/backlog";
 import type { TranscriptMessage } from "../../contracts/timeline-types";
+import { readThreadIntent } from "../../electron/workbench/thread-intent";
 import type { PhoneViewHost } from "../../electron/remote/phone-view";
 
 export function session(
@@ -87,8 +95,29 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
   const stateListeners: ((state: DesktopAppState) => void)[] = [];
   const uiListeners: ((update: SessionExtensionUiUpdate) => void)[] = [];
   const transcripts = new Map<string, readonly TranscriptMessage[]>();
+  const taskStates = new Map<string, { understanding?: string }>();
+  const queues = new Map<string, readonly QueuedComposerMessage[]>();
   const sent: { at: number; message: Message }[] = [];
   const submitted: { ref: SessionRef; text: string; deliverAs: string | undefined }[] = [];
+  const modelChanges: { ref: SessionRef; provider: string; modelId: string }[] = [];
+  const thinkingChanges: { ref: SessionRef; level: string }[] = [];
+  const backlog = {
+    repositories: [] as BacklogRepository[],
+    lists: new Map<string, BacklogResult<BacklogTaskList> | Error>(),
+    details: new Map<string, BacklogResult<BacklogTaskFull> | Error>(),
+    /** Every `watch` call, in order; null stops the watch. */
+    watches: [] as (string | null)[],
+    onChanged: undefined as (() => void) | undefined,
+    /** Calls the last `onChanged`. */
+    change() {
+      backlog.onChanged?.();
+    },
+  };
+  const noFake = { ok: false, kind: "cli-error", message: "no fake" } as const;
+  const answer = <T>(entry: BacklogResult<T> | Error | undefined): BacklogResult<T> => {
+    if (entry instanceof Error) throw entry;
+    return entry ?? noFake;
+  };
   const host: PhoneViewHost = {
     snapshot: () => current,
     subscribe: (listener) => {
@@ -100,13 +129,29 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
       return () => uiListeners.splice(uiListeners.indexOf(listener), 1);
     },
     getThreadTranscript: async (ref) => transcripts.get(`${ref.workspaceId}:${ref.sessionId}`),
+    threadIntent: (ref) =>
+      readThreadIntent(current, ref, {
+        transcript: async (target) => transcripts.get(`${target.workspaceId}:${target.sessionId}`),
+        taskState: (workspacePath) => taskStates.get(workspacePath),
+      }),
     send: (message) => sent.push({ at: now(), message }),
     uploads: { root: path.join(os.tmpdir(), "phone-fake-host-uploads"), measure: () => undefined },
     readProjectIcon: async () => undefined,
+    backlog: {
+      listRepositories: async () => backlog.repositories,
+      getTasks: async (repositoryId) => answer(backlog.lists.get(repositoryId)),
+      getTask: async (repositoryId, taskId) =>
+        answer(backlog.details.get(`${repositoryId}:${taskId}`)),
+      watch: (repositoryId, onChanged) => {
+        backlog.watches.push(repositoryId);
+        backlog.onChanged = repositoryId === null ? undefined : onChanged;
+      },
+    },
     start: {
       snapshot: () => current,
       startThread: async () => ({ workspaceId: "ws", sessionId: "started" }),
     },
+    create: { createProject: async () => ({ workspaceId: "ws", sessionId: "created" }) },
     projects: {
       snapshot: () => current,
       runAction: (action) => action(),
@@ -132,17 +177,35 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
     },
     commands: {
       snapshot: () => current,
+      steerQueued: async () => undefined,
+      removeQueued: async () => undefined,
+      editQueued: async () => undefined,
+      queuedMessages: (ref) => queues.get(`${ref.workspaceId}:${ref.sessionId}`) ?? [],
       submit: async (ref, text, deliverAs) => {
         submitted.push({ ref, text, deliverAs });
       },
       stop: async () => undefined,
+      archive: async () => current,
+      setModel: async (ref, provider, modelId) => {
+        modelChanges.push({ ref, provider, modelId });
+      },
+      setThinkingLevel: async (ref, level) => {
+        thinkingChanges.push({ ref, level });
+      },
     },
   };
   return {
     host,
+    backlog,
+    /** The store queue of each thread, by `workspace:session`. */
+    queues,
     sent,
     submitted,
+    modelChanges,
+    thinkingChanges,
     transcripts,
+    /** The lifecycle task state of each worktree path; a missing path has none. */
+    taskStates,
     setState(next: DesktopAppState) {
       current = next;
       for (const listener of [...stateListeners]) listener(next);

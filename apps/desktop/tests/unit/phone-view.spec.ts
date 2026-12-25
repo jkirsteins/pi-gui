@@ -1,7 +1,11 @@
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
-import type { SessionExtensionUiStateRecord } from "../../contracts/desktop-state";
+import {
+  createEmptyDesktopAppState,
+  type DesktopAppState,
+  type SessionExtensionUiStateRecord,
+} from "../../contracts/desktop-state";
 import { PhoneView } from "../../electron/remote/phone-view";
 import type { TranscriptMessage } from "../../contracts/timeline-types";
 import { designTabs } from "../../../../plugins/lifecycle/src/ask";
@@ -428,6 +432,139 @@ test("limit lines are projected and kept current", () => {
   view.dispose();
 });
 
+test("the disk line goes to the phone first and clears", () => {
+  const time = fakeClock();
+  const wallStart = Date.parse("2026-12-14T14:45:00.000Z");
+  const refused = [
+    {
+      provider: "anthropic",
+      kind: "refused" as const,
+      resetsAt: new Date(wallStart + 150_000).toISOString(),
+      stoppedThreads: 0,
+    },
+  ];
+  const sessions = [idle("A", "a", 13)];
+  const fake = fakeHost(
+    stateOf(sessions, {
+      revision: 1,
+      providerLimits: refused,
+      diskSpace: { level: "low", freeBytes: 40_400_000_000, resumeAtGb: 52 },
+    }),
+    time.at,
+  );
+  const view = new PhoneView(fake.host, { ...time.clock, wallNow: () => wallStart + time.at() });
+  view.receive({ type: "subscribe", content: {} });
+  const snapshot = fake.sent[0]!.message;
+  if (snapshot.type !== "state_snapshot") throw new Error("expected a snapshot");
+  expect(snapshot.content.limits?.map((line) => line.title)).toEqual([
+    "Low disk space: 40 GB free",
+    "Claude limit reached",
+  ]);
+  expect(snapshot.content.limits?.[0]).toEqual({
+    tone: "warning",
+    title: "Low disk space: 40 GB free",
+    detail: "Scheduled runs, reviewers and babysitters wait until 52 GB is free.",
+  });
+  const lastChange = () => {
+    const message = fake.sent.at(-1)!.message;
+    if (message.type !== "state_change") throw new Error("expected a change");
+    return message.content;
+  };
+
+  fake.setState(
+    stateOf(sessions, {
+      revision: 2,
+      providerLimits: refused,
+      diskSpace: { level: "critical", freeBytes: 8_000_000_000, resumeAtGb: 12 },
+    }),
+  );
+  time.advanceTo(50);
+  expect(lastChange().limits?.[0]).toEqual({
+    tone: "error",
+    title: "Disk almost full: 8.0 GB free",
+    detail:
+      "Running threads were stopped. Nothing new starts until 12 GB is free. Free up space on your Mac.",
+  });
+
+  fake.setState(stateOf(sessions, { revision: 3, providerLimits: refused }));
+  time.advanceTo(100);
+  expect(lastChange().limits?.map((line) => line.title)).toEqual(["Claude limit reached"]);
+  view.dispose();
+});
+
+test("failed setup steps project their summary and their raw error", async () => {
+  const time = fakeClock();
+  const errors = [
+    "Command failed: git -C /r worktree add -b pi/x /w HEAD\nPreparing worktree (new branch 'pi/x')\nfatal: cannot lock ref 'refs/heads/pi/x': unable to create directory for .git/refs/heads/pi/x: No space left on device\n",
+    "Command failed: git -C /r worktree add -b pi/x /w HEAD\nPreparing worktree (new branch 'pi/x')\nfatal: could not create leading directories of '.git/worktrees/w': Not a directory\n",
+    "ENOSPC: no space left on device, write",
+    "Command failed: git -C /r worktree add /w HEAD\n",
+    "x".repeat(3000),
+  ];
+  const starts = errors.map((error, index) => ({
+    id: `P1:uuid-${index}`,
+    workspaceId: "P1",
+    sessionId: `uuid-${index}`,
+    rootWorkspaceId: "P1",
+    environment: "worktree" as const,
+    prompt: "Hi",
+    createdAt: "2026-09-21T12:00:00.000Z",
+    status: "failed" as const,
+    error,
+    steps: [
+      {
+        id: "flags" as const,
+        state: "done" as const,
+        startedAt: "2026-09-21T12:00:00.000Z",
+        durationMs: 1,
+      },
+      {
+        id: "worktree" as const,
+        state: "failed" as const,
+        startedAt: "2026-09-21T12:00:00.000Z",
+        durationMs: 2,
+      },
+    ],
+  }));
+  const base = stateOf([]);
+  const failed: { text: string; error: string | undefined; doneError: string | undefined }[] = [];
+  for (const start of starts) {
+    const fake = fakeHost(
+      {
+        ...base,
+        workspaces: [{ ...base.workspaces[0]!, id: "P1" }],
+        workspaceOrder: ["P1"],
+        threadStarts: [start],
+      },
+      time.at,
+    );
+    const view = new PhoneView(fake.host, time.clock);
+    view.receive({ type: "subscribe", content: { thread: start.id } });
+    await flush();
+    const message = fake.sent.at(-1)!.message;
+    if (message.type !== "state_snapshot") throw new Error("expected a snapshot");
+    const entries = message.content.transcript?.entries ?? [];
+    expect(entries.map((entry) => entry.tool?.error)[1]).toBeUndefined();
+    const entry = entries.find((candidate) => candidate.tool?.failed)!;
+    failed.push({
+      text: entry.text,
+      error: entry.tool?.error,
+      doneError: entries.find((candidate) => candidate.tool && !candidate.tool.failed)?.tool?.error,
+    });
+    view.dispose();
+  }
+  expect(failed.map((entry) => entry.text)).toEqual([
+    "Creating worktree failed. Disk full: free up space on your Mac.",
+    "Creating worktree failed. fatal: could not create leading directories of '.git/worktrees/w': Not a directory",
+    "Creating worktree failed. Disk full: free up space on your Mac.",
+    "Creating worktree failed. Command failed: git -C /r worktree add /w HEAD",
+    `Creating worktree failed. ${"x".repeat(197)}...`,
+  ]);
+  expect(failed.slice(0, 4).map((entry) => entry.error)).toEqual(errors.slice(0, 4));
+  expect(failed[4]!.error).toBe("x".repeat(2000));
+  expect(failed.every((entry) => entry.doneError === undefined)).toBe(true);
+});
+
 test("a starting thread whose worktree step failed is listed as failed with the error in its transcript", async () => {
   const time = fakeClock();
   const base = stateOf([]);
@@ -478,7 +615,7 @@ test("a starting thread whose worktree step failed is listed as failed with the 
   expect(entries.map((entry) => entry.text)).toEqual([
     "Hi",
     "Checking extension flags",
-    "Creating worktree: worktree add failed",
+    "Creating worktree failed. worktree add failed",
   ]);
   expect(entries.slice(1).map((entry) => entry.tool?.failed)).toEqual([false, true]);
   expect(entries.some((entry) => entry.streaming)).toBe(false);
@@ -509,5 +646,276 @@ test("a start hides its session on the phone until it ends", async () => {
   expect(listed).toHaveLength(1);
   expect(listed[0]).toMatchObject({ title: "New thread", status: "running" });
   expect(snapshot.content.transcript?.entries[0]).toMatchObject({ kind: "user", text: "Hi" });
+  view.dispose();
+});
+
+const TASK_PATH = "/tmp/intent-task";
+
+/** A task worktree with a lead and a designer worker; `leadTitle` changes when the lead is renamed. */
+function taskState(leadTitle: string, revision: number, extra: Partial<DesktopAppState> = {}) {
+  return {
+    ...createEmptyDesktopAppState(),
+    revision,
+    workspaces: [
+      {
+        id: "wt",
+        name: "Task",
+        path: TASK_PATH,
+        lastOpenedAt: "2026-01-01T00:00:00.000Z",
+        kind: "worktree",
+        isGitRepository: true,
+        usesOpenSpec: true,
+        sessions: [idle(leadTitle, "lead", 13), idle("Designer", "worker", 12)],
+      },
+    ],
+    workspaceOrder: ["wt"],
+    childThreadLinks: [
+      {
+        id: "l1",
+        parentWorkspaceId: "wt",
+        parentSessionId: "lead",
+        childWorkspaceId: "wt",
+        childSessionId: "worker",
+      },
+    ],
+    ...extra,
+  } as DesktopAppState;
+}
+
+test("the phone gets the worker's intent and the confirmed understanding live", async () => {
+  const time = fakeClock();
+  const fake = fakeHost(taskState("[Discuss] Intent demo", 1), time.at);
+  fake.transcripts.set("wt:lead", [userRow("Show the goal.")]);
+  fake.transcripts.set("wt:worker", [userRow("Role: designer")]);
+  fake.taskStates.set(TASK_PATH, {});
+  const view = new PhoneView(fake.host, time.clock);
+
+  view.receive({ type: "subscribe", content: { thread: "wt:worker" } });
+  await flush();
+  const first = fake.sent[0]!.message;
+  if (first.type !== "state_snapshot") throw new Error("expected a snapshot");
+  expect(first.content.intent).toEqual({ kind: "unconfirmed", text: "Show the goal." });
+
+  time.advanceTo(10);
+  fake.taskStates.set(TASK_PATH, { understanding: "## Goal\n\nShow it." });
+  fake.setState(taskState("[Design] Intent demo", 2));
+  await flush();
+  time.advanceTo(100);
+  await flush();
+  const changes = fake.sent.slice(1).map((entry) => entry.message);
+  expect(changes).toHaveLength(1);
+  const change = changes[0]!;
+  if (change.type !== "state_change") throw new Error("expected a change");
+  expect(change.content.intent).toEqual({
+    kind: "understanding",
+    text: "## Goal\n\nShow it.",
+  });
+
+  const before = fake.sent.length;
+  view.receive({ type: "subscribe", content: {} });
+  await flush();
+  time.advanceTo(200);
+  const bare = fake.sent[before]!.message;
+  if (bare.type !== "state_snapshot") throw new Error("expected a snapshot");
+  expect(bare.content.intent).toBeUndefined();
+  view.dispose();
+});
+
+test("a long intent is cut and every message still fits", async () => {
+  const time = fakeClock();
+  const sessions = Array.from({ length: 400 }, (_, index) =>
+    idle(`Thread ${index} with a long enough title to take room in the list`, `t${index}`, 10),
+  );
+  const fake = fakeHost(stateOf(sessions, { revision: 1 }), time.at);
+  fake.transcripts.set("ws:t0", [userRow("first")]);
+  fake.taskStates.set("/tmp/project", { understanding: "é".repeat(20000) });
+  const state = stateOf(sessions, { revision: 1 });
+  const task = {
+    ...state,
+    workspaces: [{ ...state.workspaces[0]!, kind: "worktree" as const, usesOpenSpec: true }],
+  };
+  fake.replaceState(task);
+  const view = new PhoneView(fake.host, time.clock);
+  view.receive({ type: "subscribe", content: { thread: "ws:t0" } });
+  await flush();
+  time.advanceTo(100);
+  await flush();
+  const messages = fake.sent.map((entry) => entry.message);
+  expect(messages.length).toBeGreaterThan(0);
+  for (const message of messages) {
+    expect(Buffer.byteLength(JSON.stringify(message), "utf8")).toBeLessThanOrEqual(65519);
+  }
+  const snapshotSeq = (messages[0] as Extract<Message, { type: "state_snapshot" }>).content.seq;
+  const carriers = messages.filter(
+    (message) =>
+      (message.type === "state_snapshot" || message.type === "state_change") &&
+      message.content.seq === snapshotSeq &&
+      message.content.intent !== undefined,
+  );
+  expect(carriers).toHaveLength(1);
+  const carrier = carriers[0]!;
+  if (carrier.type !== "state_snapshot" && carrier.type !== "state_change") throw new Error("x");
+  const intent = carrier.content.intent!;
+  expect(intent.kind).toBe("understanding");
+  expect(intent.text.endsWith(" [trimmed]")).toBe(true);
+  expect(Buffer.byteLength(intent.text, "utf8")).toBeLessThanOrEqual(16394);
+  expect(intent.text.slice(0, -" [trimmed]".length)).toMatch(/^é+$/);
+  view.dispose();
+});
+
+test("an intent of control characters is cut by its JSON size", async () => {
+  const time = fakeClock();
+  const sessions = [idle("T", "t0", 10)];
+  const base = stateOf(sessions, { revision: 1 });
+  const task = (revision: number) => ({
+    ...base,
+    revision,
+    workspaces: [{ ...base.workspaces[0]!, kind: "worktree" as const, usesOpenSpec: true }],
+  });
+  const fake = fakeHost(task(1), time.at);
+  fake.transcripts.set("ws:t0", [userRow("first")]);
+  fake.taskStates.set("/tmp/project", { understanding: "\u001b".repeat(16384) });
+  const view = new PhoneView(fake.host, time.clock);
+  view.receive({ type: "subscribe", content: { thread: "ws:t0" } });
+  await flush();
+  time.advanceTo(100);
+  await flush();
+  fake.taskStates.set("/tmp/project", {
+    understanding: "x".repeat(16384) + "\u001b".repeat(16384),
+  });
+  fake.setState(task(2));
+  await flush();
+  time.advanceTo(200);
+  await flush();
+  const messages = fake.sent.map((entry) => entry.message);
+  for (const message of messages) {
+    expect(Buffer.byteLength(JSON.stringify(message), "utf8")).toBeLessThanOrEqual(65519);
+  }
+  const intents = messages.flatMap((message) =>
+    (message.type === "state_snapshot" || message.type === "state_change") && message.content.intent
+      ? [message.content.intent]
+      : [],
+  );
+  expect(intents).toHaveLength(2);
+  for (const intent of intents) {
+    expect(intent.text.endsWith(" [trimmed]")).toBe(true);
+    expect(Buffer.byteLength(JSON.stringify(intent.text), "utf8")).toBeLessThanOrEqual(
+      16384 + 2 + " [trimmed]".length,
+    );
+  }
+  view.dispose();
+});
+
+test("the phone follows a task state write that changes no title", async () => {
+  const time = fakeClock();
+  const fake = fakeHost(taskState("[Discuss] Intent demo", 1), time.at);
+  fake.transcripts.set("wt:lead", [userRow("Show the goal.")]);
+  fake.taskStates.set(TASK_PATH, {});
+  const view = new PhoneView(fake.host, time.clock);
+  view.receive({ type: "subscribe", content: { thread: "wt:lead" } });
+  await flush();
+  const before = fake.sent.length;
+
+  fake.taskStates.set(TASK_PATH, { understanding: "## Goal" });
+  const next = taskState("[Discuss] Intent demo", 2);
+  fake.setState({
+    ...next,
+    workspaces: next.workspaces.map((workspace) => ({ ...workspace, taskStateRevision: 1 })),
+  });
+  await flush();
+  time.advanceTo(100);
+  await flush();
+  const sent = fake.sent.slice(before).map((entry) => entry.message);
+  expect(sent).toHaveLength(1);
+  const change = sent[0]!;
+  if (change.type !== "state_change") throw new Error("expected a change");
+  expect(change.content.intent).toEqual({ kind: "understanding", text: "## Goal" });
+  expect(change.content.threads).toBeUndefined();
+  view.dispose();
+});
+
+test("a start repeated on a new phone connection gets the first start's answer", async () => {
+  const fake = fakeHost(stateOf([session("s1", "T")]));
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let starts = 0;
+  fake.host.start.startThread = async () => {
+    starts += 1;
+    await gate;
+    return { workspaceId: "ws", sessionId: "started" };
+  };
+  const startMessage: Message = {
+    type: "start_thread",
+    content: {
+      id: "s-0000000000000000view-a",
+      project: "ws",
+      environment: "local",
+      kind: "spec",
+      text: "Hi",
+    },
+  };
+  const first = new PhoneView(fake.host);
+  first.receive(startMessage);
+  first.dispose();
+  const second = new PhoneView(fake.host);
+  second.receive(startMessage);
+  release();
+  await flush();
+  await flush();
+  expect(starts).toBe(1);
+  expect(fake.sent.map((entry) => entry.message)).toEqual([
+    {
+      type: "command_result",
+      content: { id: "s-0000000000000000view-a", ok: true, thread: "ws:started" },
+    },
+  ]);
+  second.dispose();
+});
+
+test("a cut failure summary keeps whole characters", async () => {
+  const time = fakeClock();
+  const error = "x".repeat(196) + "\u{1F600}".repeat(10);
+  const start = {
+    id: "P1:uuid-1",
+    workspaceId: "P1",
+    sessionId: "uuid-1",
+    rootWorkspaceId: "P1",
+    environment: "worktree" as const,
+    prompt: "Hi",
+    createdAt: "2026-09-21T12:00:00.000Z",
+    status: "failed" as const,
+    error,
+    steps: [
+      {
+        id: "worktree" as const,
+        state: "failed" as const,
+        startedAt: "2026-09-21T12:00:00.000Z",
+        durationMs: 2,
+      },
+    ],
+  };
+  const base = stateOf([]);
+  const fake = fakeHost(
+    {
+      ...base,
+      workspaces: [{ ...base.workspaces[0]!, id: "P1" }],
+      workspaceOrder: ["P1"],
+      threadStarts: [start],
+    },
+    time.at,
+  );
+  const view = new PhoneView(fake.host, time.clock);
+  view.receive({ type: "subscribe", content: { thread: start.id } });
+  await flush();
+  const message = fake.sent.at(-1)!.message;
+  if (message.type !== "state_snapshot") throw new Error("expected a snapshot");
+  const entry = (message.content.transcript?.entries ?? []).find((e) => e.tool?.failed)!;
+  const text = (JSON.parse(JSON.stringify({ text: entry.text })) as { text: string }).text;
+  expect(text).toBe("Creating worktree failed. " + "x".repeat(196) + "\u{1F600}" + "...");
+  expect(text).not.toMatch(
+    /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u,
+  );
   view.dispose();
 });

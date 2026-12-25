@@ -5,9 +5,11 @@ enum PrimaryAction: Equatable {
     case stop
     case steer(queue: Bool)
     case send(enabled: Bool)
+    case queue(enabled: Bool)
 }
 
 func primaryAction(composer: ComposerView, hasInput: Bool) -> PrimaryAction {
+    if composer.editing { return .queue(enabled: composer.canQueue && hasInput) }
     if !hasInput && composer.canStop { return .stop }
     if hasInput && composer.canSteer { return .steer(queue: composer.canQueue) }
     return .send(enabled: composer.canSend && hasInput)
@@ -18,7 +20,7 @@ struct ComposerBar: View {
     let thread: String
     let composer: ComposerView
     let card: CardView?
-    @State private var text = ""
+    @Binding var text: String
 
     var body: some View {
         let hasInput =
@@ -45,6 +47,9 @@ struct ComposerBar: View {
                 .padding(.horizontal, Theme.Space.xs)
                 .disabled(composer.stale)
                 .accessibilityIdentifier("composer-field")
+                .onChange(of: composer.fill?.id) { _, _ in
+                    if let fill = composer.fill { text = fill.text }
+                }
                 bottomRow(composer, hasInput: hasInput)
             }
             .padding(Theme.Space.sm)
@@ -62,8 +67,8 @@ struct ComposerBar: View {
 
     private func bottomRow(_ composer: ComposerView, hasInput: Bool) -> some View {
         HStack(spacing: Theme.Space.sm) {
-            if let model = composer.model { chip(model, id: "composer-model") }
-            if let level = composer.thinkingLevel { chip(level, id: "composer-thinking") }
+            modelControl(composer)
+            thinkingControl(composer)
             if let upload = composer.upload {
                 uploadProgress(upload)
             } else if composer.running {
@@ -89,6 +94,42 @@ struct ComposerBar: View {
         }
     }
 
+    @ViewBuilder
+    private func modelControl(_ composer: ComposerView) -> some View {
+        if !composer.models.isEmpty {
+            Menu {
+                ForEach(Array(composer.models.enumerated()), id: \.offset) { _, entry in
+                    Button(entry.label) {
+                        core.send(.pickThreadModel(provider: entry.provider, model: entry.model))
+                    }
+                }
+            } label: {
+                chip(composer.model ?? "Choose model").minTouchTarget()
+            }
+            .disabled(!composer.canPick)
+            .accessibilityIdentifier("composer-model")
+        } else if let model = composer.model {
+            chip(model).accessibilityIdentifier("composer-model")
+        }
+    }
+
+    @ViewBuilder
+    private func thinkingControl(_ composer: ComposerView) -> some View {
+        if !composer.thinkingLevels.isEmpty {
+            Menu {
+                ForEach(composer.thinkingLevels, id: \.self) { level in
+                    Button(level) { core.send(.pickThreadThinking(level: level)) }
+                }
+            } label: {
+                chip(composer.thinkingLevel ?? "Thinking").minTouchTarget()
+            }
+            .disabled(!composer.canPick)
+            .accessibilityIdentifier("composer-thinking")
+        } else if let level = composer.thinkingLevel {
+            chip(level).accessibilityIdentifier("composer-thinking")
+        }
+    }
+
     private func uploadProgress(_ upload: UploadView) -> some View {
         HStack(spacing: Theme.Space.xs) {
             ProgressView().controlSize(.small)
@@ -102,7 +143,7 @@ struct ComposerBar: View {
         .accessibilityIdentifier("composer-upload")
     }
 
-    private func chip(_ label: String, id: String) -> some View {
+    private func chip(_ label: String) -> some View {
         Text(verbatim: label)
             .font(Theme.Font.badge)
             .foregroundStyle(Theme.Palette.mutedStrong)
@@ -112,7 +153,6 @@ struct ComposerBar: View {
             .padding(.vertical, Theme.Space.xs)
             .background(Capsule().fill(Theme.Palette.surfaceMuted))
             .overlay(Capsule().stroke(Theme.Palette.line, lineWidth: 1))
-            .accessibilityIdentifier(id)
     }
 
     private func primaryButton(_ action: PrimaryAction, composer: ComposerView) -> some View {
@@ -124,6 +164,7 @@ struct ComposerBar: View {
         case .stop: (title, id) = ("Stop", "stop")
         case .steer: (title, id) = ("Steer", "steer")
         case .send(let canSend): (title, id, enabled) = ("Send", "send", canSend)
+        case .queue(let canQueue): (title, id, enabled) = ("Queue", "queue", canQueue)
         }
         let active = enabled && !composer.pending
         return ZStack {
@@ -132,6 +173,7 @@ struct ComposerBar: View {
                 case .stop: core.send(.stop)
                 case .steer: submit(.steer(text: text))
                 case .send: submit(.send(text: text))
+                case .queue: submit(.queue(text: text))
                 }
             } label: {
                 Image(systemName: icon)

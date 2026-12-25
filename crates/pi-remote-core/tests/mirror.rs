@@ -101,6 +101,104 @@ fn thread_rows_carry_the_sidebar_mark_and_stage_badge() {
     assert_eq!(badge("J"), None);
 }
 
+const WAKE: &str = "2026-12-24T14:30:00.000Z";
+
+fn quiet(kind: QuietKind, rolled_up: bool, wakes_at: Option<&str>) -> QuietMark {
+    QuietMark {
+        kind,
+        rolled_up,
+        wakes_at: wakes_at.map(str::to_owned),
+    }
+}
+
+#[test]
+fn quiet_mark_rows_get_their_mark_and_higher_marks_win() {
+    use QuietKind::{Ci, Sleeping};
+    use StageToneView::Neutral;
+    use ThreadIndicatorView as I;
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    let t = |id: &str, status, stage, needs_you, mark| ThreadSummary {
+        quiet_mark: mark,
+        ..full_thread(id, "p1", id, status, stage, None, needs_you)
+    };
+    let idle = ThreadStatus::Idle;
+    let threads = vec![
+        t(
+            "A",
+            idle,
+            Some("merge"),
+            false,
+            Some(quiet(Ci, false, None)),
+        ),
+        t("B", idle, None, false, Some(quiet(Ci, true, None))),
+        t("C", idle, Some("merge"), true, Some(quiet(Ci, false, None))),
+        t(
+            "D",
+            ThreadStatus::Running,
+            Some("merge"),
+            false,
+            Some(quiet(Ci, false, None)),
+        ),
+        ThreadSummary {
+            rolled_up_running: true,
+            ..t("E", idle, Some("merge"), false, Some(quiet(Ci, true, None)))
+        },
+        t("F", idle, Some("merge"), false, None),
+        t(
+            "G",
+            idle,
+            None,
+            false,
+            Some(quiet(Sleeping, false, Some(WAKE))),
+        ),
+        t(
+            "H",
+            ThreadStatus::Failed,
+            None,
+            false,
+            Some(quiet(Sleeping, true, Some(WAKE))),
+        ),
+        t(
+            "J",
+            idle,
+            Some("ready"),
+            false,
+            Some(quiet(Sleeping, false, None)),
+        ),
+        ThreadSummary {
+            rolled_up_running: true,
+            ..t("K", idle, None, false, Some(quiet(Sleeping, false, None)))
+        },
+    ];
+    shell.deliver(
+        &mut desktop,
+        &snapshot(1, vec![project("p1", "One")], threads, None),
+    );
+    let view = shell.view();
+    let mark = |id: &str| row(&view, id).indicator;
+    assert_eq!(mark("A"), I::CiWaiting);
+    assert_eq!(mark("B"), I::CiWaitingRolledUp);
+    assert_eq!(mark("C"), I::Waiting);
+    assert_eq!(mark("D"), I::Running);
+    assert_eq!(mark("E"), I::RunningRolledUp);
+    assert_eq!(mark("F"), I::None);
+    assert_eq!(mark("G"), I::Sleeping);
+    assert_eq!(mark("H"), I::SleepingRolledUp);
+    assert_eq!(mark("J"), I::Ready);
+    assert_eq!(mark("K"), I::RunningRolledUp);
+    assert_eq!(row(&view, "G").wakes_at.as_deref(), Some(WAKE));
+    assert_eq!(row(&view, "H").wakes_at.as_deref(), Some(WAKE));
+    assert_eq!(row(&view, "A").wakes_at, None);
+    assert_eq!(
+        row(&view, "A").stage,
+        Some(StageBadgeView {
+            label: "Merge".into(),
+            tone: Neutral,
+        })
+    );
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "one end-to-end scenario, read top to bottom"
@@ -697,7 +795,10 @@ fn unreachable_desktop_keeps_a_stale_read_only_view() {
         shell.send(Event::Send { text: "Hi".into() });
         assert!(shell.view().thread.unwrap().composer.pending);
         let mut before = shell.view();
-        before.projects.iter_mut().for_each(|p| p.menu = None);
+        before.projects.iter_mut().for_each(|p| {
+            p.menu = None;
+            p.threads.iter_mut().for_each(|t| t.can_archive = false);
+        });
         desktop.read(&shell);
 
         if offline {
@@ -857,4 +958,60 @@ fn a_thread_of_5000_entries_loads_older_entries_page_by_page() {
     assert!(!shell.view().thread.unwrap().has_older);
     shell.send(Event::LoadOlder);
     assert!(desktop.read(&shell).is_empty());
+}
+
+fn settled_snapshot(seq: u32) -> Message {
+    snapshot(
+        seq,
+        vec![project("p", "P")],
+        vec![
+            full_thread("w:a", "p", "A", ThreadStatus::Idle, None, None, true),
+            thread("w:b", "p", "B", ThreadStatus::Idle),
+        ],
+        None,
+    )
+}
+
+#[test]
+fn settled_threads_follow_the_mirror_only_while_it_is_current() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    assert_eq!(shell.view().settled_threads, None, "no data yet");
+
+    shell.deliver(&mut desktop, &settled_snapshot(1));
+    assert_eq!(shell.view().settled_threads, Some(ids(&["w:b"])));
+
+    let mut page = change(1, 1);
+    let mut worker = full_thread("w:k", "p", "K", ThreadStatus::Idle, None, None, true);
+    worker.task_lead = Some("w:b".into());
+    page.threads = vec![worker, thread("w:c", "p", "C", ThreadStatus::Idle)];
+    shell.deliver(&mut desktop, &Message::StateChange(page));
+    assert_eq!(shell.view().settled_threads, Some(ids(&["w:b", "w:c"])));
+
+    let mut two = change(2, 1);
+    two.threads = vec![thread("w:a", "p", "A", ThreadStatus::Idle)];
+    shell.deliver(&mut desktop, &Message::StateChange(two));
+    assert_eq!(
+        shell.view().settled_threads,
+        Some(ids(&["w:a", "w:b", "w:c"]))
+    );
+
+    shell.presence(false);
+    assert_eq!(shell.view().settled_threads, None);
+    shell.closed(1006);
+    shell.advance(500);
+    shell.socket(SocketEvent::Opened);
+    shell.presence(true);
+    let mut desktop = desktop.restarted();
+    assert_eq!(shell.handshake(&mut desktop), Ok(false));
+    assert_eq!(shell.view().settled_threads, None, "still stale");
+    desktop.read(&shell);
+    shell.deliver(&mut desktop, &settled_snapshot(1));
+    assert_eq!(shell.view().settled_threads, Some(ids(&["w:b"])));
+
+    let mut fresh = Shell::new();
+    fresh.send(Event::Start);
+    fresh.send(Event::StartDemo);
+    assert_eq!(fresh.view().connection, ConnectionView::Demo);
+    assert_eq!(fresh.view().settled_threads, None);
 }

@@ -156,3 +156,35 @@ A lead thread SHALL notify for its dialogs (including `ask_user`, the stage appr
 - **WHEN** a second `ThreadNotifier` gets `phonePushSink(() => undefined)`, as while phone access is off, and gets a `runFailed` for thread A
 - **THEN** it throws nothing and its desktop sink still gets the notification
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-notifier.spec.ts -g "a pick reaches the running bridge process as a push input"`
+
+### Requirement: The phone push carries the quick answer of a card the sidebar would answer
+
+For a card it notifies, `ThreadNotifier` SHALL add `quick` to the phone push when the `quickAnswers` switch is on and `quickAnswerDialog`, the sidebar's rule, gives that card for the owner thread's pending dialogs. `quick` SHALL hold the owner thread id, the request id and the options in order. Otherwise the push SHALL have no `quick`. The rest of the push and the desktop notification SHALL not change.
+
+#### Scenario: The phone push carries the quick answer exactly when the sidebar rule gives the card
+
+- **WHEN** a `ThreadNotifier` with a recording desktop sink and a recording phone sink gets, in order, these `hostUiRequest` events, each with an app state in which no thread is viewed:
+  1. for thread A (`w1:a`), a select r1 "PR #21 is ready. Merge it?" with options "Merge and archive", "Merge, keep open" and "Not yet", marked `quickAnswer: true`, where A's pending dialogs are exactly that select and `quickAnswers` is true
+  2. the same event and state, but `quickAnswers` is false
+  3. for A, an unmarked select r2 with two options, A's only pending dialog, with `quickAnswers` true
+  4. for A, a marked select r3 with four options, A's only pending dialog, with `quickAnswers` true
+  5. for A, a marked select r5 with two options, where A's pending dialogs are a confirm r4 and r5, with `quickAnswers` true
+  6. for the workflow subtask lead L (`w1:l`), a marked select r6 with options "Merge and archive", "Merge, keep open" and "Not yet", L's only pending dialog, whose notification target is the workflow thread F (`w1:f`), with `quickAnswers` true
+- **THEN** the desktop sink gets six notifications and the phone sink gets six pushes, and each push's title and body equal those of the desktop notification at the same position
+- **AND** push 1 has thread `w1:a` and `quick` equal to `{"thread":"w1:a","card":"r1","options":["Merge and archive","Merge, keep open","Not yet"]}`; push 6 has thread `w1:f` and `quick` equal to `{"thread":"w1:l","card":"r6","options":["Merge and archive","Merge, keep open","Not yet"]}`; pushes 2 to 5 have no `quick` key
+- **WHEN** a `ThreadNotifier` gets `phonePushSink(() => owner)` as its phone sink, where `owner` is a `RemoteBridgeOwner` that runs a fake bridge process, and it gets event 1 with its state
+- **THEN** the fake process gets exactly one message after the start message: `{"type":"input","input":{"type":"push","content":{"thread":"w1:a","title":<title>,"body":"PR #21 is ready. Merge it?","quick":{"thread":"w1:a","card":"r1","options":["Merge and archive","Merge, keep open","Not yet"]}}}}`, where `<title>` is the title of the desktop notification for that event
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-notifier.spec.ts -g "the phone push carries the quick answer exactly when the sidebar rule gives the card"`
+
+### Requirement: The phone badge and dismissals follow the threads the phone marks "Needs you"
+
+`waitingThreadCount(state)` (`apps/desktop/electron/remote/phone-badge.ts`) SHALL count the phone list rows that show "Needs you". `watchPhoneBadge` SHALL pass `{count, done}` at start and after each change where the count changed or a thread stopped waiting; `done` holds the sorted ids of threads, workers included, that left the waiting set. `RemoteBridgeOwner.setBadge` SHALL post the bridge input `badge`, and the latest count after each new bridge's start message.
+
+#### Scenario: The waiting count and the stopped threads reach the bridge on every change and after a bridge restart
+
+- **WHEN** `watchPhoneBadge` starts on a fake host with `phoneBadgeSink(() => owner)` as its sink, where `owner` is a `RemoteBridgeOwner` that runs a fake bridge process and the state has threads A (`ws:a`) and B (`ws:b`) in one project and no open dialog
+- **AND** then, in order: A gets an open `confirm` dialog; B gets an open `select` dialog; B's title changes; A's dialog closes; a task lead L (`ws:l`) gets a worker K (`ws:k`) with an open `confirm` dialog; K's dialog closes; B's dialog closes
+- **THEN** the fake process gets, after its start message, exactly these `badge` inputs in order, written as count and done: 0 `[]`; 1 `[]`; 2 `[]`; 1 `["ws:a"]`; 2 `[]`; 1 `["ws:k","ws:l"]`; 0 `["ws:b"]`, each as `{"type":"input","input":{"type":"badge","content":{"count":N,"done":[...]}}}`, and nothing for the title change
+- **WHEN** phone access is turned off and on again, so the owner starts a new fake bridge process
+- **THEN** the new process gets its start message and then the `badge` input with count 0 and done `[]`
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-badge.spec.ts -g "the waiting count and the stopped threads reach the bridge on every change and after a bridge restart"`

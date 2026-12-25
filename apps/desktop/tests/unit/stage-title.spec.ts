@@ -74,3 +74,19 @@ test("backlog task ids are split out of lead, worker and plain titles", () => {
   });
   expect(splitStageTitle("Implementer: Fix x")).toEqual({ title: "Implementer: Fix x" });
 });
+
+test("ci tag is split off as merge", () => {
+  expect(splitStageTitle("[CI] Ship it")).toEqual({
+    stage: "Merge",
+    ciPending: true,
+    title: "Ship it",
+  });
+  expect(splitStageTitle("[CI] TASK-9: Ship it")).toEqual({
+    stage: "Merge",
+    ciPending: true,
+    backlogTask: "TASK-9",
+    title: "Ship it",
+  });
+  expect(splitStageTitle("[Merge] Ship it")).toEqual({ stage: "Merge", title: "Ship it" });
+  expect(splitStageTitle("[CIX] Ship it")).toEqual({ title: "[CIX] Ship it" });
+});

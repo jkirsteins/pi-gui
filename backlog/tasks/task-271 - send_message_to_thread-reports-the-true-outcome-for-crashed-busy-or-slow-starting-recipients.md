@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-09T12:21:49Z'
-updated_date: '2026-12-13T17:45:07Z'
+updated_date: '2026-12-24T22:37:35Z'
 labels:
   - desktop
   - runtime
@@ -73,4 +73,6 @@ Why it was left out: agent and schedule sends to an idle thread go through `laun
 Acceptance criteria of TASK-263:
 - [ ] #1 send_message_to_thread to a thread that pi is running, while the app shows it idle, queues the message and reports it as queued
 - [ ] #2 A scheduled run's message to such a thread is queued, not refused
+
+The slow-start part (merged TASK-131: a start timeout reports failure while the delivery still goes through) is fixed by PR #240, OpenSpec change keep-worker-notice-on-slow-start: a slow start now returns status `starting`, is delivered once, and keeps the parent's notice. The crash, busy and cross-project items here are still open.
 <!-- SECTION:NOTES:END -->

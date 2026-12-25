@@ -5,6 +5,7 @@ import type {
   RelayStatus,
 } from "../../../../crates/pi-remote-node/generated/pi-remote-node";
 import type { PhonePush } from "../platform/thread-notifier";
+import type { PhoneBadgeUpdate } from "./phone-badge";
 import type { BridgeToMain } from "./bridge-messages";
 import type { BridgeProcess } from "./bridge-process";
 import type { RemoteIdentity } from "./remote-identity";
@@ -73,6 +74,7 @@ export class RemoteBridgeOwner {
   private stopped = false;
   private disposed = false;
   private phoneConnected = false;
+  private badgeCount: number | undefined;
   private runningRelayUrl: string | undefined;
   private records: { phone?: PhoneRecord; awaiting?: PhoneRecord } | undefined;
   private saveQueue: Promise<void> = Promise.resolve();
@@ -130,10 +132,27 @@ export class RemoteBridgeOwner {
   }
 
   /** Asks the bridge to push a notification for the thread to the confirmed phone. */
-  pushToPhone({ thread, title, body }: PhonePush): void {
+  pushToPhone({ thread, title, body, quick }: PhonePush): void {
     this.child?.postMessage({
       type: "input",
-      input: { type: "push", content: { thread, title, body } },
+      input: {
+        type: "push",
+        content: {
+          thread,
+          title,
+          body,
+          ...(quick ? { quick: { ...quick, options: [...quick.options] } } : {}),
+        },
+      },
+    });
+  }
+
+  /** Tells the bridge the waiting count and the threads that stopped waiting. */
+  setBadge({ count, done }: PhoneBadgeUpdate): void {
+    this.badgeCount = count;
+    this.child?.postMessage({
+      type: "input",
+      input: { type: "badge", content: { count, done: [...done] } },
     });
   }
 
@@ -191,6 +210,12 @@ export class RemoteBridgeOwner {
             : { pairing_ttl_ms: this.options.pairingTtlMs }),
         },
       });
+      if (this.badgeCount !== undefined) {
+        child.postMessage({
+          type: "input",
+          input: { type: "badge", content: { count: this.badgeCount, done: [] } },
+        });
+      }
       this.publishPhones();
       this.options.setStatus("connecting");
     } catch (error) {

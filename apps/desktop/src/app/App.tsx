@@ -56,6 +56,7 @@ import { CommandPaletteSurface } from "../features/command-palette/command-palet
 import { deriveModelOnboardingState } from "../features/settings/model-onboarding";
 import type { SettingsSection } from "../features/settings/settings-view";
 import { SecondarySurfaces } from "./secondary-surfaces";
+import { NewProjectView } from "../features/projects/new-project-view";
 import { NewThreadNoProjects, NewThreadView } from "../features/threads/new-thread-view";
 import {
   buildThreadSidebarModel,
@@ -79,8 +80,11 @@ import { useOpenInEditor } from "../features/threads/hooks/use-open-in-editor";
 import { Topbar } from "./topbar";
 import { TurnWaitChip } from "../features/threads/turn-wait-chip";
 import { ThreadPauseChip } from "../features/threads/thread-pause-chip";
+import { DiskSpaceBanner } from "../features/threads/disk-space-banner";
 import { QuitWaitNotice } from "../features/threads/quit-wait-notice";
 import { TerminalPanel } from "../features/workbench/terminal-panel";
+import { IntentPanel } from "../features/workbench/intent-panel";
+import { useThreadIntent } from "../features/workbench/use-thread-intent";
 import { WorkflowPane } from "../features/workflows/workflow-board";
 import { ConversationTimeline } from "../features/conversation/conversation-timeline";
 import { EmptyCanvas } from "./empty-canvas";
@@ -97,6 +101,7 @@ import { useThreadSearch } from "../features/conversation/hooks/use-thread-searc
 import { useWorkspaceMenu } from "../features/threads/hooks/use-workspace-menu";
 import { useThreadActions } from "../features/threads/hooks/use-thread-actions";
 import { useThreadSidebarModel } from "../features/threads/use-thread-sidebar-model";
+import { taskLeadOf } from "../../contracts/task-threads";
 import { useTaskThreads } from "./use-task-threads";
 import { ChatHeaderActionError, ChatHeaderActions } from "../features/threads/chat-header-actions";
 import { useNewThreadController } from "../features/threads/hooks/use-new-thread-controller";
@@ -265,6 +270,21 @@ export default function App() {
     [snapshot?.workflows],
   );
   const workbench = useWorkbench({ api, target: workbenchTarget, workflowKeys });
+  const intentShown =
+    workbench.view.visibility === "visible" && workbench.activeTool?.kind === "intent";
+  const intentRefreshKey = useMemo(() => {
+    if (!snapshot || !workbenchTarget) return "";
+    const source = taskLeadOf(snapshot, workbenchTarget) ?? workbenchTarget;
+    const record = snapshot.workspaces
+      .find((workspace) => workspace.id === source.workspaceId)
+      ?.sessions.find((session) => session.id === source.sessionId);
+    // Looking at the tab reads again; a state file write bumps the workspace revision.
+    const revision = snapshot.workspaces.find(
+      (workspace) => workspace.id === source.workspaceId,
+    )?.taskStateRevision;
+    return JSON.stringify([record?.title, record?.updatedAt, revision, intentShown]);
+  }, [snapshot, workbenchTarget, intentShown]);
+  const threadIntent = useThreadIntent(api, workbenchTarget, intentRefreshKey);
   // Tracked while the panel is closed too, so a chord that opens it shows the hints.
   const sidePanelTabHintsVisible = useSidePanelTabHintsVisible(api?.platform ?? "linux");
   const workbenchTargetRef = useRef(workbenchTarget);
@@ -580,6 +600,7 @@ export default function App() {
   const threadMenu = useThreadActions({
     api,
     runStateAction,
+    snapshot,
     scheduledTasks: snapshot?.scheduledTasks ?? [],
     sidebarCollapsed: snapshot?.sidebarCollapsed ?? false,
     openScheduledEditor: appActions.openScheduledEditor,
@@ -599,15 +620,12 @@ export default function App() {
   });
 
   const shownWorkspaceId =
-    (snapshot?.activeView === "new-thread"
-      ? newThread.workspace?.id
-      : snapshot?.activeView === "settings"
-        ? settingsWorkspaceId
-        : snapshot?.activeView === "skills"
-          ? skillsWorkspaceId
-          : snapshot?.activeView === "extensions"
-            ? extensionsWorkspaceId
-            : undefined) || undefined;
+    {
+      "new-thread": newThread.workspace?.id,
+      settings: settingsWorkspaceId,
+      skills: skillsWorkspaceId,
+      extensions: extensionsWorkspaceId,
+    }[snapshot?.activeView as string] || undefined;
   const shownRuntimeLoaded = Boolean(
     shownWorkspaceId && snapshot?.runtimeByWorkspace[shownWorkspaceId],
   );
@@ -841,8 +859,7 @@ export default function App() {
   };
 
   const handleSelectSession = (target: { workspaceId: string; sessionId: string }) => {
-    // Flush any debounced draft write before the active session changes, otherwise the pending
-    // write for the current session is lost (and would land on the wrong session if deferred).
+    // Flush a debounced draft write before the active session changes, or it is lost or lands on the wrong one.
     flushComposerDraft();
     viewport.savePosition();
     if (target.workspaceId === selectedWorkspace?.id && target.sessionId === selectedSession?.id)
@@ -924,6 +941,7 @@ export default function App() {
   if (secondarySurfaceView) {
     return (
       <>
+        <DiskSpaceBanner space={snapshot.diskSpace} />
         <SecondarySurfaces
           api={api}
           snapshot={snapshot}
@@ -975,6 +993,7 @@ export default function App() {
           threadShortcutOrderRef={threadShortcutOrderRef}
           expandedThreads={expandedThreads}
           threadGrouping={snapshot.threadGrouping}
+          quickAnswers={snapshot.quickAnswers}
           pausedThreadCount={snapshot.pausedThreadCount}
           providerLimits={snapshot.providerLimits}
           pauseAllAvailable={snapshot.pauseAllAvailable}
@@ -999,11 +1018,9 @@ export default function App() {
           onUnarchiveSession={threadMenu.restore}
         />
       ) : null}
-
       <main className={mainClassName} style={workbenchWidth.style}>
-        {snapshot.quitWait ? (
-          <QuitWaitNotice threads={snapshot.quitWait.threads} api={api} />
-        ) : null}
+        <DiskSpaceBanner space={snapshot.diskSpace} />
+        {snapshot.quitWait && <QuitWaitNotice threads={snapshot.quitWait.threads} api={api} />}
         <Topbar
           activeView={snapshot.activeView}
           rootWorkspace={
@@ -1078,6 +1095,8 @@ export default function App() {
               onCreateWithPi={appActions.createScheduledTaskWithPi}
               onOpenEditor={appActions.openScheduledEditor}
             />
+          ) : snapshot.activeView === "new-project" ? (
+            <NewProjectView snapshot={snapshot} api={api} runStateAction={runStateAction} />
           ) : snapshot.activeView === "new-thread" ? (
             rootWorkspaceOptions.length > 0 ? (
               <NewThreadView
@@ -1115,6 +1134,7 @@ export default function App() {
                 onSelectEnvironment={newThread.setEnvironment}
                 onSelectWorkspace={newThread.selectWorkspace}
                 onAddFolder={commands.addFolder}
+                onNewProject={commands.newProject}
                 onSetModel={(provider, modelId) => {
                   newThread.setProvider(provider);
                   newThread.setModelId(modelId);
@@ -1334,6 +1354,8 @@ export default function App() {
                   extensionHostActions.handlePrepareTaskDraftPendingChange
                 }
               />
+            ) : activeTool?.kind === "intent" ? (
+              <IntentPanel result={threadIntent} />
             ) : activeTool?.kind === "workflow" ? (
               <WorkflowPane
                 snapshot={snapshot}

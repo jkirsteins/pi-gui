@@ -10,24 +10,29 @@ mod rng;
 mod session;
 
 pub use envelope::{
-    Card, CardClose, EntryKind, Hello, HelloReply, ImagePage, ImageSource, LimitLine, LimitTone,
-    Message, ModelChoice, ModelRef, Project, ProjectAction, QuestionEntry, RunOutput, RunState,
-    Script, ScriptGroup, ScriptList, SectionPage, StartEnvironment, StartKind, StateChange,
-    StateSnapshot, TaskThread, ThreadAction, ThreadStatus, ThreadSummary, ToolCall,
-    TranscriptEntry, TranscriptPage, UploadKind, VersionRange,
+    BacklogComment, BacklogCriterion, BacklogList, BacklogProblem, BacklogProblemKind,
+    BacklogProject, BacklogTask, BacklogTaskDetail, BaseFolder, Card, CardClose, EntryKind, Hello,
+    HelloReply, ImagePage, ImageSource, IntentKind, LimitLine, LimitTone, Message, ModelChoice,
+    ModelRef, Project, ProjectAction, QuestionEntry, QueuedMessage, QuietKind, QuietMark,
+    RunOutput, RunState, Script, ScriptGroup, ScriptList, SectionPage, StartEnvironment, StartKind,
+    StateChange, StateSnapshot, TaskThread, ThreadAction, ThreadIntent, ThreadStatus,
+    ThreadSummary, ToolCall, TranscriptEntry, TranscriptPage, UploadKind, VersionRange,
 };
 pub use handshake::{
     Accepted, Incompatible, Initiator, InitiatorError, Refusal, Response, initiate,
     initiate_with_name, respond,
 };
 pub use keys::{PairingSecret, PublicKey, StaticKeypair};
-pub use notice::{NOTICE_BODY_CHARS, NOTICE_TITLE_CHARS, Notice, open_notice, seal_notice};
+pub use notice::{
+    NOTICE_BODY_CHARS, NOTICE_TITLE_CHARS, Notice, NoticeQuickAnswer, SEALED_NOTICE_MAX_CHARS,
+    open_notice, seal_notice,
+};
 pub use payload::{PairingPayload, PayloadError};
 pub use registry::DeviceRegistry;
 pub use session::{FrameError, Session};
 
 /// The protocol versions this build supports.
-pub const SUPPORTED_VERSIONS: VersionRange = VersionRange { min: 1, max: 6 };
+pub const SUPPORTED_VERSIONS: VersionRange = VersionRange { min: 1, max: 12 };
 
 /// The first protocol version that has image messages.
 pub const IMAGES_SINCE_VERSION: u16 = 2;
@@ -46,6 +51,24 @@ pub const PROJECT_ACTIONS_SINCE_VERSION: u16 = 5;
 
 /// The first protocol version that has New thread options, start picks and start uploads.
 pub const NEW_THREAD_OPTIONS_SINCE_VERSION: u16 = 6;
+
+/// The first protocol version that has thread model options and the set model and set thinking level actions.
+pub const THREAD_MODEL_SINCE_VERSION: u16 = 7;
+
+/// The first protocol version whose desktop answers a repeated `start_thread` id with the first answer.
+pub const START_RETRY_SINCE_VERSION: u16 = 8;
+
+/// The first protocol version that has the `archive` thread action.
+pub const ARCHIVE_SINCE_VERSION: u16 = 9;
+
+/// The first protocol version that has the backlog messages.
+pub const BACKLOG_SINCE_VERSION: u16 = 10;
+
+/// The first protocol version that has the New project messages.
+pub const NEW_PROJECT_SINCE_VERSION: u16 = 11;
+
+/// The first protocol version that has the queue actions.
+pub const QUEUE_SINCE_VERSION: u16 = 12;
 
 /// The most bytes of one uploaded attachment.
 pub const MAX_UPLOAD_BYTES: u32 = 26_214_400;

@@ -26,6 +26,10 @@
 	<string>Scan the pairing code that pi-gui shows on your Mac, and take photos to send to a thread.</string>
 	<key>PiKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)me.kirsteins.pi.shared</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

@@ -1,9 +1,9 @@
 import {
   BACKLOG_SCHEMA_VERSION,
-  type BacklogCriterion,
-  type BacklogComment,
+  type BacklogTaskCriterion,
+  type BacklogTaskComment,
   type BacklogErrorKind,
-  type BacklogTaskDetail,
+  type BacklogTaskFull,
   type BacklogTaskSummary,
 } from "../../../contracts/backlog";
 
@@ -99,19 +99,19 @@ export function parseTaskList(output: string): BacklogTaskSummary[] {
   return envelope.tasks.map(toSummary);
 }
 
-export function parseTaskView(output: string): BacklogTaskDetail {
+export function parseTaskView(output: string): BacklogTaskFull {
   const envelope = parseEnvelope(output, "task-view");
   const raw = envelope.task;
   const summary = toSummary(raw);
   const task = raw as Json;
-  const criteria: BacklogCriterion[] = Array.isArray(task.acceptanceCriteria)
+  const criteria: BacklogTaskCriterion[] = Array.isArray(task.acceptanceCriteria)
     ? task.acceptanceCriteria.flatMap((item) =>
         isRecord(item) && typeof item.text === "string"
           ? [{ text: item.text, checked: item.checked === true }]
           : [],
       )
     : [];
-  const comments: BacklogComment[] = Array.isArray(task.comments)
+  const comments: BacklogTaskComment[] = Array.isArray(task.comments)
     ? task.comments.flatMap((item) => {
         if (!isRecord(item) || typeof item.body !== "string") return [];
         const createdAt = text(item.createdAt);

@@ -17,6 +17,7 @@ import {
   type ThreadListEntry,
 } from "../../contracts/thread-groups";
 import type { WorkflowView } from "../../contracts/workflows";
+import type { ScheduledTaskRecord } from "../../contracts/scheduled-tasks";
 import { PhoneView } from "../../electron/remote/phone-view";
 import type {
   Message,
@@ -264,7 +265,7 @@ test("the projection lists projects and threads with the mvp fields", () => {
       .map((folder) => folder.id),
   );
   expect(crowded.threads).toHaveLength(400);
-  for (const message of snapshotMessages(1, { ...crowded, cards: [], limits: [] })) {
+  for (const message of snapshotMessages(1, { ...crowded, cards: [], queue: [], limits: [] })) {
     expect(messageBytes(message)).toBeLessThanOrEqual(MAX_PLAINTEXT_BYTES);
   }
 
@@ -894,6 +895,59 @@ test("task members name their lead and the lead lists its pills", () => {
   }
 });
 
+test("task pills carry their thread's provider", () => {
+  const link = (id: string, child: string, role?: ChildThreadLink["role"]): ChildThreadLink => ({
+    id,
+    parentWorkspaceId: "task",
+    parentSessionId: "L",
+    childWorkspaceId: "task",
+    childSessionId: child,
+    title: child,
+    status: "complete",
+    ...(role ? { role } : {}),
+  });
+  const task = workspace(
+    "task",
+    "task-wt",
+    [
+      session("L", "Lead task", 1, { config: { provider: "claude-bridge" } }),
+      session("D", "Designer thread", 2, {
+        config: { provider: "openai" },
+        modelProvider: "anthropic",
+      }),
+      session("I", "Implementer thread", 3, { modelProvider: "anthropic" }),
+      session("H", "Check docs", 4),
+    ],
+    { kind: "worktree", rootWorkspaceId: "root", usesOpenSpec: true, branchName: "task" },
+  );
+  const root = workspace("root", "Root", []);
+  const worktree: WorktreeRecord = {
+    id: "task-record",
+    rootWorkspaceId: "root",
+    linkedWorkspaceId: "task",
+    name: "task",
+    path: "/tmp/task-wt",
+    status: "ready",
+    branchName: "task",
+    updatedAt: iso(0),
+  };
+  const state = {
+    ...createEmptyDesktopAppState(),
+    workspaces: [root, task],
+    workspaceOrder: ["root"],
+    worktreesByWorkspace: { root: [worktree] },
+    childThreadLinks: [link("d", "D", "designer"), link("i", "I", "implementer"), link("h", "H")],
+  } as DesktopAppState;
+
+  const lead = projectThreads(state).threads.find((thread) => thread.id === "task:L")!;
+  const pill = (id: string) => lead.task_threads?.find((entry) => entry.id === id);
+  expect(lead.task_threads).toHaveLength(4);
+  expect(pill("task:L")?.provider).toBe("claude-bridge");
+  expect(pill("task:D")?.provider).toBe("openai");
+  expect(pill("task:I")?.provider).toBe("anthropic");
+  expect(pill("task:H")).not.toHaveProperty("provider");
+});
+
 test("a workflow lists its subtask leads as pills and rows flag rolled-up running", () => {
   const link = (
     id: string,
@@ -1183,7 +1237,7 @@ test("a live lead of an archived workflow is a plain row marked workflow_archive
   expect(l2.workflow_thread).toBe("main:G");
   expect(l2).not.toHaveProperty("workflow_archived");
 
-  const [snapshot] = snapshotMessages(1, { ...projection, cards: [], limits: [] });
+  const [snapshot] = snapshotMessages(1, { ...projection, cards: [], queue: [], limits: [] });
   const sent = (snapshot as { content: { threads: ThreadSummary[] } }).content.threads.map(
     (thread) => thread.id,
   );
@@ -1485,7 +1539,7 @@ test("a large row and the project list never share a message past the limit", ()
   expect(
     messageBytes({ type: "state_change", content: { seq: 1, base: 1, threads: [lead] } }),
   ).toBeLessThan(MAX_PLAINTEXT_BYTES);
-  const messages = snapshotMessages(1, { ...list, cards: [], limits: [] });
+  const messages = snapshotMessages(1, { ...list, cards: [], queue: [], limits: [] });
   for (const message of messages)
     expect(messageBytes(message)).toBeLessThanOrEqual(MAX_PLAINTEXT_BYTES);
   const phone = phoneAfter(messages.map((message) => ({ message })));
@@ -1525,4 +1579,170 @@ test("projects say which header actions the sidebar offers", () => {
   expect(first?.offers_remove_worktree).toBeUndefined();
   expect(second?.offers_remove_worktree).toBe(true);
   expect(second?.offers_run).toBeUndefined();
+});
+
+const WAKE = "2026-12-24T14:30:00.000Z";
+
+function scheduledTask(
+  id: string,
+  workspaceId: string,
+  sessionId: string,
+  status: "active" | "paused" = "active",
+): ScheduledTaskRecord {
+  return {
+    id,
+    title: id,
+    instruction: "check",
+    status,
+    schedule: { kind: "interval", everyMs: 600_000 },
+    target: { kind: "existing-thread", workspaceId, sessionId },
+    createdAt: "2026-12-24T09:00:00.000Z",
+    updatedAt: "2026-12-24T09:00:00.000Z",
+    nextRunAt: WAKE,
+    runs: [],
+  };
+}
+
+test("only rows that show a quiet mark carry quiet_mark", () => {
+  const base = flowFixture([flowNode("TASK-9.1", 1, ["wt1", "S1"])], { wt1: ["S1"] });
+  const [main, wt1] = base.workspaces;
+  const state = {
+    ...base,
+    workspaces: [
+      {
+        ...main!,
+        sessions: [
+          ...main!.sessions,
+          session("L", "[CI] Add search", 2),
+          session("M", "[Merge] Add tags", 3),
+          session("R", "[CI] Add maps", 4, { status: "running" }),
+          session("Q", "[CI] Add charts", 5),
+          session("P", "Sleeper", 6),
+          session("P2", "Paused sleeper", 7),
+          session("P3", "Pausing sleeper", 8, {
+            pause: { state: "paused" },
+          } as Partial<SessionRecord>),
+          session("P4", "Waiting sleeper", 9, { turnWait: "slot" }),
+          session("P5", "[Ready] Ship it", 10),
+        ],
+      },
+      { ...wt1!, sessions: [session("S1", "[CI] Subtask one", 2)] },
+    ],
+    sessionExtensionUiBySession: { "main:Q": dialogs(select("q")) },
+    scheduledTasks: [
+      scheduledTask("t1", "main", "P"),
+      scheduledTask("t2", "main", "P2", "paused"),
+      scheduledTask("t3", "main", "P3"),
+      scheduledTask("t4", "main", "P4"),
+      scheduledTask("t5", "main", "P5"),
+    ],
+  } as DesktopAppState;
+  const byId = new Map(projectThreads(state).threads.map((thread) => [thread.id, thread]));
+  const get = (id: string) => byId.get(id)!;
+  expect(get("main:L").quiet_mark).toEqual({ kind: "ci" });
+  expect(get("wt1:S1").quiet_mark).toEqual({ kind: "ci" });
+  expect(get("main:F").quiet_mark).toEqual({ kind: "ci", rolled_up: true });
+  expect(get("main:P").quiet_mark).toEqual({ kind: "sleeping", wakes_at: WAKE });
+  for (const id of ["main:M", "main:R", "main:Q", "main:P2", "main:P3", "main:P4", "main:P5"]) {
+    expect(get(id), id).not.toHaveProperty("quiet_mark");
+  }
+  const flowPill = (id: string) => get("main:F").workflow_threads!.find((pill) => pill.id === id)!;
+  expect(flowPill("wt1:S1").quiet_mark).toEqual({ kind: "ci" });
+  expect(flowPill("main:F")).not.toHaveProperty("quiet_mark");
+});
+
+test("a lead row and its pills carry the babysitter's marks", () => {
+  const taskOpts = { kind: "worktree", rootWorkspaceId: "main", usesOpenSpec: true } as const;
+  const main = workspace("main", "Main", []);
+  const wtT = workspace(
+    "wtT",
+    "wtT",
+    [session("T", "[Merge] Tidy it", 1), session("BT", "Babysitter T", 2)],
+    taskOpts,
+  );
+  const wtC = workspace(
+    "wtC",
+    "wtC",
+    [session("C", "[CI] Ship it", 1), session("BC", "Babysitter C", 2)],
+    taskOpts,
+  );
+  const link = (id: string, ws: string, parent: string, child: string): ChildThreadLink => ({
+    id,
+    parentWorkspaceId: ws,
+    parentSessionId: parent,
+    childWorkspaceId: ws,
+    childSessionId: child,
+    title: child,
+    status: "complete",
+    role: "babysitter",
+  });
+  const state = {
+    ...createEmptyDesktopAppState(),
+    workspaces: [main, wtT, wtC],
+    workspaceOrder: ["main"],
+    worktreesByWorkspace: {
+      main: ["wtT", "wtC"].map((id): WorktreeRecord => ({
+        id: `${id}-record`,
+        rootWorkspaceId: "main",
+        linkedWorkspaceId: id,
+        name: id,
+        path: `/tmp/${id}`,
+        status: "ready",
+        branchName: id,
+        updatedAt: iso(0),
+      })),
+    },
+    childThreadLinks: [link("a", "wtT", "T", "BT"), link("b", "wtC", "C", "BC")],
+    scheduledTasks: [scheduledTask("tt", "wtT", "BT"), scheduledTask("tc", "wtC", "BC")],
+  } as DesktopAppState;
+  const byId = new Map(projectThreads(state).threads.map((thread) => [thread.id, thread]));
+  const pill = (lead: string, id: string) =>
+    byId.get(lead)!.task_threads!.find((entry) => entry.id === id)!;
+  expect(byId.get("wtT:T")!.quiet_mark).toEqual({
+    kind: "sleeping",
+    rolled_up: true,
+    wakes_at: WAKE,
+  });
+  expect(pill("wtT:T", "wtT:BT").quiet_mark).toEqual({ kind: "sleeping", wakes_at: WAKE });
+  expect(pill("wtT:T", "wtT:T")).not.toHaveProperty("quiet_mark");
+  expect(byId.get("wtC:C")!.quiet_mark).toEqual({ kind: "ci" });
+  expect(pill("wtC:C", "wtC:C").quiet_mark).toEqual({ kind: "ci" });
+  expect(pill("wtC:C", "wtC:BC").quiet_mark).toEqual({ kind: "ci", wakes_at: WAKE });
+});
+
+test("a workflow thread carries the sidebar's progress text", () => {
+  const nodes = (third: "running" | "merged"): WorkflowView["nodes"] => [
+    { ...flowNode("TASK-9.1", 1), status: "merged" },
+    { ...flowNode("TASK-9.2", 2), status: "failed" },
+    { ...flowNode("TASK-9.3", 3, ["wt1", "S"]), status: third },
+    flowNode("TASK-9.4", 4),
+  ];
+  const stateOf = (third: "running" | "merged") => {
+    const base = flowFixture(nodes(third), { wt1: ["S"] });
+    return {
+      ...base,
+      workspaces: base.workspaces.map((entry) =>
+        entry.id === "main"
+          ? { ...entry, sessions: [...entry.sessions, session("P", "Plain", 9)] }
+          : entry,
+      ),
+    } as DesktopAppState;
+  };
+  const textOf = (state: DesktopAppState) =>
+    buildThreadSidebarModel(state).recencyOrder.find((entry) => entry.session.id === "F")!
+      .workflowProgress;
+  const summaries = (state: DesktopAppState) =>
+    new Map(projectThreads(state).threads.map((thread) => [thread.id, thread]));
+
+  const running = stateOf("running");
+  const before = summaries(running);
+  expect(before.get("main:F")?.workflow_progress).toBe("1 of 4 merged - 1 failed - 1 running");
+  expect(before.get("main:F")?.workflow_progress).toBe(textOf(running));
+  expect(before.get("main:P")).not.toHaveProperty("workflow_progress");
+  expect(before.get("wt1:S")).not.toHaveProperty("workflow_progress");
+
+  const merged = stateOf("merged");
+  const after = summaries(merged).get("main:F");
+  expect(after?.workflow_progress).toBe("2 of 4 merged - 1 failed");
+  expect(after?.workflow_progress).toBe(textOf(merged));
 });

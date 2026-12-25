@@ -117,6 +117,31 @@ pub enum StartKind {
     Plan,
 }
 
+/// What a quiet mark says about a thread.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum QuietKind {
+    /// The task waits on CI checks.
+    Ci,
+    /// The thread sleeps until a scheduled wake-up.
+    Sleeping,
+}
+
+/// The mark of a thread that waits quietly: on CI checks or asleep until a scheduled run.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct QuietMark {
+    /// Whether the thread waits on CI or sleeps.
+    pub kind: QuietKind,
+    /// Whether the mark comes from threads under this one, not from the thread itself.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub rolled_up: bool,
+    /// When the thread wakes, as an ISO 8601 time. Left out when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wakes_at: Option<String>,
+}
+
 /// The run state of a thread.
 #[typeshare]
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,6 +184,9 @@ pub struct ThreadSummary {
     /// Whether the row shows the grey running mark: threads under it run, the thread itself does not.
     #[serde(default, skip_serializing_if = "is_false")]
     pub rolled_up_running: bool,
+    /// The CI or sleep mark of the row. Left out when the row shows none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quiet_mark: Option<QuietMark>,
     /// The id of the task's lead, when this thread is a worker or helper of a task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_lead: Option<String>,
@@ -175,6 +203,9 @@ pub struct ThreadSummary {
     /// The pills of a workflow thread: its own pill first, then its subtask leads.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub workflow_threads: Vec<TaskThread>,
+    /// The progress text of an epic workflow thread, as the desktop sidebar shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow_progress: Option<String>,
 }
 
 #[allow(
@@ -183,6 +214,47 @@ pub struct ThreadSummary {
 )]
 fn is_false(value: &bool) -> bool {
     !*value
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes a reference"
+)]
+fn is_zero(value: &u32) -> bool {
+    *value == 0
+}
+
+/// One message in the open thread's queue. Needs protocol version 12 to act on it.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct QueuedMessage {
+    /// The desktop's id of the queued message.
+    pub id: String,
+    /// The text the queue shows.
+    pub text: String,
+    /// How many attachments the message has.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub attachments: u32,
+    /// Whether the message can steer the running turn now.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub can_steer: bool,
+    /// Whether the phone can edit the message's text.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub can_edit: bool,
+}
+
+/// A base folder the New project form suggests. Needs protocol version 11.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct BaseFolder {
+    /// The absolute path of the folder.
+    pub path: String,
+    /// The names of up to three projects in the folder, in project list order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub projects: Vec<String>,
+    /// How many projects the folder holds.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub project_count: u32,
 }
 
 /// One thread of a task, as the desktop's pill row shows it.
@@ -200,6 +272,12 @@ pub struct TaskThread {
     /// Whether the pill shows the grey running mark: threads under it run, the thread itself does not.
     #[serde(default, skip_serializing_if = "is_false")]
     pub rolled_up_running: bool,
+    /// The CI or sleep mark of the pill. Left out when the pill shows none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quiet_mark: Option<QuietMark>,
+    /// The provider id of the thread, for example "claude-bridge". Left out when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
 }
 
 /// Who wrote a transcript entry.
@@ -316,6 +394,9 @@ pub struct ToolCall {
     pub name: String,
     /// Whether the call failed.
     pub failed: bool,
+    /// The raw error of a failed setup step, when the desktop has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 /// Where an image of a thread comes from.
@@ -385,7 +466,7 @@ pub enum LimitTone {
     Warning,
 }
 
-/// One provider limit status, as the desktop words it.
+/// One limit status, as the desktop words it.
 #[typeshare]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct LimitLine {
@@ -395,6 +476,32 @@ pub struct LimitLine {
     pub title: String,
     /// The detail text.
     pub detail: String,
+}
+
+/// How a thread's intent was found.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum IntentKind {
+    /// The understanding the user confirmed.
+    Understanding,
+    /// The first message of a task whose understanding is not confirmed yet.
+    Unconfirmed,
+    /// The first message of a thread outside a task.
+    Message,
+    /// There is no message yet.
+    Empty,
+}
+
+/// What a thread is trying to achieve.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ThreadIntent {
+    /// How the intent was found.
+    pub kind: IntentKind,
+    /// The markdown text; empty for `empty`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
 }
 
 /// The full projection, sent for every `subscribe`.
@@ -413,9 +520,15 @@ pub struct StateSnapshot {
     /// The open card of the subscribed thread, if any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cards: Vec<Card>,
+    /// The queued messages of the subscribed thread, in queue order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub queue: Vec<QueuedMessage>,
     /// The provider limit lines to show, if any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub limits: Vec<LimitLine>,
+    /// The intent of the subscribed thread, when there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent: Option<ThreadIntent>,
 }
 
 /// A numbered change that applies to the push numbered `base`.
@@ -444,9 +557,15 @@ pub struct StateChange {
     /// The new card list of the subscribed thread, when it changed; empty once the card closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cards: Option<Vec<Card>>,
+    /// The new queue of the subscribed thread, when it changed; empty once it is empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queue: Option<Vec<QueuedMessage>>,
     /// The new limit lines, when they changed; empty once none shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits: Option<Vec<LimitLine>>,
+    /// The new intent of the subscribed thread, when it changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intent: Option<ThreadIntent>,
 }
 
 /// The kind of an uploaded attachment.
@@ -507,6 +626,37 @@ pub enum ThreadAction {
         /// The request id of the card.
         card: String,
     },
+    /// Archive the thread and the threads it started, like the sidebar's Archive. Needs protocol version 9.
+    Archive,
+    /// Change the thread's model. Needs protocol version 7.
+    SetModel {
+        /// The provider id.
+        provider: String,
+        /// The model id.
+        model: String,
+    },
+    /// Change the thread's thinking level. Needs protocol version 7.
+    SetThinkingLevel {
+        /// The thinking level.
+        level: String,
+    },
+    /// Steer the running turn with a queued message now. Needs protocol version 12.
+    SteerQueued {
+        /// The queued message id.
+        message: String,
+    },
+    /// Replace the text of a queued message. Needs protocol version 12.
+    EditQueued {
+        /// The queued message id.
+        message: String,
+        /// The new text.
+        text: String,
+    },
+    /// Delete a queued message. Needs protocol version 12.
+    RemoveQueued {
+        /// The queued message id.
+        message: String,
+    },
 }
 
 /// What the phone asks a project header to do. Needs protocol version 5.
@@ -562,6 +712,170 @@ pub struct ScriptGroup {
     pub label: String,
     /// The scripts of the source.
     pub scripts: Vec<Script>,
+}
+
+/// A project that has a Backlog.md backlog. Needs protocol version 10.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct BacklogProject {
+    /// The project id: the backlog repository id.
+    pub id: String,
+    /// The project's name.
+    pub name: String,
+}
+
+/// Why the desktop cannot read a backlog or a task. Needs protocol version 10.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum BacklogProblemKind {
+    /// The Backlog.md command is not installed.
+    CliMissing,
+    /// The command failed.
+    CliError,
+    /// The command's output has an unknown shape.
+    Schema,
+    /// The project has no backlog, or the task does not exist.
+    NotFound,
+}
+
+/// A backlog problem. Needs protocol version 10.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct BacklogProblem {
+    /// What went wrong.
+    pub kind: BacklogProblemKind,
+    /// A message for the user.
+    pub message: String,
+}
+
+/// One task of a backlog list. Needs protocol version 10.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct BacklogTask {
+    /// The task id, for example TASK-12.
+    pub id: String,
+    /// The title.
+    pub title: String,
+    /// The status.
+    pub status: String,
+    /// The priority in lower case.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<String>,
+    /// The task type.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_type: Option<String>,
+    /// The labels.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
+    /// The milestone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub milestone: Option<String>,
+    /// The ids of the tasks this one depends on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dependencies: Vec<String>,
+    /// The parent task id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    /// Whether Backlog.md says the task is ready.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ready: bool,
+    /// The index of the task in the desktop's manual order.
+    pub rank: u32,
+    /// The creation time in Unix seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<u32>,
+    /// The update time in Unix seconds, else the creation time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated: Option<u32>,
+}
+
+/// One page of a project's task list. Needs protocol version 10.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct BacklogList {
+    /// The project id.
+    pub project: String,
+    /// Counts up per read of the list for this phone.
+    pub revision: u32,
+    /// The index of the page's first task.
+    pub start: u32,
+    /// The number of tasks in the list.
+    pub total: u32,
+    /// The statuses of the backlog, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub statuses: Vec<String>,
+    /// The tasks of this page.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tasks: Vec<BacklogTask>,
+    /// Why the list cannot be read; then there are no tasks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<BacklogProblem>,
+}
+
+/// An acceptance criterion. Needs protocol version 10.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct BacklogCriterion {
+    /// The criterion's text.
+    pub text: String,
+    /// Whether it is checked.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub checked: bool,
+}
+
+/// A comment on a task. Needs protocol version 10.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct BacklogComment {
+    /// The comment's markdown.
+    pub body: String,
+    /// The author.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    /// The date as the CLI prints it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<String>,
+}
+
+/// The text of one task. Needs protocol version 10.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct BacklogTaskDetail {
+    /// The project id.
+    pub project: String,
+    /// The task id.
+    pub task: String,
+    /// The creation date as the CLI prints it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<String>,
+    /// The update date as the CLI prints it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated: Option<String>,
+    /// The description, markdown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// The acceptance criteria.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub criteria: Vec<BacklogCriterion>,
+    /// The implementation plan, markdown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<String>,
+    /// The implementation notes, markdown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
+    /// The final summary, markdown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    /// The comments.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comments: Vec<BacklogComment>,
+    /// The references.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub references: Vec<String>,
+    /// Why the desktop cannot read the task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<BacklogProblem>,
 }
 
 /// A project's scripts, or why they cannot be listed.
@@ -729,6 +1043,66 @@ pub enum Message {
         /// The thinking level a start without a pick uses.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         default_thinking_level: Option<String>,
+    },
+    /// Asks for the model options of a thread. Needs protocol version 7.
+    ThreadModelOptionsRequest {
+        /// The thread id.
+        thread: String,
+    },
+    /// The models and thinking levels the desktop composer picker offers for a thread. Needs protocol version 7.
+    ThreadModelOptions {
+        /// The thread id.
+        thread: String,
+        /// The models the picker offers, in order.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        models: Vec<ModelChoice>,
+        /// The thinking levels the picker offers, in order.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        thinking_levels: Vec<String>,
+    },
+    /// Asks for the projects that have a backlog. Needs protocol version 10.
+    BacklogProjectsRequest,
+    /// The projects that have a backlog, in the desktop Backlog picker's order. Needs protocol version 10.
+    BacklogProjects {
+        /// The projects, in order.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        projects: Vec<BacklogProject>,
+    },
+    /// Watches one project's backlog; no project stops the watch. Needs protocol version 10.
+    BacklogWatch {
+        /// The project id, or none to stop.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        project: Option<String>,
+    },
+    /// One page of the watched project's task list. Needs protocol version 10.
+    BacklogList(BacklogList),
+    /// Asks for the text of one task. Needs protocol version 10.
+    BacklogTaskRequest {
+        /// The project id.
+        project: String,
+        /// The task id.
+        task: String,
+    },
+    /// The text of one task, or why the desktop cannot read it. Needs protocol version 10.
+    BacklogTaskDetail(BacklogTaskDetail),
+    /// Asks for the New project form's suggested base folders. Needs protocol version 11.
+    NewProjectOptionsRequest,
+    /// The suggested base folders; the first is the default. Needs protocol version 11.
+    NewProjectOptions {
+        /// The folders, default first.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        folders: Vec<BaseFolder>,
+    },
+    /// Creates a project like the desktop New project form; answered by `command_result`. Needs protocol version 11.
+    CreateProject {
+        /// The id that ties the result to the command.
+        id: String,
+        /// The base folder.
+        base_folder: String,
+        /// The folder name.
+        name: String,
+        /// What the user wants to build: the first message of the bootstrap thread.
+        text: String,
     },
     /// A header action for a project. Needs protocol version 5.
     ProjectCommand {

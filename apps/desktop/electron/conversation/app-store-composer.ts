@@ -45,6 +45,7 @@ import {
   toSessionQueuedMessages,
   toTranscriptAttachments,
 } from "../application/app-store-utils";
+import { phoneQueueFlags } from "../remote/phone-queue-rules";
 import { isTurnStartPaused, isTurnStartWithdrawn } from "../turn-gate/turn-gate";
 import type { RefreshStateOptions } from "../application/refresh-state-options";
 import type { PendingRuntimeCommandExecution } from "./extension-command-compatibility";
@@ -170,6 +171,8 @@ interface ConversationOwnerHost {
   ): Promise<void>;
   /** The thread is in a pausing or paused tree: no message starts a run in it before Resume. */
   isThreadPaused(sessionRef: SessionRef): boolean;
+  /** The disk level; at "critical" a user message to an idle thread waits in the queue. */
+  diskLevel(): "normal" | "low" | "critical";
   /** A granted start that did not start a turn. */
   releaseTurn(sessionRef: SessionRef): void;
   /** Set while a thread that start_thread started waits for its prompt; the user's sends wait for it. */
@@ -210,6 +213,12 @@ export interface ConversationOwner {
     sessionRef: SessionRef | undefined,
     messageId: string,
   ): Promise<DesktopAppState>;
+  /** Replaces a queued message's text in place for the phone; the composer and its edit stay as they are. */
+  replaceQueuedMessageText(
+    sessionRef: SessionRef,
+    messageId: string,
+    text: string,
+  ): Promise<DesktopAppState>;
   submitComposer(
     sessionRef: SessionRef | undefined,
     textInput: string,
@@ -232,6 +241,17 @@ export interface ConversationOwner {
   closeQuestionCard(sessionRef: SessionRef, response: HostUiResponse): Promise<DesktopAppState>;
   /** Answers or closes a card for the phone with the same effect as the window. */
   answerCardFromPhone(sessionRef: SessionRef, answer: PhoneCardAnswer): Promise<CardAnswerResult>;
+  /** Rejects when the runtime refuses the change. */
+  setSessionModelFromPhone(
+    sessionRef: SessionRef,
+    provider: string,
+    modelId: string,
+  ): Promise<DesktopAppState>;
+  /** Rejects when the runtime refuses the change. */
+  setSessionThinkingLevelFromPhone(
+    sessionRef: SessionRef,
+    thinkingLevel: string,
+  ): Promise<DesktopAppState>;
   /**
    * Runs an extension command for a card button. It is not a user message: nothing is added
    * to the thread or taken from the composer, and the driver refuses anything that is not an
@@ -303,12 +323,18 @@ export function createConversationOwner(store: ConversationOwnerHost): Conversat
       removeQueuedComposerMessage(store, sessionRef, messageId),
     steerQueuedComposerMessage: (sessionRef, messageId) =>
       steerQueuedComposerMessage(store, sessionRef, messageId),
+    replaceQueuedMessageText: (sessionRef, messageId, text) =>
+      replaceQueuedMessageText(store, sessionRef, messageId, text),
     submitComposer: (sessionRef, text, options) => submitComposer(store, sessionRef, text, options),
     runExtensionCommand: (sessionRef, command) => runExtensionCommand(store, sessionRef, command),
     answerQuestionCard: (sessionRef, answer, attachmentsFrom) =>
       answerQuestionCard(store, sessionRef, answer, attachmentsFrom),
     closeQuestionCard: (sessionRef, response) => closeQuestionCard(store, sessionRef, response),
     answerCardFromPhone: (sessionRef, answer) => answerCardFromPhone(store, sessionRef, answer),
+    setSessionModelFromPhone: (sessionRef, provider, modelId) =>
+      setSessionModelFromPhone(store, sessionRef, provider, modelId),
+    setSessionThinkingLevelFromPhone: (sessionRef, thinkingLevel) =>
+      setSessionThinkingLevelFromPhone(store, sessionRef, thinkingLevel),
     composerSubmitNeedsSenderView: (sessionRef, text) =>
       sessionRef
         ? composerSubmitNeedsSenderView(
@@ -577,6 +603,31 @@ async function steerQueuedComposerMessage(
   });
 }
 
+async function replaceQueuedMessageText(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  messageId: string,
+  text: string,
+): Promise<DesktopAppState> {
+  await store.initialize();
+  if (!store.sessionFromState(sessionRef)) return store.emit();
+  await serializeQueueWrite(store, sessionRef, () => {
+    const current = store.getQueuedComposerMessages(sessionRef);
+    const existing = current.find((message) => message.id === messageId);
+    if (!existing) throw new Error("The queued message is gone.");
+    if (!phoneQueueFlags(existing).canEdit) {
+      throw new Error("This message cannot be edited on the phone.");
+    }
+    const next = replaceQueuedComposerMessage(current, messageId, {
+      ...existing,
+      text: text.trim(),
+      updatedAt: new Date().toISOString(),
+    });
+    return store.driver.replaceQueuedMessages(sessionRef, toSessionQueuedMessages(next));
+  });
+  return store.refreshState({ clearLastError: true, markSelectedSessionViewed: false });
+}
+
 async function submitComposer(
   store: ComposerStore,
   sessionRef: SessionRef | undefined,
@@ -708,7 +759,7 @@ async function submitComposerToSession(
   }
   let isRunning = selectedSession?.status === "running";
   // A paused tree starts nothing before Resume: every message waits in the queue.
-  let paused = store.isThreadPaused(sessionRef);
+  let paused = store.isThreadPaused(sessionRef) || store.diskLevel() === "critical";
   // An agent's start of an idle thread waits for its turn at the gate; the thread is untouched meanwhile.
   let passedTurnGate = false;
   if (
@@ -1284,14 +1335,31 @@ async function setSessionModel(
   modelId: string,
 ): Promise<DesktopAppState> {
   await store.initialize();
-  const sessionRef = toSessionRef(target);
-  const key = sessionKey(sessionRef);
+  return store.withErrorHandling(() =>
+    applySessionModel(store, toSessionRef(target), provider, modelId),
+  );
+}
 
-  return store.withErrorHandling(async () => {
-    await store.driver.setSessionModel(sessionRef, { provider, modelId });
-    syncSessionConfig(store, key, { provider, modelId });
-    return finishSessionChange(store, sessionRef, key, `Model set to ${provider}:${modelId}`);
-  });
+async function setSessionModelFromPhone(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  provider: string,
+  modelId: string,
+): Promise<DesktopAppState> {
+  await store.initialize();
+  return applySessionModel(store, sessionRef, provider, modelId);
+}
+
+async function applySessionModel(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  provider: string,
+  modelId: string,
+): Promise<DesktopAppState> {
+  const key = sessionKey(sessionRef);
+  await store.driver.setSessionModel(sessionRef, { provider, modelId });
+  syncSessionConfig(store, key, { provider, modelId });
+  return finishSessionChange(store, sessionRef, key, `Model set to ${provider}:${modelId}`);
 }
 
 async function setSessionThinkingLevel(
@@ -1300,12 +1368,27 @@ async function setSessionThinkingLevel(
   thinkingLevel: string,
 ): Promise<DesktopAppState> {
   await store.initialize();
+  return store.withErrorHandling(() => applySessionThinkingLevel(store, sessionRef, thinkingLevel));
+}
+
+async function setSessionThinkingLevelFromPhone(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  thinkingLevel: string,
+): Promise<DesktopAppState> {
+  await store.initialize();
+  return applySessionThinkingLevel(store, sessionRef, thinkingLevel);
+}
+
+async function applySessionThinkingLevel(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  thinkingLevel: string,
+): Promise<DesktopAppState> {
   const key = sessionKey(sessionRef);
-  return store.withErrorHandling(async () => {
-    await store.driver.setSessionThinkingLevel(sessionRef, thinkingLevel);
-    syncSessionConfig(store, key, { thinkingLevel });
-    return finishSessionChange(store, sessionRef, key, `Thinking set to ${thinkingLevel}`);
-  });
+  await store.driver.setSessionThinkingLevel(sessionRef, thinkingLevel);
+  syncSessionConfig(store, key, { thinkingLevel });
+  return finishSessionChange(store, sessionRef, key, `Thinking set to ${thinkingLevel}`);
 }
 
 async function cancelCurrentRun(

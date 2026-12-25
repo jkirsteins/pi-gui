@@ -1,7 +1,9 @@
+import { dirname } from "node:path";
 import { sessionKey, type SessionRef } from "@pi-gui/session-driver";
 import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type {
   ComposerAttachment,
+  CreateProjectInput,
   DesktopAppState,
   StartThreadInput,
 } from "../../contracts/desktop-state";
@@ -13,14 +15,24 @@ import {
   pickerFlags,
   showsTaskKindChoice,
 } from "../../contracts/new-thread";
+import { findSessionByKey } from "./phone-projection";
 import { buildThreadSidebarModel } from "../../contracts/thread-groups";
-import { expectPhoneStartThread } from "../ipc/request-validation";
+import { expectPhoneCreateProject, expectPhoneStartThread } from "../ipc/request-validation";
+import { defaultNewProjectBaseFolder } from "../workspace/new-project";
+import type { WorkspaceOwner } from "../workspace/app-store-workspace";
 import { MAX_COMMAND_ID_CHARS, commandResult } from "./phone-commands";
 import { MAX_PLAINTEXT_BYTES, messageBytes } from "./phone-projection";
 import { cutChars } from "./phone-questions";
 import type { TakeResult } from "./phone-uploads";
 
 export const MODEL_LABEL_MAX_CHARS = 120;
+export const MAX_REMEMBERED_STARTS = 100;
+export const MAX_SUGGESTED_FOLDERS = 20;
+export const MAX_FOLDER_PROJECT_NAMES = 3;
+
+// Lives as long as the main process, so a repeat on a new phone connection finds the first answer.
+const answers = new Map<string, Promise<Message>>();
+const RETRY_START_ID = /^s-[A-Za-z0-9_-]{22}$/;
 
 export interface PhoneStartHost {
   snapshot(): DesktopAppState;
@@ -58,6 +70,33 @@ export function newThreadOptionsMessage(raw: unknown, state: DesktopAppState): M
   return message();
 }
 
+/** A thread's model options as the desktop composer picker lists them. */
+export function threadModelOptionsMessage(
+  raw: unknown,
+  state: DesktopAppState,
+): Message | undefined {
+  const thread = (raw as { thread?: unknown } | null | undefined)?.thread;
+  if (typeof thread !== "string" || thread === "") return undefined;
+  const found = findSessionByKey(state, thread);
+  if (!found) return undefined;
+  const workspace = state.workspaces.find((entry) => entry.id === found.ref.workspaceId);
+  const models = pickerModels(getEffectiveModelRuntime(state, workspace)).map((model) => ({
+    provider: model.providerId,
+    model: model.modelId,
+    label: cutChars(model.label, MODEL_LABEL_MAX_CHARS),
+  }));
+  const message = (): Message => ({
+    type: "thread_model_options",
+    content: {
+      thread,
+      ...(models.length > 0 ? { models } : {}),
+      thinking_levels: THINKING_OPTIONS.map((option) => option.value),
+    },
+  });
+  while (messageBytes(message()) > MAX_PLAINTEXT_BYTES && models.length > 0) models.pop();
+  return message();
+}
+
 /** Checks one `start_thread` like the New thread screen would, then starts the thread. */
 export function handlePhoneStart(
   raw: unknown,
@@ -67,6 +106,9 @@ export function handlePhoneStart(
   if (typeof id !== "string" || id === "" || Array.from(id).length > MAX_COMMAND_ID_CHARS) {
     return undefined;
   }
+  const retry = RETRY_START_ID.test(id);
+  const known = retry ? answers.get(id) : undefined;
+  if (known) return known;
   let start: ReturnType<typeof expectPhoneStartThread>;
   try {
     start = expectPhoneStartThread(raw);
@@ -145,5 +187,99 @@ export function handlePhoneStart(
       },
     );
   };
-  return launch();
+  const answer = launch();
+  if (!retry) return answer;
+  answers.set(id, answer);
+  while (answers.size > MAX_REMEMBERED_STARTS) {
+    answers.delete(answers.keys().next().value as string);
+  }
+  return answer;
+}
+
+/** The New project form's suggested base folders: the desktop form's default first, then the other parent folders of projects. */
+export function newProjectOptionsMessage(state: DesktopAppState, homeDir: string): Message {
+  const primary = state.workspaces.filter((entry) => entry.kind === "primary");
+  const first =
+    state.newProjectBaseFolder ||
+    defaultNewProjectBaseFolder(
+      primary.map((entry) => entry.path),
+      homeDir,
+    );
+  const paths = [...new Set([first, ...primary.map((entry) => dirname(entry.path))])].slice(
+    0,
+    MAX_SUGGESTED_FOLDERS,
+  );
+  const folders = paths.map((path) => {
+    const held = primary.filter((entry) => dirname(entry.path) === path);
+    return {
+      path,
+      ...(held.length > 0
+        ? {
+            projects: held
+              .slice(0, MAX_FOLDER_PROJECT_NAMES)
+              .map((entry) => cutChars(entry.name, MODEL_LABEL_MAX_CHARS)),
+            project_count: held.length,
+          }
+        : {}),
+    };
+  });
+  const message = (): Message => ({
+    type: "new_project_options",
+    content: folders.length > 0 ? { folders } : {},
+  });
+  while (messageBytes(message()) > MAX_PLAINTEXT_BYTES && folders.length > 1) folders.pop();
+  return message();
+}
+
+export interface PhoneCreateHost {
+  createProject(input: CreateProjectInput): Promise<SessionRef>;
+}
+
+/** The phone's create host over a workspace owner: the desktop New project create, with no window step. */
+export function createPhoneCreateHost(
+  owner: Pick<WorkspaceOwner, "createProject">,
+): PhoneCreateHost {
+  return { createProject: (input) => owner.createProject(input) };
+}
+
+/** Checks one `create_project`, then runs the desktop New project create. */
+export function handlePhoneCreateProject(
+  raw: unknown,
+  host: PhoneCreateHost,
+): Message | Promise<Message> | undefined {
+  const id = (raw as { id?: unknown } | null | undefined)?.id;
+  if (typeof id !== "string" || id === "" || Array.from(id).length > MAX_COMMAND_ID_CHARS) {
+    return undefined;
+  }
+  const retry = RETRY_START_ID.test(id);
+  const known = retry ? answers.get(id) : undefined;
+  if (known) return known;
+  let create: ReturnType<typeof expectPhoneCreateProject>;
+  try {
+    create = expectPhoneCreateProject(raw);
+  } catch (error) {
+    return commandResult(id, error instanceof TypeError ? error.message : "Invalid create");
+  }
+  const answer = host
+    .createProject({
+      baseFolder: create.base_folder,
+      name: create.name,
+      description: create.text,
+    })
+    .then(
+      (ref) => commandResult(id, undefined, { thread: sessionKey(ref) }),
+      (error: unknown) => {
+        console.error("[phone] create failed", error);
+        return commandResult(
+          id,
+          error instanceof Error ? error.message : "The project was not created.",
+        );
+      },
+    );
+  if (!retry) return answer;
+  answers.set(id, answer);
+  while (answers.size > MAX_REMEMBERED_STARTS) {
+    answers.delete(answers.keys().next().value as string);
+  }
+  return answer;
 }

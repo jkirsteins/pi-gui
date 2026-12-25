@@ -50,6 +50,7 @@ interface SettingsViewProps {
   readonly themeMode: "system" | "light" | "dark";
   readonly themePresetId: ThemePresetId;
   readonly enableTransparency: boolean;
+  readonly quickAnswers: boolean;
   readonly onSetModelSettingsScopeMode: (mode: ModelSettingsScopeMode) => void;
   readonly onSetDefaultModel: (provider: string, modelId: string) => void;
   readonly onSetThinkingLevel: (
@@ -72,6 +73,7 @@ interface SettingsViewProps {
   readonly onSetThemeMode: (mode: "system" | "light" | "dark") => void;
   readonly onSetThemePresetId: (presetId: ThemePresetId) => void;
   readonly onSetEnableTransparency: (enabled: boolean) => void;
+  readonly onSetQuickAnswers: (on: boolean) => void;
   readonly mcpActions: McpSettingsActions;
 }
 
@@ -92,6 +94,7 @@ export function SettingsView({
   themeMode,
   themePresetId,
   enableTransparency,
+  quickAnswers,
   onSetModelSettingsScopeMode,
   onSetDefaultModel,
   onSetThinkingLevel,
@@ -112,6 +115,7 @@ export function SettingsView({
   onSetThemeMode,
   onSetThemePresetId,
   onSetEnableTransparency,
+  onSetQuickAnswers,
   mcpActions,
 }: SettingsViewProps) {
   const { t } = useTranslation();
@@ -211,7 +215,12 @@ export function SettingsView({
             <SettingsMcpSection actions={mcpActions} workspaceId={workspace.id} />
           ) : null}
 
-          {section === "experimental" ? <SettingsExperimentalSection /> : null}
+          {section === "experimental" ? (
+            <SettingsExperimentalSection
+              quickAnswers={quickAnswers}
+              onSetQuickAnswers={onSetQuickAnswers}
+            />
+          ) : null}
 
           {section === "turns" ? (
             <SettingsTurnsSection

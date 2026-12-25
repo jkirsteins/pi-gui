@@ -73,6 +73,8 @@ struct ThreadScreen: View {
     @State private var expanded: Set<UInt32> = []
     @State private var unfolded: Set<UInt32> = []
     @State private var position = ScrollPosition(edge: .bottom)
+    @State private var showsIntent = false
+    @State private var draft = ""
     #if DEBUG
         @State private var cardHeld = (ProcessInfo.processInfo.environment["PI_TEST_COMPOSER"] ?? "")
             .split(separator: ",").contains("late-card")
@@ -146,7 +148,10 @@ struct ThreadScreen: View {
             if let readOnly {
                 ReadOnlyBox(core: core, readOnly: readOnly, card: card, stale: composer.stale)
             } else {
-                ComposerBar(core: core, thread: thread.id, composer: composer, card: card)
+                if !thread.queue.isEmpty || composer.editing {
+                    QueuedMessages(core: core, items: thread.queue, editing: composer.editing, draft: $draft)
+                }
+                ComposerBar(core: core, thread: thread.id, composer: composer, card: card, text: $draft)
             }
         }
         #if DEBUG
@@ -160,6 +165,19 @@ struct ThreadScreen: View {
         .background(Theme.Palette.main)
         .navigationTitle(thread.title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if thread.intent != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Intent") { showsIntent = true }
+                        .minTouchTarget()
+                        .accessibilityIdentifier("intent-button")
+                }
+            }
+        }
+        .sheet(isPresented: $showsIntent) {
+            IntentSheet(core: core)
+                .environmentObject(core)
+        }
     }
 
     private var olderRow: some View {

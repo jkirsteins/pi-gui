@@ -355,6 +355,7 @@ impl Model {
             .values()
             .map(|r| &r.blocks)
             .chain(sections)
+            .chain(self.mirror.intent_blocks.iter().map(|(_, blocks)| blocks))
             .flatten()
             .find_map(|block| match block {
                 BlockView::Diagram { key: k, source } if k == key => Some(source.clone()),

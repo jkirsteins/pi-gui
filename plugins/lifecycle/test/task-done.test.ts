@@ -39,6 +39,7 @@ async function thread(cwd: string, role: string, sessionId: string) {
     appendEntry: () => {},
     registerTool: (tool: Tool) => tools.set(tool.name, tool),
     registerFlag: () => {},
+    registerCommand: () => {},
     getFlag: () => undefined,
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},

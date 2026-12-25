@@ -28,6 +28,16 @@ export interface PhoneRecord {
 	push_token?: string;
 }
 
+/** The card a push can answer: the thread that owns it, its request id and its options. */
+export interface PushQuickAnswer {
+	/** The owner thread id. */
+	thread: string;
+	/** The request id of the card. */
+	card: string;
+	/** The options, in order. */
+	options: string[];
+}
+
 /** An event for the bridge. */
 export type BridgeInput = 
 	/** Start the bridge. */
@@ -95,6 +105,15 @@ export type BridgeInput =
 	title: string;
 	/** The notification body. */
 	body: string;
+	/** The card the notification can answer, if any. */
+	quick?: PushQuickAnswer;
+}}
+	/** Tell the bridge the current badge count and the threads that stopped waiting. */
+	| { type: "badge", content: {
+	/** The number of threads waiting for the user. */
+	count: number;
+	/** The ids of threads that stopped waiting, to dismiss from the phone. */
+	done: string[];
 }};
 
 /** What the bridge wants done. The first five are for the JS shell, the rest go to main. */

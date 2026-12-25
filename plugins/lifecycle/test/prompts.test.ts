@@ -263,6 +263,7 @@ test("ask guidance tells agents to embed screenshots as local markdown images", 
     appendEntry: () => {},
     registerTool: (tool: { name: string; parameters: never }) => tools.set(tool.name, tool),
     registerFlag: () => {},
+    registerCommand: () => {},
     setModel: async () => true,
     getThinkingLevel: () => "medium",
     setThinkingLevel: () => {},
@@ -299,6 +300,21 @@ test("the babysitter creates its wake-up with session_id current", () => {
   const wakeUp = text.split("\n").find((line) => line.includes("create_scheduled_task")) ?? "";
   assert.match(wakeUp, /`session_id: "current"`/);
   assert.doesNotMatch(wakeUp, /this thread as the existing thread/);
+});
+
+test("the lead keeps a merge approval until merged and fixes blockers before merging", () => {
+  const monitor = section(read("lead.md"), "Merge");
+  for (const phrase of [
+    "stands until the pull request is merged",
+    "Never ask the user again",
+    "`BEHIND`",
+    "send the PR Babysitter to merge the base branch in and fix it",
+    "wait for its report and for CI, then merge without asking the user again",
+    "told you to wait or not to merge after the approval",
+    "do not merge until they say so again",
+    "merge only when the user says so",
+  ])
+    assert.ok(monitor.includes(phrase), `Merge lacks ${phrase}`);
 });
 
 test("the lead stops the babysitter before merging", () => {

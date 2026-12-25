@@ -16,7 +16,7 @@ import type { ExtensionFlagValues, SessionSchemaInfo } from "@pi-gui/session-dri
 import type { BrowserWindow } from "electron";
 import { randomUUID } from "node:crypto";
 import { recordActionError } from "./action-error-scope";
-import { readFile, realpath, stat } from "node:fs/promises";
+import { readFile, realpath, stat, statfs } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import {
@@ -85,6 +85,7 @@ import {
   type ExtensionCommandCompatibilityRecord,
   type ModelSettingsScopeMode,
   createEmptyDesktopAppState,
+  type CreateProjectInput,
   type CreateSessionInput,
   type DesktopAppState,
   type DesktopAppViewState,
@@ -217,8 +218,16 @@ import { McpThreadCards, type McpCardAnchor } from "../mcp/mcp-thread-cards";
 import { appWorktreeRootMatcher } from "../platform/worktrees/app-worktree-roots";
 import { GitWorktreeManager } from "../platform/worktrees/worktree-manager";
 import { WorktreeTracker, type TrackedWorktree } from "../platform/worktrees/worktree-tracking";
+import { defaultNewProjectBaseFolder } from "../workspace/new-project";
 import { createWorkspaceOwner, type WorkspaceOwner } from "../workspace/app-store-workspace";
-import { descendantThreads, workflowArchiveOrderOf } from "../workspace/archive-family";
+import { ArchivePendingMarks } from "./archive-pending";
+import {
+  type ArchiveFamilyState,
+  descendantThreads,
+  selectionAfterArchive,
+  workflowArchiveOrderOf,
+  workflowTreeOf,
+} from "../../contracts/archive-family";
 import { resolveExtensionFlags, type ResolvedExtensionFlags } from "../workspace/extension-flags";
 import {
   createConversationOwner,
@@ -230,6 +239,7 @@ import {
   type CardAnswerResult,
   type PhoneCardAnswer,
 } from "../remote/phone-commands";
+import { createPhoneCreateHost, type PhoneCreateHost } from "../remote/phone-start";
 import {
   flagsForOpening,
   startedByFlag,
@@ -262,6 +272,7 @@ import { ThreadPauseStore } from "../thread-pause/pause-store";
 import { stopTree } from "../thread-pause/tree-stop";
 import { readWorkflowsFile, writeWorkflowsFile } from "../workflows/workflow-store";
 import { cpus, loadavg } from "node:os";
+import { DiskMonitor, type DiskLevel } from "../turn-gate/disk-monitor";
 import { LoadMonitor } from "../turn-gate/load-monitor";
 import { isLowPriorityBrief, TurnGate, type TurnGateFacts } from "../turn-gate/turn-gate";
 import { earliestScheduledWakeAt } from "../scheduled-tasks/scheduled-task-schedule";
@@ -309,6 +320,7 @@ export interface DesktopAppStoreOptions {
   readonly runtime: DesktopRuntimeOptions;
   /** Milliseconds between machine load readings; undefined takes none (tests feed them). */
   readonly turnLoadSampleMs?: number;
+  readonly diskSampleMs?: number;
   readonly generateThreadTitleOverride?: (
     workspace: WorkspaceRef,
     options: GenerateThreadTitleOptions,
@@ -410,6 +422,7 @@ export class DesktopAppStore {
   /** Monotonic publish counter; emit() stamps every published state with it. */
   private publishRevision = 1;
   private publishHeld = false;
+  private readonly taskStateRevisions = new Map<string, number>();
   /** Serialize full-state refreshes so stale async builders cannot publish over newer state. */
   private refreshStateQueue: Promise<void> = Promise.resolve();
   private readonly selectedTranscriptListeners = new Set<SelectedTranscriptListener>();
@@ -487,6 +500,8 @@ export class DesktopAppStore {
   private readonly workflowsFilePath: string;
   private readonly worktreeTracker: WorktreeTracker;
   private readonly archivingThreads = new Set<string>();
+  /** Done and archive: threads hidden while the lead's run ends. Keyed by the lead's session key. */
+  private readonly archivePending = new ArchivePendingMarks();
   private workflowRecords: readonly WorkflowRecord[] = [];
   private workflowTimer: NodeJS.Timeout | undefined;
   private readonly attachmentStore: AttachmentStore;
@@ -556,11 +571,13 @@ export class DesktopAppStore {
   /** Decides when an agent-started turn may begin; reads this store's state and never writes it. */
   private readonly turnGate: TurnGate;
   private readonly loadMonitor: LoadMonitor;
+  private readonly diskMonitor: DiskMonitor;
   private readonly turnRefs = new Map<string, SessionRef>();
   private readonly finishedThreadStartIds = new Set<string>();
   private viewedThreads: () => ReadonlySet<string> = () => new Set();
   private threadStartHandOver: ((id: string, ref: SessionRef) => Promise<void>) | undefined;
   private projectedTurnWait = false;
+  private projectedArchivePending = false;
 
   constructor(options: DesktopAppStoreOptions) {
     this.turnGate = new TurnGate(this.turnGateFacts(), () => {
@@ -575,6 +592,20 @@ export class DesktopAppStore {
       },
       sampleEveryMs: options.turnLoadSampleMs,
       onChange: (high) => this.turnGate.setLoadHigh(high),
+    });
+    this.diskMonitor = new DiskMonitor({
+      paths: () => [
+        options.userDataDir,
+        join(options.userDataDir, "worktrees"),
+        ...this.state.workspaces.filter((w) => !w.rootWorkspaceId).map((w) => w.path),
+      ],
+      freeBytes: (path) => statfs(path).then((s) => Number(s.bavail) * Number(s.bsize)),
+      timers: {
+        setInterval: (callback, ms) => setInterval(callback, ms),
+        clearInterval: (handle) => clearInterval(handle as NodeJS.Timeout),
+      },
+      sampleEveryMs: options.diskSampleMs,
+      onChange: ({ level }) => this.onDiskChange(level),
     });
     const catalogFilePath = join(options.userDataDir, "catalogs.json");
     this.bundledMcpServers = options.bundledMcpServers ?? [];
@@ -846,6 +877,7 @@ export class DesktopAppStore {
       withErrorHandling: (fn) => this.withErrorHandling(fn),
       sessionFromState: (sessionRef) => this.sessionFromState(sessionRef),
       isThreadPaused: (sessionRef) => this.threadPauses.isPaused(sessionRef),
+      diskLevel: () => this.diskMonitor.level(),
       passTurnGate: (sessionRef, starter, onHeld) => {
         const key = sessionKey(sessionRef);
         this.turnRefs.set(key, sessionRef);
@@ -979,7 +1011,10 @@ export class DesktopAppStore {
         hide: (workspaceId) => this.workspaceIcons.hide(this.iconWorkspace(workspaceId).id),
       },
       refreshState: (refreshOptions) => this.refreshState(refreshOptions),
+      setNewProjectBaseFolder: (path) => this.setNewProjectBaseFolder(path),
       emit: () => this.emit(),
+      diskLevel: () => this.diskMonitor.level(),
+      waitForDiskSpace: () => this.waitForDiskSpace(),
       putThreadStart: (record) => this.putThreadStart(record),
       removeThreadStart: (id) => this.removeThreadStart(id),
       handOverThreadStart: (id, ref) => this.handOverThreadStart(id, ref),
@@ -990,6 +1025,7 @@ export class DesktopAppStore {
       isInRemovedWorktree: (sessionRef) => this.inRemovedWorktree(sessionRef),
       beginArchiving: (sessionRef) => void this.archivingThreads.add(sessionKey(sessionRef)),
       endArchiving: (sessionRef) => void this.archivingThreads.delete(sessionKey(sessionRef)),
+      clearArchivePending: (target) => this.clearArchivePending(target),
       withError: (error) => this.withError(error),
       withErrorHandling: (fn) => this.withErrorHandling(fn),
       selectSessionFast: (target) => this.selectSessionFast(target),
@@ -1011,6 +1047,7 @@ export class DesktopAppStore {
       buildCreateSessionOptions: (workspaceId) => this.buildCreateSessionOptions(workspaceId),
       resolveExtensionFlags: (workspaceId, requested) =>
         this.resolveExtensionFlags(workspaceId, requested),
+      isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
       extensionFlagsForSession: (sessionRef) =>
         this.sessionState.extensionFlagsBySession.get(sessionKey(sessionRef)),
       recordExtensionFlags: (sessionRef, applied, workspaceDefaults) =>
@@ -1020,6 +1057,13 @@ export class DesktopAppStore {
       getPendingAutoTitle: (sessionRef) => this.getPendingAutoTitle(sessionRef),
       sendMessageToSession: (sessionRef, text, attachments, sendOptions) =>
         this.conversationOwner.sendMessageToSession(sessionRef, text, attachments, sendOptions),
+      submitComposerToSession: (sessionRef, text, attachments, submitOptions) =>
+        this.conversationOwner.submitComposerToSession(
+          sessionRef,
+          text,
+          attachments,
+          submitOptions,
+        ),
     });
 
     this.orchestrationOwner = createOrchestrationOwner({
@@ -2025,6 +2069,14 @@ export class DesktopAppStore {
     return this.conversationOwner.steerQueuedComposerMessage(sessionRef, messageId);
   }
 
+  async replaceQueuedMessageTextFromPhone(
+    sessionRef: SessionRef,
+    messageId: string,
+    text: string,
+  ): Promise<DesktopAppState> {
+    return this.conversationOwner.replaceQueuedMessageText(sessionRef, messageId, text);
+  }
+
   /**
    * The Stop button's steps (close questions, end the run, drop the queue) for a thread that
    * is running or has queued messages. Returns whether there was anything to stop.
@@ -2120,6 +2172,11 @@ export class DesktopAppStore {
     return this.workspaceOwner.startThread(input);
   }
 
+  /** The phone's New project host, over this store's workspace owner. */
+  phoneCreateHost(): PhoneCreateHost {
+    return createPhoneCreateHost(this.workspaceOwner);
+  }
+
   async startThreadFromPhone(input: StartThreadInput): Promise<SessionRef> {
     return this.workspaceOwner.startThreadFromPhone(input);
   }
@@ -2202,6 +2259,19 @@ export class DesktopAppStore {
     await this.scheduledTaskOwner.completeScheduledTasksOfThreads([leadRef, ...descendants]);
     await this.workspaceOwner.archiveDescendants(leadRef);
     await this.refreshState({ markSelectedSessionViewed: false });
+  }
+
+  async runParentCommand(childRef: SessionRef, command: string): Promise<void> {
+    const link = this.state.orchestrationChildren.find(
+      (child) =>
+        child.childWorkspaceId === childRef.workspaceId &&
+        child.childSessionId === childRef.sessionId,
+    );
+    if (!link) return;
+    await this.runExtensionCommand(
+      { workspaceId: link.parentWorkspaceId, sessionId: link.parentSessionId },
+      command,
+    );
   }
 
   async stopChildThreadToolResult(
@@ -2679,6 +2749,55 @@ export class DesktopAppStore {
     this.loadMonitor.feed(perCore, atMs);
   }
 
+  /** Test hook: one free-space reading in bytes. */
+  feedDiskFree(freeBytes: number): void {
+    this.diskMonitor.feed(freeBytes);
+  }
+
+  diskLevel(): DiskLevel {
+    return this.diskMonitor.level();
+  }
+
+  private readonly diskWaiters: (() => void)[] = [];
+
+  waitForDiskSpace(): Promise<void> {
+    if (this.diskMonitor.level() !== "critical") return Promise.resolve();
+    return new Promise((resolve) => this.diskWaiters.push(resolve));
+  }
+
+  private onDiskChange(level: DiskLevel): void {
+    if (level !== "critical") {
+      for (const resolve of this.diskWaiters.splice(0)) resolve();
+    }
+    this.turnGate.setDiskLevel(level);
+    this.threadPauses.setDiskCritical(level === "critical").catch((error: unknown) => {
+      console.warn("[disk-space] stopping or continuing threads failed", error);
+    });
+    this.emit();
+  }
+
+  /** The banner state, read from the monitor at every publish so it never goes stale. */
+  private withDiskSpace(input: DesktopAppState): DesktopAppState {
+    const level = this.diskMonitor.level();
+    const freeBytes = this.diskMonitor.freeBytes();
+    if (level === "normal" || freeBytes === undefined) {
+      if (input.diskSpace === undefined) return input;
+      const { diskSpace: _removed, ...rest } = input;
+      return rest;
+    }
+    const settings = input.turnSlotSettings;
+    const resumeAtGb = (level === "low" ? settings.diskLowGb : settings.diskCriticalGb) + 2;
+    const previous = input.diskSpace;
+    if (
+      previous?.level === level &&
+      previous.freeBytes === freeBytes &&
+      previous.resumeAtGb === resumeAtGb
+    ) {
+      return input;
+    }
+    return { ...input, diskSpace: { level, freeBytes, resumeAtGb } };
+  }
+
   /** Merges the given fields onto the current settings, so concurrent edits of other fields survive. */
   async setTurnSlotSettings(patch: Partial<TurnSlotSettings>): Promise<DesktopAppState> {
     await this.initialize();
@@ -2700,6 +2819,7 @@ export class DesktopAppStore {
 
   private applyTurnSlotSettings(notify = true): void {
     this.loadMonitor.configure(this.state.turnSlotSettings);
+    this.diskMonitor.configure(this.state.turnSlotSettings);
     this.turnGate.setSettings(this.state.turnSlotSettings, notify);
   }
 
@@ -2813,6 +2933,34 @@ export class DesktopAppStore {
     return this.emit();
   }
 
+  setNewProjectBaseFolder(path: string): void {
+    if (this.state.newProjectBaseFolder === path) return;
+    this.state = {
+      ...this.state,
+      newProjectBaseFolder: path,
+      revision: this.state.revision + 1,
+    };
+    this.schedulePersistUiState();
+  }
+
+  async createProject(input: CreateProjectInput): Promise<DesktopAppState> {
+    return this.withErrorHandling(async () => {
+      const ref = await this.workspaceOwner.createProject(input);
+      return this.showThreadStart(sessionKey(ref));
+    });
+  }
+
+  async getNewProjectDefaultBaseFolder(homeDir: string): Promise<string> {
+    await this.initialize();
+    return (
+      this.state.newProjectBaseFolder ||
+      defaultNewProjectBaseFolder(
+        this.state.workspaces.filter((w) => w.kind === "primary").map((w) => w.path),
+        homeDir,
+      )
+    );
+  }
+
   async setEnableTransparency(enabled: boolean): Promise<DesktopAppState> {
     await this.initialize();
     if (this.state.enableTransparency === enabled) {
@@ -2821,6 +2969,21 @@ export class DesktopAppStore {
     this.state = {
       ...this.state,
       enableTransparency: enabled,
+      lastError: undefined,
+      revision: this.state.revision + 1,
+    };
+    this.schedulePersistUiState();
+    return this.emit();
+  }
+
+  async setQuickAnswers(on: boolean): Promise<DesktopAppState> {
+    await this.initialize();
+    if (this.state.quickAnswers === on) {
+      return copyStateSharingChildren(this.state);
+    }
+    this.state = {
+      ...this.state,
+      quickAnswers: on,
       lastError: undefined,
       revision: this.state.revision + 1,
     };
@@ -4087,6 +4250,7 @@ export class DesktopAppStore {
       turnSlotSettings: persisted.turnSlots ?? this.state.turnSlotSettings,
       integratedTerminalShell:
         persisted.integratedTerminalShell ?? this.state.integratedTerminalShell,
+      newProjectBaseFolder: persisted.newProjectBaseFolder ?? this.state.newProjectBaseFolder,
       lastViewedAtBySession: persisted.lastViewedAtBySession ?? {},
       lastInteractedAtBySession: persisted.lastInteractedAtBySession ?? {},
       pinnedAtBySession: persisted.pinnedAtBySession ?? {},
@@ -4098,6 +4262,7 @@ export class DesktopAppStore {
       threadGrouping: persisted.threadGrouping ?? "time",
       collapsedWorkspaceIds: persisted.collapsedWorkspaceIds ?? [],
       enableTransparency: persisted.enableTransparency ?? this.state.enableTransparency,
+      quickAnswers: persisted.quickAnswers ?? this.state.quickAnswers,
       ...this.orchestrationChildrenState(persisted.orchestrationChildren ?? []),
     };
     this.applyTurnSlotSettings(false);
@@ -4291,6 +4456,10 @@ export class DesktopAppStore {
             selectedWorkspaceId,
             options.selectedSessionId ?? this.state.selectedSessionId,
             sessionsSnapshot.sessions,
+            (sessionId) =>
+              this.archivePending.isMarked(
+                sessionKey({ workspaceId: selectedWorkspaceId, sessionId }),
+              ),
           );
 
       if (selectedWorkspaceId && selectedSessionId && options.hydrateSelectedSession !== false) {
@@ -4638,13 +4807,16 @@ export class DesktopAppStore {
     sessionRef: SessionRef,
     options: { readonly refreshCommands?: boolean } = {},
   ): Promise<SessionSnapshot | undefined> {
-    if (this.transcriptsToReload.delete(sessionKey(sessionRef))) {
+    const opening = !this.sessionState.sessionSubscriptions.has(sessionKey(sessionRef));
+    if (
+      this.transcriptsToReload.delete(sessionKey(sessionRef)) ||
+      (opening && !this.inRemovedWorktree(sessionRef))
+    ) {
       this.sessionState.loadedTranscriptKeys.delete(sessionKey(sessionRef));
     }
     await this.ensureTranscriptLoaded(sessionRef);
     if (this.inRemovedWorktree(sessionRef)) return undefined;
     let snapshot: SessionSnapshot | undefined;
-    const opening = !this.sessionState.sessionSubscriptions.has(sessionKey(sessionRef));
     if (opening) {
       snapshot = await this.driver.openSession(sessionRef);
       this.updateSessionConfig(sessionRef, snapshot.config);
@@ -5137,6 +5309,50 @@ export class DesktopAppStore {
   noteTaskArchiveRequested(sessionRef: SessionRef): void {
     const waiter = this.quickAnswerWaiters.get(sessionKey(sessionRef));
     if (waiter) waiter.archiving = true;
+    this.archivePending.noteRequested(sessionKey(sessionRef));
+  }
+
+  /** The Done path's family: archived threads stay in, because the stand-down on Done may have archived the workers already. */
+  private pendingArchiveFamily(sessionRef: SessionRef): WorkspaceSessionTarget[] {
+    const state: ArchiveFamilyState = this.state;
+    return [
+      ...descendantThreads(state.childThreadLinks ?? [], sessionRef),
+      ...workflowTreeOf(state, sessionRef),
+    ];
+  }
+
+  /**
+   * The thread's task will be archived when its run ends: it and the threads it started are
+   * marked at once. Synchronous, so the plugin's later events find the mark.
+   */
+  noteTaskArchivePending(sessionRef: SessionRef): void {
+    const family = this.pendingArchiveFamily(sessionRef);
+    this.archivePending.announce(
+      sessionKey(sessionRef),
+      [sessionRef, ...family].map(sessionKey),
+      this.sessionFromState(sessionRef)?.status === "running",
+    );
+  }
+
+  /** Moves the window off a marked thread. A mark that is gone means the run or the archive already ended. */
+  async moveOffPendingArchive(sessionRef: SessionRef): Promise<DesktopAppState> {
+    await this.initialize();
+    if (!this.archivePending.has(sessionKey(sessionRef))) return this.refreshState();
+    const family = this.pendingArchiveFamily(sessionRef);
+    const selection = selectionAfterArchive(this.state, sessionRef, family);
+    return this.refreshState({
+      ...selection,
+      clearLastError: true,
+    });
+  }
+
+  clearArchivePending(target: WorkspaceSessionTarget): void {
+    this.archivePending.clear(sessionKey(target));
+  }
+
+  /** A run that ends with no archive request will get no archive, so the threads are listed again. */
+  private noteArchivePendingStatus(sessionRef: SessionRef, status: string): void {
+    this.archivePending.noteStatus(sessionKey(sessionRef), status);
   }
 
   private noteQuickAnswerStatus(sessionRef: SessionRef, status: string): void {
@@ -5151,6 +5367,21 @@ export class DesktopAppStore {
     response: HostUiResponse,
   ): Promise<DesktopAppState> {
     return this.conversationOwner.closeQuestionCard(sessionRef, response);
+  }
+
+  async setSessionModelFromPhone(
+    sessionRef: SessionRef,
+    provider: string,
+    modelId: string,
+  ): Promise<DesktopAppState> {
+    return this.conversationOwner.setSessionModelFromPhone(sessionRef, provider, modelId);
+  }
+
+  async setSessionThinkingLevelFromPhone(
+    sessionRef: SessionRef,
+    thinkingLevel: string,
+  ): Promise<DesktopAppState> {
+    return this.conversationOwner.setSessionThinkingLevelFromPhone(sessionRef, thinkingLevel);
   }
 
   async answerCardFromPhone(
@@ -5602,6 +5833,7 @@ export class DesktopAppStore {
             });
           }
           this.noteQuickAnswerStatus(event.sessionRef, event.snapshot.status);
+          this.noteArchivePendingStatus(event.sessionRef, event.snapshot.status);
           this.updateSessionConfig(event.sessionRef, event.snapshot.config);
           this.updateSessionUsage(event.sessionRef, event.snapshot.usage);
           this.updateLastRunOutcome(event.snapshot);
@@ -5614,6 +5846,7 @@ export class DesktopAppStore {
             this.threadPauses.runStarted(event.sessionRef);
           }
           this.noteQuickAnswerStatus(event.sessionRef, event.snapshot.status);
+          this.noteArchivePendingStatus(event.sessionRef, event.snapshot.status);
           this.updateSessionConfig(event.sessionRef, event.snapshot.config);
           this.updateSessionUsage(event.sessionRef, event.snapshot.usage);
           this.updateLastRunOutcome(event.snapshot);
@@ -6129,7 +6362,9 @@ export class DesktopAppStore {
     ) {
       return "";
     }
-    return workspace.sessions.find((session) => !session.archivedAt)?.id ?? "";
+    return (
+      workspace.sessions.find((session) => !session.archivedAt && !session.archivePending)?.id ?? ""
+    );
   }
 
   sessionFromState(sessionRef: SessionRef) {
@@ -6242,6 +6477,7 @@ export class DesktopAppStore {
           : undefined,
       bundledMcpServerSwitches: mapToRecord(this.bundledMcpServerSwitches),
       integratedTerminalShell: this.state.integratedTerminalShell || undefined,
+      newProjectBaseFolder: this.state.newProjectBaseFolder || undefined,
       lastViewedAtBySession: mapToRecord(this.sessionState.lastViewedAtBySession),
       lastInteractedAtBySession: mapToRecord(this.sessionState.lastInteractedAtBySession),
       pinnedAtBySession: mapToRecord(this.sessionState.pinnedAtBySession),
@@ -6261,6 +6497,7 @@ export class DesktopAppStore {
       collapsedWorkspaceIds:
         this.state.collapsedWorkspaceIds.length > 0 ? this.state.collapsedWorkspaceIds : undefined,
       enableTransparency: this.state.enableTransparency,
+      quickAnswers: this.state.quickAnswers || undefined,
       phoneAccessEnabled: this.phoneAccessEnabled || undefined,
       remoteRelayUrl: this.remoteRelayUrl,
     };
@@ -6373,8 +6610,14 @@ export class DesktopAppStore {
     this.turnGate.update();
     this.state = this.withThreadPause(
       this.withTurnWait(
-        this.withPhoneAccess(
-          this.withRuntimeStatus({ ...this.state, revision: this.publishRevision }),
+        this.withDiskSpace(
+          this.withArchivePending(
+            this.withPhoneAccess(
+              this.withRuntimeStatus(
+                this.withTaskStateRevisions({ ...this.state, revision: this.publishRevision }),
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -6404,10 +6647,20 @@ export class DesktopAppStore {
       return input;
     }
     this.projectedThreadPause = active || marked;
+    const critical = this.diskMonitor.level() === "critical";
+    const diskCauseOf = (view: ThreadPauseView | undefined) =>
+      view?.cause === "disk"
+        ? critical
+          ? ("disk" as const)
+          : ("disk-cleared" as const)
+        : undefined;
     const sameView = (
       a: ThreadPauseView | undefined,
       b: DesktopAppState["workspaces"][number]["sessions"][number]["pause"],
-    ) => a?.state === b?.state && a?.root?.sessionId === b?.root?.sessionId;
+    ) =>
+      a?.state === b?.state &&
+      a?.root?.sessionId === b?.root?.sessionId &&
+      diskCauseOf(a) === b?.cause;
     let changed = false;
     const workspaces = input.workspaces.map((workspace) => {
       let sessionsChanged = false;
@@ -6431,6 +6684,7 @@ export class DesktopAppStore {
             ? {
                 pause: {
                   state: view.state,
+                  ...(diskCauseOf(view) ? { cause: diskCauseOf(view)! } : {}),
                   ...(view.root
                     ? {
                         root: {
@@ -6459,6 +6713,36 @@ export class DesktopAppStore {
       pauseAllAvailable: pausable.size > 0,
       ...(this.quitWait ? { quitWait: { threads: this.quitWaitRemaining() } } : {}),
     };
+  }
+
+  /** Projects the threads waiting for their archive onto their records; other rows keep their identity. */
+  private withArchivePending(input: DesktopAppState): DesktopAppState {
+    const pending = this.archivePending.size > 0;
+    if (!pending && !this.projectedArchivePending) {
+      return input;
+    }
+    this.projectedArchivePending = pending;
+    let changed = false;
+    const workspaces = input.workspaces.map((workspace) => {
+      let sessionsChanged = false;
+      const sessions = workspace.sessions.map((session) => {
+        const marked = this.archivePending.isMarked(
+          sessionKey({ workspaceId: workspace.id, sessionId: session.id }),
+        );
+        if (marked === (session.archivePending === true)) {
+          return session;
+        }
+        sessionsChanged = true;
+        const { archivePending: _previous, ...rest } = session;
+        return marked ? { ...rest, archivePending: true as const } : rest;
+      });
+      if (!sessionsChanged) {
+        return workspace;
+      }
+      changed = true;
+      return { ...workspace, sessions };
+    });
+    return changed ? { ...input, workspaces } : input;
   }
 
   /** Projects the turn gate's waiting threads onto their records; other rows keep their identity. */
@@ -6552,6 +6836,23 @@ export class DesktopAppStore {
   }
 
   /** Phone access shows only on macOS, where the remote bridge runs. */
+  /** A change of a worktree's task state file is a state change, so readers of the intent refresh. */
+  bumpTaskStateRevision(workspaceId: string): void {
+    this.taskStateRevisions.set(workspaceId, (this.taskStateRevisions.get(workspaceId) ?? 0) + 1);
+    this.emit();
+  }
+
+  private withTaskStateRevisions(input: DesktopAppState): DesktopAppState {
+    if (this.taskStateRevisions.size === 0) return input;
+    return {
+      ...input,
+      workspaces: input.workspaces.map((workspace) => {
+        const taskStateRevision = this.taskStateRevisions.get(workspace.id);
+        return taskStateRevision === undefined ? workspace : { ...workspace, taskStateRevision };
+      }),
+    };
+  }
+
   private withPhoneAccess(input: DesktopAppState): DesktopAppState {
     if (process.platform !== "darwin") return input;
     return {
@@ -6665,6 +6966,16 @@ export class DesktopAppStore {
   /** Test hook: resolves when every completion notice delivery that has begun is over. */
   childNoticesSettled(): Promise<void> {
     return this.orchestrationOwner.childNoticesSettled();
+  }
+
+  /** Test hook: main stops listening to the thread, then the runtime runs a message main never hears. */
+  sendUnheardForTest(sessionRef: SessionRef, text: string): void {
+    const key = sessionKey(sessionRef);
+    this.sessionState.sessionSubscriptions.get(key)?.();
+    this.sessionState.sessionSubscriptions.delete(key);
+    void this.driver
+      .sendUserMessage(sessionRef, { text })
+      .catch((error: unknown) => console.error(error));
   }
 
   sessionEventsReceivedForTest(sessionRef: SessionRef): number {

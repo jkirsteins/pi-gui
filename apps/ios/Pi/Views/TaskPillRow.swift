@@ -116,6 +116,9 @@ struct TaskPillRow: View {
                 Text(verbatim: pill.label)
                     .font(Theme.Font.rowMeta)
                     .lineLimit(1)
+                if pill.modelMark != nil {
+                    Color.clear.frame(width: Self.markSize, height: Self.markSize)
+                }
             }
             .padding(.horizontal, Theme.Space.md)
             .padding(.vertical, Theme.Space.xs)
@@ -129,6 +132,34 @@ struct TaskPillRow: View {
         .accessibilityValue(Self.value(pill.indicator))
         .accessibilityAddTraits(pill.selected ? .isSelected : [])
         .accessibilityIdentifier("pill-\(pill.id)")
+        .overlay(alignment: .trailing) { modelMark(pill) }
+    }
+
+    private static let markSize: CGFloat = 12
+
+    private static func asset(_ mark: ModelMarkView) -> (name: String, label: String) {
+        switch mark {
+        case .claude: ("ModelMarkClaude", "Claude model")
+        case .openai: ("ModelMarkOpenAI", "OpenAI model")
+        case .generic: ("ModelMarkGeneric", "Model")
+        }
+    }
+
+    @ViewBuilder
+    private func modelMark(_ pill: PillView) -> some View {
+        if let mark = pill.modelMark {
+            let asset = Self.asset(mark)
+            Image(asset.name)
+                .renderingMode(mark == .claude ? .original : .template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: Self.markSize, height: Self.markSize)
+                .foregroundStyle(pill.selected ? Theme.Palette.textStrong : Theme.Palette.muted)
+                .padding(.trailing, Theme.Space.md)
+                .allowsHitTesting(false)
+                .accessibilityLabel(Text(verbatim: asset.label))
+                .accessibilityIdentifier("pill-\(pill.id)-model-mark")
+        }
     }
 
     private static func value(_ indicator: ThreadIndicatorView) -> String {
@@ -138,6 +169,10 @@ struct TaskPillRow: View {
         case .waiting: "waiting"
         case .ready: "ready"
         case .failed: "failed"
+        case .ciWaiting: "ci-waiting"
+        case .ciWaitingRolledUp: "ci-waiting-rolled-up"
+        case .sleeping: "sleeping"
+        case .sleepingRolledUp: "sleeping-rolled-up"
         case .none: "none"
         }
     }
@@ -149,6 +184,14 @@ struct TaskPillRow: View {
             RunningSpinner()
         case .runningRolledUp:
             RunningSpinner(color: Theme.Palette.mutedStrong)
+        case .ciWaiting:
+            CiWaitingRing()
+        case .ciWaitingRolledUp:
+            CiWaitingRing(color: Theme.Palette.mutedStrong)
+        case .sleeping:
+            SleepingMoon()
+        case .sleepingRolledUp:
+            SleepingMoon(color: Theme.Palette.muted)
         case .waiting:
             Circle().fill(Theme.Palette.warning).frame(width: 8, height: 8)
         case .failed:

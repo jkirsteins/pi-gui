@@ -11,6 +11,7 @@ labels:
   - ux
   - transcript
 dependencies: []
+parent_task_id: TASK-473
 references:
   - apps/desktop/src/features/conversation/conversation-timeline.tsx
   - apps/desktop/src/features/conversation/hooks/use-timeline-viewport.ts

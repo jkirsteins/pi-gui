@@ -317,6 +317,14 @@ export function ChevronRightIcon() {
   );
 }
 
+export function MoonIcon() {
+  return (
+    <Icon>
+      <path d="M15.5 12.2A6 6 0 0 1 7.8 4.5a6 6 0 1 0 7.7 7.7Z" fill="currentColor" />
+    </Icon>
+  );
+}
+
 export function CheckIcon() {
   return (
     <Icon>
@@ -803,6 +811,20 @@ export function WarningIcon() {
         strokeLinejoin="round"
         strokeWidth="1.5"
       />
+    </Icon>
+  );
+}
+
+export function FolderPlusIcon() {
+  return (
+    <Icon>
+      <path
+        d="M2.75 6.5a1.75 1.75 0 0 1 1.75-1.75h3.1l1.5 1.7h6.4a1.75 1.75 0 0 1 1.75 1.75v5.3a1.75 1.75 0 0 1-1.75 1.75H4.5a1.75 1.75 0 0 1-1.75-1.75V6.5Z"
+        stroke="currentColor"
+        strokeLinejoin="round"
+        strokeWidth="1.5"
+      />
+      <path d="M10 9v4M8 11h4" stroke="currentColor" strokeLinecap="round" strokeWidth="1.4" />
     </Icon>
   );
 }

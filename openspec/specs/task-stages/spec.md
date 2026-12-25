@@ -57,23 +57,23 @@ While a task is in the monitor stage and its pull request is ready to merge, the
 
 ### Requirement: Merge readiness rule
 
-A pull request SHALL count as ready to merge when it is open, not a draft, its `mergeable` is `MERGEABLE`, and every reported check has finished as success, neutral or skipped. No reported checks counts as passed.
+A pull request SHALL count as ready to merge when it is open, not a draft, its `mergeable` is `MERGEABLE`, its `mergeStateStatus` is not `BEHIND`, and every reported check has finished as success, neutral or skipped. No reported checks counts as passed. A missing `mergeStateStatus` SHALL NOT change the result.
 
 #### Scenario: What counts as ready to merge
 
-- **WHEN** the readiness rule is given pull request JSON from `gh pr view --json state,isDraft,mergeable,statusCheckRollup`
-- **THEN** it is ready for: open, not draft, mergeable, no checks; and open, not draft, mergeable, with one successful, one neutral and one skipped check
-- **AND** it is not ready for each of: a draft; state CLOSED; state MERGED; mergeable CONFLICTING; mergeable UNKNOWN; one failing check; one check still in progress; one commit status in state PENDING; JSON that does not parse
+- **WHEN** the readiness rule is given pull request JSON from `gh pr view --json state,isDraft,mergeable,mergeStateStatus,statusCheckRollup`
+- **THEN** it is ready for: open, not draft, mergeable, no checks; open, not draft, mergeable, with one successful, one neutral and one skipped check; and open, not draft, mergeable, `mergeStateStatus` CLEAN, no checks
+- **AND** it is not ready for each of: a draft; state CLOSED; state MERGED; mergeable CONFLICTING; mergeable UNKNOWN; open, not draft, mergeable, `mergeStateStatus` BEHIND, no checks; one failing check; one check still in progress; one commit status in state PENDING; JSON that does not parse
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/merge-ready.test.ts "pull request readiness"`
 
 ### Requirement: Merge readiness is re-checked in monitor
 
-The system SHALL re-check readiness with `gh pr view` each time a lead turn settles in the monitor stage, SHALL treat a failed command as not ready, and SHALL NOT run the check in any other stage.
+The system SHALL re-check readiness with `gh pr view`, asking for `mergeStateStatus` among the fields, each time a lead turn settles in the monitor stage. It SHALL treat a failed command as not ready, and SHALL NOT run the check in any other stage.
 
 #### Scenario: Readiness is refreshed only in monitor
 
 - **WHEN** the refresh is run with a fake command runner, once in the monitor stage with a ready pull request, once in the monitor stage with `gh` exiting non-zero, and once in the review stage
-- **THEN** the first stores ready in the task state and returns the name "[Ready] <task>"; the second stores not ready and returns "[Merge] <task>"; the third never calls `gh` and returns "[Review] <task>"
+- **THEN** the first stores ready in the task state, returns the name "[Ready] <task>", and called `gh pr view` with a `--json` field list that contains `mergeStateStatus`; the second stores not ready and returns "[Merge] <task>"; the third never calls `gh` and returns "[Review] <task>"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/merge-ready.test.ts "merge readiness is refreshed only in monitor"`
 
 #### Scenario: The extension renames the lead when its turn settles
@@ -107,7 +107,7 @@ When a lead's task enters done, the system SHALL, without any agent tool call, s
 
 ### Requirement: At most one merge card, closed by a new run
 
-The system SHALL keep at most one merge card open per thread, SHALL close it unanswered when a run starts in that thread, and SHALL offer it again the next time a lead turn settles while the pull request is ready.
+The system SHALL keep at most one merge card open per thread, SHALL close it unanswered when a run starts in that thread, and SHALL offer it again the next time a lead turn settles while the pull request is ready and the task state records no merge approval for its number.
 
 #### Scenario: One card at a time, and a new run closes it
 
@@ -243,7 +243,7 @@ A merged ending SHALL apply with no card when the task state records a merge app
 
 ### Requirement: A ready pull request is offered for merging, with the archive choice
 
-When a lead's turn settles in monitor with a UI and a ready pull request, the plugin SHALL show, without waiting, the card "PR #<number> is ready. Merge it?" with the options "Merge and archive", "Merge, keep open" and "Not yet", taking a note. A Merge option SHALL record a merge approval for that number with its archive choice, and add a displayed `merge-approved` message that starts a turn and ends with any note. "Not yet" SHALL remove the approval and pass on any note.
+When a lead's turn settles in monitor with a UI and a ready pull request with no recorded approval, the plugin SHALL show, without waiting, the card "PR #<number> is ready. Merge it?" with "Merge and archive", "Merge, keep open" and "Not yet", taking a note. A Merge option SHALL record a merge approval for that number with its archive choice, and add a displayed `merge-approved` message that starts a turn and ends with any note. "Not yet" SHALL remove the approval and pass on any note.
 
 #### Scenario: A ready monitor lead is offered the merge card
 
@@ -259,10 +259,10 @@ When a lead's turn settles in monitor with a UI and a ready pull request, the pl
 
 #### Scenario: The merge options record the approval, Not yet removes it, and a note reaches the lead
 
-- **WHEN** the merge card for PR #21 is answered with "Merge and archive"; then offered again and answered with "Merge, keep open" and the note "bump the version"; then offered again and answered with "Not yet"; then answered with "Not yet" and the note "wait for QA"; then closed without an answer
-- **THEN** after "Merge and archive" exactly one message was sent, with custom type `merge-approved`, shown in the thread, content naming "PR #21", and set to start a turn, and the task state records a merge approval for 21 with archive
-- **AND** after "Merge, keep open" a second `merge-approved` message was sent whose content ends with "The user added: bump the version", and the task state records a merge approval for 21 without archive
-- **AND** the first "Not yet" sent nothing and left no recorded merge approval; the second "Not yet" sent one displayed message, set to start a turn, whose content contains "Not yet" and "wait for QA"; and closing sent nothing more
+- **WHEN** in one worktree the merge card for PR #21 is answered with "Merge and archive"; in a second worktree it is answered with "Merge, keep open" and the note "bump the version"; in a third worktree whose task state records a merge approval for PR #20, it is answered with "Not yet", then offered again on the next `agent_settled` and answered with "Not yet" and the note "wait for QA", then offered again and closed without an answer
+- **THEN** in the first, exactly one message was sent, with custom type `merge-approved`, shown in the thread, content naming "PR #21", and set to start a turn, and the task state records a merge approval for 21 with archive
+- **AND** in the second, one `merge-approved` message was sent whose content ends with "The user added: bump the version", and the task state records a merge approval for 21 without archive
+- **AND** in the third, the first "Not yet" sent nothing and left no recorded merge approval; the second "Not yet" sent one displayed message, set to start a turn, whose content contains "Not yet" and "wait for QA"; and closing sent nothing more
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-merge-card.test.ts "the merge options record the approval, not yet removes it, and a note reaches the lead"`
 
 #### Scenario: The merge card in the app
@@ -296,3 +296,97 @@ The lead SHALL be able to end a task from any stage without a merged pull reques
 - **WHEN** the same setup is used but the fake `gh` reports the branch's pull request in state CLOSED, once with `outcome: "completed"` and once, in a fresh worktree, with `outcome: "closed"`
 - **THEN** the saved task state has stage done and outcome completed in the first, and stage done and outcome closed in the second
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-close.test.ts "a task whose pull request is closed can be completed or closed"`
+
+### Requirement: An archive option announces the coming archive at once
+
+The plugin SHALL emit `pi-gui:archive-task-pending` with the session id at once when "Done and archive" is applied in `set_stage`, when "Merge and archive" is picked on the merge card, and when Done applies from a "Merge and archive" approval. Other options SHALL NOT emit it. This is in addition to `pi-gui:archive-task`, which still comes when the run that applied Done settles unstopped.
+
+#### Scenario: Archive options emit the pending event and keep-open options do not
+
+- **WHEN** the lifecycle extension is loaded with a fake `pi` whose event bus delivers emitted events to listeners, in a temporary git task worktree at stage monitor, with the session id "s" holding the lead role:
+  - (a) a fake `gh` reports pull request #21 as MERGED, `set_stage` is called with `stage: "done"` and a summary, and the fake `select` answers "Done and archive"
+  - (b) the same in a fresh worktree with the answer "Done, keep open"
+  - (c) in a fresh worktree the merge card for ready PR #21 is answered "Merge and archive"; then the fake `gh` reports #21 as MERGED and `set_stage` is called with `stage: "done"` and a summary
+  - (d) the same as (c) in a fresh worktree with the answer "Merge, keep open", and the Done card that `set_stage` then shows answered "Done, keep open"
+- **THEN** in (a), `pi-gui:archive-task-pending` was emitted exactly once, with the data `{ sessionId: "s" }`, during `set_stage`
+- **AND** in (c), it was emitted exactly twice, with that data: once after the merge card answer and before `set_stage`, and once during `set_stage`
+- **AND** in (b) and (d), it was never emitted
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-done-approval.test.ts "archive options emit the pending event and keep-open options do not"`
+
+### Requirement: A merge approval stands until the pull request is merged
+
+When the task state records a merge approval for the ready pull request's number, the plugin SHALL NOT show the merge card. It SHALL send one displayed `merge-approved` message that starts a turn and names the pull request, and keep the archive choice. It SHALL send at most one per ready episode, counting the card's own message, also after the session is reopened. A settle that finds the pull request not ready ends the episode.
+
+#### Scenario: An approval stands until the pull request is merged
+
+- **WHEN** a lead in the monitor stage with task name "ship it", a UI and a fake `gh` that prints a ready PR #21 answers the merge card "Merge and archive"; then `agent_settled` is fired again; then the fake `gh` is switched to print PR #21 open, not a draft, mergeable, with `mergeStateStatus` BEHIND, and `agent_settled` is fired; then the fake `gh` is switched back to the ready pull request and `agent_settled` is fired twice; then the session is reopened, `agent_start` is fired and `agent_settled` is fired
+- **THEN** `select` was called exactly once in the whole run
+- **AND** after the second `agent_settled` only the card's one `merge-approved` message was sent
+- **AND** while the branch is behind nothing more was sent and the session name is "[Merge] ship it"
+- **AND** after the pull request is ready again exactly one more message was sent, with custom type `merge-approved`, shown in the thread, set to start a turn, and content naming "PR #21"
+- **AND** the task state still records a merge approval for 21 with archive
+- **AND** after the session is reopened no further message was sent
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-merge-card.test.ts "a merge approval stands: no second card, and one automatic merge message each time the pull request is ready again"`
+
+### Requirement: A lead waiting on CI is named CI
+
+While a task is in the monitor stage and its pull request is open with at least one check pending and no check failed, the system SHALL name the lead thread "[CI] <task>". A ready pull request SHALL keep the name "[Ready] <task>". Otherwise in monitor the name SHALL be "[Merge] <task>". Other stages SHALL ignore the CI state.
+
+#### Scenario: The extension names a lead waiting on CI when its turn settles
+
+- **WHEN** the lifecycle extension is loaded with a fake `pi` in a temporary git task worktree whose task state is in the monitor stage with task name "ship it", the session holds the lead role, and a fake `gh` script first on `PATH` prints an open, non-draft, mergeable pull request with one check in progress; then `session_start` and `agent_settled` are fired; then the fake `gh` prints the same pull request with that check failed and `agent_settled` is fired; then it prints it with that check successful and `agent_settled` is fired
+- **THEN** after the first `agent_settled` the session name is "[CI] ship it" and the stored task state has `ciPending` true
+- **AND** after the second the session name is "[Merge] ship it" and `ciPending` is false
+- **AND** after the third the session name is "[Ready] ship it"
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-merge-ready.test.ts "a lead turn settling in monitor names a lead waiting on CI"`
+
+### Requirement: Checks-pending rule
+
+A pull request SHALL count as waiting on CI when it is open, at least one check is pending, and no check failed. A pending check is a check run not COMPLETED, or a commit status PENDING or EXPECTED. A failed check is a completed check run with a conclusion other than SUCCESS, NEUTRAL or SKIPPED, or a commit status FAILURE or ERROR. Draft and mergeable state SHALL NOT matter.
+
+#### Scenario: What counts as waiting on CI
+
+- **WHEN** the checks-pending rule is given pull request JSON from `gh pr view --json number,state,isDraft,mergeable,statusCheckRollup`
+- **THEN** it is pending for each of: open with one check run in status IN_PROGRESS and an empty conclusion; open with one check run in status QUEUED; open with one successful check run and one in progress; open with one commit status in state PENDING; open with one commit status in state EXPECTED; an open draft with one check in progress
+- **AND** it is not pending for each of: open with no checks; open with only successful checks; open with one failed check run and one in progress; open with one commit status in state ERROR and one check in progress; open with one commit status in state FAILURE and one check in progress; state CLOSED with one check in progress; state MERGED with one check in progress; JSON that does not parse
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/merge-ready.test.ts "checks pending rule"`
+
+### Requirement: A babysitter turn end refreshes the idle lead
+
+When a PR Babysitter's turn settles in the monitor stage, the system SHALL run the lead's `/lifecycle-merge-check` command, with no model turn in the lead. The babysitter's plugin SHALL ask for it with the bus event `pi-gui:parent-command`. The app SHALL run the command in the thread's parent, and SHALL open that session first when it is not loaded.
+
+#### Scenario: A babysitter wake-up makes the idle lead Ready and offers the merge card
+
+- **WHEN** in the desktop app a lead in the monitor stage has settled with a fake `gh` that reports PR #21 open with a check in progress, so the lead is named "[CI] Ship it", the lead has started a PR Babysitter and is idle again, the fake `gh` is switched to report PR #21 open, not a draft, mergeable and with every check passed, and the babysitter's scheduled wake-up then fires and its run ends
+- **THEN** the lead's title becomes "[Ready] Ship it" and the lead thread shows the card "PR #21 is ready. Merge it?"
+- **AND** the model server received no request for the lead after the wake-up fired
+- **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/babysitter-merge-refresh.spec.ts -g "a babysitter wake-up makes the idle lead Ready and offers the merge card" --repeat-each=3 --workers=3`
+
+### Requirement: The lead's merge check command
+
+The lifecycle plugin SHALL register the command `lifecycle-merge-check`. In an idle lead in the monitor stage, it SHALL do what the lead's monitor turn end does: re-check the pull request, store `ciPending` and `mergeReady`, rename the lead, and offer the merge card or send a workflow lead's `merge-approved`. A result whose task left monitor while `gh` ran SHALL change nothing. A busy lead SHALL ignore the command.
+
+#### Scenario: The command names an idle lead by the pull request's checks
+
+- **WHEN** the lifecycle extension is loaded with a fake `pi` in a temporary git task worktree in the monitor stage with task name "ship it", the session holds the lead role, a fake `gh` first on `PATH` prints an open pull request with a check in progress, and the `lifecycle-merge-check` command handler is called with an idle context that has a UI; then the fake `gh` is switched to print the same pull request with that check failed and the handler is called again
+- **THEN** after the first call the session name is "[CI] ship it", the stored task state has `ciPending` true and `mergeReady` false, and no card was offered
+- **AND** after the second call the session name is "[Merge] ship it", the stored state has `ciPending` false and `mergeReady` false, and no card was offered
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-merge-check.test.ts "the merge check command names an idle lead by the pull request's checks"`
+
+#### Scenario: The command merges a ready workflow lead's pull request with no card
+
+- **WHEN** the same set-up runs with the `pi-gui-workflow-lead` flag set, a review log with no open blocking finding, and a fake `gh` that prints PR #21 open, not a draft, mergeable and with every check passed, and the command handler is called with an idle context that has a UI
+- **THEN** the session name is "[Ready] ship it", the plugin sent one displayed `merge-approved` message that names PR #21 and triggers a turn, and no card was offered
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-merge-check.test.ts "the merge check command merges a ready workflow lead's pull request with no card"`
+
+#### Scenario: The command changes nothing when the task left monitor while gh ran
+
+- **WHEN** the set-up of the first scenario uses a fake `gh` that writes the task state `{ "stage": "review", "taskName": "ship it" }` and then prints a ready pull request, and the command handler is called with an idle context that has a UI
+- **THEN** the stored task state is exactly `{ "stage": "review", "taskName": "ship it" }`, the session name is "[Review] ship it", no card was offered and no message was sent
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-merge-check.test.ts "the merge check command changes nothing when the task left monitor while gh ran"`
+
+#### Scenario: A busy lead ignores the command
+
+- **WHEN** the set-up of the first scenario uses a fake `gh` that records each call in a file and prints a ready pull request, and the command handler is called with a context whose `isIdle()` returns false
+- **THEN** the fake `gh` was never called, the stored task state is unchanged, the session name is unchanged, and no card was offered
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-merge-check.test.ts "a busy lead ignores the merge check command"`

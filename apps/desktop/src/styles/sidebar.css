@@ -794,6 +794,35 @@
   border-right-color: var(--status-running-muted);
 }
 
+.session-row__status--ci {
+  width: 11px;
+  height: 11px;
+  border-radius: var(--radius-pill);
+  border: 2px dashed var(--status-running);
+  animation: session-row-ci-pulse 1.6s ease-in-out infinite;
+}
+
+.session-row__status--ci.session-row__status--rolled-up {
+  border-color: var(--status-running-muted);
+}
+
+.session-row__status--sleeping {
+  width: var(--thread-status-width);
+  height: var(--thread-status-width);
+  display: grid;
+  place-items: center;
+  color: var(--status-running-muted);
+}
+
+.session-row__status--sleeping svg {
+  width: 11px;
+  height: 11px;
+}
+
+.session-row__status--sleeping.session-row__status--rolled-up {
+  opacity: 0.55;
+}
+
 .session-row__status--waiting {
   width: 8px;
   height: 8px;
@@ -1083,6 +1112,17 @@
   place-items: center;
   color: var(--muted-soft);
   transition: opacity var(--motion-base) var(--ease-out);
+}
+
+@keyframes session-row-ci-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.45;
+  }
 }
 
 @keyframes session-row-spin {
@@ -1439,4 +1479,30 @@
 .task-pill__model-mark svg {
   width: 12px;
   height: 12px;
+}
+
+.sidebar__new-project {
+  -webkit-app-region: no-drag;
+  width: 100%;
+  min-height: 26px;
+  margin-top: 4px;
+  padding: 4px 10px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sidebar__new-project svg {
+  width: 14px;
+  height: 14px;
+}
+
+.sidebar__new-project:hover {
+  background: var(--overlay-hover);
+  color: var(--text-strong);
 }

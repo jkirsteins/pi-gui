@@ -3,14 +3,16 @@ id: TASK-382
 title: >-
   pi-remote-core: end the socket stream command after Closed so the FFI bridge
   drops its resolver
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-14T14:53:33Z'
+updated_date: '2026-12-25T04:18:37Z'
 labels:
   - remote
   - rust
   - review-note
 dependencies: []
+parent_task_id: TASK-473
 priority: low
 type: enhancement
 ordinal: 463000
@@ -28,3 +30,9 @@ Related tasks: TASK-360.7 (source, PR #137), TASK-360 (epic).
 <!-- AC:BEGIN -->
 - [ ] #1 After a socket stream reports Closed, the core's command for it ends and the FFI bridge holds no resolver for it, shown by a test that reconnects many times
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: end-socket-stream-after-closed
+<!-- SECTION:NOTES:END -->

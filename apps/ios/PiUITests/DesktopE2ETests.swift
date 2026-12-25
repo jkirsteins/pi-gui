@@ -6,7 +6,7 @@ final class DesktopE2ETests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func alphaRow(_ app: XCUIApplication) -> XCUIElement {
+    func alphaRow(_ app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any).matching(
             NSPredicate(format: "identifier ENDSWITH '-title' AND label == 'Alpha'")
         )
@@ -113,7 +113,7 @@ final class DesktopE2ETests: XCTestCase {
         banner.tap()
     }
 
-    private func assertOpensAlpha(_ app: XCUIApplication, timeout: TimeInterval) {
+    func assertOpensAlpha(_ app: XCUIApplication, timeout: TimeInterval) {
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15), "the app comes to the front")
         XCTAssertTrue(app.navigationBars["Alpha"].waitForExistence(timeout: timeout), "the Alpha thread opens")
         Thread.sleep(forTimeInterval: 3)

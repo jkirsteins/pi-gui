@@ -22,6 +22,7 @@ targets:
     deploymentTarget: "18.0"
     sources:
       - path: Pi
+      - path: PiNotifications/NoticeOpener.swift
     dependencies:
       - package: PiRemoteCore
       - package: PiRemoteTypes
@@ -33,6 +34,8 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
+        UIBackgroundModes:
+          - remote-notification
         NSCameraUsageDescription: Scan the pairing code that pi-gui shows on your Mac, and take photos to send to a thread.
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
@@ -90,6 +93,7 @@ targets:
       - path: PiUITests
       - path: Pi/Shell/AttachmentReader.swift
       - path: Pi/Shell/PushRouting.swift
+      - path: Pi/Views/QuietMarkText.swift
       - path: PiNotifications/NoticeOpener.swift
     dependencies:
       - target: Pi

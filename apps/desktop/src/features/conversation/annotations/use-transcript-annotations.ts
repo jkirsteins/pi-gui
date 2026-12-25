@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import type { TranscriptAnnotation } from "./annotation-prompt";
+import type { TranscriptAnnotation } from "../../../../contracts/annotation-prompt";
 
 export interface TranscriptAnnotations {
   /** The selected thread's annotations, in the order they were added (marker numbers). */

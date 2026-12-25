@@ -124,6 +124,7 @@ async function setUp(
     registerTool: (tool: { name: string; execute: (...args: unknown[]) => Promise<unknown> }) =>
       tools.set(tool.name, tool),
     registerFlag: () => {},
+    registerCommand: () => {},
     getFlag: (flag: string) => options.flags?.[flag],
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
@@ -219,6 +220,7 @@ async function setUp(
     },
     name: () => name,
     archives: () => emitted.filter((entry) => entry.channel === "pi-gui:archive-task"),
+    pendings: () => emitted.filter((entry) => entry.channel === "pi-gui:archive-task-pending"),
     taskDone: () => emitted.filter((entry) => entry.channel === "pi-gui:task-done"),
     restore: () => {
       process.env.PATH = oldPath;
@@ -254,6 +256,55 @@ test("a merged pull request without a recorded approval shows the Done card", as
           data: { sessionId: "s" },
           phase: "settled",
         });
+    } finally {
+      t.restore();
+    }
+  }
+});
+
+test("archive options emit the pending event and keep-open options do not", async () => {
+  const data = { sessionId: "s" };
+  for (const [answer, pendings] of [
+    ["Done and archive", 1],
+    ["Done, keep open", 0],
+  ] as const) {
+    const t = await setUp({ answerDone: answer });
+    try {
+      t.setPhase("set_stage");
+      await t.call({ stage: "done", summary: "Ships it." });
+      const events = t.pendings();
+      assert.equal(events.length, pendings, answer);
+      for (const event of events) {
+        assert.deepEqual(event.data, data);
+        assert.equal(event.phase, "set_stage");
+      }
+    } finally {
+      t.restore();
+    }
+  }
+
+  for (const [choice, pendings] of [
+    ["Merge and archive", 2],
+    ["Merge, keep open", 0],
+  ] as const) {
+    const t = await setUp({ reply: prJson("OPEN", 21), answerDone: "Done, keep open" });
+    try {
+      await t.fire("agent_settled");
+      t.setPhase("merge-card");
+      t.selects[0]?.answer(choice);
+      await tick();
+      t.setGh(prJson("MERGED", 21));
+      t.setPhase("set_stage");
+      await t.call({ stage: "done", summary: "Ships it." });
+      const events = t.pendings();
+      assert.equal(events.length, pendings, choice);
+      for (const event of events) assert.deepEqual(event.data, data);
+      if (pendings) {
+        assert.deepEqual(
+          events.map((event) => event.phase),
+          ["merge-card", "set_stage"],
+        );
+      }
     } finally {
       t.restore();
     }
@@ -381,19 +432,38 @@ const waitFor = async (file: string) => {
   assert.ok(existsSync(file));
 };
 
+test("a second open merge card for an approved pull request sends nothing and keeps the first choice", async () => {
+  const t = await setUp({ reply: prJson("OPEN", 21) });
+  try {
+    const other = await t.secondLead();
+    await other.fire("agent_settled");
+    await t.fire("agent_settled");
+    assert.equal(t.selects.length, 2);
+    t.selects[1]?.answer("Merge and archive");
+    await tick();
+    t.selects[0]?.answer("Merge, keep open", "bump the version");
+    await tick();
+    assert.equal(t.sent.filter((m) => m.message.customType === "merge-approved").length, 1);
+    assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: true });
+    assert.equal(readState(t.wt)?.autoMergeSent, 21);
+  } finally {
+    t.restore();
+  }
+});
+
 test("a merge approval revoked while set_stage runs is not used", { timeout: 10000 }, async () => {
   const t = await setUp({ reply: prJson("OPEN", 21) });
   const entered = join(t.wt, "gate-entered");
   const release = join(t.wt, "gate-release");
   let stale: Promise<string> | undefined;
   try {
-    await t.fire("agent_settled");
-    t.selects[0]?.answer("Merge and archive");
-    await tick();
-    assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: true });
     const other = await t.secondLead();
     await other.fire("agent_settled");
+    await t.fire("agent_settled");
     assert.equal(t.selects.length, 2);
+    t.selects[1]?.answer("Merge and archive");
+    await tick();
+    assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: true });
     const gh = join(process.env.PATH!.split(delimiter)[0]!, "gh");
     writeFileSync(
       gh,
@@ -408,7 +478,7 @@ printf '%s\n' '{"state":"MERGED","number":21}'
     );
     stale = t.call({ stage: "done", summary: "Ships it." });
     await waitFor(entered);
-    t.selects[1]?.answer("Not yet");
+    t.selects[0]?.answer("Not yet");
     await tick();
     assert.equal(readState(t.wt)?.mergeApproval, undefined);
     writeFileSync(release, "go");

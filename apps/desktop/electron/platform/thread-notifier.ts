@@ -2,7 +2,7 @@ import { sessionKey } from "@pi-gui/session-driver";
 import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
 import type { DesktopAppStore } from "../application/app-store";
 import type { DesktopAppState } from "../../contracts/desktop-state";
-import { splitQuestionTitle } from "../../contracts/question-dialogs";
+import { quickAnswerDialog, splitQuestionTitle } from "../../contracts/question-dialogs";
 import { notificationTarget } from "../../contracts/workflow-cards";
 
 // An extension that throws on a frequent event repeats the same error notice; notify once per window.
@@ -12,6 +12,14 @@ export interface ThreadNotification {
   readonly target: SessionRef;
   readonly title: string;
   readonly body: string;
+  readonly quick?: PhoneQuickAnswer;
+}
+
+/** The card a phone notification can answer: its owner thread, its request id and its options. */
+export interface PhoneQuickAnswer {
+  readonly thread: string;
+  readonly card: string;
+  readonly options: readonly string[];
 }
 
 /** What the phone push carries: the thread id and the desktop notification's text. */
@@ -19,6 +27,7 @@ export interface PhonePush {
   readonly thread: string;
   readonly title: string;
   readonly body: string;
+  readonly quick?: PhoneQuickAnswer;
 }
 
 export interface ThreadNotifierOptions {
@@ -53,6 +62,7 @@ export class ThreadNotifier {
           thread: sessionKey(pick.target),
           title: pick.title,
           body: pick.body,
+          ...(pick.quick ? { quick: pick.quick } : {}),
         });
       } catch (error) {
         console.error("[thread-notifier] pushToPhone failed", error);
@@ -97,7 +107,13 @@ export class ThreadNotifier {
       if (!this.claimNoticeNotification(event, state)) {
         return undefined;
       }
-      return { target, title: titleForSession(state, target), body: hostUiBody(event) };
+      const quick = phoneQuickAnswer(state, event.sessionRef, event.request.requestId);
+      return {
+        target,
+        title: titleForSession(state, target),
+        body: hostUiBody(event),
+        ...(quick ? { quick } : {}),
+      };
     }
     return undefined;
   }
@@ -138,6 +154,20 @@ export class ThreadNotifier {
     }
     return !this.options.isActivelyViewed(state, target);
   }
+}
+
+function phoneQuickAnswer(
+  state: DesktopAppState,
+  owner: SessionRef,
+  requestId: string,
+): PhoneQuickAnswer | undefined {
+  if (!state.quickAnswers) return undefined;
+  const dialog = quickAnswerDialog(
+    state.sessionExtensionUiBySession[sessionKey(owner)]?.pendingDialogs,
+  );
+  return dialog?.requestId === requestId
+    ? { thread: sessionKey(owner), card: dialog.requestId, options: [...dialog.options] }
+    : undefined;
 }
 
 function titleForSession(state: DesktopAppState, sessionRef: SessionRef): string {

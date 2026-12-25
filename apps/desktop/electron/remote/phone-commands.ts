@@ -1,11 +1,42 @@
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
-import type { ComposerAttachment, DesktopAppState } from "../../contracts/desktop-state";
+import type {
+  ComposerAttachment,
+  DesktopAppState,
+  QueuedComposerMessage,
+} from "../../contracts/desktop-state";
+import { THINKING_OPTIONS, pickerModels } from "../../contracts/model-options";
+import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
 import { readOnlyEntryOf } from "../../contracts/task-threads";
 import { expectPhoneCommand } from "../ipc/request-validation";
 import { findSessionByKey } from "./phone-projection";
+import { phoneQueueFlags } from "./phone-queue-rules";
 import { cutChars } from "./phone-questions";
 import type { TakeResult } from "./phone-uploads";
+
+/** Why a queued archive must not run: the thread is gone or already archived in the live state. */
+export function archiveRefusal(state: DesktopAppState, ref: SessionRef): string | undefined {
+  const session = state.workspaces
+    .find((workspace) => workspace.id === ref.workspaceId)
+    ?.sessions.find((candidate) => candidate.id === ref.sessionId);
+  if (!session) return "Unknown thread";
+  return session.archivedAt ? "The thread is archived" : undefined;
+}
+
+/**
+ * The queued part of a phone archive. It checks the live state again and throws a refusal,
+ * so the refusal reaches only the phone and never the desktop's own error state.
+ */
+export function archiveIfLive(
+  store: {
+    snapshot(): DesktopAppState;
+    archiveSession(ref: SessionRef): Promise<DesktopAppState>;
+  },
+  ref: SessionRef,
+): Promise<DesktopAppState> {
+  const refusal = archiveRefusal(store.snapshot(), ref);
+  return refusal ? Promise.reject(new Error(refusal)) : store.archiveSession(ref);
+}
 
 export interface PhoneCommandHost {
   snapshot(): DesktopAppState;
@@ -15,11 +46,20 @@ export interface PhoneCommandHost {
     deliverAs: "steer" | "followUp" | undefined,
     attachments: readonly ComposerAttachment[],
   ): Promise<unknown>;
+  queuedMessages(sessionRef: SessionRef): readonly QueuedComposerMessage[];
+  steerQueued(sessionRef: SessionRef, messageId: string): Promise<unknown>;
+  removeQueued(sessionRef: SessionRef, messageId: string): Promise<unknown>;
+  /** Replaces a queued message's text in place; the desktop composer stays as it is. */
+  editQueued(sessionRef: SessionRef, messageId: string, text: string): Promise<unknown>;
   takeAttachments(command: string, thread: string, ids: readonly string[]): Promise<TakeResult>;
   stop(sessionRef: SessionRef): Promise<unknown>;
+  /** Archives a thread like the sidebar's Archive, in the window action queue, inside an action error scope. */
+  archive(sessionRef: SessionRef): Promise<DesktopAppState>;
   /** True when main's thread links make this thread a sub-thread (not top-level). */
   isSubThread(sessionRef: SessionRef): boolean;
   answerCard(sessionRef: SessionRef, answer: PhoneCardAnswer): Promise<CardAnswerResult>;
+  setModel(sessionRef: SessionRef, provider: string, modelId: string): Promise<unknown>;
+  setThinkingLevel(sessionRef: SessionRef, level: string): Promise<unknown>;
 }
 
 export type PhoneCardAnswer =
@@ -93,6 +133,15 @@ export function handlePhoneCommand(
   if (found.session.archivedAt) return commandResult(id, "The thread is archived");
 
   const { action } = command;
+  if (action.type === "archive") {
+    return host.archive(found.ref).then(
+      (state) => commandResult(id, state.actionError),
+      (error: unknown) => {
+        console.error("[phone] archive failed", error);
+        return commandResult(id, error instanceof Error ? error.message : "The archive failed.");
+      },
+    );
+  }
   if (action.type === "stop") {
     if (host.isSubThread(found.ref))
       return commandResult(id, "Stop works only on a top-level thread.");
@@ -118,6 +167,67 @@ export function handlePhoneCommand(
   }
   if (readOnlyEntryOf(host.snapshot(), found.ref)) {
     return commandResult(id, "This thread is read-only.");
+  }
+  if (
+    action.type === "steer_queued" ||
+    action.type === "edit_queued" ||
+    action.type === "remove_queued"
+  ) {
+    const queued = host
+      .queuedMessages(found.ref)
+      .find((message) => message.id === action.content.message);
+    if (!queued) return commandResult(id, "The queued message is gone.");
+    let change: () => Promise<unknown>;
+    if (action.type === "steer_queued") {
+      if (!phoneQueueFlags(queued).canSteer) return commandResult(id, "This message cannot steer.");
+      change = () => host.steerQueued(found.ref, queued.id);
+    } else if (action.type === "remove_queued") {
+      change = () => host.removeQueued(found.ref, queued.id);
+    } else {
+      const text = action.content.text;
+      if (!phoneQueueFlags(queued).canEdit) {
+        return commandResult(id, "This message cannot be edited on the phone.");
+      }
+      if (text.trim() === "") return commandResult(id, "The message is empty");
+      if (/^[/!]/.test(text.trimStart()))
+        return commandResult(id, "Commands cannot be sent from the phone");
+      change = () => host.editQueued(found.ref, queued.id, text);
+    }
+    return change().then(
+      () => commandResult(id),
+      (error: unknown) =>
+        commandResult(id, error instanceof Error ? error.message : "The change failed."),
+    );
+  }
+  if (action.type === "set_model" || action.type === "set_thinking_level") {
+    if (found.session.status === "running") return commandResult(id, "The thread is running.");
+    const workspace = state.workspaces.find((entry) => entry.id === found.ref.workspaceId);
+    let change: (() => Promise<unknown>) | undefined;
+    if (action.type === "set_model") {
+      const { provider, model } = action.content;
+      const offered = pickerModels(getEffectiveModelRuntime(state, workspace)).some(
+        (entry) => entry.providerId === provider && entry.modelId === model,
+      );
+      if (offered) change = () => host.setModel(found.ref, provider, model);
+    } else {
+      const { level } = action.content;
+      if (THINKING_OPTIONS.some((option) => option.value === level)) {
+        change = () => host.setThinkingLevel(found.ref, level);
+      }
+    }
+    if (!change) {
+      return commandResult(
+        id,
+        action.type === "set_model"
+          ? "This model is not enabled on the desktop."
+          : "Unknown thinking level.",
+      );
+    }
+    return change().then(
+      () => commandResult(id),
+      (error: unknown) =>
+        commandResult(id, error instanceof Error ? error.message : "The change failed."),
+    );
   }
   const text = action.content.text;
   const ids = action.content.attachments ?? [];

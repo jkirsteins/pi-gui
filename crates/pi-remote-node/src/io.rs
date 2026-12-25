@@ -129,7 +129,29 @@ pub enum BridgeInput {
         title: String,
         /// The notification body.
         body: String,
+        /// The card the notification can answer, if any.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        quick: Option<PushQuickAnswer>,
     },
+    /// Tell the bridge the current badge count and the threads that stopped waiting.
+    Badge {
+        /// The number of threads waiting for the user.
+        count: u32,
+        /// The ids of threads that stopped waiting, to dismiss from the phone.
+        done: Vec<String>,
+    },
+}
+
+/// The card a push can answer: the thread that owns it, its request id and its options.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct PushQuickAnswer {
+    /// The owner thread id.
+    pub thread: String,
+    /// The request id of the card.
+    pub card: String,
+    /// The options, in order.
+    pub options: Vec<String>,
 }
 
 /// What the bridge wants done. The first five are for the JS shell, the rest go to main.

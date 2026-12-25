@@ -185,6 +185,22 @@ export function builtAppProblems(plist) {
   return problems;
 }
 
+// Fails unless the built Info.plist at `plist` declares the remote-notification background mode.
+export function requireBackgroundMode(plist) {
+  const modes = spawnSync("plutil", ["-extract", "UIBackgroundModes", "json", "-o", "-", plist], {
+    encoding: "utf8",
+  });
+  let parsed;
+  try {
+    parsed = JSON.parse(modes.stdout);
+  } catch {
+    parsed = undefined;
+  }
+  if (!Array.isArray(parsed) || !parsed.includes("remote-notification")) {
+    fail("The built app does not declare the remote-notification background mode.");
+  }
+}
+
 async function build() {
   await generateCore();
   writeBrandConfig(iosDir);
@@ -202,6 +218,7 @@ async function build() {
   );
   const problems = builtAppProblems(plist);
   if (problems.length > 0) fail(problems.join("\n"));
+  requireBackgroundMode(plist);
   process.stdout.write("ok: the app and its UI tests build\n");
 }
 

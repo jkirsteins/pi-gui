@@ -91,6 +91,35 @@ extension DemoTests {
         XCTAssertEqual(app.element("composer-thinking").label, "high")
     }
 
+    func testNewThreadModelsWithTheSameIdFromTwoProviders() {
+        let app = launchDemo()
+        let newThread = app.buttons["new-thread"]
+        XCTAssertTrue(newThread.waitForExistence(timeout: 10))
+        newThread.tap()
+        app.element("new-thread-project-demo-app").tap()
+        let model = app.element("new-thread-model")
+        XCTAssertTrue(model.waitForExistence(timeout: 10))
+        waitForLabel(model, equals: "Default (Large model)", timeout: 10)
+
+        model.tap()
+        XCTAssertTrue(app.buttons["Other: Fast model"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.buttons.matching(identifier: "Fast model").count, 1)
+        XCTAssertEqual(app.buttons.matching(identifier: "Other: Fast model").count, 1)
+        app.buttons["Fast model"].tap()
+        waitForLabel(model, equals: "Fast model", timeout: 10)
+
+        model.tap()
+        app.buttons["Other: Fast model"].tap()
+        waitForLabel(model, equals: "Other: Fast model", timeout: 10)
+        let field = app.element("new-thread-field")
+        XCTAssertTrue(field.isHittable)
+        field.tap()
+        field.typeText("Use the other provider")
+        app.buttons["new-thread-send"].tap()
+        XCTAssertTrue(app.element("composer-field").waitForExistence(timeout: 10))
+        XCTAssertEqual(app.element("composer-model").label, "other:fast")
+    }
+
     func testNewThreadFieldStaysAboveTheKeyboard() {
         let app = launchDemo(
             arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])

@@ -36,9 +36,10 @@ interface Sent {
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
-function prJson(isDraft: boolean, checks: unknown[] = []): string {
+function prJson(isDraft: boolean, checks: unknown[] = [], mergeStateStatus?: string): string {
   return JSON.stringify({
     number: 21,
+    ...(mergeStateStatus ? { mergeStateStatus } : {}),
     state: "OPEN",
     isDraft,
     mergeable: "MERGEABLE",
@@ -116,6 +117,7 @@ async function setUp(
     appendEntry: () => {},
     registerTool: () => {},
     registerFlag: () => {},
+    registerCommand: () => {},
     getFlag: (name: string) => options.flags?.[name],
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
@@ -166,7 +168,9 @@ async function setUp(
     lifecycle(fakePi as never);
     await fire("session_start");
   };
-  return { fire, selects, sent, restore, ghCalls, emit, reopen, wt };
+  const setReply = (json: string) => writeFileSync(join(bin, "reply.json"), json);
+  const sessionName = () => name;
+  return { fire, selects, sent, restore, ghCalls, emit, reopen, wt, setReply, sessionName };
 }
 
 test("a ready monitor lead is offered the merge card without waiting for the answer", async () => {
@@ -203,51 +207,95 @@ test("no merge card when the pull request is not ready, outside monitor, for a w
 });
 
 test("the merge options record the approval, not yet removes it, and a note reaches the lead", async () => {
-  const t = await setUp();
+  const one = await setUp();
   try {
-    await t.fire("agent_settled");
-    t.selects[0]?.answer("Merge and archive");
+    await one.fire("agent_settled");
+    one.selects[0]?.answer("Merge and archive");
     await tick();
-    assert.equal(t.sent.length, 1);
-    const [first] = t.sent;
+    assert.equal(one.sent.length, 1);
+    const [first] = one.sent;
     assert.equal(first?.message.customType, "merge-approved");
     assert.equal(first?.message.display, true);
     assert.match(String(first?.message.content), /PR #21/);
     assert.equal(first?.options?.triggerTurn, true);
-    assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: true });
+    assert.deepEqual(readState(one.wt)?.mergeApproval, { pr: 21, archive: true });
+  } finally {
+    one.restore();
+  }
 
-    await t.fire("agent_settled");
-    assert.equal(t.selects.length, 2);
-    t.selects[1]?.answer("Merge, keep open", "bump the version");
+  const two = await setUp();
+  try {
+    await two.fire("agent_settled");
+    two.selects[0]?.answer("Merge, keep open", "bump the version");
     await tick();
-    assert.equal(t.sent.length, 2);
-    assert.equal(t.sent[1]?.message.customType, "merge-approved");
-    assert.match(String(t.sent[1]?.message.content), /The user added: bump the version$/);
-    assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: false });
+    assert.equal(two.sent.length, 1);
+    assert.equal(two.sent[0]?.message.customType, "merge-approved");
+    assert.match(String(two.sent[0]?.message.content), /The user added: bump the version$/);
+    assert.deepEqual(readState(two.wt)?.mergeApproval, { pr: 21, archive: false });
+  } finally {
+    two.restore();
+  }
 
-    await t.fire("agent_settled");
-    assert.equal(t.selects.length, 3);
-    t.selects[2]?.answer("Not yet");
+  const three = await setUp({ state: { mergeApproval: { pr: 20, archive: false } } });
+  try {
+    await three.fire("agent_settled");
+    assert.equal(three.selects.length, 1);
+    three.selects[0]?.answer("Not yet");
     await tick();
-    assert.equal(t.sent.length, 2);
-    assert.equal(readState(t.wt)?.mergeApproval, undefined);
+    assert.equal(three.sent.length, 0);
+    assert.equal(readState(three.wt)?.mergeApproval, undefined);
 
-    await t.fire("agent_settled");
-    assert.equal(t.selects.length, 4);
-    t.selects[3]?.answer("Not yet", "wait for QA");
+    await three.fire("agent_settled");
+    assert.equal(three.selects.length, 2);
+    three.selects[1]?.answer("Not yet", "wait for QA");
     await tick();
-    assert.equal(t.sent.length, 3);
-    const noted = t.sent[2];
+    assert.equal(three.sent.length, 1);
+    const noted = three.sent[0];
     assert.equal(noted?.message.display, true);
     assert.equal(noted?.options?.triggerTurn, true);
     assert.match(String(noted?.message.content), /Not yet/);
     assert.match(String(noted?.message.content), /wait for QA/);
 
-    await t.fire("agent_settled");
-    assert.equal(t.selects.length, 5);
-    t.selects[4]?.answer(undefined);
+    await three.fire("agent_settled");
+    assert.equal(three.selects.length, 3);
+    three.selects[2]?.answer(undefined);
     await tick();
-    assert.equal(t.sent.length, 3);
+    assert.equal(three.sent.length, 1);
+  } finally {
+    three.restore();
+  }
+});
+
+test("a merge approval stands: no second card, and one automatic merge message each time the pull request is ready again", async () => {
+  const t = await setUp();
+  try {
+    await t.fire("agent_settled");
+    t.selects[0]?.answer("Merge and archive");
+    await tick();
+    await t.fire("agent_settled");
+    assert.equal(t.sent.length, 1);
+
+    t.setReply(prJson(false, [], "BEHIND"));
+    await t.fire("agent_settled");
+    assert.equal(t.sent.length, 1);
+    assert.equal(t.sessionName(), "[Merge] ship it");
+
+    t.setReply(prJson(false, [], "CLEAN"));
+    await t.fire("agent_settled");
+    await t.fire("agent_settled");
+    assert.equal(t.sent.length, 2);
+    const auto = t.sent[1];
+    assert.equal(auto?.message.customType, "merge-approved");
+    assert.equal(auto?.message.display, true);
+    assert.equal(auto?.options?.triggerTurn, true);
+    assert.match(String(auto?.message.content), /PR #21/);
+    assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: true });
+
+    await t.reopen();
+    await t.fire("agent_start");
+    await t.fire("agent_settled");
+    assert.equal(t.sent.length, 2);
+    assert.equal(t.selects.length, 1);
   } finally {
     t.restore();
   }

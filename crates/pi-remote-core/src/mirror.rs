@@ -1,11 +1,12 @@
 use crate::markdown;
 use crate::view::{
-    BlockView, EntryKindView, EntryView, PillView, ProjectView, StageBadgeView, StageToneView,
-    ThreadIndicatorView, ThreadRow, ThreadStatusView,
+    BlockView, EntryKindView, EntryView, ModelMarkView, PillView, ProjectView, StageBadgeView,
+    StageToneView, ThreadIndicatorView, ThreadRow, ThreadStatusView,
 };
 use pi_remote_protocol::{
-    Card, EntryKind, LimitLine, Project, SectionPage, StateChange, StateSnapshot, TaskThread,
-    ThreadStatus, ThreadSummary, TranscriptEntry, TranscriptPage,
+    Card, EntryKind, IntentKind, LimitLine, Project, QueuedMessage, QuietKind, QuietMark,
+    SectionPage, StateChange, StateSnapshot, TaskThread, ThreadIntent, ThreadStatus, ThreadSummary,
+    TranscriptEntry, TranscriptPage,
 };
 
 use std::collections::HashMap;
@@ -43,9 +44,15 @@ pub(crate) struct Mirror {
     pub older_in_flight: Option<u32>,
     pub replies: HashMap<u32, CachedReply>,
     pub cards: Vec<Card>,
+    /// The open thread's queued messages, from its newest snapshot or change.
+    pub queue: Vec<QueuedMessage>,
     pub limits: Vec<LimitLine>,
-    /// A snapshot for the open thread arrived since it was opened, so changes may set its cards.
-    pub cards_for_open: bool,
+    /// The open thread's intent, from its newest snapshot or change.
+    pub intent: Option<ThreadIntent>,
+    /// The text of the intent and its blocks, rendered once per text.
+    pub intent_blocks: Option<(String, Vec<BlockView>)>,
+    /// A snapshot for the open thread arrived since it was opened, so changes may set its cards and intent.
+    pub open_snapshot_seen: bool,
     pub sections: HashMap<(String, u32), SectionText>,
 }
 
@@ -75,7 +82,9 @@ impl Mirror {
         self.entries.clear();
         self.older_in_flight = None;
         self.cards.clear();
-        self.cards_for_open = false;
+        self.queue.clear();
+        self.intent = None;
+        self.open_snapshot_seen = false;
         self.sections.clear();
     }
 
@@ -93,8 +102,10 @@ impl Mirror {
         self.start = 0;
         self.entries.clear();
         self.cards = snapshot.cards;
+        self.queue = snapshot.queue;
         self.limits = snapshot.limits;
-        self.cards_for_open = true;
+        self.intent = snapshot.intent;
+        self.open_snapshot_seen = true;
         self.sections.retain(|_, s| s.blocks.is_some());
         if let Some(page) = snapshot.transcript {
             self.apply_transcript(page);
@@ -132,11 +143,17 @@ impl Mirror {
             ordered.append(&mut self.threads);
             self.threads = ordered;
         }
-        if let Some(cards) = change.cards.filter(|_| self.cards_for_open) {
+        if let Some(cards) = change.cards.filter(|_| self.open_snapshot_seen) {
             self.cards = cards;
+        }
+        if let Some(queue) = change.queue.filter(|_| self.open_snapshot_seen) {
+            self.queue = queue;
         }
         if let Some(limits) = change.limits {
             self.limits = limits;
+        }
+        if let Some(intent) = change.intent.filter(|_| self.open_snapshot_seen) {
+            self.intent = Some(intent);
         }
         if let Some(page) = change.transcript {
             self.apply_transcript(page);
@@ -180,6 +197,17 @@ impl Mirror {
                 e.index == *index && matches!(e.kind, EntryKind::Assistant | EntryKind::User)
             })
         });
+    }
+
+    /// Renders the intent's text when it changed, and forgets the blocks once there is no intent.
+    pub fn refresh_intent_blocks(&mut self) {
+        let Some(intent) = self.intent.as_ref().filter(|i| i.kind != IntentKind::Empty) else {
+            self.intent_blocks = None;
+            return;
+        };
+        if self.intent_blocks.as_ref().map(|(text, _)| text) != Some(&intent.text) {
+            self.intent_blocks = Some((intent.text.clone(), markdown::render(&intent.text, false)));
+        }
     }
 
     /// Marks the first section of each waiting record as in flight and returns the requests to send.
@@ -318,8 +346,11 @@ impl Mirror {
                         status: status_view(t.status),
                         stage: t.stage.as_deref().map(stage_badge),
                         indicator: indicator(t),
+                        wakes_at: wakes_at(t.quiet_mark.as_ref()),
                         backlog_task: t.backlog_task.clone(),
+                        workflow_progress: t.workflow_progress.clone(),
                         needs_you: t.needs_you,
+                        can_archive: false,
                     })
                     .collect(),
             })
@@ -331,9 +362,9 @@ impl Mirror {
         let Some(open) = self.open_summary() else {
             return Vec::new();
         };
-        let mut pills: Vec<&TaskThread> = Vec::new();
+        let mut pills: Vec<(&TaskThread, bool)> = Vec::new();
         if open.task_threads.is_empty() && !open.workflow_threads.is_empty() {
-            pills.extend(&open.workflow_threads);
+            pills.extend(open.workflow_threads.iter().map(|p| (p, false)));
         } else {
             let lead = if open.task_threads.is_empty() {
                 open.task_lead
@@ -343,10 +374,10 @@ impl Mirror {
                 Some(open)
             };
             if let Some(lead) = lead {
-                pills.extend(&lead.task_threads);
+                pills.extend(lead.task_threads.iter().map(|p| (p, p.id != lead.id)));
                 for pill in &lead.workflow_threads {
-                    if !pills.iter().any(|p| p.id == pill.id) {
-                        pills.push(pill);
+                    if !pills.iter().any(|(p, _)| p.id == pill.id) {
+                        pills.push((pill, false));
                     }
                 }
             }
@@ -361,14 +392,27 @@ impl Mirror {
                 .find(|t| t.id == id)
                 .and_then(|t| t.workflow_threads.iter().find(|p| p.id == id))
                 .map_or(ThreadIndicatorView::None, pill_indicator),
+            wakes_at: self
+                .threads
+                .iter()
+                .find(|t| t.id == id)
+                .and_then(|t| t.workflow_threads.iter().find(|p| p.id == id))
+                .and_then(|p| wakes_at(p.quiet_mark.as_ref())),
+            model_mark: None,
         });
         workflow
             .into_iter()
-            .chain(pills.into_iter().map(|pill| PillView {
+            .chain(pills.into_iter().map(|(pill, marked)| PillView {
                 id: pill.id.clone(),
                 label: pill.label.clone(),
                 selected: pill.id == open.id,
                 indicator: pill_indicator(pill),
+                wakes_at: wakes_at(pill.quiet_mark.as_ref()),
+                model_mark: if marked {
+                    model_mark(pill.provider.as_deref())
+                } else {
+                    None
+                },
             }))
             .collect()
     }
@@ -426,11 +470,34 @@ fn indicator(t: &ThreadSummary) -> ThreadIndicatorView {
         ThreadIndicatorView::Ready
     } else if t.rolled_up_running {
         ThreadIndicatorView::RunningRolledUp
+    } else if let Some(mark) = quiet_indicator(t.quiet_mark.as_ref()) {
+        mark
     } else if t.status == ThreadStatus::Failed {
         ThreadIndicatorView::Failed
     } else {
         ThreadIndicatorView::None
     }
+}
+
+fn quiet_indicator(mark: Option<&QuietMark>) -> Option<ThreadIndicatorView> {
+    mark.map(|m| match (m.kind, m.rolled_up) {
+        (QuietKind::Ci, false) => ThreadIndicatorView::CiWaiting,
+        (QuietKind::Ci, true) => ThreadIndicatorView::CiWaitingRolledUp,
+        (QuietKind::Sleeping, false) => ThreadIndicatorView::Sleeping,
+        (QuietKind::Sleeping, true) => ThreadIndicatorView::SleepingRolledUp,
+    })
+}
+
+fn wakes_at(mark: Option<&QuietMark>) -> Option<String> {
+    mark.and_then(|m| m.wakes_at.clone())
+}
+
+fn model_mark(provider: Option<&str>) -> Option<ModelMarkView> {
+    provider.map(|p| match p {
+        "anthropic" | "claude-bridge" => ModelMarkView::Claude,
+        "openai" | "openai-codex" => ModelMarkView::Openai,
+        _ => ModelMarkView::Generic,
+    })
 }
 
 fn pill_indicator(p: &TaskThread) -> ThreadIndicatorView {
@@ -440,6 +507,8 @@ fn pill_indicator(p: &TaskThread) -> ThreadIndicatorView {
         ThreadIndicatorView::Running
     } else if p.rolled_up_running {
         ThreadIndicatorView::RunningRolledUp
+    } else if let Some(mark) = quiet_indicator(p.quiet_mark.as_ref()) {
+        mark
     } else if p.status == ThreadStatus::Failed {
         ThreadIndicatorView::Failed
     } else {

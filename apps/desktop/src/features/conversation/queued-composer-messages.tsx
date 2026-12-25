@@ -15,16 +15,7 @@ import { ActionErrorAlert, ActionPendingIndicator } from "../../app/actions/acti
 import { useActionStatuses, usePendingKeys } from "../../app/actions/use-desktop-actions";
 import { FileIcon } from "../../ui/icons";
 import { ImageAttachmentThumb } from "./image-attachment-thumb";
-import { parseAnnotatedPrompt } from "./annotations/annotation-prompt";
-
-function queuedPreview(message: QueuedComposerMessage): string {
-  const { text } = message;
-  const annotated = parseAnnotatedPrompt(text);
-  if (!annotated) return text;
-  const count = annotated.annotations.length;
-  const label = `${count} annotation${count === 1 ? "" : "s"}`;
-  return annotated.body.trim() ? `${annotated.body.trim()} · ${label}` : label;
-}
+import { parseAnnotatedPrompt, queuedPreview } from "../../../contracts/annotation-prompt";
 
 interface QueuedComposerMessagesProps {
   readonly messages: readonly QueuedComposerMessage[];

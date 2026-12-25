@@ -27,10 +27,20 @@ pub(crate) struct PendingProjectCommand {
     pub run: Option<String>,
 }
 
-/// A question asked before a header action.
+/// What a confirmation is for.
+pub(crate) enum ConfirmKind {
+    Project {
+        project: String,
+        action: HeaderAction,
+    },
+    Archive {
+        thread: String,
+    },
+}
+
+/// A question asked before a header action or a thread archive.
 pub(crate) struct Confirm {
-    pub project: String,
-    pub action: HeaderAction,
+    pub kind: ConfirmKind,
     pub title: String,
     pub button: String,
 }
@@ -61,9 +71,10 @@ impl Header {
 impl Model {
     /// Whether header actions are possible: online, fresh and on a desktop that has them.
     pub(crate) fn can_header(&self) -> bool {
-        self.state == crate::view::ConnectionView::Online
-            && !self.stale()
-            && self.peer_version >= Some(PROJECT_ACTIONS_SINCE_VERSION)
+        self.demo.is_some()
+            || (self.state == crate::view::ConnectionView::Online
+                && !self.stale()
+                && self.peer_version >= Some(PROJECT_ACTIONS_SINCE_VERSION))
     }
 
     /// A project the phone's list shows: it has at least one thread.
@@ -77,6 +88,7 @@ impl Model {
 
     pub(crate) fn project_views(&self) -> Vec<ProjectView> {
         let can = self.can_header();
+        let can_archive = self.can_archive();
         self.mirror
             .projects_view()
             .into_iter()
@@ -106,6 +118,9 @@ impl Model {
                     remove_worktree: p.offers_remove_worktree,
                     run: p.offers_run,
                 });
+                for row in &mut view.threads {
+                    row.can_archive = can_archive && !self.is_archiving(&row.id);
+                }
                 view.pending = self.header.is_pending(&view.id);
                 view.error = self.header.errors.get(&view.id).cloned();
                 view
@@ -115,7 +130,6 @@ impl Model {
 
     pub(crate) fn confirm_view(&self) -> Option<ConfirmView> {
         self.header.confirm.as_ref().map(|c| ConfirmView {
-            project: c.project.clone(),
             title: c.title.clone(),
             button: c.button.clone(),
         })
@@ -203,25 +217,31 @@ impl Model {
             }
         };
         self.header.confirm = Some(Confirm {
-            project: project.to_owned(),
-            action,
+            kind: ConfirmKind::Project {
+                project: project.to_owned(),
+                action,
+            },
             title,
             button: button.to_owned(),
         });
         Command::done()
     }
 
-    pub(crate) fn confirm_project_action(&mut self) -> Cmd {
+    pub(crate) fn confirm_action(&mut self) -> Cmd {
         let Some(confirm) = self.header.confirm.take() else {
             return Command::done();
         };
-        let action = match confirm.action {
+        let (project, action) = match confirm.kind {
+            ConfirmKind::Archive { thread } => return self.send_archive(&thread),
+            ConfirmKind::Project { project, action } => (project, action),
+        };
+        let action = match action {
             HeaderAction::RemoveWorktree => ProjectAction::RemoveWorktree,
             HeaderAction::Remove => ProjectAction::Remove,
             HeaderAction::HideIcon => ProjectAction::HideIcon,
             HeaderAction::DetectIcon => ProjectAction::DetectIcon,
         };
-        self.send_project_command(&confirm.project, action, Origin::Header)
+        self.send_project_command(&project, action, Origin::Header)
     }
 
     /// Sends one project command, unless the project has one pending or header actions are not possible.
@@ -319,6 +339,9 @@ impl Model {
         error: Option<String>,
         run: Option<String>,
     ) -> Option<Cmd> {
+        if self.on_archive_result(id, ok, error.clone()) {
+            return Some(Command::done());
+        }
         let at = self.header.pending.iter().position(|c| c.id == id)?;
         let pending = self.header.pending.remove(at);
         if !ok {
