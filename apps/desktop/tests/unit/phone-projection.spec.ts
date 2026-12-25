@@ -265,7 +265,7 @@ test("the projection lists projects and threads with the mvp fields", () => {
       .map((folder) => folder.id),
   );
   expect(crowded.threads).toHaveLength(400);
-  for (const message of snapshotMessages(1, { ...crowded, cards: [], limits: [] })) {
+  for (const message of snapshotMessages(1, { ...crowded, cards: [], queue: [], limits: [] })) {
     expect(messageBytes(message)).toBeLessThanOrEqual(MAX_PLAINTEXT_BYTES);
   }
 
@@ -280,6 +280,28 @@ test("the projection lists projects and threads with the mvp fields", () => {
   expect(byId.get("p1:wf")?.needs_you).toBe(true);
   expect(byId.get("p1:done")?.needs_you).toBe(false);
   expect(byId.get("p1:lead")?.needs_you).toBe(false);
+});
+
+test("a lead with a merged pull request is projected as merged", () => {
+  const pr = (number: number, state: "open" | "merged") => ({
+    url: `https://github.com/acme/widgets/pull/${number}`,
+    repository: "acme/widgets",
+    number,
+    state,
+  });
+  const state = {
+    ...createEmptyDesktopAppState(),
+    workspaces: [
+      workspace("p1", "P1", [
+        session("land", "[Merge] Land it", 1, { pullRequests: [pr(7, "merged")] }),
+        session("keep", "[Merge] Keep it", 2, { pullRequests: [pr(8, "open")] }),
+      ]),
+    ],
+    workspaceOrder: ["p1"],
+  } as DesktopAppState;
+  const byId = new Map(projectThreads(state).threads.map((thread) => [thread.id, thread]));
+  expect(byId.get("p1:land")).toMatchObject({ stage: "merged", title: "Land it" });
+  expect(byId.get("p1:keep")).toMatchObject({ stage: "merge" });
 });
 
 test("a thread summary carries the session's model and thinking level", () => {
@@ -1237,7 +1259,7 @@ test("a live lead of an archived workflow is a plain row marked workflow_archive
   expect(l2.workflow_thread).toBe("main:G");
   expect(l2).not.toHaveProperty("workflow_archived");
 
-  const [snapshot] = snapshotMessages(1, { ...projection, cards: [], limits: [] });
+  const [snapshot] = snapshotMessages(1, { ...projection, cards: [], queue: [], limits: [] });
   const sent = (snapshot as { content: { threads: ThreadSummary[] } }).content.threads.map(
     (thread) => thread.id,
   );
@@ -1539,7 +1561,7 @@ test("a large row and the project list never share a message past the limit", ()
   expect(
     messageBytes({ type: "state_change", content: { seq: 1, base: 1, threads: [lead] } }),
   ).toBeLessThan(MAX_PLAINTEXT_BYTES);
-  const messages = snapshotMessages(1, { ...list, cards: [], limits: [] });
+  const messages = snapshotMessages(1, { ...list, cards: [], queue: [], limits: [] });
   for (const message of messages)
     expect(messageBytes(message)).toBeLessThanOrEqual(MAX_PLAINTEXT_BYTES);
   const phone = phoneAfter(messages.map((message) => ({ message })));

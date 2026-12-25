@@ -22,6 +22,7 @@ import {
 import { EndOfRunLog } from "./diagnostics/end-of-run-log";
 import { createMainHostHandlers } from "./runtime/main-host-handlers";
 import { createRuntimeSpawner } from "./runtime/spawn-runtime";
+import { RUNTIME_ONLY_ENV } from "./runtime/runtime-config";
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 import type {
@@ -135,6 +136,10 @@ import type {
 import type { SessionDriverEvent } from "@pi-gui/session-driver";
 import type { GenerateThreadTitleOptions, PickWorkspaceIconOptions } from "@pi-gui/pi-sdk-driver";
 import type { SessionRef, WorkspaceRef } from "@pi-gui/session-driver";
+
+// This process is main however it was started: an app started by a thread's command must not
+// take itself for a runtime process, which may not write the catalog.
+for (const name of RUNTIME_ONLY_ENV) delete process.env[name];
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -1504,6 +1509,13 @@ app
             },
             commands: {
               snapshot: () => store.snapshot(),
+              queuedMessages: (sessionRef) => store.getQueuedComposerMessages(sessionRef),
+              steerQueued: (sessionRef, messageId) =>
+                store.steerQueuedComposerMessage(sessionRef, messageId),
+              removeQueued: (sessionRef, messageId) =>
+                store.removeQueuedComposerMessage(sessionRef, messageId),
+              editQueued: (sessionRef, messageId, text) =>
+                store.replaceQueuedMessageTextFromPhone(sessionRef, messageId, text),
               submit: (sessionRef, text, deliverAs, attachments) =>
                 store.submitPhoneMessage(sessionRef, text, deliverAs, attachments),
               stop: (sessionRef) => store.cancelCurrentRun(sessionRef),

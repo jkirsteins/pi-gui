@@ -74,7 +74,12 @@ import { useMcpStatus } from "../mcp/use-mcp-status";
 import { WorkspaceProjectIcon, type ProjectIconState } from "./workspace-project-icon";
 import { usePupSkillsStatus } from "../skills/pup-skills";
 import type { SettingsSection } from "../settings/settings-sections";
-import { isFinishedStage, splitStageTitle, type ThreadStage } from "../../../contracts/stage-title";
+import {
+  isFinishedStage,
+  shownStage,
+  splitStageTitle,
+  type ThreadStage,
+} from "../../../contracts/stage-title";
 import {
   getDesktopShortcutLabel,
   THREAD_SHORTCUT_SLOT_COUNT,
@@ -2093,6 +2098,7 @@ const ThreadSessionRow = memo(
     ]);
     const showActionFeedback = !overlay;
     const stageTitle = splitStageTitle(thread.session.title);
+    const stage = shownStage(stageTitle.stage, thread.session.pullRequests);
     const quickAnswerShown =
       tree?.quickAnswersOn &&
       !overlay &&
@@ -2290,7 +2296,7 @@ const ThreadSessionRow = memo(
               ) : null}
             </span>
             {thread.isWorkflow ? <span className="session-row__workflow">Workflow</span> : null}
-            {stageTitle.stage ? <StageBadge stage={stageTitle.stage} /> : null}
+            {stage ? <StageBadge stage={stage} /> : null}
             {mark ? <ModelMarkBadge mark={mark} className="session-row__model-mark" /> : null}
           </button>
           {thread.workflowProgress ? (
