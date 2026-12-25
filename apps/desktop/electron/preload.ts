@@ -77,7 +77,11 @@ import type {
   ChangeReviewFileStageResult,
 } from "../contracts/review";
 import type { SessionRef } from "@pi-gui/session-driver/types";
-import type { DecisionPick, DecisionType, DecisionValue } from "../contracts/lead-decisions";
+import type {
+  LeadDecisionPick,
+  LeadDecisionType,
+  LeadDecisionValue,
+} from "../contracts/lead-decisions";
 import type {
   NavigateSessionTreeOptions,
   NavigateSessionTreeResult,
@@ -646,14 +650,14 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.setEnableTransparency, enabled) as Promise<DesktopAppState>,
   setQuickAnswers: (on: boolean) =>
     ipcRenderer.invoke(desktopIpc.setQuickAnswers, on) as Promise<DesktopAppState>,
-  setLeadDecisionDefault: (workspaceId: string, type: DecisionType, value: DecisionValue) =>
+  setLeadDecisionDefault: (workspaceId: string, type: LeadDecisionType, value: LeadDecisionValue) =>
     ipcRenderer.invoke(
       desktopIpc.setLeadDecisionDefault,
       workspaceId,
       type,
       value,
     ) as Promise<DesktopAppState>,
-  setThreadLeadDecision: (target: SessionRef, type: DecisionType, pick: DecisionPick) =>
+  setThreadLeadDecision: (target: SessionRef, type: LeadDecisionType, pick: LeadDecisionPick) =>
     ipcRenderer.invoke(
       desktopIpc.setThreadLeadDecision,
       target,

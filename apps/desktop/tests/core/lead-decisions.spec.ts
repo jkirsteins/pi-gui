@@ -164,7 +164,7 @@ test("a lead's own decision shows as a decision entry and no card", async () => 
     const state = await getDesktopState(window);
     const workspace = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId)!;
     await window.evaluate(
-      (rootId) => window.piApp!.setLeadDecisionDefault(rootId, "question", "lead"),
+      (rootId) => globalThis.window.piApp.setLeadDecisionDefault(rootId, "question", "lead"),
       workspace.rootWorkspaceId ?? workspace.id,
     );
     await expect

@@ -1,7 +1,7 @@
 import {
   resolveDecisions,
-  type DecisionType,
-  type DecisionValue,
+  type LeadDecisionType,
+  type LeadDecisionValue,
   type LeadDecisionSettings,
 } from "../../../contracts/lead-decisions";
 import { useTranslation } from "../../i18n";
@@ -12,7 +12,7 @@ interface SettingsLeadDecisionsSectionProps {
   /** The selected project's id. */
   readonly workspaceId: string;
   readonly settings: LeadDecisionSettings;
-  readonly onSetDefault: (type: DecisionType, value: DecisionValue) => void;
+  readonly onSetDefault: (type: LeadDecisionType, value: LeadDecisionValue) => void;
 }
 
 /** One row per decision type with the project's default: Ask me or Lead decides. */

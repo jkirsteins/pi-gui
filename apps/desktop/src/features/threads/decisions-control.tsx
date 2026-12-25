@@ -5,8 +5,8 @@ import type { PiDesktopApi } from "../../../contracts/ipc";
 import { hasDecisionsControl } from "../../../contracts/decisions-control";
 import {
   resolveDecisions,
-  type DecisionType,
-  type DecisionPick,
+  type LeadDecisionType,
+  type LeadDecisionPick,
 } from "../../../contracts/lead-decisions";
 import { threadLeadDecisionKey } from "../../app/actions/action-keys";
 import {
@@ -45,7 +45,7 @@ export function DecisionsControl({
     rootWorkspaceId: workspace?.rootWorkspaceId ?? target.workspaceId,
     sessionKey: `${target.workspaceId}:${target.sessionId}`,
   });
-  const pick = (type: DecisionType, value: DecisionPick) => {
+  const pick = (type: LeadDecisionType, value: LeadDecisionPick) => {
     void runStateAction({
       key: threadLeadDecisionKey(target.workspaceId, target.sessionId, type),
       label: t("leadDecisions.control"),

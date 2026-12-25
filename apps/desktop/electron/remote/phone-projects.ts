@@ -4,7 +4,7 @@ import type {
   ScriptGroup,
 } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type { DesktopAppState, RemoveWorktreeInput } from "../../contracts/desktop-state";
-import type { DecisionType, DecisionValue } from "../../contracts/lead-decisions";
+import type { LeadDecisionType, LeadDecisionValue } from "../../contracts/lead-decisions";
 import type { ProjectScriptCatalog } from "../../contracts/project-runs";
 import { buildThreadSidebarModel } from "../../contracts/thread-groups";
 import { linkedWorktreeOf } from "../../contracts/workspace-roots";
@@ -25,8 +25,8 @@ export interface PhoneProjectHost {
   /** Sets a project's default for one lead decision type, like the Settings page. */
   setLeadDecisionDefault(
     workspaceId: string,
-    type: DecisionType,
-    value: DecisionValue,
+    type: LeadDecisionType,
+    value: LeadDecisionValue,
   ): Promise<DesktopAppState>;
   /** Starts a script like the Run menu and returns the new run's id. */
   startScriptRun(workspaceId: string, scriptId: string): Promise<string>;
@@ -90,8 +90,8 @@ export function handlePhoneProjectCommand(
       return answer(() =>
         host.setLeadDecisionDefault(
           project,
-          action.content.decision_type as DecisionType,
-          action.content.value as DecisionValue,
+          action.content.decision_type as LeadDecisionType,
+          action.content.value as LeadDecisionValue,
         ),
       );
     case "run_script": {

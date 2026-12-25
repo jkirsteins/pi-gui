@@ -1,13 +1,13 @@
 import {
   DECISION_LABELS,
   DECISION_TYPES,
-  type DecisionType,
-  type DecisionValue,
+  type LeadDecisionType,
+  type LeadDecisionValue,
 } from "../../contracts/lead-decisions";
 
 export function workflowAgentInstructions(
   workflow: { parentTask: string; parentTitle: string },
-  values: Readonly<Record<DecisionType, DecisionValue>>,
+  values: Readonly<Record<LeadDecisionType, LeadDecisionValue>>,
 ): string {
   const decided = DECISION_TYPES.filter((type) => values[type] === "lead");
   const approves = decided.includes("design");

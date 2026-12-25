@@ -13,11 +13,11 @@ export const DECISION_TYPES = [
   "subtask_question",
 ] as const;
 
-export type DecisionType = (typeof DECISION_TYPES)[number];
-export type DecisionValue = "ask" | "lead";
-export type DecisionPick = DecisionValue | "default";
+export type LeadDecisionType = (typeof DECISION_TYPES)[number];
+export type LeadDecisionValue = "ask" | "lead";
+export type LeadDecisionPick = LeadDecisionValue | "default";
 
-export const DECISION_LABELS: Readonly<Record<DecisionType, string>> = {
+export const DECISION_LABELS: Readonly<Record<LeadDecisionType, string>> = {
   question: "Questions",
   backlog: "Backlog and out-of-scope findings",
   understanding: "Understanding",
@@ -31,7 +31,7 @@ export const DECISION_LABELS: Readonly<Record<DecisionType, string>> = {
   subtask_question: "Subtask questions",
 };
 
-export const DECISION_DEFAULTS: Readonly<Record<DecisionType, DecisionValue>> = {
+export const DECISION_DEFAULTS: Readonly<Record<LeadDecisionType, LeadDecisionValue>> = {
   question: "ask",
   backlog: "ask",
   understanding: "ask",
@@ -45,7 +45,7 @@ export const DECISION_DEFAULTS: Readonly<Record<DecisionType, DecisionValue>> = 
   subtask_question: "lead",
 };
 
-export type DecisionValues = Partial<Record<DecisionType, DecisionValue>>;
+export type DecisionValues = Partial<Record<LeadDecisionType, LeadDecisionValue>>;
 
 export interface LeadDecisionSettings {
   /** Defaults by root workspace id. */
@@ -60,21 +60,21 @@ export const EMPTY_LEAD_DECISION_SETTINGS: LeadDecisionSettings = {
 };
 
 export interface ResolvedDecision {
-  readonly type: DecisionType;
+  readonly type: LeadDecisionType;
   readonly label: string;
-  readonly value: DecisionValue;
+  readonly value: LeadDecisionValue;
   readonly pinned: boolean;
 }
 
-export function isDecisionType(value: unknown): value is DecisionType {
+export function isDecisionType(value: unknown): value is LeadDecisionType {
   return typeof value === "string" && (DECISION_TYPES as readonly string[]).includes(value);
 }
 
-export function isDecisionValue(value: unknown): value is DecisionValue {
+export function isDecisionValue(value: unknown): value is LeadDecisionValue {
   return value === "ask" || value === "lead";
 }
 
-export function isDecisionPick(value: unknown): value is DecisionPick {
+export function isDecisionPick(value: unknown): value is LeadDecisionPick {
   return value === "default" || isDecisionValue(value);
 }
 
@@ -105,8 +105,8 @@ export function resolveDecisions(
 export function resolvedValues(
   settings: LeadDecisionSettings | undefined,
   ref: DecisionRef,
-): Record<DecisionType, DecisionValue> {
-  const values = {} as Record<DecisionType, DecisionValue>;
+): Record<LeadDecisionType, LeadDecisionValue> {
+  const values = {} as Record<LeadDecisionType, LeadDecisionValue>;
   for (const row of resolveDecisions(settings, ref)) values[row.type] = row.value;
   return values;
 }
@@ -114,8 +114,8 @@ export function resolvedValues(
 export function withDecisionDefault(
   settings: LeadDecisionSettings,
   rootWorkspaceId: string,
-  type: DecisionType,
-  value: DecisionValue,
+  type: LeadDecisionType,
+  value: LeadDecisionValue,
 ): LeadDecisionSettings {
   return {
     ...settings,
@@ -129,8 +129,8 @@ export function withDecisionDefault(
 export function withThreadDecision(
   settings: LeadDecisionSettings,
   sessionKey: string,
-  type: DecisionType,
-  pick: DecisionPick,
+  type: LeadDecisionType,
+  pick: LeadDecisionPick,
 ): LeadDecisionSettings {
   const { [sessionKey]: current, ...others } = settings.pinsBySession;
   const next: DecisionValues = { ...current };
@@ -144,7 +144,7 @@ export function withThreadDecision(
 
 /** Keeps known types and values; drops everything else. */
 export function toDecisionValues(raw: unknown): DecisionValues {
-  const result: Record<string, DecisionValue> = {};
+  const result: Record<string, LeadDecisionValue> = {};
   if (raw && typeof raw === "object" && !Array.isArray(raw)) {
     for (const [type, value] of Object.entries(raw)) {
       if (isDecisionType(type) && isDecisionValue(value)) result[type] = value;
@@ -154,7 +154,7 @@ export function toDecisionValues(raw: unknown): DecisionValues {
 }
 
 /** Every type at its own default, for a project that saved none. */
-export function defaultDecisionValues(): Record<DecisionType, DecisionValue> {
+export function defaultDecisionValues(): Record<LeadDecisionType, LeadDecisionValue> {
   return resolvedValues(undefined, { rootWorkspaceId: "" });
 }
 
@@ -168,7 +168,7 @@ export interface DecisionEntryMessage {
   readonly customType: "pi-gui.decision";
   readonly content: string;
   readonly details: {
-    readonly type: DecisionType;
+    readonly type: LeadDecisionType;
     readonly label: string;
     readonly decidedBy: "lead" | "workflow-lead";
     readonly subtask?: { readonly taskId: string; readonly title: string };
@@ -181,7 +181,7 @@ export interface DecisionEntryMessage {
 
 /** The visible message of one decision: its text, which the model also reads, and its details. */
 export function decisionEntryMessage(
-  type: DecisionType,
+  type: LeadDecisionType,
   decidedBy: "lead" | "workflow-lead",
   what: string,
   texts: DecisionTexts,

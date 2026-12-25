@@ -48,7 +48,7 @@ import {
   type DesktopNotificationPermissionStatus,
 } from "../../contracts/ipc";
 import { CustomizePage } from "../features/extensions/customize-page";
-import type { DecisionType, DecisionValue } from "../../contracts/lead-decisions";
+import type { LeadDecisionType, LeadDecisionValue } from "../../contracts/lead-decisions";
 import { SettingsView, type SettingsSection } from "../features/settings/settings-view";
 import {
   CUSTOMIZE_SECTION_ID,
@@ -395,7 +395,7 @@ export function SecondarySurfaces({
     }).catch(logUnexpectedActionError);
   };
 
-  const handleSetLeadDecisionDefault = (type: DecisionType, value: DecisionValue) => {
+  const handleSetLeadDecisionDefault = (type: LeadDecisionType, value: LeadDecisionValue) => {
     if (!settingsWorkspace) return;
     void runStateAction({
       key: leadDecisionDefaultKey(settingsWorkspace.id, type),

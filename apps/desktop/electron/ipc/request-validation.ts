@@ -3,9 +3,9 @@ import {
   isDecisionPick,
   isDecisionType,
   isDecisionValue,
-  type DecisionPick,
-  type DecisionType,
-  type DecisionValue,
+  type LeadDecisionPick,
+  type LeadDecisionType,
+  type LeadDecisionValue,
 } from "../../contracts/lead-decisions";
 import {
   parseExtensionAction,
@@ -944,17 +944,17 @@ export function expectPhoneProjectCommand(value: unknown): PhoneProjectCommandIn
   }
 }
 
-export function expectDecisionType(value: unknown): DecisionType {
+export function expectDecisionType(value: unknown): LeadDecisionType {
   if (!isDecisionType(value)) throw new TypeError("Unknown decision type");
   return value;
 }
 
-export function expectDecisionValue(value: unknown): DecisionValue {
+export function expectDecisionValue(value: unknown): LeadDecisionValue {
   if (!isDecisionValue(value)) throw new TypeError("Unknown decision value");
   return value;
 }
 
-export function expectDecisionPick(value: unknown): DecisionPick {
+export function expectDecisionPick(value: unknown): LeadDecisionPick {
   if (!isDecisionPick(value)) throw new TypeError("Unknown decision value");
   return value;
 }

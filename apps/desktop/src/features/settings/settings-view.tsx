@@ -13,8 +13,8 @@ import type {
   WorkspaceRecord,
 } from "../../../contracts/desktop-state";
 import type {
-  DecisionType,
-  DecisionValue,
+  LeadDecisionType,
+  LeadDecisionValue,
   LeadDecisionSettings,
 } from "../../../contracts/lead-decisions";
 import type {
@@ -58,7 +58,7 @@ interface SettingsViewProps {
   readonly enableTransparency: boolean;
   readonly quickAnswers: boolean;
   readonly leadDecisions: LeadDecisionSettings;
-  readonly onSetLeadDecisionDefault: (type: DecisionType, value: DecisionValue) => void;
+  readonly onSetLeadDecisionDefault: (type: LeadDecisionType, value: LeadDecisionValue) => void;
   readonly onSetModelSettingsScopeMode: (mode: ModelSettingsScopeMode) => void;
   readonly onSetDefaultModel: (provider: string, modelId: string) => void;
   readonly onSetThinkingLevel: (

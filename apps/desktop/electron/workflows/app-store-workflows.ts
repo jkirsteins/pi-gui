@@ -13,8 +13,8 @@ import { isQuestionDialog, splitQuestionTitle } from "../../contracts/question-d
 import {
   decisionEntryMessage,
   type DecisionEntryMessage,
-  type DecisionType,
-  type DecisionValue,
+  type LeadDecisionType,
+  type LeadDecisionValue,
 } from "../../contracts/lead-decisions";
 import { goesToWorkflowLead } from "../../contracts/workflow-cards";
 import { nextMilestones, planShape } from "../../contracts/workflow-order";
@@ -69,7 +69,9 @@ export interface WorkflowOwnerHost {
   /** A thread's open cards, oldest first. */
   pendingDialogs(ref: SessionRef): readonly SessionExtensionDialogRecord[];
   /** The workflow thread's resolved lead decision settings. */
-  workflowDecisions(workflow: WorkflowRecord): Readonly<Record<DecisionType, DecisionValue>>;
+  workflowDecisions(
+    workflow: WorkflowRecord,
+  ): Readonly<Record<LeadDecisionType, LeadDecisionValue>>;
   /** Adds a note to a thread's transcript that the model reads on its next turn; it starts no turn. */
   appendNote(
     ref: SessionRef,
@@ -385,10 +387,10 @@ export function createWorkflowOwner(
         };
       }
       const heading = splitQuestionTitle(card.title).heading;
-      const type: DecisionType =
+      const type: LeadDecisionType =
         card.kind === "select" && card.askUser === true
           ? "subtask_question"
-          : ((card as { decisionType?: DecisionType }).decisionType ?? "subtask_question");
+          : ((card as { decisionType?: LeadDecisionType }).decisionType ?? "subtask_question");
       const subtask = { taskId: node.taskId, title: node.title };
       let entry: DecisionEntryMessage | undefined;
       if (decision?.decidedBy === "workflow") {

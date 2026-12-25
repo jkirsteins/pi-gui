@@ -23,7 +23,7 @@ function view(settings: LeadDecisionSettings, ref: DecisionRef) {
 }
 
 function roundTrip(settings: LeadDecisionSettings): LeadDecisionSettings {
-  const saved = JSON.parse(
+  const saved: unknown = JSON.parse(
     JSON.stringify({
       version: 19,
       leadDecisionDefaultsByWorkspace: settings.defaultsByWorkspace,

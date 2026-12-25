@@ -17,7 +17,7 @@ import {
   resolvedValues,
   withDecisionDefault,
   EMPTY_LEAD_DECISION_SETTINGS,
-  type DecisionType,
+  type LeadDecisionType,
 } from "../../contracts/lead-decisions";
 import { leadCardsForUser } from "../../contracts/workflow-cards";
 import { workflowView } from "../../contracts/workflows";
@@ -246,7 +246,7 @@ test("a lead's card goes to the workflow lead only when the workflow thread lets
     ["subtask_question", "ask"],
   ].reduce(
     (current, [type, value]) =>
-      withDecisionDefault(current, "project", type as DecisionType, value as "ask" | "lead"),
+      withDecisionDefault(current, "project", type as LeadDecisionType, value as "ask" | "lead"),
     EMPTY_LEAD_DECISION_SETTINGS,
   );
   const records = [workflow("W1", "wf-1", [lead("TASK-1.2", 1, "L1")])];

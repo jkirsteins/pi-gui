@@ -17,9 +17,9 @@ import {
   resolvedValues,
   withDecisionDefault,
   withThreadDecision,
-  type DecisionPick,
-  type DecisionType,
-  type DecisionValue,
+  type LeadDecisionPick,
+  type LeadDecisionType,
+  type LeadDecisionValue,
   type LeadDecisionSettings,
 } from "../../contracts/lead-decisions";
 import type { ExtensionFlagValues, SessionSchemaInfo } from "@pi-gui/session-driver";
@@ -3011,8 +3011,8 @@ export class DesktopAppStore {
   /** Sets a project's default for one decision type; `workspaceId` may be a worktree. */
   async setLeadDecisionDefault(
     workspaceId: string,
-    type: DecisionType,
-    value: DecisionValue,
+    type: LeadDecisionType,
+    value: LeadDecisionValue,
   ): Promise<DesktopAppState> {
     await this.initialize();
     return this.updateLeadDecisions(
@@ -3028,8 +3028,8 @@ export class DesktopAppStore {
   /** Pins one decision type of a thread, or removes the pin with "default". */
   async setThreadLeadDecision(
     sessionRef: SessionRef,
-    type: DecisionType,
-    pick: DecisionPick,
+    type: LeadDecisionType,
+    pick: LeadDecisionPick,
   ): Promise<DesktopAppState> {
     await this.initialize();
     return this.updateLeadDecisions(

@@ -3,8 +3,8 @@ import type { DesktopAppState, SessionExtensionDialogRecord } from "./desktop-st
 import {
   isDecisionType,
   resolvedValues,
-  type DecisionType,
-  type DecisionValue,
+  type LeadDecisionType,
+  type LeadDecisionValue,
   type LeadDecisionSettings,
 } from "./lead-decisions";
 import { questionRequestIds } from "./question-dialogs";
@@ -28,7 +28,9 @@ export interface ThreadCard {
 }
 
 /** The decision type of a card: `subtask_question` for every ask_user card, else its own type, if any. */
-function cardType(dialog: SessionExtensionDialogRecord | HostUiRequest): DecisionType | undefined {
+function cardType(
+  dialog: SessionExtensionDialogRecord | HostUiRequest,
+): LeadDecisionType | undefined {
   if (dialog.kind === "select" && dialog.askUser === true) return "subtask_question";
   const type = (dialog as { readonly decisionType?: unknown }).decisionType;
   return isDecisionType(type) ? type : undefined;
@@ -40,7 +42,7 @@ function cardType(dialog: SessionExtensionDialogRecord | HostUiRequest): Decisio
  */
 export function goesToWorkflowLead(
   dialog: SessionExtensionDialogRecord | HostUiRequest,
-  workflowValues: Readonly<Record<DecisionType, DecisionValue>>,
+  workflowValues: Readonly<Record<LeadDecisionType, LeadDecisionValue>>,
 ): boolean {
   const type = cardType(dialog);
   return type !== undefined && workflowValues[type] === "lead";
@@ -50,7 +52,7 @@ export function goesToWorkflowLead(
 export function workflowDecisionValues(
   state: Pick<CardState, "leadDecisions">,
   workflow: WorkflowView,
-): Record<DecisionType, DecisionValue> {
+): Record<LeadDecisionType, LeadDecisionValue> {
   return resolvedValues(state.leadDecisions, {
     rootWorkspaceId: workflow.projectWorkspaceId ?? workflow.workspaceId,
     sessionKey: `${workflow.workspaceId}:${workflow.sessionId}`,

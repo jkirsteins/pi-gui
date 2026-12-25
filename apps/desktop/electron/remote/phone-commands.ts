@@ -8,7 +8,7 @@ import type {
 import { THINKING_OPTIONS, pickerModels } from "../../contracts/model-options";
 import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
 import { hasDecisionsControl } from "../../contracts/decisions-control";
-import type { DecisionPick, DecisionType } from "../../contracts/lead-decisions";
+import type { LeadDecisionPick, LeadDecisionType } from "../../contracts/lead-decisions";
 import { readOnlyEntryOf } from "../../contracts/task-threads";
 import { expectPhoneCommand } from "../ipc/request-validation";
 import { findSessionByKey } from "./phone-projection";
@@ -65,8 +65,8 @@ export interface PhoneCommandHost {
   /** Pins or resets one lead decision type of a thread, like the Decisions control. */
   setThreadDecision(
     sessionRef: SessionRef,
-    type: DecisionType,
-    pick: DecisionPick,
+    type: LeadDecisionType,
+    pick: LeadDecisionPick,
   ): Promise<unknown>;
 }
 
@@ -177,11 +177,13 @@ export function handlePhoneCommand(
     if (!hasDecisionsControl(state, found.ref))
       return commandResult(id, "This thread has no Decisions control.");
     const { decision_type: type, value } = action.content;
-    return host.setThreadDecision(found.ref, type as DecisionType, value as DecisionPick).then(
-      () => commandResult(id),
-      (error: unknown) =>
-        commandResult(id, error instanceof Error ? error.message : "The change failed."),
-    );
+    return host
+      .setThreadDecision(found.ref, type as LeadDecisionType, value as LeadDecisionPick)
+      .then(
+        () => commandResult(id),
+        (error: unknown) =>
+          commandResult(id, error instanceof Error ? error.message : "The change failed."),
+      );
   }
   if (readOnlyEntryOf(host.snapshot(), found.ref)) {
     return commandResult(id, "This thread is read-only.");

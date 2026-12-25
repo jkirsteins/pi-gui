@@ -8,7 +8,7 @@ import type {
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { BacklogTaskList } from "../../contracts/backlog";
 import type { AnswerDecision, AnswerResult } from "./app-store-workflows";
-import type { DecisionType, DecisionValue } from "../../contracts/lead-decisions";
+import type { LeadDecisionType, LeadDecisionValue } from "../../contracts/lead-decisions";
 import {
   checkMilestones,
   nextMilestones,
@@ -52,8 +52,8 @@ export interface WorkflowRuntimeBridge {
     caller: SessionRef,
     ctx: ExtensionContext,
   ) =>
-    | Readonly<Record<DecisionType, DecisionValue>>
-    | Promise<Readonly<Record<DecisionType, DecisionValue>>>;
+    | Readonly<Record<LeadDecisionType, LeadDecisionValue>>
+    | Promise<Readonly<Record<LeadDecisionType, LeadDecisionValue>>>;
   /** Answers an open card of a lead of the caller's workflow that goes to the workflow lead. */
   readonly answerQuestion: (
     caller: SessionRef,

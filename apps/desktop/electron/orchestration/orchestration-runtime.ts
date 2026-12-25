@@ -5,7 +5,7 @@ import type {
   ExtensionFactory,
   ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import type { DecisionType, DecisionValue } from "../../contracts/lead-decisions";
+import type { LeadDecisionType, LeadDecisionValue } from "../../contracts/lead-decisions";
 import type { PullRequestRecord } from "../../contracts/pull-requests";
 
 export const createChildThreadToolName = "create_child_thread";
@@ -164,7 +164,7 @@ export const decisionPolicyEvent = "pi-gui:decision-policy";
 
 /** The settings the plugin decides by. */
 export interface DecisionPolicy {
-  readonly values: Readonly<Record<DecisionType, DecisionValue>>;
+  readonly values: Readonly<Record<LeadDecisionType, LeadDecisionValue>>;
   /** The thread runs an epic workflow. */
   readonly workflowThread: boolean;
 }
@@ -602,7 +602,7 @@ export function createOrchestrationRuntimeExtension(
     pi.events.on(decisionPolicyEvent, (data) => {
       const ctx = ownContext(data);
       if (!ctx || !isRecord(data) || typeof data.reply !== "function") return;
-      data.reply(bridge.decisionPolicy(ctx));
+      (data.reply as (answer: Promise<DecisionPolicy>) => void)(bridge.decisionPolicy(ctx));
     });
     pi.events.on(archiveTaskEvent, (data) => {
       const ctx = ownContext(data);
