@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { writeBrandConfig } from "./ios.mjs";
 
 const iosDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -29,6 +30,7 @@ test("device family: the app target is for iPhone and iPad in every orientation"
     for (const pkg of ["PiRemoteCore", "PiRemoteTypes"]) {
       fs.mkdirSync(path.join(temp, "generated", pkg), { recursive: true });
     }
+    writeBrandConfig(temp);
     must("xcodegen", ["generate", "--quiet"], temp);
     const pbx = fs.readFileSync(path.join(temp, "Pi.xcodeproj", "project.pbxproj"), "utf8");
     const lines = pbx.split("\n").filter((line) => line.includes("TARGETED_DEVICE_FAMILY"));

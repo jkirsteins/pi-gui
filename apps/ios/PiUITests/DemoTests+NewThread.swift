@@ -3,20 +3,20 @@ import XCTest
 extension DemoTests {
     func testNewThreadSheetAndProjectIcons() {
         let app = launchDemo()
-        waitForValue(app.element("list-icon-demo-pi-gui"), "image", timeout: 15)
+        waitForValue(app.element("list-icon-demo-app"), "image", timeout: 15)
         XCTAssertEqual(app.element("list-icon-demo-website").value as? String, "folder")
 
         let newThread = app.buttons["new-thread"]
         XCTAssertTrue(newThread.waitForExistence(timeout: 10))
         newThread.tap()
-        waitForValue(app.element("picker-icon-demo-pi-gui"), "image", timeout: 15)
+        waitForValue(app.element("picker-icon-demo-app"), "image", timeout: 15)
         XCTAssertEqual(app.element("picker-icon-demo-website").value as? String, "folder")
 
         app.element("new-thread-project-demo-website").tap()
         XCTAssertTrue(app.element("new-thread-environment").waitForNonExistence(timeout: 5))
         XCTAssertFalse(app.element("new-thread-kind").exists)
 
-        app.element("new-thread-project-demo-pi-gui").tap()
+        app.element("new-thread-project-demo-app").tap()
         let environment = app.element("new-thread-environment")
         let kind = app.element("new-thread-kind")
         XCTAssertTrue(environment.waitForExistence(timeout: 5))
@@ -67,27 +67,27 @@ extension DemoTests {
         newThread = app.buttons["new-thread"]
         XCTAssertTrue(newThread.waitForExistence(timeout: 10))
         newThread.tap()
-        app.element("new-thread-project-demo-pi-gui").tap()
+        app.element("new-thread-project-demo-app").tap()
         let model = app.element("new-thread-model")
         let thinking = app.element("new-thread-thinking")
         XCTAssertTrue(model.waitForExistence(timeout: 10))
-        waitForLabel(model, equals: "Default (Claude Opus 5.5)", timeout: 10)
+        waitForLabel(model, equals: "Default (Large model)", timeout: 10)
         waitForLabel(thinking, equals: "Default (medium)", timeout: 10)
 
         model.tap()
-        app.buttons["Claude Sonnet 5.5"].tap()
+        app.buttons["Fast model"].tap()
         thinking.tap()
         app.buttons["high"].tap()
         waitForLabel(thinking, equals: "high", timeout: 10)
-        waitForLabel(model, equals: "Claude Sonnet 5.5", timeout: 10)
+        waitForLabel(model, equals: "Fast model", timeout: 10)
         let field = app.element("new-thread-field")
         XCTAssertTrue(field.isHittable)
         field.tap()
-        field.typeText("Use sonnet")
+        field.typeText("Use fast model")
         app.buttons["new-thread-send"].tap()
         XCTAssertTrue(app.element("composer-field").waitForExistence(timeout: 10))
-        XCTAssertTrue(app.navigationBars["Use sonnet"].exists)
-        XCTAssertEqual(app.element("composer-model").label, "claude-bridge:claude-sonnet-5-5")
+        XCTAssertTrue(app.navigationBars["Use fast model"].exists)
+        XCTAssertEqual(app.element("composer-model").label, "demo:fast")
         XCTAssertEqual(app.element("composer-thinking").label, "high")
     }
 
@@ -96,28 +96,28 @@ extension DemoTests {
         let newThread = app.buttons["new-thread"]
         XCTAssertTrue(newThread.waitForExistence(timeout: 10))
         newThread.tap()
-        app.element("new-thread-project-demo-pi-gui").tap()
+        app.element("new-thread-project-demo-app").tap()
         let model = app.element("new-thread-model")
         XCTAssertTrue(model.waitForExistence(timeout: 10))
-        waitForLabel(model, equals: "Default (Claude Opus 5.5)", timeout: 10)
+        waitForLabel(model, equals: "Default (Large model)", timeout: 10)
 
         model.tap()
-        XCTAssertTrue(app.buttons["Anthropic: Claude Sonnet 5.5"].waitForExistence(timeout: 10))
-        XCTAssertEqual(app.buttons.matching(identifier: "Claude Sonnet 5.5").count, 1)
-        XCTAssertEqual(app.buttons.matching(identifier: "Anthropic: Claude Sonnet 5.5").count, 1)
-        app.buttons["Claude Sonnet 5.5"].tap()
-        waitForLabel(model, equals: "Claude Sonnet 5.5", timeout: 10)
+        XCTAssertTrue(app.buttons["Other: Fast model"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.buttons.matching(identifier: "Fast model").count, 1)
+        XCTAssertEqual(app.buttons.matching(identifier: "Other: Fast model").count, 1)
+        app.buttons["Fast model"].tap()
+        waitForLabel(model, equals: "Fast model", timeout: 10)
 
         model.tap()
-        app.buttons["Anthropic: Claude Sonnet 5.5"].tap()
-        waitForLabel(model, equals: "Anthropic: Claude Sonnet 5.5", timeout: 10)
+        app.buttons["Other: Fast model"].tap()
+        waitForLabel(model, equals: "Other: Fast model", timeout: 10)
         let field = app.element("new-thread-field")
         XCTAssertTrue(field.isHittable)
         field.tap()
-        field.typeText("Use anthropic")
+        field.typeText("Use the other provider")
         app.buttons["new-thread-send"].tap()
         XCTAssertTrue(app.element("composer-field").waitForExistence(timeout: 10))
-        XCTAssertEqual(app.element("composer-model").label, "anthropic:claude-sonnet-5-5")
+        XCTAssertEqual(app.element("composer-model").label, "other:fast")
     }
 
     func testNewThreadFieldStaysAboveTheKeyboard() {

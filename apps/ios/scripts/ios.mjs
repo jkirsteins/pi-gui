@@ -1,11 +1,14 @@
 #!/usr/bin/env node
-// Builds, guards, lints and tests the iOS app. Usage: ios.mjs build | signing | record-app-attest | guardrails | lint | test [options] | simulator | prune-simulators | generate | testflight | testflight-status. See apps/ios/README.md.
+// Builds, guards, lints and tests the iOS app. Usage: ios.mjs build | signing | record-app-attest | guardrails | lint | test [options] | simulator | screenshots [--no-build] | prune-simulators | generate | testflight | testflight-status. See apps/ios/README.md.
 import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ascAll, ascAppId, ascGet, ascRequest } from "./asc.mjs";
+import { loadBrand } from "../../../branding/brand.mjs";
+import { screenshotDisplays, screenshotProblems, screenshotsFolder } from "./store.mjs";
 import { ensureSwiftTools, swiftFormatVersion, swiftlintVersion } from "./swift-tools.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -80,9 +83,18 @@ function swiftWarningPattern(projectDir) {
   );
 }
 
+// Writes generated/Brand.xcconfig with the home screen label from the brand file.
+export function writeBrandConfig(projectDir, brandFile) {
+  const { appName } = loadBrand(brandFile);
+  const generated = path.join(projectDir, "generated");
+  fs.mkdirSync(generated, { recursive: true });
+  fs.writeFileSync(path.join(generated, "Brand.xcconfig"), `APP_DISPLAY_NAME = ${appName}\n`);
+}
+
 // Generates the Xcode project and builds the app and its UI tests for the simulator.
 // Fails when xcodebuild fails and when the compiler warns about a Swift file of the app or its tests.
 export async function buildApp(projectDir, derivedDataPath) {
+  writeBrandConfig(projectDir);
   await must("xcodegen", ["generate", "--quiet"], { cwd: projectDir });
   const result = await run("xcodebuild", [
     "build-for-testing",
@@ -152,7 +164,25 @@ async function generateCore() {
 // Makes the core, its bindings and the Xcode project (also run by Xcode Cloud after the clone).
 async function generate() {
   await generateCore();
+  writeBrandConfig(iosDir);
   await must("xcodegen", ["generate", "--quiet"], { cwd: iosDir });
+}
+
+// One text per problem of the built Info.plist; empty when it is right.
+export function builtAppProblems(plist) {
+  const read = (key) =>
+    spawnSync("plutil", ["-extract", key, "raw", "-o", "-", plist], {
+      encoding: "utf8",
+    }).stdout.trim();
+  const problems = [];
+  if (read("CFBundleIdentifier") !== "me.kirsteins.pi")
+    problems.push("The built app's bundle id is not me.kirsteins.pi.");
+  if (read("NSCameraUsageDescription") === "")
+    problems.push("The built app has no NSCameraUsageDescription.");
+  const { appName } = loadBrand();
+  if (read("CFBundleDisplayName") !== appName)
+    problems.push(`The built app's CFBundleDisplayName is not ${appName}.`);
+  return problems;
 }
 
 // Fails unless the built Info.plist at `plist` declares the remote-notification background mode.
@@ -173,6 +203,7 @@ export function requireBackgroundMode(plist) {
 
 async function build() {
   await generateCore();
+  writeBrandConfig(iosDir);
   const built = await buildApp(iosDir, path.join(repoRoot, "target", "ios"));
   if (built.code !== 0) fail("The app build failed.");
   const plist = path.join(
@@ -185,14 +216,8 @@ async function build() {
     "Pi.app",
     "Info.plist",
   );
-  const read = (key) =>
-    spawnSync("plutil", ["-extract", key, "raw", "-o", "-", plist], {
-      encoding: "utf8",
-    }).stdout.trim();
-  if (read("CFBundleIdentifier") !== "me.kirsteins.pi")
-    fail("The built app's bundle id is not me.kirsteins.pi.");
-  if (read("NSCameraUsageDescription") === "")
-    fail("The built app has no NSCameraUsageDescription.");
+  const problems = builtAppProblems(plist);
+  if (problems.length > 0) fail(problems.join("\n"));
   requireBackgroundMode(plist);
   process.stdout.write("ok: the app and its UI tests build\n");
 }
@@ -200,6 +225,7 @@ async function build() {
 // Generates the project and checks that only `Pi` signs, with the team and the App Attest entitlement.
 async function signing() {
   if (!fs.existsSync(path.join(iosDir, "generated", "PiRemoteCore"))) await generateCore();
+  writeBrandConfig(iosDir);
   await must("xcodegen", ["generate", "--quiet"], { cwd: iosDir });
   const settings = async (target, configuration) => {
     const { output } = await must(
@@ -354,6 +380,7 @@ async function recordAppAttest(argv) {
     }
     const startedAt = Date.now();
     await generateCore();
+    writeBrandConfig(iosDir);
     await must("xcodegen", ["generate", "--quiet"], { cwd: iosDir });
     const derived = path.join(repoRoot, "target", "ios-device");
     await must("xcodebuild", [
@@ -627,13 +654,12 @@ function listDevices() {
   return Object.values(JSON.parse(list.stdout).devices).flat();
 }
 
-// Finds this worktree's simulator by name, or creates it, and boots it when it is not booted.
-async function ensureSimulator(runtimeVersion = null) {
-  const simulatorName = simulatorNameFor(runtimeVersion);
+// Finds the simulator by name, or creates it with `chooseType()`, and boots it when it is not booted.
+async function ensureNamedSimulator(simulatorName, chooseType) {
   let device = listDevices().find((d) => d.name === simulatorName && d.isAvailable !== false);
   let udid = device?.udid;
   if (!udid) {
-    const { runtime, deviceType } = newestPhone(runtimeVersion);
+    const { runtime, deviceType } = chooseType();
     const created = spawnSync("xcrun", ["simctl", "create", simulatorName, deviceType, runtime], {
       encoding: "utf8",
     });
@@ -648,6 +674,11 @@ async function ensureSimulator(runtimeVersion = null) {
   return udid;
 }
 
+// Finds this worktree's simulator by name, or creates it, and boots it when it is not booted.
+function ensureSimulator(runtimeVersion = null) {
+  return ensureNamedSimulator(simulatorNameFor(runtimeVersion), () => newestPhone(runtimeVersion));
+}
+
 // Removes the app and its keychain items, so each run starts unpaired.
 async function resetApp(udid) {
   await run("xcrun", ["simctl", "terminate", udid, bundleId], { quiet: true });
@@ -656,9 +687,10 @@ async function resetApp(udid) {
 }
 
 // Runs the UI tests on the worktree's simulator, which stays for the next run. Resolves with the exit code.
-async function runOnSimulator({ only, runtime, testEnv }) {
+async function runOnSimulator({ only, runtime, testEnv, udid: given = null, prepare = null }) {
   installSimulatorHooks();
-  const udid = await ensureSimulator(runtime);
+  const udid = given ?? (await ensureSimulator(runtime));
+  if (prepare) await prepare(udid);
   await resetApp(udid);
   const result = await run(
     "xcodebuild",
@@ -701,7 +733,7 @@ async function runOnSimulator({ only, runtime, testEnv }) {
 
 // Deletes the test simulators of worktrees that no longer exist.
 async function pruneSimulators() {
-  const pattern = /^pi-ios-test(?:@[0-9.]+)? (\/.*)$/;
+  const pattern = /^pi-ios-(?:test(?:@[0-9.]+)?|shots .+?) (\/.*)$/;
   let failed = false;
   for (const device of listDevices()) {
     const match = pattern.exec(device.name);
@@ -724,6 +756,101 @@ async function test(argv) {
   process.exit(await runOnSimulator({ only, runtime, testEnv }));
 }
 
+const storeTest = "PiUITests/StoreScreenshotTests/testCaptureStoreScreens";
+
+// The device type of the newest iOS runtime with this identifier suffix, as { runtime, deviceType, name }.
+function storeDeviceType(suffix) {
+  const runtime = newestRuntime();
+  const found = runtime?.supportedDeviceTypes.find((d) =>
+    d.identifier.endsWith(`.SimDeviceType.${suffix}`),
+  );
+  if (!found) fail(`The device type ${suffix} is not installed for the newest iOS runtime.`);
+  return { runtime: runtime.identifier, deviceType: found.identifier, name: found.name };
+}
+
+// Makes the store screenshots in demo mode: one reused simulator and one UI test per display type.
+async function screenshots(argv) {
+  const noBuild = argv.includes("--no-build");
+  const unknown = argv.filter((arg) => arg !== "--no-build");
+  if (unknown.length > 0) fail(`Unknown option ${unknown[0]}`);
+  if (!noBuild) await build();
+  const out = screenshotsFolder();
+  const temp = fs.mkdtempSync(path.join(tmpdir(), "pi-store-shots-"));
+  try {
+    for (const display of screenshotDisplays) {
+      const type = storeDeviceType(display.deviceType);
+      const udid = await ensureNamedSimulator(`pi-ios-shots ${type.name} ${repoRoot}`, () => type);
+      const raw = path.join(temp, display.type);
+      fs.rmSync(raw, { recursive: true, force: true });
+      const code = await runOnSimulator({
+        only: storeTest,
+        udid,
+        testEnv: { TEST_RUNNER_PI_SCREENSHOT_DIR: raw },
+        prepare: async (id) => {
+          await must("xcrun", ["simctl", "ui", id, "appearance", "light"], { quiet: true });
+          await must(
+            "xcrun",
+            [
+              "simctl",
+              "status_bar",
+              id,
+              "override",
+              "--time",
+              "9:41",
+              "--dataNetwork",
+              "wifi",
+              "--wifiMode",
+              "active",
+              "--wifiBars",
+              "3",
+              "--cellularMode",
+              "active",
+              "--cellularBars",
+              "4",
+              "--batteryState",
+              "charged",
+              "--batteryLevel",
+              "100",
+            ],
+            { quiet: true },
+          );
+        },
+      });
+      if (code !== 0) fail(`The screenshot test failed on ${type.name}.`);
+      const target = path.join(out, display.type);
+      fs.rmSync(target, { recursive: true, force: true });
+      fs.mkdirSync(target, { recursive: true });
+      for (const name of display.names) {
+        await must(
+          "sips",
+          [
+            "-s",
+            "format",
+            "jpeg",
+            "-s",
+            "formatOptions",
+            "90",
+            path.join(raw, `${name}.png`),
+            "--out",
+            path.join(target, `${name}.jpg`),
+          ],
+          { quiet: true },
+        );
+      }
+    }
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+  const problems = screenshotDisplays.flatMap((display) =>
+    screenshotProblems(path.join(out, display.type), display.type),
+  );
+  if (problems.length > 0) fail(problems.join("\n"));
+  for (const display of screenshotDisplays)
+    process.stdout.write(
+      `ok: ${display.type}: ${display.names.length} screenshots in ${path.join(out, display.type)}\n`,
+    );
+}
+
 // Makes sure the simulator exists and is booted, and prints its UDID.
 async function simulator(argv) {
   let runtime = null;
@@ -732,68 +859,6 @@ async function simulator(argv) {
     else fail(`Unknown option ${argv[i]}`);
   }
   process.stdout.write(`${await ensureSimulator(runtime)}\n`);
-}
-
-const ascAppId = "6848133447";
-const ascKeyId = process.env.ASC_KEY_ID ?? "3VV9UBJX9L";
-const ascIssuerId = process.env.ASC_ISSUER_ID ?? "7c4a2934-306b-4167-b087-30af3e9dea1c";
-const ascKeyPath = path.join(
-  homedir(),
-  ".appstoreconnect",
-  "private_keys",
-  `AuthKey_${ascKeyId}.p8`,
-);
-function requireAscKey() {
-  if (!fs.existsSync(ascKeyPath)) fail(`The App Store Connect API key is missing: ${ascKeyPath}`);
-}
-
-// Calls the App Store Connect API with an ES256 token made from the key file. Prints no key material.
-async function ascRequest(method, apiPath, body, { allow404 = false } = {}) {
-  requireAscKey();
-  const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
-  const now = Math.floor(Date.now() / 1000);
-  const head = `${encode({ alg: "ES256", kid: ascKeyId, typ: "JWT" })}.${encode({
-    iss: ascIssuerId,
-    iat: now,
-    exp: now + 1200,
-    aud: "appstoreconnect-v1",
-  })}`;
-  const signature = crypto
-    .sign("sha256", Buffer.from(head), {
-      key: crypto.createPrivateKey(fs.readFileSync(ascKeyPath)),
-      dsaEncoding: "ieee-p1363",
-    })
-    .toString("base64url");
-  const url = apiPath.startsWith("https://")
-    ? apiPath
-    : `https://api.appstoreconnect.apple.com${apiPath}`;
-  const response = await fetch(url, {
-    method,
-    headers: {
-      Authorization: `Bearer ${head}.${signature}`,
-      ...(body ? { "Content-Type": "application/json" } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  if (allow404 && response.status === 404) return null;
-  const json = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const details = (json.errors ?? []).map((error) => error.detail).join("; ");
-    fail(`App Store Connect answered ${response.status} for ${method} ${apiPath}: ${details}`);
-  }
-  return json;
-}
-
-const ascGet = (apiPath) => ascRequest("GET", apiPath);
-
-async function ascAll(apiPath) {
-  const items = [];
-  for (let next = apiPath; next;) {
-    const page = await ascGet(next);
-    items.push(...(page.data ?? []));
-    next = page.links?.next;
-  }
-  return items;
 }
 
 // Reads the workflow whose id apps/ios/xcode-cloud.json names. Never looks it up by name.
@@ -830,10 +895,10 @@ export function workflowProblems(attributes) {
     action.actionType !== "ARCHIVE" ||
     action.scheme !== "Pi" ||
     action.platform !== "IOS" ||
-    action.buildDistributionAudience !== "INTERNAL_ONLY"
+    action.buildDistributionAudience !== "APP_STORE_ELIGIBLE"
   )
     problems.push(
-      "The workflow must have exactly one action: an iOS archive of scheme Pi for internal testing only.",
+      "The workflow must have exactly one action: an iOS archive of scheme Pi for TestFlight and the App Store.",
     );
   return problems;
 }
@@ -846,13 +911,14 @@ async function checkedWorkflow() {
 }
 
 const buildDetailPath = (id) =>
-  `/v1/builds/${id}?include=buildBetaDetail&fields[builds]=version,processingState&fields[buildBetaDetails]=internalBuildState`;
+  `/v1/builds/${id}?include=buildBetaDetail&fields[builds]=version,processingState,buildAudienceType&fields[buildBetaDetails]=internalBuildState`;
 
 function buildStates(result) {
   const detail = (result.included ?? []).find((item) => item.type === "buildBetaDetails");
   return {
     version: result.data.attributes.version,
     processingState: result.data.attributes.processingState,
+    audience: result.data.attributes.buildAudienceType,
     internalState: detail?.attributes?.internalBuildState,
   };
 }
@@ -975,7 +1041,9 @@ async function testflightStatus() {
     fail(`Run git fetch: commit ${commit} is not here.`);
   const paths = [
     "apps/ios/Pi",
+    "apps/ios/PiNotifications",
     "apps/ios/project.yml",
+    "branding/brand.json",
     "crates/pi-remote-core",
     "crates/pi-remote-protocol",
   ];
@@ -1001,12 +1069,14 @@ async function testflightStatus() {
   const states = buildStates(await ascGet(buildDetailPath(builds[0].id)));
   if (states.processingState !== "VALID")
     fail(`Build ${states.version} is ${states.processingState}, not VALID.`);
+  if (states.audience !== "APP_STORE_ELIGIBLE")
+    fail(`Build ${states.version} is ${states.audience}, not APP_STORE_ELIGIBLE.`);
   if (states.internalState !== "IN_BETA_TESTING")
     fail(
       `Build ${states.version} is ${states.internalState} for internal testers, not IN_BETA_TESTING.`,
     );
   process.stdout.write(
-    `ok: Xcode Cloud build ${run.attributes.number} (build ${states.version}, commit ${commit}) is VALID and IN_BETA_TESTING for internal testers\n`,
+    `ok: Xcode Cloud build ${run.attributes.number} (build ${states.version}, commit ${commit}) is VALID, APP_STORE_ELIGIBLE and IN_BETA_TESTING for internal testers\n`,
   );
 }
 
@@ -1019,13 +1089,14 @@ async function main() {
   else if (command === "lint") await lint(rest[0]);
   else if (command === "test") await test(rest);
   else if (command === "simulator") await simulator(rest);
+  else if (command === "screenshots") await screenshots(rest);
   else if (command === "prune-simulators") await pruneSimulators();
   else if (command === "generate") await generate();
   else if (command === "testflight") await testflight();
   else if (command === "testflight-status") await testflightStatus();
   else
     fail(
-      "usage: ios.mjs build | signing | record-app-attest --device <udid> | guardrails | lint [<app folder>] | test [--no-build] [--only <Target/Class/test>] [--runtime <version>] [--env NAME=VALUE]... | simulator [--runtime <version>] | prune-simulators | generate | testflight | testflight-status",
+      "usage: ios.mjs build | signing | record-app-attest --device <udid> | guardrails | lint [<app folder>] | test [--no-build] [--only <Target/Class/test>] [--runtime <version>] [--env NAME=VALUE]... | simulator [--runtime <version>] | screenshots [--no-build] | prune-simulators | generate | testflight | testflight-status",
     );
 }
 

@@ -37,14 +37,13 @@ final class DemoTests: XCTestCase {
         XCTAssertGreaterThan(last.frame.height, firstHeight, "the streaming reply grows taller")
 
         let transcript = app.scrollViews["transcript"]
-        let first = app.staticTexts["Question 0"]
+        let first = app.otherElements["message-0"]
         var swipes = 0
         while !first.exists && swipes < 20 {
             transcript.swipeDown()
             swipes += 1
         }
-        XCTAssertTrue(first.exists, "Question 0 shows after \(swipes) swipes")
-        XCTAssertTrue(app.otherElements["message-0"].exists, "the message bubble carries its id")
+        XCTAssertTrue(first.exists, "message-0 shows after \(swipes) swipes")
     }
 
     func testStreamingReplyStaysInsideTheWindow() {
@@ -223,10 +222,10 @@ extension DemoTests {
         let bar = app.navigationBars.firstMatch
         XCTAssertGreaterThanOrEqual(app.staticTexts["banner-title"].frame.minY, bar.frame.maxY - 1, "below the bar")
 
-        let piGui = app.element("project-demo-pi-gui")
+        let myApp = app.element("project-demo-app")
         let website = app.element("project-demo-website")
-        for header in [piGui, website] { XCTAssertTrue(header.waitForExistence(timeout: 10)) }
-        XCTAssertEqual(piGui.label, "pi-gui")
+        for header in [myApp, website] { XCTAssertTrue(header.waitForExistence(timeout: 10)) }
+        XCTAssertEqual(myApp.label, "my-app")
         XCTAssertEqual(website.label, "website")
 
         func part(_ id: String, _ name: String) -> XCUIElement { app.element("thread-\(id)-\(name)") }
@@ -260,9 +259,9 @@ extension DemoTests {
             }
         }
         let frames = rows.map { app.element("thread-\($0.id)").frame }
-        XCTAssertLessThan(piGui.frame.maxY, frames[0].minY + 1)
+        XCTAssertLessThan(myApp.frame.maxY, frames[0].minY + 1)
         XCTAssertLessThan(frames[0].maxY, frames[1].minY + 1, "offline above dark mode")
-        XCTAssertGreaterThan(website.frame.minY, frames[1].maxY - 1, "website below both pi-gui rows")
+        XCTAssertGreaterThan(website.frame.minY, frames[1].maxY - 1, "website below both my-app rows")
         XCTAssertLessThan(website.frame.maxY, frames[2].minY + 1)
         XCTAssertLessThan(frames[2].maxY, frames[3].minY + 1, "form above dependencies")
 

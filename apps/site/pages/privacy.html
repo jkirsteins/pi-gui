@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{{appName}} Privacy Policy</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <main>
+      <h1>{{appName}} Privacy Policy</h1>
+      <p class="muted">Last updated 2026-12-23</p>
+
+      <h2>Summary</h2>
+      <p>
+        {{appName}} has no account, no ads, no analytics, no tracking and no third-party SDKs.
+        Everything between your phone and your Mac is end-to-end encrypted. The publisher,
+        {{publisher}}, cannot read it.
+      </p>
+
+      <h2>What stays on your phone</h2>
+      <p>
+        The pairing keys, the key of your Mac and the relay address are kept in the iOS Keychain on
+        your phone. Your preferences are kept on your phone too. None of this is sent to the
+        publisher.
+      </p>
+
+      <h2>What goes to your Mac</h2>
+      <p>
+        Your messages, the replies and cards you see, and the photos and files you attach go between
+        your phone and your own Mac. They are end-to-end encrypted, and only the two devices can
+        read them. The phone also sends its push notification token to your Mac in the same way.
+        What the desktop app does with this data is under your control on your Mac.
+      </p>
+
+      <h2>What the relay keeps</h2>
+      <p>
+        Your phone and your Mac connect through a small relay. The relay passes on encrypted data
+        that it cannot read. It keeps one record for the phone while the phone is paired: a random
+        phone identifier made from the one-time pairing secret, the App Attest key identifier, the
+        App Attest public key and an assertion counter. It uses the record only for security: it
+        refuses other devices that try to use your pairing. The record identifies one install of the
+        app on one device, and it links to no person or account. When your Mac revokes the phone,
+        the relay deletes the record. The relay keeps no messages, no IP addresses, no push tokens
+        and no logs.
+      </p>
+
+      <h2>Notifications</h2>
+      <p>
+        Notifications go through Apple's push notification service with a fixed, generic text. The
+        details are sealed for your phone, and the app opens them on the phone.
+      </p>
+
+      <h2>Service providers</h2>
+      <p>
+        Cloudflare carries the relay connection and may process IP addresses to deliver it. Apple
+        delivers notifications and checks App Attest. Neither of them can read your messages.
+      </p>
+
+      <h2>Children</h2>
+      <p>{{appName}} is not directed at children under 13.</p>
+
+      <h2>Changes</h2>
+      <p>If this policy changes, the new version is published here with a new date.</p>
+
+      <h2>Contact</h2>
+      <p>Questions about this policy: <a href="mailto:{{supportEmail}}">{{supportEmail}}</a>.</p>
+    </main>
+  </body>
+</html>

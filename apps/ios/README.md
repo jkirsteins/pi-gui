@@ -13,8 +13,8 @@ Run all of them from the repository root.
 
 | Command                                                                                                                    | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `node apps/ios/scripts/ios.mjs build`                                                                                      | Regenerates `apps/ios/generated` (Swift types and the BoltFFI package of the core) and `apps/ios/Pi.xcodeproj`, then builds the app and its UI tests for the simulator. Fails unless the app's `Info.plist` has the bundle id and the camera usage string.                                                                                                                                                                                                                                                               |
-| `node apps/ios/scripts/ios.mjs prune-simulators`                                                                           | Deletes the test simulators of worktrees that no longer exist.                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `node apps/ios/scripts/ios.mjs build`                                                                                      | Regenerates `apps/ios/generated` (Swift types and the BoltFFI package of the core) and `apps/ios/Pi.xcodeproj`, then builds the app and its UI tests for the simulator. Writes `generated/Brand.xcconfig` (the home screen label, from `branding/brand.json`). Fails unless the app's `Info.plist` has the bundle id, the camera usage string and the brand name as `CFBundleDisplayName`.                                                                                                                               |
+| `node apps/ios/scripts/ios.mjs prune-simulators`                                                                           | Deletes the test and screenshot simulators of worktrees that no longer exist.                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `node apps/ios/scripts/ios.mjs test [--no-build] [--only <Target/Class/test>] [--runtime <version>] [--env NAME=VALUE]...` | Builds (unless `--no-build`), reuses this worktree's simulator (named `pi-ios-test <worktree path>`, or `pi-ios-test@<version> <worktree path>` with `--runtime`, created and booted when missing), resets the app and the simulator's keychain, and runs the UI tests. The simulator stays for the next run. Without `--only` it skips `DesktopE2ETests`, which needs a real desktop. `--runtime 26.3` uses the installed iOS runtime with that version instead of the newest one. `--env` reaches the tests as `NAME`. |
 | `node apps/ios/scripts/ios.mjs simulator [--runtime <version>]`                                                            | Makes sure that simulator exists and is booted, and prints its UDID.                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `node apps/ios/scripts/ios.mjs signing`                                                                                    | Generates the project and checks the signing settings of the three targets and `Pi/Pi.entitlements`. Exits 1 with the first difference.                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -135,7 +135,7 @@ Finished Mermaid fences in replies are drawn to PNG in the Rust core (`merman` w
 | Added                    | 21.18 MB |
 | Added, `gzip -9`         | 9.26 MB  |
 
-Measured on 2026-12-17, MacBook Pro (Apple M1 Max), with the commands below, before being the base branch `jk` and after being this change. MB means 10^6 bytes. Size tuning (LTO, a smaller optimisation level for dependencies) is TASK-360.14.
+Measured on 2026-12-17, MacBook Pro (Apple M1 Max), with the commands below, before being the base branch `jk` and after being this change. MB means 10^6 bytes. Size tuning (LTO, a smaller optimisation level for dependencies) is TASK-360.51.
 
 ```sh
 # size: build from base branch `jk` and from this branch, then strip a copy
@@ -158,7 +158,7 @@ What Xcode Cloud needs:
 
 - The committed `Pi.xcworkspace`, which points at the generated, git-ignored `Pi.xcodeproj`. Xcode Cloud needs a container file in the repository.
 - `ci_scripts/ci_post_clone.sh`: installs xcodegen, node and rustup when missing, then runs `ios.mjs generate`. It adds about 5 minutes to each cloud build.
-- The Xcode Cloud workflow, made once by the user in Xcode (Product > Xcode Cloud > Create Workflow, app `Pi`). Commands find it only by its id in `xcode-cloud.json` (`13315CBD-54EA-4612-9EC8-2FF66DF0D090`); its name does not matter. Settings: start condition Branch Changes on `jk` only, so every push to jk builds and goes to TestFlight (this works once the workspace and `ci_scripts` are on `jk`); start condition Manual Start on any branch, so task branches build with `pnpm ios:testflight`; one action, Archive - iOS, scheme `Pi`, Deployment Preparation "TestFlight (Internal Testing Only)"; post-action TestFlight Internal Testing for the group "Internal". `testflight` and `testflight-status` fail when the settings differ (the post-action is not readable through the API).
+- The Xcode Cloud workflow, made once by the user in Xcode (Product > Xcode Cloud > Create Workflow, app `Pi`). Commands find it only by its id in `xcode-cloud.json` (`13315CBD-54EA-4612-9EC8-2FF66DF0D090`); its name does not matter. Settings: start condition Branch Changes on `jk` only, so every push to jk builds and goes to TestFlight (this works once the workspace and `ci_scripts` are on `jk`); start condition Manual Start on any branch, so task branches build with `pnpm ios:testflight`; one action, Archive - iOS, scheme `Pi`, Deployment Preparation "TestFlight and App Store" (`APP_STORE_ELIGIBLE`; an internal-only build cannot be chosen for an App Store version, and an App Store eligible build still goes to the internal testers); post-action TestFlight Internal Testing for the group "Internal". `testflight` and `testflight-status` fail when the settings differ (the post-action is not readable through the API).
 - App Store Connect's access to the GitHub repository `jkirsteins/pi-gui`, granted when the workflow is made.
 
 | Item                                                                                                              | Where it lives                                                                            |
@@ -178,7 +178,7 @@ Upload errors show at `/v1/apps/6848133447/buildUploads`. The "Internal" beta gr
 
 An encryption declaration was filed earlier through the API: `76f822d9-7101-4c1a-a5a8-ca120617619a`. It is left untouched and the build does not use it.
 
-The app icon is a placeholder (the desktop pi icon, one file: `Pi/Assets.xcassets/AppIcon.appiconset/AppIcon.png`). TASK-360.14 is where the final icon is chosen; replacing that file swaps it.
+The app icon is the desktop app's icon (`Pi/Assets.xcassets/AppIcon.appiconset/AppIcon.png`, 1024 x 1024, no alpha). The user approved it as the final icon on 2026-12-23. Replacing that file swaps it.
 
 The Swift 6.4 optimizer (Xcode 27) crashes in Release on a `switch` over an optional inside a SwiftUI getter (`PairView.errorText`). The getter uses `guard let` instead.
 
@@ -186,3 +186,62 @@ The Swift 6.4 optimizer (Xcode 27) crashes in Release on a `switch` over an opti
 
 - Relay: `wss://pi-relay.kirsteins.me`. Check with the relay's deployed-run test and `node apps/relay/scripts/smoke.mjs wss://pi-relay.kirsteins.me --idle 5`.
 - Desktop: `pnpm --filter @pi-gui/desktop package:dir` writes the commit into the app's `Info.plist` as `PiGuiCommit`. Swap the new app into `apps/desktop/release/mac-arm64/pi-gui.app` of the primary checkout with two renames (the old app becomes `pi-gui.app.previous`, kept for rollback), then quit and reopen pi-gui. `node apps/desktop/scripts/check-running-build.mjs` checks the running app. Turn on `Settings -> Phone access`.
+
+## App Store release
+
+The App Store text, the support and privacy URLs and the store id live in `branding/brand.json`, the one place for user-facing brand text. A new name there reaches the home screen label, the store text and the pages. Commands, run from the repository root:
+
+| Command                                                  | What it does                                                                                                                                                                                                                                                    |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `node apps/ios/scripts/ios.mjs screenshots [--no-build]` | Runs only `PiUITests/StoreScreenshotTests/testCaptureStoreScreens` in demo mode on one reused simulator per display type and writes JPEGs to `target/store-screenshots/<display type>/`. Fails unless every file has the right name, size and no alpha channel. |
+| `node apps/ios/scripts/store.mjs upload [--dry-run]`     | Makes the iOS version's listing match the brand file: text, URLs, category, age rating, content rights, price, availability, review notes and contact, screenshots and build. It writes only what differs and touches no macOS version.                         |
+| `node apps/ios/scripts/store.mjs status`                 | Read only. Exits 0 only when nothing the API can read is missing and the version is not submitted. It always reminds that App Privacy is not readable.                                                                                                          |
+
+The review contact is copied once, read only, from the App Store Connect review details of another app of the same account into `~/.appstoreconnect/review-contact.json` (mode 600, outside the repository). Its values are never printed. Without the file, `upload` leaves the contact alone and `status` names it as missing.
+
+The user submits the version for review by hand in App Store Connect, and handles App Review and the release. No script submits, and `store.mjs` refuses every submission endpoint (`storeRequest`).
+
+By-hand steps:
+
+1. Only if App Store Connect refuses the API write of the Xcode Cloud workflow ("Deployment configured for unknown action"): Xcode > Product > Xcode Cloud > Manage Workflows > "TestFlight" > Archive - iOS > Deployment Preparation "TestFlight and App Store". Then run `pnpm ios:testflight` and `store.mjs upload`.
+2. App Privacy in App Store Connect: enter the answers below and publish.
+3. Submit for review, answer App Review and release (the release type is manual).
+
+### App Privacy
+
+The API cannot read or write App Privacy. Enter them by hand:
+
+1. Do you or your third-party partners collect data from this app? Yes.
+2. Data type: Identifiers > Device ID. No other type.
+3. Purpose: App Functionality only.
+4. Not linked to the user's identity.
+5. No tracking.
+
+Why: Apple counts data as collected when it leaves the device in a way that lets the developer keep it longer than needed to serve the request. Only the App Attest record is kept. It identifies one install of the app on one device, links to no person or account, and is used only for security.
+
+| Data                                                                      | Where it goes                                                                                                                                 | Kept by the publisher?                  |
+| ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| Prompts, replies, transcripts, cards, photos and files                    | Sealed with Noise end to end between the phone and the user's own Mac (`crates/pi-remote-protocol`); the relay forwards opaque frames         | No. The publisher cannot read them.     |
+| Pairing keys, desktop key, relay URL                                      | Keychain on the phone                                                                                                                         | No (on device)                          |
+| Preferences                                                               | `UserDefaults` key `pi.prefs` on the phone                                                                                                    | No (on device)                          |
+| Push device token                                                         | Sent end to end encrypted to the user's Mac; the Mac sends it with each push request; the relay passes it to APNs and stores and logs nothing | No: used only to serve that one request |
+| Notification text                                                         | The relay sends fixed generic text; the details are sealed for the phone and opened by the notification extension                             | No                                      |
+| IP address, connection times                                              | Seen by Cloudflare while it carries the connection; the relay Worker logs nothing and Workers Logs and traces are off                         | No                                      |
+| App Attest record: random phone id, key id, public key, assertion counter | Stored by the relay in the room's Durable Object while the phone is paired; deleted when the Mac revokes the phone                            | Yes                                     |
+| Camera                                                                    | Scans the pairing code on the phone; photos are attachments (first row)                                                                       | No                                      |
+
+`Pi/PrivacyInfo.xcprivacy` declares the same (`NSPrivacyCollectedDataTypeDeviceID`, not linked, no tracking, app functionality) and `check-privacy-manifest.mjs` requires it.
+
+### Export compliance
+
+`ITSAppUsesNonExemptEncryption` is `false` in `project.yml`, as in the user's other shipped apps (decided 2026-12-16). The encryption declaration `76f822d9-7101-4c1a-a5a8-ca120617619a` filed earlier is unused.
+
+### App size
+
+Read from `buildBundleFileSizes` of build 108, the App Store eligible build attached to version 1.0, in MB (10^6 bytes). `store.mjs status` prints the size of the attached build.
+
+| Date       | Build | Download, universal | Install, universal | Download, iPhone 16 Pro | Install, iPhone 16 Pro |
+| ---------- | ----- | ------------------- | ------------------ | ----------------------- | ---------------------- |
+| 2026-12-25 | 108   | 27.4 MB             | 28.8 MB            | 12.5 MB                 | 28.0 MB                |
+
+Far below the 200 MB cellular download limit. No size tuning: TASK-360.51.

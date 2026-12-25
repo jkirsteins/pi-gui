@@ -8,7 +8,7 @@ extension DemoTests {
         let thinking = app.element("composer-thinking")
         XCTAssertTrue(model.waitForExistence(timeout: 10))
         XCTAssertTrue(thinking.waitForExistence(timeout: 10))
-        waitForLabel(model, equals: "claude-bridge:claude-opus-5-5", timeout: 10)
+        waitForLabel(model, equals: "demo:large", timeout: 10)
         waitForLabel(thinking, equals: "medium", timeout: 10)
         XCTAssertTrue(app.buttons["Stop"].exists)
         XCTAssertFalse(model.isEnabled)
@@ -21,25 +21,25 @@ extension DemoTests {
         waitForExpectations(timeout: 10)
 
         model.tap()
-        app.buttons["Claude Sonnet 5.5"].tap()
+        app.buttons["Fast model"].tap()
         thinking.tap()
         app.buttons["high"].tap()
-        waitForLabel(model, equals: "claude-bridge:claude-sonnet-5-5", timeout: 10)
+        waitForLabel(model, equals: "demo:fast", timeout: 10)
         waitForLabel(thinking, equals: "high", timeout: 10)
 
         model.tap()
-        let sameId = app.buttons.matching(NSPredicate(format: "label == %@", "Claude Sonnet 5.5"))
-        XCTAssertTrue(app.buttons["Claude Sonnet 5.5"].waitForExistence(timeout: 5))
+        let sameId = app.buttons.matching(NSPredicate(format: "label == %@", "Fast model"))
+        XCTAssertTrue(app.buttons["Fast model"].waitForExistence(timeout: 5))
         XCTAssertEqual(sameId.count, 1, "one row for the same model id of the first provider")
-        let other = app.buttons["Anthropic: Claude Sonnet 5.5"]
+        let other = app.buttons["Other: Fast model"]
         XCTAssertTrue(other.waitForExistence(timeout: 5), "the row of the second provider shows")
         other.tap()
-        waitForLabel(model, equals: "anthropic:claude-sonnet-5-5", timeout: 10)
+        waitForLabel(model, equals: "other:fast", timeout: 10)
     }
 
     func testProjectHeaderButtonsFireAlone() {
         let app = launchDemo()
-        let plus = app.buttons["project-new-thread-demo-pi-gui"]
+        let plus = app.buttons["project-new-thread-demo-app"]
         XCTAssertTrue(plus.waitForExistence(timeout: 10))
         plus.tap()
         let cancel = app.buttons["new-thread-cancel"]
@@ -48,7 +48,7 @@ extension DemoTests {
         XCTAssertTrue(cancel.waitForNonExistence(timeout: 10), "the New thread sheet closes")
         XCTAssertFalse(app.buttons["run-menu-close"].waitForExistence(timeout: 3), "no Run sheet follows")
 
-        let run = app.buttons["project-run-demo-pi-gui"]
+        let run = app.buttons["project-run-demo-app"]
         XCTAssertTrue(run.waitForExistence(timeout: 10))
         run.tap()
         let close = app.buttons["run-menu-close"]

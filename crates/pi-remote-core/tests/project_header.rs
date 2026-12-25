@@ -103,8 +103,8 @@ fn folding_stays_on_the_phone_and_survives_a_restart() {
     let mut demo = Shell::new();
     demo.send(Event::Start);
     demo.send(Event::StartDemo);
-    toggle(&mut demo, "demo-pi-gui");
-    let view = project_view(&demo, "demo-pi-gui");
+    toggle(&mut demo, "demo-app");
+    let view = project_view(&demo, "demo-app");
     assert!(view.folded && view.threads.is_empty());
 }
 
@@ -348,7 +348,7 @@ fn removes_ask_first_and_header_actions_need_an_online_version_5_desktop() {
             .find(|p| p.id == id)
             .and_then(|p| p.menu.clone())
     };
-    assert!(menu_of("demo-pi-gui").is_some_and(|m| m.run));
+    assert!(menu_of("demo-app").is_some_and(|m| m.run));
     assert!(menu_of("demo-website").is_none_or(|m| !m.run));
     demo.send(Event::OpenRunMenu {
         project: "demo-website".into(),

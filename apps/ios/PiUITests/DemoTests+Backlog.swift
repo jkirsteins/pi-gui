@@ -47,16 +47,16 @@ extension DemoTests {
         let open = app.buttons["backlog-open"]
         XCTAssertTrue(open.waitForExistence(timeout: 10))
         open.tap()
-        XCTAssertTrue(app.navigationBars["pi-gui"].waitForExistence(timeout: 10), "the sheet's title is pi-gui")
+        XCTAssertTrue(app.navigationBars["my-app"].waitForExistence(timeout: 10), "the sheet's title is my-app")
         XCTAssertTrue(app.element("backlog-group-To Do").waitForExistence(timeout: 10))
         XCTAssertTrue(app.element("backlog-group-In Progress").exists)
         waitForRows(app, ["TASK-15", "TASK-40", "TASK-40.1", "TASK-12"])
 
         app.buttons["backlog-project"].tap()
         let offered = app.buttons.matching(
-            NSPredicate(format: "label == 'pi-gui' AND identifier != 'backlog-project'")
+            NSPredicate(format: "label == 'my-app' AND identifier != 'backlog-project'")
         ).firstMatch
-        XCTAssertTrue(offered.waitForExistence(timeout: 10), "the project picker offers pi-gui")
+        XCTAssertTrue(offered.waitForExistence(timeout: 10), "the project picker offers my-app")
         offered.tap()
 
         pick(app, menu: "backlog-sort", item: "ID")

@@ -15,6 +15,7 @@ import {
   type ActionOutcome,
   type ValueActionOutcome,
 } from "../../app/actions/use-desktop-actions";
+import { APP_STORE_LINK, openAppStoreLink } from "./app-store-link";
 import { PhonePairingCode as PairingPanel } from "./phone-pairing-code";
 import { SettingsSwitch } from "./settings-controls";
 import { SettingsGroup, SettingsRow } from "./settings-utils";
@@ -106,6 +107,21 @@ export function SettingsPhoneSection({
           {t("settings.general.phoneAccess.relayUrl.save")}
         </button>
       </SettingsRow>
+      <div className="settings-row">
+        <div className="settings-row__label">
+          <a
+            className="settings-row__link"
+            href={APP_STORE_LINK.url}
+            data-url={APP_STORE_LINK.url}
+            onClick={(event) => {
+              event.preventDefault();
+              openAppStoreLink((url) => window.piApp?.openExternal(url) ?? Promise.resolve());
+            }}
+          >
+            {t("settings.general.phoneAccess.appStore.link", { name: APP_STORE_LINK.name })}
+          </a>
+        </div>
+      </div>
       {PHONE_BLOCK_STATUSES.includes(phoneAccess.status) ? (
         <PhoneBlock
           phoneAccess={phoneAccess}

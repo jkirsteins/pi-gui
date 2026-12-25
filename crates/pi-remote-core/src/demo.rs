@@ -8,7 +8,7 @@ use pi_remote_protocol::{
 };
 use std::sync::OnceLock;
 
-const BACKLOG_PROJECT: &str = "demo-pi-gui";
+const BACKLOG_PROJECT: &str = "demo-app";
 const IMAGE_PAGE: usize = 4096;
 const IMAGE_THREAD: &str = "demo-4";
 const SLOW_THREAD: &str = "demo-3";
@@ -106,7 +106,7 @@ fn summary(
         status,
         stage: stage.map(str::to_owned),
         backlog_task: backlog.map(str::to_owned),
-        model: Some("claude-bridge:claude-opus-5-5".into()),
+        model: Some("demo:large".into()),
         thinking_level: Some("medium".into()),
         needs_you,
         task_lead: None,
@@ -181,13 +181,57 @@ fn task_thread(id: &str, label: &str, status: ThreadStatus, rolled_up_running: b
     }
 }
 
+const EXCHANGES: [(&str, &str, &str); 8] = [
+    (
+        "Run the tests for the settings screen.",
+        "All 42 tests pass.",
+        "Ran pnpm test",
+    ),
+    (
+        "Why does the build take so long?",
+        "The icons are rebuilt on every run. I cache them now, so a build takes 9 seconds instead of 40.",
+        "Read vite.config.ts",
+    ),
+    (
+        "Rename the timeout option to timeoutMs.",
+        "Renamed it in the config, the docs and the two places that read it.",
+        "Edited src/config.ts",
+    ),
+    (
+        "Add a test for the empty project list.",
+        "Added a test that starts with no projects and checks the empty state.",
+        "Edited test/projects.test.ts",
+    ),
+    (
+        "Is the login page still used?",
+        "No. Nothing links to it since the new sign-in flow. I can remove it.",
+        "Searched for login.html",
+    ),
+    (
+        "Remove it.",
+        "Removed the page and its route. The tests still pass.",
+        "Deleted src/login.html",
+    ),
+    (
+        "Check the release notes for typos.",
+        "Fixed two typos and a broken link.",
+        "Edited CHANGELOG.md",
+    ),
+    (
+        "Update the lock file.",
+        "Updated the lock file. Three packages got patch releases.",
+        "Ran pnpm install",
+    ),
+];
+
 fn history(count: u32) -> Vec<TranscriptEntry> {
     (0..count)
         .map(|index| {
+            let (user, assistant, tool) = EXCHANGES[(index / 3 % 8) as usize];
             let (kind, text) = match index % 3 {
-                0 => (EntryKind::User, format!("Question {index}")),
-                1 => (EntryKind::Assistant, format!("Answer {index}")),
-                _ => (EntryKind::Tool, format!("Ran step {index}")),
+                0 => (EntryKind::User, user.to_owned()),
+                1 => (EntryKind::Assistant, assistant.to_owned()),
+                _ => (EntryKind::Tool, tool.to_owned()),
             };
             TranscriptEntry {
                 index,
@@ -282,8 +326,8 @@ impl DemoHost {
             seq: 0,
             projects: vec![
                 Project {
-                    id: "demo-pi-gui".into(),
-                    name: "pi-gui".into(),
+                    id: "demo-app".into(),
+                    name: "my-app".into(),
                     offers_worktree: true,
                     offers_task_kind: true,
                     icon: Some("demo".into()),
@@ -304,7 +348,7 @@ impl DemoHost {
                 thread(
                     summary(
                         "demo-1",
-                        "demo-pi-gui",
+                        "demo-app",
                         "Add an offline banner",
                         ThreadStatus::Running,
                         Some("build"),
@@ -321,7 +365,7 @@ impl DemoHost {
                 thread(
                     summary(
                         "demo-2",
-                        "demo-pi-gui",
+                        "demo-app",
                         "Approve the dark mode design",
                         ThreadStatus::Idle,
                         Some("design"),
@@ -715,7 +759,7 @@ impl DemoHost {
                 ),
                 thread(
                     ThreadSummary {
-                        project_id: "demo-pi-gui".into(),
+                        project_id: "demo-app".into(),
                         backlog_task: Some("TASK-50.1".into()),
                         workflow_archived: true,
                         task_threads: vec![
@@ -729,7 +773,7 @@ impl DemoHost {
                 ),
                 thread(
                     ThreadSummary {
-                        project_id: "demo-pi-gui".into(),
+                        project_id: "demo-app".into(),
                         task_lead: Some("demo-15".into()),
                         workflow_archived: true,
                         ..task_summary("demo-16", "Designer: Write the migration guide")
@@ -844,7 +888,7 @@ impl DemoHost {
             Message::BacklogProjectsRequest => vec![Message::BacklogProjects {
                 projects: vec![BacklogProject {
                     id: BACKLOG_PROJECT.into(),
-                    name: "pi-gui".into(),
+                    name: "my-app".into(),
                 }],
             }],
             Message::BacklogWatch {
@@ -1049,7 +1093,7 @@ impl DemoHost {
         attempt: u32,
     ) -> Vec<Message> {
         if let ImageSource::ProjectIcon { project, icon } = &image {
-            if project == "demo-pi-gui" && icon == "demo" {
+            if project == "demo-app" && icon == "demo" {
                 return Self::image_page(thread, image, offset, attempt);
             }
             return vec![Message::ImageMissing {
@@ -1373,22 +1417,19 @@ impl DemoHost {
 
     fn demo_models() -> Vec<ModelChoice> {
         let model = |id: &str, label: &str| ModelChoice {
-            provider: "claude-bridge".into(),
+            provider: "demo".into(),
             model: id.into(),
             label: label.into(),
         };
-        vec![
-            model("claude-opus-5-5", "Claude Opus 5.5"),
-            model("claude-sonnet-5-5", "Claude Sonnet 5.5"),
-        ]
+        vec![model("large", "Large model"), model("fast", "Fast model")]
     }
 
     fn thread_models() -> Vec<ModelChoice> {
         let mut models = Self::demo_models();
         models.push(ModelChoice {
-            provider: "anthropic".into(),
-            model: "claude-sonnet-5-5".into(),
-            label: "Anthropic: Claude Sonnet 5.5".into(),
+            provider: "other".into(),
+            model: "fast".into(),
+            label: "Other: Fast model".into(),
         });
         models
     }
@@ -1404,8 +1445,8 @@ impl DemoHost {
             project,
             models: Self::thread_models(),
             default_model: Some(ModelRef {
-                provider: "claude-bridge".into(),
-                model: "claude-opus-5-5".into(),
+                provider: "demo".into(),
+                model: "large".into(),
             }),
             thinking_levels: Self::demo_levels(),
             default_thinking_level: Some("medium".into()),

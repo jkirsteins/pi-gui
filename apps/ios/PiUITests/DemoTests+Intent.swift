@@ -69,7 +69,7 @@ extension DemoTests {
         let note = app.element("intent-note")
         XCTAssertTrue(note.waitForExistence(timeout: 10))
         XCTAssertEqual(note.label, "Not confirmed yet.")
-        let first = sheet.staticTexts["Question 0"]
+        let first = sheet.staticTexts["Run the tests for the settings screen."]
         XCTAssertTrue(first.waitForExistence(timeout: 10))
         XCTAssertLessThanOrEqual(note.frame.maxY, first.frame.minY)
         closeIntent(app)
@@ -77,7 +77,7 @@ extension DemoTests {
 
         openThread(app, id: "demo-1")
         _ = openIntent(app)
-        XCTAssertTrue(app.staticTexts["Question 0"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Run the tests for the settings screen."].waitForExistence(timeout: 10))
         XCTAssertFalse(app.element("intent-note").exists)
     }
 

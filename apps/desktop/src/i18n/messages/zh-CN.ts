@@ -222,6 +222,7 @@ export const zhCN: Partial<Messages> = {
   "settings.general.phoneAccess.phone.unnamed": "未命名的手机",
   "settings.general.phoneAccess.phone.none": "未配对手机",
   "settings.general.phoneAccess.phone.revoke": "撤销",
+  "settings.general.phoneAccess.appStore.link": "获取 iPhone 和 iPad 版 {name}",
   "settings.general.phoneAccess.pair.button": "配对手机",
   "settings.general.phoneAccess.pair.close": "关闭",
   "phoneConfirm.title": "允许这部手机?",
