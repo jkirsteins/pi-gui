@@ -14,7 +14,6 @@ import {
 } from "../../contracts/workflows";
 import { planShape } from "../../contracts/workflow-order";
 import { createWorkflowOwner } from "../../electron/workflows/app-store-workflows";
-import { defaultDecisionValues } from "../../contracts/lead-decisions";
 import { workflowAgentInstructions } from "../../electron/workflows/workflow-agent-prompt";
 import {
   createProposeEpicPlanTool,
