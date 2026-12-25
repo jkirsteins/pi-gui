@@ -146,7 +146,7 @@ struct ThreadRowView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if !typeSize.isAccessibilitySize, thread.stage != nil {
+            if !typeSize.isAccessibilitySize, thread.stage != nil || thread.workflowProgress != nil {
                 badge.frame(minHeight: Theme.Touch.target)
             }
             taskControl
@@ -155,12 +155,22 @@ struct ThreadRowView: View {
         .accessibilityIdentifier("thread-\(thread.id)")
     }
 
+    // The title, and a workflow thread's progress line under it.
     private var title: some View {
-        Text(verbatim: thread.title)
-            .font(Theme.Font.rowTitle)
-            .foregroundStyle(Theme.Palette.textStrong)
-            .lineLimit(2)
-            .accessibilityIdentifier("thread-\(thread.id)-title")
+        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+            Text(verbatim: thread.title)
+                .font(Theme.Font.rowTitle)
+                .foregroundStyle(Theme.Palette.textStrong)
+                .lineLimit(2)
+                .accessibilityIdentifier("thread-\(thread.id)-title")
+            if let progress = thread.workflowProgress {
+                Text(verbatim: progress)
+                    .font(Theme.Font.rowMeta)
+                    .foregroundStyle(Theme.Palette.mutedSoft)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("thread-\(thread.id)-progress")
+            }
+        }
     }
 
     @ViewBuilder
@@ -186,13 +196,6 @@ struct ThreadRowView: View {
                     .lineLimit(1)
                     .frame(minHeight: Theme.Touch.target)
                     .accessibilityIdentifier("thread-\(thread.id)-task")
-            }
-            if let progress = thread.workflowProgress {
-                Text(verbatim: progress)
-                    .font(Theme.Font.rowMeta)
-                    .foregroundStyle(Theme.Palette.mutedSoft)
-                    .lineLimit(1)
-                    .accessibilityIdentifier("thread-\(thread.id)-progress")
             }
         }
     }

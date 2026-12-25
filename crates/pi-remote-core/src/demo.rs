@@ -37,6 +37,9 @@ const CARD_ID: &str = "demo-card";
 const EPIC_THREAD: &str = "demo-8";
 const DESIGN_LEAD: &str = "demo-5";
 const DESIGN_CARD: &str = "demo-design";
+/// The epic row's progress text, worded like the desktop sidebar, before and after the approval.
+const EPIC_PROGRESS: &str = "1 of 6 merged - 1 needs you - 1 failed";
+const EPIC_PROGRESS_APPROVED: &str = "1 of 6 merged - 1 failed - 1 running";
 const DESIGN_MESSAGE: &str = "**What changes**\n\nA pricing page with three plans and a link to checkout.\n\n**Acceptance criteria** (4 scenarios)";
 const CARD_SUBTASK: &str = "TASK-15 Dark mode";
 const CARD_HEADING: &str = "Approve the dark mode design";
@@ -580,7 +583,7 @@ impl DemoHost {
                             task_thread("demo-8", "Workflow", ThreadStatus::Idle, false),
                             task_thread("demo-5", "TASK-30.1", ThreadStatus::Idle, true),
                         ],
-                        workflow_progress: Some("1 of 2 merged - 1 needs you".into()),
+                        workflow_progress: Some(EPIC_PROGRESS.into()),
                         ..task_summary("demo-8", "Run epic TASK-30")
                     },
                     history(4),
@@ -1274,6 +1277,7 @@ impl DemoHost {
             .iter_mut()
             .find(|t| t.summary.id == EPIC_THREAD)
         {
+            epic.summary.workflow_progress = Some(EPIC_PROGRESS_APPROVED.into());
             for pill in &mut epic.summary.workflow_threads {
                 if pill.id == DESIGN_LEAD {
                     pill.needs_you = false;

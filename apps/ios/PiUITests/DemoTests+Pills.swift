@@ -72,7 +72,7 @@ extension DemoTests {
         XCTAssertTrue(tag8.waitForExistence(timeout: 10))
         XCTAssertTrue(line8.waitForExistence(timeout: 10))
         XCTAssertEqual(tag8.label, "Workflow")
-        XCTAssertEqual(line8.label, "1 of 2 merged - 1 needs you")
+        XCTAssertEqual(line8.label, "1 of 6 merged - 1 needs you - 1 failed")
         XCTAssertGreaterThanOrEqual(line8.frame.minY, title8.frame.maxY - 1)
         XCTAssertTrue(
             tag8.frame.minX >= title8.frame.maxX - 1 || tag8.frame.minY >= title8.frame.maxY - 1)
@@ -87,6 +87,18 @@ extension DemoTests {
         XCTAssertEqual(line12.label, "0 of 1 merged - 1 running")
         XCTAssertLessThan(tag12.frame.maxX, stage12.frame.minX + 1)
         XCTAssertEqual(tag12.frame.midY, stage12.frame.midY, accuracy: 2)
+
+        // Approving the epic's design updates its row.
+        openLowThread(app, id: "demo-8")
+        _ = openSidePanel(app)
+        let approve = app.buttons["workflow-approve"]
+        XCTAssertTrue(approve.waitForExistence(timeout: 10))
+        approve.tap()
+        XCTAssertTrue(app.element("workflow-designs").waitForNonExistence(timeout: 10))
+        closeSidePanel(app)
+        app.tapBack()
+        revealRow("demo-8")
+        waitForLabel(app.element("thread-demo-8-progress"), equals: "1 of 6 merged - 1 failed - 1 running", timeout: 10)
     }
 
     func testPlainRowAddsNoBadgeSpaceAtAccessibilitySize() {
