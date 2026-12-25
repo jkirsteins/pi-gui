@@ -683,7 +683,15 @@ async function resetApp(udid) {
 async function discardSimulator(udid) {
   process.stderr.write("The test simulator did not answer; replacing it.\n");
   await run("xcrun", ["simctl", "shutdown", udid], { quiet: true, timeoutMs: 30_000 });
-  await run("xcrun", ["simctl", "delete", udid], { quiet: true, timeoutMs: 60_000 });
+  const deleted = await run("xcrun", ["simctl", "delete", udid], {
+    quiet: true,
+    timeoutMs: 60_000,
+  });
+  if (deleted.timedOut || deleted.code !== 0) {
+    fail(
+      `Could not delete the test simulator ${udid}. Delete it with: xcrun simctl delete ${udid}`,
+    );
+  }
 }
 
 // Runs the UI tests on the worktree's simulator, which stays for the next run. Resolves with the exit code.
@@ -754,46 +762,30 @@ async function pruneSimulators() {
 }
 
 // One worktree has one simulator and one derived data folder, so test runs of the worktree take turns.
-// The lock is a folder that holds the owner's pid; a dead owner's lock is taken over.
+// The lock is a kernel flock held by `lockf` around a `cat` that reads our stdin. Closing the pipe, by
+// `release` or by this process ending in any way (SIGKILL too), ends `cat`, and the kernel frees the lock.
 async function lockTests() {
-  const lock = process.env.PI_IOS_TEST_LOCK || path.join(repoRoot, "target", "ios-test.lock");
-  fs.mkdirSync(path.dirname(lock), { recursive: true });
-  const alive = (pid) => {
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch (error) {
-      return error.code === "EPERM";
-    }
-  };
-  let waited = false;
-  for (;;) {
-    try {
-      fs.mkdirSync(lock);
-      fs.writeFileSync(path.join(lock, "pid"), String(process.pid));
-      break;
-    } catch (error) {
-      if (error.code !== "EEXIST") throw error;
-      let owner = NaN;
-      try {
-        owner = Number(fs.readFileSync(path.join(lock, "pid"), "utf8"));
-      } catch {}
-      if (Number.isInteger(owner) && owner > 0 && !alive(owner)) {
-        fs.rmSync(lock, { recursive: true, force: true });
-        continue;
-      }
-      if (!waited)
-        process.stderr.write("Another iOS test run of this worktree is going; waiting for it.\n");
-      waited = true;
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-    }
-  }
-  const release = () => {
-    try {
-      if (fs.readFileSync(path.join(lock, "pid"), "utf8") === String(process.pid))
-        fs.rmSync(lock, { recursive: true, force: true });
-    } catch {}
-  };
+  const lockFile = process.env.PI_IOS_TEST_LOCK || path.join(repoRoot, "target", "ios-test.flock");
+  fs.mkdirSync(path.dirname(lockFile), { recursive: true });
+  const child = spawn("/usr/bin/lockf", ["-k", lockFile, "sh", "-c", "echo locked; exec cat"], {
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  const notice = setTimeout(() => {
+    process.stderr.write("Another iOS test run of this worktree is going; waiting for it.\n");
+  }, 1000);
+  await new Promise((resolve) => {
+    child.stdout.once("data", resolve);
+    child.once("exit", (code) => {
+      clearTimeout(notice);
+      fail(`Could not take the iOS test lock: lockf exited with ${code}`);
+    });
+  });
+  clearTimeout(notice);
+  child.removeAllListeners("exit");
+  child.unref();
+  child.stdout.unref?.();
+  child.stdin.unref?.();
+  const release = () => child.stdin.end();
   process.on("exit", release);
   return release;
 }

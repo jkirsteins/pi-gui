@@ -43,6 +43,10 @@ case "$1 $2" in
       fs.writeFileSync(process.argv[1], JSON.stringify(d));
     ' "$devices" "$3" ;;
   "simctl delete")
+    if [ "$FAKE_XCRUN_DELETE" = fail ]; then
+      echo "Unable to delete device" >&2
+      exit 1
+    fi
     node -e '
       const fs = require("fs");
       const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
@@ -99,7 +103,7 @@ function scriptEnv(dir, mode, extra = {}) {
     FAKE_DIR: dir,
     FAKE_XCODEBUILD: mode,
     PI_IOS_FINISH_MS: "500",
-    PI_IOS_TEST_LOCK: path.join(dir, "test.lock"),
+    PI_IOS_TEST_LOCK: path.join(dir, "test.flock"),
     ...extra,
   };
 }
@@ -185,16 +189,21 @@ test("parallel test runs of one worktree take turns and a simulator that does no
     const stamps = times.map((line) => Number(line.split(" ")[1]));
     assert.ok(stamps[2] >= stamps[1]);
 
-    const dead = fresh();
-    const gone = spawnSync("node", ["-e", ""]);
-    const lock = path.join(dead, "test.lock");
-    fs.mkdirSync(lock);
-    fs.writeFileSync(path.join(lock, "pid"), String(gone.pid));
+    const killed = fresh();
+    const holder = spawn("node", [script, ...args], { env: scriptEnv(killed, "timed") });
+    const timesFile = path.join(killed, "times");
+    const deadline = Date.now() + 20_000;
+    while (!(fs.existsSync(timesFile) && fs.readFileSync(timesFile, "utf8").includes("start"))) {
+      assert.ok(Date.now() < deadline, "the first run's xcodebuild started");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    const holderGone = new Promise((resolve) => holder.on("close", resolve));
+    holder.kill("SIGKILL");
+    await holderGone;
     const started = Date.now();
-    const taken = runScript(dead, args);
-    assert.equal(taken.status, 0, taken.stdout + taken.stderr);
-    assert.ok(Date.now() - started < 10_000);
-    assert.equal(fs.existsSync(lock), false);
+    const after = await runScriptAsync(killed, args, "pass");
+    assert.equal(after.status, 0, after.output);
+    assert.ok(Date.now() - started < 10_000, `took ${Date.now() - started} ms`);
 
     const first = fresh();
     const replaced = runScript(first, args, "pass", {
@@ -217,8 +226,27 @@ test("parallel test runs of one worktree take turns and a simulator that does no
       PI_IOS_SIMCTL_MS: "1000",
     });
     assert.notEqual(failed.status, 0);
-    assert.match(failed.stderr, /did not answer/);
+    assert.match(failed.stderr, /The new test simulator did not answer either\./);
     assert.equal(calls(every).filter((entry) => entry.startsWith("xcodebuild ")).length, 0);
+
+    const stuck = fresh();
+    const undeletable = runScript(stuck, args, "pass", {
+      FAKE_XCRUN_HANG: "first",
+      FAKE_XCRUN_DELETE: "fail",
+      PI_IOS_SIMCTL_MS: "1000",
+    });
+    assert.notEqual(undeletable.status, 0);
+    assert.match(
+      undeletable.stderr,
+      /Could not delete the test simulator FAKE-UDID\. Delete it with: xcrun simctl delete FAKE-UDID/,
+    );
+    const stuckCalls = calls(stuck);
+    assert.equal(stuckCalls.filter((entry) => entry.startsWith("simctl create")).length, 1);
+    assert.equal(
+      stuckCalls.filter((entry) => entry === "simctl uninstall FAKE-UDID me.kirsteins.pi").length,
+      1,
+    );
+    assert.equal(stuckCalls.filter((entry) => entry.startsWith("xcodebuild ")).length, 0);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
