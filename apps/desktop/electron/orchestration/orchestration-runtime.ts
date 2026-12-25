@@ -140,6 +140,12 @@ export interface SendMessageToThreadToolDetails {
   readonly error?: string;
 }
 
+/**
+ * Event on the bus: an extension asks for an extension command (`{ sessionId, command }`) to run
+ * in the parent of the thread it runs in, with no model turn there.
+ */
+export const parentCommandEvent = "pi-gui:parent-command";
+
 /** Event on pi's extension event bus: an extension asks for the thread it runs in to be archived. */
 export const archiveTaskEvent = "pi-gui:archive-task";
 
@@ -167,6 +173,8 @@ export interface OrchestrationRuntimeBridge {
   readonly muteNotifications: (ctx: ExtensionContext) => void;
   /** Archives the thread `ctx` belongs to, with the threads it started, like the sidebar's Archive. */
   readonly archiveTask: (ctx: ExtensionContext) => Promise<void>;
+  /** Runs the extension command `command` in the parent of the thread `ctx` belongs to; a thread with no parent runs nothing. */
+  readonly runParentCommand: (ctx: ExtensionContext, command: string) => Promise<void>;
   /** Marks the thread `ctx` belongs to, and the threads it started, as waiting for their archive. */
   readonly archiveTaskPending: (ctx: ExtensionContext) => Promise<void>;
   /**
@@ -580,6 +588,14 @@ export function createOrchestrationRuntimeExtension(
       if (!ctx) return;
       bridge.archiveTask(ctx).catch((error: unknown) => {
         console.error("[orchestration] archive request failed:", error);
+      });
+    });
+    pi.events.on(parentCommandEvent, (data) => {
+      const ctx = ownContext(data);
+      if (!ctx || !isRecord(data) || typeof data.command !== "string" || data.command === "")
+        return;
+      bridge.runParentCommand(ctx, data.command).catch((error: unknown) => {
+        console.error("[orchestration] parent command failed:", error);
       });
     });
     pi.events.on(archiveTaskPendingEvent, (data) => {

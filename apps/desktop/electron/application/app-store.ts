@@ -2261,6 +2261,19 @@ export class DesktopAppStore {
     await this.refreshState({ markSelectedSessionViewed: false });
   }
 
+  async runParentCommand(childRef: SessionRef, command: string): Promise<void> {
+    const link = this.state.orchestrationChildren.find(
+      (child) =>
+        child.childWorkspaceId === childRef.workspaceId &&
+        child.childSessionId === childRef.sessionId,
+    );
+    if (!link) return;
+    await this.runExtensionCommand(
+      { workspaceId: link.parentWorkspaceId, sessionId: link.parentSessionId },
+      command,
+    );
+  }
+
   async stopChildThreadToolResult(
     parentRef: SessionRef,
     input: { readonly threadId: string; readonly reason: string },

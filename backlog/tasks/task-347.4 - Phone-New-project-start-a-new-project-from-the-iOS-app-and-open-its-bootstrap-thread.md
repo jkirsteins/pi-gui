@@ -3,10 +3,10 @@ id: TASK-347.4
 title: >-
   Phone New project: start a new project from the iOS app and open its bootstrap
   thread
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-23T19:55:44Z'
-updated_date: '2026-12-24T17:24:58Z'
+updated_date: '2026-12-24T23:01:48Z'
 labels:
   - remote
   - ios
@@ -45,3 +45,9 @@ Follow the agreed UX in backlog doc-3 (New project UX: entry points, bootstrap t
 
 OpenSpec change: phone-new-project. Decided: the phone shows the non-empty-folder refusal after Create (no live check).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #245: https://github.com/jkirsteins/pi-gui/pull/245
+<!-- SECTION:FINAL_SUMMARY:END -->

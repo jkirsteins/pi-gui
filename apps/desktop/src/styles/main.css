@@ -4251,6 +4251,28 @@ mark.thread-find-active {
   animation: session-row-spin 900ms linear infinite;
 }
 
+.task-pill__status--ci {
+  width: 11px;
+  height: 11px;
+  background: transparent;
+  border: 2px dashed var(--status-running);
+  animation: session-row-ci-pulse 1.6s ease-in-out infinite;
+}
+
+.task-pill__status--sleeping {
+  width: 11px;
+  height: 11px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: var(--status-running-muted);
+}
+
+.task-pill__status--sleeping svg {
+  width: 11px;
+  height: 11px;
+}
+
 .task-pill__status--waiting {
   background: var(--status-warning);
 }

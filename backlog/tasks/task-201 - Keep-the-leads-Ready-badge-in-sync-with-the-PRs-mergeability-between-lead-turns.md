@@ -3,10 +3,10 @@ id: TASK-201
 title: >-
   Keep the lead's Ready badge in sync with the PR's mergeability between lead
   turns
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-07T09:03:11Z'
-updated_date: '2026-12-24T22:08:12Z'
+updated_date: '2026-12-24T23:32:54Z'
 labels:
   - lifecycle
   - monitor
@@ -72,3 +72,9 @@ Takeaways for the fix: (1) a single check per lead turn is not enough even when 
 
 Picked up as OpenSpec change refresh-merge-state-on-babysitter-turn (task "Fresh CI state"). Scope: AC #1-#3 (refresh on the PR Babysitter's turn end, lead title and merge card follow it). The TASK-120 part (do not block settle on gh) and per-result logging stay open.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #250: https://github.com/jkirsteins/pi-gui/pull/250
+<!-- SECTION:FINAL_SUMMARY:END -->
