@@ -65,13 +65,21 @@
     - If `stateRefreshHeld` never becomes true with session events held, stop and report to the lead. Do not add sleeps or retries.
     - It fails before the fix: the PR code builds the records while the live status is still `running` and writes them after `runCompleted` was applied, so the composer shows "Stop run" after `releaseStateRefreshes`.
     - Run its `Verified by` command and the commands of the other two status scenarios. All pass.
-- [ ] R1.2 (finding 2, accepted under blocking rule 5: `apps/desktop/tests/AGENTS.md` says "Wait on the app's real state" and "Do not race product calls against wall-clock deadlines") Synchronize the late-run-end test on the held run-end event.
-  - **Why:** "a run end that reaches the window late is logged" starts its 1.3 s sleep when it releases the reply. The run's end event is created only after the reply streams and pi settles, so the lag the log measures is the sleep minus an unknown time. The PR measured 846 to 867 ms against a 1 s sleep.
+- [x] R1.2 (finding 2, accepted under blocking rule 5: `apps/desktop/tests/AGENTS.md` says "Wait on the app's real state" and "Do not race product calls against wall-clock deadlines") Synchronize the late-run-end test on pi's settle point. This replaces the first R1.2 plan (a `runEndsReceived` hook in main), which cannot work.
+  - **Why the first plan failed:** while `holdSessionEvents` holds one event, main's subscribe callback returns the held promise. The runtime then sends the thread's next event only after main handled the previous one, so `runCompleted` waits in the runtime's driver queue and never reaches main's callback.
+  - **Why the new plan works:** pi's `_emitAgentSettled` awaits the extension `agent_settled` handlers, then calls `_emit`. The driver stamps the run's end event in that call (`mapAgentEvent`, `const timestamp = nowIso()`), with no await in between. The turn-capture handler no longer awaits anything. So a marker file written by an `agent_settled` handler appears a few milliseconds before the event's timestamp, while the event still waits in the runtime. `durationMs` is the publish time minus that timestamp, so it is at least the test's wait from the marker minus that gap.
   - **Steps:**
-    1. In `DesktopAppStore`, add `private readonly runEndsReceived = new Map<string, number>()`. In the `driver.subscribe` callback of `ensureSessionSubscribed`, next to the `sessionEventsReceived` increment and before `enqueueSessionEvent`, increment it for `key` when `event.type` is `runCompleted` or `runFailed`.
-    2. Add `runEndsReceivedForTest(sessionRef: SessionRef): number`, which returns the count or 0.
-    3. In `apps/desktop/electron/main.ts`, add the test hook `runEndsReceived: (sessionRef: SessionRef) => store.runEndsReceivedForTest(sessionRef)` next to `sessionEventsReceived`.
-    4. In the test, replace `await window.waitForTimeout(1_300);` with: poll `runEndsReceived` for the thread's `sessionRef` until it returns 1 (timeout 30 s), then `await window.waitForTimeout(1_000)`, then `releaseSessionEvents`. Keep the `durationMs >= 900` check.
-    5. Commit the reworded scenario in `specs/run-end/spec.md` (already edited by the designer) with this fix. Its name and `Verified by` line stay the same.
-  - **Proof:** the runtime stamps the event before main receives it, so `durationMs` is at least the 1 s wait on every run. Run the scenario's `Verified by` command 3 times; all pass.
-- [ ] R1.3 Run every `Verified by` command in `specs/run-end/spec.md` and `pnpm check`. Commit and push.
+    1. Leave product code unchanged: no new hook in main. Remove any leftover `runEndsReceived` code if some remains.
+    2. In `apps/desktop/tests/core/run-end.spec.ts`, test "a run end that reaches the window late is logged":
+       - Before the rig starts, create a marker folder with `makeUserDataDir("pi-gui-settle-marker-")`, and set `markerPath = join(markerFolder, "settled")`.
+       - Write the project extension with `writeProjectExtension(workspacePath, "settle-marker.ts", source)`, where `source` is:
+         `import { writeFileSync } from "node:fs";\nexport default function (pi) { pi.on("agent_settled", () => { writeFileSync(${JSON.stringify(markerPath)}, "settled"); }); }`
+       - Create the workspace with `makeWorkspace("run-end-late")` before the rig, and pass it as `workspacePath`.
+    3. Replace `await window.waitForTimeout(1_300);` with these steps:
+       - `await expect.poll(() => existsSync(markerPath), { timeout: 30_000, intervals: [20] }).toBe(true);`
+       - `await window.waitForTimeout(1_000);`
+       - then the existing `releaseSessionEvents` call.
+       - Keep `durationMs >= 900`. The 100 ms margin covers the gap from the marker to the event's timestamp, which is a few milliseconds.
+    4. Commit the reworded scenario in `specs/run-end/spec.md` (already edited by the designer) with this fix. Its name and `Verified by` line stay the same.
+  - **Proof:** run the scenario's `Verified by` command 3 times; all pass. Note the logged `durationMs` values in the report; they must be at least 1000 minus a few milliseconds.
+- [x] R1.3 Run every `Verified by` command in `specs/run-end/spec.md` and `pnpm check`. Commit and push.

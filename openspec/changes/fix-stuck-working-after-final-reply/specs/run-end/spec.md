@@ -72,10 +72,10 @@ pi-gui SHALL append one JSON line with `at`, `workspaceId`, `sessionId`, `step`,
 
 #### Scenario: A run end that reaches the window late is logged
 
-- **GIVEN** the desktop app with a scripted model and one thread, and the model's reply to "go" stays open until the test releases it
+- **GIVEN** the desktop app with a scripted model and one thread, the model's reply to "go" stays open until the test releases it, and the workspace has the project extension `.pi/extensions/settle-marker.ts`, whose `agent_settled` handler writes a marker file in a test folder and returns
 - **WHEN** the user sends "go" and the composer shows "Stop run"
 - **AND** the test calls the test hook `holdSessionEvents` and releases the reply
-- **AND** the test waits until the test hook `runEndsReceived` returns 1 for the thread, because main has received the run's end event and holds it
+- **AND** the test waits until the marker file exists, because pi has settled the run, and the driver creates the run's end event right after the `agent_settled` handlers return
 - **AND** the test waits 1 second from then and calls the test hook `releaseSessionEvents`
 - **THEN** the composer shows "Send message"
 - **AND** `logs/end-of-run.jsonl` in the user data folder has a line with `step` "window-state", `source` "main", `durationMs` of at least 900, and the thread's `sessionId`

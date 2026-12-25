@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
@@ -7,6 +8,7 @@ import {
   createNamedThread,
   getDesktopState,
   getSelectedTranscript,
+  makeUserDataDir,
   makeWorkspace,
   writeProjectExtension,
   waitForRendererToApplyReplies,
@@ -244,8 +246,15 @@ test("slow end-of-run handlers are logged with their step, extension and duratio
 test("a run end that reaches the window late is logged", async () => {
   test.setTimeout(120_000);
   const release = deferred();
+  const workspacePath = await makeWorkspace("run-end-late");
+  const markerPath = join(await makeUserDataDir("pi-gui-settle-marker-"), "settled");
+  await writeProjectExtension(
+    workspacePath,
+    "settle-marker.ts",
+    `import { writeFileSync } from "node:fs";\nexport default function (pi) { pi.on("agent_settled", () => { writeFileSync(${JSON.stringify(markerPath)}, "settled"); }); }\n`,
+  );
   const rig = await startStopWorkRig({
-    workspacePath: await makeWorkspace("run-end-late"),
+    workspacePath,
     reply: () => heldReply(release.promise),
   });
   try {
@@ -256,7 +265,10 @@ test("a run end that reaches the window late is logged", async () => {
     await expect(window.getByRole("button", { name: "Stop run" })).toBeVisible({ timeout: 30_000 });
     await callHook(rig, "holdSessionEvents");
     release.resolve();
-    await window.waitForTimeout(1_300);
+    await expect
+      .poll(() => existsSync(markerPath), { timeout: 30_000, intervals: [20] })
+      .toBe(true);
+    await window.waitForTimeout(1_000);
     await callHook(rig, "releaseSessionEvents");
     await expect(window.getByRole("button", { name: "Send message" })).toBeVisible({
       timeout: 15_000,
