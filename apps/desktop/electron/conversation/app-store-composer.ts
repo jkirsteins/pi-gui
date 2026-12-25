@@ -45,6 +45,7 @@ import {
   toSessionQueuedMessages,
   toTranscriptAttachments,
 } from "../application/app-store-utils";
+import { phoneQueueFlags } from "../remote/phone-queue-rules";
 import { isTurnStartPaused, isTurnStartWithdrawn } from "../turn-gate/turn-gate";
 import type { RefreshStateOptions } from "../application/refresh-state-options";
 import type { PendingRuntimeCommandExecution } from "./extension-command-compatibility";
@@ -614,6 +615,9 @@ async function replaceQueuedMessageText(
     const current = store.getQueuedComposerMessages(sessionRef);
     const existing = current.find((message) => message.id === messageId);
     if (!existing) throw new Error("The queued message is gone.");
+    if (!phoneQueueFlags(existing).canEdit) {
+      throw new Error("This message cannot be edited on the phone.");
+    }
     const next = replaceQueuedComposerMessage(current, messageId, {
       ...existing,
       text: text.trim(),

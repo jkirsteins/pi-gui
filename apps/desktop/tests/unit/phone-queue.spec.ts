@@ -5,12 +5,20 @@ import type {
 } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type { SessionQueuedMessage, SessionRef } from "@pi-gui/session-driver";
 import type { ComposerAttachment, QueuedComposerMessage } from "../../contracts/desktop-state";
-import { mergeQueuedComposerMessages } from "../../electron/application/app-store-utils";
+import {
+  mergeQueuedComposerMessages,
+  toSessionAttachments,
+} from "../../electron/application/app-store-utils";
 import { createConversationOwner } from "../../electron/conversation/app-store-composer";
 import type { QueuedComposerEditState } from "../../electron/conversation/session-state-map";
 import { handlePhoneCommand, type PhoneCommandHost } from "../../electron/remote/phone-commands";
 import { formatAnnotatedPrompt, queuedPreview } from "../../contracts/annotation-prompt";
-import { projectQueue } from "../../electron/remote/phone-projection";
+import {
+  MAX_PLAINTEXT_BYTES,
+  messageBytes,
+  projectQueue,
+  snapshotMessages,
+} from "../../electron/remote/phone-projection";
 import { PhoneView } from "../../electron/remote/phone-view";
 import { fakeClock, fakeHost, session, stateOf } from "./phone-fake-host";
 
@@ -120,7 +128,10 @@ test("the phone view sends the open thread's queue and each change to it", async
   ).toBe(true);
 });
 
-function queueConversation(seed: readonly QueuedComposerMessage[]) {
+function queueConversation(
+  seed: readonly QueuedComposerMessage[],
+  waitForWrite?: () => Promise<void>,
+) {
   const key = "ws:busy";
   let queue = [...seed];
   const driverCalls: SessionQueuedMessage[][] = [];
@@ -137,6 +148,7 @@ function queueConversation(seed: readonly QueuedComposerMessage[]) {
     driver: {
       replaceQueuedMessages: async (_ref: SessionRef, messages: SessionQueuedMessage[]) => {
         driverCalls.push(messages);
+        await waitForWrite?.();
         queue = mergeQueuedComposerMessages(queue, messages);
       },
     },
@@ -208,7 +220,7 @@ test("phone queue commands run the desktop's queue actions and leave the desktop
     ["two", "steer", "two"],
     ["three", "followUp", "three"],
   ]);
-  expect(last[0]!.attachments).toHaveLength(1);
+  expect(last[0]!.attachments).toEqual(toSessionAttachments([attachment]));
 
   await onWindow.owner.steerQueuedComposerMessage(ref, "two");
   await onWindow.owner.removeQueuedComposerMessage(ref, "shell");
@@ -236,4 +248,53 @@ test("phone queue commands run the desktop's queue actions and leave the desktop
     refused("6", "Commands cannot be sent from the phone"),
   );
   expect(onPhone.driverCalls).toHaveLength(calls);
+});
+
+test("a queue of JSON-escaped text fits one snapshot", () => {
+  const text = "log:" + "\x1b".repeat(2044);
+  const queue = projectQueue(Array.from({ length: 8 }, (_, i) => queued(`q${i}`, text)));
+  expect(queue).toHaveLength(8);
+  expect(queue.every((item) => !item.can_edit)).toBe(true);
+  const [snapshot] = snapshotMessages(1, {
+    projects: [],
+    threads: [],
+    cards: [],
+    queue,
+    limits: [],
+    transcript: { thread: "ws:A", entries: [], questions: new Map(), attachments: new Map() },
+  });
+  expect(messageBytes(snapshot!)).toBeLessThanOrEqual(MAX_PLAINTEXT_BYTES);
+});
+
+test("a phone edit refuses a message that a desktop Steer changed while the edit waited", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const ref: SessionRef = { workspaceId: "ws", sessionId: "busy" };
+  const conversation = queueConversation([queued("one", "one")], () => gate);
+  const phone = {
+    snapshot: () => stateOf([session("busy", "Busy", { status: "running" })]),
+    queuedMessages: () => conversation.queue(),
+    editQueued: (r: SessionRef, id: string, text: string) =>
+      conversation.owner.replaceQueuedMessageText(r, id, text),
+  } as unknown as PhoneCommandHost;
+  const steering = conversation.owner.steerQueuedComposerMessage(ref, "one");
+  await new Promise((resolve) => setImmediate(resolve));
+  const editing = handlePhoneCommand(
+    {
+      id: "1",
+      thread: "ws:busy",
+      action: { type: "edit_queued", content: { message: "one", text: "changed" } },
+    },
+    phone,
+  );
+  release();
+  await steering;
+  expect(await editing).toEqual({
+    type: "command_result",
+    content: { id: "1", ok: false, error: "This message cannot be edited on the phone." },
+  });
+  const [only] = conversation.queue();
+  expect([only?.mode, only?.text]).toEqual(["steer", "one"]);
 });

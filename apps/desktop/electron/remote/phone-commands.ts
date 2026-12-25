@@ -9,7 +9,8 @@ import { THINKING_OPTIONS, pickerModels } from "../../contracts/model-options";
 import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
 import { readOnlyEntryOf } from "../../contracts/task-threads";
 import { expectPhoneCommand } from "../ipc/request-validation";
-import { findSessionByKey, phoneQueueFlags } from "./phone-projection";
+import { findSessionByKey } from "./phone-projection";
+import { phoneQueueFlags } from "./phone-queue-rules";
 import { cutChars } from "./phone-questions";
 import type { TakeResult } from "./phone-uploads";
 
