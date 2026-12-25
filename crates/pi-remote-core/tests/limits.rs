@@ -20,13 +20,16 @@ fn with_limits(seq: u32, limits: Vec<LimitLine>) -> Message {
         threads: vec![thread("t", "p", "T", ThreadStatus::Idle)],
         transcript: None,
         cards: Vec::new(),
+        queue: Vec::new(),
         limits,
+        intent: None,
     })
 }
 
 fn limit_change(seq: u32, base: u32, limits: Vec<LimitLine>) -> Message {
     Message::StateChange(StateChange {
         limits: Some(limits),
+        intent: None,
         ..change(seq, base)
     })
 }

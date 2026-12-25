@@ -271,6 +271,8 @@ function lifecycle(
   let mergeCard: AbortController | undefined;
   /** Counts runs, so a settle whose `gh` call outlived it does not raise a card in a newer run. */
   let runs = 0;
+  /** Counts monitor refreshes, so an older one that finishes late changes nothing. */
+  let refreshes = 0;
   let typedInputs = 0;
   let replyAwaited = false;
   let replyRun: number | undefined;
@@ -570,6 +572,11 @@ function lifecycle(
           if (mergeCard === card) mergeCard = undefined;
           if (card.signal.aborted) return;
           if (choice === "Merge and archive" || choice === "Merge, keep open") {
+            if (choice === "Merge and archive") {
+              pi.events.emit(ARCHIVE_PENDING_EVENT, {
+                sessionId: ctx.sessionManager.getSessionId(),
+              });
+            }
             const latest = root ? readState(root) : undefined;
             if (latest?.mergeApproval?.pr === number) return;
             if (root && latest) {
@@ -637,19 +644,49 @@ function lifecycle(
 
   pi.on("agent_settled" as never, async (_event: unknown, ctx: ExtensionContext) => {
     place ??= await locate(ctx);
+    if (
+      place?.active &&
+      assignment.kind === "role" &&
+      assignment.role === "babysitter" &&
+      stateOf(place).stage === "monitor"
+    ) {
+      pi.events.emit("pi-gui:parent-command", {
+        sessionId: ctx.sessionManager.getSessionId(),
+        command: "/lifecycle-merge-check",
+      });
+      return;
+    }
+    await settleMonitor(ctx);
+  });
+
+  pi.registerCommand("lifecycle-merge-check", {
+    description: "Re-check the task's pull request: CI and Ready marks and the merge card.",
+    handler: async (_args, ctx) => {
+      if (!ctx.isIdle()) return;
+      await settleMonitor(ctx);
+    },
+  });
+
+  async function settleMonitor(ctx: ExtensionContext): Promise<void> {
+    place ??= await locate(ctx);
     if (!place?.active || assignment.kind !== "role" || assignment.role !== "lead") return;
     const state = stateOf(place);
     if (state.stage !== "monitor" || !state.taskName) return;
     const run = runs;
+    const refresh = ++refreshes;
+    const current = () => refresh === refreshes;
     const { name, ready, number } = await refreshMergeReady(
       place.checkout.root,
       state.taskName,
       state.stage,
       exec,
+      current,
     );
+    if (!current()) return;
     if (pi.getSessionName() !== name) pi.setSessionName(name);
     const root = place.checkout.root;
     const latest = readState(root);
+    if (latest?.stage !== "monitor") return;
     if (!ready && latest?.autoMergeSent !== undefined) {
       const { autoMergeSent: _sent, ...rest } = latest;
       writeState(root, rest);
@@ -695,7 +732,7 @@ function lifecycle(
         ),
       );
     }
-  });
+  }
 
   // A new run in this thread (the user's message, a worker's report) closes an open merge card.
   pi.on("agent_start", async () => {
@@ -2443,7 +2480,10 @@ function lifecycle(
         );
       }
     }
-    if (archiveOnSettle) archiveAfterRun = true;
+    if (archiveOnSettle) {
+      archiveAfterRun = true;
+      pi.events.emit(ARCHIVE_PENDING_EVENT, { sessionId: ctx.sessionManager.getSessionId() });
+    }
     nameLead(place);
     showStage(ctx, target);
     report.push(`Stage is now ${target}.`);
@@ -2476,6 +2516,7 @@ function lifecycle(
   }
 }
 
+const ARCHIVE_PENDING_EVENT = "pi-gui:archive-task-pending";
 const DONE_ARCHIVE_OPTION = "Done and archive";
 const DONE_KEEP_OPTION = "Done, keep open";
 const MARK_DONE_OPTION = "Mark done";

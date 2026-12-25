@@ -10,6 +10,7 @@ import {
 import {
   buildThreadSidebarModel,
   ciSource,
+  quietMark,
   flattenThreadTrees,
   folderActivity,
   runningSource,
@@ -21,6 +22,8 @@ import {
   workspaceHistoryExpansionKey,
 } from "../../contracts/thread-groups";
 import { readOnlyEntryOf, taskThreadsOf } from "../../contracts/task-threads";
+import type { ScheduledTaskRecord } from "../../contracts/scheduled-tasks";
+import { quietMarkTitle } from "../../contracts/quiet-mark-title";
 
 const now = new Date(2026, 8, 21, 15, 0, 0);
 const nowMs = now.getTime();
@@ -1350,4 +1353,221 @@ test("a starting thread hides its session in the sidebar until the start ends", 
   const ended = buildThreadSidebarModel(state(base, { threadStarts: [] }), nowMs);
   const endedRows = ended.workspaceGroups.find((group) => group.workspace.id === "P1")!.rows;
   expect(endedRows.map((row) => row.kind)).toEqual(["thread"]);
+});
+
+const WAKE = "2026-12-24T14:30:00.000Z";
+
+function scheduled(
+  id: string,
+  workspaceId: string,
+  sessionId: string,
+  extra: Partial<ScheduledTaskRecord> = {},
+): ScheduledTaskRecord {
+  return {
+    id,
+    title: id,
+    instruction: "check",
+    status: "active",
+    schedule: { kind: "interval", everyMs: 600_000 },
+    target: { kind: "existing-thread", workspaceId, sessionId },
+    createdAt: "2026-12-24T09:00:00.000Z",
+    updatedAt: "2026-12-24T09:00:00.000Z",
+    nextRunAt: WAKE,
+    runs: [],
+    ...extra,
+  };
+}
+
+test("quiet mark priority", () => {
+  const at = { updatedAt: isoDaysAgo(0) };
+  const ask = (id: string) => ({
+    [`ws:${id}`]: {
+      statuses: [],
+      widgets: [],
+      notices: [],
+      pendingDialogs: [
+        { kind: "select" as const, requestId: "q", title: "Which?", options: ["A"] },
+      ],
+    },
+  });
+  const workspacesFor = (overrides: { ibRunning?: boolean }) => [
+    workspace("ws", "Main", [
+      session("P", "P", at),
+      session("P2", "P2", at),
+      session("P3", "P3", at),
+      session("P4", "P4", at),
+      session("P5", "P5", { ...at, status: "running" }),
+      session("P6", "P6", at),
+      session("P7", "P7", { ...at, status: "failed" }),
+      session("P8", "P8", { ...at, hasUnseenUpdate: true }),
+      session("P9", "P9", { ...at, pause: { state: "paused" } as SessionRecord["pause"] }),
+      session("P10", "P10", { ...at, pause: { state: "pausing" } as SessionRecord["pause"] }),
+      session("P11", "P11", { ...at, turnWait: "slot" }),
+      session("P12", "P12", { ...at, turnWait: "load" }),
+      session("P13", "[Ready] Ship it", at),
+      session("P14", "P14", at),
+      session("P14c", "[CI] Fix it", at),
+      session("P15", "P15", at),
+      session("P15c", "P15c", { ...at, turnWait: "slot" }),
+      session("P16", "P16", at),
+      session("P16c", "P16c", { ...at, turnWait: "load" }),
+      session("P17", "[CI] Hold it", at),
+      session("P17c", "P17c", { ...at, turnWait: "slot" }),
+    ]),
+    workspace(
+      "tA",
+      "task-a",
+      [
+        session("LA", "[CI] Ship it", at),
+        session("BA", "Babysitter A", at),
+        session("IA", "Implementer A", at),
+      ],
+      { kind: "worktree", usesOpenSpec: true },
+    ),
+    workspace(
+      "tB",
+      "task-b",
+      [
+        session("LB", "[Merge] Tidy it", at),
+        session("BB", "Babysitter B", at),
+        session("IB", "Implementer B", {
+          ...at,
+          status: overrides.ibRunning === false ? "idle" : "running",
+        }),
+      ],
+      { kind: "worktree", usesOpenSpec: true },
+    ),
+  ];
+  const build = (
+    overrides: { ibRunning?: boolean; pPaused?: boolean; ibTask?: boolean },
+    previous?: ReturnType<typeof buildThreadSidebarModel>,
+    workspaces = workspacesFor(overrides),
+  ) => {
+    const tasks = [
+      scheduled("t-p", "ws", "P", overrides.pPaused ? { status: "paused" } : {}),
+      scheduled("t-p2", "ws", "P2", { status: "paused" }),
+      scheduled("t-p3", "ws", "P3", { status: "completed" }),
+      scheduled("t-p4", "ws", "P4", { target: { kind: "new-thread", workspaceId: "ws" } }),
+      ...["P5", "P6", "P7", "P8", "P9", "P10", "P11", "P12", "P13", "P14", "P15", "P16"].map((id) =>
+        scheduled(`t-${id}`, "ws", id),
+      ),
+      scheduled("t-ba", "tA", "BA"),
+      scheduled("t-bb", "tB", "BB"),
+      ...(overrides.ibTask
+        ? [scheduled("t-ib", "tB", "IB", { nextRunAt: "2026-12-24T16:00:00.000Z" })]
+        : []),
+    ];
+    return buildThreadSidebarModel(
+      state(workspaces, {
+        scheduledTasks: tasks,
+        sessionExtensionUiBySession: ask("P6"),
+        childThreadLinks: [
+          link("c0", "P14", "P14c"),
+          link("c5", "P15", "P15c"),
+          link("c6", "P16", "P16c"),
+          link("c7", "P17", "P17c"),
+          { ...link("c1", "LA", "BA", "tA", "tA"), role: "babysitter" },
+          { ...link("c2", "LA", "IA", "tA", "tA"), role: "implementer" },
+          { ...link("c3", "LB", "BB", "tB", "tB"), role: "babysitter" },
+          { ...link("c4", "LB", "IB", "tB", "tB"), role: "implementer" },
+        ],
+      }),
+      nowMs,
+      previous,
+    );
+  };
+  const find = (model: ReturnType<typeof build>, id: string) => {
+    const found = flattenThreadTrees(model.recencyOrder).find((entry) => entry.session.id === id);
+    if (!found) throw new Error(`${id} missing`);
+    return found;
+  };
+  const firstWorkspaces = workspacesFor({});
+  const first = build({}, undefined, firstWorkspaces);
+  const ids = [
+    "P",
+    "P2",
+    "P3",
+    "P4",
+    "P5",
+    "P6",
+    "P7",
+    "P8",
+    "P9",
+    "P10",
+    "P11",
+    "P12",
+    "P13",
+    "P14",
+    "P15",
+    "P16",
+    "P17",
+    "BA",
+    "IA",
+    "LA",
+    "BB",
+    "LB",
+  ];
+  expect(ids.map((id) => threadIndicator(find(first, id)))).toEqual([
+    "sleeping",
+    "none",
+    "none",
+    "none",
+    "running",
+    "waiting",
+    "sleeping",
+    "sleeping",
+    "user-paused",
+    "pausing",
+    "slot",
+    "paused",
+    "ready",
+    "sleeping",
+    "slot",
+    "paused",
+    "slot",
+    "ci",
+    "none",
+    "ci",
+    "sleeping",
+    "running",
+  ]);
+  expect(quietMark(find(first, "P"))).toEqual({ kind: "sleeping", source: "own", wakeAt: WAKE });
+  expect(quietMark(find(first, "BA"))).toEqual({ kind: "ci", source: "own", wakeAt: WAKE });
+  expect(quietMark(find(first, "LA"))).toEqual({ kind: "ci", source: "own" });
+  expect(quietMark(find(first, "P14"))).toEqual({ kind: "sleeping", source: "own", wakeAt: WAKE });
+  for (const id of ["IA", "P5", "P9", "P11", "P13"]) {
+    expect(quietMark(find(first, id))).toBeUndefined();
+  }
+
+  const calm = build({ ibRunning: false, ibTask: true });
+  expect(threadIndicator(find(calm, "LB"))).toBe("sleeping");
+  expect(quietMark(find(calm, "LB"))).toEqual({
+    kind: "sleeping",
+    source: "rolled-up",
+    wakeAt: WAKE,
+  });
+
+  const second = build({ pPaused: true }, first, firstWorkspaces);
+  expect(threadIndicator(find(second, "P"))).toBe("none");
+});
+
+test("quiet mark titles say when the thread wakes", () => {
+  const nowDate = new Date("2026-12-24T09:00:00.000Z");
+  const title = (mark: Parameters<typeof quietMarkTitle>[0]) =>
+    quietMarkTitle(mark, nowDate, "en-GB", "UTC");
+  expect([
+    title({ kind: "sleeping", source: "own", wakeAt: WAKE }),
+    title({ kind: "sleeping", source: "own", wakeAt: "2026-12-26T14:30:00.000Z" }),
+    title({ kind: "ci", source: "own", wakeAt: WAKE }),
+    title({ kind: "ci", source: "own" }),
+    title({ kind: "ci", source: "rolled-up" }),
+    title({ kind: "sleeping", source: "rolled-up", wakeAt: WAKE }),
+  ]).toEqual([
+    "Sleeping - wakes 14:30",
+    "Sleeping - wakes 26 Dec, 14:30",
+    "Waiting for CI checks - next check 14:30",
+    "Waiting for CI checks",
+    "A child thread is waiting for CI checks",
+    "A child thread is sleeping - wakes 14:30",
+  ]);
 });

@@ -63,6 +63,7 @@ fn tool_row(entry: &TranscriptEntry) -> ToolRowView {
         status,
         glyph,
         meta,
+        detail: entry.tool.as_ref().and_then(|t| t.error.clone()),
     }
 }
 

@@ -34,6 +34,10 @@ function fakeConversation() {
         session("busy", "Busy", { status: "running" }),
         session("gone", "Gone", { archivedAt: "2026-09-21T13:00:00.000Z" }),
       ]),
+    queuedMessages: () => [],
+    steerQueued: async () => undefined,
+    removeQueued: async () => undefined,
+    editQueued: async () => undefined,
     takeAttachments: async () => ({ error: "unused" }),
     submit: async (ref, text, deliverAs) => {
       calls.push({ kind: "submit", ref, text, ...(deliverAs ? { deliverAs } : {}) });
@@ -359,6 +363,7 @@ function cardConversation() {
     passTurnGate: () => Promise.resolve(),
     waitForStartingPrompt: () => Promise.resolve(),
     isThreadPaused: () => false,
+    diskLevel: () => "normal" as const,
     releaseTurn: () => undefined,
     consumeInterruptedRun: () => false,
     noteQueuedTurn: () => undefined,

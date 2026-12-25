@@ -160,6 +160,7 @@ export function harness(options: Options = {}) {
     },
     registerTool: (tool: { name: string } & Tool) => tools.set(tool.name, tool),
     registerFlag: () => {},
+    registerCommand: () => {},
     getFlag: (name: string) => flags[name],
     setModel: async () => true,
     getThinkingLevel: () => "medium",

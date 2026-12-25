@@ -21,6 +21,7 @@ import {
 } from "@pi-gui/pi-sdk-driver";
 import { createMainHostHandlers } from "./runtime/main-host-handlers";
 import { createRuntimeSpawner } from "./runtime/spawn-runtime";
+import { RUNTIME_ONLY_ENV } from "./runtime/runtime-config";
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 import type {
@@ -48,6 +49,10 @@ import { bundledMcpServers, resolveChromeDevtoolsMcpBin } from "./mcp/bundled-mc
 import { launchHubProcess } from "./mcp/hub/hub-process";
 import { launchBridgeProcess, remoteBridgePaths } from "./remote/bridge-process";
 import { imageBufferSize } from "./ipc/composer-attachment-pixels";
+import { readState } from "../../../plugins/lifecycle/src/state";
+import { isTaskWorkspace } from "../contracts/task-threads";
+import { TaskStateWatcher } from "./workbench/task-state-watcher";
+import { readThreadIntent } from "./workbench/thread-intent";
 import { archiveIfLive } from "./remote/phone-commands";
 import { PhoneView } from "./remote/phone-view";
 import { phoneBadgeSink, watchPhoneBadge } from "./remote/phone-badge";
@@ -66,6 +71,7 @@ import {
 } from "./extensions/extension-view-owner";
 import { performExtensionViewHostAction } from "./extensions/extension-view-actions";
 import { lifecycleRoot } from "./extensions/lifecycle-builtin";
+import { bootstrapRoot } from "./extensions/project-bootstrap";
 import { extensionFrameDocument } from "./extensions/extension-frame-document";
 import { ReviewOwner } from "./workbench/review-owner";
 import { registerDesktopIpc } from "./ipc/register-desktop-ipc";
@@ -129,6 +135,10 @@ import type {
 import type { SessionDriverEvent } from "@pi-gui/session-driver";
 import type { GenerateThreadTitleOptions, PickWorkspaceIconOptions } from "@pi-gui/pi-sdk-driver";
 import type { SessionRef, WorkspaceRef } from "@pi-gui/session-driver";
+
+// This process is main however it was started: an app started by a thread's command must not
+// take itself for a runtime process, which may not write the catalog.
+for (const name of RUNTIME_ONLY_ENV) delete process.env[name];
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -266,6 +276,17 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
     muteNotifications: (ctx) => {
       silentSessionIds.add(ctx.sessionManager.getSessionId());
     },
+    archiveTaskPending: async (ctx) => {
+      const sessionRef = sessionRefFromExtensionContext(ctx);
+      // Before any await: main applies the run's end after this request.
+      store.noteTaskArchivePending(sessionRef);
+      await store.initialize();
+      // Run inside a window's action so that window moves off the thread now.
+      const window = windowOwner.windowShowingSession(sessionRef) ?? windowOwner.active();
+      await withActionErrorScope(() =>
+        windowOwner.runStateAction(window, () => store.moveOffPendingArchive(sessionRef)),
+      );
+    },
     archiveTask: async (ctx) => {
       // Before any await: main applies the run's end after this request, and the answer waits for the archive.
       const sessionRef = sessionRefFromExtensionContext(ctx);
@@ -280,16 +301,20 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
         taskArchiveWaiting = false;
       }
       const state = await withActionErrorScope(() =>
-        windowOwner.runStateAction(window, () =>
-          gate?.failWith !== undefined
-            ? store.withError(new Error(gate.failWith))
-            : store.archiveSession(sessionRef),
-        ),
+        windowOwner.runStateAction(window, () => {
+          if (gate?.failWith === undefined) return store.archiveSession(sessionRef);
+          store.clearArchivePending(sessionRef);
+          return store.withError(new Error(gate.failWith));
+        }),
       );
       if (state.actionError !== undefined) {
         store.settleQuickAnswer(sessionRef, state.actionError);
         throw new Error(state.actionError);
       }
+    },
+    runParentCommand: async (ctx, command) => {
+      await store.initialize();
+      await store.runParentCommand(sessionRefFromExtensionContext(ctx), command);
     },
     standDownTask: async (ctx) => {
       await store.initialize();
@@ -1248,6 +1273,11 @@ app
           resourcesPath: process.resourcesPath,
           appPath: app.getAppPath(),
         }),
+        bootstrapRoot: bootstrapRoot({
+          isPackaged: app.isPackaged,
+          resourcesPath: process.resourcesPath,
+          appPath: app.getAppPath(),
+        }),
         claudeBridgeBundled,
         bundledTools,
         execPath: process.execPath,
@@ -1308,7 +1338,7 @@ app
         if (name === BUNDLED_CLAUDE_BRIDGE_NAME)
           claudeCodeCheck?.check().catch(reportClaudeCodeCheckFailure);
       },
-      ...(appTestMode ? {} : { turnLoadSampleMs: 5000 }),
+      ...(appTestMode ? {} : { turnLoadSampleMs: 5000, diskSampleMs: 5000 }),
       ...(appTestMode && process.env.PI_APP_TEST_HOLD_STARTUP_REFRESH === "1"
         ? {
             holdStartupRefresh: () =>
@@ -1407,6 +1437,46 @@ app
     themeManager.setMode(store.snapshot().themeMode);
     let phoneView: PhoneView | undefined;
     let heldPhoneMessages: Parameters<PhoneView["receive"]>[0][] | undefined;
+    const threadIntents = {
+      read: (ref: SessionRef) =>
+        readThreadIntent(store.snapshot(), ref, {
+          transcript: (target) => store.getThreadTranscript(target),
+          taskState: (workspacePath) => readState(workspacePath),
+        }),
+    };
+    const taskStateWatcher = new TaskStateWatcher((root) => {
+      for (const workspace of store.getWorkspaceRecords()) {
+        if (workspace.path === root) store.bumpTaskStateRevision(workspace.id);
+      }
+    });
+    store.subscribe((state) => {
+      taskStateWatcher.sync(
+        state.workspaces.filter((workspace) => isTaskWorkspace(workspace)).map((w) => w.path),
+      );
+    });
+    app.on("will-quit", () => taskStateWatcher.dispose());
+    // webContents ids are positive, so the phone's backlog watch cannot clash with a window's.
+    const PHONE_BACKLOG_SUBSCRIBER = -1;
+    let phoneBacklogChanged: (() => void) | undefined;
+    const backlogOwner = new BacklogOwner({
+      command: bundledTools?.backlog,
+      repositories: () =>
+        store
+          .snapshot()
+          .workspaces.filter((workspace) => workspace.kind === "primary")
+          .map((workspace) => ({ id: workspace.id, name: workspace.name, path: workspace.path })),
+      onChanged: (webContentsId, repositoryId) => {
+        if (webContentsId === PHONE_BACKLOG_SUBSCRIBER) {
+          phoneBacklogChanged?.();
+          return;
+        }
+        const target = windowOwner
+          .allWindows()
+          .find((window) => !window.isDestroyed() && window.webContents.id === webContentsId);
+        if (target) target.webContents.send(desktopIpc.backlogChanged, { repositoryId });
+      },
+    });
+
     const bridgeOwner: RemoteBridgeOwner = new RemoteBridgeOwner({
       platform: process.platform,
       userDataDir: configuredUserDataDir,
@@ -1427,6 +1497,7 @@ app
             subscribe: (listener) => store.subscribe(listener),
             subscribeToExtensionUi: (listener) => store.subscribeToExtensionUi(listener),
             getThreadTranscript: (sessionRef) => store.getThreadTranscript(sessionRef),
+            threadIntent: (sessionRef) => threadIntents.read(sessionRef),
             send: (message) => bridgeOwner.sendToPhone(message),
             uploads: {
               root: path.join(configuredUserDataDir, "remote-uploads"),
@@ -1434,6 +1505,13 @@ app
             },
             commands: {
               snapshot: () => store.snapshot(),
+              queuedMessages: (sessionRef) => store.getQueuedComposerMessages(sessionRef),
+              steerQueued: (sessionRef, messageId) =>
+                store.steerQueuedComposerMessage(sessionRef, messageId),
+              removeQueued: (sessionRef, messageId) =>
+                store.removeQueuedComposerMessage(sessionRef, messageId),
+              editQueued: (sessionRef, messageId, text) =>
+                store.replaceQueuedMessageTextFromPhone(sessionRef, messageId, text),
               submit: (sessionRef, text, deliverAs, attachments) =>
                 store.submitPhoneMessage(sessionRef, text, deliverAs, attachments),
               stop: (sessionRef) => store.cancelCurrentRun(sessionRef),
@@ -1455,6 +1533,7 @@ app
               snapshot: () => store.snapshot(),
               startThread: (input) => store.startThreadFromPhone(input),
             },
+            create: store.phoneCreateHost(),
             projects: {
               snapshot: () => store.snapshot(),
               runAction: (action) =>
@@ -1473,6 +1552,15 @@ app
               subscribe: (listener) => store.subscribe(listener),
               runOutput: (runId) => store.getScriptRunOutput(runId),
               subscribeToOutput: (listener) => store.subscribeToScriptRunOutput(listener),
+            },
+            backlog: {
+              listRepositories: () => backlogOwner.listRepositories({ counts: false }),
+              getTasks: (repositoryId) => backlogOwner.getTasks(repositoryId),
+              getTask: (repositoryId, taskId) => backlogOwner.getTask(repositoryId, taskId),
+              watch: (repositoryId, onChanged) => {
+                phoneBacklogChanged = repositoryId === null ? undefined : onChanged;
+                backlogOwner.watch(PHONE_BACKLOG_SUBSCRIBER, repositoryId);
+              },
             },
           });
         },
@@ -1569,6 +1657,7 @@ app
           orchestrationChildren: () => store.snapshot().orchestrationChildren,
           queuedMessages: (sessionRef: SessionRef) => store.getQueuedComposerMessages(sessionRef),
           feedTurnLoad: (perCore: number, atMs: number) => store.feedTurnLoad(perCore, atMs),
+          feedDiskFree: (bytes: number) => store.feedDiskFree(bytes),
           childNoticesSettled: () => store.childNoticesSettled(),
           scriptRunNotificationsSettled: () =>
             notificationManager?.scriptRunNotificationsSettled() ?? Promise.resolve(),
@@ -1681,27 +1770,13 @@ app
       stopUpdateChecker = initUpdateChecker();
     }
 
-    const backlogOwner = new BacklogOwner({
-      command: bundledTools?.backlog,
-      repositories: () =>
-        store
-          .snapshot()
-          .workspaces.filter((workspace) => workspace.kind === "primary")
-          .map((workspace) => ({ id: workspace.id, name: workspace.name, path: workspace.path })),
-      onChanged: (webContentsId, repositoryId) => {
-        const target = windowOwner
-          .allWindows()
-          .find((window) => !window.isDestroyed() && window.webContents.id === webContentsId);
-        if (target) target.webContents.send(desktopIpc.backlogChanged, { repositoryId });
-      },
-    });
-
     installLagProbeIpc();
     registerDesktopIpc({
       windows: windowOwner,
       owners: {
         state: store,
         workbench: store,
+        threadIntent: threadIntents,
         backlog: backlogOwner,
         extensionViews,
         review: new ReviewOwner({
@@ -1778,6 +1853,19 @@ app
               window.setVibrancy(enabled ? "under-window" : null);
             }
           }
+        },
+        pickNewProjectBaseFolder: async (window) => {
+          const parent = resolveDialogWindow(window);
+          const options = {
+            properties: ["openDirectory", "createDirectory"] as (
+              "openDirectory" | "createDirectory"
+            )[],
+            title: "Choose where to create the project",
+          };
+          const result = parent
+            ? await dialog.showOpenDialog(parent, options)
+            : await dialog.showOpenDialog(options);
+          return result.canceled || result.filePaths.length === 0 ? undefined : result.filePaths[0];
         },
         pickComposerAttachments: async (window, existing = []) => {
           const parent = resolveDialogWindow(window);

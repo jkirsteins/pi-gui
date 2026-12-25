@@ -1,0 +1,12 @@
+{
+  "body": "PR #21 is ready. Merge it?",
+  "pairing": "eyJyZWxheV91cmwiOiJ3c3M6Ly9yZWxheS50ZXN0LyIsInJvb21faWQiOiJyb29tLTEiLCJwaG9uZV9pZCI6IldIMnpieE5JYXlwUmdGaVBIQ2Ryb0EiLCJkZXNrdG9wX2tleSI6IlY5dExOWjhqcmw0VWJrNGxFZ1ZuQkhJbEJqU01GUXdVZFQwTWt6MEUxQ0UiLCJwaG9uZV9rZXkiOiJBUUVCQVFFQkFRRUJBUUVCQVFFQkFRRUJBUUVCQVFFQkFRRUJBUUVCQVFFIiwicmVsYXlfa2V5IjpudWxsfQ==",
+  "quick": {
+    "card": "r1",
+    "options": ["Merge and archive", "Merge, keep open", "Not yet"],
+    "thread": "w1:l"
+  },
+  "sealed": "AQEBAQEBAQEBAQEBhaKRiHCwSOA9GR3tLuLrlb5EUQiaOdtNNAJ-wMBLR-BHtwmQktghlY_JCFfVidiDbAuaTPsNIpuCwQw-FtDhIpMzNjXXPsLoo92QODqh3UejoEQSp3T75unePdaJVvqNGL4jUGHtTuiUp1NhgsyFjOatWrE0YfRdQNSY82TPzjUyLSqwb07vLco0ulXmtYy2kzjTVgYecdkHfF9nUXCEkR-MmSfGYnocjiVrrg",
+  "thread": "w1:f",
+  "title": "Fix login"
+}

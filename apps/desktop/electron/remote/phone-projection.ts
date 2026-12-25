@@ -1,32 +1,49 @@
 import { sessionKey, type SessionRef, type SessionTranscriptMessage } from "@pi-gui/session-driver";
 import {
   EntryKind,
+  IntentKind,
+  QuietKind,
   type Card,
   type LimitLine,
+  type QueuedMessage,
   ThreadStatus,
   type Message,
   type Project,
+  type QuietMark as PhoneQuietMark,
   type StateChange,
+  type ThreadIntent as PhoneIntent,
   type TaskThread,
   type ThreadSummary,
   type TranscriptEntry,
 } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
-import type { DesktopAppState, SessionRecord, SessionStatus } from "../../contracts/desktop-state";
+import { queuedPreview } from "../../contracts/annotation-prompt";
+import { QUEUE_TEXT_MAX_BYTES, phoneQueueFlags } from "./phone-queue-rules";
+import type {
+  DesktopAppState,
+  QueuedComposerMessage,
+  SessionRecord,
+  SessionStatus,
+} from "../../contracts/desktop-state";
 import {
   THREAD_START_STEP_LABELS,
   THREAD_START_TITLE,
   type ThreadStartRecord,
 } from "../../contracts/thread-start";
+import type { IntentOfThread } from "../../contracts/thread-intent";
+import { diskSpaceLine } from "../../contracts/disk-space";
+import { summarizeFailure } from "../../contracts/failure-summary";
 import { limitStatusLines } from "../../contracts/limit-status";
 import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
 import { showsTaskKindChoice } from "../../contracts/new-thread";
 import { linkedWorktreeOf } from "../../contracts/workspace-roots";
 import { iconVersionFromUrl } from "../../contracts/workspace-icon";
 import { isQuestionDialog, questionOutcomeLabel } from "../../contracts/question-dialogs";
-import { splitStageTitle } from "../../contracts/stage-title";
+import { shownStage, splitStageTitle } from "../../contracts/stage-title";
 import {
   buildThreadSidebarModel,
+  quietMark,
   runningSource,
+  type SidebarQuietMark,
   threadIndicator,
   type ThreadListEntry,
 } from "../../contracts/thread-groups";
@@ -48,7 +65,10 @@ export const PAGE_SIZE = 50;
 export const LIST_BUDGET_BYTES = 32768;
 export const PROJECT_BUDGET_BYTES = 16384;
 export const TITLE_MAX_CHARS = 120;
+export const ERROR_MAX_CHARS = 2000;
 export const ENTRY_MAX_BYTES = 8192;
+export const INTENT_MAX_BYTES = 16384;
+export const QUEUE_MAX_ITEMS = 8;
 export const TRIMMED_SUFFIX = " [trimmed]";
 
 export interface PhoneTranscript {
@@ -67,15 +87,27 @@ export interface PhoneProjection {
   readonly transcript?: PhoneTranscript;
   /** The open thread's card; empty when it has none. */
   readonly cards: readonly Card[];
+  /** The open thread's queued messages; empty when it has none. */
+  readonly queue: readonly QueuedMessage[];
   /** The provider limit lines; empty when none shows. */
   readonly limits: readonly LimitLine[];
+  /** The open thread's intent, when one is open and listed. */
+  readonly intent?: PhoneIntent;
 }
 
 export function projectLimits(state: DesktopAppState, nowMs: number): LimitLine[] {
-  return limitStatusLines(state.providerLimits, nowMs);
+  const lines = limitStatusLines(state.providerLimits, nowMs);
+  if (!state.diskSpace) return lines;
+  return [diskSpaceLine(state.diskSpace), ...lines];
 }
 
 export type PhoneChange = Omit<StateChange, "seq" | "base">;
+
+const INTENT_KINDS = {
+  understanding: IntentKind.Understanding,
+  unconfirmed: IntentKind.Unconfirmed,
+  message: IntentKind.Message,
+} as const;
 
 const THREAD_STATUS: Record<SessionStatus, ThreadStatus> = {
   idle: ThreadStatus.Idle,
@@ -95,17 +127,64 @@ function cutTitle(text: string): string {
   return Array.from(text).slice(0, TITLE_MAX_CHARS).join("");
 }
 
-export function trimEntryText(text: string): string {
-  if (Buffer.byteLength(text, "utf8") <= ENTRY_MAX_BYTES) {
+function trimText(text: string, maxBytes: number): string {
+  if (Buffer.byteLength(text, "utf8") <= maxBytes) {
     return text;
   }
   const bytes = Buffer.from(text, "utf8");
-  let end = ENTRY_MAX_BYTES;
+  let end = maxBytes;
   // Back up to the start of a character so the cut never splits one.
   while (end > 0 && (bytes[end]! & 0xc0) === 0x80) {
     end -= 1;
   }
   return bytes.subarray(0, end).toString("utf8") + TRIMMED_SUFFIX;
+}
+
+/** The first QUEUE_MAX_ITEMS queued messages as the phone shows them. */
+export function projectQueue(messages: readonly QueuedComposerMessage[]): QueuedMessage[] {
+  return messages.slice(0, QUEUE_MAX_ITEMS).map((message) => {
+    const { canSteer, canEdit } = phoneQueueFlags(message);
+    return {
+      id: message.id,
+      text: trimJsonText(queuedPreview(message), QUEUE_TEXT_MAX_BYTES),
+      ...(message.attachments.length > 0 ? { attachments: message.attachments.length } : {}),
+      ...(canSteer ? { can_steer: true } : {}),
+      ...(canEdit ? { can_edit: true } : {}),
+    } as QueuedMessage;
+  });
+}
+
+export function trimEntryText(text: string): string {
+  return trimText(text, ENTRY_MAX_BYTES);
+}
+
+/** Cuts on a character boundary so the text's JSON string form (escapes included) fits `maxBytes`. */
+function trimJsonText(text: string, maxBytes: number): string {
+  let used = 0;
+  let end = 0;
+  for (const char of text) {
+    used += Buffer.byteLength(JSON.stringify(char), "utf8") - 2;
+    if (used > maxBytes) return text.slice(0, end) + TRIMMED_SUFFIX;
+    end += char.length;
+  }
+  return text;
+}
+
+export function projectIntent(intent: IntentOfThread): PhoneIntent {
+  return intent.kind === "empty"
+    ? { kind: IntentKind.Empty, text: "" }
+    : { kind: INTENT_KINDS[intent.kind], text: trimJsonText(intent.text, INTENT_MAX_BYTES) };
+}
+
+function wireQuietMark(mark: SidebarQuietMark | undefined): { quiet_mark?: PhoneQuietMark } {
+  if (!mark) return {};
+  return {
+    quiet_mark: {
+      kind: mark.kind === "ci" ? QuietKind.Ci : QuietKind.Sleeping,
+      ...(mark.source === "rolled-up" ? { rolled_up: true } : {}),
+      ...(mark.wakeAt ? { wakes_at: mark.wakeAt } : {}),
+    },
+  };
 }
 
 function ownPill(entry: ThreadListEntry | undefined, id: string, label: string): TaskThread {
@@ -115,6 +194,7 @@ function ownPill(entry: ThreadListEntry | undefined, id: string, label: string):
     label: cutTitle(label),
     status: entry ? THREAD_STATUS[entry.session.status] : ThreadStatus.Idle,
     needs_you: entry ? threadIndicator({ ...entry, children: undefined }) === "waiting" : false,
+    ...wireQuietMark(entry ? quietMark({ ...entry, children: undefined }) : undefined),
     ...(provider ? { provider } : {}),
   };
 }
@@ -161,6 +241,7 @@ function workflowFields(
       status: THREAD_STATUS[child.session.status],
       needs_you: threadIndicator(child) === "waiting",
       ...(runningSource(child) === "rolled-up" ? { rolled_up_running: true } : {}),
+      ...wireQuietMark(quietMark(child)),
     }));
   return { ...threadPart, workflow_threads: [ownPill(entry, key, "Workflow"), ...pills] };
 }
@@ -227,6 +308,7 @@ export function projectThreads(
     if (!folderIds.has(entry.folderId)) continue;
     const config = entry.session.config;
     const split = splitStageTitle(entry.session.title);
+    const stage = shownStage(split.stage, entry.session.pullRequests);
     const ref = { workspaceId: entry.workspaceId, sessionId: entry.session.id };
     const lead = taskLeadOf(state, ref);
     const isLead = lead?.workspaceId === ref.workspaceId && lead.sessionId === ref.sessionId;
@@ -236,7 +318,7 @@ export function projectThreads(
       project_id: entry.folderId,
       title: cutTitle(split.title),
       status: THREAD_STATUS[entry.session.status],
-      ...(split.stage ? { stage: split.stage.toLowerCase() } : {}),
+      ...(stage ? { stage: stage.toLowerCase() } : {}),
       ...(split.backlogTask ? { backlog_task: split.backlogTask } : {}),
       ...(config?.provider && config.modelId
         ? { model: `${config.provider}:${config.modelId}` }
@@ -244,6 +326,7 @@ export function projectThreads(
       ...(config?.thinkingLevel ? { thinking_level: config.thinkingLevel } : {}),
       needs_you: threadIndicator(entry) === "waiting",
       ...(runningSource(entry) === "rolled-up" ? { rolled_up_running: true } : {}),
+      ...wireQuietMark(quietMark(entry)),
       ...(lead && !isLead ? { task_lead: sessionKey(lead) } : {}),
       ...(pills && pills.length > 0
         ? {
@@ -254,6 +337,7 @@ export function projectThreads(
           }
         : {}),
       ...workflowFields(state, entry, entryByKey),
+      ...(entry.workflowProgress ? { workflow_progress: entry.workflowProgress } : {}),
     };
     threads.push(summary);
   }
@@ -279,7 +363,11 @@ export function threadStartTranscript(start: ThreadStartRecord): TimelineTranscr
       callId: `${start.id}:${step.id}`,
       toolName: "setup",
       status: step.state === "running" ? "running" : step.state === "done" ? "success" : "error",
-      label: step.state === "failed" && start.error ? `${label}: ${start.error}` : label,
+      label:
+        step.state === "failed" && start.error
+          ? `${label} failed. ${summarizeFailure(start.error)}`
+          : label,
+      ...(step.state === "failed" && start.error ? { errorText: start.error } : {}),
       createdAt: step.startedAt,
     });
   }
@@ -354,7 +442,13 @@ function keepTranscript(
         kind: EntryKind.Tool,
         text: item.label || item.toolName,
         running: item.status === "running",
-        tool: { name: item.toolName, failed: item.status === "error" },
+        tool: {
+          name: item.toolName,
+          failed: item.status === "error",
+          ...("errorText" in item && item.errorText
+            ? { error: Array.from(item.errorText).slice(0, ERROR_MAX_CHARS).join("") }
+            : {}),
+        },
       });
     } else if (item.kind === "question") {
       const open = openIds.has(item.requestId);
@@ -447,7 +541,8 @@ const rankOf = (thread: ThreadSummary) => (hidden(thread) ? 2 : urgent(thread) ?
 
 /** The snapshot, then changes on the same `seq` that carry the rows it left out. */
 export function snapshotMessages(seq: number, projection: PhoneProjection): Message[] {
-  const { projects, threads, transcript, cards, limits } = projection;
+  const { projects, threads, transcript, cards, limits, intent } = projection;
+  const queuedItems = projection.queue;
   const owning = new Set(threads.map((thread) => thread.project_id));
   const snapshotProjects = projects.filter((project) => owning.has(project.id));
   const sizes = threads.map(jsonBytes);
@@ -463,35 +558,46 @@ export function snapshotMessages(seq: number, projection: PhoneProjection): Mess
     taken.add(index);
   }
   const inSnapshot = threads.filter((_, index) => taken.has(index));
-  const base = {
+  const baseWithout = {
     seq,
     projects: snapshotProjects,
     threads: inSnapshot,
     ...(cards.length > 0 ? { cards: [...cards] } : {}),
+    ...(queuedItems.length > 0 ? { queue: [...queuedItems] } : {}),
     ...(limits.length > 0 ? { limits: [...limits] } : {}),
   };
-  const snapshot: Message = !transcript
-    ? { type: "state_snapshot", content: base }
-    : fitPage(
-        transcript.entries,
-        Math.max(0, transcript.entries.length - PAGE_SIZE),
-        transcript.entries.length,
-        (start, entries) => ({
-          type: "state_snapshot",
-          content: { ...base, transcript: { thread: transcript.thread, start, entries } },
-        }),
-      );
-  const rest = threads.flatMap((thread, index) => (taken.has(index) ? [] : [index]));
-  const fullProjects = projects.length !== snapshotProjects.length;
-  const phoneOrder = [...inSnapshot, ...rest.map((index) => threads[index]!)];
-  const needsOrder = phoneOrder.some((thread, index) => thread.id !== threads[index]!.id);
-  if (rest.length === 0 && !fullProjects && !needsOrder) return [snapshot];
-
+  const buildSnapshot = (base: typeof baseWithout & { intent?: PhoneIntent }): Message =>
+    !transcript
+      ? { type: "state_snapshot", content: base }
+      : fitPage(
+          transcript.entries,
+          Math.max(0, transcript.entries.length - PAGE_SIZE),
+          transcript.entries.length,
+          (start, entries) => ({
+            type: "state_snapshot",
+            content: { ...base, transcript: { thread: transcript.thread, start, entries } },
+          }),
+        );
   const shell = (extra: Partial<StateChange>): Message => ({
     type: "state_change",
     content: { seq, base: seq, ...extra },
   });
-  const messages: Message[] = [snapshot];
+  let snapshot = buildSnapshot(intent ? { ...baseWithout, intent } : baseWithout);
+  // An intent that makes even the smallest snapshot too big follows in its own change.
+  const intentFollowUp: Message[] = [];
+  if (intent && messageBytes(snapshot) > MAX_PLAINTEXT_BYTES) {
+    snapshot = buildSnapshot(baseWithout);
+    const followUp = shell({ intent });
+    if (messageBytes(followUp) <= MAX_PLAINTEXT_BYTES) intentFollowUp.push(followUp);
+    else console.error("[phone] intent does not fit a message and is left out");
+  }
+  const rest = threads.flatMap((thread, index) => (taken.has(index) ? [] : [index]));
+  const fullProjects = projects.length !== snapshotProjects.length;
+  const phoneOrder = [...inSnapshot, ...rest.map((index) => threads[index]!)];
+  const needsOrder = phoneOrder.some((thread, index) => thread.id !== threads[index]!.id);
+  if (rest.length === 0 && !fullProjects && !needsOrder) return [snapshot, ...intentFollowUp];
+
+  const messages: Message[] = [snapshot, ...intentFollowUp];
   if (fullProjects) messages.push(shell({ projects: [...projects] }));
   let queue = [...rest];
   const order = needsOrder ? threads.map((thread) => thread.id) : undefined;

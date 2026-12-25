@@ -3,10 +3,10 @@ id: TASK-347.4
 title: >-
   Phone New project: start a new project from the iOS app and open its bootstrap
   thread
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-23T19:55:44Z'
-updated_date: '2026-12-23T20:46:32Z'
+updated_date: '2026-12-24T23:01:48Z'
 labels:
   - remote
   - ios
@@ -42,4 +42,12 @@ Why: the user wants to begin new work away from the desk, not only new threads i
 
 <!-- SECTION:NOTES:BEGIN -->
 Follow the agreed UX in backlog doc-3 (New project UX: entry points, bootstrap thread and form).
+
+OpenSpec change: phone-new-project. Decided: the phone shows the non-empty-folder refusal after Create (no live check).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #245: https://github.com/jkirsteins/pi-gui/pull/245
+<!-- SECTION:FINAL_SUMMARY:END -->

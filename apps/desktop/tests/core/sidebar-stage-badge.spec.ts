@@ -1,4 +1,6 @@
-import { join } from "node:path";
+import { chmod, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import {
   contrastRatio,
@@ -11,6 +13,7 @@ import {
 import type { ThemePresetId } from "../../contracts/desktop-state";
 import {
   desktopShortcut,
+  getDesktopState,
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
@@ -18,6 +21,7 @@ import {
   seedNamedTextSessionFixture,
   waitForWorkspaceByPath,
 } from "../helpers/electron-app";
+import { makeLifecycleTaskWorktree } from "../helpers/stop-work-rig";
 
 const BADGE_TITLE = "[Design] Default to worktree";
 const DONE_TITLE = "[Done] Ship the pill";
@@ -32,6 +36,88 @@ test("stage badge text is legible in light mode", async () => {
 
 test("stage badge text is legible in dark mode", async () => {
   await expectLegibleBadge("dark", ["design", "done"]);
+});
+
+test("a merged pull request shows the merged badge", async () => {
+  test.setTimeout(180_000);
+  const landed = await makeLifecycleTaskWorktree("landed");
+  const kept = await makeLifecycleTaskWorktree("kept");
+  const bin = await mkdtemp(join(tmpdir(), "pi-fake-gh-"));
+  const pr = (number: number, state: string) =>
+    `[{"number":${number},"url":"https://github.com/acme/widgets/pull/${number}","state":"${state}","isDraft":false}]`;
+  await writeFile(
+    join(bin, "gh"),
+    [
+      "#!/bin/sh",
+      'case "$*" in',
+      `  "pr list --head pi/landed"*) echo '${pr(7, "MERGED")}' ;;`,
+      `  "pr list --head pi/kept"*) echo '${pr(8, "OPEN")}' ;;`,
+      "  *) exit 1 ;;",
+      "esac",
+      "",
+    ].join("\n"),
+  );
+  await chmod(join(bin, "gh"), 0o755);
+  const userDataDir = await makeUserDataDir("pi-stage-merged-pr-");
+  const agentDir = join(userDataDir, "agent");
+  await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
+  await seedNamedTextSessionFixture(agentDir, landed, {
+    title: "[Merge] Land the fix",
+    userText: "Synthetic landed thread",
+    assistantText: "Landed reply",
+  });
+  await seedNamedTextSessionFixture(agentDir, kept, {
+    title: "[Merge] Keep the fix",
+    userText: "Synthetic kept thread",
+    assistantText: "Kept reply",
+  });
+  const harness = await launchDesktop(userDataDir, {
+    agentDir,
+    initialWorkspaces: [landed, kept],
+    testMode: "background",
+    scrubProviderEnv: true,
+    envOverrides: {
+      PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`,
+      PI_APP_TEST_EXACT_PATH: "1",
+    },
+  });
+  try {
+    const window = await harness.firstWindow();
+    await waitForWorkspaceByPath(window, landed);
+    await waitForWorkspaceByPath(window, kept);
+    await showAllThreads(window);
+    const landRow = window.locator(".session-row", { hasText: "Land the fix" });
+    const keepRow = window.locator(".session-row", { hasText: "Keep the fix" });
+    await expect(landRow.locator(".session-row__stage--merged")).toHaveText("Merged", {
+      timeout: 30_000,
+    });
+    await expect(landRow.locator(".session-row__stage--merged")).toHaveAttribute(
+      "aria-label",
+      "Stage: Merged",
+    );
+    await expect(landRow.locator(".session-row__stage--merge")).toHaveCount(0);
+    await expect
+      .poll(
+        async () =>
+          (await getDesktopState(window)).workspaces
+            .flatMap((workspace) => workspace.sessions)
+            .find((session) => session.title === "[Merge] Keep the fix")?.pullRequests,
+        { timeout: 30_000 },
+      )
+      .toEqual([
+        {
+          url: "https://github.com/acme/widgets/pull/8",
+          repository: "acme/widgets",
+          number: 8,
+          state: "open",
+        },
+      ]);
+    await expect(keepRow.locator(".session-row__stage--merge")).toHaveText("Merge");
+    await expect(landRow).not.toContainText("[Merge]");
+    await expect(keepRow).not.toContainText("[Merge]");
+  } finally {
+    await harness.close();
+  }
 });
 
 async function launchWithBadges(name: string) {

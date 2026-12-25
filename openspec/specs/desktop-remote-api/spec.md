@@ -606,6 +606,31 @@ A `start_thread` MAY name a model, a thinking level and attachments; with an att
 - **AND** the fake records no start, and afterwards the upload folder holds no file
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-start.spec.ts -g "a phone start with a bad model, thinking level or attachment is refused and starts nothing"`
 
+### Requirement: The phone gets the open thread's intent and its changes
+
+The phone SHALL get the open thread's intent, the same one the desktop Intent tab shows, and every change to it, also when the thread's title does not change. It SHALL get no intent when no thread is open. A long intent SHALL be cut and end with " [trimmed]", so every message still fits the phone connection's size limit.
+
+#### Scenario: The phone gets the worker's intent and the confirmed understanding live
+
+- **WHEN** a lifecycle task's lead L has the first message "Show the goal." and no confirmed understanding, and its designer worker is W; the phone opens W; then the task's understanding "## Goal\n\nShow it." is confirmed and L is renamed to "[Design] Intent demo"; then the phone closes the thread
+- **THEN** with W open, the phone gets the intent "Show the goal." as not confirmed yet
+- **AND** after the confirmation it gets one change with the understanding "## Goal\n\nShow it."
+- **AND** with no thread open it gets no intent
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "the phone gets the worker's intent and the confirmed understanding live"`
+
+#### Scenario: The phone follows a task state change with no title change
+
+- **WHEN** the phone has a lifecycle task's lead L open, not confirmed yet; then the task's understanding "## Goal" is set while nothing in the thread list changes
+- **THEN** the phone gets one change with the understanding "## Goal" and no thread list rows
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "the phone follows a task state write that changes no title"`
+
+#### Scenario: A long intent is cut and every message still fits
+
+- **WHEN** the phone opens a thread, among 400 listed threads, whose understanding is 20000 bytes of "é"; and, separately, a thread whose understanding is 16384 ESC control characters, which then grows by 16384 "x" characters in front
+- **THEN** every message the phone gets is at most 65519 bytes
+- **AND** each intent it gets ends with " [trimmed]", keeps whole characters, and is at most 16 KiB plus the suffix as sent
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "a long intent is cut and every message still fits|an intent of control characters is cut by its JSON size"`
+
 ### Requirement: The desktop sends a thread's model options like its composer picker
 
 The desktop SHALL answer a `thread_model_options_request` for a known thread with one `thread_model_options`: the models of `pickerModels` for the effective runtime of the thread's workspace, in order, and the values of `THINKING_OPTIONS`. The message SHALL fit the plaintext limit. A request for an unknown thread or with an invalid shape SHALL get no answer. Details are in design.md, decision 2.
@@ -675,3 +700,198 @@ Main SHALL remember the answer of each phone start that passed its checks and ha
 - **WHEN** the test releases the start
 - **THEN** the host records one start, and the host sent exactly one message: `command_result` `s-0000000000000000view-a` with `ok` true and `thread` "ws:started"
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "a start repeated on a new phone connection gets the first start's answer"`
+
+### Requirement: The projection sends the sidebar's progress text for a workflow thread
+
+The summary of an epic workflow thread SHALL carry `workflow_progress`: the `workflowProgress` text of the same thread in the desktop sidebar model. Every other summary SHALL have no `workflow_progress`. When the workflow changes, the next projection SHALL carry the new text.
+
+#### Scenario: A workflow thread carries the sidebar's progress text and it follows the workflow
+
+- **WHEN** the projection is built from a state with a workflow thread F whose workflow has four subtasks: one merged, one failed, one running with a started lead S, and one waiting, and a plain thread P
+- **THEN** F's summary has `workflow_progress` "1 of 4 merged - 1 failed - 1 running", equal to F's `workflowProgress` in `buildThreadSidebarModel` of the same state
+- **AND** the summaries of P and S have no `workflow_progress` key
+- **WHEN** the running subtask becomes merged and the projection is built again
+- **THEN** F's summary has `workflow_progress` "2 of 4 merged - 1 failed"
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "a workflow thread carries the sidebar's progress text"`
+
+### Requirement: The desktop serves the backlog projects and a watched task list to the phone
+
+The desktop SHALL answer `backlog_projects_request` with the projects that have a backlog. On `backlog_watch` with a project, it SHALL send the task list as `backlog_list` pages that fit the plaintext limit, and again with a new revision after each change, until a watch with no project or the end of the phone view. A list it cannot read SHALL reach the phone as one page with a problem. Details are in design.md, decisions 1 and 3.
+
+#### Scenario: The phone gets the projects that have a backlog
+
+- **WHEN** a phone view with a fake host gets a fake backlog whose repositories are "W1" "pi-gui" with a backlog, "W2" "website" without one, and "W3" with a backlog and a name of 200 characters
+- **AND** the phone sends `backlog_projects_request`
+- **THEN** the view sends one `backlog_projects` whose projects are "W1" "pi-gui" and "W3" with the first 120 characters of its name, in that order
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-backlog.spec.ts -g "the phone gets the projects that have a backlog"`
+
+#### Scenario: A watched backlog reaches the phone in pages and again after each change until the watch stops
+
+- **WHEN** the fake backlog's repository "W1" has a backlog, and its list has the statuses "To Do" and "Done" and 300 tasks "TASK-1" to "TASK-300" in that order, each with a title of 200 characters, `isReady` false, `createdAt` "2026-12-01T00:00:00Z", no `updatedAt`, and the ordinal 300 minus its number
+- **AND** "TASK-1" also has the priority "high", the type "bug", the label "ios", the milestone "v1", the dependency "TASK-2", the parent "TASK-9", `isReady` true, `createdAt` "2026-12-09T17:21:04Z" and `updatedAt` "2026-12-10T10:04:52Z"
+- **AND** the phone sends `backlog_watch` for "W1"
+- **THEN** the fake records a watch of "W1"
+- **AND** the view sends at least two `backlog_list` pages for "W1", all with the same revision, each at most `MAX_PLAINTEXT_BYTES` bytes, each with `total` 300 and the statuses "To Do" and "Done", and each `start` equal to the number of tasks in the pages before it
+- **AND** the pages hold "TASK-1" to "TASK-300" in that order
+- **AND** "TASK-1" has the priority "high", the task type "bug", the labels "ios", the milestone "v1", the dependencies "TASK-2", the parent "TASK-9", `ready` true, the rank 299, `created` 1796836864 and `updated` 1796897092
+- **AND** "TASK-2" has the rank 298, `created` 1796083200, `updated` 1796083200, no `ready` and no other optional field
+- **WHEN** the fake reports a change
+- **THEN** the view sends the list again in pages with a higher revision
+- **WHEN** the phone sends `backlog_watch` with no project, and the fake reports a change
+- **THEN** the fake records a watch of nothing, and the view sends no further `backlog_list`
+- **WHEN** the phone sends `backlog_watch` for "W1" again, and then the view is disposed
+- **THEN** the fake's last recorded watch is of nothing
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-backlog.spec.ts -g "a watched backlog reaches the phone in pages and again after each change until the watch stops"`
+
+#### Scenario: A backlog the desktop cannot read reaches the phone as a problem
+
+- **WHEN** the fake backlog has "W2" without a backlog, "W3" with a backlog whose list read answers `cli-missing` "Backlog.md CLI not found.", and "W4" with a backlog whose list read throws "Unknown backlog repository"
+- **AND** the phone sends `backlog_watch` for "W2", then for "W3", then for "W4"
+- **THEN** the view sends, in that order, one `backlog_list` for each, each with `start` 0, `total` 0, no tasks, and a higher revision than the one before
+- **AND** their problems are `not_found` "This project has no backlog.", `cli_missing` "Backlog.md CLI not found." and `cli_error` "Unknown backlog repository"
+- **AND** the fake records no watch of "W2"
+- **WHEN** the phone sends `backlog_watch` with the number 7 as project
+- **THEN** the view sends nothing for it
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-backlog.spec.ts -g "a backlog the desktop cannot read reaches the phone as a problem"`
+
+### Requirement: The desktop sends a task's text to the phone
+
+The desktop SHALL answer a `backlog_task_request` for a project with a backlog and a valid task id with one `backlog_task_detail`: the task's dates and every text section of the desktop detail, or the problem when it cannot read the task. The message SHALL fit the plaintext limit; the longest texts are cut and end with " [trimmed]". A request with an invalid shape or task id SHALL get no answer. Details are in design.md, decision 3.
+
+#### Scenario: The phone gets a task's text, trimmed to fit one message
+
+- **WHEN** the fake backlog's "W1" has a backlog, and its task "TASK-1" reads with `createdAt` "2026-12-09T17:21:04Z", `updatedAt` "2026-12-10T10:04:52Z", the description "Do **it**.", the criteria "Works" (checked) and "Tested" (not checked), the plan "1. Step", the notes "Noted", the final summary "Done", one comment "Looks good" by "pi" at "2026-12-10T10:00:00Z", and the reference "src/a.ts"
+- **AND** the phone sends `backlog_task_request` for "W1" "TASK-1"
+- **THEN** the view sends one `backlog_task_detail` for "W1" "TASK-1" equal to the task detail with every field of design.md, decision 2
+- **WHEN** "TASK-2" reads with a description of 200000 bytes and the plan "Short", and the phone asks for it
+- **THEN** the answer is at most `MAX_PLAINTEXT_BYTES` bytes, its description ends with " [trimmed]", and its plan is "Short"
+- **WHEN** "TASK-3" reads as `not-found` "Task TASK-3 not found.", and the phone asks for it, and for "TASK-1" of "W2", which has no backlog
+- **THEN** the answers have the problems `not_found` "Task TASK-3 not found." and `not_found` "This project has no backlog."
+- **WHEN** the phone sends `backlog_task_request` for "W1" "nope", and one with no project
+- **THEN** the view sends nothing for them
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-backlog.spec.ts -g "the phone gets a task's text, trimmed to fit one message"`
+
+### Requirement: Thread summaries and pills carry the sidebar's quiet mark
+
+`projectThreads` SHALL set `quiet_mark` on a row from `quietMark(entry)`: the kind, `rolled_up` for the rolled-up source, and `wakes_at` when the mark has a wake time. It SHALL leave the field out when there is no mark. `task_threads` pills and the "Workflow" pill SHALL use the thread's own mark. Workflow subtask-lead pills SHALL use the lead's mark with its children. Thread-start rows SHALL not get the field.
+
+#### Scenario: Only rows that show a quiet mark carry quiet_mark
+
+- **WHEN** the desktop state holds, in one project: a thread L titled "[CI] Add search"; a thread M titled "[Merge] Add tags"; a thread R titled "[CI] Add maps" that is running; a thread Q titled "[CI] Add charts" with an open ask-user question; a workflow thread F titled "Run epic" whose workflow node TASK-9.1 has the lead S1 titled "[CI] Subtask one", in a worktree of that project; a thread P with an active interval scheduled task whose `nextRunAt` is "2026-12-24T14:30:00.000Z"; a thread P2 with a paused scheduled task; and threads P3, P4 and P5, each with an active interval scheduled task, where P3's own pause state is "paused", P4 has `turnWait` "slot", and P5 is titled "[Ready] Ship it"
+- **AND** `projectThreads` runs on that state
+- **THEN** L and S1 have `quiet_mark` `{"kind":"ci"}`, F has `{"kind":"ci","rolled_up":true}`, and P has `{"kind":"sleeping","wakes_at":"2026-12-24T14:30:00.000Z"}`
+- **AND** in F's `workflow_threads` the S1 pill has `quiet_mark` `{"kind":"ci"}` and the F "Workflow" pill has no `quiet_mark` key
+- **AND** M, R, Q, P2, P3, P4 and P5 have no `quiet_mark` key. The phone gets no pause or gate-wait facts, so the desktop resolves those marks by leaving the field out
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "only rows that show a quiet mark carry quiet_mark"`
+
+#### Scenario: A lead row and its pills carry the babysitter's marks
+
+- **WHEN** the desktop state holds a task worktree with the lead T titled "[Merge] Tidy it" and its babysitter child BT, and a second task worktree with the lead C titled "[CI] Ship it" and its babysitter child BC, and each babysitter has an active interval scheduled task whose `nextRunAt` is "2026-12-24T14:30:00.000Z"
+- **AND** `projectThreads` runs on that state
+- **THEN** T has `quiet_mark` `{"kind":"sleeping","rolled_up":true,"wakes_at":"2026-12-24T14:30:00.000Z"}`, and in T's `task_threads` the BT pill has `{"kind":"sleeping","wakes_at":"2026-12-24T14:30:00.000Z"}` and the T pill has no `quiet_mark` key
+- **AND** C has `quiet_mark` `{"kind":"ci"}`, and in C's `task_threads` the C pill has `{"kind":"ci"}` and the BC pill has `{"kind":"ci","wakes_at":"2026-12-24T14:30:00.000Z"}`
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "a lead row and its pills carry the babysitter's marks"`
+
+### Requirement: The desktop sends the phone the suggested base folders for New project
+
+On `new_project_options_request` the desktop SHALL answer `new_project_options`. The first folder SHALL be the desktop form's default base folder. The other parent folders of primary projects SHALL follow, in project list order, each once. Each folder SHALL carry up to three names of projects it holds and how many it holds. Details are in design.md, decision 2.
+
+#### Scenario: The options list the default base folder first and then the other parent folders
+
+- **WHEN** the projects are, in order, `/a/one`, `/b/two`, `/a/three`, `/a/four`, `/a/five` and a worktree of `/a/one` at `/w/one-wt`, there is no remembered base folder, and the home folder is `/home/u`
+- **THEN** the options' folders are `/a` with the names "one", "three" and "four" and the count 4, then `/b` with the name "two" and the count 1
+- **WHEN** the remembered base folder is `/new`
+- **THEN** the folders are `/new` with no names and the count 0, then `/a`, then `/b`
+- **WHEN** the remembered base folder is `/b`
+- **THEN** the folders are `/b`, then `/a`
+- **WHEN** there is no project and no remembered base folder
+- **THEN** the only folder is `/home/u/Projects` with no names and the count 0
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-new-project.spec.ts -g "the options list the default base folder first and then the other parent folders"`
+
+### Requirement: A phone create runs the desktop New project path
+
+On `create_project` the desktop SHALL run the desktop New project form's create with the phone's base folder, name and text as the description. The new project and its thread SHALL be in the phone's projection. The desktop SHALL answer `command_result` with `ok` true and the bootstrap thread's id. A repeated retry id SHALL get the first answer and SHALL NOT create again, like `start_thread`.
+
+#### Scenario: A phone create calls the desktop create once and answers with the thread id
+
+- **WHEN** the phone view gets `create_project` with id `s-` and 22 characters, base folder `/a`, name "my-app" and text "A todo app", and the same message again before the first create ends
+- **THEN** the host's create is called once, with base folder `/a`, name "my-app" and description "A todo app"
+- **AND** both get `command_result` with that id, `ok` true and thread "P9:s1", the session ref the create returned
+- **WHEN** the same message comes a third time after the answer
+- **THEN** it gets the same answer and the create is still called once
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-new-project.spec.ts -g "a phone create calls the desktop create once and answers with the thread id"`
+
+#### Scenario: A phone create makes the repo, adds the project and starts the bootstrap thread
+
+- **WHEN** the phone view's create host is `createPhoneCreateHost(createWorkspaceOwner(host))`, the way `main.ts` wires it, with a minimal fake host whose state starts with no project, and the phone sends `create_project` with base folder `<tmp>`, name "my-app" and text "A todo app"
+- **THEN** `<tmp>/my-app` exists and holds a `.git` folder
+- **AND** the fake driver synced the path `<tmp>/my-app`, and the state lists a primary project at the real path of `<tmp>/my-app`
+- **AND** exactly one thread start was put, with environment `local`, that project as its root and the prompt "A todo app"
+- **AND** the remembered base folder was set to `<tmp>`
+- **AND** the answer is `command_result` with `ok` true and the thread `<project id>:<session id>` of that thread start
+- **AND** `projectThreads` of the state lists a project named "my-app" and a thread with that id
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-new-project.spec.ts -g "a phone create makes the repo, adds the project and starts the bootstrap thread"`
+
+### Requirement: A refused phone create answers with the desktop's error and leaves nothing behind
+
+A `create_project` frame that does not decode SHALL be dropped by the protocol layer, like any other message that does not decode, and gets no answer. A `create_project` that decodes but holds a bad value SHALL be answered `command_result` with `ok` false and the desktop's error text. A base folder that is not an absolute path SHALL be refused before the create runs. A refused create SHALL change nothing on disk: it SHALL remove the empty parent folders that the same create made, and only those.
+
+#### Scenario: A non-empty folder, a bad name, a too-long name and a relative folder are refused and nothing is left behind
+
+- **WHEN** the host's create is the desktop's `createNewProject`, `<tmp>/taken` holds the file `keep.txt`, and the phone sends `create_project` with base folder `<tmp>` and name "taken"
+- **THEN** the answer is `ok` false with the error "`<tmp>/taken` already exists and is not empty."
+- **AND** `<tmp>/taken` still holds only `keep.txt` with the same content, and has no `.git`
+- **WHEN** the phone sends the name "a/b", and separately the name "  "
+- **THEN** each answer is `ok` false with the error "Enter a folder name, not a path.", and `<tmp>` holds only `taken`
+- **WHEN** the phone sends the base folder `<tmp>/fresh/Projects`, which does not exist, and a name of 300 "x" characters
+- **THEN** the answer is `ok` false with a non-empty error, `<tmp>/fresh` does not exist, and `<tmp>` holds only `taken`
+- **WHEN** the phone sends the base folder "relative/dir"
+- **THEN** the answer is `ok` false with the error "Pick a suggested location.", and the create is not called
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-new-project.spec.ts -g "a non-empty folder, a bad name, a too-long name and a relative folder are refused and nothing is left behind"`
+
+### Requirement: The phone gets the open thread's queue
+
+The phone view SHALL send the open thread's store queue in the snapshot and in a change each time it changes, at most 8 messages. Each item SHALL carry the desktop queue's preview, cut to 2048 bytes, and its attachment count. `can_steer` SHALL follow the desktop's Steer button. `can_edit` SHALL be true only for a follow-up that is not annotated, does not start with `/` or `!`, and has at most 2048 bytes.
+
+#### Scenario: Queued messages project with the desktop's preview, flags and caps
+
+- **WHEN** the test projects a queue of a follow-up "Run the tests" with 2 attachments, a steer-mode "Use X", a shell command "!ls", an annotated prompt, a follow-up of 3000 bytes, and 4 more follow-ups (9 messages in all)
+- **THEN** 8 items come out, in queue order
+- **AND** "Run the tests" has `attachments` 2, `can_steer` true and `can_edit` true; "Use X" has `can_steer` false and `can_edit` false; "!ls" has `can_steer` false and `can_edit` false
+- **AND** the annotated prompt's text equals the desktop queue's preview of it, with `can_steer` true and `can_edit` false
+- **AND** the long follow-up's text is cut to 2048 bytes plus " [trimmed]", with `can_edit` false
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-queue.spec.ts -g "queued messages project with the desktop's preview, flags and caps"`
+
+#### Scenario: The phone view sends the open thread's queue and each change to it
+
+- **WHEN** a test phone subscribes to thread "A", whose store queue holds "first" and "second", while thread "B" holds "other"
+- **THEN** the snapshot's `queue` holds "first" and "second" and not "other"
+- **AND** after "first" leaves the store queue of "A" and the store emits, the phone gets a change whose `queue` holds only "second"
+- **AND** after the queue of "A" empties and the store emits, the phone gets a change with an empty `queue`
+- **AND** a store emit that does not change the queue of "A" sends no `queue` field
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-queue.spec.ts -g "the phone view sends the open thread's queue and each change to it"`
+
+### Requirement: The phone's queue commands run the desktop's queue actions
+
+`steer_queued` SHALL run the desktop's Steer of the message and `remove_queued` its Delete. `edit_queued` SHALL replace the text in place, keeping id, place, mode and attachments, and SHALL not touch the desktop composer or its edit. A message not in the queue SHALL get "The queued message is gone.". A Steer or edit that the item's flags do not allow, and an edit text that starts with `/` or `!`, SHALL be refused.
+
+#### Scenario: Phone queue commands run the desktop's queue actions and leave the desktop composer alone
+
+- **WHEN** a running thread's queue holds follow-ups "one" (with one attachment), "two", "three" and a shell command "!ls", the desktop composer of the thread holds the draft "typing" and an open desktop edit of "three", and the phone sends `edit_queued` for "one" with text "one more", `steer_queued` for "two" and `remove_queued` for "!ls"
+- **THEN** each answer is `ok` true
+- **AND** the driver's last queue holds, in order, "one more" with the same id and its attachment, "two" in steer mode, and "three"; "!ls" is gone
+- **AND** the steer and the delete reach the driver exactly as the window's Steer and Delete of the same messages do on a second, identical conversation
+- **AND** the desktop composer's draft is still "typing", and its open edit is still on "three"
+- **AND** `steer_queued` for "nope" answers "The queued message is gone.", `edit_queued` for "two" (now steer mode) answers "This message cannot be edited on the phone.", and `edit_queued` for "three" with text "/compact" answers "Commands cannot be sent from the phone"; none of them changes the driver's queue
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-queue.spec.ts -g "phone queue commands run the desktop's queue actions and leave the desktop composer alone"`
+
+### Requirement: The phone stage follows a merged pull request
+
+The `stage` of a projected thread summary SHALL be the lowercased stage that `shownStage` returns for the thread's title stage and its session's pull request list, so the phone shows the same pill as the desktop sidebar.
+
+#### Scenario: A lead with a merged pull request is projected as merged
+
+- **WHEN** the projection is built from a state with a thread titled "[Merge] Land it" whose session lists one merged pull request, and a thread titled "[Merge] Keep it" whose session lists one open pull request
+- **THEN** the summary of "Land it" has stage "merged" and title "Land it"
+- **AND** the summary of "Keep it" has stage "merge"
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts --grep "a lead with a merged pull request is projected as merged"`

@@ -542,3 +542,65 @@ test("a worker's question card is answerable from its pill", async () => {
     await rig.close();
   }
 });
+
+test("a babysitter shows the CI ring and the moon", async () => {
+  test.setTimeout(240_000);
+  const rig = await startRig(await makeProject("task-pills-quiet", true));
+  const { window } = rig;
+  try {
+    const lead = await startTaskThread(window);
+    const babysitter = await child(rig, lead, "Role: babysitter | Effort: low | Task: Ship it");
+    const babysitterPill = tab(window, "PR Babysitter");
+    const leadPill = tab(window, "Lead");
+    const leadRow = window.locator(`.session-row[data-session-id="${lead.sessionId}"]`);
+
+    const created = await window.evaluate(
+      (target) =>
+        globalThis.window.piApp!.createScheduledTask({
+          title: "Check the PR",
+          instruction: "Check the pull request",
+          schedule: { kind: "interval", everyMs: 600_000 },
+          target: { kind: "existing-thread", ...target },
+        }),
+      babysitter,
+    );
+    const taskId = created.scheduledTasks[0]!.id;
+
+    await expect(babysitterPill).toHaveAttribute("data-indicator", "sleeping");
+    const moon = babysitterPill.locator(".task-pill__status--sleeping");
+    await expect(moon).toHaveCount(1);
+    await expect(moon).toBeVisible();
+    await expect(moon).toHaveAttribute("title", /^Sleeping - wakes /);
+    await expect(leadRow).toHaveAttribute("data-sidebar-indicator", "sleeping");
+    const rowMoon = leadRow.locator(".session-row__status--sleeping");
+    await expect(rowMoon).toHaveCount(1);
+    await expect(rowMoon).toBeVisible();
+    await expect(rowMoon).toHaveClass(/session-row__status--rolled-up/);
+    await expect(rowMoon).toHaveAttribute("title", /^A child thread is sleeping - wakes /);
+
+    await window.evaluate(
+      (target) => globalThis.window.piApp!.renameSession(target, "[CI] Ship it"),
+      lead,
+    );
+    await expect(babysitterPill).toHaveAttribute("data-indicator", "ci");
+    const ring = babysitterPill.locator(".task-pill__status--ci");
+    await expect(ring).toHaveAttribute("title", /^Waiting for CI checks - next check /);
+    await expect(leadPill).toHaveAttribute("data-indicator", "ci");
+    await expect(leadPill.locator(".task-pill__status--ci")).toHaveAttribute(
+      "title",
+      "Waiting for CI checks",
+    );
+    await expect(leadRow).toHaveAttribute("data-sidebar-indicator", "ci");
+    await expect(leadRow).toHaveAttribute("data-ci-source", "own");
+    expect(await ring.evaluate((node) => getComputedStyle(node).borderTopStyle)).toBe("dashed");
+
+    await window.evaluate(
+      (id) => globalThis.window.piApp!.updateScheduledTask(id, { status: "paused" }),
+      taskId,
+    );
+    await expect(babysitterPill).toHaveAttribute("data-indicator", "none");
+    await expect(leadRow).toHaveAttribute("data-sidebar-indicator", "ci");
+  } finally {
+    await rig.close();
+  }
+});

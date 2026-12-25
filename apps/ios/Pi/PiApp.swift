@@ -16,15 +16,15 @@ struct PiApp: App {
                 }
             }
         #endif
-        let shell = CoreShell()
+        let shell = CoreShell.shared
         _core = StateObject(wrappedValue: shell)
         _network = StateObject(wrappedValue: NetworkReporter { shell.send(.networkChanged) })
     }
 
     var body: some Scene {
-        let (core, network, delegate) = (core, network, delegate)
+        let (core, network) = (core, network)
         WindowGroup { @Sendable in
-            PiWindow(core: core, network: network, delegate: delegate)
+            PiWindow(core: core, network: network)
         }
     }
 }

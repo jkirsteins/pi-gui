@@ -1,3 +1,135 @@
+/** A comment on a task. Needs protocol version 10. */
+export interface BacklogComment {
+	/** The comment's markdown. */
+	body: string;
+	/** The author. */
+	author?: string;
+	/** The date as the CLI prints it. */
+	created?: string;
+}
+
+/** An acceptance criterion. Needs protocol version 10. */
+export interface BacklogCriterion {
+	/** The criterion's text. */
+	text: string;
+	/** Whether it is checked. */
+	checked?: boolean;
+}
+
+/** One task of a backlog list. Needs protocol version 10. */
+export interface BacklogTask {
+	/** The task id, for example TASK-12. */
+	id: string;
+	/** The title. */
+	title: string;
+	/** The status. */
+	status: string;
+	/** The priority in lower case. */
+	priority?: string;
+	/** The task type. */
+	task_type?: string;
+	/** The labels. */
+	labels?: string[];
+	/** The milestone. */
+	milestone?: string;
+	/** The ids of the tasks this one depends on. */
+	dependencies?: string[];
+	/** The parent task id. */
+	parent?: string;
+	/** Whether Backlog.md says the task is ready. */
+	ready?: boolean;
+	/** The index of the task in the desktop's manual order. */
+	rank: number;
+	/** The creation time in Unix seconds. */
+	created?: number;
+	/** The update time in Unix seconds, else the creation time. */
+	updated?: number;
+}
+
+/** Why the desktop cannot read a backlog or a task. Needs protocol version 10. */
+export enum BacklogProblemKind {
+	/** The Backlog.md command is not installed. */
+	CliMissing = "cli_missing",
+	/** The command failed. */
+	CliError = "cli_error",
+	/** The command's output has an unknown shape. */
+	Schema = "schema",
+	/** The project has no backlog, or the task does not exist. */
+	NotFound = "not_found",
+}
+
+/** A backlog problem. Needs protocol version 10. */
+export interface BacklogProblem {
+	/** What went wrong. */
+	kind: BacklogProblemKind;
+	/** A message for the user. */
+	message: string;
+}
+
+/** One page of a project's task list. Needs protocol version 10. */
+export interface BacklogList {
+	/** The project id. */
+	project: string;
+	/** Counts up per read of the list for this phone. */
+	revision: number;
+	/** The index of the page's first task. */
+	start: number;
+	/** The number of tasks in the list. */
+	total: number;
+	/** The statuses of the backlog, in order. */
+	statuses?: string[];
+	/** The tasks of this page. */
+	tasks?: BacklogTask[];
+	/** Why the list cannot be read; then there are no tasks. */
+	problem?: BacklogProblem;
+}
+
+/** A project that has a Backlog.md backlog. Needs protocol version 10. */
+export interface BacklogProject {
+	/** The project id: the backlog repository id. */
+	id: string;
+	/** The project's name. */
+	name: string;
+}
+
+/** The text of one task. Needs protocol version 10. */
+export interface BacklogTaskDetail {
+	/** The project id. */
+	project: string;
+	/** The task id. */
+	task: string;
+	/** The creation date as the CLI prints it. */
+	created?: string;
+	/** The update date as the CLI prints it. */
+	updated?: string;
+	/** The description, markdown. */
+	description?: string;
+	/** The acceptance criteria. */
+	criteria?: BacklogCriterion[];
+	/** The implementation plan, markdown. */
+	plan?: string;
+	/** The implementation notes, markdown. */
+	notes?: string;
+	/** The final summary, markdown. */
+	summary?: string;
+	/** The comments. */
+	comments?: BacklogComment[];
+	/** The references. */
+	references?: string[];
+	/** Why the desktop cannot read the task. */
+	problem?: BacklogProblem;
+}
+
+/** A base folder the New project form suggests. Needs protocol version 11. */
+export interface BaseFolder {
+	/** The absolute path of the folder. */
+	path: string;
+	/** The names of up to three projects in the folder, in project list order. */
+	projects?: string[];
+	/** How many projects the folder holds. */
+	project_count?: number;
+}
+
 /** How a card is closed without picking an option. */
 export enum CardClose {
 	/** Dismiss a choice. */
@@ -86,7 +218,7 @@ export enum LimitTone {
 	Warning = "warning",
 }
 
-/** One provider limit status, as the desktop words it. */
+/** One limit status, as the desktop words it. */
 export interface LimitLine {
 	/** The tone of the line. */
 	tone: LimitTone;
@@ -142,6 +274,38 @@ export interface QuestionEntry {
 	outcome?: string;
 	/** The labels of the sections of the record; an empty label is the unnamed section. */
 	sections?: string[];
+}
+
+/** One message in the open thread's queue. Needs protocol version 12 to act on it. */
+export interface QueuedMessage {
+	/** The desktop's id of the queued message. */
+	id: string;
+	/** The text the queue shows. */
+	text: string;
+	/** How many attachments the message has. */
+	attachments?: number;
+	/** Whether the message can steer the running turn now. */
+	can_steer?: boolean;
+	/** Whether the phone can edit the message's text. */
+	can_edit?: boolean;
+}
+
+/** What a quiet mark says about a thread. */
+export enum QuietKind {
+	/** The task waits on CI checks. */
+	Ci = "ci",
+	/** The thread sleeps until a scheduled wake-up. */
+	Sleeping = "sleeping",
+}
+
+/** The mark of a thread that waits quietly: on CI checks or asleep until a scheduled run. */
+export interface QuietMark {
+	/** Whether the thread waits on CI or sleeps. */
+	kind: QuietKind;
+	/** Whether the mark comes from threads under this one, not from the thread itself. */
+	rolled_up?: boolean;
+	/** When the thread wakes, as an ISO 8601 time. Left out when unknown. */
+	wakes_at?: string;
 }
 
 /** The state of a script run. */
@@ -246,6 +410,8 @@ export interface TaskThread {
 	needs_you: boolean;
 	/** Whether the pill shows the grey running mark: threads under it run, the thread itself does not. */
 	rolled_up_running?: boolean;
+	/** The CI or sleep mark of the pill. Left out when the pill shows none. */
+	quiet_mark?: QuietMark;
 	/** The provider id of the thread, for example "claude-bridge". Left out when unknown. */
 	provider?: string;
 }
@@ -272,6 +438,8 @@ export interface ThreadSummary {
 	needs_you: boolean;
 	/** Whether the row shows the grey running mark: threads under it run, the thread itself does not. */
 	rolled_up_running?: boolean;
+	/** The CI or sleep mark of the row. Left out when the row shows none. */
+	quiet_mark?: QuietMark;
 	/** The id of the task's lead, when this thread is a worker or helper of a task. */
 	task_lead?: string;
 	/** The pills of the task, when this thread is a task's lead: the lead first, in the desktop's order. */
@@ -285,6 +453,8 @@ export interface ThreadSummary {
 	workflow_archived?: boolean;
 	/** The pills of a workflow thread: its own pill first, then its subtask leads. */
 	workflow_threads?: TaskThread[];
+	/** The progress text of an epic workflow thread, as the desktop sidebar shows it. */
+	workflow_progress?: string;
 }
 
 /** Who wrote a transcript entry. */
@@ -305,6 +475,8 @@ export interface ToolCall {
 	name: string;
 	/** Whether the call failed. */
 	failed: boolean;
+	/** The raw error of a failed setup step, when the desktop has it. */
+	error?: string;
 }
 
 /** One numbered entry of a thread transcript. */
@@ -337,6 +509,26 @@ export interface TranscriptPage {
 	entries: TranscriptEntry[];
 }
 
+/** How a thread's intent was found. */
+export enum IntentKind {
+	/** The understanding the user confirmed. */
+	Understanding = "understanding",
+	/** The first message of a task whose understanding is not confirmed yet. */
+	Unconfirmed = "unconfirmed",
+	/** The first message of a thread outside a task. */
+	Message = "message",
+	/** There is no message yet. */
+	Empty = "empty",
+}
+
+/** What a thread is trying to achieve. */
+export interface ThreadIntent {
+	/** How the intent was found. */
+	kind: IntentKind;
+	/** The markdown text; empty for `empty`. */
+	text?: string;
+}
+
 /** A numbered change that applies to the push numbered `base`. */
 export interface StateChange {
 	/** The sequence number of this change. */
@@ -355,8 +547,12 @@ export interface StateChange {
 	transcript?: TranscriptPage;
 	/** The new card list of the subscribed thread, when it changed; empty once the card closed. */
 	cards?: Card[];
+	/** The new queue of the subscribed thread, when it changed; empty once it is empty. */
+	queue?: QueuedMessage[];
 	/** The new limit lines, when they changed; empty once none shows. */
 	limits?: LimitLine[];
+	/** The new intent of the subscribed thread, when it changed. */
+	intent?: ThreadIntent;
 }
 
 /** The full projection, sent for every `subscribe`. */
@@ -371,8 +567,12 @@ export interface StateSnapshot {
 	transcript?: TranscriptPage;
 	/** The open card of the subscribed thread, if any. */
 	cards?: Card[];
+	/** The queued messages of the subscribed thread, in queue order. */
+	queue?: QueuedMessage[];
 	/** The provider limit lines to show, if any. */
 	limits?: LimitLine[];
+	/** The intent of the subscribed thread, when there is one. */
+	intent?: ThreadIntent;
 }
 
 /** The payload of the desktop's handshake reply. */
@@ -500,6 +700,47 @@ export type Message =
 	models?: ModelChoice[];
 	/** The thinking levels the picker offers, in order. */
 	thinking_levels?: string[];
+}}
+	/** Asks for the projects that have a backlog. Needs protocol version 10. */
+	| { type: "backlog_projects_request", content?: undefined }
+	/** The projects that have a backlog, in the desktop Backlog picker's order. Needs protocol version 10. */
+	| { type: "backlog_projects", content: {
+	/** The projects, in order. */
+	projects?: BacklogProject[];
+}}
+	/** Watches one project's backlog; no project stops the watch. Needs protocol version 10. */
+	| { type: "backlog_watch", content: {
+	/** The project id, or none to stop. */
+	project?: string;
+}}
+	/** One page of the watched project's task list. Needs protocol version 10. */
+	| { type: "backlog_list", content: BacklogList }
+	/** Asks for the text of one task. Needs protocol version 10. */
+	| { type: "backlog_task_request", content: {
+	/** The project id. */
+	project: string;
+	/** The task id. */
+	task: string;
+}}
+	/** The text of one task, or why the desktop cannot read it. Needs protocol version 10. */
+	| { type: "backlog_task_detail", content: BacklogTaskDetail }
+	/** Asks for the New project form's suggested base folders. Needs protocol version 11. */
+	| { type: "new_project_options_request", content?: undefined }
+	/** The suggested base folders; the first is the default. Needs protocol version 11. */
+	| { type: "new_project_options", content: {
+	/** The folders, default first. */
+	folders?: BaseFolder[];
+}}
+	/** Creates a project like the desktop New project form; answered by `command_result`. Needs protocol version 11. */
+	| { type: "create_project", content: {
+	/** The id that ties the result to the command. */
+	id: string;
+	/** The base folder. */
+	base_folder: string;
+	/** The folder name. */
+	name: string;
+	/** What the user wants to build: the first message of the bootstrap thread. */
+	text: string;
 }}
 	/** A header action for a project. Needs protocol version 5. */
 	| { type: "project_command", content: {
@@ -693,6 +934,23 @@ export type ThreadAction =
 	| { type: "set_thinking_level", content: {
 	/** The thinking level. */
 	level: string;
+}}
+	/** Steer the running turn with a queued message now. Needs protocol version 12. */
+	| { type: "steer_queued", content: {
+	/** The queued message id. */
+	message: string;
+}}
+	/** Replace the text of a queued message. Needs protocol version 12. */
+	| { type: "edit_queued", content: {
+	/** The queued message id. */
+	message: string;
+	/** The new text. */
+	text: string;
+}}
+	/** Delete a queued message. Needs protocol version 12. */
+	| { type: "remove_queued", content: {
+	/** The queued message id. */
+	message: string;
 }};
 
 /** The kind of an uploaded attachment. */

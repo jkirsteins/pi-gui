@@ -45,6 +45,7 @@ import {
   toSessionQueuedMessages,
   toTranscriptAttachments,
 } from "../application/app-store-utils";
+import { phoneQueueFlags } from "../remote/phone-queue-rules";
 import { isTurnStartPaused, isTurnStartWithdrawn } from "../turn-gate/turn-gate";
 import type { RefreshStateOptions } from "../application/refresh-state-options";
 import type { PendingRuntimeCommandExecution } from "./extension-command-compatibility";
@@ -170,6 +171,8 @@ interface ConversationOwnerHost {
   ): Promise<void>;
   /** The thread is in a pausing or paused tree: no message starts a run in it before Resume. */
   isThreadPaused(sessionRef: SessionRef): boolean;
+  /** The disk level; at "critical" a user message to an idle thread waits in the queue. */
+  diskLevel(): "normal" | "low" | "critical";
   /** A granted start that did not start a turn. */
   releaseTurn(sessionRef: SessionRef): void;
   /** Set while a thread that start_thread started waits for its prompt; the user's sends wait for it. */
@@ -209,6 +212,12 @@ export interface ConversationOwner {
   steerQueuedComposerMessage(
     sessionRef: SessionRef | undefined,
     messageId: string,
+  ): Promise<DesktopAppState>;
+  /** Replaces a queued message's text in place for the phone; the composer and its edit stay as they are. */
+  replaceQueuedMessageText(
+    sessionRef: SessionRef,
+    messageId: string,
+    text: string,
   ): Promise<DesktopAppState>;
   submitComposer(
     sessionRef: SessionRef | undefined,
@@ -314,6 +323,8 @@ export function createConversationOwner(store: ConversationOwnerHost): Conversat
       removeQueuedComposerMessage(store, sessionRef, messageId),
     steerQueuedComposerMessage: (sessionRef, messageId) =>
       steerQueuedComposerMessage(store, sessionRef, messageId),
+    replaceQueuedMessageText: (sessionRef, messageId, text) =>
+      replaceQueuedMessageText(store, sessionRef, messageId, text),
     submitComposer: (sessionRef, text, options) => submitComposer(store, sessionRef, text, options),
     runExtensionCommand: (sessionRef, command) => runExtensionCommand(store, sessionRef, command),
     answerQuestionCard: (sessionRef, answer, attachmentsFrom) =>
@@ -592,6 +603,31 @@ async function steerQueuedComposerMessage(
   });
 }
 
+async function replaceQueuedMessageText(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  messageId: string,
+  text: string,
+): Promise<DesktopAppState> {
+  await store.initialize();
+  if (!store.sessionFromState(sessionRef)) return store.emit();
+  await serializeQueueWrite(store, sessionRef, () => {
+    const current = store.getQueuedComposerMessages(sessionRef);
+    const existing = current.find((message) => message.id === messageId);
+    if (!existing) throw new Error("The queued message is gone.");
+    if (!phoneQueueFlags(existing).canEdit) {
+      throw new Error("This message cannot be edited on the phone.");
+    }
+    const next = replaceQueuedComposerMessage(current, messageId, {
+      ...existing,
+      text: text.trim(),
+      updatedAt: new Date().toISOString(),
+    });
+    return store.driver.replaceQueuedMessages(sessionRef, toSessionQueuedMessages(next));
+  });
+  return store.refreshState({ clearLastError: true, markSelectedSessionViewed: false });
+}
+
 async function submitComposer(
   store: ComposerStore,
   sessionRef: SessionRef | undefined,
@@ -723,7 +759,7 @@ async function submitComposerToSession(
   }
   let isRunning = selectedSession?.status === "running";
   // A paused tree starts nothing before Resume: every message waits in the queue.
-  let paused = store.isThreadPaused(sessionRef);
+  let paused = store.isThreadPaused(sessionRef) || store.diskLevel() === "critical";
   // An agent's start of an idle thread waits for its turn at the gate; the thread is untouched meanwhile.
   let passedTurnGate = false;
   if (

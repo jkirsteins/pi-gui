@@ -6,8 +6,8 @@
 )]
 
 use crate::effects::{
-    AttestOperation, ImageOperation, PrefsOperation, RandomOperation, SocketOperation,
-    StoreOperation, TimerOperation,
+    AttestOperation, ImageOperation, NotificationOutcome, PrefsOperation, RandomOperation,
+    SocketOperation, StoreOperation, TimerOperation,
 };
 use crux_core::{macros::effect, render::RenderOperation};
 
@@ -31,4 +31,6 @@ pub enum Effect {
     Attest(AttestOperation),
     /// Hand the bytes of an image to the shell.
     Image(ImageOperation),
+    /// Report whether a notification answer landed.
+    NotificationOutcome(NotificationOutcome),
 }

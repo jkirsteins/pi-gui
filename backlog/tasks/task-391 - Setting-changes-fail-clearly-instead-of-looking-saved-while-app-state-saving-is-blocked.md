@@ -3,9 +3,10 @@ id: TASK-391
 title: >-
   Setting changes fail clearly instead of looking saved while app-state saving
   is blocked
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-15T09:27:31Z'
+updated_date: '2026-12-25T04:18:45Z'
 labels:
   - desktop
   - persistence
@@ -35,3 +36,9 @@ Related tasks: TASK-360.4
 - [ ] #2 Every other settings setter that persists through app state behaves the same way while saving is blocked, through one shared check rather than per-setter copies
 - [ ] #3 A test puts persistence into the blocked state and proves a setting change is refused and is not lost or silently reverted after restart
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: refuse-settings-while-save-blocked
+<!-- SECTION:NOTES:END -->

@@ -36,6 +36,8 @@ export interface TimelineToolCall {
   readonly createdAt: string;
   readonly input?: unknown;
   readonly output?: unknown;
+  /** The raw error of a failed setup step; only the phone projection reads it. */
+  readonly errorText?: string;
 }
 
 export interface TimelineSummary {

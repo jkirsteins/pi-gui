@@ -124,6 +124,7 @@ async function setUp(
     registerTool: (tool: { name: string; execute: (...args: unknown[]) => Promise<unknown> }) =>
       tools.set(tool.name, tool),
     registerFlag: () => {},
+    registerCommand: () => {},
     getFlag: (flag: string) => options.flags?.[flag],
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
@@ -219,6 +220,7 @@ async function setUp(
     },
     name: () => name,
     archives: () => emitted.filter((entry) => entry.channel === "pi-gui:archive-task"),
+    pendings: () => emitted.filter((entry) => entry.channel === "pi-gui:archive-task-pending"),
     taskDone: () => emitted.filter((entry) => entry.channel === "pi-gui:task-done"),
     restore: () => {
       process.env.PATH = oldPath;
@@ -254,6 +256,55 @@ test("a merged pull request without a recorded approval shows the Done card", as
           data: { sessionId: "s" },
           phase: "settled",
         });
+    } finally {
+      t.restore();
+    }
+  }
+});
+
+test("archive options emit the pending event and keep-open options do not", async () => {
+  const data = { sessionId: "s" };
+  for (const [answer, pendings] of [
+    ["Done and archive", 1],
+    ["Done, keep open", 0],
+  ] as const) {
+    const t = await setUp({ answerDone: answer });
+    try {
+      t.setPhase("set_stage");
+      await t.call({ stage: "done", summary: "Ships it." });
+      const events = t.pendings();
+      assert.equal(events.length, pendings, answer);
+      for (const event of events) {
+        assert.deepEqual(event.data, data);
+        assert.equal(event.phase, "set_stage");
+      }
+    } finally {
+      t.restore();
+    }
+  }
+
+  for (const [choice, pendings] of [
+    ["Merge and archive", 2],
+    ["Merge, keep open", 0],
+  ] as const) {
+    const t = await setUp({ reply: prJson("OPEN", 21), answerDone: "Done, keep open" });
+    try {
+      await t.fire("agent_settled");
+      t.setPhase("merge-card");
+      t.selects[0]?.answer(choice);
+      await tick();
+      t.setGh(prJson("MERGED", 21));
+      t.setPhase("set_stage");
+      await t.call({ stage: "done", summary: "Ships it." });
+      const events = t.pendings();
+      assert.equal(events.length, pendings, choice);
+      for (const event of events) assert.deepEqual(event.data, data);
+      if (pendings) {
+        assert.deepEqual(
+          events.map((event) => event.phase),
+          ["merge-card", "set_stage"],
+        );
+      }
     } finally {
       t.restore();
     }

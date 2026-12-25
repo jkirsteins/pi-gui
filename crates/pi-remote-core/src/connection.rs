@@ -8,8 +8,8 @@ use crate::view::{ConnectionView, VersionView};
 use crux_core::{Command, render::render};
 use data_encoding::BASE64URL_NOPAD;
 use pi_remote_protocol::{
-    Initiator, InitiatorError, Message, PairingSecret, PublicKey, START_RETRY_SINCE_VERSION,
-    SUPPORTED_VERSIONS, StaticKeypair, initiate_with_name,
+    Initiator, InitiatorError, Message, NEW_PROJECT_SINCE_VERSION, PairingSecret, PublicKey,
+    START_RETRY_SINCE_VERSION, SUPPORTED_VERSIONS, StaticKeypair, initiate_with_name,
 };
 use sha2::{Digest, Sha256};
 
@@ -126,6 +126,7 @@ impl Model {
         self.waiting = false;
         self.hb_pings = 0;
         self.sent_key = None;
+        self.answer_conn = (!self.notification_answers.is_empty()).then_some(self.conn);
         let conn = self.conn;
         Command::stream_from_shell(SocketOperation::Connect {
             conn,
@@ -151,7 +152,7 @@ impl Model {
         }
     }
 
-    fn close_socket(&mut self) -> Cmd {
+    pub(crate) fn close_socket(&mut self) -> Cmd {
         self.live = false;
         Command::notify_shell(SocketOperation::Close { conn: self.conn }).into()
     }
@@ -245,8 +246,8 @@ impl Model {
 
     /// Stops waiting for the answer of a thread start.
     fn give_up_start(&mut self) {
-        if self.starting.take().is_some() {
-            self.start_error = Some(NOT_CONFIRMED.into());
+        if self.starting.is_some() {
+            self.fail_start(NOT_CONFIRMED.into());
         }
     }
 
@@ -265,6 +266,7 @@ impl Model {
         }
         self.commands.clear();
         self.end_project_commands();
+        self.end_notification_answers();
         self.end_archives();
     }
 
@@ -413,6 +415,7 @@ impl Model {
         self.epoch += 1;
         self.fresh_start = false;
         self.state = ConnectionView::DesktopOffline;
+        self.notification_answers_offline();
         Command::done()
     }
 
@@ -510,13 +513,24 @@ impl Model {
                 {
                     cmds.push(send);
                 }
+                cmds.push(self.send_notification_answers());
                 let thread = self.mirror.open.clone();
                 if let Ok(send) = self.transmit(Message::Subscribe { thread }) {
                     cmds.push(send);
                 }
                 cmds.extend(self.rewatch_run());
+                cmds.extend(self.rewatch_backlog());
                 if self.starting.is_some() {
-                    if session_version >= START_RETRY_SINCE_VERSION {
+                    let creating = matches!(
+                        self.starting.as_ref().map(|s| &s.message),
+                        Some(Message::CreateProject { .. })
+                    );
+                    let needed = if creating {
+                        NEW_PROJECT_SINCE_VERSION
+                    } else {
+                        START_RETRY_SINCE_VERSION
+                    };
+                    if session_version >= needed {
                         if self.starting.as_ref().is_some_and(|s| s.id.is_some())
                             && !self.uploads.running()
                         {
@@ -557,6 +571,7 @@ impl Model {
         self.give_up_start();
         self.fresh_start = false;
         self.one_try = false;
+        self.notification_answers_unpaired();
         if self.creds.take().is_some() {
             self.state = ConnectionView::Revoked;
             let delete = self.write_store(StoreOperation::Delete);

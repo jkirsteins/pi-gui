@@ -9,6 +9,7 @@ struct NewThreadSheet: View {
     @State private var worktree = true
     @State private var plan = false
     @State private var text = ""
+    @State private var creatingProject = false
 
     private var newThread: NewThreadView {
         #if DEBUG
@@ -36,6 +37,25 @@ struct NewThreadSheet: View {
     }
 
     var body: some View {
+        Group {
+            if creatingProject {
+                NewProjectForm(core: core, back: { creatingProject = false })
+            } else {
+                threadContent
+            }
+        }
+        .onAppear {
+            if projectId == nil { projectId = newThread.project ?? newThread.projects.first?.id }
+        }
+        .onChange(of: projectId) { _, id in
+            if let id { core.send(.newThreadProject(project: id)) }
+        }
+        .onChange(of: core.view.thread != nil) { _, open in
+            if open { dismiss() }
+        }
+    }
+
+    private var threadContent: some View {
         NavigationStack {
             ScrollViewReader { proxy in
                 ScrollView {
@@ -78,15 +98,6 @@ struct NewThreadSheet: View {
                 }
             }
         }
-        .onAppear {
-            if projectId == nil { projectId = newThread.project ?? newThread.projects.first?.id }
-        }
-        .onChange(of: projectId) { _, id in
-            if let id { core.send(.newThreadProject(project: id)) }
-        }
-        .onChange(of: core.view.thread != nil) { _, open in
-            if open { dismiss() }
-        }
     }
 
     private var projectList: some View {
@@ -110,6 +121,26 @@ struct NewThreadSheet: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityAddTraits(entry.id == project?.id ? [.isButton, .isSelected] : .isButton)
                 .accessibilityIdentifier("new-thread-project-\(entry.id)")
+            }
+            if core.view.newProject.available {
+                HStack(spacing: Theme.Space.sm) {
+                    Image(systemName: Theme.Icon.newProject)
+                        .foregroundStyle(Theme.Palette.accent)
+                        .accessibilityHidden(true)
+                    Text("New project...")
+                        .foregroundStyle(Theme.Palette.accent)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .frame(minHeight: Theme.Touch.target)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    creatingProject = true
+                    core.send(.openNewProject)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityIdentifier("new-thread-new-project")
             }
         }
     }
@@ -170,7 +201,7 @@ struct NewThreadSheet: View {
                     Button(fallback.map { "Default (\($0.label))" } ?? "Default") {
                         core.send(.pickNewThreadModel(provider: nil, model: nil))
                     }
-                    ForEach(newThread.models, id: \.model) { entry in
+                    ForEach(Array(newThread.models.enumerated()), id: \.offset) { _, entry in
                         Button(entry.label) {
                             core.send(.pickNewThreadModel(provider: entry.provider, model: entry.model))
                         }

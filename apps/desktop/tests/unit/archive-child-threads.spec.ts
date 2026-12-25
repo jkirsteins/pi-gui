@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { sessionKey, type SessionRef } from "@pi-gui/session-driver";
 import type { OrchestrationChildThread, TranscriptMessage } from "../../contracts/desktop-state";
 import { createOrchestrationOwner } from "../../electron/orchestration/app-store-orchestration";
-import { workflowArchiveOrderOf } from "../../electron/workspace/archive-family";
+import { workflowArchiveOrderOf } from "../../contracts/archive-family";
 import { createWorkspaceOwner } from "../../electron/workspace/app-store-workspace";
 import {
   createOrchestrationRuntimeTools,
