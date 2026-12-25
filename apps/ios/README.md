@@ -238,10 +238,10 @@ Why: Apple counts data as collected when it leaves the device in a way that lets
 
 ### App size
 
-Read from `buildBundleFileSizes` of build 70 (the newest build when this was written; it is of the same app code), in MB (10^6 bytes). The App Store eligible build that `store.mjs` attaches replaces it once Xcode Cloud has made one; `store.mjs status` prints the size of the attached build.
+Read from `buildBundleFileSizes` of build 108, the App Store eligible build attached to version 1.0, in MB (10^6 bytes). `store.mjs status` prints the size of the attached build.
 
 | Date       | Build | Download, universal | Install, universal | Download, iPhone 16 Pro | Install, iPhone 16 Pro |
 | ---------- | ----- | ------------------- | ------------------ | ----------------------- | ---------------------- |
-| 2026-12-23 | 70    | 26.2 MB             | 27.6 MB            | 12.0 MB                 | 26.9 MB                |
+| 2026-12-25 | 108   | 27.4 MB             | 28.8 MB            | 12.5 MB                 | 28.0 MB                |
 
 Far below the 200 MB cellular download limit. No size tuning: TASK-360.51.

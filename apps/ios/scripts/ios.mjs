@@ -911,13 +911,14 @@ async function checkedWorkflow() {
 }
 
 const buildDetailPath = (id) =>
-  `/v1/builds/${id}?include=buildBetaDetail&fields[builds]=version,processingState&fields[buildBetaDetails]=internalBuildState`;
+  `/v1/builds/${id}?include=buildBetaDetail&fields[builds]=version,processingState,buildAudienceType&fields[buildBetaDetails]=internalBuildState`;
 
 function buildStates(result) {
   const detail = (result.included ?? []).find((item) => item.type === "buildBetaDetails");
   return {
     version: result.data.attributes.version,
     processingState: result.data.attributes.processingState,
+    audience: result.data.attributes.buildAudienceType,
     internalState: detail?.attributes?.internalBuildState,
   };
 }
@@ -1068,12 +1069,14 @@ async function testflightStatus() {
   const states = buildStates(await ascGet(buildDetailPath(builds[0].id)));
   if (states.processingState !== "VALID")
     fail(`Build ${states.version} is ${states.processingState}, not VALID.`);
+  if (states.audience !== "APP_STORE_ELIGIBLE")
+    fail(`Build ${states.version} is ${states.audience}, not APP_STORE_ELIGIBLE.`);
   if (states.internalState !== "IN_BETA_TESTING")
     fail(
       `Build ${states.version} is ${states.internalState} for internal testers, not IN_BETA_TESTING.`,
     );
   process.stdout.write(
-    `ok: Xcode Cloud build ${run.attributes.number} (build ${states.version}, commit ${commit}) is VALID and IN_BETA_TESTING for internal testers\n`,
+    `ok: Xcode Cloud build ${run.attributes.number} (build ${states.version}, commit ${commit}) is VALID, APP_STORE_ELIGIBLE and IN_BETA_TESTING for internal testers\n`,
   );
 }
 

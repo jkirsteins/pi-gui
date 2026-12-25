@@ -25,7 +25,7 @@
 - [x] 3.1 In `workflowProblems`, require `APP_STORE_ELIGIBLE` with the problem text "The workflow must have exactly one action: an iOS archive of scheme Pi for TestFlight and the App Store." Update the fixtures of `ios.test.mjs` and write "an internal-only archive is a workflow problem". Run it.
 - [ ] 3.2 Change the live workflow: read it, then `PATCH /v1/ciWorkflows/<id>` with the same `actions` but `buildDistributionAudience` `APP_STORE_ELIGIBLE`, and no other attribute. Read it back. If App Store Connect answers with an error, stop and tell the lead the exact error: the user then changes it in Xcode (design, by-hand step 1).
 - [x] 3.3 Update the "TestFlight release" section of `apps/ios/README.md`: Deployment Preparation "TestFlight and App Store", the icon sentence of Decision 3, no word `placeholder`. Update the `required` list in `release-docs.test.mjs` as in the modified scenario, and run its `Verified by` command.
-- [ ] 3.4 When the branch is pushed with the brand and label changes, run `pnpm ios:testflight` and then `node apps/ios/scripts/ios.mjs testflight-status`.
+- [x] 3.4 When the branch is pushed with the brand and label changes, run `pnpm ios:testflight` and then `node apps/ios/scripts/ios.mjs testflight-status`.
 
 ## 4. Screenshots (Decision 5)
 
@@ -54,7 +54,7 @@
 ## 8. Deploy and upload (external writes, build stage)
 
 - [x] 8.1 Deploy the site through the Cloudflare MCP tools as in Decision 8. Record it in `apps/site/README.md` "Deployed run", write "the readme records the deploy" in `site.test.mjs`, and run the scenario's `Verified by` command.
-- [ ] 8.2 After 3.4 produced an App Store eligible build of the current code, run `node apps/ios/scripts/ios.mjs screenshots --no-build` if the screenshots are not current, then `node apps/ios/scripts/store.mjs upload`.
+- [x] 8.2 After 3.4 produced an App Store eligible build of the current code, run `node apps/ios/scripts/ios.mjs screenshots --no-build` if the screenshots are not current, then `node apps/ios/scripts/store.mjs upload`.
 - [ ] 8.3 Run `node apps/ios/scripts/store.mjs status`. Fix what it names. Report to the lead what is left for the user (App Privacy, and anything only the user can do).
 - [x] 8.4 Write the "App Store release" section of `apps/ios/README.md` (Decision 12) with the size read from the attached build, and fix the Mermaid cost line. Write "the readme describes the App Store release" in `release-docs.test.mjs`. Run it.
 - [x] 8.5 Write "a new name in the brand file reaches every surface" in `scripts/brand.test.mjs`. Run it, and run "the app name appears only in the brand file" again.
