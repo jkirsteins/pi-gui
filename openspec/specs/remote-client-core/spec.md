@@ -1097,7 +1097,6 @@ On version 8 or higher, a session end after the `start_thread` went out SHALL ke
 - **THEN** `settled_threads` is `None`
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core mirror settled_threads_follow_the_mirror_only_while_it_is_current`
 
-<<<<<<< HEAD
 ### Requirement: The FFI object frees the socket stream of a closed connection
 
 The FFI object SHALL hold the stream of socket events of a connection only while the connection is open. It SHALL drop the stream when the shell resolves it with `Closed`, and when the core asks the shell to close that connection. A later output for a dropped stream SHALL return an empty list and SHALL NOT change the core. The core's connect command SHALL end once its stream is dropped.
@@ -1129,7 +1128,7 @@ The FFI object SHALL hold the stream of socket events of a connection only while
 - **THEN** the command is not done while the test still holds the request
 - **AND** the command is done after the test drops the request
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core connection the_connect_command_ends_when_its_stream_is_dropped`
-=======
+
 ### Requirement: A thread row carries a workflow thread's progress text
 
 Each `ThreadRow` SHALL have an optional `workflow_progress`: the `workflow_progress` of its summary, unchanged. A row with it is a workflow row. A row without it SHALL be drawn as before. A state change that carries the thread SHALL update the row's text, or clear it when the summary has none.
@@ -1325,4 +1324,3 @@ A session end after the `create_project` went out SHALL keep the create pending 
 - **AND** after a new `EditQueued` for "q1", a change whose queue no longer holds "q1" ends the edit, and `composer.fill` is unchanged
 - **AND** when a change adds "q3" (`can_edit`) and the user sends `EditQueued` for "q3", opening another thread ends the edit, and `composer.fill` is unchanged
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core queue editing_a_queued_message_fills_the_composer_requeues_cancels_and_ends`
->>>>>>> origin/jk
