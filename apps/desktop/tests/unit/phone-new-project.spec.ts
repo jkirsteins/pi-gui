@@ -11,7 +11,7 @@ import {
   type WorkspaceRecord,
 } from "../../contracts/desktop-state";
 import type { ThreadStartRecord } from "../../contracts/thread-start";
-import { projectThreads } from "../../electron/remote/phone-projection";
+import { projectLimits, projectThreads } from "../../electron/remote/phone-projection";
 import {
   createPhoneCreateHost,
   handlePhoneCreateProject,
@@ -280,4 +280,60 @@ test("a non-empty folder, a bad name, a too-long name and a relative folder are 
       expect(shown.error).toBe("Pick a suggested location.");
   }
   expect(calls).toEqual([]);
+});
+
+test("a project that cannot be added reports the cause and leaves nothing behind", async () => {
+  const tmp = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "phone-unadded-")));
+  const state = stateWith([]);
+  const dropped: string[] = [];
+  let fail = "Invalid catalog file contents";
+  const target = {
+    initialize: async () => undefined,
+    workspaceState: () => state,
+    driver: {
+      syncWorkspace: async () => {
+        throw new Error(fail);
+      },
+      removeWorkspace: async (id: string) => {
+        dropped.push(id);
+      },
+    },
+  };
+  const host = target as unknown as WorkspaceOwnerHost;
+  const create = async (name: string) => {
+    const answer = (await handlePhoneCreateProject(
+      { id: "c1", base_folder: path.join(tmp, "fresh"), name, text: "x" },
+      { createProject: (input) => createNewProject(host, input) },
+    )) as Message;
+    return answer.type === "command_result" ? answer.content.error : undefined;
+  };
+
+  expect(await create("my-app")).toBe("Invalid catalog file contents");
+  expect(dropped).toEqual([path.join(tmp, "fresh", "my-app")]);
+  expect(await fs.readdir(tmp)).toEqual([]);
+
+  // The second try meets the same cause, not a leftover folder.
+  fail = "Still broken";
+  expect(await create("my-app")).toBe("Still broken");
+
+  // An empty folder the user made stays, and its entry is not dropped.
+  await fs.mkdir(path.join(tmp, "fresh", "mine"), { recursive: true });
+  expect(await create("mine")).toBe("Still broken");
+  expect(await fs.readdir(path.join(tmp, "fresh", "mine"))).toEqual([]);
+  expect(dropped).toHaveLength(2);
+});
+
+test("the phone says why the list is empty when the desktop could not load its projects", () => {
+  const problem = { scope: "application" as const, message: "Invalid catalog file contents" };
+  const broken = { ...stateWith([]), startupDiagnostics: [problem] };
+  expect(projectLimits(broken, 0)).toEqual([
+    {
+      tone: "error",
+      title: "The desktop could not load your threads",
+      detail: "Invalid catalog file contents",
+    },
+  ]);
+  const loaded = { ...stateWith([record("P1", "/a/one")]), startupDiagnostics: [problem] };
+  expect(projectLimits(loaded, 0)).toEqual([]);
+  expect(projectLimits(stateWith([]), 0)).toEqual([]);
 });

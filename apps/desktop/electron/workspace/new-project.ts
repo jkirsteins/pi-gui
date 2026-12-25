@@ -1,12 +1,12 @@
 import { execFile } from "node:child_process";
-import { mkdir, readdir, realpath, rmdir, stat } from "node:fs/promises";
+import { mkdir, readdir, realpath, rm, rmdir, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { CreateProjectInput, NewProjectTarget } from "../../contracts/desktop-state";
 import { BOOTSTRAP_FLAG } from "../../contracts/extension-flags";
 import { PROJECT_BOOTSTRAP_BUILTIN_NAME } from "../runtime/runtime-config";
-import { addWorkspace, type WorkspaceOwnerHost } from "./app-store-workspace";
+import { addWorkspace, registerWorkspace, type WorkspaceOwnerHost } from "./app-store-workspace";
 import { beginThreadStart } from "./app-store-worktree";
 
 const execFileAsync = promisify(execFile);
@@ -54,10 +54,10 @@ export async function ensureEmptyFolder(path: string): Promise<void> {
   }
 }
 
-/** The parent folders of `path` that do not exist yet, outermost first. */
-async function missingParents(path: string): Promise<string[]> {
+/** `path` and its parent folders that do not exist yet, outermost first. */
+async function missingFolders(path: string): Promise<string[]> {
   const missing: string[] = [];
-  for (let dir = dirname(path); ; dir = dirname(dir)) {
+  for (let dir = path; ; dir = dirname(dir)) {
     if (
       await stat(dir).then(
         () => true,
@@ -76,6 +76,15 @@ async function removeEmptyFolders(folders: readonly string[]): Promise<void> {
   for (const dir of [...folders].reverse()) await rmdir(dir).catch(() => undefined);
 }
 
+async function dropWorkspaceEntry(host: WorkspaceOwnerHost, path: string): Promise<void> {
+  try {
+    // A workspace's id is its real path.
+    await host.driver.removeWorkspace(await realpath(path));
+  } catch (error) {
+    console.warn(`[new-project] could not drop the entry of ${path}`, error);
+  }
+}
+
 export async function createNewProject(
   host: WorkspaceOwnerHost,
   input: CreateProjectInput,
@@ -85,18 +94,24 @@ export async function createNewProject(
     throw new Error("Enter a folder name, not a path.");
   }
   const path = join(input.baseFolder, name);
-  const made = await missingParents(path);
+  const made = await missingFolders(path);
+  let undoInit = false;
   try {
     await mkdir(dirname(path), { recursive: true });
     await ensureEmptyFolder(path);
+    // The folder was empty, so its .git is ours to remove until the project is added.
+    undoInit = true;
     await execFileAsync("git", ["init"], { cwd: path });
 
-    await addWorkspace(host, path);
+    await host.initialize();
     const canonicalPath = await realpath(path);
-    const workspace = host
-      .workspaceState()
-      .workspaces.find((entry) => entry.path === canonicalPath);
+    const find = () => host.workspaceState().workspaces.find((e) => e.path === canonicalPath);
+    // An empty folder can already be a project.
+    if (find()) await addWorkspace(host, path);
+    else await registerWorkspace(host, path);
+    const workspace = find();
     if (!workspace) throw new Error(`Could not add ${path} as a project.`);
+    undoInit = false;
 
     host.setNewProjectBaseFolder(input.baseFolder);
     const { record } = await beginThreadStart(host, {
@@ -109,6 +124,11 @@ export async function createNewProject(
     });
     return { workspaceId: record.workspaceId, sessionId: record.sessionId };
   } catch (error) {
+    if (undoInit) {
+      // A folder that did not exist cannot have been a project before, so drop a half-made entry.
+      if (made.includes(path)) await dropWorkspaceEntry(host, path);
+      await rm(join(path, ".git"), { recursive: true, force: true }).catch(() => undefined);
+    }
     await removeEmptyFolders(made);
     throw error;
   }

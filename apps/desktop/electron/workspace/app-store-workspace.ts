@@ -280,20 +280,26 @@ export async function addWorkspace(
     });
   }
 
-  return store.withErrorHandling(async () => {
-    const synced = await store.driver.syncWorkspace(normalizedPath);
-    const firstSession = synced.sessions[0];
-    if (firstSession) {
-      await store.ensureSessionReady(firstSession.sessionRef);
-    }
+  return store.withErrorHandling(() => registerWorkspace(store, normalizedPath));
+}
 
-    return store.refreshState({
-      selectedWorkspaceId: synced.workspace.workspaceId,
-      selectedSessionId: firstSession?.sessionRef.sessionId ?? "",
-      composerDraft: "",
-      clearLastError: true,
-      refreshWorktrees: true,
-    });
+/** Adds a folder that is not a project yet. Unlike `addWorkspace`, it throws when that fails. */
+export async function registerWorkspace(
+  store: WorkspaceOwnerHost,
+  path: string,
+): Promise<DesktopAppState> {
+  const synced = await store.driver.syncWorkspace(path);
+  const firstSession = synced.sessions[0];
+  if (firstSession) {
+    await store.ensureSessionReady(firstSession.sessionRef);
+  }
+
+  return store.refreshState({
+    selectedWorkspaceId: synced.workspace.workspaceId,
+    selectedSessionId: firstSession?.sessionRef.sessionId ?? "",
+    composerDraft: "",
+    clearLastError: true,
+    refreshWorktrees: true,
   });
 }
 
