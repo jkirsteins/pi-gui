@@ -13,6 +13,7 @@ import {
 import type { ThemePresetId } from "../../contracts/desktop-state";
 import {
   desktopShortcut,
+  getDesktopState,
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
@@ -95,6 +96,22 @@ test("a merged pull request shows the merged badge", async () => {
       "Stage: Merged",
     );
     await expect(landRow.locator(".session-row__stage--merge")).toHaveCount(0);
+    await expect
+      .poll(
+        async () =>
+          (await getDesktopState(window)).workspaces
+            .flatMap((workspace) => workspace.sessions)
+            .find((session) => session.title === "[Merge] Keep the fix")?.pullRequests,
+        { timeout: 30_000 },
+      )
+      .toEqual([
+        {
+          url: "https://github.com/acme/widgets/pull/8",
+          repository: "acme/widgets",
+          number: 8,
+          state: "open",
+        },
+      ]);
     await expect(keepRow.locator(".session-row__stage--merge")).toHaveText("Merge");
     await expect(landRow).not.toContainText("[Merge]");
     await expect(keepRow).not.toContainText("[Merge]");

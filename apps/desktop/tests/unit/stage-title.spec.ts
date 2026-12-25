@@ -103,6 +103,7 @@ test("a merged pull request shows the merged stage", () => {
     expect(shownStage(stage, [pr("merged")])).toBe("Merged");
   }
   expect(shownStage("Merge", [pr("closed"), pr("merged")])).toBe("Merged");
+  expect(shownStage("Merge", [pr("merged"), pr("closed")])).toBe("Merged");
   expect(shownStage("Merge", undefined)).toBe("Merge");
   expect(shownStage("Merge", [])).toBe("Merge");
   for (const state of ["open", "draft", "closed"] as const) {

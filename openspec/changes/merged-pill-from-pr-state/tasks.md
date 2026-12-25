@@ -22,3 +22,34 @@
 ## 4. Finish
 
 - [x] 4.1 Run `pnpm --filter @pi-gui/desktop run typecheck` and the unit specs touched above. Review the diff for leftover code.
+
+## Review fix round 1
+
+- [x] R1.1 (Rule 3: the review bar covers every pull request list case, and Decision 2 says any pull request counts) In `apps/desktop/tests/unit/stage-title.spec.ts`, in the test `a merged pull request shows the merged stage`, add one line right after `expect(shownStage("Merge", [pr("closed"), pr("merged")])).toBe("Merged");`:
+  `expect(shownStage("Merge", [pr("merged"), pr("closed")])).toBe("Merged");`
+  Do not change `shownStage`. Why the old test missed it: a `shownStage` that reads only `pullRequests?.at(-1)?.state` passes with `[closed, merged]`. It fails the new line, since the last item is closed. Prove it: temporarily change `shownStage` to read only the last item, run `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/stage-title.spec.ts --grep "a merged pull request shows the merged stage"` and see it fail. Restore the code and see it pass.
+- [x] R1.2 (Rule 3: the review bar says the open pull request data must come from `gh` through the real app) In `apps/desktop/tests/core/sidebar-stage-badge.spec.ts`, in the test `a merged pull request shows the merged badge`:
+  - Add `getDesktopState` to the existing import from `../helpers/electron-app`.
+  - Right before `await expect(keepRow.locator(".session-row__stage--merge")).toHaveText("Merge");`, add:
+    ```ts
+    await expect
+      .poll(
+        async () =>
+          (await getDesktopState(window)).workspaces
+            .flatMap((workspace) => workspace.sessions)
+            .find((session) => session.title === "[Merge] Keep the fix")?.pullRequests,
+        { timeout: 30_000 },
+      )
+      .toEqual([
+        {
+          url: "https://github.com/acme/widgets/pull/8",
+          repository: "acme/widgets",
+          number: 8,
+          state: "open",
+        },
+      ]);
+    ```
+  Why the old test missed it: the "Keep the fix" row reads "Merge" from its title before any lookup, so dropping the open result still passed. With the poll, the test fails unless the open pull request #8 reached the session through `gh` and the app. Prove it: temporarily filter out `open` results in `parsePullRequestList` in `apps/desktop/electron/pull-requests/pull-request-owner.ts`, run `pnpm --filter @pi-gui/desktop run test:core:sidebar-stage-badge --grep "a merged pull request shows the merged badge"` and see it fail. Restore the code and see it pass.
+- [x] R1.3 Commit both test edits in one commit and push.
+
+No finding refuted. No scenario text or `Verified by` command changes.
