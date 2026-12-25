@@ -385,6 +385,55 @@ test("a bootstrap thread sees a user-added and a bundled mcp server", async () =
 
 test.afterEach(stopStartedRelays);
 
+test("with an unreadable catalog Create shows the cause, leaves no folder and recovers without a restart", async () => {
+  test.setTimeout(120_000);
+  const userDataDir = await makeUserDataDir();
+  const base = await realpath(await mkdtemp(join(os.tmpdir(), "pi-gui-new-project-")));
+  const catalogPath = join(userDataDir, "catalogs.json");
+  const catalog = JSON.stringify({
+    version: 2,
+    workspaces: [{ workspaceId: base, path: base }],
+    sessions: [],
+    worktrees: [],
+    sessionFiles: {},
+  });
+  await writeFile(catalogPath, catalog);
+  await writeUiState(userDataDir, { version: 19, newProjectBaseFolder: base });
+  const harness = await launchDesktop(userDataDir, { testMode: "background" });
+  try {
+    const window = await harness.firstWindow();
+    expect((await getDesktopState(window)).workspaces).toEqual([]);
+    await sidebarRow(window).click();
+    await window.getByLabel("Name", { exact: true }).fill("my-app");
+    await window.getByLabel("What do you want to build?").fill("An app");
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await createButton(window).click();
+      await expect(window.locator(".new-project__error")).toContainText(
+        "Invalid catalog file contents",
+      );
+      await expect(createButton(window)).toBeEnabled();
+      expect(await readdir(base)).toEqual([]);
+    }
+    expect(await readFile(catalogPath, "utf8")).toBe(catalog);
+
+    // Once the catalog reads again, the next Create also brings back the saved projects.
+    const saved = await realpath(await makeWorkspace("saved-project"));
+    const entry = {
+      workspaceId: saved,
+      path: saved,
+      displayName: "saved-project",
+      lastOpenedAt: "2026-01-01T00:00:00.000Z",
+      sortOrder: 0,
+    };
+    await writeFile(catalogPath, JSON.stringify({ ...JSON.parse(catalog), workspaces: [entry] }));
+    await createButton(window).click();
+    await waitForWorkspaceByPath(window, join(base, "my-app"));
+    await waitForWorkspaceByPath(window, saved);
+  } finally {
+    await harness.close();
+  }
+});
+
 test("a paired phone sees the new project", async () => {
   test.skip(process.platform !== "darwin", "Phone access runs on macOS only");
   test.setTimeout(180_000);

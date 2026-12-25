@@ -5,6 +5,7 @@ import {
   QuietKind,
   type Card,
   type LimitLine,
+  LimitTone,
   ThreadStatus,
   type Message,
   type Project,
@@ -85,9 +86,25 @@ export interface PhoneProjection {
 }
 
 export function projectLimits(state: DesktopAppState, nowMs: number): LimitLine[] {
-  const lines = limitStatusLines(state.providerLimits, nowMs);
-  if (!state.diskSpace) return lines;
-  return [diskSpaceLine(state.diskSpace), ...lines];
+  return [
+    ...startupFailureLines(state),
+    ...(state.diskSpace ? [diskSpaceLine(state.diskSpace)] : []),
+    ...limitStatusLines(state.providerLimits, nowMs),
+  ];
+}
+
+/** Why the thread list is empty, when the desktop started without its projects. */
+function startupFailureLines(state: DesktopAppState): LimitLine[] {
+  if (state.workspaces.length > 0) return [];
+  const problem = state.startupDiagnostics.filter((entry) => entry.scope === "application").at(-1);
+  if (!problem) return [];
+  return [
+    {
+      tone: LimitTone.Error,
+      title: "The desktop could not load your threads",
+      detail: cutChars(problem.message, ERROR_MAX_CHARS),
+    },
+  ];
 }
 
 export type PhoneChange = Omit<StateChange, "seq" | "base">;
