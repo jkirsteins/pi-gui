@@ -3,7 +3,10 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { UiStatePersistence, type UiStateSnapshot } from "../../electron/persistence/ui-state-persistence";
+import {
+  UiStatePersistence,
+  type UiStateSnapshot,
+} from "../../electron/persistence/ui-state-persistence";
 
 const MESSAGE = "Settings cannot change while saved settings cannot be written.";
 
@@ -23,5 +26,7 @@ test("the settings save rejects while not ready and other saves stay silent", as
   const second = new UiStatePersistence(dir, snapshot);
   second.markReady();
   await second.flushNow({ uiStateOnly: true });
-  expect(JSON.parse(await readFile(file, "utf8")).themeMode).toBe("dark");
+  expect((JSON.parse(await readFile(file, "utf8")) as { themeMode?: string }).themeMode).toBe(
+    "dark",
+  );
 });
