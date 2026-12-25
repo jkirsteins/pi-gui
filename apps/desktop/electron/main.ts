@@ -21,6 +21,7 @@ import {
 } from "@pi-gui/pi-sdk-driver";
 import { createMainHostHandlers } from "./runtime/main-host-handlers";
 import { createRuntimeSpawner } from "./runtime/spawn-runtime";
+import { RUNTIME_ONLY_ENV } from "./runtime/runtime-config";
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 import type {
@@ -134,6 +135,10 @@ import type {
 import type { SessionDriverEvent } from "@pi-gui/session-driver";
 import type { GenerateThreadTitleOptions, PickWorkspaceIconOptions } from "@pi-gui/pi-sdk-driver";
 import type { SessionRef, WorkspaceRef } from "@pi-gui/session-driver";
+
+// This process is main however it was started: an app started by a thread's command must not
+// take itself for a runtime process, which may not write the catalog.
+for (const name of RUNTIME_ONLY_ENV) delete process.env[name];
 
 protocol.registerSchemesAsPrivileged([
   {

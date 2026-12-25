@@ -1155,6 +1155,23 @@ test("send, stream, a tool and stop work through a runtime process", async () =>
   }
 });
 
+test("an app started with a thread's variables loads its projects and runs a thread", async () => {
+  test.setTimeout(120_000);
+  // A thread's commands carry its runtime's variables, and `open` hands them to the app it starts.
+  const rig = await setUp({
+    env: { PI_GUI_PROCESS_ROLE: "runtime", PI_GUI_RUNTIME_CONFIG: "{}" },
+  });
+  try {
+    await expect.poll(async () => (await getDesktopState(rig.window)).workspaces.length).toBe(1);
+    expect((await getDesktopState(rig.window)).startupDiagnostics).toEqual([]);
+    await createNamedThread(rig.window, "Started from a thread");
+    await send(rig.window, "say hello");
+    await expect(reply(rig.window, "said: hello")).toBeVisible();
+  } finally {
+    await tearDown(rig);
+  }
+});
+
 test("drafts, thread switching and an app restart work with runtime processes", async () => {
   test.setTimeout(180_000);
   const rig = await setUp();
