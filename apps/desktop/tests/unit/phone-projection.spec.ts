@@ -282,6 +282,28 @@ test("the projection lists projects and threads with the mvp fields", () => {
   expect(byId.get("p1:lead")?.needs_you).toBe(false);
 });
 
+test("a lead with a merged pull request is projected as merged", () => {
+  const pr = (number: number, state: "open" | "merged") => ({
+    url: `https://github.com/acme/widgets/pull/${number}`,
+    repository: "acme/widgets",
+    number,
+    state,
+  });
+  const state = {
+    ...createEmptyDesktopAppState(),
+    workspaces: [
+      workspace("p1", "P1", [
+        session("land", "[Merge] Land it", 1, { pullRequests: [pr(7, "merged")] }),
+        session("keep", "[Merge] Keep it", 2, { pullRequests: [pr(8, "open")] }),
+      ]),
+    ],
+    workspaceOrder: ["p1"],
+  } as DesktopAppState;
+  const byId = new Map(projectThreads(state).threads.map((thread) => [thread.id, thread]));
+  expect(byId.get("p1:land")).toMatchObject({ stage: "merged", title: "Land it" });
+  expect(byId.get("p1:keep")).toMatchObject({ stage: "merge" });
+});
+
 test("a thread summary carries the session's model and thinking level", () => {
   const state = {
     ...createEmptyDesktopAppState(),

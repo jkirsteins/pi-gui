@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { splitStageTitle } from "../../contracts/stage-title";
+import type { PullRequestRecord, PullRequestState } from "../../contracts/pull-requests";
+import { shownStage, splitStageTitle } from "../../contracts/stage-title";
 
 test("a lead thread's stage tag is split from its title", () => {
   expect(splitStageTitle("[Build] check-specs command")).toEqual({
@@ -89,4 +90,26 @@ test("ci tag is split off as merge", () => {
   });
   expect(splitStageTitle("[Merge] Ship it")).toEqual({ stage: "Merge", title: "Ship it" });
   expect(splitStageTitle("[CIX] Ship it")).toEqual({ title: "[CIX] Ship it" });
+});
+
+test("a merged pull request shows the merged stage", () => {
+  const pr = (state: PullRequestState): PullRequestRecord => ({
+    url: "https://github.com/acme/widgets/pull/1",
+    repository: "acme/widgets",
+    number: 1,
+    state,
+  });
+  for (const stage of ["Merge", "Ready", "Review"] as const) {
+    expect(shownStage(stage, [pr("merged")])).toBe("Merged");
+  }
+  expect(shownStage("Merge", [pr("closed"), pr("merged")])).toBe("Merged");
+  expect(shownStage("Merge", undefined)).toBe("Merge");
+  expect(shownStage("Merge", [])).toBe("Merge");
+  for (const state of ["open", "draft", "closed"] as const) {
+    expect(shownStage("Merge", [pr(state)])).toBe("Merge");
+  }
+  for (const stage of ["Done", "Merged", "Closed"] as const) {
+    expect(shownStage(stage, [pr("merged")])).toBe(stage);
+  }
+  expect(shownStage(undefined, [pr("merged")])).toBeUndefined();
 });
