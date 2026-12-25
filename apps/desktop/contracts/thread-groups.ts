@@ -50,6 +50,10 @@ export interface ThreadListEntry {
   readonly isWorkflow?: boolean;
   /** One-line progress of the epic, set on a workflow thread's row. */
   readonly workflowProgress?: string;
+  /** Set while an active scheduled task targets the thread: the earliest next run, as an ISO time. */
+  readonly wakeAt?: string;
+  /** Set on a worker or helper of a task whose lead's title carries "[CI]". */
+  readonly taskCiPending?: true;
 }
 
 export type ThreadIndicator =
@@ -61,6 +65,7 @@ export type ThreadIndicator =
   | "paused"
   | "ready"
   | "ci"
+  | "sleeping"
   | "failed"
   | "unseen"
   | "none";
@@ -76,11 +81,19 @@ function anyNested(
   return (thread.children ?? []).some((child) => predicate(child) || anyNested(child, predicate));
 }
 
+function ownCi(entry: ThreadListEntry): boolean {
+  return (
+    Boolean(splitStageTitle(entry.session.title).ciPending) ||
+    (entry.wakeAt !== undefined && entry.taskCiPending === true)
+  );
+}
+
 /**
  * The one status mark a thread's row shows. First match wins: own question, nested
  * question (not for a "[Done]", "[Merged]" or "[Closed]" row), the thread's own pause state,
  * own run, a start waiting at the turn gate, a "[Ready]" title, nested run, nested turn-gate
- * wait, own "[CI]" title, nested "[CI]" title, own failure, own unseen update.
+ * wait, own CI wait ("[CI]" title, or a sleeping task member whose lead waits on CI), own
+ * sleep, nested CI wait, nested sleep, own failure, own unseen update.
  */
 export function threadIndicator(thread: ThreadListEntry): ThreadIndicator {
   const stage = splitStageTitle(thread.session.title).stage;
@@ -101,19 +114,53 @@ export function threadIndicator(thread: ThreadListEntry): ThreadIndicator {
   if (anyNested(thread, (entry) => entry.session.status === "running")) return "running";
   if (anyNested(thread, (entry) => isPausedWait(entry.session.turnWait))) return "paused";
   if (anyNested(thread, (entry) => Boolean(entry.session.turnWait))) return "slot";
-  if (splitStageTitle(thread.session.title).ciPending) return "ci";
-  if (anyNested(thread, (entry) => Boolean(splitStageTitle(entry.session.title).ciPending))) {
-    return "ci";
-  }
+  if (ownCi(thread)) return "ci";
+  if (thread.wakeAt !== undefined) return "sleeping";
+  if (anyNested(thread, ownCi)) return "ci";
+  if (anyNested(thread, (entry) => entry.wakeAt !== undefined)) return "sleeping";
   if (thread.session.status === "failed") return "failed";
   if (thread.session.hasUnseenUpdate) return "unseen";
   return "none";
 }
 
-/** Where a row's CI mark comes from: its own "[CI]" title, or only threads under it. */
+export interface SidebarQuietMark {
+  readonly kind: "ci" | "sleeping";
+  readonly source: "own" | "rolled-up";
+  /** The next scheduled wake-up, as an ISO time, when the mark has one. */
+  readonly wakeAt?: string;
+}
+
+function earliest(times: readonly string[]): string | undefined {
+  return times.length ? times.reduce((a, b) => (a <= b ? a : b)) : undefined;
+}
+
+function nestedWakeTimes(thread: ThreadListEntry): string[] {
+  return (thread.children ?? []).flatMap((child) => [
+    ...(child.wakeAt !== undefined ? [child.wakeAt] : []),
+    ...nestedWakeTimes(child),
+  ]);
+}
+
+/** The CI or sleep mark of a row, when its indicator is "ci" or "sleeping". */
+export function quietMark(thread: ThreadListEntry): SidebarQuietMark | undefined {
+  const indicator = threadIndicator(thread);
+  if (indicator !== "ci" && indicator !== "sleeping") return undefined;
+  if (indicator === "ci") {
+    return ownCi(thread)
+      ? { kind: "ci", source: "own", ...(thread.wakeAt ? { wakeAt: thread.wakeAt } : {}) }
+      : { kind: "ci", source: "rolled-up" };
+  }
+  if (thread.wakeAt !== undefined) {
+    return { kind: "sleeping", source: "own", wakeAt: thread.wakeAt };
+  }
+  const wakeAt = earliest(nestedWakeTimes(thread));
+  return { kind: "sleeping", source: "rolled-up", ...(wakeAt ? { wakeAt } : {}) };
+}
+
+/** Where a row's CI mark comes from: its own wait, or only threads under it. */
 export function ciSource(thread: ThreadListEntry): "own" | "rolled-up" | undefined {
-  if (threadIndicator(thread) !== "ci") return undefined;
-  return splitStageTitle(thread.session.title).ciPending ? "own" : "rolled-up";
+  const mark = quietMark(thread);
+  return mark?.kind === "ci" ? mark.source : undefined;
 }
 
 /** Where a row's running mark comes from: its own thread, or only threads under it. */
@@ -234,6 +281,22 @@ export function buildThreadSidebarModel(
       workflowProgressText(workflowCounts(workflow, state.sessionExtensionUiBySession)),
     ]),
   );
+  const wakeByKey = new Map<string, string>();
+  for (const task of state.scheduledTasks) {
+    if (task.status !== "active" || task.target.kind !== "existing-thread" || !task.nextRunAt) {
+      continue;
+    }
+    const key = `${task.target.workspaceId}:${task.target.sessionId}`;
+    const known = wakeByKey.get(key);
+    if (known === undefined || task.nextRunAt < known) wakeByKey.set(key, task.nextRunAt);
+  }
+  const titleByKey = new Map(
+    state.workspaces.flatMap((workspace) =>
+      workspace.sessions.map(
+        (session) => [`${workspace.id}:${session.id}`, session.title] as const,
+      ),
+    ),
+  );
   // Leads are top-level threads; a workflow only nests them in this view.
   const workflowLinks = state.workflows.flatMap((workflow) =>
     workflow.nodes.flatMap((node) =>
@@ -274,9 +337,17 @@ export function buildThreadSidebarModel(
           sessionId: entry.session.id,
         });
         const taskMember = lead !== undefined && `${lead.workspaceId}:${lead.sessionId}` !== key;
+        const leadTitle = lead
+          ? titleByKey.get(`${lead.workspaceId}:${lead.sessionId}`)
+          : undefined;
+        const wakeAt = wakeByKey.get(key);
         return {
           ...entry,
           ...(taskMember ? { taskMember: true as const } : {}),
+          ...(taskMember && leadTitle !== undefined && splitStageTitle(leadTitle).ciPending
+            ? { taskCiPending: true as const }
+            : {}),
+          ...(wakeAt ? { wakeAt } : {}),
           ...(awaiting ? { awaitingAnswer: true } : {}),
           ...(quickAnswer ? { quickAnswer } : {}),
           ...(workflowKeys.has(key)
@@ -414,6 +485,8 @@ function sameEntry(a: ThreadListEntry, b: ThreadListEntry): boolean {
     a.worktreeRemoved === b.worktreeRemoved &&
     a.isWorkflow === b.isWorkflow &&
     a.workflowProgress === b.workflowProgress &&
+    a.wakeAt === b.wakeAt &&
+    a.taskCiPending === b.taskCiPending &&
     aChildren.length === bChildren.length &&
     aChildren.every((child, index) => child === bChildren[index])
   );

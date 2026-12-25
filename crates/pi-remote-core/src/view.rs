@@ -86,6 +86,14 @@ pub enum ThreadIndicatorView {
     Ready,
     /// Threads under this one run; it does not run itself. Drawn as the grey spinner.
     RunningRolledUp,
+    /// The thread waits on CI checks. Drawn as the dashed ring.
+    CiWaiting,
+    /// A thread under this one waits on CI checks. Drawn as the muted dashed ring.
+    CiWaitingRolledUp,
+    /// The thread sleeps until a scheduled wake-up. Drawn as the moon.
+    Sleeping,
+    /// A thread under this one sleeps until a scheduled wake-up. Drawn as the faint moon.
+    SleepingRolledUp,
     /// The last run failed.
     Failed,
 }
@@ -138,6 +146,8 @@ pub struct ThreadRow {
     pub stage: Option<StageBadgeView>,
     /// The sidebar's status mark.
     pub indicator: ThreadIndicatorView,
+    /// When the thread wakes, as an ISO 8601 time, when its quiet mark says.
+    pub wakes_at: Option<String>,
     /// The backlog task, when there is one.
     pub backlog_task: Option<String>,
     /// The progress text of a workflow thread; the row shows the Workflow tag when it is set.
@@ -759,6 +769,8 @@ pub struct PillView {
     pub selected: bool,
     /// The status mark.
     pub indicator: ThreadIndicatorView,
+    /// When the thread wakes, as an ISO 8601 time, when its quiet mark says.
+    pub wakes_at: Option<String>,
     /// The model mark after the label; none for leads, the Workflow pill and unknown providers.
     pub model_mark: Option<ModelMarkView>,
 }

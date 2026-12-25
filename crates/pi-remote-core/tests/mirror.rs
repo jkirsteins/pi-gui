@@ -101,6 +101,104 @@ fn thread_rows_carry_the_sidebar_mark_and_stage_badge() {
     assert_eq!(badge("J"), None);
 }
 
+const WAKE: &str = "2026-12-24T14:30:00.000Z";
+
+fn quiet(kind: QuietKind, rolled_up: bool, wakes_at: Option<&str>) -> QuietMark {
+    QuietMark {
+        kind,
+        rolled_up,
+        wakes_at: wakes_at.map(str::to_owned),
+    }
+}
+
+#[test]
+fn quiet_mark_rows_get_their_mark_and_higher_marks_win() {
+    use QuietKind::{Ci, Sleeping};
+    use StageToneView::Neutral;
+    use ThreadIndicatorView as I;
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    let t = |id: &str, status, stage, needs_you, mark| ThreadSummary {
+        quiet_mark: mark,
+        ..full_thread(id, "p1", id, status, stage, None, needs_you)
+    };
+    let idle = ThreadStatus::Idle;
+    let threads = vec![
+        t(
+            "A",
+            idle,
+            Some("merge"),
+            false,
+            Some(quiet(Ci, false, None)),
+        ),
+        t("B", idle, None, false, Some(quiet(Ci, true, None))),
+        t("C", idle, Some("merge"), true, Some(quiet(Ci, false, None))),
+        t(
+            "D",
+            ThreadStatus::Running,
+            Some("merge"),
+            false,
+            Some(quiet(Ci, false, None)),
+        ),
+        ThreadSummary {
+            rolled_up_running: true,
+            ..t("E", idle, Some("merge"), false, Some(quiet(Ci, true, None)))
+        },
+        t("F", idle, Some("merge"), false, None),
+        t(
+            "G",
+            idle,
+            None,
+            false,
+            Some(quiet(Sleeping, false, Some(WAKE))),
+        ),
+        t(
+            "H",
+            ThreadStatus::Failed,
+            None,
+            false,
+            Some(quiet(Sleeping, true, Some(WAKE))),
+        ),
+        t(
+            "J",
+            idle,
+            Some("ready"),
+            false,
+            Some(quiet(Sleeping, false, None)),
+        ),
+        ThreadSummary {
+            rolled_up_running: true,
+            ..t("K", idle, None, false, Some(quiet(Sleeping, false, None)))
+        },
+    ];
+    shell.deliver(
+        &mut desktop,
+        &snapshot(1, vec![project("p1", "One")], threads, None),
+    );
+    let view = shell.view();
+    let mark = |id: &str| row(&view, id).indicator;
+    assert_eq!(mark("A"), I::CiWaiting);
+    assert_eq!(mark("B"), I::CiWaitingRolledUp);
+    assert_eq!(mark("C"), I::Waiting);
+    assert_eq!(mark("D"), I::Running);
+    assert_eq!(mark("E"), I::RunningRolledUp);
+    assert_eq!(mark("F"), I::None);
+    assert_eq!(mark("G"), I::Sleeping);
+    assert_eq!(mark("H"), I::SleepingRolledUp);
+    assert_eq!(mark("J"), I::Ready);
+    assert_eq!(mark("K"), I::RunningRolledUp);
+    assert_eq!(row(&view, "G").wakes_at.as_deref(), Some(WAKE));
+    assert_eq!(row(&view, "H").wakes_at.as_deref(), Some(WAKE));
+    assert_eq!(row(&view, "A").wakes_at, None);
+    assert_eq!(
+        row(&view, "A").stage,
+        Some(StageBadgeView {
+            label: "Merge".into(),
+            tone: Neutral,
+        })
+    );
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "one end-to-end scenario, read top to bottom"
