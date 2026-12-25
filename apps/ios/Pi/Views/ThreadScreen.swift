@@ -74,6 +74,7 @@ struct ThreadScreen: View {
     @State private var unfolded: Set<UInt32> = []
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var showsPanel = false
+    @State private var draft = ""
     #if DEBUG
         @State private var cardHeld = (ProcessInfo.processInfo.environment["PI_TEST_COMPOSER"] ?? "")
             .split(separator: ",").contains("late-card")
@@ -147,7 +148,10 @@ struct ThreadScreen: View {
             if let readOnly {
                 ReadOnlyBox(core: core, readOnly: readOnly, card: card, stale: composer.stale)
             } else {
-                ComposerBar(core: core, thread: thread.id, composer: composer, card: card)
+                if !thread.queue.isEmpty || composer.editing {
+                    QueuedMessages(core: core, items: thread.queue, editing: composer.editing, draft: $draft)
+                }
+                ComposerBar(core: core, thread: thread.id, composer: composer, card: card, text: $draft)
             }
         }
         #if DEBUG

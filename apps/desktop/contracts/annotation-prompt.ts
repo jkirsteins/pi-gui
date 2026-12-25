@@ -1,3 +1,5 @@
+import type { QueuedComposerMessage } from "./desktop-state";
+
 /** A note the user attached to a span of one transcript message, waiting in the composer. */
 export interface TranscriptAnnotation {
   readonly id: string;
@@ -65,4 +67,14 @@ export function parseAnnotatedPrompt(text: string): AnnotatedPrompt | null {
     rest = rest.slice(match[0].length);
   }
   return annotations.length > 0 ? { annotations, body: rest } : null;
+}
+
+/** The text a queued message shows: an annotated prompt shows its body and annotation count. */
+export function queuedPreview(message: QueuedComposerMessage): string {
+  const { text } = message;
+  const annotated = parseAnnotatedPrompt(text);
+  if (!annotated) return text;
+  const count = annotated.annotations.length;
+  const label = `${count} annotation${count === 1 ? "" : "s"}`;
+  return annotated.body.trim() ? `${annotated.body.trim()} · ${label}` : label;
 }

@@ -208,3 +208,30 @@ test("ui-state is compact and later writes do not read the saved file", async ()
   expect(parsed.version).toBe(19);
   expect(parsed.composerDraft).toBe("third");
 });
+
+test("a saved notice marker without an id loads with an id", async () => {
+  const { decodePersistedOrchestrationChild } =
+    await import("../../electron/persistence/app-store-persistence");
+  const saved = {
+    id: "child-1",
+    parentWorkspaceId: "ws",
+    parentSessionId: "lead",
+    childWorkspaceId: "ws",
+    childSessionId: "worker",
+    title: "Worker",
+    goal: "g",
+    status: "running",
+    latestTranscript: "",
+    transcript: [],
+    evidence: [],
+    noticeDue: { requestedAt: "2026-12-24T00:00:00.000Z", runSeen: false },
+    createdAt: "2026-12-24T00:00:00.000Z",
+    updatedAt: "2026-12-24T00:00:00.000Z",
+  };
+  const decoded = decodePersistedOrchestrationChild(saved, "child-1");
+  expect(decoded.noticeDue?.id).toEqual(expect.any(String));
+  expect(decoded.noticeDue?.id).not.toBe("");
+  expect(decoded.noticeDue?.requestedAt).toBe("2026-12-24T00:00:00.000Z");
+  const withId = { ...saved, noticeDue: { ...saved.noticeDue, id: "request-1" } };
+  expect(decodePersistedOrchestrationChild(withId, "child-1").noticeDue?.id).toBe("request-1");
+});

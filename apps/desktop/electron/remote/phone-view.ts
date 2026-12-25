@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import { sessionKey, type SessionRef } from "@pi-gui/session-driver";
 import type {
   Message,
@@ -23,6 +24,9 @@ import {
   newThreadOptionsMessage,
   threadModelOptionsMessage,
   type PhoneStartHost,
+  handlePhoneCreateProject,
+  newProjectOptionsMessage,
+  type PhoneCreateHost,
 } from "./phone-start";
 import { PhoneUploads, type ImageSize } from "./phone-uploads";
 import {
@@ -34,6 +38,7 @@ import {
   projectLimits,
   projectQuestionSections,
   projectThreads,
+  projectQueue,
   projectTranscript,
   sectionMessage,
   projectIntent,
@@ -59,6 +64,7 @@ export interface PhoneViewHost {
   };
   readonly commands: Omit<PhoneCommandHost, "takeAttachments">;
   readonly start: Omit<PhoneStartHost, "takeAttachments" | "dropAttachments">;
+  readonly create: PhoneCreateHost;
   readonly projects: PhoneProjectHost;
   readonly runs: PhoneRunHost;
   readonly backlog: PhoneBacklogHost;
@@ -101,6 +107,9 @@ export function diffProjection(
   }
   if (!sameJson(previous.cards, next.cards)) {
     change.cards = [...next.cards];
+  }
+  if (!sameJson(previous.queue, next.queue)) {
+    change.queue = [...next.queue];
   }
   if (!sameJson(previous.limits, next.limits)) {
     change.limits = [...next.limits];
@@ -291,6 +300,12 @@ export class PhoneView {
         if (answer) this.host.send(answer);
         return;
       }
+      case "new_project_options_request":
+        this.host.send(newProjectOptionsMessage(this.host.snapshot(), homedir()));
+        return;
+      case "create_project":
+        this.answer(handlePhoneCreateProject(message.content, this.host.create));
+        return;
       case "start_thread": {
         const result = handlePhoneStart(message.content, {
           ...this.host.start,
@@ -402,6 +417,7 @@ export class PhoneView {
       this.push({
         ...list,
         cards: [],
+        queue: [],
         limits,
         transcript: {
           thread,
@@ -416,12 +432,13 @@ export class PhoneView {
       return;
     }
     if (!thread || !found) {
-      this.push({ ...list, cards: [], limits });
+      this.push({ ...list, cards: [], queue: [], limits });
       return;
     }
     const open = found.ref;
     const session = found.session;
     const cards = projectCards(state, open);
+    const queue = projectQueue(this.host.commands.queuedMessages(open));
     const openIds = openQuestionIds(state, open);
     const workflow = projectWorkflow(state, open, new Set(list.threads.map((entry) => entry.id)));
     const intent = this.host.threadIntent(open).then(
@@ -437,6 +454,7 @@ export class PhoneView {
         this.push({
           ...list,
           cards,
+          queue,
           limits,
           ...(projectedIntent ? { intent: projectedIntent } : {}),
           ...(workflow ? { workflow } : {}),
@@ -452,7 +470,7 @@ export class PhoneView {
         console.error("[phone] transcript failed", error);
         // No board without its thread's transcript: the phone takes a snapshot's board only
         // together with the transcript of the thread it has open.
-        if (id === this.refreshId && !this.disposed) this.push({ ...list, cards, limits });
+        if (id === this.refreshId && !this.disposed) this.push({ ...list, cards, queue, limits });
       });
   }
 }

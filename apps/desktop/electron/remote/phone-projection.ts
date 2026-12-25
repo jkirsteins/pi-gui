@@ -3,11 +3,14 @@ import {
   BoardNodeKind,
   EntryKind,
   IntentKind,
+  QuietKind,
   type Card,
   type LimitLine,
+  type QueuedMessage,
   ThreadStatus,
   type Message,
   type Project,
+  type QuietMark as PhoneQuietMark,
   type StateChange,
   type ThreadIntent as PhoneIntent,
   type TaskThread,
@@ -15,23 +18,34 @@ import {
   type TranscriptEntry,
   type WorkflowBoard as PhoneBoard,
 } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
-import type { DesktopAppState, SessionRecord, SessionStatus } from "../../contracts/desktop-state";
+import { queuedPreview } from "../../contracts/annotation-prompt";
+import { QUEUE_TEXT_MAX_BYTES, phoneQueueFlags } from "./phone-queue-rules";
+import type {
+  DesktopAppState,
+  QueuedComposerMessage,
+  SessionRecord,
+  SessionStatus,
+} from "../../contracts/desktop-state";
 import {
   THREAD_START_STEP_LABELS,
   THREAD_START_TITLE,
   type ThreadStartRecord,
 } from "../../contracts/thread-start";
 import type { IntentOfThread } from "../../contracts/thread-intent";
+import { diskSpaceLine } from "../../contracts/disk-space";
+import { summarizeFailure } from "../../contracts/failure-summary";
 import { limitStatusLines } from "../../contracts/limit-status";
 import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
 import { showsTaskKindChoice } from "../../contracts/new-thread";
 import { linkedWorktreeOf } from "../../contracts/workspace-roots";
 import { iconVersionFromUrl } from "../../contracts/workspace-icon";
 import { isQuestionDialog, questionOutcomeLabel } from "../../contracts/question-dialogs";
-import { splitStageTitle } from "../../contracts/stage-title";
+import { shownStage, splitStageTitle } from "../../contracts/stage-title";
 import {
   buildThreadSidebarModel,
+  quietMark,
   runningSource,
+  type SidebarQuietMark,
   threadIndicator,
   type ThreadListEntry,
 } from "../../contracts/thread-groups";
@@ -56,12 +70,14 @@ export const PAGE_SIZE = 50;
 export const LIST_BUDGET_BYTES = 32768;
 export const PROJECT_BUDGET_BYTES = 16384;
 export const TITLE_MAX_CHARS = 120;
+export const ERROR_MAX_CHARS = 2000;
 export const ENTRY_MAX_BYTES = 8192;
 export const INTENT_MAX_BYTES = 16384;
 export const WORKFLOW_MAX_BYTES = 49152;
 export const BOARD_ERROR_MAX_BYTES = 512;
 export const APPROVAL_MESSAGE_MAX_BYTES = 8192;
 export const APPROVAL_MESSAGE_SHORT_BYTES = 1024;
+export const QUEUE_MAX_ITEMS = 8;
 export const TRIMMED_SUFFIX = " [trimmed]";
 
 export interface PhoneTranscript {
@@ -80,6 +96,8 @@ export interface PhoneProjection {
   readonly transcript?: PhoneTranscript;
   /** The open thread's card; empty when it has none. */
   readonly cards: readonly Card[];
+  /** The open thread's queued messages; empty when it has none. */
+  readonly queue: readonly QueuedMessage[];
   /** The provider limit lines; empty when none shows. */
   readonly limits: readonly LimitLine[];
   /** The open thread's intent, when one is open and listed. */
@@ -89,7 +107,9 @@ export interface PhoneProjection {
 }
 
 export function projectLimits(state: DesktopAppState, nowMs: number): LimitLine[] {
-  return limitStatusLines(state.providerLimits, nowMs);
+  const lines = limitStatusLines(state.providerLimits, nowMs);
+  if (!state.diskSpace) return lines;
+  return [diskSpaceLine(state.diskSpace), ...lines];
 }
 
 export type PhoneChange = Omit<StateChange, "seq" | "base">;
@@ -129,6 +149,20 @@ function trimText(text: string, maxBytes: number): string {
     end -= 1;
   }
   return bytes.subarray(0, end).toString("utf8") + TRIMMED_SUFFIX;
+}
+
+/** The first QUEUE_MAX_ITEMS queued messages as the phone shows them. */
+export function projectQueue(messages: readonly QueuedComposerMessage[]): QueuedMessage[] {
+  return messages.slice(0, QUEUE_MAX_ITEMS).map((message) => {
+    const { canSteer, canEdit } = phoneQueueFlags(message);
+    return {
+      id: message.id,
+      text: trimJsonText(queuedPreview(message), QUEUE_TEXT_MAX_BYTES),
+      ...(message.attachments.length > 0 ? { attachments: message.attachments.length } : {}),
+      ...(canSteer ? { can_steer: true } : {}),
+      ...(canEdit ? { can_edit: true } : {}),
+    } as QueuedMessage;
+  });
 }
 
 export function trimEntryText(text: string): string {
@@ -230,6 +264,17 @@ export function projectWorkflow(
   return board;
 }
 
+function wireQuietMark(mark: SidebarQuietMark | undefined): { quiet_mark?: PhoneQuietMark } {
+  if (!mark) return {};
+  return {
+    quiet_mark: {
+      kind: mark.kind === "ci" ? QuietKind.Ci : QuietKind.Sleeping,
+      ...(mark.source === "rolled-up" ? { rolled_up: true } : {}),
+      ...(mark.wakeAt ? { wakes_at: mark.wakeAt } : {}),
+    },
+  };
+}
+
 function ownPill(entry: ThreadListEntry | undefined, id: string, label: string): TaskThread {
   const provider = entry?.session.config?.provider ?? entry?.session.modelProvider;
   return {
@@ -237,6 +282,7 @@ function ownPill(entry: ThreadListEntry | undefined, id: string, label: string):
     label: cutTitle(label),
     status: entry ? THREAD_STATUS[entry.session.status] : ThreadStatus.Idle,
     needs_you: entry ? threadIndicator({ ...entry, children: undefined }) === "waiting" : false,
+    ...wireQuietMark(entry ? quietMark({ ...entry, children: undefined }) : undefined),
     ...(provider ? { provider } : {}),
   };
 }
@@ -283,6 +329,7 @@ function workflowFields(
       status: THREAD_STATUS[child.session.status],
       needs_you: threadIndicator(child) === "waiting",
       ...(runningSource(child) === "rolled-up" ? { rolled_up_running: true } : {}),
+      ...wireQuietMark(quietMark(child)),
     }));
   return { ...threadPart, workflow_threads: [ownPill(entry, key, "Workflow"), ...pills] };
 }
@@ -349,6 +396,7 @@ export function projectThreads(
     if (!folderIds.has(entry.folderId)) continue;
     const config = entry.session.config;
     const split = splitStageTitle(entry.session.title);
+    const stage = shownStage(split.stage, entry.session.pullRequests);
     const ref = { workspaceId: entry.workspaceId, sessionId: entry.session.id };
     const lead = taskLeadOf(state, ref);
     const isLead = lead?.workspaceId === ref.workspaceId && lead.sessionId === ref.sessionId;
@@ -358,7 +406,7 @@ export function projectThreads(
       project_id: entry.folderId,
       title: cutTitle(split.title),
       status: THREAD_STATUS[entry.session.status],
-      ...(split.stage ? { stage: split.stage.toLowerCase() } : {}),
+      ...(stage ? { stage: stage.toLowerCase() } : {}),
       ...(split.backlogTask ? { backlog_task: split.backlogTask } : {}),
       ...(config?.provider && config.modelId
         ? { model: `${config.provider}:${config.modelId}` }
@@ -366,6 +414,7 @@ export function projectThreads(
       ...(config?.thinkingLevel ? { thinking_level: config.thinkingLevel } : {}),
       needs_you: threadIndicator(entry) === "waiting",
       ...(runningSource(entry) === "rolled-up" ? { rolled_up_running: true } : {}),
+      ...wireQuietMark(quietMark(entry)),
       ...(lead && !isLead ? { task_lead: sessionKey(lead) } : {}),
       ...(pills && pills.length > 0
         ? {
@@ -376,6 +425,7 @@ export function projectThreads(
           }
         : {}),
       ...workflowFields(state, entry, entryByKey),
+      ...(entry.workflowProgress ? { workflow_progress: entry.workflowProgress } : {}),
     };
     threads.push(summary);
   }
@@ -401,7 +451,11 @@ export function threadStartTranscript(start: ThreadStartRecord): TimelineTranscr
       callId: `${start.id}:${step.id}`,
       toolName: "setup",
       status: step.state === "running" ? "running" : step.state === "done" ? "success" : "error",
-      label: step.state === "failed" && start.error ? `${label}: ${start.error}` : label,
+      label:
+        step.state === "failed" && start.error
+          ? `${label} failed. ${summarizeFailure(start.error)}`
+          : label,
+      ...(step.state === "failed" && start.error ? { errorText: start.error } : {}),
       createdAt: step.startedAt,
     });
   }
@@ -476,7 +530,13 @@ function keepTranscript(
         kind: EntryKind.Tool,
         text: item.label || item.toolName,
         running: item.status === "running",
-        tool: { name: item.toolName, failed: item.status === "error" },
+        tool: {
+          name: item.toolName,
+          failed: item.status === "error",
+          ...("errorText" in item && item.errorText
+            ? { error: Array.from(item.errorText).slice(0, ERROR_MAX_CHARS).join("") }
+            : {}),
+        },
       });
     } else if (item.kind === "question") {
       const open = openIds.has(item.requestId);
@@ -570,6 +630,7 @@ const rankOf = (thread: ThreadSummary) => (hidden(thread) ? 2 : urgent(thread) ?
 /** The snapshot, then changes on the same `seq` that carry the rows it left out. */
 export function snapshotMessages(seq: number, projection: PhoneProjection): Message[] {
   const { projects, threads, transcript, cards, limits, intent, workflow } = projection;
+  const queuedItems = projection.queue;
   const owning = new Set(threads.map((thread) => thread.project_id));
   const snapshotProjects = projects.filter((project) => owning.has(project.id));
   const sizes = threads.map(jsonBytes);
@@ -590,6 +651,7 @@ export function snapshotMessages(seq: number, projection: PhoneProjection): Mess
     projects: snapshotProjects,
     threads: inSnapshot,
     ...(cards.length > 0 ? { cards: [...cards] } : {}),
+    ...(queuedItems.length > 0 ? { queue: [...queuedItems] } : {}),
     ...(limits.length > 0 ? { limits: [...limits] } : {}),
   };
   const buildSnapshot = (

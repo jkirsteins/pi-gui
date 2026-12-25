@@ -80,6 +80,7 @@ import { useOpenInEditor } from "../features/threads/hooks/use-open-in-editor";
 import { Topbar } from "./topbar";
 import { TurnWaitChip } from "../features/threads/turn-wait-chip";
 import { ThreadPauseChip } from "../features/threads/thread-pause-chip";
+import { DiskSpaceBanner } from "../features/threads/disk-space-banner";
 import { QuitWaitNotice } from "../features/threads/quit-wait-notice";
 import { TerminalPanel } from "../features/workbench/terminal-panel";
 import { IntentPanel } from "../features/workbench/intent-panel";
@@ -858,8 +859,7 @@ export default function App() {
   };
 
   const handleSelectSession = (target: { workspaceId: string; sessionId: string }) => {
-    // Flush any debounced draft write before the active session changes, otherwise the pending
-    // write for the current session is lost (and would land on the wrong session if deferred).
+    // Flush a debounced draft write before the active session changes, or it is lost or lands on the wrong one.
     flushComposerDraft();
     viewport.savePosition();
     if (target.workspaceId === selectedWorkspace?.id && target.sessionId === selectedSession?.id)
@@ -941,6 +941,7 @@ export default function App() {
   if (secondarySurfaceView) {
     return (
       <>
+        <DiskSpaceBanner space={snapshot.diskSpace} />
         <SecondarySurfaces
           api={api}
           snapshot={snapshot}
@@ -992,6 +993,7 @@ export default function App() {
           threadShortcutOrderRef={threadShortcutOrderRef}
           expandedThreads={expandedThreads}
           threadGrouping={snapshot.threadGrouping}
+          quickAnswers={snapshot.quickAnswers}
           pausedThreadCount={snapshot.pausedThreadCount}
           providerLimits={snapshot.providerLimits}
           pauseAllAvailable={snapshot.pauseAllAvailable}
@@ -1016,11 +1018,9 @@ export default function App() {
           onUnarchiveSession={threadMenu.restore}
         />
       ) : null}
-
       <main className={mainClassName} style={workbenchWidth.style}>
-        {snapshot.quitWait ? (
-          <QuitWaitNotice threads={snapshot.quitWait.threads} api={api} />
-        ) : null}
+        <DiskSpaceBanner space={snapshot.diskSpace} />
+        {snapshot.quitWait && <QuitWaitNotice threads={snapshot.quitWait.threads} api={api} />}
         <Topbar
           activeView={snapshot.activeView}
           rootWorkspace={

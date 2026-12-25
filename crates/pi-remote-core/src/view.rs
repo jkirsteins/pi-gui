@@ -86,6 +86,14 @@ pub enum ThreadIndicatorView {
     Ready,
     /// Threads under this one run; it does not run itself. Drawn as the grey spinner.
     RunningRolledUp,
+    /// The thread waits on CI checks. Drawn as the dashed ring.
+    CiWaiting,
+    /// A thread under this one waits on CI checks. Drawn as the muted dashed ring.
+    CiWaitingRolledUp,
+    /// The thread sleeps until a scheduled wake-up. Drawn as the moon.
+    Sleeping,
+    /// A thread under this one sleeps until a scheduled wake-up. Drawn as the faint moon.
+    SleepingRolledUp,
     /// The last run failed.
     Failed,
 }
@@ -138,8 +146,12 @@ pub struct ThreadRow {
     pub stage: Option<StageBadgeView>,
     /// The sidebar's status mark.
     pub indicator: ThreadIndicatorView,
+    /// When the thread wakes, as an ISO 8601 time, when its quiet mark says.
+    pub wakes_at: Option<String>,
     /// The backlog task, when there is one.
     pub backlog_task: Option<String>,
+    /// The progress text of a workflow thread; the row shows the Workflow tag when it is set.
+    pub workflow_progress: Option<String>,
     /// Whether needs you.
     pub needs_you: bool,
     /// Whether the row offers Archive now.
@@ -520,6 +532,30 @@ pub struct NewThreadProjectView {
     pub icon: Option<String>,
 }
 
+/// A suggested base folder of the New project form.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct BaseFolderView {
+    /// The absolute path.
+    pub path: String,
+    /// Which projects the folder holds, for example "Has one and two".
+    pub hint: Option<String>,
+    /// Whether the form chooses this folder first.
+    pub is_default: bool,
+}
+
+/// The New project part of the view.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct NewProjectView {
+    /// Whether New project is possible now.
+    pub available: bool,
+    /// The suggested base folders, default first.
+    pub folders: Vec<BaseFolderView>,
+    /// Whether a create or a thread start waits for the desktop's answer.
+    pub pending: bool,
+    /// Why the last create failed.
+    pub error: Option<String>,
+}
+
 /// The New thread part of the view.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct NewThreadView {
@@ -616,6 +652,42 @@ pub struct ComposerView {
     pub thinking_levels: Vec<String>,
     /// Whether the user can pick a model or thinking level now.
     pub can_pick: bool,
+    /// Whether the composer edits a queued message.
+    pub editing: bool,
+    /// Text the shell puts into the composer field when `id` changes.
+    pub fill: Option<ComposerFillView>,
+}
+
+/// Text for the shell to put into the composer field.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ComposerFillView {
+    /// Raised for each fill.
+    pub id: u32,
+    /// The text.
+    pub text: String,
+}
+
+/// A queued message under the composer.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "the flags are independent: which actions the item offers, and whether it is edited"
+)]
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct QueuedItemView {
+    /// The id the shell sends the actions with.
+    pub id: String,
+    /// The text the queue shows.
+    pub text: String,
+    /// How many attachments the message has.
+    pub attachments: u32,
+    /// Whether Steer is offered.
+    pub can_steer: bool,
+    /// Whether Edit is offered.
+    pub can_edit: bool,
+    /// Whether Delete is offered.
+    pub can_delete: bool,
+    /// Whether this message is being edited on the phone.
+    pub editing: bool,
 }
 
 /// A model the composer picker offers.
@@ -692,6 +764,8 @@ pub struct ThreadView {
     pub intent: IntentView,
     /// The board of the thread, when it is a workflow thread and the desktop sent one.
     pub workflow: Option<WorkflowBoardView>,
+    /// The open thread's queued messages, in queue order.
+    pub queue: Vec<QueuedItemView>,
 }
 
 /// How the open thread's intent was found.
@@ -860,6 +934,8 @@ pub struct PillView {
     pub selected: bool,
     /// The status mark.
     pub indicator: ThreadIndicatorView,
+    /// When the thread wakes, as an ISO 8601 time, when its quiet mark says.
+    pub wakes_at: Option<String>,
     /// The model mark after the label; none for leads, the Workflow pill and unknown providers.
     pub model_mark: Option<ModelMarkView>,
 }
@@ -965,6 +1041,8 @@ pub struct ViewModel {
     pub projects: Vec<ProjectView>,
     /// The New thread part.
     pub new_thread: NewThreadView,
+    /// The New project part.
+    pub new_project: NewProjectView,
     /// The state of every project icon the shell asked for, sorted by key.
     pub icons: Vec<ImageStatusView>,
     /// The thread, when there is one.
@@ -1062,6 +1140,8 @@ pub struct ToolRowView {
     pub glyph: ToolGlyphView,
     /// The tool name, a middle dot and the status word.
     pub meta: String,
+    /// The raw error of a failed step, when the desktop sent it.
+    pub detail: Option<String>,
 }
 
 /// An image attachment of a user message.

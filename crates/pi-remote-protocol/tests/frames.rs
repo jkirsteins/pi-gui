@@ -14,6 +14,7 @@ fn msg(seq: u32) -> Message {
         thread_order: None,
         transcript: None,
         cards: None,
+        queue: None,
         limits: None,
         intent: None,
         workflow: None,

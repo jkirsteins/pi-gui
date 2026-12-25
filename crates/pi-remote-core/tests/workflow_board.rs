@@ -133,6 +133,7 @@ fn with_board(seq: u32, thread: &str, workflow: Option<WorkflowBoard>) -> Messag
         threads: vec![summary("W"), summary("U")],
         transcript: Some(page(thread, 0, Vec::new())),
         cards: Vec::new(),
+        queue: Vec::new(),
         limits: Vec::new(),
         intent: None,
         workflow,

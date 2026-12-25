@@ -21,6 +21,7 @@ import {
 } from "@pi-gui/pi-sdk-driver";
 import { createMainHostHandlers } from "./runtime/main-host-handlers";
 import { createRuntimeSpawner } from "./runtime/spawn-runtime";
+import { RUNTIME_ONLY_ENV } from "./runtime/runtime-config";
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 import type {
@@ -70,6 +71,7 @@ import {
 } from "./extensions/extension-view-owner";
 import { performExtensionViewHostAction } from "./extensions/extension-view-actions";
 import { lifecycleRoot } from "./extensions/lifecycle-builtin";
+import { bootstrapRoot } from "./extensions/project-bootstrap";
 import { extensionFrameDocument } from "./extensions/extension-frame-document";
 import { ReviewOwner } from "./workbench/review-owner";
 import { registerDesktopIpc } from "./ipc/register-desktop-ipc";
@@ -133,6 +135,10 @@ import type {
 import type { SessionDriverEvent } from "@pi-gui/session-driver";
 import type { GenerateThreadTitleOptions, PickWorkspaceIconOptions } from "@pi-gui/pi-sdk-driver";
 import type { SessionRef, WorkspaceRef } from "@pi-gui/session-driver";
+
+// This process is main however it was started: an app started by a thread's command must not
+// take itself for a runtime process, which may not write the catalog.
+for (const name of RUNTIME_ONLY_ENV) delete process.env[name];
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -305,6 +311,10 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
         store.settleQuickAnswer(sessionRef, state.actionError);
         throw new Error(state.actionError);
       }
+    },
+    runParentCommand: async (ctx, command) => {
+      await store.initialize();
+      await store.runParentCommand(sessionRefFromExtensionContext(ctx), command);
     },
     standDownTask: async (ctx) => {
       await store.initialize();
@@ -1263,6 +1273,11 @@ app
           resourcesPath: process.resourcesPath,
           appPath: app.getAppPath(),
         }),
+        bootstrapRoot: bootstrapRoot({
+          isPackaged: app.isPackaged,
+          resourcesPath: process.resourcesPath,
+          appPath: app.getAppPath(),
+        }),
         claudeBridgeBundled,
         bundledTools,
         execPath: process.execPath,
@@ -1323,7 +1338,7 @@ app
         if (name === BUNDLED_CLAUDE_BRIDGE_NAME)
           claudeCodeCheck?.check().catch(reportClaudeCodeCheckFailure);
       },
-      ...(appTestMode ? {} : { turnLoadSampleMs: 5000 }),
+      ...(appTestMode ? {} : { turnLoadSampleMs: 5000, diskSampleMs: 5000 }),
       ...(appTestMode && process.env.PI_APP_TEST_HOLD_STARTUP_REFRESH === "1"
         ? {
             holdStartupRefresh: () =>
@@ -1490,6 +1505,13 @@ app
             },
             commands: {
               snapshot: () => store.snapshot(),
+              queuedMessages: (sessionRef) => store.getQueuedComposerMessages(sessionRef),
+              steerQueued: (sessionRef, messageId) =>
+                store.steerQueuedComposerMessage(sessionRef, messageId),
+              removeQueued: (sessionRef, messageId) =>
+                store.removeQueuedComposerMessage(sessionRef, messageId),
+              editQueued: (sessionRef, messageId, text) =>
+                store.replaceQueuedMessageTextFromPhone(sessionRef, messageId, text),
               submit: (sessionRef, text, deliverAs, attachments) =>
                 store.submitPhoneMessage(sessionRef, text, deliverAs, attachments),
               stop: (sessionRef) => store.cancelCurrentRun(sessionRef),
@@ -1511,6 +1533,7 @@ app
               snapshot: () => store.snapshot(),
               startThread: (input) => store.startThreadFromPhone(input),
             },
+            create: store.phoneCreateHost(),
             projects: {
               snapshot: () => store.snapshot(),
               runAction: (action) =>
@@ -1634,6 +1657,7 @@ app
           orchestrationChildren: () => store.snapshot().orchestrationChildren,
           queuedMessages: (sessionRef: SessionRef) => store.getQueuedComposerMessages(sessionRef),
           feedTurnLoad: (perCore: number, atMs: number) => store.feedTurnLoad(perCore, atMs),
+          feedDiskFree: (bytes: number) => store.feedDiskFree(bytes),
           childNoticesSettled: () => store.childNoticesSettled(),
           scriptRunNotificationsSettled: () =>
             notificationManager?.scriptRunNotificationsSettled() ?? Promise.resolve(),

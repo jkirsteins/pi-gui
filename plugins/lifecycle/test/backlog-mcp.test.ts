@@ -41,6 +41,7 @@ async function startThread(listener?: (offer: Record<string, unknown>) => void) 
       handlers.set(name, [...(handlers.get(name) ?? []), handler]),
     registerTool: () => undefined,
     registerFlag: () => {},
+    registerCommand: () => {},
     getFlag: () => undefined,
     registerMcpServer: (name: string, config: Record<string, unknown>) => {
       registered.push({ name, config });

@@ -169,6 +169,10 @@ struct TaskPillRow: View {
         case .waiting: "waiting"
         case .ready: "ready"
         case .failed: "failed"
+        case .ciWaiting: "ci-waiting"
+        case .ciWaitingRolledUp: "ci-waiting-rolled-up"
+        case .sleeping: "sleeping"
+        case .sleepingRolledUp: "sleeping-rolled-up"
         case .none: "none"
         }
     }
@@ -180,6 +184,14 @@ struct TaskPillRow: View {
             RunningSpinner()
         case .runningRolledUp:
             RunningSpinner(color: Theme.Palette.mutedStrong)
+        case .ciWaiting:
+            CiWaitingRing()
+        case .ciWaitingRolledUp:
+            CiWaitingRing(color: Theme.Palette.mutedStrong)
+        case .sleeping:
+            SleepingMoon()
+        case .sleepingRolledUp:
+            SleepingMoon(color: Theme.Palette.muted)
         case .waiting:
             Circle().fill(Theme.Palette.warning).frame(width: 8, height: 8)
         case .failed:

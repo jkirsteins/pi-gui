@@ -117,6 +117,7 @@ async function setUp(
     appendEntry: () => {},
     registerTool: () => {},
     registerFlag: () => {},
+    registerCommand: () => {},
     getFlag: (name: string) => options.flags?.[name],
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},

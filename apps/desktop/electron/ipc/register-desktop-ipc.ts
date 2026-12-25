@@ -213,6 +213,7 @@ type SettingsOwner = Pick<
   | "setTurnSlotSettings"
   | "setIntegratedTerminalShell"
   | "setEnableTransparency"
+  | "setQuickAnswers"
   | "setPhoneAccessEnabled"
   | "setRemoteRelayUrl"
   | "getSkillFilePath"
@@ -974,6 +975,11 @@ export function registerDesktopIpc({
       capabilities.setTransparency(enabled);
       return state;
     });
+  });
+
+  ipcMain.handle(desktopIpc.setQuickAnswers, (event, rawOn: unknown) => {
+    const on = expectBoolean(rawOn, "on");
+    return run(event, () => owners.settings.setQuickAnswers(on));
   });
 
   ipcMain.handle(desktopIpc.setPhoneAccessEnabled, (event, rawEnabled: unknown) => {

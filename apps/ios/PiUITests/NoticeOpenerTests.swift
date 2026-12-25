@@ -42,8 +42,11 @@ final class NoticeOpenerTests: XCTestCase {
 
     func testSealedNoticeShowsTitleAndReason() throws {
         let fixture = try fixture()
-        let content = NoticeOpener.content(
-            for: generic(thread: fixture.thread, sealed: fixture.sealed), pairing: fixture.pairingBytes)
+        let prepared = NoticeOpener.prepare(
+            generic(thread: fixture.thread, sealed: fixture.sealed), pairing: fixture.pairingBytes)
+        let content = prepared.content
+        XCTAssertNil(prepared.category)
+        XCTAssertEqual(content.categoryIdentifier, "")
         XCTAssertEqual(content.title, fixture.title)
         XCTAssertEqual(content.body, fixture.body)
         XCTAssertEqual(content.title, "Fix login")
@@ -73,11 +76,62 @@ final class NoticeOpenerTests: XCTestCase {
             Case("another phone key", generic(thread: thread, sealed: fixture.sealed), otherPairing),
         ]
         for item in cases {
-            let result = NoticeOpener.content(for: item.content, pairing: item.pairing)
+            let prepared = NoticeOpener.prepare(item.content, pairing: item.pairing)
+            XCTAssertNil(prepared.category, item.name)
+            let result = prepared.content
             XCTAssertEqual(result.title, "pi-gui", item.name)
             XCTAssertEqual(result.body, "A thread needs your attention.", item.name)
             XCTAssertEqual(
                 result.userInfo["thread"] as? String, item.content.userInfo["thread"] as? String, item.name)
         }
+    }
+
+    private struct QuickChoice: Decodable {
+        let thread: String
+        let card: String
+        let options: [String]
+    }
+
+    private struct QuickFixture: Decodable {
+        let pairing: String
+        let thread: String
+        let sealed: String
+        let title: String
+        let body: String
+        let quick: QuickChoice
+    }
+
+    func testQuickNoticeGetsOneActionPerOption() throws {
+        let url = try XCTUnwrap(
+            Bundle(for: Self.self).url(forResource: "sealed-quick-notice", withExtension: "json"))
+        let fixture = try JSONDecoder().decode(QuickFixture.self, from: Data(contentsOf: url))
+        let pairing = try XCTUnwrap(Data(base64Encoded: fixture.pairing))
+        let prepared = NoticeOpener.prepare(
+            generic(thread: fixture.thread, sealed: fixture.sealed), pairing: pairing)
+        let content = prepared.content
+        XCTAssertEqual(content.title, "Fix login")
+        XCTAssertEqual(content.body, "PR #21 is ready. Merge it?")
+        XCTAssertEqual(content.userInfo["thread"] as? String, "w1:f")
+        XCTAssertNil(content.userInfo["quick"])
+        XCTAssertEqual(content.userInfo["sealed"] as? String, fixture.sealed)
+        let options = ["Merge and archive", "Merge, keep open", "Not yet"]
+
+        let digest = SHA256.hash(data: Data(options.map { "\($0.utf8.count):\($0)" }.joined().utf8))
+            .map { String(format: "%02x", $0) }.joined().prefix(16)
+        let category = try XCTUnwrap(prepared.category)
+        XCTAssertEqual(category.identifier, "pi.quick." + digest)
+        XCTAssertEqual(content.categoryIdentifier, category.identifier)
+        XCTAssertEqual(category.actions.map(\.identifier), ["pi.option.0", "pi.option.1", "pi.option.2"])
+        XCTAssertEqual(category.actions.map(\.title), options)
+        for action in category.actions {
+            XCTAssertTrue(action.options.contains(.authenticationRequired), action.title)
+        }
+        let encoded = SHA256.hash(data: Data("17:Merge and archive16:Merge, keep open7:Not yet".utf8))
+            .map { String(format: "%02x", $0) }.joined().prefix(16)
+        XCTAssertEqual(digest, encoded)
+        XCTAssertNotEqual(NoticeOpener.category(for: ["Yes", "No"]).identifier, category.identifier)
+        XCTAssertNotEqual(
+            NoticeOpener.category(for: ["a\nb", "c"]).identifier,
+            NoticeOpener.category(for: ["a", "b\nc"]).identifier)
     }
 }

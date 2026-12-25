@@ -7,6 +7,8 @@ import UIKit
 
 @MainActor
 final class CoreShell: ObservableObject {
+    static let shared = CoreShell()
+
     @Published private(set) var view: ViewModel
     @Published private(set) var imageVersion = 0
     private let core = CoreFfi()
@@ -16,6 +18,7 @@ final class CoreShell: ObservableObject {
         return cache
     }()
     private var broken: Set<String> = []
+    private var answerWaiters: [String: @MainActor (String?) -> Void] = [:]
     private lazy var sockets = Sockets { [weak self] request, event in
         guard let bytes = try? event.bincodeSerialize() else { return }
         self?.resolve(request, bytes)
@@ -31,6 +34,14 @@ final class CoreShell: ObservableObject {
     func send(_ event: Event) {
         guard let bytes = try? event.bincodeSerialize() else { return }
         handle(core.update(data: Data(bytes)))
+    }
+
+    /// Answers a card chosen on a notification; `done` gets the error, or nil when the desktop took the answer.
+    func answerFromNotification(
+        id: String, thread: String, card: String, option: UInt32, done: @escaping @MainActor (String?) -> Void
+    ) {
+        answerWaiters[id] = done
+        send(.notificationAnswer(id: id, thread: thread, card: card, option: option))
     }
 
     func image(_ key: String) -> UIImage? {
@@ -77,6 +88,8 @@ final class CoreShell: ObservableObject {
             sockets.perform(operation, request: id)
         case .image(let operation):
             store(operation)
+        case .notificationOutcome(let outcome):
+            answerWaiters.removeValue(forKey: outcome.id)?(outcome.error)
         case .attest(let operation):
             Task {
                 let output = await AppAttest.perform(operation)

@@ -5,9 +5,11 @@ enum PrimaryAction: Equatable {
     case stop
     case steer(queue: Bool)
     case send(enabled: Bool)
+    case queue(enabled: Bool)
 }
 
 func primaryAction(composer: ComposerView, hasInput: Bool) -> PrimaryAction {
+    if composer.editing { return .queue(enabled: composer.canQueue && hasInput) }
     if !hasInput && composer.canStop { return .stop }
     if hasInput && composer.canSteer { return .steer(queue: composer.canQueue) }
     return .send(enabled: composer.canSend && hasInput)
@@ -18,7 +20,7 @@ struct ComposerBar: View {
     let thread: String
     let composer: ComposerView
     let card: CardView?
-    @State private var text = ""
+    @Binding var text: String
 
     var body: some View {
         let hasInput =
@@ -45,6 +47,9 @@ struct ComposerBar: View {
                 .padding(.horizontal, Theme.Space.xs)
                 .disabled(composer.stale)
                 .accessibilityIdentifier("composer-field")
+                .onChange(of: composer.fill?.id) { _, _ in
+                    if let fill = composer.fill { text = fill.text }
+                }
                 bottomRow(composer, hasInput: hasInput)
             }
             .padding(Theme.Space.sm)
@@ -159,6 +164,7 @@ struct ComposerBar: View {
         case .stop: (title, id) = ("Stop", "stop")
         case .steer: (title, id) = ("Steer", "steer")
         case .send(let canSend): (title, id, enabled) = ("Send", "send", canSend)
+        case .queue(let canQueue): (title, id, enabled) = ("Queue", "queue", canQueue)
         }
         let active = enabled && !composer.pending
         return ZStack {
@@ -167,6 +173,7 @@ struct ComposerBar: View {
                 case .stop: core.send(.stop)
                 case .steer: submit(.steer(text: text))
                 case .send: submit(.send(text: text))
+                case .queue: submit(.queue(text: text))
                 }
             } label: {
                 Image(systemName: icon)

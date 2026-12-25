@@ -120,6 +120,16 @@ export interface BacklogTaskDetail {
 	problem?: BacklogProblem;
 }
 
+/** A base folder the New project form suggests. Needs protocol version 11. */
+export interface BaseFolder {
+	/** The absolute path of the folder. */
+	path: string;
+	/** The names of up to three projects in the folder, in project list order. */
+	projects?: string[];
+	/** How many projects the folder holds. */
+	project_count?: number;
+}
+
 /** A design that waits for the user's approval. */
 export interface BoardApproval {
 	/** The lead's thread; the answer goes to it. */
@@ -274,7 +284,7 @@ export enum LimitTone {
 	Warning = "warning",
 }
 
-/** One provider limit status, as the desktop words it. */
+/** One limit status, as the desktop words it. */
 export interface LimitLine {
 	/** The tone of the line. */
 	tone: LimitTone;
@@ -330,6 +340,38 @@ export interface QuestionEntry {
 	outcome?: string;
 	/** The labels of the sections of the record; an empty label is the unnamed section. */
 	sections?: string[];
+}
+
+/** One message in the open thread's queue. Needs protocol version 12 to act on it. */
+export interface QueuedMessage {
+	/** The desktop's id of the queued message. */
+	id: string;
+	/** The text the queue shows. */
+	text: string;
+	/** How many attachments the message has. */
+	attachments?: number;
+	/** Whether the message can steer the running turn now. */
+	can_steer?: boolean;
+	/** Whether the phone can edit the message's text. */
+	can_edit?: boolean;
+}
+
+/** What a quiet mark says about a thread. */
+export enum QuietKind {
+	/** The task waits on CI checks. */
+	Ci = "ci",
+	/** The thread sleeps until a scheduled wake-up. */
+	Sleeping = "sleeping",
+}
+
+/** The mark of a thread that waits quietly: on CI checks or asleep until a scheduled run. */
+export interface QuietMark {
+	/** Whether the thread waits on CI or sleeps. */
+	kind: QuietKind;
+	/** Whether the mark comes from threads under this one, not from the thread itself. */
+	rolled_up?: boolean;
+	/** When the thread wakes, as an ISO 8601 time. Left out when unknown. */
+	wakes_at?: string;
 }
 
 /** The state of a script run. */
@@ -434,6 +476,8 @@ export interface TaskThread {
 	needs_you: boolean;
 	/** Whether the pill shows the grey running mark: threads under it run, the thread itself does not. */
 	rolled_up_running?: boolean;
+	/** The CI or sleep mark of the pill. Left out when the pill shows none. */
+	quiet_mark?: QuietMark;
 	/** The provider id of the thread, for example "claude-bridge". Left out when unknown. */
 	provider?: string;
 }
@@ -460,6 +504,8 @@ export interface ThreadSummary {
 	needs_you: boolean;
 	/** Whether the row shows the grey running mark: threads under it run, the thread itself does not. */
 	rolled_up_running?: boolean;
+	/** The CI or sleep mark of the row. Left out when the row shows none. */
+	quiet_mark?: QuietMark;
 	/** The id of the task's lead, when this thread is a worker or helper of a task. */
 	task_lead?: string;
 	/** The pills of the task, when this thread is a task's lead: the lead first, in the desktop's order. */
@@ -473,6 +519,8 @@ export interface ThreadSummary {
 	workflow_archived?: boolean;
 	/** The pills of a workflow thread: its own pill first, then its subtask leads. */
 	workflow_threads?: TaskThread[];
+	/** The progress text of an epic workflow thread, as the desktop sidebar shows it. */
+	workflow_progress?: string;
 }
 
 /** Who wrote a transcript entry. */
@@ -493,6 +541,8 @@ export interface ToolCall {
 	name: string;
 	/** Whether the call failed. */
 	failed: boolean;
+	/** The raw error of a failed setup step, when the desktop has it. */
+	error?: string;
 }
 
 /** One numbered entry of a thread transcript. */
@@ -589,6 +639,8 @@ export interface StateChange {
 	transcript?: TranscriptPage;
 	/** The new card list of the subscribed thread, when it changed; empty once the card closed. */
 	cards?: Card[];
+	/** The new queue of the subscribed thread, when it changed; empty once it is empty. */
+	queue?: QueuedMessage[];
 	/** The new limit lines, when they changed; empty once none shows. */
 	limits?: LimitLine[];
 	/** The new intent of the subscribed thread, when it changed. */
@@ -609,6 +661,8 @@ export interface StateSnapshot {
 	transcript?: TranscriptPage;
 	/** The open card of the subscribed thread, if any. */
 	cards?: Card[];
+	/** The queued messages of the subscribed thread, in queue order. */
+	queue?: QueuedMessage[];
 	/** The provider limit lines to show, if any. */
 	limits?: LimitLine[];
 	/** The intent of the subscribed thread, when there is one. */
@@ -766,6 +820,24 @@ export type Message =
 }}
 	/** The text of one task, or why the desktop cannot read it. Needs protocol version 10. */
 	| { type: "backlog_task_detail", content: BacklogTaskDetail }
+	/** Asks for the New project form's suggested base folders. Needs protocol version 11. */
+	| { type: "new_project_options_request", content?: undefined }
+	/** The suggested base folders; the first is the default. Needs protocol version 11. */
+	| { type: "new_project_options", content: {
+	/** The folders, default first. */
+	folders?: BaseFolder[];
+}}
+	/** Creates a project like the desktop New project form; answered by `command_result`. Needs protocol version 11. */
+	| { type: "create_project", content: {
+	/** The id that ties the result to the command. */
+	id: string;
+	/** The base folder. */
+	base_folder: string;
+	/** The folder name. */
+	name: string;
+	/** What the user wants to build: the first message of the bootstrap thread. */
+	text: string;
+}}
 	/** A header action for a project. Needs protocol version 5. */
 	| { type: "project_command", content: {
 	/** The id that ties the result to the command. */
@@ -958,6 +1030,23 @@ export type ThreadAction =
 	| { type: "set_thinking_level", content: {
 	/** The thinking level. */
 	level: string;
+}}
+	/** Steer the running turn with a queued message now. Needs protocol version 12. */
+	| { type: "steer_queued", content: {
+	/** The queued message id. */
+	message: string;
+}}
+	/** Replace the text of a queued message. Needs protocol version 12. */
+	| { type: "edit_queued", content: {
+	/** The queued message id. */
+	message: string;
+	/** The new text. */
+	text: string;
+}}
+	/** Delete a queued message. Needs protocol version 12. */
+	| { type: "remove_queued", content: {
+	/** The queued message id. */
+	message: string;
 }};
 
 /** The kind of an uploaded attachment. */

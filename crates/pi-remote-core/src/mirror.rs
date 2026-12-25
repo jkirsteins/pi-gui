@@ -4,9 +4,9 @@ use crate::view::{
     StageToneView, ThreadIndicatorView, ThreadRow, ThreadStatusView,
 };
 use pi_remote_protocol::{
-    Card, EntryKind, IntentKind, LimitLine, Project, SectionPage, StateChange, StateSnapshot,
-    TaskThread, ThreadIntent, ThreadStatus, ThreadSummary, TranscriptEntry, TranscriptPage,
-    WorkflowBoard,
+    Card, EntryKind, IntentKind, LimitLine, Project, QueuedMessage, QuietKind, QuietMark,
+    SectionPage, StateChange, StateSnapshot, TaskThread, ThreadIntent, ThreadStatus, ThreadSummary,
+    TranscriptEntry, TranscriptPage, WorkflowBoard,
 };
 
 use std::collections::HashMap;
@@ -44,6 +44,8 @@ pub(crate) struct Mirror {
     pub older_in_flight: Option<u32>,
     pub replies: HashMap<u32, CachedReply>,
     pub cards: Vec<Card>,
+    /// The open thread's queued messages, from its newest snapshot or change.
+    pub queue: Vec<QueuedMessage>,
     pub limits: Vec<LimitLine>,
     /// The open thread's intent, from its newest snapshot or change.
     pub intent: Option<ThreadIntent>,
@@ -84,6 +86,7 @@ impl Mirror {
         self.entries.clear();
         self.older_in_flight = None;
         self.cards.clear();
+        self.queue.clear();
         self.intent = None;
         self.workflow = None;
         self.open_snapshot_seen = false;
@@ -104,6 +107,7 @@ impl Mirror {
         self.start = 0;
         self.entries.clear();
         self.cards = snapshot.cards;
+        self.queue = snapshot.queue;
         self.limits = snapshot.limits;
         self.intent = snapshot.intent;
         self.workflow = snapshot.workflow;
@@ -147,6 +151,9 @@ impl Mirror {
         }
         if let Some(cards) = change.cards.filter(|_| self.open_snapshot_seen) {
             self.cards = cards;
+        }
+        if let Some(queue) = change.queue.filter(|_| self.open_snapshot_seen) {
+            self.queue = queue;
         }
         if let Some(limits) = change.limits {
             self.limits = limits;
@@ -368,7 +375,9 @@ impl Mirror {
                         status: status_view(t.status),
                         stage: t.stage.as_deref().map(stage_badge),
                         indicator: indicator(t),
+                        wakes_at: wakes_at(t.quiet_mark.as_ref()),
                         backlog_task: t.backlog_task.clone(),
+                        workflow_progress: t.workflow_progress.clone(),
                         needs_you: t.needs_you,
                         can_archive: false,
                     })
@@ -412,6 +421,12 @@ impl Mirror {
                 .find(|t| t.id == id)
                 .and_then(|t| t.workflow_threads.iter().find(|p| p.id == id))
                 .map_or(ThreadIndicatorView::None, pill_indicator),
+            wakes_at: self
+                .threads
+                .iter()
+                .find(|t| t.id == id)
+                .and_then(|t| t.workflow_threads.iter().find(|p| p.id == id))
+                .and_then(|p| wakes_at(p.quiet_mark.as_ref())),
             model_mark: None,
         });
         workflow
@@ -421,6 +436,7 @@ impl Mirror {
                 label: pill.label.clone(),
                 selected: pill.id == open.id,
                 indicator: pill_indicator(pill),
+                wakes_at: wakes_at(pill.quiet_mark.as_ref()),
                 model_mark: if marked {
                     model_mark(pill.provider.as_deref())
                 } else {
@@ -483,11 +499,26 @@ fn indicator(t: &ThreadSummary) -> ThreadIndicatorView {
         ThreadIndicatorView::Ready
     } else if t.rolled_up_running {
         ThreadIndicatorView::RunningRolledUp
+    } else if let Some(mark) = quiet_indicator(t.quiet_mark.as_ref()) {
+        mark
     } else if t.status == ThreadStatus::Failed {
         ThreadIndicatorView::Failed
     } else {
         ThreadIndicatorView::None
     }
+}
+
+fn quiet_indicator(mark: Option<&QuietMark>) -> Option<ThreadIndicatorView> {
+    mark.map(|m| match (m.kind, m.rolled_up) {
+        (QuietKind::Ci, false) => ThreadIndicatorView::CiWaiting,
+        (QuietKind::Ci, true) => ThreadIndicatorView::CiWaitingRolledUp,
+        (QuietKind::Sleeping, false) => ThreadIndicatorView::Sleeping,
+        (QuietKind::Sleeping, true) => ThreadIndicatorView::SleepingRolledUp,
+    })
+}
+
+fn wakes_at(mark: Option<&QuietMark>) -> Option<String> {
+    mark.and_then(|m| m.wakes_at.clone())
 }
 
 fn model_mark(provider: Option<&str>) -> Option<ModelMarkView> {
@@ -505,6 +536,8 @@ fn pill_indicator(p: &TaskThread) -> ThreadIndicatorView {
         ThreadIndicatorView::Running
     } else if p.rolled_up_running {
         ThreadIndicatorView::RunningRolledUp
+    } else if let Some(mark) = quiet_indicator(p.quiet_mark.as_ref()) {
+        mark
     } else if p.status == ThreadStatus::Failed {
         ThreadIndicatorView::Failed
     } else {

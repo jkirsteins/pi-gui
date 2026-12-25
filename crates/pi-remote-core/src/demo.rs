@@ -2,9 +2,9 @@ use pi_remote_protocol::{
     BacklogComment, BacklogCriterion, BacklogList, BacklogProblem, BacklogProblemKind,
     BacklogProject, BacklogTask, BacklogTaskDetail, BoardApproval, BoardAttention, BoardNodeKind,
     BoardRow, BoardStep, Card, CardClose, EntryKind, ImagePage, ImageSource, IntentKind, Message,
-    ModelChoice, ModelRef, Project, QuestionEntry, ScriptList, SectionPage, StateChange,
-    StateSnapshot, TaskThread, ThreadAction, ThreadIntent, ThreadStatus, ThreadSummary, ToolCall,
-    TranscriptEntry, TranscriptPage, WorkflowBoard,
+    ModelChoice, ModelRef, Project, QuestionEntry, QueuedMessage, QuietKind, QuietMark, ScriptList,
+    SectionPage, StateChange, StateSnapshot, TaskThread, ThreadAction, ThreadIntent, ThreadStatus,
+    ThreadSummary, ToolCall, TranscriptEntry, TranscriptPage, WorkflowBoard,
 };
 use std::sync::OnceLock;
 
@@ -67,7 +67,14 @@ struct DemoThread {
     summary: ThreadSummary,
     entries: Vec<TranscriptEntry>,
     stream: Option<Stream>,
-    queued: Vec<String>,
+    queued: Vec<DemoQueued>,
+}
+
+/// A message in a demo thread's queue.
+struct DemoQueued {
+    id: String,
+    text: String,
+    can_edit: bool,
 }
 
 /// A simulated desktop: it speaks the projection messages of the protocol crate.
@@ -84,6 +91,9 @@ pub(crate) struct DemoHost {
     release_confirmed: bool,
     /// Set once the user approved the pricing page's design from the epic's board.
     design_approved: bool,
+    /// The ids of the queue the open thread's last snapshot or change carried.
+    sent_queue: Vec<QueuedMessage>,
+    next_queued: u32,
 }
 
 fn summary(
@@ -108,9 +118,11 @@ fn summary(
         task_lead: None,
         task_threads: Vec::new(),
         rolled_up_running: false,
+        quiet_mark: None,
         workflow_thread: None,
         workflow_archived: false,
         workflow_threads: Vec::new(),
+        workflow_progress: None,
     }
 }
 
@@ -139,6 +151,23 @@ fn task_summary(id: &str, title: &str) -> ThreadSummary {
     )
 }
 
+const DEMO_WAKE: &str = "2030-01-01T09:30:00.000Z";
+
+fn quiet(kind: QuietKind, rolled_up: bool, wakes: bool) -> QuietMark {
+    QuietMark {
+        kind,
+        rolled_up,
+        wakes_at: wakes.then(|| DEMO_WAKE.to_owned()),
+    }
+}
+
+fn with_quiet(mark: QuietMark, pill: TaskThread) -> TaskThread {
+    TaskThread {
+        quiet_mark: Some(mark),
+        ..pill
+    }
+}
+
 fn with_provider(provider: &str, pill: TaskThread) -> TaskThread {
     TaskThread {
         provider: Some(provider.into()),
@@ -153,6 +182,7 @@ fn task_thread(id: &str, label: &str, status: ThreadStatus, rolled_up_running: b
         status,
         needs_you: false,
         rolled_up_running,
+        quiet_mark: None,
         provider: None,
     }
 }
@@ -180,10 +210,11 @@ fn history(count: u32) -> Vec<TranscriptEntry> {
 }
 
 fn install_history() -> Vec<TranscriptEntry> {
-    let tool = |index, text: &str, name: &str, failed| TranscriptEntry {
+    let tool = |index, text: &str, name: &str, failed, error: Option<&str>| TranscriptEntry {
         tool: Some(ToolCall {
             name: name.into(),
             failed,
+            error: error.map(str::to_owned),
         }),
         ..entry(index, EntryKind::Tool, text)
     };
@@ -196,8 +227,16 @@ fn install_history() -> Vec<TranscriptEntry> {
                 "The dependency update fails. Here is what I see.",
             )
         },
-        tool(1, "Read package.json", "read", false),
-        tool(2, "Ran pnpm install", "bash", true),
+        tool(1, "Read package.json", "read", false, None),
+        tool(
+            2,
+            "Ran pnpm install",
+            "bash",
+            true,
+            Some(
+                "npm ERR! code ENOSPC\nnpm ERR! syscall write\nnpm ERR! errno -28\nnpm ERR! nospc ENOSPC: no space left on device, write",
+            ),
+        ),
         TranscriptEntry {
             worked_ms: Some(125_000),
             ..entry(3, EntryKind::Assistant, INSTALL_REPLY)
@@ -221,6 +260,18 @@ impl DemoHost {
             index: 44,
             kind: EntryKind::Assistant,
             text: reply[..WORDS_PER_TICK * 2].join(" "),
+            streaming: true,
+            question: None,
+            images: Vec::new(),
+            tool: None,
+            worked_ms: None,
+        });
+        let long_words: Vec<String> = (0..20).flat_map(|_| words()).collect();
+        let mut long_run = history(4);
+        long_run.push(TranscriptEntry {
+            index: 4,
+            kind: EntryKind::Assistant,
+            text: long_words[..WORDS_PER_TICK * 2].join(" "),
             streaming: true,
             question: None,
             images: Vec::new(),
@@ -367,6 +418,159 @@ impl DemoHost {
                     vec![entry(0, EntryKind::Assistant, "The docs are live.")],
                     None,
                 ),
+                DemoThread {
+                    queued: vec![
+                        DemoQueued {
+                            id: "dq-a".into(),
+                            text: "Then update the changelog".into(),
+                            can_edit: true,
+                        },
+                        DemoQueued {
+                            id: "dq-b".into(),
+                            text: "Fix this line - 1 annotation".into(),
+                            can_edit: false,
+                        },
+                    ],
+                    ..thread(
+                        summary(
+                            "demo-19",
+                            "demo-website",
+                            "Refactor the router",
+                            ThreadStatus::Running,
+                            Some("build"),
+                            None,
+                            false,
+                        ),
+                        long_run,
+                        Some(Stream {
+                            index: 4,
+                            words: long_words,
+                            next: WORDS_PER_TICK * 2,
+                        }),
+                    )
+                },
+                thread(
+                    ThreadSummary {
+                        backlog_task: Some("TASK-21".into()),
+                        quiet_mark: Some(quiet(QuietKind::Ci, false, false)),
+                        task_threads: vec![
+                            with_quiet(
+                                quiet(QuietKind::Ci, false, false),
+                                task_thread("demo-19", "Lead", ThreadStatus::Idle, false),
+                            ),
+                            with_quiet(
+                                quiet(QuietKind::Ci, false, true),
+                                task_thread("demo-23", "PR Babysitter", ThreadStatus::Idle, false),
+                            ),
+                        ],
+                        ..summary(
+                            "demo-19",
+                            "demo-website",
+                            "Add a search box",
+                            ThreadStatus::Idle,
+                            Some("merge"),
+                            None,
+                            false,
+                        )
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        task_lead: Some("demo-19".into()),
+                        quiet_mark: Some(quiet(QuietKind::Ci, false, true)),
+                        ..summary(
+                            "demo-23",
+                            "demo-website",
+                            "PR Babysitter: Add a search box",
+                            ThreadStatus::Idle,
+                            None,
+                            None,
+                            false,
+                        )
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        quiet_mark: Some(quiet(QuietKind::Ci, true, false)),
+                        workflow_threads: vec![task_thread(
+                            "demo-20",
+                            "Workflow",
+                            ThreadStatus::Idle,
+                            false,
+                        )],
+                        ..summary(
+                            "demo-20",
+                            "demo-website",
+                            "Run epic TASK-40",
+                            ThreadStatus::Idle,
+                            None,
+                            None,
+                            false,
+                        )
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        quiet_mark: Some(quiet(QuietKind::Sleeping, true, true)),
+                        task_threads: vec![
+                            task_thread("demo-21", "Lead", ThreadStatus::Idle, false),
+                            with_quiet(
+                                quiet(QuietKind::Sleeping, false, true),
+                                task_thread("demo-24", "PR Babysitter", ThreadStatus::Idle, false),
+                            ),
+                        ],
+                        ..summary(
+                            "demo-21",
+                            "demo-website",
+                            "Ship the onboarding flow",
+                            ThreadStatus::Idle,
+                            Some("merge"),
+                            None,
+                            false,
+                        )
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        task_lead: Some("demo-21".into()),
+                        quiet_mark: Some(quiet(QuietKind::Sleeping, false, true)),
+                        ..summary(
+                            "demo-24",
+                            "demo-website",
+                            "PR Babysitter: Ship the onboarding flow",
+                            ThreadStatus::Idle,
+                            None,
+                            None,
+                            false,
+                        )
+                    },
+                    history(4),
+                    None,
+                ),
+                thread(
+                    ThreadSummary {
+                        quiet_mark: Some(quiet(QuietKind::Sleeping, false, true)),
+                        ..summary(
+                            "demo-22",
+                            "demo-website",
+                            "Watch the nightly build",
+                            ThreadStatus::Idle,
+                            None,
+                            None,
+                            false,
+                        )
+                    },
+                    history(4),
+                    None,
+                ),
                 thread(
                     ThreadSummary {
                         stage: None,
@@ -376,6 +580,7 @@ impl DemoHost {
                             task_thread("demo-8", "Workflow", ThreadStatus::Idle, false),
                             task_thread("demo-5", "TASK-30.1", ThreadStatus::Idle, true),
                         ],
+                        workflow_progress: Some("1 of 2 merged - 1 needs you".into()),
                         ..task_summary("demo-8", "Run epic TASK-30")
                     },
                     history(4),
@@ -484,6 +689,7 @@ impl DemoHost {
                             task_thread("demo-12", "Workflow", ThreadStatus::Idle, false),
                             task_thread("demo-14", "TASK-40.1", ThreadStatus::Idle, false),
                         ],
+                        workflow_progress: Some("0 of 1 merged - 1 running".into()),
                         ..task_summary("demo-12", "Plan the docs site")
                     },
                     history(4),
@@ -545,6 +751,8 @@ impl DemoHost {
             confirm_in: None,
             release_confirmed: false,
             design_approved: false,
+            sent_queue: Vec::new(),
+            next_queued: 0,
         }
     }
 
@@ -554,12 +762,15 @@ impl DemoHost {
             Message::Subscribe { thread } => {
                 self.open = thread;
                 self.seq += 1;
+                let queue = self.queue_for_open();
+                self.sent_queue.clone_from(&queue);
                 vec![Message::StateSnapshot(StateSnapshot {
                     seq: self.seq,
                     projects: self.projects.clone(),
                     threads: self.threads.iter().map(|t| t.summary.clone()).collect(),
                     transcript: self.open.as_deref().and_then(|id| self.latest_page(id)),
                     cards: self.cards_for(self.open.as_deref()),
+                    queue,
                     limits: Vec::new(),
                     intent: self.open.as_deref().map(|id| self.intent_for(id)),
                     workflow: self.open.as_deref().and_then(|id| self.board_for(id)),
@@ -1184,7 +1395,7 @@ impl DemoHost {
                 if thread.queued.is_empty() {
                     thread.summary.status = ThreadStatus::Idle;
                 } else {
-                    let text = thread.queued.remove(0);
+                    let text = thread.queued.remove(0).text;
                     #[allow(
                         clippy::cast_possible_truncation,
                         reason = "a demo transcript never holds 2^32 entries"
@@ -1302,6 +1513,23 @@ impl DemoHost {
         })
     }
 
+    fn queue_for_open(&self) -> Vec<QueuedMessage> {
+        let Some(thread) = self.open.as_deref().and_then(|id| self.thread(id)) else {
+            return Vec::new();
+        };
+        thread
+            .queued
+            .iter()
+            .map(|item| QueuedMessage {
+                id: item.id.clone(),
+                text: item.text.clone(),
+                attachments: 0,
+                can_steer: true,
+                can_edit: item.can_edit,
+            })
+            .collect()
+    }
+
     fn change(
         &mut self,
         threads: Vec<ThreadSummary>,
@@ -1309,6 +1537,11 @@ impl DemoHost {
     ) -> Message {
         let base = self.seq;
         self.seq += 1;
+        let queue = self.queue_for_open();
+        let queue = (queue != self.sent_queue).then(|| {
+            self.sent_queue.clone_from(&queue);
+            queue
+        });
         Message::StateChange(StateChange {
             seq: self.seq,
             base,
@@ -1318,6 +1551,7 @@ impl DemoHost {
             thread_order: None,
             transcript,
             cards: None,
+            queue,
             limits: None,
             intent: None,
             workflow: None,
@@ -1506,6 +1740,36 @@ impl DemoHost {
         let mut from = first_new;
         match action {
             ThreadAction::Archive => return refuse("Unknown action."),
+            ThreadAction::SteerQueued { message }
+            | ThreadAction::EditQueued { message, .. }
+            | ThreadAction::RemoveQueued { message }
+                if !thread.queued.iter().any(|item| item.id == message) =>
+            {
+                return refuse("The queued message is gone.");
+            }
+            ThreadAction::SteerQueued { message } => {
+                let at = thread.queued.iter().position(|item| item.id == message);
+                if let Some(item) = at.map(|at| thread.queued.remove(at)) {
+                    thread.entries.push(TranscriptEntry {
+                        index: first_new,
+                        kind: EntryKind::User,
+                        text: item.text,
+                        streaming: false,
+                        question: None,
+                        images: Vec::new(),
+                        tool: None,
+                        worked_ms: None,
+                    });
+                }
+            }
+            ThreadAction::EditQueued { message, text } => {
+                if let Some(item) = thread.queued.iter_mut().find(|item| item.id == message) {
+                    item.text = text;
+                }
+            }
+            ThreadAction::RemoveQueued { message } => {
+                thread.queued.retain(|item| item.id != message);
+            }
             ThreadAction::Answer { card, .. } | ThreadAction::Dismiss { card }
                 if !card_open || thread_id != CARD_THREAD || card != CARD_ID =>
             {
@@ -1633,7 +1897,14 @@ impl DemoHost {
                     worked_ms: None,
                 });
             }
-            ThreadAction::Queue { text, .. } => thread.queued.push(text),
+            ThreadAction::Queue { text, .. } => {
+                self.next_queued += 1;
+                thread.queued.push(DemoQueued {
+                    id: format!("dq{}", self.next_queued),
+                    text,
+                    can_edit: true,
+                });
+            }
             ThreadAction::Stop => {
                 thread.queued.clear();
                 if let Some(stream) = thread.stream.take() {

@@ -124,6 +124,7 @@ async function setUp(
     registerTool: (tool: { name: string; execute: (...args: unknown[]) => Promise<unknown> }) =>
       tools.set(tool.name, tool),
     registerFlag: () => {},
+    registerCommand: () => {},
     getFlag: (flag: string) => options.flags?.[flag],
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},

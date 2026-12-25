@@ -184,6 +184,22 @@ public struct BacklogTaskDetail: Codable {
 	}
 }
 
+/// A base folder the New project form suggests. Needs protocol version 11.
+public struct BaseFolder: Codable {
+	/// The absolute path of the folder.
+	public let path: String
+	/// The names of up to three projects in the folder, in project list order.
+	public let projects: [String]?
+	/// How many projects the folder holds.
+	public let project_count: UInt32?
+
+	public init(path: String, projects: [String]?, project_count: UInt32?) {
+		self.path = path
+		self.projects = projects
+		self.project_count = project_count
+	}
+}
+
 /// A design that waits for the user's approval.
 public struct BoardApproval: Codable {
 	/// The lead's thread; the answer goes to it.
@@ -469,7 +485,7 @@ public enum LimitTone: String, Codable {
 	case warning
 }
 
-/// One provider limit status, as the desktop words it.
+/// One limit status, as the desktop words it.
 public struct LimitLine: Codable {
 	/// The tone of the line.
 	public let tone: LimitTone
@@ -558,6 +574,52 @@ public struct QuestionEntry: Codable {
 		self.subtask = subtask
 		self.outcome = outcome
 		self.sections = sections
+	}
+}
+
+/// One message in the open thread's queue. Needs protocol version 12 to act on it.
+public struct QueuedMessage: Codable {
+	/// The desktop's id of the queued message.
+	public let id: String
+	/// The text the queue shows.
+	public let text: String
+	/// How many attachments the message has.
+	public let attachments: UInt32?
+	/// Whether the message can steer the running turn now.
+	public let can_steer: Bool?
+	/// Whether the phone can edit the message's text.
+	public let can_edit: Bool?
+
+	public init(id: String, text: String, attachments: UInt32?, can_steer: Bool?, can_edit: Bool?) {
+		self.id = id
+		self.text = text
+		self.attachments = attachments
+		self.can_steer = can_steer
+		self.can_edit = can_edit
+	}
+}
+
+/// What a quiet mark says about a thread.
+public enum QuietKind: String, Codable {
+	/// The task waits on CI checks.
+	case ci
+	/// The thread sleeps until a scheduled wake-up.
+	case sleeping
+}
+
+/// The mark of a thread that waits quietly: on CI checks or asleep until a scheduled run.
+public struct QuietMark: Codable {
+	/// Whether the thread waits on CI or sleeps.
+	public let kind: QuietKind
+	/// Whether the mark comes from threads under this one, not from the thread itself.
+	public let rolled_up: Bool?
+	/// When the thread wakes, as an ISO 8601 time. Left out when unknown.
+	public let wakes_at: String?
+
+	public init(kind: QuietKind, rolled_up: Bool?, wakes_at: String?) {
+		self.kind = kind
+		self.rolled_up = rolled_up
+		self.wakes_at = wakes_at
 	}
 }
 
@@ -702,15 +764,18 @@ public struct TaskThread: Codable {
 	public let needs_you: Bool
 	/// Whether the pill shows the grey running mark: threads under it run, the thread itself does not.
 	public let rolled_up_running: Bool?
+	/// The CI or sleep mark of the pill. Left out when the pill shows none.
+	public let quiet_mark: QuietMark?
 	/// The provider id of the thread, for example "claude-bridge". Left out when unknown.
 	public let provider: String?
 
-	public init(id: String, label: String, status: ThreadStatus, needs_you: Bool, rolled_up_running: Bool?, provider: String?) {
+	public init(id: String, label: String, status: ThreadStatus, needs_you: Bool, rolled_up_running: Bool?, quiet_mark: QuietMark?, provider: String?) {
 		self.id = id
 		self.label = label
 		self.status = status
 		self.needs_you = needs_you
 		self.rolled_up_running = rolled_up_running
+		self.quiet_mark = quiet_mark
 		self.provider = provider
 	}
 }
@@ -737,6 +802,8 @@ public struct ThreadSummary: Codable {
 	public let needs_you: Bool
 	/// Whether the row shows the grey running mark: threads under it run, the thread itself does not.
 	public let rolled_up_running: Bool?
+	/// The CI or sleep mark of the row. Left out when the row shows none.
+	public let quiet_mark: QuietMark?
 	/// The id of the task's lead, when this thread is a worker or helper of a task.
 	public let task_lead: String?
 	/// The pills of the task, when this thread is a task's lead: the lead first, in the desktop's order.
@@ -748,8 +815,10 @@ public struct ThreadSummary: Codable {
 	public let workflow_archived: Bool?
 	/// The pills of a workflow thread: its own pill first, then its subtask leads.
 	public let workflow_threads: [TaskThread]?
+	/// The progress text of an epic workflow thread, as the desktop sidebar shows it.
+	public let workflow_progress: String?
 
-	public init(id: String, project_id: String, title: String, status: ThreadStatus, stage: String?, backlog_task: String?, model: String?, thinking_level: String?, needs_you: Bool, rolled_up_running: Bool?, task_lead: String?, task_threads: [TaskThread]?, workflow_thread: String?, workflow_archived: Bool?, workflow_threads: [TaskThread]?) {
+	public init(id: String, project_id: String, title: String, status: ThreadStatus, stage: String?, backlog_task: String?, model: String?, thinking_level: String?, needs_you: Bool, rolled_up_running: Bool?, quiet_mark: QuietMark?, task_lead: String?, task_threads: [TaskThread]?, workflow_thread: String?, workflow_archived: Bool?, workflow_threads: [TaskThread]?, workflow_progress: String?) {
 		self.id = id
 		self.project_id = project_id
 		self.title = title
@@ -760,11 +829,13 @@ public struct ThreadSummary: Codable {
 		self.thinking_level = thinking_level
 		self.needs_you = needs_you
 		self.rolled_up_running = rolled_up_running
+		self.quiet_mark = quiet_mark
 		self.task_lead = task_lead
 		self.task_threads = task_threads
 		self.workflow_thread = workflow_thread
 		self.workflow_archived = workflow_archived
 		self.workflow_threads = workflow_threads
+		self.workflow_progress = workflow_progress
 	}
 }
 
@@ -786,10 +857,13 @@ public struct ToolCall: Codable {
 	public let name: String
 	/// Whether the call failed.
 	public let failed: Bool
+	/// The raw error of a failed setup step, when the desktop has it.
+	public let error: String?
 
-	public init(name: String, failed: Bool) {
+	public init(name: String, failed: Bool, error: String?) {
 		self.name = name
 		self.failed = failed
+		self.error = error
 	}
 }
 
@@ -923,6 +997,8 @@ public struct StateChange: Codable {
 	public let transcript: TranscriptPage?
 	/// The new card list of the subscribed thread, when it changed; empty once the card closed.
 	public let cards: [Card]?
+	/// The new queue of the subscribed thread, when it changed; empty once it is empty.
+	public let queue: [QueuedMessage]?
 	/// The new limit lines, when they changed; empty once none shows.
 	public let limits: [LimitLine]?
 	/// The new intent of the subscribed thread, when it changed.
@@ -930,7 +1006,7 @@ public struct StateChange: Codable {
 	/// The new board of the subscribed workflow thread, when it changed.
 	public let workflow: WorkflowBoard?
 
-	public init(seq: UInt32, base: UInt32, projects: [Project]?, threads: [ThreadSummary]?, removed_threads: [String]?, thread_order: [String]?, transcript: TranscriptPage?, cards: [Card]?, limits: [LimitLine]?, intent: ThreadIntent?, workflow: WorkflowBoard?) {
+	public init(seq: UInt32, base: UInt32, projects: [Project]?, threads: [ThreadSummary]?, removed_threads: [String]?, thread_order: [String]?, transcript: TranscriptPage?, cards: [Card]?, queue: [QueuedMessage]?, limits: [LimitLine]?, intent: ThreadIntent?, workflow: WorkflowBoard?) {
 		self.seq = seq
 		self.base = base
 		self.projects = projects
@@ -939,6 +1015,7 @@ public struct StateChange: Codable {
 		self.thread_order = thread_order
 		self.transcript = transcript
 		self.cards = cards
+		self.queue = queue
 		self.limits = limits
 		self.intent = intent
 		self.workflow = workflow
@@ -957,6 +1034,8 @@ public struct StateSnapshot: Codable {
 	public let transcript: TranscriptPage?
 	/// The open card of the subscribed thread, if any.
 	public let cards: [Card]?
+	/// The queued messages of the subscribed thread, in queue order.
+	public let queue: [QueuedMessage]?
 	/// The provider limit lines to show, if any.
 	public let limits: [LimitLine]?
 	/// The intent of the subscribed thread, when there is one.
@@ -964,12 +1043,13 @@ public struct StateSnapshot: Codable {
 	/// The board of the subscribed workflow thread, when it is one.
 	public let workflow: WorkflowBoard?
 
-	public init(seq: UInt32, projects: [Project], threads: [ThreadSummary], transcript: TranscriptPage?, cards: [Card]?, limits: [LimitLine]?, intent: ThreadIntent?, workflow: WorkflowBoard?) {
+	public init(seq: UInt32, projects: [Project], threads: [ThreadSummary], transcript: TranscriptPage?, cards: [Card]?, queue: [QueuedMessage]?, limits: [LimitLine]?, intent: ThreadIntent?, workflow: WorkflowBoard?) {
 		self.seq = seq
 		self.projects = projects
 		self.threads = threads
 		self.transcript = transcript
 		self.cards = cards
+		self.queue = queue
 		self.limits = limits
 		self.intent = intent
 		self.workflow = workflow
@@ -1265,6 +1345,35 @@ public struct MessageBacklogTaskRequestInner: Codable {
 	}
 }
 
+/// Generated type representing the anonymous struct variant `NewProjectOptions` of the `Message` Rust enum
+public struct MessageNewProjectOptionsInner: Codable {
+	/// The folders, default first.
+	public let folders: [BaseFolder]?
+
+	public init(folders: [BaseFolder]?) {
+		self.folders = folders
+	}
+}
+
+/// Generated type representing the anonymous struct variant `CreateProject` of the `Message` Rust enum
+public struct MessageCreateProjectInner: Codable {
+	/// The id that ties the result to the command.
+	public let id: String
+	/// The base folder.
+	public let base_folder: String
+	/// The folder name.
+	public let name: String
+	/// What the user wants to build: the first message of the bootstrap thread.
+	public let text: String
+
+	public init(id: String, base_folder: String, name: String, text: String) {
+		self.id = id
+		self.base_folder = base_folder
+		self.name = name
+		self.text = text
+	}
+}
+
 /// Generated type representing the anonymous struct variant `ProjectCommand` of the `Message` Rust enum
 public struct MessageProjectCommandInner: Codable {
 	/// The id that ties the result to the command.
@@ -1472,6 +1581,12 @@ public enum Message: Codable {
 	case backlogTaskRequest(MessageBacklogTaskRequestInner)
 	/// The text of one task, or why the desktop cannot read it. Needs protocol version 10.
 	case backlogTaskDetail(BacklogTaskDetail)
+	/// Asks for the New project form's suggested base folders. Needs protocol version 11.
+	case newProjectOptionsRequest
+	/// The suggested base folders; the first is the default. Needs protocol version 11.
+	case newProjectOptions(MessageNewProjectOptionsInner)
+	/// Creates a project like the desktop New project form; answered by `command_result`. Needs protocol version 11.
+	case createProject(MessageCreateProjectInner)
 	/// A header action for a project. Needs protocol version 5.
 	case projectCommand(MessageProjectCommandInner)
 	/// Asks for a project's scripts. Needs protocol version 5.
@@ -1523,6 +1638,9 @@ public enum Message: Codable {
 			backlogList = "backlog_list",
 			backlogTaskRequest = "backlog_task_request",
 			backlogTaskDetail = "backlog_task_detail",
+			newProjectOptionsRequest = "new_project_options_request",
+			newProjectOptions = "new_project_options",
+			createProject = "create_project",
 			projectCommand = "project_command",
 			scriptsRequest = "scripts_request",
 			scripts,
@@ -1648,6 +1766,19 @@ public enum Message: Codable {
 			case .backlogTaskDetail:
 				if let content = try? container.decode(BacklogTaskDetail.self, forKey: .content) {
 					self = .backlogTaskDetail(content)
+					return
+				}
+			case .newProjectOptionsRequest:
+				self = .newProjectOptionsRequest
+				return
+			case .newProjectOptions:
+				if let content = try? container.decode(MessageNewProjectOptionsInner.self, forKey: .content) {
+					self = .newProjectOptions(content)
+					return
+				}
+			case .createProject:
+				if let content = try? container.decode(MessageCreateProjectInner.self, forKey: .content) {
+					self = .createProject(content)
 					return
 				}
 			case .projectCommand:
@@ -1789,6 +1920,14 @@ public enum Message: Codable {
 			try container.encode(content, forKey: .content)
 		case .backlogTaskDetail(let content):
 			try container.encode(CodingKeys.backlogTaskDetail, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .newProjectOptionsRequest:
+			try container.encode(CodingKeys.newProjectOptionsRequest, forKey: .type)
+		case .newProjectOptions(let content):
+			try container.encode(CodingKeys.newProjectOptions, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .createProject(let content):
+			try container.encode(CodingKeys.createProject, forKey: .type)
 			try container.encode(content, forKey: .content)
 		case .projectCommand(let content):
 			try container.encode(CodingKeys.projectCommand, forKey: .type)
@@ -2061,6 +2200,39 @@ public struct ThreadActionSetThinkingLevelInner: Codable {
 		self.level = level
 	}
 }
+
+/// Generated type representing the anonymous struct variant `SteerQueued` of the `ThreadAction` Rust enum
+public struct ThreadActionSteerQueuedInner: Codable {
+	/// The queued message id.
+	public let message: String
+
+	public init(message: String) {
+		self.message = message
+	}
+}
+
+/// Generated type representing the anonymous struct variant `EditQueued` of the `ThreadAction` Rust enum
+public struct ThreadActionEditQueuedInner: Codable {
+	/// The queued message id.
+	public let message: String
+	/// The new text.
+	public let text: String
+
+	public init(message: String, text: String) {
+		self.message = message
+		self.text = text
+	}
+}
+
+/// Generated type representing the anonymous struct variant `RemoveQueued` of the `ThreadAction` Rust enum
+public struct ThreadActionRemoveQueuedInner: Codable {
+	/// The queued message id.
+	public let message: String
+
+	public init(message: String) {
+		self.message = message
+	}
+}
 /// What the phone asks a thread to do.
 public enum ThreadAction: Codable {
 	/// Send text to the thread.
@@ -2081,6 +2253,12 @@ public enum ThreadAction: Codable {
 	case setModel(ThreadActionSetModelInner)
 	/// Change the thread's thinking level. Needs protocol version 7.
 	case setThinkingLevel(ThreadActionSetThinkingLevelInner)
+	/// Steer the running turn with a queued message now. Needs protocol version 12.
+	case steerQueued(ThreadActionSteerQueuedInner)
+	/// Replace the text of a queued message. Needs protocol version 12.
+	case editQueued(ThreadActionEditQueuedInner)
+	/// Delete a queued message. Needs protocol version 12.
+	case removeQueued(ThreadActionRemoveQueuedInner)
 
 	enum CodingKeys: String, CodingKey, Codable {
 		case send,
@@ -2091,7 +2269,10 @@ public enum ThreadAction: Codable {
 			dismiss,
 			archive,
 			setModel = "set_model",
-			setThinkingLevel = "set_thinking_level"
+			setThinkingLevel = "set_thinking_level",
+			steerQueued = "steer_queued",
+			editQueued = "edit_queued",
+			removeQueued = "remove_queued"
 	}
 
 	private enum ContainerCodingKeys: String, CodingKey {
@@ -2143,6 +2324,21 @@ public enum ThreadAction: Codable {
 					self = .setThinkingLevel(content)
 					return
 				}
+			case .steerQueued:
+				if let content = try? container.decode(ThreadActionSteerQueuedInner.self, forKey: .content) {
+					self = .steerQueued(content)
+					return
+				}
+			case .editQueued:
+				if let content = try? container.decode(ThreadActionEditQueuedInner.self, forKey: .content) {
+					self = .editQueued(content)
+					return
+				}
+			case .removeQueued:
+				if let content = try? container.decode(ThreadActionRemoveQueuedInner.self, forKey: .content) {
+					self = .removeQueued(content)
+					return
+				}
 			}
 		}
 		throw DecodingError.typeMismatch(ThreadAction.self, DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Wrong type for ThreadAction"))
@@ -2175,6 +2371,15 @@ public enum ThreadAction: Codable {
 			try container.encode(content, forKey: .content)
 		case .setThinkingLevel(let content):
 			try container.encode(CodingKeys.setThinkingLevel, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .steerQueued(let content):
+			try container.encode(CodingKeys.steerQueued, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .editQueued(let content):
+			try container.encode(CodingKeys.editQueued, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .removeQueued(let content):
+			try container.encode(CodingKeys.removeQueued, forKey: .type)
 			try container.encode(content, forKey: .content)
 		}
 	}

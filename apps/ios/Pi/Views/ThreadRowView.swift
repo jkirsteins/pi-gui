@@ -187,21 +187,45 @@ struct ThreadRowView: View {
                     .frame(minHeight: Theme.Touch.target)
                     .accessibilityIdentifier("thread-\(thread.id)-task")
             }
+            if let progress = thread.workflowProgress {
+                Text(verbatim: progress)
+                    .font(Theme.Font.rowMeta)
+                    .foregroundStyle(Theme.Palette.mutedSoft)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("thread-\(thread.id)-progress")
+            }
         }
     }
 
     @ViewBuilder
     private var badge: some View {
-        if let stage = thread.stage {
-            let tone = StageTone(stage.tone)
-            Text(verbatim: stage.label)
-                .font(Theme.Font.badge)
-                .foregroundStyle(tone.text)
-                .lineLimit(1)
-                .padding(.horizontal, Theme.Space.sm - 2)
-                .overlay(Capsule().stroke(tone.border, lineWidth: 1))
-                .accessibilityIdentifier("thread-\(thread.id)-stage")
+        if thread.workflowProgress != nil || thread.stage != nil {
+            HStack(spacing: Theme.Space.xs) {
+                if thread.workflowProgress != nil {
+                    Text(verbatim: "Workflow")
+                        .font(Theme.Font.badge)
+                        .foregroundStyle(Theme.Palette.textStrong)
+                        .lineLimit(1)
+                        .padding(.horizontal, Theme.Space.sm - 2)
+                        .overlay(Capsule().stroke(Theme.Palette.accent, lineWidth: 1))
+                        .accessibilityIdentifier("thread-\(thread.id)-workflow")
+                }
+                if let stage = thread.stage {
+                    let tone = StageTone(stage.tone)
+                    Text(verbatim: stage.label)
+                        .font(Theme.Font.badge)
+                        .foregroundStyle(tone.text)
+                        .lineLimit(1)
+                        .padding(.horizontal, Theme.Space.sm - 2)
+                        .overlay(Capsule().stroke(tone.border, lineWidth: 1))
+                        .accessibilityIdentifier("thread-\(thread.id)-stage")
+                }
+            }
         }
+    }
+
+    private var quietLabel: String {
+        QuietMarkText.label(thread.indicator, wakesAt: thread.wakesAt) ?? ""
     }
 
     @ViewBuilder
@@ -221,6 +245,18 @@ struct ThreadRowView: View {
         case .runningRolledUp:
             RunningSpinner(color: Theme.Palette.mutedStrong)
                 .markLabel("Running in subthreads", id: thread.id)
+        case .ciWaiting:
+            CiWaitingRing()
+                .markLabel(quietLabel, id: thread.id)
+        case .ciWaitingRolledUp:
+            CiWaitingRing(color: Theme.Palette.mutedStrong)
+                .markLabel(quietLabel, id: thread.id)
+        case .sleeping:
+            SleepingMoon()
+                .markLabel(quietLabel, id: thread.id)
+        case .sleepingRolledUp:
+            SleepingMoon(color: Theme.Palette.muted)
+                .markLabel(quietLabel, id: thread.id)
         case .ready:
             Image(systemName: Theme.Icon.ready)
                 .font(Theme.Font.badge)
@@ -269,5 +305,33 @@ struct RunningSpinner: View {
         .frame(width: 11, height: 11)
         .animation(.linear(duration: 0.9).repeatForever(autoreverses: false), value: turning)
         .onAppear { turning = true }
+    }
+}
+
+struct CiWaitingRing: View {
+    var color: Color = Theme.Palette.success
+    @State private var dim = false
+
+    var body: some View {
+        Circle()
+            .strokeBorder(color, style: StrokeStyle(lineWidth: 2, dash: [3, 2]))
+            .frame(width: 11, height: 11)
+            .opacity(dim ? 0.45 : 1)
+            .animation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true), value: dim)
+            .onAppear { dim = true }
+    }
+}
+
+struct SleepingMoon: View {
+    var color: Color = Theme.Palette.mutedStrong
+
+    var body: some View {
+        Color.clear
+            .frame(width: 11, height: 11)
+            .overlay {
+                Image(systemName: "moon.fill")
+                    .font(.system(size: 9))
+                    .foregroundStyle(color)
+            }
     }
 }

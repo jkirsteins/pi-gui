@@ -42,7 +42,7 @@ import {
   readComposerAttachmentsFromFiles,
 } from "../composer-attachments";
 import { parseTreeComposerCommand } from "../composer-commands";
-import { formatAnnotatedPrompt } from "../annotations/annotation-prompt";
+import { formatAnnotatedPrompt } from "../../../../contracts/annotation-prompt";
 import type { TranscriptAnnotations } from "../annotations/use-transcript-annotations";
 import type { PiDesktopApi } from "../../../../contracts/ipc";
 import type { ThreadCard } from "../../../../contracts/workflow-cards";

@@ -20,7 +20,7 @@ import {
   type AnnotationMarker,
   type OpenAnnotation,
 } from "./annotations/annotation-markers";
-import { parseAnnotatedPrompt } from "./annotations/annotation-prompt";
+import { parseAnnotatedPrompt } from "../../../contracts/annotation-prompt";
 import { SentAnnotations } from "./annotations/sent-annotations";
 import { QuestionRecord } from "./question-record";
 import { ExtensionCardItem, type RunExtensionAction } from "./extension-card";

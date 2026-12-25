@@ -2,8 +2,8 @@ use crate::io::{BridgeConfig, BridgeInput, BridgeOutput, PhoneRecord, RelayStatu
 use data_encoding::BASE64URL_NOPAD;
 use ed25519_dalek::{Signer, SigningKey};
 use pi_remote_protocol::{
-    DeviceRegistry, Message, Notice, PairingPayload, PairingSecret, PublicKey, SUPPORTED_VERSIONS,
-    Session, StaticKeypair, respond, seal_notice,
+    DeviceRegistry, Message, Notice, NoticeQuickAnswer, PairingPayload, PairingSecret, PublicKey,
+    SUPPORTED_VERSIONS, Session, StaticKeypair, respond, seal_notice,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -319,6 +319,7 @@ impl Bridge {
                 thread,
                 title,
                 body,
+                quick,
             } => {
                 self.done.remove(&thread);
                 if self.authed
@@ -329,8 +330,16 @@ impl Bridge {
                 {
                     let mut nonce = [0_u8; 12];
                     env.random(&mut nonce);
-                    let sealed =
-                        seal_notice(&self.noise, &phone, &thread, &Notice { title, body }, nonce);
+                    let notice = Notice {
+                        title,
+                        body,
+                        quick: quick.map(|q| NoticeQuickAnswer {
+                            thread: q.thread,
+                            card: q.card,
+                            options: q.options,
+                        }),
+                    };
+                    let sealed = seal_notice(&self.noise, &phone, &thread, &notice, nonce);
                     let mut message = serde_json::json!({
                         "type": "push",
                         "token": token,

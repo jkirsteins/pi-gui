@@ -1,3 +1,4 @@
+import { isAbsolute } from "node:path";
 import {
   parseExtensionAction,
   type ExtensionFlagValues,
@@ -391,7 +392,7 @@ export function expectTurnSlotSettings(value: unknown): Partial<TurnSlotSettings
     return field;
   };
   const settings: Partial<Record<keyof TurnSlotSettings, boolean | number>> = {};
-  for (const key of ["capEnabled", "loadPauseEnabled"] as const) {
+  for (const key of ["capEnabled", "loadPauseEnabled", "diskPauseEnabled"] as const) {
     if (Object.hasOwn(record, key)) settings[key] = expectBoolean(record[key], `settings.${key}`);
   }
   for (const key of [
@@ -400,6 +401,8 @@ export function expectTurnSlotSettings(value: unknown): Partial<TurnSlotSettings
     "resumeBelow",
     "resumeAfterSeconds",
     "loadFloor",
+    "diskLowGb",
+    "diskCriticalGb",
   ] as const) {
     if (Object.hasOwn(record, key)) settings[key] = number(key);
   }
@@ -745,6 +748,22 @@ export function expectPhoneStartThread(value: unknown): PhoneStartInput {
   };
 }
 
+export type PhoneCreateProjectInput = Extract<Message, { type: "create_project" }>["content"];
+
+export function expectPhoneCreateProject(value: unknown): PhoneCreateProjectInput {
+  const record = expectRecord(value, "create_project");
+  const id = expectString(record.id, "create_project.id");
+  if (id === "") throw new TypeError("create_project.id must not be empty");
+  const baseFolder = expectNonEmptyPath(record.base_folder, "base_folder");
+  if (!isAbsolute(baseFolder)) throw new TypeError("Pick a suggested location.");
+  return {
+    id,
+    base_folder: baseFolder,
+    name: expectString(record.name, "name"),
+    text: expectString(record.text, "text"),
+  };
+}
+
 export function expectPhoneCommand(value: unknown): PhoneCommandInput {
   const record = expectRecord(value, "command");
   const action = expectRecord(record.action, "command.action");
@@ -812,6 +831,30 @@ export function expectPhoneCommand(value: unknown): PhoneCommandInput {
           content: {
             provider: expectNonEmptyString(content.provider, "provider"),
             model: expectNonEmptyString(content.model, "model"),
+          },
+        },
+      };
+    }
+    case "steer_queued":
+    case "remove_queued": {
+      const content = expectRecord(action.content, "command.action.content");
+      return {
+        ...base,
+        action: {
+          type: action.type,
+          content: { message: expectNonEmptyString(content.message, "message") },
+        },
+      };
+    }
+    case "edit_queued": {
+      const content = expectRecord(action.content, "command.action.content");
+      return {
+        ...base,
+        action: {
+          type: "edit_queued",
+          content: {
+            message: expectNonEmptyString(content.message, "message"),
+            text: expectString(content.text, "text"),
           },
         },
       };

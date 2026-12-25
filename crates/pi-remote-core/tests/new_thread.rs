@@ -944,7 +944,7 @@ fn a_pending_start_is_given_up_when_the_core_stops_reconnecting_or_the_desktop_i
     let mut desktop = FakeDesktop::new();
     let (mut shell, _) = pending_start(&mut desktop);
     shell.presence(false);
-    desktop.versions = VersionRange { min: 11, max: 11 };
+    desktop.versions = VersionRange { min: 13, max: 13 };
     shell.presence(true);
     assert!(shell.handshake(&mut desktop).is_err());
     assert!(matches!(shell.state(), ConnectionView::Incompatible { .. }));

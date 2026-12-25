@@ -70,6 +70,7 @@ function setup(opts: Opts = {}) {
     registerTool: () => {},
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
+    registerCommand: () => {},
     registerFlag: (name: string, o: { type: string }) => {
       flagTypes[name] = o.type;
     },

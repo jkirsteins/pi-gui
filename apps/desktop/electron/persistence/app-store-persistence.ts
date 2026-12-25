@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { isAppOwnedFlag } from "../../contracts/extension-flags";
 import type {
   AppView,
@@ -63,6 +64,7 @@ export interface PersistedUiState {
   readonly collapsedWorkspaceIds?: readonly string[];
   readonly allowMultiple?: boolean;
   readonly enableTransparency?: boolean;
+  readonly quickAnswers?: boolean;
   readonly phoneAccessEnabled?: boolean;
   /** Relay for phone access; missing means the hosted relay. */
   readonly remoteRelayUrl?: string;
@@ -150,6 +152,7 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
       typeof candidate.allowMultiple === "boolean" ? candidate.allowMultiple : undefined,
     enableTransparency:
       typeof candidate.enableTransparency === "boolean" ? candidate.enableTransparency : undefined,
+    quickAnswers: typeof candidate.quickAnswers === "boolean" ? candidate.quickAnswers : undefined,
     phoneAccessEnabled:
       typeof candidate.phoneAccessEnabled === "boolean" ? candidate.phoneAccessEnabled : undefined,
     remoteRelayUrl:
@@ -226,6 +229,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
       "collapsedWorkspaceIds",
       "allowMultiple",
       "enableTransparency",
+      "quickAnswers",
       "phoneAccessEnabled",
       "remoteRelayUrl",
       "themeMode",
@@ -289,6 +293,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
     "sidebarCollapsed",
     "allowMultiple",
     "enableTransparency",
+    "quickAnswers",
     "phoneAccessEnabled",
   ])
     optional(root, key, boolean);
@@ -320,13 +325,16 @@ function validateUiState(value: unknown): Record<string, unknown> {
       "resumeBelow",
       "resumeAfterSeconds",
       "loadFloor",
+      "diskPauseEnabled",
+      "diskLowGb",
+      "diskCriticalGb",
     ];
     knownKeys(turnSlots, keys, "turnSlots");
     for (const key of keys)
       optional(
         turnSlots,
         key,
-        key === "capEnabled" || key === "loadPauseEnabled"
+        key === "capEnabled" || key === "loadPauseEnabled" || key === "diskPauseEnabled"
           ? boolean
           : (v) => typeof v === "number" && Number.isFinite(v),
         `turnSlots.${key}`,
@@ -559,8 +567,13 @@ function validateOrchestrationChild(child: unknown, path: string): void {
     fail(`${path}.supervisionLoop`);
   if (record.noticeDue !== undefined) {
     const due = objectRecord(record.noticeDue) ?? fail(`${path}.noticeDue`);
-    knownKeys(due, ["requestedAt", "runSeen"], `${path}.noticeDue`);
-    if (!string(due.requestedAt) || typeof due.runSeen !== "boolean") fail(`${path}.noticeDue`);
+    knownKeys(due, ["id", "requestedAt", "runSeen"], `${path}.noticeDue`);
+    if (
+      (due.id !== undefined && !string(due.id)) ||
+      !string(due.requestedAt) ||
+      typeof due.runSeen !== "boolean"
+    )
+      fail(`${path}.noticeDue`);
   }
   if (record.supervisionLoop !== undefined) {
     const loop = objectRecord(record.supervisionLoop) ?? fail(`${path}.supervisionLoop`);
@@ -705,9 +718,10 @@ function toPersistedOrchestrationChildren(value: unknown): OrchestrationChildThr
 
 function toPersistedNoticeDue(value: unknown): OrchestrationChildThread["noticeDue"] {
   if (!value || typeof value !== "object") return undefined;
-  const { requestedAt, runSeen } = value as Record<string, unknown>;
+  const { id, requestedAt, runSeen } = value as Record<string, unknown>;
+  // Markers saved before requests had ids get a new one.
   return typeof requestedAt === "string" && requestedAt && typeof runSeen === "boolean"
-    ? { requestedAt, runSeen }
+    ? { id: typeof id === "string" && id ? id : randomUUID(), requestedAt, runSeen }
     : undefined;
 }
 
@@ -893,6 +907,9 @@ function toTurnSlotSettings(value: unknown): TurnSlotSettings | undefined {
   write("resumeBelow", typeof candidate.resumeBelow === "number");
   write("resumeAfterSeconds", typeof candidate.resumeAfterSeconds === "number");
   write("loadFloor", typeof candidate.loadFloor === "number");
+  write("diskPauseEnabled", typeof candidate.diskPauseEnabled === "boolean");
+  write("diskLowGb", typeof candidate.diskLowGb === "number");
+  write("diskCriticalGb", typeof candidate.diskCriticalGb === "number");
   return settings;
 }
 
