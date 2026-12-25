@@ -32,15 +32,15 @@
 
 ## 5. Protocol version 13 (design decision 7)
 
-- [ ] 5.1 Write `crates/pi-remote-protocol/tests/decisions.rs` with `decision_messages_have_the_documented_json`, using the JSON of decision 7. Run it and see it fail to compile.
-- [ ] 5.2 Add the types, `DECISIONS_SINCE_VERSION` and `SUPPORTED_VERSIONS` max 13. Move the version numbers in the existing version tests up by one. Regenerate the TypeScript and Swift types. Update the README.
-- [ ] 5.3 Run the scenario command and `cargo test -p pi-remote-protocol`. Commit and push.
+- [x] 5.1 Write `crates/pi-remote-protocol/tests/decisions.rs` with `decision_messages_have_the_documented_json`, using the JSON of decision 7. Run it and see it fail to compile.
+- [x] 5.2 Add the types, `DECISIONS_SINCE_VERSION` and `SUPPORTED_VERSIONS` max 13. Move the version numbers in the existing version tests up by one. Regenerate the TypeScript and Swift types. Update the README.
+- [x] 5.3 Run the scenario command and `cargo test -p pi-remote-protocol`. Commit and push.
 
 ## 6. Desktop side of the phone (design decision 8)
 
-- [ ] 6.1 Write `apps/desktop/tests/unit/phone-decisions.spec.ts` with both `desktop-remote-api` scenarios. Run them and see them fail.
-- [ ] 6.2 Add the version-gated projection, the two requests in `phone-view.ts` and the two commands in `phone-commands.ts`.
-- [ ] 6.3 Run both scenario commands and `pnpm --dir apps/desktop run typecheck`. Commit and push.
+- [x] 6.1 Write `apps/desktop/tests/unit/phone-decisions.spec.ts` with both `desktop-remote-api` scenarios. Run them and see them fail.
+- [x] 6.2 Add the version-gated projection, the two requests in `phone-view.ts` and the two commands in `phone-commands.ts`.
+- [x] 6.3 Run both scenario commands and `pnpm --dir apps/desktop run typecheck`. Commit and push.
 
 ## 7. Phone core and iOS (design decision 9)
 
