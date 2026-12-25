@@ -1,28 +1,28 @@
 ## 0. Base
 
-- [ ] 0.1 Merge `origin/jk` into the branch (no rebase). Read `max` of `SUPPORTED_VERSIONS` in `crates/pi-remote-protocol/src/lib.rs`. It should be 11. If it is 13 or more, use the next free number for every "12" of this change (specs, design, tests) and tell the lead.
-- [ ] 0.2 Run `pnpm install` in the worktree.
+- [x] 0.1 Merge `origin/jk` into the branch (no rebase). Read `max` of `SUPPORTED_VERSIONS` in `crates/pi-remote-protocol/src/lib.rs`. It should be 11. If it is 13 or more, use the next free number for every "12" of this change (specs, design, tests) and tell the lead.
+- [x] 0.2 Run `pnpm install` in the worktree.
 
 ## 1. Types, storage and resolution (design decisions 1 and 2)
 
-- [ ] 1.1 Write `apps/desktop/tests/unit/lead-decision-settings.spec.ts` with "a thread follows the project default until the user pins a type". Run it and see it fail.
-- [ ] 1.2 Add `apps/desktop/contracts/lead-decisions.ts` (ids, labels, defaults, `resolveDecisions`), the two ui-state maps (type, decode, known keys), `leadDecisions` in `DesktopAppState`, and the store functions `setLeadDecisionDefault` and `setThreadLeadDecision` with their IPC.
-- [ ] 1.3 Run the scenario command and `pnpm --dir apps/desktop run typecheck`. Commit with `openspec/changes/lead-autonomous-decisions/` and push. Open a draft pull request with `--base jk`.
+- [x] 1.1 Write `apps/desktop/tests/unit/lead-decision-settings.spec.ts` with "a thread follows the project default until the user pins a type". Run it and see it fail.
+- [x] 1.2 Add `apps/desktop/contracts/lead-decisions.ts` (ids, labels, defaults, `resolveDecisions`), the two ui-state maps (type, decode, known keys), `leadDecisions` in `DesktopAppState`, and the store functions `setLeadDecisionDefault` and `setThreadLeadDecision` with their IPC.
+- [x] 1.3 Run the scenario command and `pnpm --dir apps/desktop run typecheck`. Commit with `openspec/changes/lead-autonomous-decisions/` and push. Open a draft pull request with `--base jk`.
 
 ## 2. Plugin: policy, Ask me and Lead decides (design decisions 3 to 6)
 
-- [ ] 2.1 Write `plugins/lifecycle/test/lead-decisions.test.ts` with the four plugin scenarios of `lead-decisions`. Run them and see them fail.
-- [ ] 2.2 Add `plugins/lifecycle/src/decisions.ts` (ids, `askPolicy` over the bus, `leadDecision`, `decisionEntry`), the `pi-gui:decision-policy` handler and the `decisionPolicy` bridge call in `orchestration-runtime.ts` and `runtime-bridges.ts`, and main's answer.
-- [ ] 2.3 In `extensions/lifecycle.ts`: the `lead_decisions` parameter on `ask_user`, `set_stage`, `amend_contract`, `switch_worker_model`, `switch_task_kind` and `waive_checks`; `topic` on `ask_user`; the up-front checks; the skipped cards; `decisionType` on every covered card; the merge path in `settleMonitor`; `mergeApproval.by`; `checksWaived.by` "lead"; the Task state line.
-- [ ] 2.4 Add `decisionType` to the session driver's confirm and select requests and the dialog records.
-- [ ] 2.5 Update `prompts/lead.md`, `prompts/out-of-scope.md` and `prompts/out-of-scope-no-backlog.md`.
-- [ ] 2.6 Run the four scenario commands and `pnpm --dir plugins/lifecycle test`. Commit and push.
+- [x] 2.1 Write `plugins/lifecycle/test/lead-decisions.test.ts` with the four plugin scenarios of `lead-decisions`. Run them and see them fail.
+- [x] 2.2 Add `plugins/lifecycle/src/decisions.ts` (ids, `askPolicy` over the bus, `leadDecision`, `decisionEntry`), the `pi-gui:decision-policy` handler and the `decisionPolicy` bridge call in `orchestration-runtime.ts` and `runtime-bridges.ts`, and main's answer.
+- [x] 2.3 In `extensions/lifecycle.ts`: the `lead_decisions` parameter on `ask_user`, `set_stage`, `amend_contract`, `switch_worker_model`, `switch_task_kind` and `waive_checks`; `topic` on `ask_user`; the up-front checks; the skipped cards; `decisionType` on every covered card; the merge path in `settleMonitor`; `mergeApproval.by`; `checksWaived.by` "lead"; the Task state line.
+- [x] 2.4 Add `decisionType` to the session driver's confirm and select requests and the dialog records.
+- [x] 2.5 Update `prompts/lead.md`, `prompts/out-of-scope.md` and `prompts/out-of-scope-no-backlog.md`.
+- [x] 2.6 Run the four scenario commands and `pnpm --dir plugins/lifecycle test`. Commit and push.
 
 ## 3. Desktop controls and entry (design decisions 2 and 6)
 
-- [ ] 3.1 Write `apps/desktop/tests/core/lead-decisions.spec.ts` with "settings set the project defaults and a thread pins and resets a type" and "a lead's own decision shows as a decision entry and no card". Run them and see them fail.
-- [ ] 3.2 Add the Lead decisions settings page (`needsWorkspace: true`), the Decisions control in `chat-header-actions.tsx`, the `decision` field in `customMessageTranscriptItem`, and `decision-entry.tsx` with its CSS.
-- [ ] 3.3 Run both scenario commands and `pnpm --dir apps/desktop run typecheck`. Check the Settings page, the control and the entry in the running app. Commit and push.
+- [x] 3.1 Write `apps/desktop/tests/core/lead-decisions.spec.ts` with "settings set the project defaults and a thread pins and resets a type" and "a lead's own decision shows as a decision entry and no card". Run them and see them fail.
+- [x] 3.2 Add the Lead decisions settings page (`needsWorkspace: true`), the Decisions control in `chat-header-actions.tsx`, the `decision` field in `customMessageTranscriptItem`, and `decision-entry.tsx` with its CSS.
+- [x] 3.3 Run both scenario commands and `pnpm --dir apps/desktop run typecheck`. Check the Settings page, the control and the entry in the running app. Commit and push.
 
 ## 4. Epic routing and who decided (design decision 10)
 

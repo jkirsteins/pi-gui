@@ -114,6 +114,8 @@ export type { ExtensionAction, ExtensionActionType } from "./extension-actions.j
 export { parseExtensionAction, parseExtensionUrl } from "./extension-actions.js";
 export type { AppSender, ThreadMessageDetails } from "./thread-message.js";
 export { THREAD_MESSAGE_CUSTOM_TYPE, readThreadMessageDetails } from "./thread-message.js";
+export { DECISION_CUSTOM_TYPE, readDecisionDetails } from "./decision.js";
+export type { DecisionDetails } from "./decision.js";
 export { sessionKey } from "./identity.js";
 export { SESSION_BUSY_ERROR_CODE, isSessionBusyError } from "./session-busy.js";
 export type { ParsedShellCommand, ShellDraftMode } from "./shell-command.js";

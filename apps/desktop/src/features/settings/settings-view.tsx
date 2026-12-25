@@ -13,6 +13,11 @@ import type {
   WorkspaceRecord,
 } from "../../../contracts/desktop-state";
 import type {
+  DecisionType,
+  DecisionValue,
+  LeadDecisionSettings,
+} from "../../../contracts/lead-decisions";
+import type {
   CustomProviderConfig,
   DesktopNotificationPermissionStatus,
 } from "../../../contracts/ipc";
@@ -21,6 +26,7 @@ import { useTranslation } from "../../i18n";
 import { SettingsAppearanceSection } from "./settings-appearance-section";
 import { SettingsGeneralSection } from "./settings-general-section";
 import { type McpSettingsActions, SettingsMcpSection } from "./settings-mcp-section";
+import { SettingsLeadDecisionsSection } from "./settings-lead-decisions-section";
 import { SettingsModelsSection } from "./settings-models-section";
 import { SettingsExperimentalSection } from "./settings-experimental-section";
 import { SettingsNotificationsSection } from "./settings-notifications-section";
@@ -51,6 +57,8 @@ interface SettingsViewProps {
   readonly themePresetId: ThemePresetId;
   readonly enableTransparency: boolean;
   readonly quickAnswers: boolean;
+  readonly leadDecisions: LeadDecisionSettings;
+  readonly onSetLeadDecisionDefault: (type: DecisionType, value: DecisionValue) => void;
   readonly onSetModelSettingsScopeMode: (mode: ModelSettingsScopeMode) => void;
   readonly onSetDefaultModel: (provider: string, modelId: string) => void;
   readonly onSetThinkingLevel: (
@@ -95,6 +103,8 @@ export function SettingsView({
   themePresetId,
   enableTransparency,
   quickAnswers,
+  leadDecisions,
+  onSetLeadDecisionDefault,
   onSetModelSettingsScopeMode,
   onSetDefaultModel,
   onSetThinkingLevel,
@@ -183,6 +193,14 @@ export function SettingsView({
               phoneAccess={phoneAccess}
               phoneActions={phoneActions}
               onToggleSkillCommands={onToggleSkillCommands}
+            />
+          ) : null}
+
+          {section === "lead-decisions" && workspace ? (
+            <SettingsLeadDecisionsSection
+              workspaceId={workspace.id}
+              settings={leadDecisions}
+              onSetDefault={onSetLeadDecisionDefault}
             />
           ) : null}
 

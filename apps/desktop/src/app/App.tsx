@@ -103,6 +103,7 @@ import { useThreadActions } from "../features/threads/hooks/use-thread-actions";
 import { useThreadSidebarModel } from "../features/threads/use-thread-sidebar-model";
 import { taskLeadOf } from "../../contracts/task-threads";
 import { useTaskThreads } from "./use-task-threads";
+import { DecisionsControl } from "../features/threads/decisions-control";
 import { ChatHeaderActionError, ChatHeaderActions } from "../features/threads/chat-header-actions";
 import { useNewThreadController } from "../features/threads/hooks/use-new-thread-controller";
 import {
@@ -1053,6 +1054,13 @@ export default function App() {
             {...{ api, runStateAction }}
           />
           {backlog.taskChip}
+          {snapshot.activeView === "threads" && selectedWorkspace && selectedSession ? (
+            <DecisionsControl
+              snapshot={snapshot}
+              target={{ workspaceId: selectedWorkspace.id, sessionId: selectedSession.id }}
+              {...{ api, runStateAction }}
+            />
+          ) : null}
           {snapshot.activeView === "threads" && selectedWorkspace && selectedSession ? (
             <ChatHeaderActions
               workspaceId={selectedWorkspace.id}
