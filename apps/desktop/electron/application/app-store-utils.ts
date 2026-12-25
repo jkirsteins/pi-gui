@@ -327,12 +327,7 @@ function buildSessionRecord(
     preview,
     status,
     runningSince: runningSinceBySession.get(key),
-    hasUnseenUpdate: hasUnseenSessionUpdate(
-      status,
-      session.updatedAt,
-      lastViewedAt,
-      transcript,
-    ),
+    hasUnseenUpdate: hasUnseenSessionUpdate(status, session.updatedAt, lastViewedAt, transcript),
     config: sessionConfigBySession.get(key),
     modelProvider: sessionConfigBySession.get(key)?.provider ?? session.provider,
   };
