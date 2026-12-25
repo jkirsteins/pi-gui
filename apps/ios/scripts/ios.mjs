@@ -34,13 +34,24 @@ function killChildren() {
 // without having exited (xcodebuild sometimes hangs after the test summary). `stuck` is true only when
 // the watchdog fired and the child ended by exactly the signal the watchdog sent. A child that exits with
 // its own code, or ends by another signal (a crash), keeps a failing result.
-function run(command, args, { cwd = repoRoot, extraEnv = {}, quiet = false, finish = null } = {}) {
+function run(
+  command,
+  args,
+  { cwd = repoRoot, extraEnv = {}, quiet = false, finish = null, timeoutMs = 0 } = {},
+) {
   return new Promise((resolve) => {
     const child = spawn(command, args, { cwd, env: { ...env, ...extraEnv } });
     children.add(child);
     let output = "";
     let stopped = false;
     let timer = null;
+    let timedOut = false;
+    const limit = timeoutMs
+      ? setTimeout(() => {
+          timedOut = true;
+          child.kill("SIGKILL");
+        }, timeoutMs)
+      : null;
     const onData = (chunk) => {
       output += chunk;
       if (!quiet) process.stdout.write(chunk);
@@ -61,7 +72,8 @@ function run(command, args, { cwd = repoRoot, extraEnv = {}, quiet = false, fini
     child.on("close", (code, signal) => {
       children.delete(child);
       clearTimeout(timer);
-      resolve({ code: code ?? 1, output, stuck: stopped && signal === stopSignal });
+      clearTimeout(limit);
+      resolve({ code: code ?? 1, output, stuck: stopped && signal === stopSignal, timedOut });
     });
   });
 }
@@ -648,18 +660,41 @@ async function ensureSimulator(runtimeVersion = null) {
   return udid;
 }
 
-// Removes the app and its keychain items, so each run starts unpaired.
+// Removes the app and its keychain items, so each run starts unpaired. Returns false when the simulator
+// did not answer: a simulator that stays booted for days can wedge, and every simctl call then hangs.
 async function resetApp(udid) {
-  await run("xcrun", ["simctl", "terminate", udid, bundleId], { quiet: true });
-  await run("xcrun", ["simctl", "uninstall", udid, bundleId], { quiet: true });
-  await must("xcrun", ["simctl", "keychain", udid, "reset"], { quiet: true });
+  const limit = { quiet: true, timeoutMs: 60_000 };
+  const steps = [
+    ["terminate", bundleId],
+    ["uninstall", bundleId],
+    ["keychain", "reset"],
+  ];
+  for (const [command, arg] of steps) {
+    const result = await run("xcrun", ["simctl", command, udid, arg], limit);
+    if (result.timedOut) return false;
+    if (command === "keychain" && result.code !== 0) {
+      fail(`xcrun simctl keychain ${udid} reset failed with exit code ${result.code}`);
+    }
+  }
+  return true;
+}
+
+// Deletes the worktree's simulator, so the next `ensureSimulator` creates a fresh one.
+async function discardSimulator(udid) {
+  process.stderr.write("The test simulator did not answer; replacing it.\n");
+  await run("xcrun", ["simctl", "shutdown", udid], { quiet: true, timeoutMs: 30_000 });
+  await run("xcrun", ["simctl", "delete", udid], { quiet: true, timeoutMs: 60_000 });
 }
 
 // Runs the UI tests on the worktree's simulator, which stays for the next run. Resolves with the exit code.
 async function runOnSimulator({ only, runtime, testEnv }) {
   installSimulatorHooks();
-  const udid = await ensureSimulator(runtime);
-  await resetApp(udid);
+  let udid = await ensureSimulator(runtime);
+  if (!(await resetApp(udid))) {
+    await discardSimulator(udid);
+    udid = await ensureSimulator(runtime);
+    if (!(await resetApp(udid))) fail("The new test simulator did not answer either.");
+  }
   const result = await run(
     "xcodebuild",
     [
@@ -718,10 +753,61 @@ async function pruneSimulators() {
   if (failed) process.exit(1);
 }
 
+// One worktree has one simulator and one derived data folder, so test runs of the worktree take turns.
+// The lock is a folder that holds the owner's pid; a dead owner's lock is taken over.
+async function lockTests() {
+  const lock = path.join(repoRoot, "target", "ios-test.lock");
+  fs.mkdirSync(path.dirname(lock), { recursive: true });
+  const alive = (pid) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (error) {
+      return error.code === "EPERM";
+    }
+  };
+  let waited = false;
+  for (;;) {
+    try {
+      fs.mkdirSync(lock);
+      fs.writeFileSync(path.join(lock, "pid"), String(process.pid));
+      break;
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+      let owner = NaN;
+      try {
+        owner = Number(fs.readFileSync(path.join(lock, "pid"), "utf8"));
+      } catch {}
+      if (Number.isInteger(owner) && owner > 0 && !alive(owner)) {
+        fs.rmSync(lock, { recursive: true, force: true });
+        continue;
+      }
+      if (!waited)
+        process.stderr.write("Another iOS test run of this worktree is going; waiting for it.\n");
+      waited = true;
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+  }
+  const release = () => {
+    try {
+      if (fs.readFileSync(path.join(lock, "pid"), "utf8") === String(process.pid))
+        fs.rmSync(lock, { recursive: true, force: true });
+    } catch {}
+  };
+  process.on("exit", release);
+  return release;
+}
+
 async function test(argv) {
   const { noBuild, only, runtime, testEnv } = parseTestArgs(argv);
-  if (!noBuild) await build();
-  process.exit(await runOnSimulator({ only, runtime, testEnv }));
+  const release = await lockTests();
+  try {
+    if (!noBuild) await build();
+    process.exitCode = await runOnSimulator({ only, runtime, testEnv });
+  } finally {
+    release();
+  }
+  process.exit(process.exitCode);
 }
 
 // Makes sure the simulator exists and is booted, and prints its UDID.
