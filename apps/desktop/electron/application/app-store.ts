@@ -128,6 +128,7 @@ import {
 } from "../conversation/app-store-timeline";
 import {
   applySessionEventState,
+  statusOfEvent,
   updateSessionRecord,
 } from "../conversation/app-store-session-state";
 import { StreamingUiPublisher } from "../conversation/streaming-ui-publisher";
@@ -414,6 +415,26 @@ function relayUrlOf(value: string): { readonly url: string } | { readonly error:
   // The pairing payload holds the URL in at most 200 bytes.
   if (Buffer.byteLength(url, "utf8") > 200) return { error: "The relay URL is too long." };
   return { url };
+}
+
+interface TestHold {
+  readonly promise: Promise<void>;
+  readonly release: () => void;
+  waiting: number;
+}
+
+function createTestHold(): TestHold {
+  let release!: () => void;
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { promise, release, waiting: 0 };
+}
+
+async function waitOnTestHold(hold: TestHold | undefined): Promise<void> {
+  if (!hold) return;
+  hold.waiting += 1;
+  await hold.promise;
 }
 
 export class DesktopAppStore {
@@ -4425,6 +4446,7 @@ export class DesktopAppStore {
         this.driver.listSessions(),
       ]);
       if (options.startupSelection) await this.holdStartupRefresh?.();
+      await waitOnTestHold(this.stateRefreshHold);
       const worktreeEntries = options.refreshWorktrees
         ? await this.workspaceOwner.syncAndListWorktrees(workspacesSnapshot.workspaces)
         : (await this.catalogStore.worktrees.listWorktrees()).worktrees;
@@ -4479,6 +4501,7 @@ export class DesktopAppStore {
         sessionsSnapshot.sessions,
         this.sessionState.transcriptCache,
         this.sessionState.runningSinceBySession,
+        (key) => this.sessionState.liveStatusOf(key),
         this.sessionState.sessionConfigBySession,
         this.sessionState.lastViewedAtBySession,
         this.sessionState.lastInteractedAtBySession,
@@ -5095,6 +5118,7 @@ export class DesktopAppStore {
       return;
     }
 
+    this.sessionState.liveStatusBySession.delete(key);
     const unsubscribe = this.driver.subscribe(sessionRef, (event) => {
       this.sessionEventsReceived.set(key, (this.sessionEventsReceived.get(key) ?? 0) + 1);
       // Returned, so the runtime sends this thread's next event only once main has handled it.
@@ -5907,6 +5931,8 @@ export class DesktopAppStore {
         extensionToolLabels: (ref) =>
           extensionToolLabels(this.runtimeByWorkspace.get(ref.workspaceId)),
       });
+      const liveStatus = statusOfEvent(event);
+      if (liveStatus) this.sessionState.liveStatusBySession.set(key, liveStatus);
       this.state = timed(eventTag, applySessionEventState)(
         this.state,
         event,
@@ -6948,6 +6974,8 @@ export class DesktopAppStore {
   private readonly sessionEventsReceived = new Map<string, number>();
   /** Test mode: handling of every session event waits for this. */
   private sessionEventHold: Promise<void> = Promise.resolve();
+  private stateRefreshHold: TestHold | undefined;
+  private selectionHydrationHold: TestHold | undefined;
   private readonly startingPrompts = new Map<string, Promise<void>>();
   /** How many sends waited on each thread's starting prompt; it never goes down. */
   private readonly startingPromptWaits = new Map<string, number>();
@@ -7018,6 +7046,32 @@ export class DesktopAppStore {
   releaseStartThreadPromptsForTest(): void {
     this.startThreadPromptHold?.release();
     this.startThreadPromptHold = undefined;
+  }
+
+  holdStateRefreshesForTest(): void {
+    this.stateRefreshHold = createTestHold();
+  }
+
+  stateRefreshHeldForTest(): boolean {
+    return (this.stateRefreshHold?.waiting ?? 0) > 0;
+  }
+
+  releaseStateRefreshesForTest(): void {
+    this.stateRefreshHold?.release();
+    this.stateRefreshHold = undefined;
+  }
+
+  holdSelectionHydrationsForTest(): void {
+    this.selectionHydrationHold = createTestHold();
+  }
+
+  selectionHydrationHeldForTest(): boolean {
+    return (this.selectionHydrationHold?.waiting ?? 0) > 0;
+  }
+
+  releaseSelectionHydrationsForTest(): void {
+    this.selectionHydrationHold?.release();
+    this.selectionHydrationHold = undefined;
   }
 
   /** Test mode: holds handling of session events until the returned function is called. */
@@ -7236,6 +7290,7 @@ export class DesktopAppStore {
       this.ensureComposerAttachmentsLoaded(sessionRef),
       runtimeMissing ? this.ensureRuntimeLoaded(sessionRef.workspaceId) : Promise.resolve(),
     ]);
+    await waitOnTestHold(this.selectionHydrationHold);
 
     if (!this.isCurrentSelectionEpoch(sessionRef, selectionEpoch)) {
       return;
@@ -7728,6 +7783,7 @@ export class DesktopAppStore {
                       : undefined,
                   transcript,
                   preview,
+                  status: this.sessionState.liveStatusOf(key),
                   runningSince: this.sessionState.runningSinceBySession.get(key),
                   lastViewedAt,
                 });

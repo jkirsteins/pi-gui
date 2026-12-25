@@ -138,6 +138,7 @@ export function buildWorkspaceRecords(
   sessions: readonly SessionCatalogEntry[],
   transcriptCache: Map<string, readonly TranscriptMessage[]>,
   runningSinceBySession: Map<string, string>,
+  liveStatusOf: (key: string) => SessionRecord["status"] | undefined,
   sessionConfigBySession: Map<string, SessionConfig>,
   lastViewedAtBySession: Map<string, string>,
   lastInteractedAtBySession: Map<string, string>,
@@ -189,6 +190,7 @@ export function buildWorkspaceRecords(
               session,
               transcriptCache,
               runningSinceBySession,
+              liveStatusOf,
               sessionConfigBySession,
               lastViewedAtBySession,
               lastInteractedAtBySession,
@@ -299,6 +301,7 @@ function buildSessionRecord(
   session: SessionCatalogEntry,
   transcriptCache: Map<string, readonly TranscriptMessage[]>,
   runningSinceBySession: Map<string, string>,
+  liveStatusOf: (key: string) => SessionRecord["status"] | undefined,
   sessionConfigBySession: Map<string, SessionConfig>,
   lastViewedAtBySession: Map<string, string>,
   lastInteractedAtBySession: Map<string, string>,
@@ -311,6 +314,7 @@ function buildSessionRecord(
   const lastViewedAt = lastViewedAtBySession.get(key);
   const lastInteractedAt = lastInteractedAtBySession.get(key);
   const pinnedAt = pinnedAtBySession.get(key);
+  const status = liveStatusOf(key) ?? session.status;
   return {
     id: session.sessionRef.sessionId,
     title: session.title,
@@ -321,10 +325,10 @@ function buildSessionRecord(
     archivedAt: session.archivedAt,
     ...(pullRequests ? { pullRequests } : {}),
     preview,
-    status: session.status,
+    status,
     runningSince: runningSinceBySession.get(key),
     hasUnseenUpdate: hasUnseenSessionUpdate(
-      session.status,
+      status,
       session.updatedAt,
       lastViewedAt,
       transcript,

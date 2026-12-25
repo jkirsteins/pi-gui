@@ -33,7 +33,7 @@ export function applySessionEventState(
               session.id === event.sessionRef.sessionId
                 ? updateSessionRecord(session, {
                     snapshot: snapshotForEvent(event),
-                    status: statusForEvent(session.status, event),
+                    status: statusOfEvent(event) ?? session.status,
                     transcript,
                     preview,
                     runningSince: runningSinceBySession.get(key),
@@ -99,10 +99,7 @@ function snapshotForEvent(event: SessionDriverEvent) {
   }
 }
 
-function statusForEvent(
-  sessionStatus: SessionRecord["status"],
-  event: SessionDriverEvent,
-): SessionRecord["status"] {
+export function statusOfEvent(event: SessionDriverEvent): SessionRecord["status"] | undefined {
   switch (event.type) {
     case "sessionOpened":
     case "sessionUpdated":
@@ -113,6 +110,6 @@ function statusForEvent(
     case "sessionClosed":
       return "idle";
     default:
-      return sessionStatus;
+      return undefined;
   }
 }

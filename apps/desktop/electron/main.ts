@@ -1657,6 +1657,12 @@ app
             releaseSessionEvents = store.holdSessionEventsForTest();
           },
           releaseSessionEvents: () => releaseSessionEvents?.(),
+          holdStateRefreshes: () => store.holdStateRefreshesForTest(),
+          stateRefreshHeld: () => store.stateRefreshHeldForTest(),
+          releaseStateRefreshes: () => store.releaseStateRefreshesForTest(),
+          holdSelectionHydrations: () => store.holdSelectionHydrationsForTest(),
+          selectionHydrationHeld: () => store.selectionHydrationHeldForTest(),
+          releaseSelectionHydrations: () => store.releaseSelectionHydrationsForTest(),
           startingPromptWaits: (sessionRef: SessionRef) =>
             store.startingPromptWaitsForTest(sessionRef),
           holdStartThreadPrompts: () => store.holdStartThreadPromptsForTest(),
