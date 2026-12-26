@@ -27,7 +27,7 @@ export function cutOffQuestionsNotice(questions: readonly SessionTranscriptQuest
       : `- ${heading}`;
   });
   return [
-    "pi-gui stopped while this thread waited for an answer, so it closed these questions (quoted as the cards showed them):",
+    "The app stopped while this thread waited for an answer, so it closed these questions (quoted as the cards showed them):",
     ...lines,
     "The user did not answer them and did not close them. Nothing was approved or chosen. If a tool result said the user closed, declined or did not approve one of them, that result was wrong.",
     "Ask each question again now. If a tool call of yours asked it, call that tool again: ask_user for a question, set_stage for an approval, so the gate runs again and the user sees a new card. If none of your tool calls asked it, end your turn.",

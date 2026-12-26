@@ -10,6 +10,10 @@ import { createAgentSessionRuntimeWithNpmFallback } from "../dist/npm-package-fa
 import { PiSdkDriver } from "../dist/pi-sdk-driver.js";
 import { RuntimeSupervisor } from "../dist/runtime-supervisor.js";
 
+// An agent thread sets these; with them the catalog store refuses to write.
+delete process.env.PI_GUI_PROCESS_ROLE;
+delete process.env.PI_GUI_RUNTIME_CONFIG;
+
 const DEMO: BuiltinExtension = {
   name: "pi-gui-demo",
   displayName: "Demo tools",

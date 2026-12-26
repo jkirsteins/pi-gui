@@ -2,7 +2,7 @@ import type { BrowserWindow } from "electron";
 
 export const MAX_AUTOMATIC_RELOADS = 3;
 export const AUTOMATIC_RELOAD_PERIOD_MS = 60_000;
-export const CRASH_PAGE_TEXT = "pi-gui's window crashed several times in a row.";
+export const CRASH_PAGE_TEXT = "The app window crashed several times in a row.";
 
 /** The app page is never a data: URL, so this tells the crash page apart. */
 export function isCrashPageUrl(url: string): boolean {

@@ -15,13 +15,13 @@ const hexToken = () => randomBytes(32).toString("hex");
 const ready = (phone) => ({ type: "ready", phone, version: 2 });
 const bodyFor = (thread) =>
   JSON.stringify({
-    aps: { alert: { title: "pi-gui", body: "A thread needs your attention." }, sound: "default" },
+    aps: { alert: { body: "A thread needs your attention." }, sound: "default" },
     thread,
   });
 const sealedBodyFor = (thread, sealed) =>
   JSON.stringify({
     aps: {
-      alert: { title: "pi-gui", body: "A thread needs your attention." },
+      alert: { body: "A thread needs your attention." },
       sound: "default",
       "mutable-content": 1,
     },
@@ -321,7 +321,7 @@ test("a badge rides on a push a silent push carries only the badge and the stopp
       mock.requests[0].body,
       JSON.stringify({
         aps: {
-          alert: { title: "pi-gui", body: "A thread needs your attention." },
+          alert: { body: "A thread needs your attention." },
           sound: "default",
           "mutable-content": 1,
           badge: 3,

@@ -32,7 +32,7 @@ targets:
         UILaunchScreen: {}
         UIBackgroundModes:
           - remote-notification
-        NSCameraUsageDescription: Scan the pairing code that pi-gui shows on your Mac, and take photos to send to a thread.
+        NSCameraUsageDescription: Scan the pairing code that the desktop app shows on your Mac, and take photos to send to a thread.
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationPortraitUpsideDown

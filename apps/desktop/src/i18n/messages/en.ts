@@ -39,11 +39,11 @@ export const en = {
   "pup.attention": "Datadog skills need pup",
   "pup.notice.title": "The Datadog skills need pup",
   "pup.notice.missing":
-    "pi-gui takes the Datadog dd-* skills from pup, Datadog's command line tool, each time it starts. pup is not installed.",
+    "The app takes the Datadog dd-* skills from pup, Datadog's command line tool, each time it starts. pup is not installed.",
   "pup.notice.failed": "pup could not install the Datadog skills:",
-  "pup.notice.install": "Install or update pup, then restart pi-gui:",
+  "pup.notice.install": "Install or update pup, then restart the app:",
   "mcp.bundled": "Bundled",
-  "mcp.bundled.title": "Ships with pi-gui. An mcp.json server of the same name replaces it.",
+  "mcp.bundled.title": "Ships with the app. An mcp.json server of the same name replaces it.",
   "mcp.state.off": "Off",
   "mcp.signIn.starting": "Starting sign-in...",
   "mcp.signIn.waiting": "Waiting for sign-in in your browser",
@@ -382,7 +382,7 @@ export const en = {
   "settings.appearance.mode.dark": "Dark",
   "settings.appearance.language.title": "Language",
   "settings.appearance.language.description":
-    "Follow the system language, or pick the language pi-gui shows.",
+    "Follow the system language, or pick the language the app shows.",
   "settings.appearance.language.label": "Language",
   "settings.appearance.language.system": "Follow system",
   "settings.appearance.colorPreset.title": "Color preset",
@@ -391,7 +391,7 @@ export const en = {
   "settings.appearance.transparency.description":
     "Let desktop colors show through supported surfaces.",
   "settings.appearance.transparency.label": "Window transparency",
-  "settings.appearance.preset.default": "The pi-gui palette.",
+  "settings.appearance.preset.default": "The default palette.",
   "settings.appearance.preset.catppuccin": "Soft pastel Latte and Mocha variants.",
   "settings.appearance.preset.tokyo-night": "A cool editor palette with a bright Day variant.",
   "settings.appearance.preset.nord": "Low-contrast arctic neutrals and blue accents.",
@@ -401,7 +401,7 @@ export const en = {
   "settings.appearance.preset.vscode": "Familiar editor colours with blue accents.",
   "settings.notifications.groupSystem": "System",
   "settings.notifications.groupSystem.description":
-    "macOS decides whether pi-gui can show desktop notifications at all.",
+    "macOS decides whether the app can show desktop notifications at all.",
   "settings.notifications.access.title": "macOS notification access",
   "settings.notifications.access.enabled": "Enabled",
   "settings.notifications.access.turnedOff": "Turned off",
@@ -409,20 +409,20 @@ export const en = {
   "settings.notifications.access.unavailable": "Unavailable",
   "settings.notifications.access.checking": "Checking…",
   "settings.notifications.access.descriptionGranted":
-    "macOS will allow pi-gui to show desktop notifications for background thread updates.",
+    "macOS will allow the app to show desktop notifications for background thread updates.",
   "settings.notifications.access.descriptionDenied":
-    "macOS notifications are turned off for pi-gui. Enable them in System Settings to receive failure and approval alerts.",
+    "macOS notifications are turned off for this app. Enable them in System Settings to receive failure and approval alerts.",
   "settings.notifications.access.descriptionDefault":
-    "pi-gui has not asked macOS for desktop notification access yet.",
+    "The app has not asked macOS for desktop notification access yet.",
   "settings.notifications.access.descriptionUnsupported":
     "Desktop notifications are unavailable on this system.",
   "settings.notifications.access.descriptionChecking":
-    "Checking whether macOS notifications are available for pi-gui.",
+    "Checking whether macOS notifications are available for this app.",
   "settings.notifications.turnOn.title": "Turn on notifications",
   "settings.notifications.turnOn.descriptionAsk":
-    "pi-gui asks macOS when active work first moves into the background. You can also ask now.",
+    "The app asks macOS when active work first moves into the background. You can also ask now.",
   "settings.notifications.turnOn.descriptionOpen":
-    "macOS notifications are already turned off for pi-gui. Open System Settings to enable them again.",
+    "macOS notifications are already turned off for this app. Open System Settings to enable them again.",
   "settings.notifications.turnOn.ask": "Ask macOS",
   "settings.notifications.turnOn.openSettings": "Open System Settings",
   "settings.notifications.groupInApp": "In-app alerts",

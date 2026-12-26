@@ -905,7 +905,7 @@ test("switching a built-in off in Settings reaches an open thread's runtime", as
     const toggle = async (enabled: boolean) => {
       await openExtensionsViaPalette(rig.window);
       const list = rig.window.getByTestId("extensions-list");
-      await expect(list.getByRole("heading", { name: /pi-gui tools/ })).toBeVisible();
+      await expect(list.getByRole("heading", { name: /Built-in tools/ })).toBeVisible();
       const scheduled = list.getByRole("switch", { name: "Enable Scheduled tasks" });
       await expect(scheduled).toBeChecked({ checked: !enabled });
       await scheduled.click();
