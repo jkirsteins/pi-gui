@@ -43,15 +43,18 @@ While the head is at checks or merging, a new head commit that holds the base ti
 
 ### Requirement: Failed checks are re-run once, then the head is ejected to fixing
 
-When a check of the head's tested commit fails, the queue SHALL re-run the failed GitHub Actions runs of that commit once with `gh run rerun <run> --failed`. When a check fails again, or a failed check has no run to re-run, the queue SHALL eject the head: it leaves the lane's order and is fixing CI, stays approved, its lead gets one message with a reason that names the failed checks, and one eject notice is raised. The lane SHALL go on in the same pass.
+When a check of the head's tested commit fails, the queue SHALL re-run that commit's failed GitHub Actions runs once with `gh run rerun <run> --failed`, and the old failed jobs SHALL count as pending. When a new job fails, a failed check has no run to re-run, or the re-run request fails, the queue SHALL eject the head to fixing CI: it stays approved, its lead gets one message naming the failed checks, and one eject notice is raised. The lane SHALL go on in the same pass.
 
 #### Scenario: Failed checks are re-run once, then the head is ejected to fixing and the next task starts
 
-- **WHEN** the lane acme/widgets into jk holds A (the head, at checks for commit "a2") and B (waiting, green), the fake `gh` reports the check run "lint" of "a2" failed with the details URL `https://github.com/acme/widgets/actions/runs/555/job/1`, and the owner runs a pass; then the fake reports "lint" in progress and the owner runs a pass; then it reports "lint" failed again and the owner runs a pass
+- **WHEN** the lane acme/widgets into jk holds A (the head, at checks for commit "a2") and B (waiting, green), the fake `gh` reports the check run "lint" of "a2" failed with the details URL `https://github.com/acme/widgets/actions/runs/555/job/1`, and the owner runs a pass; then the fake still reports that same failed job and the owner runs a pass; then the fake reports "lint" in progress and the owner runs a pass; then it reports "lint" failed with the details URL `https://github.com/acme/widgets/actions/runs/555/job/2` and the owner runs a pass
 - **AND** a second lane acme/tools into jk holds D (the head, at checks for commit "d2") whose only failed check is a commit status "deploy" in state FAILURE, and the owner runs one pass
+- **AND** a third lane acme/site into jk holds E (the head, at checks for commit "e2") whose check run "test" failed with the details URL `https://github.com/acme/site/actions/runs/777/job/1`, the fake `gh` fails `gh run rerun 777`, and the owner runs one pass
 - **THEN** after A's first pass the owner had run `gh run rerun 555 --failed --repo acme/widgets` exactly once, A is still the head and its step text is "Re-running failed checks"
+- **AND** after A's second pass A is still the head at checks, no eject notice was raised and A's lead got no message
 - **AND** after A's last pass A is fixing with no position and the step text "Fixing CI"; A's lead got one message that contains "lint", "a2", "stays approved" and "Do not merge"; no command ran in A's lead; one eject notice was raised for A's thread; B is the head; the lane's eject count is 1; and the rerun command was run only once in all
 - **AND** after D's pass D is fixing, no rerun command names the acme/tools repository, and D's message contains "deploy"
+- **AND** after E's pass E is fixing CI, the owner ran `gh run rerun 777` exactly once, and E's message contains "test" and "re-run refused"
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "failed checks are re-run once, then the head is ejected to fixing and the next task starts"`
 
 ### Requirement: Time limits eject a stuck head
@@ -92,14 +95,15 @@ A lane SHALL count its ejects since its last merge. At 3 the lane SHALL pause: i
 
 ### Requirement: A task leaves the queue when it is removed, finished or archived
 
-A task, waiting, at the head or fixing, SHALL leave the queue when the user removes it, when its pull request is merged or closed, when its task state is no longer at monitor, or when its thread is archived. Only a removed task's lead SHALL get the leave command, `/lifecycle-merge-queue-left removed`, which clears its approval. A head that leaves SHALL let the next head start in the same pass.
+A task, waiting, at the head or fixing, SHALL leave the queue when the user removes it, its pull request is merged or closed, its task state is not at monitor or records no merge approval for its pull request, or its thread is archived. A merged head SHALL count as a merge even when its task left monitor. Only a removed task's lead SHALL get the leave command, `/lifecycle-merge-queue-left removed`, which clears its approval. A head that leaves SHALL let the next head start in the same pass.
 
 #### Scenario: Each way out removes the task and the lane goes on
 
-- **WHEN** the lane acme/widgets into jk holds A (the head, at updating), B, C and D (waiting, green), and E and F (fixing); the user removes A; then the user removes F; then the fake `gh` reports C's pull request CLOSED, D's task state is changed to stage review, E's thread is archived, and the owner runs a pass
+- **WHEN** the lane acme/widgets into jk holds A (the head, at updating), B, C, D and G (waiting, green), and E and F (fixing), and the lane acme/tools into jk, with eject count 2, holds H (the head, at merging); the user removes A; then the user removes F; then the fake `gh` reports C's pull request CLOSED, D's task state is changed to stage review, G's task state loses its merge approval, E's thread is archived, the fake `gh` reports H's pull request MERGED and H's task state is changed to stage done, and the owner runs a pass
 - **THEN** right after A's removal A is not in the queue, the owner ran `/lifecycle-merge-queue-left removed` once in A's lead, and B is the head at updating with one update message
 - **AND** after F's removal F is not in the queue and the owner ran `/lifecycle-merge-queue-left removed` once in F's lead
-- **AND** after the pass the lane holds only B, still the head, and no command ran in the leads of C, D and E
+- **AND** after the pass the widgets lane holds only B, still the head, and no command ran in the leads of C, D, E and G
+- **AND** H is not in the queue, no command ran in H's lead, and the tools lane's eject count is 0
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "each way out removes the task and the lane goes on"`
 
 ### Requirement: The queue survives a restart

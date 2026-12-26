@@ -2,7 +2,7 @@
 
 ### Requirement: On Lead decides for Merge a safe pull request is merged without the merge card
 
-When the task lead's `merge` type is "lead" and the monitor settle finds the pull request safe (open, ready, no conflicts, every check passed, no open blocking finding), the plugin SHALL show no merge card, record the merge approval as made by the lead, post a decision entry, emit `pi-gui:merge-queue-join` and send one displayed `merge-queued` message that starts no turn. The merge queue then decides when the lead merges. A merge approval made by the lead SHALL NOT approve Done.
+When the task lead's `merge` type is "lead" and the monitor settle finds the pull request safe (open, ready, no conflicts, every check passed, no open blocking finding) and the user has not removed it from the merge queue, the plugin SHALL show no merge card, record the merge approval as made by the lead, post a decision entry, emit `pi-gui:merge-queue-join` and send one displayed `merge-queued` message that starts no turn. A merge approval made by the lead SHALL NOT approve Done.
 
 #### Scenario: On Lead decides for merge a safe pull request is merged without the merge card
 

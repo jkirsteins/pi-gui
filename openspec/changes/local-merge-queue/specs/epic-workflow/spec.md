@@ -15,7 +15,7 @@ pi-gui SHALL start each lead with the app-owned flag `pi-gui-workflow-lead` set 
 
 ### Requirement: A workflow lead's safe pull request is merged without a card
 
-For a lead with the flag `pi-gui-workflow-lead`, starting the workflow SHALL count as the standing approval to merge. When its run settles at monitor with a ready pull request and the review log has no open blocking finding, the plugin SHALL record a merge approval without archive, emit one `pi-gui:merge-queue-join`, send one displayed `merge-queued` message that starts no turn, and show no card. Otherwise it SHALL do none of these. Other leads follow the merge card rules.
+For a lead with the flag `pi-gui-workflow-lead`, starting the workflow SHALL be the standing approval to merge. When its run settles at monitor with a ready pull request and no open blocking finding, the plugin SHALL record a merge approval without archive, emit one `pi-gui:merge-queue-join`, send one displayed `merge-queued` message with no turn, and show no card. Otherwise, or after the user removed it from the queue, it SHALL do none of these. Other leads follow the merge card rules.
 
 #### Scenario: A workflow lead's ready, green pull request is merged with no card, and a blocked one is not
 

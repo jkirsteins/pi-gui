@@ -2,7 +2,7 @@
 
 ### Requirement: The phone gets the merge queue and each approved task's line
 
-The phone view SHALL send the desktop's merge queue lanes in the snapshot, in the sidebar's order and with the sidebar's texts, and in a change each time they change. A change SHALL have no `merge_queue` field when the lanes did not change. Each entry's `thread` SHALL be `<workspace id>:<session id>` of the task's lead. A thread summary SHALL carry `merge_status`: the merge status line of the same row in the desktop sidebar model, and no key when the row has none.
+The phone view SHALL send the desktop's merge queue lanes, in the sidebar's order and with its texts, in the snapshot and in a change each time they change, cut to 16384 bytes of JSON by keeping the first entries in lane order. A snapshot too big with them SHALL leave them to a change with the same `seq`. A change SHALL have no `merge_queue` field when the lanes did not change. An entry's `thread` SHALL be `<workspace id>:<session id>` of the lead. A summary SHALL carry the row's `merge_status`.
 
 #### Scenario: The phone view sends the merge queue and each change to it
 
@@ -11,6 +11,7 @@ The phone view SHALL send the desktop's merge queue lanes in the snapshot, in th
 - **AND** the summaries of A, B and E have `merge_status` "Approved for merge - updating with base", "Approved for merge - 2 of 2 in queue" and "Approved for merge - fixing CI", each equal to the row's merge status line in `buildThreadSidebarModel` of the same state, and L's summary has no `merge_status` key
 - **AND** after the state changes so that A is not queued and B is the head at step updating, and the store emits, the phone gets a change whose `merge_queue` holds the widgets lane with B (position 1, head) and E, then the old lane; the change carries A without `merge_status` and B with "Approved for merge - updating with base"
 - **AND** a store emit that does not change the merge queue sends no `merge_queue` field
+- **AND** a second test phone that subscribes while one lane holds 200 queued leads with 120-character titles and an open card of 16384 bytes gets a `merge_queue` of at most 16384 bytes of JSON that holds the first entries of that lane in order, and every message it is handed is at most 65519 bytes as UTF-8 JSON
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-merge-queue.spec.ts -g "the phone view sends the merge queue and each change to it"`
 
 ### Requirement: The phone's merge queue commands run the desktop's actions

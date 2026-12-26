@@ -44,6 +44,7 @@ Main clears an approval only when the user leaves the queue, or when the queue i
 - Lead decides (from `jk`'s lead-decisions feature): when the lead's `merge` type is "lead" and the pull request is safe, `settleMonitor` records `mergeApproval { pr, archive: false, by: "lead" }`, posts the "Decided by the lead" decision entry as before, emits the join event and sends `merge-queued` without a turn, never `merge-approved`. A lead approval stands: later settles send and post nothing while the lead still decides merges. When the lead no longer decides merges, the merge card is offered as `jk` does, and a user's Merge answer replaces the approval (no `by`) and joins again, which keeps the task's place. The safe-merge text drops "not behind", matching the readiness rule.
 - `set_stage` to any stage other than done, from monitor, deletes `mergeApproval`. The queue drops a task that left monitor, so an approval kept there would never be offered or queued again.
 - New tool `join_merge_queue` (lead only, monitor only), parameter `archive?: boolean`. It runs `gh pr view --json number,state,url,baseRefName`. With an open pull request it records the approval, emits the join event and replies `PR #<n> is in the merge queue for <repo> into <base>. Do not merge until pi-gui tells you this task is at the head.` Otherwise it replies why and changes nothing.
+- After `removed` the command also writes `mergeDeclined: <pr>`. While it matches the ready PR, neither the workflow nor Lead decides approves it again; Lead decides offers the merge card instead, and a workflow lead waits for the user to say merge (`join_merge_queue`). Any new approval deletes `mergeDeclined`. The removed message adds: "If the user tells you to merge it again, call join_merge_queue."
 - New command `lifecycle-merge-queue-left`. It deletes `mergeApproval` and sends `{ customType: "merge-queue-left", display: true }` with `triggerTurn: true`, and `deliverAs: "steer"` when the context is not idle. Content for `removed`: `The user removed PR #<n> from the merge queue. Do not merge it. The merge card comes back when the pull request is ready.` Content for `off <reason>`: `PR #<n> could not join the merge queue: <reason> Do not merge it. The merge card comes back when the pull request is ready.`
 - Readiness (`isMergeReady`) no longer rejects `mergeStateStatus` `BEHIND`. Only the head is updated against the base, and the babysitter no longer merges the base in only because it moved (decision 9), so a branch protection that reports `BEHIND` would otherwise never let the card show.
 - New helper in `src/merge-ready.ts`: `checksOf(json): { result: "passed" | "failed" | "pending", failed: { name, runId? }[] }`, built from the same check rules as `isMergeReady` and `isCiPending`. `runId` comes from a CheckRun's `detailsUrl` (`/actions/runs/<id>/`). A commit status has no `runId`. Main imports this helper and `isMergeReady`, as the workflow owner imports `readState`.
@@ -72,6 +73,7 @@ export interface MergeQueueEntryRecord {
   readonly testedHead?: string;      // checks and merging
   readonly testedBase?: string;
   readonly rerunHead?: string;       // the tested head whose failed runs were re-run
+  readonly rerunJobs?: readonly string[]; // details URLs of the failed jobs at the rerun; a failure with one of them is stale
 }
 export interface MergeLaneRecord {
   readonly repository: string;
@@ -95,7 +97,7 @@ File: `<userData>/merge-queue.json`, `{ "version": 1, "entries": [...], "lanes":
 
 The owner runs one pass at app start, every 30 seconds, and right after a join, a leave or a resume. Passes never overlap. Each pass, per lane:
 
-1. For every entry, waiting, head or fixing: `gh pr view <pr> --repo <repository> --json state,isDraft,mergeable,headRefOid,statusCheckRollup`. MERGED: leave (when it was the head, the lane's `ejectsInRow` becomes 0). CLOSED: leave. `readState(path)?.stage !== "monitor"`: leave. Thread archived or archiving: leave. A `gh` failure skips the entry for this pass; time limits still count. Waiting and fixing entries store `green = isMergeReady(json)`.
+1. For every entry, waiting, head or fixing: `gh pr view <pr> --repo <repository> --json state,isDraft,mergeable,baseRefName,headRefOid,statusCheckRollup`, before any other check. MERGED: leave (when it was the head, the lane's `ejectsInRow` becomes 0, also when its task already reached Done). CLOSED: leave. Then the membership checks: task state not at monitor, task state without a merge approval for the entry's PR, or thread archived or archiving: leave, with no command. A `baseRefName` that differs from the entry's base moves the entry to the back of the new base's lane as waiting, with no message. A `gh` failure skips the entry for this pass; time limits still count. Waiting and fixing entries store `green = isMergeReady(json)`.
 2. A fixing entry with `green` rejoins: it becomes waiting at the end of the lane's order, with no message.
 3. If the lane is paused, stop.
 4. If there is no head, the head is the first waiting entry in lane order with `green`. None: stop.
@@ -112,7 +114,9 @@ The owner runs one pass at app start, every 30 seconds, and right after a join, 
 | checks | every check of tested head passed | merging, send merge message |
 | checks | empty check list, under 2 min in step | stay (GitHub may not have listed the runs yet) |
 | checks | empty check list, 2 min or more | merging, send merge message |
-| checks | a check failed, `rerunHead` is not the tested head, every failed check has a run id | `gh run rerun <id> --failed --repo <repository>` per distinct run id, `rerunHead` = tested head, new step start |
+| checks | a check failed, `rerunHead` is not the tested head, every failed check has a run id | `gh run rerun <id> --failed --repo <repository>` per distinct run id, `rerunHead` = tested head, `rerunJobs` = the failed jobs' details URLs, new step start |
+| checks | a rerun request fails | eject to fix `ci`, "CI failed on <short sha>: <names> (re-run refused: <error>)" |
+| checks | after the rerun, every failed check's details URL is in `rerunJobs` | count as pending (GitHub gives a re-run job a new job id) |
 | checks | a check failed otherwise | eject to fix `ci`, "CI failed on <short sha> after one re-run: <names>" or "CI failed on <short sha>: <names> (no run to re-run)" |
 | checks | 60 min in step | eject to fix `ci`, "CI did not finish within 60 minutes" |
 | merging | 30 min in step | eject to fix `merge`, "not merged within 30 minutes of the go-ahead" |
@@ -124,6 +128,10 @@ The owner runs one pass at app start, every 30 seconds, and right after a join, 
 Eject: the entry gets step `fixing`, its `fix`, a new `stepSince`, no tested commits; `ejectsInRow += 1`; the owner sends the eject message and raises the eject notice. At 3 the lane gets `pausedAt`. Resume deletes `pausedAt` and sets `ejectsInRow` to 0. A fixing task has no time limit: it is outside the lane's order.
 
 A task ejected at merging usually still has a green pull request, so it rejoins at the end in the next pass. That is the intended cost of not merging in time.
+
+After every await in a step, the owner reads the entry again and goes on only when it still exists at the same step, is not being left, and its task is still at monitor with a merge approval for its PR, in a thread that is not archived. So a leave, a stage change or a lost approval during a pass sends no go-ahead.
+
+Leave queue marks the entry as leaving (no step, still listed), runs `/lifecycle-merge-queue-left removed` in the lead, and only then drops the entry. When the command fails, the entry stays and the user gets the error, so Leave can be tried again. A save that fails turns a join away with the `off` command and makes a resume fail; a pass or a leave only logs it, because a restart reads every step from GitHub and drops a task whose approval is gone.
 
 The owner never runs `gh pr merge`, `git` or any command that writes code. It never runs OpenSpec checks; the pull request's CI checks are the only signal.
 
@@ -142,9 +150,10 @@ Merge message:
 ```text
 PR #<n> is at the head of the merge queue for <repository> into <base>, and CI passed on commit <head> with <base> at <baseTip>. Merge it now:
 1. Stop the PR Babysitter with stop_child_thread unless it is idle.
-2. Run `git ls-remote origin refs/heads/<base>`. If it does not print <baseTip>, do not merge; pi-gui sends you the next step.
-3. Run `gh pr merge <n> --merge --match-head-commit <head>`. If it fails, do not retry; pi-gui sends you the next step.
-4. Do the rest of the Merge section's steps.
+2. Run `gh pr view <n> --json baseRefName --jq .baseRefName`. If it does not print <base>, do not merge; pi-gui sends you the next step.
+3. Run `git ls-remote origin refs/heads/<base>`. If it does not print <baseTip>, do not merge; pi-gui sends you the next step.
+4. Run `gh pr merge <n> --merge --match-head-commit <head>`. If it fails, do not retry; pi-gui sends you the next step.
+5. Do the rest of the Merge section's steps.
 Time limit: 30 minutes, then the task leaves the head and is fixed outside the queue.
 ```
 
@@ -202,7 +211,7 @@ The owner's eject notice reaches `ThreadNotifier` as a new event `mergeQueueEjec
 ### 10. Phone
 
 - Protocol version 14: `MERGE_QUEUE_SINCE_VERSION = 14` and `SUPPORTED_VERSIONS` max 14 (`jk` took 13 for `DECISIONS_SINCE_VERSION`). The core offers the queue actions only to a desktop that negotiated 14 or higher. `StateSnapshot.merge_queue: Vec<MergeLane>` (skipped when empty) and `StateChange.merge_queue: Option<Vec<MergeLane>>`. `MergeLane { id, label, activity: MergeActivity (active | waiting | paused, snake_case), paused_text: Option<String> (skipped when none), entries: Vec<MergeEntry> }`, `MergeEntry { thread, title, position: Option<u32> (skipped when none), head: bool, step_text, step_since }`. `ThreadSummary.merge_status: Option<String>` (skipped when none). `ThreadAction::LeaveMergeQueue` (unit variant) and `Message::ResumeMergeLane { id, lane }`, answered by `command_result`. Example JSON is in the protocol scenario.
-- Desktop: `apps/desktop/electron/remote/phone-merge-queue.ts` projects `state.mergeQueue` into `MergeLane` (thread id `<workspaceId>:<sessionId>`) and compares the projection with the last one sent to decide whether a change carries it. `phone-projection.ts` copies the sidebar row's `mergeStatus` into `merge_status`, as it copies `workflowProgress`. `phone-commands.ts` maps `leave_merge_queue` and `resume_merge_lane` to the store's `leaveMergeQueue` and `resumeMergeLane`.
+- Desktop: `apps/desktop/electron/remote/phone-merge-queue.ts` projects `state.mergeQueue` into `MergeLane` (thread id `<workspaceId>:<sessionId>`, titles cut to 120 characters, at most 16384 bytes of JSON by keeping the first entries in lane order; a snapshot that would go over the frame limit with the lanes sends them in a follow-up change with the same `seq`) and compares the projection with the last one sent to decide whether a change carries it. `phone-projection.ts` copies the sidebar row's `mergeStatus` into `merge_status`, as it copies `workflowProgress`. `phone-commands.ts` maps `leave_merge_queue` and `resume_merge_lane` to the store's `leaveMergeQueue` and `resumeMergeLane`.
 - Core: `ViewModel.merge_queue: Vec<MergeLaneView>` (lane fields plus `can_resume`, entries plus `can_leave`), `ViewModel.merge_queue_error: Option<String>` (cleared by the next merge queue change or accepted command), `ThreadRow.merge_status: Option<String>`, `ThreadView.merge_queue: Option<MergePlaceView { label, status_text, head, step_since, can_leave }>`. Events `LeaveMergeQueue { thread }` and `ResumeMergeLane { lane }`.
 - No demo. The phone demo mode is being retired by PR #264 (TASK-473.5, "Retire phone demo mode"), which deletes `crates/pi-remote-core/src/demo.rs`, its tests, the "Try demo" path and every `apps/ios/PiUITests/DemoTests*.swift`. This change adds no demo data and no DemoTests.
 - Rows: the core lists rows as today. A workflow subtask lead, which the phone does not list as a project row, has no row line on the phone; it shows only in the Merge queue section. No exception in `crates/pi-remote-core/src/mirror.rs` lists it because of its `merge_status`.
