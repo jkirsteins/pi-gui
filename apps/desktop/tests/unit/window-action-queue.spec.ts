@@ -243,3 +243,141 @@ test("two detached resumes of one action release their own slots", async () => {
   ]);
   expect(nextRan).toBe(true);
 });
+
+const turnOf = () => new Promise<void>((resolve) => setImmediate(resolve));
+const withTimeout = <T>(work: Promise<T>) =>
+  Promise.race([
+    work,
+    new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), 1000)),
+  ]);
+
+test("a pending resume does not take the queue while a newer step is held", async () => {
+  const queue = new SerializedActionQueue();
+  const startFirst = Promise.withResolvers<void>();
+  const endFirst = Promise.withResolvers<void>();
+  const startSecond = Promise.withResolvers<void>();
+  const beginSecond = Promise.withResolvers<void>();
+  const endSecond = Promise.withResolvers<void>();
+  const otherStarted = Promise.withResolvers<void>();
+  const endOther = Promise.withResolvers<void>();
+  let resumed = false;
+  const a = queue.run(
+    async () => {
+      const first = outsideActionQueue("A", async () => {
+        startFirst.resolve();
+        await endFirst.promise;
+      });
+      await beginSecond.promise;
+      await outsideActionQueue("B", async () => {
+        startSecond.resolve();
+        await endSecond.promise;
+      });
+      await first;
+    },
+    {
+      onPause() {},
+      onResume() {
+        resumed = true;
+      },
+    },
+  );
+  await startFirst.promise;
+  const b = queue.run(async () => {
+    otherStarted.resolve();
+    await endOther.promise;
+  });
+  await otherStarted.promise;
+  endFirst.resolve();
+  await turnOf();
+  beginSecond.resolve();
+  await startSecond.promise;
+  let quickRan = false;
+  const c = queue.run(async () => {
+    quickRan = true;
+  });
+  endOther.resolve();
+  await b;
+  await turnOf();
+  try {
+    expect({ quickRan, resumed }).toEqual({ quickRan: true, resumed: false });
+  } finally {
+    endSecond.resolve();
+    expect(await withTimeout(Promise.all([a, c]))).not.toBe("timeout");
+  }
+  expect(resumed).toBe(true);
+});
+
+test("two awaited steps in one action keep the queue free until both end", async () => {
+  const queue = new SerializedActionQueue();
+  const events: string[] = [];
+  const endX = Promise.withResolvers<void>();
+  const endY = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  let startedCount = 0;
+  const mark = () => {
+    startedCount += 1;
+    if (startedCount === 2) started.resolve();
+  };
+  const a = queue.run(
+    async () => {
+      await Promise.all([
+        outsideActionQueue("X", async () => {
+          mark();
+          await endX.promise;
+          events.push("x:end");
+        }),
+        outsideActionQueue("Y", async () => {
+          mark();
+          await endY.promise;
+          events.push("y:end");
+        }),
+      ]);
+      events.push("after");
+    },
+    { onPause: () => events.push("pause"), onResume: () => events.push("resume") },
+  );
+  await started.promise;
+  endX.resolve();
+  await turnOf();
+  expect(await withTimeout(queue.run(async () => void events.push("C")))).not.toBe("timeout");
+  endY.resolve();
+  expect(await withTimeout(a)).not.toBe("timeout");
+  expect(events).toEqual(["pause", "x:end", "C", "y:end", "resume", "after"]);
+});
+
+test("an awaited step that ends while a detached step is open waits for the queue", async () => {
+  const queue = new SerializedActionQueue();
+  const events: string[] = [];
+  const endX = Promise.withResolvers<void>();
+  const endY = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  let startedCount = 0;
+  const mark = () => {
+    startedCount += 1;
+    if (startedCount === 2) started.resolve();
+  };
+  const a = queue.run(
+    async () => {
+      outsideActionQueue("Y", async () => {
+        mark();
+        await endY.promise;
+        events.push("y:end");
+      }).catch(() => undefined);
+      await outsideActionQueue("X", async () => {
+        mark();
+        await endX.promise;
+        events.push("x:end");
+      });
+      events.push("after");
+    },
+    { onPause: () => events.push("pause"), onResume: () => events.push("resume") },
+  );
+  await started.promise;
+  endX.resolve();
+  await turnOf();
+  expect(await withTimeout(queue.run(async () => void events.push("C")))).not.toBe("timeout");
+  expect(events).not.toContain("after");
+  endY.resolve();
+  expect(await withTimeout(a)).not.toBe("timeout");
+  expect(events).toEqual(["pause", "x:end", "C", "y:end", "resume", "after"]);
+});

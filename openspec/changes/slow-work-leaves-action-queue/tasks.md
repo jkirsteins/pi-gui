@@ -104,3 +104,95 @@ No scenario text or `Verified by` command changes in this round. Each test below
     - In `apps/desktop/electron/workspace/app-store-workspace.ts` `archiveSession`, add `selectedStartId: before.selectedStartId ?? "",` to `viewBefore`.
     - Run `archive-family.spec.ts`, then the scenario 1 command and `tests/core/archive.spec.ts`.
 - [x] R2.4 Run the four `Verified by` commands and `pnpm check`. Commit and push.
+
+## Review fix round 3
+
+No scenario text or `Verified by` command changes in this round. Every test below is a regression test.
+
+- [x] R3.1 (Finding on `action-queue.ts:54`, rule 1: demonstrated by the reviewer's failing repro `/tmp/pi-review-263.fKBcaK/tests/unit/round-two-repro.spec.ts`, which ends with `quickRan: false, resumed: true`) A reserved resume is adopted after `await mine.start` even when a newer pause arrived while it waited. The queue is then held while a slow step is still open.
+  - Root cause: the lease reacts to each event on its own, so the order of events decides what happens. The fix is one rule for the whole lease, checked after every event: **the lease holds the queue exactly when the action is active and no slow step is open (`active && pauses === 0`)**. A `resume()` returns only once that is true again, or once the action has ended. A spike in `/tmp/spike-473-20-r3/s.mjs` passed all of these interleavings with the code below:
+    - the reviewer's repro;
+    - the round 1 detached resume after the action ended;
+    - the round 2 pair of detached resumes;
+    - two awaited steps in `Promise.all`;
+    - an awaited step while a detached step is open;
+    - a bound late callback.
+  - Fix: in `apps/desktop/electron/windows/action-queue.ts`, replace the body of `run` after `await slot.start` with this state machine. Keep `takeSlot` as it is.
+    ```ts
+    let pauses = 0;
+    let active = true;
+    let holding = true;
+    let reserved: { start: Promise<void>; release: () => void } | undefined;
+    const waiters: (() => void)[] = [];
+    const wake = () => {
+      for (const waiter of waiters.splice(0)) waiter();
+    };
+    // Holds the queue exactly when the action is active and no slow step is open.
+    const sync = () => {
+      if (!active) {
+        if (holding) {
+          holding = false;
+          slot.release();
+        }
+        wake();
+        return;
+      }
+      if (pauses > 0 && holding) {
+        holding = false;
+        hooks?.onPause();
+        slot.release();
+        return;
+      }
+      if (pauses === 0 && !holding && !reserved) {
+        const mine = this.takeSlot();
+        reserved = mine;
+        void mine.start.then(() => {
+          reserved = undefined;
+          if (active && pauses === 0) {
+            slot = mine;
+            holding = true;
+            hooks?.onResume();
+            wake();
+          } else {
+            mine.release();
+            sync();
+          }
+        });
+      }
+    };
+    const lease: ActionQueueLease = {
+      get active() {
+        return active;
+      },
+      pause: () => {
+        pauses += 1;
+        sync();
+      },
+      resume: async () => {
+        pauses -= 1;
+        sync();
+        if (holding || !active) return;
+        await new Promise<void>((resolve) => waiters.push(resolve));
+      },
+    };
+    try {
+      return await runWithLease(lease, action);
+    } finally {
+      active = false;
+      sync();
+    }
+    ```
+    Why each interleaving is safe:
+    - At most one reservation exists (`!reserved`), so two resumes cannot take two slots (round 2).
+    - A reservation that starts while a step is open, or after the action ended, is released at once. It never calls `onResume` (round 1, round 3).
+    - When the action ends, its held slot is released and every waiter returns.
+    - When the last open step closes, `sync` reserves a slot, and every caller of `resume` waits for it. So code after `await outsideActionQueue(...)` always runs with the queue held, even when another (detached) step was still open when its own step ended.
+    - `onPause` and `onResume` always alternate.
+    - A waiting `resume` cannot deadlock the queue, because it holds no slot while it waits.
+    Remove the `resuming` variable. `outsideActionQueue` in `slow-step.ts` does not change.
+  - Tests first: add these to `apps/desktop/tests/unit/window-action-queue.spec.ts`. Each one races its final queued action against a 1 second timer, so a wedge fails instead of hanging.
+    1. `test("a pending resume does not take the queue while a newer step is held")`: copy the reviewer's repro body from `/tmp/pi-review-263.fKBcaK/tests/unit/round-two-repro.spec.ts`. Expect `{ quickRan: true, resumed: false }`, then after `endSecond` expect `resumed` to be true. Before the fix it gets `quickRan: false, resumed: true`.
+    2. `test("two awaited steps in one action keep the queue free until both end")`: the action awaits `Promise.all` of two steps on lanes "X" and "Y". End X. A queued action C runs while Y is held. End Y. The event order is `pause, x:end, C, y:end, resume, after`.
+    3. `test("an awaited step that ends while a detached step is open waits for the queue")`: the action starts `void outsideActionQueue("Y", ...)`, then awaits a step on "X". End X. A queued action C runs, and the action's next line ("after") has not run. End Y. The event order is `pause, x:end, C, y:end, resume, after`.
+    The tests from rounds 1 and 2 ("a detached slow step whose action ended does not hold the queue", "two detached resumes of one action release their own slots") and the scenario 4 test must still pass unchanged.
+  - Run all of `window-action-queue.spec.ts`, `action-error-scope.spec.ts` and `window-owner-pushes.spec.ts`. Then run the four `Verified by` commands and `pnpm check`. Commit and push.
