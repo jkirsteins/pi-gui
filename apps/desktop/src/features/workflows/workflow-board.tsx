@@ -517,7 +517,9 @@ export function WorkflowPane({
           ...retryNote(workflow.nodes, [node.taskId]),
         ].join("\n");
         if (!window.confirm(text)) return;
-        const seen = Object.fromEntries(workflow.nodes.map((entry) => [entry.taskId, entry.status]));
+        const seen = Object.fromEntries(
+          workflow.nodes.map((entry) => [entry.taskId, entry.status]),
+        );
         void api
           .retryWorkflowSubtask(workflow.workspaceId, workflow.sessionId, node.taskId, seen)
           .then((result) => {

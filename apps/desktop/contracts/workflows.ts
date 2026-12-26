@@ -186,7 +186,9 @@ export function retryNote(
   ids: readonly string[],
 ): string[] {
   if (ids.length === 0) return [];
-  const running = ids.filter((id) => nodes.some((node) => node.taskId === id && node.status === "running"));
+  const running = ids.filter((id) =>
+    nodes.some((node) => node.taskId === id && node.status === "running"),
+  );
   return [
     `Retry: ${ids.join(", ")}. Each gets a fresh lead once its dependencies are merged and a slot is free.`,
     ...(running.length

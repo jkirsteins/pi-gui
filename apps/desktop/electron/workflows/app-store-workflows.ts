@@ -508,7 +508,9 @@ export function createWorkflowOwner(
       host
         .workflows()
         .map((entry) =>
-          entry.id === checked.workflow.id ? { ...rest, nodes: checked.nodes, ...checked.next } : entry,
+          entry.id === checked.workflow.id
+            ? { ...rest, nodes: checked.nodes, ...checked.next }
+            : entry,
         ),
     );
     return { saved: true };
