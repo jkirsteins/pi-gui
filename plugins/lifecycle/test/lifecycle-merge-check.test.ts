@@ -22,6 +22,8 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
 const pr = (checks: unknown[]) =>
   JSON.stringify({
     number: 21,
+    url: "https://github.com/acme/widgets/pull/21",
+    baseRefName: "jk",
     state: "OPEN",
     isDraft: false,
     mergeable: "MERGEABLE",
@@ -72,6 +74,7 @@ async function setUp(options: {
     display?: boolean;
     triggerTurn?: boolean;
   }[] = [];
+  const emitted: { channel: string; data: unknown }[] = [];
   let selects = 0;
   let name: string | undefined;
   const entries = [
@@ -84,7 +87,12 @@ async function setUp(options: {
   const fakePi = {
     on: (event: string, handler: Handler) =>
       handlers.set(event, [...(handlers.get(event) ?? []), handler]),
-    events: { on: () => () => {}, emit: () => {} },
+    events: {
+      on: () => () => {},
+      emit: (channel: string, data: unknown) => {
+        emitted.push({ channel, data });
+      },
+    },
     registerCommand: (command: string, o: { handler: CommandHandler }) => {
       commands.set(command, o.handler);
     },
@@ -137,6 +145,7 @@ async function setUp(options: {
     run,
     wt,
     sent,
+    emitted,
     selects: () => selects,
     sessionName: () => name,
     setReply: (json: string) => writeFileSync(reply, json),
@@ -173,10 +182,25 @@ test("the merge check command merges a ready workflow lead's pull request with n
     assert.equal(t.sessionName(), "[Ready] ship it");
     assert.equal(readState(t.wt)?.mergeReady, true);
     assert.equal(readState(t.wt)?.ciPending, false);
+    assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: false });
+    assert.deepEqual(
+      t.emitted.filter((e) => e.channel === "pi-gui:merge-queue-join"),
+      [
+        {
+          channel: "pi-gui:merge-queue-join",
+          data: {
+            sessionId: "s",
+            pr: 21,
+            url: "https://github.com/acme/widgets/pull/21",
+            base: "jk",
+          },
+        },
+      ],
+    );
     assert.equal(t.sent.length, 1);
-    assert.equal(t.sent[0]?.customType, "merge-approved");
+    assert.equal(t.sent[0]?.customType, "merge-queued");
     assert.equal(t.sent[0]?.display, true);
-    assert.equal(t.sent[0]?.triggerTurn, true);
+    assert.ok(!t.sent[0]?.triggerTurn);
     assert.match(String(t.sent[0]?.content), /PR #21/);
     assert.equal(t.selects(), 0);
   } finally {
@@ -254,7 +278,6 @@ test("a dropped merge check keeps the new stage's merge marker", async () => {
   const after = {
     stage: "review",
     taskName: "ship it",
-    autoMergeSent: 21,
     mergeApproval: { pr: 21, archive: false },
   };
   const t = await setUp({

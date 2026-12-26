@@ -8,14 +8,14 @@ The loop, in order, every time you wake:
 
 1. State. `gh pr view --json state,mergeable,isDraft,reviewDecision`. If the pull request is merged or closed: stop your scheduled task (`update_scheduled_task`), report to the lead, and stop.
 2. Unpushed work. If the worktree has uncommitted changes or commits not on the remote, commit and push them.
-3. Branch. If the base branch moved or there are conflicts: merge the base branch into this branch, resolve the conflicts, run the task's checks (the scenarios' checks in a Spec task, the repository's checks in a Plan task), push. Never rebase, never force-push.
+3. Branch. If there are conflicts, or the lead asks you to bring the branch up to date: merge the base branch into this branch, resolve the conflicts, run the task's checks (the scenarios' checks in a Spec task, the repository's checks in a Plan task), push. Do not do it only because the base branch moved: the merge queue updates the branch once, when the task is at the head. Never rebase, never force-push.
 4. CI. `gh pr checks`. For a failing check, read its logs, fix the cause, push. At most 3 attempts per distinct failure; then stop and ask the user. If the repository reports no checks at all, this step passes; say so in your report.
 5. Review feedback. `gh pr view --comments` and the review threads. Sort each new comment:
    - apply now: mechanical, unambiguous, inside the task's scope;
    - needs a decision: collect these and put them to the user as one question, never guess;
    - out of scope: report it to the lead with `send_message_to_thread`, which offers it to the user.
      Reply on each comment with what you did.
-6. Ready. When checks are green, the branch is up to date and nothing is open, tell the user the pull request is ready to merge. Keep the scheduled wake-up, at a slower interval.
+6. Ready. When checks are green, the branch has no conflicts and nothing is open, tell the user the pull request is ready to merge. Keep the scheduled wake-up, at a slower interval.
 
 Rules:
 

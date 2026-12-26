@@ -735,7 +735,11 @@ const decisionsSent = (sent: Sent[]) =>
   sent.filter((m) => m.message.customType === "pi-gui.decision") as unknown as {
     message: { content: string; details: Record<string, unknown> };
   }[];
-const approvals = (sent: Sent[]) => sent.filter((m) => m.message.customType === "merge-approved");
+const joinsOf = (t: { emitted: { channel: string; data: unknown }[] }) =>
+  t.emitted
+    .filter((e) => e.channel === "pi-gui:merge-queue-join")
+    .map((e) => e.data as { pr: number });
+const approvals = (sent: Sent[]) => sent.filter((m) => m.message.customType === "merge-queued");
 
 test("on Lead decides for merge a safe pull request is merged without the merge card", async () => {
   const t = await monitor({ decisions: { values: { merge: "lead" } } });
@@ -749,7 +753,9 @@ test("on Lead decides for merge a safe pull request is merged without the merge 
     assert.equal(entries[0]?.message.details.decidedBy, "lead");
     assert.ok(String(entries[0]?.message.details.what).includes("PR #21"));
     assert.equal(approvals(t.sent).length, 1);
-    assert.equal(approvals(t.sent)[0]?.options?.triggerTurn, true);
+    assert.equal(joinsOf(t).length, 1);
+    assert.equal(joinsOf(t)[0]?.pr, 21);
+    assert.ok(!approvals(t.sent)[0]?.options?.triggerTurn, "the queue wakes the lead, not this");
     await t.settle();
     assert.equal(approvals(t.sent).length, 1, "one message after the second settle");
     assert.equal(decisionsSent(t.sent).length, 1);
@@ -776,28 +782,30 @@ test("on Lead decides for merge a safe pull request is merged without the merge 
     assert.deepEqual(blocked.selects, []);
     assert.deepEqual(decisionsSent(blocked.sent), []);
     assert.deepEqual(approvals(blocked.sent), []);
+    assert.deepEqual(joinsOf(blocked), []);
   } finally {
     blocked.restore();
   }
 });
 
-test("a lead's merge approval is checked again after the pull request was not ready", async () => {
+test("a lead's merge approval stands in the merge queue while the pull request is not ready", async () => {
   const t = await monitor({ decisions: { values: { merge: "lead" } } });
   try {
     await t.settle();
     assert.equal(approvals(t.sent).length, 1);
     t.checks("IN_PROGRESS", "");
     await t.settle();
-    assert.equal(readState(t.wt)?.autoMergeSent, undefined);
     t.reviewLog("- [ ] BLOCKING: broken\n");
     t.ready();
     await t.settle();
-    assert.equal(approvals(t.sent).length, 1, "no approval while a blocking finding is open");
+    assert.equal(
+      approvals(t.sent).length,
+      1,
+      "the queue keeps the approval; nothing is sent again",
+    );
     assert.equal(decisionsSent(t.sent).length, 1);
-    t.reviewLog("- [x] BLOCKING: broken\n");
-    await t.settle();
-    assert.equal(approvals(t.sent).length, 2);
-    assert.equal(decisionsSent(t.sent).length, 2);
+    assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: false, by: "lead" });
+    assert.equal(joinsOf(t).length, 1);
   } finally {
     t.restore();
   }
@@ -874,6 +882,7 @@ test("a user's merge card answer replaces a saved lead approval", async () => {
     assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: false });
     const sent = approvals(t.sent);
     assert.equal(sent.length, 2);
+    assert.equal(joinsOf(t).length, 2);
     assert.ok(
       String(sent[1]?.message.content).includes(
         "The user approved merging PR #21 from the merge card",

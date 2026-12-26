@@ -1,3 +1,4 @@
+import type { MergeQueueLaneView } from "./merge-queue";
 import type { WorkflowView } from "./workflows";
 import type { LeadDecisionSettings } from "./lead-decisions";
 import type { WorkerRole } from "./task-threads";
@@ -704,6 +705,8 @@ export interface DesktopAppState {
   /** The starting thread the thread-start view shows; empty when none. */
   readonly selectedStartId: string;
   readonly workflows: readonly WorkflowView[];
+  /** The local merge queue, one lane per repository and base branch. */
+  readonly mergeQueue: readonly MergeQueueLaneView[];
   /** Running totals of the worktrees pi-gui made with a thread and removed after archive. */
   readonly worktreeTotals: { readonly created: number; readonly removed: number };
   readonly notificationPreferences: NotificationPreferences;
@@ -793,6 +796,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     threadStarts: [],
     selectedStartId: "",
     workflows: [],
+    mergeQueue: [],
     worktreeTotals: { created: 0, removed: 0 },
     notificationPreferences: {
       backgroundFailure: true,

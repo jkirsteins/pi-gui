@@ -25,6 +25,7 @@ mod images;
 mod items;
 /// Markdown parsing and code highlighting for assistant replies.
 pub mod markdown;
+mod merge_queue;
 mod mirror;
 mod notification_answers;
 mod queue;

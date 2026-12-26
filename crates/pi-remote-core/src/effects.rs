@@ -426,6 +426,16 @@ pub enum Event {
     },
     /// The user cancelled the edit of a queued message.
     CancelQueuedEdit,
+    /// The user tapped Leave queue on a task of the merge queue.
+    LeaveMergeQueue {
+        /// The task's lead thread id.
+        thread: String,
+    },
+    /// The user tapped Resume on a paused merge queue lane.
+    ResumeMergeLane {
+        /// The lane id.
+        lane: String,
+    },
     /// The user stopped the running thread.
     Stop,
     /// The user picked a model in the open thread's composer.

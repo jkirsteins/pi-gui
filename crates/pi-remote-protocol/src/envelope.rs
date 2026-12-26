@@ -206,6 +206,9 @@ pub struct ThreadSummary {
     /// The progress text of an epic workflow thread, as the desktop sidebar shows it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workflow_progress: Option<String>,
+    /// The merge status line of a task's lead, "Approved for merge - <what>", as the desktop sidebar shows it. Needs protocol version 14.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge_status: Option<String>,
 }
 
 #[allow(
@@ -255,6 +258,55 @@ pub struct BaseFolder {
     /// How many projects the folder holds.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub project_count: u32,
+}
+
+/// What a merge queue lane is doing. Needs protocol version 14.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum MergeActivity {
+    /// The lane has a head.
+    Active,
+    /// The lane has tasks and no head.
+    Waiting,
+    /// The lane is paused until the user resumes it.
+    Paused,
+}
+
+/// One task of a merge queue lane. Needs protocol version 14.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct MergeEntry {
+    /// The task's lead thread id.
+    pub thread: String,
+    /// The thread title.
+    pub title: String,
+    /// The 1-based place in the lane's order; none for a task that is fixing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<u32>,
+    /// Whether the task is the lane's head.
+    pub head: bool,
+    /// What the task is doing, as the desktop's Merge queue section shows it.
+    pub step_text: String,
+    /// When the step started, as an ISO time.
+    pub step_since: String,
+}
+
+/// One lane of the merge queue: a repository and a base branch. Needs protocol version 14.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct MergeLane {
+    /// The lane id, `<repository>:<base>`.
+    pub id: String,
+    /// The label, `<repository> into <base>`.
+    pub label: String,
+    /// What the lane is doing.
+    pub activity: MergeActivity,
+    /// Why the lane is paused, when it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paused_text: Option<String>,
+    /// The tasks in the lane's order, then the tasks that are fixing.
+    pub entries: Vec<MergeEntry>,
 }
 
 /// One thread of a task, as the desktop's pill row shows it.
@@ -741,6 +793,9 @@ pub struct StateSnapshot {
     /// The queued messages of the subscribed thread, in queue order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub queue: Vec<QueuedMessage>,
+    /// The lanes of the merge queue. Needs protocol version 14.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub merge_queue: Vec<MergeLane>,
     /// The provider limit lines to show, if any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub limits: Vec<LimitLine>,
@@ -781,6 +836,9 @@ pub struct StateChange {
     /// The new queue of the subscribed thread, when it changed; empty once it is empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queue: Option<Vec<QueuedMessage>>,
+    /// The new lanes of the merge queue, when they changed; empty once there are none. Needs protocol version 14.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge_queue: Option<Vec<MergeLane>>,
     /// The new limit lines, when they changed; empty once none shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits: Option<Vec<LimitLine>>,
@@ -881,6 +939,8 @@ pub enum ThreadAction {
         /// The queued message id.
         message: String,
     },
+    /// Take the task out of the merge queue, like the desktop's Leave queue. Needs protocol version 14.
+    LeaveMergeQueue,
     /// Set or reset one decision type of the thread. Needs protocol version 13.
     SetDecision {
         /// The decision type.
@@ -1341,6 +1401,13 @@ pub enum Message {
         name: String,
         /// What the user wants to build: the first message of the bootstrap thread.
         text: String,
+    },
+    /// Resumes a paused merge queue lane, like the desktop's Resume; answered by `command_result`. Needs protocol version 14.
+    ResumeMergeLane {
+        /// The id that ties the result to the command.
+        id: String,
+        /// The lane id, `<repository>:<base>`.
+        lane: String,
     },
     /// Asks for a thread's decision settings. Needs protocol version 13.
     ThreadDecisionsRequest {

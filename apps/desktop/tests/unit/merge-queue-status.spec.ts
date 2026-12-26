@@ -1,0 +1,136 @@
+import { expect, test } from "@playwright/test";
+import {
+  createEmptyDesktopAppState,
+  type ChildThreadLink,
+  type DesktopAppState,
+  type SessionRecord,
+  type WorkspaceRecord,
+} from "../../contracts/desktop-state";
+import {
+  mergeQueueViews,
+  type MergeLaneRecord,
+  type MergeQueueEntryRecord,
+  type MergeQueueFix,
+  type MergeQueueStep,
+} from "../../contracts/merge-queue";
+import { buildThreadSidebarModel, type ThreadListEntry } from "../../contracts/thread-groups";
+
+const NOW = Date.parse("2026-12-26T10:00:00.000Z");
+
+function entry(
+  name: string,
+  lane: { repository: string; base: string },
+  step: MergeQueueStep,
+  extra: Partial<MergeQueueEntryRecord> = {},
+): MergeQueueEntryRecord {
+  return {
+    id: name,
+    workspaceId: `ws-${name}`,
+    sessionId: name,
+    path: `/tmp/${name}`,
+    pr: 20,
+    url: "https://github.com/acme/widgets/pull/20",
+    joinedAt: "2026-12-26T09:00:00.000Z",
+    stepSince: "2026-12-26T09:00:00.000Z",
+    ...lane,
+    step,
+    ...extra,
+  };
+}
+
+function session(id: string, title: string): SessionRecord {
+  return {
+    id,
+    title,
+    preview: "",
+    status: "idle",
+    hasUnseenUpdate: false,
+    updatedAt: "2026-12-26T09:30:00.000Z",
+  };
+}
+
+function workspace(id: string, sessions: SessionRecord[]): WorkspaceRecord {
+  return {
+    id,
+    name: id,
+    path: `/tmp/${id}`,
+    lastOpenedAt: "2026-01-01T00:00:00.000Z",
+    kind: "worktree",
+    isGitRepository: true,
+    usesOpenSpec: true,
+    sessions,
+  };
+}
+
+function flatten(rows: readonly ThreadListEntry[]): ThreadListEntry[] {
+  return rows.flatMap((row) => [row, ...flatten(row.children ?? [])]);
+}
+
+const widgets = { repository: "acme/widgets", base: "jk" };
+
+test("the approved line names what the task is doing", () => {
+  const green = { green: true };
+  const entries: MergeQueueEntryRecord[] = [
+    entry("A", widgets, "updating"),
+    entry("B", widgets, "waiting", green),
+    entry("C", widgets, "waiting", { green: false }),
+    entry("D", widgets, "waiting", green),
+    entry("E", widgets, "fixing", { fix: "ci" as MergeQueueFix }),
+    entry("F", widgets, "fixing", { fix: "update" as MergeQueueFix }),
+    entry("G", widgets, "fixing", { fix: "merge" as MergeQueueFix }),
+    entry("H", { repository: "acme/h", base: "jk" }, "checks", { testedHead: "h1" }),
+    entry("I", { repository: "acme/i", base: "jk" }, "checks", {
+      testedHead: "i1",
+      rerunHead: "i1",
+    }),
+    entry("J", { repository: "acme/j", base: "jk" }, "merging", { testedHead: "j1" }),
+    entry("K", { repository: "acme/k", base: "jk" }, "waiting", green),
+  ];
+  const lanes: MergeLaneRecord[] = [
+    { repository: "acme/k", base: "jk", ejectsInRow: 3, pausedAt: "2026-12-26T09:50:00.000Z" },
+  ];
+  const mergeQueue = mergeQueueViews(entries, lanes, (record) => `Task ${record.id}`);
+  const leads = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"];
+  const babysitter = session("BS", "Babysitter");
+  const workspaces = leads.map((name) =>
+    workspace(
+      `ws-${name}`,
+      name === "A" ? [session(name, `Task ${name}`), babysitter] : [session(name, `Task ${name}`)],
+    ),
+  );
+  const childThreadLinks: ChildThreadLink[] = [
+    {
+      parentWorkspaceId: "ws-A",
+      parentSessionId: "A",
+      childWorkspaceId: "ws-A",
+      childSessionId: "BS",
+      role: "babysitter",
+    } as ChildThreadLink,
+  ];
+  const state: DesktopAppState = {
+    ...createEmptyDesktopAppState(),
+    workspaces,
+    workspaceOrder: [],
+    childThreadLinks,
+    mergeQueue,
+  };
+  const rows = flatten([
+    ...buildThreadSidebarModel(state, NOW).workspaceGroups.flatMap((group) => group.threads),
+  ]);
+  const lineOf = (id: string) => rows.find((row) => row.session.id === id)?.mergeStatus;
+  expect(lineOf("A")).toBe("Approved for merge - updating with base");
+  expect(lineOf("B")).toBe("Approved for merge - 2 of 4 in queue");
+  expect(lineOf("C")).toBe("Approved for merge - 3 of 4 in queue, checks not passing");
+  expect(lineOf("D")).toBe("Approved for merge - 4 of 4 in queue");
+  expect(lineOf("E")).toBe("Approved for merge - fixing CI");
+  expect(lineOf("F")).toBe("Approved for merge - fixing the update with base");
+  expect(lineOf("G")).toBe("Approved for merge - fixing the merge");
+  expect(lineOf("H")).toBe("Approved for merge - waiting for CI");
+  expect(lineOf("I")).toBe("Approved for merge - re-running failed checks");
+  expect(lineOf("J")).toBe("Approved for merge - merging");
+  expect(lineOf("K")).toBe("Approved for merge - 1 of 1 in queue, lane paused");
+  expect(lineOf("L")).toBeUndefined();
+  expect(rows.find((row) => row.session.id === "BS")?.mergeStatus).toBeUndefined();
+  expect(rows.find((row) => row.session.id === "L")).toBeDefined();
+  expect(rows.some((row) => row.session.id === "BS")).toBe(true);
+});

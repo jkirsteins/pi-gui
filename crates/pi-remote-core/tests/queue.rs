@@ -119,7 +119,7 @@ fn remove(message: &str) -> Event {
 fn the_open_threads_queue_follows_the_desktop_and_its_actions_are_gated() {
     let mut desktop = FakeDesktop::new();
     let mut shell = opened(&mut desktop, two_items());
-    assert_eq!(desktop.session.as_ref().map(Session::version), Some(13));
+    assert_eq!(desktop.session.as_ref().map(Session::version), Some(14));
 
     let view = queue_view(&shell);
     assert_eq!(

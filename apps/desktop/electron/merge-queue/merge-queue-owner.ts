@@ -1,0 +1,656 @@
+import { randomUUID } from "node:crypto";
+import type { SessionRef } from "@pi-gui/session-driver";
+import {
+  EJECTS_TO_PAUSE,
+  mergeLaneId,
+  mergeLaneLabel,
+  mergeQueueViews,
+  type MergeLaneRecord,
+  type MergeQueueEntryRecord,
+  type MergeQueueFix,
+  type MergeQueueStep,
+  type MergeQueueLaneView,
+} from "../../contracts/merge-queue";
+import { checksOf, isMergeReady } from "../../../../plugins/lifecycle/src/merge-ready";
+import { parsePullRequestUrl } from "../pull-requests/created-urls";
+import type { MergeQueueFile } from "./merge-queue-store";
+
+/** Runs `gh` with the arguments and resolves to its output; rejects when it fails. */
+export type GhRunner = (args: readonly string[]) => Promise<string>;
+
+export interface MergeQueueHost {
+  /** The saved queue; rejects when the file does not decode. */
+  load(): Promise<MergeQueueFile>;
+  save(file: MergeQueueFile): Promise<void>;
+  /** Publishes the lanes as the window shows them. */
+  publish(lanes: readonly MergeQueueLaneView[]): void;
+  threadTitle(ref: SessionRef): string;
+  /** The thread's worktree, for the task state. */
+  workspacePath(workspaceId: string): string | undefined;
+  /** No such thread, or archived. */
+  isArchived(ref: SessionRef): boolean;
+  isArchiving(ref: SessionRef): boolean;
+  /** The stage and the merge approval's pull request in the lead's task state; none when unreadable. */
+  taskOf(path: string): { readonly stage?: string; readonly approvedPr?: number };
+  /** Queues a message for the lead; an idle lead starts a run. */
+  deliver(ref: SessionRef, text: string): Promise<void>;
+  /** Runs an extension command in the lead, with no model turn. */
+  runCommand(ref: SessionRef, command: string): Promise<void>;
+  /** The user is told the task left the head. */
+  notifyEject(ref: SessionRef, reason: string): void;
+}
+
+export interface MergeQueueOptions {
+  readonly gh: GhRunner;
+  /** Epoch milliseconds. */
+  readonly now?: () => number;
+}
+
+const MINUTE = 60_000;
+const UPDATE_LIMIT = 30 * MINUTE;
+const CHECKS_LIMIT = 60 * MINUTE;
+const MERGE_LIMIT = 30 * MINUTE;
+const EMPTY_CHECKS_GRACE = 2 * MINUTE;
+
+const FIX_TEXT: Record<MergeQueueFix, string> = {
+  ci: "CI",
+  update: "the update with base",
+  merge: "the merge",
+};
+
+interface PrInfo {
+  readonly state: string;
+  readonly base?: string;
+  readonly headRefOid?: string;
+  readonly count: number;
+  readonly ready: boolean;
+  readonly outcome: ReturnType<typeof checksOf>;
+}
+
+function parsePr(json: string): PrInfo | undefined {
+  try {
+    const pr = JSON.parse(json) as {
+      state?: unknown;
+      baseRefName?: unknown;
+      headRefOid?: unknown;
+      statusCheckRollup?: unknown;
+    } | null;
+    if (!pr || typeof pr.state !== "string") return undefined;
+    return {
+      state: pr.state,
+      ...(typeof pr.baseRefName === "string" && pr.baseRefName ? { base: pr.baseRefName } : {}),
+      ...(typeof pr.headRefOid === "string" && pr.headRefOid ? { headRefOid: pr.headRefOid } : {}),
+      count: Array.isArray(pr.statusCheckRollup) ? pr.statusCheckRollup.length : 0,
+      ready: isMergeReady(json),
+      outcome: checksOf(json),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+const refOf = (entry: MergeQueueEntryRecord): SessionRef => ({
+  workspaceId: entry.workspaceId,
+  sessionId: entry.sessionId,
+});
+
+export function updateMessage(entry: MergeQueueEntryRecord): string {
+  return `PR #${entry.pr} is at the head of the merge queue for ${entry.repository} into ${entry.base}. Bring it up to date now: have the PR Babysitter merge origin/${entry.base} into the branch (never rebase, never force-push), resolve any conflicts and push. A behaviour fix goes to the implementer. Tell the user in this thread which conflicts were fixed. Do not merge yet: pi-gui tells you when CI passed. Time limit: 30 minutes, then the task leaves the head and is fixed outside the queue.`;
+}
+
+export function mergeMessage(entry: MergeQueueEntryRecord, head: string, baseTip: string): string {
+  return `PR #${entry.pr} is at the head of the merge queue for ${entry.repository} into ${entry.base}, and CI passed on commit ${head} with ${entry.base} at ${baseTip}. Merge it now:
+1. Stop the PR Babysitter with stop_child_thread unless it is idle.
+2. Run \`gh pr view ${entry.pr} --json baseRefName --jq .baseRefName\`. If it does not print ${entry.base}, do not merge; pi-gui sends you the next step.
+3. Run \`git ls-remote origin refs/heads/${entry.base}\`. If it does not print ${baseTip}, do not merge; pi-gui sends you the next step.
+4. Run \`gh pr merge ${entry.pr} --merge --match-head-commit ${head}\`. If it fails, do not retry; pi-gui sends you the next step.
+5. Do the rest of the Merge section's steps.
+Time limit: 30 minutes, then the task leaves the head and is fixed outside the queue.`;
+}
+
+export function ejectMessage(entry: MergeQueueEntryRecord, reason: string): string {
+  return `PR #${entry.pr} left the head of the merge queue for ${entry.repository} into ${entry.base}: ${reason}. It stays approved for merge. Do not merge. Have the PR Babysitter fix the cause (a behaviour fix goes to the implementer). Do not ask the user to approve again: when the pull request is ready again, pi-gui puts it back at the end of the queue by itself.`;
+}
+
+export type LeaveResult = { readonly ok: true } | { readonly ok: false; readonly reason: string };
+
+export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueOptions) {
+  const now = options.now ?? Date.now;
+  const iso = () => new Date(now()).toISOString();
+  let entries: readonly MergeQueueEntryRecord[] = [];
+  let lanes: readonly MergeLaneRecord[] = [];
+  let offReason: string | undefined;
+  let chain: Promise<void> = Promise.resolve();
+  /** Entries whose leave command is running: no head and no step until it ends. */
+  const leaving = new Set<string>();
+
+  const find = (id: string) => entries.find((entry) => entry.id === id);
+  const laneOf = (repository: string, base: string) =>
+    lanes.find((lane) => lane.repository === repository && lane.base === base);
+
+  function views(): MergeQueueLaneView[] {
+    return mergeQueueViews(entries, lanes, (entry) => host.threadTitle(refOf(entry)));
+  }
+
+  /** True when the queue file was saved. */
+  async function commit(): Promise<boolean> {
+    // A lane exists while it has an entry or is paused.
+    lanes = lanes.filter(
+      (lane) =>
+        lane.pausedAt !== undefined ||
+        entries.some((entry) => entry.repository === lane.repository && entry.base === lane.base),
+    );
+    host.publish(views());
+    try {
+      await host.save({ entries, lanes });
+      return true;
+    } catch (error) {
+      console.error("[merge-queue] could not save the queue", error);
+      return false;
+    }
+  }
+
+  /** The entry, when it is still queued in `step` and its task still stands behind it. */
+  function stillQueued(id: string, step: MergeQueueStep): MergeQueueEntryRecord | undefined {
+    const entry = find(id);
+    if (!entry || entry.step !== step || leaving.has(id)) return undefined;
+    const ref = refOf(entry);
+    if (host.isArchived(ref) || host.isArchiving(ref)) return undefined;
+    const task = host.taskOf(entry.path);
+    return task.stage === "monitor" && task.approvedPr === entry.pr ? entry : undefined;
+  }
+
+  const patch = (id: string, change: Partial<MergeQueueEntryRecord>) => {
+    entries = entries.map((entry) => (entry.id === id ? { ...entry, ...change } : entry));
+  };
+  const setLane = (repository: string, base: string, change: Partial<MergeLaneRecord>) => {
+    const known = laneOf(repository, base);
+    lanes = known
+      ? lanes.map((lane) => (lane === known ? { ...lane, ...change } : lane))
+      : [...lanes, { repository, base, ejectsInRow: 0, ...change }];
+  };
+  const drop = (id: string) => {
+    entries = entries.filter((entry) => entry.id !== id);
+  };
+
+  async function send(entry: MergeQueueEntryRecord, text: string): Promise<void> {
+    try {
+      await host.deliver(refOf(entry), text);
+    } catch (error) {
+      console.error("[merge-queue] could not message a lead", error);
+    }
+  }
+
+  async function sendCommand(ref: SessionRef, command: string): Promise<void> {
+    try {
+      await host.runCommand(ref, command);
+    } catch (error) {
+      console.error("[merge-queue] could not run a command in a lead", error);
+    }
+  }
+
+  async function eject(
+    entry: MergeQueueEntryRecord,
+    fix: MergeQueueFix,
+    reason: string,
+    green: boolean,
+  ): Promise<void> {
+    const {
+      testedHead: _head,
+      testedBase: _base,
+      rerunHead: _rerun,
+      rerunJobs: _jobs,
+      ...rest
+    } = entry;
+    entries = entries.map((candidate) =>
+      candidate.id === entry.id
+        ? { ...rest, step: "fixing", fix, stepSince: iso(), green }
+        : candidate,
+    );
+    const lane = laneOf(entry.repository, entry.base);
+    const ejects = (lane?.ejectsInRow ?? 0) + 1;
+    setLane(entry.repository, entry.base, {
+      ejectsInRow: ejects,
+      ...(ejects >= EJECTS_TO_PAUSE ? { pausedAt: iso() } : {}),
+    });
+    host.notifyEject(refOf(entry), reason);
+    await send(entry, ejectMessage(entry, reason));
+  }
+
+  const baseTipOf = async (repository: string, base: string): Promise<string> =>
+    (
+      await options.gh(["api", `repos/${repository}/branches/${base}`, "--jq", ".commit.sha"])
+    ).trim();
+  const holdsTip = async (repository: string, tip: string, head: string): Promise<boolean> =>
+    (
+      await options.gh([
+        "api",
+        `repos/${repository}/compare/${tip}...${head}`,
+        "--jq",
+        ".behind_by",
+      ])
+    ).trim() === "0";
+
+  type Outcome = "stayed" | "moved" | "ejected";
+
+  /** The head makes one step. */
+  async function stepHead(id: string, info: PrInfo | undefined): Promise<Outcome> {
+    let entry = find(id);
+    if (!entry) return "stayed";
+    const elapsed = now() - Date.parse(entry.stepSince);
+    const ejectAt = (fix: MergeQueueFix, reason: string) =>
+      eject(entry!, fix, reason, info?.ready ?? false).then(() => "ejected" as const);
+
+    let tip: string | undefined;
+    let holds: boolean | undefined;
+    if (info?.headRefOid) {
+      try {
+        tip = await baseTipOf(entry.repository, entry.base);
+        holds = await holdsTip(entry.repository, tip, info.headRefOid);
+      } catch {
+        tip = undefined;
+        holds = undefined;
+      }
+      // The task may have left, been archived or lost its approval while `gh` ran.
+      const live = stillQueued(id, entry.step);
+      if (!live) return "stayed";
+      entry = live;
+    }
+    const head = info?.headRefOid;
+    const toChecks = () =>
+      patch(id, {
+        step: "checks",
+        stepSince: iso(),
+        testedHead: head,
+        testedBase: tip,
+        rerunHead: undefined,
+        rerunJobs: undefined,
+      });
+    const toUpdating = async (prefix = "") => {
+      patch(id, {
+        step: "updating",
+        stepSince: iso(),
+        testedHead: undefined,
+        testedBase: undefined,
+        rerunHead: undefined,
+        rerunJobs: undefined,
+      });
+      await send(entry!, `${prefix}${updateMessage(entry)}`);
+    };
+
+    switch (entry.step) {
+      case "waiting": {
+        if (holds === undefined || !head) return "stayed";
+        if (holds) toChecks();
+        else await toUpdating();
+        return "moved";
+      }
+      case "updating": {
+        if (holds === true && head) {
+          toChecks();
+          return "moved";
+        }
+        if (elapsed >= UPDATE_LIMIT)
+          return ejectAt("update", "not up to date with " + entry.base + " within 30 minutes");
+        return "stayed";
+      }
+      case "checks":
+      case "merging": {
+        const limitReason =
+          entry.step === "merging"
+            ? elapsed >= MERGE_LIMIT
+              ? ["merge", "not merged within 30 minutes of the go-ahead"]
+              : undefined
+            : undefined;
+        if (holds === undefined || !info || !head || tip === undefined) {
+          if (limitReason) return ejectAt(limitReason[0] as MergeQueueFix, limitReason[1]!);
+          if (entry.step === "checks" && elapsed >= CHECKS_LIMIT)
+            return ejectAt("ci", "CI did not finish within 60 minutes");
+          return "stayed";
+        }
+        if (!holds) {
+          await toUpdating("The base branch moved. Do not merge.\n\n");
+          return "moved";
+        }
+        if (head !== entry.testedHead) {
+          toChecks();
+          return "moved";
+        }
+        if (entry.step === "merging") {
+          return limitReason ? ejectAt("merge", limitReason[1]!) : "stayed";
+        }
+        const short = head.slice(0, 7);
+        if (info.count === 0) {
+          if (elapsed < EMPTY_CHECKS_GRACE) return "stayed";
+        } else if (info.outcome.result === "failed") {
+          const failed = info.outcome.failed;
+          const names = failed.map((check) => check.name).join(", ");
+          const stale =
+            entry.rerunHead === head &&
+            failed.every((check) => check.url && entry.rerunJobs?.includes(check.url));
+          if (stale) {
+            // GitHub still lists the jobs the re-run replaced: they count as pending.
+            return elapsed >= CHECKS_LIMIT
+              ? ejectAt("ci", "CI did not finish within 60 minutes")
+              : "stayed";
+          }
+          if (entry.rerunHead !== head && failed.every((check) => check.runId)) {
+            const runs = [...new Set(failed.map((check) => check.runId!))];
+            try {
+              for (const run of runs)
+                await options.gh(["run", "rerun", run, "--failed", "--repo", entry.repository]);
+            } catch (error) {
+              const message = error instanceof Error ? error.message : String(error);
+              console.error("[merge-queue] could not re-run failed checks", error);
+              if (!stillQueued(id, "checks")) return "stayed";
+              return ejectAt(
+                "ci",
+                `CI failed on ${short}: ${names} (re-run refused: ${message.split("\n")[0]})`,
+              );
+            }
+            if (!stillQueued(id, "checks")) return "stayed";
+            patch(id, {
+              rerunHead: head,
+              rerunJobs: failed.flatMap((check) => (check.url ? [check.url] : [])),
+              stepSince: iso(),
+            });
+            return "moved";
+          }
+          return ejectAt(
+            "ci",
+            entry.rerunHead === head
+              ? `CI failed on ${short} after one re-run: ${names}`
+              : `CI failed on ${short}: ${names} (no run to re-run)`,
+          );
+        } else if (info.outcome.result === "pending") {
+          return elapsed >= CHECKS_LIMIT
+            ? ejectAt("ci", "CI did not finish within 60 minutes")
+            : "stayed";
+        }
+        patch(id, { step: "merging", stepSince: iso(), testedBase: tip });
+        await send(entry, mergeMessage(entry, head, tip));
+        return "moved";
+      }
+      case "fixing":
+        return "stayed";
+    }
+  }
+
+  async function runLane(laneId: string, infos: ReadonlyMap<string, PrInfo>): Promise<void> {
+    const inLane = () =>
+      entries.filter((entry) => mergeLaneId(entry.repository, entry.base) === laneId);
+    // A fixing task that is green again rejoins at the back, with no message.
+    for (const entry of inLane()) {
+      if (entry.step !== "fixing" || entry.green !== true) continue;
+      const {
+        fix: _fix,
+        testedHead: _head,
+        testedBase: _base,
+        rerunHead: _rerun,
+        rerunJobs: _jobs,
+        ...rest
+      } = entry;
+      entries = [
+        ...entries.filter((candidate) => candidate.id !== entry.id),
+        { ...rest, step: "waiting", stepSince: iso(), green: true },
+      ];
+    }
+    for (let guard = 0; guard < 100; guard++) {
+      const members = inLane();
+      const first = members[0];
+      if (!first) return;
+      const lane = laneOf(first.repository, first.base);
+      if (lane?.pausedAt !== undefined) return;
+      const active = members.find((entry) =>
+        ["updating", "checks", "merging"].includes(entry.step),
+      );
+      // A head that is being left still holds its lane: no step for it and no other head.
+      if (active && leaving.has(active.id)) return;
+      const head =
+        active ??
+        members.find(
+          (entry) => entry.step === "waiting" && entry.green !== false && !leaving.has(entry.id),
+        );
+      if (!head) return;
+      const outcome = await stepHead(head.id, infos.get(head.id));
+      // A waiting task that could not be stepped is picked again in the next pass.
+      if (outcome !== "ejected") return;
+    }
+  }
+
+  async function runPass(): Promise<void> {
+    if (offReason !== undefined) return;
+    const infos = new Map<string, PrInfo>();
+    for (const seen of [...entries]) {
+      let entry = find(seen.id);
+      if (!entry || leaving.has(entry.id)) continue;
+      let info: PrInfo | undefined;
+      try {
+        info = parsePr(
+          await options.gh([
+            "pr",
+            "view",
+            String(entry.pr),
+            "--repo",
+            entry.repository,
+            "--json",
+            "state,isDraft,mergeable,baseRefName,headRefOid,statusCheckRollup",
+          ]),
+        );
+      } catch {
+        info = undefined;
+      }
+      entry = find(seen.id);
+      if (!entry || leaving.has(entry.id)) continue;
+      // A merge counts even when the task already went on to Done.
+      if (info?.state === "MERGED") {
+        if (["updating", "checks", "merging"].includes(entry.step))
+          setLane(entry.repository, entry.base, { ejectsInRow: 0 });
+        drop(entry.id);
+        continue;
+      }
+      if (info?.state === "CLOSED") {
+        drop(entry.id);
+        continue;
+      }
+      const ref = refOf(entry);
+      const task = host.taskOf(entry.path);
+      if (
+        host.isArchived(ref) ||
+        host.isArchiving(ref) ||
+        task.stage !== "monitor" ||
+        task.approvedPr !== entry.pr
+      ) {
+        drop(entry.id);
+        continue;
+      }
+      if (info?.base && info.base !== entry.base) {
+        // A retargeted pull request goes to the back of its new base's lane, to be updated and tested there.
+        const {
+          fix: _fix,
+          testedHead: _head,
+          testedBase: _base,
+          rerunHead: _rerun,
+          rerunJobs: _jobs,
+          ...rest
+        } = entry;
+        entries = [
+          ...entries.filter((candidate) => candidate.id !== entry!.id),
+          { ...rest, base: info.base, step: "waiting", stepSince: iso(), green: info.ready },
+        ];
+        if (!laneOf(entry.repository, info.base)) setLane(entry.repository, info.base, {});
+        continue;
+      }
+      if (info) {
+        infos.set(entry.id, info);
+        if (entry.step === "waiting" || entry.step === "fixing")
+          patch(entry.id, { green: info.ready });
+      }
+    }
+    const laneIds = new Set<string>();
+    for (const entry of entries) laneIds.add(mergeLaneId(entry.repository, entry.base));
+    for (const laneId of laneIds) await runLane(laneId, infos);
+    await commit();
+  }
+
+  /** Runs `work` after the work before it: passes, joins and resumes never overlap. */
+  function serialize<T>(work: () => Promise<T>): Promise<T> {
+    const next = chain.then(work);
+    chain = next.then(
+      () => undefined,
+      (error: unknown) => console.error("[merge-queue] queued work failed", error),
+    );
+    return next;
+  }
+
+  function tick(): Promise<void> {
+    return serialize(runPass);
+  }
+
+  async function resumeNow(laneId: string): Promise<LeaveResult> {
+    const lane = lanes.find(
+      (candidate) => mergeLaneId(candidate.repository, candidate.base) === laneId,
+    );
+    if (!lane || lane.pausedAt === undefined)
+      return { ok: false, reason: "This lane is not paused." };
+    const { pausedAt: _paused, ...rest } = lane;
+    lanes = lanes.map((candidate) =>
+      candidate === lane ? { ...rest, ejectsInRow: 0 } : candidate,
+    );
+    if (!(await commit())) {
+      // `commit` already dropped the unpaused lane, which has no tasks.
+      lanes = [
+        ...lanes.filter(
+          (candidate) =>
+            !(candidate.repository === lane.repository && candidate.base === lane.base),
+        ),
+        lane,
+      ];
+      host.publish(views());
+      return {
+        ok: false,
+        reason: "The merge queue could not save merge-queue.json; the lane stays paused.",
+      };
+    }
+    return { ok: true };
+  }
+
+  async function joinNow(
+    ref: SessionRef,
+    input: { readonly pr: number; readonly url: string; readonly base: string },
+  ): Promise<void> {
+    const reject = async (reason: string) => {
+      await sendCommand(ref, `/lifecycle-merge-queue-left off ${reason}`);
+    };
+    if (offReason !== undefined) return reject(offReason);
+    const parsed = parsePullRequestUrl(input.url);
+    const path = host.workspacePath(ref.workspaceId);
+    if (!parsed || parsed.number !== input.pr || !input.base || !path)
+      return reject(
+        `The merge queue could not read pull request ${input.url || "#" + input.pr} (repository, base branch or worktree unknown).`,
+      );
+    const known = entries.find(
+      (entry) =>
+        entry.workspaceId === ref.workspaceId &&
+        entry.sessionId === ref.sessionId &&
+        entry.pr === input.pr,
+    );
+    if (known) return;
+    entries = [
+      ...entries.filter(
+        (entry) => !(entry.workspaceId === ref.workspaceId && entry.sessionId === ref.sessionId),
+      ),
+      {
+        id: randomUUID(),
+        ...ref,
+        path,
+        repository: parsed.repository,
+        base: input.base,
+        pr: input.pr,
+        url: input.url,
+        joinedAt: iso(),
+        step: "waiting",
+        stepSince: iso(),
+      },
+    ];
+    const hadLane = laneOf(parsed.repository, input.base) !== undefined;
+    if (!hadLane)
+      lanes = [...lanes, { repository: parsed.repository, base: input.base, ejectsInRow: 0 }];
+    const joined = entries.at(-1)!;
+    if (!(await commit())) {
+      // No approval may outlive a join that was not saved.
+      drop(joined.id);
+      if (!hadLane)
+        lanes = lanes.filter(
+          (lane) => !(lane.repository === parsed.repository && lane.base === input.base),
+        );
+      host.publish(views());
+      await reject("The merge queue could not save merge-queue.json in the app's data folder.");
+    }
+  }
+
+  return {
+    views,
+    /** Loads the saved queue. A file that does not decode turns the queue off. */
+    async initialize(): Promise<void> {
+      try {
+        const file = await host.load();
+        const loaded = iso();
+        entries = file.entries.map((entry) =>
+          ["updating", "checks", "merging"].includes(entry.step)
+            ? { ...entry, stepSince: loaded }
+            : entry,
+        );
+        lanes = file.lanes;
+        offReason = undefined;
+      } catch (error) {
+        console.error("[merge-queue] merge-queue.json is invalid; the merge queue is off", error);
+        entries = [];
+        lanes = [];
+        offReason = "The merge queue is off: merge-queue.json in the app's data folder is invalid.";
+      }
+      host.publish(views());
+    },
+    isOff: () => offReason !== undefined,
+    /** The task joins the back of its lane; one that is in the queue keeps its place. The caller runs a pass. */
+    join(
+      ref: SessionRef,
+      input: { readonly pr: number; readonly url: string; readonly base: string },
+    ): Promise<void> {
+      return serialize(() => joinNow(ref, input));
+    },
+    /** The user removes a task, waiting, at the head or fixing. Its lead clears the approval first. */
+    async leave(ref: SessionRef): Promise<LeaveResult> {
+      const entry = entries.find(
+        (candidate) =>
+          candidate.workspaceId === ref.workspaceId && candidate.sessionId === ref.sessionId,
+      );
+      if (!entry) return { ok: false, reason: "This task is not in the merge queue." };
+      leaving.add(entry.id);
+      try {
+        await host.runCommand(ref, "/lifecycle-merge-queue-left removed");
+      } catch (error) {
+        leaving.delete(entry.id);
+        host.publish(views());
+        const message = error instanceof Error ? error.message : String(error);
+        return {
+          ok: false,
+          reason: `Could not tell the lead to stop: ${message}. The task stays in the merge queue; try Leave queue again.`,
+        };
+      }
+      leaving.delete(entry.id);
+      drop(entry.id);
+      await commit();
+      return { ok: true };
+    },
+    /** The user resumes a paused lane. */
+    resume(laneId: string): Promise<LeaveResult> {
+      return serialize(() => resumeNow(laneId));
+    },
+    /** One pass over every lane; passes never overlap. */
+    tick,
+    laneLabel: mergeLaneLabel,
+  };
+}
+
+export type MergeQueueOwner = ReturnType<typeof createMergeQueueOwner>;
