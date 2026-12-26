@@ -175,12 +175,13 @@ The lead's Merge instructions SHALL tell it, before running the merge, to stop t
 
 ### Requirement: The merge card is the user's go-ahead
 
-The lead's Merge instructions SHALL say that the app shows a merge card when the pull request is ready, that a `merge-approved` message counts as the user telling the lead to merge, and that the lead does not ask in prose whether to merge. The rule that the lead merges only on the user's word SHALL stay.
+The lead's Merge instructions SHALL say that the app shows a merge card when the pull request is ready, that a Merge choice puts the task in the merge queue, that the user typing "merge" means calling `join_merge_queue`, and that the lead does not ask in prose whether to merge. The rule that the lead merges only after the user's approval SHALL stay.
 
 #### Scenario: Lead Monitor instructions
 
 - **WHEN** the Merge section of `plugins/lifecycle/prompts/lead.md` is read
-- **THEN** it mentions `merge-approved` as the user telling the lead to merge, tells the lead not to ask in prose whether to merge, and still says to merge only when the user says so
+- **THEN** it says a Merge choice on the merge card puts the task in the merge queue, names `join_merge_queue` for the user typing "merge", tells the lead not to ask in prose whether to merge, and still says to merge only after the user approved it
+- **AND** it does not contain "merge-approved"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead treats the merge card as the go-ahead and does not ask in prose"`
 
 ### Requirement: The lead starts each worker once
@@ -648,19 +649,6 @@ The lead's instructions SHALL tell the lead to start a designer at `medium` by d
 - **THEN** it has a list item that says the designer's effort is `medium` by default, a list item that says `high` is only for a hard or broad design or when an earlier designer on this task failed a gate because it skipped work, and a line that says `high` needs a second line `Reason: <why>` and that the plugin refuses a brief without it; and the whole file no longer contains "Choose the effort from the difficulty of the design"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead starts designers at medium and raises them to high only with a reason"`
 
-### Requirement: The lead keeps a merge approval until the pull request is merged
-
-The lead's Merge instructions SHALL say that a merge approval stands until the pull request is merged and that the lead never asks the user again. When the merge is blocked (behind its base, conflicts, or a failing or running check), the lead SHALL have the PR Babysitter merge the base branch in and fix it, wait, and then merge. If the user told the lead to wait after the approval, the lead SHALL NOT merge until the user says so again.
-
-#### Scenario: Blocked merges are fixed, then merged without asking again
-
-- **WHEN** the Merge section of `plugins/lifecycle/prompts/lead.md` is read
-- **THEN** it says a merge approval stands until the pull request is merged and to never ask the user again
-- **AND** it names `BEHIND`, says to have the PR Babysitter merge the base branch in, and says to merge after the fix without asking again
-- **AND** it says that if the user told the lead to wait after the approval, the lead does not merge until the user says so again
-- **AND** it still says to merge only when the user says so
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead keeps a merge approval until merged and fixes blockers before merging"`
-
 ### Requirement: A finding the user picks for the current scope goes through the contract
 
 After the user picks "Fix it in current scope", the lead SHALL bring the finding into the contract before anything is built: through the brief in discuss, the designer in design, and back to design with a `reason` in build, pr, review and monitor. The designer SHALL restore an archived change when design is reopened, and the implementer SHALL turn a ready pull request back into a draft.
@@ -671,3 +659,29 @@ After the user picks "Fix it in current scope", the lead SHALL bring the finding
 - **THEN** the `## Findings in scope` section of `lead.md` has the lines `When the user picks "Fix it in current scope" on an out-of-scope card, the finding joins this task. Nothing is built outside the approved contract.`, `- In discuss, add the finding to your understanding summary and to the designer's brief.`, `` - In design, send the finding to the designer with `send_message_to_thread`. The user approves it with the rest of the contract. ``, `` - In build, pr, review and monitor (Merge), call `set_stage` with `stage: "design"` and a `reason` that names the finding, then send it to the designer, in review together with the BLOCKING lines of the current fix round. The user approves the changed contract on the next approval card, before anything is built. `` and `` - If the change is already archived, tell the designer to restore it. If the pull request is already ready, tell the implementer to turn it back into a draft with `gh pr ready --undo`, because the review gate needs a draft. ``, and does not contain `amend_contract`
 - **AND** `designer.md` has the line `` - If design is reopened after the change was archived, restore it first: move `openspec/changes/archive/<date>-<name>/` back to `openspec/changes/<name>/`, and reset each main spec under `openspec/specs/` that the archive changed to its text on the base branch (`git show origin/<base>:<path>`), and delete each main spec the archive created that the base branch does not have. The final archive then applies the change once. ``, and does not contain "A finding the user picked for the current scope"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead brings a finding picked for the current scope into the contract"`
+
+### Requirement: The lead merges only at the head of the merge queue
+
+The lead's Merge instructions SHALL say to merge only after a pi-gui message says the task is at the head of the merge queue and names the tested commit. On the update message the PR Babysitter merges the base in and the lead names the fixed conflicts. The merge checks the base tip with `git ls-remote`, then runs `gh pr merge --merge --match-head-commit`. After an eject the lead has the cause fixed without a new approval. After an eject or `merge-queue-left` it SHALL NOT merge.
+
+#### Scenario: The lead's merge steps follow the merge queue
+
+- **WHEN** the Merge section of `plugins/lifecycle/prompts/lead.md` and the whole of `plugins/lifecycle/prompts/workflow-lead.md` are read
+- **THEN** the Merge section says to merge only after a pi-gui message says the task is at the head of the merge queue, and never on the user's word alone
+- **AND** it says that on the update message the PR Babysitter merges the base branch in, never by a rebase, that a behaviour fix goes to the implementer, and that the lead tells the user in the thread which conflicts were fixed
+- **AND** its merge steps contain `git ls-remote origin refs/heads/` before `gh pr merge <number> --merge --match-head-commit <sha>`, and say not to merge when the base tip differs from the one in the message
+- **AND** it says that after pi-gui ejects the task from the head, the task stays approved, the PR Babysitter (or the implementer for a behaviour fix) fixes the cause, the lead does not merge and does not ask the user to approve again, and pi-gui puts the task back in the queue by itself when the pull request is ready
+- **AND** it says that after a `merge-queue-left` message the lead does not merge, and that a user who wants to stop a queued merge uses "Leave queue"
+- **AND** `workflow-lead.md` says that pi-gui puts the task in the merge queue on the standing approval, that the lead merges with the Merge section's steps when the queue says so, and that the lead reports an eject to the workflow thread with `send_message_to_thread`, and it does not contain "merge-approved"
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead merges only at the head of the merge queue"`
+
+### Requirement: The babysitter updates the branch only for conflicts or when the lead asks
+
+The PR Babysitter's instructions SHALL say to merge the base branch into the branch only when there are conflicts or when the lead asks for it, and not only because the base moved. The rules to never rebase and never force-push SHALL stay.
+
+#### Scenario: Babysitter branch step
+
+- **WHEN** `plugins/lifecycle/prompts/babysitter.md` is read
+- **THEN** its Branch step says to merge the base branch in when there are conflicts or when the lead asks, and says not to do it only because the base branch moved, because the merge queue updates the branch once at the head
+- **AND** it still says never to rebase and never to force-push
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the babysitter updates the branch only for conflicts or when the lead asks"`
