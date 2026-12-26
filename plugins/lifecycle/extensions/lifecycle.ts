@@ -284,8 +284,8 @@ function lifecycle(
   async function decider(ctx: ExtensionContext) {
     const policy = await askPolicy(pi.events, ctx.sessionManager.getSessionId());
     const decides =
-      (assignment.kind === "role" && assignment.role === "lead" && !workflowLead()) ||
-      policy.workflowThread;
+      !workflowLead() &&
+      ((assignment.kind === "role" && assignment.role === "lead") || policy.workflowThread);
     return {
       policy,
       decides,

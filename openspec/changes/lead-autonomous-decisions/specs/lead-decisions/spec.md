@@ -29,13 +29,13 @@ Settings SHALL have a "Lead decisions" page for the selected project with one ro
 
 ### Requirement: Only one lead decides
 
-The lifecycle plugin SHALL ask pi-gui for the thread's settings with the bus event `pi-gui:decision-policy`. When no host answers, every type SHALL count as "ask". A thread SHALL decide by its settings only when it is the task lead of a task that is not a workflow subtask, or when pi-gui says it runs a workflow. Every other thread, a workflow subtask lead included, SHALL show its cards as today whatever its settings say, and workers and helpers SHALL keep their refusals.
+The lifecycle plugin SHALL ask pi-gui for the thread's settings with the bus event `pi-gui:decision-policy`. When no host answers, every type SHALL count as "ask". A thread SHALL decide by its settings only when it is not a workflow subtask lead, and it is a task lead or pi-gui says it runs a workflow. A workflow subtask lead SHALL never decide, also when it runs a workflow of its own. Every other thread SHALL show its cards as today, and workers and helpers SHALL keep their refusals.
 
 #### Scenario: Only a task lead outside an epic or a workflow thread decides
 
-- **WHEN** the plugin runs with a host that answers every type as "lead", and `ask_user` is called with a valid `lead_decisions.question` by a task lead, by a task lead whose workflow flag is set, by a thread outside the lifecycle that the host marks as a workflow thread, by a thread outside the lifecycle that is not a workflow thread, by an implementer and by a helper
+- **WHEN** the plugin runs with a host that answers every type as "lead", and `ask_user` is called with a valid `lead_decisions.question` by a task lead, by a task lead whose workflow flag is set, by a task lead whose workflow flag is set and that the host also marks as a workflow thread, by a thread outside the lifecycle that the host marks as a workflow thread, by a thread outside the lifecycle that is not a workflow thread, by an implementer and by a helper
 - **THEN** the task lead and the workflow thread show no card and each post one decision entry
-- **AND** the lead with the workflow flag and the thread that is not a workflow thread each show the question card and post no decision entry
+- **AND** both leads with the workflow flag and the thread that is not a workflow thread each show the question card and post no decision entry
 - **AND** the implementer and the helper each get the refusal they get today and show no card
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lead-decisions.test.ts "only a task lead outside an epic or a workflow thread decides"`
 

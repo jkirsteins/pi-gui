@@ -513,6 +513,14 @@ test("only a task lead outside an epic or a workflow thread decides", async () =
   assert.equal(inEpic.selected.length, 1);
   assert.equal(decisionsOf(inEpic).length, 0);
 
+  const nested = harness({
+    decisions: { all: "lead", workflowThread: true },
+    flags: { "pi-gui-workflow-lead": "wf-1" },
+  });
+  await nested.call("ask_user", question);
+  assert.equal(nested.selected.length, 1, "a subtask lead that runs a nested workflow still asks");
+  assert.equal(decisionsOf(nested).length, 0);
+
   const workflow = harness({ decisions: { all: "lead", workflowThread: true }, role: "none" });
   await workflow.call("ask_user", question);
   assert.deepEqual(workflow.selected, []);
