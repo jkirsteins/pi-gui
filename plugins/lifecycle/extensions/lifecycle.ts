@@ -2576,25 +2576,28 @@ function lifecycle(
       const ending = next.outcome ?? "merged";
       const before = current.stage === "done" ? (current.outcome ?? "merged") : undefined;
       const approval = current.mergeApproval;
-      const announce =
+      const noticePr =
         before === undefined &&
         ending === "merged" &&
         mergedNumber !== undefined &&
         approval?.pr === mergedNumber &&
         (approval.by === "lead" || workflowLead()) &&
-        current.mergeNoticeSent !== mergedNumber;
-      let mergeNotice: string | undefined;
-      if (announce) {
-        mergeNotice = mergeLine({
-          pr: mergedNumber,
-          base: place.base ?? "the base branch",
-          workflow: workflowLead(),
-          summary: next.summary,
-        });
-      }
+        current.mergeNoticeSent !== mergedNumber
+          ? mergedNumber
+          : undefined;
+      const mergeNotice =
+        noticePr === undefined
+          ? undefined
+          : mergeLine({
+              pr: noticePr,
+              base: place?.base ?? "the base branch",
+              workflow: workflowLead(),
+              summary: next.summary,
+            });
       const markSent = () => {
+        if (!place) return;
         try {
-          writeState(place!.checkout.root, { ...stateOf(place), mergeNoticeSent: mergedNumber });
+          writeState(place.checkout.root, { ...stateOf(place), mergeNoticeSent: noticePr });
         } catch {
           // A failed write must not fail the call.
         }
@@ -2633,7 +2636,7 @@ function lifecycle(
                   ? `${mergeNotice} Mark ${task} done?`
                   : mergedNumber !== undefined
                     ? `PR #${mergedNumber} merged. Mark ${task} done?`
-                  : `The pull request is merged. Mark ${task} done?`;
+                    : `The pull request is merged. Mark ${task} done?`;
         const cardText =
           before !== undefined
             ? [`From ${before} to ${ending}.`, endingReason].filter(Boolean).join("\n\n")

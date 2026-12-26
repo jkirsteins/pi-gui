@@ -3186,6 +3186,9 @@ export class SessionSupervisor {
             ...((opts as { readonly quickAnswer?: unknown } | undefined)?.quickAnswer === true
               ? { quickAnswer: true }
               : {}),
+            ...((opts as { readonly alwaysNotify?: unknown } | undefined)?.alwaysNotify === true
+              ? { alwaysNotify: true }
+              : {}),
             ...quickAnswerProgressOf(opts),
             ...((opts as { askUser?: unknown } | undefined)?.askUser === true
               ? { askUser: true }
