@@ -3,9 +3,10 @@ id: TASK-473.30
 title: >-
   Lifecycle-only files never reach a pull request: the reviewer must not commit
   the review log, and the gate refuses a PR that contains it
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-26T23:46:12Z'
+updated_date: '2026-12-26T23:48:05Z'
 labels:
   - lifecycle
   - bug
@@ -34,3 +35,9 @@ Related tasks: TASK-316, TASK-304, TASK-473.17.
 - [ ] #2 A test commits the review log with git add -f on a scratch branch and the gate check fails; without it the gate passes
 - [ ] #3 The reviewer's role instructions forbid committing or force-adding lifecycle-only files
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: keep-lifecycle-files-out-of-prs
+<!-- SECTION:NOTES:END -->
