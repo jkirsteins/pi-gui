@@ -275,7 +275,7 @@ Three demo tests failed on this branch and on clean `jk`. I ran them on this bra
 
 Fix, in the tests only:
 - New `func revealRow(_ app: XCUIApplication, id: String)` in `DemoTests.swift`. It returns at once when `thread-<id>-title` is hittable. Otherwise it swipes the list up, up to 6 times, until the row is hittable, then down, up to 12 times. Then it asserts `isHittable` with the message "<id> is on screen".
-- `openThread(_:id:)` calls `revealRow` first and reads the row title's `label`. After the tap it waits up to 10 seconds for `app.navigationBars[label]`, and keeps the `composer-field` wait. A tap that opens another thread then fails at once, at the tap.
+- `openThread(_:id:)` calls `revealRow` first, asserts that the row is hittable (XCUITest's `tap()` would otherwise scroll an off-screen row into view by itself and hide a broken reveal), and reads the row title's `label`. After the tap it waits up to 10 seconds for `app.navigationBars[label]`, and keeps the `composer-field` wait. A tap that opens another thread then fails at once, at the tap.
 - `openWorkflowAndCheckPills` calls `revealRow(app, id: "demo-8")` before its existence and mark checks.
 - Delete the private helpers named above. Every caller uses `revealRow` or `openThread`. Callers that open read-only threads, with no composer, use `revealRow`, tap the title, and keep their own read-only wait.
 

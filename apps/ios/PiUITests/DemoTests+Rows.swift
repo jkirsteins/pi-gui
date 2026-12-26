@@ -18,6 +18,7 @@ extension DemoTests {
         revealRow(app, id: id)
         let row = app.element("thread-\(id)-title")
         let title = row.label
+        XCTAssertTrue(row.isHittable, "\(id) is on screen before the tap")
         row.tap()
         let bar = app.navigationBars[title]
         XCTAssertTrue(bar.exists || bar.waitForExistence(timeout: 10), "\(title) opened")
