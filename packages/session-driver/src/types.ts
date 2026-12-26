@@ -530,7 +530,15 @@ export interface SessionDriver {
   ): Promise<void>;
   setSessionModel(sessionRef: SessionRef, selection: SessionModelSelection): Promise<void>;
   setSessionThinkingLevel(sessionRef: SessionRef, thinkingLevel: string): Promise<void>;
-  renameSession(sessionRef: SessionRef, title: string): Promise<void>;
+  /**
+   * With `overPlaceholder`, the title applies only while the session's live name is the "New thread"
+   * placeholder, with or without a stage tag in front, and keeps that tag.
+   */
+  renameSession(
+    sessionRef: SessionRef,
+    title: string,
+    options?: { readonly overPlaceholder?: boolean },
+  ): Promise<void>;
   compactSession(sessionRef: SessionRef, customInstructions?: string): Promise<void>;
   reloadSession(sessionRef: SessionRef): Promise<void>;
   getSessionTree(sessionRef: SessionRef): Promise<SessionTreeSnapshot>;

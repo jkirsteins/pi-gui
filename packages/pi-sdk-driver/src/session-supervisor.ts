@@ -471,6 +471,14 @@ interface PromptTemplateAdapter {
 
 const NEW_THREAD_PLACEHOLDER_TITLE = "New thread";
 
+/** "" for the placeholder, "[Stage] " for "[Stage] <placeholder>", undefined for any other name. */
+function placeholderTagOf(name: string): string | undefined {
+  if (name === NEW_THREAD_PLACEHOLDER_TITLE) return "";
+  return /^\[[A-Za-z]+\] New thread$/.test(name)
+    ? name.slice(0, name.length - NEW_THREAD_PLACEHOLDER_TITLE.length)
+    : undefined;
+}
+
 /** A running `!` command shows at most this much of its newest output. */
 const LIVE_SHELL_OUTPUT_LIMIT = 100_000;
 const MAX_UNDELIVERED_NOTICES = 50;
@@ -2347,14 +2355,24 @@ export class SessionSupervisor {
     await this.emit(record, sessionUpdatedEvent(record));
   }
 
-  async renameSession(sessionRef: SessionRef, title: string): Promise<void> {
+  async renameSession(
+    sessionRef: SessionRef,
+    title: string,
+    options?: { readonly overPlaceholder?: boolean },
+  ): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
-    const nextTitle = title.trim();
+    let nextTitle = title.trim();
     if (!nextTitle) {
       throw new Error("Session title cannot be empty.");
     }
 
     const sessionManager = this.getWritableSessionManager(record);
+    if (options?.overPlaceholder) {
+      const live = sessionManager.getSessionName()?.trim() ?? record.title;
+      const tag = placeholderTagOf(live);
+      if (tag === undefined) return;
+      nextTitle = `${tag}${nextTitle}`;
+    }
     sessionManager.appendSessionInfo(nextTitle);
     forcePersistPiSession(sessionManager);
     record.title = nextTitle;

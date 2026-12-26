@@ -152,8 +152,12 @@ export class PiSdkDriver implements SessionDriver {
     return this.supervisor.setSessionThinkingLevel(sessionRef, thinkingLevel);
   }
 
-  renameSession(sessionRef: SessionRef, title: string): Promise<void> {
-    return this.supervisor.renameSession(sessionRef, title);
+  renameSession(
+    sessionRef: SessionRef,
+    title: string,
+    options?: { readonly overPlaceholder?: boolean },
+  ): Promise<void> {
+    return this.supervisor.renameSession(sessionRef, title, options);
   }
 
   compactSession(sessionRef: SessionRef, customInstructions?: string): Promise<void> {
