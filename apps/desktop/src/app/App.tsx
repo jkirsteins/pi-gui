@@ -1197,20 +1197,11 @@ export default function App() {
                   />
                 </div>
               </section>
-              {scheduledBinding ? (
-                <ScheduledTaskChip
-                  task={scheduledBinding}
-                  onOpen={() =>
-                    appActions.openScheduledEditor({ mode: "edit", taskId: scheduledBinding.id })
-                  }
-                />
-              ) : null}
+              <ScheduledTaskChip task={scheduledBinding} onOpen={appActions.openScheduledEditor} />
               <MergeQueueStatus
                 lanes={snapshot.mergeQueue}
-                workspaceId={selectedWorkspace.id}
-                sessionId={selectedSession.id}
-                api={api}
-                runStateAction={runStateAction}
+                thread={{ workspaceId: selectedWorkspace.id, sessionId: selectedSession.id }}
+                {...{ api, runStateAction }}
               />
               <RuntimeStatusLine ws={selectedWorkspace.id} session={selectedSession} api={api} />
               <ComposerPanel

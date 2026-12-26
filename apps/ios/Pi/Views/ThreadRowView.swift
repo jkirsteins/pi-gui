@@ -156,11 +156,20 @@ struct ThreadRowView: View {
     }
 
     private var title: some View {
-        Text(verbatim: thread.title)
-            .font(Theme.Font.rowTitle)
-            .foregroundStyle(Theme.Palette.textStrong)
-            .lineLimit(2)
-            .accessibilityIdentifier("thread-\(thread.id)-title")
+        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+            Text(verbatim: thread.title)
+                .font(Theme.Font.rowTitle)
+                .foregroundStyle(Theme.Palette.textStrong)
+                .lineLimit(2)
+                .accessibilityIdentifier("thread-\(thread.id)-title")
+            if let status = thread.mergeStatus {
+                Text(verbatim: status)
+                    .font(Theme.Font.rowMeta)
+                    .foregroundStyle(Theme.Palette.mutedSoft)
+                    .lineLimit(2)
+                    .accessibilityIdentifier("thread-\(thread.id)-merge-status")
+            }
+        }
     }
 
     @ViewBuilder

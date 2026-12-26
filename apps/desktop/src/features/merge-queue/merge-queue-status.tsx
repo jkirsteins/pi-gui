@@ -14,14 +14,12 @@ const MINUTE_MS = 60_000;
 /** The place of a queued task, above the composer of its lead thread. */
 export function MergeQueueStatus({
   lanes,
-  workspaceId,
-  sessionId,
+  thread: { workspaceId, sessionId },
   api,
   runStateAction,
 }: {
   readonly lanes: readonly MergeQueueLaneView[];
-  readonly workspaceId: string;
-  readonly sessionId: string;
+  readonly thread: { readonly workspaceId: string; readonly sessionId: string };
   readonly api: Pick<PiDesktopApi, "leaveMergeQueue">;
   readonly runStateAction: RunStateAction;
 }) {

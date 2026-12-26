@@ -1318,10 +1318,12 @@ export class DesktopAppStore {
             .then(() => undefined),
         runCommand: (ref, command) => this.runExtensionCommand(ref, command).then(() => undefined),
         notifyEject: (sessionRef, reason) => {
-          void this.emitSessionEvent(
+          this.emitSessionEvent(
             { type: "mergeQueueEjected", sessionRef, timestamp: new Date().toISOString(), reason },
             this.state,
-          );
+          ).catch((error: unknown) => {
+            console.error("[app-store] eject notice failed", error);
+          });
         },
       },
       { gh: runGh },

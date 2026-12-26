@@ -7,6 +7,16 @@ struct ThreadListView: View {
 
     var body: some View {
         List {
+            if !core.view.mergeQueue.isEmpty {
+                MergeQueueSection(core: core)
+                    .listRowInsets(
+                        EdgeInsets(
+                            top: Theme.Space.md, leading: Theme.Space.lg, bottom: Theme.Space.xs,
+                            trailing: Theme.Space.lg)
+                    )
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+            }
             ForEach(core.view.projects, id: \.id) { project in
                 ProjectHeaderView(project: project, core: core) { composing = true }
                     .listRowInsets(
