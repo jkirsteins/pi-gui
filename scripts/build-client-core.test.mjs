@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -120,5 +128,23 @@ test("the build honors CARGO_TARGET_DIR", () => {
   } finally {
     rmSync(target, { recursive: true, force: true });
     rmSync(out, { recursive: true, force: true });
+  }
+});
+
+test("the build runs when called through a symlinked path", () => {
+  const tmp = mkdtempSync(path.join(tmpdir(), "client-core-link-"));
+  const target = mkdtempSync(path.join(tmpdir(), "client-core-target-"));
+  const out = mkdtempSync(path.join(tmpdir(), "client-core-out-"));
+  try {
+    symlinkSync(realpathSync(repoRoot), path.join(tmp, "link"));
+    const built = spawnSync(
+      process.execPath,
+      [path.join(tmp, "link", "scripts", "build-client-core.mjs"), "--out", out],
+      { cwd: repoRoot, env: { ...env, CARGO_TARGET_DIR: target }, encoding: "utf8" },
+    );
+    assert.equal(built.status, 0, `${built.stdout}${built.stderr}`);
+    assertFiles(out);
+  } finally {
+    for (const dir of [tmp, target, out]) rmSync(dir, { recursive: true, force: true });
   }
 });

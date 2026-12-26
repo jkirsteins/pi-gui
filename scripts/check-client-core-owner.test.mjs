@@ -1,5 +1,15 @@
 import assert from "node:assert/strict";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -86,6 +96,28 @@ test("one more if in a .ts file under the window fails", () => {
     ),
     file,
   );
+});
+
+test("the guard runs when called through a symlinked path", () => {
+  const file = "apps/desktop/src/a.ts";
+  const root = tree(
+    { [file]: "export const f = (x: number) => { if (x) return 1; return 0; };" },
+    { [file]: { decisions: 0, state: 0 } },
+  );
+  const links = mkdtempSync(path.join(tmpdir(), "client-core-link-"));
+  try {
+    symlinkSync(realpathSync(repo), path.join(links, "link"));
+    const result = spawnSync(
+      process.execPath,
+      [path.join(links, "link", "scripts", "check-client-core-owner.mjs"), "--area", "ratchet"],
+      { cwd: root, encoding: "utf8" },
+    );
+    assert.equal(result.status, 1, `${result.stdout}${result.stderr}`);
+    assert.ok(result.stderr.includes(file), result.stderr);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(links, { recursive: true, force: true });
+  }
 });
 
 test("one more && inside the JSX of a .tsx view fails", () => {

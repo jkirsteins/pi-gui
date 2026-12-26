@@ -2,7 +2,14 @@
 // a ratchet that stops the window's TypeScript from growing.
 // Usage: node scripts/check-client-core-owner.mjs [--area crates|transcript|drafts|outgoing|ratchet] [--write]
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -565,7 +572,10 @@ export function checkClientCoreOwner(root, { area } = {}) {
   return (area ? [area] : Object.keys(runs)).flatMap((name) => runs[name](root));
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (
+  process.argv[1] &&
+  realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
+) {
   const root = process.cwd();
   if (process.argv.includes("--write")) {
     writeRatchet(root);
