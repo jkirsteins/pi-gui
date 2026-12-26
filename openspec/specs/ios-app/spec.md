@@ -944,3 +944,33 @@ The thread screen SHALL show the core's `ThreadView.queue` right above the compo
 - **AND** after the user taps Steer on "Then update the changelog", it leaves the queue and shows in the transcript
 - **AND** after the user taps Delete on "Fix this line - 1 annotation", it leaves the queue
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testQueuedMessagesShowAndActLikeTheDesktop`
+
+### Requirement: Thread rows archive with a swipe or a long press
+
+Each thread row whose `can_archive` is true SHALL have a trailing swipe action "Archive", with full swipe on, and a long press context menu item "Archive". Both SHALL send `ArchiveThread` for the row. The list's existing confirmation dialog SHALL show the core's confirmation, send `ConfirmAction` from its destructive button and `CancelConfirm` from Cancel.
+
+#### Scenario: Swipe and long press archive rows, and a thread that is not done asks first
+
+- **WHEN** the app runs the demo, the user swipes left on the finished row "Publish the changelog" and taps its "Archive" button
+- **THEN** no dialog opens and the row leaves the list
+- **AND** when the user long presses the row "Update dependencies" and taps "Archive" in the menu, a dialog shows `Archive "Update dependencies"? It is not done.`; after Cancel the row is still in the list
+- **AND** when the user swipes left on "Update dependencies", taps "Archive" and then the dialog's "Archive", the row leaves the list
+- **AND** when the user does a full swipe (a fast drag from 95% to -30% of the row's width) on the finished row "Ship the docs", the row leaves the list with no dialog
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testThreadRowsArchiveBySwipeAndLongPress`
+
+### Requirement: A pill draws its model mark after the label
+
+A pill with a `model_mark` SHALL draw the desktop's glyph after its label: the Claude logo in #D97757, or the OpenAI logo or generic glyph in the pill's text colour. The mark SHALL be its own accessibility element `pill-<id>-model-mark` labelled "Claude model", "OpenAI model" or "Model". The pill's label, value, selection and tap SHALL not change; a tap on the mark SHALL open the thread. The demo SHALL give some pills a provider (see design.md).
+
+#### Scenario: Worker and helper pills show their model mark and the Lead and Workflow pills show none
+
+- **WHEN** the user taps "Try demo", opens "Run epic TASK-30" and taps the "TASK-30.1" pill
+- **THEN** within 10 seconds `pill-demo-6-model-mark` exists with the label "Claude model" and `pill-demo-7-model-mark` exists with the label "OpenAI model"
+- **AND** each of those two marks lies inside its pill's frame, right of the pill's horizontal centre
+- **AND** `pill-demo-6` is still labelled "Designer" and `pill-demo-7` "Implementer"
+- **AND** neither `pill-demo-5-model-mark` (the "Lead" pill) nor `pill-demo-8-model-mark` (the "Workflow" pill) exists
+- **WHEN** the user taps `pill-demo-6-model-mark`
+- **THEN** within 10 seconds `pill-demo-6` is selected and the "Chat with Workflow" button shows
+- **WHEN** the user goes back to the thread list and opens "Write the release notes"
+- **THEN** within 10 seconds `pill-demo-10-model-mark` exists with the label "Model", and `pill-demo-9-model-mark` does not exist
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testWorkerPillsShowTheirModelMark`

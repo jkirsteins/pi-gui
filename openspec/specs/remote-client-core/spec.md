@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The phone-side Crux core (`pi-remote-core`): pairing, connection recovery, the mirror of the desktop projection with its view models, a demo host, and the FFI object that native shells drive.
+The phone-side Crux core (`pi-remote-core`): pairing, connection recovery, the mirror of the desktop projection with its view models, and the FFI object that native shells drive.
 
 ## Requirements
 
@@ -1324,3 +1324,41 @@ A session end after the `create_project` went out SHALL keep the create pending 
 - **AND** after a new `EditQueued` for "q1", a change whose queue no longer holds "q1" ends the edit, and `composer.fill` is unchanged
 - **AND** when a change adds "q3" (`can_edit`) and the user sends `EditQueued` for "q3", opening another thread ends the edit, and `composer.fill` is unchanged
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core queue editing_a_queued_message_fills_the_composer_requeues_cancels_and_ends`
+
+### Requirement: The phone archives a thread from its list and asks first when it is not done
+
+`ArchiveThread { thread }` SHALL send the `archive` command at once for a thread whose stage is Done, Merged or Closed. For any other thread it SHALL open the shared confirmation with the title `Archive "<title>"? It is not done.` and the button "Archive". `ConfirmAction` SHALL send the archive and `CancelConfirm` SHALL send nothing. A refused archive SHALL show its error on the thread's project header.
+
+#### Scenario: A finished thread archives at once and a thread that is not done asks first
+
+- **WHEN** a version 9 desktop is online with project "P1" and threads "D" (stage "done", title "Ship it"), "M" (stage "merged"), "X" (stage "closed"), "B" (stage "build", title "Build it") and "N" (no stage, title "Plain chat"), and the user sends `ArchiveThread` for "D", "M" and "X"
+- **THEN** three `archive` commands are sent at once, for "D", "M" and "X", and no confirmation opens
+- **AND** `ArchiveThread` for "B" sends nothing and opens the confirmation with title `Archive "Build it"? It is not done.` and button "Archive"; `CancelConfirm` closes it and sends nothing
+- **AND** `ArchiveThread` for "N" opens the confirmation with title `Archive "Plain chat"? It is not done.`, and `ConfirmAction` closes it and sends one `archive` command for "N"
+- **AND** when the desktop answers the archive of "N" with `ok` false and the error "Disk full", project "P1" shows the error "Disk full"; after a `state_change` that removes "D", the list no longer has the row "D"
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core archive a_finished_thread_archives_at_once_and_one_not_done_asks_first`
+
+### Requirement: Archive is offered only when the desktop can take it
+
+A thread row's `can_archive` SHALL be true only online on a fresh view of a version 9 desktop, or in the demo, and while no archive of that row waits for an answer. `ArchiveThread` SHALL send nothing when it is false. A lost connection SHALL end a waiting archive with "Not confirmed: the connection was lost." on the project header.
+
+#### Scenario: Archive is offered only on a fresh online version 9 desktop or the demo, once per row
+
+- **WHEN** the phone's rows are read on an online version 8 desktop, on a stale view of a version 9 desktop, offline, online on a fresh version 9 desktop, and in the demo
+- **THEN** every row has `can_archive` false in the first three cases, and `ArchiveThread` for a finished thread sends nothing there; every row has `can_archive` true in the last two
+- **AND** on the version 9 desktop, after `ArchiveThread` for a finished thread "D", the row "D" has `can_archive` false and a second `ArchiveThread` for "D" sends nothing
+- **AND** when the connection is lost before the answer, project "P1" shows the error "Not confirmed: the connection was lost."
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core archive archive_is_offered_only_on_a_fresh_online_version_9_desktop_or_the_demo`
+
+### Requirement: A worker or helper pill carries the model mark of its provider
+
+Each `PillView` SHALL have an optional `model_mark`: `Claude`, `Openai` or `Generic`. A worker or helper pill (from the lead's `task_threads`, not the lead's own) SHALL get the mark of its `provider` with the desktop's map: "anthropic" and "claude-bridge" give `Claude`, "openai" and "openai-codex" give `Openai`, others give `Generic`. Without `provider` it SHALL get none. Lead, Workflow and `workflow_threads` pills SHALL get none.
+
+#### Scenario: Worker and helper pills get the mark of their provider, leads and workflow pills get none
+
+- **WHEN** the desktop sends a snapshot with lead L (`task_threads`: L "Lead" provider "claude-bridge"; D "Designer" provider "anthropic"; B "PR Babysitter" provider "claude-bridge"; I "Implementer" provider "openai"; R "Reviewer" provider "openai-codex"; H "Check docs" provider "openrouter"; O "Old helper" with no provider; `workflow_threads`: L "Workflow" provider "claude-bridge"; S1 "TASK-9.1" provider "claude-bridge"), the members with `task_lead` L, and a subtask lead S1 with `workflow_thread` L and `task_threads`: S1 "Lead" provider "claude-bridge"; I1 "Implementer" provider "openai-codex", and a workflow thread F with no `task_threads` and `workflow_threads`: F "Workflow" provider "claude-bridge"; S2 "TASK-9.2" provider "openai"
+- **AND** the user opens L, then opens S1 with `OpenThread`, then opens F with `OpenThread`
+- **THEN** with L open, the pills L, D, B, I, R, H, O, S1 have the marks: none, `Claude`, `Claude`, `Openai`, `Openai`, `Generic`, none, none
+- **AND** with S1 open, the pills "Workflow", "Lead", "Implementer" have the marks: none, none, `Openai`
+- **AND** with F open, the pills "Workflow", "TASK-9.2" have the marks: none, none
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core task_threads worker_and_helper_pills_get_the_model_mark_of_their_provider`
