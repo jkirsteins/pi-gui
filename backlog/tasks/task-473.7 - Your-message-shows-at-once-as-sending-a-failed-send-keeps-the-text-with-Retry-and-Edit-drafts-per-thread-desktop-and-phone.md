@@ -1,16 +1,17 @@
 ---
 id: TASK-473.7
 title: >-
-  Desktop: your message shows in the transcript at once as sending, or failed
-  with Retry and Edit
+  Your message shows at once as sending; a failed send keeps the text with Retry
+  and Edit; drafts per thread (desktop and phone)
 status: To Do
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
-updated_date: '2026-12-24T10:08:49Z'
+updated_date: '2026-12-26T03:34:53Z'
 labels:
   - desktop
   - ux
 dependencies:
+  - TASK-473.17
   - TASK-473.12
 parent_task_id: TASK-473
 priority: high
@@ -27,7 +28,14 @@ Scope: on Enter the renderer adds an optimistic user row keyed by the client id,
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 With main's send handler held, the message shows in the transcript marked sending within 150 ms of Enter
-- [ ] #2 When main's copy arrives it replaces the optimistic row with no duplicate
-- [ ] #3 A failed send leaves a Failed row with Retry and Edit
+- [ ] #1 With the host's send held, the message shows in the transcript marked sending within 150 ms, on desktop and phone
+- [ ] #2 When the confirmed copy arrives it replaces the optimistic item with no duplicate
+- [ ] #3 A refused, failed or unconfirmed send leaves a Failed item with Retry and Edit and the text is not lost
+- [ ] #4 A draft typed in one thread does not show in another
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-26 reshape: absorbs TASK-473.4 (phone optimistic bubble, per-thread drafts, text kept on failure). Covers the desktop and the phone with the same code in the shared client core (TASK-473.17), as the user decided on 2026-12-26. No subtask merges with only one surface done. TASK-473.4's audit notes still apply: ComposerBar clears text whatever the outcome, iPhone ThreadScreen lacks .id(thread.id), the core adds no local item.
+<!-- SECTION:NOTES:END -->

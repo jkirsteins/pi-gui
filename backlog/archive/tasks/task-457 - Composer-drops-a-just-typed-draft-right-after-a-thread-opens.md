@@ -4,6 +4,7 @@ title: Composer drops a just-typed draft right after a thread opens
 status: To Do
 assignee: []
 created_date: '2026-12-23T09:00:36Z'
+updated_date: '2026-12-26T03:47:32Z'
 labels:
   - bug
   - desktop
@@ -25,3 +26,15 @@ Found in the review of PR #212 (TASK-395). In isolated Electron, after the paren
 - [ ] #1 A draft typed right after a thread opens is never cleared without a user action, proven by an e2e test without retries
 - [ ] #2 The toPass retry in ui-state-persistence.spec.ts is removed
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-26T03:47:32Z
+
+---
+
+Duplicate of TASK-473.8: merged into it in the 2026-12-26 reshape of TASK-473 (desktop and phone share one client core).
+
+---
+<!-- COMMENTS:END -->

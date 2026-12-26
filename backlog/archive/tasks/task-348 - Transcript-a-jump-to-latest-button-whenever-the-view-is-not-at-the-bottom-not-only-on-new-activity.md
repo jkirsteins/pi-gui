@@ -6,16 +6,17 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-12T11:37:27Z'
+updated_date: '2026-12-26T03:49:38Z'
 labels:
   - desktop
   - ux
   - transcript
 dependencies: []
-parent_task_id: TASK-473
 references:
   - apps/desktop/src/features/conversation/conversation-timeline.tsx
   - apps/desktop/src/features/conversation/hooks/use-timeline-viewport.ts
   - apps/desktop/src/styles/timeline.css
+parent_task_id: TASK-473
 priority: high
 type: enhancement
 ordinal: 392000
@@ -55,3 +56,15 @@ Related: TASK-103 (design approval card Confirm button can be off-screen), TASK-
 - [ ] #8 The button has an accessible name, does not cover the cards above the composer, and the jump is instant when reduced motion is on
 - [ ] #9 End-to-end tests on the Electron app cover: scrolled up in an idle thread, new output while scrolled up, the jump in a long transcript, thread switching, and the short-transcript case
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-26T03:49:38Z
+
+---
+
+Duplicate of TASK-473.9: merged into it in the 2026-12-26 reshape of TASK-473 (desktop and phone share one client core).
+
+---
+<!-- COMMENTS:END -->

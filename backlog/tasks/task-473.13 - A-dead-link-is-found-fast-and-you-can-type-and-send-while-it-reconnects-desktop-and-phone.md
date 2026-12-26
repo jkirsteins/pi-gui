@@ -1,15 +1,17 @@
 ---
 id: TASK-473.13
-title: 'Phone: find a dead connection fast, and let the user type while it reconnects'
+title: >-
+  A dead link is found fast, and you can type and send while it reconnects
+  (desktop and phone)
 status: To Do
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
-updated_date: '2026-12-24T10:09:05Z'
+updated_date: '2026-12-26T03:40:50Z'
 labels:
   - ios
   - remote
 dependencies:
-  - TASK-473.5
+  - TASK-473.17
 parent_task_id: TASK-473
 priority: high
 type: bug
@@ -28,3 +30,9 @@ Scope: on foreground or network change, ping at once with a short timeout (about
 - [ ] #1 Foreground while connected sends a ping, and no pong within the timeout drops the socket
 - [ ] #2 While reconnecting the user can type and send; the message is sent once the connection is back
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-26 reshape: Covers the desktop and the phone with the same code in the shared client core (TASK-473.17), as the user decided on 2026-12-26. No subtask merges with only one surface done. Absorbs TASK-382's resolver fix only if it is not merged first.
+<!-- SECTION:NOTES:END -->

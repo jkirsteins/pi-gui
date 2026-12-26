@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-18T09:32:30Z'
+updated_date: '2026-12-26T03:50:13Z'
 labels:
   - ios
   - remote
@@ -29,3 +30,15 @@ Related tasks: TASK-360.45
 <!-- AC:BEGIN -->
 - [ ] #1 Starting a drag away from the bottom while the transcript is streaming never snaps the transcript back to the bottom
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-26T03:50:13Z
+
+---
+
+Duplicate of TASK-473.9: merged into it in the 2026-12-26 reshape of TASK-473 (desktop and phone share one client core).
+
+---
+<!-- COMMENTS:END -->

@@ -1,14 +1,15 @@
 ---
 id: TASK-473.1
-title: 'Desktop: sent text never comes back into the composer'
+title: Sent text never comes back into the composer (desktop and phone)
 status: In Progress
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
-updated_date: '2026-12-26T03:17:23Z'
+updated_date: '2026-12-26T03:35:04Z'
 labels:
   - desktop
   - composer
-dependencies: []
+dependencies:
+  - TASK-473.17
 parent_task_id: TASK-473
 priority: high
 type: bug
@@ -24,7 +25,7 @@ Scope: after a submit the window ignores draft syncs from before the send, and m
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A test lets the draft save reach main, holds the state push, sends, releases the push, and the composer stays empty
+- [ ] #1 A test lets a draft save reach the host, holds the update, sends, releases the update, and the composer stays empty, for both surfaces
 - [ ] #2 The test fails on the code before the fix
 <!-- AC:END -->
 
@@ -32,4 +33,6 @@ Scope: after a submit the window ignores draft syncs from before the send, and m
 
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: fix-composer-sent-text-resurrection. Scope decided: desktop fix only; the phone rule (a late draft update never brings sent text back) goes into TASK-473.4, added by the workflow thread.
+
+2026-12-26 reshape: Covers the desktop and the phone with the same code in the shared client core (TASK-473.17), as the user decided on 2026-12-26. No subtask merges with only one surface done. The desktop race (late persist push after Enter) is fixed in the shared core's draft handling, and the same rule holds on the phone.
 <!-- SECTION:NOTES:END -->

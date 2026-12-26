@@ -1,10 +1,12 @@
 ---
 id: TASK-473.2
-title: 'Standing guard: send acknowledgement budget tests on desktop and phone'
+title: >-
+  Standing guard: send acknowledgement budget tests on the shared fake host
+  (desktop and phone)
 status: To Do
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
-updated_date: '2026-12-24T10:09:10Z'
+updated_date: '2026-12-26T03:42:45Z'
 labels:
   - desktop
   - ios
@@ -12,7 +14,7 @@ labels:
   - ux
 dependencies:
   - TASK-473.7
-  - TASK-473.4
+  - TASK-473.8
 parent_task_id: TASK-473
 priority: medium
 type: chore
@@ -32,3 +34,9 @@ Scope: a spec capability (for example "local-feel") that states principles P1 to
 - [ ] #2 A phone core test fails when a send shows no message while its reply is held
 - [ ] #3 Both run in CI on every pull request
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-26 reshape: Covers the desktop and the phone with the same code in the shared client core (TASK-473.17), as the user decided on 2026-12-26. No subtask merges with only one surface done. Uses the fake desktop host from TASK-473.17.
+<!-- SECTION:NOTES:END -->

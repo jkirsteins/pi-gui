@@ -1,16 +1,18 @@
 ---
 id: TASK-473.16
 title: >-
-  Archiving a thread removes it from the sidebar at once; cleanup runs in the
-  background
+  Archiving a thread removes it from the thread list at once; cleanup runs in
+  the background (desktop and phone)
 status: To Do
 assignee: []
 created_date: '2026-12-26T03:12:06Z'
+updated_date: '2026-12-26T03:42:28Z'
 labels:
   - desktop
   - ux
   - sidebar
-dependencies: []
+dependencies:
+  - TASK-473.17
 parent_task_id: TASK-473
 priority: high
 type: bug
@@ -29,3 +31,9 @@ Scope: on Archive, the renderer hides the row at once, before main answers. Stop
 - [ ] #1 With main slowed by 2 s, an archived thread leaves the sidebar within 150 ms and does not come back while the archive finishes
 - [ ] #2 A failed archive brings the row back with a visible error and Retry
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-26 reshape: Covers the desktop and the phone with the same code in the shared client core (TASK-473.17), as the user decided on 2026-12-26. No subtask merges with only one surface done.
+<!-- SECTION:NOTES:END -->
