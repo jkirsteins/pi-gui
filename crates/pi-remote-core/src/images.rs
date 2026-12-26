@@ -65,9 +65,6 @@ impl Images {
 
 impl Model {
     pub(crate) fn session_version(&self) -> Option<u16> {
-        if self.demo.is_some() {
-            return Some(2);
-        }
         self.session
             .as_ref()
             .map(pi_remote_protocol::Session::version)
@@ -209,7 +206,7 @@ impl Model {
         let thread = current.thread.clone();
         let image = current.source.clone();
         let attempt = current.attempt;
-        self.transmit(Message::ImageRequest {
+        self.transmit(&Message::ImageRequest {
             thread,
             image,
             offset,

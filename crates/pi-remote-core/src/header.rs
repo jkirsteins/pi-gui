@@ -71,10 +71,9 @@ impl Header {
 impl Model {
     /// Whether header actions are possible: online, fresh and on a desktop that has them.
     pub(crate) fn can_header(&self) -> bool {
-        self.demo.is_some()
-            || (self.state == crate::view::ConnectionView::Online
-                && !self.stale()
-                && self.peer_version >= Some(PROJECT_ACTIONS_SINCE_VERSION))
+        self.state == crate::view::ConnectionView::Online
+            && !self.stale()
+            && self.peer_version >= Some(PROJECT_ACTIONS_SINCE_VERSION)
     }
 
     /// A project the phone's list shows: it has at least one thread.
@@ -260,7 +259,7 @@ impl Model {
             ProjectAction::StopRun { run } => Some(run.clone()),
             _ => None,
         };
-        let result = self.transmit(Message::ProjectCommand {
+        let result = self.transmit(&Message::ProjectCommand {
             id: id.clone(),
             project: project.to_owned(),
             action,

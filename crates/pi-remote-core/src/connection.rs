@@ -509,13 +509,13 @@ impl Model {
                     self.creds = Some(creds);
                 }
                 if let Some(token) = self.push_token.clone()
-                    && let Ok(send) = self.transmit(Message::PushRegistration { token })
+                    && let Ok(send) = self.transmit(&Message::PushRegistration { token })
                 {
                     cmds.push(send);
                 }
                 cmds.push(self.send_notification_answers());
                 let thread = self.mirror.open.clone();
-                if let Ok(send) = self.transmit(Message::Subscribe { thread }) {
+                if let Ok(send) = self.transmit(&Message::Subscribe { thread }) {
                     cmds.push(send);
                 }
                 cmds.extend(self.rewatch_run());

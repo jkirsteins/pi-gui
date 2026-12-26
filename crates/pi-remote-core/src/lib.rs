@@ -13,7 +13,6 @@ mod backlog;
 mod backlog_view;
 mod connection;
 mod credentials;
-mod demo;
 /// Mermaid diagrams drawn to PNG.
 pub mod diagram;
 mod effect;
