@@ -1,12 +1,12 @@
 ---
 id: TASK-473.6
 title: >-
-  Desktop: Enter is never ignored; the next message queues at once while a send
-  is pending
+  Enter is never ignored; the next message queues at once while a send is
+  pending (desktop and phone)
 status: To Do
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
-updated_date: '2026-12-24T10:08:53Z'
+updated_date: '2026-12-26T03:35:27Z'
 labels:
   - desktop
   - composer
@@ -27,6 +27,12 @@ Scope: the pending state ends when main accepts the message (queued or turn star
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 With main held, a second message sent while the first is pending leaves the composer within 150 ms and shows as queued or sending
+- [ ] #1 With the host held, a second message sent while the first is pending leaves the composer within 150 ms and shows as queued or sending, on desktop and phone
 - [ ] #2 Both messages reach pi in order, once each
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-26 reshape: Covers the desktop and the phone with the same code in the shared client core (TASK-473.17), as the user decided on 2026-12-26. No subtask merges with only one surface done.
+<!-- SECTION:NOTES:END -->
