@@ -1098,6 +1098,7 @@ impl Model {
             Event::NotificationOpened { thread } => self.on_notification_opened(thread),
             Event::Pair { code, name } => self.start_pairing(&code, name),
             Event::StartDemo => self.start_demo(),
+            Event::Unpair => self.unpair(),
             Event::DemoTick(generation) => self.on_demo_tick(generation),
             Event::PhoneKey(bytes) => match (self.pending.as_mut(), <[u8; 32]>::try_from(bytes)) {
                 (Some(pending), Ok(key)) if pending.key.is_none() => {
@@ -1382,6 +1383,15 @@ impl App for RemoteCore {
             run: model.run_view(),
             backlog_available: model.offers_backlog(),
             backlog: model.backlog_view(),
+            protocol_versions: crate::view::VersionView {
+                min: pi_remote_protocol::SUPPORTED_VERSIONS.min.into(),
+                max: pi_remote_protocol::SUPPORTED_VERSIONS.max.into(),
+            },
+            session_version: model
+                .session
+                .as_ref()
+                .and(model.peer_version)
+                .map(u32::from),
         }
     }
 }

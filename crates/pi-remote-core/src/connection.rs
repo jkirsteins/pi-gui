@@ -565,6 +565,34 @@ impl Model {
         }
     }
 
+    /// The user unpaired the phone or left the demo.
+    pub(crate) fn unpair(&mut self) -> Cmd {
+        if self.demo.take().is_some() {
+            self.demo_gen += 1;
+            self.mirror = crate::mirror::Mirror::default();
+            self.state = ConnectionView::Unpaired;
+            return Command::done();
+        }
+        if self.creds.is_none() {
+            return Command::done();
+        }
+        self.session_end();
+        self.give_up_start();
+        self.fresh_start = false;
+        self.one_try = false;
+        self.timer_gen += 1;
+        self.waiting = false;
+        self.notification_answers_unpaired();
+        self.creds = None;
+        self.pending = None;
+        self.peer_version = None;
+        self.pairing_error = None;
+        self.mirror = crate::mirror::Mirror::default();
+        self.state = ConnectionView::Unpaired;
+        let delete = self.write_store(StoreOperation::Delete);
+        self.close_socket().and(delete)
+    }
+
     /// The desktop or the relay will not have this phone: revoke saved credentials, or fail the pairing.
     fn refused(&mut self) -> Cmd {
         self.session_end();
