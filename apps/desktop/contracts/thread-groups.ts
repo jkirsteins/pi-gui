@@ -19,7 +19,7 @@ import { scriptRunActivityAt, type ScriptRunRecord } from "./project-runs";
 import { threadCards } from "./workflow-cards";
 import { isFinishedStage, splitStageTitle } from "./stage-title";
 import { workflowCounts, workflowProgressText } from "./workflow-progress";
-import { taskLeadOf } from "./task-threads";
+import { taskLeadOf, WORKER_ROLES, WORKER_ROLE_LABELS, type WorkerRole } from "./task-threads";
 
 export interface ThreadEnvironmentMeta {
   readonly kind: "local" | "worktree";
@@ -52,6 +52,10 @@ export interface ThreadListEntry {
   readonly workflowProgress?: string;
   /** Set while an active scheduled task targets the thread: the earliest next run, as an ISO time. */
   readonly wakeAt?: string;
+  /** Set on a child whose link names a worker role. */
+  readonly workerRole?: WorkerRole;
+  /** Set on a workflow subtask lead: the subtask's backlog ID. */
+  readonly workflowTaskId?: string;
   /** Set on a worker or helper of a task whose lead's title carries "[CI]". */
   readonly taskCiPending?: true;
 }
@@ -167,6 +171,37 @@ export function ciSource(thread: ThreadListEntry): "own" | "rolled-up" | undefin
 export function runningSource(thread: ThreadListEntry): "own" | "rolled-up" | undefined {
   if (threadIndicator(thread) !== "running") return undefined;
   return thread.session.status === "running" ? "own" : "rolled-up";
+}
+
+/** Names who is working under a row whose running mark is rolled up. */
+export function rolledUpWorkers(thread: ThreadListEntry): string | undefined {
+  if (runningSource(thread) !== "rolled-up") return undefined;
+  const taskIds = new Set<string>();
+  const roles = new Set<WorkerRole>();
+  let helpers = 0;
+  const visit = (entry: ThreadListEntry) => {
+    if (entry.workflowTaskId !== undefined) {
+      if (
+        entry.session.status === "running" ||
+        anyNested(entry, (nested) => nested.session.status === "running")
+      ) {
+        taskIds.add(entry.workflowTaskId);
+      }
+      return;
+    }
+    if (entry.session.status === "running") {
+      if (entry.workerRole) roles.add(entry.workerRole);
+      else helpers += 1;
+    }
+    for (const child of entry.children ?? []) visit(child);
+  };
+  for (const child of thread.children ?? []) visit(child);
+  const parts = [
+    ...[...taskIds].sort((a, b) => a.localeCompare(b, "en", { numeric: true })),
+    ...WORKER_ROLES.filter((role) => roles.has(role)).map((role) => WORKER_ROLE_LABELS[role]),
+    ...(helpers ? [helpers === 1 ? "1 helper" : `${helpers} helpers`] : []),
+  ];
+  return parts.length ? parts.join(", ") : undefined;
 }
 
 export interface ScriptRunListEntry {
@@ -312,6 +347,20 @@ export function buildThreadSidebarModel(
         : [],
     ),
   );
+  const roleByKey = new Map(
+    state.childThreadLinks.flatMap((link) =>
+      link.role ? [[`${link.childWorkspaceId}:${link.childSessionId}`, link.role] as const] : [],
+    ),
+  );
+  const workflowTaskByKey = new Map(
+    state.workflows.flatMap((workflow) =>
+      workflow.nodes.flatMap((node) =>
+        node.lead
+          ? [[`${node.lead.workspaceId}:${node.lead.sessionId}`, node.taskId] as const]
+          : [],
+      ),
+    ),
+  );
   // While a start exists, its session shows only as the start.
   const startKeys = new Set(state.threadStarts.map((start) => start.id));
   const entries = nestThreads(
@@ -341,6 +390,8 @@ export function buildThreadSidebarModel(
           ? titleByKey.get(`${lead.workspaceId}:${lead.sessionId}`)
           : undefined;
         const wakeAt = wakeByKey.get(key);
+        const workerRole = roleByKey.get(key);
+        const workflowTaskId = workflowTaskByKey.get(key);
         return {
           ...entry,
           ...(taskMember ? { taskMember: true as const } : {}),
@@ -348,6 +399,8 @@ export function buildThreadSidebarModel(
             ? { taskCiPending: true as const }
             : {}),
           ...(wakeAt ? { wakeAt } : {}),
+          ...(workerRole ? { workerRole } : {}),
+          ...(workflowTaskId !== undefined ? { workflowTaskId } : {}),
           ...(awaiting ? { awaitingAnswer: true } : {}),
           ...(quickAnswer ? { quickAnswer } : {}),
           ...(workflowKeys.has(key)
@@ -486,6 +539,8 @@ function sameEntry(a: ThreadListEntry, b: ThreadListEntry): boolean {
     a.isWorkflow === b.isWorkflow &&
     a.workflowProgress === b.workflowProgress &&
     a.wakeAt === b.wakeAt &&
+    a.workerRole === b.workerRole &&
+    a.workflowTaskId === b.workflowTaskId &&
     a.taskCiPending === b.taskCiPending &&
     aChildren.length === bChildren.length &&
     aChildren.every((child, index) => child === bChildren[index])

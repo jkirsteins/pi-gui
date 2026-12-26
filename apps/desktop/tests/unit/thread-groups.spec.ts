@@ -13,6 +13,7 @@ import {
   quietMark,
   flattenThreadTrees,
   folderActivity,
+  rolledUpWorkers,
   runningSource,
   recencyHistoryExpansionKey,
   sessionThreadKey,
@@ -1605,4 +1606,94 @@ test("quiet mark titles say when the thread wakes", () => {
     "A child thread is waiting for CI checks",
     "A child thread is sleeping - wakes 14:30",
   ]);
+});
+
+test("rolled-up workers name roles in order, then count helpers", () => {
+  const at = { updatedAt: isoDaysAgo(0) };
+  const names = (runningIds: readonly string[]) => {
+    const ids = ["lead", "I1", "I2", "R", "D", "B", "H1", "H2", "H3"];
+    const sessions = ids.map((id) =>
+      session(id, id, runningIds.includes(id) ? { ...at, status: "running" as const } : at),
+    );
+    const worker = (id: string, parent: string, role?: ChildThreadLink["role"]): ChildThreadLink => ({
+      ...link(`l-${id}`, parent, id, "task", "task"),
+      ...(role ? { role } : {}),
+    });
+    const model = buildThreadSidebarModel(
+      state([workspace("task", "Task", sessions, { kind: "worktree", usesOpenSpec: true })], {
+        childThreadLinks: [
+          worker("I1", "lead", "implementer"),
+          worker("I2", "lead", "implementer"),
+          worker("R", "lead", "reviewer"),
+          worker("D", "lead", "designer"),
+          worker("B", "lead", "babysitter"),
+          worker("H1", "lead"),
+          worker("H2", "H1"),
+          worker("H3", "lead"),
+        ],
+      }),
+      nowMs,
+    );
+    return rolledUpWorkers(model.recencyOrder.find((entry) => entry.session.id === "lead")!);
+  };
+  expect([
+    names(["I1", "I2", "R", "H2", "H3"]),
+    names(["H2"]),
+    names(["B", "D"]),
+  ]).toEqual(["Implementer, Reviewer, 2 helpers", "1 helper", "Designer, PR Babysitter"]);
+});
+
+test("a workflow row names its running subtasks by backlog id", () => {
+  const at = { updatedAt: isoDaysAgo(0) };
+  const running = { ...at, status: "running" as const };
+  const model = buildThreadSidebarModel(
+    state(
+      [
+        workspace("main", "Main", [session("W", "Workflow", at)]),
+        workspace(
+          "task",
+          "Task",
+          [
+            session("L14", "L14", running),
+            session("L12", "L12", at),
+            session("I12", "I12", running),
+            session("L13", "L13", at),
+            session("L9", "L9", running),
+          ],
+          { kind: "worktree", usesOpenSpec: true },
+        ),
+      ],
+      {
+        childThreadLinks: [{ ...link("a", "L12", "I12", "task", "task"), role: "implementer" }],
+        workflows: [
+          {
+            id: "wf",
+            workspaceId: "main",
+            sessionId: "W",
+            parentTask: "TASK-1",
+            parentTitle: "Epic",
+            concurrency: 4,
+            nodes: [
+              ["TASK-14", "L14"],
+              ["TASK-12", "L12"],
+              ["TASK-13", "L13"],
+              ["TASK-9", "L9"],
+            ].map(([taskId, lead], index) => ({
+              taskId: taskId!,
+              title: taskId!,
+              ordinal: index + 1,
+              waitsOn: [],
+              status: "running" as const,
+              lead: { workspaceId: "task", sessionId: lead! },
+            })),
+          },
+        ],
+      },
+    ),
+    nowMs,
+  );
+  const workflow = model.workspaceGroups
+    .flatMap((group) => group.threads)
+    .find((entry) => entry.session.id === "W")!;
+  expect(rolledUpWorkers(workflow)).toBe("TASK-9, TASK-12, TASK-14");
 });
