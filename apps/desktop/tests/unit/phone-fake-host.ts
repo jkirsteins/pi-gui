@@ -101,6 +101,12 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
   const submitted: { ref: SessionRef; text: string; deliverAs: string | undefined }[] = [];
   const modelChanges: { ref: SessionRef; provider: string; modelId: string }[] = [];
   const thinkingChanges: { ref: SessionRef; level: string }[] = [];
+  const mergeLeaves: SessionRef[] = [];
+  const lanesResumed: string[] = [];
+  const mergeQueueRoutes: {
+    leave?: (ref: SessionRef) => Promise<unknown>;
+    resume?: (laneId: string) => Promise<unknown>;
+  } = {};
   const decisions = {
     thread: [] as { ref: SessionRef; type: string; pick: string }[],
     defaults: [] as { workspaceId: string; type: string; value: string }[],
@@ -156,6 +162,13 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
       startThread: async () => ({ workspaceId: "ws", sessionId: "started" }),
     },
     create: { createProject: async () => ({ workspaceId: "ws", sessionId: "created" }) },
+    mergeQueue: {
+      snapshot: () => current,
+      resumeLane: async (laneId) => {
+        lanesResumed.push(laneId);
+        return mergeQueueRoutes.resume?.(laneId);
+      },
+    },
     projects: {
       snapshot: () => current,
       runAction: (action) => action(),
@@ -194,6 +207,10 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
       },
       stop: async () => undefined,
       archive: async () => current,
+      leaveMergeQueue: async (ref) => {
+        mergeLeaves.push(ref);
+        return mergeQueueRoutes.leave?.(ref);
+      },
       setModel: async (ref, provider, modelId) => {
         modelChanges.push({ ref, provider, modelId });
       },
@@ -214,6 +231,11 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
     submitted,
     modelChanges,
     thinkingChanges,
+    /** Every Leave queue the phone ran, and every lane it resumed. */
+    mergeLeaves,
+    lanesResumed,
+    /** What Leave queue and Resume do besides recording the call. */
+    mergeQueueRoutes,
     /** Every call of the store's decision functions, in order. */
     decisions,
     transcripts,

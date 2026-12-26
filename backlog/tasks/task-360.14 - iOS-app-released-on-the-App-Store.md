@@ -4,12 +4,13 @@ title: iOS app released on the App Store
 status: In Progress
 assignee: []
 created_date: '2026-12-13T00:07:50Z'
-updated_date: '2026-12-23T10:30:44Z'
+updated_date: '2026-12-26T16:00:45Z'
 labels:
   - remote
   - ios
 dependencies:
   - TASK-360.13
+  - TASK-360.54
 parent_task_id: TASK-360
 priority: medium
 type: task
@@ -50,4 +51,6 @@ From TASK-360.33 (2026-12-17): merman, the Rust Mermaid renderer in the phone co
 Decided by the user on 2026-12-23: "This task ends when we're ready to submit but I will submit and deal with follow up manually." Criterion #5 becomes: everything is uploaded to App Store Connect and ready to submit, with App Review notes explaining demo mode. The user submits by hand and handles App Review. Also decided: app name PadPi (store name and home screen label); the desktop pi-gui icon stays; the App Store text is drafted by the designer and approved by the user on the design card; the privacy and support pages go on a generic host under kirsteins.me; no size tuning (TASK-360.51).
 
 OpenSpec change: ios-app-store-ready. Scope decided 2026-12-23: name PadPi (existing ASC record, no rename), home screen label PadPi, desktop icon kept; pages on a generic kirsteins.me host; task ends when ready to submit, the user submits and handles App Review by hand; no core size tuning (TASK-360.51).
+
+2026-12-26: demo mode is retired (TASK-473.5, user decision). Criteria #2 (screenshots from demo mode) and #5 (App Review notes explain demo mode) no longer fit. The user's App Review plan is TASK-360.54: a public desktop download, a demo video and a hosted paired desktop with a review pairing code. This task now waits on TASK-360.54. Screenshots need another source, for example a paired test desktop.
 <!-- SECTION:NOTES:END -->

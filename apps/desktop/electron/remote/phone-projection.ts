@@ -8,6 +8,7 @@ import {
   type Card,
   type DecisionType,
   type LimitLine,
+  type MergeLane,
   type QueuedMessage,
   ThreadStatus,
   type Message,
@@ -100,6 +101,8 @@ export interface PhoneProjection {
   readonly cards: readonly Card[];
   /** The open thread's queued messages; empty when it has none. */
   readonly queue: readonly QueuedMessage[];
+  /** The lanes of the merge queue; empty when there are none. */
+  readonly mergeQueue?: readonly MergeLane[];
   /** The provider limit lines; empty when none shows. */
   readonly limits: readonly LimitLine[];
   /** The open thread's intent, when one is open and listed. */
@@ -428,6 +431,7 @@ export function projectThreads(
         : {}),
       ...workflowFields(state, entry, entryByKey),
       ...(entry.workflowProgress ? { workflow_progress: entry.workflowProgress } : {}),
+      ...(entry.mergeStatus ? { merge_status: entry.mergeStatus } : {}),
     };
     threads.push(summary);
   }
@@ -676,6 +680,7 @@ const rankOf = (thread: ThreadSummary) => (hidden(thread) ? 2 : urgent(thread) ?
 export function snapshotMessages(seq: number, projection: PhoneProjection): Message[] {
   const { projects, threads, transcript, cards, limits, intent, workflow } = projection;
   const queuedItems = projection.queue;
+  const lanes = projection.mergeQueue ?? [];
   const owning = new Set(threads.map((thread) => thread.project_id));
   const snapshotProjects = projects.filter((project) => owning.has(project.id));
   const sizes = threads.map(jsonBytes);
@@ -691,13 +696,17 @@ export function snapshotMessages(seq: number, projection: PhoneProjection): Mess
     taken.add(index);
   }
   const inSnapshot = threads.filter((_, index) => taken.has(index));
-  const baseWithout = {
+  const baseNoLanes = {
     seq,
     projects: snapshotProjects,
     threads: inSnapshot,
     ...(cards.length > 0 ? { cards: [...cards] } : {}),
     ...(queuedItems.length > 0 ? { queue: [...queuedItems] } : {}),
     ...(limits.length > 0 ? { limits: [...limits] } : {}),
+  };
+  let baseWithout: typeof baseNoLanes & { merge_queue?: MergeLane[] } = {
+    ...baseNoLanes,
+    ...(lanes.length > 0 ? { merge_queue: [...lanes] } : {}),
   };
   const buildSnapshot = (
     base: typeof baseWithout & { intent?: PhoneIntent; workflow?: PhoneBoard },
@@ -718,14 +727,21 @@ export function snapshotMessages(seq: number, projection: PhoneProjection): Mess
     content: { seq, base: seq, ...extra },
   });
   const extras = { ...(intent ? { intent } : {}), ...(workflow ? { workflow } : {}) };
-  let snapshot = buildSnapshot({ ...baseWithout, ...extras });
-  // An intent or board that makes even the smallest snapshot too big follows in its own change.
+  // The merge queue, an intent or a board that makes even the smallest snapshot too big follows in its own change.
   const followUps: Message[] = [];
   const followUp = (extra: Partial<StateChange>, what: string) => {
     const message = shell(extra);
     if (messageBytes(message) <= MAX_PLAINTEXT_BYTES) followUps.push(message);
     else console.error(`[phone] ${what} does not fit a message and is left out`);
   };
+  if (
+    lanes.length > 0 &&
+    messageBytes(buildSnapshot({ ...baseWithout, ...extras })) > MAX_PLAINTEXT_BYTES
+  ) {
+    baseWithout = baseNoLanes;
+    followUp({ merge_queue: [...lanes] }, "merge queue");
+  }
+  let snapshot = buildSnapshot({ ...baseWithout, ...extras });
   if ((intent || workflow) && messageBytes(snapshot) > MAX_PLAINTEXT_BYTES) {
     snapshot = buildSnapshot({ ...baseWithout, ...(intent ? { intent } : {}) });
     if (workflow && messageBytes(snapshot) <= MAX_PLAINTEXT_BYTES) {

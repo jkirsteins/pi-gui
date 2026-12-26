@@ -1,0 +1,144 @@
+//! The merge queue the desktop sends: its lanes, the open thread's place, and the two actions.
+
+use crate::app::{Cmd, Model};
+use crate::connection::NOT_CONFIRMED;
+use crate::view::{
+    ConnectionView, MergeActivityView, MergeEntryView, MergeLaneView, MergePlaceView,
+};
+use crux_core::Command;
+use pi_remote_protocol::{MERGE_QUEUE_SINCE_VERSION, MergeActivity, Message, ThreadAction};
+
+/// A merge queue command sent and not answered yet.
+pub(crate) struct PendingMergeCommand {
+    pub id: String,
+}
+
+impl Model {
+    /// Whether Leave queue and Resume are possible now.
+    fn can_change_merge_queue(&self) -> bool {
+        self.merge_pending.is_empty()
+            && self.state == ConnectionView::Online
+            && !self.stale()
+            && self.session_version() >= Some(MERGE_QUEUE_SINCE_VERSION)
+    }
+
+    /// The lanes as the view shows them, with the actions the gates allow.
+    pub(crate) fn merge_queue_view(&self) -> Vec<MergeLaneView> {
+        let allowed = self.can_change_merge_queue();
+        self.mirror
+            .merge_queue
+            .iter()
+            .map(|lane| MergeLaneView {
+                id: lane.id.clone(),
+                label: lane.label.clone(),
+                activity: match lane.activity {
+                    MergeActivity::Active => MergeActivityView::Active,
+                    MergeActivity::Waiting => MergeActivityView::Waiting,
+                    MergeActivity::Paused => MergeActivityView::Paused,
+                },
+                paused_text: lane.paused_text.clone(),
+                can_resume: allowed && lane.activity == MergeActivity::Paused,
+                entries: lane
+                    .entries
+                    .iter()
+                    .map(|entry| MergeEntryView {
+                        thread: entry.thread.clone(),
+                        title: entry.title.clone(),
+                        position: entry.position,
+                        head: entry.head,
+                        step_text: entry.step_text.clone(),
+                        step_since: entry.step_since.clone(),
+                        can_leave: allowed,
+                    })
+                    .collect(),
+            })
+            .collect()
+    }
+
+    /// The place of the open thread in the merge queue, when it is in it.
+    pub(crate) fn merge_place_view(&self) -> Option<MergePlaceView> {
+        let open = self.mirror.open()?;
+        let allowed = self.can_change_merge_queue();
+        let (lane, entry) = self.mirror.merge_queue.iter().find_map(|lane| {
+            lane.entries
+                .iter()
+                .find(|entry| entry.thread == open)
+                .map(|entry| (lane, entry))
+        })?;
+        let status_text = self
+            .mirror
+            .open_summary()
+            .and_then(|summary| summary.merge_status.clone())
+            .unwrap_or_else(|| entry.step_text.clone());
+        Some(MergePlaceView {
+            label: lane.label.clone(),
+            status_text,
+            head: entry.head,
+            step_since: entry.step_since.clone(),
+            can_leave: allowed,
+        })
+    }
+
+    fn send_merge_command(&mut self, message: impl FnOnce(String) -> Message) -> Cmd {
+        let id = format!("c{}", self.command_counter + 1);
+        // The command is pending before it is sent.
+        self.merge_pending
+            .push(PendingMergeCommand { id: id.clone() });
+        if let Ok(send) = self.transmit(&message(id.clone())) {
+            self.command_counter += 1;
+            send
+        } else {
+            self.merge_pending.retain(|command| command.id != id);
+            Command::done()
+        }
+    }
+
+    pub(crate) fn leave_merge_queue(&mut self, thread: String) -> Cmd {
+        let queued = self
+            .mirror
+            .merge_queue
+            .iter()
+            .any(|lane| lane.entries.iter().any(|entry| entry.thread == thread));
+        if !self.can_change_merge_queue() || !queued {
+            return Command::done();
+        }
+        self.send_merge_command(|id| Message::Command {
+            id,
+            thread,
+            action: ThreadAction::LeaveMergeQueue,
+        })
+    }
+
+    pub(crate) fn resume_merge_lane(&mut self, lane: String) -> Cmd {
+        let paused =
+            self.mirror.merge_queue.iter().any(|candidate| {
+                candidate.id == lane && candidate.activity == MergeActivity::Paused
+            });
+        if !self.can_change_merge_queue() || !paused {
+            return Command::done();
+        }
+        self.send_merge_command(|id| Message::ResumeMergeLane { id, lane })
+    }
+
+    /// Takes the answer of a merge queue command; false when the id is not one.
+    pub(crate) fn on_merge_result(&mut self, id: &str, ok: bool, error: Option<String>) -> bool {
+        let Some(at) = self.merge_pending.iter().position(|c| c.id == id) else {
+            return false;
+        };
+        self.merge_pending.remove(at);
+        self.merge_error = if ok {
+            None
+        } else {
+            Some(error.unwrap_or_else(|| "The desktop refused the command.".to_owned()))
+        };
+        true
+    }
+
+    /// Ends every pending merge queue command as not confirmed.
+    pub(crate) fn end_merge_commands(&mut self) {
+        if !self.merge_pending.is_empty() {
+            self.merge_pending.clear();
+            self.merge_error = Some(NOT_CONFIRMED.into());
+        }
+    }
+}

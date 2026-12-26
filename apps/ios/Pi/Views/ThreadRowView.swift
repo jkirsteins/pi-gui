@@ -175,6 +175,13 @@ struct ThreadRowView: View {
                 .foregroundStyle(Theme.Palette.textStrong)
                 .lineLimit(2)
                 .accessibilityIdentifier("thread-\(thread.id)-title")
+            if let status = thread.mergeStatus {
+                Text(verbatim: status)
+                    .font(Theme.Font.rowMeta)
+                    .foregroundStyle(Theme.Palette.mutedSoft)
+                    .lineLimit(2)
+                    .accessibilityIdentifier("thread-\(thread.id)-merge-status")
+            }
             if let progress = thread.workflowProgress {
                 Text(verbatim: progress)
                     .font(Theme.Font.rowMeta)

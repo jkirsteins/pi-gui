@@ -18,7 +18,6 @@ export interface ApnsEnv {
 
 export const APNS_JWT_REUSE_MS = 1_800_000;
 
-export const PUSH_TITLE = "pi-gui";
 export const PUSH_BODY = "A thread needs your attention.";
 
 export function validPushToken(token: unknown): token is string {
@@ -159,7 +158,7 @@ export function sendPush(
   badge?: number,
 ): Promise<PushOutcome> {
   const aps: Record<string, unknown> = {
-    alert: { title: PUSH_TITLE, body: PUSH_BODY },
+    alert: { body: PUSH_BODY },
     sound: "default",
   };
   if (sealed !== undefined) aps["mutable-content"] = 1;

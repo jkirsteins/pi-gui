@@ -794,7 +794,7 @@ fn an_older_desktop_refuses_new_thread_drafts_with_a_reason() {
     assert_eq!(
         view.error.as_deref(),
         Some(
-            "This desktop cannot take attachments for a new thread. Update pi-gui on the desktop, or remove the attachments to start."
+            "This desktop cannot take attachments for a new thread. Update the desktop app, or remove the attachments to start."
         )
     );
     assert!(!view.pending);
@@ -944,7 +944,7 @@ fn a_pending_start_is_given_up_when_the_core_stops_reconnecting_or_the_desktop_i
     let mut desktop = FakeDesktop::new();
     let (mut shell, _) = pending_start(&mut desktop);
     shell.presence(false);
-    desktop.versions = VersionRange { min: 14, max: 14 };
+    desktop.versions = VersionRange { min: 15, max: 15 };
     shell.presence(true);
     assert!(shell.handshake(&mut desktop).is_err());
     assert!(matches!(shell.state(), ConnectionView::Incompatible { .. }));

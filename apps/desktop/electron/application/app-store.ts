@@ -291,6 +291,10 @@ import { isTopLevel, subThreadKeys, type PauseTopology } from "../thread-pause/p
 import { ThreadPauseStore } from "../thread-pause/pause-store";
 import { stopTree } from "../thread-pause/tree-stop";
 import { readWorkflowsFile, writeWorkflowsFile } from "../workflows/workflow-store";
+import { runGh } from "../merge-queue/gh-runner";
+import { readState } from "../../../../plugins/lifecycle/src/state";
+import { createMergeQueueOwner, type MergeQueueOwner } from "../merge-queue/merge-queue-owner";
+import { readMergeQueueFile, writeMergeQueueFile } from "../merge-queue/merge-queue-store";
 import { cpus, loadavg } from "node:os";
 import { DiskMonitor, type DiskLevel } from "../turn-gate/disk-monitor";
 import { LoadMonitor } from "../turn-gate/load-monitor";
@@ -598,6 +602,9 @@ export class DesktopAppStore {
   private readonly orchestrationOwner: OrchestrationOwner;
   private readonly scheduledTaskOwner: ScheduledTaskOwner;
   private readonly workflowOwner: ReturnType<typeof createWorkflowOwner>;
+  private readonly mergeQueueOwner: MergeQueueOwner;
+  private readonly mergeQueueFilePath: string;
+  private mergeQueueTimer: NodeJS.Timeout | undefined;
   /** Which top-level trees are pausing or paused; the turn gate holds every start in them. */
   private readonly threadPauses: ThreadPauseOwner;
   /** Set while quit waits for running threads to finish their step. */
@@ -685,7 +692,7 @@ export class DesktopAppStore {
         },
         "mcpHub.server": async ([request]) => {
           const address = this.sharedMcp?.sharedMcpServer(request as SharedMcpServerRequest);
-          if (!address) throw new Error("pi-gui does not run this MCP server through its hub");
+          if (!address) throw new Error("The app does not run this MCP server through its hub");
           return address;
         },
       },
@@ -793,6 +800,7 @@ export class DesktopAppStore {
     });
     this.scheduledTasksFilePath = join(options.userDataDir, "scheduled-tasks.json");
     this.workflowsFilePath = join(options.userDataDir, "workflows.json");
+    this.mergeQueueFilePath = join(options.userDataDir, "merge-queue.json");
     this.worktreeTracker = new WorktreeTracker(
       options.userDataDir,
       (worktree) => this.removeTrackedWorktree(worktree),
@@ -1308,6 +1316,45 @@ export class DesktopAppStore {
           },
         }),
     });
+
+    this.mergeQueueOwner = createMergeQueueOwner(
+      {
+        load: () => readMergeQueueFile(this.mergeQueueFilePath),
+        save: (file) => writeMergeQueueFile(this.mergeQueueFilePath, file),
+        publish: (mergeQueue) => {
+          this.state = { ...this.state, mergeQueue };
+          this.emit();
+        },
+        threadTitle: (ref) => this.sessionFromState(ref)?.title ?? "",
+        workspacePath: (workspaceId) => this.workspaceRefFromState(workspaceId)?.path,
+        isArchived: (ref) => {
+          const session = this.sessionFromState(ref);
+          return !session || Boolean(session.archivedAt);
+        },
+        isArchiving: (ref) => this.archivingThreads.has(sessionKey(ref)),
+        taskOf: (path) => {
+          const state = readState(path);
+          return { stage: state?.stage, approvedPr: state?.mergeApproval?.pr };
+        },
+        deliver: (ref, text) =>
+          this.conversationOwner
+            .deliverBackgroundInstruction(ref, text, {
+              alwaysQueue: true,
+              threadMessage: { id: randomUUID(), kind: "message", appSender: { kind: "pi-gui" } },
+            })
+            .then(() => undefined),
+        runCommand: (ref, command) => this.runExtensionCommand(ref, command).then(() => undefined),
+        notifyEject: (sessionRef, reason) => {
+          this.emitSessionEvent(
+            { type: "mergeQueueEjected", sessionRef, timestamp: new Date().toISOString(), reason },
+            this.state,
+          ).catch((error: unknown) => {
+            console.error("[app-store] eject notice failed", error);
+          });
+        },
+      },
+      { gh: runGh },
+    );
 
     this.threadPauses = new ThreadPauseOwner(
       {
@@ -2446,6 +2493,53 @@ export class DesktopAppStore {
     this.state = { ...this.state, workflows: this.workflowOwner.views() };
     await writeWorkflowsFile(this.workflowsFilePath, workflows);
     this.emit();
+  }
+
+  /** The lifecycle plugin reported a merge approval: the task joins the back of its lane. */
+  async joinMergeQueue(
+    ref: SessionRef,
+    input: { readonly pr: number; readonly url: string; readonly base: string },
+  ): Promise<void> {
+    await this.initialize();
+    // A Merge answer from the sidebar starts no run: the join is its outcome, so it does not wait for the queue file to be saved.
+    this.settleQuickAnswer(ref);
+    await this.mergeQueueOwner.join(ref, input);
+    this.tickMergeQueueInBackground();
+  }
+
+  /** The user removes a task from the merge queue; its lead clears the approval. */
+  async leaveMergeQueue(target: WorkspaceSessionTarget): Promise<DesktopAppState> {
+    await this.initialize();
+    const result = await this.mergeQueueOwner.leave(toSessionRef(target));
+    if (!result.ok) throw new Error(result.reason);
+    this.tickMergeQueueInBackground();
+    return this.emit();
+  }
+
+  /** The user resumes a paused lane. */
+  async resumeMergeLane(laneId: string): Promise<DesktopAppState> {
+    await this.initialize();
+    const result = await this.mergeQueueOwner.resume(laneId);
+    if (!result.ok) throw new Error(result.reason);
+    this.tickMergeQueueInBackground();
+    return this.emit();
+  }
+
+  tickMergeQueue(): Promise<void> {
+    return this.mergeQueueOwner.tick();
+  }
+
+  private tickMergeQueueInBackground(): void {
+    this.tickMergeQueue().catch((error: unknown) => {
+      console.error("[app-store] tickMergeQueue failed", error);
+    });
+  }
+
+  private startMergeQueueTimer(): void {
+    if (this.mergeQueueTimer) return;
+    this.tickMergeQueueInBackground();
+    this.mergeQueueTimer = setInterval(() => this.tickMergeQueueInBackground(), 30_000);
+    this.mergeQueueTimer.unref();
   }
 
   async fireDueScheduledTasks(now?: Date): Promise<DesktopAppState> {
@@ -3631,7 +3725,7 @@ export class DesktopAppStore {
       return reloaded
         ? state
         : this.withError(
-            "Some open threads could not reload; they pick up the pi-gui tools change when reopened.",
+            "Some open threads could not reload; they pick up the built-in tools change when reopened.",
           );
     });
   }
@@ -3841,7 +3935,7 @@ export class DesktopAppStore {
 
   private requireBundledMcpServer(name: string): BundledMcpServer {
     const server = this.bundledMcpServers.find((candidate) => candidate.name === name);
-    if (!server) throw new Error(`pi-gui ships no MCP server named "${name}"`);
+    if (!server) throw new Error(`The app ships no MCP server named "${name}"`);
     return server;
   }
 
@@ -4238,6 +4332,8 @@ export class DesktopAppStore {
       );
     }
 
+    await this.mergeQueueOwner.initialize();
+
     try {
       this.workflowRecords = await readWorkflowsFile(this.workflowsFilePath);
       this.state = { ...this.state, workflows: this.workflowOwner.views() };
@@ -4367,6 +4463,7 @@ export class DesktopAppStore {
       this.workflowTimer ??= setInterval(() => this.tickWorkflowsInBackground(), 60_000);
       this.workflowTimer.unref?.();
       this.tickWorkflowsInBackground();
+      this.startMergeQueueTimer();
       void this.orchestrationOwner.reportInterruptedChildRuns().catch((error: unknown) => {
         console.error("[app-store] reporting interrupted child runs failed", error);
       });
@@ -5679,7 +5776,7 @@ export class DesktopAppStore {
           commandName: pending.command.name,
           extensionPath: pending.command.sourceInfo.path,
           status: "supported",
-          message: "Observed working in pi-gui.",
+          message: "Observed working in the app.",
           capability: "gui-safe",
           updatedAt: timestamp,
         },
@@ -5713,7 +5810,7 @@ export class DesktopAppStore {
     const key = sessionKey(sessionRef);
     const pending = this.pendingRuntimeCommandsBySession.get(key);
     if (pending) {
-      const message = `/${pending.command.name} requires terminal-only ${formatCapabilityLabel(issue.capability)} and is not supported in pi-gui yet. Use pi in the terminal for this command.`;
+      const message = `/${pending.command.name} requires terminal-only ${formatCapabilityLabel(issue.capability)} and is not supported in the app yet. Use pi in the terminal for this command.`;
       pending.blockedMessage = message;
       recordLearnedCommandCompatibility(
         this.extensionCommandCompatibilityByWorkspace,
@@ -5942,6 +6039,19 @@ export class DesktopAppStore {
     subscriptionKey = sessionKey(event.sessionRef),
   ): Promise<void> {
     const key = sessionKey(event.sessionRef);
+    // A queued task whose run just ended may have merged or left Merge: look now, not at the next timer.
+    if (
+      event.type === "runCompleted" &&
+      this.state.mergeQueue.some((lane) =>
+        lane.entries.some(
+          (entry) =>
+            entry.workspaceId === event.sessionRef.workspaceId &&
+            entry.sessionId === event.sessionRef.sessionId,
+        ),
+      )
+    ) {
+      this.tickMergeQueueInBackground();
+    }
     if (
       event.type === "transcriptItemAppended" &&
       event.item.kind === "question" &&

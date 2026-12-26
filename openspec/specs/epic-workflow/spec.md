@@ -194,7 +194,7 @@ When the runner saves a subtask as failed, or as merged because its lead ended w
 
 - **WHEN** a workflow with concurrency 3 has: TASK-1.2 saved running, whose lead's task state is at done with outcome closed and reason "fixed elsewhere"; TASK-1.3 saved running with no lead, as after a restart during its start; TASK-1.4 waiting, whose lead start throws "no worktree"; TASK-1.5 waiting, whose lead starts but whose first message fails with "session closed"; and TASK-1.6 waiting on TASK-1.2; the fake workflow thread takes each message 20 ms after it is sent; and the runner runs once, then once more, then a new runner over the saved records runs once
 - **THEN** after the first run TASK-1.2, TASK-1.3, TASK-1.4 and TASK-1.5 are saved failed, TASK-1.5 keeps its lead, and TASK-1.6 has no lead
-- **AND** after all three runs the workflow thread got exactly four messages, and none was sent before the one before it was taken; the one about TASK-1.2 contains "without a merge", "closed", "fixed elsewhere", "TASK-1.6", "ask_user" and "update_epic_plan"; the one about TASK-1.3 contains "pi-gui stopped while starting this lead"; the one about TASK-1.4 contains "no worktree"; the one about TASK-1.5 contains "could not start" and "session closed"
+- **AND** after all three runs the workflow thread got exactly four messages, and none was sent before the one before it was taken; the one about TASK-1.2 contains "without a merge", "closed", "fixed elsewhere", "TASK-1.6", "ask_user" and "update_epic_plan"; the one about TASK-1.3 contains "The app stopped while starting this lead"; the one about TASK-1.4 contains "no worktree"; the one about TASK-1.5 contains "could not start" and "session closed"
 - **AND** each of the four was sent with the app sender epic workflow "TASK-1" and its own subtask; the ones about TASK-1.2 and TASK-1.5 name that subtask's lead thread as the thread behind them, and the ones about TASK-1.3 and TASK-1.4 name no thread
 - **AND** the first message to TASK-1.5's lead was sent with the app sender epic workflow "TASK-1" and no subtask, and names the workflow thread as the thread behind it
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-runner.spec.ts -g "a failed subtask wakes the workflow thread once"`
@@ -214,7 +214,7 @@ The runner SHALL put each message to a lead or the workflow thread on that threa
 
 - **WHEN** a runner starts TASK-1.2's lead and the first message to that lead never returns, and while it waits a new runner over the saved records runs once
 - **THEN** while the message waits, TASK-1.2 is saved running with no lead
-- **AND** the new runner saves TASK-1.2 failed with an error that contains "pi-gui stopped while starting this lead", the lead was started exactly once, and the workflow thread got exactly one message, about TASK-1.2
+- **AND** the new runner saves TASK-1.2 failed with an error that contains "The app stopped while starting this lead", the lead was started exactly once, and the workflow thread got exactly one message, about TASK-1.2
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-runner.spec.ts -g "a lead cut off before it has its first message fails after a restart"`
 
 ### Requirement: The workflow thread changes its plan after the user approves
@@ -310,26 +310,27 @@ A workflow lead's thread SHALL show no card and SHALL NOT have the waiting mark.
 
 ### Requirement: A workflow lead follows the workflow's rules
 
-pi-gui SHALL start each lead with the app-owned flag `pi-gui-workflow-lead` set to the workflow thread's session id, keeping the project's remembered flags. With it, the lifecycle plugin SHALL give the lead a "workflow lead" section and, in Task state, the workflow thread's id: every decision goes to `ask_user`; the workflow's answer counts as the user's; its cards are answered in the workflow thread; merges run on a standing approval; a blocked merge is reported to the workflow.
+pi-gui SHALL start each lead with the app-owned flag `pi-gui-workflow-lead` set to the workflow thread's session id, keeping the project's other flags. With it, the lifecycle plugin SHALL give the lead a "workflow lead" section and, in Task state, the workflow thread's id: decisions go to `ask_user`; the workflow's answer counts as the user's; its cards are answered in the workflow thread; merges go through the merge queue on a standing approval; blocked merges and ejects go to the workflow.
 
 #### Scenario: A workflow lead gets the workflow rules, and other leads do not
 
 - **WHEN** the lifecycle plugin runs a lead at stage discuss once with the flag `pi-gui-workflow-lead` set to "wf-1" and once without it, and in each run the lead's run starts and the lead calls `ask_user` with the question "Which way?" and a fake card that answers "Lazy picker"
-- **THEN** with the flag, the system prompt contains the heading "You lead a subtask of an epic workflow", the texts "counts as the user's answer", "standing approval to merge", "merge-approved" and "send_message_to_thread", and the Task state message contains the line "- Workflow thread: session id wf-1"; and the `ask_user` reply is `The workflow thread answered "Which way?" with: Lazy picker. For this task this counts as the user's answer.`
+- **THEN** with the flag, the system prompt contains the heading "You lead a subtask of an epic workflow", the texts "counts as the user's answer", "standing approval to merge", "merge queue" and "send_message_to_thread", and the Task state message contains the line "- Workflow thread: session id wf-1"; and the `ask_user` reply is `The workflow thread answered "Which way?" with: Lazy picker. For this task this counts as the user's answer.`
+- **AND** with the flag, the system prompt does not contain "merge-approved"
 - **AND** without the flag, neither the system prompt nor the Task state message contains "You lead a subtask of an epic workflow" or "Workflow thread: session id", and the reply is `The user answered "Which way?" with: Lazy picker`
 - **AND** in both runs the card's options include `askUser: true`
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/workflow-lead.test.ts "a workflow lead gets the workflow rules, and other leads do not"`
 
 ### Requirement: A workflow lead's safe pull request is merged without a card
 
-For a lead with the flag `pi-gui-workflow-lead`, starting the workflow SHALL count as the user's standing approval to merge. When its run settles at monitor, its pull request is open, ready, without conflicts or failing or pending checks, and the review log has no open blocking finding, the lifecycle plugin SHALL send it one displayed `merge-approved` message that starts a turn, and no card. Otherwise it SHALL send nothing. Other leads follow the merge card rules.
+For a lead with the flag `pi-gui-workflow-lead`, starting the workflow SHALL be the standing approval to merge. When its run settles at monitor with a ready pull request and no open blocking finding, the plugin SHALL record a merge approval without archive, emit one `pi-gui:merge-queue-join`, send one displayed `merge-queued` message with no turn, and show no card. Otherwise, or after the user removed it from the queue, it SHALL do none of these. Other leads follow the merge card rules.
 
 #### Scenario: A workflow lead's ready, green pull request is merged with no card, and a blocked one is not
 
 - **WHEN** the lifecycle plugin runs leads at stage monitor whose fake `gh` reports PR #21: a lead with the flag `pi-gui-workflow-lead`, the pull request open, not a draft, mergeable, with one passed check, and a review log whose only finding is closed, whose run settles twice, and once more after its session is reopened; the same with one failed check; the same with one check still in progress; the same with an open `- [ ] BLOCKING:` finding in the review log; and a lead without the flag with the ready pull request
-- **THEN** the first lead got exactly one `merge-approved` message, displayed, starting a turn and containing "PR #21", and no card
-- **AND** the leads with the failed check, the check in progress and the open finding got no message and no card
-- **AND** the lead without the flag got the card "PR #21 is ready. Merge it?" and no message
+- **THEN** the first lead's task state records a merge approval for 21 without archive, `pi-gui:merge-queue-join` was emitted exactly once for it with `pr` 21, it got exactly one `merge-queued` message, displayed, not starting a turn and containing "PR #21", and it got no card and no `merge-approved` message
+- **AND** the leads with the failed check, the check in progress and the open finding got no message, no join and no card
+- **AND** the lead without the flag got the card "PR #21 is ready. Merge it?", no message and no join
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-merge-card.test.ts "a workflow lead's ready, green pull request is merged with no card, and a blocked one is not"`
 
 ### Requirement: Finished leads are archived with their workers

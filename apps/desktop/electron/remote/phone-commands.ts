@@ -65,6 +65,8 @@ export interface PhoneCommandHost {
   stop(sessionRef: SessionRef): Promise<unknown>;
   /** Archives a thread like the sidebar's Archive, in the window action queue, inside an action error scope. */
   archive(sessionRef: SessionRef): Promise<DesktopAppState>;
+  /** Takes the task out of the merge queue, like the desktop's Leave queue. */
+  leaveMergeQueue(sessionRef: SessionRef): Promise<unknown>;
   /** True when main's thread links make this thread a sub-thread (not top-level). */
   isSubThread(sessionRef: SessionRef): boolean;
   answerCard(sessionRef: SessionRef, answer: PhoneCardAnswer): Promise<CardAnswerResult>;
@@ -156,6 +158,20 @@ export function handlePhoneCommand(
         console.error("[phone] archive failed", error);
         return commandResult(id, error instanceof Error ? error.message : "The archive failed.");
       },
+    );
+  }
+  if (action.type === "leave_merge_queue") {
+    const queued = state.mergeQueue.some((lane) =>
+      lane.entries.some(
+        (entry) =>
+          entry.workspaceId === found.ref.workspaceId && entry.sessionId === found.ref.sessionId,
+      ),
+    );
+    if (!queued) return commandResult(id, "This task is not in the merge queue.");
+    return host.leaveMergeQueue(found.ref).then(
+      () => commandResult(id),
+      (error: unknown) =>
+        commandResult(id, error instanceof Error ? error.message : "The change failed."),
     );
   }
   if (action.type === "stop") {

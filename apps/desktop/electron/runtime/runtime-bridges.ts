@@ -69,6 +69,7 @@ export function createRuntimeOrchestrationBridge(
     decisionPolicy: call("decisionPolicy"),
     archiveTask: call("archiveTask"),
     archiveTaskPending: call("archiveTaskPending"),
+    joinMergeQueue: call("joinMergeQueue"),
     mergeNotice: (ctx, body) =>
       notifyMain("orchestration.mergeNotice", [callerThreadOf(ctx), body]),
     runParentCommand: call("runParentCommand"),
@@ -127,6 +128,7 @@ export function createOrchestrationHostHandlers(
     "orchestration.decisionPolicy": run(bridge.decisionPolicy),
     "orchestration.archiveTask": run(bridge.archiveTask),
     "orchestration.archiveTaskPending": run(bridge.archiveTaskPending),
+    "orchestration.joinMergeQueue": run(bridge.joinMergeQueue),
     "orchestration.mergeNotice": ([caller, body]) =>
       bridge.mergeNotice(contextOf(caller as CallerThread), body as string),
     "orchestration.runParentCommand": run(bridge.runParentCommand),

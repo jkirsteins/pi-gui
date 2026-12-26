@@ -65,6 +65,7 @@ const durableStateOwners = [
       orchestrationChildStore,
       "apps/desktop/electron/scheduled-tasks/scheduled-task-store.ts",
       "apps/desktop/electron/workflows/workflow-store.ts",
+      "apps/desktop/electron/merge-queue/merge-queue-store.ts",
       reviewedStore,
       checkpointStore,
       workspaceIconStore,

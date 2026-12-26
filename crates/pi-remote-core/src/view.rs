@@ -150,6 +150,8 @@ pub struct ThreadRow {
     pub backlog_task: Option<String>,
     /// The progress text of a workflow thread; the row shows the Workflow tag when it is set.
     pub workflow_progress: Option<String>,
+    /// The "Approved for merge - ..." line of a task in the merge queue.
+    pub merge_status: Option<String>,
     /// Whether needs you.
     pub needs_you: bool,
     /// Whether the row offers Archive now.
@@ -768,6 +770,71 @@ pub struct ThreadView {
     pub queue: Vec<QueuedItemView>,
     /// Whether the thread has a Decisions control: a task lead or a workflow thread, on a desktop that has decisions.
     pub can_decide: bool,
+    /// The open thread's place in the merge queue, when it is in it.
+    pub merge_queue: Option<MergePlaceView>,
+}
+
+/// What a merge queue lane is doing.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum MergeActivityView {
+    /// The lane has a head.
+    Active,
+    /// The lane has tasks and no head.
+    Waiting,
+    /// The lane is paused.
+    Paused,
+}
+
+/// One task of a merge queue lane.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct MergeEntryView {
+    /// The lead thread id; open it with `Event::OpenThread`.
+    pub thread: String,
+    /// The title.
+    pub title: String,
+    /// The 1-based place in the lane's order; none for a task that is fixing.
+    pub position: Option<u32>,
+    /// Whether the task is the lane's head.
+    pub head: bool,
+    /// What the task is doing.
+    pub step_text: String,
+    /// When the step started, as an ISO 8601 time.
+    pub step_since: String,
+    /// Whether Leave queue is offered now.
+    pub can_leave: bool,
+}
+
+/// One lane of the merge queue.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct MergeLaneView {
+    /// The id.
+    pub id: String,
+    /// The label, "<repository> into <base>".
+    pub label: String,
+    /// What the lane is doing.
+    pub activity: MergeActivityView,
+    /// Why the lane is paused, when it is.
+    pub paused_text: Option<String>,
+    /// The tasks, in the lane's order and then the ones that are fixing.
+    pub entries: Vec<MergeEntryView>,
+    /// Whether Resume is offered now.
+    pub can_resume: bool,
+}
+
+/// The open thread's place in the merge queue.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct MergePlaceView {
+    /// The lane's label.
+    pub label: String,
+    /// The "Approved for merge - ..." line.
+    pub status_text: String,
+    /// Whether the task is the lane's head.
+    pub head: bool,
+    /// When the step started, as an ISO 8601 time.
+    pub step_since: String,
+    /// Whether Leave queue is offered now.
+    pub can_leave: bool,
 }
 
 /// How the open thread's intent was found.
@@ -1061,6 +1128,10 @@ pub struct ViewModel {
     pub backlog_available: bool,
     /// The backlog screen, when it is open.
     pub backlog: Option<BacklogView>,
+    /// The lanes of the merge queue.
+    pub merge_queue: Vec<MergeLaneView>,
+    /// Why the last merge queue command was refused, when it was.
+    pub merge_queue_error: Option<String>,
     /// The Decisions sheet of the open thread or of a project, when it is open.
     pub decisions: Option<DecisionsView>,
     /// The draft the core holds for each thread, sorted by thread. The field does not read them yet.
@@ -1457,13 +1528,13 @@ pub fn banner(connection: &ConnectionView, stale: bool, limits: &[LimitLine]) ->
         ConnectionView::Starting => banner_of("Starting", None, Neutral),
         ConnectionView::Unpaired => banner_of(
             "Not paired",
-            Some("Pair with the code from pi-gui Settings on your Mac."),
+            Some("Pair with the code from the desktop app's Settings on your Mac."),
             Neutral,
         ),
         ConnectionView::Connecting => banner_of("Connecting", None, Neutral),
         ConnectionView::Online if stale => banner_of(
             "Waiting for the desktop",
-            Some("If pi-gui asks, allow this phone."),
+            Some("If the desktop app asks, allow this phone."),
             Neutral,
         ),
         ConnectionView::Online => banner_of("Online", None, Good),
@@ -1490,7 +1561,7 @@ pub fn banner(connection: &ConnectionView, stale: bool, limits: &[LimitLine]) ->
             let advice = if desktop.min > phone.max {
                 "Update this app. It speaks"
             } else {
-                "Update pi-gui on your Mac. This app speaks"
+                "Update the desktop app on your Mac. This app speaks"
             };
             banner_of(
                 "Update needed",

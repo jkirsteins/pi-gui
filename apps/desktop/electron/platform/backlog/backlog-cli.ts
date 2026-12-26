@@ -32,7 +32,7 @@ function parseEnvelope(text: string, kind: "task-list" | "task-view"): Json {
   if (value.schemaVersion !== BACKLOG_SCHEMA_VERSION) {
     throw new BacklogCliError(
       "schema",
-      `Backlog.md printed schema version ${String(value.schemaVersion)}; this app understands version ${BACKLOG_SCHEMA_VERSION}. Update pi-gui or install a matching backlog.md.`,
+      `Backlog.md printed schema version ${String(value.schemaVersion)}; this app understands version ${BACKLOG_SCHEMA_VERSION}. Update the app or install a matching backlog.md.`,
     );
   }
   if (value.kind !== kind) {

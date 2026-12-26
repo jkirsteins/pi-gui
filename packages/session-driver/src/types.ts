@@ -489,6 +489,12 @@ export interface ProviderLimitEvent extends SessionEventBase {
   readonly resetsAt?: Timestamp;
 }
 
+/** The merge queue took the task's head place away: it stays approved and is fixed outside the queue. */
+export interface MergeQueueEjectedEvent extends SessionEventBase {
+  readonly type: "mergeQueueEjected";
+  readonly reason: string;
+}
+
 export type SessionDriverEvent =
   | SessionOpenedEvent
   | SessionUpdatedEvent
@@ -505,6 +511,7 @@ export type SessionDriverEvent =
   | HostUiRequestEvent
   | ExtensionCompatibilityIssueEvent
   | ProviderLimitEvent
+  | MergeQueueEjectedEvent
   | SessionClosedEvent;
 
 export type SessionEventListener = (event: SessionDriverEvent) => void | Promise<void>;

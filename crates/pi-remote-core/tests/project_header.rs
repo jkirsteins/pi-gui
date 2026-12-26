@@ -58,7 +58,7 @@ fn restarted(shell: &Shell, prefs: Option<Vec<u8>>, desktop: &mut FakeDesktop) -
 fn folding_stays_on_the_phone_and_survives_a_restart() {
     let mut desktop = FakeDesktop::new();
     let mut shell = paired_online(&mut desktop);
-    assert_eq!(desktop.session.as_ref().map(Session::version), Some(13));
+    assert_eq!(desktop.session.as_ref().map(Session::version), Some(14));
     shell.deliver(&mut desktop, &folding_snapshot());
     desktop.read(&shell);
 
@@ -282,7 +282,7 @@ fn removes_ask_first_and_header_actions_need_an_online_version_5_desktop() {
     assert_eq!(
         shell.view().confirm,
         Some(ConfirmView {
-            title: "Remove P1 from pi-gui? This will not delete any files.".into(),
+            title: "Remove P1 from the desktop app? This will not delete any files.".into(),
             button: "Remove".into()
         })
     );

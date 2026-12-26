@@ -10,6 +10,7 @@ export type {
   ForkSessionResult,
   ExtensionCompatibilityIssue,
   ExtensionCompatibilityIssueEvent,
+  MergeQueueEjectedEvent,
   ProviderLimitEvent,
   ProviderLimitState,
   HostUiResponse,

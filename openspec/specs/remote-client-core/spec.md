@@ -129,9 +129,9 @@ The view model SHALL have a `screen` and a `banner`, so a shell draws them witho
   | State                                      | Title                    | Detail                                                                                     | Tone    |
   | ------------------------------------------ | ------------------------ | ------------------------------------------------------------------------------------------ | ------- |
   | starting                                   | Starting                 | -                                                                                          | neutral |
-  | unpaired                                   | Not paired               | Pair with the code from pi-gui Settings on your Mac.                                       | neutral |
+  | unpaired                                   | Not paired               | Pair with the code from the desktop app's Settings on your Mac.                                | neutral |
   | connecting                                 | Connecting               | -                                                                                          | neutral |
-  | online, before the snapshot (stale)        | Waiting for the desktop  | If pi-gui asks, allow this phone.                                                          | neutral |
+  | online, before the snapshot (stale)        | Waiting for the desktop  | If the desktop app asks, allow this phone.                                                     | neutral |
   | online with a snapshot                     | Online                   | -                                                                                          | good    |
   | desktop offline                            | Desktop offline          | Showing the last view. It is read-only.                                                    | warning |
   | reconnecting, attempt 0                    | Reconnecting             | Showing the last view. It is read-only.                                                    | warning |
@@ -139,7 +139,7 @@ The view model SHALL have a `screen` and a `banner`, so a shell draws them witho
   | in use elsewhere, retrying                 | In use elsewhere         | Another phone is using this desktop. Retrying.                                             | warning |
   | in use elsewhere, not retrying             | In use elsewhere         | This phone is connected in another place. Open the app again to retry.                     | warning |
   | incompatible, phone 1 to 1, desktop 2 to 2 | Update needed            | Update this app. It speaks protocol 1 to 1, and the desktop speaks 2 to 2.                 | error   |
-  | incompatible, phone 1 to 1, desktop 0 to 0 | Update needed            | Update pi-gui on your Mac. This app speaks protocol 1 to 1, and the desktop speaks 0 to 0. | error   |
+  | incompatible, phone 1 to 1, desktop 0 to 0 | Update needed            | Update the desktop app on your Mac. This app speaks protocol 1 to 1, and the desktop speaks 0 to 0. | error   |
   | revoked                                    | Access revoked           | The desktop removed this phone. Pair again.                                                | error   |
 
 - **AND** the screen is starting before the start event; pairing and not busy when unpaired; pairing and busy after a valid pairing code while the handshake is in flight; threads once the desktop accepted the pairing; and pairing and not busy when revoked
@@ -712,7 +712,7 @@ While header actions are possible (online and fresh on version 5 or higher), eac
 #### Scenario: Removes ask first, and header actions need an online version 5 desktop
 
 - **WHEN** the core is paired on a session of version 5 with the snapshot of the previous scenario, and the user asks to remove P1
-- **THEN** the confirmation has the title "Remove P1 from pi-gui? This will not delete any files." and the button "Remove", and the core sends nothing
+- **THEN** the confirmation has the title "Remove P1 from the desktop app? This will not delete any files." and the button "Remove", and the core sends nothing
 - **WHEN** the user cancels
 - **THEN** there is no confirmation and the core has sent nothing
 - **WHEN** the user asks to remove P1's worktree, which P1 does not offer
@@ -856,7 +856,7 @@ When a phone with saved credentials gets an incompatible reply, the core SHALL s
 
 - **WHEN** in two runs a paired core is online with thread T open and a snapshot that shows T's transcript, the relay sends `offline` presence, and then `online` presence for a restarted fake desktop with the same keys and registry whose versions are (a) 5 to 5, a desktop newer than the phone, and (b) 0 to 0, a desktop older than the phone
 - **THEN** the desktop refuses the handshake as incompatible, and the core's state is incompatible with the phone range `SUPPORTED_VERSIONS` and the desktop range of that run
-- **AND** the banner is "Update needed" with the detail (a) "Update this app. It speaks protocol 1 to 4, and the desktop speaks 5 to 5." and (b) "Update pi-gui on your Mac. This app speaks protocol 1 to 4, and the desktop speaks 0 to 0.", with the numbers 1 and 4 taken from `SUPPORTED_VERSIONS`, and the tone error
+- **AND** the banner is "Update needed" with the detail (a) "Update this app. It speaks protocol 1 to 4, and the desktop speaks 5 to 5." and (b) "Update the desktop app on your Mac. This app speaks protocol 1 to 4, and the desktop speaks 0 to 0.", with the numbers 1 and 4 taken from `SUPPORTED_VERSIONS`, and the tone error
 - **AND** the screen is threads, the view keeps the thread list and T's transcript and is stale, and every composer action is disabled
 - **AND** the core requests no socket close and no new socket, also when the shell then reports foreground, and it neither writes nor deletes storage
 - **AND** when the relay then sends `offline` presence, and then `online` presence for a restarted fake desktop with versions `SUPPORTED_VERSIONS`, the core sends a handshake message without a pairing secret, the desktop accepts it as a known device, the state is online, the core's first frame is `subscribe` for T, and storage is still not written
@@ -1336,3 +1336,19 @@ A thread row's `can_archive` SHALL be true only online on a fresh view of a vers
 - **AND** when the connection is lost before the answer, project "P1" shows no error
 - **AND** after the core reconnects and the desktop sends the same snapshot again, project "P1" still shows no error
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core archive archive_is_offered_only_on_a_fresh_online_version_9_desktop`
+
+### Requirement: The view shows the merge queue and gates its actions
+
+`ViewModel.merge_queue` SHALL follow the desktop's `merge_queue`, and each `ThreadRow.merge_status` its summary's `merge_status`, from snapshots and changes. `ThreadView.merge_queue` SHALL show the open thread's place: lane label, status text, head and step start. `LeaveMergeQueue` and `ResumeMergeLane` SHALL be offered and send their command only online on a fresh view of a desktop on version 14 or higher, with no merge queue command pending. A refusal SHALL show as `merge_queue_error`.
+
+#### Scenario: The merge queue follows the desktop and its actions are gated
+
+- **WHEN** a version 14 desktop is online and its snapshot's `merge_queue` holds the lane "acme/widgets:jk" with A (`w1:a`, position 1, head, "Updating the branch"), B (`w1:b`, position 2, "Waiting for its turn") and E (`w1:e`, no position, "Fixing CI"), and the paused lane "acme/old:jk" with `paused_text` "Paused after 3 ejects in a row"; the summaries of A, B and E carry `merge_status` "Approved for merge - updating with base", "Approved for merge - 2 of 2 in queue" and "Approved for merge - fixing CI", and a plain thread P has none; and the phone opens thread `w1:b`
+- **THEN** `merge_queue` holds both lanes in that order with their entries; A, B and E have `can_leave` true; the old lane has `can_resume` true and the widgets lane `can_resume` false
+- **AND** the rows of A, B and E have those `merge_status` texts and the row of P has none
+- **AND** `ThreadView.merge_queue` has the label "acme/widgets into jk", the status text "Approved for merge - 2 of 2 in queue" and head false
+- **AND** `LeaveMergeQueue` for `w1:b` sends one `command` with `leave_merge_queue` for `w1:b`, and while it waits every `can_leave` and `can_resume` is false; when the desktop refuses with "This task is not in the merge queue.", `merge_queue_error` is that text
+- **AND** `ResumeMergeLane` for "acme/old:jk" sends one `resume_merge_lane` for that lane
+- **AND** a change whose `merge_queue` holds only the widgets lane with A and E, and whose `threads` hold B with no `merge_status`, leaves only that lane in the view, B's row has no `merge_status`, and `ThreadView.merge_queue` is none
+- **AND** on an online version 13 desktop and on a stale view of a version 14 desktop the lanes show with every `can_leave` and `can_resume` false, and both events send nothing
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core merge_queue the_merge_queue_follows_the_desktop_and_its_actions_are_gated`

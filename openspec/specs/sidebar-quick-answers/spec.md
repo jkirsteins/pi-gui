@@ -66,9 +66,9 @@ When the runtime fails to take a sidebar answer, the card SHALL stay open and th
 - **AND** after the release the lead has no `archivedAt`; the lead's row is listed with the stage badge "Merged", no quick-answer group and no progress text; and an alert containing "forced archive failure" is inside the lead's row
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sidebar-quick-answers.spec.ts -g "a failed archive after merge and archive shows the failure in the row"`
 
-### Requirement: A sidebar quick answer answers its card
+### Requirement: A sidebar quick answer answers its card, and a Merge keeps the row
 
-While the switch is on, a row with a quick answer SHALL show it after the title: a group named with the card's first title line, one button per option. A click SHALL answer the card without opening the thread. Until the outcome, the group SHALL keep the question, mark the chosen option, disable every option, and show a spinner with the option's `quickAnswerProgress` text, else "Answering...". Then the row SHALL change in one step to its final state, or go at once after "Merge and archive".
+While the switch is on, a row with a quick answer SHALL show it after the title: a group named with the card's first title line, one button per option. A click SHALL answer the card without opening the thread. Until the outcome, the group SHALL keep the question, mark the chosen option, disable every option and show a spinner with the option's `quickAnswerProgress` text, else "Answering...". Then the row SHALL change in one step to its final state, and stay listed after a Merge option.
 
 #### Scenario: The quick answer is part of the thread row
 
@@ -80,22 +80,13 @@ While the switch is on, a row with a quick answer SHALL show it after the title:
 - **THEN** the row matches `:focus-within`
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sidebar-quick-answers.spec.ts -g "the quick answer is part of the thread row"`
 
-#### Scenario: Merge from the sidebar sends merge-approved and closes the card
+#### Scenario: Merge from the sidebar joins the merge queue and closes the card
 
-- **WHEN** the switch is on, a lead at stage monitor is offered the merge card for ready PR #21, the lead's reply to the merge approval is held, the user opens the New thread screen and clicks "Merge, keep open" in the lead's row; later the held reply is released and the lead merges and calls set_stage with stage done, and the lead's last reply after that call is held; and later that last reply is released
-- **THEN** while the reply is held: the model's latest input is the user message "The user approved merging PR #21 from the merge card. Merge it now."; the app state has no pending dialog; the lead's row has the group named "PR #21 is ready. Merge it? Merging..." with `aria-busy="true"`, "Merge, keep open" has `aria-pressed="true"`, all three buttons are disabled, and the progress text "Merging..." is shown
-- **AND** while the last reply is held: the model's latest input is the result of the set_stage call, the lead's status is running, the task state's stage is done, the lead's row shows the stage badge "Merged" and still has the group named "PR #21 is ready. Merge it? Merging..." with `aria-busy="true"`, the buttons "Merge and archive", "Merge, keep open" and "Not yet" all disabled, and the progress text "Merging..." shown
-- **AND** after the last reply is released the lead's status is not running, the lead's row shows the stage badge "Merged", has no quick-answer group and shows no progress text; every row state recorded from the first held state until then shows the progress text "Merging...", except the last one; the lead has no `archivedAt`; the New thread screen is still shown; after the user opens the lead thread, its timeline shows exactly one `merge-approved` message
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sidebar-quick-answers.spec.ts -g "merge from the sidebar sends merge-approved and closes the card"`
-
-#### Scenario: Merge and archive from the sidebar removes the row at once
-
-- **WHEN** the switch is on, a lead at stage monitor is offered the merge card for ready PR #21, the lead's reply to the merge approval is held, the next task archive is held with the test hook, the user opens the New thread screen and clicks "Merge and archive" in the lead's row; the held reply is released, the lead merges and calls set_stage with stage done, and the lead's last reply after that call is held; that last reply is released, the run ends and the app holds the task archive the lifecycle plugin asks for; and later the held archive is released
-- **THEN** while the reply is held the model's latest input is the user message "The user approved merging PR #21 from the merge card. Merge it now.", the app state has no pending dialog, main's state marks the lead `archivePending`, and the sidebar shows no row for the lead
-- **AND** while the last reply is held the model's latest input is the result of the set_stage call, the lead's status is running, the task state's stage is done, and the sidebar shows no row for the lead
-- **AND** while the archive is held the lead's status is not running, the lead has no `archivedAt`, and the sidebar shows no row for the lead
-- **AND** after the archive is released the lead has an `archivedAt` time and no `archivePending` mark, the sidebar shows no row for the lead, and the New thread screen is still shown
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sidebar-quick-answers.spec.ts -g "merge and archive from the sidebar removes the row at once"`
+- **WHEN** the switch is on, a lead at stage monitor is offered the merge card for ready PR #21, the user opens the New thread screen, main's card answer handler runs at once but its reply is held, the user clicks "Merge and archive" in the lead's row, and later the reply is released
+- **THEN** while the reply is held: the app state has no pending dialog; the lead's row has the group named "PR #21 is ready. Merge it? Merging and archiving..." with `aria-busy="true"`, "Merge and archive" has `aria-pressed="true"`, all three buttons are disabled, and the progress text "Merging and archiving..." is shown
+- **AND** after the release the lead's row is still listed, with no quick-answer group and no progress text; main's state does not mark the lead `archivePending`; the lead has no `archivedAt`; the model got no input after its first reply; and the sidebar's "Merge queue" section has a row for the lead
+- **AND** after the user opens the lead thread, its timeline shows exactly one `merge-queued` message and no `merge-approved` message
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sidebar-quick-answers.spec.ts -g "merge from the sidebar joins the merge queue and closes the card"`
 
 #### Scenario: Not yet from the sidebar shows its answer until the card closes
 
