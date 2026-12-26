@@ -561,6 +561,8 @@ async function monitor(options: {
   decisions: Host;
   reviewLog?: string;
   state?: Partial<TaskState>;
+  /** Holds the first policy reply until `release()` is called. */
+  holdFirstPolicy?: boolean;
 }) {
   const main = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-lead-merge-")));
   const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
@@ -578,13 +580,13 @@ async function monitor(options: {
     options.reviewLog ?? "- [x] BLOCKING: fixed\n",
   );
   const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-lead-merge-gh-")));
-  const pr = (state: string) =>
+  const pr = (state: string, check = { status: "COMPLETED", conclusion: "SUCCESS" }) =>
     JSON.stringify({
       number: 21,
       state,
       isDraft: false,
       mergeable: "MERGEABLE",
-      statusCheckRollup: [{ status: "COMPLETED", conclusion: "SUCCESS" }],
+      statusCheckRollup: [check],
     });
   writeFileSync(join(bin, "reply.json"), pr("OPEN"));
   writeFileSync(join(bin, "gh"), `#!/bin/sh\ncat "${join(bin, "reply.json")}"\n`);
@@ -595,6 +597,9 @@ async function monitor(options: {
   const tools = new Map<string, { execute: (...args: unknown[]) => Promise<unknown> }>();
   const selects: { title: string; options: string[]; opts: unknown }[] = [];
   const sent: Sent[] = [];
+  const commands = new Map<string, (args: string, ctx: unknown) => Promise<unknown>>();
+  let release = () => {};
+  let held = options.holdFirstPolicy === true;
   const fakePi = {
     on: (event: string, handler: Handler) =>
       handlers.set(event, [...(handlers.get(event) ?? []), handler]),
@@ -603,15 +608,17 @@ async function monitor(options: {
       emit: (channel: string, data: { reply?: (answer: Promise<unknown>) => void }) => {
         if (channel === "pi-gui:decision-policy" && options.decisions) {
           const { all = "ask", values = {} } = options.decisions;
-          data.reply?.(
-            Promise.resolve({
-              values: new Proxy(
-                {},
-                { get: (_t, type) => (values as Record<string, string>)[String(type)] ?? all },
-              ),
-              workflowThread: false,
-            }),
-          );
+          const answer = {
+            values: new Proxy(
+              {},
+              { get: (_t, type) => (values as Record<string, string>)[String(type)] ?? all },
+            ),
+            workflowThread: false,
+          };
+          if (held) {
+            held = false;
+            data.reply?.(new Promise((resolve) => (release = () => resolve(answer))));
+          } else data.reply?.(Promise.resolve(answer));
         }
       },
     },
@@ -624,12 +631,16 @@ async function monitor(options: {
     registerTool: (tool: { name: string; execute: (...args: unknown[]) => Promise<unknown> }) =>
       tools.set(tool.name, tool),
     registerFlag: () => {},
-    registerCommand: () => {},
+    registerCommand: (
+      name: string,
+      command: { handler: (args: string, ctx: unknown) => Promise<unknown> },
+    ) => commands.set(name, command.handler),
     getFlag: () => undefined,
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
   };
   const ctx = {
+    isIdle: () => true,
     cwd: wt,
     hasUI: true,
     sessionManager: {
@@ -667,6 +678,13 @@ async function monitor(options: {
     sent,
     settle: () => fire("agent_settled"),
     merged: () => writeFileSync(join(bin, "reply.json"), pr("MERGED")),
+    ready: () => writeFileSync(join(bin, "reply.json"), pr("OPEN")),
+    checks: (status: string, conclusion: string) =>
+      writeFileSync(join(bin, "reply.json"), pr("OPEN", { status, conclusion })),
+    reviewLog: (text: string) =>
+      writeFileSync(join(wt, ".pi-gui", "bundled-plugins", "lifecycle", "review-log.md"), text),
+    release: () => release(),
+    command: (name: string) => commands.get(name)!("", ctx),
     restore: () => {
       process.env.PATH = oldPath;
     },
@@ -725,5 +743,44 @@ test("on Lead decides for merge a safe pull request is merged without the merge 
     assert.deepEqual(approvals(blocked.sent), []);
   } finally {
     blocked.restore();
+  }
+});
+
+test("a lead's merge approval is checked again after the pull request was not ready", async () => {
+  const t = await monitor({ decisions: { values: { merge: "lead" } } });
+  try {
+    await t.settle();
+    assert.equal(approvals(t.sent).length, 1);
+    t.checks("IN_PROGRESS", "");
+    await t.settle();
+    assert.equal(readState(t.wt)?.autoMergeSent, undefined);
+    t.reviewLog("- [ ] BLOCKING: broken\n");
+    t.ready();
+    await t.settle();
+    assert.equal(approvals(t.sent).length, 1, "no approval while a blocking finding is open");
+    assert.equal(decisionsSent(t.sent).length, 1);
+    t.reviewLog("- [x] BLOCKING: broken\n");
+    await t.settle();
+    assert.equal(approvals(t.sent).length, 2);
+    assert.equal(decisionsSent(t.sent).length, 2);
+  } finally {
+    t.restore();
+  }
+});
+
+test("a refresh that is overtaken while it reads the settings sends no merge approval", async () => {
+  const t = await monitor({ decisions: { values: { merge: "lead" } }, holdFirstPolicy: true });
+  try {
+    const first = t.settle();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    t.checks("COMPLETED", "FAILURE");
+    await t.command("lifecycle-merge-check");
+    t.release();
+    await first;
+    assert.deepEqual(approvals(t.sent), []);
+    assert.deepEqual(decisionsSent(t.sent), []);
+    assert.equal(readState(t.wt)?.mergeApproval, undefined);
+  } finally {
+    t.restore();
   }
 });

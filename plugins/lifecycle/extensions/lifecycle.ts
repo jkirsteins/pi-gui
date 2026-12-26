@@ -723,6 +723,8 @@ function lifecycle(
     if (!place?.active || assignment.kind !== "role" || assignment.role !== "lead") return;
     const state = stateOf(place);
     if (state.stage !== "monitor" || !state.taskName) return;
+    // Read before the refresh generation: nothing after the refresh awaits, so the newest refresh wins.
+    const lead = workflowLead() ? undefined : await decider(ctx);
     const run = runs;
     const refresh = ++refreshes;
     const current = () => refresh === refreshes;
@@ -743,8 +745,6 @@ function lifecycle(
       writeState(root, rest);
     }
     if (!ready || number === undefined || run !== runs) return;
-    const lead = workflowLead() ? undefined : await decider(ctx);
-    if (run !== runs) return;
     if (workflowLead()) {
       if (latest && latest.autoMergeSent !== number && reviewClear(root).ok) {
         writeState(root, {
@@ -761,16 +761,13 @@ function lifecycle(
           { triggerTurn: true },
         );
       }
-    } else if (latest?.mergeApproval?.pr === number) {
+    } else if (latest?.mergeApproval?.pr === number && latest.mergeApproval.by !== "lead") {
       if (latest.autoMergeSent !== number) {
         writeState(root, { ...latest, autoMergeSent: number });
         pi.sendMessage(
           {
             customType: "merge-approved",
-            content:
-              latest.mergeApproval.by === "lead"
-                ? leadMergeText(number)
-                : `The user approved merging PR #${number} on the merge card, and it is ready again. Merge it now with the Merge section's steps. If the user told you in this thread after that approval to wait or not to merge, do not merge; tell the user the pull request is ready.`,
+            content: `The user approved merging PR #${number} on the merge card, and it is ready again. Merge it now with the Merge section's steps. If the user told you in this thread after that approval to wait or not to merge, do not merge; tell the user the pull request is ready.`,
             display: true,
           },
           { triggerTurn: true },
