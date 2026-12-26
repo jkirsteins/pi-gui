@@ -16,6 +16,7 @@ When an extension puts a stage tag such as "[Discuss] " in front of the "New thr
 - **WHEN** a session's live name is "[Discuss] New thread" while its record title is still "New thread", and the generated title "Shape the intake" is applied over the placeholder
 - **THEN** the session's name becomes "[Discuss] Shape the intake"
 - **AND** when the live name is "Manual title" instead, applying the generated title over the placeholder leaves the name "Manual title" and writes no new name
+- **AND** when the live name is "[Project] New thread", whose tag is not a lifecycle stage, applying the generated title leaves the name "[Project] New thread" and writes no new name
 - **Verified by:** `pnpm --filter "@pi-gui/pi-sdk-driver..." run build && node plugins/lifecycle/bin/check.mjs packages/pi-sdk-driver/test/generated-title.test.mts "a generated title is applied over the live placeholder and keeps its tag"`
 
 ### Requirement: A late placeholder title does not replace a resolved title
