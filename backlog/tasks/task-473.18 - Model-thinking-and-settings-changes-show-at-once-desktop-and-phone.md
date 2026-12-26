@@ -4,11 +4,13 @@ title: Model, thinking and settings changes show at once (desktop and phone)
 status: To Do
 assignee: []
 created_date: '2026-12-26T03:54:01Z'
+updated_date: '2026-12-26T03:56:48Z'
 labels:
   - desktop
   - ios
   - ux
-dependencies: []
+dependencies:
+  - TASK-473.17
 parent_task_id: TASK-473
 priority: high
 type: bug
