@@ -721,7 +721,10 @@ test("only threads that talk to the user get the out-of-scope instructions", asy
     assert.ok(line?.includes(`Give the options ${options}.`), "ask_user line");
   };
   for (const text of [withBacklog, without]) assert.ok(text.includes("one card per finding"));
-  callLine(withBacklog, '"File a backlog task", "Start a new thread" and "Accept, no backlog task"');
+  callLine(
+    withBacklog,
+    '"File a backlog task", "Start a new thread" and "Accept, no backlog task"',
+  );
   assert.ok(linesOf(withBacklog).includes("- Do nothing before the user picks."));
   assert.ok(
     linesOf(withBacklog).includes(
