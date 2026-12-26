@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Exec } from "../src/exec.ts";
-import { isCiPending, isMergeReady, refreshMergeReady } from "../src/merge-ready.ts";
+import { checksOf, isCiPending, isMergeReady, refreshMergeReady } from "../src/merge-ready.ts";
 import { readState, writeState } from "../src/state.ts";
 
 function pr(over: Record<string, unknown> = {}, checks: unknown[] = []): string {
@@ -37,7 +37,7 @@ test("pull request readiness", () => {
     true,
   );
   assert.equal(isMergeReady(pr({ mergeStateStatus: "CLEAN" })), true);
-  assert.equal(isMergeReady(pr({ mergeStateStatus: "BEHIND" })), false);
+  assert.equal(isMergeReady(pr({ mergeStateStatus: "BEHIND" })), true);
   assert.equal(isMergeReady(pr({ isDraft: true })), false);
   assert.equal(isMergeReady(pr({ state: "CLOSED" })), false);
   assert.equal(isMergeReady(pr({ state: "MERGED" })), false);
@@ -47,6 +47,30 @@ test("pull request readiness", () => {
   assert.equal(isMergeReady(pr({}, [run("", "IN_PROGRESS")])), false);
   assert.equal(isMergeReady(pr({}, [{ __typename: "StatusContext", state: "PENDING" }])), false);
   assert.equal(isMergeReady("not json"), false);
+});
+
+test("the checks outcome names the failed checks and their runs", () => {
+  const failedRun = {
+    ...run("FAILURE"),
+    name: "lint",
+    detailsUrl: "https://github.com/acme/widgets/actions/runs/555/job/1",
+  };
+  assert.deepEqual(checksOf(pr()), { result: "passed", failed: [] });
+  assert.deepEqual(checksOf(pr({}, [run("SUCCESS"), run("SKIPPED")])), {
+    result: "passed",
+    failed: [],
+  });
+  assert.deepEqual(checksOf(pr({}, [run("", "IN_PROGRESS")])), { result: "pending", failed: [] });
+  assert.deepEqual(checksOf(pr({}, [failedRun, run("", "QUEUED")])), {
+    result: "failed",
+    failed: [{ name: "lint", runId: "555" }],
+  });
+  assert.deepEqual(
+    checksOf(pr({}, [{ __typename: "StatusContext", state: "FAILURE", context: "deploy" }])),
+    { result: "failed", failed: [{ name: "deploy" }] },
+  );
+  assert.deepEqual(checksOf(pr({}, [status("PENDING")])), { result: "pending", failed: [] });
+  assert.equal(checksOf("not json").result, "pending");
 });
 
 const status = (state: string) => ({ __typename: "StatusContext", state });
@@ -101,6 +125,16 @@ test("merge readiness is refreshed only in monitor", async () => {
 
   const numbered = fakeExec({ code: 0, stdout: pr({ number: 21 }) });
   assert.equal((await refreshMergeReady(root, "ship it", "monitor", numbered.exec)).number, 21);
+
+  const located = fakeExec({
+    code: 0,
+    stdout: pr({ number: 21, url: "https://github.com/acme/widgets/pull/21", baseRefName: "jk" }),
+  });
+  const found = await refreshMergeReady(root, "ship it", "monitor", located.exec);
+  assert.equal(found.url, "https://github.com/acme/widgets/pull/21");
+  assert.equal(found.base, "jk");
+  const wanted = located.calls[0][located.calls[0].indexOf("--json") + 1].split(",");
+  assert.ok(wanted.includes("url") && wanted.includes("baseRefName"));
 
   const broken = fakeExec({ code: 1, stdout: pr() });
   assert.equal(

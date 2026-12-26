@@ -534,13 +534,54 @@ function lifecycle(
     if (pi.getSessionName() !== wanted) pi.setSessionName(wanted);
   }
 
+  const repositoryOf = (url: string | undefined): string | undefined =>
+    url ? /^https?:\/\/[^/]+\/([^/]+\/[^/]+)\/pull\/\d+/.exec(url)?.[1] : undefined;
+
+  /** Records the approval, tells pi-gui to queue the pull request and tells the lead. */
+  function joinMergeQueue(
+    ctx: ExtensionContext,
+    root: string,
+    latest: TaskState,
+    pr: { number: number; url?: string; base?: string },
+    options: { archive: boolean; origin: "card" | "workflow"; note?: string },
+  ): void {
+    writeState(root, { ...latest, mergeApproval: { pr: pr.number, archive: options.archive } });
+    pi.events.emit(MERGE_QUEUE_JOIN_EVENT, {
+      sessionId: ctx.sessionManager.getSessionId(),
+      pr: pr.number,
+      url: pr.url ?? "",
+      base: pr.base ?? "",
+    });
+    const lane = `${repositoryOf(pr.url) ?? "its repository"} into ${pr.base ?? "its base branch"}`;
+    const who =
+      options.origin === "card"
+        ? `The user approved merging PR #${pr.number} from the merge card.`
+        : `The epic workflow approved merging PR #${pr.number} on the user's standing approval.`;
+    pi.sendMessage(
+      {
+        customType: "merge-queued",
+        content:
+          `${who} It is in the merge queue for ${lane}. Do not merge until pi-gui tells you this task is at the head of the merge queue.` +
+          (options.note ? `\n\nThe user added: ${options.note}` : ""),
+        display: true,
+      },
+      { triggerTurn: options.note !== undefined },
+    );
+  }
+
   /**
    * Asks the user whether to merge, without waiting: awaiting would keep the lead's run going
-   * until the card is answered. A Merge option records the user's approval of Done for this pull
-   * request and starts a turn with a visible `merge-approved` message. The card takes a note,
-   * which is not awaited either, so the app hands the typed text to the card itself.
+   * until the card is answered. A Merge option records the user's approval, puts the pull request
+   * in the merge queue and adds a visible `merge-queued` message, which starts a turn only with a
+   * note. The card takes a note, which is not awaited either, so the app hands the typed text to
+   * the card itself.
    */
-  function offerMerge(ctx: ExtensionContext, number: number, body: string): void {
+  function offerMerge(
+    ctx: ExtensionContext,
+    number: number,
+    body: string,
+    located: { url?: string; base?: string },
+  ): void {
     const heading = `PR #${number} is ready. Merge it?`;
     const card = new AbortController();
     mergeCard = card;
@@ -572,29 +613,15 @@ function lifecycle(
           if (mergeCard === card) mergeCard = undefined;
           if (card.signal.aborted) return;
           if (choice === "Merge and archive" || choice === "Merge, keep open") {
-            if (choice === "Merge and archive") {
-              pi.events.emit(ARCHIVE_PENDING_EVENT, {
-                sessionId: ctx.sessionManager.getSessionId(),
-              });
-            }
             const latest = root ? readState(root) : undefined;
             if (latest?.mergeApproval?.pr === number) return;
-            if (root && latest) {
-              writeState(root, {
-                ...latest,
-                mergeApproval: { pr: number, archive: choice === "Merge and archive" },
-                autoMergeSent: number,
-              });
-            }
-            pi.sendMessage(
-              {
-                customType: "merge-approved",
-                content:
-                  `The user approved merging PR #${number} from the merge card. Merge it now.` +
-                  (note ? `\n\nThe user added: ${note}` : ""),
-                display: true,
-              },
-              { triggerTurn: true },
+            if (!root || !latest) return;
+            joinMergeQueue(
+              ctx,
+              root,
+              latest,
+              { number, ...located },
+              { archive: choice === "Merge and archive", origin: "card", note },
             );
           } else if (choice === "Not yet") {
             const latest = root ? readState(root) : undefined;
@@ -667,6 +694,31 @@ function lifecycle(
     },
   });
 
+  pi.registerCommand("lifecycle-merge-queue-left", {
+    description:
+      "pi-gui tells the lead that its task left the merge queue: the approval is cleared and the merge card comes back when the pull request is ready.",
+    handler: async (args, ctx) => {
+      place ??= await locate(ctx);
+      if (!place?.active || assignment.kind !== "role" || assignment.role !== "lead") return;
+      const root = place.checkout.root;
+      const latest = readState(root);
+      const approval = latest?.mergeApproval;
+      if (!latest || !approval) return;
+      const { mergeApproval: _approval, ...rest } = latest;
+      writeState(root, rest);
+      const [kind, ...reason] = args.trim().split(/\s+/);
+      const why = reason.join(" ");
+      const content =
+        kind === "off"
+          ? `PR #${approval.pr} could not join the merge queue: ${why} Do not merge it. The merge card comes back when the pull request is ready.`
+          : `The user removed PR #${approval.pr} from the merge queue. Do not merge it. The merge card comes back when the pull request is ready.`;
+      pi.sendMessage(
+        { customType: "merge-queue-left", content, display: true },
+        ctx.isIdle() ? { triggerTurn: true } : { triggerTurn: true, deliverAs: "steer" },
+      );
+    },
+  });
+
   async function settleMonitor(ctx: ExtensionContext): Promise<void> {
     place ??= await locate(ctx);
     if (!place?.active || assignment.kind !== "role" || assignment.role !== "lead") return;
@@ -675,7 +727,7 @@ function lifecycle(
     const run = runs;
     const refresh = ++refreshes;
     const current = () => refresh === refreshes;
-    const { name, ready, number } = await refreshMergeReady(
+    const { name, ready, number, url, base } = await refreshMergeReady(
       place.checkout.root,
       state.taskName,
       state.stage,
@@ -687,39 +739,18 @@ function lifecycle(
     const root = place.checkout.root;
     const latest = readState(root);
     if (latest?.stage !== "monitor") return;
-    if (!ready && latest?.autoMergeSent !== undefined) {
-      const { autoMergeSent: _sent, ...rest } = latest;
-      writeState(root, rest);
-    }
     if (!ready || number === undefined || run !== runs) return;
+    // An approval stands while the task is in the queue, also after an eject.
+    if (latest.mergeApproval?.pr === number) return;
     if (workflowLead()) {
-      if (latest && latest.autoMergeSent !== number && reviewClear(root).ok) {
-        writeState(root, {
-          ...latest,
-          autoMergeSent: number,
-          mergeApproval: { pr: number, archive: false },
-        });
-        pi.sendMessage(
-          {
-            customType: "merge-approved",
-            content: `The epic workflow merges this task's pull request on the user's standing approval. PR #${number} is open and ready, has no conflicts, every check passed, and the review log has no open blocking finding. Merge it now.`,
-            display: true,
-          },
-          { triggerTurn: true },
+      if (reviewClear(root).ok)
+        joinMergeQueue(
+          ctx,
+          root,
+          latest,
+          { number, url, base },
+          { archive: false, origin: "workflow" },
         );
-      }
-    } else if (latest?.mergeApproval?.pr === number) {
-      if (latest.autoMergeSent !== number) {
-        writeState(root, { ...latest, autoMergeSent: number });
-        pi.sendMessage(
-          {
-            customType: "merge-approved",
-            content: `The user approved merging PR #${number} on the merge card, and it is ready again. Merge it now with the Merge section's steps. If the user told you in this thread after that approval to wait or not to merge, do not merge; tell the user the pull request is ready.`,
-            display: true,
-          },
-          { triggerTurn: true },
-        );
-      }
     } else if (ctx.hasUI && !mergeCard) {
       offerMerge(
         ctx,
@@ -730,6 +761,7 @@ function lifecycle(
           number,
           (latest ?? state).checksWaived?.stage,
         ),
+        { url, base },
       );
     }
   }
@@ -1561,6 +1593,67 @@ function lifecycle(
     },
   });
 
+  pi.registerTool({
+    name: "join_merge_queue",
+    label: "Join merge queue",
+    description:
+      "Put the task's open pull request in the merge queue. Use it when the user types \"merge\" or asks to merge. Only the task lead may call it, and only in the monitor stage. It records the user's approval; pi-gui tells you when the task is at the head of the queue. Do not merge before that.",
+    parameters: {
+      type: "object",
+      properties: {
+        archive: {
+          type: "boolean",
+          description: "Archive the thread when the task is done. Default false.",
+        },
+      },
+    } as never,
+    async execute(_id, params, _signal, _onUpdate, ctx) {
+      place ??= await locate(ctx);
+      if (!place?.active) return text("The task lifecycle is not active in this folder.");
+      if (assignment.kind !== "role" || assignment.role !== "lead")
+        return text(
+          "Only the task lead joins the merge queue. Report to your parent thread instead. Nothing was changed.",
+        );
+      const root = place.checkout.root;
+      const state = stateOf(place);
+      if (state.stage !== "monitor")
+        return text(
+          `The merge queue is only for the monitor stage, and the stage is ${state.stage}. Nothing was changed.`,
+        );
+      const result = await exec("gh", ["pr", "view", "--json", "number,state,url,baseRefName"], {
+        cwd: root,
+        timeoutMs: 30_000,
+      });
+      let pr: { number?: unknown; state?: unknown; url?: unknown; baseRefName?: unknown } | null =
+        null;
+      try {
+        pr = result.code === 0 ? JSON.parse(result.stdout) : null;
+      } catch {
+        pr = null;
+      }
+      if (!pr || pr.state !== "OPEN" || typeof pr.number !== "number")
+        return text(
+          "The branch has no open pull request, so there is nothing to queue. Nothing was changed.",
+        );
+      const latest = readState(root);
+      if (latest?.stage !== "monitor")
+        return text("The task left the monitor stage meanwhile. Nothing was changed.");
+      const url = typeof pr.url === "string" ? pr.url : undefined;
+      const base = typeof pr.baseRefName === "string" ? pr.baseRefName : undefined;
+      const archive = (params as { archive?: unknown }).archive === true;
+      writeState(root, { ...latest, mergeApproval: { pr: pr.number, archive } });
+      pi.events.emit(MERGE_QUEUE_JOIN_EVENT, {
+        sessionId: ctx.sessionManager.getSessionId(),
+        pr: pr.number,
+        url: url ?? "",
+        base: base ?? "",
+      });
+      return text(
+        `PR #${pr.number} is in the merge queue for ${repositoryOf(url) ?? "its repository"} into ${base ?? "its base branch"}. Do not merge until pi-gui tells you this task is at the head.`,
+      );
+    },
+  });
+
   const stageParam = { type: "string", enum: [...STAGES], description: "The stage to move to." };
 
   pi.registerTool({
@@ -2343,6 +2436,9 @@ function lifecycle(
     }
     // Back in discuss or design the spec is open again, so the old approval no longer stands.
     if (target === "discuss" || target === "design") delete next.approvedSpec;
+    // The queue drops a task that left monitor, so its approval would never be offered or queued again.
+    if (current.stage === "monitor" && target !== "monitor" && target !== "done")
+      delete next.mergeApproval;
     let archiveOnSettle = false;
     if (target === "done") {
       const ending = next.outcome ?? "merged";
@@ -2517,6 +2613,7 @@ function lifecycle(
 }
 
 const ARCHIVE_PENDING_EVENT = "pi-gui:archive-task-pending";
+const MERGE_QUEUE_JOIN_EVENT = "pi-gui:merge-queue-join";
 const DONE_ARCHIVE_OPTION = "Done and archive";
 const DONE_KEEP_OPTION = "Done, keep open";
 const MARK_DONE_OPTION = "Mark done";

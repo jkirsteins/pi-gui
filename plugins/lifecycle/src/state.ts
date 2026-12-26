@@ -28,7 +28,7 @@ export interface TaskState {
   outcome?: "closed" | "completed";
   /** Why the task ended without a merged pull request; set together with outcome. */
   reason?: string;
-  /** The user approved Done for this pull request on the merge card, or the workflow merged it on its standing approval. */
+  /** The user approved merging this pull request on the merge card, or the workflow did on its standing approval: the task is in the merge queue, and the approval counts as approval of Done. */
   mergeApproval?: { pr: number; archive: boolean };
   /** The user chose to continue without a backlog task when leaving discuss; never asked again. */
   backlogOffer?: "declined";
@@ -39,8 +39,6 @@ export interface TaskState {
   summary?: string;
   /** The summary the user confirmed on a card when leaving discuss. The designer gets it word for word. */
   understanding?: string;
-  /** PR number the workflow's standing merge approval was sent for, while that pull request stays ready. */
-  autoMergeSent?: number;
   /** The user waived the task's local scenario checks, in `stage`, at epoch ms `at`. Lasts for the rest of the task. */
   checksWaived?: { by: "user"; stage: Stage; at: number };
   /** Epoch ms when the current stage started. */
@@ -155,9 +153,6 @@ export function readState(root: string): TaskState | undefined {
       ...(typeof raw.ciPending === "boolean" ? { ciPending: raw.ciPending } : {}),
       ...(typeof raw.summary === "string" ? { summary: raw.summary } : {}),
       ...(typeof raw.understanding === "string" ? { understanding: raw.understanding } : {}),
-      ...(Number.isInteger(raw.autoMergeSent) && (raw.autoMergeSent as number) > 0
-        ? { autoMergeSent: raw.autoMergeSent as number }
-        : {}),
       ...(isChecksWaived(raw.checksWaived) ? { checksWaived: raw.checksWaived } : {}),
       ...(typeof raw.stageEnteredAt === "number" && Number.isFinite(raw.stageEnteredAt)
         ? { stageEnteredAt: raw.stageEnteredAt }

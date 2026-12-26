@@ -184,10 +184,51 @@ test("the shared rules say the lead edits no files and the designer edits only t
 test("the lead treats the merge card as the go-ahead and does not ask in prose", () => {
   const monitor = section(read("lead.md"), "Merge");
   assert.match(monitor, /merge card/i);
-  assert.match(monitor, /`merge-approved` message is the user telling you to merge/);
+  assert.match(monitor, /A Merge choice on the card puts the task in the merge queue/);
+  assert.match(monitor, /types "merge"[^\n]*`join_merge_queue`/);
   assert.match(monitor, /do not ask in prose whether to merge/i);
-  assert.match(monitor, /typing "merge" still counts/i);
-  assert.match(monitor, /merge only when the user says so/);
+  assert.match(monitor, /merge only after a pi-gui message says the task is at the head/);
+  assert.ok(!monitor.includes("merge-approved"));
+});
+
+test("the lead merges only at the head of the merge queue", () => {
+  const monitor = section(read("lead.md"), "Merge");
+  assert.match(
+    monitor,
+    /merge only after a pi-gui message says the task is at the head of the merge queue/,
+  );
+  assert.match(monitor, /never merge on the user's word alone/i);
+  assert.match(monitor, /merge `origin\/<base>` into the branch \(never a rebase/);
+  assert.match(monitor, /A behaviour fix goes to the implementer/);
+  assert.match(monitor, /Tell the user in this thread which conflicts were fixed/);
+  const lsRemote = monitor.indexOf("git ls-remote origin refs/heads/");
+  const merge = monitor.indexOf("gh pr merge <number> --merge --match-head-commit <sha>");
+  assert.notEqual(lsRemote, -1);
+  assert.ok(merge > lsRemote, "the base tip is checked before the merge");
+  assert.match(monitor, /does not print the base tip the message names, do not merge/);
+  assert.match(monitor, /ejects the task from the head[^\n]*stays approved/);
+  assert.match(monitor, /PR Babysitter fix the cause \(a behaviour fix goes to the implementer\)/);
+  assert.match(monitor, /do not ask the user to approve again/);
+  assert.match(monitor, /puts the task back at the end of the queue by itself/);
+  assert.match(monitor, /After a `merge-queue-left` message, do not merge/);
+  assert.match(monitor, /"Leave queue"/);
+  const workflow = read("workflow-lead.md");
+  assert.match(workflow, /puts the task in the merge queue/);
+  assert.match(workflow, /Merge only when the queue says so, with the Merge section's steps/);
+  assert.match(workflow, /report it to the workflow thread with `send_message_to_thread`/);
+  assert.ok(!workflow.includes("merge-approved"));
+});
+
+test("the babysitter updates the branch only for conflicts or when the lead asks", () => {
+  const text = read("babysitter.md");
+  const branch = text.split("\n").find((line) => line.startsWith("3. Branch.")) ?? "";
+  assert.match(
+    branch,
+    /If there are conflicts, or the lead asks you to bring the branch up to date: merge the base branch into this branch/,
+  );
+  assert.match(branch, /Do not do it only because the base branch moved/);
+  assert.match(branch, /the merge queue updates the branch once/);
+  assert.match(branch, /Never rebase, never force-push/);
 });
 
 test("the implementer keeps working until its scenarios pass and stops early only to report to the lead", () => {
@@ -300,21 +341,6 @@ test("the babysitter creates its wake-up with session_id current", () => {
   const wakeUp = text.split("\n").find((line) => line.includes("create_scheduled_task")) ?? "";
   assert.match(wakeUp, /`session_id: "current"`/);
   assert.doesNotMatch(wakeUp, /this thread as the existing thread/);
-});
-
-test("the lead keeps a merge approval until merged and fixes blockers before merging", () => {
-  const monitor = section(read("lead.md"), "Merge");
-  for (const phrase of [
-    "stands until the pull request is merged",
-    "Never ask the user again",
-    "`BEHIND`",
-    "send the PR Babysitter to merge the base branch in and fix it",
-    "wait for its report and for CI, then merge without asking the user again",
-    "told you to wait or not to merge after the approval",
-    "do not merge until they say so again",
-    "merge only when the user says so",
-  ])
-    assert.ok(monitor.includes(phrase), `Merge lacks ${phrase}`);
 });
 
 test("the lead stops the babysitter before merging", () => {
