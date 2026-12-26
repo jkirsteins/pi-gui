@@ -16,22 +16,46 @@ const ACTIVITY = {
   paused: MergeActivity.Paused,
 } as const;
 
-/** The desktop's merge queue lanes, in the sidebar's order and with its texts. */
+export const MERGE_QUEUE_BUDGET_BYTES = 16384;
+
+const jsonBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value), "utf8");
+
+/** The lanes cut to the budget, keeping the first entries in lane order; a lane with every entry cut stays listed. */
+function withinBudget(lanes: MergeLane[]): MergeLane[] {
+  if (jsonBytes(lanes) <= MERGE_QUEUE_BUDGET_BYTES) return lanes;
+  const kept: MergeLane[] = lanes.map((lane) => ({ ...lane, entries: [] }));
+  let full = false;
+  lanes.forEach((lane, at) => {
+    for (const entry of lane.entries) {
+      if (full) return;
+      kept[at] = { ...kept[at]!, entries: [...kept[at]!.entries, entry] };
+      if (jsonBytes(kept) > MERGE_QUEUE_BUDGET_BYTES) {
+        kept[at] = { ...kept[at]!, entries: kept[at]!.entries.slice(0, -1) };
+        full = true;
+      }
+    }
+  });
+  return kept;
+}
+
+/** The desktop's merge queue lanes, in the sidebar's order and with its texts, cut to the budget. */
 export function projectMergeQueue(state: DesktopAppState): MergeLane[] {
-  return state.mergeQueue.map((lane) => ({
-    id: lane.id,
-    label: cutChars(lane.label, TITLE_MAX_CHARS),
-    activity: ACTIVITY[lane.activity],
-    ...(lane.pausedText ? { paused_text: lane.pausedText } : {}),
-    entries: lane.entries.map((entry) => ({
-      thread: sessionKey({ workspaceId: entry.workspaceId, sessionId: entry.sessionId }),
-      title: cutChars(entry.title, TITLE_MAX_CHARS),
-      ...(entry.position === undefined ? {} : { position: entry.position }),
-      head: entry.head,
-      step_text: entry.stepText,
-      step_since: entry.stepSince,
+  return withinBudget(
+    state.mergeQueue.map((lane) => ({
+      id: lane.id,
+      label: cutChars(lane.label, TITLE_MAX_CHARS),
+      activity: ACTIVITY[lane.activity],
+      ...(lane.pausedText ? { paused_text: lane.pausedText } : {}),
+      entries: lane.entries.map((entry) => ({
+        thread: sessionKey({ workspaceId: entry.workspaceId, sessionId: entry.sessionId }),
+        title: cutChars(entry.title, TITLE_MAX_CHARS),
+        ...(entry.position === undefined ? {} : { position: entry.position }),
+        head: entry.head,
+        step_text: entry.stepText,
+        step_since: entry.stepSince,
+      })),
     })),
-  }));
+  );
 }
 
 export interface PhoneMergeHost {

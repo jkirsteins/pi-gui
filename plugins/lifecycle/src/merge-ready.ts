@@ -68,7 +68,7 @@ export function isCiPending(json: string): boolean {
 
 export interface ChecksOutcome {
   result: "passed" | "failed" | "pending";
-  failed: { name: string; runId?: string }[];
+  failed: { name: string; runId?: string; url?: string }[];
 }
 
 /** The state of the pull request's checks, by the same rules as `isMergeReady` and `isCiPending`. */
@@ -98,6 +98,7 @@ export function checksOf(json: string): ChecksOutcome {
       failed.push({
         name: typeof check.name === "string" ? check.name : "check",
         ...(runId ? { runId } : {}),
+        ...(typeof check.detailsUrl === "string" ? { url: check.detailsUrl } : {}),
       });
     }
   }

@@ -1328,7 +1328,10 @@ export class DesktopAppStore {
           return !session || Boolean(session.archivedAt);
         },
         isArchiving: (ref) => this.archivingThreads.has(sessionKey(ref)),
-        stageOf: (path) => readState(path)?.stage,
+        taskOf: (path) => {
+          const state = readState(path);
+          return { stage: state?.stage, approvedPr: state?.mergeApproval?.pr };
+        },
         deliver: (ref, text) =>
           this.conversationOwner
             .deliverBackgroundInstruction(ref, text, {

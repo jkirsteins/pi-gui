@@ -595,8 +595,9 @@ function lifecycle(
       note?: string;
     },
   ): void {
+    const { mergeDeclined: _declined, ...undeclined } = latest;
     writeState(root, {
-      ...latest,
+      ...undeclined,
       mergeApproval: {
         pr: pr.number,
         archive: options.archive,
@@ -766,13 +767,13 @@ function lifecycle(
       const approval = latest?.mergeApproval;
       if (!latest || !approval) return;
       const { mergeApproval: _approval, ...rest } = latest;
-      writeState(root, rest);
       const [kind, ...reason] = args.trim().split(/\s+/);
+      writeState(root, kind === "off" ? rest : { ...rest, mergeDeclined: approval.pr });
       const why = reason.join(" ");
       const content =
         kind === "off"
           ? `PR #${approval.pr} could not join the merge queue: ${why} Do not merge it. The merge card comes back when the pull request is ready.`
-          : `The user removed PR #${approval.pr} from the merge queue. Do not merge it. The merge card comes back when the pull request is ready.`;
+          : `The user removed PR #${approval.pr} from the merge queue. Do not merge it. The merge card comes back when the pull request is ready. If the user tells you to merge it again, call join_merge_queue.`;
       pi.sendMessage(
         { customType: "merge-queue-left", content, display: true },
         ctx.isIdle() ? { triggerTurn: true } : { triggerTurn: true, deliverAs: "steer" },
@@ -809,8 +810,9 @@ function lifecycle(
     if (!ready || number === undefined || run !== runs) return;
     // An approval stands while the task is in the queue, also after an eject.
     if (latest.mergeApproval?.pr === number && latest.mergeApproval.by !== "lead") return;
+    const declined = latest.mergeDeclined === number;
     if (workflowLead()) {
-      if (reviewClear(root).ok)
+      if (!declined && reviewClear(root).ok)
         joinMergeQueue(
           ctx,
           root,
@@ -818,7 +820,7 @@ function lifecycle(
           { number, url, base },
           { archive: false, origin: "workflow" },
         );
-    } else if (lead?.decides && lead.policy.values.merge === "lead") {
+    } else if (lead?.decides && lead.policy.values.merge === "lead" && !declined) {
       if (latest.mergeApproval?.pr !== number && reviewClear(root).ok) {
         lead.post("merge", `Merged PR #${number} by the lead's decision`, {
           why: leadMergeSafe(number),
@@ -1751,7 +1753,8 @@ function lifecycle(
       const url = typeof pr.url === "string" ? pr.url : undefined;
       const base = typeof pr.baseRefName === "string" ? pr.baseRefName : undefined;
       const archive = (params as { archive?: unknown }).archive === true;
-      writeState(root, { ...latest, mergeApproval: { pr: pr.number, archive } });
+      const { mergeDeclined: _declined, ...undeclined } = latest;
+      writeState(root, { ...undeclined, mergeApproval: { pr: pr.number, archive } });
       pi.events.emit(MERGE_QUEUE_JOIN_EVENT, {
         sessionId: ctx.sessionManager.getSessionId(),
         pr: pr.number,

@@ -26,7 +26,15 @@ const PR = JSON.stringify({
 const READY = JSON.stringify({ ...JSON.parse(PR), statusCheckRollup: [] });
 const URL21 = "https://github.com/acme/widgets/pull/21";
 
-async function setUp(options: { stage?: Stage; role?: string; reply?: string | "none" } = {}) {
+async function setUp(
+  options: {
+    stage?: Stage;
+    role?: string;
+    reply?: string | "none";
+    workflow?: boolean;
+    leadDecides?: boolean;
+  } = {},
+) {
   const { stage = "monitor", role = "lead", reply = PR } = options;
   const main = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-queue-")));
   const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
@@ -39,6 +47,10 @@ async function setUp(options: { stage?: Stage; role?: string; reply?: string | "
   mkdirSync(join(wt, "openspec"), { recursive: true });
   writeFileSync(join(wt, "openspec", "config.yaml"), "schema: x\n");
   writeState(wt, { stage, taskName: "ship it" });
+  writeFileSync(
+    join(wt, ".pi-gui", "bundled-plugins", "lifecycle", "review-log.md"),
+    "- [x] BLOCKING: fixed\n",
+  );
 
   const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-queue-gh-")));
   writeFileSync(join(bin, "reply.json"), reply);
@@ -70,6 +82,13 @@ async function setUp(options: { stage?: Stage; role?: string; reply?: string | "
       on: () => () => {},
       emit: (channel: string, data: unknown) => {
         events.push({ channel, data });
+        if (channel === "pi-gui:decision-policy" && options.leadDecides) {
+          const answer = {
+            values: new Proxy({}, { get: (_t, type) => (type === "merge" ? "lead" : "ask") }),
+            workflowThread: false,
+          };
+          (data as { reply?: (value: Promise<unknown>) => void }).reply?.(Promise.resolve(answer));
+        }
       },
     },
     getSessionName: () => name,
@@ -85,7 +104,8 @@ async function setUp(options: { stage?: Stage; role?: string; reply?: string | "
     registerCommand: (command: string, o: { handler: CommandHandler }) => {
       commands.set(command, o.handler);
     },
-    getFlag: () => undefined,
+    getFlag: (flag: string) =>
+      options.workflow && flag === "pi-gui-workflow-lead" ? "wf-1" : undefined,
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
   };
@@ -114,6 +134,7 @@ async function setUp(options: { stage?: Stage; role?: string; reply?: string | "
     wt,
     sent,
     selects,
+    events,
     joins: () => events.filter((e) => e.channel === "pi-gui:merge-queue-join").map((e) => e.data),
     fire,
     tool: async (params: Record<string, unknown>) => {
@@ -208,5 +229,57 @@ test("leaving the queue clears the approval, tells the lead, and the card comes 
     assert.match(content, /merge-queue\.json is invalid/);
   } finally {
     second.restore();
+  }
+
+  const afterLeave = async (t: Awaited<ReturnType<typeof setUp>>) => {
+    const before = { sent: t.sent.length, joins: t.joins().length, events: t.events.length };
+    await t.command("removed", true);
+    return before;
+  };
+
+  const flow = await setUp({ reply: READY, workflow: true });
+  try {
+    await flow.fire("agent_settled");
+    assert.equal(flow.joins().length, 1);
+    const before = await afterLeave(flow);
+    const sentAfterLeave = flow.sent.length;
+    assert.equal(readState(flow.wt)?.mergeApproval, undefined);
+    await flow.fire("agent_settled");
+    await flow.fire("agent_settled");
+    assert.equal(readState(flow.wt)?.mergeApproval, undefined);
+    assert.equal(flow.joins().length, before.joins);
+    assert.equal(
+      flow.sent.slice(sentAfterLeave).filter((m) => m.message.customType === "merge-queued").length,
+      0,
+    );
+  } finally {
+    flow.restore();
+  }
+
+  const lead = await setUp({ reply: READY, leadDecides: true });
+  try {
+    await lead.fire("agent_settled");
+    assert.equal(lead.joins().length, 1);
+    assert.equal(readState(lead.wt)?.mergeApproval?.by, "lead");
+    const before = await afterLeave(lead);
+    const sentAfterLeave = lead.sent.length;
+    await lead.fire("agent_settled");
+    assert.equal(
+      lead.selects.filter((c) => c.title.split("\n")[0] === "PR #21 is ready. Merge it?").length,
+      1,
+    );
+    assert.equal(lead.joins().length, before.joins);
+    assert.equal(
+      lead.sent
+        .slice(sentAfterLeave)
+        .filter((m) => ["pi-gui.decision", "merge-queued"].includes(String(m.message.customType)))
+        .length,
+      0,
+    );
+    lead.selects.at(-1)?.answer("Merge, keep open");
+    await tick();
+    assert.equal(lead.joins().length, before.joins + 1);
+  } finally {
+    lead.restore();
   }
 });

@@ -40,7 +40,9 @@ function decodeEntry(value: unknown): MergeQueueEntryRecord {
     (value.green !== undefined && typeof value.green !== "boolean") ||
     !optionalText(value.testedHead) ||
     !optionalText(value.testedBase) ||
-    !optionalText(value.rerunHead)
+    !optionalText(value.rerunHead) ||
+    (value.rerunJobs !== undefined &&
+      (!Array.isArray(value.rerunJobs) || !value.rerunJobs.every(text)))
   ) {
     throw new Error("Invalid merge-queue.json: an entry is malformed.");
   }

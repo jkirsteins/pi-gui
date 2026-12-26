@@ -28,6 +28,8 @@ export interface TaskState {
   outcome?: "closed" | "completed";
   /** Why the task ended without a merged pull request; set together with outcome. */
   reason?: string;
+  /** The user removed this pull request from the merge queue: neither the workflow nor Lead decides approves it again. */
+  mergeDeclined?: number;
   /** The task is in the merge queue on the user's merge card, the workflow's standing approval or (by `lead`) the lead's own decision; it also counts as approval of Done. */
   mergeApproval?: { pr: number; archive: boolean; by?: "user" | "lead" };
   /** The user chose to continue without a backlog task when leaving discuss; never asked again. */
@@ -151,6 +153,9 @@ export function readState(root: string): TaskState | undefined {
       ...(raw.outcome === "closed" || raw.outcome === "completed" ? { outcome: raw.outcome } : {}),
       ...(typeof raw.reason === "string" ? { reason: raw.reason } : {}),
       ...(isMergeApproval(raw.mergeApproval) ? { mergeApproval: raw.mergeApproval } : {}),
+      ...(Number.isInteger(raw.mergeDeclined) && (raw.mergeDeclined as number) > 0
+        ? { mergeDeclined: raw.mergeDeclined as number }
+        : {}),
       ...(raw.backlogOffer === "declined" ? { backlogOffer: "declined" as const } : {}),
       ...(typeof raw.mergeReady === "boolean" ? { mergeReady: raw.mergeReady } : {}),
       ...(typeof raw.ciPending === "boolean" ? { ciPending: raw.ciPending } : {}),

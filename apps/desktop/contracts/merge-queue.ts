@@ -29,6 +29,8 @@ export interface MergeQueueEntryRecord {
   readonly testedBase?: string;
   /** The tested head whose failed runs were re-run. */
   readonly rerunHead?: string;
+  /** The details URLs of the failed jobs the re-run replaced; GitHub may still list them. */
+  readonly rerunJobs?: readonly string[];
 }
 
 export interface MergeLaneRecord {

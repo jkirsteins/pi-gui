@@ -171,7 +171,7 @@ test("phone merge queue commands take the desktop's paths", async () => {
       workspacePath: () => "/wt",
       isArchived: () => false,
       isArchiving: () => false,
-      stageOf: () => "monitor",
+      taskOf: () => ({ stage: "monitor", approvedPr: 21 }),
       deliver: async () => undefined,
       runCommand: async (ref, command) => {
         commands.push(`${ref.sessionId}: ${command}`);
@@ -220,4 +220,52 @@ test("phone merge queue commands take the desktop's paths", async () => {
   const lanes = owner.views();
   expect(lanes.map((lane) => lane.id)).toEqual(["acme/widgets:jk"]);
   expect(lanes[0]!.entries.map((entry) => entry.sessionId)).toEqual(["a"]);
+});
+
+test("the phone view sends the merge queue and each change to it, a large queue within the budget", async () => {
+  const time = fakeClock();
+  const entries = Array.from({ length: 200 }, (_, index) =>
+    record(`lead-${index}`, "acme/widgets", {
+      green: true,
+      pr: index + 1,
+    }),
+  );
+  const open = threads.map((thread) => thread);
+  const sessions = [...open, ...entries.map((entry) => session(entry.sessionId, "T".repeat(120)))];
+  const ui = {
+    statuses: [],
+    widgets: [],
+    notices: [],
+    pendingDialogs: [
+      {
+        kind: "select" as const,
+        requestId: "q",
+        title: "Which?",
+        options: Array.from({ length: 16 }, (_, index) => `${index}${"o".repeat(1000)}`),
+        askUser: true,
+      },
+    ],
+  };
+  const state = stateOf(sessions, {
+    revision: 1,
+    mergeQueue: mergeQueueViews(entries, [], (entry) => "T".repeat(120) + entry.sessionId),
+    sessionExtensionUiBySession: { "ws:a": ui },
+  });
+  const fake = fakeHost(state, time.at);
+  const view = new PhoneView(fake.host, time.clock);
+  view.receive({ type: "subscribe", content: { thread: "ws:a" } });
+  await new Promise((resolve) => setImmediate(resolve));
+  const lanes = fake.sent.flatMap((entry) => {
+    const content = entry.message.content as { merge_queue?: { entries: { thread: string }[] }[] };
+    return content?.merge_queue ? [content.merge_queue] : [];
+  });
+  expect(lanes).toHaveLength(1);
+  expect(Buffer.byteLength(JSON.stringify(lanes[0]), "utf8")).toBeLessThanOrEqual(16384);
+  const kept = lanes[0]![0]!.entries.map((entry) => entry.thread);
+  expect(kept.length).toBeGreaterThan(0);
+  expect(kept.length).toBeLessThan(200);
+  expect(kept).toEqual(entries.slice(0, kept.length).map((entry) => `ws:${entry.sessionId}`));
+  for (const entry of fake.sent) {
+    expect(Buffer.byteLength(JSON.stringify(entry.message), "utf8")).toBeLessThanOrEqual(65519);
+  }
 });

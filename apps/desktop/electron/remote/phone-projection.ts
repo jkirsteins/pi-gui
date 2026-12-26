@@ -696,14 +696,17 @@ export function snapshotMessages(seq: number, projection: PhoneProjection): Mess
     taken.add(index);
   }
   const inSnapshot = threads.filter((_, index) => taken.has(index));
-  const baseWithout = {
+  const baseNoLanes = {
     seq,
     projects: snapshotProjects,
     threads: inSnapshot,
     ...(cards.length > 0 ? { cards: [...cards] } : {}),
     ...(queuedItems.length > 0 ? { queue: [...queuedItems] } : {}),
-    ...(lanes.length > 0 ? { merge_queue: [...lanes] } : {}),
     ...(limits.length > 0 ? { limits: [...limits] } : {}),
+  };
+  let baseWithout: typeof baseNoLanes & { merge_queue?: MergeLane[] } = {
+    ...baseNoLanes,
+    ...(lanes.length > 0 ? { merge_queue: [...lanes] } : {}),
   };
   const buildSnapshot = (
     base: typeof baseWithout & { intent?: PhoneIntent; workflow?: PhoneBoard },
@@ -724,14 +727,21 @@ export function snapshotMessages(seq: number, projection: PhoneProjection): Mess
     content: { seq, base: seq, ...extra },
   });
   const extras = { ...(intent ? { intent } : {}), ...(workflow ? { workflow } : {}) };
-  let snapshot = buildSnapshot({ ...baseWithout, ...extras });
-  // An intent or board that makes even the smallest snapshot too big follows in its own change.
+  // The merge queue, an intent or a board that makes even the smallest snapshot too big follows in its own change.
   const followUps: Message[] = [];
   const followUp = (extra: Partial<StateChange>, what: string) => {
     const message = shell(extra);
     if (messageBytes(message) <= MAX_PLAINTEXT_BYTES) followUps.push(message);
     else console.error(`[phone] ${what} does not fit a message and is left out`);
   };
+  if (
+    lanes.length > 0 &&
+    messageBytes(buildSnapshot({ ...baseWithout, ...extras })) > MAX_PLAINTEXT_BYTES
+  ) {
+    baseWithout = baseNoLanes;
+    followUp({ merge_queue: [...lanes] }, "merge queue");
+  }
+  let snapshot = buildSnapshot({ ...baseWithout, ...extras });
   if ((intent || workflow) && messageBytes(snapshot) > MAX_PLAINTEXT_BYTES) {
     snapshot = buildSnapshot({ ...baseWithout, ...(intent ? { intent } : {}) });
     if (workflow && messageBytes(snapshot) <= MAX_PLAINTEXT_BYTES) {

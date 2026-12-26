@@ -27,6 +27,13 @@ const failedRun = (name: string, run: number) => ({
   conclusion: "FAILURE",
   detailsUrl: `https://github.com/acme/widgets/actions/runs/${run}/job/1`,
 });
+const failedJob = (name: string, run: number, job: number) => ({
+  __typename: "CheckRun",
+  name,
+  status: "COMPLETED",
+  conclusion: "FAILURE",
+  detailsUrl: `https://github.com/acme/widgets/actions/runs/${run}/job/${job}`,
+});
 const failedStatus = (context: string) => ({
   __typename: "StatusContext",
   context,
@@ -34,6 +41,7 @@ const failedStatus = (context: string) => ({
 });
 
 interface FakePr {
+  base?: string;
   state: string;
   head: string;
   checks: unknown[];
@@ -69,6 +77,10 @@ class FakeGh {
   readonly holding = new Set<string>();
   holdsAll = true;
   failing = false;
+  /** Run ids whose re-run `gh` refuses. */
+  readonly refuseRerun = new Set<string>();
+  /** While set, `compare` answers only after it resolves. */
+  holdCompare: Promise<void> | undefined;
 
   pr(repository: string, number: number): FakePr {
     const key = `${repository}#${number}`;
@@ -93,6 +105,7 @@ class FakeGh {
         state: pr.state,
         isDraft: false,
         mergeable: pr.mergeable,
+        ...(pr.base ? { baseRefName: pr.base } : {}),
         headRefOid: pr.head,
         statusCheckRollup: pr.checks,
       });
@@ -103,9 +116,14 @@ class FakeGh {
     }
     if (command === "api" && second?.includes("/compare/")) {
       const [, tip, head] = /\/compare\/(.+)\.\.\.(.+)$/.exec(second)!;
+      await this.holdCompare;
       return this.holdsAll || this.holding.has(`${head}@${tip}`) ? "0\n" : "3\n";
     }
-    if (command === "run" && second === "rerun") return "";
+    if (command === "run" && second === "rerun") {
+      if (this.refuseRerun.has(third!))
+        throw new Error("HTTP 403: rerun not permitted\nsecond line");
+      return "";
+    }
     throw new Error(`unexpected gh ${args.join(" ")}`);
   };
   reruns() {
@@ -113,7 +131,19 @@ class FakeGh {
   }
 }
 
-function setUp(options: { file?: MergeQueueFile; load?: () => Promise<MergeQueueFile> } = {}) {
+function setUp(
+  options: {
+    file?: MergeQueueFile;
+    load?: () => Promise<MergeQueueFile>;
+    save?: (file: MergeQueueFile) => Promise<void>;
+    runCommand?: (ref: SessionRef, command: string) => Promise<void>;
+  } = {},
+) {
+  const prOfPath = new Map<string, number>(
+    (options.file?.entries ?? []).map((entry) => [entry.path, entry.pr]),
+  );
+  /** Paths whose task state has no merge approval any more. */
+  const unapproved = new Set<string>();
   let clock = T0;
   const gh = new FakeGh();
   const sent: { to: string; text: string }[] = [];
@@ -127,6 +157,7 @@ function setUp(options: { file?: MergeQueueFile; load?: () => Promise<MergeQueue
   const host: MergeQueueHost = {
     load: options.load ?? (async () => options.file ?? { entries: [], lanes: [] }),
     save: async (file) => {
+      await options.save?.(file);
       saved.push(file);
     },
     publish: (lanes) => {
@@ -136,11 +167,15 @@ function setUp(options: { file?: MergeQueueFile; load?: () => Promise<MergeQueue
     workspacePath: (workspaceId) => `/wt/${workspaceId}`,
     isArchived: (ref) => archived.has(key(ref)),
     isArchiving: () => false,
-    stageOf: (path) => stages.get(path) ?? "monitor",
+    taskOf: (path) => ({
+      stage: stages.get(path) ?? "monitor",
+      approvedPr: unapproved.has(path) ? undefined : prOfPath.get(path),
+    }),
     deliver: async (ref, text) => {
       sent.push({ to: key(ref), text });
     },
     runCommand: async (ref, command) => {
+      await options.runCommand?.(ref, command);
       commands.push({ to: key(ref), command });
     },
     notifyEject: (ref, reason) => {
@@ -149,12 +184,14 @@ function setUp(options: { file?: MergeQueueFile; load?: () => Promise<MergeQueue
   };
   const owner = createMergeQueueOwner(host, { gh: gh.run, now: () => clock });
   const ref = (name: string): SessionRef => ({ workspaceId: name, sessionId: name });
-  const join = (name: string, repository: string, base: string, pr: number) =>
-    owner.join(ref(name), {
+  const join = (name: string, repository: string, base: string, pr: number) => {
+    prOfPath.set(`/wt/${name}`, pr);
+    return owner.join(ref(name), {
       pr,
       url: `https://github.com/${repository}/pull/${pr}`,
       base,
     });
+  };
   const lane = (label: string) => owner.views().find((entry) => entry.label === label);
   const entry = (name: string) =>
     owner
@@ -171,6 +208,7 @@ function setUp(options: { file?: MergeQueueFile; load?: () => Promise<MergeQueue
     ejects,
     archived,
     stages,
+    unapproved,
     saved,
     published: () => published,
     ref,
@@ -335,6 +373,7 @@ test("a new push or a base move resets the head, and a red waiting task keeps it
 
 test("failed checks are re-run once, then the head is ejected to fixing and the next task starts", async () => {
   const tools = "acme/tools";
+  const site = "acme/site";
   const t = setUp({
     file: {
       lanes: [],
@@ -342,27 +381,51 @@ test("failed checks are re-run once, then the head is ejected to fixing and the 
         rec("A", WIDGETS, 21, { step: "checks", testedHead: "a2", testedBase: "tip0" }),
         rec("B", WIDGETS, 22, { green: true }),
         rec("D", tools, 24, { step: "checks", testedHead: "d2", testedBase: "tip0" }),
+        rec("E", site, 26, { step: "checks", testedHead: "e2", testedBase: "tip0" }),
       ],
     },
   });
   await t.owner.initialize();
   const a = t.gh.pr(WIDGETS, 21);
   a.head = "a2";
-  a.checks = [failedRun("lint", 555)];
+  a.checks = [failedJob("lint", 555, 1)];
   const d = t.gh.pr(tools, 24);
   d.head = "d2";
   d.checks = [failedStatus("deploy")];
+  const e = t.gh.pr(site, 26);
+  e.head = "e2";
+  e.checks = [
+    {
+      __typename: "CheckRun",
+      name: "test",
+      status: "COMPLETED",
+      conclusion: "FAILURE",
+      detailsUrl: "https://github.com/acme/site/actions/runs/777/job/1",
+    },
+  ];
+  t.gh.refuseRerun.add("777");
 
   await t.owner.tick();
-  expect(t.gh.reruns()).toEqual(["run rerun 555 --failed --repo acme/widgets"]);
+  expect(t.gh.reruns()).toEqual([
+    "run rerun 555 --failed --repo acme/widgets",
+    "run rerun 777 --failed --repo acme/site",
+  ]);
   expect(t.entry("A")).toMatchObject({ head: true, stepText: "Re-running failed checks" });
   expect(t.entry("D")).toMatchObject({ step: "fixing", stepText: "Fixing CI" });
   expect(t.messages("D").at(-1)).toContain("deploy");
-  expect(t.gh.reruns().some((call) => call.includes("acme/tools"))).toBe(false);
+  expect(t.entry("E")).toMatchObject({ step: "fixing", stepText: "Fixing CI" });
+  expect(t.messages("E").at(-1)).toContain("test");
+  expect(t.messages("E").at(-1)).toContain("re-run refused");
+
+  // The same failed job is still listed: GitHub has not shown the new attempt yet.
+  await t.owner.tick();
+  expect(t.entry("A")).toMatchObject({ head: true, stepText: "Re-running failed checks" });
+  expect(t.ejects.filter((eject) => eject.to === "A")).toHaveLength(0);
+  expect(t.messages("A")).toEqual([]);
 
   a.checks = [running];
   await t.owner.tick();
-  a.checks = [failedRun("lint", 555)];
+  a.checks = [failedJob("lint", 555, 2)];
   await t.owner.tick();
 
   const view = t.entry("A")!;
@@ -376,7 +439,8 @@ test("failed checks are re-run once, then the head is ejected to fixing and the 
   expect(t.commands).toEqual([]);
   expect(t.ejects.filter((eject) => eject.to === "A")).toHaveLength(1);
   expect(t.entry("B")).toMatchObject({ head: true });
-  expect(t.gh.reruns()).toHaveLength(1);
+  expect(t.gh.reruns().filter((call) => call.includes("555"))).toHaveLength(1);
+  expect(t.gh.reruns().filter((call) => call.includes("777"))).toHaveLength(1);
   const widgetsLane = t.owner.views().find((entry) => entry.label === "acme/widgets into jk")!;
   expect(widgetsLane.entries.map((entry) => entry.sessionId)).toEqual(["B", "A"]);
   expect(t.saved.at(-1)!.lanes.find((lane) => lane.repository === WIDGETS)?.ejectsInRow).toBe(1);
@@ -519,16 +583,19 @@ test("three ejects in a row pause the lane until it is resumed", async () => {
 });
 
 test("each way out removes the task and the lane goes on", async () => {
+  const TOOLS = "acme/tools";
   const t = setUp({
     file: {
-      lanes: [],
+      lanes: [{ repository: TOOLS, base: "jk", ejectsInRow: 2 }],
       entries: [
         rec("A", WIDGETS, 21, { step: "updating" }),
         rec("B", WIDGETS, 22, { green: true }),
         rec("C", WIDGETS, 23, { green: true }),
         rec("D", WIDGETS, 24, { green: true }),
+        rec("G", WIDGETS, 27, { green: true }),
         rec("E", WIDGETS, 25, { step: "fixing", fix: "ci", green: false }),
         rec("F", WIDGETS, 26, { step: "fixing", fix: "ci", green: false }),
+        rec("H", TOOLS, 28, { step: "merging", testedHead: "h1", testedBase: "tip0" }),
       ],
     },
   });
@@ -556,7 +623,10 @@ test("each way out removes the task and the lane goes on", async () => {
 
   t.gh.pr(WIDGETS, 23).state = "CLOSED";
   t.stages.set("/wt/D", "review");
+  t.unapproved.add("/wt/G");
   t.archived.add("E");
+  t.gh.pr(TOOLS, 28).state = "MERGED";
+  t.stages.set("/wt/H", "done");
   const before = t.commands.length;
   await t.owner.tick();
   expect(
@@ -567,6 +637,101 @@ test("each way out removes the task and the lane goes on", async () => {
   ).toEqual(["B"]);
   expect(t.entry("B")).toMatchObject({ head: true });
   expect(t.commands).toHaveLength(before);
+  expect(t.saved.at(-1)!.lanes.some((lane) => lane.repository === TOOLS)).toBe(false);
+  expect(t.entry("H")).toBeUndefined();
+});
+
+test("a leave or a stage change during a pass sends no go-ahead", async () => {
+  for (const mode of ["leave", "stage"] as const) {
+    const t = setUp({
+      file: {
+        lanes: [],
+        entries: [rec("A", WIDGETS, 21, { step: "checks", testedHead: "h21", testedBase: "tip0" })],
+      },
+    });
+    await t.owner.initialize();
+    let release!: () => void;
+    t.gh.holdCompare = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const tick = t.owner.tick();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    if (mode === "leave") await t.owner.leave(t.ref("A"));
+    else t.stages.set("/wt/A", "review");
+    release();
+    await tick;
+    expect(t.messages("A").filter((text) => text.includes("--match-head-commit"))).toEqual([]);
+  }
+});
+
+test("a retargeted pull request moves to the back of its new base's lane", async () => {
+  const t = setUp({
+    file: {
+      lanes: [],
+      entries: [
+        rec("A", WIDGETS, 21, { step: "merging", testedHead: "h21", testedBase: "tip0" }),
+        rec("B", WIDGETS, 22, { green: true }),
+        { ...rec("C", WIDGETS, 23, { green: true }), base: "main" },
+      ],
+    },
+  });
+  await t.owner.initialize();
+  t.gh.pr(WIDGETS, 21).base = "main";
+  await t.owner.tick();
+  const main = t.owner.views().find((view) => view.label === "acme/widgets into main")!;
+  expect(main.entries.map((entry) => [entry.sessionId, entry.position])).toEqual([
+    ["C", 1],
+    ["A", 2],
+  ]);
+  expect(t.entry("A")).toMatchObject({ step: "waiting", count: 2 });
+  expect(t.entry("B")).toMatchObject({ head: true });
+  expect(t.messages("A")).toEqual([]);
+  expect(t.commands).toEqual([]);
+});
+
+test("a leave whose lead command fails keeps the task queued and reports the error", async () => {
+  const t = setUp({
+    file: { lanes: [], entries: [rec("A", WIDGETS, 21, { green: true })] },
+    runCommand: async () => {
+      throw new Error("runtime gone");
+    },
+  });
+  await t.owner.initialize();
+  await t.owner.tick();
+  const result = await t.owner.leave(t.ref("A"));
+  expect(result.ok).toBe(false);
+  expect(JSON.stringify(result)).toContain("runtime gone");
+  expect(t.entry("A")).toBeDefined();
+  expect(t.saved.at(-1)!.entries.map((entry) => entry.sessionId)).toEqual(["A"]);
+});
+
+test("a join or a resume whose save fails is turned away", async () => {
+  let failing = false;
+  const t = setUp({
+    file: {
+      lanes: [
+        {
+          repository: "acme/old",
+          base: "jk",
+          ejectsInRow: 3,
+          pausedAt: new Date(T0).toISOString(),
+        },
+      ],
+      entries: [],
+    },
+    save: async () => {
+      if (failing) throw new Error("disk full");
+    },
+  });
+  await t.owner.initialize();
+  failing = true;
+  await t.join("A", WIDGETS, "jk", 21);
+  expect(t.entry("A")).toBeUndefined();
+  expect(t.commands.at(-1)?.command).toContain("/lifecycle-merge-queue-left off");
+  expect(t.commands.at(-1)?.command).toContain("could not save");
+  const result = await t.owner.resume("acme/old:jk");
+  expect(result.ok).toBe(false);
+  expect(t.owner.views().find((view) => view.id === "acme/old:jk")?.activity).toBe("paused");
 });
 
 test("a new owner picks up the saved queue, and a bad file turns the queue off", async () => {
@@ -599,7 +764,12 @@ test("a new owner picks up the saved queue, and a bad file turns the queue off",
     workspacePath: (workspaceId) => `/wt/${workspaceId}`,
     isArchived: () => false,
     isArchiving: () => false,
-    stageOf: () => "monitor",
+    taskOf: (path) => ({
+      stage: "monitor",
+      approvedPr: (
+        { "/wt/A": 21, "/wt/B": 22, "/wt/C": 23, "/wt/E": 25 } as Record<string, number>
+      )[path],
+    }),
     deliver: async () => undefined,
     runCommand: async (ref, command) => {
       commands.push(`${ref.sessionId}: ${command}`);
