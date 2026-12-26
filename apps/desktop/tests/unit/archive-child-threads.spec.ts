@@ -83,6 +83,7 @@ function fixture(options: FixtureOptions = {}) {
       children = next;
     },
     workflowArchiveOrderOf: (ref: SessionRef) => workflowArchiveOrderOf(workflowState ?? {}, ref),
+    runSlowStep: <T>(_lane: string, work: () => Promise<T>) => work(),
     beginArchiving: (ref: SessionRef) => void archiving.add(sessionKey(ref)),
     endArchiving: (ref: SessionRef) => void archiving.delete(sessionKey(ref)),
     sessionFromState: (ref: SessionRef) => ({
