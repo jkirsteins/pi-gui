@@ -1,13 +1,17 @@
 ---
 id: TASK-473.12
-title: Client message ids end to end, acknowledged by id
+title: >-
+  Message ids end to end, created in the shared core and acknowledged by id
+  (desktop and phone)
 status: To Do
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
+updated_date: '2026-12-26T03:40:07Z'
 labels:
   - desktop
   - remote
-dependencies: []
+dependencies:
+  - TASK-473.17
 parent_task_id: TASK-473
 priority: high
 type: feature
@@ -27,3 +31,9 @@ Scope: the composer (desktop) and the phone core create a client id per message;
 - [ ] #2 A queued message whose text pi transforms is removed from the queue when pi starts it
 - [ ] #3 A second send with the same client id does not reach pi twice
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-26 reshape: Covers the desktop and the phone with the same code in the shared client core (TASK-473.17), as the user decided on 2026-12-26. No subtask merges with only one surface done.
+<!-- SECTION:NOTES:END -->
