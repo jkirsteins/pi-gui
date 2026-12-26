@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-06T19:50:13Z'
-updated_date: '2026-12-26T07:01:47Z'
+updated_date: '2026-12-26T07:02:14Z'
 labels:
   - lifecycle
   - merge-queue
@@ -86,11 +86,10 @@ When a task is told to merge, its PR is not merged immediately. It is added to a
 - [ ] #1 Telling a task in Monitor to merge adds its PR to the project's merge queue instead of merging immediately
 - [ ] #2 The queue processes one PR at a time in FIFO order per project and merges the base branch into the PR branch (no rebase) before verifying
 - [ ] #3 A merge conflict at the head of the queue wakes that task's lead to resolve it via an implementer, then re-verifies
-- [ ] #4 The post-merge candidate is verified on GitHub Actions, including every OpenSpec Verified by check via check-specs.mjs, without running those checks on the local machine
-- [ ] #5 A PR is merged with a merge commit only when its checks on the up-to-date head are green; the primary checkout is then updated and the queue advances
-- [ ] #6 A PR that fails verification or cannot be resolved is ejected back to its task thread with the reason, and the queue continues
-- [ ] #7 The sidebar shows merge queue progress: queued position, the PR at the head, and its current step
-- [ ] #8 Every scenario in the OpenSpec change has a runnable check
+- [ ] #4 A PR is merged with a merge commit only when its checks on the up-to-date head are green; the primary checkout is then updated and the queue advances
+- [ ] #5 A PR that fails verification or cannot be resolved is ejected back to its task thread with the reason, and the queue continues
+- [ ] #6 The sidebar shows merge queue progress: queued position, the PR at the head, and its current step
+- [ ] #7 Every scenario in the OpenSpec change has a runnable check
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -99,4 +98,6 @@ When a task is told to merge, its PR is not merged immediately. It is added to a
 Related, 2026-12-07: TASK-219 (epic workflow) and TASK-217 (project lead) both plan to merge an epic's PRs in dependency order through this queue. If either is built, the queue may need to accept an ordering constraint (do not merge a PR before the PRs it depends on), not only FIFO.
 
 Picked up as OpenSpec change local-merge-queue. Narrowed to a local queue: lanes per repo + base branch, cross-project sidebar section, phone parity. Remote verification of all OpenSpec checks is split into a follow-up task.
+
+AC #4 (remote verification on GitHub Actions) moved to TASK-488.
 <!-- SECTION:NOTES:END -->
