@@ -386,7 +386,7 @@ impl DraftSync {
         let mut effects = Vec::new();
         self.cancel_pending(&mut effects);
         let write = self.write(target);
-        self.pending = Some(write.clone());
+        self.pending = Some(self.write(target));
         self.in_flight.push(write.clone());
         FlushStep::Write(write, effects)
     }
