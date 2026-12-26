@@ -100,7 +100,7 @@ Reviewed at `dec333531`. Both findings are accepted. Both change scenario text, 
   - Then `openThread(app, id: "demo-1")`, which must scroll back up and open "Add an offline banner".
   - In `openThread(_:id:)` (`DemoTests+Rows.swift`), add `XCTAssertTrue(row.isHittable, "\(id) is on screen before the tap")` right before `row.tap()`. XCUITest's `tap()` scrolls an off-screen row into view by itself, so without this assert the reveal is never tested. Found after `72f6218c4`; the implementer checked it in scratch.
   - Mutation check (the reviewer's, task 8.3b): make `revealRow` only swipe up and drop its final `isHittable` assertion. The scenario's `Verified by` chain must exit non-zero, failing in `testQuietMarksShowOnRowsAndPills`.
-- [ ] R2.3 Run the `Verified by` commands of both changed scenarios, `node --test apps/ios/scripts/ios.test.mjs`, `node apps/ios/scripts/ios.mjs lint`, and `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests`.
+- [x] R2.3 Run the `Verified by` commands of both changed scenarios, `node --test apps/ios/scripts/ios.test.mjs`, `node apps/ios/scripts/ios.mjs lint`, and `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests`. Note: the only failure in the last full suite run was the known flake TASK-360.36, `testComposerSteersQueuesAndStopsWhileRunning`.
 
 ### Contract changes in this round
 
