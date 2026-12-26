@@ -721,10 +721,11 @@ test("only threads that talk to the user get the out-of-scope instructions", asy
     assert.ok(line?.includes(`Give the options ${options}.`), "ask_user line");
   };
   for (const text of [withBacklog, without]) assert.ok(text.includes("one card per finding"));
-  callLine(withBacklog, '"File a backlog task" and "Start a new thread"');
+  callLine(withBacklog, '"File a backlog task", "Start a new thread" and "Accept, no backlog task"');
+  assert.ok(linesOf(withBacklog).includes("- Do nothing before the user picks."));
   assert.ok(
     linesOf(withBacklog).includes(
-      "- Do neither before the user picks. If the user closes the card, do nothing more for that finding.",
+      '- On "Accept, no backlog task", or if the user closes the card, do nothing more for that finding.',
     ),
   );
   onlyIn(withBacklog, "task_create", '- On "File a backlog task", create it with `task_create`');
@@ -737,6 +738,7 @@ test("only threads that talk to the user get the out-of-scope instructions", asy
   );
   onlyIn(without, "start_thread", '- On "Start a new thread", call `start_thread`');
   assert.ok(!without.includes("File a backlog task"));
+  assert.ok(!without.includes("Accept, no backlog task"));
 
   const { harness } = await import("./support/harness.ts");
   const systemPrompt = async (
@@ -804,10 +806,33 @@ test("the lead keeps the backlog in step with the task", async () => {
   assert.ok(closedLine, "closed-ending line");
   assert.doesNotMatch(closedLine, /\bask\b/i);
   assert.ok(!upkeep.includes("ask the user when you find it"));
+  assert.ok(!upkeep.includes("without that card"));
+  assert.ok(
+    upkeep
+      .split("\n")
+      .includes(
+        "- When you or a worker find an issue that is out of scope, or the reviewer reports a NOTE, offer it to the user as the Out-of-scope findings section says.",
+      ),
+  );
 
   const lead = read("lead.md");
   assert.ok(!lead.includes("\n## Backlog\n"), "lead.md has no Backlog section");
-  assert.ok(section(lead, "Review").includes("turn it into a backlog task"));
+  const review = section(lead, "Review");
+  assert.ok(
+    review
+      .split("\n")
+      .includes(
+        "- For each NOTE, show the user one card as the Out-of-scope findings section says, and do not fix it here.",
+      ),
+  );
+  assert.ok(!review.includes("turn it into a backlog task"));
+  assert.ok(
+    read("backlog.md")
+      .split("\n")
+      .includes(
+        "Ideas, follow-ups, review notes and anything outside the current change never go into the current change and never into a loose file. The ones the user keeps go to the project backlog.",
+      ),
+  );
 
   const { harness } = await import("./support/harness.ts");
   const systemPrompt = async (role: "lead" | "implementer", backlog: boolean) => {
