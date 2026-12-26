@@ -156,6 +156,9 @@ export const archiveTaskEvent = "pi-gui:archive-task";
  */
 export const archiveTaskPendingEvent = "pi-gui:archive-task-pending";
 
+/** Event on the bus: an extension announces a merge, `{ sessionId, body }`, to the user. */
+export const mergeNoticeEvent = "pi-gui:merge-notice";
+
 /**
  * Event on pi's extension event bus: the lifecycle plugin asks for the thread's lead decision
  * settings, `{ sessionId, reply }`. The handler calls `reply` with a promise of the answer.
@@ -193,6 +196,8 @@ export interface OrchestrationRuntimeBridge {
   readonly runParentCommand: (ctx: ExtensionContext, command: string) => Promise<void>;
   /** Marks the thread `ctx` belongs to, and the threads it started, as waiting for their archive. */
   readonly archiveTaskPending: (ctx: ExtensionContext) => Promise<void>;
+  /** Tells the user, on the Mac and the phone, that the thread `ctx` belongs to merged a pull request. */
+  readonly mergeNotice: (ctx: ExtensionContext, body: string) => void;
   /**
    * The lead `ctx` belongs to entered done: stops every thread it started, directly or further
    * down, and completes the scheduled tasks created by or targeting it or them.
@@ -625,6 +630,11 @@ export function createOrchestrationRuntimeExtension(
       bridge.archiveTaskPending(ctx).catch((error: unknown) => {
         console.error("[orchestration] archive pending request failed:", error);
       });
+    });
+    pi.events.on(mergeNoticeEvent, (data) => {
+      const ctx = ownContext(data);
+      if (!ctx || !isRecord(data) || typeof data.body !== "string" || data.body === "") return;
+      bridge.mergeNotice(ctx, data.body);
     });
     pi.events.on(notificationsMutedEvent, (data) => {
       const ctx = ownContext(data);

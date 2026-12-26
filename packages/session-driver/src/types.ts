@@ -406,6 +406,8 @@ export type HostUiRequest =
       readonly allowMultiple?: boolean;
       /** The sender marked the card safe to answer from the thread's sidebar row. */
       readonly quickAnswer?: boolean;
+      /** The card notifies whatever the user's notification settings are. */
+      readonly alwaysNotify?: boolean;
       /** The sender takes the text typed with the answer (`onNote`). */
       readonly takesNote?: boolean;
       /** Progress text per option, shown in the sidebar row until that answer's outcome lands. */
