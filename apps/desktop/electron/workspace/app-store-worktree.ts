@@ -23,7 +23,10 @@ import {
   type WorkspaceOwnerHost,
 } from "./app-store-workspace";
 import { withoutWorkflowLeadFlag } from "../orchestration/child-parent-flag";
-import { NEW_THREAD_PLACEHOLDER_TITLE } from "../conversation/thread-title-constants";
+import {
+  NEW_THREAD_PLACEHOLDER_TITLE,
+  PLACEHOLDER_TITLES,
+} from "../conversation/thread-title-constants";
 
 /* ── Public methods ─────────────────────────────────────── */
 
@@ -740,7 +743,9 @@ async function generateAndApplyAutoTitle(
     }
 
     store.clearPendingAutoTitle(sessionRef);
-    await store.driver.renameSession(sessionRef, generatedTitle, { overPlaceholder: true });
+    await store.driver.renameSession(sessionRef, generatedTitle, {
+      overPlaceholders: PLACEHOLDER_TITLES,
+    });
     await store.refreshState({ clearLastError: true });
   } catch (error) {
     // Auto-title is best-effort, but a swallowed rename failure must at least

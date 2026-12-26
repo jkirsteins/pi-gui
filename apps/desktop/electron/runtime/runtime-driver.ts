@@ -163,7 +163,7 @@ export class RuntimeDriver {
   renameSession(
     ref: SessionRef,
     title: string,
-    options?: { readonly overPlaceholder?: boolean },
+    options?: { readonly overPlaceholders?: readonly string[] },
   ): Promise<void> {
     return this.forSession(ref, "renameSession", ref, title, options);
   }

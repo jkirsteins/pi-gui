@@ -15,7 +15,7 @@ async function rename(liveName: string, title: string) {
     renameSession: (
       ref: typeof ref,
       title: string,
-      options?: { overPlaceholder?: boolean },
+      options?: { overPlaceholders?: readonly string[] },
     ) => Promise<void>;
   };
   const names: string[] = [];
@@ -45,7 +45,9 @@ async function rename(liveName: string, title: string) {
     sessionCommands: [],
   };
   supervisor.records.set(`${ref.workspaceId}:${ref.sessionId}`, record);
-  await supervisor.renameSession(ref, title, { overPlaceholder: true });
+  await supervisor.renameSession(ref, title, {
+    overPlaceholders: ["New thread", "[Discuss] New thread"],
+  });
   return { names, record };
 }
 
@@ -60,4 +62,8 @@ test("a generated title is applied over the live placeholder and keeps its tag",
   const manual = await rename("Manual title", "Shape the intake");
   assert.deepEqual(manual.names, []);
   assert.equal(manual.record.title, "New thread");
+
+  const project = await rename("[Project] New thread", "Shape the intake");
+  assert.deepEqual(project.names, []);
+  assert.equal(project.record.title, "New thread");
 });

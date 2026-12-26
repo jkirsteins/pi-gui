@@ -155,7 +155,7 @@ export class PiSdkDriver implements SessionDriver {
   renameSession(
     sessionRef: SessionRef,
     title: string,
-    options?: { readonly overPlaceholder?: boolean },
+    options?: { readonly overPlaceholders?: readonly string[] },
   ): Promise<void> {
     return this.supervisor.renameSession(sessionRef, title, options);
   }
