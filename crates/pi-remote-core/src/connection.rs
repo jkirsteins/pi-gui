@@ -259,12 +259,13 @@ impl Model {
         }
         self.handshake = None;
         self.mirror.end_session();
-        if let Some(open) = self.mirror.open.clone()
-            && self.commands.iter().any(|c| c.open == open)
+        if let Some(open) = self.mirror.open().map(str::to_owned)
+            && self.command_pending(&open)
         {
-            self.composer_error = Some(NOT_CONFIRMED.into());
+            self.composer.set_error(&open, NOT_CONFIRMED);
         }
         self.commands.clear();
+        self.outgoing.clear();
         if let Some(sheet) = self.decisions.as_mut() {
             sheet.pending = None;
         }
@@ -517,7 +518,7 @@ impl Model {
                     cmds.push(send);
                 }
                 cmds.push(self.send_notification_answers());
-                let thread = self.mirror.open.clone();
+                let thread = self.mirror.open().map(str::to_owned);
                 if let Ok(send) = self.transmit(&Message::Subscribe { thread }) {
                     cmds.push(send);
                 }

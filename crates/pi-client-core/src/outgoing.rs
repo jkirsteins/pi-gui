@@ -2,11 +2,12 @@
 //! attachments hidden while a send is in flight.
 
 /// What a failed send does on this surface.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum SendFailure {
     /// The window puts the text back into the composer.
     RestoreText,
     /// The phone shows the host's error under the composer.
+    #[default]
     ShowError,
 }
 
@@ -29,8 +30,10 @@ pub struct Settled {
     pub thread: String,
     /// The text sent.
     pub text: String,
-    /// The host's error, when it refused.
+    /// The host's error to show, when it refused and this surface shows it.
     pub error: Option<String>,
+    /// The text to put back into the composer, when it refused and this surface puts it back.
+    pub restore: Option<String>,
 }
 
 #[derive(Debug)]
@@ -42,7 +45,7 @@ struct Rollback {
 }
 
 /// The sends in flight.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Outgoing {
     failure: SendFailure,
     pending: Vec<Pending>,
@@ -60,12 +63,6 @@ impl Outgoing {
             rollback: None,
             hidden: None,
         }
-    }
-
-    /// What a failed send does here.
-    #[must_use]
-    pub fn failure(&self) -> SendFailure {
-        self.failure
     }
 
     /// Records a send of `text` for `thread` under `id`.
@@ -87,10 +84,13 @@ impl Outgoing {
     pub fn settle(&mut self, id: &str, ok: bool, error: Option<String>) -> Option<Settled> {
         let at = self.pending.iter().position(|p| p.id == id)?;
         let pending = self.pending.remove(at);
+        let shows = !ok && self.failure == SendFailure::ShowError;
+        let restores = !ok && self.failure == SendFailure::RestoreText;
         Some(Settled {
             thread: pending.thread,
+            restore: restores.then(|| pending.text.clone()),
             text: pending.text,
-            error: if ok { None } else { error },
+            error: if shows { error } else { None },
         })
     }
 

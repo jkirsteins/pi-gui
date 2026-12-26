@@ -39,6 +39,7 @@ two-face = { version = "0.5.3", default-features = false, features = ["syntect-f
 
 [dev-dependencies]
 bincode = "=1.3"
+pi-client-core = { path = "../pi-client-core", features = ["testing"] }
 
 [[test]]
 name = "typegen"

@@ -1,3 +1,4 @@
+import { applyTranscriptPatch } from "./client-core";
 import type { WorkflowView } from "./workflows";
 import type { LeadDecisionSettings } from "./lead-decisions";
 import type { WorkerRole } from "./task-threads";
@@ -458,23 +459,7 @@ export function applySelectedTranscriptPatch(
   record: SelectedTranscriptRecord | null,
   patch: SelectedTranscriptPatch,
 ): SelectedTranscriptRecord | undefined {
-  if (
-    !record ||
-    record.workspaceId !== patch.workspaceId ||
-    record.sessionId !== patch.sessionId ||
-    record.transcript.length !== patch.baseLength ||
-    patch.start + patch.deleteCount > patch.baseLength
-  ) {
-    return undefined;
-  }
-  return {
-    ...record,
-    transcript: [
-      ...record.transcript.slice(0, patch.start),
-      ...patch.rows,
-      ...record.transcript.slice(patch.start + patch.deleteCount),
-    ],
-  };
+  return applyTranscriptPatch(record, patch);
 }
 
 export interface WorktreeRecord {

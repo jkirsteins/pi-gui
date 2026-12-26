@@ -1,7 +1,7 @@
 //! The open thread's queue and the phone's own edit of a queued message.
 
 use crate::app::{Cmd, Model};
-use crate::view::{ComposerFillView, ConnectionView, QueuedItemView};
+use crate::view::{ConnectionView, QueuedItemView};
 use crux_core::Command;
 use pi_remote_protocol::{QUEUE_SINCE_VERSION, QueuedMessage, ThreadAction};
 
@@ -16,7 +16,7 @@ pub(crate) struct QueuedEdit {
 impl Model {
     /// Whether the queue actions are possible on the open thread now.
     pub(crate) fn can_change_queue(&self) -> bool {
-        let Some(open) = self.mirror.open.as_deref() else {
+        let Some(open) = self.mirror.open() else {
             return false;
         };
         let Some(summary) = self.mirror.open_summary() else {
@@ -25,7 +25,7 @@ impl Model {
         summary.task_lead.is_none()
             && summary.workflow_thread.is_none()
             && !summary.workflow_archived
-            && !self.commands.iter().any(|c| c.open == open)
+            && !self.command_pending(open)
             && self.state == ConnectionView::Online
             && !self.stale()
             && self.session_version() >= Some(QUEUE_SINCE_VERSION)
@@ -66,15 +66,11 @@ impl Model {
     }
 
     fn fill(&mut self, text: String) {
-        self.fill_counter += 1;
-        self.composer_fill = Some(ComposerFillView {
-            id: self.fill_counter,
-            text,
-        });
+        self.composer.fill(text);
     }
 
     fn queue_action(&mut self, action: ThreadAction) -> Cmd {
-        match self.mirror.open.clone() {
+        match self.mirror.open().map(str::to_owned) {
             Some(open) => self.send_command(open, None, action),
             None => Command::done(),
         }
@@ -101,7 +97,7 @@ impl Model {
         {
             return Command::done();
         }
-        let Some(thread) = self.mirror.open.clone() else {
+        let Some(thread) = self.mirror.open().map(str::to_owned) else {
             return Command::done();
         };
         let text = self
@@ -126,7 +122,7 @@ impl Model {
 
     /// The edit the open thread has, when it is on this thread.
     pub(crate) fn open_edit(&self) -> Option<&QueuedEdit> {
-        let open = self.mirror.open.as_deref()?;
+        let open = self.mirror.open()?;
         self.queued_edit.as_ref().filter(|e| e.thread == open)
     }
 
@@ -148,7 +144,7 @@ impl Model {
     pub(crate) fn end_lost_edit(&mut self) {
         let lost = match &self.queued_edit {
             Some(edit) => {
-                self.mirror.open.as_deref() != Some(edit.thread.as_str())
+                self.mirror.open() != Some(edit.thread.as_str())
                     || !self.queued(&edit.message).is_some_and(|m| m.can_edit)
             }
             None => false,

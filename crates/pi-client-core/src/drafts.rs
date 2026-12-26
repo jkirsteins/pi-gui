@@ -385,13 +385,13 @@ impl DraftSync {
         FlushStep::Write(write, effects)
     }
 
-    /// The third step: the explicit write ended (`failed` when the host refused it).
-    pub fn explicit_flush_done(&mut self, write: &Write, failed: bool) -> FlushStep {
-        self.in_flight.retain(|w| w.id != write.id);
-        if failed {
+    /// The third step: the explicit write `write` ended (`failed` when the host refused it).
+    pub fn explicit_flush_done(&mut self, write: u32, failed: bool) -> FlushStep {
+        let Some(at) = self.in_flight.iter().position(|w| w.id == write) else {
             return FlushStep::Stale;
-        }
-        if !self.is_current(&write.target) {
+        };
+        let write = self.in_flight.remove(at);
+        if failed || !self.is_current(&write.target) {
             return FlushStep::Stale;
         }
         let other = self.in_flight.iter().any(|w| w.key == write.key);
