@@ -113,14 +113,14 @@ fn screen_and_banner_follow_the_connection() {
     // incompatible, in both directions
     for (min, max, detail) in [
         (
-            13,
-            13,
-            "Update this app. It speaks protocol 1 to 12, and the desktop speaks 13 to 13.",
+            14,
+            14,
+            "Update this app. It speaks protocol 1 to 13, and the desktop speaks 14 to 14.",
         ),
         (
             0,
             0,
-            "Update pi-gui on your Mac. This app speaks protocol 1 to 12, and the desktop speaks 0 to 0.",
+            "Update pi-gui on your Mac. This app speaks protocol 1 to 13, and the desktop speaks 0 to 0.",
         ),
     ] {
         let mut desktop = FakeDesktop::new();
@@ -148,16 +148,4 @@ fn screen_and_banner_follow_the_connection() {
         BannerTone::Error,
     );
     assert_eq!(shell.view().screen, ScreenView::Pairing { busy: false });
-
-    // demo
-    let mut shell = Shell::new();
-    shell.send(Event::Start);
-    shell.send(Event::StartDemo);
-    expect(
-        &shell,
-        "Demo",
-        Some("No desktop is connected."),
-        BannerTone::Neutral,
-    );
-    assert_eq!(shell.view().screen, ScreenView::Threads);
 }

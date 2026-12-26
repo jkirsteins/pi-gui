@@ -345,7 +345,7 @@ impl Model {
             message
         };
         let more = starting || out.sent < size;
-        match self.transmit(message) {
+        match self.transmit(&message) {
             Ok(send) if more => send.and(self.schedule_upload_tick()),
             Ok(send) => send,
             Err(_) => self.fail_upload(NOT_SENT),
@@ -409,6 +409,7 @@ impl Model {
                 thread.clone(),
                 None,
                 with_attachments(action.clone(), ids),
+                false,
             ),
             Target::Start { message } => {
                 let mut message = (**message).clone();
@@ -418,7 +419,7 @@ impl Model {
                 if let Some(starting) = self.starting.as_mut() {
                     starting.message = message.clone();
                 }
-                self.transmit(message)
+                self.transmit(&message)
             }
         };
         match outcome {

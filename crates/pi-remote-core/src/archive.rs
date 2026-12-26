@@ -14,12 +14,11 @@ pub(crate) struct PendingArchive {
 }
 
 impl Model {
-    /// Whether archiving is possible: the demo, or online, fresh and on a desktop that has it.
+    /// Whether archiving is possible: online, fresh and on a desktop that has it.
     pub(crate) fn can_archive(&self) -> bool {
-        self.state == ConnectionView::Demo
-            || (self.state == ConnectionView::Online
-                && !self.stale()
-                && self.peer_version >= Some(ARCHIVE_SINCE_VERSION))
+        self.state == ConnectionView::Online
+            && !self.stale()
+            && self.peer_version >= Some(ARCHIVE_SINCE_VERSION)
     }
 
     pub(crate) fn is_archiving(&self, thread: &str) -> bool {
@@ -66,7 +65,7 @@ impl Model {
             thread: thread.to_owned(),
             project: project.clone(),
         });
-        let result = self.transmit(Message::Command {
+        let result = self.transmit(&Message::Command {
             id: id.clone(),
             thread: thread.to_owned(),
             action: ThreadAction::Archive,

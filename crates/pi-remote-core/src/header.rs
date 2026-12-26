@@ -15,6 +15,7 @@ pub(crate) enum Origin {
     Header,
     RunMenu,
     RunView,
+    Decisions,
 }
 
 /// A project command sent and not answered yet.
@@ -71,14 +72,13 @@ impl Header {
 impl Model {
     /// Whether header actions are possible: online, fresh and on a desktop that has them.
     pub(crate) fn can_header(&self) -> bool {
-        self.demo.is_some()
-            || (self.state == crate::view::ConnectionView::Online
-                && !self.stale()
-                && self.peer_version >= Some(PROJECT_ACTIONS_SINCE_VERSION))
+        self.state == crate::view::ConnectionView::Online
+            && !self.stale()
+            && self.peer_version >= Some(PROJECT_ACTIONS_SINCE_VERSION)
     }
 
     /// A project the phone's list shows: it has at least one thread.
-    fn listed_project(&self, id: &str) -> Option<&Project> {
+    pub(crate) fn listed_project(&self, id: &str) -> Option<&Project> {
         self.mirror
             .projects
             .iter()
@@ -121,6 +121,7 @@ impl Model {
                 for row in &mut view.threads {
                     row.can_archive = can_archive && !self.is_archiving(&row.id);
                 }
+                view.can_decide = can && self.offers_decisions();
                 view.pending = self.header.is_pending(&view.id);
                 view.error = self.header.errors.get(&view.id).cloned();
                 view
@@ -260,7 +261,7 @@ impl Model {
             ProjectAction::StopRun { run } => Some(run.clone()),
             _ => None,
         };
-        let result = self.transmit(Message::ProjectCommand {
+        let result = self.transmit(&Message::ProjectCommand {
             id: id.clone(),
             project: project.to_owned(),
             action,
@@ -298,6 +299,12 @@ impl Model {
                     return;
                 }
             }
+            Origin::Decisions => {
+                if let Some(sheet) = self.decisions.as_mut() {
+                    sheet.error = None;
+                }
+                return;
+            }
             Origin::Header => {}
         }
         self.header.errors.remove(project);
@@ -323,6 +330,11 @@ impl Model {
                     .filter(|open| pending.run.as_deref() == Some(open.id.as_str()))
                 {
                     open.error = Some(error);
+                    return true;
+                }
+            }
+            Origin::Decisions => {
+                if self.show_decision_error(&pending.project, error.clone()) {
                     return true;
                 }
             }
@@ -355,6 +367,9 @@ impl Model {
             let error = error.unwrap_or_else(|| "The desktop refused the command.".to_owned());
             self.show_answer_error(&pending, error);
             return Some(Command::done());
+        }
+        if pending.origin == Origin::Decisions {
+            return Some(self.on_project_decision_result(&pending.project, true, None));
         }
         if pending.starts_run
             && pending.origin == Origin::RunMenu

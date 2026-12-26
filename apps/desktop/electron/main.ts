@@ -251,6 +251,7 @@ async function runScheduledTaskRuntimeToolForTest(
 }
 
 let stopNotifications: (() => void) | undefined;
+let threadNotifier: ThreadNotifier | undefined;
 let stopUpdateChecker: (() => void) | undefined;
 let stopPruningTerminals: (() => void) | undefined;
 let retainedTerminalWorkspacePathSignature = "";
@@ -272,10 +273,25 @@ const SUPPORTED_IMAGE_MIME_TYPES = new Set<string>(
 );
 const NEW_WINDOW_MENU_ITEM_ID = "file.new-window";
 
+async function deliverMergeNotice(target: SessionRef, body: string): Promise<void> {
+  await store.initialize();
+  const state = await store.getState();
+  threadNotifier?.notifyMerge(target, body, state);
+}
+
 function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBridge {
   return {
     muteNotifications: (ctx) => {
       silentSessionIds.add(ctx.sessionManager.getSessionId());
+    },
+    decisionPolicy: async (ctx) => {
+      await store.initialize();
+      return store.decisionPolicyOf(sessionRefFromExtensionContext(ctx));
+    },
+    mergeNotice: (ctx, body) => {
+      void deliverMergeNotice(sessionRefFromExtensionContext(ctx), body).catch((error: unknown) => {
+        console.error("[merge-notice] delivery failed", error);
+      });
     },
     archiveTaskPending: async (ctx) => {
       const sessionRef = sessionRefFromExtensionContext(ctx);
@@ -1309,8 +1325,9 @@ app
         },
         workflowOf: (caller) => store.workflowOf(caller),
         changeWorkflow: (caller, change) => store.changeWorkflow(caller, change),
+        decisionValues: (caller) => store.decisionPolicyOf(caller).values,
         answerQuestion: (caller, input) =>
-          store.answerWorkflowQuestion(caller, input.questionId, input.answer),
+          store.answerWorkflowQuestion(caller, input.questionId, input.answer, input.decision),
         approve: (caller, workflow) => store.addWorkflow(caller, workflow),
       },
       workspaceOfCaller: (caller) =>
@@ -1494,9 +1511,10 @@ app
       pairingTtlMs: appTestMode ? testPairingTtlMs() : undefined,
       log: (message, error) => console.error(message, error),
       phone: {
-        connected: () => {
+        connected: (version) => {
           phoneView?.dispose();
           phoneView = new PhoneView({
+            ...(version === undefined ? {} : { phoneVersion: version }),
             snapshot: () => store.snapshot(),
             subscribe: (listener) => store.subscribe(listener),
             subscribeToExtensionUi: (listener) => store.subscribeToExtensionUi(listener),
@@ -1531,6 +1549,8 @@ app
                 store.setSessionModelFromPhone(sessionRef, provider, modelId),
               setThinkingLevel: (sessionRef, level) =>
                 store.setSessionThinkingLevelFromPhone(sessionRef, level),
+              setThreadDecision: (sessionRef, type, pick) =>
+                store.setThreadLeadDecision(sessionRef, type, pick),
             },
             readProjectIcon: (workspaceId) => store.readWorkspaceIcon(workspaceId),
             start: {
@@ -1548,6 +1568,8 @@ app
               removeWorkspace: (id) => store.removeWorkspace(id),
               removeWorktree: (input) => store.removeWorktree(input),
               listProjectScripts: (id) => store.listProjectScripts(id),
+              setLeadDecisionDefault: (id, type, value) =>
+                store.setLeadDecisionDefault(id, type, value),
               startScriptRun: (id, script) => store.startScriptRunFromPhone(id, script),
               stopScriptRun: (runId) => store.stopScriptRun(runId),
             },
@@ -1757,7 +1779,7 @@ app
     );
     const manager = notificationManager;
     const stopManager = manager.start();
-    const stopThreadNotifier = new ThreadNotifier({
+    threadNotifier = new ThreadNotifier({
       store,
       isMuted: (id) => silentSessionIds.has(id),
       isActivelyViewed: (state, target) => {
@@ -1766,7 +1788,8 @@ app
       },
       showOnDesktop: (notification) => manager.showThreadNotification(notification),
       pushToPhone: phonePushSink(() => remoteBridgeOwner),
-    }).start();
+    });
+    const stopThreadNotifier = threadNotifier.start();
     const stopPhoneBadge = watchPhoneBadge(
       store,
       phoneBadgeSink(() => remoteBridgeOwner),
@@ -1774,6 +1797,7 @@ app
     stopNotifications = () => {
       stopPhoneBadge();
       stopThreadNotifier();
+      threadNotifier = undefined;
       stopManager();
     };
     if (!isDev) {

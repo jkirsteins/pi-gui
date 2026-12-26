@@ -143,7 +143,7 @@ export class RuntimeDriver {
 
   appendThreadNote(
     ref: SessionRef,
-    note: { readonly customType: string; readonly text: string },
+    note: { readonly customType: string; readonly text: string; readonly details?: unknown },
   ): Promise<void> {
     return this.forSession(ref, "appendThreadNote", ref, note);
   }

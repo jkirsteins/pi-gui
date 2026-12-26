@@ -200,6 +200,101 @@ public struct BaseFolder: Codable {
 	}
 }
 
+/// A design that waits for the user's approval.
+public struct BoardApproval: Codable {
+	/// The lead's thread; the answer goes to it.
+	public let thread: String
+	/// The request id of the confirm card.
+	public let card: String
+	/// The task name, without the "Approve design: " prefix.
+	public let title: String
+	/// Markdown.
+	public let message: String
+
+	public init(thread: String, card: String, title: String, message: String) {
+		self.thread = thread
+		self.card = card
+		self.title = title
+		self.message = message
+	}
+}
+
+/// The status of a row of the workflow board.
+public enum BoardNodeKind: String, Codable {
+	/// The subtask is merged.
+	case done
+	/// The subtask failed.
+	case failed
+	/// The subtask's lead waits for the user.
+	case needsYou = "needs_you"
+	/// The subtask's lead runs.
+	case running
+	/// The subtask is ready and waits for a free slot.
+	case queued
+	/// The subtask waits on other subtasks.
+	case waiting
+}
+
+/// A subtask that needs the user's attention.
+public struct BoardAttention: Codable {
+	/// The subtask's task id.
+	public let task_id: String
+	/// The subtask's title.
+	public let title: String
+	/// `failed` or `needs_you`.
+	public let kind: BoardNodeKind
+	/// The lead's thread id, when the phone lists it.
+	public let lead: String?
+
+	public init(task_id: String, title: String, kind: BoardNodeKind, lead: String?) {
+		self.task_id = task_id
+		self.title = title
+		self.kind = kind
+		self.lead = lead
+	}
+}
+
+/// A subtask row of the workflow board.
+public struct BoardRow: Codable {
+	/// The subtask's task id.
+	public let task_id: String
+	/// The subtask's title.
+	public let title: String
+	/// The status kind.
+	public let kind: BoardNodeKind
+	/// The status text, worded by the desktop.
+	public let label: String
+	/// The error of a failed subtask.
+	public let error: String?
+	/// The lead's thread id, when the phone lists it.
+	public let lead: String?
+
+	public init(task_id: String, title: String, kind: BoardNodeKind, label: String, error: String?, lead: String?) {
+		self.task_id = task_id
+		self.title = title
+		self.kind = kind
+		self.label = label
+		self.error = error
+		self.lead = lead
+	}
+}
+
+/// A step of the workflow board.
+public struct BoardStep: Codable {
+	/// The step's name.
+	public let name: String
+	/// Blockers that every blocked row of the step shares.
+	public let after: [String]?
+	/// The rows of the step.
+	public let rows: [BoardRow]
+
+	public init(name: String, after: [String]?, rows: [BoardRow]) {
+		self.name = name
+		self.after = after
+		self.rows = rows
+	}
+}
+
 /// How a card is closed without picking an option.
 public enum CardClose: String, Codable {
 	/// Dismiss a choice.
@@ -230,6 +325,98 @@ public struct Card: Codable {
 		self.heading = heading
 		self.options = options
 		self.close = close
+	}
+}
+
+/// The decision types a lead can decide on its own. Needs protocol version 13.
+public enum DecisionType: String, Codable {
+	/// The lead's own questions.
+	case question
+	/// Backlog and out-of-scope findings.
+	case backlog
+	/// The understanding card.
+	case understanding
+	/// Design and plan approval.
+	case design
+	/// Contract changes.
+	case amendment
+	/// Worker model switch.
+	case workerModel = "worker_model"
+	/// Task kind switch.
+	case taskKind = "task_kind"
+	/// Skip local tests.
+	case waiveChecks = "waive_checks"
+	/// Merge.
+	case merge
+	/// Done.
+	case done
+	/// A subtask lead's questions, in an epic.
+	case subtaskQuestion = "subtask_question"
+}
+
+/// Who made a decision. Needs protocol version 13.
+public enum DecidedBy: String, Codable {
+	/// The task lead.
+	case lead
+	/// The lead of an epic workflow.
+	case workflowLead = "workflow_lead"
+}
+
+/// A decision a lead made itself, for an entry of kind `decision`. Needs protocol version 13.
+public struct DecisionEntry: Codable {
+	/// The decision type.
+	public let decision_type: DecisionType
+	/// The label of the decision type.
+	public let label: String
+	/// Who decided.
+	public let decided_by: DecidedBy
+	/// The subtask the decision is for, in an epic.
+	public let subtask: String?
+	/// What was decided.
+	public let what: String
+	/// Why.
+	public let why: String
+	/// What it costs.
+	public let cost: String
+	/// What it changes.
+	public let impact: String
+
+	public init(decision_type: DecisionType, label: String, decided_by: DecidedBy, subtask: String?, what: String, why: String, cost: String, impact: String) {
+		self.decision_type = decision_type
+		self.label = label
+		self.decided_by = decided_by
+		self.subtask = subtask
+		self.what = what
+		self.why = why
+		self.cost = cost
+		self.impact = impact
+	}
+}
+
+/// The setting of a decision type. Needs protocol version 13.
+public enum DecisionValue: String, Codable {
+	/// The user decides.
+	case ask
+	/// The lead decides.
+	case lead
+}
+
+/// One decision type of a thread or a project with its setting. Needs protocol version 13.
+public struct DecisionRow: Codable {
+	/// The decision type.
+	public let decision_type: DecisionType
+	/// The label of the decision type.
+	public let label: String
+	/// The setting.
+	public let value: DecisionValue
+	/// Whether the thread pinned this type; never set for a project.
+	public let pinned: Bool?
+
+	public init(decision_type: DecisionType, label: String, value: DecisionValue, pinned: Bool?) {
+		self.decision_type = decision_type
+		self.label = label
+		self.value = value
+		self.pinned = pinned
 	}
 }
 
@@ -754,6 +941,8 @@ public enum EntryKind: String, Codable {
 	case tool
 	/// A question record: a card the user was asked, open or closed.
 	case question
+	/// A decision a lead made itself. Needs protocol version 13.
+	case decision
 }
 
 /// The tool call of a transcript entry of kind `tool`.
@@ -790,8 +979,10 @@ public struct TranscriptEntry: Codable {
 	public let tool: ToolCall?
 	/// How long the turn that starts here worked, in milliseconds.
 	public let worked_ms: UInt32?
+	/// The decision, for an entry of kind `decision`. Needs protocol version 13.
+	public let decision: DecisionEntry?
 
-	public init(index: UInt32, kind: EntryKind, text: String, streaming: Bool, question: QuestionEntry?, images: [String]?, tool: ToolCall?, worked_ms: UInt32?) {
+	public init(index: UInt32, kind: EntryKind, text: String, streaming: Bool, question: QuestionEntry?, images: [String]?, tool: ToolCall?, worked_ms: UInt32?, decision: DecisionEntry?) {
 		self.index = index
 		self.kind = kind
 		self.text = text
@@ -800,6 +991,7 @@ public struct TranscriptEntry: Codable {
 		self.images = images
 		self.tool = tool
 		self.worked_ms = worked_ms
+		self.decision = decision
 	}
 }
 
@@ -844,6 +1036,46 @@ public struct ThreadIntent: Codable {
 	}
 }
 
+/// The board of a workflow thread.
+public struct WorkflowBoard: Codable {
+	/// The parent task's id.
+	public let parent_task: String
+	/// The number of subtasks.
+	public let total: UInt32
+	/// The number of merged subtasks.
+	public let merged: UInt32
+	/// The number of subtasks that need the user.
+	public let needs_you: UInt32
+	/// The number of running subtasks that do not need the user.
+	public let running: UInt32
+	/// The number of failed subtasks.
+	public let failed: UInt32
+	/// Subtasks with a running lead, whether they need the user or not.
+	public let slots: UInt32
+	/// The most leads that run at once.
+	public let concurrency: UInt32
+	/// Failed subtasks, then subtasks that need the user.
+	public let attention: [BoardAttention]?
+	/// The steps, in order.
+	public let steps: [BoardStep]
+	/// The designs that wait for approval.
+	public let approvals: [BoardApproval]?
+
+	public init(parent_task: String, total: UInt32, merged: UInt32, needs_you: UInt32, running: UInt32, failed: UInt32, slots: UInt32, concurrency: UInt32, attention: [BoardAttention]?, steps: [BoardStep], approvals: [BoardApproval]?) {
+		self.parent_task = parent_task
+		self.total = total
+		self.merged = merged
+		self.needs_you = needs_you
+		self.running = running
+		self.failed = failed
+		self.slots = slots
+		self.concurrency = concurrency
+		self.attention = attention
+		self.steps = steps
+		self.approvals = approvals
+	}
+}
+
 /// A numbered change that applies to the push numbered `base`.
 public struct StateChange: Codable {
 	/// The sequence number of this change.
@@ -868,8 +1100,10 @@ public struct StateChange: Codable {
 	public let limits: [LimitLine]?
 	/// The new intent of the subscribed thread, when it changed.
 	public let intent: ThreadIntent?
+	/// The new board of the subscribed workflow thread, when it changed.
+	public let workflow: WorkflowBoard?
 
-	public init(seq: UInt32, base: UInt32, projects: [Project]?, threads: [ThreadSummary]?, removed_threads: [String]?, thread_order: [String]?, transcript: TranscriptPage?, cards: [Card]?, queue: [QueuedMessage]?, limits: [LimitLine]?, intent: ThreadIntent?) {
+	public init(seq: UInt32, base: UInt32, projects: [Project]?, threads: [ThreadSummary]?, removed_threads: [String]?, thread_order: [String]?, transcript: TranscriptPage?, cards: [Card]?, queue: [QueuedMessage]?, limits: [LimitLine]?, intent: ThreadIntent?, workflow: WorkflowBoard?) {
 		self.seq = seq
 		self.base = base
 		self.projects = projects
@@ -881,6 +1115,7 @@ public struct StateChange: Codable {
 		self.queue = queue
 		self.limits = limits
 		self.intent = intent
+		self.workflow = workflow
 	}
 }
 
@@ -902,8 +1137,10 @@ public struct StateSnapshot: Codable {
 	public let limits: [LimitLine]?
 	/// The intent of the subscribed thread, when there is one.
 	public let intent: ThreadIntent?
+	/// The board of the subscribed workflow thread, when it is one.
+	public let workflow: WorkflowBoard?
 
-	public init(seq: UInt32, projects: [Project], threads: [ThreadSummary], transcript: TranscriptPage?, cards: [Card]?, queue: [QueuedMessage]?, limits: [LimitLine]?, intent: ThreadIntent?) {
+	public init(seq: UInt32, projects: [Project], threads: [ThreadSummary], transcript: TranscriptPage?, cards: [Card]?, queue: [QueuedMessage]?, limits: [LimitLine]?, intent: ThreadIntent?, workflow: WorkflowBoard?) {
 		self.seq = seq
 		self.projects = projects
 		self.threads = threads
@@ -912,7 +1149,18 @@ public struct StateSnapshot: Codable {
 		self.queue = queue
 		self.limits = limits
 		self.intent = intent
+		self.workflow = workflow
 	}
+}
+
+/// What a pick sets a thread's decision type to. Needs protocol version 13.
+public enum DecisionPick: String, Codable {
+	/// The user decides.
+	case ask
+	/// The lead decides.
+	case lead
+	/// Remove the thread's pin and follow the project default.
+	case `default`
 }
 
 
@@ -1233,6 +1481,52 @@ public struct MessageCreateProjectInner: Codable {
 	}
 }
 
+/// Generated type representing the anonymous struct variant `ThreadDecisionsRequest` of the `Message` Rust enum
+public struct MessageThreadDecisionsRequestInner: Codable {
+	/// The thread id.
+	public let thread: String
+
+	public init(thread: String) {
+		self.thread = thread
+	}
+}
+
+/// Generated type representing the anonymous struct variant `ThreadDecisions` of the `Message` Rust enum
+public struct MessageThreadDecisionsInner: Codable {
+	/// The thread id.
+	public let thread: String
+	/// The rows, in the order of the decision types.
+	public let rows: [DecisionRow]?
+
+	public init(thread: String, rows: [DecisionRow]?) {
+		self.thread = thread
+		self.rows = rows
+	}
+}
+
+/// Generated type representing the anonymous struct variant `ProjectDecisionsRequest` of the `Message` Rust enum
+public struct MessageProjectDecisionsRequestInner: Codable {
+	/// The project id.
+	public let project: String
+
+	public init(project: String) {
+		self.project = project
+	}
+}
+
+/// Generated type representing the anonymous struct variant `ProjectDecisions` of the `Message` Rust enum
+public struct MessageProjectDecisionsInner: Codable {
+	/// The project id.
+	public let project: String
+	/// The rows, in the order of the decision types.
+	public let rows: [DecisionRow]?
+
+	public init(project: String, rows: [DecisionRow]?) {
+		self.project = project
+		self.rows = rows
+	}
+}
+
 /// Generated type representing the anonymous struct variant `ProjectCommand` of the `Message` Rust enum
 public struct MessageProjectCommandInner: Codable {
 	/// The id that ties the result to the command.
@@ -1446,6 +1740,14 @@ public enum Message: Codable {
 	case newProjectOptions(MessageNewProjectOptionsInner)
 	/// Creates a project like the desktop New project form; answered by `command_result`. Needs protocol version 11.
 	case createProject(MessageCreateProjectInner)
+	/// Asks for a thread's decision settings. Needs protocol version 13.
+	case threadDecisionsRequest(MessageThreadDecisionsRequestInner)
+	/// A thread's decision settings, one row per decision type. Needs protocol version 13.
+	case threadDecisions(MessageThreadDecisionsInner)
+	/// Asks for a project's decision defaults. Needs protocol version 13.
+	case projectDecisionsRequest(MessageProjectDecisionsRequestInner)
+	/// A project's decision defaults, one row per decision type. Needs protocol version 13.
+	case projectDecisions(MessageProjectDecisionsInner)
 	/// A header action for a project. Needs protocol version 5.
 	case projectCommand(MessageProjectCommandInner)
 	/// Asks for a project's scripts. Needs protocol version 5.
@@ -1500,6 +1802,10 @@ public enum Message: Codable {
 			newProjectOptionsRequest = "new_project_options_request",
 			newProjectOptions = "new_project_options",
 			createProject = "create_project",
+			threadDecisionsRequest = "thread_decisions_request",
+			threadDecisions = "thread_decisions",
+			projectDecisionsRequest = "project_decisions_request",
+			projectDecisions = "project_decisions",
 			projectCommand = "project_command",
 			scriptsRequest = "scripts_request",
 			scripts,
@@ -1638,6 +1944,26 @@ public enum Message: Codable {
 			case .createProject:
 				if let content = try? container.decode(MessageCreateProjectInner.self, forKey: .content) {
 					self = .createProject(content)
+					return
+				}
+			case .threadDecisionsRequest:
+				if let content = try? container.decode(MessageThreadDecisionsRequestInner.self, forKey: .content) {
+					self = .threadDecisionsRequest(content)
+					return
+				}
+			case .threadDecisions:
+				if let content = try? container.decode(MessageThreadDecisionsInner.self, forKey: .content) {
+					self = .threadDecisions(content)
+					return
+				}
+			case .projectDecisionsRequest:
+				if let content = try? container.decode(MessageProjectDecisionsRequestInner.self, forKey: .content) {
+					self = .projectDecisionsRequest(content)
+					return
+				}
+			case .projectDecisions:
+				if let content = try? container.decode(MessageProjectDecisionsInner.self, forKey: .content) {
+					self = .projectDecisions(content)
 					return
 				}
 			case .projectCommand:
@@ -1788,6 +2114,18 @@ public enum Message: Codable {
 		case .createProject(let content):
 			try container.encode(CodingKeys.createProject, forKey: .type)
 			try container.encode(content, forKey: .content)
+		case .threadDecisionsRequest(let content):
+			try container.encode(CodingKeys.threadDecisionsRequest, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .threadDecisions(let content):
+			try container.encode(CodingKeys.threadDecisions, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .projectDecisionsRequest(let content):
+			try container.encode(CodingKeys.projectDecisionsRequest, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .projectDecisions(let content):
+			try container.encode(CodingKeys.projectDecisions, forKey: .type)
+			try container.encode(content, forKey: .content)
 		case .projectCommand(let content):
 			try container.encode(CodingKeys.projectCommand, forKey: .type)
 			try container.encode(content, forKey: .content)
@@ -1864,6 +2202,19 @@ public struct ProjectActionStopRunInner: Codable {
 		self.run = run
 	}
 }
+
+/// Generated type representing the anonymous struct variant `SetDecisionDefault` of the `ProjectAction` Rust enum
+public struct ProjectActionSetDecisionDefaultInner: Codable {
+	/// The decision type.
+	public let decision_type: DecisionType
+	/// The new default.
+	public let value: DecisionValue
+
+	public init(decision_type: DecisionType, value: DecisionValue) {
+		self.decision_type = decision_type
+		self.value = value
+	}
+}
 /// What the phone asks a project header to do. Needs protocol version 5.
 public enum ProjectAction: Codable {
 	/// Rename the project.
@@ -1880,6 +2231,8 @@ public enum ProjectAction: Codable {
 	case runScript(ProjectActionRunScriptInner)
 	/// Stop a run of the project.
 	case stopRun(ProjectActionStopRunInner)
+	/// Set the project's default for one decision type. Needs protocol version 13.
+	case setDecisionDefault(ProjectActionSetDecisionDefaultInner)
 
 	enum CodingKeys: String, CodingKey, Codable {
 		case rename,
@@ -1888,7 +2241,8 @@ public enum ProjectAction: Codable {
 			removeWorktree = "remove_worktree",
 			remove,
 			runScript = "run_script",
-			stopRun = "stop_run"
+			stopRun = "stop_run",
+			setDecisionDefault = "set_decision_default"
 	}
 
 	private enum ContainerCodingKeys: String, CodingKey {
@@ -1926,6 +2280,11 @@ public enum ProjectAction: Codable {
 					self = .stopRun(content)
 					return
 				}
+			case .setDecisionDefault:
+				if let content = try? container.decode(ProjectActionSetDecisionDefaultInner.self, forKey: .content) {
+					self = .setDecisionDefault(content)
+					return
+				}
 			}
 		}
 		throw DecodingError.typeMismatch(ProjectAction.self, DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Wrong type for ProjectAction"))
@@ -1950,6 +2309,9 @@ public enum ProjectAction: Codable {
 			try container.encode(content, forKey: .content)
 		case .stopRun(let content):
 			try container.encode(CodingKeys.stopRun, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .setDecisionDefault(let content):
+			try container.encode(CodingKeys.setDecisionDefault, forKey: .type)
 			try container.encode(content, forKey: .content)
 		}
 	}
@@ -2092,6 +2454,19 @@ public struct ThreadActionRemoveQueuedInner: Codable {
 		self.message = message
 	}
 }
+
+/// Generated type representing the anonymous struct variant `SetDecision` of the `ThreadAction` Rust enum
+public struct ThreadActionSetDecisionInner: Codable {
+	/// The decision type.
+	public let decision_type: DecisionType
+	/// The new setting, or `default` to remove the pin.
+	public let value: DecisionPick
+
+	public init(decision_type: DecisionType, value: DecisionPick) {
+		self.decision_type = decision_type
+		self.value = value
+	}
+}
 /// What the phone asks a thread to do.
 public enum ThreadAction: Codable {
 	/// Send text to the thread.
@@ -2118,6 +2493,8 @@ public enum ThreadAction: Codable {
 	case editQueued(ThreadActionEditQueuedInner)
 	/// Delete a queued message. Needs protocol version 12.
 	case removeQueued(ThreadActionRemoveQueuedInner)
+	/// Set or reset one decision type of the thread. Needs protocol version 13.
+	case setDecision(ThreadActionSetDecisionInner)
 
 	enum CodingKeys: String, CodingKey, Codable {
 		case send,
@@ -2131,7 +2508,8 @@ public enum ThreadAction: Codable {
 			setThinkingLevel = "set_thinking_level",
 			steerQueued = "steer_queued",
 			editQueued = "edit_queued",
-			removeQueued = "remove_queued"
+			removeQueued = "remove_queued",
+			setDecision = "set_decision"
 	}
 
 	private enum ContainerCodingKeys: String, CodingKey {
@@ -2198,6 +2576,11 @@ public enum ThreadAction: Codable {
 					self = .removeQueued(content)
 					return
 				}
+			case .setDecision:
+				if let content = try? container.decode(ThreadActionSetDecisionInner.self, forKey: .content) {
+					self = .setDecision(content)
+					return
+				}
 			}
 		}
 		throw DecodingError.typeMismatch(ThreadAction.self, DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Wrong type for ThreadAction"))
@@ -2239,6 +2622,9 @@ public enum ThreadAction: Codable {
 			try container.encode(content, forKey: .content)
 		case .removeQueued(let content):
 			try container.encode(CodingKeys.removeQueued, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .setDecision(let content):
+			try container.encode(CodingKeys.setDecision, forKey: .type)
 			try container.encode(content, forKey: .content)
 		}
 	}
