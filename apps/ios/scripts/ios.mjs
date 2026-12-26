@@ -581,17 +581,18 @@ function runtimeFor(version) {
   return found;
 }
 
-function newestPhone(version) {
+function newestDevice(version, family) {
   const runtime = runtimeFor(version);
-  const phone = runtime?.supportedDeviceTypes.find((d) => d.productFamily === "iPhone");
-  if (!runtime || !phone) fail("No iOS runtime with an iPhone device type is installed.");
-  return { runtime: runtime.identifier, deviceType: phone.identifier };
+  const device = runtime?.supportedDeviceTypes.find((d) => d.productFamily === family);
+  if (!runtime || !device) fail(`No iOS runtime with an ${family} device type is installed.`);
+  return { runtime: runtime.identifier, deviceType: device.identifier };
 }
 
 function parseTestArgs(argv) {
-  const options = { noBuild: false, only: null, runtime: null, testEnv: {} };
+  const options = { noBuild: false, only: null, runtime: null, ipad: false, testEnv: {} };
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === "--no-build") options.noBuild = true;
+    else if (argv[i] === "--ipad") options.ipad = true;
     else if (argv[i] === "--only") options.only = argv[++i];
     else if (argv[i] === "--runtime")
       options.runtime = argv[++i] ?? fail("--runtime needs a version");
@@ -604,8 +605,9 @@ function parseTestArgs(argv) {
   return options;
 }
 
-function simulatorNameFor(runtime) {
-  return runtime ? `pi-ios-test@${runtime} ${repoRoot}` : `pi-ios-test ${repoRoot}`;
+function simulatorNameFor(runtime, ipad = false) {
+  const parts = ["pi-ios-test", ...(ipad ? ["@ipad"] : []), ...(runtime ? [`@${runtime}`] : [])];
+  return `${parts.join("")} ${repoRoot}`;
 }
 let simulatorHooks = false;
 
@@ -628,12 +630,12 @@ function listDevices() {
 }
 
 // Finds this worktree's simulator by name, or creates it, and boots it when it is not booted.
-async function ensureSimulator(runtimeVersion = null) {
-  const simulatorName = simulatorNameFor(runtimeVersion);
+async function ensureSimulator(runtimeVersion = null, ipad = false) {
+  const simulatorName = simulatorNameFor(runtimeVersion, ipad);
   let device = listDevices().find((d) => d.name === simulatorName && d.isAvailable !== false);
   let udid = device?.udid;
   if (!udid) {
-    const { runtime, deviceType } = newestPhone(runtimeVersion);
+    const { runtime, deviceType } = newestDevice(runtimeVersion, ipad ? "iPad" : "iPhone");
     const created = spawnSync("xcrun", ["simctl", "create", simulatorName, deviceType, runtime], {
       encoding: "utf8",
     });
@@ -656,9 +658,9 @@ async function resetApp(udid) {
 }
 
 // Runs the UI tests on the worktree's simulator, which stays for the next run. Resolves with the exit code.
-async function runOnSimulator({ only, runtime, testEnv }) {
+async function runOnSimulator({ only, runtime, ipad, testEnv }) {
   installSimulatorHooks();
-  const udid = await ensureSimulator(runtime);
+  const udid = await ensureSimulator(runtime, ipad);
   await resetApp(udid);
   const result = await run(
     "xcodebuild",
@@ -701,7 +703,7 @@ async function runOnSimulator({ only, runtime, testEnv }) {
 
 // Deletes the test simulators of worktrees that no longer exist.
 async function pruneSimulators() {
-  const pattern = /^pi-ios-test(?:@[0-9.]+)? (\/.*)$/;
+  const pattern = /^pi-ios-test(?:@ipad)?(?:@[0-9.]+)? (\/.*)$/;
   let failed = false;
   for (const device of listDevices()) {
     const match = pattern.exec(device.name);
@@ -719,19 +721,21 @@ async function pruneSimulators() {
 }
 
 async function test(argv) {
-  const { noBuild, only, runtime, testEnv } = parseTestArgs(argv);
+  const { noBuild, only, runtime, ipad, testEnv } = parseTestArgs(argv);
   if (!noBuild) await build();
-  process.exit(await runOnSimulator({ only, runtime, testEnv }));
+  process.exit(await runOnSimulator({ only, runtime, ipad, testEnv }));
 }
 
 // Makes sure the simulator exists and is booted, and prints its UDID.
 async function simulator(argv) {
   let runtime = null;
+  let ipad = false;
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === "--runtime") runtime = argv[++i] ?? fail("--runtime needs a version");
+    else if (argv[i] === "--ipad") ipad = true;
     else fail(`Unknown option ${argv[i]}`);
   }
-  process.stdout.write(`${await ensureSimulator(runtime)}\n`);
+  process.stdout.write(`${await ensureSimulator(runtime, ipad)}\n`);
 }
 
 const ascAppId = "6848133447";
@@ -1025,7 +1029,7 @@ async function main() {
   else if (command === "testflight-status") await testflightStatus();
   else
     fail(
-      "usage: ios.mjs build | signing | record-app-attest --device <udid> | guardrails | lint [<app folder>] | test [--no-build] [--only <Target/Class/test>] [--runtime <version>] [--env NAME=VALUE]... | simulator [--runtime <version>] | prune-simulators | generate | testflight | testflight-status",
+      "usage: ios.mjs build | signing | record-app-attest --device <udid> | guardrails | lint [<app folder>] | test [--no-build] [--only <Target/Class/test>] [--runtime <version>] [--ipad] [--env NAME=VALUE]... | simulator [--runtime <version>] [--ipad] | prune-simulators | generate | testflight | testflight-status",
     );
 }
 

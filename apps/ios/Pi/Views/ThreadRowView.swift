@@ -224,10 +224,6 @@ struct ThreadRowView: View {
         }
     }
 
-    private var quietLabel: String {
-        QuietMarkText.label(thread.indicator, wakesAt: thread.wakesAt) ?? ""
-    }
-
     @ViewBuilder
     private var mark: some View {
         switch thread.indicator {
@@ -238,33 +234,49 @@ struct ThreadRowView: View {
                 Circle().fill(Theme.Palette.warning.opacity(0.28)).frame(width: 14, height: 14)
                 Circle().fill(Theme.Palette.warning).frame(width: 8, height: 8)
             }
-            .markLabel("Needs you", id: thread.id)
+            .markLabel(thread.markLabel ?? "", id: thread.id)
         case .running:
             RunningSpinner()
-                .markLabel("Running", id: thread.id)
+                .markLabel(thread.markLabel ?? "", id: thread.id)
         case .runningRolledUp:
             RunningSpinner(color: Theme.Palette.mutedStrong)
-                .markLabel("Running in subthreads", id: thread.id)
+                .markLabel(thread.markLabel ?? "", id: thread.id)
         case .ciWaiting:
             CiWaitingRing()
-                .markLabel(quietLabel, id: thread.id)
+                .markLabel(thread.markLabel ?? "", id: thread.id)
         case .ciWaitingRolledUp:
             CiWaitingRing(color: Theme.Palette.mutedStrong)
-                .markLabel(quietLabel, id: thread.id)
+                .markLabel(thread.markLabel ?? "", id: thread.id)
         case .sleeping:
             SleepingMoon()
-                .markLabel(quietLabel, id: thread.id)
+                .markLabel(thread.markLabel ?? "", id: thread.id)
         case .sleepingRolledUp:
             SleepingMoon(color: Theme.Palette.muted)
-                .markLabel(quietLabel, id: thread.id)
+                .markLabel(thread.markLabel ?? "", id: thread.id)
         case .ready:
             Image(systemName: Theme.Icon.ready)
                 .font(Theme.Font.badge)
                 .foregroundStyle(Theme.Palette.mutedStrong)
-                .markLabel("Ready", id: thread.id)
+                .markLabel(thread.markLabel ?? "", id: thread.id)
         case .failed:
             Circle().fill(Theme.Palette.error).frame(width: 8, height: 8)
-                .markLabel("Failed", id: thread.id)
+                .markLabel(thread.markLabel ?? "", id: thread.id)
+        }
+    }
+}
+
+extension ThreadRow {
+    /// The words for the status mark, or nil when the row has none.
+    var markLabel: String? {
+        switch indicator {
+        case .none: nil
+        case .waiting: "Needs you"
+        case .running: "Running"
+        case .runningRolledUp: "Running in subthreads"
+        case .ciWaiting, .ciWaitingRolledUp, .sleeping, .sleepingRolledUp:
+            QuietMarkText.label(indicator, wakesAt: wakesAt) ?? ""
+        case .ready: "Ready"
+        case .failed: "Failed"
         }
     }
 }

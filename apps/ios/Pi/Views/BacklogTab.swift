@@ -2,7 +2,7 @@ import PiRemoteTypes
 import SwiftUI
 
 /// The backlog of a project: search, sort, group and filter the tasks, and open one.
-struct BacklogSheet: View {
+struct BacklogTab: View {
     @ObservedObject var core: CoreShell
     @State private var query = ""
 
@@ -12,18 +12,13 @@ struct BacklogSheet: View {
                 if let backlog = core.view.backlog {
                     list(backlog)
                 } else {
-                    Color.clear
+                    ProgressView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
             .background(Theme.Palette.main)
             .navigationTitle(core.view.backlog?.title ?? "Backlog")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { core.send(.closeBacklog) }
-                        .accessibilityIdentifier("backlog-close")
-                }
-            }
             .searchable(
                 text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search tasks"
             )
@@ -189,7 +184,7 @@ struct BacklogSheet: View {
     }
 }
 
-extension BacklogSheet {
+extension BacklogTab {
     @ViewBuilder
     private func chips(_ backlog: BacklogView) -> some View {
         let active = backlog.filters.filter { $0.active }

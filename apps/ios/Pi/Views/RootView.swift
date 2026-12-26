@@ -8,6 +8,8 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var columns: NavigationSplitViewVisibility = .all
+    @State private var tab: RootTab = .threads
+    @State private var composing = false
     @State private var sweeper = NotificationSweeper(center: SystemDeliveredNotifications())
     @State private var push = PushRegistrar(
         center: SystemPushCenter(), environment: ProcessInfo.processInfo.environment)
@@ -28,9 +30,36 @@ struct RootView: View {
             }
     }
 
+    private var shownBanner: BannerView {
+        #if DEBUG
+            if ProcessInfo.processInfo.environment["PI_TEST_BANNER"] == "online" {
+                return BannerView(title: "Online", detail: nil, tone: .good)
+            }
+        #endif
+        return core.view.banner
+    }
+
+    private var shownConnection: ConnectionView {
+        #if DEBUG
+            if ProcessInfo.processInfo.environment["PI_TEST_BANNER"] == "online" { return .online }
+        #endif
+        return core.view.connection
+    }
+
+    private var listShowsBanner: Bool {
+        !(shownConnection == .online && shownBanner.tone == .good)
+    }
+
     private var banner: some View {
         VStack(spacing: 0) {
-            BannerBar(banner: core.view.banner)
+            BannerBar(banner: shownBanner)
+            seams
+        }
+    }
+
+    private var listBanner: some View {
+        VStack(spacing: 0) {
+            if listShowsBanner { BannerBar(banner: shownBanner) }
             seams
         }
     }
@@ -62,21 +91,83 @@ struct RootView: View {
             PairView(core: core, busy: busy)
                 .safeAreaInset(edge: .top, spacing: 0) { banner }
         case .threads:
-            let layout = RootLayout(
-                horizontalSizeClass: horizontalSizeClass, isPad: UIDevice.current.userInterfaceIdiom == .pad)
-            switch layout {
-            case .split: split
-            case .stack: stack
+            tabs
+        }
+    }
+
+    private var backlogShown: Bool {
+        #if DEBUG
+            if ProcessInfo.processInfo.environment["PI_TEST_BACKLOG"] == "off" { return false }
+        #endif
+        return core.view.backlogAvailable
+    }
+
+    private var tabSelection: Binding<RootTab> {
+        Binding(
+            get: { tab },
+            set: { new in
+                if new == .newThread {
+                    core.send(.openNewThread(project: nil))
+                    composing = true
+                    return
+                }
+                if tab == .backlog && new != .backlog && core.view.backlog != nil {
+                    core.send(.closeBacklog)
+                }
+                if new == .backlog && core.view.backlog == nil { core.send(.openBacklog) }
+                tab = new
+            })
+    }
+
+    private var tabs: some View {
+        TabView(selection: tabSelection) {
+            Tab("Threads", systemImage: "bubble.left.and.bubble.right", value: RootTab.threads) { threads }
+                .accessibilityIdentifier("tab-threads")
+            if backlogShown {
+                Tab("Backlog", systemImage: "checklist", value: RootTab.backlog) { BacklogTab(core: core) }
+                    .accessibilityIdentifier("tab-backlog")
             }
+            Tab("Settings", systemImage: "gear", value: RootTab.settings) {
+                SettingsView(core: core, banner: shownBanner)
+            }
+            .accessibilityIdentifier("tab-settings")
+            if core.view.newThread.available {
+                Tab(
+                    "New thread", systemImage: Theme.Icon.newThread, value: RootTab.newThread, role: .search
+                ) {
+                    Color.clear
+                }
+                .accessibilityIdentifier("new-thread")
+            }
+        }
+        .tabBarMinimizeBehavior(.onScrollDown)
+        .tabViewStyle(.sidebarAdaptable)
+        .onChange(of: backlogShown) { _, shown in
+            if !shown && tab == .backlog { tab = .threads }
+        }
+        .sheet(isPresented: $composing) {
+            NewThreadSheet(core: core)
+                .environmentObject(core)
+        }
+    }
+
+    @ViewBuilder
+    private var threads: some View {
+        let layout = RootLayout(
+            horizontalSizeClass: horizontalSizeClass, isPad: UIDevice.current.userInterfaceIdiom == .pad)
+        switch layout {
+        case .split: split
+        case .stack: stack
         }
     }
 
     private var stack: some View {
         NavigationStack {
-            ThreadListView(core: core)
-                .safeAreaInset(edge: .top, spacing: 0) { banner }
+            ThreadListView(core: core, composing: $composing) { tab = .backlog }
+                .safeAreaInset(edge: .top, spacing: 0) { listBanner }
                 .navigationTitle("Threads")
-                .navigationBarTitleDisplayMode(.inline)
+                .navigationSubtitle(shownBanner.title)
+                .navigationBarTitleDisplayMode(.large)
                 .navigationDestination(
                     isPresented: Binding(
                         get: { core.view.thread != nil },
@@ -84,11 +175,9 @@ struct RootView: View {
                     )
                 ) {
                     if let thread = core.view.thread {
-                        VStack(spacing: 0) {
-                            banner
-                            ThreadScreen(core: core, thread: thread)
-                        }
-                        .background(Theme.Palette.main)
+                        ThreadScreen(core: core, thread: thread, header: banner)
+                            .toolbar(.hidden, for: .tabBar)
+                            .background(Theme.Palette.main)
                     }
                 }
         }
@@ -96,24 +185,27 @@ struct RootView: View {
 
     private var split: some View {
         NavigationSplitView(columnVisibility: $columns) {
-            ThreadListView(core: core)
+            ThreadListView(core: core, composing: $composing) { tab = .backlog }
                 .navigationTitle("Threads")
-                .navigationBarTitleDisplayMode(.inline)
+                .navigationSubtitle(shownBanner.title)
+                .navigationBarTitleDisplayMode(.large)
         } detail: {
-            VStack(spacing: 0) {
-                banner
-                if let thread = core.view.thread {
-                    ThreadScreen(core: core, thread: thread)
-                        .id(thread.id)
-                } else {
+            if let thread = core.view.thread {
+                ThreadScreen(core: core, thread: thread, header: banner)
+                    .id(thread.id)
+            } else {
+                VStack(spacing: 0) {
+                    banner
                     ContentUnavailableView("Select a thread", systemImage: "bubble.left.and.text.bubble.right")
                 }
+                .background(Theme.Palette.main)
             }
-            .background(Theme.Palette.main)
         }
         .navigationSplitViewStyle(.balanced)
     }
 }
+
+enum RootTab: Hashable { case threads, backlog, settings, newThread }
 
 /// What the push registrar watches: the screen and the connection.
 private struct PushKey: Equatable {

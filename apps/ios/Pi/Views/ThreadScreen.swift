@@ -67,9 +67,10 @@ private struct Parts {
     }
 #endif
 
-struct ThreadScreen: View {
+struct ThreadScreen<Header: View>: View {
     @ObservedObject var core: CoreShell
     let thread: ThreadView
+    let header: Header
     @State private var expanded: Set<UInt32> = []
     @State private var unfolded: Set<UInt32> = []
     @State private var position = ScrollPosition(edge: .bottom)
@@ -94,6 +95,7 @@ struct ThreadScreen: View {
     var body: some View {
         let (composer, card, readOnly) = (shown.composer, shown.card, shown.readOnly)
         VStack(spacing: 0) {
+            header
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Theme.Space.md) {
                     if thread.hasOlder {
@@ -165,6 +167,7 @@ struct ThreadScreen: View {
         .background(Theme.Palette.main)
         .navigationTitle(thread.title)
         .navigationBarTitleDisplayMode(.inline)
+        .navigationSubtitle(markLabel ?? "")
         .toolbar {
             if thread.intent != nil {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -178,6 +181,10 @@ struct ThreadScreen: View {
             IntentSheet(core: core)
                 .environmentObject(core)
         }
+    }
+
+    private var markLabel: String? {
+        core.view.projects.lazy.flatMap(\.threads).first { $0.id == thread.id }?.markLabel
     }
 
     private var olderRow: some View {

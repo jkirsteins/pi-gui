@@ -44,10 +44,10 @@ extension DemoTests {
 
     func testBacklogListControls() {
         let app = launchDemo()
-        let open = app.buttons["backlog-open"]
+        let open = app.tabBars.buttons["Backlog"]
         XCTAssertTrue(open.waitForExistence(timeout: 10))
         open.tap()
-        XCTAssertTrue(app.navigationBars["pi-gui"].waitForExistence(timeout: 10), "the sheet's title is pi-gui")
+        XCTAssertTrue(app.navigationBars["pi-gui"].waitForExistence(timeout: 10), "the Backlog title is pi-gui")
         XCTAssertTrue(app.element("backlog-group-To Do").waitForExistence(timeout: 10))
         XCTAssertTrue(app.element("backlog-group-In Progress").exists)
         waitForRows(app, ["TASK-15", "TASK-40", "TASK-40.1", "TASK-12"])
@@ -125,6 +125,7 @@ extension DemoTests {
         task.tap()
         let id = app.staticTexts["backlog-detail-id"]
         waitForLabel(id, equals: "TASK-12", timeout: 10)
+        XCTAssertTrue(app.tabBars.buttons["Backlog"].isSelected, "the Backlog tab is selected")
         waitForLabel(app.staticTexts["backlog-detail-title"], equals: "Add an offline banner", timeout: 10)
         waitForLabel(app.staticTexts["backlog-detail-status"], equals: "In Progress", timeout: 10)
         waitForLabel(app.staticTexts["backlog-detail-priority"], equals: "High", timeout: 10)

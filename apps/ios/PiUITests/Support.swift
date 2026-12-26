@@ -28,6 +28,25 @@ extension XCUIElement {
 }
 
 extension XCUIApplication {
+    /// Waits until the status shows in the banner or, on the thread list, in the large title's subtitle.
+    @MainActor
+    func waitForStatus(
+        _ expected: String, timeout: TimeInterval, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let banner = staticTexts["banner-title"]
+        let subtitle = navigationBars["Threads"].staticTexts[expected]
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if banner.exists, banner.label == expected { return }
+            if subtitle.exists { return }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        let last = banner.exists ? banner.label : "(missing)"
+        XCTFail("Expected the status \"\(expected)\", the last banner was \"\(last)\"", file: file, line: line)
+    }
+}
+
+extension XCUIApplication {
     func element(_ identifier: String) -> XCUIElement {
         descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", identifier)).firstMatch
     }
