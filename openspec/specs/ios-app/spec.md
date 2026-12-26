@@ -122,7 +122,7 @@ On the pairing screen, the pairing screen with its error and the scanner, no ele
 
 ### Requirement: UI test runs reuse one simulator per worktree
 
-`ios.mjs test` SHALL run the UI tests on one simulator named `pi-ios-test <repository root>`. It SHALL create that simulator when none is available, and boot it when it is not booted. Before each run it SHALL uninstall the app `me.kirsteins.pi` and reset the simulator's keychain. It SHALL NOT shut down or delete the simulator. `ios.mjs prune-simulators` SHALL delete every `pi-ios-test /...` simulator whose folder no longer exists, and nothing else.
+`ios.mjs test` SHALL run the UI tests on one simulator named `pi-ios-test <repository root>`. It SHALL create that simulator when none is available, and boot it when it is not booted. Before each run it SHALL uninstall the app `me.kirsteins.pi` and reset the simulator's keychain. It SHALL NOT shut down or delete a simulator that answers. `ios.mjs prune-simulators` SHALL delete every `pi-ios-test /...` simulator whose folder no longer exists, and nothing else.
 
 #### Scenario: A second run reuses the worktree's simulator and resets the app
 
@@ -352,6 +352,24 @@ When New project is possible, the New thread sheet SHALL show a "New project..."
 - **AND** `NewProjectForm.swift` never sets `name`, `text` or `baseFolder` to `""` or `nil` outside their `@State` declarations, so the fields keep their text after a refused Create
 - **AND** the check fails for a copy of `NewThreadSheet.swift` without the row, for a copy of `NewProjectForm.swift` without the error text, and for a copy of `NewProjectForm.swift` that sets `name = ""` after sending `.createProject`
 - **Verified by:** `node apps/ios/scripts/ios.mjs build && node --test --test-name-pattern "new project sheet" apps/ios/scripts/new-project-sheet.test.mjs`
+
+### Requirement: UI test runs of one worktree take turns and replace a simulator that does not answer
+
+Runs of `ios.mjs test` in one worktree SHALL take turns through a kernel file lock that the run and every process it starts hold. The lock SHALL be free only when the last of them ends, also when the run itself is killed. A silent `simctl` reset call SHALL make the run delete the simulator and use a new one, once. When the delete fails or the new one is silent too, the run SHALL fail with a clear error before any `xcodebuild` call. Details are in design.md, Decision 8.
+
+#### Scenario: Parallel test runs of one worktree take turns, and a simulator that does not answer is replaced
+
+- **WHEN** two `ios.mjs test --no-build --only <test>` runs start at the same time with one temporary `PI_IOS_TEST_LOCK` file, a fake `xcrun`, and a fake `xcodebuild` that passes after 2 seconds and records when it starts and ends
+- **THEN** both runs exit 0, and the second `xcodebuild` starts after the first one ends
+- **WHEN** a run is killed with SIGKILL while its `xcodebuild` runs, and a new run starts at once
+- **THEN** the new run's `xcodebuild` starts only after the killed run's `xcodebuild` has ended, and the new run exits 0 within 10 seconds of that end
+- **WHEN** `PI_IOS_SIMCTL_MS` is 1000, the fake `xcrun` hangs on `simctl uninstall` for the first simulator only, and a run starts
+- **THEN** the fake `xcrun` got `simctl shutdown <udid>` and `simctl delete <udid>` for the first simulator and one more `simctl create`, `xcodebuild` ran on the new simulator, and the run exits 0
+- **WHEN** the fake `xcrun` hangs on `simctl uninstall` for every simulator, and a run starts
+- **THEN** the run exits non-zero, its error output contains "The new test simulator did not answer either.", and `xcodebuild` never ran
+- **WHEN** the fake `xcrun` hangs on `simctl uninstall` for the first simulator and fails `simctl delete`, and a run starts
+- **THEN** the run exits non-zero, its error output contains "Could not delete the test simulator FAKE-UDID", the fake `xcrun` got no second `simctl create`, and `xcodebuild` never ran
+- **Verified by:** `node --test --test-reporter=tap --test-name-pattern="^parallel test runs of one worktree take turns and a simulator that does not answer is replaced$" apps/ios/scripts/ios.test.mjs | grep -Eq "^ok [0-9]+ - parallel test runs of one worktree take turns and a simulator that does not answer is replaced$"`
 
 ### Requirement: The window group content does not depend on the main actor
 

@@ -130,6 +130,72 @@ export interface BaseFolder {
 	project_count?: number;
 }
 
+/** A design that waits for the user's approval. */
+export interface BoardApproval {
+	/** The lead's thread; the answer goes to it. */
+	thread: string;
+	/** The request id of the confirm card. */
+	card: string;
+	/** The task name, without the "Approve design: " prefix. */
+	title: string;
+	/** Markdown. */
+	message: string;
+}
+
+/** The status of a row of the workflow board. */
+export enum BoardNodeKind {
+	/** The subtask is merged. */
+	Done = "done",
+	/** The subtask failed. */
+	Failed = "failed",
+	/** The subtask's lead waits for the user. */
+	NeedsYou = "needs_you",
+	/** The subtask's lead runs. */
+	Running = "running",
+	/** The subtask is ready and waits for a free slot. */
+	Queued = "queued",
+	/** The subtask waits on other subtasks. */
+	Waiting = "waiting",
+}
+
+/** A subtask that needs the user's attention. */
+export interface BoardAttention {
+	/** The subtask's task id. */
+	task_id: string;
+	/** The subtask's title. */
+	title: string;
+	/** `failed` or `needs_you`. */
+	kind: BoardNodeKind;
+	/** The lead's thread id, when the phone lists it. */
+	lead?: string;
+}
+
+/** A subtask row of the workflow board. */
+export interface BoardRow {
+	/** The subtask's task id. */
+	task_id: string;
+	/** The subtask's title. */
+	title: string;
+	/** The status kind. */
+	kind: BoardNodeKind;
+	/** The status text, worded by the desktop. */
+	label: string;
+	/** The error of a failed subtask. */
+	error?: string;
+	/** The lead's thread id, when the phone lists it. */
+	lead?: string;
+}
+
+/** A step of the workflow board. */
+export interface BoardStep {
+	/** The step's name. */
+	name: string;
+	/** Blockers that every blocked row of the step shares. */
+	after?: string[];
+	/** The rows of the step. */
+	rows: BoardRow[];
+}
+
 /** How a card is closed without picking an option. */
 export enum CardClose {
 	/** Dismiss a choice. */
@@ -607,6 +673,32 @@ export interface ThreadIntent {
 	text?: string;
 }
 
+/** The board of a workflow thread. */
+export interface WorkflowBoard {
+	/** The parent task's id. */
+	parent_task: string;
+	/** The number of subtasks. */
+	total: number;
+	/** The number of merged subtasks. */
+	merged: number;
+	/** The number of subtasks that need the user. */
+	needs_you: number;
+	/** The number of running subtasks that do not need the user. */
+	running: number;
+	/** The number of failed subtasks. */
+	failed: number;
+	/** Subtasks with a running lead, whether they need the user or not. */
+	slots: number;
+	/** The most leads that run at once. */
+	concurrency: number;
+	/** Failed subtasks, then subtasks that need the user. */
+	attention?: BoardAttention[];
+	/** The steps, in order. */
+	steps: BoardStep[];
+	/** The designs that wait for approval. */
+	approvals?: BoardApproval[];
+}
+
 /** A numbered change that applies to the push numbered `base`. */
 export interface StateChange {
 	/** The sequence number of this change. */
@@ -631,6 +723,8 @@ export interface StateChange {
 	limits?: LimitLine[];
 	/** The new intent of the subscribed thread, when it changed. */
 	intent?: ThreadIntent;
+	/** The new board of the subscribed workflow thread, when it changed. */
+	workflow?: WorkflowBoard;
 }
 
 /** The full projection, sent for every `subscribe`. */
@@ -651,6 +745,8 @@ export interface StateSnapshot {
 	limits?: LimitLine[];
 	/** The intent of the subscribed thread, when there is one. */
 	intent?: ThreadIntent;
+	/** The board of the subscribed workflow thread, when it is one. */
+	workflow?: WorkflowBoard;
 }
 
 /** What a pick sets a thread's decision type to. Needs protocol version 13. */

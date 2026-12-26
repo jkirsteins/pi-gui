@@ -1,5 +1,6 @@
 import { sessionKey, type SessionRef, type SessionTranscriptMessage } from "@pi-gui/session-driver";
 import {
+  BoardNodeKind,
   DecidedBy,
   EntryKind,
   IntentKind,
@@ -17,6 +18,7 @@ import {
   type TaskThread,
   type ThreadSummary,
   type TranscriptEntry,
+  type WorkflowBoard as PhoneBoard,
 } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import { queuedPreview } from "../../contracts/annotation-prompt";
 import { QUEUE_TEXT_MAX_BYTES, phoneQueueFlags } from "./phone-queue-rules";
@@ -54,6 +56,9 @@ import { compareWorkflowNodes } from "../../contracts/workflow-order";
 import { readOnlyEntryOf, taskLeadOf, taskThreadsOf } from "../../contracts/task-threads";
 import { turnMarkerPositions } from "../../contracts/turn-markers";
 import { threadCards } from "../../contracts/workflow-cards";
+import { workflowBoard } from "../../contracts/workflow-board";
+import type { WorkflowNodeKind } from "../../contracts/workflow-progress";
+import { DESIGN_APPROVAL_TITLE_PREFIX } from "../../../../plugins/lifecycle/src/approval-title";
 import {
   LABEL_MAX_CHARS,
   cutChars,
@@ -70,6 +75,10 @@ export const TITLE_MAX_CHARS = 120;
 export const ERROR_MAX_CHARS = 2000;
 export const ENTRY_MAX_BYTES = 8192;
 export const INTENT_MAX_BYTES = 16384;
+export const WORKFLOW_MAX_BYTES = 49152;
+export const BOARD_ERROR_MAX_BYTES = 512;
+export const APPROVAL_MESSAGE_MAX_BYTES = 8192;
+export const APPROVAL_MESSAGE_SHORT_BYTES = 1024;
 export const QUEUE_MAX_ITEMS = 8;
 export const TRIMMED_SUFFIX = " [trimmed]";
 
@@ -95,6 +104,8 @@ export interface PhoneProjection {
   readonly limits: readonly LimitLine[];
   /** The open thread's intent, when one is open and listed. */
   readonly intent?: PhoneIntent;
+  /** The open workflow thread's board, when it fits. */
+  readonly workflow?: PhoneBoard;
 }
 
 export function projectLimits(state: DesktopAppState, nowMs: number): LimitLine[] {
@@ -176,6 +187,83 @@ export function projectIntent(intent: IntentOfThread): PhoneIntent {
   return intent.kind === "empty"
     ? { kind: IntentKind.Empty, text: "" }
     : { kind: INTENT_KINDS[intent.kind], text: trimJsonText(intent.text, INTENT_MAX_BYTES) };
+}
+
+const BOARD_KINDS: Record<WorkflowNodeKind, BoardNodeKind> = {
+  done: BoardNodeKind.Done,
+  failed: BoardNodeKind.Failed,
+  "needs-you": BoardNodeKind.NeedsYou,
+  running: BoardNodeKind.Running,
+  queued: BoardNodeKind.Queued,
+  waiting: BoardNodeKind.Waiting,
+};
+
+/** The open thread's board, or undefined when it runs no workflow or its board cannot fit. */
+export function projectWorkflow(
+  state: DesktopAppState,
+  ref: SessionRef,
+  listed: ReadonlySet<string>,
+): PhoneBoard | undefined {
+  const workflow = state.workflows.find(
+    (entry) => entry.workspaceId === ref.workspaceId && entry.sessionId === ref.sessionId,
+  );
+  if (!workflow) return undefined;
+  const model = workflowBoard(workflow, state.sessionExtensionUiBySession);
+  const leadOf = (lead: SessionRef | undefined) => {
+    const key = lead ? sessionKey(lead) : undefined;
+    return key !== undefined && listed.has(key) ? { lead: key } : {};
+  };
+  const build = (approvalBytes: number): PhoneBoard => ({
+    parent_task: cutTitle(workflow.parentTask),
+    total: model.counts.total,
+    merged: model.counts.merged,
+    needs_you: model.counts.needsYou,
+    running: model.counts.running,
+    failed: model.counts.failed,
+    slots: model.slots,
+    concurrency: model.concurrency,
+    ...(model.attention.length > 0
+      ? {
+          attention: model.attention.map(({ node, kind }) => ({
+            task_id: cutChars(node.taskId, LABEL_MAX_CHARS),
+            title: cutTitle(node.title),
+            kind: BOARD_KINDS[kind],
+            ...leadOf(node.lead),
+          })),
+        }
+      : {}),
+    steps: model.steps.map((step) => ({
+      name: cutTitle(step.name),
+      ...(step.shared.length > 0
+        ? { after: step.shared.map((id) => cutChars(id, LABEL_MAX_CHARS)) }
+        : {}),
+      rows: step.rows.map(({ node, state: status }) => ({
+        task_id: cutChars(node.taskId, LABEL_MAX_CHARS),
+        title: cutTitle(node.title),
+        kind: BOARD_KINDS[status.kind],
+        label: cutChars(status.label, LABEL_MAX_CHARS),
+        ...(node.error ? { error: trimJsonText(node.error, BOARD_ERROR_MAX_BYTES) } : {}),
+        ...leadOf(node.lead),
+      })),
+    })),
+    ...(model.approvals.length > 0
+      ? {
+          approvals: model.approvals.map((approval) => ({
+            thread: sessionKey(approval.lead),
+            card: approval.requestId,
+            title: cutTitle(approval.title.slice(DESIGN_APPROVAL_TITLE_PREFIX.length)),
+            message: trimJsonText(approval.message, approvalBytes),
+          })),
+        }
+      : {}),
+  });
+  let board = build(APPROVAL_MESSAGE_MAX_BYTES);
+  if (jsonBytes(board) > WORKFLOW_MAX_BYTES) board = build(APPROVAL_MESSAGE_SHORT_BYTES);
+  if (jsonBytes(board) > WORKFLOW_MAX_BYTES) {
+    console.error("[phone] workflow board does not fit and is left out");
+    return undefined;
+  }
+  return board;
 }
 
 function wireQuietMark(mark: SidebarQuietMark | undefined): { quiet_mark?: PhoneQuietMark } {
@@ -586,7 +674,7 @@ const rankOf = (thread: ThreadSummary) => (hidden(thread) ? 2 : urgent(thread) ?
 
 /** The snapshot, then changes on the same `seq` that carry the rows it left out. */
 export function snapshotMessages(seq: number, projection: PhoneProjection): Message[] {
-  const { projects, threads, transcript, cards, limits, intent } = projection;
+  const { projects, threads, transcript, cards, limits, intent, workflow } = projection;
   const queuedItems = projection.queue;
   const owning = new Set(threads.map((thread) => thread.project_id));
   const snapshotProjects = projects.filter((project) => owning.has(project.id));
@@ -611,7 +699,9 @@ export function snapshotMessages(seq: number, projection: PhoneProjection): Mess
     ...(queuedItems.length > 0 ? { queue: [...queuedItems] } : {}),
     ...(limits.length > 0 ? { limits: [...limits] } : {}),
   };
-  const buildSnapshot = (base: typeof baseWithout & { intent?: PhoneIntent }): Message =>
+  const buildSnapshot = (
+    base: typeof baseWithout & { intent?: PhoneIntent; workflow?: PhoneBoard },
+  ): Message =>
     !transcript
       ? { type: "state_snapshot", content: base }
       : fitPage(
@@ -627,22 +717,32 @@ export function snapshotMessages(seq: number, projection: PhoneProjection): Mess
     type: "state_change",
     content: { seq, base: seq, ...extra },
   });
-  let snapshot = buildSnapshot(intent ? { ...baseWithout, intent } : baseWithout);
-  // An intent that makes even the smallest snapshot too big follows in its own change.
-  const intentFollowUp: Message[] = [];
-  if (intent && messageBytes(snapshot) > MAX_PLAINTEXT_BYTES) {
-    snapshot = buildSnapshot(baseWithout);
-    const followUp = shell({ intent });
-    if (messageBytes(followUp) <= MAX_PLAINTEXT_BYTES) intentFollowUp.push(followUp);
-    else console.error("[phone] intent does not fit a message and is left out");
+  const extras = { ...(intent ? { intent } : {}), ...(workflow ? { workflow } : {}) };
+  let snapshot = buildSnapshot({ ...baseWithout, ...extras });
+  // An intent or board that makes even the smallest snapshot too big follows in its own change.
+  const followUps: Message[] = [];
+  const followUp = (extra: Partial<StateChange>, what: string) => {
+    const message = shell(extra);
+    if (messageBytes(message) <= MAX_PLAINTEXT_BYTES) followUps.push(message);
+    else console.error(`[phone] ${what} does not fit a message and is left out`);
+  };
+  if ((intent || workflow) && messageBytes(snapshot) > MAX_PLAINTEXT_BYTES) {
+    snapshot = buildSnapshot({ ...baseWithout, ...(intent ? { intent } : {}) });
+    if (workflow && messageBytes(snapshot) <= MAX_PLAINTEXT_BYTES) {
+      followUp({ workflow }, "workflow board");
+    } else {
+      snapshot = buildSnapshot(baseWithout);
+      if (intent) followUp({ intent }, "intent");
+      if (workflow) followUp({ workflow }, "workflow board");
+    }
   }
   const rest = threads.flatMap((thread, index) => (taken.has(index) ? [] : [index]));
   const fullProjects = projects.length !== snapshotProjects.length;
   const phoneOrder = [...inSnapshot, ...rest.map((index) => threads[index]!)];
   const needsOrder = phoneOrder.some((thread, index) => thread.id !== threads[index]!.id);
-  if (rest.length === 0 && !fullProjects && !needsOrder) return [snapshot, ...intentFollowUp];
+  if (rest.length === 0 && !fullProjects && !needsOrder) return [snapshot, ...followUps];
 
-  const messages: Message[] = [snapshot, ...intentFollowUp];
+  const messages: Message[] = [snapshot, ...followUps];
   if (fullProjects) messages.push(shell({ projects: [...projects] }));
   let queue = [...rest];
   const order = needsOrder ? threads.map((thread) => thread.id) : undefined;

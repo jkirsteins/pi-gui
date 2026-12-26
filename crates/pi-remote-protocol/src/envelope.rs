@@ -611,6 +611,117 @@ pub struct ThreadIntent {
     pub text: String,
 }
 
+/// The status of a row of the workflow board.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum BoardNodeKind {
+    /// The subtask is merged.
+    Done,
+    /// The subtask failed.
+    Failed,
+    /// The subtask's lead waits for the user.
+    NeedsYou,
+    /// The subtask's lead runs.
+    Running,
+    /// The subtask is ready and waits for a free slot.
+    Queued,
+    /// The subtask waits on other subtasks.
+    Waiting,
+}
+
+/// A subtask row of the workflow board.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct BoardRow {
+    /// The subtask's task id.
+    pub task_id: String,
+    /// The subtask's title.
+    pub title: String,
+    /// The status kind.
+    pub kind: BoardNodeKind,
+    /// The status text, worded by the desktop.
+    pub label: String,
+    /// The error of a failed subtask.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// The lead's thread id, when the phone lists it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead: Option<String>,
+}
+
+/// A step of the workflow board.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct BoardStep {
+    /// The step's name.
+    pub name: String,
+    /// Blockers that every blocked row of the step shares.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub after: Vec<String>,
+    /// The rows of the step.
+    pub rows: Vec<BoardRow>,
+}
+
+/// A subtask that needs the user's attention.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct BoardAttention {
+    /// The subtask's task id.
+    pub task_id: String,
+    /// The subtask's title.
+    pub title: String,
+    /// `failed` or `needs_you`.
+    pub kind: BoardNodeKind,
+    /// The lead's thread id, when the phone lists it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead: Option<String>,
+}
+
+/// A design that waits for the user's approval.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct BoardApproval {
+    /// The lead's thread; the answer goes to it.
+    pub thread: String,
+    /// The request id of the confirm card.
+    pub card: String,
+    /// The task name, without the "Approve design: " prefix.
+    pub title: String,
+    /// Markdown.
+    pub message: String,
+}
+
+/// The board of a workflow thread.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct WorkflowBoard {
+    /// The parent task's id.
+    pub parent_task: String,
+    /// The number of subtasks.
+    pub total: u32,
+    /// The number of merged subtasks.
+    pub merged: u32,
+    /// The number of subtasks that need the user.
+    pub needs_you: u32,
+    /// The number of running subtasks that do not need the user.
+    pub running: u32,
+    /// The number of failed subtasks.
+    pub failed: u32,
+    /// Subtasks with a running lead, whether they need the user or not.
+    pub slots: u32,
+    /// The most leads that run at once.
+    pub concurrency: u32,
+    /// Failed subtasks, then subtasks that need the user.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attention: Vec<BoardAttention>,
+    /// The steps, in order.
+    pub steps: Vec<BoardStep>,
+    /// The designs that wait for approval.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub approvals: Vec<BoardApproval>,
+}
+
 /// The full projection, sent for every `subscribe`.
 #[typeshare]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -636,6 +747,9 @@ pub struct StateSnapshot {
     /// The intent of the subscribed thread, when there is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intent: Option<ThreadIntent>,
+    /// The board of the subscribed workflow thread, when it is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow: Option<WorkflowBoard>,
 }
 
 /// A numbered change that applies to the push numbered `base`.
@@ -673,6 +787,9 @@ pub struct StateChange {
     /// The new intent of the subscribed thread, when it changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intent: Option<ThreadIntent>,
+    /// The new board of the subscribed workflow thread, when it changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow: Option<WorkflowBoard>,
 }
 
 /// The kind of an uploaded attachment.

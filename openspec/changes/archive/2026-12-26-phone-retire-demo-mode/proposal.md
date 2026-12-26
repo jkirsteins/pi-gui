@@ -20,6 +20,7 @@ The phone app has a demo mode: a fake desktop inside the Rust core, started by a
 
 - The lead decisions work added two iOS requirements whose only checks are demo UI tests: "A decision entry stands out in the phone transcript" and "The phone sets a thread's decisions and a project's defaults". This change removes both, like the other demo-only iOS requirements. The core tests of decisions move to the paired test host.
 - The already-merged change "drop connection-lost project errors" made a lost connection leave no error on the project header. Two requirements this change rewrites carry that wording: "Archive is offered only when a current desktop can take it" and "The header menu sends one project command at a time and shows the desktop's answer". This change only takes over jk's text while removing the demo parts. It does not change how a paired session behaves.
+- A second merge brought in the phone side panel. This change removes three more iOS requirements whose only checks are demo UI tests: "Demo UI tests open a row only after it is on screen", "The thread screen has a side panel whose first tab is Intent" and "A workflow thread's side panel has a Workflow tab with the board". The side panel UI has no UI test until the shared test host exists. Its core logic keeps its core tests.
 
 ## Pull request note
 

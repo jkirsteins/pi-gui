@@ -241,3 +241,26 @@ Contract changes in this merge (the delta in `specs/` already says this):
 - `remote-client-core` MODIFIED "The header menu sends one project command at a time and shows the desktop's answer": reworded to jk's newer text (a lost session shows no error, also after a reconnect), with only "not the demo" taken out. Same check command.
 - `ios-app` REMOVED two more requirements that jk added with demo-only UI checks: "A decision entry stands out in the phone transcript" and "The phone sets a thread's decisions and a project's defaults".
 - No scenario is added. The protocol handshake fix (M4.6) is in a main spec this change's delta does not touch.
+
+## Merge with jk (2)
+
+Background: `jk` (at 9880bbbb6) added the phone side panel with Intent and Workflow tabs, more demo content, a simulator run lock in `ios.mjs`, and the workflow board in the core and protocol. A trial merge into this branch conflicts in 10 files. The designer resolved it in a throwaway worktree with the steps below. Then all of these passed: `cargo test --locked -p pi-remote-core` (no failures), `cargo clippy --locked -p pi-remote-core --all-targets -- -D warnings`, `node scripts/check-remote-core-portable.mjs`, `node scripts/check-cargo-test.mjs pi-remote-protocol versions overlapping_ranges_agree_on_the_highest_common_version`, `node --test apps/ios/scripts/ios.test.mjs` (10 pass), `pnpm check:ios`, `node apps/ios/scripts/ios.mjs build` (warning check clean) and the "no demo" grep. One merge commit, no rebase, no force-push.
+
+The designer already added three REMOVED requirements to this archived change's `specs/ios-app/spec.md` (step N3 uses it). Commit that edit with the merge.
+
+- [x] N1 `git fetch origin && git merge origin/jk`. Resolve:
+  - Keep deleted: `crates/pi-remote-core/src/demo.rs`, `crates/pi-remote-core/tests/demo.rs`, `apps/ios/PiUITests/DemoTests.swift`, `DemoTests+Intent.swift`, `DemoTests+Pills.swift`, `DemoTests+Queue.swift`, `DemoTests+QuietMarks.swift` (`git rm -f`). Also `git rm -f apps/ios/PiUITests/DemoTests+Rows.swift apps/ios/PiUITests/DemoTests+SidePanel.swift`, which jk added and which merge in without a conflict. All are demo-only UI tests.
+  - `apps/ios/PiUITests/LayoutTests.swift`: drop jk's side of the conflict (the demo walk with the side panel button). `walkScreens` still ends after the scanner closes.
+  - `apps/ios/scripts/ios.test.mjs`: take jk's side (the `macOnly` skip object and its comment), with `testName` set to `"PiUITests/PairingTests/testPasteAndScanFeedPairing"`.
+  - No core source change is needed: jk's new core code (workflow board, side panel views) does not use the demo. jk's only change to `tests/demo.rs` (intent asserts) goes away with the file. The intent logic stays covered by `tests/intent.rs`.
+- [x] N2 Nothing moves to the paired host in this round: the only demo-dependent tests are UI tests, and the core already tests the workflow board (`tests/workflow_board.rs`) and intents (`tests/intent.rs`) on the paired host.
+- [x] N3 Main specs. Only `openspec/specs/ios-app/spec.md` conflicts. Rebuild it from jk and re-apply this change's delta:
+  1. `git checkout origin/jk -- openspec/specs/ios-app/spec.md`
+  2. `cp -R openspec/changes/archive/2026-12-26-phone-retire-demo-mode openspec/changes/tmp-retire-demo && openspec archive tmp-retire-demo --yes`
+  3. `rm -rf openspec/changes/archive/*-tmp-retire-demo`
+  - Expected: `grep -c -i demo openspec/specs/ios-app/spec.md` prints 0. The requirement headings match the branch before the merge, plus jk's new "UI test runs of one worktree take turns and replace a simulator that does not answer". The other main specs merge without conflicts; the handshake text already says 1 to 13, which matches the code.
+- [x] N4 Run the commands of the background paragraph, plus `node apps/ios/scripts/ios.mjs test`. Commit the merge with the designer's edits to this archived change, and push.
+
+Contract changes in this merge (the delta in `specs/ios-app/spec.md` already says this):
+- `ios-app` REMOVED three requirements that jk added with demo-only checks: "Demo UI tests open a row only after it is on screen", "The thread screen has a side panel whose first tab is Intent" (including its layout scenario, which walks demo threads), and "A workflow thread's side panel has a Workflow tab with the board".
+- No scenario is added or reworded.

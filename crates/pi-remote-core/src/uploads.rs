@@ -409,6 +409,7 @@ impl Model {
                 thread.clone(),
                 None,
                 with_attachments(action.clone(), ids),
+                false,
             ),
             Target::Start { message } => {
                 let mut message = (**message).clone();

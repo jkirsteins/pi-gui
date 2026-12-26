@@ -47,7 +47,7 @@ A scenario must keep a check that runs. So every main-spec requirement whose onl
 
 ### 8. The merge with jk takes jk's newer text
 
-The rewritten requirements for archive and header actions start from jk's text, which already says a lost connection leaves no error on the project header. That behaviour came from the merged change "drop connection-lost project errors". This change removes only the demo parts. The two new decision UI requirements from jk are REMOVED, because their only checks were demo UI tests (decision 4).
+The rewritten requirements for archive and header actions start from jk's text, which already says a lost connection leaves no error on the project header. That behaviour came from the merged change "drop connection-lost project errors". This change removes only the demo parts. The two new decision UI requirements from jk are REMOVED, because their only checks were demo UI tests (decision 4). The second merge with jk REMOVES three more iOS requirements for the same reason: "Demo UI tests open a row only after it is on screen", "The thread screen has a side panel whose first tab is Intent" and "A workflow thread's side panel has a Workflow tab with the board". Their only checks were demo UI tests, and the side panel UI has no UI test until the shared test host exists.
 
 ## Spikes
 

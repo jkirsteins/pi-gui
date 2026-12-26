@@ -281,3 +281,21 @@ On the pairing screen, the pairing screen with its error and the scanner, no ele
 **Reason**: The requirement had a scenario that ran on the phone demo, which is retired. It returns without that scenario, under a new name, in ADDED Requirements.
 
 **Migration**: See "Quiet marks are labelled with the wake time". Drawing the ring and the moon loses its UI test until the shared test host exists.
+
+### Requirement: Demo UI tests open a row only after it is on screen
+
+**Reason**: Its only checks were UI tests that ran on the phone demo, which is retired. There is no other host for the iOS UI tests yet.
+
+**Migration**: None in this change. A later epic subtask adds a shared client core and its test host; requirements return with checks on that host.
+
+### Requirement: The thread screen has a side panel whose first tab is Intent
+
+**Reason**: Its only checks were UI tests that ran on the phone demo, which is retired. There is no other host for the iOS UI tests yet.
+
+**Migration**: None in this change. A later epic subtask adds a shared client core and its test host; requirements return with checks on that host.
+
+### Requirement: A workflow thread's side panel has a Workflow tab with the board
+
+**Reason**: Its only checks were UI tests that ran on the phone demo, which is retired. There is no other host for the iOS UI tests yet.
+
+**Migration**: None in this change. A later epic subtask adds a shared client core and its test host; requirements return with checks on that host.

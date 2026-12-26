@@ -15,17 +15,19 @@ use crate::queue::QueuedEdit;
 use crate::runs::{OpenRun, RunMenu};
 use crate::uploads::Uploads;
 use crate::view::{
-    BaseFolderView, CardView, ComposerFillView, ComposerView, ConnectionView, INTENT_EMPTY,
-    INTENT_NOT_CONFIRMED, IntentKindView, IntentView, ModelOptionView, NewProjectView,
-    NewThreadModelView, NewThreadProjectView, NewThreadView, PairingError, PillView,
-    ReadOnlyButton, ReadOnlyView, ScreenView, ThreadIndicatorView, ThreadView, ViewModel, banner,
+    BaseFolderView, BoardApprovalView, BoardAttentionView, BoardDesignsView, BoardKindView,
+    BoardRowView, BoardStepView, CardView, ComposerFillView, ComposerView, ConnectionView,
+    DESIGNS_HEADING, INTENT_EMPTY, INTENT_NOT_CONFIRMED, IntentKindView, IntentView,
+    ModelOptionView, NewProjectView, NewThreadModelView, NewThreadProjectView, NewThreadView,
+    PairingError, PillView, ReadOnlyButton, ReadOnlyView, ScreenView, ThreadIndicatorView,
+    ThreadView, ViewModel, WorkflowBoardView, banner,
 };
 use crux_core::{App, Command, render::render};
 use pi_remote_protocol::{
-    BaseFolder, CardClose, FrameError, Initiator, IntentKind, Message, ModelChoice, ModelRef,
-    NEW_PROJECT_SINCE_VERSION, NEW_THREAD_OPTIONS_SINCE_VERSION, NEW_THREAD_SINCE_VERSION,
-    PairingPayload, Project, Session, StartEnvironment, StartKind, StateChange,
-    THREAD_MODEL_SINCE_VERSION, ThreadAction, ThreadStatus,
+    BaseFolder, BoardNodeKind, CardClose, FrameError, Initiator, IntentKind, Message, ModelChoice,
+    ModelRef, NEW_PROJECT_SINCE_VERSION, NEW_THREAD_OPTIONS_SINCE_VERSION,
+    NEW_THREAD_SINCE_VERSION, PairingPayload, Project, Session, StartEnvironment, StartKind,
+    StateChange, THREAD_MODEL_SINCE_VERSION, ThreadAction, ThreadStatus,
 };
 
 const NEW_THREAD_ATTACH_UNSUPPORTED: &str = "This desktop cannot take attachments for a new thread. Update pi-gui on the desktop, or remove the attachments to start.";
@@ -52,6 +54,8 @@ pub(crate) struct PendingCommand {
     pub open: String,
     /// The card an answer or dismiss is for.
     pub card: Option<String>,
+    /// Set for an answer sent by `Event::ApproveDesigns`; its error shows in the designs block.
+    pub approval: bool,
 }
 
 /// The state of the app. Only the core changes it.
@@ -85,6 +89,8 @@ pub struct Model {
     pub(crate) command_counter: u32,
     /// The open thread's composer error; opening or closing a thread clears it.
     pub(crate) composer_error: Option<String>,
+    /// The desktop's error for the last design approval; opening a thread clears it.
+    pub(crate) approval_error: Option<String>,
     /// The phone's edit of a queued message, when one is open.
     pub(crate) queued_edit: Option<QueuedEdit>,
     /// The text the shell puts into the composer field when its id changes.
@@ -598,6 +604,7 @@ impl Model {
         self.forget_images();
         self.uploads.clear_drafts();
         self.composer_error = None;
+        self.approval_error = None;
         let subscribe = self
             .transmit(&Message::Subscribe {
                 thread: Some(thread),
@@ -764,9 +771,16 @@ impl Model {
                 if self.mirror.open.as_ref() != Some(&pending.open) {
                     return Command::done();
                 }
-                self.composer_error = (!ok).then(|| {
+                let error = (!ok).then(|| {
                     error.unwrap_or_else(|| "The desktop refused the command.".to_owned())
                 });
+                if pending.approval {
+                    if error.is_some() {
+                        self.approval_error = error;
+                    }
+                } else {
+                    self.composer_error = error;
+                }
             }
             _ => {}
         }
@@ -876,6 +890,40 @@ impl Model {
         )
     }
 
+    fn approve_designs(&mut self) -> Cmd {
+        let Some(open) = self.mirror.open.clone() else {
+            return Command::done();
+        };
+        let Some(board) = self.mirror.workflow.as_ref() else {
+            return Command::done();
+        };
+        if self.stale() || self.commands.iter().any(|c| c.approval) {
+            return Command::done();
+        }
+        let approvals: Vec<_> = board
+            .approvals
+            .iter()
+            .map(|a| (a.thread.clone(), a.card.clone()))
+            .collect();
+        self.approval_error = None;
+        let mut sends = Vec::new();
+        for (thread, card) in approvals {
+            let id = format!("c{}", self.command_counter + 1);
+            let action = ThreadAction::Answer {
+                card: card.clone(),
+                option: Some(0),
+                text: None,
+            };
+            if let Ok(send) =
+                self.dispatch_command(&id, open.clone(), thread, Some(card), action, true)
+            {
+                self.command_counter += 1;
+                sends.push(send);
+            }
+        }
+        Command::all(sends)
+    }
+
     fn dismiss_card(&mut self) -> Cmd {
         let Some(card) = self.shown_card() else {
             return Command::done();
@@ -904,7 +952,7 @@ impl Model {
             return Command::done();
         };
         let id = format!("c{}", self.command_counter + 1);
-        match self.dispatch_command(&id, open, thread, card, action) {
+        match self.dispatch_command(&id, open, thread, card, action, false) {
             Ok(send) => {
                 self.command_counter += 1;
                 send
@@ -926,11 +974,13 @@ impl Model {
         thread: String,
         card: Option<String>,
         action: ThreadAction,
+        approval: bool,
     ) -> Result<Cmd, FrameError> {
         self.commands.push(PendingCommand {
             id: id.to_owned(),
             open,
             card,
+            approval,
         });
         self.transmit(&Message::Command {
             id: id.to_owned(),
@@ -1082,6 +1132,7 @@ impl Model {
                 self.forget_images();
                 self.uploads.clear_drafts();
                 self.composer_error = None;
+                self.approval_error = None;
                 let subscribe = self
                     .transmit(&Message::Subscribe { thread: None })
                     .unwrap_or_else(|_| Command::done());
@@ -1133,6 +1184,7 @@ impl Model {
             }),
             Event::TickOption { index } => self.tick_option(index),
             Event::DismissCard => self.dismiss_card(),
+            Event::ApproveDesigns => self.approve_designs(),
             Event::LoadSection { question, section } => self.load_section(&question, section),
             Event::LoadImage { key } => self.load_image(&key),
             Event::Attach {
@@ -1262,6 +1314,7 @@ impl App for RemoteCore {
         let command = command.and(model.drain_notification_outcomes());
         model.mirror.refresh_blocks();
         model.mirror.refresh_intent_blocks();
+        model.mirror.refresh_workflow_blocks();
         if quiet {
             command
         } else {
@@ -1335,6 +1388,7 @@ impl App for RemoteCore {
                 read_only: read_only_of(summary),
                 images: model.images.view(),
                 intent: intent_view(&model.mirror),
+                workflow: workflow_view(model),
                 card: model.card_view(),
             }
         });
@@ -1380,15 +1434,14 @@ fn folder_hint(folder: &BaseFolder) -> Option<String> {
     Some(format!("Has {list}"))
 }
 
-fn intent_view(mirror: &Mirror) -> Option<IntentView> {
-    let intent = mirror.intent.as_ref()?;
-    let (kind, note) = match intent.kind {
-        IntentKind::Understanding => (IntentKindView::Understanding, None),
-        IntentKind::Unconfirmed => (IntentKindView::Unconfirmed, Some(INTENT_NOT_CONFIRMED)),
-        IntentKind::Message => (IntentKindView::Message, None),
-        IntentKind::Empty => (IntentKindView::Empty, Some(INTENT_EMPTY)),
+fn intent_view(mirror: &Mirror) -> IntentView {
+    let (kind, note) = match mirror.intent.as_ref().map(|intent| intent.kind) {
+        Some(IntentKind::Understanding) => (IntentKindView::Understanding, None),
+        Some(IntentKind::Unconfirmed) => (IntentKindView::Unconfirmed, Some(INTENT_NOT_CONFIRMED)),
+        Some(IntentKind::Message) => (IntentKindView::Message, None),
+        Some(IntentKind::Empty) | None => (IntentKindView::Empty, Some(INTENT_EMPTY)),
     };
-    Some(IntentView {
+    IntentView {
         kind,
         note: note.map(str::to_owned),
         blocks: mirror
@@ -1396,6 +1449,136 @@ fn intent_view(mirror: &Mirror) -> Option<IntentView> {
             .as_ref()
             .map(|(_, blocks)| blocks.clone())
             .unwrap_or_default(),
+    }
+}
+
+fn board_kind(kind: BoardNodeKind) -> BoardKindView {
+    match kind {
+        BoardNodeKind::Done => BoardKindView::Done,
+        BoardNodeKind::Failed => BoardKindView::Failed,
+        BoardNodeKind::NeedsYou => BoardKindView::NeedsYou,
+        BoardNodeKind::Running => BoardKindView::Running,
+        BoardNodeKind::Queued => BoardKindView::Queued,
+        BoardNodeKind::Waiting => BoardKindView::Waiting,
+    }
+}
+
+fn step_view(step: &pi_remote_protocol::BoardStep, number: u32) -> BoardStepView {
+    let total = u32::try_from(step.rows.len()).unwrap_or(u32::MAX);
+    let done = u32::try_from(
+        step.rows
+            .iter()
+            .filter(|row| row.kind == BoardNodeKind::Done)
+            .count(),
+    )
+    .unwrap_or(u32::MAX);
+    let fold = done > 0 && done < total;
+    BoardStepView {
+        number,
+        name: step.name.clone(),
+        after: (!step.after.is_empty()).then(|| format!("after {}", step.after.join(", "))),
+        progress: format!("{done} of {total} done"),
+        done,
+        total,
+        complete: done == total,
+        fold: fold.then(|| format!("{done} done")),
+        rows: step
+            .rows
+            .iter()
+            .map(|row| BoardRowView {
+                task_id: row.task_id.clone(),
+                title: row.title.clone(),
+                kind: board_kind(row.kind),
+                status: row.label.clone(),
+                error: row.error.clone(),
+                lead: row.lead.clone(),
+                folded: fold && row.kind == BoardNodeKind::Done,
+            })
+            .collect(),
+    }
+}
+
+fn designs_view(
+    model: &Model,
+    board: &pi_remote_protocol::WorkflowBoard,
+) -> Option<BoardDesignsView> {
+    let approving = model.commands.iter().any(|c| c.approval);
+    let waiting = u32::try_from(board.approvals.len()).unwrap_or(u32::MAX);
+    (waiting > 0 || approving || model.approval_error.is_some()).then(|| BoardDesignsView {
+        heading: DESIGNS_HEADING.into(),
+        approvals: board
+            .approvals
+            .iter()
+            .map(|approval| BoardApprovalView {
+                title: approval.title.clone(),
+                blocks: model
+                    .mirror
+                    .approval_blocks
+                    .iter()
+                    .find(|(card, _, _)| *card == approval.card)
+                    .map(|(_, _, blocks)| blocks.clone())
+                    .unwrap_or_default(),
+            })
+            .collect(),
+        button: (waiting > 0).then(|| {
+            format!(
+                "Approve {waiting} {}",
+                if waiting == 1 { "design" } else { "designs" }
+            )
+        }),
+        approving,
+        error: model.approval_error.clone(),
+    })
+}
+
+fn workflow_view(model: &Model) -> Option<WorkflowBoardView> {
+    let board = model.mirror.workflow.as_ref()?;
+    let attention = board
+        .attention
+        .iter()
+        .map(|item| BoardAttentionView {
+            task_id: item.task_id.clone(),
+            text: format!(
+                "{} {}",
+                item.task_id,
+                if item.kind == BoardNodeKind::Failed {
+                    "failed"
+                } else {
+                    "needs you"
+                }
+            ),
+            title: item.title.clone(),
+            kind: board_kind(item.kind),
+            lead: item.lead.clone(),
+        })
+        .collect();
+    let steps = board
+        .steps
+        .iter()
+        .zip(1u32..)
+        .map(|(step, number)| step_view(step, number))
+        .collect();
+    let designs = designs_view(model, board);
+    let mut counts = Vec::new();
+    for (count, text) in [
+        (board.needs_you, "needs you"),
+        (board.running, "running"),
+        (board.failed, "failed"),
+    ] {
+        if count > 0 {
+            counts.push(format!("{count} {text}"));
+        }
+    }
+    Some(WorkflowBoardView {
+        title: format!("Workflow: {}", board.parent_task),
+        done: format!("{} of {} done", board.merged, board.total),
+        merged: board.merged,
+        total: board.total,
+        counts,
+        slots: format!("{} of {} slots in use", board.slots, board.concurrency),
+        attention,
+        steps,
+        designs,
     })
 }
 
