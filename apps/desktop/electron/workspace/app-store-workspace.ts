@@ -27,7 +27,7 @@ import type { RefreshStateOptions } from "../application/refresh-state-options";
 import {
   archiveFamilyOf,
   descendantThreads,
-  selectionAfterArchive,
+  selectionAfterHeldArchive,
   type ArchiveFamilyState,
 } from "../../contracts/archive-family";
 import type { GitWorktreeManager } from "../platform/worktrees/worktree-manager";
@@ -431,6 +431,11 @@ async function archiveSession(
       const before = store.workspaceState();
       // An epic workflow thread's subtask leads and their workers go too, so each lead's worktree is removed.
       const children = archiveFamilyOf(before, target);
+      const viewBefore = {
+        selectedWorkspaceId: before.selectedWorkspaceId ?? "",
+        selectedSessionId: before.selectedSessionId ?? "",
+        activeView: before.activeView,
+      };
       try {
         await store.runSlowStep(target.workspaceId, () =>
           archiveThreads(store, [...[...children].reverse(), target], target),
@@ -438,7 +443,12 @@ async function archiveSession(
       } finally {
         store.clearArchivePending(target);
       }
-      const selection = selectionAfterArchive(store.workspaceState(), target, children);
+      const selection = selectionAfterHeldArchive(
+        viewBefore,
+        store.workspaceState(),
+        target,
+        children,
+      );
       return await store.refreshState({ ...selection, clearLastError: true });
     } finally {
       store.endArchiving(target);

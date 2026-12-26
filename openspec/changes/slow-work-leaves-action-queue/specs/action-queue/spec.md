@@ -18,7 +18,7 @@ Main SHALL run the slow part of an archive, fork, skill toggle, runtime reload a
 - **WHEN** a git project has a thread with one exchange, a skill, and slow steps are held
 - **AND** each of these actions is started in turn through `piApp`: a fork of the thread into a new worktree, a skill toggle, a runtime reload, and the removal of the fork's worktree
 - **THEN** for each action, main reports that a slow step is held, and `piApp.setSessionModel` for the thread answers within 2 seconds while it is held
-- **AND** after the hold is released, the action answers: the fork thread exists, the skill shows as disabled, the reload answers without an error, and the worktree is gone from main's state
+- **AND** after the hold is released, the action answers: the fork thread exists, the skill shows as disabled, the reload answers without an error, and the worktree's folder no longer exists and main's state marks its row `worktreeRemoved`
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/slow-work-outside-queue.spec.ts -g "fork, skill toggle, worktree removal and runtime reload leave the queue free"`
 
 #### Scenario: A phone archive of a thread that is still archiving is refused at once

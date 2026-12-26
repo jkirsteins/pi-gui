@@ -534,7 +534,7 @@ export class DesktopAppStore {
   private scheduledTasksWritable = false;
   private readonly workflowsFilePath: string;
   private readonly worktreeTracker: WorktreeTracker;
-  private readonly archivingThreads = new Set<string>();
+  private readonly archivingThreads = new Map<string, SessionRef>();
   /** Done and archive: threads hidden while the lead's run ends. Keyed by the lead's session key. */
   private readonly archivePending = new ArchivePendingMarks();
   private workflowRecords: readonly WorkflowRecord[] = [];
@@ -1052,7 +1052,8 @@ export class DesktopAppStore {
       retireOwnedWorktree: (sessionRef) => this.worktreeTracker.retire(sessionRef),
       isInRemovedWorktree: (sessionRef) => this.inRemovedWorktree(sessionRef),
       runSlowStep: (lane, work) => this.runSlowStep(lane, work),
-      beginArchiving: (sessionRef) => void this.archivingThreads.add(sessionKey(sessionRef)),
+      beginArchiving: (sessionRef) =>
+        void this.archivingThreads.set(sessionKey(sessionRef), sessionRef),
       endArchiving: (sessionRef) => void this.archivingThreads.delete(sessionKey(sessionRef)),
       clearArchivePending: (target) => this.clearArchivePending(target),
       withError: (error) => this.withError(error),
@@ -1104,7 +1105,7 @@ export class DesktopAppStore {
         await this.workspaceOwner.archiveIdleSession(ref);
       },
       workflowArchiveOrderOf: (ref) => workflowArchiveOrderOf(this.state, ref),
-      beginArchiving: (ref) => void this.archivingThreads.add(sessionKey(ref)),
+      beginArchiving: (ref) => void this.archivingThreads.set(sessionKey(ref), ref),
       endArchiving: (ref) => void this.archivingThreads.delete(sessionKey(ref)),
       stopThreadRunIfBusy: (ref, stopOptions) => this.stopThreadRunIfBusy(ref, stopOptions),
       appendThreadNote: (ref, text) => this.appendStopNote(ref, text),
@@ -7183,8 +7184,8 @@ export class DesktopAppStore {
     });
   }
 
-  isArchiving(ref: SessionRef): boolean {
-    return this.archivingThreads.has(sessionKey(ref));
+  archivingThreadRefs(): readonly SessionRef[] {
+    return [...this.archivingThreads.values()];
   }
 
   holdSelectionHydrationsForTest(): void {

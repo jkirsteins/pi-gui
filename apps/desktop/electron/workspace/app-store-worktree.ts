@@ -42,19 +42,19 @@ export async function removeWorktree(
   }
 
   return store.withErrorHandling(async () => {
-    const rootWorkspace: WorkspaceRef = projectInApp ?? {
-      workspaceId: input.workspaceId,
-      // The catalog keys a worktree by its project's workspace id, which is the project path
-      // today; every candidate is validated against the worktree's own repository.
-      path: await resolveWorktreeProjectRoot(known!.path, [
-        input.workspaceId,
-        ...(await store.catalogStore.worktrees.listWorktrees(input.workspaceId)).worktrees
-          .filter((entry) => entry.kind === "primary")
-          .map((entry) => entry.path),
-      ]),
-    };
     const worktree = known;
     await store.runSlowStep(input.worktreeId, async () => {
+      const rootWorkspace: WorkspaceRef = projectInApp ?? {
+        workspaceId: input.workspaceId,
+        // The catalog keys a worktree by its project's workspace id, which is the project path
+        // today; every candidate is validated against the worktree's own repository.
+        path: await resolveWorktreeProjectRoot(known!.path, [
+          input.workspaceId,
+          ...(await store.catalogStore.worktrees.listWorktrees(input.workspaceId)).worktrees
+            .filter((entry) => entry.kind === "primary")
+            .map((entry) => entry.path),
+        ]),
+      };
       await store.worktreeManager.removeWorktree(
         rootWorkspace,
         input.worktreeId,

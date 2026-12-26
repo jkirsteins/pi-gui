@@ -44,6 +44,10 @@ export class SerializedActionQueue {
         if (pauses === 0 && active && !holding) {
           slot = this.takeSlot();
           await slot.start;
+          if (!active) {
+            slot.release();
+            return;
+          }
           holding = true;
           hooks?.onResume();
         }

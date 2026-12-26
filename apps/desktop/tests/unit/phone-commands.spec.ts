@@ -15,7 +15,7 @@ import {
   type PhoneCommandHost,
 } from "../../electron/remote/phone-commands";
 import { PhoneUploads } from "../../electron/remote/phone-uploads";
-import type { ComposerAttachment } from "../../contracts/desktop-state";
+import type { ComposerAttachment, DesktopAppState } from "../../contracts/desktop-state";
 import { session, stateOf } from "./phone-fake-host";
 
 type Call = {
@@ -241,7 +241,7 @@ test("a refused queued archive reaches only the phone, not the desktop's error s
   const archived: string[] = [];
   const store = {
     snapshot: () => live,
-    isArchiving: () => false,
+    archivingThreads: () => [],
     archiveSession: async (r: SessionRef) => {
       archived.push(r.sessionId);
       live.workspaces[0]!.sessions.find((s) => s.id === r.sessionId)!.archivedAt =
@@ -258,6 +258,31 @@ test("a refused queued archive reaches only the phone, not the desktop's error s
   await expect(archiveIfLive(store, ref("gone"))).rejects.toThrow("Unknown thread");
   expect(archived).toEqual(["a"]);
   expect(errors).toEqual([]);
+});
+
+test("a phone archive of a child whose parent is archiving is refused at once", async () => {
+  const live = stateOf([session("parent", "Parent"), session("child", "Child")], {
+    childThreadLinks: [
+      {
+        id: "l1",
+        parentWorkspaceId: "ws",
+        parentSessionId: "parent",
+        childWorkspaceId: "ws",
+        childSessionId: "child",
+      },
+    ] as unknown as DesktopAppState["childThreadLinks"],
+  });
+  const archived: string[] = [];
+  const store = {
+    snapshot: () => live,
+    archivingThreads: () => [ref("parent")],
+    archiveSession: async (r: SessionRef) => {
+      archived.push(r.sessionId);
+      return live;
+    },
+  };
+  await expect(archiveIfLive(store, ref("child"))).rejects.toThrow("The thread is archived");
+  expect(archived).toEqual([]);
 });
 
 test("phone commands are checked and an invalid one changes nothing", async () => {

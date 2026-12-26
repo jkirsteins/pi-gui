@@ -1522,7 +1522,14 @@ app
               archive: (sessionRef) =>
                 withActionErrorScope(() =>
                   windowOwner.runStateAction(windowOwner.windowShowingSession(sessionRef), () =>
-                    archiveIfLive(store, sessionRef),
+                    archiveIfLive(
+                      {
+                        snapshot: () => store.snapshot(),
+                        archivingThreads: () => store.archivingThreadRefs(),
+                        archiveSession: (ref) => store.archiveSession(ref),
+                      },
+                      sessionRef,
+                    ),
                   ),
                 ),
               isSubThread: (sessionRef) => store.isSubThread(sessionRef),

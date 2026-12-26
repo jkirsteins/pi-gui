@@ -192,6 +192,23 @@ export function archiveFamilyOf(
   ].filter(isOpen);
 }
 
+/** Like selectionAfterArchive, but undefined when the window moved while the archive was held. */
+export function selectionAfterHeldArchive(
+  before: Omit<ArchiveSelection, "activeView"> & { readonly activeView?: AppView },
+  state: ArchiveFamilyState,
+  target: WorkspaceSessionTarget,
+  family: readonly WorkspaceSessionTarget[],
+): ArchiveSelection | undefined {
+  if (
+    (state.selectedWorkspaceId ?? "") !== before.selectedWorkspaceId ||
+    (state.selectedSessionId ?? "") !== before.selectedSessionId ||
+    state.activeView !== before.activeView
+  ) {
+    return undefined;
+  }
+  return selectionAfterArchive(state, target, family);
+}
+
 /** Where the window goes when `target` and `family` are archived. */
 export function selectionAfterArchive(
   state: ArchiveFamilyState,

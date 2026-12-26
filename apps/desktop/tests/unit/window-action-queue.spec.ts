@@ -1,3 +1,4 @@
+import { AsyncResource } from "node:async_hooks";
 import { expect, test } from "@playwright/test";
 import { SerializedActionQueue } from "../../electron/windows/action-queue";
 import { outsideActionQueue } from "../../electron/application/slow-step";
@@ -104,7 +105,7 @@ test("slow steps of one lane run in order while the queue stays free", async () 
         nested = true;
       });
     });
-    captured = () => outsideActionQueue("N", async () => undefined);
+    captured = AsyncResource.bind(() => outsideActionQueue("N", async () => undefined));
   });
   expect(nested).toBe(true);
 
@@ -119,4 +120,85 @@ test("slow steps of one lane run in order while the queue stays free", async () 
   await captured?.();
   releaseQueue?.();
   await busy;
+});
+
+test("a detached slow step whose action ended does not hold the queue", async () => {
+  const queue = new SerializedActionQueue();
+  const events: string[] = [];
+  let resolveHeld: (() => void) | undefined;
+  const held = new Promise<void>((resolve) => {
+    resolveHeld = resolve;
+  });
+  let resolveB: (() => void) | undefined;
+  const bGate = new Promise<void>((resolve) => {
+    resolveB = resolve;
+  });
+  let finishAnow: (() => void) | undefined;
+  const finishA = new Promise<void>((resolve) => {
+    finishAnow = resolve;
+  });
+  let aSettled = false;
+  const a = queue
+    .run(
+      async () => {
+        outsideActionQueue("D", () => held).catch(() => undefined);
+        await finishA;
+      },
+      {
+        onPause: () => events.push("A:pause"),
+        onResume: () => events.push(aSettled ? "A:resume-after-end" : "A:resume"),
+      },
+    )
+    .then(() => {
+      aSettled = true;
+    });
+  const b = queue.run(async () => {
+    events.push("B:start");
+    await bGate;
+  });
+  await expect.poll(() => events.includes("B:start")).toBe(true);
+  resolveHeld?.();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  finishAnow?.();
+  await a;
+  resolveB?.();
+  await b;
+  const outcome = await Promise.race([
+    queue.run(async () => {
+      events.push("C");
+    }),
+    new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), 1000)),
+  ]);
+  expect(outcome).not.toBe("timeout");
+  expect(events).toContain("C");
+  expect(events).not.toContain("A:resume-after-end");
+});
+
+test("a callback made inside a slow step waits for its lane after the step ended", async () => {
+  const events: string[] = [];
+  let later: (() => Promise<void>) | undefined;
+  await outsideActionQueue("L", async () => {
+    later = AsyncResource.bind(() =>
+      outsideActionQueue("L", async () => {
+        events.push("later");
+      }),
+    );
+  });
+  let resolveHolder: (() => void) | undefined;
+  const holderPromise = new Promise<void>((resolve) => {
+    resolveHolder = resolve;
+  });
+  let holderStarted = false;
+  const holder = outsideActionQueue("L", async () => {
+    holderStarted = true;
+    await holderPromise;
+  });
+  await expect.poll(() => holderStarted).toBe(true);
+  const pending = later?.();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(events).not.toContain("later");
+  resolveHolder?.();
+  await holder;
+  await pending;
+  expect(events).toContain("later");
 });
