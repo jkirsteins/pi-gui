@@ -16,6 +16,8 @@ export interface UiStateSnapshot {
   readonly children: readonly OrchestrationChildThread[];
 }
 
+const SETTINGS_NOT_SAVED_MESSAGE = "Settings cannot change while saved settings cannot be written.";
+
 /**
  * The only writer of ui-state.json and the child store. Callers ask for a save with
  * `requestSave()` (debounced) or `flushNow()` (waits until the files are durable).
@@ -80,11 +82,15 @@ export class UiStatePersistence {
   /**
    * Saves now and resolves when the files are durable. With `uiStateOnly`, writes only
    * ui-state.json, for settings that live only there and roll back when that write fails.
+   * It rejects while saving is not ready; the full save returns silently instead.
    * All CPU work runs before the first await, so the lag probe tag measures it.
    */
   async flushNow(options?: { readonly uiStateOnly?: boolean }): Promise<void> {
     if (!options?.uiStateOnly) this.#scheduler.cancel();
-    if (this.#readiness !== "ready") return;
+    if (this.#readiness !== "ready") {
+      if (options?.uiStateOnly) throw new Error(SETTINGS_NOT_SAVED_MESSAGE);
+      return;
+    }
     const { uiState, children } = this.#snapshot();
     const uiStateWrite = writePersistedUiState(this.#uiStateFilePath, uiState);
     if (options?.uiStateOnly) return uiStateWrite;

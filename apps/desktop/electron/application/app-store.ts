@@ -2752,16 +2752,19 @@ export class DesktopAppStore {
     preferences: Partial<NotificationPreferences>,
   ): Promise<DesktopAppState> {
     await this.initialize();
+    const previous = this.state.notificationPreferences;
+    const next = { ...previous, ...preferences };
     this.state = {
       ...this.state,
-      notificationPreferences: {
-        ...this.state.notificationPreferences,
-        ...preferences,
-      },
+      notificationPreferences: next,
       lastError: undefined,
       revision: this.state.revision + 1,
     };
-    this.schedulePersistUiState();
+    await this.saveSetting(() => {
+      if (this.state.notificationPreferences === next) {
+        this.state = { ...this.state, notificationPreferences: previous };
+      }
+    });
     return this.emit();
   }
 
@@ -2855,14 +2858,19 @@ export class DesktopAppStore {
     if (problem) {
       throw new Error(problem);
     }
+    const previous = this.state.turnSlotSettings;
     this.state = {
       ...this.state,
       turnSlotSettings: settings,
       lastError: undefined,
       revision: this.state.revision + 1,
     };
+    await this.saveSetting(() => {
+      if (this.state.turnSlotSettings === settings) {
+        this.state = { ...this.state, turnSlotSettings: previous };
+      }
+    });
     this.applyTurnSlotSettings();
-    await this.persistUiState();
     return this.emit();
   }
 
@@ -2972,13 +2980,17 @@ export class DesktopAppStore {
     if (this.state.integratedTerminalShell === normalizedShell) {
       return copyStateSharingChildren(this.state);
     }
+    const previous = this.state.integratedTerminalShell;
     this.state = {
       ...this.state,
       integratedTerminalShell: normalizedShell,
       lastError: undefined,
       revision: this.state.revision + 1,
     };
-    this.schedulePersistUiState();
+    await this.saveSetting(() => {
+      if (this.state.integratedTerminalShell === normalizedShell)
+        this.state = { ...this.state, integratedTerminalShell: previous };
+    });
     return this.emit();
   }
 
@@ -3010,18 +3022,29 @@ export class DesktopAppStore {
     );
   }
 
+  // The IPC handler runs outside the window queue and applies native vibrancy after this returns, so a change must not see another change's unsaved value.
   async setEnableTransparency(enabled: boolean): Promise<DesktopAppState> {
+    const change = this.transparencyChange.then(() => this.applyEnableTransparency(enabled));
+    this.transparencyChange = change.catch(() => undefined);
+    return change;
+  }
+
+  private async applyEnableTransparency(enabled: boolean): Promise<DesktopAppState> {
     await this.initialize();
     if (this.state.enableTransparency === enabled) {
       return copyStateSharingChildren(this.state);
     }
+    const previous = this.state.enableTransparency;
     this.state = {
       ...this.state,
       enableTransparency: enabled,
       lastError: undefined,
       revision: this.state.revision + 1,
     };
-    this.schedulePersistUiState();
+    await this.saveSetting(() => {
+      if (this.state.enableTransparency === enabled)
+        this.state = { ...this.state, enableTransparency: previous };
+    });
     return this.emit();
   }
 
@@ -3062,12 +3085,8 @@ export class DesktopAppStore {
   /** Turns phone access on or off and saves the switch before the bridge follows it. */
   async setPhoneAccessEnabled(enabled: boolean): Promise<DesktopAppState> {
     await this.initialize();
-    const ready = this.uiStatePersistence.ready;
-    if (process.platform !== "darwin" || (ready && this.phoneAccessEffective() === enabled)) {
+    if (process.platform !== "darwin" || this.phoneAccessEffective() === enabled) {
       return copyStateSharingChildren(this.state);
-    }
-    if (!ready) {
-      return this.withError("Phone access cannot change while saved settings cannot be written.");
     }
     const previous = this.phoneAccessEnabled;
     this.phoneAccessEnabled = enabled;
@@ -3088,9 +3107,6 @@ export class DesktopAppStore {
     if (process.platform !== "darwin") return copyStateSharingChildren(this.state);
     const check = relayUrlOf(url);
     if ("error" in check) return this.withError(check.error);
-    if (!this.uiStatePersistence.ready) {
-      return this.withError("The relay URL cannot change while saved settings cannot be written.");
-    }
     const previous = this.remoteRelayUrl;
     this.remoteRelayUrl = check.url;
     try {
@@ -3119,6 +3135,20 @@ export class DesktopAppStore {
     this.emit();
   }
 
+  private transparencyChange: Promise<unknown> = Promise.resolve();
+
+  /** Saves a setting already applied; when the save fails, `restore` puts the old value back and the error is rethrown. */
+  private async saveSetting(restore: () => void): Promise<void> {
+    try {
+      await this.uiStatePersistence.flushNow({ uiStateOnly: true });
+    } catch (error) {
+      restore();
+      this.state = { ...this.state, revision: this.state.revision + 1 };
+      this.emit();
+      throw error;
+    }
+  }
+
   async setThemeMode(themeMode: ThemeMode): Promise<DesktopAppState> {
     await this.initialize();
     if (!isThemeMode(themeMode)) {
@@ -3127,13 +3157,16 @@ export class DesktopAppStore {
     if (this.state.themeMode === themeMode) {
       return copyStateSharingChildren(this.state);
     }
+    const previous = this.state.themeMode;
     this.state = {
       ...this.state,
       themeMode,
       lastError: undefined,
       revision: this.state.revision + 1,
     };
-    this.schedulePersistUiState();
+    await this.saveSetting(() => {
+      if (this.state.themeMode === themeMode) this.state = { ...this.state, themeMode: previous };
+    });
     return this.emit();
   }
 
@@ -3145,13 +3178,17 @@ export class DesktopAppStore {
     if (this.state.themePresetId === themePresetId) {
       return copyStateSharingChildren(this.state);
     }
+    const previous = this.state.themePresetId;
     this.state = {
       ...this.state,
       themePresetId,
       lastError: undefined,
       revision: this.state.revision + 1,
     };
-    this.schedulePersistUiState();
+    await this.saveSetting(() => {
+      if (this.state.themePresetId === themePresetId)
+        this.state = { ...this.state, themePresetId: previous };
+    });
     return this.emit();
   }
 
@@ -3165,13 +3202,17 @@ export class DesktopAppStore {
     if (modelSettingsScopeMode === "app-global") {
       await this.restoreGlobalModelSettings(this.state.globalModelSettings);
     }
+    const previous = this.state.modelSettingsScopeMode;
     this.state = {
       ...this.state,
       modelSettingsScopeMode,
       lastError: undefined,
       revision: this.state.revision + 1,
     };
-    this.schedulePersistUiState();
+    await this.saveSetting(() => {
+      if (this.state.modelSettingsScopeMode === modelSettingsScopeMode)
+        this.state = { ...this.state, modelSettingsScopeMode: previous };
+    });
     return this.refreshState({ clearLastError: true });
   }
 
