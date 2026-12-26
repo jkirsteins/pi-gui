@@ -153,7 +153,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
 
   // The release of each send to a thread that was not running, by send id. The core ends the send
   // once its thread shows running, so follow-ups and Stop work while the turn runs.
-  const sendReleases = useRef(new Map<number, () => void>());
+  const releasesBySend = useRef(new Map<number, () => void>());
   useEffect(() => {
     for (const watched of windowCore.releaseWatch()) {
       const status = snapshot?.workspaces
@@ -162,8 +162,8 @@ export function useSessionComposer(params: UseSessionComposerParams) {
       for (const effect of windowCore.threadStatus(watched.workspaceId, watched.sessionId, status)
         .effects) {
         if (effect.kind === "release-send") {
-          const release = sendReleases.current.get(effect.send);
-          sendReleases.current.delete(effect.send);
+          const release = releasesBySend.current.get(effect.send);
+          releasesBySend.current.delete(effect.send);
           release?.();
         }
       }
@@ -315,7 +315,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
         );
         sendId = begin.send;
         if (!startedRunning) {
-          sendReleases.current.set(begin.send, release);
+          releasesBySend.current.set(begin.send, release);
         }
         runSendEffects(begin);
         const submit = begin.effects.find(
@@ -332,7 +332,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
         if (outcome.kind === "skipped" || sendId === undefined) {
           return;
         }
-        sendReleases.current.delete(sendId);
+        releasesBySend.current.delete(sendId);
         // A failed send hands the text back as the draft; the core puts it back unless the user
         // typed meanwhile or a newer send's text is back, and gives back the annotations.
         runSendEffects(

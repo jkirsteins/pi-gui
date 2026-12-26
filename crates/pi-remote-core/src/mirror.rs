@@ -6,7 +6,7 @@ use crate::view::{
 use pi_remote_protocol::{
     Card, EntryKind, IntentKind, LimitLine, Project, QueuedMessage, QuietKind, QuietMark,
     SectionPage, StateChange, StateSnapshot, TaskThread, ThreadIntent, ThreadStatus, ThreadSummary,
-    TranscriptEntry, TranscriptPage, WorkflowBoard,
+    TranscriptEntry, WorkflowBoard,
 };
 
 use pi_client_core::transcript::{Indexed, Transcript};
@@ -126,7 +126,11 @@ impl Mirror {
         self.open_snapshot_seen = true;
         self.sections.retain(|_, s| s.blocks.is_some());
         if let Some(page) = snapshot.transcript {
-            self.apply_transcript(page);
+            self.transcript.replace_from(
+                &page.thread,
+                page.start,
+                page.entries.into_iter().map(Row).collect(),
+            );
         }
         true
     }
@@ -177,17 +181,13 @@ impl Mirror {
             self.workflow = Some(workflow);
         }
         if let Some(page) = change.transcript {
-            self.apply_transcript(page);
+            self.transcript.replace_from(
+                &page.thread,
+                page.start,
+                page.entries.into_iter().map(Row).collect(),
+            );
         }
         ChangeOutcome::Applied
-    }
-
-    fn apply_transcript(&mut self, page: TranscriptPage) {
-        self.transcript.replace_from(
-            &page.thread,
-            page.start,
-            page.entries.into_iter().map(Row).collect(),
-        );
     }
 
     /// Parses each user or assistant entry whose text or streaming flag changed, and forgets the blocks of gone entries.

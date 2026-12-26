@@ -1,0 +1,921 @@
+{
+  "version": 1,
+  "files": {
+    "apps/desktop/contracts/client-core.ts": {
+      "decisions": 6,
+      "state": 0
+    },
+    "apps/desktop/src/app/App.tsx": {
+      "decisions": 219,
+      "state": 17
+    },
+    "apps/desktop/src/app/actions/action-feedback.tsx": {
+      "decisions": 7,
+      "state": 0
+    },
+    "apps/desktop/src/app/actions/action-keys.ts": {
+      "decisions": 2,
+      "state": 0
+    },
+    "apps/desktop/src/app/actions/action-tracker.ts": {
+      "decisions": 21,
+      "state": 0
+    },
+    "apps/desktop/src/app/actions/layout-toggles.ts": {
+      "decisions": 0,
+      "state": 0
+    },
+    "apps/desktop/src/app/actions/state-patches.ts": {
+      "decisions": 31,
+      "state": 0
+    },
+    "apps/desktop/src/app/actions/use-desktop-actions.ts": {
+      "decisions": 10,
+      "state": 0
+    },
+    "apps/desktop/src/app/actions/view-switch.ts": {
+      "decisions": 3,
+      "state": 0
+    },
+    "apps/desktop/src/app/actions/window-action-error.tsx": {
+      "decisions": 1,
+      "state": 0
+    },
+    "apps/desktop/src/app/app-shell-utils.ts": {
+      "decisions": 10,
+      "state": 0
+    },
+    "apps/desktop/src/app/base-sync-chip.tsx": {
+      "decisions": 24,
+      "state": 7
+    },
+    "apps/desktop/src/app/base-sync-preference.ts": {
+      "decisions": 3,
+      "state": 0
+    },
+    "apps/desktop/src/app/base-sync-text.ts": {
+      "decisions": 5,
+      "state": 0
+    },
+    "apps/desktop/src/app/desktop-app-state.ts": {
+      "decisions": 85,
+      "state": 3
+    },
+    "apps/desktop/src/app/desktop-recovery.tsx": {
+      "decisions": 14,
+      "state": 0
+    },
+    "apps/desktop/src/app/empty-canvas.tsx": {
+      "decisions": 0,
+      "state": 0
+    },
+    "apps/desktop/src/app/file-workbench-contexts.ts": {
+      "decisions": 5,
+      "state": 0
+    },
+    "apps/desktop/src/app/phone-confirm-dialog.tsx": {
+      "decisions": 7,
+      "state": 1
+    },
+    "apps/desktop/src/app/secondary-surface.tsx": {
+      "decisions": 15,
+      "state": 3
+    },
+    "apps/desktop/src/app/secondary-surfaces.tsx": {
+      "decisions": 60,
+      "state": 2
+    },
+    "apps/desktop/src/app/topbar.tsx": {
+      "decisions": 19,
+      "state": 0
+    },
+    "apps/desktop/src/app/use-app-actions.ts": {
+      "decisions": 25,
+      "state": 0
+    },
+    "apps/desktop/src/app/use-desktop-commands.ts": {
+      "decisions": 76,
+      "state": 8
+    },
+    "apps/desktop/src/app/use-task-threads.ts": {
+      "decisions": 28,
+      "state": 1
+    },
+    "apps/desktop/src/app/window-titlebar.tsx": {
+      "decisions": 1,
+      "state": 0
+    },
+    "apps/desktop/src/app/workspace-context.ts": {
+      "decisions": 10,
+      "state": 0
+    },
+    "apps/desktop/src/dev-reload-hook.ts": {
+      "decisions": 1,
+      "state": 0
+    },
+    "apps/desktop/src/dev-reload-probe.ts": {
+      "decisions": 0,
+      "state": 0
+    },
+    "apps/desktop/src/features/backlog/backlog-detail.tsx": {
+      "decisions": 36,
+      "state": 0
+    },
+    "apps/desktop/src/features/backlog/backlog-markdown.tsx": {
+      "decisions": 3,
+      "state": 0
+    },
+    "apps/desktop/src/features/backlog/backlog-prefs.ts": {
+      "decisions": 12,
+      "state": 0
+    },
+    "apps/desktop/src/features/backlog/backlog-view.tsx": {
+      "decisions": 98,
+      "state": 12
+    },
+    "apps/desktop/src/features/backlog/use-backlog-data.ts": {
+      "decisions": 21,
+      "state": 6
+    },
+    "apps/desktop/src/features/backlog/use-backlog-integration.tsx": {
+      "decisions": 16,
+      "state": 1
+    },
+    "apps/desktop/src/features/claude-code/use-claude-code-status.ts": {
+      "decisions": 5,
+      "state": 1
+    },
+    "apps/desktop/src/features/command-palette/command-palette-surface.tsx": {
+      "decisions": 32,
+      "state": 3
+    },
+    "apps/desktop/src/features/command-palette/command-palette.tsx": {
+      "decisions": 47,
+      "state": 3
+    },
+    "apps/desktop/src/features/command-palette/fuzzy-match.ts": {
+      "decisions": 41,
+      "state": 0
+    },
+    "apps/desktop/src/features/command-palette/palette-actions.tsx": {
+      "decisions": 9,
+      "state": 0
+    },
+    "apps/desktop/src/features/command-palette/palette-sections.ts": {
+      "decisions": 12,
+      "state": 0
+    },
+    "apps/desktop/src/features/conversation/annotations/annotation-chip.tsx": {
+      "decisions": 3,
+      "state": 0
+    },
+    "apps/desktop/src/features/conversation/annotations/annotation-markers.tsx": {
+      "decisions": 19,
+      "state": 1
+    },
+    "apps/desktop/src/features/conversation/annotations/annotation-selection.tsx": {
+      "decisions": 87,
+      "state": 11
+    },
+    "apps/desktop/src/features/conversation/annotations/sent-annotations.tsx": {
+      "decisions": 1,
+      "state": 0
+    },
+    "apps/desktop/src/features/conversation/annotations/text-offsets.ts": {
+      "decisions": 7,
+      "state": 0
+    },
+    "apps/desktop/src/features/conversation/annotations/use-transcript-annotations.ts": {
+      "decisions": 5,
+      "state": 1
+    },
+    "apps/desktop/src/features/conversation/composer-attachments.ts": {
+      "decisions": 32,
+      "state": 0
+    },
+    "apps/desktop/src/features/conversation/composer-commands.ts": {
+      "decisions": 45,
+      "state": 0
+    },
+    "apps/desktop/src/features/conversation/composer-panel.tsx": {
+      "decisions": 50,
+      "state": 0
+    },
+    "apps/desktop/src/features/conversation/composer-surface.tsx": {
+      "decisions": 58,
+      "state": 2
+    },
+    "apps/desktop/src/features/conversation/context-meter.tsx": {
+      "decisions": 41,
+      "state": 3
+    },
+    "apps/desktop/src/features/conversation/conversation-timeline.tsx": {
+      "decisions": 81,
+      "state": 4
+    },
+    "apps/desktop/src/features/conversation/decision-entry.tsx": {
+      "decisions": 2,
+      "state": 0
+    },
+    "apps/desktop/src/features/conversation/extension-card.tsx": {
+      "decisions": 15,
+      "state": 0
+    },
+    "apps/desktop/src/features/conversation/fork-modal.tsx": {
+      "decisions": 12,
+      "state": 2
+    },
+    "apps/desktop/src/features/conversation/hooks/use-composer-draft-sync.ts": {
+      "decisions": 20,
+      "state": 5
+    },
+    "apps/desktop/src/features/conversation/hooks/use-mention-menu.tsx": {
+      "decisions": 45,
+      "state": 5
+    },
+    "apps/desktop/src/features/conversation/hooks/use-openable-threads.ts": {
+      "decisions": 6,
+      "state": 1
+    },
+    "apps/desktop/src/features/conversation/hooks/use-running-label.ts": {
+      "decisions": 4,
+      "state": 1
+    },
+    "apps/desktop/src/features/conversation/hooks/use-session-composer.tsx": {
+      "decisions": 116,
+      "state": 4
+    },
+    "apps/desktop/src/features/conversation/hooks/use-slash-menu.tsx": {
+      "decisions": 106,
+      "state": 4
+    },
+    "apps/desktop/src/features/conversation/hooks/use-thread-search.ts": {
+      "decisions": 24,
+      "state": 7
+    },
+    "apps/desktop/src/features/conversation/hooks/use-timeline-rows.ts": {
+      "decisions": 3,
+      "state": 0
+    },
+    "apps/desktop/src/features/conversation/hooks/use-timeline-viewport.ts": {
+      "decisions": 104,
+      "state": 7
+    },
+    "apps/desktop/src/features/conversation/hooks/use-tree-fork-modals.tsx": {
+      "decisions": 27,
+      "state": 2
+    },
+    "apps/desktop/src/features/conversation/hooks/use-turn-changes.ts": {
+      "decisions": 8,
+      "state": 2
+    },
+    "apps/desktop/src/features/conversation/image-attachment-thumb.tsx": {
+      "decisions": 17,
+      "state": 4
+    },
+    "apps/desktop/src/features/conversation/mcp-card.tsx": {
+      "decisions": 30,
+      "state": 1
+    },
+    "apps/desktop/src/features/conversation/mermaid-block.tsx": {
+      "decisions": 15,
+      "state": 2
+    },
+    "apps/desktop/src/features/conversation/mermaid-fences.ts": {
+      "decisions": 8,
+      "state": 0
+    },
+    "apps/desktop/src/features/conversation/message-markdown.tsx": {
+      "decisions": 24,
+      "state": 4
+    },
+    "apps/desktop/src/features/conversation/model-selector.tsx": {
+      "decisions": 40,
+      "state": 3
+    },
+    "apps/desktop/src/features/conversation/plan-limit-estimate.ts": {
+      "decisions": 13,
+      "state": 0
+    },
+    "apps/desktop/src/features/conversation/question-content.tsx": {
+      "decisions": 17,
+      "state": 3
+    },
+    "apps/desktop/src/features/conversation/question-record.tsx": {
+      "decisions": 7,
+      "state": 1
+    },
+    "apps/desktop/src/features/conversation/queued-composer-messages.tsx": {
+      "decisions": 16,
+      "state": 0
+    },
+    "apps/desktop/src/features/conversation/runtime-status-line.tsx": {
+      "decisions": 8,
+      "state": 0
+    },
+    "apps/desktop/src/features/conversation/schema-skew-notice.tsx": {
+      "decisions": 0,
+      "state": 0
+    },
+    "apps/desktop/src/features/conversation/shell-card.tsx": {
+      "decisions": 13,
+      "state": 1
+    },
+    "apps/desktop/src/features/conversation/task-pills.tsx": {
+      "decisions": 9,
+      "state": 0
+    },
+    "apps/desktop/src/features/conversation/thread-message-row.tsx": {
+      "decisions": 5,
+      "state": 0
+    },
+    "apps/desktop/src/features/conversation/thread-search.tsx": {
+      "decisions": 5,
+      "state": 0
+    },
+    "apps/desktop/src/features/conversation/timeline-item.tsx": {
+      "decisions": 94,
+      "state": 1
+    },
+    "apps/desktop/src/features/conversation/timeline-layout.ts": {
+      "decisions": 66,
+      "state": 0
+    },
+    "apps/desktop/src/features/conversation/timeline-turns.ts": {
+      "decisions": 39,
+      "state": 0
+    },
+    "apps/desktop/src/features/conversation/tool-output-images.ts": {
+      "decisions": 7,
+      "state": 0
+    },
+    "apps/desktop/src/features/conversation/tree-modal.tsx": {
+      "decisions": 173,
+      "state": 11
+    },
+    "apps/desktop/src/features/conversation/turn-changes-card.tsx": {
+      "decisions": 11,
+      "state": 2
+    },
+    "apps/desktop/src/features/conversation/use-schema-skew-notice.ts": {
+      "decisions": 3,
+      "state": 1
+    },
+    "apps/desktop/src/features/conversation/workspace-file-line.ts": {
+      "decisions": 72,
+      "state": 0
+    },
+    "apps/desktop/src/features/extensions/customize-page.tsx": {
+      "decisions": 22,
+      "state": 5
+    },
+    "apps/desktop/src/features/extensions/extension-display.ts": {
+      "decisions": 11,
+      "state": 0
+    },
+    "apps/desktop/src/features/extensions/extension-notices.tsx": {
+      "decisions": 1,
+      "state": 0
+    },
+    "apps/desktop/src/features/extensions/extension-session-ui.tsx": {
+      "decisions": 56,
+      "state": 5
+    },
+    "apps/desktop/src/features/extensions/extension-tool-labels.tsx": {
+      "decisions": 0,
+      "state": 0
+    },
+    "apps/desktop/src/features/extensions/extension-view-panel.tsx": {
+      "decisions": 58,
+      "state": 9
+    },
+    "apps/desktop/src/features/extensions/extensions-view.tsx": {
+      "decisions": 26,
+      "state": 0
+    },
+    "apps/desktop/src/features/extensions/focus-composer.ts": {
+      "decisions": 0,
+      "state": 0
+    },
+    "apps/desktop/src/features/extensions/pinned-cards-model.ts": {
+      "decisions": 3,
+      "state": 0
+    },
+    "apps/desktop/src/features/extensions/pinned-cards.tsx": {
+      "decisions": 8,
+      "state": 2
+    },
+    "apps/desktop/src/features/extensions/question-card.tsx": {
+      "decisions": 17,
+      "state": 0
+    },
+    "apps/desktop/src/features/extensions/resource-detail.tsx": {
+      "decisions": 8,
+      "state": 2
+    },
+    "apps/desktop/src/features/extensions/resource-list.tsx": {
+      "decisions": 5,
+      "state": 1
+    },
+    "apps/desktop/src/features/extensions/skills-view.tsx": {
+      "decisions": 9,
+      "state": 0
+    },
+    "apps/desktop/src/features/extensions/spec-layout-preference.ts": {
+      "decisions": 3,
+      "state": 0
+    },
+    "apps/desktop/src/features/extensions/tab-outline.tsx": {
+      "decisions": 36,
+      "state": 4
+    },
+    "apps/desktop/src/features/extensions/text-change-view.tsx": {
+      "decisions": 27,
+      "state": 0
+    },
+    "apps/desktop/src/features/extensions/text-change.ts": {
+      "decisions": 77,
+      "state": 0
+    },
+    "apps/desktop/src/features/extensions/use-extension-card-actions.ts": {
+      "decisions": 8,
+      "state": 2
+    },
+    "apps/desktop/src/features/extensions/use-extension-host-actions.ts": {
+      "decisions": 17,
+      "state": 5
+    },
+    "apps/desktop/src/features/extensions/use-extension-views.ts": {
+      "decisions": 18,
+      "state": 3
+    },
+    "apps/desktop/src/features/extensions/use-open-question.ts": {
+      "decisions": 7,
+      "state": 1
+    },
+    "apps/desktop/src/features/mcp/use-mcp-card-actions.ts": {
+      "decisions": 2,
+      "state": 1
+    },
+    "apps/desktop/src/features/mcp/use-mcp-status.ts": {
+      "decisions": 11,
+      "state": 1
+    },
+    "apps/desktop/src/features/project-runs/run-menu.tsx": {
+      "decisions": 44,
+      "state": 8
+    },
+    "apps/desktop/src/features/project-runs/run-row.tsx": {
+      "decisions": 11,
+      "state": 0
+    },
+    "apps/desktop/src/features/project-runs/run-view.tsx": {
+      "decisions": 17,
+      "state": 2
+    },
+    "apps/desktop/src/features/project-runs/use-tick.ts": {
+      "decisions": 2,
+      "state": 1
+    },
+    "apps/desktop/src/features/projects/new-project-view.tsx": {
+      "decisions": 14,
+      "state": 5
+    },
+    "apps/desktop/src/features/scheduled-tasks/scheduled-task-chip.tsx": {
+      "decisions": 0,
+      "state": 0
+    },
+    "apps/desktop/src/features/scheduled-tasks/scheduled-task-editor.tsx": {
+      "decisions": 67,
+      "state": 12
+    },
+    "apps/desktop/src/features/scheduled-tasks/scheduled-tasks-view.tsx": {
+      "decisions": 12,
+      "state": 4
+    },
+    "apps/desktop/src/features/settings/load-mark.ts": {
+      "decisions": 1,
+      "state": 0
+    },
+    "apps/desktop/src/features/settings/model-onboarding-notice.tsx": {
+      "decisions": 1,
+      "state": 0
+    },
+    "apps/desktop/src/features/settings/model-onboarding.ts": {
+      "decisions": 16,
+      "state": 0
+    },
+    "apps/desktop/src/features/settings/model-settings.ts": {
+      "decisions": 6,
+      "state": 0
+    },
+    "apps/desktop/src/features/settings/phone-pairing-code.tsx": {
+      "decisions": 3,
+      "state": 1
+    },
+    "apps/desktop/src/features/settings/settings-appearance-section.tsx": {
+      "decisions": 1,
+      "state": 0
+    },
+    "apps/desktop/src/features/settings/settings-controls.tsx": {
+      "decisions": 3,
+      "state": 0
+    },
+    "apps/desktop/src/features/settings/settings-custom-endpoints-section.tsx": {
+      "decisions": 58,
+      "state": 17
+    },
+    "apps/desktop/src/features/settings/settings-experimental-section.tsx": {
+      "decisions": 0,
+      "state": 0
+    },
+    "apps/desktop/src/features/settings/settings-general-section.tsx": {
+      "decisions": 7,
+      "state": 1
+    },
+    "apps/desktop/src/features/settings/settings-lead-decisions-section.tsx": {
+      "decisions": 0,
+      "state": 0
+    },
+    "apps/desktop/src/features/settings/settings-mcp-section.tsx": {
+      "decisions": 90,
+      "state": 11
+    },
+    "apps/desktop/src/features/settings/settings-models-section.tsx": {
+      "decisions": 30,
+      "state": 2
+    },
+    "apps/desktop/src/features/settings/settings-notifications-section.tsx": {
+      "decisions": 13,
+      "state": 0
+    },
+    "apps/desktop/src/features/settings/settings-phone-section.tsx": {
+      "decisions": 12,
+      "state": 4
+    },
+    "apps/desktop/src/features/settings/settings-providers-section.tsx": {
+      "decisions": 39,
+      "state": 4
+    },
+    "apps/desktop/src/features/settings/settings-sections.tsx": {
+      "decisions": 1,
+      "state": 0
+    },
+    "apps/desktop/src/features/settings/settings-shortcuts-section.tsx": {
+      "decisions": 6,
+      "state": 0
+    },
+    "apps/desktop/src/features/settings/settings-turns-section.tsx": {
+      "decisions": 7,
+      "state": 2
+    },
+    "apps/desktop/src/features/settings/settings-utils.tsx": {
+      "decisions": 30,
+      "state": 0
+    },
+    "apps/desktop/src/features/settings/settings-view.tsx": {
+      "decisions": 16,
+      "state": 0
+    },
+    "apps/desktop/src/features/skills/pup-skills.tsx": {
+      "decisions": 5,
+      "state": 1
+    },
+    "apps/desktop/src/features/startup-problems/startup-problems-dialog.tsx": {
+      "decisions": 3,
+      "state": 1
+    },
+    "apps/desktop/src/features/task-summary/task-summary-model.ts": {
+      "decisions": 23,
+      "state": 0
+    },
+    "apps/desktop/src/features/task-summary/task-summary.tsx": {
+      "decisions": 29,
+      "state": 4
+    },
+    "apps/desktop/src/features/threads/chat-header-actions.tsx": {
+      "decisions": 5,
+      "state": 0
+    },
+    "apps/desktop/src/features/threads/decisions-control.tsx": {
+      "decisions": 9,
+      "state": 2
+    },
+    "apps/desktop/src/features/threads/disk-space-banner.tsx": {
+      "decisions": 1,
+      "state": 0
+    },
+    "apps/desktop/src/features/threads/extension-flags-selector.tsx": {
+      "decisions": 20,
+      "state": 2
+    },
+    "apps/desktop/src/features/threads/folder-activity-preference.ts": {
+      "decisions": 3,
+      "state": 0
+    },
+    "apps/desktop/src/features/threads/hooks/use-new-thread-controller.tsx": {
+      "decisions": 68,
+      "state": 15
+    },
+    "apps/desktop/src/features/threads/hooks/use-open-in-editor.ts": {
+      "decisions": 20,
+      "state": 6
+    },
+    "apps/desktop/src/features/threads/hooks/use-prompt-refine.ts": {
+      "decisions": 14,
+      "state": 2
+    },
+    "apps/desktop/src/features/threads/hooks/use-thread-actions.ts": {
+      "decisions": 17,
+      "state": 6
+    },
+    "apps/desktop/src/features/threads/hooks/use-thread-switcher.ts": {
+      "decisions": 33,
+      "state": 4
+    },
+    "apps/desktop/src/features/threads/hooks/use-workspace-menu.tsx": {
+      "decisions": 17,
+      "state": 6
+    },
+    "apps/desktop/src/features/threads/limit-status-strip.tsx": {
+      "decisions": 3,
+      "state": 1
+    },
+    "apps/desktop/src/features/threads/model-mark-glyph.tsx": {
+      "decisions": 2,
+      "state": 0
+    },
+    "apps/desktop/src/features/threads/model-mark-logos.ts": {
+      "decisions": 0,
+      "state": 0
+    },
+    "apps/desktop/src/features/threads/model-mark.ts": {
+      "decisions": 2,
+      "state": 0
+    },
+    "apps/desktop/src/features/threads/new-thread-view.tsx": {
+      "decisions": 25,
+      "state": 1
+    },
+    "apps/desktop/src/features/threads/open-in-editor-button.tsx": {
+      "decisions": 14,
+      "state": 0
+    },
+    "apps/desktop/src/features/threads/project-picker-menu.tsx": {
+      "decisions": 18,
+      "state": 5
+    },
+    "apps/desktop/src/features/threads/quit-wait-notice.tsx": {
+      "decisions": 0,
+      "state": 0
+    },
+    "apps/desktop/src/features/threads/refine-question-card.tsx": {
+      "decisions": 3,
+      "state": 1
+    },
+    "apps/desktop/src/features/threads/sidebar-drawer.tsx": {
+      "decisions": 11,
+      "state": 5
+    },
+    "apps/desktop/src/features/threads/sidebar-toggle-button.tsx": {
+      "decisions": 2,
+      "state": 0
+    },
+    "apps/desktop/src/features/threads/sidebar.tsx": {
+      "decisions": 294,
+      "state": 18
+    },
+    "apps/desktop/src/features/threads/thread-actions.tsx": {
+      "decisions": 9,
+      "state": 0
+    },
+    "apps/desktop/src/features/threads/thread-pause-chip.tsx": {
+      "decisions": 15,
+      "state": 0
+    },
+    "apps/desktop/src/features/threads/thread-shortcut-hints.ts": {
+      "decisions": 4,
+      "state": 0
+    },
+    "apps/desktop/src/features/threads/thread-start-row.tsx": {
+      "decisions": 4,
+      "state": 0
+    },
+    "apps/desktop/src/features/threads/thread-start-surface.tsx": {
+      "decisions": 5,
+      "state": 0
+    },
+    "apps/desktop/src/features/threads/thread-switcher-order.ts": {
+      "decisions": 11,
+      "state": 0
+    },
+    "apps/desktop/src/features/threads/thread-switcher.tsx": {
+      "decisions": 1,
+      "state": 1
+    },
+    "apps/desktop/src/features/threads/turn-wait-chip.tsx": {
+      "decisions": 7,
+      "state": 0
+    },
+    "apps/desktop/src/features/threads/use-thread-sidebar-model.ts": {
+      "decisions": 1,
+      "state": 1
+    },
+    "apps/desktop/src/features/threads/workspace-empty-panel.tsx": {
+      "decisions": 1,
+      "state": 0
+    },
+    "apps/desktop/src/features/threads/workspace-project-icon.tsx": {
+      "decisions": 1,
+      "state": 1
+    },
+    "apps/desktop/src/features/workbench/builtin-tools.tsx": {
+      "decisions": 0,
+      "state": 0
+    },
+    "apps/desktop/src/features/workbench/diff-panel-types.ts": {
+      "decisions": 0,
+      "state": 0
+    },
+    "apps/desktop/src/features/workbench/diff-panel.tsx": {
+      "decisions": 147,
+      "state": 24
+    },
+    "apps/desktop/src/features/workbench/file-editor-pane.tsx": {
+      "decisions": 50,
+      "state": 6
+    },
+    "apps/desktop/src/features/workbench/file-explorer.tsx": {
+      "decisions": 23,
+      "state": 3
+    },
+    "apps/desktop/src/features/workbench/file-tree.ts": {
+      "decisions": 9,
+      "state": 0
+    },
+    "apps/desktop/src/features/workbench/file-workbench-state.ts": {
+      "decisions": 23,
+      "state": 0
+    },
+    "apps/desktop/src/features/workbench/file-workbench.tsx": {
+      "decisions": 6,
+      "state": 5
+    },
+    "apps/desktop/src/features/workbench/intent-panel.tsx": {
+      "decisions": 4,
+      "state": 0
+    },
+    "apps/desktop/src/features/workbench/review-file-tree.tsx": {
+      "decisions": 37,
+      "state": 3
+    },
+    "apps/desktop/src/features/workbench/review-menu.tsx": {
+      "decisions": 10,
+      "state": 2
+    },
+    "apps/desktop/src/features/workbench/side-panel-tab-hints.ts": {
+      "decisions": 1,
+      "state": 0
+    },
+    "apps/desktop/src/features/workbench/terminal-panel.tsx": {
+      "decisions": 72,
+      "state": 9
+    },
+    "apps/desktop/src/features/workbench/terminal-theme.ts": {
+      "decisions": 8,
+      "state": 0
+    },
+    "apps/desktop/src/features/workbench/use-thread-intent.ts": {
+      "decisions": 10,
+      "state": 1
+    },
+    "apps/desktop/src/features/workbench/use-workbench-width.ts": {
+      "decisions": 1,
+      "state": 0
+    },
+    "apps/desktop/src/features/workbench/use-workbench.ts": {
+      "decisions": 41,
+      "state": 5
+    },
+    "apps/desktop/src/features/workbench/workbench-resize-handle.tsx": {
+      "decisions": 1,
+      "state": 0
+    },
+    "apps/desktop/src/features/workbench/workbench-state.ts": {
+      "decisions": 57,
+      "state": 0
+    },
+    "apps/desktop/src/features/workbench/workbench.tsx": {
+      "decisions": 71,
+      "state": 2
+    },
+    "apps/desktop/src/features/workflows/workflow-board.tsx": {
+      "decisions": 49,
+      "state": 4
+    },
+    "apps/desktop/src/global.d.ts": {
+      "decisions": 0,
+      "state": 0
+    },
+    "apps/desktop/src/i18n/catalog.ts": {
+      "decisions": 6,
+      "state": 0
+    },
+    "apps/desktop/src/i18n/index.tsx": {
+      "decisions": 3,
+      "state": 2
+    },
+    "apps/desktop/src/i18n/messages/en.ts": {
+      "decisions": 0,
+      "state": 0
+    },
+    "apps/desktop/src/i18n/messages/zh-CN.ts": {
+      "decisions": 0,
+      "state": 0
+    },
+    "apps/desktop/src/i18n/plural.ts": {
+      "decisions": 0,
+      "state": 0
+    },
+    "apps/desktop/src/i18n/preference.ts": {
+      "decisions": 12,
+      "state": 0
+    },
+    "apps/desktop/src/i18n/translate.ts": {
+      "decisions": 10,
+      "state": 0
+    },
+    "apps/desktop/src/lib/lag-probe.ts": {
+      "decisions": 2,
+      "state": 0
+    },
+    "apps/desktop/src/lib/relative-time.ts": {
+      "decisions": 4,
+      "state": 0
+    },
+    "apps/desktop/src/lib/render-counts.ts": {
+      "decisions": 3,
+      "state": 0
+    },
+    "apps/desktop/src/lib/stable-props.ts": {
+      "decisions": 9,
+      "state": 4
+    },
+    "apps/desktop/src/lib/string-utils.ts": {
+      "decisions": 8,
+      "state": 0
+    },
+    "apps/desktop/src/lib/use-stable-callback.ts": {
+      "decisions": 0,
+      "state": 2
+    },
+    "apps/desktop/src/main.tsx": {
+      "decisions": 3,
+      "state": 0
+    },
+    "apps/desktop/src/ui/active-theme.ts": {
+      "decisions": 10,
+      "state": 0
+    },
+    "apps/desktop/src/ui/dialog-focus.ts": {
+      "decisions": 10,
+      "state": 0
+    },
+    "apps/desktop/src/ui/diff-inline.tsx": {
+      "decisions": 40,
+      "state": 0
+    },
+    "apps/desktop/src/ui/editor-icons.tsx": {
+      "decisions": 3,
+      "state": 0
+    },
+    "apps/desktop/src/ui/highlighted-line.tsx": {
+      "decisions": 4,
+      "state": 0
+    },
+    "apps/desktop/src/ui/icons.tsx": {
+      "decisions": 1,
+      "state": 0
+    },
+    "apps/desktop/src/ui/modifier-hints.ts": {
+      "decisions": 11,
+      "state": 0
+    },
+    "apps/desktop/src/ui/pane-resize-handle.tsx": {
+      "decisions": 13,
+      "state": 5
+    },
+    "apps/desktop/src/ui/syntax-highlight.ts": {
+      "decisions": 12,
+      "state": 0
+    },
+    "apps/desktop/src/ui/use-persisted-pane-width.ts": {
+      "decisions": 8,
+      "state": 2
+    },
+    "apps/desktop/src/vite-env.d.ts": {
+      "decisions": 0,
+      "state": 0
+    }
+  }
+}

@@ -10,3 +10,4 @@ Apply these rules for changes under `apps/desktop/`.
 - Don’t expose broad filesystem/process APIs through preload; add only narrow IPC needed by the renderer.
 - Prefer shared helpers over duplicating Electron test harness or IPC glue.
 - Keep composer and timeline behavior fast on hot paths; avoid full-state disk writes for keystrokes if a narrower path works.
+- Client logic and client state go in the shared Rust core (`crates/pi-client-core`), never in the window's TypeScript. The window's TypeScript shows what the core gives and runs the effects it asks for. Do not raise a count in `scripts/client-core-ratchet.json`.
