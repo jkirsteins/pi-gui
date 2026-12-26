@@ -2269,23 +2269,9 @@ function lifecycle(
         return text('An outcome goes only with stage "done". The task state is unchanged.');
       const reason = typeof input.reason === "string" ? input.reason.trim() : "";
       if (!reason) return text('An outcome needs a "reason". The task state is unchanged.');
-      const gate = await closable(root, exec);
-      if (!gate.ok) return text(`${gateText("Close gate", gate)}\nStage stays ${current.stage}.`);
-      if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
-      next.outcome = input.outcome;
-      next.reason = reason;
       endingReason = reason;
-    } else {
-      const skip = transitionError(current.stage, target);
-      const mergedEarly =
-        skip !== undefined &&
-        target === "done" &&
-        (current.stage === "review" || current.stage === "pr") &&
-        (await merged(root, exec)).ok;
-      if (skip && !mergedEarly) return text(skip);
-      delete next.outcome;
-      delete next.reason;
     }
+    const skip = closing ? undefined : transitionError(current.stage, target);
 
     if (
       !closing &&
@@ -2318,7 +2304,7 @@ function lifecycle(
     // Every decision this call needs is checked before any gate runs.
     const lead = await decider(ctx);
     const leadInputs = leadInput(params);
-    const doneEnding = next.outcome ?? "merged";
+    const doneEnding = closing ? input.outcome : "merged";
     const doneBefore = current.stage === "done" ? (current.outcome ?? "merged") : undefined;
     const doneChoices =
       doneBefore !== undefined
@@ -2333,15 +2319,9 @@ function lifecycle(
       !next.backlogTask &&
       current.backlogOffer !== "declined" &&
       hasBacklog(place.checkout.primary);
-    const mayShowDoneCard =
-      target === "done" &&
-      doneBefore !== doneEnding &&
-      !(
-        doneEnding === "merged" &&
-        doneBefore === undefined &&
-        current.mergeApproval !== undefined &&
-        current.mergeApproval.by !== "lead"
-      );
+    // The PR number is known only after the merged gate, so a saved merge approval cannot
+    // skip this check: with Done on Lead decides the lead always passes a done entry.
+    const mayShowDoneCard = target === "done" && doneBefore !== doneEnding;
     const needed: [DecisionType, readonly string[] | undefined][] = [];
     if (mayShowBacklogCard) needed.push(["backlog", [BACKLOG_FILE_OPTION, BACKLOG_SKIP_OPTION]]);
     if (leavingDiscuss) needed.push(["understanding", [UNDERSTANDING_YES, UNDERSTANDING_NO]]);
@@ -2356,6 +2336,23 @@ function lifecycle(
       return text(
         "Leaving discuss needs the user's confirmation of the understanding in the app, and this thread has no UI. The task state is unchanged.",
       );
+    // The close and merged gates run only once every decision this call needs is known.
+    if (closing) {
+      const gate = await closable(root, exec);
+      if (!gate.ok) return text(`${gateText("Close gate", gate)}\nStage stays ${current.stage}.`);
+      if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
+      next.outcome = input.outcome as "closed" | "completed";
+      next.reason = endingReason;
+    } else {
+      const mergedEarly =
+        skip !== undefined &&
+        target === "done" &&
+        (current.stage === "review" || current.stage === "pr") &&
+        (await merged(root, exec)).ok;
+      if (skip && !mergedEarly) return text(skip);
+      delete next.outcome;
+      delete next.reason;
+    }
     /** The decisions taken in this call; they are posted once the stage has changed. */
     const taken: (() => void)[] = [];
     if (forward) {

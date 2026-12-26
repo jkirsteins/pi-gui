@@ -20,6 +20,7 @@ import { folderFingerprint } from "../src/gates.ts";
 import { readPendingSwitch } from "../src/model-switch.ts";
 import { readState, writeState, type TaskState } from "../src/state.ts";
 import { goodPlan, harness, type Options } from "./support/harness.ts";
+import { nodeExec, type Exec } from "../src/exec.ts";
 
 type Host = Options["decisions"];
 type Mode = "today" | "none" | "ask" | "lead";
@@ -782,5 +783,54 @@ test("a refresh that is overtaken while it reads the settings sends no merge app
     assert.equal(readState(t.wt)?.mergeApproval, undefined);
   } finally {
     t.restore();
+  }
+});
+
+test("a Done decision is checked before the close and merge gates", async () => {
+  const cases = [
+    {
+      name: "closing",
+      state: { stage: "monitor" as const, taskName: "T" },
+      params: { stage: "done", outcome: "closed", reason: "Dropped.", summary: "Dropped." },
+    },
+    {
+      name: "merged straight from review",
+      state: { stage: "review" as const, taskName: "T" },
+      params: { stage: "done", summary: "Shipped." },
+    },
+    {
+      name: "a saved user merge approval",
+      state: {
+        stage: "monitor" as const,
+        taskName: "T",
+        mergeApproval: { pr: 7, archive: false },
+      },
+      params: { stage: "done", summary: "Shipped." },
+    },
+  ];
+  for (const { name, state, params } of cases) {
+    const calls: string[] = [];
+    const exec: Exec = (command, args, options) => {
+      calls.push(`${command} ${args.join(" ")}`);
+      return nodeExec(command, args, options);
+    };
+    const h = harness({
+      state,
+      ghState: "MERGED",
+      decisions: { values: { done: "lead" } },
+      exec,
+    });
+    await h.hasTool("set_stage");
+    const before = JSON.stringify(h.state());
+    calls.length = 0;
+    const reply = await h.call("set_stage", params);
+    assert.ok(reply.includes("lead_decisions.done"), `${name}: ${reply}`);
+    assert.deepEqual(h.selected, [], `${name}: no card`);
+    assert.deepEqual(
+      calls.filter((call) => call.startsWith("gh ") || call.startsWith("git ")),
+      [],
+      `${name}: no gate ran`,
+    );
+    assert.equal(JSON.stringify(h.state()), before, `${name}: state unchanged`);
   }
 });
