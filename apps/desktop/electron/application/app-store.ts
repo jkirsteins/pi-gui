@@ -2473,9 +2473,9 @@ export class DesktopAppStore {
     input: { readonly pr: number; readonly url: string; readonly base: string },
   ): Promise<void> {
     await this.initialize();
-    await this.mergeQueueOwner.join(ref, input);
-    // A Merge answer from the sidebar starts no run: joining the queue is its outcome.
+    // A Merge answer from the sidebar starts no run: the join is its outcome, so it does not wait for the queue file to be saved.
     this.settleQuickAnswer(ref);
+    await this.mergeQueueOwner.join(ref, input);
     this.tickMergeQueueInBackground();
   }
 
