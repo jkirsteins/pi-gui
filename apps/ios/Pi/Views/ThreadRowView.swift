@@ -146,11 +146,11 @@ struct ThreadRowView: View {
                         .padding(.top, Theme.Space.xxs)
                     if typeSize.isAccessibilitySize {
                         VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                            title
+                            headline
                             badge
                         }
                     } else {
-                        title
+                        headline
                         Spacer(minLength: Theme.Space.sm)
                     }
                 }
@@ -158,13 +158,26 @@ struct ThreadRowView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if !typeSize.isAccessibilitySize, thread.stage != nil {
+            if !typeSize.isAccessibilitySize, thread.stage != nil || thread.workflowProgress != nil {
                 badge.frame(minHeight: Theme.Touch.target)
             }
             taskControl
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("thread-\(thread.id)")
+    }
+
+    private var headline: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+            title
+            if let progress = thread.workflowProgress {
+                Text(verbatim: progress)
+                    .font(Theme.Font.rowMeta)
+                    .foregroundStyle(Theme.Palette.mutedSoft)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("thread-\(thread.id)-progress")
+            }
+        }
     }
 
     private var title: some View {
@@ -198,13 +211,6 @@ struct ThreadRowView: View {
                     .lineLimit(1)
                     .frame(minHeight: Theme.Touch.target)
                     .accessibilityIdentifier("thread-\(thread.id)-task")
-            }
-            if let progress = thread.workflowProgress {
-                Text(verbatim: progress)
-                    .font(Theme.Font.rowMeta)
-                    .foregroundStyle(Theme.Palette.mutedSoft)
-                    .lineLimit(1)
-                    .accessibilityIdentifier("thread-\(thread.id)-progress")
             }
         }
     }

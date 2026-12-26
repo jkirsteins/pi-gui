@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-26T07:01:29Z'
+updated_date: '2026-12-26T07:31:21Z'
 labels:
   - merge-queue
   - ci
@@ -30,3 +31,9 @@ Related tasks: TASK-143
 - [ ] #1 A CI job runs check-specs.mjs on pull requests into jk and its result is a check the merge queue waits for
 - [ ] #2 Checks that cannot run remotely are listed with a documented local fallback or rewording
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Not needed: per the user, Verified-by steps will be removed from specs, so nothing should rely on running them remotely. Archived.
+<!-- SECTION:NOTES:END -->
