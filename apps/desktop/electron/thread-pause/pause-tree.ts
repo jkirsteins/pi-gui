@@ -90,19 +90,17 @@ export function pauseTreeOf(topology: PauseTopology, root: ThreadRef): ThreadRef
 
 /** Keys of every thread that is not top-level: it has a parent link or is a workflow's lead. */
 export function subThreadKeys(topology: PauseTopology): ReadonlySet<string> {
-  const candidates = new Map<string, ThreadRef>();
+  // One pass, because this runs on every state change: a thread is below another when one parent is not the thread itself.
+  const keys = new Set<string>();
   for (const link of topology.childLinks) {
     const child = { workspaceId: link.childWorkspaceId, sessionId: link.childSessionId };
-    candidates.set(sessionKey(child), child);
+    const parent = { workspaceId: link.parentWorkspaceId, sessionId: link.parentSessionId };
+    if (!same(child, parent)) keys.add(sessionKey(child));
   }
   for (const workflow of topology.workflows) {
     for (const node of workflow.nodes) {
-      if (node.lead) candidates.set(sessionKey(node.lead), node.lead);
+      if (node.lead && !same(node.lead, workflow)) keys.add(sessionKey(node.lead));
     }
-  }
-  const keys = new Set<string>();
-  for (const [key, ref] of candidates) {
-    if (!isTopLevel(topology, ref)) keys.add(key);
   }
   return keys;
 }
