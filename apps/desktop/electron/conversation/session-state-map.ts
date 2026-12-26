@@ -15,6 +15,7 @@ import type {
   ComposerAttachment,
   QueuedComposerMessage,
   SessionExtensionDialogRecord,
+  SessionRecord,
   SessionExtensionNoticeRecord,
   SessionExtensionUiStateRecord,
   TranscriptMessage,
@@ -71,6 +72,8 @@ export class SessionStateMap {
   readonly activeAssistantMessageBySession = new Map<string, string>();
   readonly pendingAssistantMessageBySession = new Map<string, string>();
   readonly runningSinceBySession = new Map<string, string>();
+  /** Status from each session's newest event since main last started listening to it. */
+  readonly liveStatusBySession = new Map<string, SessionRecord["status"]>();
   readonly runMetricsBySession = new Map<string, RunMetrics>();
   readonly sessionCommandsBySession = new Map<string, RuntimeCommandRecord[]>();
   readonly sessionUsageBySession = new Map<string, SessionUsageSnapshot>();
@@ -80,6 +83,11 @@ export class SessionStateMap {
   readonly pendingAutoTitleBySession = new Map<string, PendingAutoTitle>();
   readonly mcpCardsBySession = new Map<string, McpSessionCards>();
   readonly loadedTranscriptKeys = new Set<string>();
+
+  /** The kept event status, only while main still listens to the session. */
+  liveStatusOf(key: string): SessionRecord["status"] | undefined {
+    return this.sessionSubscriptions.has(key) ? this.liveStatusBySession.get(key) : undefined;
+  }
 
   /**
    * Remove all per-session state for keys that are no longer active. Pruning is
@@ -120,6 +128,7 @@ export class SessionStateMap {
       this.activeAssistantMessageBySession,
       this.pendingAssistantMessageBySession,
       this.runningSinceBySession,
+      this.liveStatusBySession,
       this.runMetricsBySession,
       this.sessionCommandsBySession,
       this.sessionUsageBySession,
@@ -174,6 +183,7 @@ export class SessionStateMap {
     this.activeAssistantMessageBySession.delete(key);
     this.pendingAssistantMessageBySession.delete(key);
     this.runningSinceBySession.delete(key);
+    this.liveStatusBySession.delete(key);
     this.runMetricsBySession.delete(key);
     this.composerDraftsBySession.delete(key);
     this.composerAttachmentsBySession.delete(key);

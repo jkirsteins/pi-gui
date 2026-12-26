@@ -1,10 +1,12 @@
 import { sessionKey, type SessionRef, type SessionTranscriptMessage } from "@pi-gui/session-driver";
 import {
   BoardNodeKind,
+  DecidedBy,
   EntryKind,
   IntentKind,
   QuietKind,
   type Card,
+  type DecisionType,
   type LimitLine,
   type QueuedMessage,
   ThreadStatus,
@@ -472,6 +474,7 @@ type KeptEntry = {
   kind: EntryKind;
   text: string;
   running: boolean;
+  decision?: NonNullable<TranscriptEntry["decision"]>;
   question?: NonNullable<TranscriptEntry["question"]>;
   sections?: readonly QuestionSection[];
   images?: readonly string[];
@@ -494,10 +497,39 @@ function imageAttachments(attachments: SessionTranscriptMessage["attachments"]):
   return { names, data };
 }
 
+/** The first protocol version that has decision entries and decision settings. */
+export const DECISIONS_SINCE_VERSION = 13;
+
+const DECISION_TEXT_MAX_CHARS = 1000;
+
+function decisionEntry(
+  decision: NonNullable<Extract<TimelineTranscriptItem, { kind: "custom" }>["decision"]>,
+): NonNullable<TranscriptEntry["decision"]> {
+  const cut = (text: string) => cutChars(text, DECISION_TEXT_MAX_CHARS);
+  return {
+    decision_type: decision.type as DecisionType,
+    label: cutChars(decision.label, LABEL_MAX_CHARS),
+    decided_by: decision.decidedBy === "lead" ? DecidedBy.Lead : DecidedBy.WorkflowLead,
+    ...(decision.subtask
+      ? {
+          subtask: cutChars(
+            `${decision.subtask.taskId} ${decision.subtask.title}`,
+            LABEL_MAX_CHARS,
+          ),
+        }
+      : {}),
+    what: cut(decision.what),
+    why: cut(decision.why),
+    cost: cut(decision.cost),
+    impact: cut(decision.impact),
+  };
+}
+
 function keepTranscript(
   full: readonly TranscriptMessage[],
   openIds: ReadonlySet<string>,
   running: boolean,
+  version: number,
 ): KeptEntry[] {
   const transcript = full.filter((item): item is TimelineTranscriptItem => item.kind !== "pin");
   const markers = turnMarkerPositions(transcript, running);
@@ -538,6 +570,15 @@ function keepTranscript(
             : {}),
         },
       });
+    } else if (item.kind === "custom" && item.decision) {
+      if (version < DECISIONS_SINCE_VERSION) return;
+      const decision = decisionEntry(item.decision);
+      keep({
+        kind: EntryKind.Decision,
+        text: decision.what,
+        running: false,
+        decision,
+      });
     } else if (item.kind === "question") {
       const open = openIds.has(item.requestId);
       if (!open && !item.outcome) return;
@@ -565,8 +606,9 @@ export function projectTranscript(
   transcript: readonly TranscriptMessage[],
   status: SessionStatus,
   openIds: ReadonlySet<string> = new Set(),
+  version: number = DECISIONS_SINCE_VERSION,
 ): TranscriptEntry[] {
-  const kept = keepTranscript(transcript, openIds, status === "running");
+  const kept = keepTranscript(transcript, openIds, status === "running", version);
   return kept.map((entry, index) => ({
     index,
     kind: entry.kind,
@@ -579,6 +621,7 @@ export function projectTranscript(
     ...(entry.images ? { images: [...entry.images] } : {}),
     ...(entry.tool ? { tool: entry.tool } : {}),
     ...(entry.workedMs !== undefined ? { worked_ms: Math.round(entry.workedMs) } : {}),
+    ...(entry.decision ? { decision: entry.decision } : {}),
   }));
 }
 
@@ -586,9 +629,10 @@ export function projectTranscript(
 export function projectQuestionSections(
   transcript: readonly TranscriptMessage[],
   openIds: ReadonlySet<string>,
+  version: number = DECISIONS_SINCE_VERSION,
 ): Map<string, readonly QuestionSection[]> {
   const sections = new Map<string, readonly QuestionSection[]>();
-  for (const entry of keepTranscript(transcript, openIds, false)) {
+  for (const entry of keepTranscript(transcript, openIds, false, version)) {
     if (entry.question && entry.sections) sections.set(entry.question.id, entry.sections);
   }
   return sections;
@@ -598,9 +642,10 @@ export function projectQuestionSections(
 export function projectAttachments(
   transcript: readonly TranscriptMessage[],
   openIds: ReadonlySet<string>,
+  version: number = DECISIONS_SINCE_VERSION,
 ): Map<number, readonly string[]> {
   const attachments = new Map<number, readonly string[]>();
-  keepTranscript(transcript, openIds, false).forEach((entry, index) => {
+  keepTranscript(transcript, openIds, false, version).forEach((entry, index) => {
     if (entry.imageData) attachments.set(index, entry.imageData);
   });
   return attachments;

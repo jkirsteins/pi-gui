@@ -58,7 +58,7 @@ fn restarted(shell: &Shell, prefs: Option<Vec<u8>>, desktop: &mut FakeDesktop) -
 fn folding_stays_on_the_phone_and_survives_a_restart() {
     let mut desktop = FakeDesktop::new();
     let mut shell = paired_online(&mut desktop);
-    assert_eq!(desktop.session.as_ref().map(Session::version), Some(12));
+    assert_eq!(desktop.session.as_ref().map(Session::version), Some(13));
     shell.deliver(&mut desktop, &folding_snapshot());
     desktop.read(&shell);
 
@@ -252,10 +252,13 @@ fn header_actions_send_one_command_per_project_and_show_the_answer() {
     for id in ["P1", "P2"] {
         let view = project_view(&shell, id);
         assert!(!view.pending);
-        assert_eq!(
-            view.error.as_deref(),
-            Some("Not confirmed: the connection was lost.")
-        );
+        assert_eq!(view.error, None);
+    }
+    shell.advance(500);
+    shell.connect_and_handshake(&mut desktop).unwrap();
+    shell.deliver(&mut desktop, &header_snapshot());
+    for id in ["P1", "P2"] {
+        assert_eq!(project_view(&shell, id).error, None);
     }
 }
 

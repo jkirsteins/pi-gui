@@ -71,6 +71,7 @@ fn consecutive_tool_entries_fold_into_one_group() {
             },
             TranscriptEntry {
                 worked_ms: Some(125_000),
+                decision: None,
                 ..entry(13, EntryKind::Assistant, "# Done", false)
             },
             TranscriptEntry {
@@ -147,6 +148,7 @@ fn consecutive_tool_entries_fold_into_one_group() {
             },
             TranscriptEntry {
                 worked_ms: Some(125_000),
+                decision: None,
                 ..entry(13, EntryKind::Assistant, "# Done", false)
             },
             TranscriptEntry {

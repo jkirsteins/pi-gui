@@ -66,6 +66,7 @@ export function createRuntimeOrchestrationBridge(
   return {
     muteNotifications: (ctx) =>
       notifyMain("orchestration.muteNotifications", [callerThreadOf(ctx)]),
+    decisionPolicy: call("decisionPolicy"),
     archiveTask: call("archiveTask"),
     archiveTaskPending: call("archiveTaskPending"),
     runParentCommand: call("runParentCommand"),
@@ -103,6 +104,8 @@ export function createRuntimeWorkflowBridge(callMain: CallMain): WorkflowRuntime
       callMain("workflows.change", [callerThreadOf(ctx), change]) as never,
     answerQuestion: (_caller, input, ctx) =>
       callMain("workflows.answerQuestion", [callerThreadOf(ctx), input]) as never,
+    decisionValues: (_caller, ctx) =>
+      callMain("workflows.decisionValues", [callerThreadOf(ctx)]) as never,
     approve: (_caller, workflow, ctx) =>
       callMain("workflows.approve", [callerThreadOf(ctx), workflow]) as never,
   };
@@ -119,6 +122,7 @@ export function createOrchestrationHostHandlers(
   return {
     "orchestration.muteNotifications": ([caller]) =>
       bridge.muteNotifications(contextOf(caller as CallerThread)),
+    "orchestration.decisionPolicy": run(bridge.decisionPolicy),
     "orchestration.archiveTask": run(bridge.archiveTask),
     "orchestration.archiveTaskPending": run(bridge.archiveTaskPending),
     "orchestration.runParentCommand": run(bridge.runParentCommand),
@@ -206,6 +210,7 @@ export function createWorkflowHostHandlers(
       const [ref, ctx] = resolve(caller);
       return bridge.answerQuestion(ref, input as never, ctx);
     },
+    "workflows.decisionValues": ([caller]) => bridge.decisionValues(...resolve(caller)),
     "workflows.approve": ([caller, workflow]) => {
       const [ref, ctx] = resolve(caller);
       return bridge.approve(ref, workflow as never, ctx);

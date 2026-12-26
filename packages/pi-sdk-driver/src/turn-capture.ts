@@ -35,6 +35,7 @@ export function createTurnCaptureExtension(options: CaptureOptions): ExtensionFa
         ? Math.min(options.timeoutMs!, 30_000)
         : 2_000;
     let active: ActiveCapture | undefined;
+    let closing: Promise<unknown> | undefined;
 
     const open = (ctx: ExtensionContext, runId: string): ActiveCapture => ({
       runId,
@@ -139,6 +140,7 @@ export function createTurnCaptureExtension(options: CaptureOptions): ExtensionFa
 
     pi.on("agent_start", async (_event, ctx) => {
       if (active) return; // Retry and before-settle continuation retain the original baseline.
+      await closing;
       const next = open(ctx, options.getRunId(ctx.sessionManager.getSessionId()));
       active = next;
       next.captureError = await capture(ctx, next, { opening: next.opening }, true);
@@ -177,12 +179,15 @@ export function createTurnCaptureExtension(options: CaptureOptions): ExtensionFa
             ? "failed"
             : "completed";
     });
-    pi.on("agent_settled", async (_event, ctx) => {
+    // Pi waits for this handler before it reports the run settled and before it starts a message sent meanwhile.
+    pi.on("agent_settled", (_event, ctx) => {
       const current = active;
       active = undefined; // A prompt from another settled hook belongs to a fresh activity.
-      if (current) await capture(ctx, current, { closing: close(ctx, current, "settled") }, false);
+      if (current)
+        closing = capture(ctx, current, { closing: close(ctx, current, "settled") }, false);
     });
     pi.on("session_shutdown", async (_event, ctx) => {
+      await closing;
       const current = active;
       active = undefined;
       if (current)

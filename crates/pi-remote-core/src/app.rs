@@ -146,6 +146,8 @@ pub struct Model {
     pub(crate) run: Option<OpenRun>,
     pub(crate) backlog: Option<OpenBacklog>,
     pub(crate) backlog_prefs: BacklogPrefs,
+    /// The Decisions sheet of the open thread or of a project, when it is open.
+    pub(crate) decisions: Option<crate::decisions::Sheet>,
     /// The last project the backlog showed.
     pub(crate) backlog_last: Option<String>,
 }
@@ -722,6 +724,12 @@ impl Model {
             } if self.mirror.open.as_deref() == Some(thread.as_str()) => {
                 self.store_thread_model_options(thread, models, thinking_levels);
             }
+            Message::ThreadDecisions { thread, rows } => {
+                self.on_thread_decisions(&thread, rows);
+            }
+            Message::ProjectDecisions { project, rows } => {
+                self.on_project_decisions(&project, rows);
+            }
             Message::UploadAck { upload, received } => {
                 return self.on_upload_ack(&upload, received);
             }
@@ -765,6 +773,9 @@ impl Model {
                             Command::done()
                         }
                     };
+                }
+                if let Some(cmd) = self.on_decision_result(&id, ok, error.clone()) {
+                    return cmd;
                 }
                 let Some(at) = self.commands.iter().position(|c| c.id == id) else {
                     return Command::done();
@@ -1015,6 +1026,7 @@ impl Model {
             | ThreadAction::SteerQueued { .. }
             | ThreadAction::EditQueued { .. }
             | ThreadAction::RemoveQueued { .. }
+            | ThreadAction::SetDecision { .. }
             | ThreadAction::Archive => (false, None),
         };
         let attaching = text.is_some() && !self.uploads.view().is_empty();
@@ -1259,6 +1271,20 @@ impl Model {
                 self.pick_thread(ThreadAction::SetThinkingLevel { level })
             }
             Event::StoreDone => self.on_store_done(),
+            Event::OpenThreadDecisions => self.open_thread_decisions(),
+            Event::OpenProjectDecisions { project } => self.open_project_decisions(project),
+            Event::CloseDecisions => {
+                self.decisions = None;
+                Command::done()
+            }
+            Event::SetDecision {
+                decision_type,
+                value,
+            } => self.set_decision(&decision_type, &value),
+            Event::SetDecisionDefault {
+                decision_type,
+                value,
+            } => self.set_decision_default(&decision_type, &value),
             Event::OpenBacklog => self.open_backlog(),
             Event::OpenBacklogTask { project, task } => self.open_backlog_task(project, task),
             Event::PickBacklogProject { project } => self.pick_backlog_project(project),
@@ -1412,6 +1438,7 @@ impl App for RemoteCore {
                     fill: model.composer_fill.clone(),
                 },
                 queue: model.queue_view(),
+                can_decide: model.thread_can_decide(),
                 read_only: read_only_of(summary),
                 images: model.images.view(),
                 intent: intent_view(&model.mirror),
@@ -1436,6 +1463,7 @@ impl App for RemoteCore {
             run: model.run_view(),
             backlog_available: model.offers_backlog(),
             backlog: model.backlog_view(),
+            decisions: model.decisions_view(),
         }
     }
 }

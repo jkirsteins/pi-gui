@@ -14,6 +14,8 @@ use pi_remote_protocol::{
 use sha2::{Digest, Sha256};
 use std::collections::VecDeque;
 
+/// The version the test phones and the bridge agree on.
+const PHONE_VERSION: u16 = SUPPORTED_VERSIONS.max;
 const NOISE_KEY: [u8; 32] = [1; 32];
 const RELAY_SEED: [u8; 32] = [2; 32];
 
@@ -423,7 +425,10 @@ fn a_replayed_handshake_does_not_count_as_a_connected_phone() {
     assert_eq!(
         out,
         vec![
-            BridgeOutput::Phone { connected: true },
+            BridgeOutput::Phone {
+                connected: true,
+                version: Some(PHONE_VERSION)
+            },
             BridgeOutput::Received {
                 message: message_json(&subscribe)
             },
@@ -449,7 +454,13 @@ fn a_replayed_handshake_does_not_count_as_a_connected_phone() {
     // The relay says a phone joined: the old session ends. A copy of the first message gets a
     // reply but proves nothing; a frame that does not decrypt changes nothing visible.
     let out = rig.text(1, r#"{"type":"phone-joined"}"#);
-    assert_eq!(out, vec![BridgeOutput::Phone { connected: false }]);
+    assert_eq!(
+        out,
+        vec![BridgeOutput::Phone {
+            connected: false,
+            version: None
+        }]
+    );
     let out = rig.binary(1, &first);
     assert_eq!(out.len(), 1);
     assert!(matches!(out[0], BridgeOutput::SendBinary { .. }));
@@ -463,9 +474,21 @@ fn a_replayed_handshake_does_not_count_as_a_connected_phone() {
     rig.text(1, r#"{"type":"phone-joined"}"#);
     let (mut session, _, _) = open_phone_session(&mut rig, &phone, None, 12);
     let out = rig.binary(1, &session.encrypt(&subscribe).unwrap());
-    assert_eq!(out[0], BridgeOutput::Phone { connected: true });
+    assert_eq!(
+        out[0],
+        BridgeOutput::Phone {
+            connected: true,
+            version: Some(PHONE_VERSION)
+        }
+    );
     let out = rig.text(1, r#"{"type":"phone-left"}"#);
-    assert_eq!(out, vec![BridgeOutput::Phone { connected: false }]);
+    assert_eq!(
+        out,
+        vec![BridgeOutput::Phone {
+            connected: false,
+            version: None
+        }]
+    );
     let out = rig.feed(BridgeInput::Send {
         message: message_json(&snapshot),
     });
@@ -530,7 +553,13 @@ fn a_phone_pairs_and_later_reconnects_from_the_reported_registry() {
     let out = rig.feed(BridgeInput::Confirm {
         device: BASE64URL_NOPAD.encode(&phone.public.0),
     });
-    assert_eq!(out[0], BridgeOutput::Phone { connected: true });
+    assert_eq!(
+        out[0],
+        BridgeOutput::Phone {
+            connected: true,
+            version: Some(PHONE_VERSION)
+        }
+    );
 
     // A second secret used 5 minutes and 1 ms after it was made is refused.
     rig.text(1, r#"{"type":"phone-joined"}"#);
@@ -556,7 +585,13 @@ fn a_phone_pairs_and_later_reconnects_from_the_reported_registry() {
     fresh.sign_in();
     let (mut session, _, _) = open_phone_session(&mut fresh, &phone, None, 23);
     let out = fresh.binary(1, &session.encrypt(&subscribe).unwrap());
-    assert_eq!(out[0], BridgeOutput::Phone { connected: true });
+    assert_eq!(
+        out[0],
+        BridgeOutput::Phone {
+            connected: true,
+            version: Some(PHONE_VERSION)
+        }
+    );
 
     // A bridge with a 2000 ms lifetime refuses its secret 2001 ms later.
     let mut short = Rig::with_config(&BridgeConfig {
@@ -730,7 +765,13 @@ fn a_new_phone_is_held_until_it_is_confirmed() {
     let out = fresh.feed(BridgeInput::Confirm {
         device: key_text(&b),
     });
-    assert_eq!(out[0], BridgeOutput::Phone { connected: true });
+    assert_eq!(
+        out[0],
+        BridgeOutput::Phone {
+            connected: true,
+            version: Some(PHONE_VERSION)
+        }
+    );
     assert_eq!(
         out[1],
         BridgeOutput::Received {
@@ -759,7 +800,13 @@ fn a_new_phone_is_held_until_it_is_confirmed() {
 
     fresh.env.now = 7_000;
     let out = fresh.text(1, r#"{"type":"phone-left"}"#);
-    assert_eq!(out[0], BridgeOutput::Phone { connected: false });
+    assert_eq!(
+        out[0],
+        BridgeOutput::Phone {
+            connected: false,
+            version: None
+        }
+    );
     assert_eq!(saved_phones(&out).phone.unwrap().last_seen_ms, 7_000);
 
     refused(&mut fresh, 1, &a, 33);
@@ -787,12 +834,21 @@ fn a_revoked_phone_is_cut_off_and_refused() {
     let (mut session, _, _) = open_phone_session(&mut rig, &a, None, 41);
     let subscribe = Message::Subscribe { thread: None };
     let out = rig.binary(1, &session.encrypt(&subscribe).unwrap());
-    assert_eq!(out[0], BridgeOutput::Phone { connected: true });
+    assert_eq!(
+        out[0],
+        BridgeOutput::Phone {
+            connected: true,
+            version: Some(PHONE_VERSION)
+        }
+    );
 
     let out = rig.feed(BridgeInput::Revoke {
         device: key_text(&a),
     });
-    assert!(out.contains(&BridgeOutput::Phone { connected: false }));
+    assert!(out.contains(&BridgeOutput::Phone {
+        connected: false,
+        version: None
+    }));
     assert!(out.contains(&BridgeOutput::Close { conn: 1 }));
     assert_eq!(connect_of(&out).0, 2);
     let saved = saved_phones(&out);
@@ -1383,7 +1439,10 @@ fn has_phone_back(out: Vec<BridgeOutput>) {
     assert_eq!(
         out,
         vec![
-            BridgeOutput::Phone { connected: true },
+            BridgeOutput::Phone {
+                connected: true,
+                version: Some(PHONE_VERSION)
+            },
             BridgeOutput::Received {
                 message: message_json(&subscribe)
             },
@@ -1423,7 +1482,10 @@ fn after_mac_sleep_and_wake_the_bridge_reconnects_at_once() {
 
     let out = rig.feed(BridgeInput::Resume);
     assert!(out.contains(&BridgeOutput::Close { conn: 1 }));
-    assert!(out.contains(&BridgeOutput::Phone { connected: false }));
+    assert!(out.contains(&BridgeOutput::Phone {
+        connected: false,
+        version: None
+    }));
     assert_eq!(connect_of(&out).0, 2);
     assert!(out.contains(&BridgeOutput::Status {
         status: RelayStatus::Reconnecting
@@ -1458,7 +1520,10 @@ fn after_a_relay_redeploy_the_bridge_reconnects() {
         conn: 1,
         code: 1001,
     });
-    assert!(out.contains(&BridgeOutput::Phone { connected: false }));
+    assert!(out.contains(&BridgeOutput::Phone {
+        connected: false,
+        version: None
+    }));
     assert!(out.contains(&BridgeOutput::Status {
         status: RelayStatus::Reconnecting
     }));
@@ -1492,7 +1557,10 @@ fn after_a_network_switch_the_bridge_drops_the_silent_socket_and_reconnects() {
     rig.queue_random(&0u32.to_le_bytes());
     let out = rig.timer(tick);
     assert!(out.contains(&BridgeOutput::Close { conn: 1 }));
-    assert!(out.contains(&BridgeOutput::Phone { connected: false }));
+    assert!(out.contains(&BridgeOutput::Phone {
+        connected: false,
+        version: None
+    }));
     let (retry, ms) = timer_of(&out);
     assert!(ms <= 1000, "delay {ms}");
     let out = rig.timer(retry);

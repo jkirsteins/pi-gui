@@ -1,5 +1,12 @@
 import type { HostUiRequest } from "@pi-gui/session-driver";
 import type { DesktopAppState, SessionExtensionDialogRecord } from "./desktop-state";
+import {
+  isDecisionType,
+  resolvedValues,
+  type LeadDecisionType,
+  type LeadDecisionValue,
+  type LeadDecisionSettings,
+} from "./lead-decisions";
 import { questionRequestIds } from "./question-dialogs";
 import type { WorkflowNodeView, WorkflowView } from "./workflows";
 
@@ -7,7 +14,10 @@ export interface ThreadRef {
   readonly workspaceId: string;
   readonly sessionId: string;
 }
-export type CardState = Pick<DesktopAppState, "workflows" | "sessionExtensionUiBySession">;
+export type CardState = Pick<DesktopAppState, "workflows" | "sessionExtensionUiBySession"> & {
+  /** Absent means every type at its default. */
+  readonly leadDecisions?: LeadDecisionSettings;
+};
 
 export interface ThreadCard {
   /** The thread whose card it is; answers go to it. */
@@ -17,9 +27,36 @@ export interface ThreadCard {
   readonly subtask?: { readonly taskId: string; readonly title: string };
 }
 
-/** The lifecycle's ask_user question. In a workflow lead it goes to the workflow agent, not the user. */
-export function isWorkflowQuestion(dialog: SessionExtensionDialogRecord | HostUiRequest): boolean {
-  return dialog.kind === "select" && dialog.askUser === true;
+/** The decision type of a card: `subtask_question` for every ask_user card, else its own type, if any. */
+function cardType(
+  dialog: SessionExtensionDialogRecord | HostUiRequest,
+): LeadDecisionType | undefined {
+  if (dialog.kind === "select" && dialog.askUser === true) return "subtask_question";
+  const type = (dialog as { readonly decisionType?: unknown }).decisionType;
+  return isDecisionType(type) ? type : undefined;
+}
+
+/**
+ * Whether a subtask lead's open card goes to the workflow lead, not to the user: only when the
+ * card's type is "lead" in the workflow thread's settings. A card with no type never does.
+ */
+export function goesToWorkflowLead(
+  dialog: SessionExtensionDialogRecord | HostUiRequest,
+  workflowValues: Readonly<Record<LeadDecisionType, LeadDecisionValue>>,
+): boolean {
+  const type = cardType(dialog);
+  return type !== undefined && workflowValues[type] === "lead";
+}
+
+/** The workflow thread's resolved settings. */
+export function workflowDecisionValues(
+  state: Pick<CardState, "leadDecisions">,
+  workflow: WorkflowView,
+): Record<LeadDecisionType, LeadDecisionValue> {
+  return resolvedValues(state.leadDecisions, {
+    rootWorkspaceId: workflow.projectWorkspaceId ?? workflow.workspaceId,
+    sessionKey: `${workflow.workspaceId}:${workflow.sessionId}`,
+  });
 }
 
 const sameThread = (left: ThreadRef, right: ThreadRef) =>
@@ -43,12 +80,14 @@ function dialogsOf(state: CardState, ref: ThreadRef): readonly SessionExtensionD
   );
 }
 
-/** A lead's open cards that wait for the user: every card except its ask_user questions. */
+/** A lead's open cards that wait for the user: every card that does not go to the workflow lead. */
 export function leadCardsForUser(
   state: CardState,
   lead: ThreadRef,
 ): SessionExtensionDialogRecord[] {
-  return dialogsOf(state, lead).filter((dialog) => !isWorkflowQuestion(dialog));
+  const workflow = workflowLeadOf(state.workflows, lead)?.workflow;
+  const values = workflow ? workflowDecisionValues(state, workflow) : undefined;
+  return dialogsOf(state, lead).filter((dialog) => !values || !goesToWorkflowLead(dialog, values));
 }
 
 /** The cards drawn in a thread's view, in order. */
@@ -89,6 +128,6 @@ export function notificationTarget(
 ): ThreadRef | undefined {
   const lead = workflowLeadOf(state.workflows, ref);
   if (!lead) return ref;
-  if (isWorkflowQuestion(request)) return undefined;
+  if (goesToWorkflowLead(request, workflowDecisionValues(state, lead.workflow))) return undefined;
   return { workspaceId: lead.workflow.workspaceId, sessionId: lead.workflow.sessionId };
 }

@@ -73,7 +73,7 @@ A session SHALL refuse every frame that fails Noise authentication: a changed by
 
 ### Requirement: Peers agree on a protocol version in the handshake
 
-Both sessions SHALL use the highest version in both peers' ranges. Ranges that do not overlap SHALL give both sides an incompatible-version result naming both ranges, open no session and use up no secret. The crate SHALL support versions 1 to 12. Each feature's first version is a `*_SINCE_VERSION` constant of the crate; the backlog messages need version 10, the New project messages need version 11 and the queue actions need version 12.
+Both sessions SHALL use the highest version in both peers' ranges. Ranges that do not overlap SHALL give both sides an incompatible-version result naming both ranges, open no session and use up no secret. The crate SHALL support versions 1 to 9. Each feature's first version is a `*_SINCE_VERSION` constant of the crate; the `archive` thread action needs version 9.
 
 #### Scenario: Overlapping ranges agree on the highest common version
 
@@ -81,9 +81,9 @@ Both sessions SHALL use the highest version in both peers' ranges. Ranges that d
 - **AND** separately, a phone and a desktop that both use the crate's own supported range connect
 - **AND** separately, a phone with the crate's own range connects to a desktop supporting versions 1 to 6, and another to a desktop supporting versions 1 to 5
 - **THEN** both sessions of the first pair report version 3
-- **AND** the crate's own supported range is 1 to 12, and both sessions of the second pair report version 12
+- **AND** the crate's own supported range is 1 to 9, and both sessions of the second pair report version 9
 - **AND** both sessions with the desktop supporting 1 to 6 report version 6, and both with the desktop supporting 1 to 5 report version 5
-- **AND** the crate's `NEW_THREAD_SINCE_VERSION` is 4, its `PROJECT_ACTIONS_SINCE_VERSION` is 5, its `NEW_THREAD_OPTIONS_SINCE_VERSION` is 6, its `THREAD_MODEL_SINCE_VERSION` is 7, its `START_RETRY_SINCE_VERSION` is 8, its `ARCHIVE_SINCE_VERSION` is 9, its `BACKLOG_SINCE_VERSION` is 10, its `NEW_PROJECT_SINCE_VERSION` is 11 and its `QUEUE_SINCE_VERSION` is 12
+- **AND** the crate's `NEW_THREAD_SINCE_VERSION` is 4, its `PROJECT_ACTIONS_SINCE_VERSION` is 5, its `NEW_THREAD_OPTIONS_SINCE_VERSION` is 6, its `THREAD_MODEL_SINCE_VERSION` is 7, its `START_RETRY_SINCE_VERSION` is 8 and its `ARCHIVE_SINCE_VERSION` is 9
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol versions overlapping_ranges_agree_on_the_highest_common_version`
 
 #### Scenario: Disjoint ranges give an incompatible-version result naming both ranges
@@ -345,3 +345,31 @@ Snapshots and changes SHALL be able to carry the board of the open workflow thre
 - **AND** the change's board JSON has no `attention`, `approvals` or `after` key
 - **AND** the snapshot without a board has `workflow` absent and serializes to the same JSON byte for byte
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol workflow_board the_board_round_trips_and_a_snapshot_without_it_is_unchanged`
+
+### Requirement: The envelope carries decision entries and decision settings at version 13
+
+`SUPPORTED_VERSIONS` SHALL be 1 to 13, and `DECISIONS_SINCE_VERSION` SHALL be 13. The envelope SHALL have the entry kind `decision` with an optional `decision` field on a transcript entry, the messages `thread_decisions_request`, `thread_decisions`, `project_decisions_request` and `project_decisions`, the thread action `set_decision` and the project action `set_decision_default`, with the JSON given in design.md, decision 7.
+
+#### Scenario: Decision messages have the documented JSON
+
+- **WHEN** the test serializes a transcript entry with index 3, kind `decision`, the text `Picked "Disk" on "Which store?"`, streaming false and a decision for `question` labelled "Questions", decided by `lead`, with the what `Picked "Disk" on "Which store?"`, the why "The spec names disk.", the cost "None." and the impact "Data survives a restart."
+- **THEN** it is `{"index":3,"kind":"decision","text":"Picked \"Disk\" on \"Which store?\"","streaming":false,"decision":{"decision_type":"question","label":"Questions","decided_by":"lead","what":"Picked \"Disk\" on \"Which store?\"","why":"The spec names disk.","cost":"None.","impact":"Data survives a restart."}}`
+- **WHEN** the test serializes a decision for `design` labelled "Design and plan approval", decided by `workflow_lead`, with the subtask "TASK-1.2 Second", the what "Approved: Approve design: A", the why "It matches the epic.", the cost "None." and the impact "TASK-1.2 starts its build."
+- **THEN** it is `{"decision_type":"design","label":"Design and plan approval","decided_by":"workflow_lead","subtask":"TASK-1.2 Second","what":"Approved: Approve design: A","why":"It matches the epic.","cost":"None.","impact":"TASK-1.2 starts its build."}`
+- **WHEN** the test serializes a `thread_decisions_request` for thread "w:s", a `thread_decisions` for "w:s" with the rows `question` "Questions" `ask` not pinned and `done` "Done" `lead` pinned, a `project_decisions_request` for project "p", and a `project_decisions` for "p" with the row `question` "Questions" `lead` not pinned
+- **THEN** they are `{"type":"thread_decisions_request","content":{"thread":"w:s"}}`, `{"type":"thread_decisions","content":{"thread":"w:s","rows":[{"decision_type":"question","label":"Questions","value":"ask"},{"decision_type":"done","label":"Done","value":"lead","pinned":true}]}}`, `{"type":"project_decisions_request","content":{"project":"p"}}` and `{"type":"project_decisions","content":{"project":"p","rows":[{"decision_type":"question","label":"Questions","value":"lead"}]}}`
+- **WHEN** the test serializes a `command` with id "c1", thread "w:s" and the action `set_decision` for `done` with the value `default`, and a `project_command` with id "c2", project "p" and the action `set_decision_default` for `merge` with the value `lead`
+- **THEN** they are `{"type":"command","content":{"id":"c1","thread":"w:s","action":{"type":"set_decision","content":{"decision_type":"done","value":"default"}}}}` and `{"type":"project_command","content":{"id":"c2","project":"p","action":{"type":"set_decision_default","content":{"decision_type":"merge","value":"lead"}}}}`
+- **AND** every string above parses back equal to the value it came from
+- **AND** `SUPPORTED_VERSIONS` is 1 to 13 and `DECISIONS_SINCE_VERSION` is 13
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol decisions decision_messages_have_the_documented_json`
+
+### Requirement: The envelope carries a thread archive action
+
+`ThreadAction` SHALL have the unit variant `archive`, sent in the existing `command` message. It needs protocol version 9.
+
+#### Scenario: The archive command has the documented JSON
+
+- **WHEN** the test serializes a `command` with id "c1", thread "t" and the `archive` action, and parses the JSON back
+- **THEN** the JSON is `{"type":"command","content":{"id":"c1","thread":"t","action":{"type":"archive"}}}`, and it parses back to an equal value
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol archive archive_command_has_the_documented_json`

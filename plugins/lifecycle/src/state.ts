@@ -29,7 +29,7 @@ export interface TaskState {
   /** Why the task ended without a merged pull request; set together with outcome. */
   reason?: string;
   /** The user approved Done for this pull request on the merge card, or the workflow merged it on its standing approval. */
-  mergeApproval?: { pr: number; archive: boolean };
+  mergeApproval?: { pr: number; archive: boolean; by?: "user" | "lead" };
   /** The user chose to continue without a backlog task when leaving discuss; never asked again. */
   backlogOffer?: "declined";
   /** The task's pull request was ready to merge the last time the monitor stage checked. */
@@ -42,7 +42,7 @@ export interface TaskState {
   /** PR number the workflow's standing merge approval was sent for, while that pull request stays ready. */
   autoMergeSent?: number;
   /** The user waived the task's local scenario checks, in `stage`, at epoch ms `at`. Lasts for the rest of the task. */
-  checksWaived?: { by: "user"; stage: Stage; at: number };
+  checksWaived?: { by: "user" | "lead"; stage: Stage; at: number };
   /** Epoch ms when the current stage started. */
   stageEnteredAt?: number;
   /** Epoch ms of each gate try in the current stage. */
@@ -109,14 +109,15 @@ export async function findCheckout(cwd: string, exec: Exec): Promise<Checkout | 
   return { root, primary, isTaskWorktree: root !== primary };
 }
 
-function isMergeApproval(value: unknown): value is { pr: number; archive: boolean } {
-  const approval = value as { pr?: unknown; archive?: unknown } | null | undefined;
+function isMergeApproval(value: unknown): value is NonNullable<TaskState["mergeApproval"]> {
+  const approval = value as { pr?: unknown; archive?: unknown; by?: unknown } | null | undefined;
   return (
     typeof approval === "object" &&
     approval !== null &&
     Number.isInteger(approval.pr) &&
     (approval.pr as number) > 0 &&
-    typeof approval.archive === "boolean"
+    typeof approval.archive === "boolean" &&
+    (approval.by === undefined || approval.by === "user" || approval.by === "lead")
   );
 }
 
@@ -125,7 +126,7 @@ function isChecksWaived(value: unknown): value is NonNullable<TaskState["checksW
   return (
     typeof waived === "object" &&
     waived !== null &&
-    waived.by === "user" &&
+    (waived.by === "user" || waived.by === "lead") &&
     isStage(waived.stage) &&
     typeof waived.at === "number" &&
     Number.isFinite(waived.at)

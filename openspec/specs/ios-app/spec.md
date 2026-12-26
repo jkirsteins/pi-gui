@@ -798,6 +798,20 @@ A row with `workflow_progress` SHALL show a "Workflow" tag (`thread-<id>-workflo
 - **THEN** `thread-demo-8-progress` has the label "1 of 6 merged - 1 failed - 1 running"
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testWorkflowRowsShowTheTagAndProgress`
 
+#### Scenario: A workflow row shows the tag and the progress line at accessibility text size
+
+- **WHEN** the user taps "Try demo" with the text size AccessibilityXXXL and scrolls to `thread-demo-8`
+- **THEN** within 10 seconds `thread-demo-8-workflow` exists with the label "Workflow", and `thread-demo-8-progress` exists with the label "1 of 2 merged - 1 needs you"
+- **AND** the tops of `thread-demo-8-progress` and `thread-demo-8-workflow` are at or below the bottom of `thread-demo-8-title`
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testWorkflowRowShowsTheTagAndProgressAtAccessibilitySize`
+
+#### Scenario: A plain row adds no badge space at the default text size
+
+- **WHEN** the user taps "Try demo" and the thread list shows at the default text size
+- **THEN** the row `thread-demo-4` ("Update dependencies", no stage, no backlog task, no workflow progress) has no `thread-demo-4-workflow`, `thread-demo-4-progress` or `thread-demo-4-stage`
+- **AND** the row is 44 points high, within 1 point
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testPlainRowAddsNoBadgeSpaceAtNormalSize`
+
 ### Requirement: The backlog sheet lists a project's tasks with the desktop's controls
 
 When the core offers the backlog, a Backlog button on the thread list SHALL open the backlog sheet. The sheet SHALL draw the core's backlog view: a project picker, search, sort with "show done", grouping, a filter menu with every choice by group, a chip per active filter with "Clear all", group headers and task rows. Each control SHALL send its event to the core. The demo SHALL have the backlog of design.md, decision 9. Details are in design.md, decision 8.
@@ -1010,3 +1024,40 @@ A workflow thread's sheet SHALL have a second tab, "Workflow", and SHALL open on
 - **THEN** within 10 seconds `workflow-designs` is gone, `workflow-row-TASK-30.1` has the value "Running", there is no `workflow-attention-TASK-30.1`, and the board shows "1 running" and no "needs you"
 - **AND** the sheet stayed open on the Workflow tab
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testWorkflowSidePanelApprovesTheListedDesigns`
+
+### Requirement: A decision entry stands out in the phone transcript
+
+The app SHALL draw a transcript entry of kind `decision` as a decision entry, not as a reply. It SHALL show who decided ("Decided by the lead" or "Decided by the workflow lead"), the type's label, the subtask when there is one, and the What, Why, Cost and Impact lines, on a background of its own.
+
+#### Scenario: A decision entry stands out from replies
+
+- **WHEN** the app runs the demo and the user opens the demo's task lead thread, which holds a decision entry decided by the lead, and then the demo's workflow thread, which holds a decision entry decided by the workflow lead for subtask "TASK-1.2"
+- **THEN** the lead thread shows one element `decision-entry` whose text contains "Decided by the lead", "Questions", "What:", "Why:", "Cost:" and "Impact:", and that element is not inside an assistant reply element
+- **AND** the workflow thread shows one element `decision-entry` whose text contains "Decided by the workflow lead" and "TASK-1.2"
+- **AND** the background color of `decision-entry`, sampled from a screenshot of the element, differs from the background color sampled from the reply element next to it
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testDecisionEntryStandsOut`
+
+### Requirement: The phone sets a thread's decisions and a project's defaults
+
+The thread screen of a task lead or workflow thread SHALL have a Decisions button that opens a sheet with one row per decision type. A row SHALL show the label, the value and a pinned mark, and SHALL offer "Ask me", "Lead decides" and, when pinned, "Use project default". A project header SHALL have a Lead decisions action with one row per type and the choices "Ask me" and "Lead decides". Each pick SHALL go to the desktop, and the sheet SHALL show the desktop's answer.
+
+#### Scenario: The user pins, resets and sets defaults on the phone
+
+- **WHEN** the app runs the demo, the user opens the demo's task lead thread, taps `thread-decisions`, picks "Lead decides" in the row `decision-row-done`, then picks "Use project default" in that row, closes the sheet, opens the project header's Lead decisions sheet from `project-decisions-demo-pi-gui`, picks "Lead decides" in `decision-row-question`, and opens the lead thread's Decisions sheet again
+- **THEN** the thread's sheet has eleven rows, and after the first pick `decision-row-done` reads "Lead decides" with the pinned mark
+- **AND** after the reset `decision-row-done` reads "Ask me" with no pinned mark
+- **AND** the reopened thread sheet shows `decision-row-question` as "Lead decides" with no pinned mark
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testDecisionSettingsPinResetAndDefaults`
+
+### Requirement: Thread rows archive with a swipe or a long press
+
+Each thread row whose `can_archive` is true SHALL have a trailing swipe action "Archive", with full swipe on, and a long press context menu item "Archive". Both SHALL send `ArchiveThread` for the row. The list's existing confirmation dialog SHALL show the core's confirmation, send `ConfirmAction` from its destructive button and `CancelConfirm` from Cancel.
+
+#### Scenario: Swipe and long press archive rows, and a thread that is not done asks first
+
+- **WHEN** the app runs the demo, the user swipes left on the finished row "Publish the changelog" and taps its "Archive" button
+- **THEN** no dialog opens and the row leaves the list
+- **AND** when the user long presses the row "Update dependencies" and taps "Archive" in the menu, a dialog shows `Archive "Update dependencies"? It is not done.`; after Cancel the row is still in the list
+- **AND** when the user swipes left on "Update dependencies", taps "Archive" and then the dialog's "Archive", the row leaves the list
+- **AND** when the user does a full swipe (a fast drag from 95% to -30% of the row's width) on the finished row "Ship the docs", the row leaves the list with no dialog
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testThreadRowsArchiveBySwipeAndLongPress`

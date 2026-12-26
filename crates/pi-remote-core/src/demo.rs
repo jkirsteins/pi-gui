@@ -1,10 +1,12 @@
 use pi_remote_protocol::{
     BacklogComment, BacklogCriterion, BacklogList, BacklogProblem, BacklogProblemKind,
     BacklogProject, BacklogTask, BacklogTaskDetail, BoardApproval, BoardAttention, BoardNodeKind,
-    BoardRow, BoardStep, Card, CardClose, EntryKind, ImagePage, ImageSource, IntentKind, Message,
-    ModelChoice, ModelRef, Project, QuestionEntry, QueuedMessage, QuietKind, QuietMark, ScriptList,
-    SectionPage, StateChange, StateSnapshot, TaskThread, ThreadAction, ThreadIntent, ThreadStatus,
-    ThreadSummary, ToolCall, TranscriptEntry, TranscriptPage, WorkflowBoard,
+    BoardRow, BoardStep, Card, CardClose, DecidedBy, DecisionEntry, DecisionPick, DecisionRow,
+    DecisionType, DecisionValue, EntryKind, ImagePage, ImageSource, IntentKind, Message,
+    ModelChoice, ModelRef, Project, ProjectAction, QuestionEntry, QueuedMessage, QuietKind,
+    QuietMark, ScriptList, SectionPage, StateChange, StateSnapshot, TaskThread, ThreadAction,
+    ThreadIntent, ThreadStatus, ThreadSummary, ToolCall, TranscriptEntry, TranscriptPage,
+    WorkflowBoard,
 };
 use std::sync::OnceLock;
 
@@ -97,6 +99,103 @@ pub(crate) struct DemoHost {
     /// The ids of the queue the open thread's last snapshot or change carried.
     sent_queue: Vec<QueuedMessage>,
     next_queued: u32,
+    /// The decision settings of the demo: each project's defaults and each thread's pins.
+    decisions: DemoDecisions,
+}
+
+/// The decision types in order, with their labels and defaults.
+const DECISION_ORDER: [(DecisionType, &str, DecisionValue); 11] = [
+    (DecisionType::Question, "Questions", DecisionValue::Ask),
+    (
+        DecisionType::Backlog,
+        "Backlog and out-of-scope findings",
+        DecisionValue::Ask,
+    ),
+    (
+        DecisionType::Understanding,
+        "Understanding",
+        DecisionValue::Ask,
+    ),
+    (
+        DecisionType::Design,
+        "Design and plan approval",
+        DecisionValue::Ask,
+    ),
+    (
+        DecisionType::Amendment,
+        "Contract changes",
+        DecisionValue::Ask,
+    ),
+    (
+        DecisionType::WorkerModel,
+        "Worker model switch",
+        DecisionValue::Ask,
+    ),
+    (
+        DecisionType::TaskKind,
+        "Task kind switch",
+        DecisionValue::Ask,
+    ),
+    (
+        DecisionType::WaiveChecks,
+        "Skip local tests",
+        DecisionValue::Ask,
+    ),
+    (DecisionType::Merge, "Merge", DecisionValue::Ask),
+    (DecisionType::Done, "Done", DecisionValue::Ask),
+    (
+        DecisionType::SubtaskQuestion,
+        "Subtask questions",
+        DecisionValue::Lead,
+    ),
+];
+
+type Defaults = std::collections::HashMap<String, [Option<DecisionValue>; 11]>;
+
+#[derive(Default)]
+struct DemoDecisions {
+    defaults: Defaults,
+    pins: Defaults,
+}
+
+impl DemoDecisions {
+    fn at(decision_type: DecisionType) -> usize {
+        DECISION_ORDER
+            .iter()
+            .position(|(known, ..)| *known == decision_type)
+            .unwrap_or(0)
+    }
+
+    /// One row per type: the pin, else the project's default, else the type's default.
+    fn rows(&self, project: &str, thread: Option<&str>) -> Vec<DecisionRow> {
+        DECISION_ORDER
+            .iter()
+            .enumerate()
+            .map(|(at, (decision_type, label, default))| {
+                let pin = thread.and_then(|t| self.pins.get(t)).and_then(|p| p[at]);
+                let project_default = self.defaults.get(project).and_then(|d| d[at]);
+                DecisionRow {
+                    decision_type: *decision_type,
+                    label: (*label).into(),
+                    value: pin.or(project_default).unwrap_or(*default),
+                    pinned: pin.is_some(),
+                }
+            })
+            .collect()
+    }
+
+    fn pin(&mut self, thread: &str, decision_type: DecisionType, pick: DecisionPick) {
+        let value = match pick {
+            DecisionPick::Ask => Some(DecisionValue::Ask),
+            DecisionPick::Lead => Some(DecisionValue::Lead),
+            DecisionPick::Default => None,
+        };
+        self.pins.entry(thread.to_owned()).or_default()[Self::at(decision_type)] = value;
+    }
+
+    fn set_default(&mut self, project: &str, decision_type: DecisionType, value: DecisionValue) {
+        self.defaults.entry(project.to_owned()).or_default()[Self::at(decision_type)] = Some(value);
+    }
 }
 
 fn summary(
@@ -139,6 +238,30 @@ fn entry(index: u32, kind: EntryKind, text: &str) -> TranscriptEntry {
         images: Vec::new(),
         tool: None,
         worked_ms: None,
+        decision: None,
+    }
+}
+
+fn decision_entry(
+    index: u32,
+    decided_by: DecidedBy,
+    decision_type: DecisionType,
+    label: &str,
+    subtask: Option<&str>,
+    what: &str,
+) -> TranscriptEntry {
+    TranscriptEntry {
+        decision: Some(DecisionEntry {
+            decision_type,
+            label: label.into(),
+            decided_by,
+            subtask: subtask.map(str::to_owned),
+            what: what.into(),
+            why: "The spec names it.".into(),
+            cost: "None.".into(),
+            impact: "The task goes on.".into(),
+        }),
+        ..entry(index, EntryKind::Decision, what)
     }
 }
 
@@ -207,6 +330,7 @@ fn history(count: u32) -> Vec<TranscriptEntry> {
                 images: Vec::new(),
                 tool: None,
                 worked_ms: None,
+                decision: None,
             }
         })
         .collect()
@@ -242,6 +366,7 @@ fn install_history() -> Vec<TranscriptEntry> {
         ),
         TranscriptEntry {
             worked_ms: Some(125_000),
+            decision: None,
             ..entry(3, EntryKind::Assistant, INSTALL_REPLY)
         },
     ]
@@ -268,6 +393,7 @@ impl DemoHost {
             images: Vec::new(),
             tool: None,
             worked_ms: None,
+            decision: None,
         });
         let long_words: Vec<String> = (0..20).flat_map(|_| words()).collect();
         let mut long_run = history(4);
@@ -280,6 +406,7 @@ impl DemoHost {
             images: Vec::new(),
             tool: None,
             worked_ms: None,
+            decision: None,
         });
         let thread = |summary, entries, stream| DemoThread {
             summary,
@@ -353,6 +480,7 @@ impl DemoHost {
                             images: Vec::new(),
                             tool: None,
                             worked_ms: None,
+                            decision: None,
                         });
                         entries
                     },
@@ -396,16 +524,37 @@ impl DemoHost {
                     None,
                 ),
                 thread(
-                    summary(
-                        "demo-17",
-                        "demo-website",
-                        "Publish the changelog",
-                        ThreadStatus::Idle,
-                        Some("done"),
-                        None,
-                        false,
-                    ),
-                    history(4),
+                    ThreadSummary {
+                        project_id: "demo-pi-gui".into(),
+                        task_threads: vec![task_thread(
+                            "demo-17",
+                            "Lead",
+                            ThreadStatus::Idle,
+                            false,
+                        )],
+                        ..summary(
+                            "demo-17",
+                            "demo-website",
+                            "Publish the changelog",
+                            ThreadStatus::Idle,
+                            Some("done"),
+                            None,
+                            false,
+                        )
+                    },
+                    {
+                        let mut entries = history(3);
+                        entries.push(decision_entry(
+                            3,
+                            DecidedBy::Lead,
+                            DecisionType::Question,
+                            "Questions",
+                            None,
+                            "Picked \"Disk\" on \"Which store?\"",
+                        ));
+                        entries.push(entry(4, EntryKind::Assistant, "I picked disk."));
+                        entries
+                    },
                     None,
                 ),
                 thread(
@@ -586,7 +735,18 @@ impl DemoHost {
                         workflow_progress: Some(EPIC_PROGRESS.into()),
                         ..task_summary("demo-8", "Run epic TASK-30")
                     },
-                    history(4),
+                    {
+                        let mut entries = history(4);
+                        entries.push(decision_entry(
+                            4,
+                            DecidedBy::WorkflowLead,
+                            DecisionType::Design,
+                            "Design and plan approval",
+                            Some("TASK-1.2"),
+                            "Approved: Approve design: Pricing page",
+                        ));
+                        entries
+                    },
                     None,
                 ),
                 thread(
@@ -756,6 +916,7 @@ impl DemoHost {
             design_approved: false,
             sent_queue: Vec::new(),
             next_queued: 0,
+            decisions: DemoDecisions::default(),
         };
         let mut seen = std::collections::HashSet::new();
         for thread in &host.threads {
@@ -837,6 +998,42 @@ impl DemoHost {
                 })
                 .into_iter()
                 .collect(),
+            Message::ThreadDecisionsRequest { thread } => self
+                .decisions_thread(&thread)
+                .map(|summary| Message::ThreadDecisions {
+                    rows: self.decisions.rows(&summary.project_id, Some(&thread)),
+                    thread,
+                })
+                .into_iter()
+                .collect(),
+            Message::ProjectDecisionsRequest { project } => self
+                .projects
+                .iter()
+                .any(|p| p.id == project)
+                .then(|| Message::ProjectDecisions {
+                    rows: self.decisions.rows(&project, None),
+                    project,
+                })
+                .into_iter()
+                .collect(),
+            Message::ProjectCommand {
+                id,
+                project,
+                action:
+                    ProjectAction::SetDecisionDefault {
+                        decision_type,
+                        value,
+                    },
+            } if self.projects.iter().any(|p| p.id == project) => {
+                self.decisions.set_default(&project, decision_type, value);
+                vec![Message::CommandResult {
+                    id,
+                    ok: true,
+                    error: None,
+                    thread: None,
+                    run: None,
+                }]
+            }
             Message::ProjectCommand { id, .. } => vec![Message::CommandResult {
                 id,
                 ok: false,
@@ -1310,6 +1507,18 @@ impl DemoHost {
         ]
     }
 
+    /// The thread, when it has a Decisions control: a task lead outside an epic, or a workflow thread.
+    fn decisions_thread(&self, id: &str) -> Option<&ThreadSummary> {
+        self.thread(id).map(|t| &t.summary).filter(|s| {
+            (!s.task_threads.is_empty()
+                && s.task_lead.is_none()
+                && s.workflow_thread.is_none()
+                && !s.workflow_archived)
+                || !s.workflow_threads.is_empty()
+                || s.workflow_progress.is_some()
+        })
+    }
+
     /// The intent of a demo thread; the release notes task is confirmed once its countdown ends.
     fn intent_for(&self, id: &str) -> ThreadIntent {
         let understanding = |text: &str| ThreadIntent {
@@ -1423,6 +1632,7 @@ impl DemoHost {
                         images: Vec::new(),
                         tool: None,
                         worked_ms: None,
+                        decision: None,
                     });
                     thread.entries.push(TranscriptEntry {
                         index: next + 1,
@@ -1433,6 +1643,7 @@ impl DemoHost {
                         images: Vec::new(),
                         tool: None,
                         worked_ms: None,
+                        decision: None,
                     });
                     thread.stream = Some(Stream {
                         index: next + 1,
@@ -1732,6 +1943,23 @@ impl DemoHost {
         if action == ThreadAction::Archive {
             return self.archive(id, thread_id);
         }
+        if let ThreadAction::SetDecision {
+            decision_type,
+            value,
+        } = action
+        {
+            if self.decisions_thread(thread_id).is_none() {
+                return refuse("This thread has no Decisions control.");
+            }
+            self.decisions.pin(thread_id, decision_type, value);
+            return vec![Message::CommandResult {
+                id,
+                ok: true,
+                error: None,
+                thread: None,
+                run: None,
+            }];
+        }
         if let ThreadAction::Answer { card, option, .. } = &action
             && thread_id == DESIGN_LEAD
             && card == DESIGN_CARD
@@ -1752,7 +1980,9 @@ impl DemoHost {
         let first_new = thread.entries.len() as u32;
         let mut from = first_new;
         match action {
-            ThreadAction::Archive => return refuse("Unknown action."),
+            ThreadAction::Archive | ThreadAction::SetDecision { .. } => {
+                return refuse("Unknown action.");
+            }
             ThreadAction::SteerQueued { message }
             | ThreadAction::EditQueued { message, .. }
             | ThreadAction::RemoveQueued { message }
@@ -1772,6 +2002,7 @@ impl DemoHost {
                         images: Vec::new(),
                         tool: None,
                         worked_ms: None,
+                        decision: None,
                     });
                 }
             }
@@ -1814,6 +2045,7 @@ impl DemoHost {
                         images: Vec::new(),
                         tool: None,
                         worked_ms: None,
+                        decision: None,
                     });
                     thread.entries.push(TranscriptEntry {
                         index,
@@ -1824,6 +2056,7 @@ impl DemoHost {
                         images: Vec::new(),
                         tool: None,
                         worked_ms: None,
+                        decision: None,
                     });
                     thread.stream = Some(Stream {
                         index,
@@ -1879,6 +2112,7 @@ impl DemoHost {
                     images: Vec::new(),
                     tool: None,
                     worked_ms: None,
+                    decision: None,
                 });
                 thread.entries.push(TranscriptEntry {
                     index,
@@ -1889,6 +2123,7 @@ impl DemoHost {
                     images: Vec::new(),
                     tool: None,
                     worked_ms: None,
+                    decision: None,
                 });
                 thread.stream = Some(Stream {
                     index,
@@ -1908,6 +2143,7 @@ impl DemoHost {
                     images: Vec::new(),
                     tool: None,
                     worked_ms: None,
+                    decision: None,
                 });
             }
             ThreadAction::Queue { text, .. } => {

@@ -15,6 +15,7 @@ pub(crate) enum Origin {
     Header,
     RunMenu,
     RunView,
+    Decisions,
 }
 
 /// A project command sent and not answered yet.
@@ -78,7 +79,7 @@ impl Model {
     }
 
     /// A project the phone's list shows: it has at least one thread.
-    fn listed_project(&self, id: &str) -> Option<&Project> {
+    pub(crate) fn listed_project(&self, id: &str) -> Option<&Project> {
         self.mirror
             .projects
             .iter()
@@ -121,6 +122,7 @@ impl Model {
                 for row in &mut view.threads {
                     row.can_archive = can_archive && !self.is_archiving(&row.id);
                 }
+                view.can_decide = can && self.offers_decisions();
                 view.pending = self.header.is_pending(&view.id);
                 view.error = self.header.errors.get(&view.id).cloned();
                 view
@@ -260,23 +262,25 @@ impl Model {
             ProjectAction::StopRun { run } => Some(run.clone()),
             _ => None,
         };
+        // The pending command goes in first: the demo answers inside `transmit`.
+        self.clear_origin_error(project, origin, run.as_deref());
+        self.header.pending.push(PendingProjectCommand {
+            id: id.clone(),
+            project: project.to_owned(),
+            origin,
+            starts_run,
+            run,
+        });
         let result = self.transmit(Message::ProjectCommand {
             id: id.clone(),
             project: project.to_owned(),
             action,
         });
         let Ok(send) = result else {
+            self.header.pending.retain(|c| c.id != id);
             return Command::done();
         };
         self.command_counter += 1;
-        self.clear_origin_error(project, origin, run.as_deref());
-        self.header.pending.push(PendingProjectCommand {
-            id,
-            project: project.to_owned(),
-            origin,
-            starts_run,
-            run,
-        });
         send
     }
 
@@ -298,13 +302,19 @@ impl Model {
                     return;
                 }
             }
+            Origin::Decisions => {
+                if let Some(sheet) = self.decisions.as_mut() {
+                    sheet.error = None;
+                }
+                return;
+            }
             Origin::Header => {}
         }
         self.header.errors.remove(project);
     }
 
-    /// Shows an error where its command was taken, or on the project's header when that menu or run view is gone.
-    fn show_answer_error(&mut self, pending: &PendingProjectCommand, error: String) {
+    /// Shows an error in the Run menu or run view where its command was taken; false when that surface is gone.
+    fn show_in_run_surface(&mut self, pending: &PendingProjectCommand, error: String) -> bool {
         match pending.origin {
             Origin::RunMenu => {
                 if let Some(menu) = self
@@ -313,7 +323,7 @@ impl Model {
                     .filter(|m| m.project == pending.project)
                 {
                     menu.error = Some(error);
-                    return;
+                    return true;
                 }
             }
             Origin::RunView => {
@@ -323,12 +333,24 @@ impl Model {
                     .filter(|open| pending.run.as_deref() == Some(open.id.as_str()))
                 {
                     open.error = Some(error);
-                    return;
+                    return true;
+                }
+            }
+            Origin::Decisions => {
+                if self.show_decision_error(&pending.project, error.clone()) {
+                    return true;
                 }
             }
             Origin::Header => {}
         }
-        self.header.errors.insert(pending.project.clone(), error);
+        false
+    }
+
+    /// Shows an error where its command was taken, or on the project's header when that menu or run view is gone.
+    fn show_answer_error(&mut self, pending: &PendingProjectCommand, error: String) {
+        if !self.show_in_run_surface(pending, error.clone()) {
+            self.header.errors.insert(pending.project.clone(), error);
+        }
     }
 
     /// Takes the answer of a project command; `None` when the id is not one.
@@ -349,6 +371,9 @@ impl Model {
             self.show_answer_error(&pending, error);
             return Some(Command::done());
         }
+        if pending.origin == Origin::Decisions {
+            return Some(self.on_project_decision_result(&pending.project, true, None));
+        }
         if pending.starts_run
             && pending.origin == Origin::RunMenu
             && let Some(run) = run
@@ -358,10 +383,10 @@ impl Model {
         Some(Command::done())
     }
 
-    /// Ends every pending project command as not confirmed.
+    /// Ends every pending project command; a lost one shows only in an open Run menu or run view.
     pub(crate) fn end_project_commands(&mut self) {
         for pending in std::mem::take(&mut self.header.pending) {
-            self.show_answer_error(&pending, NOT_CONFIRMED.into());
+            self.show_in_run_surface(&pending, NOT_CONFIRMED.into());
         }
     }
 }

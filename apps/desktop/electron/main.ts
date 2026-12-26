@@ -19,6 +19,7 @@ import {
   findClaudeExecutable,
   isValidHttpBaseUrl,
 } from "@pi-gui/pi-sdk-driver";
+import { EndOfRunLog } from "./diagnostics/end-of-run-log";
 import { createMainHostHandlers } from "./runtime/main-host-handlers";
 import { createRuntimeSpawner } from "./runtime/spawn-runtime";
 import { RUNTIME_ONLY_ENV } from "./runtime/runtime-config";
@@ -275,6 +276,10 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
   return {
     muteNotifications: (ctx) => {
       silentSessionIds.add(ctx.sessionManager.getSessionId());
+    },
+    decisionPolicy: async (ctx) => {
+      await store.initialize();
+      return store.decisionPolicyOf(sessionRefFromExtensionContext(ctx));
     },
     archiveTaskPending: async (ctx) => {
       const sessionRef = sessionRefFromExtensionContext(ctx);
@@ -1099,6 +1104,7 @@ const reportClaudeCodeCheckFailure = (error: unknown) =>
 
 const configuredUserDataDir = process.env.PI_APP_USER_DATA_DIR?.trim() || app.getPath("userData");
 app.setPath("userData", configuredUserDataDir);
+const endOfRunLog = new EndOfRunLog(configuredUserDataDir);
 
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) {
@@ -1289,6 +1295,7 @@ app
       // including one waiting behind another run's capture in the same checkout.
       recordBoundary: (boundary, signal) => checkpoints.recordBoundary(boundary, signal),
       openUrl: openMcpSignInUrl,
+      recordSlowEndOfRunStep: (step) => endOfRunLog.record(step),
       turnGate: {
         acquire: (request, signal) => store.acquireTurnSlot(request, signal),
         release: (sessionRef, messageId) => store.releaseTurnSlot(sessionRef, messageId),
@@ -1306,8 +1313,9 @@ app
         },
         workflowOf: (caller) => store.workflowOf(caller),
         changeWorkflow: (caller, change) => store.changeWorkflow(caller, change),
+        decisionValues: (caller) => store.decisionPolicyOf(caller).values,
         answerQuestion: (caller, input) =>
-          store.answerWorkflowQuestion(caller, input.questionId, input.answer),
+          store.answerWorkflowQuestion(caller, input.questionId, input.answer, input.decision),
         approve: (caller, workflow) => store.addWorkflow(caller, workflow),
       },
       workspaceOfCaller: (caller) =>
@@ -1320,6 +1328,7 @@ app
     blockStartupForTest();
     store = new DesktopAppStore({
       userDataDir: configuredUserDataDir,
+      recordEndOfRunStep: (step) => endOfRunLog.record(step),
       initialWorkspacePaths: resolveInitialWorkspacePaths(),
       getWindow: () => mainWindow,
       shouldKeepSessionDialogs: (sessionRef) =>
@@ -1490,9 +1499,10 @@ app
       pairingTtlMs: appTestMode ? testPairingTtlMs() : undefined,
       log: (message, error) => console.error(message, error),
       phone: {
-        connected: () => {
+        connected: (version) => {
           phoneView?.dispose();
           phoneView = new PhoneView({
+            ...(version === undefined ? {} : { phoneVersion: version }),
             snapshot: () => store.snapshot(),
             subscribe: (listener) => store.subscribe(listener),
             subscribeToExtensionUi: (listener) => store.subscribeToExtensionUi(listener),
@@ -1527,6 +1537,8 @@ app
                 store.setSessionModelFromPhone(sessionRef, provider, modelId),
               setThinkingLevel: (sessionRef, level) =>
                 store.setSessionThinkingLevelFromPhone(sessionRef, level),
+              setThreadDecision: (sessionRef, type, pick) =>
+                store.setThreadLeadDecision(sessionRef, type, pick),
             },
             readProjectIcon: (workspaceId) => store.readWorkspaceIcon(workspaceId),
             start: {
@@ -1544,6 +1556,8 @@ app
               removeWorkspace: (id) => store.removeWorkspace(id),
               removeWorktree: (input) => store.removeWorktree(input),
               listProjectScripts: (id) => store.listProjectScripts(id),
+              setLeadDecisionDefault: (id, type, value) =>
+                store.setLeadDecisionDefault(id, type, value),
               startScriptRun: (id, script) => store.startScriptRunFromPhone(id, script),
               stopScriptRun: (runId) => store.stopScriptRun(runId),
             },
@@ -1669,6 +1683,12 @@ app
             releaseSessionEvents = store.holdSessionEventsForTest();
           },
           releaseSessionEvents: () => releaseSessionEvents?.(),
+          holdStateRefreshes: () => store.holdStateRefreshesForTest(),
+          stateRefreshHeld: () => store.stateRefreshHeldForTest(),
+          releaseStateRefreshes: () => store.releaseStateRefreshesForTest(),
+          holdSelectionHydrations: () => store.holdSelectionHydrationsForTest(),
+          selectionHydrationHeld: () => store.selectionHydrationHeldForTest(),
+          releaseSelectionHydrations: () => store.releaseSelectionHydrationsForTest(),
           startingPromptWaits: (sessionRef: SessionRef) =>
             store.startingPromptWaitsForTest(sessionRef),
           holdStartThreadPrompts: () => store.holdStartThreadPromptsForTest(),

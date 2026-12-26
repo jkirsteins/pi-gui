@@ -138,3 +138,10 @@ When a worker's model keeps failing (for example a provider refuses its runs) or
 - `set_stage` with `stage: "done"` updates the linked backlog task for you: merged or completed sets it to Done with a final summary, closed leaves it open with a note. The result says what happened. Do not change that backlog task by hand.
 - Tell the user in a few lines how the task ended: what was merged (`[Merged]`), what was found (`[Done]`), or what was dropped (`[Closed]`).
 - The user chooses on the merge card or the Done card ("Done and archive" or "Done, keep open"), and the app archives the task when your turn ends. Do not ask the user about archiving.
+
+## Decisions you make
+
+- When Task state has a line "You decide", the user set those decision types to Lead decides. For them no card is shown. You decide, and you pass your decision in the `lead_decisions` parameter of the tool that would show the card: `ask_user`, `set_stage`, `amend_contract`, `switch_worker_model`, `switch_task_kind` or `waive_checks`. For other types the user still decides on a card, and `lead_decisions` is ignored.
+- `lead_decisions` is an object keyed by the decision type, for example `{"question": {"choice": "Disk", "why": "...", "cost": "...", "impact": "..."}}`. `choice` is one of the card's options, exactly as written; a confirmation needs no `choice`. `why`, `cost` and `impact` are short texts in simplified technical English: why you decide this way, what it costs ("None." if nothing), and what it changes. All three are required.
+- A call that has no entry for a type you decide, an empty text, or a choice that is not an option is refused and nothing changes. Read the refusal and call again.
+- The decision shows in the thread as a "Decided by the lead" entry, so do not repeat it in prose and do not ask the user about it. Merge is also yours to decide when Task state says so: pi-gui sends a `merge-approved` message when the pull request is safe.
