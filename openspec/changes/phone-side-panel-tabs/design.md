@@ -265,6 +265,22 @@ The user asked for full display parity, including the desktop sidebar's progress
 
 This branch was cut before that merge. So this change only (1) merges `jk`, and (2) makes the demo epic row agree with this change's demo board and follow the approval (Decision 7). `jk`'s demo row says "1 of 2 merged - 1 needs you", which the 6-subtask board contradicts. The `ios-app` requirement "A workflow row shows the Workflow tag and its progress line" is modified: its scenario gets the new demo text and an approval step, with the same test name. Adding desktop or core scenarios would test the same rule twice, so there are none. The desktop wording is "<merged> of <total> merged - <n> needs you - <n> failed - <n> running" with a separate "Workflow" tag. It is not "Workflow: TASK-30 - 2 of 6 done"; the phone follows the desktop.
 
+### 10. Demo UI tests that failed on `jk`
+
+Three demo tests failed on this branch and on clean `jk`. I ran them on this branch at `c1f7cfb9a` and read the result bundle:
+
+- `testTaskPillsAndReadOnlyWorker` and `testWorkerPillsShowTheirModelMark` fail at `DemoTests.swift:284`, in `openWorkflowAndCheckPills`. It waits for the row `thread-demo-8-title` without scrolling. The thread list is a lazy list, so a row below the screen does not exist for the test. Two `jk` commits on 2026-12-25 added top-level demo rows above "Run epic TASK-30" (demo-8): `28fd61309` (the quiet-mark rows demo-19 to demo-22) and `b66a11e67` (the queue thread). That pushed demo-8 off the first screen.
+- `testQuietMarksShowOnRowsAndPills` fails at `DemoTests+QuietMarks.swift:37`: `pill-demo-19` never shows. Its private `scrollTo` only swipes up, at most 3 times. After the loop reached demo-22, demo-19 was above the screen. `openThread` tapped the off-screen row anyway, and the tap landed on another row. The failure's UI hierarchy shows the thread "Refactor the router" open. `openThread` only waits for `composer-field`, which every writable thread has, so it did not notice the wrong thread.
+- No app regression: the app opened the row that was tapped, and the merge `0a876a779` does not explain any of the three failures. The cause is in the tests. `openThread` taps rows without bringing them on screen and never checks which thread opened. Five private helpers (`openLowThread` in `+Intent`, `scrollTo` in `+QuietMarks`, `revealRow` and three inline loops in `+Pills`, one loop in `+Queue`) work around this with swipe-up-only loops that assume a row order.
+
+Fix, in the tests only:
+- New `func revealRow(_ app: XCUIApplication, id: String)` in `DemoTests.swift`. It returns at once when `thread-<id>-title` is hittable. Otherwise it swipes the list up, up to 6 times, until the row is hittable, then down, up to 12 times. Then it asserts `isHittable` with the message "<id> is on screen".
+- `openThread(_:id:)` calls `revealRow` first and reads the row title's `label`. After the tap it waits up to 10 seconds for `app.navigationBars[label]`, and keeps the `composer-field` wait. A tap that opens another thread then fails at once, at the tap.
+- `openWorkflowAndCheckPills` calls `revealRow(app, id: "demo-8")` before its existence and mark checks.
+- Delete the private helpers named above. Every caller uses `revealRow` or `openThread`. Callers that open read-only threads, with no composer, use `revealRow`, tap the title, and keep their own read-only wait.
+
+Why `jk` CI did not catch it: the CI of `jk` (`.github/workflows/fork-ci.yml`) runs only `node apps/ios/scripts/ios.mjs lint`, on Linux. Nothing in CI builds the iOS app or runs the iOS UI tests. So Swift build warnings, broken merges and failing UI tests on `jk` show only when someone runs the tests on a Mac. Adding an iOS CI job is out of scope; the lead offers it to the user separately.
+
 ### 8. iOS test tooling
 
 The iOS UI checks of this change hung during build. The worktree's simulator was stuck, so every `simctl` call hung. Parallel runs in one worktree also shared one simulator and one derived data folder. `apps/ios/scripts/ios.mjs` changes (commit 6315f9307), with no change to any check command:
@@ -289,7 +305,7 @@ The check command is `node --test --test-reporter=tap --test-name-pattern="^<nam
 
 ## Size
 
-The change has 17 scenarios of its own: the 16 below, plus the modified `jk` scenario "Workflow rows show the tag and the progress line, other rows do not" (Decision 9). The 16 are: 1 protocol, 2 desktop projection, 5 core (3 of them the modified intent requirement, which keeps its 3 scenarios, 2 of them reworded), 7 iOS app (4 of them the reworded intent scenarios) and 1 iOS test tooling. The ios-app delta also carries the 2 scenarios of the modified requirement "UI test runs reuse one simulator per worktree" unchanged, because a modified requirement lists all its scenarios, so the delta files hold 19.
+The change has 18 scenarios of its own: the 16 below, the modified `jk` scenario "Workflow rows show the tag and the progress line, other rows do not" (Decision 9), and "The pill and quiet-mark demo tests pass whatever the demo row order" (Decision 10). The 16 are: 1 protocol, 2 desktop projection, 5 core (3 of them the modified intent requirement, which keeps its 3 scenarios, 2 of them reworded), 7 iOS app (4 of them the reworded intent scenarios) and 1 iOS test tooling. The ios-app delta also carries the 2 scenarios of the modified requirement "UI test runs reuse one simulator per worktree" unchanged, because a modified requirement lists all its scenarios, so the delta files hold 20.
 
 Decision: one change, one pull request, as the user chose. The pieces only work together: the board needs the protocol, the projection, the core and the iPhone sheet before a user sees anything, and the always-present button is the frame the Workflow tab lives in.
 
@@ -306,6 +322,7 @@ What the scenario checks prove:
 - The desktop projection sends the board that the shared desktop function computes, with every status kind, status text, attention order, shared hint, lead rule and approval, live on a card change and silent when nothing changed; it cuts long texts and keeps every message within the frame limit, also for a board too big to send.
 - The core mirrors the board, words every text like the desktop, folds done rows, ignores a change meant for the old thread, always has an intent, and sends one answer per listed approval to its own lead with the pending and error rules.
 - The demo epic row's progress line matches its board and follows an approval (iOS against the demo). The desktop projection and the core row of the progress text are covered by `jk`'s existing scenarios (Decision 9).
+- The demo UI tests open rows wherever they sit in the list and notice a tap that opens the wrong thread. The three tests that failed on `jk` pass, and the whole demo suite passes on this branch (Decision 10).
 - The iOS test tooling: parallel runs of one worktree take turns, a lock of a dead owner is taken over, a simulator that does not answer is replaced once, and a second one that does not answer fails the run before `xcodebuild`, all with a fake `xcrun` and `xcodebuild`.
 - The iOS app, against the demo: the button on every thread screen, the tab order and opening tab for plain and workflow threads, the empty line, the board's texts and states, the fold and step toggle, opening a lead from a row and from an attention item, approving designs with a live update of the open sheet, and the layout and touch rules for the button.
 

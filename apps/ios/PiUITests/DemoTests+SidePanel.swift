@@ -2,7 +2,7 @@ import XCTest
 
 extension DemoTests {
     private func openEpicPanel(_ app: XCUIApplication) {
-        openLowThread(app, id: "demo-8")
+        openThread(app, id: "demo-8")
         _ = openSidePanel(app)
     }
 

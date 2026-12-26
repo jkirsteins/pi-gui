@@ -1,17 +1,6 @@
 import XCTest
 
 extension DemoTests {
-    // The thread list scrolls; the demo's task threads sit below the first screen.
-    func openLowThread(_ app: XCUIApplication, id: String) {
-        let title = app.element("thread-\(id)-title")
-        var swipes = 0
-        while !title.isHittable, swipes < 3 {
-            app.swipeUp()
-            swipes += 1
-        }
-        openThread(app, id: id)
-    }
-
     func openSidePanel(_ app: XCUIApplication) -> XCUIElement {
         let button = app.buttons["side-panel-button"]
         XCTAssertTrue(button.waitForExistence(timeout: 10), "the side panel button shows")
@@ -47,7 +36,7 @@ extension DemoTests {
     func testIntentTabShowsTheUnderstandingInLeadAndWorker() {
         let app = launchDemo()
         // The pricing page task is a subtask of the epic workflow, so its pills sit in the workflow thread.
-        openLowThread(app, id: "demo-8")
+        openThread(app, id: "demo-8")
         let lead = app.element("pill-demo-5")
         XCTAssertTrue(lead.waitForExistence(timeout: 10))
         lead.tap()
@@ -66,7 +55,7 @@ extension DemoTests {
 
     func testPlainThreadSidePanelHasOnlyTheIntentTab() {
         let app = launchDemo()
-        openLowThread(app, id: "demo-9")
+        openThread(app, id: "demo-9")
         var sheet = openSidePanel(app)
         XCTAssertTrue(app.buttons["side-panel-tab-intent"].isSelected)
         XCTAssertFalse(app.buttons["side-panel-tab-workflow"].exists)
@@ -88,7 +77,7 @@ extension DemoTests {
         closeSidePanel(app)
         app.tapBack()
 
-        openLowThread(app, id: "demo-18")
+        openThread(app, id: "demo-18")
         _ = openSidePanel(app)
         XCTAssertTrue(app.buttons["side-panel-tab-intent"].isSelected)
         XCTAssertFalse(app.buttons["side-panel-tab-workflow"].exists)
@@ -99,7 +88,7 @@ extension DemoTests {
 
     func testIntentTabFollowsALiveChange() {
         let app = launchDemo()
-        openLowThread(app, id: "demo-9")
+        openThread(app, id: "demo-9")
         let field = app.element("composer-field")
         field.tap()
         field.typeText("Confirm it")

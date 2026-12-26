@@ -31,12 +31,6 @@ private struct QueueScreen {
 extension DemoTests {
     func testQueuedMessagesShowAndActLikeTheDesktop() {
         let app = launchDemo()
-        let title = app.element("thread-demo-19-title")
-        var swipes = 0
-        while !title.exists, swipes < 3 {
-            app.swipeUp()
-            swipes += 1
-        }
         openThread(app, id: "demo-19")
         let screen = QueueScreen(app: app)
         let first = "Then update the changelog"

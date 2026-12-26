@@ -1,15 +1,6 @@
 import XCTest
 
 extension DemoTests {
-    private func scrollTo(_ app: XCUIApplication, id: String) {
-        let title = app.element("thread-\(id)-title")
-        var swipes = 0
-        while !title.isHittable, swipes < 3 {
-            app.swipeUp()
-            swipes += 1
-        }
-    }
-
     func testQuietMarksShowOnRowsAndPills() {
         let app = launchDemo()
         let labels = [
@@ -19,7 +10,7 @@ extension DemoTests {
             "demo-22": "Sleeping - wakes ",
         ]
         for id in ["demo-19", "demo-20", "demo-21", "demo-22"] {
-            scrollTo(app, id: id)
+            revealRow(app, id: id)
             let mark = app.element("thread-\(id)-mark")
             XCTAssertTrue(mark.waitForExistence(timeout: 10), "\(id) has a mark")
             XCTAssertTrue(mark.label.hasPrefix(labels[id] ?? "?"), "\(id): \(mark.label)")
@@ -30,7 +21,6 @@ extension DemoTests {
         XCTAssertEqual(app.element("thread-demo-20-mark").label, "Waiting for CI checks in subthreads")
         XCTAssertEqual(app.element("thread-demo-19-stage").label, "Merge")
 
-        scrollTo(app, id: "demo-19")
         openThread(app, id: "demo-19")
         let lead = app.element("pill-demo-19")
         let babysitter = app.element("pill-demo-23")
@@ -41,7 +31,6 @@ extension DemoTests {
         XCTAssertEqual(babysitter.value as? String, "ci-waiting")
         app.tapBack()
 
-        scrollTo(app, id: "demo-21")
         openThread(app, id: "demo-21")
         let sleeper = app.element("pill-demo-24")
         XCTAssertTrue(sleeper.waitForExistence(timeout: 10))

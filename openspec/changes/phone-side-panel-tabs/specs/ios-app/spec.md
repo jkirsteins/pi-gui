@@ -44,6 +44,18 @@ A row with `workflow_progress` SHALL show a "Workflow" tag (`thread-<id>-workflo
 
 ## ADDED Requirements
 
+### Requirement: Demo UI tests open a row only after it is on screen
+
+The demo UI tests SHALL open a thread only after its row is on screen, scrolling the list up or down as needed, and SHALL check that the thread they tapped is the one that opened. The tests SHALL NOT depend on where a row sits in the demo list. Details are in design.md, Decision 10.
+
+#### Scenario: The pill and quiet-mark demo tests pass whatever the demo row order
+
+- **WHEN** the demo lists the quiet-mark rows and the queue thread above "Run epic TASK-30", as it does today, and the UI tests `testTaskPillsAndReadOnlyWorker`, `testWorkerPillsShowTheirModelMark` and `testQuietMarksShowOnRowsAndPills` run
+- **THEN** each test scrolls until the row it needs is on screen, including back up to "Waiting for CI checks" (demo-19) after scrolling down to demo-22
+- **AND** after each tap on a row, the navigation bar shows that row's title
+- **AND** all three tests pass
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testTaskPillsAndReadOnlyWorker && node apps/ios/scripts/ios.mjs test --no-build --only PiUITests/DemoTests/testWorkerPillsShowTheirModelMark && node apps/ios/scripts/ios.mjs test --no-build --only PiUITests/DemoTests/testQuietMarksShowOnRowsAndPills`
+
 ### Requirement: UI test runs of one worktree take turns and replace a simulator that does not answer
 
 Runs of `ios.mjs test` in one worktree SHALL take turns through a kernel file lock that frees itself when its holder ends or is killed. A silent `simctl` reset call SHALL make the run delete the simulator and use a new one, once. When the delete fails or the new one is silent too, the run SHALL fail with a clear error before any `xcodebuild` call. Details are in design.md, Decision 8.

@@ -18,13 +18,6 @@ final class DemoTests: XCTestCase {
         return app
     }
 
-    func openThread(_ app: XCUIApplication, id: String) {
-        let row = app.element("thread-\(id)-title")
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
-        row.tap()
-        XCTAssertTrue(app.element("composer-field").waitForExistence(timeout: 10))
-    }
-
     func testOpenThreadStreamsAndLoadsOlder() {
         let app = launchDemo()
         openThread(app, id: "demo-1")
@@ -281,6 +274,7 @@ extension DemoTests {
     }
 
     func openWorkflowAndCheckPills(_ app: XCUIApplication) -> XCUIElement {
+        revealRow(app, id: "demo-8")
         XCTAssertTrue(app.element("thread-demo-8-title").waitForExistence(timeout: 10))
         XCTAssertEqual(app.element("thread-demo-8-mark").label, "Running in subthreads")
         for id in ["demo-5", "demo-6", "demo-7"] {
