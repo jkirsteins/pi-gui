@@ -379,7 +379,7 @@ test("a notification tap opens its thread from the background and from a cold la
       apns,
       JSON.stringify({
         aps: {
-          alert: { title: "pi-gui", body: "A thread needs your attention." },
+          alert: { body: "A thread needs your attention." },
           sound: "default",
           "mutable-content": 1,
         },

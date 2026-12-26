@@ -3,10 +3,10 @@ id: TASK-360.36
 title: >-
   Flaky iOS UI test: testComposerSendsSteersQueuesAndStops depends on demo
   stream timing
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-17T11:42:37Z'
-updated_date: '2026-12-17T16:49:37Z'
+updated_date: '2026-12-26T12:13:41Z'
 labels:
   - ios
   - tests
@@ -40,3 +40,9 @@ Disabled in TASK-360.31 (PR #176) with `throw XCTSkip("Flaky: ... TASK-360.36")`
 
 2026-12-17: TASK-360.32 removes the skipped `testComposerSendsSteersQueuesAndStops` and replaces it with a running-thread test that has no 60-second queue wait. Close this task as a duplicate of TASK-360.32 once TASK-360.32 merges.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Completed without a merge: Nothing to fix: TASK-360.32 (PR #189) removed testComposerSendsSteersQueuesAndStops and its XCTSkip, and commit fe3e10ec7 later removed the iOS demo mode and DemoTests.swift entirely. The task notes asked to close it as a duplicate of TASK-360.32 once that merged.
+<!-- SECTION:FINAL_SUMMARY:END -->

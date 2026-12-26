@@ -105,7 +105,7 @@ test("a message pi-gui sent names the app as its sender", () => {
   });
   expect(threadMessageBody(question, text)).toContain("Question id: q1");
   expect(summarizeThreadMessage(brief, "Brief").sender).toBe("From epic workflow TASK-360");
-  expect(summarizeThreadMessage(notice, "Notice").sender).toBe("From pi-gui");
+  expect(summarizeThreadMessage(notice, "Notice").sender).toBe("From the app");
   expect(senderThreadId(question)).toBe("w1:lead1");
   expect(senderThreadId(brief)).toBe("w1:flow1");
   expect(senderThreadId(notice)).toBeUndefined();

@@ -361,3 +361,23 @@ desktop got no phone
 push reached APNs
 RELAY_SMOKE_OK
 ```
+
+Update, 2026-12-26: the generic phone push has no title, only its body (user-visible text no longer names the app). This was a script update through the Cloudflare API (Cloudflare MCP tools) with the bundle that `pnpm relay:deploy --dry-run --outdir /tmp/pi-relay-bundle` builds, never `wrangler login` or `wrangler deploy`. SHA-256 of that `worker.js`: `ff7531ff88f92b20102c46eb4a3dca912a04b3aa82f8c68e7631428854276ac8`. The upload had the one `ROOM` binding, no vars, no migration and `keep_bindings: ["secret_text"]`, so the secrets `APNS_ENVIRONMENT`, `APNS_KEY` and `APNS_KEY_ID` were kept and not set again. Read back after the upload: those three secrets and `ROOM` are the bindings, `workers.dev` and preview URLs are off, and the custom domain `pi-relay.kirsteins.me` was not touched.
+
+Smoke run (after the update):
+
+```sh
+node apps/relay/scripts/smoke.mjs wss://pi-relay.kirsteins.me --idle 20 --push
+```
+
+```text
+desktop ready
+idle 20 s
+unproven phone refused
+bypass refused
+test attestation refused
+unpaired phone refused
+desktop got no phone
+push reached APNs
+RELAY_SMOKE_OK
+```

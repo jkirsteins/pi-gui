@@ -47,7 +47,7 @@ fn screen_and_banner_follow_the_connection() {
     expect(
         &shell,
         "Not paired",
-        Some("Pair with the code from pi-gui Settings on your Mac."),
+        Some("Pair with the code from the desktop app's Settings on your Mac."),
         BannerTone::Neutral,
     );
     let code = desktop.pairing_code(5, 61_000);
@@ -61,7 +61,7 @@ fn screen_and_banner_follow_the_connection() {
     expect(
         &shell,
         "Waiting for the desktop",
-        Some("If pi-gui asks, allow this phone."),
+        Some("If the desktop app asks, allow this phone."),
         BannerTone::Neutral,
     );
     shell.deliver(&mut desktop, &one_thread());
@@ -120,7 +120,7 @@ fn screen_and_banner_follow_the_connection() {
         (
             0,
             0,
-            "Update pi-gui on your Mac. This app speaks protocol 1 to 14, and the desktop speaks 0 to 0.",
+            "Update the desktop app on your Mac. This app speaks protocol 1 to 14, and the desktop speaks 0 to 0.",
         ),
     ] {
         let mut desktop = FakeDesktop::new();

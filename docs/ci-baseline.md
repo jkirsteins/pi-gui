@@ -29,7 +29,8 @@ Run `pnpm check` locally and in the existing CI typecheck job. It runs:
    are scoped to output locations, not similarly named folders inside source.
 3. `pnpm check:architecture`: checks renderer runtime imports and reachable local
    helpers. It rejects Node, Electron, Pi runtime, and main/preload implementation
-   dependencies. Explicit type-only imports and pure shared helpers remain valid.
+   dependencies. Explicit type-only imports and pure shared helpers remain valid. `scripts/check-ui-app-name.mjs` rejects
+   "pi-gui" in user-visible text.
 4. `pnpm typecheck`: builds shared declarations, then checks every workspace,
    including the website, video source, and extension helper. It also checks both
    desktop extension examples. First, `check:workspaces` asks pnpm for

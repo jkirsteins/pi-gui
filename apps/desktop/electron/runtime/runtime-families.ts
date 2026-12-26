@@ -446,7 +446,7 @@ export class RuntimeRouter {
 
   private async ensureProcess(family: Family): Promise<Instance> {
     for (;;) {
-      if (this.quitting) throw new RuntimeExitedError("pi-gui is quitting");
+      if (this.quitting) throw new RuntimeExitedError("The app is quitting");
       if (family.state === "crashLoop") throw new RuntimeCrashLoopError();
       if (!family.process && (family.state === "stopped" || family.state === "crashed")) {
         // Nothing the lost process started may still act when the new one starts.

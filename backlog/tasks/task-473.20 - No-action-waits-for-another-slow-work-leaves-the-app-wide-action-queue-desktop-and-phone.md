@@ -3,10 +3,10 @@ id: TASK-473.20
 title: >-
   No action waits for another: slow work leaves the app-wide action queue
   (desktop and phone)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-26T03:54:01Z'
-updated_date: '2026-12-26T08:04:13Z'
+updated_date: '2026-12-26T12:42:49Z'
 labels:
   - desktop
   - ios
@@ -27,8 +27,8 @@ Scope: the queue keeps only the state change; slow work runs outside it in the b
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 While an archive's run-stop step is held inside its handler, Start thread shows its progress within 150 ms and a model pick is saved
-- [ ] #2 A phone command is not delayed by a held desktop action
+- [x] #1 While an archive's run-stop step is held inside its handler, Start thread shows its progress within 150 ms and a model pick is saved
+- [x] #2 A phone command is not delayed by a held desktop action
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -36,3 +36,9 @@ Scope: the queue keeps only the state change; slow work runs outside it in the b
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: slow-work-leaves-action-queue
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+PR #263 merged. Slow steps of archive, fork, skill toggle, runtime reload and worktree removal run outside the app-wide action queue (lease pause/resume, per-workspace lanes), so Start thread, model picks and phone commands no longer wait. Phone archive of a thread still archiving is refused at once. Four review fix rounds hardened the lease: no wedged queue, hook errors reach their action, drafts and views selected during a pause are kept. Follow-ups: TASK-494, TASK-495.
+<!-- SECTION:FINAL_SUMMARY:END -->

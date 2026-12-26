@@ -46,6 +46,8 @@ export interface Options {
   inPrimary?: boolean;
   /** Picks the answer of a `select` card; the first option by default. */
   select?: (title: string, options: string[]) => string | undefined;
+  /** Seeds the session name; without it the session has no name. */
+  sessionName?: string;
   /** The host's answer to `pi-gui:decision-policy`; no host answers when it is missing. */
   decisions?: {
     all?: "ask" | "lead";
@@ -142,6 +144,8 @@ export function harness(options: Options = {}) {
   const taskStates: { content: string; display: unknown; deliverAs: unknown }[] = [];
   const sessionMessages: unknown[] = [];
   const flags: Record<string, unknown> = { "pi-gui-task-kind": options.flag, ...options.flags };
+  let sessionName = options.sessionName;
+  let nameSets = 0;
   const fakePi = {
     on: (event: string, handler: Handler) =>
       handlers.set(event, [...(handlers.get(event) ?? []), handler]),
@@ -161,8 +165,11 @@ export function harness(options: Options = {}) {
       },
       on: () => () => {},
     },
-    getSessionName: () => undefined,
-    setSessionName: () => {},
+    getSessionName: () => sessionName,
+    setSessionName: (name: string) => {
+      sessionName = name;
+      nameSets++;
+    },
     appendEntry: () => {},
     sendMessage: (
       message: { customType?: string; content?: string; display?: unknown },
@@ -280,6 +287,14 @@ export function harness(options: Options = {}) {
   return {
     root,
     main,
+    /** The current session name. */
+    name: () => sessionName,
+    /** Sets the session name as a user rename would. */
+    rename: (name: string) => {
+      sessionName = name;
+    },
+    /** How many times the plugin set the session name. */
+    nameSets: () => nameSets,
     asked,
     selected,
     prompts,

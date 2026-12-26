@@ -589,12 +589,14 @@ When the task state holds an `understanding`, the system prompt of a designer th
 
 ### Requirement: The lead's prompts describe the understanding summary
 
-The lead's instructions SHALL tell the lead, in Spec and Plan tasks, to pass an understanding summary of a given shape as `understanding` when leaving discuss, and SHALL describe the confirm card and what to do after a no. They SHALL say the designer gets the confirmed summary word for word. The workflow lead's instructions SHALL say the card goes to the user in the workflow thread.
+The lead's instructions SHALL tell the lead, in Spec and Plan tasks, to pass an understanding summary of a given sectioned shape as `understanding` when leaving discuss, and SHALL describe the confirm card and what to do after a no. They SHALL say the designer gets the confirmed summary word for word. The workflow lead's instructions SHALL say the card goes to the user in the workflow thread.
 
 #### Scenario: Lead and workflow lead prompts describe the summary and its card
 
 - **WHEN** the prompt files `plugins/lifecycle/prompts/lead.md` and `plugins/lifecycle/prompts/workflow-lead.md` are read
-- **THEN** the Discuss section of `lead.md` contains "**Here's my understanding of what you want:**", "Not changing:", "Why:", "mermaid", "**Validation**", "3 to 5", "2 to 4", "no commands, file paths or scenario syntax", "`understanding`", "Spec and Plan", "Does this capture what you want?", "Yes, that's right", "No, needs changes", "File a backlog task" and "call `set_stage` again"; the Design section of `lead.md` contains "word for word"; and `workflow-lead.md` contains "Does this capture what you want?"
+- **THEN** the Discuss section of `lead.md` contains "**Here's my understanding of what you want:**", "**Problem**", "**Requirements**", "**Simpler options considered**", "**MVP scope**", "Not changing:", "mermaid", "**Dropped or deferred**", "back when", "**Assumptions**", "**Backlog suggestions**", "**Validation**", "2 to 4", "no commands, file paths or scenario syntax", "not a second spec", "`understanding`", "Spec and Plan", "Does this capture what you want?", "Yes, that's right", "No, needs changes", "File a backlog task" and "call `set_stage` again"
+- **AND** the Discuss section of `lead.md` does not contain "Why:"
+- **AND** the Design section of `lead.md` contains "word for word", and `workflow-lead.md` contains "Does this capture what you want?"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead writes an understanding summary and the user confirms it on a card"`
 
 ### Requirement: Threads that talk to the user offer out-of-scope findings on a card
@@ -648,6 +650,30 @@ The lead's instructions SHALL tell the lead to start a designer at `medium` by d
 - **WHEN** the Design section of the lead's instructions (`plugins/lifecycle/prompts/lead.md`) is read
 - **THEN** it has a list item that says the designer's effort is `medium` by default, a list item that says `high` is only for a hard or broad design or when an earlier designer on this task failed a gate because it skipped work, and a line that says `high` needs a second line `Reason: <why>` and that the plugin refuses a brief without it; and the whole file no longer contains "Choose the effort from the difficulty of the design"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead starts designers at medium and raises them to high only with a reason"`
+
+### Requirement: The lead keeps a merge approval until the pull request is merged
+
+The lead's Merge instructions SHALL say that a merge approval stands until the pull request is merged and that the lead never asks the user again. When the merge is blocked (behind its base, conflicts, or a failing or running check), the lead SHALL have the PR Babysitter merge the base branch in and fix it, wait, and then merge. If the user told the lead to wait after the approval, the lead SHALL NOT merge until the user says so again.
+
+#### Scenario: Blocked merges are fixed, then merged without asking again
+
+- **WHEN** the Merge section of `plugins/lifecycle/prompts/lead.md` is read
+- **THEN** it says a merge approval stands until the pull request is merged and to never ask the user again
+- **AND** it names `BEHIND`, says to have the PR Babysitter merge the base branch in, and says to merge after the fix without asking again
+- **AND** it says that if the user told the lead to wait after the approval, the lead does not merge until the user says so again
+- **AND** it still says to merge only when the user says so
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead keeps a merge approval until merged and fixes blockers before merging"`
+
+### Requirement: The lead narrows the request and cuts it to an MVP in discuss
+
+The lead's Discuss instructions SHALL tell the lead to find the real problem behind the request, to look for a simpler path in the code before building, to cut scope to the smallest end-to-end slice and drop unproven concerns with the trigger that would bring them back, to offer at most 3 premortem concerns as backlog suggestions only, and to keep to a budget of about 5 questions, asked one at a time with a recommended option.
+
+#### Scenario: The Discuss section gives the method
+
+- **WHEN** the Discuss section of `plugins/lifecycle/prompts/lead.md` is read
+- **THEN** it contains "the real problem", "the situation and the pain", "one \"why\"", "Split a request", "Read the code before you ask", "simpler path", "an existing feature", "as your own call", "smallest end-to-end slice", "has this actually happened?", "the trigger that would bring it back", "premortem", "at most 3", "as backlog suggestions, not as scope", "only if the user agrees", "about 5 questions at most", "one at a time", "scope, security or the user experience", "never how to build it", "your recommended option first", "why the answer matters" and "list them under Assumptions"
+- **AND** it does not contain "Find out what the user wants and why"
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead narrows the request, checks simpler options and cuts it to an MVP"`
 
 ### Requirement: A finding the user picks for the current scope goes through the contract
 

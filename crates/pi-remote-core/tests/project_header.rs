@@ -282,7 +282,7 @@ fn removes_ask_first_and_header_actions_need_an_online_version_5_desktop() {
     assert_eq!(
         shell.view().confirm,
         Some(ConfirmView {
-            title: "Remove P1 from pi-gui? This will not delete any files.".into(),
+            title: "Remove P1 from the desktop app? This will not delete any files.".into(),
             button: "Remove".into()
         })
     );

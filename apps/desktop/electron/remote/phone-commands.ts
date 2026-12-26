@@ -5,6 +5,7 @@ import type {
   DesktopAppState,
   QueuedComposerMessage,
 } from "../../contracts/desktop-state";
+import { archiveFamilyOf } from "../../contracts/archive-family";
 import { THINKING_OPTIONS, pickerModels } from "../../contracts/model-options";
 import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
 import { hasDecisionsControl } from "../../contracts/decisions-control";
@@ -32,11 +33,18 @@ export function archiveRefusal(state: DesktopAppState, ref: SessionRef): string 
 export function archiveIfLive(
   store: {
     snapshot(): DesktopAppState;
+    archivingThreads(): readonly SessionRef[];
     archiveSession(ref: SessionRef): Promise<DesktopAppState>;
   },
   ref: SessionRef,
 ): Promise<DesktopAppState> {
-  const refusal = archiveRefusal(store.snapshot(), ref);
+  const state = store.snapshot();
+  const sameThread = (a: SessionRef) =>
+    a.workspaceId === ref.workspaceId && a.sessionId === ref.sessionId;
+  const archiving = store
+    .archivingThreads()
+    .some((thread) => sameThread(thread) || archiveFamilyOf(state, thread).some(sameThread));
+  const refusal = archiving ? "The thread is archived" : archiveRefusal(state, ref);
   return refusal ? Promise.reject(new Error(refusal)) : store.archiveSession(ref);
 }
 

@@ -566,7 +566,12 @@ function lifecycle(
   function nameLead(p: Place): void {
     if (assignment.kind !== "role" || assignment.role !== "lead") return;
     const state = stateOf(p);
-    if (!state.taskName) return;
+    if (!state.taskName) {
+      if (state.stage !== "discuss") return;
+      const current = pi.getSessionName()?.trim();
+      if (current && !current.startsWith("[Discuss] ")) pi.setSessionName(`[Discuss] ${current}`);
+      return;
+    }
     const wanted = sessionName(
       "lead",
       state.taskName,

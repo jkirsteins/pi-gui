@@ -413,3 +413,16 @@ The lifecycle plugin SHALL register the command `lifecycle-merge-queue-left`, wi
 - **AND** in a fifth worktree a workflow lead whose ready, green PR #21 joined the queue on its own gets the handler with "off The merge queue is off: merge-queue.json is invalid." and then settles twice while PR #21 is ready: the task state has no merge approval, exactly one `merge-queue-left` message was sent, and no `merge-queued` message and no `pi-gui:merge-queue-join` came after the handler call
 - **AND** in a fourth worktree a lead with `merge` on "lead" whose lead approval for PR #21 gets the handler with "removed" and then settles while PR #21 is ready: the merge card "PR #21 is ready. Merge it?" is shown, and no `pi-gui.decision` entry, `merge-queued` message or join came after the handler call until the card is answered "Merge, keep open", after which one join was emitted
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-merge-queue.test.ts "leaving the queue clears the approval, tells the lead, and the card comes back"`
+
+### Requirement: A discuss lead without a task name is tagged Discuss
+
+When a lead thread's task is in discuss and has no task name, the system SHALL put "[Discuss] " in front of the thread's current name at each run, once, and SHALL leave a thread with no name unchanged. Once the task has a name, the lead SHALL be named by stage and task as before.
+
+#### Scenario: The tag goes in front of the current name
+
+- **WHEN** a lead thread in a task worktree whose task state is stage discuss with no task name, and whose session name is "New thread", starts a run, then starts a second run
+- **THEN** after the first run its session name is "[Discuss] New thread", and after the second run it is still "[Discuss] New thread" and the name was set only once
+- **AND** when its session name is then set to "Shape the intake" and it starts a run, the name becomes "[Discuss] Shape the intake"
+- **AND** when the lead then calls `set_stage` with `stage: "discuss"` and `task_name: "Fix x"`, the name becomes "[Discuss] Fix x"
+- **AND** a second lead in the same kind of task whose session has no name starts a run, and its session name is never set
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/discuss-title.test.ts "a discuss lead without a task name is tagged Discuss in front of its title"`
