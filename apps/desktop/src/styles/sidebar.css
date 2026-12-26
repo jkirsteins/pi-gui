@@ -993,18 +993,38 @@
   white-space: nowrap;
 }
 
-.session-row > .session-row__workflow-progress {
+.session-row > .session-row__workflow-line {
   grid-row: 2;
   grid-column: 2 / -1;
   margin-left: calc(
     var(--thread-disclosure-gap) + var(--thread-status-width) + var(--thread-status-gap)
   );
+}
+
+.session-row__workflow-progress {
   min-width: 0;
-  font-size: 11px;
-  color: var(--muted-soft);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.session-row__subtitle {
+  min-width: 0;
+  display: flex;
+  white-space: pre;
+  font-size: 11px;
+  color: var(--muted-soft);
+}
+
+.session-row__subtitle > .session-row__backlog-spacer,
+.session-row__subtitle > .session-row__backlog-task {
+  flex: none;
+}
+
+.session-row__running-workers {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .session-row__backlog-task {
