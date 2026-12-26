@@ -37,6 +37,7 @@ export function checkRendererBoundary(root) {
   const contracts = path.join(root, "apps/desktop/contracts");
   // The generated WebAssembly binding of the shared client core: its glue may import only from its own folder.
   const generatedCore = path.join(root, "crates/pi-client-wasm/pkg");
+  const coreFolder = existsSync(generatedCore) ? realpathSync(generatedCore) : generatedCore;
   const configPath = path.join(root, "apps/desktop/tsconfig.json");
   const config = ts.readConfigFile(configPath, ts.sys.readFile);
   if (config.error)
@@ -93,18 +94,35 @@ export function checkRendererBoundary(root) {
         return;
       }
       const specifier = expression.text.split(/[?#]/, 1)[0];
-      if (
-        isInside(generatedCore, file) &&
-        !(
-          /^\.\.?\//.test(specifier) &&
-          isInside(generatedCore, path.resolve(path.dirname(file), specifier))
-        )
-      ) {
-        fail(
-          expression,
-          `Generated core binding imports '${specifier}' from outside its folder '${path.relative(root, generatedCore)}'.`,
-        );
-        return;
+      if (isInside(coreFolder, file)) {
+        const outside = () =>
+          fail(
+            expression,
+            `Generated core binding imports '${specifier}' from outside its folder '${path.relative(root, generatedCore)}'.`,
+          );
+        if (!/^\.\.?\//.test(specifier)) {
+          outside();
+          return;
+        }
+        const lexical = path.resolve(path.dirname(file), specifier);
+        const found = ts.resolveModuleName(specifier, file, parsed.options, ts.sys, cache)
+          .resolvedModule?.resolvedFileName;
+        const real = found
+          ? realpathSync(found)
+          : existsSync(lexical)
+            ? realpathSync(lexical)
+            : undefined;
+        if (!real) {
+          fail(
+            expression,
+            `Cannot resolve '${specifier}'; the renderer dependency graph must be checkable.`,
+          );
+          return;
+        }
+        if (!isInside(coreFolder, lexical) || !isInside(coreFolder, real)) {
+          outside();
+          return;
+        }
       }
       if (
         isBuiltin(specifier) ||
@@ -157,7 +175,7 @@ export function checkRendererBoundary(root) {
         );
       } else if (isInside(root, target) && !target.includes(`${path.sep}node_modules${path.sep}`)) {
         const glue = target.replace(/\.d\.([cm]?)ts$/, ".$1js");
-        if (isInside(generatedCore, target) && glue !== target && existsSync(glue)) {
+        if (isInside(coreFolder, target) && glue !== target && existsSync(glue)) {
           pending.push(glue);
         } else if (/\.d\.[cm]?ts$/.test(target)) {
           fail(

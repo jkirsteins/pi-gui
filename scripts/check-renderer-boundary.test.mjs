@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import ts from "typescript";
 import { checkRendererBoundary } from "./check-renderer-boundary.mjs";
 
-function fixture(source, extra = {}) {
+function fixture(source, extra = {}, after = () => {}) {
   const root = mkdtempSync(path.join(os.tmpdir(), "pi-gui-boundary-"));
   const files = {
     "apps/desktop/tsconfig.json": JSON.stringify({
@@ -28,6 +28,7 @@ function fixture(source, extra = {}) {
     mkdirSync(path.dirname(target), { recursive: true });
     writeFileSync(target, content);
   }
+  after(root);
   return checkRendererBoundary(root);
 }
 
@@ -280,4 +281,41 @@ test("generated core binding: a glue file that imports a stylesheet outside its 
     "apps/desktop/src/theme.css": "body {}",
   });
   assert.match(result.failures.join("\n"), /theme\.css/);
+});
+
+function fixtureWithLink(link, target, targetText, glue) {
+  const result = fixture(
+    generatedImport,
+    {
+      "crates/pi-client-wasm/pkg/pi_client_wasm.js": glue,
+      "crates/pi-client-wasm/pkg/pi_client_wasm.d.ts": generatedDeclarations,
+      [target]: targetText,
+    },
+    (root) => {
+      symlinkSync(path.join(root, target), path.join(root, "crates/pi-client-wasm/pkg", link));
+    },
+  );
+  return result;
+}
+
+test("generated core binding: a glue file that imports a symlink leading outside its folder fails", () => {
+  const result = fixtureWithLink(
+    "local.js",
+    "packages/shared/local.js",
+    "export const x = 1;",
+    'import "./local.js"; export const value = 1;',
+  );
+  assert.equal(result.failures.length, 1, result.failures.join("\n"));
+  assert.match(result.failures[0], /\.\/local\.js/);
+});
+
+test("generated core binding: a glue file that imports a symlinked stylesheet from outside its folder fails", () => {
+  const result = fixtureWithLink(
+    "theme.css",
+    "apps/desktop/src/theme.css",
+    "body {}",
+    'import "./theme.css"; export const value = 1;',
+  );
+  assert.equal(result.failures.length, 1, result.failures.join("\n"));
+  assert.match(result.failures[0], /theme\.css/);
 });
