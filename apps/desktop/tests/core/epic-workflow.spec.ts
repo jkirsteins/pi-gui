@@ -2085,3 +2085,101 @@ test("first open keeps the Workflow tab after a thread switch during restore", a
     await s.server.close();
   }
 });
+
+test("retry on the board stops the running lead and its worker and starts a fresh lead", async () => {
+  test.setTimeout(240_000);
+  const s = await setup({ storeTool: true });
+  try {
+    const workflowRef = await approveWorkflow(s.window);
+    const sessionOf = (state: DesktopAppState, id: string) =>
+      state.workspaces.flatMap((workspace) => workspace.sessions).find((entry) => entry.id === id);
+    await expect
+      .poll(async () => {
+        const state = await getDesktopState(s.window);
+        const lead = leadOf(state, "TASK-1.2");
+        return lead ? sessionOf(state, lead.sessionId)?.status : undefined;
+      })
+      .toBe("running");
+    const before = await getDesktopState(s.window);
+    const old = await leadWorktree(before, "TASK-1.2");
+    await runOrchestrationRuntimeTool(s.harness, {
+      sessionRef: old.lead,
+      toolName: "create_child_thread",
+      toolCallId: "worker-retry",
+      params: { prompt: "Role: implementer | Effort: low | Task: TASK-1.2\nHANG_WORKER" },
+    });
+    let workerId = "";
+    await expect
+      .poll(async () => {
+        const now = await getDesktopState(s.window);
+        const link = now.childThreadLinks.find(
+          (entry) => entry.parentSessionId === old.lead.sessionId,
+        );
+        workerId = link?.childSessionId ?? "";
+        return link ? sessionOf(now, link.childSessionId)?.status : undefined;
+      })
+      .toBe("running");
+
+    const buttons = s.window.getByTestId("workflow-retry");
+    await expect(buttons).toHaveCount(1);
+    await expect(buttons).toHaveAttribute("data-task-id", "TASK-1.2");
+
+    const dismissed = s.window.waitForEvent("dialog");
+    const firstClick = buttons.click();
+    const first = await dismissed;
+    expect(first.message()).toContain("Retry TASK-1.2?");
+    expect(first.message()).toContain(
+      "The running lead of TASK-1.2 and its workers will be stopped first.",
+    );
+    await first.dismiss();
+    await firstClick;
+    await tickWorkflows(s.harness);
+    const unchanged = await getDesktopState(s.window);
+    expect(leadOf(unchanged, "TASK-1.2")).toEqual(old.lead);
+    expect(sessionOf(unchanged, old.lead.sessionId)?.status).toBe("running");
+
+    const accepted = s.window.waitForEvent("dialog");
+    const secondClick = buttons.click();
+    await (await accepted).accept();
+    await secondClick;
+    await expect
+      .poll(async () => {
+        const lead = leadOf(await getDesktopState(s.window), "TASK-1.2");
+        return lead?.sessionId && lead.sessionId !== old.lead.sessionId;
+      })
+      .toBeTruthy();
+    await tickWorkflows(s.harness);
+    const after = await getDesktopState(s.window);
+    const fresh = leadOf(after, "TASK-1.2")!;
+    for (const id of [old.lead.sessionId, workerId]) {
+      expect(sessionOf(after, id)?.status).toBe("idle");
+      expect(sessionOf(after, id)?.archivedAt).toBeUndefined();
+    }
+    expect(existsSync(old.path)).toBe(true);
+    await expandWorkflow(s.window);
+    await expect(s.window.locator(`[data-session-id="${old.lead.sessionId}"]`)).not.toHaveAttribute(
+      "data-parent-thread",
+      /.*/,
+    );
+    await expect(s.window.locator(`[data-session-id="${fresh.sessionId}"]`)).toHaveAttribute(
+      "data-parent-thread",
+      `${workflowRef.workspaceId}:${workflowRef.sessionId}`,
+    );
+    await row(s.window, "TASK-1.2").click();
+    await expect
+      .poll(async () => (await getDesktopState(s.window)).selectedSessionId)
+      .toBe(fresh.sessionId);
+
+    await finishLead(s, "TASK-1.2", "closed");
+    await s.window.locator(".session-row").filter({ hasText: "Epic workflow" }).first().click();
+    await tickWorkflows(s.harness);
+    await showBoard(s.window);
+    await expect(row(s.window, "TASK-1.2")).toContainText("Failed");
+    await expect(
+      s.window.locator('[data-testid="workflow-retry"][data-task-id="TASK-1.2"]'),
+    ).toHaveCount(1);
+  } finally {
+    await s.harness.close().catch(() => undefined);
+    await s.server.close();
+  }
+});
