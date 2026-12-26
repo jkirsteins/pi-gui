@@ -332,6 +332,7 @@ impl Mirror {
                 menu: None,
                 pending: false,
                 error: None,
+                can_decide: false,
                 threads: self
                     .threads
                     .iter()

@@ -44,7 +44,7 @@
 
 ## 7. Phone core and iOS (design decision 9)
 
-- [ ] 7.1 Write `apps/ios/PiUITests/DemoTests+Decisions.swift` with `testDecisionEntryStandsOut` and `testDecisionSettingsPinResetAndDefaults`. Run them and see them fail.
-- [ ] 7.2 Add the core's decision item, `DecisionsView`, the four events and the demo data and handling.
-- [ ] 7.3 Add `DecisionEntryView`, the `thread-decisions` button, the `project-decisions-<id>` header action and `DecisionsSheet`.
-- [ ] 7.4 Run both scenario commands, `node apps/ios/scripts/ios.mjs guardrails`, `pnpm check:ios` and `pnpm check:rust`. Commit and push.
+- [x] 7.1 Write `apps/ios/PiUITests/DemoTests+Decisions.swift` with `testDecisionEntryStandsOut` and `testDecisionSettingsPinResetAndDefaults`. Run them and see them fail.
+- [x] 7.2 Add the core's decision item, `DecisionsView`, the four events and the demo data and handling.
+- [x] 7.3 Add `DecisionEntryView`, the `thread-decisions` button, the `project-decisions-<id>` header action and `DecisionsSheet`.
+- [x] 7.4 Run both scenario commands, `node apps/ios/scripts/ios.mjs guardrails`, `pnpm check:ios` and `pnpm check:rust`. Commit and push.

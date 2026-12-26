@@ -76,6 +76,18 @@ struct ProjectHeaderView: View {
             .accessibilityLabel("Run")
             .accessibilityIdentifier("project-run-\(project.id)")
         }
+        if project.canDecide {
+            Button {
+                core.send(.openProjectDecisions(project: project.id))
+            } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .foregroundStyle(Theme.Palette.accent)
+            }
+            .buttonStyle(.plain)
+            .minTouchTarget()
+            .accessibilityLabel("Lead decisions")
+            .accessibilityIdentifier("project-decisions-\(project.id)")
+        }
         if core.view.newThread.available {
             Button {
                 core.send(.openNewThread(project: project.id))
