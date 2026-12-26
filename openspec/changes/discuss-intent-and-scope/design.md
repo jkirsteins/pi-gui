@@ -126,6 +126,8 @@ In `generateAndApplyAutoTitle` in `apps/desktop/electron/workspace/app-store-wor
 
 Evidence: while looping the end-to-end test of scenario 4, the implementer saw a stale snapshot with "[Discuss] New thread" overwrite the generated title "[Discuss] Shape the intake" in `updateSessionRecord`. About half the runs failed. With the guard change (commit 859ad4acb), the test passed 16 runs in a row. The plugin's rename at `agent_start` and the auto-title rename both emit session updates, so an older event can arrive after the newer title. The plain guard covered only "New thread", not the tagged form.
 
+Because the race shows only in about half of the end-to-end runs, the guard has its own unit test, `apps/desktop/tests/unit/session-title-guard.spec.ts`, which calls `updateSessionRecord` directly. Spike `/tmp/discuss-spike/unit/g.spec.ts` (run with the worktree's Playwright) gave, on the current code: "[Discuss] New thread" over "[Discuss] Shape the intake" -> "[Discuss] Shape the intake"; "New thread" over it -> "[Discuss] Shape the intake"; "[Discuss] New thread" over "New thread" -> "[Discuss] New thread"; "Renamed" over "[Discuss] Shape the intake" -> "Renamed". On the code before commit 859ad4acb, the first case gives "[Discuss] New thread", because the old condition compared the snapshot with "New thread" exactly. So the test fails on the old code.
+
 A manual rename still wins: it clears the pending auto-title and sets a title that is not a placeholder. The existing test "manual rename beats a delayed auto-title result" keeps covering that.
 
 ### Tests
@@ -141,7 +143,8 @@ The checks prove:
 
 - the Discuss section of `lead.md` holds the method phrases and the new summary headings, and still names the card and its options;
 - the plugin tags a discuss lead without a task name once, keeps the tag across runs, leaves a nameless session alone, and still names the lead by task after `set_stage` with a `task_name`;
-- in the real Electron app, a stage tag put in front of the placeholder shows a Discuss badge before the generated title lands, and the generated title then lands behind the tag and stays (this also covers the stale snapshot guard, which made that test fail about half the time without it);
+- in the real Electron app, a stage tag put in front of the placeholder shows a Discuss badge before the generated title lands, and the generated title then lands behind the tag and stays;
+- a late session update with a plain or tagged placeholder title keeps a resolved title, and any other title still applies (unit test of `updateSessionRecord`);
 - the Discuss badge text has at least 4.5:1 contrast in every theme preset, light and dark, selected or not.
 
 Accepted risks, not verified:
