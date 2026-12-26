@@ -1,12 +1,12 @@
 ---
 id: TASK-473.3
 title: >-
-  Phone: desktop reports a send's real outcome (accepted, then delivered or
-  failed)
+  Every send reports its real outcome: accepted, then delivered or failed
+  (desktop and phone)
 status: To Do
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
-updated_date: '2026-12-24T10:09:15Z'
+updated_date: '2026-12-26T03:40:46Z'
 labels:
   - remote
   - desktop
@@ -32,3 +32,9 @@ Scope: answer the command only once the submit was accepted (queued or turn star
 - [ ] #2 A queued follow-up shows in the phone's projection of the thread
 - [ ] #3 command_result ok is sent only after the desktop accepted the message
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-26 reshape: Covers the desktop and the phone with the same code in the shared client core (TASK-473.17), as the user decided on 2026-12-26. No subtask merges with only one surface done. The desktop window gets the same outcome messages as the phone.
+<!-- SECTION:NOTES:END -->
