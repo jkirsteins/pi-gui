@@ -58,10 +58,17 @@ private func overlaps(_ first: CGRect, _ second: CGRect) -> Bool {
     return !first.contains(second) && !second.contains(first)
 }
 
+private func sheltered(_ frame: CGRect, top: CGFloat?, bottom: CGFloat?) -> Bool {
+    if let top, frame.maxY <= top + 0.5 { return true }
+    if let bottom, frame.minY >= bottom - 0.5 { return true }
+    return false
+}
+
 extension XCTestCase {
     @MainActor
     func assertCleanLayout(
-        _ app: XCUIApplication, screen: String, topChrome: XCUIElement? = nil, file: StaticString = #filePath,
+        _ app: XCUIApplication, screen: String, topChrome: XCUIElement? = nil, bottomChrome: XCUIElement? = nil,
+        file: StaticString = #filePath,
         line: UInt = #line
     ) {
         let window = app.windows.element(boundBy: 0).frame
@@ -83,14 +90,15 @@ extension XCTestCase {
             }
         }
         let shelter = topChrome?.frame.maxY
+        let bottomShelter = bottomChrome?.frame.minY
         for (index, first) in leaves.enumerated() {
             for second in leaves[(index + 1)...] where overlaps(first.visible, second.visible) {
                 let sameGroup = first.container == second.container
                 let oneChrome = first.container == nil || second.container == nil
                 guard sameGroup || oneChrome else { continue }
-                if !sameGroup, let shelter {
+                if !sameGroup {
                     let chrome = first.container == nil ? first : second
-                    if chrome.frame.maxY <= shelter + 0.5 { continue }
+                    if sheltered(chrome.frame, top: shelter, bottom: bottomShelter) { continue }
                 }
                 problems.append("overlap: \(describe(first)) and \(describe(second))")
             }

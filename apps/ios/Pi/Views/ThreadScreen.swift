@@ -94,66 +94,71 @@ struct ThreadScreen<Header: View>: View {
 
     var body: some View {
         let (composer, card, readOnly) = (shown.composer, shown.card, shown.readOnly)
-        VStack(spacing: 0) {
-            header
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: Theme.Space.md) {
-                    if thread.hasOlder {
-                        olderRow
-                    }
-                    ForEach(thread.items, id: \.key) { item in
-                        switch item {
-                        case .message(let index, let blocks, let attachments):
-                            MessageView(index: index, blocks: blocks, attachments: attachments)
-                        case .worked(let index, let label):
-                            WorkedLine(index: index, label: label)
-                        case .reply(let index, let streaming, let blocks):
-                            ReplyView(index: index, blocks: blocks)
-                            if streaming { StreamingMark(index: index) }
-                        case .question(let index, let id, let heading, let subtask, let outcome, let sections):
-                            QuestionView(
-                                core: core, index: index, id: id, heading: heading, subtask: subtask,
-                                outcome: outcome, sections: sections, unfolded: $unfolded)
-                        case .tools(let summary, _, let tools):
-                            ToolGroupView(summary: summary, tools: tools, expanded: $expanded)
-                        }
-                    }
-                    if let card {
-                        CardBar(core: core, card: card, stale: composer.stale)
-                            .id(card.id)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: Theme.Space.md) {
+                if thread.hasOlder {
+                    olderRow
+                }
+                ForEach(thread.items, id: \.key) { item in
+                    switch item {
+                    case .message(let index, let blocks, let attachments):
+                        MessageView(index: index, blocks: blocks, attachments: attachments)
+                    case .worked(let index, let label):
+                        WorkedLine(index: index, label: label)
+                    case .reply(let index, let streaming, let blocks):
+                        ReplyView(index: index, blocks: blocks)
+                        if streaming { StreamingMark(index: index) }
+                    case .question(let index, let id, let heading, let subtask, let outcome, let sections):
+                        QuestionView(
+                            core: core, index: index, id: id, heading: heading, subtask: subtask,
+                            outcome: outcome, sections: sections, unfolded: $unfolded)
+                    case .tools(let summary, _, let tools):
+                        ToolGroupView(summary: summary, tools: tools, expanded: $expanded)
                     }
                 }
-                .padding()
-            }
-            .background(Theme.Palette.main)
-            .accessibilityIdentifier("transcript")
-            .defaultScrollAnchor(.bottom)
-            .scrollPosition($position)
-            // The lazy stack swaps estimated heights for real ones; scroll to the edge, not to an id.
-            .onScrollGeometryChange(for: ScrollMetrics.self) { geometry in
-                ScrollMetrics(
-                    visibleBottom: geometry.visibleRect.maxY, content: geometry.contentSize.height,
-                    container: geometry.containerSize.height)
-            } action: { old, new in
-                if old.container != new.container || old.content != new.content,
-                    old.visibleBottom >= old.content - 1
-                {
-                    position.scrollTo(edge: .bottom)
+                if let card {
+                    CardBar(core: core, card: card, stale: composer.stale)
+                        .id(card.id)
                 }
             }
-            .scrollDismissesKeyboard(.interactively)
-            if !thread.pills.isEmpty {
-                TaskPillRow(
-                    core: core, pills: thread.pills, selectedPill: thread.selectedPill,
-                    firstWaitingPill: thread.firstWaitingPill, lastWaitingPill: thread.lastWaitingPill)
+            .animation(.spring(duration: 0.35), value: lastMessageKey)
+            .padding()
+        }
+        .background(Theme.Palette.main)
+        .accessibilityIdentifier("transcript")
+        .defaultScrollAnchor(.bottom)
+        .scrollPosition($position)
+        // The lazy stack swaps estimated heights for real ones; scroll to the edge, not to an id.
+        .onScrollGeometryChange(for: ScrollMetrics.self) { geometry in
+            ScrollMetrics(
+                visibleBottom: geometry.visibleRect.maxY, content: geometry.contentSize.height,
+                container: geometry.containerSize.height)
+        } action: { old, new in
+            if old.container != new.container || old.content != new.content,
+                old.visibleBottom >= old.content - 1
+            {
+                position.scrollTo(edge: .bottom)
             }
-            if let readOnly {
-                ReadOnlyBox(core: core, readOnly: readOnly, card: card, stale: composer.stale)
-            } else {
-                if !thread.queue.isEmpty || composer.editing {
-                    QueuedMessages(core: core, items: thread.queue, editing: composer.editing, draft: $draft)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .top, spacing: 0) { header }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                if !thread.pills.isEmpty {
+                    TaskPillRow(
+                        core: core, pills: thread.pills, selectedPill: thread.selectedPill,
+                        firstWaitingPill: thread.firstWaitingPill, lastWaitingPill: thread.lastWaitingPill)
                 }
-                ComposerBar(core: core, thread: thread.id, composer: composer, card: card, text: $draft)
+                if let readOnly {
+                    ReadOnlyBox(core: core, readOnly: readOnly, card: card, stale: composer.stale)
+                } else {
+                    if !thread.queue.isEmpty || composer.editing {
+                        QueuedMessages(
+                            core: core, items: thread.queue, editing: composer.editing, draft: $draft)
+                    }
+                    ComposerBar(
+                        core: core, thread: thread.id, composer: composer, card: card, text: $draft)
+                }
             }
         }
         #if DEBUG
@@ -181,6 +186,10 @@ struct ThreadScreen<Header: View>: View {
             IntentSheet(core: core)
                 .environmentObject(core)
         }
+    }
+
+    private var lastMessageKey: String? {
+        thread.items.last { if case .message = $0 { true } else { false } }?.key
     }
 
     private var markLabel: String? {

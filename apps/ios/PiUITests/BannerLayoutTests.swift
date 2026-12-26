@@ -33,11 +33,18 @@ final class BannerLayoutTests: XCTestCase {
         XCTAssertTrue(first.waitForExistence(timeout: 10), "the first item shows")
         if keyboard { XCTAssertTrue(app.keyboards.firstMatch.exists, "the keyboard is open while measuring") }
         let bottom = banner.frame.maxY
-        XCTAssertGreaterThanOrEqual(transcript.frame.minY, bottom - 0.5, "the transcript starts below the banner")
+        XCTAssertLessThan(transcript.frame.minY, banner.frame.minY, "the transcript reaches under the banner")
+        if !keyboard {
+            XCTAssertGreaterThan(
+                transcript.frame.maxY, app.element("composer-field").frame.minY,
+                "the transcript reaches under the composer")
+        }
         XCTAssertGreaterThanOrEqual(first.frame.minY, bottom - 0.5, "the first item starts below the banner")
         XCTAssertTrue(first.isHittable, "the first item can be tapped")
         if keyboard { XCTAssertTrue(app.keyboards.firstMatch.exists, "the keyboard is open when the drag starts") }
-        let start = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02))
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let start = origin.withOffset(
+            CGVector(dx: transcript.frame.midX, dy: bottom + transcript.frame.height * 0.02))
         let before = first.frame.minY
         start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -80)))
         let moved = !first.exists || first.frame.minY < before - 30

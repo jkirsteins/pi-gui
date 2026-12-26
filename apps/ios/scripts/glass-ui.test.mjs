@@ -64,3 +64,54 @@ test("deployment target: every target and the core build need iOS 26", () => {
     [],
   );
 });
+
+function viewSource(name) {
+  const file = path.join(iosDir, "Pi", "Views", name);
+  return fs.existsSync(file) ? stripComments(fs.readFileSync(file, "utf8")) : "";
+}
+
+const glassRules = {
+  "RootView.swift": [
+    ".tabBarMinimizeBehavior(.onScrollDown)",
+    ".tabViewStyle(.sidebarAdaptable)",
+    /Tab\([^)]*role: \.search\s*\)/,
+  ],
+  "ComposerBar.swift": [".glassEffect("],
+  "MessageView.swift": [
+    "Theme.Palette.accent.opacity(",
+    ".shadow(",
+    ".transition(.move(edge: .bottom).combined(with: .opacity))",
+  ],
+  "SettingsView.swift": [".buttonStyle(.glass)"],
+};
+
+function glassProblems(sources) {
+  const problems = [];
+  for (const [file, rules] of Object.entries(glassRules)) {
+    for (const rule of rules) {
+      const found = typeof rule === "string" ? sources[file].includes(rule) : rule.test(sources[file]);
+      if (!found) problems.push(`${file} lacks ${rule}`);
+    }
+  }
+  if (sources["MessageView.swift"].includes("Theme.Palette.surfaceMuted")) {
+    problems.push("MessageView.swift still uses Theme.Palette.surfaceMuted");
+  }
+  return problems;
+}
+
+test("glass source: the glass APIs and the tinted bubble are used", () => {
+  const sources = Object.fromEntries(Object.keys(glassRules).map((name) => [name, viewSource(name)]));
+  assert.deepEqual(glassProblems(sources), []);
+  for (const [file, rules] of Object.entries(glassRules)) {
+    for (const rule of rules) {
+      const text = typeof rule === "string" ? rule : rule.source;
+      const stripped = {
+        ...sources,
+        [file]: typeof rule === "string" ? sources[file].split(rule).join("") : "",
+      };
+      assert.ok(glassProblems(stripped).length > 0, `removing ${text} is reported`);
+    }
+  }
+  const back = { ...sources, "MessageView.swift": `${sources["MessageView.swift"]} Theme.Palette.surfaceMuted` };
+  assert.ok(glassProblems(back).length > 0, "surfaceMuted in the bubble is reported");
+});

@@ -53,8 +53,14 @@ final class LayoutTests: XCTestCase {
     }
 
     func testScreensDoNotOverlapOrClip() {
-        walkScreens { app, name, _, top in
-            assertCleanLayout(app, screen: name, topChrome: top)
+        walkScreens { app, name, screen, top in
+            let bottom: XCUIElement? =
+                switch screen {
+                case .thread: app.element("composer")
+                case .threadList: app.tabBars.firstMatch
+                default: nil
+                }
+            assertCleanLayout(app, screen: name, topChrome: top, bottomChrome: bottom)
         }
     }
 
