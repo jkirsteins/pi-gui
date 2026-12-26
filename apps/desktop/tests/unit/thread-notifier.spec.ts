@@ -281,3 +281,69 @@ test("the phone push carries the quick answer exactly when the sidebar rule give
   ]);
   owner.dispose();
 });
+
+test("a merge notice and a marked Done card reach the Mac and the phone the same way", () => {
+  const { store, emit } = fakeStore();
+  const desktop: ThreadNotification[] = [];
+  const phone: PhonePush[] = [];
+  let viewed = false;
+  const notifier = new ThreadNotifier({
+    store,
+    isMuted: () => false,
+    isActivelyViewed: () => viewed,
+    showOnDesktop: async (notification) => {
+      desktop.push(notification);
+    },
+    pushToPhone: (push) => phone.push(push),
+  });
+  const stop = notifier.start();
+  const state = {
+    ...createEmptyDesktopAppState(),
+    workspaces: [{ id: "w1", sessions: [{ id: "l", title: "ship it" }] }],
+    notificationPreferences: { backgroundFailure: false, attentionNeeded: false },
+  } as unknown as DesktopAppState;
+  const merged = "PR #21 merged into main by the lead's decision. Ships it.";
+
+  notifier.notifyMerge(L, merged, state);
+  viewed = true;
+  notifier.notifyMerge(L, merged, state);
+  emit(
+    hostUi(L, {
+      kind: "select",
+      requestId: "d0",
+      title: `${merged} Mark ship it done?`,
+      options: ["Done, keep open"],
+      alwaysNotify: true,
+    }),
+    state,
+  );
+  viewed = false;
+  emit(
+    hostUi(L, {
+      kind: "select",
+      requestId: "d1",
+      title: `${merged} Mark ship it done?\n\nShips it.`,
+      options: ["Done, keep open"],
+      alwaysNotify: true,
+    }),
+    state,
+  );
+  emit(
+    hostUi(L, {
+      kind: "select",
+      requestId: "d2",
+      title: "PR #21 merged. Mark ship it done?",
+      options: ["Done, keep open"],
+    }),
+    state,
+  );
+  stop();
+
+  expect(desktop.map(({ target, title, body }) => ({ target, title, body }))).toEqual([
+    { target: L, title: "ship it", body: merged },
+    { target: L, title: "ship it", body: `${merged} Mark ship it done?` },
+  ]);
+  expect(phone.map(({ thread, title, body }) => ({ thread, title, body }))).toEqual(
+    desktop.map(({ title, body }) => ({ thread: "w1:l", title, body })),
+  );
+});
