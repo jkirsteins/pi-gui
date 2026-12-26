@@ -4,6 +4,7 @@ title: 'Failed thread start: Retry, Edit and a working message box'
 status: To Do
 assignee: []
 created_date: '2026-12-22T03:26:22Z'
+updated_date: '2026-12-26T03:09:21Z'
 labels:
   - desktop
   - ux
@@ -36,3 +37,9 @@ Related tasks: TASK-281.24, TASK-360.11.
 - [ ] #2 A failed starting thread has an Edit action that restores the prompt into New thread
 - [ ] #3 A failed starting thread has a message box that starts a session able to help with the failure
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Lifecycle task "Failed start recovery" was dropped: user dropped it: out of scope for the UI responsiveness epic
+<!-- SECTION:NOTES:END -->
