@@ -16,110 +16,16 @@ import {
   writeProjectExtension,
 } from "../helpers/electron-app";
 import { answerCard } from "../helpers/question-cards";
+import {
+  fakeGh,
+  makeProject,
+  makeTaskWorktree,
+  startAndMerge,
+  tickQueue,
+  type Task,
+} from "../helpers/merge-queue-rig";
 
 const run = promisify(execFile);
-
-// Only model streaming is scripted; the app's built-in lifecycle plugin runs in each thread.
-const providerSource = String.raw`
-import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
-
-let replies = 0;
-
-export default function scriptedProvider(pi) {
-  pi.registerProvider("merge-queue-test", {
-    baseUrl: "http://127.0.0.1:9/never-contact",
-    apiKey: "LOCAL_TEST_CANARY",
-    api: "merge-queue-test",
-    models: [{
-      id: "scripted",
-      name: "Scripted",
-      reasoning: false,
-      input: ["text"],
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      contextWindow: 128000,
-      maxTokens: 4096,
-    }],
-    streamSimple(model) {
-      replies += 1;
-      const text = "Reply " + replies + ".";
-      const message = {
-        role: "assistant",
-        content: [{ type: "text", text }],
-        api: model.api,
-        provider: model.provider,
-        model: model.id,
-        usage: {
-          input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2,
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-        },
-        stopReason: "stop",
-        timestamp: Date.now(),
-      };
-      const stream = createAssistantMessageEventStream();
-      stream.push({ type: "start", partial: { ...message, content: [] } });
-      stream.push({ type: "text_delta", contentIndex: 0, delta: text, partial: message });
-      stream.push({ type: "done", reason: "stop", message });
-      return stream;
-    },
-  });
-}
-`;
-
-// A fake `gh` that knows three pull requests: #21 and #22 of acme/widgets and #23 of acme/tools,
-// all into jk, each ready with one passed check. The commit of #23 holds the base tip; the
-// commits of #21 and #22 do not.
-const FAKE_GH = String.raw`#!/bin/sh
-number=""
-case "$*" in
-  "pr list"*) echo '[]'; exit 0 ;;
-  "api repos/"*"/branches/"*) echo tip1; exit 0 ;;
-  "api repos/"*"/compare/"*)
-    case "$*" in *"...c-head"*) echo 0 ;; *) echo 5 ;; esac
-    exit 0 ;;
-  "pr view 21"*) number=21 ;;
-  "pr view 22"*) number=22 ;;
-  "pr view 23"*) number=23 ;;
-  "pr view"*)
-    case "$PWD" in *-a) number=21 ;; *-b) number=22 ;; *-c) number=23 ;; esac ;;
-esac
-check='[{"__typename":"CheckRun","name":"ci","status":"COMPLETED","conclusion":"SUCCESS"}]'
-case "$number" in
-  21) echo '{"number":21,"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","headRefOid":"a-head","url":"https://github.com/acme/widgets/pull/21","baseRefName":"jk","statusCheckRollup":'"$check"'}' ;;
-  22) echo '{"number":22,"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","headRefOid":"b-head","url":"https://github.com/acme/widgets/pull/22","baseRefName":"jk","statusCheckRollup":'"$check"'}' ;;
-  23) echo '{"number":23,"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","headRefOid":"c-head","url":"https://github.com/acme/tools/pull/23","baseRefName":"jk","statusCheckRollup":'"$check"'}' ;;
-  *) exit 1 ;;
-esac
-`;
-
-interface Task {
-  readonly name: string;
-  readonly path: string;
-  readonly pr: number;
-  readonly ref: { workspaceId: string; sessionId: string };
-  readonly stateFile: string;
-}
-
-async function makeTaskWorktree(repo: string, suffix: string, name: string): Promise<string> {
-  const worktree = `${repo}-${suffix}`;
-  await run("git", ["worktree", "add", "-b", `task-${suffix}`, worktree], { cwd: repo });
-  const dir = join(worktree, ".pi-gui", "bundled-plugins", "lifecycle");
-  await mkdir(dir, { recursive: true });
-  await writeFile(
-    join(dir, "state.json"),
-    JSON.stringify({ stage: "monitor", taskName: name, change: `change-${suffix}` }),
-  );
-  await writeProjectExtension(worktree, "a-provider.ts", providerSource);
-  return worktree;
-}
-
-async function makeProject(name: string): Promise<string> {
-  const repo = await makeGitWorkspace(name);
-  await mkdir(join(repo, "openspec"), { recursive: true });
-  await writeFile(join(repo, "openspec", "config.yaml"), "schema: spec-driven\n");
-  await run("git", ["add", "."], { cwd: repo });
-  await run("git", ["commit", "-m", "Use OpenSpec"], { cwd: repo });
-  return repo;
-}
 
 async function launchQueue(options: { savedQueue?: string } = {}) {
   const userDataDir = await makeUserDataDir();
@@ -133,7 +39,7 @@ async function launchQueue(options: { savedQueue?: string } = {}) {
   };
   const bin = join(userDataDir, "bin");
   await mkdir(bin, { recursive: true });
-  await writeFile(join(bin, "gh"), FAKE_GH);
+  await writeFile(join(bin, "gh"), fakeGh(join(userDataDir, "d-flag")));
   await chmod(join(bin, "gh"), 0o755);
   if (options.savedQueue)
     await writeFile(join(userDataDir, "merge-queue.json"), options.savedQueue);
@@ -160,40 +66,6 @@ async function launchQueue(options: { savedQueue?: string } = {}) {
   for (const path of Object.values(worktrees)) await waitForWorkspaceByPath(window, path);
   return { harness, window, worktrees };
 }
-
-/** Starts a lead in the task's worktree and answers its merge card with "Merge, keep open". */
-async function startAndMerge(
-  window: Page,
-  worktreePath: string,
-  name: string,
-  pr: number,
-): Promise<Task> {
-  const state = await getDesktopState(window);
-  const workspace = state.workspaces.find((entry) => entry.path === worktreePath)!;
-  await startThreadFromSurface(window, {
-    prompt: `Status of ${name}`,
-    workspaceName: workspace.name,
-  });
-  const card = window.getByRole("region", { name: `PR #${pr} is ready. Merge it?` });
-  await expect(card).toBeVisible({ timeout: 30_000 });
-  const selected = await getDesktopState(window);
-  const task: Task = {
-    name,
-    path: worktreePath,
-    pr,
-    ref: { workspaceId: selected.selectedWorkspaceId, sessionId: selected.selectedSessionId },
-    stateFile: join(worktreePath, ".pi-gui", "bundled-plugins", "lifecycle", "state.json"),
-  };
-  await answerCard(window, "Merge, keep open", undefined, card);
-  return task;
-}
-
-const tickQueue = (harness: DesktopHarness) =>
-  harness.electronApp.evaluate(async () => {
-    const hooks = (globalThis as { __PI_APP_TEST_HOOKS?: Record<string, () => Promise<void>> })
-      .__PI_APP_TEST_HOOKS;
-    await hooks?.tickMergeQueue?.();
-  });
 
 const threadRow = (window: Page, task: Task) =>
   window.locator(`.session-row[data-session-id="${task.ref.sessionId}"]`);
