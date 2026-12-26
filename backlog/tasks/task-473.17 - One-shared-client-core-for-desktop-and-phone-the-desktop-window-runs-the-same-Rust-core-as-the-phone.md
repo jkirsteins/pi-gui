@@ -3,9 +3,10 @@ id: TASK-473.17
 title: >-
   One shared client core for desktop and phone: the desktop window runs the same
   Rust core as the phone
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-26T03:31:51Z'
+updated_date: '2026-12-26T12:16:04Z'
 labels:
   - desktop
   - ios
@@ -37,3 +38,9 @@ Decided with the user on 2026-12-26 in the TASK-473 workflow thread.
 - [ ] #2 A test can delay, hold and fail the fake desktop host's replies, and the same core tests run for both surfaces
 - [ ] #3 Existing desktop and phone composer and transcript tests still pass
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: shared-client-core. Shape decided 2026-12-26: option A, a new shared Rust client-state core used by the phone core and the desktop window, each fed by a thin adapter.
+<!-- SECTION:NOTES:END -->
