@@ -21,7 +21,7 @@ import {
   visibleThreadShortcutOrder,
   workspaceHistoryExpansionKey,
 } from "../../contracts/thread-groups";
-import { readOnlyEntryOf, taskThreadsOf } from "../../contracts/task-threads";
+import { readOnlyEntryOf, taskLeadOf, taskThreadsOf } from "../../contracts/task-threads";
 import type { ScheduledTaskRecord } from "../../contracts/scheduled-tasks";
 import { quietMarkTitle } from "../../contracts/quiet-mark-title";
 
@@ -1199,6 +1199,41 @@ test("a workflow's subtask lead nests under the workflow and has its own pills",
   expect(pills("task", "I")).toEqual(expected);
   const workflowPills = pills("main", "W");
   expect(JSON.stringify(workflowPills ?? [])).not.toMatch(/"(L|I)"/);
+});
+
+test("lookups for every thread walk one list of child links once", () => {
+  let walks = 0;
+  // Each walk of the list reads its first link once.
+  const links = new Proxy(
+    [
+      { ...link("a", "L", "I", "task", "task"), role: "implementer" as const },
+      link("b", "I", "H", "task", "task"),
+    ],
+    {
+      get(target, property, receiver): unknown {
+        if (property === "0") walks += 1;
+        return Reflect.get(target, property, receiver);
+      },
+    },
+  );
+  const input = state(
+    [
+      workspace(
+        "task",
+        "Task",
+        ["L", "I", "H"].map((id) => session(id, id, { updatedAt: isoDaysAgo(0) })),
+        { kind: "worktree", usesOpenSpec: true },
+      ),
+    ],
+    { childThreadLinks: links },
+  );
+  for (const sessionId of ["L", "I", "H", "L", "I", "H"]) {
+    const ref = { workspaceId: "task", sessionId };
+    expect(taskLeadOf(input, ref)).toEqual({ workspaceId: "task", sessionId: "L" });
+    expect(taskThreadsOf(input, ref)?.map((thread) => thread.sessionId)).toEqual(["L", "I", "H"]);
+    expect(readOnlyEntryOf(input, ref)?.thread.sessionId).toBe(sessionId === "L" ? undefined : "L");
+  }
+  expect(walks).toBe(1);
 });
 
 test("a task with no lead session has no pills", () => {

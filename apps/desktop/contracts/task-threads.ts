@@ -36,18 +36,45 @@ function workspaceOf(input: TaskThreadsInput, ref: SessionRef): WorkspaceRecord 
   return input.workspaces.find((workspace) => workspace.id === ref.workspaceId);
 }
 
-/** The thread at the top of `ref`'s child links: `ref` itself when it has no parent. */
-export function topThreadOf(
-  links: DesktopAppState["childThreadLinks"],
-  ref: SessionRef,
-): SessionRef {
+type ChildLinks = DesktopAppState["childThreadLinks"];
+
+interface LinkIndex {
+  readonly parentByChild: ReadonlyMap<string, SessionRef>;
+  readonly childrenByParent: ReadonlyMap<string, readonly ChildLinks[number][]>;
+  /** Each link's position in the list. */
+  readonly order: ReadonlyMap<string, number>;
+}
+
+const linkIndexes = new WeakMap<ChildLinks, LinkIndex>();
+
+/** Built once for a list of links: the lookups below run for every thread on every state change. */
+function linkIndexOf(links: ChildLinks): LinkIndex {
+  const known = linkIndexes.get(links);
+  if (known) return known;
   const parentByChild = new Map<string, SessionRef>();
+  const childrenByParent = new Map<string, ChildLinks[number][]>();
+  const order = new Map<string, number>();
+  let position = 0;
   for (const link of links) {
     parentByChild.set(keyOf(link.childWorkspaceId, link.childSessionId), {
       workspaceId: link.parentWorkspaceId,
       sessionId: link.parentSessionId,
     });
+    const parentKey = keyOf(link.parentWorkspaceId, link.parentSessionId);
+    const children = childrenByParent.get(parentKey);
+    if (children) children.push(link);
+    else childrenByParent.set(parentKey, [link]);
+    order.set(link.id, position);
+    position += 1;
   }
+  const index = { parentByChild, childrenByParent, order };
+  linkIndexes.set(links, index);
+  return index;
+}
+
+/** The thread at the top of `ref`'s child links: `ref` itself when it has no parent. */
+export function topThreadOf(links: ChildLinks, ref: SessionRef): SessionRef {
+  const { parentByChild } = linkIndexOf(links);
   const seen = new Set<string>([keyOf(ref.workspaceId, ref.sessionId)]);
   let current: SessionRef = { workspaceId: ref.workspaceId, sessionId: ref.sessionId };
   for (;;) {
@@ -110,11 +137,7 @@ export function taskThreadsOf(
   const selectedKey = keyOf(ref.workspaceId, ref.sessionId);
   const leadKey = keyOf(lead.workspaceId, lead.sessionId);
 
-  const childrenByParent = new Map<string, (typeof input.childThreadLinks)[number][]>();
-  for (const link of input.childThreadLinks) {
-    const key = keyOf(link.parentWorkspaceId, link.parentSessionId);
-    childrenByParent.set(key, [...(childrenByParent.get(key) ?? []), link]);
-  }
+  const { childrenByParent, order } = linkIndexOf(input.childThreadLinks);
   const members: (typeof input.childThreadLinks)[number][] = [];
   const visited = new Set<string>([leadKey]);
   const queue = [leadKey];
@@ -127,7 +150,6 @@ export function taskThreadsOf(
       queue.push(childKey);
     }
   }
-  const order = new Map(input.childThreadLinks.map((link, index) => [link.id, index]));
   // childThreadLinks lists the newest child first, so reverse it to get creation order.
   members.sort((a, b) => order.get(b.id)! - order.get(a.id)!);
 
