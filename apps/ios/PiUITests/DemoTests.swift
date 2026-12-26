@@ -283,8 +283,7 @@ extension DemoTests {
     func openWorkflowAndCheckPills(_ app: XCUIApplication) -> XCUIElement {
         XCTAssertTrue(app.element("thread-demo-8-title").waitForExistence(timeout: 10))
         XCTAssertEqual(app.element("thread-demo-8-mark").label, "Running in subthreads")
-        // demo-5 is in the merge queue, so its row is listed; its workers have none.
-        for id in ["demo-6", "demo-7"] {
+        for id in ["demo-5", "demo-6", "demo-7"] {
             XCTAssertFalse(app.element("thread-\(id)").exists, "no row for \(id)")
         }
         openThread(app, id: "demo-8")

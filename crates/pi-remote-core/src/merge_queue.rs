@@ -17,10 +17,9 @@ impl Model {
     /// Whether Leave queue and Resume are possible now.
     fn can_change_merge_queue(&self) -> bool {
         self.merge_pending.is_empty()
-            && (self.state == ConnectionView::Demo
-                || (self.state == ConnectionView::Online
-                    && !self.stale()
-                    && self.session_version() >= Some(MERGE_QUEUE_SINCE_VERSION)))
+            && self.state == ConnectionView::Online
+            && !self.stale()
+            && self.session_version() >= Some(MERGE_QUEUE_SINCE_VERSION)
     }
 
     /// The lanes as the view shows them, with the actions the gates allow.
@@ -82,7 +81,7 @@ impl Model {
 
     fn send_merge_command(&mut self, message: impl FnOnce(String) -> Message) -> Cmd {
         let id = format!("c{}", self.command_counter + 1);
-        // The demo answers inside `transmit`, so the command is pending before it is sent.
+        // The command is pending before it is sent.
         self.merge_pending
             .push(PendingMergeCommand { id: id.clone() });
         if let Ok(send) = self.transmit(message(id.clone())) {

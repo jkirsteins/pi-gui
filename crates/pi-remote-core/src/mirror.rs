@@ -344,7 +344,7 @@ impl Mirror {
                     .filter(|t| {
                         t.project_id == project.id
                             && t.task_lead.is_none()
-                            && (t.workflow_thread.is_none() || t.merge_status.is_some())
+                            && t.workflow_thread.is_none()
                     })
                     .map(|t| ThreadRow {
                         id: t.id.clone(),
