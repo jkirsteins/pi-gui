@@ -8,6 +8,7 @@ extension ItemView {
         case .worked(let index, _): "w\(index)"
         case .reply(let index, _, _): "m\(index)"
         case .question(let index, _, _, _, _, _): "q\(index)"
+        case .decision(let index, _, _, _, _, _, _, _): "d\(index)"
         case .tools(_, _, let tools): "t\(tools.first?.index ?? 0)"
         }
     }
@@ -112,6 +113,12 @@ struct ThreadScreen: View {
                             QuestionView(
                                 core: core, index: index, id: id, heading: heading, subtask: subtask,
                                 outcome: outcome, sections: sections, unfolded: $unfolded)
+                        case .decision(
+                            let index, let decidedBy, let label, let subtask, let what, let why, let cost, let impact
+                        ):
+                            DecisionEntryView(
+                                index: index, decidedBy: decidedBy, label: label, subtask: subtask,
+                                lines: [("What", what), ("Why", why), ("Cost", cost), ("Impact", impact)])
                         case .tools(let summary, _, let tools):
                             ToolGroupView(summary: summary, tools: tools, expanded: $expanded)
                         }
@@ -166,6 +173,13 @@ struct ThreadScreen: View {
         .navigationTitle(thread.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if thread.canDecide {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Decisions") { core.send(.openThreadDecisions) }
+                        .minTouchTarget()
+                        .accessibilityIdentifier("thread-decisions")
+                }
+            }
             if thread.intent != nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Intent") { showsIntent = true }
@@ -178,6 +192,15 @@ struct ThreadScreen: View {
             IntentSheet(core: core)
                 .environmentObject(core)
         }
+        .sheet(isPresented: decisionsShown) {
+            DecisionsSheet(core: core)
+        }
+    }
+
+    private var decisionsShown: Binding<Bool> {
+        Binding(
+            get: { core.view.decisions?.project == false },
+            set: { if !$0 && core.view.decisions != nil { core.send(.closeDecisions) } })
     }
 
     private var olderRow: some View {

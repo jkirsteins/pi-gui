@@ -1,4 +1,5 @@
 import { useMemo, useRef } from "react";
+import { DecisionEntry } from "./decision-entry";
 import type {
   SessionTranscriptCustomMessage,
   SessionTranscriptMessage,
@@ -118,6 +119,7 @@ export function TimelineItem({
     case "summary":
       return <TimelineSummaryItem item={item} />;
     case "custom": {
+      if (item.decision) return <DecisionEntry decision={item.decision} />;
       const sender = item.threadMessage;
       if (!sender) return <TimelineCustomMessage item={item} />;
       return (

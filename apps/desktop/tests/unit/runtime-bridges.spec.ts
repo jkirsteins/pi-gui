@@ -1,3 +1,4 @@
+import { defaultDecisionValues } from "../../contracts/lead-decisions";
 import { expect, test } from "@playwright/test";
 import {
   createOrchestrationHostHandlers,
@@ -188,6 +189,8 @@ test("two plans proposed at once through the runtime bridge store one workflow",
     archiveLead: async () => undefined,
     publishWorkflows: () => undefined,
     pendingDialogs: () => [],
+    workflowDecisions: () => defaultDecisionValues(),
+    appendNote: async () => undefined,
     appendQuestionRecord: async () => undefined,
     respond: async () => undefined,
     threadTitle: () => "",

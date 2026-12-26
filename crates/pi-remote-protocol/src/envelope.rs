@@ -293,6 +293,110 @@ pub enum EntryKind {
     Tool,
     /// A question record: a card the user was asked, open or closed.
     Question,
+    /// A decision a lead made itself. Needs protocol version 13.
+    Decision,
+}
+
+/// The decision types a lead can decide on its own. Needs protocol version 13.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DecisionType {
+    /// The lead's own questions.
+    Question,
+    /// Backlog and out-of-scope findings.
+    Backlog,
+    /// The understanding card.
+    Understanding,
+    /// Design and plan approval.
+    Design,
+    /// Contract changes.
+    Amendment,
+    /// Worker model switch.
+    WorkerModel,
+    /// Task kind switch.
+    TaskKind,
+    /// Skip local tests.
+    WaiveChecks,
+    /// Merge.
+    Merge,
+    /// Done.
+    Done,
+    /// A subtask lead's questions, in an epic.
+    SubtaskQuestion,
+}
+
+/// Who made a decision. Needs protocol version 13.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DecidedBy {
+    /// The task lead.
+    Lead,
+    /// The lead of an epic workflow.
+    WorkflowLead,
+}
+
+/// The setting of a decision type. Needs protocol version 13.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DecisionValue {
+    /// The user decides.
+    Ask,
+    /// The lead decides.
+    Lead,
+}
+
+/// What a pick sets a thread's decision type to. Needs protocol version 13.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DecisionPick {
+    /// The user decides.
+    Ask,
+    /// The lead decides.
+    Lead,
+    /// Remove the thread's pin and follow the project default.
+    Default,
+}
+
+/// A decision a lead made itself, for an entry of kind `decision`. Needs protocol version 13.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct DecisionEntry {
+    /// The decision type.
+    pub decision_type: DecisionType,
+    /// The label of the decision type.
+    pub label: String,
+    /// Who decided.
+    pub decided_by: DecidedBy,
+    /// The subtask the decision is for, in an epic.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtask: Option<String>,
+    /// What was decided.
+    pub what: String,
+    /// Why.
+    pub why: String,
+    /// What it costs.
+    pub cost: String,
+    /// What it changes.
+    pub impact: String,
+}
+
+/// One decision type of a thread or a project with its setting. Needs protocol version 13.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct DecisionRow {
+    /// The decision type.
+    pub decision_type: DecisionType,
+    /// The label of the decision type.
+    pub label: String,
+    /// The setting.
+    pub value: DecisionValue,
+    /// Whether the thread pinned this type; never set for a project.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub pinned: bool,
 }
 
 /// What a question record holds besides its heading, which is the entry text.
@@ -384,6 +488,9 @@ pub struct TranscriptEntry {
     /// How long the turn that starts here worked, in milliseconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worked_ms: Option<u32>,
+    /// The decision, for an entry of kind `decision`. Needs protocol version 13.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision: Option<DecisionEntry>,
 }
 
 /// The tool call of a transcript entry of kind `tool`.
@@ -657,6 +764,13 @@ pub enum ThreadAction {
         /// The queued message id.
         message: String,
     },
+    /// Set or reset one decision type of the thread. Needs protocol version 13.
+    SetDecision {
+        /// The decision type.
+        decision_type: DecisionType,
+        /// The new setting, or `default` to remove the pin.
+        value: DecisionPick,
+    },
 }
 
 /// What the phone asks a project header to do. Needs protocol version 5.
@@ -686,6 +800,13 @@ pub enum ProjectAction {
     StopRun {
         /// The id of the run.
         run: String,
+    },
+    /// Set the project's default for one decision type. Needs protocol version 13.
+    SetDecisionDefault {
+        /// The decision type.
+        decision_type: DecisionType,
+        /// The new default.
+        value: DecisionValue,
     },
 }
 
@@ -1103,6 +1224,32 @@ pub enum Message {
         name: String,
         /// What the user wants to build: the first message of the bootstrap thread.
         text: String,
+    },
+    /// Asks for a thread's decision settings. Needs protocol version 13.
+    ThreadDecisionsRequest {
+        /// The thread id.
+        thread: String,
+    },
+    /// A thread's decision settings, one row per decision type. Needs protocol version 13.
+    ThreadDecisions {
+        /// The thread id.
+        thread: String,
+        /// The rows, in the order of the decision types.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        rows: Vec<DecisionRow>,
+    },
+    /// Asks for a project's decision defaults. Needs protocol version 13.
+    ProjectDecisionsRequest {
+        /// The project id.
+        project: String,
+    },
+    /// A project's decision defaults, one row per decision type. Needs protocol version 13.
+    ProjectDecisions {
+        /// The project id.
+        project: String,
+        /// The rows, in the order of the decision types.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        rows: Vec<DecisionRow>,
     },
     /// A header action for a project. Needs protocol version 5.
     ProjectCommand {

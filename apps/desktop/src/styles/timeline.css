@@ -1538,3 +1538,111 @@
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* A lead's own decision: its own background and an accent edge, so it never reads as a reply or a
+ * plain custom message. */
+.timeline-item--decision {
+  max-width: 100%;
+  min-width: 0;
+  padding: 12px 14px;
+  border-left: 3px solid var(--accent-rail);
+  border-radius: var(--radius-md);
+  background: var(--accent-tint-bg-strong);
+}
+
+.timeline-item__decision-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.timeline-item__decision-who {
+  color: var(--text-strong);
+  font-weight: 700;
+}
+
+.timeline-item__decision-label,
+.timeline-item__decision-subtask {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.timeline-item__decision-subtask {
+  padding: 0 6px;
+  border-radius: var(--radius-md);
+  background: var(--overlay-active);
+}
+
+.timeline-item__decision-lines {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 10px;
+  margin: 0;
+}
+
+.timeline-item__decision-lines dt {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.timeline-item__decision-lines dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.decisions-control {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.decisions-control__button {
+  cursor: pointer;
+}
+
+.decisions-control__panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 9;
+  width: 420px;
+  max-height: 70vh;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--elevation-popover);
+}
+
+.decisions-control__hint {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.decisions-control__row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 6px 0;
+}
+
+.decisions-control__pinned {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: var(--radius-md);
+  background: var(--overlay-active);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.decisions-control__reset {
+  grid-column: 1 / -1;
+  justify-self: start;
+  color: var(--muted);
+  font-size: 12px;
+  text-decoration: underline;
+}

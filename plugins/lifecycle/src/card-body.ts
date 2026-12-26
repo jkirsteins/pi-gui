@@ -27,6 +27,14 @@ export function pushedPullRequests(
   return links;
 }
 
+/** The task's pull request as the app pushed it: the one with the highest number. */
+export function latestPullRequest(links: readonly PullRequestLink[]): PullRequestLink | undefined {
+  return links.reduce<PullRequestLink | undefined>(
+    (best, item) => (!best || item.number > best.number ? item : best),
+    undefined,
+  );
+}
+
 /** A card's body: the task's pull request as a link, then the summary. Empty when both are missing. */
 export function cardBody(
   pullRequests: readonly PullRequestLink[],
@@ -36,10 +44,7 @@ export function cardBody(
 ): string {
   const pr =
     number === undefined
-      ? pullRequests.reduce<PullRequestLink | undefined>(
-          (best, item) => (!best || item.number > best.number ? item : best),
-          undefined,
-        )
+      ? latestPullRequest(pullRequests)
       : pullRequests.find((item) => item.number === number);
   return [
     pr ? `[#${pr.number}](${pr.url})` : "",
