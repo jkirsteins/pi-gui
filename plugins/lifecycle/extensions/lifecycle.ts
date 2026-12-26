@@ -768,7 +768,7 @@ function lifecycle(
       if (!latest || !approval) return;
       const { mergeApproval: _approval, ...rest } = latest;
       const [kind, ...reason] = args.trim().split(/\s+/);
-      writeState(root, kind === "off" ? rest : { ...rest, mergeDeclined: approval.pr });
+      writeState(root, { ...rest, mergeDeclined: approval.pr });
       const why = reason.join(" ");
       const content =
         kind === "off"

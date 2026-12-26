@@ -256,6 +256,23 @@ test("leaving the queue clears the approval, tells the lead, and the card comes 
     flow.restore();
   }
 
+  const off = await setUp({ reply: READY, workflow: true });
+  try {
+    await off.fire("agent_settled");
+    assert.equal(off.joins().length, 1);
+    const joinsBefore = off.joins().length;
+    await off.command("off The merge queue is off: merge-queue.json is invalid.", true);
+    const sentAfter = off.sent.length;
+    assert.equal(off.sent.at(-1)?.options?.triggerTurn, true, "the off message starts one turn");
+    await off.fire("agent_settled");
+    await off.fire("agent_settled");
+    assert.equal(readState(off.wt)?.mergeApproval, undefined);
+    assert.equal(off.joins().length, joinsBefore);
+    assert.equal(off.sent.length, sentAfter);
+  } finally {
+    off.restore();
+  }
+
   const lead = await setUp({ reply: READY, leadDecides: true });
   try {
     await lead.fire("agent_settled");

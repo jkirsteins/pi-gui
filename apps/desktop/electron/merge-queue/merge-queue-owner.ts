@@ -396,14 +396,21 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
       ];
     }
     for (let guard = 0; guard < 100; guard++) {
-      const members = inLane().filter((entry) => !leaving.has(entry.id));
+      const members = inLane();
       const first = members[0];
       if (!first) return;
       const lane = laneOf(first.repository, first.base);
       if (lane?.pausedAt !== undefined) return;
+      const active = members.find((entry) =>
+        ["updating", "checks", "merging"].includes(entry.step),
+      );
+      // A head that is being left still holds its lane: no step for it and no other head.
+      if (active && leaving.has(active.id)) return;
       const head =
-        members.find((entry) => ["updating", "checks", "merging"].includes(entry.step)) ??
-        members.find((entry) => entry.step === "waiting" && entry.green !== false);
+        active ??
+        members.find(
+          (entry) => entry.step === "waiting" && entry.green !== false && !leaving.has(entry.id),
+        );
       if (!head) return;
       const outcome = await stepHead(head.id, infos.get(head.id));
       // A waiting task that could not be stepped is picked again in the next pass.
@@ -486,10 +493,100 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
     await commit();
   }
 
+  /** Runs `work` after the work before it: passes, joins and resumes never overlap. */
+  function serialize<T>(work: () => Promise<T>): Promise<T> {
+    const next = chain.then(work);
+    chain = next.then(
+      () => undefined,
+      (error: unknown) => console.error("[merge-queue] queued work failed", error),
+    );
+    return next;
+  }
+
   function tick(): Promise<void> {
-    const pass = chain.then(runPass);
-    chain = pass.catch((error: unknown) => console.error("[merge-queue] pass failed", error));
-    return pass;
+    return serialize(runPass);
+  }
+
+  async function resumeNow(laneId: string): Promise<LeaveResult> {
+    const lane = lanes.find(
+      (candidate) => mergeLaneId(candidate.repository, candidate.base) === laneId,
+    );
+    if (!lane || lane.pausedAt === undefined)
+      return { ok: false, reason: "This lane is not paused." };
+    const { pausedAt: _paused, ...rest } = lane;
+    lanes = lanes.map((candidate) =>
+      candidate === lane ? { ...rest, ejectsInRow: 0 } : candidate,
+    );
+    if (!(await commit())) {
+      // `commit` already dropped the unpaused lane, which has no tasks.
+      lanes = [
+        ...lanes.filter(
+          (candidate) =>
+            !(candidate.repository === lane.repository && candidate.base === lane.base),
+        ),
+        lane,
+      ];
+      host.publish(views());
+      return {
+        ok: false,
+        reason: "The merge queue could not save merge-queue.json; the lane stays paused.",
+      };
+    }
+    return { ok: true };
+  }
+
+  async function joinNow(
+    ref: SessionRef,
+    input: { readonly pr: number; readonly url: string; readonly base: string },
+  ): Promise<void> {
+    const reject = async (reason: string) => {
+      await sendCommand(ref, `/lifecycle-merge-queue-left off ${reason}`);
+    };
+    if (offReason !== undefined) return reject(offReason);
+    const parsed = parsePullRequestUrl(input.url);
+    const path = host.workspacePath(ref.workspaceId);
+    if (!parsed || parsed.number !== input.pr || !input.base || !path)
+      return reject(
+        `The merge queue could not read pull request ${input.url || "#" + input.pr} (repository, base branch or worktree unknown).`,
+      );
+    const known = entries.find(
+      (entry) =>
+        entry.workspaceId === ref.workspaceId &&
+        entry.sessionId === ref.sessionId &&
+        entry.pr === input.pr,
+    );
+    if (known) return;
+    entries = [
+      ...entries.filter(
+        (entry) => !(entry.workspaceId === ref.workspaceId && entry.sessionId === ref.sessionId),
+      ),
+      {
+        id: randomUUID(),
+        ...ref,
+        path,
+        repository: parsed.repository,
+        base: input.base,
+        pr: input.pr,
+        url: input.url,
+        joinedAt: iso(),
+        step: "waiting",
+        stepSince: iso(),
+      },
+    ];
+    const hadLane = laneOf(parsed.repository, input.base) !== undefined;
+    if (!hadLane)
+      lanes = [...lanes, { repository: parsed.repository, base: input.base, ejectsInRow: 0 }];
+    const joined = entries.at(-1)!;
+    if (!(await commit())) {
+      // No approval may outlive a join that was not saved.
+      drop(joined.id);
+      if (!hadLane)
+        lanes = lanes.filter(
+          (lane) => !(lane.repository === parsed.repository && lane.base === input.base),
+        );
+      host.publish(views());
+      await reject("The merge queue could not save merge-queue.json in the app's data folder.");
+    }
   }
 
   return {
@@ -516,58 +613,11 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
     },
     isOff: () => offReason !== undefined,
     /** The task joins the back of its lane; one that is in the queue keeps its place. The caller runs a pass. */
-    async join(
+    join(
       ref: SessionRef,
       input: { readonly pr: number; readonly url: string; readonly base: string },
     ): Promise<void> {
-      const reject = async (reason: string) => {
-        await sendCommand(ref, `/lifecycle-merge-queue-left off ${reason}`);
-      };
-      if (offReason !== undefined) return reject(offReason);
-      const parsed = parsePullRequestUrl(input.url);
-      const path = host.workspacePath(ref.workspaceId);
-      if (!parsed || parsed.number !== input.pr || !input.base || !path)
-        return reject(
-          `The merge queue could not read pull request ${input.url || "#" + input.pr} (repository, base branch or worktree unknown).`,
-        );
-      const known = entries.find(
-        (entry) =>
-          entry.workspaceId === ref.workspaceId &&
-          entry.sessionId === ref.sessionId &&
-          entry.pr === input.pr,
-      );
-      if (known) return;
-      entries = [
-        ...entries.filter(
-          (entry) => !(entry.workspaceId === ref.workspaceId && entry.sessionId === ref.sessionId),
-        ),
-        {
-          id: randomUUID(),
-          ...ref,
-          path,
-          repository: parsed.repository,
-          base: input.base,
-          pr: input.pr,
-          url: input.url,
-          joinedAt: iso(),
-          step: "waiting",
-          stepSince: iso(),
-        },
-      ];
-      const hadLane = laneOf(parsed.repository, input.base) !== undefined;
-      if (!hadLane)
-        lanes = [...lanes, { repository: parsed.repository, base: input.base, ejectsInRow: 0 }];
-      const joined = entries.at(-1)!;
-      if (!(await commit())) {
-        // No approval may outlive a join that was not saved.
-        drop(joined.id);
-        if (!hadLane)
-          lanes = lanes.filter(
-            (lane) => !(lane.repository === parsed.repository && lane.base === input.base),
-          );
-        host.publish(views());
-        await reject("The merge queue could not save merge-queue.json in the app's data folder.");
-      }
+      return serialize(() => joinNow(ref, input));
     },
     /** The user removes a task, waiting, at the head or fixing. Its lead clears the approval first. */
     async leave(ref: SessionRef): Promise<LeaveResult> {
@@ -594,32 +644,8 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
       return { ok: true };
     },
     /** The user resumes a paused lane. */
-    async resume(laneId: string): Promise<LeaveResult> {
-      const lane = lanes.find(
-        (candidate) => mergeLaneId(candidate.repository, candidate.base) === laneId,
-      );
-      if (!lane || lane.pausedAt === undefined)
-        return { ok: false, reason: "This lane is not paused." };
-      const { pausedAt: _paused, ...rest } = lane;
-      lanes = lanes.map((candidate) =>
-        candidate === lane ? { ...rest, ejectsInRow: 0 } : candidate,
-      );
-      if (!(await commit())) {
-        // `commit` already dropped the unpaused lane, which has no tasks.
-        lanes = [
-          ...lanes.filter(
-            (candidate) =>
-              !(candidate.repository === lane.repository && candidate.base === lane.base),
-          ),
-          lane,
-        ];
-        host.publish(views());
-        return {
-          ok: false,
-          reason: "The merge queue could not save merge-queue.json; the lane stays paused.",
-        };
-      }
-      return { ok: true };
+    resume(laneId: string): Promise<LeaveResult> {
+      return serialize(() => resumeNow(laneId));
     },
     /** One pass over every lane; passes never overlap. */
     tick,

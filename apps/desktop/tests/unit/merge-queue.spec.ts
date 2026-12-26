@@ -664,6 +664,79 @@ test("a leave or a stage change during a pass sends no go-ahead", async () => {
   }
 });
 
+test("a head that is being left keeps its lane until the leave ends", async () => {
+  let reject!: (error: Error) => void;
+  const t = setUp({
+    file: {
+      lanes: [],
+      entries: [
+        rec("s21", WIDGETS, 21, { step: "merging", testedHead: "h21", testedBase: "tip0" }),
+        rec("s22", WIDGETS, 22, { green: true }),
+      ],
+    },
+    runCommand: () =>
+      new Promise<void>((_resolve, fail) => {
+        reject = fail;
+      }),
+  });
+  await t.owner.initialize();
+  const heads = () =>
+    t.owner
+      .views()
+      .flatMap((view) => view.entries)
+      .filter((entry) => entry.head)
+      .map((entry) => entry.sessionId);
+  const leaving = t.owner.leave(t.ref("s21"));
+  await t.owner.tick();
+  await t.owner.tick();
+  expect(heads()).toEqual(["s21"]);
+  expect(t.entry("s22")).toMatchObject({ step: "waiting" });
+  expect(t.sent).toEqual([]);
+  reject(new Error("runtime gone"));
+  expect((await leaving).ok).toBe(false);
+  expect(heads()).toEqual(["s21"]);
+  expect(t.messages("s22")).toEqual([]);
+});
+
+test("a pass does not act on a join or a resume before its save ends", async () => {
+  for (const mode of ["join", "resume"] as const) {
+    let failSave!: (error: Error) => void;
+    let armed = false;
+    const t = setUp({
+      file: {
+        lanes:
+          mode === "resume"
+            ? [
+                {
+                  repository: WIDGETS,
+                  base: "jk",
+                  ejectsInRow: 3,
+                  pausedAt: new Date(T0).toISOString(),
+                },
+              ]
+            : [],
+        entries: mode === "resume" ? [rec("A", WIDGETS, 21, { green: true })] : [],
+      },
+      save: () =>
+        armed
+          ? new Promise<void>((_resolve, fail) => {
+              failSave = fail;
+              armed = false;
+            })
+          : Promise.resolve(),
+    });
+    await t.owner.initialize();
+    armed = true;
+    const action =
+      mode === "join" ? t.join("A", WIDGETS, "jk", 21) : t.owner.resume("acme/widgets:jk");
+    const ticks = [t.owner.tick(), t.owner.tick()];
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    failSave(new Error("disk write failed"));
+    await Promise.all([action, ...ticks]);
+    expect(t.sent).toEqual([]);
+  }
+});
+
 test("a retargeted pull request moves to the back of its new base's lane", async () => {
   const t = setUp({
     file: {
