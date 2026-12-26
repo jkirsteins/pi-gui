@@ -3,10 +3,10 @@ id: TASK-143
 title: >-
   Per-project merge queue that verifies the post-merge result remotely and shows
   progress in the sidebar
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-06T19:50:13Z'
-updated_date: '2026-12-07T13:12:02Z'
+updated_date: '2026-12-26T07:01:47Z'
 labels:
   - lifecycle
   - merge-queue
@@ -97,4 +97,6 @@ When a task is told to merge, its PR is not merged immediately. It is added to a
 
 <!-- SECTION:NOTES:BEGIN -->
 Related, 2026-12-07: TASK-219 (epic workflow) and TASK-217 (project lead) both plan to merge an epic's PRs in dependency order through this queue. If either is built, the queue may need to accept an ordering constraint (do not merge a PR before the PRs it depends on), not only FIFO.
+
+Picked up as OpenSpec change local-merge-queue. Narrowed to a local queue: lanes per repo + base branch, cross-project sidebar section, phone parity. Remote verification of all OpenSpec checks is split into a follow-up task.
 <!-- SECTION:NOTES:END -->
