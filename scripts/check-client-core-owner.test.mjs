@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkClientCoreOwner, crateErrors } from "./check-client-core-owner.mjs";
+import { checkClientCoreOwner, countLogic, crateErrors } from "./check-client-core-owner.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ratchetFile = "scripts/client-core-ratchet.json";
@@ -248,6 +248,38 @@ test("a useState imported under another name still counts", () => {
       {
         [file]:
           'import { useState, useState as makeState } from "react"; export function S() { const [a] = useState(0); const [b] = makeState(1); return <i>{a + b}</i>; }',
+      },
+      { [file]: { decisions: 0, state: 1 } },
+    ),
+    file,
+  );
+});
+
+test("every counted form of a React state hook counts", () => {
+  const text = `import React, { useState, useReducer as makeReducer } from "react";
+const { useState: makeState } = React;
+const makeRef = React.useRef;
+export function C() {
+  useState(0);
+  React.useState(1);
+  makeReducer((s: number) => s, 0);
+  makeState(2);
+  makeRef(null);
+  const { useRef } = React;
+  useRef(null);
+  return null;
+}
+`;
+  assert.deepEqual(countLogic(text, "apps/desktop/src/hooks.tsx"), { decisions: 0, state: 6 });
+});
+
+test("a hook destructured from React adds to the count", () => {
+  const file = "apps/desktop/src/destructured.tsx";
+  assertNames(
+    ratchet(
+      {
+        [file]:
+          'import React from "react"; export function C() { React.useState(0); const { useState } = React; useState(1); return null; }',
       },
       { [file]: { decisions: 0, state: 1 } },
     ),

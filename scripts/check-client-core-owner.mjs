@@ -437,27 +437,41 @@ const STATE_HOOKS = new Set(["useState", "useReducer", "useRef"]);
 
 export function countLogic(text, file) {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kindOf(file));
+  const isHookAccess = (node) =>
+    ts.isPropertyAccessExpression(node) && STATE_HOOKS.has(node.name.text);
+  // Local names the file binds to a state hook: imports from react, destructuring, and aliases.
   const hooks = new Set();
-  const reactObjects = new Set();
-  for (const statement of source.statements) {
+  const bind = (node) => {
     if (
-      !ts.isImportDeclaration(statement) ||
-      !ts.isStringLiteral(statement.moduleSpecifier) ||
-      statement.moduleSpecifier.text !== "react"
+      ts.isImportDeclaration(node) &&
+      ts.isStringLiteral(node.moduleSpecifier) &&
+      node.moduleSpecifier.text === "react" &&
+      node.importClause?.namedBindings &&
+      ts.isNamedImports(node.importClause.namedBindings)
     ) {
-      continue;
-    }
-    const clause = statement.importClause;
-    if (clause?.name) reactObjects.add(clause.name.text);
-    const bindings = clause?.namedBindings;
-    if (bindings && ts.isNamespaceImport(bindings)) reactObjects.add(bindings.name.text);
-    if (bindings && ts.isNamedImports(bindings)) {
-      for (const element of bindings.elements) {
+      for (const element of node.importClause.namedBindings.elements) {
         if (STATE_HOOKS.has((element.propertyName ?? element.name).text))
           hooks.add(element.name.text);
       }
+    } else if (
+      ts.isBindingElement(node) &&
+      ts.isIdentifier(node.name) &&
+      ts.isObjectBindingPattern(node.parent) &&
+      STATE_HOOKS.has((node.propertyName ?? node.name).getText(source))
+    ) {
+      hooks.add(node.name.text);
+    } else if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer &&
+      (isHookAccess(node.initializer) ||
+        (ts.isIdentifier(node.initializer) && hooks.has(node.initializer.text)))
+    ) {
+      hooks.add(node.name.text);
     }
-  }
+    ts.forEachChild(node, bind);
+  };
+  bind(source);
   let decisions = 0;
   let state = 0;
   const visit = (node) => {
@@ -478,11 +492,8 @@ export function countLogic(text, file) {
     if (ts.isCallExpression(node)) {
       const callee = node.expression;
       if (
-        (ts.isIdentifier(callee) && hooks.has(callee.text)) ||
-        (ts.isPropertyAccessExpression(callee) &&
-          ts.isIdentifier(callee.expression) &&
-          reactObjects.has(callee.expression.text) &&
-          STATE_HOOKS.has(callee.name.text))
+        (ts.isIdentifier(callee) && (STATE_HOOKS.has(callee.text) || hooks.has(callee.text))) ||
+        isHookAccess(callee)
       ) {
         state += 1;
       }
