@@ -313,6 +313,10 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
         throw new Error(state.actionError);
       }
     },
+    joinMergeQueue: async (ctx, input) => {
+      await store.initialize();
+      await store.joinMergeQueue(sessionRefFromExtensionContext(ctx), input);
+    },
     runParentCommand: async (ctx, command) => {
       await store.initialize();
       await store.runParentCommand(sessionRefFromExtensionContext(ctx), command);

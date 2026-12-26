@@ -635,6 +635,10 @@ contextBridge.exposeInMainWorld("piApp", {
   pauseAllThreads: () => ipcRenderer.invoke(desktopIpc.pauseAllThreads) as Promise<DesktopAppState>,
   resumeAllThreads: () =>
     ipcRenderer.invoke(desktopIpc.resumeAllThreads) as Promise<DesktopAppState>,
+  leaveMergeQueue: (target: WorkspaceSessionTarget) =>
+    ipcRenderer.invoke(desktopIpc.leaveMergeQueue, target) as Promise<DesktopAppState>,
+  resumeMergeLane: (laneId: string) =>
+    ipcRenderer.invoke(desktopIpc.resumeMergeLane, laneId) as Promise<DesktopAppState>,
   quitNow: () => ipcRenderer.invoke(desktopIpc.quitNow) as Promise<void>,
   setIntegratedTerminalShell: (shellPath: string) =>
     ipcRenderer.invoke(

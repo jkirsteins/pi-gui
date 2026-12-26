@@ -94,6 +94,7 @@ import {
   ScheduledTaskEditor,
   type ScheduledEditorState,
 } from "../features/scheduled-tasks/scheduled-task-editor";
+import { MergeQueueStatus } from "../features/merge-queue/merge-queue-status";
 import { ScheduledTaskChip } from "../features/scheduled-tasks/scheduled-task-chip";
 import { useSlashMenu } from "../features/conversation/hooks/use-slash-menu";
 import { useMentionMenu } from "../features/conversation/hooks/use-mention-menu";
@@ -995,6 +996,7 @@ export default function App() {
           threadGrouping={snapshot.threadGrouping}
           quickAnswers={snapshot.quickAnswers}
           pausedThreadCount={snapshot.pausedThreadCount}
+          mergeQueue={snapshot.mergeQueue}
           providerLimits={snapshot.providerLimits}
           pauseAllAvailable={snapshot.pauseAllAvailable}
           collapsedWorkspaceIds={snapshot.collapsedWorkspaceIds}
@@ -1203,6 +1205,13 @@ export default function App() {
                   }
                 />
               ) : null}
+              <MergeQueueStatus
+                lanes={snapshot.mergeQueue}
+                workspaceId={selectedWorkspace.id}
+                sessionId={selectedSession.id}
+                api={api}
+                runStateAction={runStateAction}
+              />
               <RuntimeStatusLine ws={selectedWorkspace.id} session={selectedSession} api={api} />
               <ComposerPanel
                 key={selectedSessionKey}

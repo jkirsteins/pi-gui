@@ -277,6 +277,10 @@ import { isTopLevel, subThreadKeys, type PauseTopology } from "../thread-pause/p
 import { ThreadPauseStore } from "../thread-pause/pause-store";
 import { stopTree } from "../thread-pause/tree-stop";
 import { readWorkflowsFile, writeWorkflowsFile } from "../workflows/workflow-store";
+import { runGh } from "../merge-queue/gh-runner";
+import { readState } from "../../../../plugins/lifecycle/src/state";
+import { createMergeQueueOwner, type MergeQueueOwner } from "../merge-queue/merge-queue-owner";
+import { readMergeQueueFile, writeMergeQueueFile } from "../merge-queue/merge-queue-store";
 import { cpus, loadavg } from "node:os";
 import { DiskMonitor, type DiskLevel } from "../turn-gate/disk-monitor";
 import { LoadMonitor } from "../turn-gate/load-monitor";
@@ -583,6 +587,9 @@ export class DesktopAppStore {
   private readonly orchestrationOwner: OrchestrationOwner;
   private readonly scheduledTaskOwner: ScheduledTaskOwner;
   private readonly workflowOwner: ReturnType<typeof createWorkflowOwner>;
+  private readonly mergeQueueOwner: MergeQueueOwner;
+  private readonly mergeQueueFilePath: string;
+  private mergeQueueTimer: NodeJS.Timeout | undefined;
   /** Which top-level trees are pausing or paused; the turn gate holds every start in them. */
   private readonly threadPauses: ThreadPauseOwner;
   /** Set while quit waits for running threads to finish their step. */
@@ -778,6 +785,7 @@ export class DesktopAppStore {
     });
     this.scheduledTasksFilePath = join(options.userDataDir, "scheduled-tasks.json");
     this.workflowsFilePath = join(options.userDataDir, "workflows.json");
+    this.mergeQueueFilePath = join(options.userDataDir, "merge-queue.json");
     this.worktreeTracker = new WorktreeTracker(
       options.userDataDir,
       (worktree) => this.removeTrackedWorktree(worktree),
@@ -1284,6 +1292,40 @@ export class DesktopAppStore {
           },
         }),
     });
+
+    this.mergeQueueOwner = createMergeQueueOwner(
+      {
+        load: () => readMergeQueueFile(this.mergeQueueFilePath),
+        save: (file) => writeMergeQueueFile(this.mergeQueueFilePath, file),
+        publish: (mergeQueue) => {
+          this.state = { ...this.state, mergeQueue };
+          this.emit();
+        },
+        threadTitle: (ref) => this.sessionFromState(ref)?.title ?? "",
+        workspacePath: (workspaceId) => this.workspaceRefFromState(workspaceId)?.path,
+        isArchived: (ref) => {
+          const session = this.sessionFromState(ref);
+          return !session || Boolean(session.archivedAt);
+        },
+        isArchiving: (ref) => this.archivingThreads.has(sessionKey(ref)),
+        stageOf: (path) => readState(path)?.stage,
+        deliver: (ref, text) =>
+          this.conversationOwner
+            .deliverBackgroundInstruction(ref, text, {
+              alwaysQueue: true,
+              threadMessage: { id: randomUUID(), kind: "message", appSender: { kind: "pi-gui" } },
+            })
+            .then(() => undefined),
+        runCommand: (ref, command) => this.runExtensionCommand(ref, command).then(() => undefined),
+        notifyEject: (sessionRef, reason) => {
+          void this.emitSessionEvent(
+            { type: "mergeQueueEjected", sessionRef, timestamp: new Date().toISOString(), reason },
+            this.state,
+          );
+        },
+      },
+      { gh: runGh },
+    );
 
     this.threadPauses = new ThreadPauseOwner(
       {
@@ -2421,6 +2463,51 @@ export class DesktopAppStore {
     this.state = { ...this.state, workflows: this.workflowOwner.views() };
     await writeWorkflowsFile(this.workflowsFilePath, workflows);
     this.emit();
+  }
+
+  /** The lifecycle plugin reported a merge approval: the task joins the back of its lane. */
+  async joinMergeQueue(
+    ref: SessionRef,
+    input: { readonly pr: number; readonly url: string; readonly base: string },
+  ): Promise<void> {
+    await this.initialize();
+    await this.mergeQueueOwner.join(ref, input);
+    this.tickMergeQueueInBackground();
+  }
+
+  /** The user removes a task from the merge queue; its lead clears the approval. */
+  async leaveMergeQueue(target: WorkspaceSessionTarget): Promise<DesktopAppState> {
+    await this.initialize();
+    const result = await this.mergeQueueOwner.leave(toSessionRef(target));
+    if (!result.ok) throw new Error(result.reason);
+    this.tickMergeQueueInBackground();
+    return this.emit();
+  }
+
+  /** The user resumes a paused lane. */
+  async resumeMergeLane(laneId: string): Promise<DesktopAppState> {
+    await this.initialize();
+    const result = await this.mergeQueueOwner.resume(laneId);
+    if (!result.ok) throw new Error(result.reason);
+    this.tickMergeQueueInBackground();
+    return this.emit();
+  }
+
+  tickMergeQueue(): Promise<void> {
+    return this.mergeQueueOwner.tick();
+  }
+
+  private tickMergeQueueInBackground(): void {
+    this.tickMergeQueue().catch((error: unknown) => {
+      console.error("[app-store] tickMergeQueue failed", error);
+    });
+  }
+
+  private startMergeQueueTimer(): void {
+    if (this.mergeQueueTimer) return;
+    this.tickMergeQueueInBackground();
+    this.mergeQueueTimer = setInterval(() => this.tickMergeQueueInBackground(), 30_000);
+    this.mergeQueueTimer.unref();
   }
 
   async fireDueScheduledTasks(now?: Date): Promise<DesktopAppState> {
@@ -4114,6 +4201,9 @@ export class DesktopAppStore {
         error,
       );
     }
+
+    await this.mergeQueueOwner.initialize();
+    this.startMergeQueueTimer();
 
     try {
       this.workflowRecords = await readWorkflowsFile(this.workflowsFilePath);

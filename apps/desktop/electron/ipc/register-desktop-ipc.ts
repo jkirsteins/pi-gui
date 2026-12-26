@@ -128,6 +128,8 @@ type ConversationOwner = Pick<
   | "resumeThread"
   | "pauseAllThreads"
   | "resumeAllThreads"
+  | "leaveMergeQueue"
+  | "resumeMergeLane"
   | "selectSession"
   | "renameSession"
   | "archiveSession"
@@ -962,6 +964,14 @@ export function registerDesktopIpc({
   ipcMain.handle(desktopIpc.resumeAllThreads, (event) =>
     run(event, () => owners.conversation.resumeAllThreads()),
   );
+  ipcMain.handle(desktopIpc.leaveMergeQueue, (event, rawTarget: unknown) => {
+    const target = expectSessionTarget(rawTarget);
+    return run(event, () => owners.conversation.leaveMergeQueue(target));
+  });
+  ipcMain.handle(desktopIpc.resumeMergeLane, (event, rawLane: unknown) => {
+    if (typeof rawLane !== "string" || !rawLane) throw new Error("Invalid merge lane");
+    return run(event, () => owners.conversation.resumeMergeLane(rawLane));
+  });
   ipcMain.handle(desktopIpc.setIntegratedTerminalShell, (event, rawShellPath: unknown) =>
     run(event, () =>
       owners.settings.setIntegratedTerminalShell(expectString(rawShellPath, "shellPath")),

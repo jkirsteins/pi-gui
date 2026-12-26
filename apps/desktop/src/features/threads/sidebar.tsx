@@ -86,6 +86,8 @@ import {
   type PiDesktopApi,
 } from "../../../contracts/ipc";
 import { RunMenuButton } from "../project-runs/run-menu";
+import { MergeQueueSection } from "../merge-queue/merge-queue-section";
+import type { MergeQueueLaneView } from "../../../contracts/merge-queue";
 import {
   ScriptRunActionsContext,
   ScriptRunRow,
@@ -182,6 +184,7 @@ interface SidebarProps {
   readonly threadGrouping: ThreadGrouping;
   readonly quickAnswers: boolean;
   readonly pausedThreadCount: number;
+  readonly mergeQueue: readonly MergeQueueLaneView[];
   readonly providerLimits: readonly ProviderLimitStatus[];
   readonly pauseAllAvailable: boolean;
   readonly collapsedWorkspaceIds: readonly string[];
@@ -358,6 +361,7 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
     threadGrouping,
     quickAnswers,
     pausedThreadCount,
+    mergeQueue,
     providerLimits,
     pauseAllAvailable,
     collapsedWorkspaceIds,
@@ -980,6 +984,12 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
               >
                 <ThreadListContext.Provider value={threadListContext}>
                   <div className="workspace-list" data-testid="workspace-list">
+                    <MergeQueueSection
+                      lanes={mergeQueue}
+                      api={api}
+                      runStateAction={runStateAction}
+                      onSelectSession={onSelectSession}
+                    />
                     <SortableContext items={rootGroupIds} strategy={verticalListSortingStrategy}>
                       {rootGroups.map((group) => (
                         <SortableWorkspaceFolder
@@ -2307,6 +2317,15 @@ const ThreadSessionRow = memo(
               title={thread.workflowProgress}
             >
               {thread.workflowProgress}
+            </span>
+          ) : null}
+          {thread.mergeStatus ? (
+            <span
+              className="session-row__merge-status"
+              data-testid="merge-status"
+              title={thread.mergeStatus}
+            >
+              {thread.mergeStatus}
             </span>
           ) : null}
           {stageTitle.backlogTask && backlogLinked ? (

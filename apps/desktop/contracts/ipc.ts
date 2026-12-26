@@ -336,6 +336,8 @@ export const desktopIpc = {
   resumeThread: "pi-gui:resume-thread",
   pauseAllThreads: "pi-gui:pause-all-threads",
   resumeAllThreads: "pi-gui:resume-all-threads",
+  leaveMergeQueue: "pi-gui:leave-merge-queue",
+  resumeMergeLane: "pi-gui:resume-merge-lane",
   quitNow: "pi-gui:quit-now",
   setIntegratedTerminalShell: "pi-gui:set-integrated-terminal-shell",
   setEnableTransparency: "pi-gui:set-enable-transparency",
@@ -1097,6 +1099,10 @@ export interface PiDesktopApi {
   resumeThread(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
   pauseAllThreads(): Promise<DesktopAppState>;
   resumeAllThreads(): Promise<DesktopAppState>;
+  /** Removes the task from the merge queue; its lead clears the approval. */
+  leaveMergeQueue(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
+  /** Resumes a paused merge lane, by its id `<repository>:<base>`. */
+  resumeMergeLane(laneId: string): Promise<DesktopAppState>;
   /** Ends the quit wait: the app quits now and leaves the threads still running cut off. */
   quitNow(): Promise<void>;
   setIntegratedTerminalShell(shell: string): Promise<DesktopAppState>;

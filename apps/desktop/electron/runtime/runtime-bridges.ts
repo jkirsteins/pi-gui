@@ -68,6 +68,7 @@ export function createRuntimeOrchestrationBridge(
       notifyMain("orchestration.muteNotifications", [callerThreadOf(ctx)]),
     archiveTask: call("archiveTask"),
     archiveTaskPending: call("archiveTaskPending"),
+    joinMergeQueue: call("joinMergeQueue"),
     runParentCommand: call("runParentCommand"),
     standDownTask: call("standDownTask"),
     pullRequests: (ctx, signal) =>
@@ -121,6 +122,7 @@ export function createOrchestrationHostHandlers(
       bridge.muteNotifications(contextOf(caller as CallerThread)),
     "orchestration.archiveTask": run(bridge.archiveTask),
     "orchestration.archiveTaskPending": run(bridge.archiveTaskPending),
+    "orchestration.joinMergeQueue": run(bridge.joinMergeQueue),
     "orchestration.runParentCommand": run(bridge.runParentCommand),
     "orchestration.standDownTask": run(bridge.standDownTask),
     "orchestration.pullRequests": ([caller]) =>
