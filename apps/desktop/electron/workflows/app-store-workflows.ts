@@ -10,7 +10,13 @@ import {
 } from "@pi-gui/session-driver";
 import type { SessionExtensionDialogRecord } from "../../contracts/desktop-state";
 import { isQuestionDialog, splitQuestionTitle } from "../../contracts/question-dialogs";
-import { isWorkflowQuestion } from "../../contracts/workflow-cards";
+import {
+  decisionEntryMessage,
+  type DecisionEntryMessage,
+  type LeadDecisionType,
+  type LeadDecisionValue,
+} from "../../contracts/lead-decisions";
+import { goesToWorkflowLead } from "../../contracts/workflow-cards";
 import { nextMilestones, planShape } from "../../contracts/workflow-order";
 import {
   changePlan,
@@ -62,10 +68,27 @@ export interface WorkflowOwnerHost {
   publishWorkflows(): void;
   /** A thread's open cards, oldest first. */
   pendingDialogs(ref: SessionRef): readonly SessionExtensionDialogRecord[];
+  /** The workflow thread's resolved lead decision settings. */
+  workflowDecisions(
+    workflow: WorkflowRecord,
+  ): Readonly<Record<LeadDecisionType, LeadDecisionValue>>;
+  /** Adds a note to a thread's transcript that the model reads on its next turn; it starts no turn. */
+  appendNote(
+    ref: SessionRef,
+    note: { readonly customType: string; readonly text: string; readonly details?: unknown },
+  ): Promise<void>;
   /** Writes one half of a question's record into a thread's session. */
   appendQuestionRecord(ref: SessionRef, write: QuestionRecordWrite): Promise<void>;
   /** Answers a thread's open card, as the user's click does. */
   respond(ref: SessionRef, response: HostUiResponse): Promise<void>;
+}
+
+/** Who decided an answer, and why. A self-made answer needs a cost and an impact too. */
+export interface AnswerDecision {
+  readonly decidedBy: "workflow" | "user";
+  readonly reason: string;
+  readonly cost?: string;
+  readonly impact?: string;
 }
 
 export type AnswerResult =
@@ -74,8 +97,32 @@ export type AnswerResult =
       readonly taskId: string;
       readonly title: string;
       readonly question: string;
+      /** The decision entry for the workflow thread, when the workflow lead decided. */
+      readonly entry?: DecisionEntryMessage;
     }
   | { readonly answered: false; readonly reason: string };
+
+type RelayedCard = Extract<SessionExtensionDialogRecord, { kind: "select" | "confirm" }>;
+
+/** The message that sends a lead's confirmation card to the workflow thread. */
+export function cardNotice(
+  workflow: WorkflowRecord,
+  node: WorkflowNode,
+  dialog: Extract<SessionExtensionDialogRecord, { kind: "confirm" }>,
+): string {
+  const { heading } = splitQuestionTitle(dialog.title);
+  const message = dialog.message.trim();
+  return [
+    `Card: ${heading}`,
+    `Subtask ${node.taskId} (${node.title}) of the epic workflow for ${workflow.parentTask} shows this confirmation card. Its lead waits for the answer.`,
+    ...(message
+      ? ["Context:", message.length > 1500 ? `${message.slice(0, 1500)} ...` : message]
+      : []),
+    "Answers: Confirm | Decline",
+    `Question id: ${dialog.requestId}`,
+    "Answer it with answer_subtask_question, decided_by workflow, with a reason, a cost and an impact. The answer is Confirm or Decline.",
+  ].join("\n");
+}
 
 /** The message that sends a lead's ask_user question to the workflow thread. */
 export function questionNotice(
@@ -194,12 +241,18 @@ export function createWorkflowOwner(
       for (const node of workflow.nodes) {
         const lead = leadRef(node);
         if (!lead) continue;
+        const values = host.workflowDecisions(workflow);
         for (const dialog of host.pendingDialogs(lead)) {
-          if (!isWorkflowQuestion(dialog) || dialog.kind !== "select") continue;
+          if (!goesToWorkflowLead(dialog, values)) continue;
+          if (dialog.kind !== "select" && dialog.kind !== "confirm") continue;
           if (relayed.has(dialog.requestId)) continue;
           relayed.add(dialog.requestId);
           try {
-            await send(threadOf(workflow), questionNotice(workflow, node, dialog), {
+            const text =
+              dialog.kind === "select"
+                ? questionNotice(workflow, node, dialog)
+                : cardNotice(workflow, node, dialog);
+            await send(threadOf(workflow), text, {
               appSender: {
                 kind: "workflow",
                 parentTask: workflow.parentTask,
@@ -234,8 +287,9 @@ export function createWorkflowOwner(
       for (const node of workflow.nodes) {
         const lead = leadRef(node);
         if (!lead) continue;
+        const values = host.workflowDecisions(workflow);
         for (const dialog of host.pendingDialogs(lead)) {
-          if (!isQuestionDialog(dialog) || isWorkflowQuestion(dialog)) continue;
+          if (!isQuestionDialog(dialog) || goesToWorkflowLead(dialog, values)) continue;
           if (mirrored.has(dialog.requestId)) continue;
           const question = questionOf(dialog);
           if (!question) continue;
@@ -269,6 +323,7 @@ export function createWorkflowOwner(
     caller: SessionRef,
     questionId: string,
     answer: string,
+    decision?: AnswerDecision,
   ): Promise<AnswerResult> {
     const saved = host
       .workflows()
@@ -276,17 +331,39 @@ export function createWorkflowOwner(
         (entry) => entry.workspaceId === caller.workspaceId && entry.sessionId === caller.sessionId,
       );
     if (!saved) return { answered: false, reason: "This thread runs no workflow." };
-    for (const node of withStarting(saved).nodes) {
+    const current = withStarting(saved);
+    const values = host.workflowDecisions(current);
+    for (const node of current.nodes) {
       const lead = leadRef(node);
       if (!lead) continue;
       const dialog = host.pendingDialogs(lead).find((entry) => entry.requestId === questionId);
       if (!dialog) continue;
-      if (!isWorkflowQuestion(dialog))
+      if (
+        !goesToWorkflowLead(dialog, values) ||
+        (dialog.kind !== "select" && dialog.kind !== "confirm")
+      )
         return {
           answered: false,
           reason:
             "This card waits for the user, not for you. The user answers it in this thread. Nothing was answered.",
         };
+      const card: RelayedCard = dialog;
+      if (card.kind === "confirm" && answer !== "Confirm" && answer !== "Decline")
+        return {
+          answered: false,
+          reason:
+            'This is a confirmation card. The answer is "Confirm" or "Decline". Nothing was answered.',
+        };
+      if (decision?.decidedBy === "workflow") {
+        const missing = (["reason", "cost", "impact"] as const).filter(
+          (field) => !decision[field]?.trim(),
+        );
+        if (missing.length > 0)
+          return {
+            answered: false,
+            reason: `Your own decision needs a reason, a cost and an impact. Missing: ${missing.join(", ")}. Nothing was answered.`,
+          };
+      }
       if (answering.has(questionId))
         return {
           answered: false,
@@ -295,7 +372,12 @@ export function createWorkflowOwner(
         };
       answering.add(questionId);
       try {
-        await host.respond(lead, { requestId: questionId, value: answer });
+        await host.respond(
+          lead,
+          card.kind === "select"
+            ? { requestId: questionId, value: answer }
+            : { requestId: questionId, confirmed: answer === "Confirm" },
+        );
       } catch (error) {
         answering.delete(questionId);
         const message = error instanceof Error ? error.message : String(error);
@@ -304,11 +386,50 @@ export function createWorkflowOwner(
           reason: `The lead did not take the answer: ${message}. Nothing was answered. Try again.`,
         };
       }
+      const heading = splitQuestionTitle(card.title).heading;
+      const type: LeadDecisionType =
+        card.kind === "select" && card.askUser === true
+          ? "subtask_question"
+          : ((card as { decisionType?: LeadDecisionType }).decisionType ?? "subtask_question");
+      const subtask = { taskId: node.taskId, title: node.title };
+      let entry: DecisionEntryMessage | undefined;
+      if (decision?.decidedBy === "workflow") {
+        const what =
+          card.kind === "select"
+            ? `Picked "${answer}" on "${heading}"`
+            : `${answer === "Confirm" ? "Approved" : "Declined"}: ${heading}`;
+        entry = decisionEntryMessage(
+          type,
+          "workflow-lead",
+          what,
+          {
+            why: decision.reason.trim(),
+            cost: decision.cost!.trim(),
+            impact: decision.impact!.trim(),
+          },
+          subtask,
+        );
+        await host
+          .appendNote(lead, {
+            customType: entry.customType,
+            text: entry.content,
+            details: entry.details,
+          })
+          .catch((error: unknown) => console.error("[workflows] could not note a decision", error));
+      } else if (decision) {
+        await host
+          .appendNote(lead, {
+            customType: "workflow-answer",
+            text: `Decided by the user, passed on by the workflow thread: ${answer}`,
+          })
+          .catch((error: unknown) => console.error("[workflows] could not note an answer", error));
+      }
       return {
         answered: true,
         taskId: node.taskId,
         title: node.title,
-        question: splitQuestionTitle(dialog.title).heading,
+        question: heading,
+        ...(entry ? { entry } : {}),
       };
     }
     return {

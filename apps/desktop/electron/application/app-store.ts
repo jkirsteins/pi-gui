@@ -11,6 +11,16 @@ import {
   tagOwnMethods,
   timed,
 } from "../diagnostics/lag-probe-active";
+import type { DecisionPolicy } from "../orchestration/orchestration-runtime";
+import {
+  resolvedValues,
+  withDecisionDefault,
+  withThreadDecision,
+  type LeadDecisionPick,
+  type LeadDecisionType,
+  type LeadDecisionValue,
+  type LeadDecisionSettings,
+} from "../../contracts/lead-decisions";
 import { SLOW_END_OF_RUN_STEP_MS, sessionKey } from "@pi-gui/session-driver";
 import type {
   ExtensionFlagValues,
@@ -271,7 +281,11 @@ import {
   type WorkflowRecord,
   type WorkflowView,
 } from "../../contracts/workflows";
-import { createWorkflowOwner, type AnswerResult } from "../workflows/app-store-workflows";
+import {
+  createWorkflowOwner,
+  type AnswerDecision,
+  type AnswerResult,
+} from "../workflows/app-store-workflows";
 import { ThreadPauseOwner, type ThreadPauseView } from "../thread-pause/pause-owner";
 import { isTopLevel, subThreadKeys, type PauseTopology } from "../thread-pause/pause-tree";
 import { ThreadPauseStore } from "../thread-pause/pause-store";
@@ -1254,6 +1268,12 @@ export class DesktopAppStore {
       },
       pendingDialogs: (ref) =>
         this.sessionState.extensionUiBySession.get(sessionKey(ref))?.pendingDialogs ?? [],
+      workflowDecisions: (workflow) =>
+        resolvedValues(this.state.leadDecisions, {
+          rootWorkspaceId: workflow.projectWorkspaceId,
+          sessionKey: sessionKey(workflow),
+        }),
+      appendNote: (ref, note) => this.driver.appendThreadNote(ref, note),
       appendQuestionRecord: (ref, write) => this.driver.appendQuestionRecord(ref, write),
       respond: (ref, response) => this.answerDialog(ref, response),
       startLead: ({ projectWorkspaceId, title, startPoint, workflowSessionId }) => {
@@ -2401,9 +2421,10 @@ export class DesktopAppStore {
     caller: SessionRef,
     questionId: string,
     answer: string,
+    decision?: AnswerDecision,
   ): Promise<AnswerResult> {
     await this.initialize();
-    return this.workflowOwner.answerQuestion(caller, questionId, answer);
+    return this.workflowOwner.answerQuestion(caller, questionId, answer, decision);
   }
 
   tickWorkflows(): Promise<void> {
@@ -3045,6 +3066,57 @@ export class DesktopAppStore {
       if (this.state.enableTransparency === enabled)
         this.state = { ...this.state, enableTransparency: previous };
     });
+    return this.emit();
+  }
+
+  /** What the lifecycle plugin of a thread decides by: its resolved settings, and whether it runs a workflow. */
+  decisionPolicyOf(ref: SessionRef): DecisionPolicy {
+    return {
+      values: resolvedValues(this.state.leadDecisions, {
+        rootWorkspaceId: this.projectWorkspaceIdOf(ref.workspaceId),
+        sessionKey: sessionKey(ref),
+      }),
+      workflowThread: this.workflowOf(ref) !== null,
+    };
+  }
+
+  /** Sets a project's default for one decision type; `workspaceId` may be a worktree. */
+  async setLeadDecisionDefault(
+    workspaceId: string,
+    type: LeadDecisionType,
+    value: LeadDecisionValue,
+  ): Promise<DesktopAppState> {
+    await this.initialize();
+    return this.updateLeadDecisions(
+      withDecisionDefault(
+        this.state.leadDecisions,
+        this.projectWorkspaceIdOf(workspaceId),
+        type,
+        value,
+      ),
+    );
+  }
+
+  /** Pins one decision type of a thread, or removes the pin with "default". */
+  async setThreadLeadDecision(
+    sessionRef: SessionRef,
+    type: LeadDecisionType,
+    pick: LeadDecisionPick,
+  ): Promise<DesktopAppState> {
+    await this.initialize();
+    return this.updateLeadDecisions(
+      withThreadDecision(this.state.leadDecisions, sessionKey(sessionRef), type, pick),
+    );
+  }
+
+  private updateLeadDecisions(leadDecisions: LeadDecisionSettings): DesktopAppState {
+    this.state = {
+      ...this.state,
+      leadDecisions,
+      lastError: undefined,
+      revision: this.state.revision + 1,
+    };
+    this.schedulePersistUiState();
     return this.emit();
   }
 
@@ -4353,6 +4425,10 @@ export class DesktopAppStore {
       collapsedWorkspaceIds: persisted.collapsedWorkspaceIds ?? [],
       enableTransparency: persisted.enableTransparency ?? this.state.enableTransparency,
       quickAnswers: persisted.quickAnswers ?? this.state.quickAnswers,
+      leadDecisions: {
+        defaultsByWorkspace: persisted.leadDecisionDefaultsByWorkspace ?? {},
+        pinsBySession: persisted.leadDecisionPinsBySession ?? {},
+      },
       ...this.orchestrationChildrenState(persisted.orchestrationChildren ?? []),
     };
     this.applyTurnSlotSettings(false);
@@ -6609,6 +6685,8 @@ export class DesktopAppStore {
         this.state.collapsedWorkspaceIds.length > 0 ? this.state.collapsedWorkspaceIds : undefined,
       enableTransparency: this.state.enableTransparency,
       quickAnswers: this.state.quickAnswers || undefined,
+      leadDecisionDefaultsByWorkspace: nonEmptyRecord(this.state.leadDecisions.defaultsByWorkspace),
+      leadDecisionPinsBySession: nonEmptyRecord(this.state.leadDecisions.pinsBySession),
       phoneAccessEnabled: this.phoneAccessEnabled || undefined,
       remoteRelayUrl: this.remoteRelayUrl,
     };
@@ -8160,4 +8238,8 @@ function mergeOrchestrationChildren(
   return [...stored, ...(legacy ?? []).filter((child) => !storedIds.has(child.id))].sort(
     (a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id),
   );
+}
+
+function nonEmptyRecord<V>(record: Record<string, V>): Record<string, V> | undefined {
+  return Object.keys(record).length > 0 ? record : undefined;
 }

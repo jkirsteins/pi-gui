@@ -797,6 +797,7 @@ fn unreachable_desktop_keeps_a_stale_read_only_view() {
         let mut before = shell.view();
         before.projects.iter_mut().for_each(|p| {
             p.menu = None;
+            p.can_decide = false;
             p.threads.iter_mut().for_each(|t| t.can_archive = false);
         });
         desktop.read(&shell);

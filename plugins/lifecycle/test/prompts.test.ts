@@ -922,8 +922,9 @@ test("the lead writes an understanding summary and the user confirms it on a car
     .find((line) => line.includes("Does this capture what you want?"));
   assert.ok(card, "workflow-lead.md names the understanding card");
   for (const phrase of [
-    "go to the user in the workflow thread",
-    "Only the user's answer",
+    "are answered in the workflow thread",
+    "by the user or",
+    "by the workflow lead",
     "confirms an understanding",
   ])
     assert.ok(card.includes(phrase), phrase);

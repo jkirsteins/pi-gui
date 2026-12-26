@@ -1057,9 +1057,9 @@ export default function App() {
             <ChatHeaderActions
               workspaceId={selectedWorkspace.id}
               actions={selectedThreadActions}
-              runningLabel={runningLabel}
               session={selectedSession}
               threadMenu={threadMenu}
+              {...{ snapshot, api, runStateAction, runningLabel }}
             />
           ) : null}
           <TaskSummary
