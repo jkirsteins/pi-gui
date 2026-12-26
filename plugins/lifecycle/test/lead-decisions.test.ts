@@ -443,6 +443,7 @@ test("on Lead decides a tool takes the lead's decision, shows no card and posts 
   assert.ok(!plain.taskState().includes("You decide"));
 
   await checkRefusals();
+  await checkSavedUserApproval();
 });
 
 async function checkRefusals() {
@@ -581,9 +582,9 @@ async function monitor(options: {
     options.reviewLog ?? "- [x] BLOCKING: fixed\n",
   );
   const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-lead-merge-gh-")));
-  const pr = (state: string, check = { status: "COMPLETED", conclusion: "SUCCESS" }) =>
+  const pr = (state: string, check = { status: "COMPLETED", conclusion: "SUCCESS" }, number = 21) =>
     JSON.stringify({
-      number: 21,
+      number,
       state,
       isDraft: false,
       mergeable: "MERGEABLE",
@@ -689,7 +690,11 @@ async function monitor(options: {
     selects,
     sent,
     settle: () => fire("agent_settled"),
-    merged: () => writeFileSync(join(bin, "reply.json"), pr("MERGED")),
+    merged: (number = 21) =>
+      writeFileSync(
+        join(bin, "reply.json"),
+        pr("MERGED", { status: "COMPLETED", conclusion: "SUCCESS" }, number),
+      ),
     ready: () => writeFileSync(join(bin, "reply.json"), pr("OPEN")),
     checks: (status: string, conclusion: string) =>
       writeFileSync(join(bin, "reply.json"), pr("OPEN", { status, conclusion })),
@@ -821,15 +826,6 @@ test("a Done decision is checked before the close and merge gates", async () => 
       state: { stage: "review" as const, taskName: "T" },
       params: { stage: "done", summary: "Shipped." },
     },
-    {
-      name: "a saved user merge approval",
-      state: {
-        stage: "monitor" as const,
-        taskName: "T",
-        mergeApproval: { pr: 7, archive: false },
-      },
-      params: { stage: "done", summary: "Shipped." },
-    },
   ];
   for (const { name, state, params } of cases) {
     const calls: string[] = [];
@@ -885,35 +881,43 @@ test("a user's merge card answer replaces a saved lead approval", async () => {
   }
 });
 
-test("a user's merge approval for the task's pull request covers Done, a stale one does not", async () => {
-  const link = { number: 21, url: "https://github.com/o/r/pull/21" };
-  const a = await monitor({
+/** A saved user merge approval: the merged gate decides whether it covers Done. */
+async function checkSavedUserApproval() {
+  const link = (number: number) => ({ number, url: `https://github.com/o/r/pull/${number}` });
+  const covered = await monitor({
     decisions: { values: { done: "lead" } },
     state: { mergeApproval: { pr: 21, archive: true } },
   });
   try {
-    a.pushPullRequests([link]);
-    a.merged();
-    const reply = await a.call("set_stage", { stage: "done", summary: "Shipped." });
+    covered.pushPullRequests([link(20)]);
+    covered.merged();
+    const reply = await covered.call("set_stage", { stage: "done", summary: "Shipped." });
     assert.ok(reply.includes("Done was approved on the merge card"), reply);
-    assert.equal(readState(a.wt)?.stage, "done");
-    assert.deepEqual(a.selects, []);
-    assert.deepEqual(decisionsSent(a.sent), []);
+    assert.equal(readState(covered.wt)?.stage, "done");
+    assert.deepEqual(covered.selects, []);
+    assert.deepEqual(decisionsSent(covered.sent), []);
   } finally {
-    a.restore();
+    covered.restore();
   }
-  const b = await monitor({
+  const stale = await monitor({
     decisions: { values: { done: "lead" } },
-    state: { mergeApproval: { pr: 7, archive: false } },
+    state: { mergeApproval: { pr: 21, archive: true } },
   });
   try {
-    b.pushPullRequests([link]);
-    b.merged();
-    const reply = await b.call("set_stage", { stage: "done", summary: "Shipped." });
+    stale.pushPullRequests([link(21)]);
+    stale.merged(22);
+    // The merged gate counts its try; everything else stays as it was.
+    const withoutTries = () => {
+      const { gateTries: _tries, ...rest } = readState(stale.wt) ?? ({} as TaskState);
+      return JSON.stringify(rest);
+    };
+    const before = withoutTries();
+    const reply = await stale.call("set_stage", { stage: "done", summary: "Shipped." });
     assert.ok(reply.includes("lead_decisions.done"), reply);
-    assert.equal(b.ghCalls(), 0);
-    assert.equal(readState(b.wt)?.stage, "monitor");
+    assert.equal(stale.ghCalls(), 1, "only the merged gate ran");
+    assert.deepEqual(stale.selects, []);
+    assert.equal(withoutTries(), before);
   } finally {
-    b.restore();
+    stale.restore();
   }
-});
+}

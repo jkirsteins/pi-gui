@@ -78,7 +78,6 @@ import {
 import { editAllowed, isChangeSpec, protectedTaskFile } from "../src/guard.ts";
 import {
   cardBody,
-  latestPullRequest,
   PULL_REQUESTS_EVENT,
   pushedPullRequests,
   type PullRequestLink,
@@ -2320,7 +2319,7 @@ function lifecycle(
       !next.backlogTask &&
       current.backlogOffer !== "declined" &&
       hasBacklog(place.checkout.primary);
-    // Before the gates the merged PR is not known; a user's merge approval counts only for the task's pull request as the app last pushed it.
+    // A saved user merge approval may cover Done; only the merged gate knows which pull request merged, so the Done branch after the gates checks it.
     const mayShowDoneCard =
       target === "done" &&
       doneBefore !== doneEnding &&
@@ -2328,8 +2327,7 @@ function lifecycle(
         doneEnding === "merged" &&
         doneBefore === undefined &&
         current.mergeApproval !== undefined &&
-        current.mergeApproval.by !== "lead" &&
-        current.mergeApproval.pr === latestPullRequest(pushedPrs)?.number
+        current.mergeApproval.by !== "lead"
       );
     const needed: [DecisionType, readonly string[] | undefined][] = [];
     if (mayShowBacklogCard) needed.push(["backlog", [BACKLOG_FILE_OPTION, BACKLOG_SKIP_OPTION]]);

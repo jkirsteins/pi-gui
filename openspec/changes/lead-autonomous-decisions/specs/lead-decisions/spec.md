@@ -53,7 +53,7 @@ On "ask" every lifecycle tool SHALL show the card it shows today and SHALL ignor
 
 ### Requirement: On Lead decides the lead's tool call carries the decision
 
-On "lead", a tool that would show a covered card SHALL take the lead's decision from `lead_decisions` (design.md decision 4), show no card, run every other step as today, apply the decision as the same answer on the card would, and post one decision entry (design.md decision 6). A missing entry, an empty `why`, `cost` or `impact`, or a choice that is not an option SHALL be refused before any gate, with nothing changed. The Task state SHALL name the types the lead decides.
+On "lead", a tool that would show a covered card SHALL take the lead's decision from `lead_decisions` (design.md decision 4), show no card, run every other step as today, apply it as the same answer on the card would, and post one decision entry. A missing, incomplete or invalid entry SHALL be refused before any gate, with nothing changed; with a user's merge approval saved, `set_stage` to done SHALL first run the read-only merged gate. The Task state SHALL name the types the lead decides.
 
 #### Scenario: On Lead decides a tool takes the lead's decision, shows no card and posts a decision entry
 
@@ -62,6 +62,7 @@ On "lead", a tool that would show a covered card SHALL take the lead's decision 
 - **AND** each call has the effect of the same answer on today's card: `ask_user` returns "B" in the lead's own name, the stage moves to design with the understanding saved, the approved spec copy and the approved plan copy are saved, the amendment is recorded, the pending model switch is written, the kind switches, the waiver is recorded with `by` "lead", and the stage moves to done
 - **AND** the next Task state lists every type under "You decide"
 - **AND** a call with no entry for its type, one with an empty `cost`, and an `ask_user` call whose choice is not an option each return a refusal that names `lead_decisions`, run no gate, show no card, post no entry and leave the task state unchanged
+- **AND** with Done on "lead", a saved user merge approval for PR #21 and no `done` entry, `set_stage` to done is approved on the merge card when #21 merged, also when the app's pull request list names #20; when #22 merged, it makes exactly one `gh` call, then returns a refusal that names `lead_decisions.done`, shows no card and leaves the task state unchanged
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lead-decisions.test.ts "on Lead decides a tool takes the lead's decision, shows no card and posts a decision entry"`
 
 ### Requirement: On Lead decides for Merge a safe pull request is merged without the merge card

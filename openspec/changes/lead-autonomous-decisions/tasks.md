@@ -82,3 +82,24 @@ Each accepted finding names the blocking rule it meets. Run every test the fix n
 - [x] R2.3 Run the two new tests, round 1's four tests, every scenario command of the `lead-decisions` delta and `pnpm --dir plugins/lifecycle test`. Commit with the `design.md` edit (decision 4) and push.
 
 No finding was refuted. The contract does not change: no scenario text or `Verified by` command changes. The design.md edit spells out decision 4's existing rule for the check before the gates.
+
+## Review fix round 3
+
+- [x] R3.1 (the kept finding at lifecycle.ts:2324-2332, rule 1: reproduced) I ran the reviewer's two tests in its scratch copy `/tmp/pi-review-256-r2.UhUs8R` (product code as at 845116cc1) with `node --test --test-name-pattern '^review:' plugins/lifecycle/test/lead-decisions.test.ts`. Both fail: a valid approval for #21 with #21 merged is refused when the pushed list says #20, and an approval for #21 with #22 merged reaches the merged gate before it refuses. **Accepted.**
+
+  Why no rule that reads only local data can fix it: in both cases the local state is the same (Done on "lead", a saved user approval for #21, no `done` entry). Only the pushed list differs, and it can be stale (the desktop sends cached records). Case 1 needs "no refusal before the gate" and case 2 needs "refusal before any gate", so any rule that does not read the real merged PR fails one of them. The merged gate (`gh pr view --json state,number`, read only) is the only reliable source. So the contract is reworded: with a saved user merge approval, `set_stage` to done runs the merged gate first, then refuses a missing `done` entry if the approval names another PR. Without a saved user approval, the refusal still comes before any gate.
+
+  Fix, in `plugins/lifecycle/extensions/lifecycle.ts`, `setStage`:
+  1. Set `mayShowDoneCard` to `target === "done" && doneBefore !== doneEnding && !(doneEnding === "merged" && doneBefore === undefined && current.mergeApproval !== undefined && current.mergeApproval.by !== "lead")`. This drops the `latestPullRequest(pushedPrs)` comparison. Replace the comment above it with: "A saved user merge approval may cover Done; only the merged gate knows which pull request merged, so the Done branch after the gates checks it."
+  2. Leave the Done branch after the gates unchanged. When `approval.pr !== mergedNumber`, it calls `lead.decide("done", ...)`, which returns the refusal before anything is written.
+  3. Keep `latestPullRequest` in `card-body.ts`; `cardBody` still uses it.
+
+  Tests, all in `plugins/lifecycle/test/lead-decisions.test.ts`:
+  - Give the `monitor()` helper's `merged()` an optional number, `merged(number = 21)`, which writes that number into the fake `gh` reply.
+  - In the scenario test "on Lead decides a tool takes the lead's decision, shows no card and posts a decision entry", add the reviewer's two cases as the new AND line says. Case 1: `monitor({ decisions: { values: { done: "lead" } }, state: { mergeApproval: { pr: 21, archive: true } } })`, `pushPullRequests([#20])`, `merged()`, then `set_stage` done with a summary. The reply contains "Done was approved on the merge card", the stage is done, and no card or decision entry appears. Case 2: the same with `pushPullRequests([#21])` and `merged(22)`. The reply contains `lead_decisions.done`, `ghCalls()` is 1, no card is shown and the state is unchanged. Case 1 fails before the fix, which refuses it. Case 2 passes before and after the fix; it pins the refusal after the merged gate so a later change cannot let a stale approval approve Done.
+  - Delete the test "a user's merge approval for the task's pull request covers Done, a stale one does not" (round 2). The two cases above replace it.
+  - In "a Done decision is checked before the close and merge gates" (round 1), delete the third case, "a saved user merge approval". By the new rule it runs the merged gate first. Case 2 above covers it. Keep the other two cases unchanged.
+
+- [x] R3.2 Run the scenario command of "On Lead decides a tool takes the lead's decision, shows no card and posts a decision entry", the round 1 and round 2 tests that remain, every other scenario command of the `lead-decisions` delta, and `pnpm --dir plugins/lifecycle test`. Commit with the spec and design.md edits and push.
+
+Contract change: yes. In `specs/lead-decisions/spec.md`, the requirement "On Lead decides the lead's tool call carries the decision" is reworded, so that with a saved user merge approval `set_stage` to done runs the read-only merged gate first. Its scenario gets one AND line with the reviewer's two cases. Its name and `Verified by` command do not change, and the count stays at 20. design.md decision 4 is updated to match.
