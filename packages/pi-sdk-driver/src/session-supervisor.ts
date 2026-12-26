@@ -153,6 +153,7 @@ import {
   isQuestionRecordEntry,
 } from "./session-supervisor-utils.js";
 import { forcePersistPiSession } from "./compat/pi-session-persistence.js";
+import { timeEndOfRunHandlers } from "./compat/pi-end-of-run-timing.js";
 import { installStepEnd } from "./compat/pi-step-end.js";
 import { confirmTabs } from "./confirm-tabs.js";
 import { createTurnCaptureExtension } from "./turn-capture.js";
@@ -258,6 +259,7 @@ export interface PiSdkDriverOptions {
   ) => ExtensionFlagValues | undefined;
   readonly desktopExtensions?: PiDesktopExtensionObserver;
   readonly onTurnCaptureBoundary?: import("@pi-gui/session-driver").TurnCaptureObserver;
+  readonly onSlowEndOfRunStep?: (step: import("@pi-gui/session-driver").SlowEndOfRunStep) => void;
   readonly turnCaptureTimeoutMs?: number;
   /** Asked before a queued message starts a turn in an idle session. */
   readonly queuedStartGate?: QueuedStartGate;
@@ -503,6 +505,7 @@ export class SessionSupervisor {
   private readonly desktopExtensions: PiDesktopExtensionObserver | undefined;
   private readonly extensionFlagValuesForSession: PiSdkDriverOptions["extensionFlagValuesForSession"];
   private readonly onTurnCaptureBoundary: PiSdkDriverOptions["onTurnCaptureBoundary"];
+  private readonly onSlowEndOfRunStep: PiSdkDriverOptions["onSlowEndOfRunStep"];
   private readonly queuedStartGate: QueuedStartGate | undefined;
   private readonly turnCaptureTimeoutMs: number | undefined;
   private readonly records = new Map<string, ManagedSessionRecord>();
@@ -562,6 +565,7 @@ export class SessionSupervisor {
     this.desktopExtensions = options.desktopExtensions;
     this.extensionFlagValuesForSession = options.extensionFlagValuesForSession;
     this.onTurnCaptureBoundary = options.onTurnCaptureBoundary;
+    this.onSlowEndOfRunStep = options.onSlowEndOfRunStep;
     this.queuedStartGate = options.queuedStartGate;
     this.turnCaptureTimeoutMs = options.turnCaptureTimeoutMs;
     this.agentDir = options.agentDir;
@@ -2439,7 +2443,9 @@ export class SessionSupervisor {
       .catch(() => undefined)
       .then(async () => {
         this.resetExtensionUi(record);
-        await this.requireSession(record).reload();
+        const session = this.requireSession(record);
+        await session.reload();
+        this.timeEndOfRunHandlersOf(record, session);
         await this.syncRecordAfterSessionMutation(record, { emitUpdate: true });
       })
       .finally(() => {
@@ -2915,6 +2921,13 @@ export class SessionSupervisor {
     this.syncLeaseHeartbeat();
   }
 
+  private timeEndOfRunHandlersOf(record: ManagedSessionRecord, session: AgentSession): void {
+    if (!this.onSlowEndOfRunStep) return;
+    timeEndOfRunHandlers(session, (timing) =>
+      this.onSlowEndOfRunStep?.({ ...timing, sessionRef: { ...record.ref } }),
+    );
+  }
+
   private async rebindRuntimeSession(
     record: ManagedSessionRecord,
     session: AgentSession,
@@ -2952,6 +2965,7 @@ export class SessionSupervisor {
       record.pauseEndedStep = turn.toolResults.length > 0;
       return true;
     });
+    this.timeEndOfRunHandlersOf(record, session);
     // The old session's agent_settled will not reach this record any more.
     record.runAwaitingSettle = session.isStreaming;
     record.stopBeforeSettle = false;

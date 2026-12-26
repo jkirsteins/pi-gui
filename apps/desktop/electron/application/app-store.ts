@@ -12,7 +12,6 @@ import {
   timed,
 } from "../diagnostics/lag-probe-active";
 import type { DecisionPolicy } from "../orchestration/orchestration-runtime";
-import { sessionKey } from "@pi-gui/session-driver";
 import {
   resolvedValues,
   withDecisionDefault,
@@ -22,7 +21,12 @@ import {
   type LeadDecisionValue,
   type LeadDecisionSettings,
 } from "../../contracts/lead-decisions";
-import type { ExtensionFlagValues, SessionSchemaInfo } from "@pi-gui/session-driver";
+import { SLOW_END_OF_RUN_STEP_MS, sessionKey } from "@pi-gui/session-driver";
+import type {
+  ExtensionFlagValues,
+  SessionSchemaInfo,
+  SlowEndOfRunStep,
+} from "@pi-gui/session-driver";
 import type { BrowserWindow } from "electron";
 import { randomUUID } from "node:crypto";
 import { recordActionError } from "./action-error-scope";
@@ -138,6 +142,8 @@ import {
 } from "../conversation/app-store-timeline";
 import {
   applySessionEventState,
+  statusOfEvent,
+  withLiveSessionStatus,
   updateSessionRecord,
 } from "../conversation/app-store-session-state";
 import { StreamingUiPublisher } from "../conversation/streaming-ui-publisher";
@@ -330,6 +336,8 @@ export interface DesktopAppStoreOptions {
   readonly onBuiltinExtensionToggled?: (name: string, enabled: boolean) => void;
   /** Tests hold the background startup refresh after it reads the session list. */
   readonly holdStartupRefresh?: () => Promise<void>;
+  /** Called for a run end that reached the window late. */
+  readonly recordEndOfRunStep?: (step: SlowEndOfRunStep) => void;
   /** How main reaches the runtime processes that run pi. */
   readonly runtime: DesktopRuntimeOptions;
   /** Milliseconds between machine load readings; undefined takes none (tests feed them). */
@@ -428,6 +436,26 @@ function relayUrlOf(value: string): { readonly url: string } | { readonly error:
   // The pairing payload holds the URL in at most 200 bytes.
   if (Buffer.byteLength(url, "utf8") > 200) return { error: "The relay URL is too long." };
   return { url };
+}
+
+interface TestHold {
+  readonly promise: Promise<void>;
+  readonly release: () => void;
+  waiting: number;
+}
+
+function createTestHold(): TestHold {
+  let release!: () => void;
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { promise, release, waiting: 0 };
+}
+
+async function waitOnTestHold(hold: TestHold | undefined): Promise<void> {
+  if (!hold) return;
+  hold.waiting += 1;
+  await hold.promise;
 }
 
 export class DesktopAppStore {
@@ -580,6 +608,7 @@ export class DesktopAppStore {
   private phoneAccessPhones: PhoneAccessPhones | undefined;
   private readonly onBuiltinExtensionToggled: DesktopAppStoreOptions["onBuiltinExtensionToggled"];
   private readonly holdStartupRefresh: DesktopAppStoreOptions["holdStartupRefresh"];
+  private readonly recordEndOfRunStep: DesktopAppStoreOptions["recordEndOfRunStep"];
   /** Flag values last chosen in New thread, by root workspace: the next thread's defaults. */
   private readonly extensionFlagsByWorkspace = new Map<string, ExtensionFlagValues>();
   /** Decides when an agent-started turn may begin; reads this store's state and never writes it. */
@@ -834,6 +863,7 @@ export class DesktopAppStore {
     this.shouldKeepSessionDialogs = options.shouldKeepSessionDialogs ?? (() => false);
     this.onBuiltinExtensionToggled = options.onBuiltinExtensionToggled;
     this.holdStartupRefresh = options.holdStartupRefresh;
+    this.recordEndOfRunStep = options.recordEndOfRunStep;
 
     this.mcpCards = new McpThreadCards(
       {
@@ -4671,9 +4701,16 @@ export class DesktopAppStore {
         selection.sessionId,
         draftOptions,
       );
+      await waitOnTestHold(this.stateRefreshHold);
+      const liveWorkspaces = withLiveSessionStatus(workspaces, {
+        liveStatusOf: (key) => this.sessionState.liveStatusOf(key),
+        runningSinceBySession: this.sessionState.runningSinceBySession,
+        transcriptCache: this.sessionState.transcriptCache,
+        lastViewedAtBySession: this.sessionState.lastViewedAtBySession,
+      });
       this.state = {
         ...this.state,
-        workspaces,
+        workspaces: liveWorkspaces,
         worktreesByWorkspace,
         worktreeTotals: this.worktreeTracker.getTotals(),
         selectedWorkspaceId: selection.workspaceId,
@@ -5179,6 +5216,7 @@ export class DesktopAppStore {
       return;
     }
 
+    this.sessionState.liveStatusBySession.delete(key);
     const unsubscribe = this.driver.subscribe(sessionRef, (event) => {
       this.sessionEventsReceived.set(key, (this.sessionEventsReceived.get(key) ?? 0) + 1);
       // Returned, so the runtime sends this thread's next event only once main has handled it.
@@ -5991,6 +6029,8 @@ export class DesktopAppStore {
         extensionToolLabels: (ref) =>
           extensionToolLabels(this.runtimeByWorkspace.get(ref.workspaceId)),
       });
+      const liveStatus = statusOfEvent(event);
+      if (liveStatus) this.sessionState.liveStatusBySession.set(key, liveStatus);
       this.state = timed(eventTag, applySessionEventState)(
         this.state,
         event,
@@ -6027,6 +6067,17 @@ export class DesktopAppStore {
       } else {
         this.streamingUiPublisher.cancel(event.sessionRef);
         const snapshot = this.emit();
+        if (event.type === "runCompleted" || event.type === "runFailed") {
+          const durationMs = Date.now() - Date.parse(event.timestamp);
+          if (durationMs >= SLOW_END_OF_RUN_STEP_MS) {
+            this.recordEndOfRunStep?.({
+              sessionRef: event.sessionRef,
+              step: "window-state",
+              source: "main",
+              durationMs,
+            });
+          }
+        }
         this.publishSelectedTranscriptFor(event.sessionRef);
         await this.emitSessionEvent(event, snapshot);
       }
@@ -7034,6 +7085,8 @@ export class DesktopAppStore {
   private readonly sessionEventsReceived = new Map<string, number>();
   /** Test mode: handling of every session event waits for this. */
   private sessionEventHold: Promise<void> = Promise.resolve();
+  private stateRefreshHold: TestHold | undefined;
+  private selectionHydrationHold: TestHold | undefined;
   private readonly startingPrompts = new Map<string, Promise<void>>();
   /** How many sends waited on each thread's starting prompt; it never goes down. */
   private readonly startingPromptWaits = new Map<string, number>();
@@ -7104,6 +7157,32 @@ export class DesktopAppStore {
   releaseStartThreadPromptsForTest(): void {
     this.startThreadPromptHold?.release();
     this.startThreadPromptHold = undefined;
+  }
+
+  holdStateRefreshesForTest(): void {
+    this.stateRefreshHold = createTestHold();
+  }
+
+  stateRefreshHeldForTest(): boolean {
+    return (this.stateRefreshHold?.waiting ?? 0) > 0;
+  }
+
+  releaseStateRefreshesForTest(): void {
+    this.stateRefreshHold?.release();
+    this.stateRefreshHold = undefined;
+  }
+
+  holdSelectionHydrationsForTest(): void {
+    this.selectionHydrationHold = createTestHold();
+  }
+
+  selectionHydrationHeldForTest(): boolean {
+    return (this.selectionHydrationHold?.waiting ?? 0) > 0;
+  }
+
+  releaseSelectionHydrationsForTest(): void {
+    this.selectionHydrationHold?.release();
+    this.selectionHydrationHold = undefined;
   }
 
   /** Test mode: holds handling of session events until the returned function is called. */
@@ -7322,6 +7401,7 @@ export class DesktopAppStore {
       this.ensureComposerAttachmentsLoaded(sessionRef),
       runtimeMissing ? this.ensureRuntimeLoaded(sessionRef.workspaceId) : Promise.resolve(),
     ]);
+    await waitOnTestHold(this.selectionHydrationHold);
 
     if (!this.isCurrentSelectionEpoch(sessionRef, selectionEpoch)) {
       return;
@@ -7814,6 +7894,7 @@ export class DesktopAppStore {
                       : undefined,
                   transcript,
                   preview,
+                  status: this.sessionState.liveStatusOf(key),
                   runningSince: this.sessionState.runningSinceBySession.get(key),
                   lastViewedAt,
                 });

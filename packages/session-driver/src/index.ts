@@ -134,3 +134,5 @@ export type {
   SessionTokenCounts,
   SessionUsageSnapshot,
 } from "./usage.js";
+export { SLOW_END_OF_RUN_STEP_MS } from "./end-of-run.js";
+export type { SlowEndOfRunStep } from "./end-of-run.js";

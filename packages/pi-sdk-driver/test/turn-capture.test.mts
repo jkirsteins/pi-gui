@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -152,12 +153,20 @@ async function fixture(
       throw error;
     }
   };
+  const fileContentNow = () => {
+    try {
+      return readFileSync(join(cwd, "result.txt"), "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw error;
+    }
+  };
   const driver = new PiSdkDriver({
     ...options.driver,
     agentDir,
     catalogFilePath: join(root, "catalogs.json"),
     onTurnCaptureBoundary: async (event, signal) => {
-      boundaries.push({ event: structuredClone(event), signal, content: await fileContent() });
+      boundaries.push({ event: structuredClone(event), signal, content: fileContentNow() });
       pulse();
       await options.capture?.(event, signal);
     },
@@ -779,6 +788,57 @@ await test(
       assertAnchors(h);
     } finally {
       lateObserver.release();
+    }
+  },
+);
+
+await test(
+  "a slow closing capture holds neither the end of the run nor the next message",
+  { timeout: 15000 },
+  async (t) => {
+    const held = gate();
+    const starts: string[] = [];
+    const within = async (ready: () => boolean, ms: number) => {
+      const until = Date.now() + ms;
+      while (Date.now() < until) {
+        if (ready()) return true;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      return ready();
+    };
+    const h = await fixture(t, (model) => response(model), {
+      extension: (pi) => {
+        pi.on("before_agent_start", () => {
+          starts.push(new Date().toISOString());
+        });
+      },
+      driver: { turnCaptureTimeoutMs: 10_000 },
+      capture: async (event) => {
+        if (event.closing && !event.opening) await held.promise;
+      },
+    });
+    const kind = ({ event }: ObservedBoundary) =>
+      event.opening && !event.closing ? "opening" : "closing";
+    try {
+      const first = h.send("first");
+      assert.equal(
+        await within(() => h.completed().length === 1, 1000),
+        true,
+        "first runCompleted",
+      );
+      assert.equal(h.closings().length, 1);
+      const second = h.send("second");
+      assert.equal(await within(() => starts.length === 2, 1000), true, "second run started");
+      assert.equal(h.openings().length, 1, "second opening waits for the held closing");
+      held.release();
+      await Promise.all([first, second]);
+      assert.equal(
+        await within(() => h.completed().length === 2 && h.boundaries.length === 4, 2000),
+        true,
+      );
+      assert.deepEqual(h.boundaries.map(kind), ["opening", "closing", "opening", "closing"]);
+    } finally {
+      held.release();
     }
   },
 );
