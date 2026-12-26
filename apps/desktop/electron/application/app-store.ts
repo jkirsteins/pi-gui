@@ -2472,6 +2472,8 @@ export class DesktopAppStore {
   ): Promise<void> {
     await this.initialize();
     await this.mergeQueueOwner.join(ref, input);
+    // A Merge answer from the sidebar starts no run: joining the queue is its outcome.
+    this.settleQuickAnswer(ref);
     this.tickMergeQueueInBackground();
   }
 
@@ -4203,7 +4205,6 @@ export class DesktopAppStore {
     }
 
     await this.mergeQueueOwner.initialize();
-    this.startMergeQueueTimer();
 
     try {
       this.workflowRecords = await readWorkflowsFile(this.workflowsFilePath);
@@ -4334,6 +4335,7 @@ export class DesktopAppStore {
       this.workflowTimer ??= setInterval(() => this.tickWorkflowsInBackground(), 60_000);
       this.workflowTimer.unref?.();
       this.tickWorkflowsInBackground();
+      this.startMergeQueueTimer();
       void this.orchestrationOwner.reportInterruptedChildRuns().catch((error: unknown) => {
         console.error("[app-store] reporting interrupted child runs failed", error);
       });
@@ -5905,6 +5907,19 @@ export class DesktopAppStore {
     subscriptionKey = sessionKey(event.sessionRef),
   ): Promise<void> {
     const key = sessionKey(event.sessionRef);
+    // A queued task whose run just ended may have merged or left Merge: look now, not at the next timer.
+    if (
+      event.type === "runCompleted" &&
+      this.state.mergeQueue.some((lane) =>
+        lane.entries.some(
+          (entry) =>
+            entry.workspaceId === event.sessionRef.workspaceId &&
+            entry.sessionId === event.sessionRef.sessionId,
+        ),
+      )
+    ) {
+      this.tickMergeQueueInBackground();
+    }
     if (
       event.type === "transcriptItemAppended" &&
       event.item.kind === "question" &&

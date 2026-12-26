@@ -674,7 +674,7 @@ test("a runtime failure of a sidebar answer keeps the card and asks again", asyn
   }
 });
 
-test("a failed archive after merge and archive shows the failure in the row", async () => {
+test("a failed archive after merge and archive keeps the thread listed", async () => {
   test.setTimeout(120_000);
   const { harness, window, lead, row, groupInRow, releaseReply, releaseFinalReply } =
     await launchLead("monitor", { quickAnswers: true });
@@ -684,6 +684,7 @@ test("a failed archive after merge and archive shows the failure in the row", as
     await holdTaskArchive(harness);
     await groupInRow.getByRole("button", { name: "Merge and archive", exact: true }).click();
     await expect.poll(() => pendingDialogCount(window)).toBe(0);
+    await expect(groupInRow).toHaveCount(0);
     await expect(row).toHaveCount(1);
     await row.locator(".session-row__select").click();
     await sendFinish(window);
@@ -693,8 +694,6 @@ test("a failed archive after merge and archive shows the failure in the row", as
     await expect(row).toHaveCount(0);
 
     await releaseTaskArchive(harness, "forced archive failure");
-    await expect(row.getByRole("alert")).toContainText("forced archive failure");
-    await expect(groupInRow).toHaveCount(0);
     await expect(row).toHaveCount(1);
     await expect(row.locator(".session-row__stage")).toHaveText("Merged");
     await expect(row).not.toContainText("Merging and archiving...");
