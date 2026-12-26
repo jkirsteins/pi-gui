@@ -228,6 +228,46 @@ export interface LimitLine {
 	detail: string;
 }
 
+/** One task of a merge queue lane. Needs protocol version 13. */
+export interface MergeEntry {
+	/** The task's lead thread id. */
+	thread: string;
+	/** The thread title. */
+	title: string;
+	/** The 1-based place in the lane's order; none for a task that is fixing. */
+	position?: number;
+	/** Whether the task is the lane's head. */
+	head: boolean;
+	/** What the task is doing, as the desktop's Merge queue section shows it. */
+	step_text: string;
+	/** When the step started, as an ISO time. */
+	step_since: string;
+}
+
+/** What a merge queue lane is doing. Needs protocol version 13. */
+export enum MergeActivity {
+	/** The lane has a head. */
+	Active = "active",
+	/** The lane has tasks and no head. */
+	Waiting = "waiting",
+	/** The lane is paused until the user resumes it. */
+	Paused = "paused",
+}
+
+/** One lane of the merge queue: a repository and a base branch. Needs protocol version 13. */
+export interface MergeLane {
+	/** The lane id, `<repository>:<base>`. */
+	id: string;
+	/** The label, `<repository> into <base>`. */
+	label: string;
+	/** What the lane is doing. */
+	activity: MergeActivity;
+	/** Why the lane is paused, when it is. */
+	paused_text?: string;
+	/** The tasks in the lane's order, then the tasks that are fixing. */
+	entries: MergeEntry[];
+}
+
 /** A model the New thread picker offers. */
 export interface ModelChoice {
 	/** The provider id. */
@@ -455,6 +495,8 @@ export interface ThreadSummary {
 	workflow_threads?: TaskThread[];
 	/** The progress text of an epic workflow thread, as the desktop sidebar shows it. */
 	workflow_progress?: string;
+	/** The merge status line of a task's lead, "Approved for merge - <what>", as the desktop sidebar shows it. Needs protocol version 13. */
+	merge_status?: string;
 }
 
 /** Who wrote a transcript entry. */
@@ -549,6 +591,8 @@ export interface StateChange {
 	cards?: Card[];
 	/** The new queue of the subscribed thread, when it changed; empty once it is empty. */
 	queue?: QueuedMessage[];
+	/** The new lanes of the merge queue, when they changed; empty once there are none. Needs protocol version 13. */
+	merge_queue?: MergeLane[];
 	/** The new limit lines, when they changed; empty once none shows. */
 	limits?: LimitLine[];
 	/** The new intent of the subscribed thread, when it changed. */
@@ -569,6 +613,8 @@ export interface StateSnapshot {
 	cards?: Card[];
 	/** The queued messages of the subscribed thread, in queue order. */
 	queue?: QueuedMessage[];
+	/** The lanes of the merge queue. Needs protocol version 13. */
+	merge_queue?: MergeLane[];
 	/** The provider limit lines to show, if any. */
 	limits?: LimitLine[];
 	/** The intent of the subscribed thread, when there is one. */
@@ -741,6 +787,13 @@ export type Message =
 	name: string;
 	/** What the user wants to build: the first message of the bootstrap thread. */
 	text: string;
+}}
+	/** Resumes a paused merge queue lane, like the desktop's Resume; answered by `command_result`. Needs protocol version 13. */
+	| { type: "resume_merge_lane", content: {
+	/** The id that ties the result to the command. */
+	id: string;
+	/** The lane id, `<repository>:<base>`. */
+	lane: string;
 }}
 	/** A header action for a project. Needs protocol version 5. */
 	| { type: "project_command", content: {
@@ -951,7 +1004,9 @@ export type ThreadAction =
 	| { type: "remove_queued", content: {
 	/** The queued message id. */
 	message: string;
-}};
+}}
+	/** Take the task out of the merge queue, like the desktop's Leave queue. Needs protocol version 13. */
+	| { type: "leave_merge_queue", content?: undefined };
 
 /** The kind of an uploaded attachment. */
 export enum UploadKind {

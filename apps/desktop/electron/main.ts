@@ -1529,6 +1529,7 @@ app
                     archiveIfLive(store, sessionRef),
                   ),
                 ),
+              leaveMergeQueue: (sessionRef) => store.leaveMergeQueue(sessionRef),
               isSubThread: (sessionRef) => store.isSubThread(sessionRef),
               answerCard: (sessionRef, answer) => store.answerCardFromPhone(sessionRef, answer),
               setModel: (sessionRef, provider, modelId) =>
@@ -1542,6 +1543,10 @@ app
               startThread: (input) => store.startThreadFromPhone(input),
             },
             create: store.phoneCreateHost(),
+            mergeQueue: {
+              snapshot: () => store.snapshot(),
+              resumeLane: (laneId) => store.resumeMergeLane(laneId),
+            },
             projects: {
               snapshot: () => store.snapshot(),
               runAction: (action) =>

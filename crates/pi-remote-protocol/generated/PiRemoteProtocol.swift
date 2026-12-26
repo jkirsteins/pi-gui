@@ -406,6 +406,63 @@ public struct LimitLine: Codable {
 	}
 }
 
+/// One task of a merge queue lane. Needs protocol version 13.
+public struct MergeEntry: Codable {
+	/// The task's lead thread id.
+	public let thread: String
+	/// The thread title.
+	public let title: String
+	/// The 1-based place in the lane's order; none for a task that is fixing.
+	public let position: UInt32?
+	/// Whether the task is the lane's head.
+	public let head: Bool
+	/// What the task is doing, as the desktop's Merge queue section shows it.
+	public let step_text: String
+	/// When the step started, as an ISO time.
+	public let step_since: String
+
+	public init(thread: String, title: String, position: UInt32?, head: Bool, step_text: String, step_since: String) {
+		self.thread = thread
+		self.title = title
+		self.position = position
+		self.head = head
+		self.step_text = step_text
+		self.step_since = step_since
+	}
+}
+
+/// What a merge queue lane is doing. Needs protocol version 13.
+public enum MergeActivity: String, Codable {
+	/// The lane has a head.
+	case active
+	/// The lane has tasks and no head.
+	case waiting
+	/// The lane is paused until the user resumes it.
+	case paused
+}
+
+/// One lane of the merge queue: a repository and a base branch. Needs protocol version 13.
+public struct MergeLane: Codable {
+	/// The lane id, `<repository>:<base>`.
+	public let id: String
+	/// The label, `<repository> into <base>`.
+	public let label: String
+	/// What the lane is doing.
+	public let activity: MergeActivity
+	/// Why the lane is paused, when it is.
+	public let paused_text: String?
+	/// The tasks in the lane's order, then the tasks that are fixing.
+	public let entries: [MergeEntry]
+
+	public init(id: String, label: String, activity: MergeActivity, paused_text: String?, entries: [MergeEntry]) {
+		self.id = id
+		self.label = label
+		self.activity = activity
+		self.paused_text = paused_text
+		self.entries = entries
+	}
+}
+
 /// A model the New thread picker offers.
 public struct ModelChoice: Codable {
 	/// The provider id.
@@ -722,8 +779,10 @@ public struct ThreadSummary: Codable {
 	public let workflow_threads: [TaskThread]?
 	/// The progress text of an epic workflow thread, as the desktop sidebar shows it.
 	public let workflow_progress: String?
+	/// The merge status line of a task's lead, "Approved for merge - <what>", as the desktop sidebar shows it. Needs protocol version 13.
+	public let merge_status: String?
 
-	public init(id: String, project_id: String, title: String, status: ThreadStatus, stage: String?, backlog_task: String?, model: String?, thinking_level: String?, needs_you: Bool, rolled_up_running: Bool?, quiet_mark: QuietMark?, task_lead: String?, task_threads: [TaskThread]?, workflow_thread: String?, workflow_archived: Bool?, workflow_threads: [TaskThread]?, workflow_progress: String?) {
+	public init(id: String, project_id: String, title: String, status: ThreadStatus, stage: String?, backlog_task: String?, model: String?, thinking_level: String?, needs_you: Bool, rolled_up_running: Bool?, quiet_mark: QuietMark?, task_lead: String?, task_threads: [TaskThread]?, workflow_thread: String?, workflow_archived: Bool?, workflow_threads: [TaskThread]?, workflow_progress: String?, merge_status: String?) {
 		self.id = id
 		self.project_id = project_id
 		self.title = title
@@ -741,6 +800,7 @@ public struct ThreadSummary: Codable {
 		self.workflow_archived = workflow_archived
 		self.workflow_threads = workflow_threads
 		self.workflow_progress = workflow_progress
+		self.merge_status = merge_status
 	}
 }
 
@@ -864,12 +924,14 @@ public struct StateChange: Codable {
 	public let cards: [Card]?
 	/// The new queue of the subscribed thread, when it changed; empty once it is empty.
 	public let queue: [QueuedMessage]?
+	/// The new lanes of the merge queue, when they changed; empty once there are none. Needs protocol version 13.
+	public let merge_queue: [MergeLane]?
 	/// The new limit lines, when they changed; empty once none shows.
 	public let limits: [LimitLine]?
 	/// The new intent of the subscribed thread, when it changed.
 	public let intent: ThreadIntent?
 
-	public init(seq: UInt32, base: UInt32, projects: [Project]?, threads: [ThreadSummary]?, removed_threads: [String]?, thread_order: [String]?, transcript: TranscriptPage?, cards: [Card]?, queue: [QueuedMessage]?, limits: [LimitLine]?, intent: ThreadIntent?) {
+	public init(seq: UInt32, base: UInt32, projects: [Project]?, threads: [ThreadSummary]?, removed_threads: [String]?, thread_order: [String]?, transcript: TranscriptPage?, cards: [Card]?, queue: [QueuedMessage]?, merge_queue: [MergeLane]?, limits: [LimitLine]?, intent: ThreadIntent?) {
 		self.seq = seq
 		self.base = base
 		self.projects = projects
@@ -879,6 +941,7 @@ public struct StateChange: Codable {
 		self.transcript = transcript
 		self.cards = cards
 		self.queue = queue
+		self.merge_queue = merge_queue
 		self.limits = limits
 		self.intent = intent
 	}
@@ -898,18 +961,21 @@ public struct StateSnapshot: Codable {
 	public let cards: [Card]?
 	/// The queued messages of the subscribed thread, in queue order.
 	public let queue: [QueuedMessage]?
+	/// The lanes of the merge queue. Needs protocol version 13.
+	public let merge_queue: [MergeLane]?
 	/// The provider limit lines to show, if any.
 	public let limits: [LimitLine]?
 	/// The intent of the subscribed thread, when there is one.
 	public let intent: ThreadIntent?
 
-	public init(seq: UInt32, projects: [Project], threads: [ThreadSummary], transcript: TranscriptPage?, cards: [Card]?, queue: [QueuedMessage]?, limits: [LimitLine]?, intent: ThreadIntent?) {
+	public init(seq: UInt32, projects: [Project], threads: [ThreadSummary], transcript: TranscriptPage?, cards: [Card]?, queue: [QueuedMessage]?, merge_queue: [MergeLane]?, limits: [LimitLine]?, intent: ThreadIntent?) {
 		self.seq = seq
 		self.projects = projects
 		self.threads = threads
 		self.transcript = transcript
 		self.cards = cards
 		self.queue = queue
+		self.merge_queue = merge_queue
 		self.limits = limits
 		self.intent = intent
 	}
@@ -1233,6 +1299,19 @@ public struct MessageCreateProjectInner: Codable {
 	}
 }
 
+/// Generated type representing the anonymous struct variant `ResumeMergeLane` of the `Message` Rust enum
+public struct MessageResumeMergeLaneInner: Codable {
+	/// The id that ties the result to the command.
+	public let id: String
+	/// The lane id, `<repository>:<base>`.
+	public let lane: String
+
+	public init(id: String, lane: String) {
+		self.id = id
+		self.lane = lane
+	}
+}
+
 /// Generated type representing the anonymous struct variant `ProjectCommand` of the `Message` Rust enum
 public struct MessageProjectCommandInner: Codable {
 	/// The id that ties the result to the command.
@@ -1446,6 +1525,8 @@ public enum Message: Codable {
 	case newProjectOptions(MessageNewProjectOptionsInner)
 	/// Creates a project like the desktop New project form; answered by `command_result`. Needs protocol version 11.
 	case createProject(MessageCreateProjectInner)
+	/// Resumes a paused merge queue lane, like the desktop's Resume; answered by `command_result`. Needs protocol version 13.
+	case resumeMergeLane(MessageResumeMergeLaneInner)
 	/// A header action for a project. Needs protocol version 5.
 	case projectCommand(MessageProjectCommandInner)
 	/// Asks for a project's scripts. Needs protocol version 5.
@@ -1500,6 +1581,7 @@ public enum Message: Codable {
 			newProjectOptionsRequest = "new_project_options_request",
 			newProjectOptions = "new_project_options",
 			createProject = "create_project",
+			resumeMergeLane = "resume_merge_lane",
 			projectCommand = "project_command",
 			scriptsRequest = "scripts_request",
 			scripts,
@@ -1638,6 +1720,11 @@ public enum Message: Codable {
 			case .createProject:
 				if let content = try? container.decode(MessageCreateProjectInner.self, forKey: .content) {
 					self = .createProject(content)
+					return
+				}
+			case .resumeMergeLane:
+				if let content = try? container.decode(MessageResumeMergeLaneInner.self, forKey: .content) {
+					self = .resumeMergeLane(content)
 					return
 				}
 			case .projectCommand:
@@ -1787,6 +1874,9 @@ public enum Message: Codable {
 			try container.encode(content, forKey: .content)
 		case .createProject(let content):
 			try container.encode(CodingKeys.createProject, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .resumeMergeLane(let content):
+			try container.encode(CodingKeys.resumeMergeLane, forKey: .type)
 			try container.encode(content, forKey: .content)
 		case .projectCommand(let content):
 			try container.encode(CodingKeys.projectCommand, forKey: .type)
@@ -2118,6 +2208,8 @@ public enum ThreadAction: Codable {
 	case editQueued(ThreadActionEditQueuedInner)
 	/// Delete a queued message. Needs protocol version 12.
 	case removeQueued(ThreadActionRemoveQueuedInner)
+	/// Take the task out of the merge queue, like the desktop's Leave queue. Needs protocol version 13.
+	case leaveMergeQueue
 
 	enum CodingKeys: String, CodingKey, Codable {
 		case send,
@@ -2131,7 +2223,8 @@ public enum ThreadAction: Codable {
 			setThinkingLevel = "set_thinking_level",
 			steerQueued = "steer_queued",
 			editQueued = "edit_queued",
-			removeQueued = "remove_queued"
+			removeQueued = "remove_queued",
+			leaveMergeQueue = "leave_merge_queue"
 	}
 
 	private enum ContainerCodingKeys: String, CodingKey {
@@ -2198,6 +2291,9 @@ public enum ThreadAction: Codable {
 					self = .removeQueued(content)
 					return
 				}
+			case .leaveMergeQueue:
+				self = .leaveMergeQueue
+				return
 			}
 		}
 		throw DecodingError.typeMismatch(ThreadAction.self, DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Wrong type for ThreadAction"))
@@ -2240,6 +2336,8 @@ public enum ThreadAction: Codable {
 		case .removeQueued(let content):
 			try container.encode(CodingKeys.removeQueued, forKey: .type)
 			try container.encode(content, forKey: .content)
+		case .leaveMergeQueue:
+			try container.encode(CodingKeys.leaveMergeQueue, forKey: .type)
 		}
 	}
 }

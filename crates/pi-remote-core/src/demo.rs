@@ -1,10 +1,10 @@
 use pi_remote_protocol::{
     BacklogComment, BacklogCriterion, BacklogList, BacklogProblem, BacklogProblemKind,
     BacklogProject, BacklogTask, BacklogTaskDetail, Card, CardClose, EntryKind, ImagePage,
-    ImageSource, IntentKind, Message, ModelChoice, ModelRef, Project, QuestionEntry, QueuedMessage,
-    QuietKind, QuietMark, ScriptList, SectionPage, StateChange, StateSnapshot, TaskThread,
-    ThreadAction, ThreadIntent, ThreadStatus, ThreadSummary, ToolCall, TranscriptEntry,
-    TranscriptPage,
+    ImageSource, IntentKind, MergeActivity, MergeEntry, MergeLane, Message, ModelChoice, ModelRef,
+    Project, QuestionEntry, QueuedMessage, QuietKind, QuietMark, ScriptList, SectionPage,
+    StateChange, StateSnapshot, TaskThread, ThreadAction, ThreadIntent, ThreadStatus,
+    ThreadSummary, ToolCall, TranscriptEntry, TranscriptPage,
 };
 use std::sync::OnceLock;
 
@@ -88,6 +88,66 @@ pub(crate) struct DemoHost {
     /// The ids of the queue the open thread's last snapshot or change carried.
     sent_queue: Vec<QueuedMessage>,
     next_queued: u32,
+    /// The merge queue the demo shows.
+    merge_queue: Vec<MergeLane>,
+    /// The merge queue the last snapshot or change carried.
+    sent_merge: Vec<MergeLane>,
+}
+
+const MERGE_STEP_SINCE: &str = "2026-12-26T10:00:00.000Z";
+
+fn merge_entry(thread: &str, title: &str, head: bool, step_text: &str) -> MergeEntry {
+    MergeEntry {
+        thread: thread.into(),
+        title: title.into(),
+        position: None,
+        head,
+        step_text: step_text.into(),
+        step_since: MERGE_STEP_SINCE.into(),
+    }
+}
+
+fn demo_merge_queue() -> Vec<MergeLane> {
+    vec![
+        MergeLane {
+            id: "demo/pi-gui:jk".into(),
+            label: "demo/pi-gui into jk".into(),
+            activity: MergeActivity::Active,
+            paused_text: None,
+            entries: vec![
+                merge_entry("demo-9", "Write the release notes", true, "Waiting for CI"),
+                merge_entry(
+                    "demo-5",
+                    "Add a pricing page",
+                    false,
+                    "Waiting for its turn",
+                ),
+                merge_entry("demo-1", "Add an offline banner", false, "Fixing CI"),
+            ],
+        },
+        MergeLane {
+            id: "demo/website:main".into(),
+            label: "demo/website into main".into(),
+            activity: MergeActivity::Paused,
+            paused_text: Some("Paused after 3 ejects in a row".into()),
+            entries: Vec::new(),
+        },
+    ]
+}
+
+/// The "Approved for merge - ..." line of an entry, as the desktop builds it.
+fn merge_line(entry: &MergeEntry, count: usize, paused: bool) -> String {
+    let what = match entry.step_text.as_str() {
+        "Waiting for CI" => "waiting for CI".to_owned(),
+        "Updating the branch" => "updating with base".to_owned(),
+        "Fixing CI" => "fixing CI".to_owned(),
+        _ => format!(
+            "{} of {count} in queue{}",
+            entry.position.unwrap_or(1),
+            if paused { ", lane paused" } else { "" }
+        ),
+    };
+    format!("Approved for merge - {what}")
 }
 
 fn summary(
@@ -117,6 +177,7 @@ fn summary(
         workflow_archived: false,
         workflow_threads: Vec::new(),
         workflow_progress: None,
+        merge_status: None,
     }
 }
 
@@ -278,7 +339,7 @@ impl DemoHost {
             stream,
             queued: Vec::new(),
         };
-        Self {
+        let mut host = Self {
             seq: 0,
             projects: vec![
                 Project {
@@ -746,7 +807,133 @@ impl DemoHost {
             release_confirmed: false,
             sent_queue: Vec::new(),
             next_queued: 0,
+            merge_queue: demo_merge_queue(),
+            sent_merge: Vec::new(),
+        };
+        host.recompute_merge();
+        host
+    }
+
+    /// Numbers the lanes' entries, promotes a head when a lane has none, and sets the thread lines.
+    /// Returns the summaries whose line changed.
+    fn recompute_merge(&mut self) -> Vec<ThreadSummary> {
+        for lane in &mut self.merge_queue {
+            let mut position = 0;
+            for entry in &mut lane.entries {
+                if entry.step_text == "Fixing CI" {
+                    entry.position = None;
+                } else {
+                    position += 1;
+                    entry.position = Some(position);
+                }
+            }
+            if !lane.entries.iter().any(|entry| entry.head)
+                && let Some(first) = lane.entries.iter_mut().find(|e| e.position.is_some())
+            {
+                first.head = true;
+                first.step_text = "Updating the branch".into();
+            }
+            lane.activity = if lane.paused_text.is_some() {
+                MergeActivity::Paused
+            } else if lane.entries.iter().any(|entry| entry.head) {
+                MergeActivity::Active
+            } else {
+                MergeActivity::Waiting
+            };
         }
+        let lines: Vec<(String, String)> = self
+            .merge_queue
+            .iter()
+            .flat_map(|lane| {
+                let count = lane.entries.iter().filter(|e| e.position.is_some()).count();
+                let paused = lane.paused_text.is_some();
+                lane.entries
+                    .iter()
+                    .map(move |entry| (entry.thread.clone(), merge_line(entry, count, paused)))
+            })
+            .collect();
+        let mut changed = Vec::new();
+        for thread in &mut self.threads {
+            let line = lines
+                .iter()
+                .find(|(id, _)| *id == thread.summary.id)
+                .map(|(_, line)| line.clone());
+            if thread.summary.merge_status != line {
+                thread.summary.merge_status = line;
+                changed.push(thread.summary.clone());
+            }
+        }
+        changed
+    }
+
+    fn leave_merge_queue(&mut self, id: String, thread_id: &str) -> Vec<Message> {
+        let refuse = |error: &str| {
+            vec![Message::CommandResult {
+                id: id.clone(),
+                ok: false,
+                error: Some(error.to_owned()),
+                thread: None,
+                run: None,
+            }]
+        };
+        if self.thread(thread_id).is_none() {
+            return refuse("Unknown thread.");
+        }
+        let Some(lane) = self
+            .merge_queue
+            .iter_mut()
+            .find(|lane| lane.entries.iter().any(|entry| entry.thread == thread_id))
+        else {
+            return refuse("This task is not in the merge queue.");
+        };
+        lane.entries.retain(|entry| entry.thread != thread_id);
+        self.merge_queue
+            .retain(|lane| lane.paused_text.is_some() || !lane.entries.is_empty());
+        let threads = self.recompute_merge();
+        vec![
+            Message::CommandResult {
+                id,
+                ok: true,
+                error: None,
+                thread: None,
+                run: None,
+            },
+            self.change(threads, None),
+        ]
+    }
+
+    fn resume_merge_lane(&mut self, id: String, lane_id: &str) -> Vec<Message> {
+        let paused = self
+            .merge_queue
+            .iter()
+            .any(|lane| lane.id == lane_id && lane.paused_text.is_some());
+        if !paused {
+            return vec![Message::CommandResult {
+                id,
+                ok: false,
+                error: Some("This lane is not paused.".to_owned()),
+                thread: None,
+                run: None,
+            }];
+        }
+        for lane in &mut self.merge_queue {
+            if lane.id == lane_id {
+                lane.paused_text = None;
+            }
+        }
+        self.merge_queue
+            .retain(|lane| lane.paused_text.is_some() || !lane.entries.is_empty());
+        let threads = self.recompute_merge();
+        vec![
+            Message::CommandResult {
+                id,
+                ok: true,
+                error: None,
+                thread: None,
+                run: None,
+            },
+            self.change(threads, None),
+        ]
     }
 
     #[allow(clippy::too_many_lines, reason = "one arm per message of the protocol")]
@@ -764,6 +951,10 @@ impl DemoHost {
                     transcript: self.open.as_deref().and_then(|id| self.latest_page(id)),
                     cards: self.cards_for(self.open.as_deref()),
                     queue,
+                    merge_queue: {
+                        self.sent_merge.clone_from(&self.merge_queue);
+                        self.merge_queue.clone()
+                    },
                     limits: Vec::new(),
                     intent: self.open.as_deref().map(|id| self.intent_for(id)),
                 })]
@@ -787,6 +978,7 @@ impl DemoHost {
                 offset,
             } => Self::section_page(&thread, &question, section, offset),
             Message::Command { id, thread, action } => self.command(id, &thread, action),
+            Message::ResumeMergeLane { id, lane } => self.resume_merge_lane(id, &lane),
             Message::StartThread {
                 id,
                 project,
@@ -1356,6 +1548,10 @@ impl DemoHost {
             self.sent_queue.clone_from(&queue);
             queue
         });
+        let merge_queue = (self.merge_queue != self.sent_merge).then(|| {
+            self.sent_merge.clone_from(&self.merge_queue);
+            self.merge_queue.clone()
+        });
         Message::StateChange(StateChange {
             seq: self.seq,
             base,
@@ -1366,6 +1562,7 @@ impl DemoHost {
             transcript,
             cards: None,
             queue,
+            merge_queue,
             limits: None,
             intent: None,
         })
@@ -1532,6 +1729,9 @@ impl DemoHost {
         if action == ThreadAction::Archive {
             return self.archive(id, thread_id);
         }
+        if action == ThreadAction::LeaveMergeQueue {
+            return self.leave_merge_queue(id, thread_id);
+        }
         let card_open = self.card_open;
         let Some(thread) = self.threads.iter_mut().find(|t| t.summary.id == thread_id) else {
             return refuse("Unknown thread.");
@@ -1546,7 +1746,9 @@ impl DemoHost {
         let first_new = thread.entries.len() as u32;
         let mut from = first_new;
         match action {
-            ThreadAction::Archive => return refuse("Unknown action."),
+            ThreadAction::Archive | ThreadAction::LeaveMergeQueue => {
+                return refuse("Unknown action.");
+            }
             ThreadAction::SteerQueued { message }
             | ThreadAction::EditQueued { message, .. }
             | ThreadAction::RemoveQueued { message }

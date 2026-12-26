@@ -134,6 +134,10 @@ fn messages_serialized_before_cards_read_and_write_unchanged() {
 }
 
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one literal per field of the summary"
+)]
 fn thread_summaries_carry_task_fields_and_read_without_them() {
     use pi_remote_protocol::{TaskThread, ThreadStatus, ThreadSummary};
 
@@ -155,6 +159,7 @@ fn thread_summaries_carry_task_fields_and_read_without_them() {
         workflow_archived: false,
         workflow_threads: Vec::new(),
         workflow_progress: None,
+        merge_status: None,
     };
 
     let member = ThreadSummary {

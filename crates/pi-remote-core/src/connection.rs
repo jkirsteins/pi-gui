@@ -266,6 +266,7 @@ impl Model {
         }
         self.commands.clear();
         self.end_project_commands();
+        self.end_merge_commands();
         self.end_notification_answers();
         self.end_archives();
     }

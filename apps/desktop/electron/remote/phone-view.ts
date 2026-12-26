@@ -18,6 +18,11 @@ import {
   type PhoneProjectHost,
 } from "./phone-projects";
 import { PhoneBacklog, type PhoneBacklogHost } from "./phone-backlog";
+import {
+  handlePhoneResumeMergeLane,
+  projectMergeQueue,
+  type PhoneMergeHost,
+} from "./phone-merge-queue";
 import { PhoneRunWatch, type PhoneRunHost } from "./phone-run-watch";
 import {
   handlePhoneStart,
@@ -64,6 +69,7 @@ export interface PhoneViewHost {
   readonly commands: Omit<PhoneCommandHost, "takeAttachments">;
   readonly start: Omit<PhoneStartHost, "takeAttachments" | "dropAttachments">;
   readonly create: PhoneCreateHost;
+  readonly mergeQueue: PhoneMergeHost;
   readonly projects: PhoneProjectHost;
   readonly runs: PhoneRunHost;
   readonly backlog: PhoneBacklogHost;
@@ -106,6 +112,9 @@ export function diffProjection(
   }
   if (!sameJson(previous.queue, next.queue)) {
     change.queue = [...next.queue];
+  }
+  if (!sameJson(previous.mergeQueue ?? [], next.mergeQueue ?? [])) {
+    change.merge_queue = [...(next.mergeQueue ?? [])];
   }
   if (!sameJson(previous.limits, next.limits)) {
     change.limits = [...next.limits];
@@ -317,6 +326,9 @@ export class PhoneView {
         }
         return;
       }
+      case "resume_merge_lane":
+        this.answer(handlePhoneResumeMergeLane(message.content, this.host.mergeQueue));
+        return;
       case "project_command":
         this.answer(handlePhoneProjectCommand(message.content, this.host.projects));
         return;
@@ -398,7 +410,7 @@ export class PhoneView {
     if (!this.subscribed || this.disposed) return;
     const id = ++this.refreshId;
     const state = this.host.snapshot();
-    const list = projectThreads(state);
+    const list = { ...projectThreads(state), mergeQueue: projectMergeQueue(state) };
     const limits = projectLimits(state, this.wallNow());
     this.keepLimitsCurrent(limits.length > 0);
     const thread = this.openKey;

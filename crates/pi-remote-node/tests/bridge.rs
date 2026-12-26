@@ -437,6 +437,7 @@ fn a_replayed_handshake_does_not_count_as_a_connected_phone() {
         transcript: None,
         cards: Vec::new(),
         queue: Vec::new(),
+        merge_queue: Vec::new(),
         limits: Vec::new(),
         intent: None,
     });
@@ -672,6 +673,7 @@ fn a_new_phone_is_held_until_it_is_confirmed() {
         transcript: None,
         cards: Vec::new(),
         queue: Vec::new(),
+        merge_queue: Vec::new(),
         limits: Vec::new(),
         intent: None,
     });
@@ -804,6 +806,7 @@ fn a_revoked_phone_is_cut_off_and_refused() {
         transcript: None,
         cards: Vec::new(),
         queue: Vec::new(),
+        merge_queue: Vec::new(),
         limits: Vec::new(),
         intent: None,
     });

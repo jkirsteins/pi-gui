@@ -5,6 +5,7 @@ import {
   QuietKind,
   type Card,
   type LimitLine,
+  type MergeLane,
   type QueuedMessage,
   ThreadStatus,
   type Message,
@@ -89,6 +90,8 @@ export interface PhoneProjection {
   readonly cards: readonly Card[];
   /** The open thread's queued messages; empty when it has none. */
   readonly queue: readonly QueuedMessage[];
+  /** The lanes of the merge queue; empty when there are none. */
+  readonly mergeQueue?: readonly MergeLane[];
   /** The provider limit lines; empty when none shows. */
   readonly limits: readonly LimitLine[];
   /** The open thread's intent, when one is open and listed. */
@@ -338,6 +341,7 @@ export function projectThreads(
         : {}),
       ...workflowFields(state, entry, entryByKey),
       ...(entry.workflowProgress ? { workflow_progress: entry.workflowProgress } : {}),
+      ...(entry.mergeStatus ? { merge_status: entry.mergeStatus } : {}),
     };
     threads.push(summary);
   }
@@ -543,6 +547,7 @@ const rankOf = (thread: ThreadSummary) => (hidden(thread) ? 2 : urgent(thread) ?
 export function snapshotMessages(seq: number, projection: PhoneProjection): Message[] {
   const { projects, threads, transcript, cards, limits, intent } = projection;
   const queuedItems = projection.queue;
+  const lanes = projection.mergeQueue ?? [];
   const owning = new Set(threads.map((thread) => thread.project_id));
   const snapshotProjects = projects.filter((project) => owning.has(project.id));
   const sizes = threads.map(jsonBytes);
@@ -564,6 +569,7 @@ export function snapshotMessages(seq: number, projection: PhoneProjection): Mess
     threads: inSnapshot,
     ...(cards.length > 0 ? { cards: [...cards] } : {}),
     ...(queuedItems.length > 0 ? { queue: [...queuedItems] } : {}),
+    ...(lanes.length > 0 ? { merge_queue: [...lanes] } : {}),
     ...(limits.length > 0 ? { limits: [...limits] } : {}),
   };
   const buildSnapshot = (base: typeof baseWithout & { intent?: PhoneIntent }): Message =>

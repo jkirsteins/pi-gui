@@ -21,6 +21,7 @@ fn with_limits(seq: u32, limits: Vec<LimitLine>) -> Message {
         transcript: None,
         cards: Vec::new(),
         queue: Vec::new(),
+        merge_queue: Vec::new(),
         limits,
         intent: None,
     })

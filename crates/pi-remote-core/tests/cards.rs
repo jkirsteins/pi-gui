@@ -46,6 +46,7 @@ fn snapshot_with(seq: u32, entries: Vec<TranscriptEntry>, cards: Vec<Card>) -> M
         transcript: Some(page("w", start, entries)),
         cards,
         queue: Vec::new(),
+        merge_queue: Vec::new(),
         limits: Vec::new(),
         intent: None,
     })

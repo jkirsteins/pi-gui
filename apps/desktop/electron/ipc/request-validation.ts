@@ -710,6 +710,15 @@ function expectPhoneAttachmentIds(value: unknown): string[] {
   return [...ids];
 }
 
+export type PhoneResumeLaneInput = Extract<Message, { type: "resume_merge_lane" }>["content"];
+
+export function expectPhoneResumeMergeLane(value: unknown): PhoneResumeLaneInput {
+  const record = expectRecord(value, "resume_merge_lane");
+  const id = expectString(record.id, "resume_merge_lane.id");
+  if (id === "") throw new TypeError("resume_merge_lane.id must not be empty");
+  return { id, lane: expectNonEmptyString(record.lane, "resume_merge_lane.lane") };
+}
+
 export type PhoneStartInput = Extract<Message, { type: "start_thread" }>["content"];
 
 export function expectPhoneStartThread(value: unknown): PhoneStartInput {
@@ -792,6 +801,8 @@ export function expectPhoneCommand(value: unknown): PhoneCommandInput {
       return { ...base, action: { type: "stop" } };
     case "archive":
       return { ...base, action: { type: "archive" } };
+    case "leave_merge_queue":
+      return { ...base, action: { type: "leave_merge_queue" } };
     case "answer": {
       const content = expectRecord(action.content, "command.action.content");
       const card = expectNonEmptyString(content.card, "card");
