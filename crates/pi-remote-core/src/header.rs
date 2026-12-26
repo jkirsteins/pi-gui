@@ -199,7 +199,7 @@ impl Model {
         }
         let (title, button) = match action {
             HeaderAction::Remove => (
-                format!("Remove {name} from pi-gui? This will not delete any files."),
+                format!("Remove {name} from the desktop app? This will not delete any files."),
                 "Remove",
             ),
             HeaderAction::RemoveWorktree => (

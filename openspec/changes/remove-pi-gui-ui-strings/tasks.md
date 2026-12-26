@@ -19,9 +19,9 @@
 
 ## 3. Phone wording (Decision 1)
 
-- [ ] 3.1 Update the old wording in `crates/pi-remote-core/tests/screen.rs`, `versions.rs`, `new_thread.rs` and `project_header.rs`. Run the `Verified by` commands of `specs/remote-client-core/spec.md` and see them fail.
-- [ ] 3.2 Change the strings in `crates/pi-remote-core/src/view.rs`, `app.rs` and `header.rs`, in `apps/ios/Pi/Views/PairView.swift`, `apps/ios/Pi/Info.plist` and `apps/ios/project.yml`. Update both `pairing-error` labels in `apps/ios/PiUITests/PairingTests.swift` to `This is not a pairing code from the desktop app.`.
-- [ ] 3.3 Run the `Verified by` commands of `specs/remote-client-core/spec.md` and `cargo test -p pi-remote-core --test new_thread`. Commit and push.
+- [x] 3.1 Update the old wording in `crates/pi-remote-core/tests/screen.rs`, `versions.rs`, `new_thread.rs` and `project_header.rs`. Run the `Verified by` commands of `specs/remote-client-core/spec.md` and see them fail.
+- [x] 3.2 Change the strings in `crates/pi-remote-core/src/view.rs`, `app.rs` and `header.rs`, in `apps/ios/Pi/Views/PairView.swift`, `apps/ios/Pi/Info.plist` and `apps/ios/project.yml`. Update both `pairing-error` labels in `apps/ios/PiUITests/PairingTests.swift` to `This is not a pairing code from the desktop app.`.
+- [x] 3.3 Run the `Verified by` commands of `specs/remote-client-core/spec.md` and `cargo test -p pi-remote-core --test new_thread`. Commit and push.
 
 ## 4. Relay push title (Decision 1, relay row)
 

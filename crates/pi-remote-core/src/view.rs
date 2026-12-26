@@ -1446,13 +1446,13 @@ pub fn banner(connection: &ConnectionView, stale: bool, limits: &[LimitLine]) ->
         ConnectionView::Starting => banner_of("Starting", None, Neutral),
         ConnectionView::Unpaired => banner_of(
             "Not paired",
-            Some("Pair with the code from pi-gui Settings on your Mac."),
+            Some("Pair with the code from the desktop app's Settings on your Mac."),
             Neutral,
         ),
         ConnectionView::Connecting => banner_of("Connecting", None, Neutral),
         ConnectionView::Online if stale => banner_of(
             "Waiting for the desktop",
-            Some("If pi-gui asks, allow this phone."),
+            Some("If the desktop app asks, allow this phone."),
             Neutral,
         ),
         ConnectionView::Online => banner_of("Online", None, Good),
@@ -1479,7 +1479,7 @@ pub fn banner(connection: &ConnectionView, stale: bool, limits: &[LimitLine]) ->
             let advice = if desktop.min > phone.max {
                 "Update this app. It speaks"
             } else {
-                "Update pi-gui on your Mac. This app speaks"
+                "Update the desktop app on your Mac. This app speaks"
             };
             banner_of(
                 "Update needed",
