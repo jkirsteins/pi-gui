@@ -14,6 +14,13 @@ The phone app has a demo mode: a fake desktop inside the Rust core, started by a
 - Remove from the main specs every requirement whose only checks ran on the demo, and drop the demo cases from the others.
 - Archive the two changes `phone-archive-thread` and `phone-pill-model-mark`. Their pull requests (#230 and #234) are merged, but the changes were never archived. Their deltas add demo-based requirements, so this change removes those requirements again.
 
+## Merge with jk
+
+`jk` gained two changes while this pull request was open. Merging them into this change brings in two things:
+
+- The lead decisions work added two iOS requirements whose only checks are demo UI tests: "A decision entry stands out in the phone transcript" and "The phone sets a thread's decisions and a project's defaults". This change removes both, like the other demo-only iOS requirements. The core tests of decisions move to the paired test host.
+- The already-merged change "drop connection-lost project errors" made a lost connection leave no error on the project header. Two requirements this change rewrites carry that wording: "Archive is offered only when a current desktop can take it" and "The header menu sends one project command at a time and shows the desktop's answer". This change only takes over jk's text while removing the demo parts. It does not change how a paired session behaves.
+
 ## Pull request note
 
 The pull request body SHALL state this: after this change, App Review has no desktop-free path into the app. A reviewer must pair with a running pi-gui desktop to see more than the pairing screen. App Store screenshots from `ScreenshotTests` show only the pairing screens.
@@ -35,5 +42,5 @@ None.
 - Code: `crates/pi-remote-core` (src and tests), `apps/ios/Pi`, `apps/ios/PiUITests`, `apps/ios/scripts/ios.test.mjs`.
 - Docs: `docs/remote-architecture.md`.
 - Specs: `openspec/specs/remote-client-core`, `openspec/specs/ios-app`, `openspec/specs/failure-summary`, and the two archived changes.
-- Not changed: paired connections, the remote protocol, the relay and the desktop app.
+- Not changed: paired connections, the remote protocol, the relay and the desktop app. The "no error after a lost connection" wording in two rewritten requirements is jk's merged behaviour, not a change made here.
 - Test coverage: about 30 iOS UI behaviours (transcript, composer, cards, pills, New thread sheet, backlog sheet and more) lose their UI tests. The core tests of the same behaviours stay. A later epic subtask adds a shared client core and a test host, and brings UI checks back on that host.

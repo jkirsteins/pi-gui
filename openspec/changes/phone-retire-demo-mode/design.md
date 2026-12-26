@@ -45,6 +45,10 @@ A scenario must keep a check that runs. So every main-spec requirement whose onl
 
 `git grep -n -i -E "demo|PI_TEST_COMPOSER|PI_TEST_NEW_THREAD"` over the tracked files of `crates/pi-remote-core`, `apps/ios` and `docs/remote-architecture.md` must find nothing. This covers the demo host, both events, the state, the button, the tests, the doc sentence and the two demo-only debug seams.
 
+### 8. The merge with jk takes jk's newer text
+
+The rewritten requirements for archive and header actions start from jk's text, which already says a lost connection leaves no error on the project header. That behaviour came from the merged change "drop connection-lost project errors". This change removes only the demo parts. The two new decision UI requirements from jk are REMOVED, because their only checks were demo UI tests (decision 4).
+
 ## Spikes
 
 1. FFI test on stored credentials. In a throwaway copy of the crates (`/tmp/p4735/spike`, from `git archive HEAD`), a test made a `CoreFfi`, sent `Start`, resolved the storage request with stored credentials, and got a socket connect request and the state `Connecting`. Resolving the connect request with `SocketEvent::Opened` returned a timer request. Resolving that timer with unit returned a new timer request. Bytes that are not an event returned nothing and left the view unchanged. Result: passed.
