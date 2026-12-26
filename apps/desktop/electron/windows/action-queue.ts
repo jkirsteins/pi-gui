@@ -1,12 +1,61 @@
+import { runWithLease, type ActionQueueLease } from "../application/action-queue-lease";
+
+export interface ActionQueueHooks {
+  onPause(): void;
+  onResume(): void;
+}
+
 export class SerializedActionQueue {
   private tail: Promise<void> = Promise.resolve();
 
-  run<T>(action: () => Promise<T>): Promise<T> {
-    const result = this.tail.then(action, action);
-    this.tail = result.then(
-      () => undefined,
-      () => undefined,
+  private takeSlot(): { start: Promise<void>; release: () => void } {
+    let release!: () => void;
+    const done = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const start = this.tail;
+    this.tail = start.then(
+      () => done,
+      () => done,
     );
-    return result;
+    return { start, release };
+  }
+
+  async run<T>(action: () => Promise<T>, hooks?: ActionQueueHooks): Promise<T> {
+    let slot = this.takeSlot();
+    await slot.start;
+    let pauses = 0;
+    let active = true;
+    let holding = true;
+    const lease: ActionQueueLease = {
+      get active() {
+        return active;
+      },
+      pause: () => {
+        pauses += 1;
+        if (pauses === 1 && holding) {
+          holding = false;
+          hooks?.onPause();
+          slot.release();
+        }
+      },
+      resume: async () => {
+        pauses -= 1;
+        if (pauses === 0 && active && !holding) {
+          slot = this.takeSlot();
+          await slot.start;
+          holding = true;
+          hooks?.onResume();
+        }
+      },
+    };
+    try {
+      return await runWithLease(lease, action);
+    } finally {
+      active = false;
+      if (holding) {
+        slot.release();
+      }
+    }
   }
 }
