@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-12T20:41:32Z'
+updated_date: '2026-12-26T03:46:15Z'
 labels:
   - desktop
   - renderer
@@ -40,3 +41,15 @@ Goal: the window keeps each thread's latest draft locally, so a switch shows the
 - [ ] #2 Text typed right after a switch, before main answers, is kept and saved to that thread
 - [ ] #3 A draft never lands in another thread, including under rapid switches and failed switches, checked by the existing TASK-204.4 scenarios
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-26T03:46:15Z
+
+---
+
+Duplicate of TASK-473.8: merged into it in the 2026-12-26 reshape of TASK-473 (desktop and phone share one client core).
+
+---
+<!-- COMMENTS:END -->
