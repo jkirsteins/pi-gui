@@ -39,7 +39,8 @@ function ratchet(files, baseline) {
 function areaTree(area, files, edit) {
   const root = mkdtempSync(path.join(tmpdir(), "client-core-owner-"));
   try {
-    for (const file of files) copy(root, file);
+    for (const file of [...files, ratchetFile, "apps/desktop/contracts/client-core.ts"])
+      copy(root, file);
     for (const [file, change] of Object.entries(edit)) {
       put(root, file, change(readFileSync(path.join(repo, file), "utf8")));
     }
@@ -158,6 +159,70 @@ test("use-composer-draft-sync.ts without its windowCore.draftEdit call fails", (
   assertNames(errors, DRAFT_HOOK);
 });
 
+test("a transcript listener that throws away transcriptPayload fails", () => {
+  const errors = areaTree("transcript", [...REMOTE, DESKTOP_STATE, APP_STATE], {
+    [APP_STATE]: (text) =>
+      text
+        .replace("const decision = windowCore.transcriptPayload(", "windowCore.transcriptPayload(")
+        .concat(
+          "\nlet askedForCopy = false;\nif (!askedForCopy) { askedForCopy = true; api.resendSelectedTranscript(); }\n",
+        ),
+  });
+  assertNames(errors, APP_STATE);
+  assert.ok(
+    errors.some((error) => error.includes("does not use the result")),
+    errors.join("\n"),
+  );
+});
+
+test("a composer that throws away composerError and keeps its own error state fails", () => {
+  const errors = areaTree("outgoing", [...REMOTE, COMPOSER_HOOK], {
+    [COMPOSER_HOOK]: (text) =>
+      text
+        .replace(
+          "? windowCore.composerError(workspaceId, selectedSessionId)",
+          "? void windowCore.composerError(workspaceId, selectedSessionId)",
+        )
+        .replace(
+          "const [, renderAgain]",
+          "const [localError, setLocalError] = useState<string | undefined>(undefined);\n  const [, renderAgain]",
+        ),
+  });
+  assertNames(errors, COMPOSER_HOOK);
+  assert.ok(
+    errors.some((error) => error.includes("does not use the result")),
+    errors.join("\n"),
+  );
+});
+
+test("a wrapper that decides in the core call's arguments fails", () => {
+  const errors = areaTree("drafts", [...REMOTE, DRAFT_HOOK], {
+    [DRAFT_HOOK]: (text) =>
+      text.replace(
+        "return shouldAdoptInCore(source, localEditPending);",
+        'return shouldAdoptInCore("persist", localEditPending && (source === "persist" || source === "state" || source === "command"));',
+      ),
+  });
+  assert.ok(
+    errors.some((error) => error.includes("shouldAdoptComposerSnapshot")),
+    errors.join("\n"),
+  );
+});
+
+test("a useState imported under another name still counts", () => {
+  const file = "apps/desktop/src/aliased.tsx";
+  assertNames(
+    ratchet(
+      {
+        [file]:
+          'import { useState, useState as makeState } from "react"; export function S() { const [a] = useState(0); const [b] = makeState(1); return <i>{a + b}</i>; }',
+      },
+      { [file]: { decisions: 0, state: 1 } },
+    ),
+    file,
+  );
+});
+
 test("the guard passes on the repository", () => {
   assert.deepEqual(checkClientCoreOwner(repo), []);
 });
@@ -171,8 +236,33 @@ test("the rule is written in apps/desktop/AGENTS.md", () => {
   );
 });
 
+function wiringErrors(manifest) {
+  const errors = [];
+  const parts = (script) => {
+    const split = script.split(" && ");
+    if (split.some((part) => /\|\||;|\||&/.test(part)))
+      errors.push(`${script} chains with more than &&`);
+    return split.map((part) => part.trim());
+  };
+  if (!parts(manifest.scripts.check).includes("node scripts/check-client-core-owner.mjs")) {
+    errors.push("check does not run the guard");
+  }
+  const guards = parts(manifest.scripts["test:guards"]).some(
+    (part) =>
+      part.startsWith("node --test ") &&
+      part.split(" ").includes("scripts/check-client-core-owner.test.mjs"),
+  );
+  if (!guards) errors.push("test:guards does not run the guard test");
+  return errors;
+}
+
 test("pnpm check and the guard tests run the guard", () => {
   const manifest = JSON.parse(readFileSync(path.join(repo, "package.json"), "utf8"));
-  assert.ok(manifest.scripts.check.includes("node scripts/check-client-core-owner.mjs"));
-  assert.ok(manifest.scripts["test:guards"].includes("scripts/check-client-core-owner.test.mjs"));
+  assert.deepEqual(wiringErrors(manifest), []);
+  const broken = structuredClone(manifest);
+  broken.scripts.check = broken.scripts.check.replace(
+    "node scripts/check-client-core-owner.mjs",
+    "false || node scripts/check-client-core-owner.mjs",
+  );
+  assert.ok(wiringErrors(broken).length > 0);
 });

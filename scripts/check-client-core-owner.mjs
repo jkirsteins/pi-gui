@@ -122,16 +122,25 @@ function wrapperErrors(root, file, name, target) {
       }
     }
   }
-  const onlyCall = (expression) =>
+  const onlyCall = (expression, parameters) =>
     expression &&
     ts.isCallExpression(expression) &&
     ts.isIdentifier(expression.expression) &&
     imported.has(expression.expression.text) &&
-    (target === undefined || expression.expression.text === target || imported.has(target));
+    (target === undefined || expression.expression.text === target || imported.has(target)) &&
+    expression.arguments.every(
+      (argument) => ts.isIdentifier(argument) && parameters.has(argument.text),
+    );
   for (const statement of source.statements) {
     if (ts.isFunctionDeclaration(statement) && statement.name?.text === name) {
       const body = statement.body?.statements ?? [];
-      const ok = body.length === 1 && ts.isReturnStatement(body[0]) && onlyCall(body[0].expression);
+      const ok =
+        body.length === 1 &&
+        ts.isReturnStatement(body[0]) &&
+        onlyCall(
+          body[0].expression,
+          new Set(statement.parameters.map((parameter) => parameter.name.getText(source))),
+        );
       return ok
         ? []
         : [
@@ -161,11 +170,50 @@ function tsAbsentErrors(root, file, names) {
     .map((name) => `${file}: declares ${name} again; ${REMEDY}.`);
 }
 
+const VOID_CALLS = new Set(["draftSaveDone", "showComposerError"]);
+
+// The methods of windowCore called inside `scope` whose result is used.
+function usedCoreCalls(source, scope) {
+  const identifierCounts = new Map();
+  const count = (node) => {
+    if (ts.isIdentifier(node))
+      identifierCounts.set(node.text, (identifierCounts.get(node.text) ?? 0) + 1);
+    ts.forEachChild(node, count);
+  };
+  count(source);
+  const used = [];
+  const visit = (node) => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      ts.isIdentifier(node.expression.expression) &&
+      node.expression.expression.text === "windowCore"
+    ) {
+      const method = node.expression.name.text;
+      const parent = node.parent;
+      const thrownAway =
+        ts.isExpressionStatement(parent) ||
+        ts.isVoidExpression(parent) ||
+        (ts.isBinaryExpression(parent) &&
+          parent.operatorToken.kind === ts.SyntaxKind.CommaToken &&
+          parent.left === node) ||
+        (ts.isVariableDeclaration(parent) &&
+          ts.isIdentifier(parent.name) &&
+          (identifierCounts.get(parent.name.text) ?? 0) < 2);
+      if (VOID_CALLS.has(method) || !thrownAway) used.push(method);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(scope);
+  return used;
+}
+
 function tsCallErrors(root, file, methods) {
-  const called = windowCoreCalls(parseTs(root, file));
+  const source = parseTs(root, file);
+  const used = usedCoreCalls(source, source);
   return methods
-    .filter((method) => !called.includes(method))
-    .map((method) => `${file}: does not call windowCore.${method}; ${REMEDY}.`);
+    .filter((method) => !used.includes(method))
+    .map((method) => `${file}: does not use the result of windowCore.${method}; ${REMEDY}.`);
 }
 
 function listenerCallErrors(root, file, listener, method) {
@@ -178,14 +226,16 @@ function listenerCallErrors(root, file, listener, method) {
       node.expression.name.text === listener
     ) {
       for (const argument of node.arguments)
-        if (windowCoreCalls(argument).includes(method)) found = true;
+        if (usedCoreCalls(source, argument).includes(method)) found = true;
     }
     ts.forEachChild(node, visit);
   };
   visit(source);
   return found
     ? []
-    : [`${file}: the ${listener} listener does not call windowCore.${method}; ${REMEDY}.`];
+    : [
+        `${file}: the ${listener} listener does not use the result of windowCore.${method}; ${REMEDY}.`,
+      ];
 }
 
 // ---------------------------------------------------------------- Rust helpers
@@ -380,6 +430,27 @@ const STATE_HOOKS = new Set(["useState", "useReducer", "useRef"]);
 
 export function countLogic(text, file) {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kindOf(file));
+  const hooks = new Set();
+  const reactObjects = new Set();
+  for (const statement of source.statements) {
+    if (
+      !ts.isImportDeclaration(statement) ||
+      !ts.isStringLiteral(statement.moduleSpecifier) ||
+      statement.moduleSpecifier.text !== "react"
+    ) {
+      continue;
+    }
+    const clause = statement.importClause;
+    if (clause?.name) reactObjects.add(clause.name.text);
+    const bindings = clause?.namedBindings;
+    if (bindings && ts.isNamespaceImport(bindings)) reactObjects.add(bindings.name.text);
+    if (bindings && ts.isNamedImports(bindings)) {
+      for (const element of bindings.elements) {
+        if (STATE_HOOKS.has((element.propertyName ?? element.name).text))
+          hooks.add(element.name.text);
+      }
+    }
+  }
   let decisions = 0;
   let state = 0;
   const visit = (node) => {
@@ -399,12 +470,15 @@ export function countLogic(text, file) {
     }
     if (ts.isCallExpression(node)) {
       const callee = node.expression;
-      const name = ts.isIdentifier(callee)
-        ? callee.text
-        : ts.isPropertyAccessExpression(callee)
-          ? callee.name.text
-          : "";
-      if (STATE_HOOKS.has(name)) state += 1;
+      if (
+        (ts.isIdentifier(callee) && hooks.has(callee.text)) ||
+        (ts.isPropertyAccessExpression(callee) &&
+          ts.isIdentifier(callee.expression) &&
+          reactObjects.has(callee.expression.text) &&
+          STATE_HOOKS.has(callee.name.text))
+      ) {
+        state += 1;
+      }
     }
     ts.forEachChild(node, visit);
   };
@@ -441,14 +515,16 @@ export function writeRatchet(root) {
   writeFileSync(path.join(root, RATCHET_FILE), `${JSON.stringify(baseline, null, 2)}\n`);
 }
 
-function ratchetErrors(root) {
+function ratchetErrors(root, only) {
   const baselinePath = path.join(root, RATCHET_FILE);
   if (!existsSync(baselinePath))
     return [`${RATCHET_FILE} is missing; run this guard with --write once.`];
   const baseline = JSON.parse(readFileSync(baselinePath, "utf8")).files ?? {};
   const counts = currentCounts(root);
   const errors = [];
+  const wanted = (file) => !only || only.includes(file);
   for (const [file, now] of Object.entries(counts)) {
+    if (!wanted(file)) continue;
     const before = baseline[file];
     if (!before) {
       errors.push(`${file}: has no entry in ${RATCHET_FILE}; ${REMEDY}.`);
@@ -459,7 +535,7 @@ function ratchetErrors(root) {
     }
   }
   for (const file of Object.keys(baseline)) {
-    if (!(file in counts))
+    if (wanted(file) && !(file in counts))
       errors.push(
         `${file}: is in ${RATCHET_FILE} but does not exist; remove the entry; ${REMEDY}.`,
       );
@@ -470,10 +546,20 @@ function ratchetErrors(root) {
 // ---------------------------------------------------------------- entry
 
 export function checkClientCoreOwner(root, { area } = {}) {
+  const areaFiles = {
+    transcript: [APP_STATE, FACADE],
+    drafts: [DRAFT_HOOK, FACADE],
+    outgoing: [COMPOSER_HOOK, FACADE],
+  };
   const runs = {
     crates: crateErrors,
-    ...areas,
-    ratchet: ratchetErrors,
+    ...Object.fromEntries(
+      Object.entries(areas).map(([name, run]) => [
+        name,
+        (r) => [...run(r), ...(area ? ratchetErrors(r, areaFiles[name]) : [])],
+      ]),
+    ),
+    ratchet: (r) => ratchetErrors(r),
   };
   if (area && !runs[area]) throw new Error(`Unknown area ${area}.`);
   return (area ? [area] : Object.keys(runs)).flatMap((name) => runs[name](root));
