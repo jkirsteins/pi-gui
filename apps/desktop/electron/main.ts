@@ -1540,7 +1540,14 @@ app
               archive: (sessionRef) =>
                 withActionErrorScope(() =>
                   windowOwner.runStateAction(windowOwner.windowShowingSession(sessionRef), () =>
-                    archiveIfLive(store, sessionRef),
+                    archiveIfLive(
+                      {
+                        snapshot: () => store.snapshot(),
+                        archivingThreads: () => store.archivingThreadRefs(),
+                        archiveSession: (ref) => store.archiveSession(ref),
+                      },
+                      sessionRef,
+                    ),
                   ),
                 ),
               isSubThread: (sessionRef) => store.isSubThread(sessionRef),
@@ -1698,6 +1705,9 @@ app
           holdStateRefreshes: () => store.holdStateRefreshesForTest(),
           stateRefreshHeld: () => store.stateRefreshHeldForTest(),
           releaseStateRefreshes: () => store.releaseStateRefreshesForTest(),
+          holdSlowSteps: () => store.holdSlowStepsForTest(),
+          slowStepHeld: () => store.slowStepHeldForTest(),
+          releaseSlowSteps: () => store.releaseSlowStepsForTest(),
           holdSelectionHydrations: () => store.holdSelectionHydrationsForTest(),
           selectionHydrationHeld: () => store.selectionHydrationHeldForTest(),
           releaseSelectionHydrations: () => store.releaseSelectionHydrationsForTest(),

@@ -10,7 +10,7 @@ import type {
 } from "../../contracts/desktop-state";
 import { selectedTranscriptPatch } from "../../contracts/desktop-state";
 import { desktopIpc } from "../../contracts/ipc";
-import { SerializedActionQueue } from "./action-queue";
+import { SerializedActionQueue, type ActionQueueHooks } from "./action-queue";
 import { section } from "../diagnostics/lag-probe-active";
 import { StatePushScheduler } from "./state-push-scheduler";
 
@@ -328,18 +328,29 @@ export class WindowOwner {
     action: () => Promise<DesktopAppState>,
     options: WindowActionOptions = {},
   ): Promise<DesktopAppState> {
-    return this.enqueueAction(async () => {
-      const context = this.beginAction(window, options);
-      try {
-        const state = await action();
-        if (!context.window || context.webContentsId === undefined) {
-          return state;
+    let context!: ReturnType<WindowOwner["beginAction"]>;
+    return this.enqueueAction(
+      async () => {
+        context = this.beginAction(window, options);
+        try {
+          const state = await action();
+          if (!context.window || context.webContentsId === undefined) {
+            return state;
+          }
+          return this.finishStateAction(context.window, state);
+        } finally {
+          this.endAction(context.webContentsId, context.previousActionWebContentsId);
         }
-        return this.finishStateAction(context.window, state);
-      } finally {
-        this.endAction(context.webContentsId, context.previousActionWebContentsId);
-      }
-    });
+      },
+      this.pauseHooks(
+        () => context,
+        (next) => {
+          context = next;
+        },
+        window,
+        options,
+      ),
+    );
   }
 
   async runStateResultAction<T extends { readonly state: DesktopAppState }>(
@@ -347,19 +358,30 @@ export class WindowOwner {
     action: () => Promise<T>,
     options: WindowActionOptions = {},
   ): Promise<T> {
-    return this.enqueueAction(async () => {
-      const context = this.beginAction(window, options);
-      try {
-        const result = await action();
-        if (!context.window || context.webContentsId === undefined) {
-          return result;
+    let context!: ReturnType<WindowOwner["beginAction"]>;
+    return this.enqueueAction(
+      async () => {
+        context = this.beginAction(window, options);
+        try {
+          const result = await action();
+          if (!context.window || context.webContentsId === undefined) {
+            return result;
+          }
+          const state = this.finishStateAction(context.window, result.state);
+          return { ...result, state };
+        } finally {
+          this.endAction(context.webContentsId, context.previousActionWebContentsId);
         }
-        const state = this.finishStateAction(context.window, result.state);
-        return { ...result, state };
-      } finally {
-        this.endAction(context.webContentsId, context.previousActionWebContentsId);
-      }
-    });
+      },
+      this.pauseHooks(
+        () => context,
+        (next) => {
+          context = next;
+        },
+        window,
+        options,
+      ),
+    );
   }
 
   async runUnscopedStateAction(
@@ -591,8 +613,23 @@ export class WindowOwner {
     this.stateOwner.emit();
   }
 
-  private enqueueAction<T>(action: () => Promise<T>): Promise<T> {
-    return this.actionQueue.run(action);
+  private enqueueAction<T>(action: () => Promise<T>, hooks: ActionQueueHooks): Promise<T> {
+    return this.actionQueue.run(action, hooks);
+  }
+
+  private pauseHooks(
+    current: () => ReturnType<WindowOwner["beginAction"]>,
+    set: (context: ReturnType<WindowOwner["beginAction"]>) => void,
+    window: BrowserWindow | null | undefined,
+    options: WindowActionOptions,
+  ): ActionQueueHooks {
+    return {
+      onPause: () => {
+        const context = current();
+        this.endAction(context.webContentsId, context.previousActionWebContentsId);
+      },
+      onResume: () => set(this.beginAction(window, options)),
+    };
   }
 
   private beginAction(window: BrowserWindow | null | undefined, options: WindowActionOptions) {

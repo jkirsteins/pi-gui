@@ -1,5 +1,11 @@
 import { expect, test } from "@playwright/test";
-import { descendantThreads, selectionAfterArchivingFamily } from "../../contracts/archive-family";
+import {
+  descendantThreads,
+  selectionAfterArchive,
+  selectionAfterHeldArchive,
+  selectionAfterArchivingFamily,
+} from "../../contracts/archive-family";
+import { session, stateOf } from "./phone-fake-host";
 
 const link = (parent: string, child: string, workspace = "ws") => ({
   parentWorkspaceId: workspace,
@@ -65,4 +71,38 @@ test("archiving threads that are not on screen leaves the selection alone", () =
     selectedSessionId: "elsewhere",
     activeView: "threads",
   });
+});
+
+test("a window that moved while an archive was held keeps its view", () => {
+  const before = {
+    selectedWorkspaceId: "ws",
+    selectedSessionId: "a",
+    activeView: "threads" as const,
+  };
+  const sessions = [session("a", "A"), session("b", "B")];
+  const moved = stateOf(sessions, {
+    selectedWorkspaceId: "ws",
+    selectedSessionId: "a",
+    activeView: "thread-start",
+  });
+  expect(selectionAfterHeldArchive(before, moved, target("a"), [])).toBeUndefined();
+  const same = stateOf(sessions, {
+    selectedWorkspaceId: "ws",
+    selectedSessionId: "a",
+    activeView: "threads",
+  });
+  expect(selectionAfterHeldArchive(before, same, target("a"), [])).toEqual(
+    selectionAfterArchive(same, target("a"), []),
+  );
+});
+
+test("a window that picked another start while an archive was held keeps its view", () => {
+  const before = {
+    activeView: "thread-start" as const,
+    selectedWorkspaceId: "W",
+    selectedSessionId: "B",
+    selectedStartId: "start-1",
+  };
+  const state = { ...before, selectedStartId: "start-2", workspaces: [] };
+  expect(selectionAfterHeldArchive(before, state, target("A", "W"), [])).toBeUndefined();
 });
