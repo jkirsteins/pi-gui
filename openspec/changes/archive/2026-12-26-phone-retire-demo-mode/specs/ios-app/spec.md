@@ -258,6 +258,18 @@ On the pairing screen, the pairing screen with its error and the scanner, no ele
 
 **Migration**: None in this change. A later epic subtask adds a shared client core and its test host; requirements return with checks on that host.
 
+### Requirement: A decision entry stands out in the phone transcript
+
+**Reason**: Its only checks were UI tests that ran on the phone demo, which is retired. There is no other host for the iOS UI tests yet.
+
+**Migration**: None in this change. A later epic subtask adds a shared client core and its test host; requirements return with checks on that host.
+
+### Requirement: The phone sets a thread's decisions and a project's defaults
+
+**Reason**: Its only checks were UI tests that ran on the phone demo, which is retired. There is no other host for the iOS UI tests yet.
+
+**Migration**: None in this change. A later epic subtask adds a shared client core and its test host; requirements return with checks on that host.
+
 ### Requirement: The window content does not depend on the main actor
 
 **Reason**: The requirement had a scenario that ran on the phone demo, which is retired. It returns without that scenario, under a new name, in ADDED Requirements.

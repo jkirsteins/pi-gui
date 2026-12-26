@@ -22,14 +22,15 @@ The shell SHALL pass each APNs device token it gets to the core with the event `
 
 ### Requirement: Archive is offered only when a current desktop can take it
 
-A thread row's `can_archive` SHALL be true only online on a fresh view of a version 9 desktop, and while no archive of that row waits for an answer. `ArchiveThread` SHALL send nothing when it is false. A lost connection SHALL end a waiting archive with "Not confirmed: the connection was lost." on the project header.
+A thread row's `can_archive` SHALL be true only online on a fresh view of a version 9 desktop, and while no archive of that row waits for an answer. `ArchiveThread` SHALL send nothing when it is false. A lost connection SHALL end a waiting archive without an error on the project header.
 
 #### Scenario: Archive is offered only on a fresh online version 9 desktop, once per row
 
 - **WHEN** the phone's rows are read on an online version 8 desktop, on a stale view of a version 9 desktop, offline, and online on a fresh version 9 desktop
 - **THEN** every row has `can_archive` false in the first three cases, and `ArchiveThread` for a finished thread sends nothing there; every row has `can_archive` true in the last
 - **AND** on the version 9 desktop, after `ArchiveThread` for a finished thread "D", the row "D" has `can_archive` false and a second `ArchiveThread` for "D" sends nothing
-- **AND** when the connection is lost before the answer, project "P1" shows the error "Not confirmed: the connection was lost."
+- **AND** when the connection is lost before the answer, project "P1" shows no error
+- **AND** after the core reconnects and the desktop sends the same snapshot again, project "P1" still shows no error
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core archive archive_is_offered_only_on_a_fresh_online_version_9_desktop`
 
 ## MODIFIED Requirements
@@ -201,7 +202,7 @@ The shell SHALL pass a tapped notification's `thread` value to the core with the
 
 ### Requirement: The header menu sends one project command at a time and shows the desktop's answer
 
-While header actions are possible (online and fresh on version 5 or higher), each project SHALL have a menu with only its actions. Each action SHALL send one `project_command`; removes only once confirmed. A project SHALL have at most one pending command. A refusal or lost session SHALL show where the action was taken, or on the project's header once that Run menu or run view is gone. Otherwise header actions SHALL send nothing.
+While header actions are possible (online and fresh on version 5 or higher), each project SHALL have a menu with only its actions. Each action SHALL send one `project_command`; removes only once confirmed. A project SHALL have at most one pending command. A refusal SHALL show where the action was taken, or on the project's header once that Run menu or run view is gone. A lost session SHALL show no error on a header. Otherwise header actions SHALL send nothing.
 
 #### Scenario: Header actions send one command per project and show the desktop's answer
 
@@ -217,7 +218,9 @@ While header actions are possible (online and fresh on version 5 or higher), eac
 - **WHEN** the user asks to hide P1's icon
 - **THEN** P1 shows no error, and the core sends "c3" for P1 with `hide_icon`
 - **WHEN** the connection is lost before "c2" and "c3" are answered
-- **THEN** P1 and P2 are not pending and both show "Not confirmed: the connection was lost."
+- **THEN** P1 and P2 are not pending and neither shows an error
+- **WHEN** the core reconnects and the desktop sends the same snapshot again
+- **THEN** P1 and P2 still show no error
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core project_header header_actions_send_one_command_per_project_and_show_the_answer`
 
 #### Scenario: Removes ask first, and header actions need an online version 5 desktop

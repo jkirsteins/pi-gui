@@ -332,6 +332,7 @@ impl Mirror {
                 menu: None,
                 pending: false,
                 error: None,
+                can_decide: false,
                 threads: self
                     .threads
                     .iter()
@@ -425,7 +426,7 @@ impl Mirror {
                     EntryKind::User => EntryKindView::User,
                     EntryKind::Assistant => EntryKindView::Assistant,
                     EntryKind::Tool => EntryKindView::Tool,
-                    EntryKind::Question => return None,
+                    EntryKind::Question | EntryKind::Decision => return None,
                 };
                 Some(EntryView {
                     index: e.index,

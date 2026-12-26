@@ -5,25 +5,26 @@ use common::*;
 use pi_remote_core::*;
 use pi_remote_protocol::*;
 
-fn online_with_scripts(desktop: &mut FakeDesktop) -> Shell {
-    let mut shell = paired_online(desktop);
+fn scripts_snapshot() -> Message {
     let runs = |id: &str| Project {
         offers_run: true,
         ..project(id, id)
     };
-    shell.deliver(
-        desktop,
-        &snapshot(
-            1,
-            vec![runs("P1"), project("P2", "P2"), runs("P3")],
-            vec![
-                thread("t1", "P1", "One", ThreadStatus::Idle),
-                thread("t2", "P2", "Two", ThreadStatus::Idle),
-                thread("t3", "P3", "Three", ThreadStatus::Idle),
-            ],
-            None,
-        ),
-    );
+    snapshot(
+        1,
+        vec![runs("P1"), project("P2", "P2"), runs("P3")],
+        vec![
+            thread("t1", "P1", "One", ThreadStatus::Idle),
+            thread("t2", "P2", "Two", ThreadStatus::Idle),
+            thread("t3", "P3", "Three", ThreadStatus::Idle),
+        ],
+        None,
+    )
+}
+
+fn online_with_scripts(desktop: &mut FakeDesktop) -> Shell {
+    let mut shell = paired_online(desktop);
+    shell.deliver(desktop, &scripts_snapshot());
     desktop.read(&shell);
     shell
 }
@@ -251,19 +252,28 @@ fn the_run_menu_lists_scripts_starts_one_and_opens_its_run() {
                 _ => None,
             })
             .expect("a run command");
-        let expected = if lost {
+        if lost {
             shell.closed(1006);
-            "Not confirmed: the connection was lost."
         } else {
             shell.deliver(
                 &mut desktop,
                 &answer(&id, Some("build is already running in pi-gui"), None),
             );
-            "build is already running in pi-gui"
-        };
+        }
+        let expected = "build is already running in pi-gui";
         assert_eq!(shell.view().run_menu.expect("a menu").error, None);
         let p1 = shell.view().projects.into_iter().find(|p| p.id == "P1");
         assert_eq!(p1.expect("P1").error.as_deref(), Some(expected));
+        if lost {
+            shell.advance(500);
+            shell
+                .connect_and_handshake(&mut desktop)
+                .expect("reconnect");
+            shell.deliver(&mut desktop, &scripts_snapshot());
+            assert!(!shell.view().stale);
+            let p1 = shell.view().projects.into_iter().find(|p| p.id == "P1");
+            assert_eq!(p1.expect("P1").error.as_deref(), Some(expected));
+        }
         if !lost {
             shell.send(Event::CloseRunMenu);
         }

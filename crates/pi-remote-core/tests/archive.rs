@@ -169,7 +169,7 @@ fn archive_is_offered_only_on_a_fresh_online_version_9_desktop() {
 
     let mut desktop = FakeDesktop::new();
     let mut shell = online(&mut desktop);
-    assert_eq!(desktop.session.as_ref().map(Session::version), Some(12));
+    assert_eq!(desktop.session.as_ref().map(Session::version), Some(13));
     all_rows(&shell, true);
     archive(&mut shell, "D");
     assert_eq!(archive_targets(&desktop.read(&shell)), ["D"]);
@@ -178,8 +178,9 @@ fn archive_is_offered_only_on_a_fresh_online_version_9_desktop() {
     assert!(desktop.read(&shell).is_empty());
 
     shell.closed(1006);
-    assert_eq!(
-        project_error(&shell).as_deref(),
-        Some("Not confirmed: the connection was lost.")
-    );
+    assert_eq!(project_error(&shell), None);
+    shell.advance(500);
+    shell.connect_and_handshake(&mut desktop).unwrap();
+    shell.deliver(&mut desktop, &archive_snapshot());
+    assert_eq!(project_error(&shell), None);
 }

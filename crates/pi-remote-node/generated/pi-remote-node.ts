@@ -160,6 +160,8 @@ export type BridgeOutput =
 	| { type: "phone", content: {
 	/** Whether connected. */
 	connected: boolean;
+	/** The protocol version of the phone's session; set only while connected. */
+	version?: number;
 }}
 	/** The JSON of the decrypted `pi_remote_protocol::Message`. */
 	| { type: "received", content: {

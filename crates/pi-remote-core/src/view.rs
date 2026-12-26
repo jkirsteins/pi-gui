@@ -177,6 +177,8 @@ pub struct ProjectView {
     pub pending: bool,
     /// Why the last header action failed.
     pub error: Option<String>,
+    /// Whether the header offers the Lead decisions sheet.
+    pub can_decide: bool,
 }
 
 /// What a project header's menu offers.
@@ -762,6 +764,8 @@ pub struct ThreadView {
     pub intent: Option<IntentView>,
     /// The open thread's queued messages, in queue order.
     pub queue: Vec<QueuedItemView>,
+    /// Whether the thread has a Decisions control: a task lead or a workflow thread, on a desktop that has decisions.
+    pub can_decide: bool,
 }
 
 /// How the open thread's intent was found.
@@ -930,6 +934,46 @@ pub struct ViewModel {
     pub backlog_available: bool,
     /// The backlog screen, when it is open.
     pub backlog: Option<BacklogView>,
+    /// The Decisions sheet of the open thread or of a project, when it is open.
+    pub decisions: Option<DecisionsView>,
+}
+
+/// The setting of a decision type.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum DecisionValueView {
+    /// The user decides.
+    Ask,
+    /// The lead decides.
+    Lead,
+}
+
+/// One decision type of a Decisions sheet.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct DecisionRowView {
+    /// The id of the decision type, such as `question`.
+    pub decision_type: String,
+    /// The label.
+    pub label: String,
+    /// The setting.
+    pub value: DecisionValueView,
+    /// Whether the thread pinned the type; never set for a project.
+    pub pinned: bool,
+}
+
+/// A Decisions sheet: a thread's or a project's.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct DecisionsView {
+    /// Whether the sheet is a project's; a thread's sheet can also reset a pinned type.
+    pub project: bool,
+    /// The rows, once the desktop answered.
+    pub rows: Vec<DecisionRowView>,
+    /// Whether the desktop has not answered yet.
+    pub loading: bool,
+    /// Whether a pick waits for the desktop.
+    pub pending: bool,
+    /// Why the last pick failed.
+    pub error: Option<String>,
 }
 
 /// The screen the shell shows.
@@ -1067,6 +1111,25 @@ pub enum ItemView {
         outcome: Option<String>,
         /// The sections.
         sections: Vec<SectionView>,
+    },
+    /// A decision a lead made itself.
+    Decision {
+        /// The index.
+        index: u32,
+        /// Who decided: "Decided by the lead" or "Decided by the workflow lead".
+        decided_by: String,
+        /// The label of the decision type.
+        label: String,
+        /// The subtask, in an epic.
+        subtask: Option<String>,
+        /// What was decided.
+        what: String,
+        /// Why.
+        why: String,
+        /// What it costs.
+        cost: String,
+        /// What it changes.
+        impact: String,
     },
     /// A group of tool calls.
     Tools {

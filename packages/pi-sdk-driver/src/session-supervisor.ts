@@ -483,6 +483,11 @@ interface SkillAdapter {
   readonly source?: string;
 }
 
+function decisionTypeOf(opts: unknown): { decisionType?: string } {
+  const type = (opts as { decisionType?: unknown } | undefined)?.decisionType;
+  return typeof type === "string" && type ? { decisionType: type } : {};
+}
+
 export class SessionSupervisor {
   private readonly catalogs: SessionFileCatalogStorage;
   private readonly createAgentSessionRuntimeImpl: (
@@ -2234,12 +2239,17 @@ export class SessionSupervisor {
    */
   async appendThreadNote(
     sessionRef: SessionRef,
-    note: { readonly customType: string; readonly text: string },
+    note: { readonly customType: string; readonly text: string; readonly details?: unknown },
   ): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
     const session = this.requireSession(record);
     await session.sendCustomMessage(
-      { customType: note.customType, content: note.text, display: true },
+      {
+        customType: note.customType,
+        content: note.text,
+        display: true,
+        ...(note.details === undefined ? {} : { details: note.details }),
+      },
       { triggerTurn: false },
     );
   }
@@ -3180,6 +3190,7 @@ export class SessionSupervisor {
             ...((opts as { askUser?: unknown } | undefined)?.askUser === true
               ? { askUser: true }
               : {}),
+            ...decisionTypeOf(opts),
             ...(typeof onNote === "function" ? { takesNote: true } : {}),
             ...(opts?.timeout ? { timeoutMs: opts.timeout } : {}),
           }),
@@ -3208,6 +3219,7 @@ export class SessionSupervisor {
             title,
             message,
             ...(tabs ? { tabs } : {}),
+            ...decisionTypeOf(opts),
             ...(opts?.timeout ? { timeoutMs: opts.timeout } : {}),
           }),
           (response) =>

@@ -51,3 +51,193 @@
   - Commit as "Restore the 1 to 12 handshake spec lost in the phone-archive-thread archive" and push.
 
 No scenario of this change is added, removed or reworded. The fix restores a main spec that this change's delta does not touch.
+
+## Merge with jk
+
+Background: `jk` gained the lead decisions work (`decisions.rs`, protocol version 13) and the "drop connection-lost project errors" change, and archived `phone-archive-thread` itself. A trial merge of `origin/jk` (at 0ee2d1671) into this branch conflicts in 10 files. The designer resolved it in a throwaway worktree with the steps below. Then `cargo test --locked -p pi-remote-core` (29 test binaries), `cargo clippy --locked -p pi-remote-core --all-targets -- -D warnings`, `node scripts/check-remote-core-portable.mjs`, `cargo test -p pi-remote-protocol --test versions`, `node apps/ios/scripts/ios.mjs build` (warning check clean), `pnpm check:ios` and the "no demo" grep all passed. No rebase and no force-push: this is one merge commit.
+
+The designer already updated this archived change's delta in `specs/` to the jk-based text (step M4.3 uses it). Commit that edit with the merge.
+
+- [x] M1 `git fetch origin && git merge origin/jk`. Resolve the code conflicts:
+  - `crates/pi-remote-core/src/demo.rs`, `apps/ios/PiUITests/DemoTests+Pills.swift`, `apps/ios/PiUITests/DemoTests+Queue.swift`: keep them deleted (`git rm -f`). Also `git rm -f apps/ios/PiUITests/DemoTests+Decisions.swift` (new on jk, demo-only).
+  - `crates/pi-remote-core/src/lib.rs`: the conflict becomes the single line `mod decisions;` (no `mod demo;`).
+  - `crates/pi-remote-core/src/header.rs` `send_project_command`: take this branch's order. jk moved the pending push before `transmit` only because the demo answered inside `transmit`. The function body after the `let run = ...;` statement is exactly: `let result = self.transmit(&Message::ProjectCommand { id: id.clone(), project: project.to_owned(), action });`, then `let Ok(send) = result else { return Command::done(); };`, then `self.command_counter += 1;`, then `self.clear_origin_error(project, origin, run.as_deref());`, then `self.header.pending.push(PendingProjectCommand { id, project: project.to_owned(), origin, starts_run, run });`, then `send`. Drop jk's `self.header.pending.retain(|c| c.id != id);` line. Keep jk's `Origin::Decisions` arm in `clear_origin_error`.
+  - `crates/pi-remote-core/tests/archive.rs`: take jk's side (no error after the lost connection, then reconnect and same snapshot, still no error) and delete jk's trailing demo block (`let mut demo = Shell::new();` ... `all_rows(&demo, true);`). Keep this branch's test name `archive_is_offered_only_on_a_fresh_online_version_9_desktop`.
+- [x] M2 `crates/pi-remote-core/src/decisions.rs` (new on jk, merges without a conflict but does not build):
+  - `offers_decisions`: body becomes `self.state == ConnectionView::Online && !self.stale() && self.session_version() >= Some(DECISIONS_SINCE_VERSION)`; doc comment `/// Whether decisions are possible: an online, current desktop that has them.`
+  - In `set_decision`, replace the comment `// The demo answers inside `send_command`, so the sheet waits for the id before the send.` with `// The sheet waits for the command's id, and stops waiting when nothing was sent.` Keep the code.
+  - `transmit` now takes `&Message` on this branch: change `self.transmit(Message::ThreadDecisionsRequest { thread })`, `self.transmit(Message::ProjectDecisionsRequest { project })` and, in `refresh_decisions`, `self.transmit(message)` to pass a reference.
+- [x] M3 `crates/pi-remote-core/tests/decisions.rs`: move the two demo tests to the paired host of `tests/common` and keep `an_older_desktop_has_no_decisions_and_a_current_one_is_asked_again_after_a_pick` unchanged. Replace everything from `fn demo() -> Shell {` up to that third test with the code below, change the module doc to `//! Tests for the decision entries and the Decisions sheets, against a fake desktop.`, and set the protocol import to `use pi_remote_protocol::{DecidedBy, DecisionEntry, DecisionRow, DecisionType, DecisionValue, EntryKind, Message, ProjectAction, TaskThread, ThreadAction, ThreadStatus, ThreadSummary, TranscriptEntry, VersionRange};`. Run `cargo fmt -p pi-remote-core`. What moves and what is dropped:
+  - Kept on the paired host: the lead's decision entry item, `can_decide` for a lead and a workflow thread, the workflow lead's entry with its subtask, no control and no request for a plain thread, the thread sheet showing the desktop's rows, and the project sheet request and its `set_decision_default` command.
+  - Dropped (demo-only): the demo's 11 rows and the pin, reset and default values that the demo host computed. On a paired phone those values come from the desktop, whose tests cover them (lead-decisions spec).
+
+```rust
+/// Task lead "L", workflow thread "W" and plain thread "N", all in project "P".
+fn decision_threads() -> Vec<ThreadSummary> {
+    let pill = |id: &str, label: &str| TaskThread {
+        id: id.into(),
+        label: label.into(),
+        status: ThreadStatus::Idle,
+        needs_you: false,
+        rolled_up_running: false,
+        quiet_mark: None,
+        provider: None,
+    };
+    let mut lead = thread("L", "P", "Lead", ThreadStatus::Idle);
+    lead.task_threads = vec![pill("L", "Lead")];
+    let mut workflow = thread("W", "P", "Run epic", ThreadStatus::Idle);
+    workflow.workflow_threads = vec![pill("W", "Workflow")];
+    vec![lead, workflow, thread("N", "P", "Plain", ThreadStatus::Idle)]
+}
+
+/// Opens a thread and delivers the snapshot `seq` with its transcript.
+fn open(
+    shell: &mut Shell,
+    desktop: &mut FakeDesktop,
+    seq: u32,
+    thread: &str,
+    entries: Vec<TranscriptEntry>,
+) {
+    shell.send(Event::OpenThread {
+        thread: thread.into(),
+    });
+    desktop.read(shell);
+    shell.deliver(
+        desktop,
+        &snapshot(
+            seq,
+            vec![project("P", "P")],
+            decision_threads(),
+            Some(page(thread, 0, entries)),
+        ),
+    );
+}
+
+/// A shell paired with a current desktop, with the task lead "L" open; its entry was decided by the lead.
+fn paired_with_decision_threads(desktop: &mut FakeDesktop) -> Shell {
+    let mut shell = paired_online(desktop);
+    open(&mut shell, desktop, 1, "L", vec![decision_entry(0, DecidedBy::Lead, None)]);
+    shell
+}
+
+fn decision_entry(index: u32, decided_by: DecidedBy, subtask: Option<&str>) -> TranscriptEntry {
+    let mut entry = entry(index, EntryKind::Decision, "", false);
+    entry.decision = Some(DecisionEntry {
+        decision_type: DecisionType::Question,
+        label: "Questions".into(),
+        decided_by,
+        subtask: subtask.map(str::to_owned),
+        what: "Picked the first option".into(),
+        why: "It is the smallest change".into(),
+        cost: "None".into(),
+        impact: "The card is answered".into(),
+    });
+    entry
+}
+
+fn value_of(view: &ViewModel, decision_type: &str) -> (DecisionValueView, bool) {
+    let rows = &view.decisions.as_ref().expect("a sheet is open").rows;
+    let row = rows
+        .iter()
+        .find(|row| row.decision_type == decision_type)
+        .expect("the row");
+    (row.value, row.pinned)
+}
+
+#[test]
+fn a_task_lead_shows_its_decision_entry_and_reads_and_sets_its_sheet() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_with_decision_threads(&mut desktop);
+    let view = shell.view().thread.expect("open");
+    assert!(view.can_decide);
+    assert!(view.items.iter().any(|item| matches!(
+        item,
+        ItemView::Decision { decided_by, label, what, .. }
+            if decided_by == "Decided by the lead" && label == "Questions" && what.starts_with("Picked")
+    )));
+
+    shell.send(Event::OpenThreadDecisions);
+    assert!(desktop.read(&shell).contains(&Message::ThreadDecisionsRequest { thread: "L".into() }));
+    let row = |value, pinned| DecisionRow {
+        decision_type: DecisionType::Done,
+        label: "Done".into(),
+        value,
+        pinned,
+    };
+    shell.deliver(
+        &mut desktop,
+        &Message::ThreadDecisions {
+            thread: "L".into(),
+            rows: vec![row(DecisionValue::Lead, true)],
+        },
+    );
+    let sheet = shell.view().decisions.expect("sheet");
+    assert!(!sheet.project);
+    assert_eq!(value_of(&shell.view(), "done"), (DecisionValueView::Lead, true));
+
+    shell.send(Event::CloseDecisions);
+    shell.send(Event::OpenProjectDecisions {
+        project: "P".into(),
+    });
+    assert!(desktop.read(&shell).contains(&Message::ProjectDecisionsRequest { project: "P".into() }));
+    shell.deliver(
+        &mut desktop,
+        &Message::ProjectDecisions {
+            project: "P".into(),
+            rows: vec![row(DecisionValue::Ask, false)],
+        },
+    );
+    assert!(shell.view().decisions.expect("sheet").project);
+    shell.send(Event::SetDecisionDefault {
+        decision_type: "done".into(),
+        value: "lead".into(),
+    });
+    assert!(desktop.read(&shell).iter().any(|m| matches!(
+        m,
+        Message::ProjectCommand { project, action: ProjectAction::SetDecisionDefault { decision_type: DecisionType::Done, value: DecisionValue::Lead }, .. }
+            if project == "P"
+    )));
+}
+
+#[test]
+fn a_workflow_thread_shows_a_workflow_lead_entry_and_a_plain_thread_has_no_control() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_with_decision_threads(&mut desktop);
+    open(
+        &mut shell,
+        &mut desktop,
+        2,
+        "W",
+        vec![decision_entry(0, DecidedBy::WorkflowLead, Some("TASK-1.2"))],
+    );
+    let view = shell.view().thread.expect("open");
+    assert!(view.can_decide);
+    assert!(view.items.iter().any(|item| matches!(
+        item,
+        ItemView::Decision { decided_by, subtask: Some(subtask), .. }
+            if decided_by == "Decided by the workflow lead" && subtask == "TASK-1.2"
+    )));
+
+    open(&mut shell, &mut desktop, 3, "N", vec![]);
+    assert!(!shell.view().thread.expect("open").can_decide);
+    shell.send(Event::OpenThreadDecisions);
+    assert!(shell.view().decisions.is_none());
+    assert!(!desktop.read(&shell).iter().any(|m| matches!(m, Message::ThreadDecisionsRequest { .. })));
+}
+```
+
+- [x] M4 Main specs. Do not hand-merge the conflict hunks. Rebuild the four conflicted files from jk and re-apply the archived deltas:
+  1. `git checkout origin/jk -- openspec/specs/desktop-remote-api/spec.md openspec/specs/ios-app/spec.md openspec/specs/remote-client-core/spec.md openspec/specs/remote-protocol/spec.md`. jk's `desktop-remote-api` already holds every requirement this branch had there, plus the decision ones.
+  2. jk still has `phone-pill-model-mark` as an open change; this branch archived it, so the merge deletes `openspec/changes/phone-pill-model-mark/` (keep it deleted). Re-apply its delta: `cp -R openspec/changes/archive/2026-12-26-phone-pill-model-mark openspec/changes/tmp-pill-model-mark && openspec archive tmp-pill-model-mark --yes`.
+  3. Re-apply this change's jk-based delta: `cp -R openspec/changes/archive/2026-12-26-phone-retire-demo-mode openspec/changes/tmp-retire-demo && openspec archive tmp-retire-demo --yes`.
+  4. Delete the two new archive folders: `rm -rf openspec/changes/archive/*-tmp-pill-model-mark openspec/changes/archive/*-tmp-retire-demo`.
+  5. In `openspec/specs/remote-client-core/spec.md`, line 5 of the Purpose: replace `view models, a demo host, and the FFI object` with `view models, and the FFI object`.
+  6. In `openspec/specs/remote-protocol/spec.md`, requirement "Peers agree on a protocol version in the handshake" (jk has the same 1 to 9 regression that R1.1 fixed; the code says 1 to 13): replace `The crate SHALL support versions 1 to 9. Each feature's first version is a `*_SINCE_VERSION` constant of the crate; the `archive` thread action needs version 9.` with `The crate SHALL support versions 1 to 13. Each feature's first version is a `*_SINCE_VERSION` constant of the crate; the `archive` thread action needs version 9, the backlog messages need version 10, the New project messages need version 11, the queue actions need version 12 and the decision messages need version 13.`; replace `the crate's own supported range is 1 to 9, and both sessions of the second pair report version 9` with `the crate's own supported range is 1 to 13, and both sessions of the second pair report version 13`; replace `its `START_RETRY_SINCE_VERSION` is 8 and its `ARCHIVE_SINCE_VERSION` is 9` with `its `START_RETRY_SINCE_VERSION` is 8, its `ARCHIVE_SINCE_VERSION` is 9, its `BACKLOG_SINCE_VERSION` is 10, its `NEW_PROJECT_SINCE_VERSION` is 11, its `QUEUE_SINCE_VERSION` is 12 and its `DECISIONS_SINCE_VERSION` is 13`.
+  - Expected result: `ios-app` main spec has the same requirement headings as before the merge (jk's new iOS requirements were all demo-based and are removed by the delta). `git grep -n -i demo -- openspec/specs/remote-client-core openspec/specs/ios-app` finds only the requirement "The phone has no demo mode".
+- [x] M5 Run and report: `cargo test --locked -p pi-remote-core`, `cargo clippy --locked -p pi-remote-core --all-targets -- -D warnings`, `node scripts/check-remote-core-portable.mjs`, `node scripts/check-cargo-test.mjs pi-remote-protocol versions overlapping_ranges_agree_on_the_highest_common_version`, `sh -c '! git grep -n -i -E "demo|PI_TEST_COMPOSER|PI_TEST_NEW_THREAD" -- crates/pi-remote-core apps/ios docs/remote-architecture.md'`, `pnpm check:ios`, `node apps/ios/scripts/ios.mjs build`, and `node apps/ios/scripts/ios.mjs test`. Commit the merge (with the designer's edits to this archived change) and push. No rebase, no force-push.
+
+Contract changes in this merge (the delta in `specs/` already says this):
+- `remote-client-core` ADDED "Archive is offered only when a current desktop can take it": reworded to jk's newer text (a lost connection leaves no error on the project header, also after a reconnect) instead of "Not confirmed: the connection was lost.". Same check command.
+- `remote-client-core` MODIFIED "The header menu sends one project command at a time and shows the desktop's answer": reworded to jk's newer text (a lost session shows no error, also after a reconnect), with only "not the demo" taken out. Same check command.
+- `ios-app` REMOVED two more requirements that jk added with demo-only UI checks: "A decision entry stands out in the phone transcript" and "The phone sets a thread's decisions and a project's defaults".
+- No scenario is added. The protocol handshake fix (M4.6) is in a main spec this change's delta does not touch.

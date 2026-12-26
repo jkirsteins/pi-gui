@@ -154,6 +154,80 @@ export interface Card {
 	close: CardClose;
 }
 
+/** The decision types a lead can decide on its own. Needs protocol version 13. */
+export enum DecisionType {
+	/** The lead's own questions. */
+	Question = "question",
+	/** Backlog and out-of-scope findings. */
+	Backlog = "backlog",
+	/** The understanding card. */
+	Understanding = "understanding",
+	/** Design and plan approval. */
+	Design = "design",
+	/** Contract changes. */
+	Amendment = "amendment",
+	/** Worker model switch. */
+	WorkerModel = "worker_model",
+	/** Task kind switch. */
+	TaskKind = "task_kind",
+	/** Skip local tests. */
+	WaiveChecks = "waive_checks",
+	/** Merge. */
+	Merge = "merge",
+	/** Done. */
+	Done = "done",
+	/** A subtask lead's questions, in an epic. */
+	SubtaskQuestion = "subtask_question",
+}
+
+/** Who made a decision. Needs protocol version 13. */
+export enum DecidedBy {
+	/** The task lead. */
+	Lead = "lead",
+	/** The lead of an epic workflow. */
+	WorkflowLead = "workflow_lead",
+}
+
+/** A decision a lead made itself, for an entry of kind `decision`. Needs protocol version 13. */
+export interface DecisionEntry {
+	/** The decision type. */
+	decision_type: DecisionType;
+	/** The label of the decision type. */
+	label: string;
+	/** Who decided. */
+	decided_by: DecidedBy;
+	/** The subtask the decision is for, in an epic. */
+	subtask?: string;
+	/** What was decided. */
+	what: string;
+	/** Why. */
+	why: string;
+	/** What it costs. */
+	cost: string;
+	/** What it changes. */
+	impact: string;
+}
+
+/** The setting of a decision type. Needs protocol version 13. */
+export enum DecisionValue {
+	/** The user decides. */
+	Ask = "ask",
+	/** The lead decides. */
+	Lead = "lead",
+}
+
+/** One decision type of a thread or a project with its setting. Needs protocol version 13. */
+export interface DecisionRow {
+	/** The decision type. */
+	decision_type: DecisionType;
+	/** The label of the decision type. */
+	label: string;
+	/** The setting. */
+	value: DecisionValue;
+	/** Whether the thread pinned this type; never set for a project. */
+	pinned?: boolean;
+}
+
 /** An inclusive range of protocol versions a peer supports. */
 export interface VersionRange {
 	/** The lowest protocol version. */
@@ -467,6 +541,8 @@ export enum EntryKind {
 	Tool = "tool",
 	/** A question record: a card the user was asked, open or closed. */
 	Question = "question",
+	/** A decision a lead made itself. Needs protocol version 13. */
+	Decision = "decision",
 }
 
 /** The tool call of a transcript entry of kind `tool`. */
@@ -497,6 +573,8 @@ export interface TranscriptEntry {
 	tool?: ToolCall;
 	/** How long the turn that starts here worked, in milliseconds. */
 	worked_ms?: number;
+	/** The decision, for an entry of kind `decision`. Needs protocol version 13. */
+	decision?: DecisionEntry;
 }
 
 /** A run of transcript entries; `entries[i].index == start + i`. */
@@ -573,6 +651,16 @@ export interface StateSnapshot {
 	limits?: LimitLine[];
 	/** The intent of the subscribed thread, when there is one. */
 	intent?: ThreadIntent;
+}
+
+/** What a pick sets a thread's decision type to. Needs protocol version 13. */
+export enum DecisionPick {
+	/** The user decides. */
+	Ask = "ask",
+	/** The lead decides. */
+	Lead = "lead",
+	/** Remove the thread's pin and follow the project default. */
+	Default = "default",
 }
 
 /** The payload of the desktop's handshake reply. */
@@ -742,6 +830,30 @@ export type Message =
 	/** What the user wants to build: the first message of the bootstrap thread. */
 	text: string;
 }}
+	/** Asks for a thread's decision settings. Needs protocol version 13. */
+	| { type: "thread_decisions_request", content: {
+	/** The thread id. */
+	thread: string;
+}}
+	/** A thread's decision settings, one row per decision type. Needs protocol version 13. */
+	| { type: "thread_decisions", content: {
+	/** The thread id. */
+	thread: string;
+	/** The rows, in the order of the decision types. */
+	rows?: DecisionRow[];
+}}
+	/** Asks for a project's decision defaults. Needs protocol version 13. */
+	| { type: "project_decisions_request", content: {
+	/** The project id. */
+	project: string;
+}}
+	/** A project's decision defaults, one row per decision type. Needs protocol version 13. */
+	| { type: "project_decisions", content: {
+	/** The project id. */
+	project: string;
+	/** The rows, in the order of the decision types. */
+	rows?: DecisionRow[];
+}}
 	/** A header action for a project. Needs protocol version 5. */
 	| { type: "project_command", content: {
 	/** The id that ties the result to the command. */
@@ -864,6 +976,13 @@ export type ProjectAction =
 	| { type: "stop_run", content: {
 	/** The id of the run. */
 	run: string;
+}}
+	/** Set the project's default for one decision type. Needs protocol version 13. */
+	| { type: "set_decision_default", content: {
+	/** The decision type. */
+	decision_type: DecisionType;
+	/** The new default. */
+	value: DecisionValue;
 }};
 
 /** Where a new thread runs. */
@@ -951,6 +1070,13 @@ export type ThreadAction =
 	| { type: "remove_queued", content: {
 	/** The queued message id. */
 	message: string;
+}}
+	/** Set or reset one decision type of the thread. Needs protocol version 13. */
+	| { type: "set_decision", content: {
+	/** The decision type. */
+	decision_type: DecisionType;
+	/** The new setting, or `default` to remove the pin. */
+	value: DecisionPick;
 }};
 
 /** The kind of an uploaded attachment. */

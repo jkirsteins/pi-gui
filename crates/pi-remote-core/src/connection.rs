@@ -265,6 +265,9 @@ impl Model {
             self.composer_error = Some(NOT_CONFIRMED.into());
         }
         self.commands.clear();
+        if let Some(sheet) = self.decisions.as_mut() {
+            sheet.pending = None;
+        }
         self.end_project_commands();
         self.end_notification_answers();
         self.end_archives();

@@ -1,0 +1,40 @@
+---
+id: TASK-473.8
+title: >-
+  A thread opens instantly from a cache: never blank, draft ready, typing works
+  at once (desktop and phone)
+status: To Do
+assignee: []
+created_date: '2026-12-24T10:07:49Z'
+updated_date: '2026-12-26T03:52:40Z'
+labels:
+  - desktop
+  - ux
+dependencies:
+  - TASK-473.17
+parent_task_id: TASK-473
+priority: medium
+type: enhancement
+ordinal: 645000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Why: on a thread switch the composer is inert (composer-panel.tsx inert={loadingThread}) and the transcript shows a skeleton until selectSession returns through the serialized window queue (register-desktop-ipc.ts), which also returns a full structuredClone. A long queued action, such as a slash command, blocks the switch; keys typed right after the click are lost. TASK-281.27 (instant drafts on switch) and TASK-457 (draft dropped right after a thread opens) move under this epic and are part of the same flow.
+Scope: keep recently viewed transcripts and drafts in the renderer, show them at once on switch, accept typing immediately, reconcile with main's answer; run selectSession outside the window queue.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 With the host delayed by 2 s, opening a recently viewed thread shows its transcript and draft at once and accepts typing, on desktop and phone
+- [ ] #2 Opening a thread never shows an empty transcript without a loading state, and the last message is visible without any scroll
+- [ ] #3 A resync of the open thread keeps the older entries already loaded
+- [ ] #4 Text typed straight after opening a thread is kept
+<!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-26 reshape: absorbs TASK-473.11 (phone transcript never blank, merged snapshots, settled bottom pin), TASK-281.27 (instant drafts on thread switch) and TASK-457 (draft dropped right after a thread opens). Covers the desktop and the phone with the same code in the shared client core (TASK-473.17), as the user decided on 2026-12-26. No subtask merges with only one surface done. Their audit notes still apply.
+<!-- SECTION:NOTES:END -->

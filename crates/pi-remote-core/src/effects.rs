@@ -440,6 +440,29 @@ pub enum Event {
         /// The thinking level.
         level: String,
     },
+    /// The user opened the Decisions sheet of the open thread.
+    OpenThreadDecisions,
+    /// The user opened the Lead decisions sheet of a project.
+    OpenProjectDecisions {
+        /// The project id.
+        project: String,
+    },
+    /// The user closed the Decisions sheet.
+    CloseDecisions,
+    /// The user picked a setting in the open thread's Decisions sheet.
+    SetDecision {
+        /// The id of the decision type.
+        decision_type: String,
+        /// `ask`, `lead` or `default`.
+        value: String,
+    },
+    /// The user picked a setting in a project's Lead decisions sheet.
+    SetDecisionDefault {
+        /// The id of the decision type.
+        decision_type: String,
+        /// `ask` or `lead`.
+        value: String,
+    },
     /// The user opened the backlog.
     OpenBacklog,
     /// The user opened a task of a project's backlog.
