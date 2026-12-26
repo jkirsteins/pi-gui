@@ -1,0 +1,11 @@
+## 1. Tests first
+
+- [x] 1.1 In `crates/pi-remote-core/tests/project_header.rs`, `header_actions_send_one_command_per_project_and_show_the_answer`: after `shell.closed(1006)`, assert P1 and P2 are not pending and have `error` `None`. Then `shell.advance(500)`, `shell.connect_and_handshake(&mut desktop)`, `shell.deliver(&mut desktop, &header_snapshot())`, and assert P1 and P2 still have `error` `None`. Run it and see it fail.
+- [x] 1.2 In `crates/pi-remote-core/tests/runs.rs`, `the_run_menu_lists_scripts_starts_one_and_opens_its_run`: in the last loop, the expected P1 header error is `Some("build is already running in pi-gui")` in both branches. In the `lost` branch this is the refusal left from the first round, because a Run menu command does not clear the header error and a lost connection no longer overwrites it. Keep the loop and its other asserts. Run it and see it fail.
+- [x] 1.3 In `crates/pi-remote-core/tests/archive.rs`, `archive_is_offered_only_on_a_fresh_online_version_9_desktop_or_the_demo`: after `shell.closed(1006)`, assert `project_error(&shell)` is `None`. Then `shell.advance(500)`, `shell.connect_and_handshake(&mut desktop)`, `shell.deliver(&mut desktop, &archive_snapshot())`, and assert `project_error(&shell)` is still `None`. Run it and see it fail.
+
+## 2. Core change (design decisions 1 and 2)
+
+- [x] 2.1 In `crates/pi-remote-core/src/header.rs`, split `show_answer_error` as design decision 1 says: a new `fn show_in_run_surface(&mut self, pending: &PendingProjectCommand, error: String) -> bool` holds the RunMenu and RunView branches and returns true when it set the error. `show_answer_error` calls it and inserts into `self.header.errors` only when it returns false. `end_project_commands` calls only `show_in_run_surface` with `NOT_CONFIRMED` and ignores the result.
+- [x] 2.2 In `crates/pi-remote-core/src/archive.rs`, `end_archives` only clears `self.archiving` (`self.archiving.clear()`), and its doc comment says the archives end without an error. Remove the now unused `NOT_CONFIRMED` import.
+- [x] 2.3 Run the three `Verified by` commands of this change and `cargo test -p pi-remote-core`. All pass. Run `cargo clippy -p pi-remote-core --all-targets -- -D warnings`. Commit with this change's `openspec/changes/drop-connection-lost-project-errors/` and push. Open a draft pull request with `--base jk`.
