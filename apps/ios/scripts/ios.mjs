@@ -23,6 +23,13 @@ function fail(message) {
 }
 
 const stopSignal = "SIGTERM";
+// The descriptor of the iOS test lock while a test run holds it; its children inherit it as fd 3.
+let testLockFd;
+
+// The 3 stdio entries, plus the test lock as fd 3 while a test run holds it.
+function lockedStdio(stdio) {
+  return testLockFd === undefined ? stdio : [...stdio, testLockFd];
+}
 const children = new Set();
 
 function killChildren() {
@@ -40,7 +47,11 @@ function run(
   { cwd = repoRoot, extraEnv = {}, quiet = false, finish = null, timeoutMs = 0 } = {},
 ) {
   return new Promise((resolve) => {
-    const child = spawn(command, args, { cwd, env: { ...env, ...extraEnv } });
+    const child = spawn(command, args, {
+      cwd,
+      env: { ...env, ...extraEnv },
+      stdio: lockedStdio(["pipe", "pipe", "pipe"]),
+    });
     children.add(child);
     let output = "";
     let stopped = false;
@@ -567,7 +578,10 @@ async function lint(appFolder) {
 }
 
 function newestRuntime() {
-  const { stdout } = spawnSync("xcrun", ["simctl", "list", "runtimes", "-j"], { encoding: "utf8" });
+  const { stdout } = spawnSync("xcrun", ["simctl", "list", "runtimes", "-j"], {
+    encoding: "utf8",
+    stdio: lockedStdio(["ignore", "pipe", "pipe"]),
+  });
   const version = (r) => r.version.split(".").map(Number);
   const usable = JSON.parse(stdout).runtimes.filter((r) => r.isAvailable && r.platform === "iOS");
   usable.sort((a, b) => {
@@ -582,7 +596,10 @@ function newestRuntime() {
 
 function runtimeFor(version) {
   if (!version) return newestRuntime();
-  const { stdout } = spawnSync("xcrun", ["simctl", "list", "runtimes", "-j"], { encoding: "utf8" });
+  const { stdout } = spawnSync("xcrun", ["simctl", "list", "runtimes", "-j"], {
+    encoding: "utf8",
+    stdio: lockedStdio(["ignore", "pipe", "pipe"]),
+  });
   const found = JSON.parse(stdout).runtimes.find(
     (r) =>
       r.isAvailable &&
@@ -634,7 +651,10 @@ function installSimulatorHooks() {
 }
 
 function listDevices() {
-  const list = spawnSync("xcrun", ["simctl", "list", "devices", "-j"], { encoding: "utf8" });
+  const list = spawnSync("xcrun", ["simctl", "list", "devices", "-j"], {
+    encoding: "utf8",
+    stdio: lockedStdio(["ignore", "pipe", "pipe"]),
+  });
   if (list.status !== 0) fail(`Could not list simulators: ${list.stderr}`);
   return Object.values(JSON.parse(list.stdout).devices).flat();
 }
@@ -648,13 +668,16 @@ async function ensureSimulator(runtimeVersion = null) {
     const { runtime, deviceType } = newestPhone(runtimeVersion);
     const created = spawnSync("xcrun", ["simctl", "create", simulatorName, deviceType, runtime], {
       encoding: "utf8",
+      stdio: lockedStdio(["ignore", "pipe", "pipe"]),
     });
     udid = created.stdout.trim();
     if (created.status !== 0 || !udid) fail(`Could not create a simulator: ${created.stderr}`);
     device = { state: "Shutdown" };
   }
   if (device.state !== "Booted") {
-    spawnSync("xcrun", ["simctl", "boot", udid], { stdio: "inherit" });
+    spawnSync("xcrun", ["simctl", "boot", udid], {
+      stdio: lockedStdio(["inherit", "inherit", "inherit"]),
+    });
     await must("xcrun", ["simctl", "bootstatus", udid, "-b"], { quiet: true });
   }
   return udid;
@@ -762,30 +785,25 @@ async function pruneSimulators() {
 }
 
 // One worktree has one simulator and one derived data folder, so test runs of the worktree take turns.
-// The lock is a kernel flock held by `lockf` around a `cat` that reads our stdin. Closing the pipe, by
-// `release` or by this process ending in any way (SIGKILL too), ends `cat`, and the kernel frees the lock.
+// The lock is a kernel flock on a descriptor of this process, which every child of the run inherits as
+// fd 3. It is free only when the last of them ends, also when this process is killed.
 async function lockTests() {
   const lockFile = process.env.PI_IOS_TEST_LOCK || path.join(repoRoot, "target", "ios-test.flock");
   fs.mkdirSync(path.dirname(lockFile), { recursive: true });
-  const child = spawn("/usr/bin/lockf", ["-k", lockFile, "sh", "-c", "echo locked; exec cat"], {
-    stdio: ["pipe", "pipe", "inherit"],
-  });
-  const notice = setTimeout(() => {
+  testLockFd = fs.openSync(lockFile, "a");
+  const stdio = ["ignore", "ignore", "inherit", testLockFd];
+  if (spawnSync("/usr/bin/lockf", ["-s", "-t", "0", "3"], { stdio }).status !== 0) {
     process.stderr.write("Another iOS test run of this worktree is going; waiting for it.\n");
-  }, 1000);
-  await new Promise((resolve) => {
-    child.stdout.once("data", resolve);
-    child.once("exit", (code) => {
-      clearTimeout(notice);
-      fail(`Could not take the iOS test lock: lockf exited with ${code}`);
-    });
-  });
-  clearTimeout(notice);
-  child.removeAllListeners("exit");
-  child.unref();
-  child.stdout.unref?.();
-  child.stdin.unref?.();
-  const release = () => child.stdin.end();
+    const waited = spawnSync("/usr/bin/lockf", ["-s", "3"], { stdio });
+    if (waited.status !== 0) {
+      fail(`Could not take the iOS test lock: lockf exited with ${waited.status}`);
+    }
+  }
+  const release = () => {
+    if (testLockFd === undefined) return;
+    fs.closeSync(testLockFd);
+    testLockFd = undefined;
+  };
   process.on("exit", release);
   return release;
 }

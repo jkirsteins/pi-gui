@@ -51,21 +51,22 @@ The demo UI tests SHALL open a thread only after its row is on screen, scrolling
 #### Scenario: The pill and quiet-mark demo tests pass whatever the demo row order
 
 - **WHEN** the demo lists the quiet-mark rows and the queue thread above "Run epic TASK-30", as it does today, and the UI tests `testTaskPillsAndReadOnlyWorker`, `testWorkerPillsShowTheirModelMark` and `testQuietMarksShowOnRowsAndPills` run
-- **THEN** each test scrolls until the row it needs is on screen, including back up to "Waiting for CI checks" (demo-19) after scrolling down to demo-22
+- **THEN** each test scrolls until the row it needs is on screen
+- **AND** at its end the quiet-mark test goes back to the list, scrolls down to its last row, "Plan the docs site" (demo-12), checks that "Add an offline banner" (demo-1, in the first project) is not on screen, then scrolls back up and opens it
 - **AND** after each tap on a row, the navigation bar shows that row's title
 - **AND** all three tests pass
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testTaskPillsAndReadOnlyWorker && node apps/ios/scripts/ios.mjs test --no-build --only PiUITests/DemoTests/testWorkerPillsShowTheirModelMark && node apps/ios/scripts/ios.mjs test --no-build --only PiUITests/DemoTests/testQuietMarksShowOnRowsAndPills`
 
 ### Requirement: UI test runs of one worktree take turns and replace a simulator that does not answer
 
-Runs of `ios.mjs test` in one worktree SHALL take turns through a kernel file lock that frees itself when its holder ends or is killed. A silent `simctl` reset call SHALL make the run delete the simulator and use a new one, once. When the delete fails or the new one is silent too, the run SHALL fail with a clear error before any `xcodebuild` call. Details are in design.md, Decision 8.
+Runs of `ios.mjs test` in one worktree SHALL take turns through a kernel file lock that the run and every process it starts hold. The lock SHALL be free only when the last of them ends, also when the run itself is killed. A silent `simctl` reset call SHALL make the run delete the simulator and use a new one, once. When the delete fails or the new one is silent too, the run SHALL fail with a clear error before any `xcodebuild` call. Details are in design.md, Decision 8.
 
 #### Scenario: Parallel test runs of one worktree take turns, and a simulator that does not answer is replaced
 
 - **WHEN** two `ios.mjs test --no-build --only <test>` runs start at the same time with one temporary `PI_IOS_TEST_LOCK` file, a fake `xcrun`, and a fake `xcodebuild` that passes after 2 seconds and records when it starts and ends
 - **THEN** both runs exit 0, and the second `xcodebuild` starts after the first one ends
-- **WHEN** a run is killed with SIGKILL while its `xcodebuild` runs, and a new run starts
-- **THEN** the new run exits 0 within 10 seconds
+- **WHEN** a run is killed with SIGKILL while its `xcodebuild` runs, and a new run starts at once
+- **THEN** the new run's `xcodebuild` starts only after the killed run's `xcodebuild` has ended, and the new run exits 0 within 10 seconds of that end
 - **WHEN** `PI_IOS_SIMCTL_MS` is 1000, the fake `xcrun` hangs on `simctl uninstall` for the first simulator only, and a run starts
 - **THEN** the fake `xcrun` got `simctl shutdown <udid>` and `simctl delete <udid>` for the first simulator and one more `simctl create`, `xcodebuild` ran on the new simulator, and the run exits 0
 - **WHEN** the fake `xcrun` hangs on `simctl uninstall` for every simulator, and a run starts

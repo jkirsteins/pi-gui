@@ -75,3 +75,35 @@ Reviewed at `afce514e8`. All 6 findings are accepted. Findings 3 and 4 are fixed
 - [x] 8.3 Run the scenario's `Verified by` command ("The pill and quiet-mark demo tests pass whatever the demo row order"). Mutation checks: (a) make `openThread` skip `revealRow`; `testTaskPillsAndReadOnlyWorker` must fail. (b) make `revealRow` only swipe up and skip its final `isHittable` assert; `testQuietMarksShowOnRowsAndPills` must fail at the navigation bar check in `openThread`, because the tap opens another thread. Undo both.
 - [x] 8.4 Give the demo queue thread "Refactor the router" the id `demo-25` in `crates/pi-remote-core/src/demo.rs`, in its summary and in every place the demo refers to that thread (check with `rg '"demo-19"' crates/pi-remote-core/src/demo.rs`: only the quiet-mark lead "Add a search box" and its worker and pill keep `demo-19`). Change `apps/ios/PiUITests/DemoTests+Queue.swift` to open `demo-25`. At the end of `DemoHost::new()`, add a `debug_assert!` that the threads' `summary.id` values are unique, as Decision 10 says. Run `cargo test -p pi-remote-core`. Mutation check: set the queue thread's id back to `demo-19`; `node scripts/check-cargo-test.mjs pi-remote-core demo demo_host_simulates_a_desktop_inside_the_core` must fail with the assert's message. Undo it. Then run `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/<the queue test in DemoTests+Queue.swift>` and the scenario's `Verified by` command.
 - [x] 8.5 Then do task 7.4.
+
+## Review fix round 2
+
+Reviewed at `dec333531`. Both findings are accepted. Both change scenario text, not the `Verified by` commands (see the end of this section). Run each test, then its mutation check: make the mutation, see the test fail, and undo it. Commit the spec, design and tasks edits of this round with the fixes.
+
+- [x] R2.1 (finding 1, rule 1: the lock dies with Node while its `xcodebuild` keeps running) In `apps/ios/scripts/ios.mjs`, replace the `lockf ... sh -c "echo locked; exec cat"` child in `lockTests()` with a lock on a descriptor that the run's children inherit. Spiked in `/tmp/pspt/lock`:
+  - A child holding the inherited descriptor kept the lock for its whole life after its parent was SIGKILLed; the next run waited about 4 s.
+  - A dead holder with no children freed the lock at once.
+  - Two runs took turns.
+  - A real `xcodebuild test-without-building` given the descriptor left no holder: `lsof` was empty, and the lock was free right after it exited. So Xcode's helpers do not keep it.
+
+  Code:
+  - `let testLockFd;` at module level. In `lockTests()`: `fs.mkdirSync(path.dirname(lockFile), { recursive: true })`, then `testLockFd = fs.openSync(lockFile, "a")`.
+  - First try `spawnSync("/usr/bin/lockf", ["-s", "-t", "0", "3"], { stdio: ["ignore", "ignore", "inherit", testLockFd] })`. When its status is not 0, print "Another iOS test run of this worktree is going; waiting for it." once, then run `spawnSync("/usr/bin/lockf", ["-s", "3"], { stdio: ["ignore", "ignore", "inherit", testLockFd] })`. When that status is not 0, call `fail("Could not take the iOS test lock: lockf exited with <status>")`.
+  - `release` is `fs.closeSync(testLockFd)` once (guard with `testLockFd = undefined`). Keep `process.on("exit", release)`. Delete the `lockf`/`cat` child, its stdin handling and its `unref` code.
+  - `run()`: when `testLockFd !== undefined`, spawn with `stdio: ["pipe", "pipe", "pipe", testLockFd]`; otherwise leave it as it is.
+  - The `spawnSync` calls on the test path (`simctl list`, `create` and `boot` in `ensureSimulator`, and the runtime lists) add `testLockFd` as their 4th stdio entry when it is set. Add a helper `lockedStdio(stdio)` that returns the 3-entry array plus the descriptor, and use it in each of those calls. `build()` runs inside the lock too, so its children get it through `run()`.
+  - Test: rewrite the killed-run case of `parallel test runs ...` in `apps/ios/scripts/ios.test.mjs`. Start run 1 with `spawn` (fake `xcodebuild` in `timed` mode, 2 s, one temporary `PI_IOS_TEST_LOCK`). Poll the case's `times` file until it has a `start` line, then `process.kill(run1.pid, "SIGKILL")`. Start run 2 at once, without waiting for run 1's pipes to close. Await run 2's exit, then wait up to 5 s for `times` to have 4 lines. Assert the lines are `start, end, start, end` in that order and that run 2 exited 0. The fake `xcodebuild` is a shell script, so it inherits fd 3 like the real one.
+  - Mutation check: in `run()`, leave `testLockFd` out of the `stdio` array. The killed-run case must fail its `start, end, start, end` order (the reviewer's `first-start, second-start, second-end, first-end`).
+- [ ] R2.2 (finding 2, rule 3: the check never makes the quiet-mark test scroll back up) The demo list is: project "demo-pi-gui" with demo-1, demo-2 and demo-15, then project "demo-website" with demo-3, demo-4, demo-17, demo-18, demo-25, demo-19, demo-20, demo-21, demo-22, demo-8, demo-9 and demo-12. demo-19 is only 6 rows above the last row, so it can stay on screen; the reverse scroll is forced from the far end instead. At the end of `testQuietMarksShowOnRowsAndPills` in `apps/ios/PiUITests/DemoTests+QuietMarks.swift`:
+  - Call `app.tapBack()`, then `revealRow(app, id: "demo-12")`.
+  - Then `let top = app.element("thread-demo-1-title")` and `XCTAssertFalse(top.exists && top.isHittable, "demo-1 is off screen before its reveal")`, so a later demo list change that keeps it on screen fails loudly.
+  - Then `openThread(app, id: "demo-1")`, which must scroll back up and open "Add an offline banner".
+  - Mutation check (the reviewer's, task 8.3b): make `revealRow` only swipe up and drop its final `isHittable` assertion. The scenario's `Verified by` chain must exit non-zero, failing in `testQuietMarksShowOnRowsAndPills`.
+- [ ] R2.3 Run the `Verified by` commands of both changed scenarios, `node --test apps/ios/scripts/ios.test.mjs`, `node apps/ios/scripts/ios.mjs lint`, and `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests`.
+
+### Contract changes in this round
+
+- Reworded: the requirement "UI test runs of one worktree take turns and replace a simulator that does not answer". The lock is held by the run and every process it starts, and is free only when the last of them ends, also when the run is killed.
+- Reworded: its scenario's killed-run step. The new run starts at once, and its `xcodebuild` starts only after the killed run's `xcodebuild` ends. The name and the `Verified by` command are unchanged.
+- Reworded: scenario 18, "The pill and quiet-mark demo tests pass whatever the demo row order". The reverse-scroll promise now says what the test does: at its end it scrolls down to the last row (demo-12), checks that demo-1 is off screen, then scrolls back up and opens it. The name and the `Verified by` command are unchanged.
+- Added and removed: none. Still 18.

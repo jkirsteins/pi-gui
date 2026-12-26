@@ -190,20 +190,30 @@ test("parallel test runs of one worktree take turns and a simulator that does no
     assert.ok(stamps[2] >= stamps[1]);
 
     const killed = fresh();
-    const holder = spawn("node", [script, ...args], { env: scriptEnv(killed, "timed") });
+    const holder = spawn("node", [script, ...args], {
+      env: scriptEnv(killed, "timed"),
+      stdio: "ignore",
+    });
     const timesFile = path.join(killed, "times");
+    const timeLines = () =>
+      fs.existsSync(timesFile) ? fs.readFileSync(timesFile, "utf8").trim().split("\n") : [];
     const deadline = Date.now() + 20_000;
-    while (!(fs.existsSync(timesFile) && fs.readFileSync(timesFile, "utf8").includes("start"))) {
+    while (!timeLines().some((line) => line.startsWith("start"))) {
       assert.ok(Date.now() < deadline, "the first run's xcodebuild started");
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
-    const holderGone = new Promise((resolve) => holder.on("close", resolve));
-    holder.kill("SIGKILL");
-    await holderGone;
-    const started = Date.now();
-    const after = await runScriptAsync(killed, args, "pass");
+    // The killed run's xcodebuild keeps running; the next run must wait for it, not for Node.
+    process.kill(holder.pid, "SIGKILL");
+    const after = await runScriptAsync(killed, args, "timed");
     assert.equal(after.status, 0, after.output);
-    assert.ok(Date.now() - started < 10_000, `took ${Date.now() - started} ms`);
+    const settled = Date.now() + 5_000;
+    while (timeLines().length < 4 && Date.now() < settled) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.deepEqual(
+      timeLines().map((line) => line.split(" ")[0]),
+      ["start", "end", "start", "end"],
+    );
 
     const first = fresh();
     const replaced = runScript(first, args, "pass", {
