@@ -1,5 +1,6 @@
 import XCTest
 
+@MainActor
 private struct QueueScreen {
     let app: XCUIApplication
 

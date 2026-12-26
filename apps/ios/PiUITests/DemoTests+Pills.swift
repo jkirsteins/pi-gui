@@ -66,6 +66,8 @@ extension DemoTests {
         }
 
         revealRow("demo-8")
+        XCTAssertFalse(app.element("thread-demo-8-stage").exists)
+        XCTAssertFalse(app.element("thread-demo-8-task").exists)
         let title8 = app.element("thread-demo-8-title")
         let tag8 = app.element("thread-demo-8-workflow")
         let line8 = app.element("thread-demo-8-progress")
@@ -87,6 +89,46 @@ extension DemoTests {
         XCTAssertEqual(line12.label, "0 of 1 merged - 1 running")
         XCTAssertLessThan(tag12.frame.maxX, stage12.frame.minX + 1)
         XCTAssertEqual(tag12.frame.midY, stage12.frame.midY, accuracy: 2)
+    }
+
+    func testWorkflowRowShowsTheTagAndProgressAtAccessibilitySize() {
+        let app = launchDemo(arguments: [
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+        ])
+        XCTAssertTrue(app.element("thread-demo-1-title").waitForExistence(timeout: 10))
+        let title = app.element("thread-demo-8-title")
+        var swipes = 0
+        while !(title.exists && title.isHittable), swipes < 10 {
+            app.swipeUp()
+            swipes += 1
+        }
+        XCTAssertTrue(title.exists)
+        let tag = app.element("thread-demo-8-workflow")
+        let line = app.element("thread-demo-8-progress")
+        XCTAssertTrue(tag.waitForExistence(timeout: 10))
+        XCTAssertTrue(line.waitForExistence(timeout: 10))
+        XCTAssertEqual(tag.label, "Workflow")
+        XCTAssertEqual(line.label, "1 of 2 merged - 1 needs you")
+        XCTAssertGreaterThanOrEqual(tag.frame.minY, title.frame.maxY - 1)
+        XCTAssertGreaterThanOrEqual(line.frame.minY, title.frame.maxY - 1)
+    }
+
+    func testPlainRowAddsNoBadgeSpaceAtNormalSize() {
+        let app = launchDemo()
+        XCTAssertTrue(app.element("thread-demo-1-title").waitForExistence(timeout: 10))
+        let title = app.element("thread-demo-4-title")
+        var swipes = 0
+        while !(title.exists && title.isHittable), swipes < 3 {
+            app.swipeUp()
+            swipes += 1
+        }
+        XCTAssertTrue(title.exists)
+        XCTAssertFalse(app.element("thread-demo-4-workflow").exists)
+        XCTAssertFalse(app.element("thread-demo-4-progress").exists)
+        XCTAssertFalse(app.element("thread-demo-4-stage").exists)
+        XCTAssertEqual(
+            app.element("thread-demo-4").frame.height, 44, accuracy: 1,
+            "a plain one-line row keeps the minimum row height")
     }
 
     func testPlainRowAddsNoBadgeSpaceAtAccessibilitySize() {
