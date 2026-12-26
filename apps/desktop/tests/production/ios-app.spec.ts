@@ -682,8 +682,21 @@ test("the simulator app shows the merge queue from a real desktop, opens a threa
 
     // D's head gets a new commit with a failed lint run: its checks start again, the run is
     // re-run once, fails again, and D is ejected to fixing CI.
-    await writeFile(flagFile, "");
     const queue = window.getByTestId("merge-queue");
+    // The flag comes only once D is the head of its lane, so its checks are the ones that fail.
+    await expect
+      .poll(
+        async () => {
+          await tickQueue(harness);
+          return queue
+            .getByTestId("merge-queue-row")
+            .filter({ hasText: /Waiting for CI|Merging/ })
+            .count();
+        },
+        { timeout: 120_000 },
+      )
+      .toBeGreaterThan(0);
+    await writeFile(flagFile, "");
     await expect
       .poll(
         async () => {
@@ -721,7 +734,6 @@ test("the simulator app shows the merge queue from a real desktop, opens a threa
     await dialog.getByRole("button", { name: "Allow", exact: true }).click();
     await expect(dialog).toHaveCount(0, { timeout: 15_000 });
 
-    await relay.stop().catch(() => undefined);
     const code = await Promise.race([
       exit,
       new Promise<"timeout">((done) => setTimeout(() => done("timeout"), 400_000)),

@@ -9,6 +9,7 @@ struct QueueIds {
 extension DesktopE2ETests {
     private func idOfThread(_ app: XCUIApplication, containing title: String) -> String? {
         let deadline = Date().addingTimeInterval(180)
+        var swipes = 0
         while Date() < deadline {
             let match = app.descendants(matching: .any).matching(
                 NSPredicate(format: "identifier ENDSWITH '-title' AND label CONTAINS %@", title)
@@ -16,6 +17,8 @@ extension DesktopE2ETests {
             if match.exists {
                 return String(match.identifier.dropFirst("thread-".count).dropLast("-title".count))
             }
+            swipes += 1
+            if swipes % 2 == 0 { app.swipeUp() } else if swipes % 5 == 0 { app.swipeDown() }
             Thread.sleep(forTimeInterval: 0.5)
         }
         return nil
