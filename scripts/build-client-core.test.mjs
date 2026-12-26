@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync }
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { wasmArtifact } from "./build-client-core.mjs";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -86,5 +87,38 @@ test("a missing cargo gives the rustup message", () => {
   } finally {
     rmSync(bin, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("the build reads the module from the folder cargo built into", () => {
+  const artifact = (name, filenames) =>
+    JSON.stringify({ reason: "compiler-artifact", target: { name }, filenames });
+  const path = "/custom/target/wasm32-unknown-unknown/release/pi_client_wasm.wasm";
+  const out = [
+    artifact("serde", ["/custom/target/release/libserde.rlib"]),
+    "not json",
+    artifact("pi_client_wasm", [path]),
+  ].join("\n");
+  assert.equal(wasmArtifact(out), path);
+  assert.throws(() => wasmArtifact(""), /did not report/);
+});
+
+test("the build honors CARGO_TARGET_DIR", () => {
+  const target = mkdtempSync(path.join(tmpdir(), "client-core-target-"));
+  const out = mkdtempSync(path.join(tmpdir(), "client-core-out-"));
+  try {
+    const built = spawnSync(process.execPath, ["scripts/build-client-core.mjs", "--out", out], {
+      cwd: repoRoot,
+      env: { ...env, CARGO_TARGET_DIR: target },
+      encoding: "utf8",
+    });
+    assert.equal(built.status, 0, `${built.stdout}${built.stderr}`);
+    assertFiles(out);
+    assert.ok(
+      existsSync(path.join(target, "wasm32-unknown-unknown", "release", "pi_client_wasm.wasm")),
+    );
+  } finally {
+    rmSync(target, { recursive: true, force: true });
+    rmSync(out, { recursive: true, force: true });
   }
 });

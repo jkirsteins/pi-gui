@@ -37,51 +37,78 @@ function runChecked(command, args) {
   }
 }
 
-if (!run("cargo", ["--version"], { stdio: "ignore" })) {
-  console.error(
-    "Building pi-gui needs Rust for the shared client core, and cargo was not found.\n" +
-      "Install it from https://rustup.rs, then run this build again.",
+/** The path of pi_client_wasm.wasm that cargo reported in its JSON messages. */
+export function wasmArtifact(stdout) {
+  let found;
+  for (const line of stdout.split("\n")) {
+    if (!line.startsWith("{")) continue;
+    const message = JSON.parse(line);
+    if (message.reason === "compiler-artifact" && message.target?.name === "pi_client_wasm") {
+      found = message.filenames.find((file) => file.endsWith(".wasm")) ?? found;
+    }
+  }
+  if (!found) throw new Error("cargo did not report pi_client_wasm.wasm");
+  return found;
+}
+
+function main() {
+  if (!run("cargo", ["--version"], { stdio: "ignore" })) {
+    console.error(
+      "Building pi-gui needs Rust for the shared client core, and cargo was not found.\n" +
+        "Install it from https://rustup.rs, then run this build again.",
+    );
+    process.exit(1);
+  }
+
+  const installed = run(wasmBindgen, ["--version"], { encoding: "utf8" });
+  if (installed?.stdout?.trim() !== `wasm-bindgen ${wasmBindgenVersion}`) {
+    runChecked("cargo", [
+      "install",
+      "wasm-bindgen-cli",
+      "--version",
+      wasmBindgenVersion,
+      "--locked",
+      "--root",
+      toolsRoot,
+    ]);
+  }
+
+  const built = run(
+    "cargo",
+    [
+      "build",
+      "--locked",
+      "--release",
+      "-p",
+      "pi-client-wasm",
+      "--target",
+      "wasm32-unknown-unknown",
+      "--message-format=json-render-diagnostics",
+    ],
+    { stdio: ["ignore", "pipe", "inherit"], encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
   );
-  process.exit(1);
+  let wasm;
+  try {
+    if (built?.status !== 0) throw new Error("cargo build failed");
+    wasm = wasmArtifact(built.stdout);
+  } catch (error) {
+    console.error(`Building the client core failed: cargo build (${error.message})`);
+    process.exit(built?.status || 1);
+  }
+  mkdirSync(outDir, { recursive: true });
+  runChecked(wasmBindgen, ["--target", "web", "--out-dir", outDir, wasm]);
+
+  const base64 = readFileSync(path.join(outDir, "pi_client_wasm_bg.wasm")).toString("base64");
+  writeFileSync(
+    path.join(outDir, "pi_client_wasm_bytes.js"),
+    `export const bytes = Uint8Array.from(atob("${base64}"), (c) => c.charCodeAt(0));\n`,
+  );
+  writeFileSync(
+    path.join(outDir, "pi_client_wasm_bytes.d.ts"),
+    "export declare const bytes: Uint8Array;\n",
+  );
 }
 
-const installed = run(wasmBindgen, ["--version"], { encoding: "utf8" });
-if (installed?.stdout?.trim() !== `wasm-bindgen ${wasmBindgenVersion}`) {
-  runChecked("cargo", [
-    "install",
-    "wasm-bindgen-cli",
-    "--version",
-    wasmBindgenVersion,
-    "--locked",
-    "--root",
-    toolsRoot,
-  ]);
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main();
 }
-
-runChecked("cargo", [
-  "build",
-  "--locked",
-  "--release",
-  "-p",
-  "pi-client-wasm",
-  "--target",
-  "wasm32-unknown-unknown",
-]);
-mkdirSync(outDir, { recursive: true });
-runChecked(wasmBindgen, [
-  "--target",
-  "web",
-  "--out-dir",
-  outDir,
-  path.join(repoRoot, "target", "wasm32-unknown-unknown", "release", "pi_client_wasm.wasm"),
-]);
-
-const base64 = readFileSync(path.join(outDir, "pi_client_wasm_bg.wasm")).toString("base64");
-writeFileSync(
-  path.join(outDir, "pi_client_wasm_bytes.js"),
-  `export const bytes = Uint8Array.from(atob("${base64}"), (c) => c.charCodeAt(0));\n`,
-);
-writeFileSync(
-  path.join(outDir, "pi_client_wasm_bytes.d.ts"),
-  "export declare const bytes: Uint8Array;\n",
-);
