@@ -1,7 +1,6 @@
 //! Archiving a thread from the list.
 
 use crate::app::{Cmd, Model};
-use crate::connection::NOT_CONFIRMED;
 use crate::header::{Confirm, ConfirmKind};
 use crate::view::{ConnectionView, StageToneView, ThreadRow};
 use crux_core::Command;
@@ -94,12 +93,8 @@ impl Model {
         true
     }
 
-    /// Ends every pending archive as not confirmed.
+    /// Ends every pending archive without an error; the fresh snapshot after a reconnect shows the result.
     pub(crate) fn end_archives(&mut self) {
-        for pending in std::mem::take(&mut self.archiving) {
-            self.header
-                .errors
-                .insert(pending.project, NOT_CONFIRMED.into());
-        }
+        self.archiving.clear();
     }
 }
