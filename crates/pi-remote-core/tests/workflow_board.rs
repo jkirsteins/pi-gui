@@ -134,6 +134,7 @@ fn with_board(seq: u32, thread: &str, workflow: Option<WorkflowBoard>) -> Messag
         transcript: Some(page(thread, 0, Vec::new())),
         cards: Vec::new(),
         queue: Vec::new(),
+        merge_queue: Vec::new(),
         limits: Vec::new(),
         intent: None,
         workflow,

@@ -4,9 +4,9 @@ use crate::view::{
     StageToneView, ThreadIndicatorView, ThreadRow, ThreadStatusView,
 };
 use pi_remote_protocol::{
-    Card, EntryKind, IntentKind, LimitLine, Project, QueuedMessage, QuietKind, QuietMark,
-    SectionPage, StateChange, StateSnapshot, TaskThread, ThreadIntent, ThreadStatus, ThreadSummary,
-    TranscriptEntry, TranscriptPage, WorkflowBoard,
+    Card, EntryKind, IntentKind, LimitLine, MergeLane, Project, QueuedMessage, QuietKind,
+    QuietMark, SectionPage, StateChange, StateSnapshot, TaskThread, ThreadIntent, ThreadStatus,
+    ThreadSummary, TranscriptEntry, TranscriptPage, WorkflowBoard,
 };
 
 use std::collections::HashMap;
@@ -46,6 +46,8 @@ pub(crate) struct Mirror {
     pub cards: Vec<Card>,
     /// The open thread's queued messages, from its newest snapshot or change.
     pub queue: Vec<QueuedMessage>,
+    /// The lanes of the merge queue, from the newest snapshot or change.
+    pub merge_queue: Vec<MergeLane>,
     pub limits: Vec<LimitLine>,
     /// The open thread's intent, from its newest snapshot or change.
     pub intent: Option<ThreadIntent>,
@@ -108,6 +110,7 @@ impl Mirror {
         self.entries.clear();
         self.cards = snapshot.cards;
         self.queue = snapshot.queue;
+        self.merge_queue = snapshot.merge_queue;
         self.limits = snapshot.limits;
         self.intent = snapshot.intent;
         self.workflow = snapshot.workflow;
@@ -154,6 +157,9 @@ impl Mirror {
         }
         if let Some(queue) = change.queue.filter(|_| self.open_snapshot_seen) {
             self.queue = queue;
+        }
+        if let Some(merge_queue) = change.merge_queue {
+            self.merge_queue = merge_queue;
         }
         if let Some(limits) = change.limits {
             self.limits = limits;
@@ -379,6 +385,7 @@ impl Mirror {
                         wakes_at: wakes_at(t.quiet_mark.as_ref()),
                         backlog_task: t.backlog_task.clone(),
                         workflow_progress: t.workflow_progress.clone(),
+                        merge_status: t.merge_status.clone(),
                         needs_you: t.needs_you,
                         can_archive: false,
                     })

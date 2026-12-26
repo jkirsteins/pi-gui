@@ -329,6 +329,10 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
         throw new Error(state.actionError);
       }
     },
+    joinMergeQueue: async (ctx, input) => {
+      await store.initialize();
+      await store.joinMergeQueue(sessionRefFromExtensionContext(ctx), input);
+    },
     runParentCommand: async (ctx, command) => {
       await store.initialize();
       await store.runParentCommand(sessionRefFromExtensionContext(ctx), command);
@@ -1550,6 +1554,7 @@ app
                     ),
                   ),
                 ),
+              leaveMergeQueue: (sessionRef) => store.leaveMergeQueue(sessionRef),
               isSubThread: (sessionRef) => store.isSubThread(sessionRef),
               answerCard: (sessionRef, answer) => store.answerCardFromPhone(sessionRef, answer),
               setModel: (sessionRef, provider, modelId) =>
@@ -1565,6 +1570,10 @@ app
               startThread: (input) => store.startThreadFromPhone(input),
             },
             create: store.phoneCreateHost(),
+            mergeQueue: {
+              snapshot: () => store.snapshot(),
+              resumeLane: (laneId) => store.resumeMergeLane(laneId),
+            },
             projects: {
               snapshot: () => store.snapshot(),
               runAction: (action) =>
@@ -1734,6 +1743,7 @@ app
           runScheduledTaskRuntimeTool: (input: ScheduledTaskRuntimeToolTestInput) =>
             runScheduledTaskRuntimeToolForTest(scheduledTaskRuntimeBridge, input),
           tickWorkflows: () => store.tickWorkflows(),
+          tickMergeQueue: () => store.tickMergeQueue(),
           fireDueScheduledTasks: (nowIso?: string) =>
             store.fireDueScheduledTasks(nowIso ? new Date(nowIso) : undefined),
           setDeferredThreadTitleMode: () => {

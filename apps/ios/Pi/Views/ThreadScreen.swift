@@ -101,6 +101,9 @@ struct ThreadScreen: View {
             if let readOnly {
                 ReadOnlyBox(core: core, readOnly: readOnly, card: card, stale: composer.stale)
             } else {
+                if let place = thread.mergeQueue {
+                    MergeQueueStatus(core: core, thread: thread.id, place: place)
+                }
                 if !thread.queue.isEmpty || composer.editing {
                     QueuedMessages(core: core, items: thread.queue, editing: composer.editing, draft: $draft)
                 }

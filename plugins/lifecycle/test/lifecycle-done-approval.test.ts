@@ -284,7 +284,7 @@ test("archive options emit the pending event and keep-open options do not", asyn
   }
 
   for (const [choice, pendings] of [
-    ["Merge and archive", 2],
+    ["Merge and archive", 1],
     ["Merge, keep open", 0],
   ] as const) {
     const t = await setUp({ reply: prJson("OPEN", 21), answerDone: "Done, keep open" });
@@ -302,7 +302,7 @@ test("archive options emit the pending event and keep-open options do not", asyn
       if (pendings) {
         assert.deepEqual(
           events.map((event) => event.phase),
-          ["merge-card", "set_stage"],
+          ["set_stage"],
         );
       }
     } finally {
@@ -389,7 +389,7 @@ test("a workflow lead's automatic merge approves Done and its other endings ask 
   try {
     await automatic.fire("agent_settled");
     assert.equal(automatic.sent.length, 1);
-    assert.equal(automatic.sent[0]?.message.customType, "merge-approved");
+    assert.equal(automatic.sent[0]?.message.customType, "merge-queued");
     assert.deepEqual(readState(automatic.wt)?.mergeApproval, { pr: 21, archive: false });
     automatic.setGh(prJson("MERGED", 21));
     await automatic.call({ stage: "done", summary: "Ships it." });
@@ -443,9 +443,8 @@ test("a second open merge card for an approved pull request sends nothing and ke
     await tick();
     t.selects[0]?.answer("Merge, keep open", "bump the version");
     await tick();
-    assert.equal(t.sent.filter((m) => m.message.customType === "merge-approved").length, 1);
+    assert.equal(t.sent.filter((m) => m.message.customType === "merge-queued").length, 1);
     assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: true });
-    assert.equal(readState(t.wt)?.autoMergeSent, 21);
   } finally {
     t.restore();
   }

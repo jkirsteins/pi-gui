@@ -18,6 +18,7 @@ import { THREAD_START_TITLE, type ThreadStartRecord } from "./thread-start";
 import { scriptRunActivityAt, type ScriptRunRecord } from "./project-runs";
 import { threadCards } from "./workflow-cards";
 import { isFinishedStage, splitStageTitle } from "./stage-title";
+import { mergeStatusByThread } from "./merge-queue";
 import { workflowCounts, workflowProgressText } from "./workflow-progress";
 import { taskLeadOf, WORKER_ROLES, WORKER_ROLE_LABELS, type WorkerRole } from "./task-threads";
 
@@ -50,6 +51,8 @@ export interface ThreadListEntry {
   readonly isWorkflow?: boolean;
   /** One-line progress of the epic, set on a workflow thread's row. */
   readonly workflowProgress?: string;
+  /** "Approved for merge - <what>", set on the row of a lead in the merge queue. */
+  readonly mergeStatus?: string;
   /** Set while an active scheduled task targets the thread: the earliest next run, as an ISO time. */
   readonly wakeAt?: string;
   /** Set on a child whose link names a worker role. */
@@ -316,6 +319,7 @@ export function buildThreadSidebarModel(
       workflowProgressText(workflowCounts(workflow, state.sessionExtensionUiBySession)),
     ]),
   );
+  const mergeStatusByKey = mergeStatusByThread(state.mergeQueue);
   const wakeByKey = new Map<string, string>();
   for (const task of state.scheduledTasks) {
     if (task.status !== "active" || task.target.kind !== "existing-thread" || !task.nextRunAt) {
@@ -399,6 +403,9 @@ export function buildThreadSidebarModel(
             ? { taskCiPending: true as const }
             : {}),
           ...(wakeAt ? { wakeAt } : {}),
+          ...(mergeStatusByKey.has(key) && !taskMember
+            ? { mergeStatus: mergeStatusByKey.get(key) }
+            : {}),
           ...(workerRole ? { workerRole } : {}),
           ...(workflowTaskId !== undefined ? { workflowTaskId } : {}),
           ...(awaiting ? { awaitingAnswer: true } : {}),
@@ -538,6 +545,7 @@ function sameEntry(a: ThreadListEntry, b: ThreadListEntry): boolean {
     a.worktreeRemoved === b.worktreeRemoved &&
     a.isWorkflow === b.isWorkflow &&
     a.workflowProgress === b.workflowProgress &&
+    a.mergeStatus === b.mergeStatus &&
     a.wakeAt === b.wakeAt &&
     a.workerRole === b.workerRole &&
     a.workflowTaskId === b.workflowTaskId &&

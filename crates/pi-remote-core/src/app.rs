@@ -8,6 +8,7 @@ use crate::effects::{
 };
 use crate::header::Header;
 use crate::images::Images;
+use crate::merge_queue::PendingMergeCommand;
 use crate::mirror::SectionAsk;
 use crate::mirror::{ChangeOutcome, Mirror, status_view};
 use crate::notification_answers::NotificationAnswer;
@@ -84,6 +85,10 @@ pub struct Model {
     pub(crate) session: Option<Session>,
     pub(crate) mirror: Mirror,
     pub(crate) commands: Vec<PendingCommand>,
+    /// Merge queue commands sent and not answered yet.
+    pub(crate) merge_pending: Vec<PendingMergeCommand>,
+    /// Why the last merge queue command was refused.
+    pub(crate) merge_error: Option<String>,
     /// The ticked option of a card: the card id and the option.
     pub(crate) ticked: Option<(String, u32)>,
     pub(crate) command_counter: u32,
@@ -659,6 +664,7 @@ impl Model {
                 if !self.mirror.apply_snapshot(snapshot) {
                     return Command::done();
                 }
+                self.merge_error = None;
                 self.end_lost_edit();
                 let restart = self.restart_image();
                 return restart
@@ -737,6 +743,9 @@ impl Model {
                 run,
             } => {
                 if self.notification_result(&id, ok, error.clone()) {
+                    return Command::done();
+                }
+                if self.on_merge_result(&id, ok, error.clone()) {
                     return Command::done();
                 }
                 if let Some(cmd) = self.on_project_result(&id, ok, error.clone(), run) {
@@ -991,7 +1000,12 @@ impl Model {
     }
 
     fn on_change(&mut self, change: StateChange) -> Cmd {
-        if self.mirror.apply_change(change) != ChangeOutcome::NeedsResync {
+        let merge_changed = change.merge_queue.is_some();
+        let outcome = self.mirror.apply_change(change);
+        if merge_changed && outcome == ChangeOutcome::Applied {
+            self.merge_error = None;
+        }
+        if outcome != ChangeOutcome::NeedsResync {
             return Command::done();
         }
         let thread = self.mirror.open.clone();
@@ -1014,7 +1028,8 @@ impl Model {
             | ThreadAction::EditQueued { .. }
             | ThreadAction::RemoveQueued { .. }
             | ThreadAction::SetDecision { .. }
-            | ThreadAction::Archive => (false, None),
+            | ThreadAction::Archive
+            | ThreadAction::LeaveMergeQueue => (false, None),
         };
         let attaching = text.is_some() && !self.uploads.view().is_empty();
         let blank = text.is_some_and(|t| t.trim().is_empty()) && !attaching;
@@ -1205,6 +1220,8 @@ impl Model {
                 text,
                 attachments: Vec::new(),
             }),
+            Event::LeaveMergeQueue { thread } => self.leave_merge_queue(thread),
+            Event::ResumeMergeLane { lane } => self.resume_merge_lane(lane),
             Event::SteerQueued { message } => self.steer_queued(message),
             Event::RemoveQueued { message } => self.remove_queued(message),
             Event::EditQueued { message, draft } => self.edit_queued(message, draft),
@@ -1385,6 +1402,7 @@ impl App for RemoteCore {
                 },
                 queue: model.queue_view(),
                 can_decide: model.thread_can_decide(),
+                merge_queue: model.merge_place_view(),
                 read_only: read_only_of(summary),
                 images: model.images.view(),
                 intent: intent_view(&model.mirror),
@@ -1409,6 +1427,8 @@ impl App for RemoteCore {
             run: model.run_view(),
             backlog_available: model.offers_backlog(),
             backlog: model.backlog_view(),
+            merge_queue: model.merge_queue_view(),
+            merge_queue_error: model.merge_error.clone(),
             decisions: model.decisions_view(),
         }
     }

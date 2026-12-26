@@ -131,6 +131,27 @@ test("the phone push follows the desktop notification decision", () => {
   );
 });
 
+const ejected = (sessionRef: SessionRef, reason: string) =>
+  ({ type: "mergeQueueEjected", sessionRef, timestamp, reason }) as SessionDriverEvent;
+
+test("an eject notifies the desktop and the phone once", () => {
+  const phone: PhonePush[] = [];
+  const { emit, desktop, stop } = recordingNotifier((push) => phone.push(push));
+  const state = workflowState();
+
+  emit(ejected(A, "CI failed on a2 after one re-run: lint"), state);
+  emit(ejected(V, "CI failed on b2: lint (no run to re-run)"), state);
+  emit(ejected(L, "not merged within 30 minutes of the go-ahead"), state);
+  stop();
+
+  expect(desktop.map((n) => n.target)).toEqual([A, F]);
+  expect(desktop[0]?.body).toBe("Fixing before merge: CI failed on a2 after one re-run: lint");
+  expect(phone.map((push) => push.thread)).toEqual(["w1:a", "w1:f"]);
+  expect(phone.map(({ title, body }) => ({ title, body }))).toEqual(
+    desktop.map(({ title, body }) => ({ title, body })),
+  );
+});
+
 test("a pick reaches the running bridge process as a push input", async () => {
   const posts: unknown[] = [];
   const owner = new RemoteBridgeOwner({

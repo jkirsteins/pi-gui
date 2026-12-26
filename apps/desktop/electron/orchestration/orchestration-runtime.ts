@@ -156,6 +156,12 @@ export const archiveTaskEvent = "pi-gui:archive-task";
  */
 export const archiveTaskPendingEvent = "pi-gui:archive-task-pending";
 
+/**
+ * Event on the bus: the lifecycle plugin says a lead's merge approval is recorded
+ * (`{ sessionId, pr, url, base }`), so the merge queue takes the task in.
+ */
+export const mergeQueueJoinEvent = "pi-gui:merge-queue-join";
+
 /** Event on the bus: an extension announces a merge, `{ sessionId, body }`, to the user. */
 export const mergeNoticeEvent = "pi-gui:merge-notice";
 
@@ -194,6 +200,11 @@ export interface OrchestrationRuntimeBridge {
   readonly archiveTask: (ctx: ExtensionContext) => Promise<void>;
   /** Runs the extension command `command` in the parent of the thread `ctx` belongs to; a thread with no parent runs nothing. */
   readonly runParentCommand: (ctx: ExtensionContext, command: string) => Promise<void>;
+  /** The lead `ctx` belongs to has a merge approval for this pull request: the merge queue takes it in. */
+  readonly joinMergeQueue: (
+    ctx: ExtensionContext,
+    input: { readonly pr: number; readonly url: string; readonly base: string },
+  ) => Promise<void>;
   /** Marks the thread `ctx` belongs to, and the threads it started, as waiting for their archive. */
   readonly archiveTaskPending: (ctx: ExtensionContext) => Promise<void>;
   /** Tells the user, on the Mac and the phone, that the thread `ctx` belongs to merged a pull request. */
@@ -630,6 +641,22 @@ export function createOrchestrationRuntimeExtension(
       bridge.archiveTaskPending(ctx).catch((error: unknown) => {
         console.error("[orchestration] archive pending request failed:", error);
       });
+    });
+    pi.events.on(mergeQueueJoinEvent, (data) => {
+      const ctx = ownContext(data);
+      if (
+        !ctx ||
+        !isRecord(data) ||
+        typeof data.pr !== "number" ||
+        typeof data.url !== "string" ||
+        typeof data.base !== "string"
+      )
+        return;
+      bridge
+        .joinMergeQueue(ctx, { pr: data.pr, url: data.url, base: data.base })
+        .catch((error: unknown) => {
+          console.error("[orchestration] merge queue join failed:", error);
+        });
     });
     pi.events.on(mergeNoticeEvent, (data) => {
       const ctx = ownContext(data);

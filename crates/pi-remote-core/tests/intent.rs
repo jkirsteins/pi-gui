@@ -42,6 +42,7 @@ fn with_intent(seq: u32, thread: &str, intent: Option<ThreadIntent>) -> Message 
         transcript: Some(page(thread, 0, Vec::new())),
         cards: Vec::new(),
         queue: Vec::new(),
+        merge_queue: Vec::new(),
         limits: Vec::new(),
         intent,
         workflow: None,
