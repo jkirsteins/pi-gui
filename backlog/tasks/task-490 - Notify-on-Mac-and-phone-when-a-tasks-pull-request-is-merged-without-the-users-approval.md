@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-26T08:30:59Z'
-updated_date: '2026-12-26T09:41:53Z'
+updated_date: '2026-12-26T09:42:25Z'
 labels:
   - lead-decisions
   - notifications
@@ -33,10 +33,10 @@ Related tasks: TASK-360.12 (phone pushes), TASK-484 (autonomous merge decision e
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A merge made without the user's approval (lead-decided or workflow subtask) shows one Mac notification and one phone push saying what was merged
-- [ ] #2 A merge the user approved sends no merge notice
-- [ ] #3 The relay still only sees generic text; the phone shows the merge text from the sealed notice
-- [ ] #4 Clicking or tapping the notice opens the task's lead thread
+- [x] #1 A merge made without the user's approval (lead-decided or workflow subtask) shows one Mac notification and one phone push saying what was merged
+- [x] #2 A merge the user approved sends no merge notice
+- [x] #3 The relay still only sees generic text; the phone shows the merge text from the sealed notice
+- [x] #4 Clicking or tapping the notice opens the task's lead thread
 <!-- AC:END -->
 
 ## Implementation Notes
