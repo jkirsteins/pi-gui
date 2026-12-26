@@ -170,6 +170,12 @@ impl DraftSync {
         self.edits
     }
 
+    /// Whether the composer text changed since the host last held it.
+    #[must_use]
+    pub fn edit_pending(&self) -> bool {
+        self.edits > self.acknowledged
+    }
+
     fn selected_key(&self) -> String {
         self.selected.as_ref().map(Target::key).unwrap_or_default()
     }

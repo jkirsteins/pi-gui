@@ -194,6 +194,13 @@ impl ClientCore {
         self.client.draft_edit_count()
     }
 
+    /// Whether the composer text changed since the host last held it.
+    #[wasm_bindgen(js_name = draftEditPending)]
+    #[must_use]
+    pub fn draft_edit_pending(&self) -> bool {
+        self.client.draft_edit_pending()
+    }
+
     /// The composer text.
     #[wasm_bindgen(js_name = draftText)]
     #[must_use]
@@ -284,10 +291,10 @@ impl ClientCore {
         self.client.hidden_attachment_ids().to_vec()
     }
 
-    /// The composer shows another thread: an error of the window itself goes away.
+    /// The composer shows another thread: an error of the window itself goes away. True when there was one.
     #[wasm_bindgen(js_name = composerSelect)]
-    pub fn composer_select(&mut self) {
-        self.client.composer_select();
+    pub fn composer_select(&mut self) -> bool {
+        self.client.composer_select()
     }
 
     /// The error under the composer of a thread.
@@ -306,10 +313,10 @@ impl ClientCore {
             .show_composer_error(workspace_id, session_id, message);
     }
 
-    /// Clears the error of a thread.
+    /// Clears the error of a thread. True when there was one.
     #[wasm_bindgen(js_name = clearComposerError)]
-    pub fn clear_composer_error(&mut self, workspace_id: &str, session_id: &str) {
-        self.client.clear_composer_error(workspace_id, session_id);
+    pub fn clear_composer_error(&mut self, workspace_id: &str, session_id: &str) -> bool {
+        self.client.clear_composer_error(workspace_id, session_id)
     }
 }
 

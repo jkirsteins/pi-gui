@@ -136,6 +136,10 @@ class WindowCore {
     return this.core.draftEditCount();
   }
 
+  draftEditPending(): boolean {
+    return this.core.draftEditPending();
+  }
+
   draftText(): string {
     return this.core.draftText();
   }
@@ -183,8 +187,9 @@ class WindowCore {
     return this.core.hiddenAttachmentIds();
   }
 
-  composerSelect(): void {
-    this.core.composerSelect();
+  /** True when an error of the window went away. */
+  composerSelect(): boolean {
+    return this.core.composerSelect();
   }
 
   composerError(workspaceId: string, sessionId: string): string | undefined {
@@ -195,8 +200,9 @@ class WindowCore {
     this.core.showComposerError(workspaceId, sessionId, message);
   }
 
-  clearComposerError(workspaceId: string, sessionId: string): void {
-    this.core.clearComposerError(workspaceId, sessionId);
+  /** True when there was an error to clear. */
+  clearComposerError(workspaceId: string, sessionId: string): boolean {
+    return this.core.clearComposerError(workspaceId, sessionId);
   }
 }
 

@@ -28,16 +28,18 @@ impl Composer {
         self.error = error.map(|message| (thread.to_owned(), message));
     }
 
-    /// Clears the error, whatever thread it is for.
-    pub fn clear(&mut self) {
-        self.error = None;
+    /// Clears the error, whatever thread it is for. True when there was one.
+    pub fn clear(&mut self) -> bool {
+        self.error.take().is_some()
     }
 
-    /// Clears the error when it is for `thread`.
-    pub fn clear_for(&mut self, thread: &str) {
+    /// Clears the error when it is for `thread`. True when it was cleared.
+    pub fn clear_for(&mut self, thread: &str) -> bool {
         if self.error.as_ref().is_some_and(|(t, _)| t == thread) {
             self.error = None;
+            return true;
         }
+        false
     }
 
     /// The error shown for `thread`.

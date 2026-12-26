@@ -336,6 +336,12 @@ impl<R> DesktopClient<R> {
         u32::try_from(self.drafts.edit_count()).unwrap_or(u32::MAX)
     }
 
+    /// Whether the composer text changed since the host last held it.
+    #[must_use]
+    pub fn draft_edit_pending(&self) -> bool {
+        self.drafts.edit_pending()
+    }
+
     /// The composer text.
     #[must_use]
     pub fn draft_text(&self) -> &str {
@@ -468,9 +474,9 @@ impl<R> DesktopClient<R> {
         self.outgoing.hidden()
     }
 
-    /// The composer shows this thread: an error of the window itself goes away.
-    pub fn composer_select(&mut self) {
-        self.composer.clear();
+    /// The composer shows this thread: an error of the window itself goes away. True when there was one.
+    pub fn composer_select(&mut self) -> bool {
+        self.composer.clear()
     }
 
     /// The error under the composer of a thread.
@@ -484,9 +490,9 @@ impl<R> DesktopClient<R> {
         self.composer.set_error(&key(workspace, session), message);
     }
 
-    /// Clears the error of a thread.
-    pub fn clear_composer_error(&mut self, workspace: &str, session: &str) {
-        self.composer.clear_for(&key(workspace, session));
+    /// Clears the error of a thread. True when there was one.
+    pub fn clear_composer_error(&mut self, workspace: &str, session: &str) -> bool {
+        self.composer.clear_for(&key(workspace, session))
     }
 
     /// Whether a transcript request is still wanted (a whole transcript asked for).
