@@ -463,6 +463,38 @@ impl Bridge {
         }
     }
 
+    /// The relay reports the phone it knows. Phones with a relay id that it does not know are forgotten.
+    fn forget_unknown(&mut self, known: Option<&str>, out: &mut Vec<BridgeOutput>) {
+        let saved = [&self.saved.awaiting, &self.saved.phone];
+        if let Some(id) = known
+            && saved
+                .into_iter()
+                .flatten()
+                .any(|r| r.relay_id.as_deref() == Some(id))
+        {
+            return;
+        }
+        let keys: Vec<String> = saved
+            .into_iter()
+            .flatten()
+            .filter(|r| r.relay_id.is_some())
+            .map(|r| r.key.clone())
+            .collect();
+        for key in keys {
+            let still_saved = [&self.saved.awaiting, &self.saved.phone]
+                .into_iter()
+                .flatten()
+                .any(|r| r.key == key);
+            let decoded = BASE64URL_NOPAD
+                .decode(key.as_bytes())
+                .ok()
+                .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok());
+            if still_saved && let Some(bytes) = decoded {
+                self.revoke(PublicKey(bytes), out);
+            }
+        }
+    }
+
     fn revoke_one(&mut self, key: PublicKey, out: &mut Vec<BridgeOutput>) {
         let text = BASE64URL_NOPAD.encode(&key.0);
         let relay_id = [&self.saved.phone, &self.saved.awaiting]
@@ -660,6 +692,14 @@ impl Bridge {
                     }
                 }
                 self.drop_session(out);
+                if let Some(known) = value.get("known") {
+                    self.forget_unknown(known.as_str(), out);
+                }
+            }
+            Some("known") => {
+                if let Some(known) = value.get("known") {
+                    self.forget_unknown(known.as_str(), out);
+                }
             }
             Some("phone-joined" | "phone-left") => self.drop_session(out),
             _ => {}

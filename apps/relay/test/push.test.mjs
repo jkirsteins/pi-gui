@@ -12,7 +12,7 @@ import { startRelay } from "./wrangler-dev.mjs";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const hexToken = () => randomBytes(32).toString("hex");
-const ready = (phone) => ({ type: "ready", phone, version: 2 });
+const ready = (phone) => ({ type: "ready", phone, known: null, version: 2 });
 const bodyFor = (thread) =>
   JSON.stringify({
     aps: { alert: { title: "pi-gui", body: "A thread needs your attention." }, sound: "default" },

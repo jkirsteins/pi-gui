@@ -1802,3 +1802,92 @@ fn a_badge_text_goes_out_only_when_the_phone_is_still_out_of_date_after_a_short_
     let out = rig.feed(badge_input(4, &["w1:s5"]));
     assert!(badge_texts(&out).is_empty() && badge_timer_of(&out).is_none());
 }
+
+fn saved_with_relay_phones(
+    paired: Option<(&StaticKeypair, Option<&str>)>,
+    awaiting: Option<(&StaticKeypair, Option<&str>)>,
+    token: Option<&str>,
+) -> String {
+    let anchor = paired.or(awaiting).expect("a phone").0;
+    let mut saved: SavedPhones = serde_json::from_str(&registry_knowing(anchor)).unwrap();
+    let make = |phone: &StaticKeypair, id: Option<&str>| PhoneRecord {
+        relay_id: id.map(str::to_string),
+        ..record(phone, Some("X"), 500)
+    };
+    saved.phone = paired.map(|(phone, id)| make(phone, id));
+    saved.awaiting = awaiting.map(|(phone, id)| make(phone, id));
+    if let (Some(phone), Some(token)) = (saved.phone.as_mut(), token) {
+        phone.push_token = Some(token.into());
+    }
+    serde_json::to_string(&saved).unwrap()
+}
+
+fn drops(outputs: &[BridgeOutput]) -> Vec<String> {
+    control_texts(outputs)
+        .into_iter()
+        .filter(|v| v["type"] == "drop")
+        .map(|v| v["phone"].as_str().unwrap().to_string())
+        .collect()
+}
+
+fn ready_with(known: &str) -> String {
+    format!(r#"{{"type":"ready","phone":false,"known":{known},"version":2}}"#)
+}
+
+#[test]
+fn a_phone_the_relay_does_not_know_is_forgotten_and_gets_no_push() {
+    let token = "ab".repeat(32);
+    let p = StaticKeypair::from_private([11; 32]);
+    let q = StaticKeypair::from_private([12; 32]);
+    let saved = saved_with_relay_phones(
+        Some((&p, Some("idP"))),
+        Some((&q, Some("idQ"))),
+        Some(&token),
+    );
+    let mut rig = Rig::new("wss://relay.test", Some(saved));
+    rig.sign_in();
+    rig.feed(badge_input(2, &[]));
+    assert_eq!(pushes(&rig.feed(push_input("w1:s1"))).len(), 1);
+
+    let out = rig.text(1, &ready_with(r#""idR""#));
+    let saved = saved_phones(&out);
+    assert!(saved.phone.is_none() && saved.awaiting.is_none());
+    assert_eq!(drops(&out), vec!["idQ", "idP"]);
+    assert!(pushes(&rig.feed(push_input("w1:s2"))).is_empty());
+    let out = rig.feed(badge_input(3, &["w1:s1"]));
+    assert!(badge_texts(&out).is_empty());
+    if let Some(timer) = badge_timer_of(&out) {
+        assert!(badge_texts(&rig.timer(timer)).is_empty());
+    }
+
+    let saved = saved_with_relay_phones(Some((&p, Some("idP"))), None, Some(&token));
+    let mut rig = Rig::new("wss://relay.test", Some(saved));
+    rig.sign_in();
+    let out = rig.text(1, &ready_with(r#""idP""#));
+    assert!(saved_of(&out).is_none() && drops(&out).is_empty());
+    let out = rig.text(1, r#"{"type":"known","known":null}"#);
+    assert!(saved_phones(&out).phone.is_none());
+    assert_eq!(drops(&out), vec!["idP"]);
+}
+
+#[test]
+fn the_bridge_keeps_phones_the_relay_knows_or_does_not_report() {
+    let p = StaticKeypair::from_private([11; 32]);
+    let q = StaticKeypair::from_private([12; 32]);
+    let both = || saved_with_relay_phones(Some((&p, Some("idP"))), Some((&q, Some("idQ"))), None);
+    let only_p = || saved_with_relay_phones(Some((&p, Some("idP"))), None, None);
+    let untouched = |out: &[BridgeOutput]| saved_of(out).is_none() && drops(out).is_empty();
+    let keeps = |saved: String, text: &str| {
+        let mut rig = Rig::new("wss://relay.test", Some(saved));
+        rig.sign_in();
+        let out = rig.text(1, text);
+        assert!(untouched(&out), "{text}: {out:?}");
+    };
+    keeps(both(), &ready_with(r#""idQ""#));
+    keeps(only_p(), r#"{"type":"ready","phone":false,"version":2}"#);
+    keeps(only_p(), r#"{"type":"ready","phone":false}"#);
+    keeps(
+        saved_with_relay_phones(Some((&p, None)), None, None),
+        &ready_with("null"),
+    );
+}

@@ -15,11 +15,11 @@ import {
   startPings,
 } from "../scripts/relay-client.mjs";
 import { ADMIT_MAX_MS, admitExpiry } from "../src/limits.ts";
-import { startRelay } from "./wrangler-dev.mjs";
+import { RELAY_BEFORE_UNPAIR_DIR, startRelay } from "./wrangler-dev.mjs";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const bytes = (n) => new Uint8Array(randomBytes(n));
-const ready = (phone) => ({ type: "ready", phone, version: 2 });
+const ready = (phone, known = null) => ({ type: "ready", phone, known, version: 2 });
 const anotherPhone = { code: 4403, reason: "another phone connected" };
 const admit = (desktop, phone, ms) => desktop.send(JSON.stringify({ type: "admit", phone, ms }));
 const presence = (desktop) => ({ type: "presence", desktop });
@@ -65,6 +65,21 @@ function roomDatabases(persistDir) {
       f.endsWith(".sqlite") &&
       path.basename(f) !== "metadata.sqlite",
   );
+}
+
+function seenRows(persistDir) {
+  const rows = [];
+  for (const file of roomDatabases(persistDir)) {
+    const db = new DatabaseSync(file, { readOnly: true });
+    try {
+      const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all();
+      if (tables.some((t) => t.name === "seen"))
+        rows.push(...db.prepare("SELECT * FROM seen").all());
+    } finally {
+      db.close();
+    }
+  }
+  return rows;
 }
 
 function phoneRows(persistDir) {
@@ -137,9 +152,9 @@ test("a desktop that cannot sign for the room is closed with auth failed", async
 
 test("a new desktop with the same key replaces the old one", async () => {
   await withRelay(async ({ url }) => {
-    const { key, desktop: first, phone } = await pair(url);
+    const { key, desktop: first, phone, id } = await pair(url);
     const second = await connectDesktop(url, key);
-    assert.deepEqual(await second.nextJson(1000), ready(true));
+    assert.deepEqual(await second.nextJson(1000), ready(true, id));
     assert.deepEqual(await first.closedWithin(), { code: 4409, reason: "replaced" });
     assert.deepEqual(await phone.nextJson(1000), presence("online"));
     await sleep(500);
@@ -279,11 +294,11 @@ test("drop closes only the matching phone and deletes its key", async () => {
 
 test("the phone learns at once when the desktop closes and when it comes back", async () => {
   await withRelay(async ({ url }) => {
-    const { key, desktop, phone } = await pair(url);
+    const { key, desktop, phone, id } = await pair(url);
     desktop.close();
     assert.deepEqual(await phone.nextJson(1000), presence("offline"));
     const back = await connectDesktop(url, key);
-    assert.deepEqual(await back.nextJson(1000), ready(true));
+    assert.deepEqual(await back.nextJson(1000), ready(true, id));
     assert.deepEqual(await phone.nextJson(1000), presence("online"));
   });
 });
@@ -432,7 +447,10 @@ test("the relay stores only the last attested phone's key and drop deletes it", 
     try {
       const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all();
       for (const { name } of tables) {
-        assert.ok(["__miniflare_do_name", "_cf_METADATA", "phone"].includes(name), `table ${name}`);
+        assert.ok(
+          ["__miniflare_do_name", "_cf_METADATA", "phone", "seen"].includes(name),
+          `table ${name}`,
+        );
       }
       const columns = db
         .prepare("PRAGMA table_info(phone)")
@@ -445,6 +463,15 @@ test("the relay stores only the last attested phone's key and drop deletes it", 
       assert.equal(rows[0].key, deviceB.key);
       assert.deepEqual(Buffer.from(rows[0].public_key), deviceB.publicKey);
       assert.equal(rows[0].counter, 0n);
+      const seenColumns = db
+        .prepare("PRAGMA table_info(seen)")
+        .all()
+        .map((c) => c.name);
+      assert.deepEqual(seenColumns, ["id", "phone", "at"]);
+      const seen = db.prepare("SELECT * FROM seen").all();
+      assert.equal(seen.length, 1);
+      assert.equal(seen[0].phone, idB);
+      assert.ok(Math.abs(Date.now() - Number(seen[0].at)) < 60_000, "seen time is recent");
     } finally {
       db.close();
     }
@@ -452,7 +479,7 @@ test("the relay stores only the last attested phone's key and drop deletes it", 
     const again = await startRelay({ port, persistDir, testRoot: authority.root });
     try {
       const desktop = await connectDesktop(again.url, key);
-      assert.deepEqual(await desktop.nextJson(), ready(false));
+      assert.deepEqual(await desktop.nextJson(), ready(false, idB));
       const a = await connectPhone(again.url, key.room, idA, { assert: deviceA, counter: 1 });
       assert.deepEqual(await a.closedWithin(1000), { code: 4447, reason: "not paired" });
       desktop.send(JSON.stringify({ type: "drop", phone: idA }));
@@ -469,6 +496,7 @@ test("the relay stores only the last attested phone's key and drop deletes it", 
       await again.stop({ keep: true });
     }
     assert.deepEqual(phoneRows(persistDir), []);
+    assert.deepEqual(seenRows(persistDir), []);
     const meta = new DatabaseSync(
       filesUnder(persistDir).find((f) => path.basename(f) === "metadata.sqlite"),
       { readOnly: true, readBigInts: true },
@@ -665,7 +693,7 @@ test("missing, invalid, replayed and unpaired proofs are refused with their own 
     const again = await startRelay({ port, persistDir, testRoot: authority.root });
     try {
       const desktop = await connectDesktop(again.url, key);
-      assert.deepEqual(await desktop.nextJson(), ready(false));
+      assert.deepEqual(await desktop.nextJson(), ready(false, idP));
       const phone = await connectPhone(again.url, key.room, idP, { assert: device, counter: 2 });
       await joins(phone, desktop);
     } finally {
@@ -749,4 +777,139 @@ test("the message rate counts per attested device across reconnects", async () =
     const got = desktop.received.filter((m) => typeof m !== "string").length;
     assert.ok(got >= 100 && got < 180, `desktop got ${got} frames`);
   });
+});
+
+test("a phone's unpair deletes its row and the desktop learns it at once and on its next connect", async () => {
+  await withRelay(async ({ url }) => {
+    const { key, desktop, phone, id } = await pair(url);
+    phone.close();
+    assert.deepEqual(await desktop.nextJson(1000), { type: "phone-left" });
+    const second = await connectDesktop(url, key);
+    assert.deepEqual(await second.nextJson(1000), ready(false, id));
+    assert.deepEqual(await desktop.closedWithin(), { code: 4409, reason: "replaced" });
+
+    const a = await connectPhone(url, key.room, id, devAssert(id));
+    await joins(a, second);
+    a.send(JSON.stringify({ type: "unpair" }));
+    assert.deepEqual(await second.nextJson(1000), { type: "known", known: null });
+    assert.deepEqual(await second.nextJson(1000), { type: "phone-left" });
+    assert.deepEqual(await a.closedWithin(1000), { code: 4410, reason: "dropped" });
+
+    const again = await connectPhone(url, key.room, id, devAssert(id));
+    assert.deepEqual(await again.closedWithin(1000), { code: 4447, reason: "not paired" });
+    await sleep(500);
+    assert.deepEqual(second.received, []);
+    const third = await connectDesktop(url, key);
+    assert.deepEqual(await third.nextJson(1000), ready(false, null));
+  });
+});
+
+test("a phone not seen for the idle time is forgotten and a connected phone is not", async () => {
+  await withRelay(
+    async ({ url }) => {
+      const { key, desktop, phone, id } = await pair(url);
+      await sleep(4000);
+      const second = await connectDesktop(url, key);
+      assert.deepEqual(await second.nextJson(1000), ready(true, id));
+      assert.deepEqual(await phone.nextJson(1000), presence("online"));
+      assert.equal(phone.socket.readyState, 1);
+      await desktop.closedWithin();
+      phone.close();
+      assert.deepEqual(await second.nextJson(1000), { type: "phone-left" });
+      await sleep(2000);
+      const third = await connectDesktop(url, key);
+      assert.deepEqual(await third.nextJson(1000), ready(false, id));
+      await second.closedWithin();
+      await sleep(4000);
+      const a = await connectPhone(url, key.room, id, devAssert(id));
+      assert.deepEqual(await third.nextJson(1000), { type: "known", known: null });
+      assert.deepEqual(await a.closedWithin(1000), { code: 4447, reason: "not paired" });
+      const fourth = await connectDesktop(url, key);
+      assert.deepEqual(await fourth.nextJson(1000), ready(false, null));
+    },
+    { vars: { PHONE_IDLE_MS: "3000" } },
+  );
+  const limits = readFileSync(new URL("../src/limits.ts", import.meta.url), "utf8");
+  assert.match(limits, /export const PHONE_IDLE_MS = 2592000000;/);
+});
+
+test("the relay before this change and the new relay share a room's storage both ways", async () => {
+  const old = await startRelay({ dir: RELAY_BEFORE_UNPAIR_DIR });
+  const { port, persistDir } = old;
+  const key = relayKey();
+  const idA = phoneId();
+  const idB = phoneId();
+  const oldPhase = async (relay, id, attest, assertAfter) => {
+    const desktop = await connectDesktop(relay.url, key);
+    await desktop.nextJson();
+    desktop.admit(id);
+    if (attest) {
+      const phone = await connectPhone(relay.url, key.room, id, devAttest(id));
+      assert.equal((await phone.nextJson(1000)).type, "presence");
+      assert.deepEqual(await desktop.nextJson(1000), { type: "phone-joined" });
+      phone.close();
+      assert.deepEqual(await desktop.nextJson(1000), { type: "phone-left" });
+    }
+    if (assertAfter) {
+      const again = await connectPhone(relay.url, key.room, id, devAssert(id));
+      assert.deepEqual(await again.nextJson(1000), presence("online"));
+      assert.deepEqual(await desktop.nextJson(1000), { type: "phone-joined" });
+      again.close();
+      assert.deepEqual(await desktop.nextJson(1000), { type: "phone-left" });
+    }
+    desktop.close();
+    await desktop.closedWithin(15_000);
+    await sleep(500);
+  };
+  try {
+    await oldPhase(old, idA, true, false);
+  } finally {
+    await old.stop({ keep: true });
+  }
+  const again = await startRelay({ port, persistDir, vars: { PHONE_IDLE_MS: "3000" } });
+  const bounds = {};
+  try {
+    bounds.t0 = Date.now();
+    const desktop = await connectDesktop(again.url, key);
+    assert.deepEqual(await desktop.nextJson(), ready(false, idA));
+    await sleep(1500);
+    bounds.t1 = Date.now();
+    const a = await connectPhone(again.url, key.room, idA, devAssert(idA));
+    assert.deepEqual(await a.nextJson(1000), presence("online"));
+    bounds.t2 = Date.now();
+    await sleep(2000);
+    bounds.stopped = Date.now();
+  } finally {
+    await again.stop({ keep: true });
+  }
+  const rows = seenRows(persistDir);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].phone, idA);
+  const at = Number(rows[0].at);
+  assert.ok(at >= bounds.t1 - 50 && at <= bounds.t2 + 50, `seen at ${at} from T1 to T2`);
+  assert.ok(at > bounds.t0 + 1000 && at < bounds.stopped - 1000);
+
+  const rolledBack = await startRelay({ port, persistDir, dir: RELAY_BEFORE_UNPAIR_DIR });
+  try {
+    await oldPhase(rolledBack, idB, true, true);
+  } finally {
+    await rolledBack.stop({ keep: true });
+  }
+  const last = await startRelay({ port, persistDir, vars: { PHONE_IDLE_MS: "3000" } });
+  try {
+    const desktop = await connectDesktop(last.url, key);
+    assert.deepEqual(await desktop.nextJson(), ready(false, idB));
+    const b = await connectPhone(last.url, key.room, idB, devAssert(idB));
+    assert.deepEqual(await b.nextJson(1000), presence("online"));
+    await sleep(500);
+  } finally {
+    await last.stop({ keep: true });
+  }
+  try {
+    const finalRows = seenRows(persistDir);
+    assert.equal(finalRows.length, 1);
+    assert.equal(finalRows[0].phone, idB);
+  } finally {
+    rmSync(persistDir, { recursive: true, force: true });
+  }
 });

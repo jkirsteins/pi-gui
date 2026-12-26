@@ -64,7 +64,12 @@ test("100 rooms in parallel keep their frames apart and the frame size and rate 
         const desktop = await connectDesktop(url, key);
         clients.push(desktop);
         stops.push(startPings(desktop));
-        assert.deepEqual(await desktop.nextJson(), { type: "ready", phone: false, version: 2 });
+        assert.deepEqual(await desktop.nextJson(), {
+          type: "ready",
+          phone: false,
+          known: null,
+          version: 2,
+        });
         desktop.admit(id);
         const phone = await connectPhone(url, key.room, id, { dev: "attest", key: id });
         clients.push(phone);

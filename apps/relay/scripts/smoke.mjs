@@ -22,7 +22,12 @@ async function run() {
   const key = relayKey();
   const desktop = await connectDesktop(baseUrl, key);
   stops.push(startPings(desktop));
-  assert.deepEqual(await desktop.nextJson(10_000), { type: "ready", phone: false, version: 2 });
+  assert.deepEqual(await desktop.nextJson(10_000), {
+    type: "ready",
+    phone: false,
+    known: null,
+    version: 2,
+  });
   console.log("desktop ready");
 
   await sleep(idleSeconds * 1000);

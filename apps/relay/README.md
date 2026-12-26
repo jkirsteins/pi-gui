@@ -19,10 +19,11 @@ The room id is the unpadded base64url SHA-256 of the desktop's 32-byte Ed25519 r
 
 1. Relay to desktop: `{"type":"challenge","nonce":"<43 base64url characters>"}`.
 2. Desktop to relay, as its first message (a `ping` before it is fine): `{"type":"auth","key":"<base64url of the 32-byte public key>","signature":"<base64url of the 64-byte signature>"}`. The signature is Ed25519 over the UTF-8 bytes of `pi-relay-auth-v1\n<room id>\n<nonce>`. The key must hash to the room id. Anything else closes the socket with 4401.
-3. Relay to desktop: `{"type":"ready","phone":true,"version":2}` or `{"type":"ready","phone":false,"version":2}`. A relay without handover support sends no `version`. The desktop waits for `ready` before it sends data.
+3. Relay to desktop: `{"type":"ready","phone":<bool>,"known":"<phone id>"|null,"version":2}`. `known` is the id of the phone the room has stored, or `null` when it stores none. A relay without handover support sends no `version`, and an older relay sends no `known`. The relay also sends `{"type":"known","known":null}` while the desktop is connected, when a phone's `unpair` or an expiry deletes the stored phone. A desktop `drop` sends no `known` message. The desktop waits for `ready` before it sends data.
 4. Relay to desktop: `{"type":"phone-joined"}` each time a phone socket joins, also when it replaces the same phone's old socket. `{"type":"phone-left"}` when the phone leaves and no new socket replaced it.
 5. On `ready` with `phone: true`, on each `phone-joined` and on each `phone-left`, the desktop drops its Noise session with the phone. The phone's next frame starts a new handshake.
 6. Desktop to relay, after `ready`: `{"type":"admit","phone":"<phone id>","ms":<n>}`. For `n` milliseconds, at most 300000 (`ADMIT_MAX_MS`), a phone with that id that connects replaces the connected phone, which is closed with 4403. An admit replaces the earlier one, and `ms` 0 or less ends it. The relay keeps it only in the desktop socket's attachment, never in storage. Text from a phone is never an admit.
+   Phone to relay, after its proof: `{"type":"unpair"}`. The relay deletes the stored phone (when it is this proven phone), tells the desktop with `known` and closes the phone with 4410, so the desktop also gets `phone-left`. Any other text from a phone is ignored.
 7. Desktop to relay: `{"type":"drop","phone":"<phone id>"}`. When the connected phone has that id, it is closed with 4410 and the desktop gets `phone-left`. The relay deletes the stored key of that phone id, whether or not it is connected, and ends the desktop's admit for that id, so the phone cannot prove itself again until a new admit and a new attestation. A drop for an id with no socket and no stored key does nothing.
 8. Desktop to relay: `{"type":"push","token":"<APNs device token, lowercase hex>","thread":"<thread id>","sealed":"<optional sealed notice>"}`. `sealed` is 1 to 3000 base64url characters (`A-Z a-z 0-9 - _`): the notice's title and body, sealed by the desktop for the phone. The relay cannot open it and passes it on unchanged. The relay sends a notification with fixed generic text, the thread id and `sealed` to APNs (see [Push](#push)) and answers `{"type":"push-result","status":<n>}`, plus `"reason":"<text>"` when there is one: the APNs status and reason, `400` `invalid` for a token that is not 64 to 200 lowercase hex digits a thread that is not 1 to 200 characters, or a `sealed` that is present and not 1 to 3000 base64url characters, `429` `rate limited` over the room's push limit, `503` `not configured` without APNs settings, and `502` `unreachable` when APNs cannot be reached. Pushes are answered in order. Text from a phone is never a push.
    `push` may also carry `"badge":<integer 0 to 9999>`; the relay adds it as `aps.badge` (any other `badge` answers `400` `invalid`). The desktop also sends `{"type":"badge","token":"<token>","badge":<n>,"done":["<thread id>",...]}`: a silent update with no text and no sound. `done` is optional, 1 to 20 thread ids. It is answered with `push-result` like `push`, with its own room limit (`BADGE_BURST`, `BADGE_REFILL_MS`) that alerts do not spend and that does not spend alerts. The relay stores and logs neither the count nor the ids.
@@ -64,19 +65,20 @@ A phone holds the room while its app is connected. A new phone takes over the ro
 
 ## Limits
 
-| Name                   | Value  | Meaning                                                       |
-| ---------------------- | ------ | ------------------------------------------------------------- |
-| `MAX_FRAME_BYTES`      | 65535  | Largest frame in bytes, in both directions                    |
-| `RATE_BURST`           | 100    | Messages a client may send at once (token bucket size)        |
-| `RATE_PER_SECOND`      | 50     | Messages per second that refill the bucket                    |
-| `PING_INTERVAL_MS`     | 5000   | How often a client sends `ping`                               |
-| `HEARTBEAT_TIMEOUT_MS` | 15000  | A client with no `ping` for this long is closed               |
-| `HEARTBEAT_CHECK_MS`   | 10000  | How often the relay checks while a desktop and phone are in   |
-| `ADMIT_MAX_MS`         | 300000 | Longest time one admit lasts                                  |
-| `PUSH_BURST`           | 10     | Pushes a room may send at once (token bucket size)            |
-| `PUSH_REFILL_MS`       | 60000  | Milliseconds that refill one push of the room's bucket        |
-| `BADGE_BURST`          | 30     | Silent `badge` pushes a room may send at once (own bucket)    |
-| `BADGE_REFILL_MS`      | 10000  | Milliseconds that refill one silent push of the room's bucket |
+| Name                   | Value      | Meaning                                                       |
+| ---------------------- | ---------- | ------------------------------------------------------------- |
+| `MAX_FRAME_BYTES`      | 65535      | Largest frame in bytes, in both directions                    |
+| `RATE_BURST`           | 100        | Messages a client may send at once (token bucket size)        |
+| `RATE_PER_SECOND`      | 50         | Messages per second that refill the bucket                    |
+| `PING_INTERVAL_MS`     | 5000       | How often a client sends `ping`                               |
+| `HEARTBEAT_TIMEOUT_MS` | 15000      | A client with no `ping` for this long is closed               |
+| `HEARTBEAT_CHECK_MS`   | 10000      | How often the relay checks while a desktop and phone are in   |
+| `ADMIT_MAX_MS`         | 300000     | Longest time one admit lasts                                  |
+| `PUSH_BURST`           | 10         | Pushes a room may send at once (token bucket size)            |
+| `PUSH_REFILL_MS`       | 60000      | Milliseconds that refill one push of the room's bucket        |
+| `BADGE_BURST`          | 30         | Silent `badge` pushes a room may send at once (own bucket)    |
+| `BADGE_REFILL_MS`      | 10000      | Milliseconds that refill one silent push of the room's bucket |
+| `PHONE_IDLE_MS`        | 2592000000 | A stored phone not seen for this long (30 days) is forgotten  |
 
 The two rate rows count per attested device (its key) for a phone, and per socket for a desktop and for a phone that has not proven itself. A new socket of the same device goes on with the same bucket, so a reconnect does not refill it. A device has one live socket: a new socket of the same phone id replaces the old one.
 
@@ -113,9 +115,9 @@ The relay accepts a new phone only with an Apple App Attest attestation, and a p
 
 The receipt is ignored. An assertion is checked the same way: the signature over `SHA-256(authenticatorData || SHA-256(client data))` verifies with the stored public key, `authenticatorData` names the app id, and its counter is above the stored counter. A fork of the app with another app id must change `TEAM_ID` and `BUNDLE_ID` in `src/attest.ts`, which build `APP_ID`.
 
-**What a room stores.** One SQLite table `phone` with at most one row (`id` is always 1): the last attested phone's id, its key id, its 65-byte public key (NULL for a development key) and the last accepted assertion counter. An accepted attestation replaces the row at once, an accepted assertion raises the counter, and a `drop` for the phone id deletes the row. The relay stores no frame, no admit, no nonce, no rate bucket and no IP address.
+**What a room stores.** One SQLite table `phone` with at most one row (`id` is always 1): the last attested phone's id, its key id, its 65-byte public key (NULL for a development key) and the last accepted assertion counter. A second table `seen` holds one row, the phone id and `at`, the time in ms the phone was last seen: an accepted proof and the proven phone's leaving set it, and a stored phone with no `seen` row counts as seen now. A room whose stored phone has no proven socket and was not seen for `PHONE_IDLE_MS` forgets it when a socket connects or the desktop sends text. An accepted attestation replaces the row at once, an accepted assertion raises the counter, and a `drop` for the phone id, an `unpair` or an expiry deletes the row and its `seen` row. The relay stores no frame, no admit, no nonce, no rate bucket and no IP address.
 
-**Development mode.** A relay is in development mode only when its `RELAY_MODE` variable is exactly `development`. It then accepts the development proof (no Apple data) under the same admit and stored-key rules, and trusts the extra root in `APP_ATTEST_TEST_ROOT` (standard base64 of a DER certificate, used by tests that make their own certificate authority). Any other value or none is production: a proof with a `dev` field is closed with 4445 and `APP_ATTEST_TEST_ROOT` is ignored. `pnpm --filter @pi-gui/relay dev` and the test helper set `RELAY_MODE` through `wrangler dev --var`. `wrangler.jsonc` has no `vars`, so a deployed relay runs in production mode. Never set `RELAY_MODE` on a public relay.
+**Development mode.** A relay is in development mode only when its `RELAY_MODE` variable is exactly `development`. It then accepts the development proof (no Apple data) under the same admit and stored-key rules, and trusts the extra root in `APP_ATTEST_TEST_ROOT` (standard base64 of a DER certificate, used by tests that make their own certificate authority). Any other value or none is production: a proof with a `dev` field is closed with 4445 and `APP_ATTEST_TEST_ROOT` is ignored. `pnpm --filter @pi-gui/relay dev` and the test helper set `RELAY_MODE` through `wrangler dev --var`. `wrangler.jsonc` has no `vars`, so a deployed relay runs in production mode. A development relay also takes the variable `PHONE_IDLE_MS` (a positive whole number of milliseconds) in place of the 30 days, for tests. Never set `RELAY_MODE` on a public relay.
 
 ## Develop and test
 
@@ -343,6 +345,28 @@ RELAY_SMOKE_OK
 ```
 
 Update, 2026-12-24: the relay forwards a desktop's `badge` count on `push` and sends silent `badge` pushes with their own room limit (phone app icon badge). This was a script update through the Cloudflare API (Cloudflare MCP tools) with the bundle that `pnpm relay:deploy --dry-run --outdir /tmp/pi-relay-bundle` builds, never `wrangler login` or `wrangler deploy`. SHA-256 of that `worker.js`: `777af99bb80581844dcfe70bb2bb4e6690f40dc8c13e23bf6f499a82dd7ec013`. The upload had the one `ROOM` binding, no vars, no migration and `keep_bindings: ["secret_text"]`, so the secrets `APNS_ENVIRONMENT`, `APNS_KEY` and `APNS_KEY_ID` were kept and not set again. Read back after the upload: those three secrets and `ROOM` are the bindings, `workers.dev` and preview URLs are off, and the custom domain `pi-relay.kirsteins.me` was not touched.
+
+Smoke run (after the update):
+
+```sh
+node apps/relay/scripts/smoke.mjs wss://pi-relay.kirsteins.me --idle 20 --push
+```
+
+```text
+desktop ready
+idle 20 s
+unproven phone refused
+bypass refused
+test attestation refused
+unpaired phone refused
+desktop got no phone
+push reached APNs
+RELAY_SMOKE_OK
+```
+
+Update, 2026-12-26: the relay tells the desktop which phone it knows (`known` in `ready`, and a `known` message), accepts `{"type":"unpair"}` from the proven phone, and forgets a phone it has not seen for 30 days (`PHONE_IDLE_MS`, a second table `seen`). This was a script update through the Cloudflare API (Cloudflare MCP tools) with the bundle that `pnpm relay:deploy --dry-run --outdir /tmp/pi-relay-bundle` builds, never `wrangler login` or `wrangler deploy`. SHA-256 of that `worker.js`: `367af6e6f954d51fca7280bd663b1a7d872d99dc73079a4133f1454a03903324`. The upload had the one `ROOM` binding, no vars, no migration (the `phone` table is unchanged and `seen` is created in SQL by the existing class) and `keep_bindings: ["secret_text"]`, so the secrets `APNS_ENVIRONMENT`, `APNS_KEY` and `APNS_KEY_ID` were kept and not set again. Read back after the upload: those three secrets and `ROOM` are the bindings, `workers.dev` and preview URLs are off, and the custom domain `pi-relay.kirsteins.me` was not touched. The new version is `62d1b11c-275d-4f13-882a-90e4f17c138a` (number 13). The first smoke run, a few seconds after the upload, still saw the old `ready`; it passed on the next run after about ten seconds.
+
+Rollback: create a deployment of the previous version, `014ac6b1-df7c-4c24-a7ac-025bd81c1230` (number 12), at 100%: `POST /accounts/<account>/workers/scripts/pi-relay/deployments` with `{"strategy":"percentage","versions":[{"version_id":"014ac6b1-df7c-4c24-a7ac-025bd81c1230","percentage":100}]}`. The old code never reads or writes `seen`, and rows an `unpair` or an expiry deleted stay deleted.
 
 Smoke run (after the update):
 
