@@ -63,7 +63,13 @@ test("the checks outcome names the failed checks and their runs", () => {
   assert.deepEqual(checksOf(pr({}, [run("", "IN_PROGRESS")])), { result: "pending", failed: [] });
   assert.deepEqual(checksOf(pr({}, [failedRun, run("", "QUEUED")])), {
     result: "failed",
-    failed: [{ name: "lint", runId: "555" }],
+    failed: [
+      {
+        name: "lint",
+        runId: "555",
+        url: "https://github.com/acme/widgets/actions/runs/555/job/1",
+      },
+    ],
   });
   assert.deepEqual(
     checksOf(pr({}, [{ __typename: "StatusContext", state: "FAILURE", context: "deploy" }])),

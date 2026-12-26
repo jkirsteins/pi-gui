@@ -75,7 +75,7 @@ case "$*" in
   "pr view 22"*) number=22 ;;
   "pr view 23"*) number=23 ;;
   "pr view 24"*) number=24 ;;
-  "run rerun"*) exit 0 ;;
+  "run rerun"*) touch '${flagFile}.rerun'; exit 0 ;;
   "pr view"*)
     case "$PWD" in *-a) number=21 ;; *-b) number=22 ;; *-c) number=23 ;; *-d) number=24 ;; esac ;;
 esac
@@ -85,8 +85,10 @@ case "$number" in
   22) echo '{"number":22,"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","headRefOid":"b-head","url":"https://github.com/acme/widgets/pull/22","baseRefName":"jk","statusCheckRollup":'"$check"'}' ;;
   23) echo '{"number":23,"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","headRefOid":"c-head","url":"https://github.com/acme/tools/pull/23","baseRefName":"jk","statusCheckRollup":'"$check"'}' ;;
   24)
+    job=1
+    [ -f '${flagFile}.rerun' ] && job=2
     if [ -f '${flagFile}' ]; then
-      echo '{"number":24,"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","headRefOid":"c-head2","url":"https://github.com/acme/tools/pull/24","baseRefName":"jk","statusCheckRollup":[{"__typename":"CheckRun","name":"lint","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/acme/tools/actions/runs/555/job/1"}]}'
+      echo '{"number":24,"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","headRefOid":"c-head2","url":"https://github.com/acme/tools/pull/24","baseRefName":"jk","statusCheckRollup":[{"__typename":"CheckRun","name":"lint","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/acme/tools/actions/runs/555/job/'"$job"'"}]}'
     else
       echo '{"number":24,"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","headRefOid":"c-head","url":"https://github.com/acme/tools/pull/24","baseRefName":"jk","statusCheckRollup":'"$check"'}'
     fi ;;
