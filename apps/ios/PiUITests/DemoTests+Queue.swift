@@ -31,7 +31,7 @@ private struct QueueScreen {
 extension DemoTests {
     func testQueuedMessagesShowAndActLikeTheDesktop() {
         let app = launchDemo()
-        openThread(app, id: "demo-19")
+        openThread(app, id: "demo-25")
         let screen = QueueScreen(app: app)
         let first = "Then update the changelog"
         let annotated = "Fix this line - 1 annotation"

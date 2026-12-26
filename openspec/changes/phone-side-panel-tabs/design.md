@@ -279,6 +279,10 @@ Fix, in the tests only:
 - `openWorkflowAndCheckPills` calls `revealRow(app, id: "demo-8")` before its existence and mark checks.
 - Delete the private helpers named above. Every caller uses `revealRow` or `openThread`. Callers that open read-only threads, with no composer, use `revealRow`, tap the title, and keep their own read-only wait.
 
+A second cause, found by the implementer during build and checked in `crates/pi-remote-core/src/demo.rs`: two demo threads share the id `demo-19`. One is the queue thread "Refactor the router" (around line 439, from PR #249). The other is the quiet-mark lead "Add a search box" (around line 470, from PR #248), whose pill, worker (`task_lead: Some("demo-19")`) and test also use `demo-19`. No other id repeats (ids demo-1 to demo-24; `demo-25` is free). Both rows carry the identifier `thread-demo-19-title`, and opening `demo-19` opens the first match, the queue thread. So the quiet-mark test fails at the new navigation bar check even with the row on screen. That is also why the old test's tap landed on "Refactor the router".
+
+Fix: the queue thread gets the free id `demo-25`, in its summary and wherever the demo refers to it. `DemoTests+Queue.swift` opens `demo-25`. The quiet-mark lead keeps `demo-19`, so the quiet-mark test and its pills do not change. Guard: `DemoHost::new()` ends with `debug_assert!` that every thread's `summary.id` is unique, with the message "demo thread ids must be unique: <id>". Every core demo test builds the host in a debug build, so a repeated id fails `cargo test -p pi-remote-core` at once. The crate keeps its tests under `tests/`, and `DemoHost` is crate-private, so an assert is cheaper than a new test entry point.
+
 Why `jk` CI did not catch it: the CI of `jk` (`.github/workflows/fork-ci.yml`) runs only `node apps/ios/scripts/ios.mjs lint`, on Linux. Nothing in CI builds the iOS app or runs the iOS UI tests. So Swift build warnings, broken merges and failing UI tests on `jk` show only when someone runs the tests on a Mac. Adding an iOS CI job is out of scope; the lead offers it to the user separately.
 
 ### 8. iOS test tooling

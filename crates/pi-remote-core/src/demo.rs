@@ -287,7 +287,7 @@ impl DemoHost {
             stream,
             queued: Vec::new(),
         };
-        Self {
+        let host = Self {
             seq: 0,
             projects: vec![
                 Project {
@@ -436,7 +436,7 @@ impl DemoHost {
                     ],
                     ..thread(
                         summary(
-                            "demo-19",
+                            "demo-25",
                             "demo-website",
                             "Refactor the router",
                             ThreadStatus::Running,
@@ -756,7 +756,16 @@ impl DemoHost {
             design_approved: false,
             sent_queue: Vec::new(),
             next_queued: 0,
+        };
+        let mut seen = std::collections::HashSet::new();
+        for thread in &host.threads {
+            debug_assert!(
+                seen.insert(thread.summary.id.clone()),
+                "demo thread ids must be unique: {}",
+                thread.summary.id
+            );
         }
+        host
     }
 
     #[allow(clippy::too_many_lines, reason = "one arm per message of the protocol")]
