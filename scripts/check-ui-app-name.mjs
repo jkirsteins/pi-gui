@@ -9,6 +9,7 @@ const modelOnlyFiles = new Set([
   "apps/desktop/electron/orchestration/orchestration-runtime.ts",
   "apps/desktop/electron/workflows/workflow-runtime.ts",
   "apps/desktop/electron/workflows/workflow-agent-prompt.ts",
+  "apps/desktop/electron/merge-queue/merge-queue-owner.ts",
   "apps/desktop/electron/extensions/project-bootstrap-prompt.ts",
   "apps/desktop/electron/diagnostics/lag-report.ts",
   "apps/desktop/electron/diagnostics/lag-compare.ts",
