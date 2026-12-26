@@ -801,7 +801,7 @@ A row with `workflow_progress` SHALL show a "Workflow" tag (`thread-<id>-workflo
 #### Scenario: A workflow row shows the tag and the progress line at accessibility text size
 
 - **WHEN** the user taps "Try demo" with the text size AccessibilityXXXL and scrolls to `thread-demo-8`
-- **THEN** within 10 seconds `thread-demo-8-workflow` exists with the label "Workflow", and `thread-demo-8-progress` exists with the label "1 of 2 merged - 1 needs you"
+- **THEN** within 10 seconds `thread-demo-8-workflow` exists with the label "Workflow", and `thread-demo-8-progress` exists with the label "1 of 6 merged - 1 needs you - 1 failed"
 - **AND** the tops of `thread-demo-8-progress` and `thread-demo-8-workflow` are at or below the bottom of `thread-demo-8-title`
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testWorkflowRowShowsTheTagAndProgressAtAccessibilitySize`
 

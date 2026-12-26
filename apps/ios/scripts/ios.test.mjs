@@ -79,6 +79,12 @@ case "$FAKE_XCODEBUILD" in
 esac
 `;
 
+// `ios.mjs test` takes its run lock with /usr/bin/lockf, which only macOS has, and the iOS UI tests
+// only run on macOS. Elsewhere the tests that start a test run are skipped, not passed.
+const macOnly = {
+  skip: process.platform !== "darwin" && "ios.mjs test needs /usr/bin/lockf, which only macOS has",
+};
+
 const testName = "PiUITests/DemoTests/testThreadListMirrorsTheSidebar";
 
 function withFakes(body) {
@@ -135,7 +141,7 @@ const calls = (dir) =>
     ? fs.readFileSync(path.join(dir, "calls"), "utf8").split("\n").filter(Boolean)
     : [];
 
-test("a second run reuses the worktree simulator and resets the app", () => {
+test("a second run reuses the worktree simulator and resets the app", macOnly, () => {
   withFakes((dir) => {
     const root = path.resolve(path.dirname(script), "..", "..", "..");
     for (let i = 0; i < 2; i += 1) {
@@ -161,106 +167,110 @@ test("a second run reuses the worktree simulator and resets the app", () => {
   });
 });
 
-test("parallel test runs of one worktree take turns and a simulator that does not answer is replaced", async () => {
-  const args = ["test", "--no-build", "--only", testName];
-  const dir = fs.mkdtempSync(path.join(tmpdir(), "ios-test-"));
-  const fresh = () => {
-    const sub = fs.mkdtempSync(path.join(dir, "case-"));
-    for (const [name, content] of [
-      ["xcrun", fakeXcrun],
-      ["xcodebuild", fakeXcodebuild],
-    ]) {
-      fs.writeFileSync(path.join(sub, name), content, { mode: 0o755 });
+test(
+  "parallel test runs of one worktree take turns and a simulator that does not answer is replaced",
+  macOnly,
+  async () => {
+    const args = ["test", "--no-build", "--only", testName];
+    const dir = fs.mkdtempSync(path.join(tmpdir(), "ios-test-"));
+    const fresh = () => {
+      const sub = fs.mkdtempSync(path.join(dir, "case-"));
+      for (const [name, content] of [
+        ["xcrun", fakeXcrun],
+        ["xcodebuild", fakeXcodebuild],
+      ]) {
+        fs.writeFileSync(path.join(sub, name), content, { mode: 0o755 });
+      }
+      return sub;
+    };
+    try {
+      const turns = fresh();
+      const both = await Promise.all([
+        runScriptAsync(turns, args, "timed"),
+        runScriptAsync(turns, args, "timed"),
+      ]);
+      for (const run of both) assert.equal(run.status, 0, run.output);
+      const times = fs.readFileSync(path.join(turns, "times"), "utf8").trim().split("\n");
+      assert.deepEqual(
+        times.map((line) => line.split(" ")[0]),
+        ["start", "end", "start", "end"],
+      );
+      const stamps = times.map((line) => Number(line.split(" ")[1]));
+      assert.ok(stamps[2] >= stamps[1]);
+
+      const killed = fresh();
+      const holder = spawn("node", [script, ...args], {
+        env: scriptEnv(killed, "timed"),
+        stdio: "ignore",
+      });
+      const timesFile = path.join(killed, "times");
+      const timeLines = () =>
+        fs.existsSync(timesFile) ? fs.readFileSync(timesFile, "utf8").trim().split("\n") : [];
+      const deadline = Date.now() + 20_000;
+      while (!timeLines().some((line) => line.startsWith("start"))) {
+        assert.ok(Date.now() < deadline, "the first run's xcodebuild started");
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      // The killed run's xcodebuild keeps running; the next run must wait for it, not for Node.
+      process.kill(holder.pid, "SIGKILL");
+      const after = await runScriptAsync(killed, args, "timed");
+      assert.equal(after.status, 0, after.output);
+      const settled = Date.now() + 5_000;
+      while (timeLines().length < 4 && Date.now() < settled) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      assert.deepEqual(
+        timeLines().map((line) => line.split(" ")[0]),
+        ["start", "end", "start", "end"],
+      );
+
+      const first = fresh();
+      const replaced = runScript(first, args, "pass", {
+        FAKE_XCRUN_HANG: "first",
+        PI_IOS_SIMCTL_MS: "1000",
+      });
+      assert.equal(replaced.status, 0, replaced.stdout + replaced.stderr);
+      const all = calls(first);
+      const count = (line) => all.filter((entry) => entry === line).length;
+      assert.equal(count("simctl shutdown FAKE-UDID"), 1);
+      assert.equal(count("simctl delete FAKE-UDID"), 1);
+      assert.equal(all.filter((entry) => entry.startsWith("simctl create")).length, 2);
+      const builds = all.filter((entry) => entry.startsWith("xcodebuild "));
+      assert.equal(builds.length, 1);
+      assert.ok(builds[0].includes("id=FAKE-UDID-2"), builds[0]);
+
+      const every = fresh();
+      const failed = runScript(every, args, "pass", {
+        FAKE_XCRUN_HANG: "all",
+        PI_IOS_SIMCTL_MS: "1000",
+      });
+      assert.notEqual(failed.status, 0);
+      assert.match(failed.stderr, /The new test simulator did not answer either\./);
+      assert.equal(calls(every).filter((entry) => entry.startsWith("xcodebuild ")).length, 0);
+
+      const stuck = fresh();
+      const undeletable = runScript(stuck, args, "pass", {
+        FAKE_XCRUN_HANG: "first",
+        FAKE_XCRUN_DELETE: "fail",
+        PI_IOS_SIMCTL_MS: "1000",
+      });
+      assert.notEqual(undeletable.status, 0);
+      assert.match(
+        undeletable.stderr,
+        /Could not delete the test simulator FAKE-UDID\. Delete it with: xcrun simctl delete FAKE-UDID/,
+      );
+      const stuckCalls = calls(stuck);
+      assert.equal(stuckCalls.filter((entry) => entry.startsWith("simctl create")).length, 1);
+      assert.equal(
+        stuckCalls.filter((entry) => entry === "simctl uninstall FAKE-UDID me.kirsteins.pi").length,
+        1,
+      );
+      assert.equal(stuckCalls.filter((entry) => entry.startsWith("xcodebuild ")).length, 0);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
     }
-    return sub;
-  };
-  try {
-    const turns = fresh();
-    const both = await Promise.all([
-      runScriptAsync(turns, args, "timed"),
-      runScriptAsync(turns, args, "timed"),
-    ]);
-    for (const run of both) assert.equal(run.status, 0, run.output);
-    const times = fs.readFileSync(path.join(turns, "times"), "utf8").trim().split("\n");
-    assert.deepEqual(
-      times.map((line) => line.split(" ")[0]),
-      ["start", "end", "start", "end"],
-    );
-    const stamps = times.map((line) => Number(line.split(" ")[1]));
-    assert.ok(stamps[2] >= stamps[1]);
-
-    const killed = fresh();
-    const holder = spawn("node", [script, ...args], {
-      env: scriptEnv(killed, "timed"),
-      stdio: "ignore",
-    });
-    const timesFile = path.join(killed, "times");
-    const timeLines = () =>
-      fs.existsSync(timesFile) ? fs.readFileSync(timesFile, "utf8").trim().split("\n") : [];
-    const deadline = Date.now() + 20_000;
-    while (!timeLines().some((line) => line.startsWith("start"))) {
-      assert.ok(Date.now() < deadline, "the first run's xcodebuild started");
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-    // The killed run's xcodebuild keeps running; the next run must wait for it, not for Node.
-    process.kill(holder.pid, "SIGKILL");
-    const after = await runScriptAsync(killed, args, "timed");
-    assert.equal(after.status, 0, after.output);
-    const settled = Date.now() + 5_000;
-    while (timeLines().length < 4 && Date.now() < settled) {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-    assert.deepEqual(
-      timeLines().map((line) => line.split(" ")[0]),
-      ["start", "end", "start", "end"],
-    );
-
-    const first = fresh();
-    const replaced = runScript(first, args, "pass", {
-      FAKE_XCRUN_HANG: "first",
-      PI_IOS_SIMCTL_MS: "1000",
-    });
-    assert.equal(replaced.status, 0, replaced.stdout + replaced.stderr);
-    const all = calls(first);
-    const count = (line) => all.filter((entry) => entry === line).length;
-    assert.equal(count("simctl shutdown FAKE-UDID"), 1);
-    assert.equal(count("simctl delete FAKE-UDID"), 1);
-    assert.equal(all.filter((entry) => entry.startsWith("simctl create")).length, 2);
-    const builds = all.filter((entry) => entry.startsWith("xcodebuild "));
-    assert.equal(builds.length, 1);
-    assert.ok(builds[0].includes("id=FAKE-UDID-2"), builds[0]);
-
-    const every = fresh();
-    const failed = runScript(every, args, "pass", {
-      FAKE_XCRUN_HANG: "all",
-      PI_IOS_SIMCTL_MS: "1000",
-    });
-    assert.notEqual(failed.status, 0);
-    assert.match(failed.stderr, /The new test simulator did not answer either\./);
-    assert.equal(calls(every).filter((entry) => entry.startsWith("xcodebuild ")).length, 0);
-
-    const stuck = fresh();
-    const undeletable = runScript(stuck, args, "pass", {
-      FAKE_XCRUN_HANG: "first",
-      FAKE_XCRUN_DELETE: "fail",
-      PI_IOS_SIMCTL_MS: "1000",
-    });
-    assert.notEqual(undeletable.status, 0);
-    assert.match(
-      undeletable.stderr,
-      /Could not delete the test simulator FAKE-UDID\. Delete it with: xcrun simctl delete FAKE-UDID/,
-    );
-    const stuckCalls = calls(stuck);
-    assert.equal(stuckCalls.filter((entry) => entry.startsWith("simctl create")).length, 1);
-    assert.equal(
-      stuckCalls.filter((entry) => entry === "simctl uninstall FAKE-UDID me.kirsteins.pi").length,
-      1,
-    );
-    assert.equal(stuckCalls.filter((entry) => entry.startsWith("xcodebuild ")).length, 0);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
+  },
+);
 
 test("prune deletes only the simulators of removed worktrees", () => {
   withFakes((dir) => {
@@ -291,25 +301,25 @@ test("prune deletes only the simulators of removed worktrees", () => {
   });
 });
 
-test("a passing run exits 0", () => {
+test("a passing run exits 0", macOnly, () => {
   assert.equal(runIos("pass").status, 0);
 });
 
-test("a hung xcodebuild after a passing summary is stopped and passes", () => {
+test("a hung xcodebuild after a passing summary is stopped and passes", macOnly, () => {
   assert.equal(runIos("hang").status, 0);
 });
 
-test("an xcodebuild that fails after the stop signal keeps its failing code", () => {
+test("an xcodebuild that fails after the stop signal keeps its failing code", macOnly, () => {
   const result = runIos("fail-after-term");
   assert.notEqual(result.status, 0, result.stdout + result.stderr);
 });
 
-test("an xcodebuild that aborts after the stop signal is not stuck and fails", () => {
+test("an xcodebuild that aborts after the stop signal is not stuck and fails", macOnly, () => {
   const result = runIos("abort-after-term");
   assert.notEqual(result.status, 0, result.stdout + result.stderr);
 });
 
-test("an xcodebuild that aborts before the watchdog fires fails", () => {
+test("an xcodebuild that aborts before the watchdog fires fails", macOnly, () => {
   const result = runIos("abort");
   assert.notEqual(result.status, 0, result.stdout + result.stderr);
 });

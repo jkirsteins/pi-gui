@@ -105,7 +105,7 @@ extension DemoTests {
         XCTAssertTrue(tag.waitForExistence(timeout: 10))
         XCTAssertTrue(line.waitForExistence(timeout: 10))
         XCTAssertEqual(tag.label, "Workflow")
-        XCTAssertEqual(line.label, "1 of 2 merged - 1 needs you")
+        XCTAssertEqual(line.label, "1 of 6 merged - 1 needs you - 1 failed")
         XCTAssertGreaterThanOrEqual(tag.frame.minY, title.frame.maxY - 1)
         XCTAssertGreaterThanOrEqual(line.frame.minY, title.frame.maxY - 1)
     }
