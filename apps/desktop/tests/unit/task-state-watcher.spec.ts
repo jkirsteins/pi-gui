@@ -1,3 +1,4 @@
+import { watch } from "node:fs";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { readState, taskDir, writeState } from "../../../../plugins/lifecycle/src/state";
 import { tmpdir } from "node:os";
@@ -54,6 +55,28 @@ test("the watcher reports a write to the old task folder the lifecycle falls bac
     expect(readState(root)?.understanding).toBe("Updated legacy state");
     await expect.poll(() => reports.length, { timeout: 10_000 }).toBeGreaterThan(before);
     expect(reports.every((changed) => changed === root)).toBe(true);
+  } finally {
+    watcher.dispose();
+  }
+});
+
+test("an idle watcher opens each watch once, also where the old task folder does not exist", async () => {
+  const root = await mkdtemp(join(tmpdir(), "task-state-watcher-idle-"));
+  const taskFolder = join(root, ".pi-gui", "bundled-plugins", "lifecycle");
+  await mkdir(taskFolder, { recursive: true });
+  const opened: string[] = [];
+  const watcher = new TaskStateWatcher(
+    () => undefined,
+    (folder, listener) => {
+      opened.push(folder);
+      return watch(folder, listener);
+    },
+  );
+  try {
+    watcher.sync([root]);
+    // Long enough for three rechecks.
+    await pause(1_700);
+    expect([...opened].sort()).toEqual([root, taskFolder].sort());
   } finally {
     watcher.dispose();
   }
