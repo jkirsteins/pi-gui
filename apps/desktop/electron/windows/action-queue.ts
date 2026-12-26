@@ -28,9 +28,29 @@ export class SerializedActionQueue {
     let active = true;
     let holding = true;
     let reserved: { start: Promise<void>; release: () => void } | undefined;
-    const waiters: (() => void)[] = [];
-    const wake = () => {
-      for (const waiter of waiters.splice(0)) waiter();
+    const waiters: { resolve: () => void; reject: (error: unknown) => void }[] = [];
+    const wake = (failure?: { readonly error: unknown }) => {
+      for (const waiter of waiters.splice(0)) {
+        if (failure) waiter.reject(failure.error);
+        else waiter.resolve();
+      }
+    };
+    const adopt = (mine: { start: Promise<void>; release: () => void }) => {
+      reserved = undefined;
+      if (!active || pauses > 0) {
+        mine.release();
+        sync();
+        return;
+      }
+      slot = mine;
+      holding = true;
+      let failure: { readonly error: unknown } | undefined;
+      try {
+        hooks?.onResume();
+      } catch (error) {
+        failure = { error };
+      }
+      wake(failure);
     };
     // Holds the queue exactly when the action is active and no slow step is open.
     const sync = () => {
@@ -44,27 +64,17 @@ export class SerializedActionQueue {
       }
       if (pauses > 0 && holding) {
         holding = false;
-        hooks?.onPause();
         slot.release();
+        hooks?.onPause();
         return;
       }
       if (pauses === 0 && !holding && !reserved) {
         const mine = this.takeSlot();
         reserved = mine;
-        mine.start
-          .then(() => {
-            reserved = undefined;
-            if (active && pauses === 0) {
-              slot = mine;
-              holding = true;
-              hooks?.onResume();
-              wake();
-            } else {
-              mine.release();
-              sync();
-            }
-          })
-          .catch(() => undefined);
+        mine.start.then(
+          () => adopt(mine),
+          () => undefined,
+        );
       }
     };
     const lease: ActionQueueLease = {
@@ -79,7 +89,7 @@ export class SerializedActionQueue {
         pauses -= 1;
         sync();
         if (holding || !active) return;
-        await new Promise<void>((resolve) => waiters.push(resolve));
+        await new Promise<void>((resolve, reject) => waiters.push({ resolve, reject }));
       },
     };
     try {

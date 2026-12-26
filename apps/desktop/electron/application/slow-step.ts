@@ -9,7 +9,6 @@ export async function outsideActionQueue<T>(lane: string, work: () => Promise<T>
     return work();
   }
   const lease = currentLease();
-  lease?.pause();
   const previous = laneTails.get(lane) ?? Promise.resolve();
   let release!: () => void;
   const mine = new Promise<void>((resolve) => {
@@ -19,6 +18,7 @@ export async function outsideActionQueue<T>(lane: string, work: () => Promise<T>
   laneTails.set(lane, tail);
   const token = { running: true };
   try {
+    lease?.pause();
     await previous;
     return await runWithoutLease(() => insideSlowStep.run(token, work));
   } finally {

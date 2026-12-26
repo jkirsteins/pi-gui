@@ -196,3 +196,46 @@ No scenario text or `Verified by` command changes in this round. Every test belo
     3. `test("an awaited step that ends while a detached step is open waits for the queue")`: the action starts `void outsideActionQueue("Y", ...)`, then awaits a step on "X". End X. A queued action C runs, and the action's next line ("after") has not run. End Y. The event order is `pause, x:end, C, y:end, resume, after`.
     The tests from rounds 1 and 2 ("a detached slow step whose action ended does not hold the queue", "two detached resumes of one action release their own slots") and the scenario 4 test must still pass unchanged.
   - Run all of `window-action-queue.spec.ts`, `action-error-scope.spec.ts` and `window-owner-pushes.spec.ts`. Then run the four `Verified by` commands and `pnpm check`. Commit and push.
+
+## Review fix round 4
+
+No scenario text or `Verified by` command changes in this round. Both tests below are regression tests.
+
+- [x] R4.1 (Finding on `action-queue.ts:67`, rule 1: demonstrated by the reviewer's repro `/tmp/pi-review-263.fKBcaK/tests/unit/round-three-repro.spec.ts`, which fails on 1c0a3fcb9 with `error: undefined, nextRan: false`) A synchronous throw from `onResume` skips `wake()`, and `.catch(() => undefined)` swallows it. The awaited slow step never settles, the action keeps its slot, and the queue wedges.
+  - I checked every other path in `sync()` for the same fault:
+    - `takeSlot()` and `slot.release()` cannot throw: they only create a promise and call a promise's resolve function.
+    - The `!active` branch and the "reservation not wanted" branch call no hook.
+    - **`onPause` can throw, and it has the same fault.** Today `holding = false; hooks?.onPause(); slot.release();` skips `release()` when the hook throws, so the queue wedges. The throw also escapes `lease.pause()`, which `outsideActionQueue` calls before its `try`. So `pauses` stays raised and `resume()` never runs. R4.1 fixes both hooks.
+  - A spike in `/tmp/spike-473-20-r3/e.mjs` ran the code below. With a throwing `onResume`, the action rejected with the hook's error and the next action ran. With a throwing `onPause`, the action rejected with that error, the step's work did not run, the next action ran, and the lane was freed.
+  - Fix in `apps/desktop/electron/windows/action-queue.ts` `run`:
+    - Change `waiters` to `const waiters: { resolve: () => void; reject: (error: unknown) => void }[] = [];`.
+    - Change `wake` to take `failure?: { readonly error: unknown }`. It resolves every waiter, or rejects every waiter with `failure.error` when `failure` is given.
+    - In `resume`, wait with `await new Promise<void>((resolve, reject) => waiters.push({ resolve, reject }));`.
+    - Move the body of the reservation callback into a named function `const adopt = (mine: { start: Promise<void>; release: () => void }) => { ... }`, declared before `sync`:
+      ```ts
+      const adopt = (mine: { start: Promise<void>; release: () => void }) => {
+        reserved = undefined;
+        if (!active || pauses > 0) {
+          mine.release();
+          sync();
+          return;
+        }
+        slot = mine;
+        holding = true;
+        let failure: { readonly error: unknown } | undefined;
+        try {
+          hooks?.onResume();
+        } catch (error) {
+          failure = { error };
+        }
+        wake(failure);
+      };
+      ```
+      The `catch` does not swallow the error. It hands the error to every waiter, so the awaited slow step rejects with it. The action then rejects, and the `finally` of `run` (`active = false; sync();`) releases the slot, because `holding` is true.
+    - In `sync`, replace the reservation with `void mine.start.then(() => adopt(mine));` and delete `.catch(() => undefined)`. `adopt` cannot throw now, and `mine.start` never rejects (`takeSlot` chains both outcomes). So the `void` promise cannot reject, and `no-floating-promises` accepts the `void`.
+    - In the pause branch of `sync`, release before the hook: `holding = false; slot.release(); hooks?.onPause(); return;`. The next action starts only after a microtask, so `onPause` still runs before it. A throw from `onPause` then reaches the caller of `pause()` after the slot is free.
+  - Fix in `apps/desktop/electron/application/slow-step.ts` `outsideActionQueue`: move `lease?.pause();` to the first line inside the `try`, after the lane is reserved (`laneTails.set(lane, tail)` stays before the `try`). A throw from `pause()` then still runs the `finally`, which frees the lane and calls `lease.resume()`. That brings `pauses` back to 0 and takes the queue again before the error reaches the action. The lane wait (`await previous`) still comes after the pause (design spike 2).
+  - Tests first: add these to `apps/desktop/tests/unit/window-action-queue.spec.ts`:
+    1. `test("a failed resume hook rejects its action and releases the queue")`: copy the reviewer's repro body from `/tmp/pi-review-263.fKBcaK/tests/unit/round-three-repro.spec.ts` as it is. Before the fix it gets `error: undefined, nextRan: false`.
+    2. `test("a failed pause hook rejects its action and releases the queue")`: run `queue.run(() => outsideActionQueue("P", async () => { workRan = true; }), { onPause() { throw failure; }, onResume() {} })` and catch the error into `error`. Then queue `b = queue.run(async () => { nextRan = true; })` and race `b` against a 1 second timer. Expect `{ error: failure, nextRan: true, workRan: false }`. Then expect that a second `outsideActionQueue("P", async () => "free")` resolves to "free" within 1 second, which shows the lane was freed. Before the fix the slot is never released, so `nextRan` is false.
+  - Run all of `window-action-queue.spec.ts`, `action-error-scope.spec.ts` and `window-owner-pushes.spec.ts`, then `pnpm lint`, the four `Verified by` commands and `pnpm check`. Commit and push.

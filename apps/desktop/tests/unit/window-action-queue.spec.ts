@@ -381,3 +381,59 @@ test("an awaited step that ends while a detached step is open waits for the queu
   expect(await withTimeout(a)).not.toBe("timeout");
   expect(events).toEqual(["pause", "x:end", "C", "y:end", "resume", "after"]);
 });
+
+test("a failed resume hook rejects its action and releases the queue", async () => {
+  const queue = new SerializedActionQueue();
+  const failure = new Error("test resume failure");
+  const hookRan = Promise.withResolvers<void>();
+  let error: unknown;
+  let nextRan = false;
+  const a = queue
+    .run(() => outsideActionQueue("A", async () => {}), {
+      onPause() {},
+      onResume() {
+        hookRan.resolve();
+        throw failure;
+      },
+    })
+    .catch((e: unknown) => {
+      error = e;
+    });
+  await hookRan.promise;
+  const b = queue.run(async () => {
+    nextRan = true;
+  });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect({ error, nextRan }).toEqual({ error: failure, nextRan: true });
+  await Promise.all([a, b]);
+});
+
+test("a failed pause hook rejects its action and releases the queue", async () => {
+  const queue = new SerializedActionQueue();
+  const failure = new Error("test pause failure");
+  let error: unknown;
+  let nextRan = false;
+  let workRan = false;
+  await queue
+    .run(
+      () =>
+        outsideActionQueue("P", async () => {
+          workRan = true;
+        }),
+      {
+        onPause() {
+          throw failure;
+        },
+        onResume() {},
+      },
+    )
+    .catch((e: unknown) => {
+      error = e;
+    });
+  const b = queue.run(async () => {
+    nextRan = true;
+  });
+  await withTimeout(b);
+  expect({ error, nextRan, workRan }).toEqual({ error: failure, nextRan: true, workRan: false });
+  expect(await withTimeout(outsideActionQueue("P", async () => "free"))).toBe("free");
+});
