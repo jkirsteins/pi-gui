@@ -19,15 +19,15 @@ When a window's renderer process ends for any reason other than a clean exit, ma
 
 ### Requirement: Repeated crashes end on an error page
 
-Main SHALL reload a crashed window by itself at most 3 times within 60 seconds. On a further crash in that period, main SHALL show an error page instead, with the text "pi-gui's window crashed several times in a row." and a "Reload" button. Reload SHALL load the app page and clear the crash count, also after the error page itself was reloaded.
+Main SHALL reload a crashed window by itself at most 3 times within 60 seconds. On a further crash in that period, main SHALL show an error page instead, with the text "The app window crashed several times in a row." and a "Reload" button. Reload SHALL load the app page and clear the crash count, also after the error page itself was reloaded.
 
 #### Scenario: A fourth crash within a minute shows the error page, and Reload brings the app back
 
 - **WHEN** a window shows the thread "Thread A", the test records the URL of each page that finishes loading in the window, and the test crashes the window's renderer 4 times with `webContents.forcefullyCrashRenderer()`, each time after the header shows "Thread A" again
-- **THEN** after the 4th crash the window shows the text "pi-gui's window crashed several times in a row." and a button named "Reload"
+- **THEN** after the 4th crash the window shows the text "The app window crashed several times in a row." and a button named "Reload"
 - **AND** 5 seconds after the error page shows, the recorded loads after the first crash are still 3 loads of the app page and then 1 load of a `data:` page
 - **WHEN** the test reloads the page with `webContents.reload()`, as View > Reload does
-- **THEN** the window shows the text "pi-gui's window crashed several times in a row." and a button named "Reload" again
+- **THEN** the window shows the text "The app window crashed several times in a row." and a button named "Reload" again
 - **AND** 5 seconds after that, the recorded loads after the first crash are still 3 loads of the app page and then 2 loads of a `data:` page
 - **WHEN** the test clicks "Reload" with `webContents.executeJavaScript`
 - **THEN** the window's header shows "Thread A" again
