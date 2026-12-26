@@ -2,7 +2,7 @@
 
 ### Requirement: A workflow lead follows the workflow's rules
 
-pi-gui SHALL start each lead with the app-owned flag `pi-gui-workflow-lead` set to the workflow thread's session id, keeping the project's other flags. With it, the lifecycle plugin SHALL give the lead a "workflow lead" section and, in Task state, the workflow thread's id: decisions go to `ask_user`; the workflow's answer counts as the user's; the user approves designs on their cards; merges go through the merge queue on a standing approval; blocked merges and ejects go to the workflow.
+pi-gui SHALL start each lead with the app-owned flag `pi-gui-workflow-lead` set to the workflow thread's session id, keeping the project's other flags. With it, the lifecycle plugin SHALL give the lead a "workflow lead" section and, in Task state, the workflow thread's id: decisions go to `ask_user`; the workflow's answer counts as the user's; its cards are answered in the workflow thread; merges go through the merge queue on a standing approval; blocked merges and ejects go to the workflow.
 
 #### Scenario: A workflow lead gets the workflow rules, and other leads do not
 

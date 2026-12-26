@@ -113,7 +113,7 @@ The lifecycle plugin SHALL register the command `lifecycle-merge-check`. In an i
 
 ### Requirement: A merge approval stands while the task is in the merge queue
 
-When the task state records a merge approval for the ready pull request's number, the plugin SHALL show no merge card, send no message and emit no join when a turn settles. A `set_stage` call that moves the task out of monitor to any stage other than done SHALL remove the approval, so the card is offered again when the task is back and ready.
+When the task state records a merge approval for the ready pull request's number that the lead did not make, the plugin SHALL show no merge card, send no message and emit no join when a turn settles. A lead's approval follows the lead-decisions rules. A `set_stage` call that moves the task out of monitor to any stage other than done SHALL remove the approval, so the card is offered again when the task is back and ready.
 
 #### Scenario: A queued approval shows nothing more, and leaving monitor clears it
 

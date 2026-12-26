@@ -4,7 +4,7 @@ Several tasks often become ready to merge into the same repository and base bran
 
 ## What Changes
 
-- A merge approval puts the task in a local merge queue instead of starting a merge. This covers the merge card's "Merge and archive" and "Merge, keep open", the user typing "merge" (the lead calls a new tool `join_merge_queue`), and the epic workflow's automatic approval. The archive choice is kept and applied when the task is done.
+- A merge approval puts the task in a local merge queue instead of starting a merge. This covers the merge card's "Merge and archive" and "Merge, keep open", the user typing "merge" (the lead calls a new tool `join_merge_queue`), the epic workflow's automatic approval, and a merge the lead decides on "Lead decides". The archive choice is kept and applied when the task is done.
 - The queue has one lane per repository and base branch. Lanes run in parallel. A lane works on one task at a time, its head, in the order the tasks joined. Only the head is updated against the base. Waiting tasks are not updated early.
 - The queue is app code in the desktop main process. It never edits code and never merges. It picks the head, wakes the head's lead with a message, watches the pull request, re-runs failed CI jobs once, enforces time limits, ejects a stuck head and pauses a lane after 3 ejects in a row. It relies only on the pull request's own CI checks.
 - The head's lead does the work with its own workers. The PR Babysitter merges the base into the branch (never a rebase), the implementer makes real code fixes, and the lead merges with a merge commit pinned to the commit that passed CI, after it checks that the base has not moved.
@@ -28,6 +28,7 @@ Not changing: the merge card's title and options, the rest of the task lifecycle
 ### Modified Capabilities
 
 - `task-stages`: the merge card and the workflow's approval join the queue; the new `join_merge_queue` tool and the queue's leave command; an approval stands while queued, also after an eject, and is cleared by Leave queue or when the task leaves monitor; the readiness rule ignores `BEHIND`; "Merge and archive" announces the archive only at Done.
+- `lead-decisions`: a lead-decided merge records the lead's approval and joins the merge queue instead of getting a `merge-approved` message; it stands in the queue, and a user's merge card answer can still replace it.
 - `epic-workflow`: a workflow lead's safe pull request joins the merge queue instead of getting a `merge-approved` message.
 - `role-instructions`: the lead merges only at the head of the queue, on the tested commit, and has an ejected task fixed without a new approval; the babysitter updates the branch only for conflicts or when the lead asks.
 - `sidebar-quick-answers`: a Merge quick answer joins the queue and the row stays until Done.
@@ -42,5 +43,5 @@ Not changing: the merge card's title and options, the rest of the task lifecycle
 - `plugins/lifecycle`: `extensions/lifecycle.ts` (merge card, `settleMonitor`, `set_stage`, new tool and command), `src/merge-ready.ts`, `src/state.ts`, prompts `lead.md`, `workflow-lead.md`, `babysitter.md`.
 - Desktop main: new `apps/desktop/electron/merge-queue/` owner, store and `gh` adapter; `orchestration-runtime.ts` (bus event to main), `app-store.ts` (owner wiring, timer, IPC), `thread-notifier.ts`.
 - Desktop contracts and renderer: new `apps/desktop/contracts/merge-queue.ts`, `DesktopAppState.mergeQueue`, the sidebar model's merge status line, IPC `leaveMergeQueue` and `resumeMergeLane`, the thread view and the sidebar.
-- Remote: `crates/pi-remote-protocol` (protocol version 13), `apps/desktop/electron/remote/` projection and commands, `crates/pi-remote-core`, `apps/ios`.
+- Remote: `crates/pi-remote-protocol` (protocol version 14), `apps/desktop/electron/remote/` projection and commands, `crates/pi-remote-core`, `apps/ios`.
 - New file in the app's data folder: `merge-queue.json`.
