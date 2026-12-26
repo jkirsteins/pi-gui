@@ -51,7 +51,9 @@ final class PushRoutingTests: XCTestCase {
     func testTokenAndTapBecomeCoreEventsInOrderAfterAttach() {
         let token = PushRouting.tokenEvent(Data([0x00, 0xAB, 0xFF, 0x10]))
         XCTAssertEqual(token, Event.pushToken(token: "00abff10"))
-        let tap = PushRouting.tapEvent(userInfo: ["aps": ["alert": ["title": "pi-gui"]], "thread": "w1:s1"])
+        let tap = PushRouting.tapEvent(userInfo: [
+            "aps": ["alert": ["body": "A thread needs your attention."]], "thread": "w1:s1",
+        ])
         XCTAssertEqual(tap, Event.notificationOpened(thread: "w1:s1"))
         XCTAssertNil(PushRouting.tapEvent(userInfo: ["aps": [:] as [String: Any]]))
         XCTAssertNil(PushRouting.tapEvent(userInfo: ["thread": 5]))

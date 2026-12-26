@@ -25,8 +25,8 @@
 
 ## 4. Relay push title (Decision 1, relay row)
 
-- [ ] 4.1 Update the fixtures listed under the relay row of Decision 1 in `push.test.mjs`, `ios-app.spec.ts`, `NoticeOpenerTests.swift` and `PushRoutingTests.swift`. Run the two `Verified by` commands of `specs/relay/spec.md` and see them fail.
-- [ ] 4.2 Remove `PUSH_TITLE` from `apps/relay/src/push.ts` and send `alert: { body: PUSH_BODY }`. Run the two relay `Verified by` commands and `node scripts/check-ui-app-name.mjs`. All pass. Commit and push.
+- [x] 4.1 Update the fixtures listed under the relay row of Decision 1 in `push.test.mjs`, `ios-app.spec.ts`, `NoticeOpenerTests.swift` and `PushRoutingTests.swift`. Run the two `Verified by` commands of `specs/relay/spec.md` and see them fail.
+- [x] 4.2 Remove `PUSH_TITLE` from `apps/relay/src/push.ts` and send `alert: { body: PUSH_BODY }`. Run the two relay `Verified by` commands and `node scripts/check-ui-app-name.mjs`. All pass. Commit and push.
 
 ## 5. Rollout: deploy the hosted relay (Decision 5; do it after every scenario passes)
 
