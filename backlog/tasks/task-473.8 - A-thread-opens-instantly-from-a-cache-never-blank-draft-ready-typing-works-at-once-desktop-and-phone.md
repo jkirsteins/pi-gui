@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
-updated_date: '2026-12-26T03:52:40Z'
+updated_date: '2026-12-26T14:42:50Z'
 labels:
   - desktop
   - ux
@@ -31,10 +31,14 @@ Scope: keep recently viewed transcripts and drafts in the renderer, show them at
 - [ ] #2 Opening a thread never shows an empty transcript without a loading state, and the last message is visible without any scroll
 - [ ] #3 A resync of the open thread keeps the older entries already loaded
 - [ ] #4 Text typed straight after opening a thread is kept
+- [ ] #5 After opening a thread, a reconnect, a resync or a return from the background, the transcript area shows messages with the last one visible, without any scroll, on desktop and phone
+- [ ] #6 A test first reproduces the transcript staying empty until a scroll on the code before the fix, and passes after it
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-26 reshape: absorbs TASK-473.11 (phone transcript never blank, merged snapshots, settled bottom pin), TASK-281.27 (instant drafts on thread switch) and TASK-457 (draft dropped right after a thread opens). Covers the desktop and the phone with the same code in the shared client core (TASK-473.17), as the user decided on 2026-12-26. No subtask merges with only one surface done. Their audit notes still apply.
+
+2026-12-26: the user stressed this symptom: the transcript is frequently invisible until they start scrolling (seen on the phone). This is the top priority of this subtask. Likely cause (unproven): ThreadScreen.swift LazyVStack under defaultScrollAnchor(.bottom) plus ScrollPosition pins on estimated row heights when content jumps from 0 to many rows, leaving the offset past real content; every snapshot also clears entries. Reproduce first.
 <!-- SECTION:NOTES:END -->
