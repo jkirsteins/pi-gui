@@ -252,10 +252,13 @@ fn header_actions_send_one_command_per_project_and_show_the_answer() {
     for id in ["P1", "P2"] {
         let view = project_view(&shell, id);
         assert!(!view.pending);
-        assert_eq!(
-            view.error.as_deref(),
-            Some("Not confirmed: the connection was lost.")
-        );
+        assert_eq!(view.error, None);
+    }
+    shell.advance(500);
+    shell.connect_and_handshake(&mut desktop).unwrap();
+    shell.deliver(&mut desktop, &header_snapshot());
+    for id in ["P1", "P2"] {
+        assert_eq!(project_view(&shell, id).error, None);
     }
 }
 

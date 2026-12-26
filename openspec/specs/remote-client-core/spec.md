@@ -748,7 +748,7 @@ The New thread part SHALL have the project the sheet opens with. `OpenNewThread`
 
 ### Requirement: The header menu sends one project command at a time and shows the desktop's answer
 
-While header actions are possible (online and fresh on version 5 or higher, not the demo), each project SHALL have a menu with only its actions. Each action SHALL send one `project_command`; removes only once confirmed. A project SHALL have at most one pending command. A refusal or lost session SHALL show where the action was taken, or on the project's header once that Run menu or run view is gone. Otherwise header actions SHALL send nothing.
+While header actions are possible (online and fresh on version 5 or higher, not the demo), each project SHALL have a menu with only its actions. Each action SHALL send one `project_command`; removes only once confirmed. A project SHALL have at most one pending command. A refusal SHALL show where the action was taken, or on the project's header once that Run menu or run view is gone. A lost session SHALL show no error on a header. Otherwise header actions SHALL send nothing.
 
 #### Scenario: Header actions send one command per project and show the desktop's answer
 
@@ -764,7 +764,9 @@ While header actions are possible (online and fresh on version 5 or higher, not 
 - **WHEN** the user asks to hide P1's icon
 - **THEN** P1 shows no error, and the core sends "c3" for P1 with `hide_icon`
 - **WHEN** the connection is lost before "c2" and "c3" are answered
-- **THEN** P1 and P2 are not pending and both show "Not confirmed: the connection was lost."
+- **THEN** P1 and P2 are not pending and neither shows an error
+- **WHEN** the core reconnects and the desktop sends the same snapshot again
+- **THEN** P1 and P2 still show no error
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core project_header header_actions_send_one_command_per_project_and_show_the_answer`
 
 #### Scenario: Removes ask first, and header actions need an online version 5 desktop
@@ -818,7 +820,9 @@ Opening the Run menu of a project that offers Run SHALL send `scripts_request` a
 - **WHEN** the user closes the run view, opens P1's Run menu, runs "root:build", closes the menu and opens P3's Run menu, and the desktop then answers the run with `ok` false and the error "build is already running in pi-gui"
 - **THEN** P3's Run menu shows no error, and P1's header shows "build is already running in pi-gui"
 - **WHEN** the user closes P3's Run menu, opens P1's Run menu, runs "root:build", closes the menu and opens P3's Run menu, and the connection is lost before the answer
-- **THEN** P3's Run menu shows no error, and P1's header shows "Not confirmed: the connection was lost."
+- **THEN** P3's Run menu shows no error, and P1's header still shows "build is already running in pi-gui" and not "Not confirmed: the connection was lost."
+- **WHEN** the core reconnects and the desktop sends the same snapshot again
+- **THEN** the view is not stale, and P1's header still shows "build is already running in pi-gui" and not "Not confirmed: the connection was lost."
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core runs the_run_menu_lists_scripts_starts_one_and_opens_its_run`
 
 ### Requirement: The run view shows the run's live output as plain text and stops the run
@@ -1097,6 +1101,38 @@ On version 8 or higher, a session end after the `start_thread` went out SHALL ke
 - **THEN** `settled_threads` is `None`
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core mirror settled_threads_follow_the_mirror_only_while_it_is_current`
 
+### Requirement: The FFI object frees the socket stream of a closed connection
+
+The FFI object SHALL hold the stream of socket events of a connection only while the connection is open. It SHALL drop the stream when the shell resolves it with `Closed`, and when the core asks the shell to close that connection. A later output for a dropped stream SHALL return an empty list and SHALL NOT change the core. The core's connect command SHALL end once its stream is dropped.
+
+#### Scenario: Many reconnects leave only the live connection's stream
+
+- **WHEN** a test loads stored credentials through the FFI object and then, 100 times, resolves the current connect request with `Closed { code: 1006 }` and sends the network-changed event
+- **THEN** right after each `Closed` the FFI object holds no socket stream
+- **AND** each network-changed event returns a new connect request
+- **AND** after the last one the FFI object holds exactly one socket stream, the one of the newest connection
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core ffi reconnects_hold_only_the_live_socket_stream`
+
+#### Scenario: A connection the core closes itself frees its stream
+
+- **WHEN** a test loads stored credentials through the FFI object, resolves the connect request with `Opened`, and resolves each heartbeat timer request until the core asks the shell to close the connection
+- **THEN** the FFI object holds no socket stream
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core ffi a_core_closed_connection_holds_no_socket_stream`
+
+#### Scenario: A late event for a closed connection is ignored
+
+- **WHEN** a test resolves a connect request with `Closed { code: 1006 }`, sends the network-changed event, and then resolves the old connect request again with `Opened` and with `Closed { code: 4447 }`, the code that ends the pairing
+- **THEN** each late resolve returns an empty list
+- **AND** the view bytes are the same as before the late resolves
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core ffi a_late_event_for_a_closed_connection_is_ignored`
+
+#### Scenario: The connect command ends once its stream is dropped
+
+- **WHEN** a test runs the app's update with the start event and then with the loaded stored credentials, takes the connect request from the returned command, and resolves it with `Closed { code: 1006 }`
+- **THEN** the command is not done while the test still holds the request
+- **AND** the command is done after the test drops the request
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core connection the_connect_command_ends_when_its_stream_is_dropped`
+
 ### Requirement: A thread row carries a workflow thread's progress text
 
 Each `ThreadRow` SHALL have an optional `workflow_progress`: the `workflow_progress` of its summary, unchanged. A row with it is a workflow row. A row without it SHALL be drawn as before. A state change that carries the thread SHALL update the row's text, or clear it when the summary has none.
@@ -1292,3 +1328,29 @@ A session end after the `create_project` went out SHALL keep the create pending 
 - **AND** after a new `EditQueued` for "q1", a change whose queue no longer holds "q1" ends the edit, and `composer.fill` is unchanged
 - **AND** when a change adds "q3" (`can_edit`) and the user sends `EditQueued` for "q3", opening another thread ends the edit, and `composer.fill` is unchanged
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core queue editing_a_queued_message_fills_the_composer_requeues_cancels_and_ends`
+
+### Requirement: The phone archives a thread from its list and asks first when it is not done
+
+`ArchiveThread { thread }` SHALL send the `archive` command at once for a thread whose stage is Done, Merged or Closed. For any other thread it SHALL open the shared confirmation with the title `Archive "<title>"? It is not done.` and the button "Archive". `ConfirmAction` SHALL send the archive and `CancelConfirm` SHALL send nothing. A refused archive SHALL show its error on the thread's project header.
+
+#### Scenario: A finished thread archives at once and a thread that is not done asks first
+
+- **WHEN** a version 9 desktop is online with project "P1" and threads "D" (stage "done", title "Ship it"), "M" (stage "merged"), "X" (stage "closed"), "B" (stage "build", title "Build it") and "N" (no stage, title "Plain chat"), and the user sends `ArchiveThread` for "D", "M" and "X"
+- **THEN** three `archive` commands are sent at once, for "D", "M" and "X", and no confirmation opens
+- **AND** `ArchiveThread` for "B" sends nothing and opens the confirmation with title `Archive "Build it"? It is not done.` and button "Archive"; `CancelConfirm` closes it and sends nothing
+- **AND** `ArchiveThread` for "N" opens the confirmation with title `Archive "Plain chat"? It is not done.`, and `ConfirmAction` closes it and sends one `archive` command for "N"
+- **AND** when the desktop answers the archive of "N" with `ok` false and the error "Disk full", project "P1" shows the error "Disk full"; after a `state_change` that removes "D", the list no longer has the row "D"
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core archive a_finished_thread_archives_at_once_and_one_not_done_asks_first`
+
+### Requirement: Archive is offered only when the desktop can take it
+
+A thread row's `can_archive` SHALL be true only online on a fresh view of a version 9 desktop, or in the demo, and while no archive of that row waits for an answer. `ArchiveThread` SHALL send nothing when it is false. A lost connection SHALL end a waiting archive without an error on the project header.
+
+#### Scenario: Archive is offered only on a fresh online version 9 desktop or the demo, once per row
+
+- **WHEN** the phone's rows are read on an online version 8 desktop, on a stale view of a version 9 desktop, offline, online on a fresh version 9 desktop, and in the demo
+- **THEN** every row has `can_archive` false in the first three cases, and `ArchiveThread` for a finished thread sends nothing there; every row has `can_archive` true in the last two
+- **AND** on the version 9 desktop, after `ArchiveThread` for a finished thread "D", the row "D" has `can_archive` false and a second `ArchiveThread` for "D" sends nothing
+- **AND** when the connection is lost before the answer, project "P1" shows no error
+- **AND** after the core reconnects and the desktop sends the same snapshot again, project "P1" still shows no error
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core archive archive_is_offered_only_on_a_fresh_online_version_9_desktop_or_the_demo`
