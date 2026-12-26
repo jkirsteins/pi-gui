@@ -307,6 +307,16 @@ test("a merge notice and a marked Done card reach the Mac and the phone the same
   notifier.notifyMerge(L, merged, state);
   viewed = true;
   notifier.notifyMerge(L, merged, state);
+  emit(
+    hostUi(L, {
+      kind: "select",
+      requestId: "d0",
+      title: `${merged} Mark ship it done?`,
+      options: ["Done, keep open"],
+      alwaysNotify: true,
+    }),
+    state,
+  );
   viewed = false;
   emit(
     hostUi(L, {

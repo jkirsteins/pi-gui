@@ -623,3 +623,25 @@ test("a merge the user approved is not announced", async () => {
     second.restore();
   }
 });
+
+test("concurrent leads announce a merge once", async () => {
+  const t = await setUp({ answerDone: undefined });
+  try {
+    writeState(t.wt, {
+      stage: "monitor",
+      taskName: "ship it",
+      mergeApproval: { pr: 21, archive: false, by: "lead" },
+    });
+    const other = await t.secondLead();
+    const params = { stage: "done", summary: "Ships it." };
+    await Promise.all([t.call(params), other.call(params)]);
+    assert.equal(t.selects.length, 2);
+    const marked = t.selects.filter(
+      (card) => (card.opts as { alwaysNotify?: boolean }).alwaysNotify === true,
+    );
+    assert.equal(marked.length, 1);
+    assert.equal(mergeNotices(t).length, 0);
+  } finally {
+    t.restore();
+  }
+});

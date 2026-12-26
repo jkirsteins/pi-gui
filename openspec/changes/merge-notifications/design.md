@@ -47,7 +47,7 @@ Both forms come before the stage changes and before the user answers. An approva
 
 ### 3. Once, also after a restart
 
-New optional state field `mergeNoticeSent?: number` in `TaskState` (`plugins/lifecycle/src/state.ts`), read like `autoMergeSent` (a positive integer). When `announce` holds, the plugin writes `{ ...stateOf(place), mergeNoticeSent: n }` at once, before it emits the event or shows the card. It writes inside a `try`; a failed write does not fail the call. A later `set_stage` call, or a new plugin instance after a restart, sees the field and shows the card as today (`PR #<n> merged. Mark <task> done?`, no marker). The final state write of a successful done call drops the field, which is fine: it also deletes `mergeApproval`, so `announce` cannot hold again.
+New optional state field `mergeNoticeSent?: number` in `TaskState` (`plugins/lifecycle/src/state.ts`), read like `autoMergeSent` (a positive integer). When `announce` holds, the plugin writes `{ ...stateOf(place), mergeNoticeSent: n }` at once, before it emits the event or shows the card. Review fix round 1: the check of `mergeNoticeSent` reads the latest state in the same step as the write, right before the event or the card, so two lead sessions of one task cannot both announce. It writes inside a `try`; a failed write does not fail the call. A later `set_stage` call, or a new plugin instance after a restart, sees the field and shows the card as today (`PR #<n> merged. Mark <task> done?`, no marker). The final state write of a successful done call drops the field, which is fine: it also deletes `mergeApproval`, so `announce` cannot hold again.
 
 The "task changed while this call was running" comparison stays as it is. It does not read `mergeNoticeSent`, so this call's own write does not trip it.
 
@@ -66,6 +66,7 @@ export function mergeLine(input: {
 
 - It starts `PR #<pr> merged into <base> by the lead's decision.`, or `PR #<pr> merged into <base> on the workflow's standing approval.` when `workflow` is true.
 - When `summary` has a non-empty first line (trimmed), append one space and that line. Cut the line to 160 characters: when it is longer, keep 157 characters and add `...`.
+- Review fix round 1: `mergeLine` also takes `question?: string` (the Done question) and cuts the summary so the whole body fits 240 characters, the phone's limit. See `tasks.md`, Review fix round 1.
 
 The call passes `base = place.base ?? "the base branch"`, `workflow = workflowLead()` and `summary = next.summary`.
 

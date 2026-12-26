@@ -2581,35 +2581,34 @@ function lifecycle(
         ending === "merged" &&
         mergedNumber !== undefined &&
         approval?.pr === mergedNumber &&
-        (approval.by === "lead" || workflowLead()) &&
-        current.mergeNoticeSent !== mergedNumber
+        (approval.by === "lead" || workflowLead())
           ? mergedNumber
           : undefined;
-      const mergeNotice =
-        noticePr === undefined
-          ? undefined
-          : mergeLine({
-              pr: noticePr,
-              base: place?.base ?? "the base branch",
-              workflow: workflowLead(),
-              summary: next.summary,
-            });
-      const markSent = () => {
-        if (!place) return;
+      const claimMergeNotice = (): boolean => {
+        if (noticePr === undefined || !place) return false;
+        const saved = stateOf(place);
+        if (saved.mergeNoticeSent === noticePr) return false;
         try {
-          writeState(place.checkout.root, { ...stateOf(place), mergeNoticeSent: noticePr });
+          writeState(place.checkout.root, { ...saved, mergeNoticeSent: noticePr });
         } catch {
           // A failed write must not fail the call.
         }
+        return true;
       };
+      const mergeText = (question?: string) =>
+        mergeLine({
+          pr: noticePr ?? 0,
+          base: place?.base ?? "the base branch",
+          workflow: workflowLead(),
+          summary: next.summary,
+          question,
+        });
       const emitMergeNotice = () => {
-        if (mergeNotice !== undefined) {
-          markSent();
+        if (claimMergeNotice())
           pi.events.emit(MERGE_NOTICE_EVENT, {
             sessionId: ctx.sessionManager.getSessionId(),
-            body: mergeNotice,
+            body: mergeText(),
           });
-        }
       };
       if (before === ending) {
         // The same ending again: the summary or the reason is updated.
@@ -2625,6 +2624,12 @@ function lifecycle(
         emitMergeNotice();
       } else {
         const task = next.taskName;
+        const choices = doneChoices;
+        const decided = lead.decide("done", leadInputs, choices);
+        if ("refusal" in decided) return text(decided.refusal);
+        let combined = false;
+        if ("decision" in decided) emitMergeNotice();
+        else combined = claimMergeNotice();
         const heading =
           before !== undefined
             ? `Change how ${task} ended?`
@@ -2632,8 +2637,8 @@ function lifecycle(
               ? `End ${task} as completed?`
               : ending === "closed"
                 ? `Close ${task}?`
-                : mergeNotice !== undefined
-                  ? `${mergeNotice} Mark ${task} done?`
+                : combined
+                  ? mergeText(`Mark ${task} done?`)
                   : mergedNumber !== undefined
                     ? `PR #${mergedNumber} merged. Mark ${task} done?`
                     : `The pull request is merged. Mark ${task} done?`;
@@ -2643,18 +2648,13 @@ function lifecycle(
             : ending === "merged"
               ? cardBody(pushedPrs, next.summary, mergedNumber, stateOf(place).checksWaived?.stage)
               : [endingReason, next.summary].filter(Boolean).join("\n\n");
-        const choices = doneChoices;
-        const decided = lead.decide("done", leadInputs, choices);
-        if ("refusal" in decided) return text(decided.refusal);
-        if ("decision" in decided) emitMergeNotice();
-        else if (mergeNotice !== undefined) markSent();
         const answer =
           "decision" in decided
             ? decided.decision.choice
             : await ctx.ui.select(cardText ? questionTitle(heading, cardText) : heading, choices, {
                 signal,
                 decisionType: "done",
-                ...(mergeNotice !== undefined ? { alwaysNotify: true } : {}),
+                ...(combined ? { alwaysNotify: true } : {}),
               } as ExtensionUIDialogOptions);
         if ("decision" in decided)
           taken.push(() => lead.post("done", picked(answer, heading), decided.decision));
