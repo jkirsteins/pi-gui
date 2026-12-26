@@ -75,6 +75,8 @@ Opening the Run menu of a project that offers Run SHALL send `scripts_request` a
 - **THEN** P3's Run menu shows no error, and P1's header shows "build is already running in pi-gui"
 - **WHEN** the user closes P3's Run menu, opens P1's Run menu, runs "root:build", closes the menu and opens P3's Run menu, and the connection is lost before the answer
 - **THEN** P3's Run menu shows no error, and P1's header still shows "build is already running in pi-gui" and not "Not confirmed: the connection was lost."
+- **WHEN** the core reconnects and the desktop sends the same snapshot again
+- **THEN** the view is not stale, and P1's header still shows "build is already running in pi-gui" and not "Not confirmed: the connection was lost."
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core runs the_run_menu_lists_scripts_starts_one_and_opens_its_run`
 
 ### Requirement: Archive is offered only when the desktop can take it

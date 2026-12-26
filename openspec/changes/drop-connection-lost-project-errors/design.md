@@ -35,7 +35,7 @@ The archive requirement "Archive is offered only when the desktop can take it" i
 
 ## Review bar
 
-The checks prove the core state: after a lost connection, `ProjectView.error` stays `None` for pending header commands, Run menu commands whose menu was closed, and pending archives, both offline and after a reconnect with a fresh snapshot. They also prove that a desktop refusal still sets `ProjectView.error`. They do not check the iOS rendering of the red line; the Swift view only shows `project.error`, which is unchanged. They do not add a check for a lost command landing in an open Run menu or run view; that path is unchanged and is an accepted risk.
+The checks prove the core state: after a lost connection, `ProjectView.error` gets no "Not confirmed: the connection was lost." for pending header commands, Run menu commands whose menu was closed, and pending archives, both offline and after a reconnect with a fresh snapshot. For header commands and archives it stays `None`. For the Run menu case it keeps the earlier refusal. They also prove that a desktop refusal still sets `ProjectView.error`. They do not check the iOS rendering of the red line; the Swift view only shows `project.error`, which is unchanged. They do not add a check for a lost command landing in an open Run menu or run view; that path is unchanged and is an accepted risk.
 
 ## Risks / Trade-offs
 
