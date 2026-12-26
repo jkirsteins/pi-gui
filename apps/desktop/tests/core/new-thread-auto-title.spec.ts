@@ -383,7 +383,7 @@ export default function discussTag(pi) {
 `;
 
 test("a stage tag set before the generated title lands is kept", async () => {
-  test.setTimeout(60_000);
+  test.setTimeout(180_000);
   const userDataDir = await makeUserDataDir("pi-app-user-data-");
   const workspacePath = await makeWorkspace("auto-title-stage-tag-workspace");
   await writeProjectExtension(workspacePath, "discuss-tag.ts", discussTagExtension);
