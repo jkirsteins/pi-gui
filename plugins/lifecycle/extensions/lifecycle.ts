@@ -78,6 +78,7 @@ import {
 import { editAllowed, isChangeSpec, protectedTaskFile } from "../src/guard.ts";
 import {
   cardBody,
+  latestPullRequest,
   PULL_REQUESTS_EVENT,
   pushedPullRequests,
   type PullRequestLink,
@@ -624,7 +625,7 @@ function lifecycle(
               });
             }
             const latest = root ? readState(root) : undefined;
-            if (latest?.mergeApproval?.pr === number) return;
+            if (latest?.mergeApproval?.pr === number && latest.mergeApproval.by !== "lead") return;
             if (root && latest) {
               writeState(root, {
                 ...latest,
@@ -2319,9 +2320,17 @@ function lifecycle(
       !next.backlogTask &&
       current.backlogOffer !== "declined" &&
       hasBacklog(place.checkout.primary);
-    // The PR number is known only after the merged gate, so a saved merge approval cannot
-    // skip this check: with Done on Lead decides the lead always passes a done entry.
-    const mayShowDoneCard = target === "done" && doneBefore !== doneEnding;
+    // Before the gates the merged PR is not known; a user's merge approval counts only for the task's pull request as the app last pushed it.
+    const mayShowDoneCard =
+      target === "done" &&
+      doneBefore !== doneEnding &&
+      !(
+        doneEnding === "merged" &&
+        doneBefore === undefined &&
+        current.mergeApproval !== undefined &&
+        current.mergeApproval.by !== "lead" &&
+        current.mergeApproval.pr === latestPullRequest(pushedPrs)?.number
+      );
     const needed: [DecisionType, readonly string[] | undefined][] = [];
     if (mayShowBacklogCard) needed.push(["backlog", [BACKLOG_FILE_OPTION, BACKLOG_SKIP_OPTION]]);
     if (leavingDiscuss) needed.push(["understanding", [UNDERSTANDING_YES, UNDERSTANDING_NO]]);

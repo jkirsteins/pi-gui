@@ -590,7 +590,11 @@ async function monitor(options: {
       statusCheckRollup: [check],
     });
   writeFileSync(join(bin, "reply.json"), pr("OPEN"));
-  writeFileSync(join(bin, "gh"), `#!/bin/sh\ncat "${join(bin, "reply.json")}"\n`);
+  const ghLog = join(bin, "calls.log");
+  writeFileSync(
+    join(bin, "gh"),
+    `#!/bin/sh\necho "$@" >> "${ghLog}"\ncat "${join(bin, "reply.json")}"\n`,
+  );
   chmodSync(join(bin, "gh"), 0o755);
 
   type Handler = (event: unknown, ctx: unknown) => unknown;
@@ -601,14 +605,20 @@ async function monitor(options: {
   const commands = new Map<string, (args: string, ctx: unknown) => Promise<unknown>>();
   let release = () => {};
   let held = options.holdFirstPolicy === true;
+  let host = options.decisions;
+  let mergeAnswer: string | undefined;
+  const listeners = new Map<string, ((data: unknown) => void)[]>();
   const fakePi = {
     on: (event: string, handler: Handler) =>
       handlers.set(event, [...(handlers.get(event) ?? []), handler]),
     events: {
-      on: () => () => {},
+      on: (channel: string, listener: (data: unknown) => void) => {
+        listeners.set(channel, [...(listeners.get(channel) ?? []), listener]);
+        return () => {};
+      },
       emit: (channel: string, data: { reply?: (answer: Promise<unknown>) => void }) => {
-        if (channel === "pi-gui:decision-policy" && options.decisions) {
-          const { all = "ask", values = {} } = options.decisions;
+        if (channel === "pi-gui:decision-policy" && host) {
+          const { all = "ask", values = {} } = host;
           const answer = {
             values: new Proxy(
               {},
@@ -658,9 +668,10 @@ async function monitor(options: {
     ui: {
       select: (title: string, opts: string[], dialog?: unknown) => {
         selects.push({ title, options: opts, opts: dialog });
-        return title.includes("is ready. Merge it?")
+        if (!title.includes("is ready. Merge it?")) return Promise.resolve(opts[0]);
+        return mergeAnswer === undefined
           ? new Promise<string | undefined>(() => {})
-          : Promise.resolve(opts[0]);
+          : Promise.resolve(mergeAnswer);
       },
       setStatus: () => {},
     },
@@ -685,6 +696,18 @@ async function monitor(options: {
     reviewLog: (text: string) =>
       writeFileSync(join(wt, ".pi-gui", "bundled-plugins", "lifecycle", "review-log.md"), text),
     release: () => release(),
+    setDecisions: (next: Host) => {
+      host = next;
+    },
+    answerMergeCard: (choice: string) => {
+      mergeAnswer = choice;
+    },
+    pushPullRequests: (links: { number: number; url: string }[]) => {
+      for (const listener of listeners.get("pi-gui:pull-requests") ?? [])
+        listener({ sessionId: "s", pullRequests: links });
+    },
+    ghCalls: () =>
+      existsSync(ghLog) ? readFileSync(ghLog, "utf8").split("\n").filter(Boolean).length : 0,
     command: (name: string) => commands.get(name)!("", ctx),
     restore: () => {
       process.env.PATH = oldPath;
@@ -832,5 +855,65 @@ test("a Done decision is checked before the close and merge gates", async () => 
       `${name}: no gate ran`,
     );
     assert.equal(JSON.stringify(h.state()), before, `${name}: state unchanged`);
+  }
+});
+
+test("a user's merge card answer replaces a saved lead approval", async () => {
+  const t = await monitor({ decisions: { values: { merge: "lead" } } });
+  try {
+    await t.settle();
+    assert.equal(approvals(t.sent).length, 1);
+    assert.equal(readState(t.wt)?.mergeApproval?.by, "lead");
+    t.setDecisions({ values: {} });
+    t.answerMergeCard("Merge, keep open");
+    await t.settle();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(t.selects.filter((s) => s.title.includes("is ready. Merge it?")).length, 1);
+    assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: false });
+    const sent = approvals(t.sent);
+    assert.equal(sent.length, 2);
+    assert.ok(
+      String(sent[1]?.message.content).includes(
+        "The user approved merging PR #21 from the merge card",
+      ),
+    );
+    t.merged();
+    const reply = await t.call("set_stage", { stage: "done", summary: "Shipped." });
+    assert.ok(reply.includes("Done was approved on the merge card"), reply);
+  } finally {
+    t.restore();
+  }
+});
+
+test("a user's merge approval for the task's pull request covers Done, a stale one does not", async () => {
+  const link = { number: 21, url: "https://github.com/o/r/pull/21" };
+  const a = await monitor({
+    decisions: { values: { done: "lead" } },
+    state: { mergeApproval: { pr: 21, archive: true } },
+  });
+  try {
+    a.pushPullRequests([link]);
+    a.merged();
+    const reply = await a.call("set_stage", { stage: "done", summary: "Shipped." });
+    assert.ok(reply.includes("Done was approved on the merge card"), reply);
+    assert.equal(readState(a.wt)?.stage, "done");
+    assert.deepEqual(a.selects, []);
+    assert.deepEqual(decisionsSent(a.sent), []);
+  } finally {
+    a.restore();
+  }
+  const b = await monitor({
+    decisions: { values: { done: "lead" } },
+    state: { mergeApproval: { pr: 7, archive: false } },
+  });
+  try {
+    b.pushPullRequests([link]);
+    b.merged();
+    const reply = await b.call("set_stage", { stage: "done", summary: "Shipped." });
+    assert.ok(reply.includes("lead_decisions.done"), reply);
+    assert.equal(b.ghCalls(), 0);
+    assert.equal(readState(b.wt)?.stage, "monitor");
+  } finally {
+    b.restore();
   }
 });
