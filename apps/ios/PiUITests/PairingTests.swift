@@ -14,7 +14,6 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Pair"].exists)
         XCTAssertTrue(app.buttons["Scan QR code"].exists)
-        XCTAssertTrue(app.buttons["Try demo"].exists)
 
         field.tap()
         field.typeText("not a code")

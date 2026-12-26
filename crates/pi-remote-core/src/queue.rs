@@ -26,10 +26,9 @@ impl Model {
             && summary.workflow_thread.is_none()
             && !summary.workflow_archived
             && !self.commands.iter().any(|c| c.open == open)
-            && (self.state == ConnectionView::Demo
-                || (self.state == ConnectionView::Online
-                    && !self.stale()
-                    && self.session_version() >= Some(QUEUE_SINCE_VERSION)))
+            && self.state == ConnectionView::Online
+            && !self.stale()
+            && self.session_version() >= Some(QUEUE_SINCE_VERSION)
     }
 
     /// The open thread's queue as the view shows it.

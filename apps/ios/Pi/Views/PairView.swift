@@ -19,9 +19,6 @@ struct PairView: View {
                 Button("Scan QR code") { scanning = true }
                     .disabled(busy)
                     .accessibilityIdentifier("scan")
-                Button("Try demo") { core.send(.startDemo) }
-                    .disabled(busy)
-                    .accessibilityIdentifier("try-demo")
             }
             .listRowBackground(Theme.Palette.surface)
             if busy {

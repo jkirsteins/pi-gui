@@ -46,8 +46,6 @@ pub enum ConnectionView {
     },
     /// The desktop revoked the phone.
     Revoked,
-    /// The app runs the demo.
-    Demo,
 }
 
 /// Why pairing failed.
@@ -1497,6 +1495,5 @@ pub fn banner(connection: &ConnectionView, stale: bool, limits: &[LimitLine]) ->
             Some("The desktop removed this phone. Pair again."),
             Error,
         ),
-        ConnectionView::Demo => banner_of("Demo", Some("No desktop is connected."), Neutral),
     }
 }

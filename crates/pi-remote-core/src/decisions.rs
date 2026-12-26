@@ -31,12 +31,11 @@ fn parse<T: DeserializeOwned>(text: &str) -> Option<T> {
 }
 
 impl Model {
-    /// Whether decisions are possible: the demo, or an online desktop that has them.
+    /// Whether decisions are possible: an online, current desktop that has them.
     pub(crate) fn offers_decisions(&self) -> bool {
-        self.demo.is_some()
-            || (self.state == ConnectionView::Online
-                && !self.stale()
-                && self.session_version() >= Some(DECISIONS_SINCE_VERSION))
+        self.state == ConnectionView::Online
+            && !self.stale()
+            && self.session_version() >= Some(DECISIONS_SINCE_VERSION)
     }
 
     /// Whether the open thread has a Decisions control: a task lead outside an epic, or a workflow thread.
@@ -65,7 +64,7 @@ impl Model {
             pending: None,
             error: None,
         });
-        self.transmit(Message::ThreadDecisionsRequest { thread })
+        self.transmit(&Message::ThreadDecisionsRequest { thread })
             .unwrap_or_else(|_| Command::done())
     }
 
@@ -80,7 +79,7 @@ impl Model {
             pending: None,
             error: None,
         });
-        self.transmit(Message::ProjectDecisionsRequest { project })
+        self.transmit(&Message::ProjectDecisionsRequest { project })
             .unwrap_or_else(|_| Command::done())
     }
 
@@ -115,7 +114,7 @@ impl Model {
             },
             None => return Command::done(),
         };
-        self.transmit(message).unwrap_or_else(|_| Command::done())
+        self.transmit(&message).unwrap_or_else(|_| Command::done())
     }
 
     pub(crate) fn set_decision(&mut self, decision_type: &str, value: &str) -> Cmd {
@@ -140,7 +139,7 @@ impl Model {
         if !self.thread_can_decide() || self.mirror.open.as_deref() != Some(thread.as_str()) {
             return Command::done();
         }
-        // The demo answers inside `send_command`, so the sheet waits for the id before the send.
+        // The sheet waits for the command's id, and stops waiting when nothing was sent.
         let next = self.command_counter + 1;
         let id = format!("c{next}");
         if let Some(sheet) = self.decisions.as_mut() {

@@ -140,7 +140,7 @@ fn all_rows(shell: &Shell, can: bool) {
 }
 
 #[test]
-fn archive_is_offered_only_on_a_fresh_online_version_9_desktop_or_the_demo() {
+fn archive_is_offered_only_on_a_fresh_online_version_9_desktop() {
     let mut old = FakeDesktop::new();
     old.versions = VersionRange { min: 1, max: 8 };
     let mut v8 = online(&mut old);
@@ -183,9 +183,4 @@ fn archive_is_offered_only_on_a_fresh_online_version_9_desktop_or_the_demo() {
     shell.connect_and_handshake(&mut desktop).unwrap();
     shell.deliver(&mut desktop, &archive_snapshot());
     assert_eq!(project_error(&shell), None);
-
-    let mut demo = Shell::new();
-    demo.send(Event::Start);
-    demo.send(Event::StartDemo);
-    all_rows(&demo, true);
 }

@@ -1,18 +1,85 @@
-//! Tests for the decision entries and the Decisions sheets, against the demo and a fake desktop.
+//! Tests for the decision entries and the Decisions sheets, against a fake desktop.
 
 mod common;
 use common::*;
 use pi_remote_core::*;
 use pi_remote_protocol::{
-    DecisionRow, DecisionType, DecisionValue, Message, TaskThread, ThreadAction, ThreadStatus,
+    DecidedBy, DecisionEntry, DecisionRow, DecisionType, DecisionValue, EntryKind, Message,
+    ProjectAction, TaskThread, ThreadAction, ThreadStatus, ThreadSummary, TranscriptEntry,
     VersionRange,
 };
 
-fn demo() -> Shell {
-    let mut shell = Shell::new();
-    shell.send(Event::Start);
-    shell.send(Event::StartDemo);
+/// Task lead "L", workflow thread "W" and plain thread "N", all in project "P".
+fn decision_threads() -> Vec<ThreadSummary> {
+    let pill = |id: &str, label: &str| TaskThread {
+        id: id.into(),
+        label: label.into(),
+        status: ThreadStatus::Idle,
+        needs_you: false,
+        rolled_up_running: false,
+        quiet_mark: None,
+        provider: None,
+    };
+    let mut lead = thread("L", "P", "Lead", ThreadStatus::Idle);
+    lead.task_threads = vec![pill("L", "Lead")];
+    let mut workflow = thread("W", "P", "Run epic", ThreadStatus::Idle);
+    workflow.workflow_threads = vec![pill("W", "Workflow")];
+    vec![
+        lead,
+        workflow,
+        thread("N", "P", "Plain", ThreadStatus::Idle),
+    ]
+}
+
+/// Opens a thread and delivers the snapshot `seq` with its transcript.
+fn open(
+    shell: &mut Shell,
+    desktop: &mut FakeDesktop,
+    seq: u32,
+    thread: &str,
+    entries: Vec<TranscriptEntry>,
+) {
+    shell.send(Event::OpenThread {
+        thread: thread.into(),
+    });
+    desktop.read(shell);
+    shell.deliver(
+        desktop,
+        &snapshot(
+            seq,
+            vec![project("P", "P")],
+            decision_threads(),
+            Some(page(thread, 0, entries)),
+        ),
+    );
+}
+
+/// A shell paired with a current desktop, with the task lead "L" open; its entry was decided by the lead.
+fn paired_with_decision_threads(desktop: &mut FakeDesktop) -> Shell {
+    let mut shell = paired_online(desktop);
+    open(
+        &mut shell,
+        desktop,
+        1,
+        "L",
+        vec![decision_entry(0, DecidedBy::Lead, None)],
+    );
     shell
+}
+
+fn decision_entry(index: u32, decided_by: DecidedBy, subtask: Option<&str>) -> TranscriptEntry {
+    let mut entry = entry(index, EntryKind::Decision, "", false);
+    entry.decision = Some(DecisionEntry {
+        decision_type: DecisionType::Question,
+        label: "Questions".into(),
+        decided_by,
+        subtask: subtask.map(str::to_owned),
+        what: "Picked the first option".into(),
+        why: "It is the smallest change".into(),
+        cost: "None".into(),
+        impact: "The card is answered".into(),
+    });
+    entry
 }
 
 fn value_of(view: &ViewModel, decision_type: &str) -> (DecisionValueView, bool) {
@@ -25,11 +92,9 @@ fn value_of(view: &ViewModel, decision_type: &str) -> (DecisionValueView, bool) 
 }
 
 #[test]
-fn the_demo_task_lead_shows_a_decision_entry_and_has_a_decisions_sheet() {
-    let mut shell = demo();
-    shell.send(Event::OpenThread {
-        thread: "demo-17".into(),
-    });
+fn a_task_lead_shows_its_decision_entry_and_reads_and_sets_its_sheet() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_with_decision_threads(&mut desktop);
     let view = shell.view().thread.expect("open");
     assert!(view.can_decide);
     assert!(view.items.iter().any(|item| matches!(
@@ -39,54 +104,72 @@ fn the_demo_task_lead_shows_a_decision_entry_and_has_a_decisions_sheet() {
     )));
 
     shell.send(Event::OpenThreadDecisions);
+    assert!(
+        desktop
+            .read(&shell)
+            .contains(&Message::ThreadDecisionsRequest { thread: "L".into() })
+    );
+    let row = |value, pinned| DecisionRow {
+        decision_type: DecisionType::Done,
+        label: "Done".into(),
+        value,
+        pinned,
+    };
+    shell.deliver(
+        &mut desktop,
+        &Message::ThreadDecisions {
+            thread: "L".into(),
+            rows: vec![row(DecisionValue::Lead, true)],
+        },
+    );
     let sheet = shell.view().decisions.expect("sheet");
-    assert_eq!(sheet.rows.len(), 11);
     assert!(!sheet.project);
-
-    shell.send(Event::SetDecision {
-        decision_type: "done".into(),
-        value: "lead".into(),
-    });
     assert_eq!(
         value_of(&shell.view(), "done"),
         (DecisionValueView::Lead, true)
     );
-    shell.send(Event::SetDecision {
-        decision_type: "done".into(),
-        value: "default".into(),
-    });
-    assert_eq!(
-        value_of(&shell.view(), "done"),
-        (DecisionValueView::Ask, false)
-    );
 
     shell.send(Event::CloseDecisions);
     shell.send(Event::OpenProjectDecisions {
-        project: "demo-pi-gui".into(),
+        project: "P".into(),
     });
+    assert!(
+        desktop
+            .read(&shell)
+            .contains(&Message::ProjectDecisionsRequest {
+                project: "P".into()
+            })
+    );
+    shell.deliver(
+        &mut desktop,
+        &Message::ProjectDecisions {
+            project: "P".into(),
+            rows: vec![row(DecisionValue::Ask, false)],
+        },
+    );
     assert!(shell.view().decisions.expect("sheet").project);
     shell.send(Event::SetDecisionDefault {
-        decision_type: "question".into(),
+        decision_type: "done".into(),
         value: "lead".into(),
     });
-    assert_eq!(
-        value_of(&shell.view(), "question"),
-        (DecisionValueView::Lead, false)
-    );
-    shell.send(Event::CloseDecisions);
-    shell.send(Event::OpenThreadDecisions);
-    assert_eq!(
-        value_of(&shell.view(), "question"),
-        (DecisionValueView::Lead, false)
-    );
+    assert!(desktop.read(&shell).iter().any(|m| matches!(
+        m,
+        Message::ProjectCommand { project, action: ProjectAction::SetDecisionDefault { decision_type: DecisionType::Done, value: DecisionValue::Lead }, .. }
+            if project == "P"
+    )));
 }
 
 #[test]
-fn the_demo_workflow_thread_has_a_workflow_lead_entry_and_other_threads_have_no_control() {
-    let mut shell = demo();
-    shell.send(Event::OpenThread {
-        thread: "demo-8".into(),
-    });
+fn a_workflow_thread_shows_a_workflow_lead_entry_and_a_plain_thread_has_no_control() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_with_decision_threads(&mut desktop);
+    open(
+        &mut shell,
+        &mut desktop,
+        2,
+        "W",
+        vec![decision_entry(0, DecidedBy::WorkflowLead, Some("TASK-1.2"))],
+    );
     let view = shell.view().thread.expect("open");
     assert!(view.can_decide);
     assert!(view.items.iter().any(|item| matches!(
@@ -95,12 +178,16 @@ fn the_demo_workflow_thread_has_a_workflow_lead_entry_and_other_threads_have_no_
             if decided_by == "Decided by the workflow lead" && subtask == "TASK-1.2"
     )));
 
-    shell.send(Event::OpenThread {
-        thread: "demo-1".into(),
-    });
+    open(&mut shell, &mut desktop, 3, "N", vec![]);
     assert!(!shell.view().thread.expect("open").can_decide);
     shell.send(Event::OpenThreadDecisions);
     assert!(shell.view().decisions.is_none());
+    assert!(
+        !desktop
+            .read(&shell)
+            .iter()
+            .any(|m| matches!(m, Message::ThreadDecisionsRequest { .. }))
+    );
 }
 
 #[test]

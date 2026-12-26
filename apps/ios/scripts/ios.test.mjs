@@ -85,7 +85,7 @@ const macOnly = {
   skip: process.platform !== "darwin" && "ios.mjs test needs /usr/bin/lockf, which only macOS has",
 };
 
-const testName = "PiUITests/DemoTests/testThreadListMirrorsTheSidebar";
+const testName = "PiUITests/PairingTests/testPasteAndScanFeedPairing";
 
 function withFakes(body) {
   const dir = fs.mkdtempSync(path.join(tmpdir(), "ios-test-"));

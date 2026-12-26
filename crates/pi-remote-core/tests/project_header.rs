@@ -99,13 +99,6 @@ fn folding_stays_on_the_phone_and_survives_a_restart() {
 
     let garbled = restarted(&shell, Some(b"not json".to_vec()), &mut desktop);
     assert!(garbled.view().projects.iter().all(|p| !p.folded));
-
-    let mut demo = Shell::new();
-    demo.send(Event::Start);
-    demo.send(Event::StartDemo);
-    toggle(&mut demo, "demo-pi-gui");
-    let view = project_view(&demo, "demo-pi-gui");
-    assert!(view.folded && view.threads.is_empty());
 }
 
 #[test]
@@ -340,21 +333,4 @@ fn removes_ask_first_and_header_actions_need_an_online_version_5_desktop() {
     v4.deliver(&mut old, &header_snapshot());
     old.read(&v4);
     nothing_possible(&mut v4, &mut old);
-
-    let mut demo = Shell::new();
-    demo.send(Event::Start);
-    demo.send(Event::StartDemo);
-    let view = demo.view();
-    let menu_of = |id: &str| {
-        view.projects
-            .iter()
-            .find(|p| p.id == id)
-            .and_then(|p| p.menu.clone())
-    };
-    assert!(menu_of("demo-pi-gui").is_some_and(|m| m.run));
-    assert!(menu_of("demo-website").is_none_or(|m| !m.run));
-    demo.send(Event::OpenRunMenu {
-        project: "demo-website".into(),
-    });
-    assert!(demo.view().run_menu.is_none());
 }

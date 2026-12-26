@@ -957,3 +957,14 @@ A phone `command` with the `archive` action SHALL run the sidebar's Archive (`ar
 - **THEN** the answer to "c1" is `ok` true, both threads have `archivedAt` set in the desktop state, the window's active view is the New thread screen (`activeView` "new-thread"), the sidebar's active list no longer shows "Parent thread", and the phone gets a `state_change` whose `removed_threads` holds both thread ids
 - **AND** an `archive` for "Parent thread" again as "c2" answers `ok` false with "The thread is archived", and an `archive` for the thread id "nope:nope" as "c3" answers `ok` false with "Unknown thread"
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remote-api.spec.ts -g "a phone archives a thread with the thread it started and is refused an unknown or archived thread"`
+
+### Requirement: The projection sends each task pill's provider
+
+Each pill in a lead's `task_threads` SHALL carry `provider`: its thread's `config.provider`, or else its `modelProvider`. This is the same source the desktop pill row uses for its model mark. A pill whose thread has neither SHALL have no `provider`.
+
+#### Scenario: Task pills carry their thread's provider
+
+- **WHEN** the projection is built from a state with a worktree workspace W that uses OpenSpec, holding a lead thread L with `config.provider` "claude-bridge" and child links to a designer D with `config.provider` "openai" and `modelProvider` "anthropic", an implementer I with no `config` and `modelProvider` "anthropic", and a helper H with neither
+- **THEN** L's `task_threads` pills have the `provider` values: L "claude-bridge", D "openai", I "anthropic"
+- **AND** the pill of H has no `provider` key
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "task pills carry their thread's provider"`

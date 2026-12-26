@@ -2,10 +2,9 @@ use crate::backlog::{BacklogPrefs, OpenBacklog};
 use crate::backlog_view::Filters;
 use crate::connection::{NOT_SENT, PendingPairing};
 use crate::credentials::{Credentials, RelayKey};
-use crate::demo::DemoHost;
 use crate::effects::NotificationOutcome;
 use crate::effects::{
-    Effect, Event, RandomOperation, SocketOperation, StoreOperation, StoreOutput, TimerOperation,
+    Effect, Event, RandomOperation, SocketOperation, StoreOperation, StoreOutput,
 };
 use crate::header::Header;
 use crate::images::Images;
@@ -100,8 +99,6 @@ pub struct Model {
     pub(crate) fill_counter: u32,
     pub(crate) store_busy: bool,
     pub(crate) store_next: Option<StoreOperation>,
-    pub(crate) demo: Option<DemoHost>,
-    pub(crate) demo_gen: u32,
     pub(crate) images: Images,
     pub(crate) uploads: Uploads,
     /// Whether the shell draws in the dark theme.
@@ -175,7 +172,6 @@ pub struct RemoteCore;
 impl Model {
     pub(crate) fn stale(&self) -> bool {
         match self.state {
-            ConnectionView::Demo => false,
             ConnectionView::Online => !self.mirror.fresh,
             _ => true,
         }
@@ -199,7 +195,7 @@ impl Model {
     fn screen(&self) -> ScreenView {
         if self.state == ConnectionView::Starting {
             ScreenView::Starting
-        } else if self.creds.is_some() || self.state == ConnectionView::Demo {
+        } else if self.creds.is_some() {
             ScreenView::Threads
         } else {
             let waiting = !matches!(
@@ -214,10 +210,9 @@ impl Model {
 
     /// Whether a thread start is possible now.
     fn can_start(&self) -> bool {
-        self.state == ConnectionView::Demo
-            || (self.state == ConnectionView::Online
-                && !self.stale()
-                && self.peer_version >= Some(NEW_THREAD_SINCE_VERSION))
+        self.state == ConnectionView::Online
+            && !self.stale()
+            && self.peer_version >= Some(NEW_THREAD_SINCE_VERSION)
     }
 
     /// Whether New project is possible now.
@@ -250,7 +245,7 @@ impl Model {
             return Command::done();
         }
         self.new_project_folders.clear();
-        self.transmit(Message::NewProjectOptionsRequest)
+        self.transmit(&Message::NewProjectOptionsRequest)
             .unwrap_or_else(|_| Command::done())
     }
 
@@ -288,15 +283,13 @@ impl Model {
     /// The image key of a project's icon.
     pub(crate) fn icon_key(&self, project: &Project) -> Option<String> {
         let icon = project.icon.as_ref()?;
-        (self.demo.is_some() || self.peer_version >= Some(NEW_THREAD_SINCE_VERSION))
+        (self.peer_version >= Some(NEW_THREAD_SINCE_VERSION))
             .then(|| format!("icon:{}:{icon}", project.id))
     }
 
     /// Whether the session knows New thread options and start picks.
     fn offers_new_thread_options(&self) -> bool {
-        self.demo.is_some()
-            || (self.can_start()
-                && self.session_version() >= Some(NEW_THREAD_OPTIONS_SINCE_VERSION))
+        self.can_start() && self.session_version() >= Some(NEW_THREAD_OPTIONS_SINCE_VERSION)
     }
 
     pub(crate) fn can_attach_to_new_thread(&self) -> bool {
@@ -313,7 +306,7 @@ impl Model {
             return Command::done();
         }
         self.new_thread_options_asked = Some(project.clone());
-        self.transmit(Message::NewThreadOptionsRequest { project })
+        self.transmit(&Message::NewThreadOptionsRequest { project })
             .unwrap_or_else(|_| Command::done())
     }
 
@@ -329,7 +322,7 @@ impl Model {
             return Command::done();
         }
         self.new_thread_options_asked = Some(project.clone());
-        self.transmit(Message::NewThreadOptionsRequest { project })
+        self.transmit(&Message::NewThreadOptionsRequest { project })
             .unwrap_or_else(|_| Command::done())
     }
 
@@ -482,7 +475,7 @@ impl Model {
         }
         let message = message.clone();
         if matches!(message, Message::StartThread { .. }) && self.uploads.has_new_thread_drafts() {
-            if self.session.is_none() && self.demo.is_none() {
+            if self.session.is_none() {
                 self.fail_start(NOT_SENT.into());
                 return Command::done();
             }
@@ -496,7 +489,7 @@ impl Model {
         let Some(PendingStart { message, .. }) = self.starting.as_ref() else {
             return Command::done();
         };
-        match self.transmit(message.clone()) {
+        match self.transmit(&message.clone()) {
             Ok(send) => send,
             Err(FrameError::TooLarge) => {
                 self.fail_start("Too long to send.".into());
@@ -508,8 +501,8 @@ impl Model {
 
     fn on_push_token(&mut self, token: String) -> Cmd {
         self.push_token = Some(token.clone());
-        if self.demo.is_none() && self.session.is_some() {
-            self.transmit(Message::PushRegistration { token })
+        if self.session.is_some() {
+            self.transmit(&Message::PushRegistration { token })
                 .unwrap_or_else(|_| Command::done())
         } else {
             Command::done()
@@ -520,7 +513,7 @@ impl Model {
         if self.state == ConnectionView::Starting {
             self.tapped = Some(thread);
             Command::done()
-        } else if self.creds.is_some() && self.demo.is_none() {
+        } else if self.creds.is_some() {
             self.open_thread(thread)
         } else {
             Command::done()
@@ -529,10 +522,9 @@ impl Model {
 
     /// Whether the session knows thread model options and picks.
     pub(crate) fn offers_thread_model(&self) -> bool {
-        self.demo.is_some()
-            || (self.state == ConnectionView::Online
-                && !self.stale()
-                && self.session_version() >= Some(THREAD_MODEL_SINCE_VERSION))
+        self.state == ConnectionView::Online
+            && !self.stale()
+            && self.session_version() >= Some(THREAD_MODEL_SINCE_VERSION)
     }
 
     /// Asks for the open thread's model options when none were asked for yet.
@@ -550,7 +542,7 @@ impl Model {
             return Command::done();
         }
         self.thread_model_options_asked = Some(thread.clone());
-        self.transmit(Message::ThreadModelOptionsRequest { thread })
+        self.transmit(&Message::ThreadModelOptionsRequest { thread })
             .unwrap_or_else(|_| Command::done())
     }
 
@@ -614,7 +606,7 @@ impl Model {
         self.composer_error = None;
         self.approval_error = None;
         let subscribe = self
-            .transmit(Message::Subscribe {
+            .transmit(&Message::Subscribe {
                 thread: Some(thread),
             })
             .unwrap_or_else(|_| Command::done());
@@ -653,15 +645,10 @@ impl Model {
         }
     }
 
-    pub(crate) fn transmit(&mut self, message: Message) -> Result<Cmd, FrameError> {
-        if let Some(demo) = self.demo.as_mut() {
-            let replies = demo.handle(message);
-            let commands = replies.into_iter().map(|m| self.handle_message(m));
-            return Ok(Command::all(commands.collect::<Vec<_>>()));
-        }
+    pub(crate) fn transmit(&mut self, message: &Message) -> Result<Cmd, FrameError> {
         let conn = self.conn;
         let session = self.session.as_mut().ok_or(FrameError::Closed)?;
-        let bytes = session.encrypt(&message)?;
+        let bytes = session.encrypt(message)?;
         Ok(Command::notify_shell(SocketOperation::SendBinary { conn, bytes }).into())
     }
 
@@ -815,7 +802,7 @@ impl Model {
         let commands: Vec<_> = asks
             .into_iter()
             .map(|(question, section, offset)| {
-                self.transmit(Message::SectionRequest {
+                self.transmit(&Message::SectionRequest {
                     thread: thread.clone(),
                     question,
                     section,
@@ -995,7 +982,7 @@ impl Model {
             card,
             approval,
         });
-        self.transmit(Message::Command {
+        self.transmit(&Message::Command {
             id: id.to_owned(),
             thread,
             action,
@@ -1008,7 +995,7 @@ impl Model {
             return Command::done();
         }
         let thread = self.mirror.open.clone();
-        self.transmit(Message::Subscribe { thread })
+        self.transmit(&Message::Subscribe { thread })
             .unwrap_or_else(|_| Command::done())
     }
 
@@ -1046,7 +1033,7 @@ impl Model {
     fn start_pairing(&mut self, code: &str, name: Option<String>) -> Cmd {
         if !matches!(
             self.state,
-            ConnectionView::Unpaired | ConnectionView::Revoked | ConnectionView::Demo
+            ConnectionView::Unpaired | ConnectionView::Revoked
         ) {
             return Command::done();
         }
@@ -1055,7 +1042,6 @@ impl Model {
             return Command::done();
         };
         self.pairing_error = None;
-        self.demo = None;
         self.peer_version = None;
         self.mirror = Mirror::default();
         let phone_id = payload.secret.phone_id();
@@ -1070,44 +1056,6 @@ impl Model {
         self.fresh_start = true;
         self.failed = 0;
         Command::request_from_shell(RandomOperation { len: 32 }).then_send(Event::PhoneKey)
-    }
-
-    fn start_demo(&mut self) -> Cmd {
-        if !matches!(
-            self.state,
-            ConnectionView::Unpaired | ConnectionView::Revoked
-        ) {
-            return Command::done();
-        }
-        self.state = ConnectionView::Demo;
-        self.pairing_error = None;
-        self.peer_version = None;
-        self.mirror = Mirror::default();
-        self.demo = Some(DemoHost::new());
-        self.demo_gen += 1;
-        let subscribe = self
-            .transmit(Message::Subscribe { thread: None })
-            .unwrap_or_else(|_| Command::done());
-        subscribe.and(self.demo_timer())
-    }
-
-    fn demo_timer(&self) -> Cmd {
-        let generation = self.demo_gen;
-        Command::request_from_shell(TimerOperation { ms: 400 })
-            .then_send(move |()| Event::DemoTick(generation))
-    }
-
-    fn on_demo_tick(&mut self, generation: u32) -> Cmd {
-        let Some(demo) = self.demo.as_mut().filter(|_| generation == self.demo_gen) else {
-            return Command::done();
-        };
-        let messages = demo.tick();
-        let mut commands: Vec<_> = messages
-            .into_iter()
-            .map(|m| self.handle_message(m))
-            .collect();
-        commands.push(self.demo_timer());
-        Command::all(commands)
     }
 
     fn pairing_failed(&mut self) -> Cmd {
@@ -1159,8 +1107,6 @@ impl Model {
             Event::PushToken { token } => self.on_push_token(token),
             Event::NotificationOpened { thread } => self.on_notification_opened(thread),
             Event::Pair { code, name } => self.start_pairing(&code, name),
-            Event::StartDemo => self.start_demo(),
-            Event::DemoTick(generation) => self.on_demo_tick(generation),
             Event::PhoneKey(bytes) => match (self.pending.as_mut(), <[u8; 32]>::try_from(bytes)) {
                 (Some(pending), Ok(key)) if pending.key.is_none() => {
                     pending.key = Some(key);
@@ -1188,7 +1134,7 @@ impl Model {
                 self.composer_error = None;
                 self.approval_error = None;
                 let subscribe = self
-                    .transmit(Message::Subscribe { thread: None })
+                    .transmit(&Message::Subscribe { thread: None })
                     .unwrap_or_else(|_| Command::done());
                 subscribe.and(self.pump_images())
             }
@@ -1226,7 +1172,7 @@ impl Model {
                 let can_ask = !self.stale();
                 match self.mirror.older_request(can_ask) {
                     Some((thread, before)) => self
-                        .transmit(Message::PageRequest { thread, before })
+                        .transmit(&Message::PageRequest { thread, before })
                         .unwrap_or_else(|_| Command::done()),
                     None => Command::done(),
                 }
