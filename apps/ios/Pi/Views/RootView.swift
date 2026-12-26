@@ -18,8 +18,8 @@ struct RootView: View {
             .tint(Theme.Palette.accent)
             .onAppear { core.send(.appearance(dark: colorScheme == .dark)) }
             .onChange(of: colorScheme) { _, scheme in core.send(.appearance(dark: scheme == .dark)) }
-            .task(id: PushKey(screen: core.view.screen, connection: core.view.connection)) {
-                await push.viewChanged(screen: core.view.screen, connection: core.view.connection)
+            .task(id: PushKey(screen: core.view.screen)) {
+                await push.viewChanged(screen: core.view.screen)
             }
             .task(id: SweepKey(settled: core.view.settledThreads, active: scenePhase == .active)) {
                 if scenePhase == .active, let settled = core.view.settledThreads {
@@ -115,10 +115,9 @@ struct RootView: View {
     }
 }
 
-/// What the push registrar watches: the screen and the connection.
+/// What the push registrar watches: the screen.
 private struct PushKey: Equatable {
     let screen: ScreenView
-    let connection: ConnectionView
 }
 
 /// What the notification sweep watches: the settled threads and whether the app is active.

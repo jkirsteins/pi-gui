@@ -63,7 +63,7 @@ case "$FAKE_XCODEBUILD" in
 esac
 `;
 
-const testName = "PiUITests/DemoTests/testThreadListMirrorsTheSidebar";
+const testName = "PiUITests/PairingTests/testPasteAndScanFeedPairing";
 
 function withFakes(body) {
   const dir = fs.mkdtempSync(path.join(tmpdir(), "ios-test-"));

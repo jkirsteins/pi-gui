@@ -10,8 +10,7 @@ final class ScreenshotTests: XCTestCase {
         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         walkScreens { app, name, _, _ in
             let width = Int(app.windows.element(boundBy: 0).frame.width)
-            let file = name == "thread-card" ? "thread" : name
-            let path = "\(folder)/\(width)-\(appearance)-\(file).png"
+            let path = "\(folder)/\(width)-\(appearance)-\(name).png"
             do {
                 try XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: path))
             } catch {

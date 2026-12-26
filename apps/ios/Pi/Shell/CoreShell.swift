@@ -63,7 +63,7 @@ final class CoreShell: ObservableObject {
         }
     }
 
-    /// Publishes the view only when it changed, so an open menu is not rebuilt on every demo tick.
+    /// Publishes the view only when it changed, so an open menu is not rebuilt on every timer tick.
     private func publishView() {
         guard let model = try? ViewModel.bincodeDeserialize(input: [UInt8](core.view())), model != view else { return }
         view = model
