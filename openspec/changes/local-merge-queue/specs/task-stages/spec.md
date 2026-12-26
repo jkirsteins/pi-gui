@@ -136,7 +136,7 @@ The lifecycle plugin SHALL offer the lead the tool `join_merge_queue` with an op
 
 ### Requirement: The queue's leave command clears the approval and tells the lead
 
-The lifecycle plugin SHALL register the command `lifecycle-merge-queue-left`, with `removed` or `off <reason>` as its arguments. It SHALL remove the merge approval and send a displayed `merge-queue-left` message that starts a turn, as a steer while the lead runs, names the pull request and says not to merge. After `removed`, neither the epic workflow nor Lead decides SHALL approve that pull request again; the merge card or `join_merge_queue` can. An eject SHALL NOT use this command.
+The lifecycle plugin SHALL register the command `lifecycle-merge-queue-left`, with `removed` or `off <reason>` as its arguments. It SHALL remove the merge approval and send a displayed `merge-queue-left` message that starts a turn, as a steer while the lead runs, names the pull request and says not to merge. After `removed` or `off`, neither the epic workflow nor Lead decides SHALL approve that pull request again; the merge card or `join_merge_queue` can. An eject SHALL NOT use this command.
 
 #### Scenario: Leaving the queue clears the approval, tells the lead, and the card comes back
 
@@ -145,6 +145,7 @@ The lifecycle plugin SHALL register the command `lifecycle-merge-queue-left`, wi
 - **THEN** in the first, the task state has no merge approval; one displayed `merge-queue-left` message was sent with `deliverAs` "steer", set to start a turn, whose content contains "The user removed PR #21 from the merge queue" and "Do not merge"; and after `agent_settled` `select` was called a second time with the title "PR #21 is ready. Merge it?"
 - **AND** in the second, the task state has no merge approval and one displayed `merge-queue-left` message was sent, set to start a turn, whose content contains "PR #21", "Do not merge" and "merge-queue.json is invalid"
 - **AND** in a third worktree a workflow lead (flag `pi-gui-workflow-lead`) whose ready, green PR #21 joined the queue on its own gets the handler with "removed" and then settles twice while PR #21 is ready: after that the task state has no merge approval, and no `merge-queued` message and no `pi-gui:merge-queue-join` came after the handler call
+- **AND** in a fifth worktree a workflow lead whose ready, green PR #21 joined the queue on its own gets the handler with "off The merge queue is off: merge-queue.json is invalid." and then settles twice while PR #21 is ready: the task state has no merge approval, exactly one `merge-queue-left` message was sent, and no `merge-queued` message and no `pi-gui:merge-queue-join` came after the handler call
 - **AND** in a fourth worktree a lead with `merge` on "lead" whose lead approval for PR #21 gets the handler with "removed" and then settles while PR #21 is ready: the merge card "PR #21 is ready. Merge it?" is shown, and no `pi-gui.decision` entry, `merge-queued` message or join came after the handler call until the card is answered "Merge, keep open", after which one join was emitted
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-merge-queue.test.ts "leaving the queue clears the approval, tells the lead, and the card comes back"`
 
