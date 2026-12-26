@@ -834,9 +834,10 @@ test("the lead keeps the backlog in step with the task", async () => {
     read("backlog.md")
       .split("\n")
       .includes(
-        "Ideas, follow-ups, review notes and anything outside the current change never go into the current change and never into a loose file. The ones the user keeps go to the project backlog.",
+        'Ideas, follow-ups, review notes and anything outside the current change never go into a loose file. They go into the current change only when the user picks "Fix it in current scope". The ones the user keeps for later go to the project backlog.',
       ),
   );
+  assert.ok(!read("backlog.md").includes("never go into the current change"));
 
   const { harness } = await import("./support/harness.ts");
   const systemPrompt = async (role: "lead" | "implementer", backlog: boolean) => {
@@ -854,16 +855,20 @@ test("the lead keeps the backlog in step with the task", async () => {
 });
 
 test("the lead brings a finding picked for the current scope into the contract", () => {
-  hasLines(section(read("lead.md"), "Findings in scope"), [
+  const scope = section(read("lead.md"), "Findings in scope");
+  hasLines(scope, [
     'When the user picks "Fix it in current scope" on an out-of-scope card, the finding joins this task. Nothing is built outside the approved contract.',
     "- In discuss, add the finding to your understanding summary and to the designer's brief.",
     "- In design, send the finding to the designer with `send_message_to_thread`. The user approves it with the rest of the contract.",
-    '- In build, pr and monitor (Merge), call `set_stage` with `stage: "design"` and a `reason` that names the finding, then send it to the designer. The user approves the changed contract on the next approval card.',
-    "- In review, send the finding to the designer with the BLOCKING lines of the current fix round, and say the user picked it. The designer adds it to the contract and the fix plan. Call `amend_contract` after the implementer pushes the fixes, as the Review section says.",
+    '- In build, pr, review and monitor (Merge), call `set_stage` with `stage: "design"` and a `reason` that names the finding, then send it to the designer, in review together with the BLOCKING lines of the current fix round. The user approves the changed contract on the next approval card, before anything is built.',
+    "- If the change is already archived, tell the designer to restore it. If the pull request is already ready, tell the implementer to turn it back into a draft with `gh pr ready --undo`, because the review gate needs a draft.",
   ]);
-  hasLines(section(read("designer.md"), "Review findings"), [
-    "- A finding the user picked for the current scope needs no blocking rule. Accept it, change the contract for it as this section says, and write its fix plan.",
+  assert.ok(!scope.includes("amend_contract"));
+  const designer = read("designer.md");
+  hasLines(designer, [
+    "- If design is reopened after the change was archived, restore it first: move `openspec/changes/archive/<date>-<name>/` back to `openspec/changes/<name>/`, and reset each main spec under `openspec/specs/` that the archive changed to its text on the base branch (`git show origin/<base>:<path>`). The final archive then applies the change once.",
   ]);
+  assert.ok(!designer.includes("A finding the user picked for the current scope"));
 });
 
 test("the lead passes a short summary at monitor and done", async () => {

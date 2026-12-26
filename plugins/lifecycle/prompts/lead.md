@@ -116,8 +116,8 @@ When the user picks "Fix it in current scope" on an out-of-scope card, the findi
 
 - In discuss, add the finding to your understanding summary and to the designer's brief.
 - In design, send the finding to the designer with `send_message_to_thread`. The user approves it with the rest of the contract.
-- In build, pr and monitor (Merge), call `set_stage` with `stage: "design"` and a `reason` that names the finding, then send it to the designer. The user approves the changed contract on the next approval card.
-- In review, send the finding to the designer with the BLOCKING lines of the current fix round, and say the user picked it. The designer adds it to the contract and the fix plan. Call `amend_contract` after the implementer pushes the fixes, as the Review section says.
+- In build, pr, review and monitor (Merge), call `set_stage` with `stage: "design"` and a `reason` that names the finding, then send it to the designer, in review together with the BLOCKING lines of the current fix round. The user approves the changed contract on the next approval card, before anything is built.
+- If the change is already archived, tell the designer to restore it. If the pull request is already ready, tell the implementer to turn it back into a draft with `gh pr ready --undo`, because the review gate needs a draft.
 
 ## Merge
 

@@ -76,7 +76,7 @@ Replace the line
 
 with
 
-`Ideas, follow-ups, review notes and anything outside the current change never go into the current change and never into a loose file. The ones the user keeps go to the project backlog.`
+`Ideas, follow-ups, review notes and anything outside the current change never go into a loose file. They go into the current change only when the user picks "Fix it in current scope". The ones the user keeps for later go to the project backlog.`
 
 ### 5. Merge and Done summaries
 
@@ -97,21 +97,22 @@ When the user picks "Fix it in current scope" on an out-of-scope card, the findi
 
 - In discuss, add the finding to your understanding summary and to the designer's brief.
 - In design, send the finding to the designer with `send_message_to_thread`. The user approves it with the rest of the contract.
-- In build, pr and monitor (Merge), call `set_stage` with `stage: "design"` and a `reason` that names the finding, then send it to the designer. The user approves the changed contract on the next approval card.
-- In review, send the finding to the designer with the BLOCKING lines of the current fix round, and say the user picked it. The designer adds it to the contract and the fix plan. Call `amend_contract` after the implementer pushes the fixes, as the Review section says.
+- In build, pr, review and monitor (Merge), call `set_stage` with `stage: "design"` and a `reason` that names the finding, then send it to the designer, in review together with the BLOCKING lines of the current fix round. The user approves the changed contract on the next approval card, before anything is built.
+- If the change is already archived, tell the designer to restore it. If the pull request is already ready, tell the implementer to turn it back into a draft with `gh pr ready --undo`, because the review gate needs a draft.
 ```
 
 Why each stage works:
 - Going back a stage is always allowed (`transitionError` in `plugins/lifecycle/src/stages.ts`). After approval it needs a `reason`, which the user sees on the next approval card. The Build section already uses this for a spec change after approval.
-- `amend_contract` works only in review (it refuses in other stages, `extensions/lifecycle.ts`). So monitor goes back to design rather than amending.
+- Review also goes back to design, not through `amend_contract`. `amend_contract` runs the checks of changed scenarios, so the code must be built before the user sees the change. A picked finding can be new scope, so the user must approve it first (review fix round 1, finding 1).
+- In review the change can already be archived (the last commit before monitor), and in monitor it always is. The design-to-build gate needs `openspec/changes/<name>/` (`designToBuild` in `src/gates.ts`). So the designer restores it first (Decision 8). The review gate needs a draft (`src/gates.ts`), so a ready pull request goes back to draft (review fix round 1, finding 2).
 
-### 8. New line in the Review findings section of `prompts/designer.md`
+### 8. New line in the general part of `prompts/designer.md`
 
-Add this line right after the line that starts with "- Accept a finding only when it meets one of the blocking rules.":
+Add this line right after the line that starts with "- After a switch to Spec,":
 
-`- A finding the user picked for the current scope needs no blocking rule. Accept it, change the contract for it as this section says, and write its fix plan.`
+`` - If design is reopened after the change was archived, restore it first: move `openspec/changes/archive/<date>-<name>/` back to `openspec/changes/<name>/`, and reset each main spec under `openspec/specs/` that the archive changed to its text on the base branch (`git show origin/<base>:<path>`). The final archive then applies the change once. ``
 
-Without it the designer would refute such a NOTE, because a NOTE meets no blocking rule.
+This is the restore this change itself went through in its second round. The reset matters: the archive already merged the deltas into the main specs, and the final archive merges them again.
 
 ### 9. "Fix it in current scope" on the no-backlog card
 
