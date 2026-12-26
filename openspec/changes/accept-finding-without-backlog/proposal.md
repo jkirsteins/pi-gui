@@ -11,8 +11,9 @@ Two kinds of findings fit none of these options:
 
 - The out-of-scope card in a project with a backlog gets a third option, "Accept, no backlog task". On that pick the lead does nothing more for the finding. Closing the card still does nothing more.
 - The lead no longer files review NOTE findings as backlog tasks on its own. It offers each NOTE to the user on the out-of-scope card, one card per NOTE, and acts on the pick. A NOTE is fixed in the pull request only after "Fix it in current scope".
-- The same card gets a fourth option, "Fix it in current scope". The card in a project without a backlog gets it too. The finding then joins the task through the contract: the lead sends it to the designer, and the user approves the changed contract (back to design from build, pr or merge, `amend_contract` in review). The designer accepts such a finding without a blocking rule.
-- The backlog upkeep instructions and the general backlog instructions no longer say that NOTEs or review notes always go to the backlog.
+- The same card gets a fourth option, "Fix it in current scope". The card in a project without a backlog gets it too. The finding then joins the task through the contract, and the user approves the changed contract before anything is built. In discuss it goes into the understanding and the brief, and in design to the designer. In build, pr, review and merge the lead goes back to design with a reason and sends it to the designer; in review, together with that fix round's BLOCKING lines. `amend_contract` is not used for it, because it runs only after the fix is built.
+- When design is reopened after the change was archived, the designer restores the change: it moves the archived folder back and resets the main specs the archive changed to their base branch text. When the pull request is already ready, the implementer turns it back into a draft with `gh pr ready --undo`, because the review gate needs a draft.
+- The backlog upkeep instructions and the general backlog instructions no longer say that NOTEs or review notes always go to the backlog. The general backlog instructions say review notes go into the current change only after "Fix it in current scope".
 - Not changing: the "Start a new thread" and "Not now" options of the out-of-scope card in a project without a backlog (it gets only "Fix it in current scope"), the handling of BLOCKING findings, and the merge and Done summaries, which already list only the backlog changes that were made.
 
 ## Capabilities
@@ -23,13 +24,14 @@ None.
 
 ### Modified Capabilities
 
-- `role-instructions`: the out-of-scope instructions for projects with a backlog offer a third option, and the lead offers each review NOTE on that card instead of filing it, and a finding picked for the current scope goes through the contract.
+- `role-instructions`: the out-of-scope cards offer "Accept, no backlog task" (with a backlog) and "Fix it in current scope" (with or without one). The lead offers each review NOTE on that card instead of filing it. A finding picked for the current scope goes through the contract, with an archived change restored first.
 
 ## Impact
 
 - `plugins/lifecycle/prompts/out-of-scope.md`
+- `plugins/lifecycle/prompts/out-of-scope-no-backlog.md`
 - `plugins/lifecycle/prompts/lead.md` (Review section, new Findings in scope section)
-- `plugins/lifecycle/prompts/designer.md` (Review findings section)
+- `plugins/lifecycle/prompts/designer.md` (a line on restoring an archived change)
 - `plugins/lifecycle/prompts/lead-backlog.md`
 - `plugins/lifecycle/prompts/backlog.md`
 - `plugins/lifecycle/test/prompts.test.ts`

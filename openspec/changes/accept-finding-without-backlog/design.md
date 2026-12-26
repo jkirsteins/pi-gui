@@ -12,7 +12,7 @@ The user wants to accept a finding and move on without a backlog task, in both p
 Goals:
 - A third option "Accept, no backlog task" on the out-of-scope card in a project with a backlog.
 - The lead shows that card once per review NOTE and acts on the pick.
-- A fourth option "Fix it in current scope" on the same card. The finding then joins the task through the contract: nothing is built outside an approved contract.
+- A fourth option "Fix it in current scope" on the same card. The finding then joins the task through the contract: the user approves the changed contract before anything is built.
 
 Non-Goals:
 - In `prompts/out-of-scope-no-backlog.md`, only the new "Fix it in current scope" option (Decision 9).
@@ -54,7 +54,7 @@ with
 
 `- For each NOTE, show the user one card as the Out-of-scope findings section says. Fix a NOTE only after the user picks "Fix it in current scope".`
 
-The lead shows the NOTE cards before it sends the BLOCKING lines to the designer, so a NOTE picked for the current scope joins the same fix round (Decision 7).
+The lead shows the NOTE cards before it sends the BLOCKING lines to the designer, so a NOTE picked for the current scope goes back to design together with that fix round's BLOCKING lines (Decision 7).
 
 `lead.md` is used with and without a backlog. The lead gets the matching out-of-scope file in both cases, so in a project without a backlog the NOTE card offers "Start a new thread", "Fix it in current scope" and "Not now". Today that line asks for a backlog task that such a project cannot hold, so this is no loss.
 
@@ -137,7 +137,7 @@ Update two existing tests in `plugins/lifecycle/test/prompts.test.ts` to the sce
 - "only threads that talk to the user get the out-of-scope instructions": the new options text, the line `- Do nothing before the user picks.`, the new "Accept, no backlog task" line, the new "Fix it in current scope" line, and for the no-backlog file the options "Start a new thread", "Fix it in current scope" and "Not now", the same "Fix it in current scope" line, and no "File a backlog task" or "Accept, no backlog task".
 - "the lead keeps the backlog in step with the task": use the Review NOTE line of Decision 2; replace the assertion that the Review section contains "turn it into a backlog task" with the new line and its absence; add the new `lead-backlog.md` line, the absence of "without that card", and the new `backlog.md` line.
 
-- New test "the lead brings a finding picked for the current scope into the contract": use the existing `section` and `hasLines` helpers to check the lines of Decision 7 in the `Findings in scope` section of `lead.md`, and the line of Decision 8 in the `Review findings` section of `designer.md`.
+- New test "the lead brings a finding picked for the current scope into the contract": use the existing `section` and `hasLines` helpers to check the lines of Decision 7 in the `Findings in scope` section of `lead.md`, that the section does not contain `amend_contract`, the line of Decision 8 in `designer.md`, and that `designer.md` does not contain "A finding the user picked for the current scope".
 
 ## Spikes and assumptions
 
@@ -155,4 +155,4 @@ Update two existing tests in `plugins/lifecycle/test/prompts.test.ts` to the sce
 
 ## Review bar
 
-The checks prove the instruction text only: which options the out-of-scope files offer, what the lead's Review, Findings in scope and backlog upkeep instructions say, what the designer's Review findings say about a finding picked for the current scope, and which threads get which file. They do not prove that a model follows the text, that the card renders the third option, or what the lead does after a pick. Those are accepted risks.
+The checks prove the instruction text only: which options the out-of-scope files offer, what the lead's Review, Findings in scope and backlog upkeep instructions say, what the designer's instructions say about restoring an archived change, and which threads get which file. They do not prove that a model follows the text, that the card renders the third option, or what the lead does after a pick. Those are accepted risks.
