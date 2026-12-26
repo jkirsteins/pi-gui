@@ -23,7 +23,10 @@ import {
   type WorkspaceOwnerHost,
 } from "./app-store-workspace";
 import { withoutWorkflowLeadFlag } from "../orchestration/child-parent-flag";
-import { NEW_THREAD_PLACEHOLDER_TITLE } from "../conversation/thread-title-constants";
+import {
+  NEW_THREAD_PLACEHOLDER_TITLE,
+  PLACEHOLDER_TITLES,
+} from "../conversation/thread-title-constants";
 
 /* ── Public methods ─────────────────────────────────────── */
 
@@ -739,24 +742,20 @@ async function generateAndApplyAutoTitle(
       return;
     }
     const pendingAutoTitle = store.getPendingAutoTitle(sessionRef);
-    const currentSession = store.sessionFromState(sessionRef);
-    if (
-      !pendingAutoTitle ||
-      pendingAutoTitle.requestToken !== options.requestToken ||
-      currentSession?.title !== NEW_THREAD_PLACEHOLDER_TITLE
-    ) {
+    if (!pendingAutoTitle || pendingAutoTitle.requestToken !== options.requestToken) {
       // Expected when the user renamed first; anything else here means a
       // generated title was dropped — make the reason visible.
       console.warn(
         `[app-store] auto-title skipped for ${sessionRef.workspaceId}:${sessionRef.sessionId}: ` +
-          `pending=${Boolean(pendingAutoTitle)} tokenMatch=${pendingAutoTitle?.requestToken === options.requestToken} ` +
-          `title=${JSON.stringify(currentSession?.title)}`,
+          `pending=${Boolean(pendingAutoTitle)} tokenMatch=${pendingAutoTitle?.requestToken === options.requestToken}`,
       );
       return;
     }
 
     store.clearPendingAutoTitle(sessionRef);
-    await store.driver.renameSession(sessionRef, generatedTitle);
+    await store.driver.renameSession(sessionRef, generatedTitle, {
+      overPlaceholders: PLACEHOLDER_TITLES,
+    });
     await store.refreshState({ clearLastError: true });
   } catch (error) {
     // Auto-title is best-effort, but a swallowed rename failure must at least
