@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-26T12:48:10Z'
+updated_date: '2026-12-26T13:05:22Z'
 labels:
   - desktop
   - ios
@@ -31,3 +32,9 @@ Scope: the thread list (rows, grouping, recency, task and workflow ordering, chi
 - [ ] #2 Existing desktop and phone thread list tests still pass
 - [ ] #3 The core-first guard fails if the moved thread list logic returns to TypeScript
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+From the TASK-473.17 lead (2026-12-26): about 2000 lines of TypeScript to port: thread-groups, recency, task-threads, workflow-order, and parts of workflow-cards and workflow-progress. Main's phone projection also uses the core. Needs its own design pass for the JSON input and row reuse. Decided in TASK-473.17: the window runs the core as WebAssembly in the renderer; Rust and wasm-bindgen-cli are desktop build requirements; the core-first guard ratchets every .ts and .tsx file under apps/desktop/src.
+<!-- SECTION:NOTES:END -->
