@@ -37,5 +37,12 @@ extension DemoTests {
         XCTAssertEqual(sleeper.label, "PR Babysitter")
         XCTAssertEqual(sleeper.value as? String, "sleeping")
         XCTAssertEqual(app.element("pill-demo-21").value as? String, "none")
+
+        // From the last row, the first thread is above the screen, so opening it must scroll back up.
+        app.tapBack()
+        revealRow(app, id: "demo-12")
+        let top = app.element("thread-demo-1-title")
+        XCTAssertFalse(top.exists && top.isHittable, "demo-1 is off screen before its reveal")
+        openThread(app, id: "demo-1")
     }
 }
