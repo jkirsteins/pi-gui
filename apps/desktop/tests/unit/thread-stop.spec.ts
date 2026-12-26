@@ -38,6 +38,26 @@ test("sub-thread marks follow the top-level rule", () => {
   }
 });
 
+test("sub-thread marks walk the child links once, and a thread that is only its own parent stays top-level", () => {
+  let walks = 0;
+  // Each walk of the list reads its first link once.
+  const childLinks = new Proxy([link("L1", "D"), link("D", "G"), link("S", "S"), link("A", "C")], {
+    get(target, property, receiver): unknown {
+      if (property === "0") walks += 1;
+      return Reflect.get(target, property, receiver);
+    },
+  });
+  const workflows = [
+    { workspaceId: "ws", sessionId: "W", nodes: [{ lead: ref("L1") }, { lead: ref("W") }] },
+  ];
+  const keys = subThreadKeys({ childLinks, workflows });
+  expect(walks).toBe(1);
+  expect([...keys].sort()).toEqual(["L1", "D", "G", "C"].map(key).sort());
+  for (const id of ["W", "L1", "D", "G", "S", "A", "C"]) {
+    expect(keys.has(key(id)), id).toBe(!isTopLevel({ childLinks, workflows }, ref(id)));
+  }
+});
+
 test("a stop on a workflow thread covers its leads and their workers, and a sub-thread's stop is refused", async () => {
   const calls: string[] = [];
   const host = {

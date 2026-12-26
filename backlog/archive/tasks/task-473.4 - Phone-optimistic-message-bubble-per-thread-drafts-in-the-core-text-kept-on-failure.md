@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
-updated_date: '2026-12-24T10:09:06Z'
+updated_date: '2026-12-26T03:43:20Z'
 labels:
   - ios
   - remote
@@ -33,4 +33,17 @@ Scope: the core adds a local user item under the client id (sending -> sent -> d
 - [ ] #1 With demo replies delayed, a sent message shows at once as a sending bubble
 - [ ] #2 A refused or unconfirmed send keeps the text as a failed bubble with Retry
 - [ ] #3 A draft typed in one thread does not show in another
+- [ ] #4 A draft update from before a send never brings the sent text back into the phone composer (core test)
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-26T03:43:20Z
+
+---
+
+Duplicate of TASK-473.7: merged into it in the 2026-12-26 reshape of TASK-473 (desktop and phone share one client core).
+
+---
+<!-- COMMENTS:END -->

@@ -533,6 +533,12 @@ export class DesktopAppStore {
   private readonly runtimeRouter: RuntimeRouter;
   private readonly builtinNames: readonly { name: string; extensionPath?: string }[];
   private projectedRuntimeStatus = false;
+  private parentIndex:
+    | {
+        readonly children: DesktopAppState["orchestrationChildren"];
+        readonly parents: ReadonlyMap<string, SessionRef>;
+      }
+    | undefined;
   private readonly catalogStore: JsonCatalogStore;
   private readonly worktreeManager: GitWorktreeManager;
   private readonly worktreeRoot: string;
@@ -696,16 +702,7 @@ export class DesktopAppStore {
           (name) => !this.disabledBuiltinExtensions.has(name),
           (ref) => workflowLeadOf(this.state.workflows, ref)?.workflow.sessionId,
         ),
-      parentOf: (sessionRef) => {
-        const link = this.state.orchestrationChildren.find(
-          (child) =>
-            child.childWorkspaceId === sessionRef.workspaceId &&
-            child.childSessionId === sessionRef.sessionId,
-        );
-        return link
-          ? { workspaceId: link.parentWorkspaceId, sessionId: link.parentSessionId }
-          : undefined;
-      },
+      parentOf: (sessionRef) => this.parentOfChild(sessionRef),
       threads: {
         isRunning: (sessionRef) => this.sessionFromState(sessionRef)?.status === "running",
       },
@@ -2154,6 +2151,28 @@ export class DesktopAppStore {
 
   isSubThread(sessionRef: SessionRef): boolean {
     return !isTopLevel(this.pauseTopology(), sessionRef);
+  }
+
+  /** The parent of a thread that another thread started. Indexed, because the runtime status asks for every thread on every state change. */
+  private parentOfChild(sessionRef: SessionRef): SessionRef | undefined {
+    const children = this.state.orchestrationChildren;
+    if (this.parentIndex?.children !== children) {
+      const parents = new Map<string, SessionRef>();
+      for (const child of children) {
+        const key = sessionKey({
+          workspaceId: child.childWorkspaceId,
+          sessionId: child.childSessionId,
+        });
+        // The first link of a child decides, as a search from the start of the list would.
+        if (parents.has(key)) continue;
+        parents.set(key, {
+          workspaceId: child.parentWorkspaceId,
+          sessionId: child.parentSessionId,
+        });
+      }
+      this.parentIndex = { children, parents };
+    }
+    return this.parentIndex.parents.get(sessionKey(sessionRef));
   }
 
   private pauseTopology(): PauseTopology {

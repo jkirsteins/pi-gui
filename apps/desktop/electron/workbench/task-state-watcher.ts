@@ -1,4 +1,4 @@
-import { existsSync, statSync, watch, type FSWatcher } from "node:fs";
+import { existsSync, statSync, watch, type FSWatcher, type WatchListener } from "node:fs";
 import { join } from "node:path";
 import { OLD_TASK_DIR, TASK_DIR } from "../../../../plugins/lifecycle/src/state";
 
@@ -15,6 +15,8 @@ interface Entry {
   folder?: string;
   timer?: ReturnType<typeof setTimeout>;
 }
+
+type WatchFolder = (folder: string, listener: WatchListener<string>) => FSWatcher;
 
 /** Folders from the worktree down to the lifecycle task folder. */
 function chain(root: string, rel: string): string[] {
@@ -33,7 +35,10 @@ export class TaskStateWatcher {
   private disposed = false;
   private recheck: ReturnType<typeof setInterval> | undefined;
 
-  constructor(private readonly onChange: (root: string) => void) {}
+  constructor(
+    private readonly onChange: (root: string) => void,
+    private readonly watchFolder: WatchFolder = (folder, listener) => watch(folder, listener),
+  ) {}
 
   /** Watches both folders the lifecycle's `taskDir` can return, so a fallback to the old one is seen. */
   sync(roots: readonly string[]): void {
@@ -103,15 +108,17 @@ export class TaskStateWatcher {
   /** Watches the deepest existing folder of the chain; an event there moves the watch further down. */
   private attach(key: string, entry: Entry): void {
     if (this.disposed) return;
-    entry.watcher?.close();
-    entry.watcher = undefined;
     const folders = chain(entry.root, entry.rel);
     const taskFolder = folders[folders.length - 1]!;
     const folder = [...folders].reverse().find((candidate) => existsSync(candidate));
-    if (!folder) return;
+    // Reopening a watch blocks the main thread and its memory is not given back, so a watch on the right folder stays.
+    if (entry.watcher && entry.folder === folder) return;
+    entry.watcher?.close();
+    entry.watcher = undefined;
     entry.folder = folder;
+    if (!folder) return;
     try {
-      const watcher = watch(folder, (_event, name) => {
+      const watcher = this.watchFolder(folder, (_event, name) => {
         if (this.disposed || this.entries.get(key) !== entry) return;
         if (folder !== taskFolder) {
           this.attach(key, entry);

@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
-updated_date: '2026-12-24T10:09:12Z'
+updated_date: '2026-12-26T03:44:25Z'
 labels:
   - ios
   - remote
@@ -32,3 +32,15 @@ Scope: a loading flag on the thread view until the snapshot arrives, with a visi
 - [ ] #2 With a delayed snapshot, the last message is visible without any scroll
 - [ ] #3 A resync of the open thread keeps the older entries the user had loaded
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-26T03:44:25Z
+
+---
+
+Duplicate of TASK-473.8: merged into it in the 2026-12-26 reshape of TASK-473 (desktop and phone share one client core).
+
+---
+<!-- COMMENTS:END -->

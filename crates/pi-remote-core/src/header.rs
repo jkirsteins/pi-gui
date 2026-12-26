@@ -313,8 +313,8 @@ impl Model {
         self.header.errors.remove(project);
     }
 
-    /// Shows an error where its command was taken, or on the project's header when that menu or run view is gone.
-    fn show_answer_error(&mut self, pending: &PendingProjectCommand, error: String) {
+    /// Shows an error in the Run menu or run view where its command was taken; false when that surface is gone.
+    fn show_in_run_surface(&mut self, pending: &PendingProjectCommand, error: String) -> bool {
         match pending.origin {
             Origin::RunMenu => {
                 if let Some(menu) = self
@@ -323,7 +323,7 @@ impl Model {
                     .filter(|m| m.project == pending.project)
                 {
                     menu.error = Some(error);
-                    return;
+                    return true;
                 }
             }
             Origin::RunView => {
@@ -333,17 +333,24 @@ impl Model {
                     .filter(|open| pending.run.as_deref() == Some(open.id.as_str()))
                 {
                     open.error = Some(error);
-                    return;
+                    return true;
                 }
             }
             Origin::Decisions => {
                 if self.show_decision_error(&pending.project, error.clone()) {
-                    return;
+                    return true;
                 }
             }
             Origin::Header => {}
         }
-        self.header.errors.insert(pending.project.clone(), error);
+        false
+    }
+
+    /// Shows an error where its command was taken, or on the project's header when that menu or run view is gone.
+    fn show_answer_error(&mut self, pending: &PendingProjectCommand, error: String) {
+        if !self.show_in_run_surface(pending, error.clone()) {
+            self.header.errors.insert(pending.project.clone(), error);
+        }
     }
 
     /// Takes the answer of a project command; `None` when the id is not one.
@@ -376,10 +383,10 @@ impl Model {
         Some(Command::done())
     }
 
-    /// Ends every pending project command as not confirmed.
+    /// Ends every pending project command; a lost one shows only in an open Run menu or run view.
     pub(crate) fn end_project_commands(&mut self) {
         for pending in std::mem::take(&mut self.header.pending) {
-            self.show_answer_error(&pending, NOT_CONFIRMED.into());
+            self.show_in_run_surface(&pending, NOT_CONFIRMED.into());
         }
     }
 }
