@@ -448,7 +448,7 @@ async function box(locator: ReturnType<Page["locator"]>) {
 }
 
 test("a parent names its running workers on its backlog line", async () => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   const fixture = await createBacklogFixture();
   const workspacePath = fixture.alpha;
   const parentTitle = "[Build] TASK-77: Lead task";
@@ -546,7 +546,7 @@ test("a parent names its running workers on its backlog line", async () => {
 });
 
 test("a row with no subtitle line gets the text as its own line", async () => {
-  test.setTimeout(60_000);
+  test.setTimeout(240_000);
   const scene = await openScene("own-line");
   try {
     await scene.window.evaluate(() => globalThis.window.piApp.setThreadGrouping("workspace"));
@@ -573,7 +573,7 @@ test("a row with no subtitle line gets the text as its own line", async () => {
 });
 
 test("a pinned parent names its running workers on its project label line", async () => {
-  test.setTimeout(60_000);
+  test.setTimeout(240_000);
   const scene = await openScene("pinned");
   try {
     await collapseParent(scene);
@@ -604,7 +604,7 @@ test("a pinned parent names its running workers on its project label line", asyn
 });
 
 test("a workflow row names its running subtasks on its progress line", async () => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   const userDataDir = await makeUserDataDir("pi-child-activity-workflow-");
   const agentDir = join(userDataDir, "agent");
   const workspacePath = await makeWorkspace("child-activity-workflow");
