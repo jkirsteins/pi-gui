@@ -3,9 +3,10 @@ id: TASK-461
 title: >-
   Phone start memory: never evict a still-running start from the desktop's
   100-entry answer map
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-23T16:40:03Z'
+updated_date: '2026-12-26T03:02:28Z'
 labels: []
 dependencies: []
 parent_task_id: TASK-473
@@ -24,3 +25,9 @@ Review NOTE from PR #225 (OpenSpec change phone-start-thread-idempotent). apps/d
 <!-- AC:BEGIN -->
 - [ ] #1 A start id whose start is still running is never evicted from the desktop answer map, and a repeat of it never starts a second thread
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: pin-running-phone-starts
+<!-- SECTION:NOTES:END -->
