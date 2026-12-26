@@ -74,7 +74,7 @@ struct ThreadScreen: View {
     @State private var expanded: Set<UInt32> = []
     @State private var unfolded: Set<UInt32> = []
     @State private var position = ScrollPosition(edge: .bottom)
-    @State private var showsIntent = false
+    @State private var showsPanel = false
     @State private var draft = ""
     #if DEBUG
         @State private var cardHeld = (ProcessInfo.processInfo.environment["PI_TEST_COMPOSER"] ?? "")
@@ -180,16 +180,19 @@ struct ThreadScreen: View {
                         .accessibilityIdentifier("thread-decisions")
                 }
             }
-            if thread.intent != nil {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Intent") { showsIntent = true }
-                        .minTouchTarget()
-                        .accessibilityIdentifier("intent-button")
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showsPanel = true
+                } label: {
+                    Image(systemName: "sidebar.right")
                 }
+                .accessibilityLabel("Side panel")
+                .minTouchTarget()
+                .accessibilityIdentifier("side-panel-button")
             }
         }
-        .sheet(isPresented: $showsIntent) {
-            IntentSheet(core: core)
+        .sheet(isPresented: $showsPanel) {
+            SidePanelSheet(core: core, isPresented: $showsPanel)
                 .environmentObject(core)
         }
         .sheet(isPresented: decisionsShown) {

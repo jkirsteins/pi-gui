@@ -57,6 +57,7 @@ fn queue_and_queue_actions_have_the_documented_json() {
         }],
         limits: vec![],
         intent: None,
+        workflow: None,
     });
     let json = serde_json::to_string(&snapshot).unwrap();
     assert!(
@@ -77,6 +78,7 @@ fn queue_and_queue_actions_have_the_documented_json() {
         queue: Some(vec![]),
         limits: None,
         intent: None,
+        workflow: None,
     });
     let json = serde_json::to_string(&change).unwrap();
     assert!(json.contains(r#""queue":[]"#), "{json}");

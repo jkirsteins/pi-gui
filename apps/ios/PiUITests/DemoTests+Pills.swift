@@ -3,12 +3,6 @@ import XCTest
 extension DemoTests {
     func testLeadThatRunsAWorkflowShowsBothListsInOneRow() {
         let app = launchDemo()
-        let title = app.element("thread-demo-12-title")
-        var swipes = 0
-        while !title.isHittable, swipes < 3 {
-            app.swipeUp()
-            swipes += 1
-        }
         openThread(app, id: "demo-12")
         let lead = app.element("pill-demo-12")
         let designer = app.element("pill-demo-13")
@@ -56,16 +50,7 @@ extension DemoTests {
         XCTAssertFalse(app.element("thread-demo-1-workflow").exists)
         XCTAssertFalse(app.element("thread-demo-1-progress").exists)
 
-        func revealRow(_ id: String) {
-            let title = app.element("thread-\(id)-title")
-            var swipes = 0
-            while !title.isHittable, swipes < 3 {
-                app.swipeUp()
-                swipes += 1
-            }
-        }
-
-        revealRow("demo-8")
+        revealRow(app, id: "demo-8")
         XCTAssertFalse(app.element("thread-demo-8-stage").exists)
         XCTAssertFalse(app.element("thread-demo-8-task").exists)
         let title8 = app.element("thread-demo-8-title")
@@ -74,12 +59,12 @@ extension DemoTests {
         XCTAssertTrue(tag8.waitForExistence(timeout: 10))
         XCTAssertTrue(line8.waitForExistence(timeout: 10))
         XCTAssertEqual(tag8.label, "Workflow")
-        XCTAssertEqual(line8.label, "1 of 2 merged - 1 needs you")
+        XCTAssertEqual(line8.label, "1 of 6 merged - 1 needs you - 1 failed")
         XCTAssertGreaterThanOrEqual(line8.frame.minY, title8.frame.maxY - 1)
         XCTAssertTrue(
             tag8.frame.minX >= title8.frame.maxX - 1 || tag8.frame.minY >= title8.frame.maxY - 1)
 
-        revealRow("demo-12")
+        revealRow(app, id: "demo-12")
         let tag12 = app.element("thread-demo-12-workflow")
         let line12 = app.element("thread-demo-12-progress")
         let stage12 = app.element("thread-demo-12-stage")
@@ -89,6 +74,18 @@ extension DemoTests {
         XCTAssertEqual(line12.label, "0 of 1 merged - 1 running")
         XCTAssertLessThan(tag12.frame.maxX, stage12.frame.minX + 1)
         XCTAssertEqual(tag12.frame.midY, stage12.frame.midY, accuracy: 2)
+
+        // Approving the epic's design updates its row.
+        openThread(app, id: "demo-8")
+        _ = openSidePanel(app)
+        let approve = app.buttons["workflow-approve"]
+        XCTAssertTrue(approve.waitForExistence(timeout: 10))
+        approve.tap()
+        XCTAssertTrue(app.element("workflow-designs").waitForNonExistence(timeout: 10))
+        closeSidePanel(app)
+        app.tapBack()
+        revealRow(app, id: "demo-8")
+        waitForLabel(app.element("thread-demo-8-progress"), equals: "1 of 6 merged - 1 failed - 1 running", timeout: 10)
     }
 
     func testWorkflowRowShowsTheTagAndProgressAtAccessibilitySize() {
@@ -108,7 +105,7 @@ extension DemoTests {
         XCTAssertTrue(tag.waitForExistence(timeout: 10))
         XCTAssertTrue(line.waitForExistence(timeout: 10))
         XCTAssertEqual(tag.label, "Workflow")
-        XCTAssertEqual(line.label, "1 of 2 merged - 1 needs you")
+        XCTAssertEqual(line.label, "1 of 6 merged - 1 needs you - 1 failed")
         XCTAssertGreaterThanOrEqual(tag.frame.minY, title.frame.maxY - 1)
         XCTAssertGreaterThanOrEqual(line.frame.minY, title.frame.maxY - 1)
     }
@@ -174,12 +171,6 @@ extension DemoTests {
         XCTAssertTrue(app.buttons["Chat with Workflow"].waitForExistence(timeout: 10))
 
         app.tapBack()
-        let title = app.element("thread-demo-9-title")
-        var swipes = 0
-        while !title.isHittable, swipes < 3 {
-            app.swipeUp()
-            swipes += 1
-        }
         openThread(app, id: "demo-9")
         let helper = app.element("pill-demo-10-model-mark")
         XCTAssertTrue(helper.waitForExistence(timeout: 10))
@@ -189,14 +180,8 @@ extension DemoTests {
 
     func testArchivedWorkflowLeadIsListedAndReadOnly() {
         let app = launchDemo()
-        let title = app.element("thread-demo-15-title")
-        var swipes = 0
-        while !title.isHittable, swipes < 3 {
-            app.swipeUp()
-            swipes += 1
-        }
-        XCTAssertTrue(title.waitForExistence(timeout: 10))
-        title.tap()
+        revealRow(app, id: "demo-15")
+        app.element("thread-demo-15-title").tap()
         let notice = app.element("read-only-notice")
         XCTAssertTrue(notice.waitForExistence(timeout: 10))
         XCTAssertEqual(

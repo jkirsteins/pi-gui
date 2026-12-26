@@ -1,11 +1,12 @@
 use pi_remote_protocol::{
     BacklogComment, BacklogCriterion, BacklogList, BacklogProblem, BacklogProblemKind,
-    BacklogProject, BacklogTask, BacklogTaskDetail, Card, CardClose, DecidedBy, DecisionEntry,
-    DecisionPick, DecisionRow, DecisionType, DecisionValue, EntryKind, ImagePage, ImageSource,
-    IntentKind, Message, ModelChoice, ModelRef, Project, ProjectAction, QuestionEntry,
-    QueuedMessage, QuietKind, QuietMark, ScriptList, SectionPage, StateChange, StateSnapshot,
-    TaskThread, ThreadAction, ThreadIntent, ThreadStatus, ThreadSummary, ToolCall, TranscriptEntry,
-    TranscriptPage,
+    BacklogProject, BacklogTask, BacklogTaskDetail, BoardApproval, BoardAttention, BoardNodeKind,
+    BoardRow, BoardStep, Card, CardClose, DecidedBy, DecisionEntry, DecisionPick, DecisionRow,
+    DecisionType, DecisionValue, EntryKind, ImagePage, ImageSource, IntentKind, Message,
+    ModelChoice, ModelRef, Project, ProjectAction, QuestionEntry, QueuedMessage, QuietKind,
+    QuietMark, ScriptList, SectionPage, StateChange, StateSnapshot, TaskThread, ThreadAction,
+    ThreadIntent, ThreadStatus, ThreadSummary, ToolCall, TranscriptEntry, TranscriptPage,
+    WorkflowBoard,
 };
 use std::sync::OnceLock;
 
@@ -35,6 +36,13 @@ const PAGE: u32 = 20;
 const SECTION_PAGE: usize = 1024;
 const CARD_THREAD: &str = "demo-2";
 const CARD_ID: &str = "demo-card";
+const EPIC_THREAD: &str = "demo-8";
+const DESIGN_LEAD: &str = "demo-5";
+const DESIGN_CARD: &str = "demo-design";
+/// The epic row's progress text, worded like the desktop sidebar, before and after the approval.
+const EPIC_PROGRESS: &str = "1 of 6 merged - 1 needs you - 1 failed";
+const EPIC_PROGRESS_APPROVED: &str = "1 of 6 merged - 1 failed - 1 running";
+const DESIGN_MESSAGE: &str = "**What changes**\n\nA pricing page with three plans and a link to checkout.\n\n**Acceptance criteria** (4 scenarios)";
 const CARD_SUBTASK: &str = "TASK-15 Dark mode";
 const CARD_HEADING: &str = "Approve the dark mode design";
 const CARD_ENTRY: u32 = 6;
@@ -86,6 +94,8 @@ pub(crate) struct DemoHost {
     /// Ticks left until the release notes understanding is confirmed, once a message was sent.
     confirm_in: Option<u32>,
     release_confirmed: bool,
+    /// Set once the user approved the pricing page's design from the epic's board.
+    design_approved: bool,
     /// The ids of the queue the open thread's last snapshot or change carried.
     sent_queue: Vec<QueuedMessage>,
     next_queued: u32,
@@ -404,7 +414,7 @@ impl DemoHost {
             stream,
             queued: Vec::new(),
         };
-        Self {
+        let host = Self {
             seq: 0,
             projects: vec![
                 Project {
@@ -557,7 +567,7 @@ impl DemoHost {
                         None,
                         false,
                     ),
-                    history(4),
+                    vec![entry(0, EntryKind::Assistant, "The docs are live.")],
                     None,
                 ),
                 DemoThread {
@@ -575,7 +585,7 @@ impl DemoHost {
                     ],
                     ..thread(
                         summary(
-                            "demo-19",
+                            "demo-25",
                             "demo-website",
                             "Refactor the router",
                             ThreadStatus::Running,
@@ -722,7 +732,7 @@ impl DemoHost {
                             task_thread("demo-8", "Workflow", ThreadStatus::Idle, false),
                             task_thread("demo-5", "TASK-30.1", ThreadStatus::Idle, true),
                         ],
-                        workflow_progress: Some("1 of 2 merged - 1 needs you".into()),
+                        workflow_progress: Some(EPIC_PROGRESS.into()),
                         ..task_summary("demo-8", "Run epic TASK-30")
                     },
                     {
@@ -903,10 +913,20 @@ impl DemoHost {
             started: 0,
             confirm_in: None,
             release_confirmed: false,
+            design_approved: false,
             sent_queue: Vec::new(),
             next_queued: 0,
             decisions: DemoDecisions::default(),
+        };
+        let mut seen = std::collections::HashSet::new();
+        for thread in &host.threads {
+            debug_assert!(
+                seen.insert(thread.summary.id.clone()),
+                "demo thread ids must be unique: {}",
+                thread.summary.id
+            );
         }
+        host
     }
 
     #[allow(clippy::too_many_lines, reason = "one arm per message of the protocol")]
@@ -926,6 +946,7 @@ impl DemoHost {
                     queue,
                     limits: Vec::new(),
                     intent: self.open.as_deref().map(|id| self.intent_for(id)),
+                    workflow: self.open.as_deref().and_then(|id| self.board_for(id)),
                 })]
             }
             Message::PageRequest { thread, before } => self
@@ -1307,6 +1328,185 @@ impl DemoHost {
         messages
     }
 
+    /// The board of the epic's workflow thread; no other demo thread has one.
+    #[allow(clippy::too_many_lines, reason = "one literal board")]
+    fn board_for(&self, id: &str) -> Option<WorkflowBoard> {
+        if id != EPIC_THREAD {
+            return None;
+        }
+        let approved = self.design_approved;
+        let row = |task: &str,
+                   title: &str,
+                   kind,
+                   label: &str,
+                   error: Option<&str>,
+                   lead: Option<&str>| BoardRow {
+            task_id: task.into(),
+            title: title.into(),
+            kind,
+            label: label.into(),
+            error: error.map(str::to_owned),
+            lead: lead.map(str::to_owned),
+        };
+        let first = if approved {
+            row(
+                "TASK-30.1",
+                "Add a pricing page",
+                BoardNodeKind::Running,
+                "Running",
+                None,
+                Some(DESIGN_LEAD),
+            )
+        } else {
+            row(
+                "TASK-30.1",
+                "Add a pricing page",
+                BoardNodeKind::NeedsYou,
+                "Needs you",
+                None,
+                Some(DESIGN_LEAD),
+            )
+        };
+        let mut attention = vec![BoardAttention {
+            task_id: "TASK-30.3".into(),
+            title: "Add plan badges".into(),
+            kind: BoardNodeKind::Failed,
+            lead: None,
+        }];
+        if !approved {
+            attention.push(BoardAttention {
+                task_id: "TASK-30.1".into(),
+                title: "Add a pricing page".into(),
+                kind: BoardNodeKind::NeedsYou,
+                lead: Some(DESIGN_LEAD.into()),
+            });
+        }
+        Some(WorkflowBoard {
+            parent_task: "TASK-30".into(),
+            total: 6,
+            merged: 1,
+            needs_you: u32::from(!approved),
+            running: u32::from(approved),
+            failed: 1,
+            slots: 1,
+            concurrency: 1,
+            attention,
+            steps: vec![
+                BoardStep {
+                    name: "Plans and prices".into(),
+                    after: Vec::new(),
+                    rows: vec![
+                        first,
+                        row(
+                            "TASK-30.2",
+                            "Store the plan data",
+                            BoardNodeKind::Done,
+                            "Done",
+                            None,
+                            None,
+                        ),
+                        row(
+                            "TASK-30.3",
+                            "Add plan badges",
+                            BoardNodeKind::Failed,
+                            "Failed",
+                            Some("The checks failed: 2 tests did not pass."),
+                            None,
+                        ),
+                    ],
+                },
+                BoardStep {
+                    name: "Checkout".into(),
+                    after: Vec::new(),
+                    rows: vec![
+                        row(
+                            "TASK-30.4",
+                            "Connect checkout",
+                            BoardNodeKind::Waiting,
+                            "Waiting on TASK-30.1",
+                            None,
+                            None,
+                        ),
+                        row(
+                            "TASK-30.5",
+                            "Show plan badges at checkout",
+                            BoardNodeKind::Waiting,
+                            "Blocked: TASK-30.3 ended without a merge",
+                            None,
+                            None,
+                        ),
+                        row(
+                            "TASK-30.6",
+                            "Send receipts",
+                            BoardNodeKind::Queued,
+                            "Ready - queued",
+                            None,
+                            None,
+                        ),
+                    ],
+                },
+            ],
+            approvals: if approved {
+                Vec::new()
+            } else {
+                vec![BoardApproval {
+                    thread: DESIGN_LEAD.into(),
+                    card: DESIGN_CARD.into(),
+                    title: "Add a pricing page".into(),
+                    message: DESIGN_MESSAGE.into(),
+                }]
+            },
+        })
+    }
+
+    /// The user approved the pricing page's design: its lead runs again and the epic's board follows.
+    fn approve_design(&mut self, id: String, option: Option<u32>) -> Vec<Message> {
+        let refuse = |error: &str| {
+            vec![Message::CommandResult {
+                id: id.clone(),
+                ok: false,
+                error: Some(error.to_owned()),
+                thread: None,
+                run: None,
+            }]
+        };
+        if self.design_approved {
+            return refuse("This card is already closed.");
+        }
+        if option != Some(0) {
+            return refuse("Unknown option.");
+        }
+        self.design_approved = true;
+        let mut summary = None;
+        if let Some(epic) = self
+            .threads
+            .iter_mut()
+            .find(|t| t.summary.id == EPIC_THREAD)
+        {
+            epic.summary.workflow_progress = Some(EPIC_PROGRESS_APPROVED.into());
+            for pill in &mut epic.summary.workflow_threads {
+                if pill.id == DESIGN_LEAD {
+                    pill.needs_you = false;
+                }
+            }
+            summary = Some(epic.summary.clone());
+        }
+        let mut change = self.change(summary.into_iter().collect(), None);
+        if let Message::StateChange(change) = &mut change {
+            change.workflow = self.board_for(self.open.as_deref().unwrap_or_default());
+        }
+        vec![
+            Message::CommandResult {
+                id,
+                ok: true,
+                error: None,
+                thread: None,
+                run: None,
+            },
+            change,
+        ]
+    }
+
     /// The thread, when it has a Decisions control: a task lead outside an epic, or a workflow thread.
     fn decisions_thread(&self, id: &str) -> Option<&ThreadSummary> {
         self.thread(id).map(|t| &t.summary).filter(|s| {
@@ -1578,6 +1778,7 @@ impl DemoHost {
             queue,
             limits: None,
             intent: None,
+            workflow: None,
         })
     }
 
@@ -1758,6 +1959,12 @@ impl DemoHost {
                 thread: None,
                 run: None,
             }];
+        }
+        if let ThreadAction::Answer { card, option, .. } = &action
+            && thread_id == DESIGN_LEAD
+            && card == DESIGN_CARD
+        {
+            return self.approve_design(id, *option);
         }
         let card_open = self.card_open;
         let Some(thread) = self.threads.iter_mut().find(|t| t.summary.id == thread_id) else {

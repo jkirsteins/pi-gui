@@ -23,6 +23,13 @@ function fail(message) {
 }
 
 const stopSignal = "SIGTERM";
+// The descriptor of the iOS test lock while a test run holds it; its children inherit it as fd 3.
+let testLockFd;
+
+// The 3 stdio entries, plus the test lock as fd 3 while a test run holds it.
+function lockedStdio(stdio) {
+  return testLockFd === undefined ? stdio : [...stdio, testLockFd];
+}
 const children = new Set();
 
 function killChildren() {
@@ -34,13 +41,28 @@ function killChildren() {
 // without having exited (xcodebuild sometimes hangs after the test summary). `stuck` is true only when
 // the watchdog fired and the child ended by exactly the signal the watchdog sent. A child that exits with
 // its own code, or ends by another signal (a crash), keeps a failing result.
-function run(command, args, { cwd = repoRoot, extraEnv = {}, quiet = false, finish = null } = {}) {
+function run(
+  command,
+  args,
+  { cwd = repoRoot, extraEnv = {}, quiet = false, finish = null, timeoutMs = 0 } = {},
+) {
   return new Promise((resolve) => {
-    const child = spawn(command, args, { cwd, env: { ...env, ...extraEnv } });
+    const child = spawn(command, args, {
+      cwd,
+      env: { ...env, ...extraEnv },
+      stdio: lockedStdio(["pipe", "pipe", "pipe"]),
+    });
     children.add(child);
     let output = "";
     let stopped = false;
     let timer = null;
+    let timedOut = false;
+    const limit = timeoutMs
+      ? setTimeout(() => {
+          timedOut = true;
+          child.kill("SIGKILL");
+        }, timeoutMs)
+      : null;
     const onData = (chunk) => {
       output += chunk;
       if (!quiet) process.stdout.write(chunk);
@@ -61,7 +83,8 @@ function run(command, args, { cwd = repoRoot, extraEnv = {}, quiet = false, fini
     child.on("close", (code, signal) => {
       children.delete(child);
       clearTimeout(timer);
-      resolve({ code: code ?? 1, output, stuck: stopped && signal === stopSignal });
+      clearTimeout(limit);
+      resolve({ code: code ?? 1, output, stuck: stopped && signal === stopSignal, timedOut });
     });
   });
 }
@@ -555,7 +578,10 @@ async function lint(appFolder) {
 }
 
 function newestRuntime() {
-  const { stdout } = spawnSync("xcrun", ["simctl", "list", "runtimes", "-j"], { encoding: "utf8" });
+  const { stdout } = spawnSync("xcrun", ["simctl", "list", "runtimes", "-j"], {
+    encoding: "utf8",
+    stdio: lockedStdio(["ignore", "pipe", "pipe"]),
+  });
   const version = (r) => r.version.split(".").map(Number);
   const usable = JSON.parse(stdout).runtimes.filter((r) => r.isAvailable && r.platform === "iOS");
   usable.sort((a, b) => {
@@ -570,7 +596,10 @@ function newestRuntime() {
 
 function runtimeFor(version) {
   if (!version) return newestRuntime();
-  const { stdout } = spawnSync("xcrun", ["simctl", "list", "runtimes", "-j"], { encoding: "utf8" });
+  const { stdout } = spawnSync("xcrun", ["simctl", "list", "runtimes", "-j"], {
+    encoding: "utf8",
+    stdio: lockedStdio(["ignore", "pipe", "pipe"]),
+  });
   const found = JSON.parse(stdout).runtimes.find(
     (r) =>
       r.isAvailable &&
@@ -622,7 +651,10 @@ function installSimulatorHooks() {
 }
 
 function listDevices() {
-  const list = spawnSync("xcrun", ["simctl", "list", "devices", "-j"], { encoding: "utf8" });
+  const list = spawnSync("xcrun", ["simctl", "list", "devices", "-j"], {
+    encoding: "utf8",
+    stdio: lockedStdio(["ignore", "pipe", "pipe"]),
+  });
   if (list.status !== 0) fail(`Could not list simulators: ${list.stderr}`);
   return Object.values(JSON.parse(list.stdout).devices).flat();
 }
@@ -636,30 +668,64 @@ async function ensureSimulator(runtimeVersion = null) {
     const { runtime, deviceType } = newestPhone(runtimeVersion);
     const created = spawnSync("xcrun", ["simctl", "create", simulatorName, deviceType, runtime], {
       encoding: "utf8",
+      stdio: lockedStdio(["ignore", "pipe", "pipe"]),
     });
     udid = created.stdout.trim();
     if (created.status !== 0 || !udid) fail(`Could not create a simulator: ${created.stderr}`);
     device = { state: "Shutdown" };
   }
   if (device.state !== "Booted") {
-    spawnSync("xcrun", ["simctl", "boot", udid], { stdio: "inherit" });
+    spawnSync("xcrun", ["simctl", "boot", udid], {
+      stdio: lockedStdio(["inherit", "inherit", "inherit"]),
+    });
     await must("xcrun", ["simctl", "bootstatus", udid, "-b"], { quiet: true });
   }
   return udid;
 }
 
-// Removes the app and its keychain items, so each run starts unpaired.
+// Removes the app and its keychain items, so each run starts unpaired. Returns false when the simulator
+// did not answer: a simulator that stays booted for days can wedge, and every simctl call then hangs.
 async function resetApp(udid) {
-  await run("xcrun", ["simctl", "terminate", udid, bundleId], { quiet: true });
-  await run("xcrun", ["simctl", "uninstall", udid, bundleId], { quiet: true });
-  await must("xcrun", ["simctl", "keychain", udid, "reset"], { quiet: true });
+  const limit = { quiet: true, timeoutMs: Number(process.env.PI_IOS_SIMCTL_MS) || 60_000 };
+  const steps = [
+    ["terminate", bundleId],
+    ["uninstall", bundleId],
+    ["keychain", "reset"],
+  ];
+  for (const [command, arg] of steps) {
+    const result = await run("xcrun", ["simctl", command, udid, arg], limit);
+    if (result.timedOut) return false;
+    if (command === "keychain" && result.code !== 0) {
+      fail(`xcrun simctl keychain ${udid} reset failed with exit code ${result.code}`);
+    }
+  }
+  return true;
+}
+
+// Deletes the worktree's simulator, so the next `ensureSimulator` creates a fresh one.
+async function discardSimulator(udid) {
+  process.stderr.write("The test simulator did not answer; replacing it.\n");
+  await run("xcrun", ["simctl", "shutdown", udid], { quiet: true, timeoutMs: 30_000 });
+  const deleted = await run("xcrun", ["simctl", "delete", udid], {
+    quiet: true,
+    timeoutMs: 60_000,
+  });
+  if (deleted.timedOut || deleted.code !== 0) {
+    fail(
+      `Could not delete the test simulator ${udid}. Delete it with: xcrun simctl delete ${udid}`,
+    );
+  }
 }
 
 // Runs the UI tests on the worktree's simulator, which stays for the next run. Resolves with the exit code.
 async function runOnSimulator({ only, runtime, testEnv }) {
   installSimulatorHooks();
-  const udid = await ensureSimulator(runtime);
-  await resetApp(udid);
+  let udid = await ensureSimulator(runtime);
+  if (!(await resetApp(udid))) {
+    await discardSimulator(udid);
+    udid = await ensureSimulator(runtime);
+    if (!(await resetApp(udid))) fail("The new test simulator did not answer either.");
+  }
   const result = await run(
     "xcodebuild",
     [
@@ -718,10 +784,40 @@ async function pruneSimulators() {
   if (failed) process.exit(1);
 }
 
+// One worktree has one simulator and one derived data folder, so test runs of the worktree take turns.
+// The lock is a kernel flock on a descriptor of this process, which every child of the run inherits as
+// fd 3. It is free only when the last of them ends, also when this process is killed.
+async function lockTests() {
+  const lockFile = process.env.PI_IOS_TEST_LOCK || path.join(repoRoot, "target", "ios-test.flock");
+  fs.mkdirSync(path.dirname(lockFile), { recursive: true });
+  testLockFd = fs.openSync(lockFile, "a");
+  const stdio = ["ignore", "ignore", "inherit", testLockFd];
+  if (spawnSync("/usr/bin/lockf", ["-s", "-t", "0", "3"], { stdio }).status !== 0) {
+    process.stderr.write("Another iOS test run of this worktree is going; waiting for it.\n");
+    const waited = spawnSync("/usr/bin/lockf", ["-s", "3"], { stdio });
+    if (waited.status !== 0) {
+      fail(`Could not take the iOS test lock: lockf exited with ${waited.status}`);
+    }
+  }
+  const release = () => {
+    if (testLockFd === undefined) return;
+    fs.closeSync(testLockFd);
+    testLockFd = undefined;
+  };
+  process.on("exit", release);
+  return release;
+}
+
 async function test(argv) {
   const { noBuild, only, runtime, testEnv } = parseTestArgs(argv);
-  if (!noBuild) await build();
-  process.exit(await runOnSimulator({ only, runtime, testEnv }));
+  const release = await lockTests();
+  try {
+    if (!noBuild) await build();
+    process.exitCode = await runOnSimulator({ only, runtime, testEnv });
+  } finally {
+    release();
+  }
+  process.exit(process.exitCode);
 }
 
 // Makes sure the simulator exists and is booted, and prints its UDID.

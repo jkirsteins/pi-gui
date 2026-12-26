@@ -5,7 +5,9 @@ import {
   createEmptyDesktopAppState,
   type DesktopAppState,
   type SessionExtensionUiStateRecord,
+  type SessionRecord,
 } from "../../contracts/desktop-state";
+import type { WorkflowView } from "../../contracts/workflows";
 import { PhoneView } from "../../electron/remote/phone-view";
 import type { TranscriptMessage } from "../../contracts/timeline-types";
 import { designTabs } from "../../../../plugins/lifecycle/src/ask";
@@ -872,6 +874,332 @@ test("a start repeated on a new phone connection gets the first start's answer",
     },
   ]);
   second.dispose();
+});
+
+type BoardNode = WorkflowView["nodes"][number];
+
+const confirmUi = (requestId: string, title: string, message: string) =>
+  ({
+    instanceId: "i",
+    statuses: [],
+    widgets: [],
+    notices: [],
+    pendingDialogs: [{ kind: "confirm", requestId, title, message }],
+  }) as SessionExtensionUiStateRecord;
+
+function boardState(
+  sessions: readonly SessionRecord[],
+  nodes: readonly BoardNode[],
+  extra: Partial<DesktopAppState> = {},
+  milestones?: readonly string[],
+): DesktopAppState {
+  const base = stateOf(sessions, { revision: 1 });
+  return {
+    ...base,
+    workspaces: [{ ...base.workspaces[0]!, kind: "worktree" as const, usesOpenSpec: true }],
+    workflows: [
+      {
+        id: "wf",
+        workspaceId: "ws",
+        sessionId: "w",
+        parentTask: "TASK-1",
+        parentTitle: "Epic",
+        concurrency: 1,
+        ...(milestones ? { milestones } : {}),
+        nodes,
+      },
+    ],
+    ...extra,
+  };
+}
+
+const subtask = (
+  n: number,
+  status: BoardNode["status"],
+  extra: Partial<BoardNode> = {},
+): BoardNode => ({
+  taskId: `TASK-1.${n}`,
+  title: ["", "First", "Second", "Third", "Fourth", "Fifth", "Sixth"][n] ?? `Task ${n}`,
+  ordinal: n,
+  waitsOn: [],
+  status,
+  ...extra,
+});
+
+const boardOf = (message: Message) => {
+  if (message.type !== "state_snapshot" && message.type !== "state_change")
+    throw new Error("expected a snapshot or change");
+  return message.content.workflow;
+};
+
+test("the phone gets the workflow board as the desktop computes it, live", async () => {
+  const time = fakeClock();
+  const sessions = [idle("Epic", "w", 13), idle("Lead", "l", 12), idle("Plain", "p", 11)];
+  const nodes = [
+    subtask(1, "running", { lead: { workspaceId: "ws", sessionId: "l" } }),
+    subtask(2, "merged", { lead: { workspaceId: "ws", sessionId: "gone" } }),
+    subtask(3, "failed", { error: "Gate failed." }),
+    subtask(4, "waiting", { waitsOn: ["TASK-1.1"] }),
+    subtask(5, "waiting", { waitsOn: ["TASK-1.1", "TASK-1.3"] }),
+    subtask(6, "waiting", { waitsOn: ["TASK-1.2"] }),
+  ];
+  const withCard = (revision: number, open: boolean, list = sessions) =>
+    boardState(
+      list,
+      nodes,
+      {
+        revision,
+        sessionExtensionUiBySession: open
+          ? { "ws:l": confirmUi("r1", "Approve design: First", "Two scenarios.") }
+          : {},
+      },
+      ["Plans", "Checkout"],
+    );
+  const fake = fakeHost(withCard(1, true), time.at);
+  fake.transcripts.set("ws:w", [userRow("Run the epic")]);
+  fake.transcripts.set("ws:p", [userRow("Plain thread")]);
+  const view = new PhoneView(fake.host, time.clock);
+  view.receive({ type: "subscribe", content: { thread: "ws:w" } });
+  await flush();
+  const board = boardOf(fake.sent[0]!.message)!;
+  expect(board).toMatchObject({
+    parent_task: "TASK-1",
+    total: 6,
+    merged: 1,
+    needs_you: 1,
+    running: 0,
+    failed: 1,
+    slots: 1,
+    concurrency: 1,
+  });
+  expect(board.attention).toEqual([
+    { task_id: "TASK-1.3", title: "Third", kind: "failed" },
+    { task_id: "TASK-1.1", title: "First", kind: "needs_you", lead: "ws:l" },
+  ]);
+  expect(board.steps).toEqual([
+    {
+      name: "Plans",
+      rows: [
+        {
+          task_id: "TASK-1.1",
+          title: "First",
+          kind: "needs_you",
+          label: "Needs you",
+          lead: "ws:l",
+        },
+        { task_id: "TASK-1.2", title: "Second", kind: "done", label: "Done" },
+        {
+          task_id: "TASK-1.3",
+          title: "Third",
+          kind: "failed",
+          label: "Failed",
+          error: "Gate failed.",
+        },
+      ],
+    },
+    {
+      name: "Checkout",
+      after: ["TASK-1.1"],
+      rows: [
+        { task_id: "TASK-1.4", title: "Fourth", kind: "waiting", label: "Waiting" },
+        {
+          task_id: "TASK-1.5",
+          title: "Fifth",
+          kind: "waiting",
+          label: "Blocked: TASK-1.3 ended without a merge",
+        },
+        { task_id: "TASK-1.6", title: "Sixth", kind: "queued", label: "Ready - queued" },
+      ],
+    },
+  ]);
+  expect(board.approvals).toEqual([
+    { thread: "ws:l", card: "r1", title: "First", message: "Two scenarios." },
+  ]);
+
+  time.advanceTo(100);
+  fake.setState(
+    withCard(
+      2,
+      true,
+      sessions.map((entry) => (entry.id === "p" ? { ...entry, title: "Plain two" } : entry)),
+    ),
+  );
+  await flush();
+  time.advanceTo(200);
+  const titleChange = fake.sent[1]!.message;
+  if (titleChange.type !== "state_change") throw new Error("expected a change");
+  expect(titleChange.content.workflow).toBeUndefined();
+  expect("workflow" in titleChange.content).toBe(false);
+
+  fake.setState(withCard(3, false));
+  await flush();
+  time.advanceTo(300);
+  const closed = boardOf(fake.sent[2]!.message)!;
+  expect(closed).toMatchObject({ needs_you: 0, running: 1 });
+  expect(closed.attention?.map((item) => item.task_id)).toEqual(["TASK-1.3"]);
+  expect(closed.steps[0]!.rows[0]).toMatchObject({
+    task_id: "TASK-1.1",
+    kind: "running",
+    label: "Running",
+  });
+  expect(closed.approvals).toBeUndefined();
+
+  const before = fake.sent.length;
+  view.receive({ type: "subscribe", content: { thread: "ws:p" } });
+  await flush();
+  expect(boardOf(fake.sent[before]!.message)).toBeUndefined();
+  view.dispose();
+});
+
+test("a large board is cut and every message still fits", async () => {
+  const time = fakeClock();
+  const sessions = Array.from({ length: 400 }, (_, index) =>
+    idle(`Thread ${index} with a long enough title to take room in the list`, `t${index}`, 10),
+  );
+  const lead = (n: number) => ({ workspaceId: "ws", sessionId: `t${n}` });
+  const failed = Array.from({ length: 37 }, (_, index) =>
+    subtask(index + 1, "failed", {
+      taskId: `TASK-1.${index + 1}`,
+      title: "t".repeat(300),
+      error: "e".repeat(5000),
+    }),
+  );
+  const running = [1, 2, 3].map((n) =>
+    subtask(37 + n, "running", { taskId: `TASK-1.${37 + n}`, lead: lead(n) }),
+  );
+  const ui = Object.fromEntries(
+    [1, 2, 3].map((n) => [
+      `ws:t${n}`,
+      confirmUi(`r${n}`, "Approve design: Big", "m".repeat(20000)),
+    ]),
+  );
+  const big = boardState(
+    sessions.map((entry) => (entry.id === "t0" ? { ...entry, id: "w" } : entry)),
+    [...failed, ...running],
+    { sessionExtensionUiBySession: ui },
+  );
+  const fake = fakeHost(big, time.at);
+  fake.transcripts.set("ws:w", [userRow("first")]);
+  fake.taskStates.set("/tmp/project", { understanding: "é".repeat(20000) });
+  const view = new PhoneView(fake.host, time.clock);
+  view.receive({ type: "subscribe", content: { thread: "ws:w" } });
+  await flush();
+  time.advanceTo(100);
+  await flush();
+  const messages = fake.sent.map((entry) => entry.message);
+  for (const message of messages) {
+    expect(Buffer.byteLength(JSON.stringify(message), "utf8")).toBeLessThanOrEqual(65519);
+  }
+  const first = messages[0]!;
+  if (first.type !== "state_snapshot") throw new Error("expected a snapshot");
+  const carriers = messages.filter(
+    (message): message is Extract<Message, { type: "state_snapshot" | "state_change" }> =>
+      (message.type === "state_snapshot" || message.type === "state_change") &&
+      message.content.seq === first.content.seq,
+  );
+  expect(carriers.some((message) => message.content.intent !== undefined)).toBe(true);
+  const board = carriers.flatMap((message) => message.content.workflow ?? [])[0]!;
+  expect(board).toBeDefined();
+  for (const row of board.steps.flatMap((step) => step.rows)) {
+    expect(Array.from(row.title).length).toBeLessThanOrEqual(120);
+    if (row.error !== undefined) {
+      expect(row.error.endsWith(" [trimmed]")).toBe(true);
+      expect(Buffer.byteLength(row.error, "utf8")).toBeLessThanOrEqual(512 + 10);
+    }
+  }
+  expect(board.approvals).toHaveLength(3);
+  for (const approval of board.approvals!) {
+    expect(approval.message.endsWith(" [trimmed]")).toBe(true);
+    expect(Buffer.byteLength(approval.message, "utf8")).toBeLessThanOrEqual(1024 + 10);
+  }
+  view.dispose();
+
+  const huge = boardState(
+    sessions.map((entry) => (entry.id === "t0" ? { ...entry, id: "w" } : entry)),
+    Array.from({ length: 1000 }, (_, index) =>
+      subtask(index + 1, "waiting", { taskId: `TASK-1.${index + 1}`, title: "h".repeat(120) }),
+    ),
+  );
+  const second = fakeHost(huge, time.at);
+  second.transcripts.set("ws:w", [userRow("first")]);
+  const other = new PhoneView(second.host, time.clock);
+  other.receive({ type: "subscribe", content: { thread: "ws:w" } });
+  await flush();
+  time.advanceTo(300);
+  await flush();
+  const sent = second.sent.map((entry) => entry.message);
+  const ids = new Set<string>();
+  for (const message of sent) {
+    expect(Buffer.byteLength(JSON.stringify(message), "utf8")).toBeLessThanOrEqual(65519);
+    if (message.type === "state_snapshot" || message.type === "state_change") {
+      expect(message.content.workflow).toBeUndefined();
+      for (const thread of message.content.threads) ids.add(thread.id);
+    }
+  }
+  expect(ids.size).toBe(400);
+  other.dispose();
+});
+
+test("a board that stops fitting is cleared on the phone", async () => {
+  const time = fakeClock();
+  const sessions = [idle("Epic", "w", 13)];
+  const small = [subtask(1, "failed", { error: "Gate failed." })];
+  const fake = fakeHost(boardState(sessions, small, { revision: 1 }), time.at);
+  fake.transcripts.set("ws:w", [userRow("Run the epic")]);
+  const view = new PhoneView(fake.host, time.clock);
+  view.receive({ type: "subscribe", content: { thread: "ws:w" } });
+  await flush();
+  expect(boardOf(fake.sent[0]!.message)).toBeDefined();
+
+  const big = Array.from({ length: 100 }, (_, index) =>
+    subtask(index + 1, "failed", { taskId: `TASK-1.${index + 1}`, error: "e".repeat(5000) }),
+  );
+  time.advanceTo(100);
+  fake.setState(boardState(sessions, big, { revision: 2 }));
+  await flush();
+  time.advanceTo(200);
+  await flush();
+  const later = fake.sent.slice(1).map((entry) => entry.message);
+  const snapshot = later.find((message) => message.type === "state_snapshot");
+  if (snapshot?.type !== "state_snapshot") throw new Error("expected a snapshot");
+  expect("workflow" in snapshot.content).toBe(false);
+  view.dispose();
+});
+
+test("a failed transcript read sends no board", async () => {
+  const time = fakeClock();
+  const sessions = [idle("Epic", "w", 13)];
+  const nodes = [subtask(1, "failed", { error: "Gate failed." })];
+  const fake = fakeHost(boardState(sessions, nodes, { revision: 1 }), time.at);
+  const read = fake.host.getThreadTranscript;
+  let failing = true;
+  fake.host.getThreadTranscript = async (ref) => {
+    if (failing) throw new Error("read failed");
+    return read(ref);
+  };
+  fake.transcripts.set("ws:w", [userRow("Run the epic")]);
+  const view = new PhoneView(fake.host, time.clock);
+  view.receive({ type: "subscribe", content: { thread: "ws:w" } });
+  await flush();
+  const first = fake.sent[0]!.message;
+  if (first.type !== "state_snapshot") throw new Error("expected a snapshot");
+  expect(first.content.cards).toBeUndefined();
+  expect("workflow" in first.content).toBe(false);
+
+  failing = false;
+  time.advanceTo(100);
+  fake.setState(boardState(sessions, nodes, { revision: 2 }));
+  await flush();
+  time.advanceTo(200);
+  await flush();
+  const resent = fake.sent
+    .slice(1)
+    .map((entry) => entry.message)
+    .find((message) => message.type === "state_snapshot");
+  if (resent?.type !== "state_snapshot") throw new Error("expected a snapshot");
+  expect(resent.content.transcript?.thread).toBe("ws:w");
+  expect(resent.content.workflow).toBeDefined();
+  view.dispose();
 });
 
 test("a cut failure summary keeps whole characters", async () => {
