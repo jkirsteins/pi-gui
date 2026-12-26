@@ -55,7 +55,7 @@ Why not napi through main, as `pi-remote-node` does:
 - The napi addon builds on macOS only today (`build-remote-addon.mjs` skips other platforms).
 - WebAssembly runs inside the renderer's sandbox: no Node, no new preload or IPC API, no new privilege. AGENTS.md asks for exactly that boundary.
 
-The same module also loads in Node unit tests, and in main (Node) when a later slice needs it there (spike 2). In this change main does not load it.
+The same module also loads in Node unit tests and in main (spike 2). Main loads it only because `contracts/desktop-state.ts` imports the facade for the `applySelectedTranscriptPatch` wrapper, and many main modules import that file. Main calls nothing in the core. The cost is the sync init at import, about 1 ms. Preload does not load it, and no preload or IPC API changes. The reviewer confirmed this in review round 1 (bytes and init in the main bundle, none in the preload bundle, no new packaged file).
 
 ### 3. Loading: inline bytes and `initSync`, one facade module
 
@@ -69,7 +69,7 @@ The same module also loads in Node unit tests, and in main (Node) when a later s
 - `windowCore`: the one `ClientCore` of this renderer, made at import. A window has one composer, one draft hook and one hydration hook (`App.tsx` calls each once), so one instance serves them all.
 - `applyTranscriptPatch(record, patch)`: asks `transcriptPatchTokens` and maps each token to `record.transcript[token]` or `patch.rows[token - baseLength]`.
 - `shouldAdoptComposerSnapshot(source, localEditPending)`: the core's function.
-- The types of the core's return values and effects. It works the same in the renderer and in Node unit tests, and needs no file fetch and no async start. Spike 2: sync init of a 130 KB module takes 0.9 ms in a sandboxed window.
+- The types of the core's return values and effects. It works the same in the renderer, in main and in Node unit tests, and needs no file fetch and no async start. Spike 2: sync init of a 130 KB module takes 0.9 ms in a sandboxed window.
 
 Three tools must accept the generated folder:
 
