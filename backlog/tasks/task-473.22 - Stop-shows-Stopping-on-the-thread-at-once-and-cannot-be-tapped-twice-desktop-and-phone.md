@@ -6,11 +6,13 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-26T03:55:05Z'
+updated_date: '2026-12-26T03:57:29Z'
 labels:
   - desktop
   - ios
   - ux
-dependencies: []
+dependencies:
+  - TASK-473.17
 parent_task_id: TASK-473
 priority: medium
 type: bug
