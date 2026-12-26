@@ -4,7 +4,7 @@ title: Remove committed gitignored files from git
 status: In Progress
 assignee: []
 created_date: '2026-12-26T23:46:12Z'
-updated_date: '2026-12-26T23:50:59Z'
+updated_date: '2026-12-26T23:52:44Z'
 labels:
   - lifecycle
   - bug
@@ -29,10 +29,13 @@ Related tasks: TASK-316, TASK-304, TASK-473.17.
 <!-- AC:BEGIN -->
 - [ ] #1 No gitignored file is tracked on jk after this change; local copies are kept
 - [ ] #2 No new guard, test, gate or rule about force-adding or lifecycle file names is added
+- [ ] #3 lead.md and reviewer.md say next to the review log path: "This file is local to this machine and is never committed or pushed."
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: keep-lifecycle-files-out-of-prs
+
+2026-12-27 user decision: add one instruction line to plugins/lifecycle/prompts/lead.md and reviewer.md, next to the review log path, saying the file is local to this machine and never committed or pushed. Cause: lead.md names the path, always.md rule 6 says commit and push everything, and the file is excluded only via .git/info/exclude, so a lead told its reviewer to commit it. Still no guard, test or gate about force-adding or lifecycle file names.
 <!-- SECTION:NOTES:END -->
