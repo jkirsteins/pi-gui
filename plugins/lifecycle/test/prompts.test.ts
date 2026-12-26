@@ -866,7 +866,7 @@ test("the lead brings a finding picked for the current scope into the contract",
   assert.ok(!scope.includes("amend_contract"));
   const designer = read("designer.md");
   hasLines(designer, [
-    "- If design is reopened after the change was archived, restore it first: move `openspec/changes/archive/<date>-<name>/` back to `openspec/changes/<name>/`, and reset each main spec under `openspec/specs/` that the archive changed to its text on the base branch (`git show origin/<base>:<path>`). The final archive then applies the change once.",
+    "- If design is reopened after the change was archived, restore it first: move `openspec/changes/archive/<date>-<name>/` back to `openspec/changes/<name>/`, and reset each main spec under `openspec/specs/` that the archive changed to its text on the base branch (`git show origin/<base>:<path>`), and delete each main spec the archive created that the base branch does not have. The final archive then applies the change once.",
   ]);
   assert.ok(!designer.includes("A finding the user picked for the current scope"));
 });

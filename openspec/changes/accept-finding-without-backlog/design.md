@@ -110,9 +110,9 @@ Why each stage works:
 
 Add this line right after the line that starts with "- After a switch to Spec,":
 
-`` - If design is reopened after the change was archived, restore it first: move `openspec/changes/archive/<date>-<name>/` back to `openspec/changes/<name>/`, and reset each main spec under `openspec/specs/` that the archive changed to its text on the base branch (`git show origin/<base>:<path>`). The final archive then applies the change once. ``
+`` - If design is reopened after the change was archived, restore it first: move `openspec/changes/archive/<date>-<name>/` back to `openspec/changes/<name>/`, and reset each main spec under `openspec/specs/` that the archive changed to its text on the base branch (`git show origin/<base>:<path>`), and delete each main spec the archive created that the base branch does not have. The final archive then applies the change once. ``
 
-This is the restore this change itself went through in its second round. The reset matters: the archive already merged the deltas into the main specs, and the final archive merges them again.
+This is the restore this change itself went through in its second round. The reset matters: the archive already merged the deltas into the main specs, and the final archive merges them again. A main spec the archive created has no text on the base branch (`git show` exits 128), so it is deleted instead. Spike (review fix round 2): in a scratch repo, archiving a change that adds a new capability, moving it back, deleting the created spec, renaming its requirement and archiving again exits 0 and leaves only the new requirement.
 
 ### 9. "Fix it in current scope" on the no-backlog card
 
