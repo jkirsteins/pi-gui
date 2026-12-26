@@ -41,6 +41,8 @@ export interface TaskState {
   understanding?: string;
   /** PR number the workflow's standing merge approval was sent for, while that pull request stays ready. */
   autoMergeSent?: number;
+  /** PR number whose merge was announced to the user, so the announcement comes once. */
+  mergeNoticeSent?: number;
   /** The user waived the task's local scenario checks, in `stage`, at epoch ms `at`. Lasts for the rest of the task. */
   checksWaived?: { by: "user" | "lead"; stage: Stage; at: number };
   /** Epoch ms when the current stage started. */
@@ -158,6 +160,9 @@ export function readState(root: string): TaskState | undefined {
       ...(typeof raw.understanding === "string" ? { understanding: raw.understanding } : {}),
       ...(Number.isInteger(raw.autoMergeSent) && (raw.autoMergeSent as number) > 0
         ? { autoMergeSent: raw.autoMergeSent as number }
+        : {}),
+      ...(Number.isInteger(raw.mergeNoticeSent) && (raw.mergeNoticeSent as number) > 0
+        ? { mergeNoticeSent: raw.mergeNoticeSent as number }
         : {}),
       ...(isChecksWaived(raw.checksWaived) ? { checksWaived: raw.checksWaived } : {}),
       ...(typeof raw.stageEnteredAt === "number" && Number.isFinite(raw.stageEnteredAt)
