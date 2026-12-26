@@ -682,7 +682,7 @@
       "state": 0
     },
     "apps/desktop/src/features/threads/sidebar.tsx": {
-      "decisions": 294,
+      "decisions": 303,
       "state": 18
     },
     "apps/desktop/src/features/threads/thread-actions.tsx": {
