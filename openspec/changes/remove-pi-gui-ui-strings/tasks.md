@@ -30,9 +30,9 @@
 
 ## 5. Rollout: deploy the hosted relay (Decision 5; do it after every scenario passes)
 
-- [ ] 5.1 Build the bundle with `pnpm relay:deploy --dry-run --outdir /tmp/pi-relay-bundle` and note the SHA-256 of `worker.js`. Upload it through the Cloudflare MCP tools with the one `ROOM` binding, no vars, no migration and `keep_bindings: ["secret_text"]`. Never run `wrangler login` or `wrangler deploy`. Check afterwards that the secrets `APNS_ENVIRONMENT`, `APNS_KEY` and `APNS_KEY_ID` are still listed, that `workers.dev` and preview URLs are off, and that the custom domain is untouched.
-- [ ] 5.2 Run `node apps/relay/scripts/smoke.mjs wss://pi-relay.kirsteins.me --idle 20 --push`. It must print `push reached APNs` and end with `RELAY_SMOKE_OK`.
-- [ ] 5.3 Add a dated entry to `## Deployed run` in `apps/relay/README.md` with the SHA-256, the steps, the secret names (never values) and the smoke command and output, as in Decision 5. Run the `Verified by` command of "The hosted relay runs the current bundle". Commit and push.
+- [x] 5.1 Build the bundle with `pnpm relay:deploy --dry-run --outdir /tmp/pi-relay-bundle` and note the SHA-256 of `worker.js`. Upload it through the Cloudflare MCP tools with the one `ROOM` binding, no vars, no migration and `keep_bindings: ["secret_text"]`. Never run `wrangler login` or `wrangler deploy`. Check afterwards that the secrets `APNS_ENVIRONMENT`, `APNS_KEY` and `APNS_KEY_ID` are still listed, that `workers.dev` and preview URLs are off, and that the custom domain is untouched.
+- [x] 5.2 Run `node apps/relay/scripts/smoke.mjs wss://pi-relay.kirsteins.me --idle 20 --push`. It must print `push reached APNs` and end with `RELAY_SMOKE_OK`.
+- [x] 5.3 Add a dated entry to `## Deployed run` in `apps/relay/README.md` with the SHA-256, the steps, the secret names (never values) and the smoke command and output, as in Decision 5. Run the `Verified by` command of "The hosted relay runs the current bundle". Commit and push.
 
 ## 6. Finish
 
