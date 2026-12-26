@@ -6,8 +6,8 @@ For a row with a rolled-up running mark, `rolledUpWorkers` SHALL name the runnin
 
 #### Scenario: Roles in fixed order, then a helper count, from any depth
 
-- **WHEN** the sidebar model is built for an idle lead in a workspace with `kind: "worktree"` and `usesOpenSpec: true`, whose child links in the same workspace are: two implementers (`role: "implementer"`), a reviewer, a designer, a babysitter, a helper H1 (no `role`), a helper H2 under H1, and a helper H3, in three cases: (a) both implementers, the reviewer, H2 and H3 run, and H1 and the designer are idle; (b) only H2 runs; (c) only the babysitter and the designer run
-- **THEN** `rolledUpWorkers` of the lead's entry is, in order: "Implementer, Reviewer, 2 helpers", "1 helper", "Designer, PR Babysitter"
+- **WHEN** the sidebar model is built for an idle lead in a workspace with `kind: "worktree"` and `usesOpenSpec: true`, whose child links in the same workspace are: two implementers (`role: "implementer"`), a reviewer, a designer, a babysitter, a helper H1 (no `role`), a helper H2 under H1, and a helper H3, in four cases: (a) both implementers, the reviewer, H2 and H3 run, and H1 and the designer are idle; (b) only H2 runs; (c) only the babysitter and the designer run; (d) the babysitter, the reviewer, one implementer and the designer run, and no helper runs
+- **THEN** `rolledUpWorkers` of the lead's entry is, in order: "Implementer, Reviewer, 2 helpers", "1 helper", "Designer, PR Babysitter", "Designer, Implementer, Reviewer, PR Babysitter"
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-groups.spec.ts --grep "rolled-up workers name roles in order, then count helpers"`
 
 #### Scenario: A workflow row names its running subtasks by backlog ID
@@ -31,7 +31,7 @@ The row SHALL show the text in a `.session-row__running-workers` element on its 
 
 #### Scenario: A row with no subtitle line gets the text as its own line, on the real sidebar
 
-- **WHEN** the desktop app shows, in its project folder list, a collapsed idle parent titled "Lead task" (no backlog task ID, no workflow) with one plain child (no role), and the child starts a run
+- **WHEN** the user picks Customize Sidebar > Grouping > Workspace, and the desktop app shows, in its project folder list, a collapsed idle parent titled "Lead task" (no backlog task ID, no workflow) with one plain child (no role), and the child starts a run
 - **THEN** the parent row has exactly one `.session-row__subtitle` element, with the text "1 helper" and no " - ", and its `.session-row__running-workers` element has the text "1 helper"
 - **AND** the top of `.session-row__subtitle` is at or below the bottom of `.session-row__title`, and the parent row is taller than before the run started
 - **AND** when the child's run completes, the parent row has no `.session-row__subtitle` and no `.session-row__running-workers` element, and its height is within 0.5px of its height before the run started
@@ -39,7 +39,7 @@ The row SHALL show the text in a `.session-row__running-workers` element on its 
 
 #### Scenario: A pinned parent names its running workers on its project label line, on the real sidebar
 
-- **WHEN** the desktop app shows the same parent and plain child, the parent is pinned with `window.piApp.setSessionPinned` so it shows in the Pinned list with its project label, and the child starts a run
+- **WHEN** the desktop app shows the same parent and plain child, the user pins the parent with the Pin button on its sidebar row, so it shows in the Pinned list with its project label, and the child starts a run
 - **THEN** the pinned parent row's `.session-row__running-workers` element has the text "1 helper", and its `.session-row__subtitle` element has the text `<label> - 1 helper`, where `<label>` is the text of its `.session-row__context` element
 - **AND** the top of `.session-row__running-workers` is within 1px of the top of `.session-row__context`, and the pinned row's height is within 0.5px of its height before the run started
 - **AND** when the child's run completes, the pinned row has no `.session-row__running-workers` element and its `.session-row__subtitle` text equals its `.session-row__context` text

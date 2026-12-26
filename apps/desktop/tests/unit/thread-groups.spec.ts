@@ -1640,10 +1640,16 @@ test("rolled-up workers name roles in order, then count helpers", () => {
     );
     return rolledUpWorkers(model.recencyOrder.find((entry) => entry.session.id === "lead")!);
   };
-  expect([names(["I1", "I2", "R", "H2", "H3"]), names(["H2"]), names(["B", "D"])]).toEqual([
+  expect([
+    names(["I1", "I2", "R", "H2", "H3"]),
+    names(["H2"]),
+    names(["B", "D"]),
+    names(["B", "R", "I1", "D"]),
+  ]).toEqual([
     "Implementer, Reviewer, 2 helpers",
     "1 helper",
     "Designer, PR Babysitter",
+    "Designer, Implementer, Reviewer, PR Babysitter",
   ]);
 });
 

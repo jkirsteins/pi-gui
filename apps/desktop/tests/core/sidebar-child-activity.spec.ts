@@ -127,6 +127,18 @@ async function setChildStatus(
   await emitTestSessionEvent(scene.harness, event);
 }
 
+// A late refresh of the app's session list can overwrite a run that was just injected, so the run is injected again and the checks run again until they all hold together.
+async function whileChildRuns(
+  scene: Scene,
+  runId: string,
+  checks: () => Promise<void>,
+): Promise<void> {
+  await expect(async () => {
+    await setChildStatus(scene, "running", runId);
+    await checks();
+  }).toPass({ timeout: 25_000 });
+}
+
 async function collapseParent(scene: Scene): Promise<void> {
   await scene.window
     .getByRole("button", { name: `Collapse children of ${PARENT_TITLE}`, exact: true })
@@ -448,7 +460,7 @@ async function box(locator: ReturnType<Page["locator"]>) {
 }
 
 test("a parent names its running workers on its backlog line", async () => {
-  test.setTimeout(240_000);
+  test.setTimeout(60_000);
   const fixture = await createBacklogFixture();
   const workspacePath = fixture.alpha;
   const parentTitle = "[Build] TASK-77: Lead task";
@@ -546,23 +558,28 @@ test("a parent names its running workers on its backlog line", async () => {
 });
 
 test("a row with no subtitle line gets the text as its own line", async () => {
-  test.setTimeout(240_000);
+  test.setTimeout(60_000);
   const scene = await openScene("own-line");
   try {
-    await scene.window.evaluate(() => globalThis.window.piApp.setThreadGrouping("workspace"));
+    await scene.window.getByRole("button", { name: "Customize Sidebar" }).click();
+    await scene.window.getByRole("menuitem", { name: "Grouping" }).click();
+    await scene.window.getByRole("menuitemradio", { name: "Workspace", exact: true }).click();
     await expect(scene.window.locator(".recency-thread-group")).toHaveCount(0);
+    // The change is saved in main before the control comes back; a state it publishes would reset the fake run.
+    await expect(scene.window.getByRole("button", { name: "Customize Sidebar" })).toBeEnabled();
     await collapseParent(scene);
     const parent = row(scene, scene.parentId);
     await expect(parent.locator(".session-row__subtitle")).toHaveCount(0);
     const before = (await box(parent)).height;
-    await setChildStatus(scene, "running", "child-run");
     const subtitle = parent.locator(".session-row__subtitle");
-    await expect(subtitle).toHaveCount(1);
-    await expect(subtitle).toHaveText("1 helper");
-    await expect(parent.locator(".session-row__running-workers")).toHaveText("1 helper");
-    const titleBox = await box(parent.locator(".session-row__title"));
-    expect((await box(subtitle)).y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height - 0.5);
-    expect((await box(parent)).height).toBeGreaterThan(before);
+    await whileChildRuns(scene, "child-run", async () => {
+      await expect(subtitle).toHaveCount(1);
+      await expect(subtitle).toHaveText("1 helper");
+      await expect(parent.locator(".session-row__running-workers")).toHaveText("1 helper");
+      const titleBox = await box(parent.locator(".session-row__title"));
+      expect((await box(subtitle)).y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height - 0.5);
+      expect((await box(parent)).height).toBeGreaterThan(before);
+    });
     await setChildStatus(scene, "idle", "child-run");
     await expect(parent.locator(".session-row__subtitle")).toHaveCount(0);
     await expect(parent.locator(".session-row__running-workers")).toHaveCount(0);
@@ -573,28 +590,29 @@ test("a row with no subtitle line gets the text as its own line", async () => {
 });
 
 test("a pinned parent names its running workers on its project label line", async () => {
-  test.setTimeout(240_000);
+  test.setTimeout(60_000);
   const scene = await openScene("pinned");
   try {
     await collapseParent(scene);
-    await scene.window.evaluate((ref) => globalThis.window.piApp.setSessionPinned(ref, true), {
-      workspaceId: scene.workspacePath,
-      sessionId: scene.parentId,
-    });
-    const pinned = scene.window.locator(
-      `.session-row[data-session-id="${scene.parentId}"][data-session-pinned="true"]`,
-    );
+    const parentRow = row(scene, scene.parentId);
+    await parentRow.hover();
+    await parentRow.getByRole("button", { name: /^Pin Lead task/ }).click();
+    const pinned = scene.window
+      .getByRole("region", { name: "Pinned threads" })
+      .locator(`.session-row[data-session-id="${scene.parentId}"][data-session-pinned="true"]`);
     await expect(pinned).toHaveCount(1);
+    await expect(pinned.getByRole("button", { name: /^Unpin Lead task/ })).toBeEnabled();
     const context = pinned.locator(".session-row__context");
     const label = (await context.textContent()) ?? "";
     expect(label).not.toBe("");
     const before = (await box(pinned)).height;
-    await setChildStatus(scene, "running", "child-run");
     const workers = pinned.locator(".session-row__running-workers");
-    await expect(workers).toHaveText("1 helper");
-    await expect(pinned.locator(".session-row__subtitle")).toHaveText(`${label} - 1 helper`);
-    expect(Math.abs((await box(workers)).y - (await box(context)).y)).toBeLessThanOrEqual(1);
-    expect(Math.abs((await box(pinned)).height - before)).toBeLessThanOrEqual(0.5);
+    await whileChildRuns(scene, "child-run", async () => {
+      await expect(workers).toHaveText("1 helper");
+      await expect(pinned.locator(".session-row__subtitle")).toHaveText(`${label} - 1 helper`);
+      expect(Math.abs((await box(workers)).y - (await box(context)).y)).toBeLessThanOrEqual(1);
+      expect(Math.abs((await box(pinned)).height - before)).toBeLessThanOrEqual(0.5);
+    });
     await setChildStatus(scene, "idle", "child-run");
     await expect(pinned.locator(".session-row__running-workers")).toHaveCount(0);
     await expect(pinned.locator(".session-row__subtitle")).toHaveText(label);
@@ -604,7 +622,7 @@ test("a pinned parent names its running workers on its project label line", asyn
 });
 
 test("a workflow row names its running subtasks on its progress line", async () => {
-  test.setTimeout(240_000);
+  test.setTimeout(120_000);
   const userDataDir = await makeUserDataDir("pi-child-activity-workflow-");
   const agentDir = join(userDataDir, "agent");
   const workspacePath = await makeWorkspace("child-activity-workflow");
