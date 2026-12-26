@@ -3,10 +3,10 @@ id: TASK-461
 title: >-
   Phone start memory: never evict a still-running start from the desktop's
   100-entry answer map
-status: In Progress
+status: To Do
 assignee: []
 created_date: '2026-12-23T16:40:03Z'
-updated_date: '2026-12-26T03:02:28Z'
+updated_date: '2026-12-26T03:09:51Z'
 labels: []
 dependencies: []
 parent_task_id: TASK-473
@@ -30,4 +30,6 @@ Review NOTE from PR #225 (OpenSpec change phone-start-thread-idempotent). apps/d
 
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: pin-running-phone-starts
+
+Attempt stopped after design approval, before build: the user dropped TASK-461 from the epic TASK-473 because that epic is about the UI feeling local and immediate, not failure edge cases. The work may still be wanted later. The approved design (change pin-running-phone-starts, not committed) was: a settled-id Set next to the answers map, so only settled answers count toward the 100 limit and running ones are never evicted.
 <!-- SECTION:NOTES:END -->
