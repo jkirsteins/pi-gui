@@ -725,7 +725,14 @@ test("only threads that talk to the user get the out-of-scope instructions", asy
     withBacklog,
     '"File a backlog task", "Start a new thread", "Accept, no backlog task" and "Fix it in current scope"',
   );
-  for (const text of [withBacklog, without]) assert.ok(text.split("\n").includes('- On "Fix it in current scope", if you lead a task, follow the Findings in scope section. Otherwise make it part of the work you are doing.'));
+  for (const text of [withBacklog, without])
+    assert.ok(
+      text
+        .split("\n")
+        .includes(
+          '- On "Fix it in current scope", if you lead a task, follow the Findings in scope section. Otherwise make it part of the work you are doing.',
+        ),
+    );
   assert.ok(linesOf(withBacklog).includes("- Do nothing before the user picks."));
   assert.ok(
     linesOf(withBacklog).includes(
