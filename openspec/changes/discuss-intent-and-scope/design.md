@@ -114,11 +114,13 @@ export function placeholderStageTag(title: string | undefined): string | undefin
 - Otherwise, when `splitStageTitle(title)` from `../../contracts/stage-title` has a `stage`, no `backlogTask`, and `title` equal to the placeholder -> `title.slice(0, title.length - NEW_THREAD_PLACEHOLDER_TITLE.length)`.
 - Anything else -> `undefined`.
 
-In `generateAndApplyAutoTitle` in `apps/desktop/electron/workspace/app-store-worktree.ts`:
+`placeholderStageTag` is used by the stale-snapshot guard below. The generated title does not use it (review fix round 1): the desktop state can lag the runtime, so the title must be checked where the session lives.
 
-- compute `const tag = placeholderStageTag(currentSession?.title)`;
-- replace the condition `currentSession?.title !== NEW_THREAD_PLACEHOLDER_TITLE` with `tag === undefined`;
-- call `store.driver.renameSession(sessionRef, `${tag}${generatedTitle}`)`.
+The supervisor applies the generated title over the live session name:
+
+- `SessionDriver.renameSession` in `packages/session-driver/src/types.ts` gets an optional third parameter `options?: { readonly overPlaceholder?: boolean }`. `PiSdkDriver.renameSession`, `RuntimeDriver.renameSession` (`apps/desktop/electron/runtime/runtime-driver.ts`) and `SessionSupervisor.renameSession` pass it on.
+- In `SessionSupervisor.renameSession`, when `options?.overPlaceholder` is true, read `const live = record.session?.sessionManager.getSessionName()?.trim() ?? record.title`. The tag is `""` when `live === NEW_THREAD_PLACEHOLDER_TITLE`, the text before "New thread" when `live` matches `/^\[[A-Za-z]+\] New thread$/`, and nothing otherwise. With no tag, return without writing. With a tag, the new title is `` `${tag}${nextTitle}` ``. Without the option, nothing changes.
+- In `generateAndApplyAutoTitle` (`apps/desktop/electron/workspace/app-store-worktree.ts`), remove the `currentSession?.title` condition and the `placeholderStageTag` call. Keep the pending-token check. Call `store.driver.renameSession(sessionRef, generatedTitle, { overPlaceholder: true })`.
 
 ### A stale tagged placeholder does not replace a resolved title
 
@@ -144,6 +146,7 @@ The checks prove:
 - the Discuss section of `lead.md` holds the method phrases and the new summary headings, and still names the card and its options;
 - the plugin tags a discuss lead without a task name once, keeps the tag across runs, leaves a nameless session alone, and still names the lead by task after `set_stage` with a `task_name`;
 - in the real Electron app, a stage tag put in front of the placeholder shows a Discuss badge before the generated title lands, and the generated title then lands behind the tag and stays;
+- the generated title is applied over the session's live name, so a tag the desktop has not seen yet is kept, and a non-placeholder live name is left alone (unit test of `SessionSupervisor.renameSession`);
 - a late session update with a plain or tagged placeholder title keeps a resolved title, and any other title still applies (unit test of `updateSessionRecord`);
 - the Discuss badge text has at least 4.5:1 contrast in every theme preset, light and dark, selected or not.
 
@@ -160,3 +163,11 @@ Accepted risks, not verified:
 - Phone app changes: not needed, it already labels any stage.
 - A separate unit test of `placeholderStageTag`: the end-to-end test covers it.
 - Changing the `understanding` parameter description in `lifecycle.ts`: `lead.md` already gives the shape, and the description needs no change for the lead to follow it.
+
+## Review fix round 1
+
+The plans are in `tasks.md`, section `## Review fix round 1`. Summary:
+
+1. Accepted (rule 1). The reviewer's repro `/tmp/pi-review-262-kq7pkx/tag-delivery.spec.ts` fails again on the current code. The session file holds `New thread`, then `[Discuss] New thread`, then `Shape the intake`, and the final title is `Shape the intake`. Cause: `generateAndApplyAutoTitle` reads the tag from desktop state, which lags the runtime. Fix: the supervisor reads the live session name (see "The generated title keeps a stage tag"). Contract: one new scenario in `thread-auto-title`.
+2. Accepted (rule 3). With the reviewer's mutant (`setSessionName` called with the unchanged name), the scenario check still passes. Run: `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/discuss-title.test.ts ...` in `/tmp/pi-review-262-kq7pkx`, exit 0. The review bar says "tags ... once". Fix: assert `nameSets()`. Contract: the `task-stages` scenario adds "and the name was set only once".
+3. Refuted. Rule 5 names line 18 of `apps/desktop/tests/AGENTS.md`: "Do not add IPC/state shortcuts for visible behavior unless the product surface does not exist yet". The test adds no shortcut. It uses the existing shared helper `startThreadViaIpc`, as all 7 other tests in `new-thread-auto-title.spec.ts` do. Starting the thread is setup. The behaviour under test is the title and the badge, and the test checks them on the visible sidebar.

@@ -11,6 +11,13 @@ When an extension puts a stage tag such as "[Discuss] " in front of the "New thr
 - **AND** after the generated title "Shape the intake" is released, the session's title in the desktop state is "[Discuss] Shape the intake", and its sidebar row shows the Discuss badge and the text "Shape the intake" and not the text "[Discuss]"
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:new-thread-auto-title --grep "a stage tag set before the generated title lands is kept"`
 
+#### Scenario: The tag the session holds counts, not the title the desktop last saw
+
+- **WHEN** a session's live name is "[Discuss] New thread" while its record title is still "New thread", and the generated title "Shape the intake" is applied over the placeholder
+- **THEN** the session's name becomes "[Discuss] Shape the intake"
+- **AND** when the live name is "Manual title" instead, applying the generated title over the placeholder leaves the name "Manual title" and writes no new name
+- **Verified by:** `pnpm --filter "@pi-gui/pi-sdk-driver..." run build && node plugins/lifecycle/bin/check.mjs packages/pi-sdk-driver/test/generated-title.test.mts "a generated title is applied over the live placeholder and keeps its tag"`
+
 ### Requirement: A late placeholder title does not replace a resolved title
 
 When the desktop app applies a session update whose title is the "New thread" placeholder, with or without a stage tag in front, and the session's current title is not such a placeholder, the app SHALL keep the current title. Any other title in the update SHALL apply.
