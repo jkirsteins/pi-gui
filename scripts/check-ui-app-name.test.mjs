@@ -60,6 +60,26 @@ test("rejects the app name in every user-visible source kind", () => {
       'fn f() -> &\'static str {\n    "Update pi-gui on your Mac."\n}\n',
       2,
     ],
+    "swift raw literal": [
+      "apps/ios/Pi/X.swift",
+      'struct X {\n  let a = #"Open "pi-gui" Settings"#\n}\n',
+      2,
+    ],
+    "swift multiline literal": [
+      "apps/ios/Pi/X.swift",
+      'let a = """\nOpen pi-gui Settings\n"""\n',
+      2,
+    ],
+    "rust raw literal": [
+      "crates/pi-remote-core/src/x.rs",
+      'const LABEL: &str = r#"Open "pi-gui" Settings"#;\n',
+      1,
+    ],
+    "rust multiline literal": [
+      "crates/pi-remote-core/src/x.rs",
+      'const LABEL: &str = "Open\npi-gui Settings";\n',
+      2,
+    ],
     "info plist": [
       "apps/ios/Pi/Info.plist",
       "<dict>\n  <string>the code that pi-gui shows</string>\n</dict>\n",
@@ -107,8 +127,13 @@ test("accepts names that users do not see", () => {
 test("is wired into the baseline checks", () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
-  assert.ok(pkg.scripts["check:architecture"].includes("node scripts/check-ui-app-name.mjs"));
-  assert.ok(pkg.scripts["test:guards"].includes("scripts/check-ui-app-name.test.mjs"));
+  const steps = pkg.scripts["check:architecture"].split(" && ");
+  for (const step of steps) assert.match(step, /^node scripts\/[\w-]+\.mjs$/);
+  assert.ok(steps.includes("node scripts/check-ui-app-name.mjs"));
+  const [node, flag, ...files] = pkg.scripts["test:guards"].split(" ");
+  assert.equal(`${node} ${flag}`, "node --test");
+  for (const file of files) assert.match(file, /^[\w./-]+\.test\.mjs$/);
+  assert.ok(files.includes("scripts/check-ui-app-name.test.mjs"));
   const doc = readFileSync(path.join(root, "docs/ci-baseline.md"), "utf8");
   assert.ok(doc.includes("scripts/check-ui-app-name.mjs"));
 });

@@ -105,14 +105,12 @@ function scanTypeScript(file, rel, failures) {
   visit(source);
 }
 
-function scanLines(file, rel, failures, { literals }) {
+function scanLines(file, rel, failures, { skipLineComments }) {
   readFileSync(file, "utf8")
     .split("\n")
     .forEach((line, index) => {
-      if (literals && line.trimStart().startsWith("//")) return;
-      const texts = literals ? [...line.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]) : [line];
-      for (const text of texts)
-        if (hasUserVisibleName(text)) failures.push(`${rel}:${index + 1}: ${cut(text)}`);
+      if (skipLineComments && line.trimStart().startsWith("//")) return;
+      if (hasUserVisibleName(line)) failures.push(`${rel}:${index + 1}: ${cut(line.trim())}`);
     });
 }
 
@@ -137,17 +135,17 @@ export function checkUiAppName(root) {
   for (const dir of ["apps/ios/Pi", "apps/ios/PiNotifications"])
     for (const file of walk(path.join(root, dir), [".swift"])) {
       checkedFiles++;
-      scanLines(file, rel(file), failures, { literals: true });
+      scanLines(file, rel(file), failures, { skipLineComments: true });
     }
   for (const file of walk(path.join(root, "crates/pi-remote-core/src"), [".rs"])) {
     checkedFiles++;
-    scanLines(file, rel(file), failures, { literals: true });
+    scanLines(file, rel(file), failures, { skipLineComments: true });
   }
   for (const name of ["apps/ios/Pi/Info.plist", "apps/ios/project.yml"]) {
     const file = path.join(root, name);
     if (!existsSync(file)) continue;
     checkedFiles++;
-    scanLines(file, name, failures, { literals: false });
+    scanLines(file, name, failures, { skipLineComments: false });
   }
   return { failures, checkedFiles };
 }
