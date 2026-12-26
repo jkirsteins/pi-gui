@@ -78,6 +78,7 @@ patches/
 /apps/relay/worker-configuration.d.ts
 /apps/relay/wrangler.jsonc
 /crates/pi-remote-node/generated/
+/crates/pi-client-wasm/pkg/
 /apps/relay/test/fixtures/
 
 # OpenSpec documents: Prettier strips spaces inside code spans (`` `, ` `` becomes `,`) and

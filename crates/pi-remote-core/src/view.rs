@@ -1134,6 +1134,17 @@ pub struct ViewModel {
     pub merge_queue_error: Option<String>,
     /// The Decisions sheet of the open thread or of a project, when it is open.
     pub decisions: Option<DecisionsView>,
+    /// The draft the core holds for each thread, sorted by thread. The field does not read them yet.
+    pub drafts: Vec<DraftView>,
+}
+
+/// The draft the core holds for a thread.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct DraftView {
+    /// The thread.
+    pub thread: String,
+    /// The text of its composer.
+    pub text: String,
 }
 
 /// The setting of a decision type.

@@ -1,0 +1,70 @@
+// Proves the shared client-core suite runs, with the same names, on the phone core and on the window core.
+import { spawnSync } from "node:child_process";
+import { homedir } from "node:os";
+import path from "node:path";
+
+const required = [
+  "suite_held_send_stays_pending_until_released",
+  "suite_delayed_send_ends_pending_after_the_delay",
+  "suite_failed_send_ends_pending_with_the_surface_outcome",
+  "suite_transcript_update_replaces_rows_from_the_changed_row",
+  "suite_transcript_rows_for_another_thread_are_dropped",
+  "suite_transcript_update_that_does_not_fit_asks_for_a_full_copy",
+  "suite_held_full_copy_keeps_the_shown_rows_until_it_arrives",
+];
+const surfaces = ["pi-remote-core", "pi-client-wasm"];
+const env = {
+  ...process.env,
+  PATH: `${path.join(homedir(), ".cargo", "bin")}${path.delimiter}${process.env.PATH ?? ""}`,
+};
+
+function cargoTest(surface, extra) {
+  return spawnSync(
+    "cargo",
+    ["test", "--locked", "-p", surface, "--test", "client_core", ...extra],
+    {
+      cwd: process.cwd(),
+      env,
+      encoding: "utf8",
+    },
+  );
+}
+
+const errors = [];
+const lists = surfaces.map((surface) => {
+  const result = cargoTest(surface, ["--", "--list", "--format", "terse"]);
+  if (result.status !== 0) {
+    errors.push(`${surface}: listing the suite failed:\n${result.stdout}${result.stderr}`);
+    return [];
+  }
+  return result.stdout
+    .split("\n")
+    .filter((line) => line.endsWith(": test"))
+    .map((line) => line.slice(0, -": test".length))
+    .sort();
+});
+if (!errors.length) {
+  if (lists[0].join("\n") !== lists[1].join("\n")) {
+    errors.push(
+      `The surfaces list different suite tests:\n${surfaces[0]}: ${lists[0].join(", ")}\n${surfaces[1]}: ${lists[1].join(", ")}`,
+    );
+  }
+  lists.forEach((names, at) => {
+    for (const name of required) {
+      if (!names.includes(name)) errors.push(`${surfaces[at]} lacks the suite test ${name}.`);
+    }
+  });
+}
+if (!errors.length) {
+  for (const surface of surfaces) {
+    const result = cargoTest(surface, []);
+    if (result.status !== 0)
+      errors.push(`${surface}: the suite failed:\n${result.stdout}${result.stderr}`);
+  }
+}
+if (errors.length) {
+  console.error(errors.join("\n"));
+  process.exitCode = 1;
+} else {
+  console.log(`The suite of ${required.length} tests passes on ${surfaces.join(" and ")}.`);
+}

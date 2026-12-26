@@ -1,0 +1,528 @@
+//! The window's client: the shared core's parts joined, generic over the transcript row type so native tests can run it.
+
+use pi_client_core::composer::Composer;
+use pi_client_core::drafts::{DraftEffect, DraftOutcome, DraftSync, FlushStep, Target, Write};
+use pi_client_core::outgoing::{Outgoing, SendFailure};
+use pi_client_core::transcript::{Splice, Transcript};
+use serde::Serialize;
+
+/// What the window's shell must do after a call.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase"
+)]
+pub enum DesktopEffect {
+    /// Start the draft save timer.
+    ArmDraftTimer {
+        /// The delay in milliseconds.
+        ms: u32,
+    },
+    /// Stop the draft save timer.
+    CancelDraftTimer,
+    /// Save the draft to the host.
+    SaveDraft {
+        /// The id of the write.
+        write: u32,
+        /// The text to save.
+        draft: String,
+        /// The workspace of the thread.
+        workspace_id: String,
+        /// The thread.
+        session_id: String,
+    },
+    /// Send the message to the host.
+    Submit {
+        /// The id of the send.
+        send: u32,
+        /// The text.
+        text: String,
+        /// How a send to a running thread is delivered.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        deliver_as: Option<String>,
+    },
+    /// End the pending state of a send: its thread shows running.
+    ReleaseSend {
+        /// The id of the send.
+        send: u32,
+    },
+    /// Hide these attachments while the send is in flight.
+    HideAttachments {
+        /// The attachment ids.
+        ids: Vec<String>,
+    },
+    /// Show the hidden attachments again.
+    ShowAttachments,
+    /// Give back the annotations the send took.
+    UndoAnnotations,
+    /// Ask the host for the whole transcript.
+    ResendTranscript,
+}
+
+/// The answer to a call: the composer text to show, when it changed, and the effects to run.
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Out {
+    /// The composer text now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub show: Option<String>,
+    /// What the shell must do.
+    pub effects: Vec<DesktopEffect>,
+}
+
+fn write_effect(write: Write) -> DesktopEffect {
+    DesktopEffect::SaveDraft {
+        write: write.id,
+        draft: write.draft,
+        workspace_id: write.target.workspace,
+        session_id: write.target.session,
+    }
+}
+
+fn draft_effects(effects: Vec<DraftEffect>) -> Vec<DesktopEffect> {
+    effects
+        .into_iter()
+        .map(|effect| match effect {
+            DraftEffect::ArmTimer { ms } => DesktopEffect::ArmDraftTimer { ms },
+            DraftEffect::CancelTimer => DesktopEffect::CancelDraftTimer,
+            DraftEffect::Save(write) => write_effect(write),
+        })
+        .collect()
+}
+
+impl From<DraftOutcome> for Out {
+    fn from(outcome: DraftOutcome) -> Self {
+        Self {
+            show: outcome.show,
+            effects: draft_effects(outcome.effects),
+        }
+    }
+}
+
+/// What to do with a transcript the host pushed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum PayloadDecision {
+    /// Take the pushed record, or apply the patch.
+    Apply,
+    /// Ask the host for the whole transcript.
+    Resend,
+    /// Do nothing: a whole transcript was asked for already.
+    Ignore,
+}
+
+/// How an explicit draft flush goes on.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "kebab-case")]
+pub enum Flush {
+    /// The task changed before its draft could be saved.
+    Stale,
+    /// Wait for these writes.
+    Wait {
+        /// The ids of the earlier writes.
+        earlier: Vec<u32>,
+        /// What the shell must do.
+        effects: Vec<DesktopEffect>,
+    },
+    /// Send this write and wait for it.
+    Write {
+        /// The id of the write.
+        write: u32,
+        /// The text.
+        draft: String,
+        /// What the shell must do.
+        effects: Vec<DesktopEffect>,
+    },
+    /// The latest text is saved.
+    Done {
+        /// What the shell must do.
+        effects: Vec<DesktopEffect>,
+    },
+    /// An edit came in meanwhile.
+    Again,
+}
+
+impl From<FlushStep> for Flush {
+    fn from(step: FlushStep) -> Self {
+        match step {
+            FlushStep::Stale => Self::Stale,
+            FlushStep::Wait(earlier, effects) => Self::Wait {
+                earlier,
+                effects: draft_effects(effects),
+            },
+            FlushStep::Write(write, effects) => Self::Write {
+                write: write.id,
+                draft: write.draft,
+                effects: draft_effects(effects),
+            },
+            FlushStep::Done(effects) => Self::Done {
+                effects: draft_effects(effects),
+            },
+            FlushStep::Again => Self::Again,
+        }
+    }
+}
+
+fn key(workspace: &str, session: &str) -> String {
+    format!("{workspace}:{session}")
+}
+
+fn target(workspace: &str, session: &str) -> Target {
+    Target {
+        workspace: workspace.to_owned(),
+        session: session.to_owned(),
+    }
+}
+
+/// The window's client state.
+pub struct DesktopClient<R> {
+    transcript: Transcript<R>,
+    drafts: DraftSync,
+    outgoing: Outgoing,
+    composer: Composer,
+    next_send: u32,
+    resend_requested: bool,
+}
+
+impl<R> Default for DesktopClient<R> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<R> DesktopClient<R> {
+    /// A client with nothing open.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            transcript: Transcript::default(),
+            drafts: DraftSync::default(),
+            outgoing: Outgoing::new(SendFailure::RestoreText),
+            composer: Composer::default(),
+            next_send: 0,
+            resend_requested: false,
+        }
+    }
+
+    /// Opens the transcript of a thread, or closes it.
+    pub fn open_thread(&mut self, thread: Option<String>) {
+        self.transcript.open(thread);
+    }
+
+    /// The rows held.
+    #[must_use]
+    pub fn rows(&self) -> &[R] {
+        self.transcript.rows()
+    }
+
+    /// Takes the whole transcript the host pushed.
+    pub fn replace_record(&mut self, thread: &str, rows: Vec<R>) -> bool {
+        self.transcript.replace_all(thread, rows)
+    }
+
+    /// Applies a patch the host pushed.
+    pub fn apply_patch(
+        &mut self,
+        thread: &str,
+        base_len: usize,
+        start: usize,
+        delete: usize,
+        rows: Vec<R>,
+    ) -> Splice {
+        self.transcript
+            .splice(thread, base_len, start, delete, rows)
+    }
+
+    /// What to do with a pushed transcript. `fits` says whether a patch fits the record held.
+    pub fn transcript_payload(
+        &mut self,
+        is_patch: bool,
+        received_pushed: bool,
+        fits: bool,
+    ) -> PayloadDecision {
+        if !is_patch {
+            self.resend_requested = false;
+            return PayloadDecision::Apply;
+        }
+        if received_pushed && fits {
+            return PayloadDecision::Apply;
+        }
+        if self.resend_requested {
+            return PayloadDecision::Ignore;
+        }
+        self.resend_requested = true;
+        PayloadDecision::Resend
+    }
+
+    /// The composer shows this thread.
+    pub fn draft_select(
+        &mut self,
+        thread: Option<(&str, &str)>,
+        host_draft: &str,
+        nonce: u32,
+    ) -> Option<Out> {
+        self.drafts
+            .set_selected(thread.map(|(workspace, session)| target(workspace, session)));
+        self.drafts
+            .select(host_draft, u64::from(nonce))
+            .map(Out::from)
+    }
+
+    /// The host's draft changed or was pushed again.
+    pub fn draft_host_snapshot(
+        &mut self,
+        host_draft: &str,
+        nonce: u32,
+        source: Option<&str>,
+    ) -> Out {
+        self.drafts
+            .host_snapshot(host_draft, u64::from(nonce), source)
+            .into()
+    }
+
+    /// The composer text changed.
+    pub fn draft_edit(&mut self, text: &str) -> Out {
+        self.drafts.edit(text).into()
+    }
+
+    /// The draft save timer fired.
+    pub fn draft_timer_fired(&mut self) -> Out {
+        Out {
+            show: None,
+            effects: draft_effects(self.drafts.timer_fired()),
+        }
+    }
+
+    /// A draft save ended.
+    pub fn draft_save_done(&mut self, write: u32, host_draft: Option<&str>) {
+        self.drafts.save_done(write, host_draft);
+    }
+
+    /// Saves a pending draft now.
+    pub fn draft_flush(&mut self) -> Out {
+        Out {
+            show: None,
+            effects: draft_effects(self.drafts.flush()),
+        }
+    }
+
+    /// Empties the composer for a send.
+    pub fn draft_clear_for_submit(&mut self) -> Out {
+        self.drafts.clear_for_submit().into()
+    }
+
+    /// The first step of an explicit flush.
+    pub fn draft_explicit_flush_start(&mut self, workspace: &str, session: &str) -> Flush {
+        self.drafts
+            .explicit_flush_start(&target(workspace, session))
+            .into()
+    }
+
+    /// The second step of an explicit flush.
+    pub fn draft_explicit_flush_write(&mut self, workspace: &str, session: &str) -> Flush {
+        self.drafts
+            .explicit_flush_write(&target(workspace, session))
+            .into()
+    }
+
+    /// The third step of an explicit flush.
+    pub fn draft_explicit_flush_done(&mut self, write: u32, failed: bool) -> Flush {
+        self.drafts.explicit_flush_done(write, failed).into()
+    }
+
+    /// How many times the composer text changed.
+    #[must_use]
+    pub fn draft_edit_count(&self) -> u32 {
+        u32::try_from(self.drafts.edit_count()).unwrap_or(u32::MAX)
+    }
+
+    /// Whether the composer text changed since the host last held it.
+    #[must_use]
+    pub fn draft_edit_pending(&self) -> bool {
+        self.drafts.edit_pending()
+    }
+
+    /// The composer text.
+    #[must_use]
+    pub fn draft_text(&self) -> &str {
+        self.drafts.text()
+    }
+
+    /// A send starts: the text sent is `payload`, and `previous` is what the composer held.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "one call carries everything the start of a send knows"
+    )]
+    pub fn send_begin(
+        &mut self,
+        workspace: &str,
+        session: &str,
+        previous: &str,
+        payload: &str,
+        attachments: Vec<String>,
+        started_running: bool,
+        deliver_as: Option<String>,
+    ) -> (u32, Out) {
+        self.next_send += 1;
+        let send = self.next_send;
+        let id = send.to_string();
+        self.outgoing.begin(&key(workspace, session), &id, previous);
+        let mut effects = Vec::new();
+        if !started_running {
+            self.outgoing.await_running(&id, workspace, session);
+        }
+        if !attachments.is_empty() {
+            self.outgoing.hide(&id, attachments.clone());
+            effects.push(DesktopEffect::HideAttachments { ids: attachments });
+        }
+        effects.push(DesktopEffect::Submit {
+            send,
+            text: payload.to_owned(),
+            deliver_as: started_running.then(|| deliver_as.unwrap_or_else(|| "followUp".into())),
+        });
+        (
+            send,
+            Out {
+                show: None,
+                effects,
+            },
+        )
+    }
+
+    /// The host answered a send. `state_draft` is the draft the host's state holds, None when the send got no state back.
+    pub fn send_settled(
+        &mut self,
+        send: u32,
+        state_draft: Option<&str>,
+        payload: &str,
+        annotated: bool,
+    ) -> Out {
+        let id = send.to_string();
+        let Some(settled) = self.outgoing.settle(&id, state_draft.is_some(), None) else {
+            return Out::default();
+        };
+        let mut out = Out::default();
+        let returned = annotated && state_draft == Some(payload);
+        if let Some(previous) = settled.restore.as_deref().filter(|_| state_draft.is_none()) {
+            if annotated {
+                out.effects.push(DesktopEffect::UndoAnnotations);
+            }
+            let restored = self.restore(&settled.thread, send, previous);
+            out.show = restored.show;
+            out.effects.extend(restored.effects);
+        } else if returned {
+            out.effects.push(DesktopEffect::UndoAnnotations);
+            let restored = self.restore(&settled.thread, send, &settled.text);
+            out.show = restored.show;
+            out.effects.extend(restored.effects);
+        } else if let Some(text) = state_draft {
+            let restored = self.restore(&settled.thread, send, text);
+            out.show = restored.show;
+            out.effects.extend(restored.effects);
+        }
+        if self.outgoing.unhide(&id) {
+            out.effects.push(DesktopEffect::ShowAttachments);
+        }
+        out
+    }
+
+    fn restore(&mut self, thread: &str, seq: u32, text: &str) -> Out {
+        let current = self.drafts.text();
+        let count = self.drafts.edit_count();
+        if !self.outgoing.may_restore(thread, seq, text, current, count) {
+            return Out::default();
+        }
+        let out: Out = self.drafts.edit(text).into();
+        self.outgoing
+            .record_restore(thread, seq, text, self.drafts.edit_count());
+        out
+    }
+
+    /// Whether a send for the thread waits for the host.
+    #[must_use]
+    pub fn send_pending(&self, workspace: &str, session: &str) -> bool {
+        self.outgoing.is_pending(&key(workspace, session))
+    }
+
+    /// The threads whose sends wait for them to run.
+    #[must_use]
+    pub fn release_watch(&self) -> Vec<(String, String)> {
+        self.outgoing.watched()
+    }
+
+    /// The thread's status is known: sends to a thread that runs now end early.
+    pub fn thread_status(&mut self, workspace: &str, session: &str, status: Option<&str>) -> Out {
+        if status != Some("running") {
+            return Out::default();
+        }
+        let effects = self
+            .outgoing
+            .release_running(workspace, session)
+            .into_iter()
+            .filter_map(|id| id.parse().ok())
+            .map(|send| DesktopEffect::ReleaseSend { send })
+            .collect();
+        Out {
+            show: None,
+            effects,
+        }
+    }
+
+    /// The ids of the attachments hidden while their send is in flight.
+    #[must_use]
+    pub fn hidden_attachment_ids(&self) -> &[String] {
+        self.outgoing.hidden()
+    }
+
+    /// The composer shows this thread: an error of the window itself goes away. True when there was one.
+    pub fn composer_select(&mut self) -> bool {
+        self.composer.clear()
+    }
+
+    /// The error under the composer of a thread.
+    #[must_use]
+    pub fn composer_error(&self, workspace: &str, session: &str) -> Option<&str> {
+        self.composer.error(&key(workspace, session))
+    }
+
+    /// Shows an error under the composer of a thread.
+    pub fn show_composer_error(&mut self, workspace: &str, session: &str, message: &str) {
+        self.composer.set_error(&key(workspace, session), message);
+    }
+
+    /// Clears the error of a thread. True when there was one.
+    pub fn clear_composer_error(&mut self, workspace: &str, session: &str) -> bool {
+        self.composer.clear_for(&key(workspace, session))
+    }
+
+    /// Whether a transcript request is still wanted (a whole transcript asked for).
+    #[must_use]
+    pub fn resend_requested(&self) -> bool {
+        self.resend_requested
+    }
+}
+
+/// The tokens of a record after a patch: a token below `record_len` names a row of the record held, a token from `record_len` on names row `token - record_len` of the patch. None when the patch does not fit.
+#[must_use]
+pub fn patch_tokens(
+    record_thread: Option<&str>,
+    patch_thread: &str,
+    record_len: u32,
+    base_len: u32,
+    start: u32,
+    delete: u32,
+    patch_len: u32,
+) -> Option<Vec<u32>> {
+    let held = record_thread?;
+    let mut client = DesktopClient::<u32>::new();
+    client.open_thread(Some(held.to_owned()));
+    client.replace_record(held, (0..record_len).collect());
+    let fitted = client.apply_patch(
+        patch_thread,
+        base_len as usize,
+        start as usize,
+        delete as usize,
+        (record_len..record_len + patch_len).collect(),
+    );
+    (fitted == Splice::Fits).then(|| client.rows().to_vec())
+}

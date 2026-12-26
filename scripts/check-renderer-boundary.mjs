@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,6 +35,9 @@ export function checkRendererBoundary(root) {
   const renderer = path.join(root, "apps/desktop/src");
   const main = path.join(root, "apps/desktop/electron");
   const contracts = path.join(root, "apps/desktop/contracts");
+  // The generated WebAssembly binding of the shared client core: its glue may import only from its own folder.
+  const generatedCore = path.join(root, "crates/pi-client-wasm/pkg");
+  const coreFolder = existsSync(generatedCore) ? realpathSync(generatedCore) : generatedCore;
   const configPath = path.join(root, "apps/desktop/tsconfig.json");
   const config = ts.readConfigFile(configPath, ts.sys.readFile);
   if (config.error)
@@ -91,6 +94,36 @@ export function checkRendererBoundary(root) {
         return;
       }
       const specifier = expression.text.split(/[?#]/, 1)[0];
+      if (isInside(coreFolder, file)) {
+        const outside = () =>
+          fail(
+            expression,
+            `Generated core binding imports '${specifier}' from outside its folder '${path.relative(root, generatedCore)}'.`,
+          );
+        if (!/^\.\.?\//.test(specifier)) {
+          outside();
+          return;
+        }
+        const lexical = path.resolve(path.dirname(file), specifier);
+        const found = ts.resolveModuleName(specifier, file, parsed.options, ts.sys, cache)
+          .resolvedModule?.resolvedFileName;
+        const real = found
+          ? realpathSync(found)
+          : existsSync(lexical)
+            ? realpathSync(lexical)
+            : undefined;
+        if (!real) {
+          fail(
+            expression,
+            `Cannot resolve '${specifier}'; the renderer dependency graph must be checkable.`,
+          );
+          return;
+        }
+        if (!isInside(coreFolder, lexical) || !isInside(coreFolder, real)) {
+          outside();
+          return;
+        }
+      }
       if (
         isBuiltin(specifier) ||
         specifier.startsWith("node:") ||
@@ -141,7 +174,10 @@ export function checkRendererBoundary(root) {
           `Renderer reaches main/preload implementation '${path.relative(root, target)}'. ${repair}`,
         );
       } else if (isInside(root, target) && !target.includes(`${path.sep}node_modules${path.sep}`)) {
-        if (/\.d\.[cm]?ts$/.test(target)) {
+        const glue = target.replace(/\.d\.([cm]?)ts$/, ".$1js");
+        if (isInside(coreFolder, target) && glue !== target && existsSync(glue)) {
+          pending.push(glue);
+        } else if (/\.d\.[cm]?ts$/.test(target)) {
           fail(
             expression,
             `Runtime import '${specifier}' resolves only to local declarations. Use an explicit type-only import or a source entry point.`,

@@ -8,7 +8,7 @@
   "homepage": "https://github.com/minghinmatthewlam/pi-gui",
   "main": "out/main/main.js",
   "scripts": {
-    "build:deps": "pnpm --dir ../.. --filter @pi-gui/session-driver --filter @pi-gui/pi-sdk-driver --filter @pi-gui/extension-ui --filter @pi-gui/catalogs run build && pnpm run build:bundled-tools",
+    "build:deps": "node ../../scripts/build-client-core.mjs && pnpm --dir ../.. --filter @pi-gui/session-driver --filter @pi-gui/pi-sdk-driver --filter @pi-gui/extension-ui --filter @pi-gui/catalogs run build && pnpm run build:bundled-tools",
     "build:bundled-tools": "pnpm --dir bundled-tools install --ignore-workspace --frozen-lockfile",
     "build:notification-helper": "node scripts/build-notification-status-helper.mjs",
     "build:remote-addon": "node scripts/build-remote-addon.mjs",

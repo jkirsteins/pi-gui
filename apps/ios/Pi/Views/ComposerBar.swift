@@ -50,6 +50,9 @@ struct ComposerBar: View {
                 .onChange(of: composer.fill?.id) { _, _ in
                     if let fill = composer.fill { text = fill.text }
                 }
+                .onChange(of: text) { _, new in
+                    core.send(.editDraft(thread: thread, text: new))
+                }
                 bottomRow(composer, hasInput: hasInput)
             }
             .padding(Theme.Space.sm)

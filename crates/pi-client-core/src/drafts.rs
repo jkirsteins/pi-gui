@@ -1,0 +1,412 @@
+//! Drafts: the text of each thread's composer, and the window's sync of its draft with the host.
+
+use std::collections::HashMap;
+
+/// The draft text of each thread the client holds.
+#[derive(Debug, Default)]
+pub struct Drafts {
+    threads: HashMap<String, Held>,
+}
+
+#[derive(Debug, Default)]
+struct Held {
+    text: String,
+    edits: u64,
+}
+
+impl Drafts {
+    /// Records the text of a thread's composer after an edit.
+    pub fn edit(&mut self, thread: &str, text: &str) {
+        let held = self.threads.entry(thread.to_owned()).or_default();
+        text.clone_into(&mut held.text);
+        held.edits += 1;
+    }
+
+    /// Empties a thread's draft, as a send does.
+    pub fn clear(&mut self, thread: &str) {
+        self.edit(thread, "");
+    }
+
+    /// Drops the drafts of every thread except `open`.
+    pub fn keep_only(&mut self, open: Option<&str>) {
+        self.threads
+            .retain(|thread, _| Some(thread.as_str()) == open);
+    }
+
+    /// The draft held for a thread.
+    #[must_use]
+    pub fn text(&self, thread: &str) -> Option<&str> {
+        self.threads.get(thread).map(|h| h.text.as_str())
+    }
+
+    /// How many times a thread's draft changed.
+    #[must_use]
+    pub fn edit_count(&self, thread: &str) -> u64 {
+        self.threads.get(thread).map_or(0, |h| h.edits)
+    }
+
+    /// Every draft held, in no order: thread and text.
+    pub fn all(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.threads
+            .iter()
+            .map(|(thread, held)| (thread.as_str(), held.text.as_str()))
+    }
+}
+
+/// Persist, state and command snapshots restore saved or submitted text. They must not overwrite a newer local edit.
+#[must_use]
+pub fn should_adopt_composer_snapshot(source: Option<&str>, local_edit_pending: bool) -> bool {
+    if !local_edit_pending {
+        return true;
+    }
+    !matches!(source, Some("persist" | "state" | "command"))
+}
+
+/// A thread of a workspace, the unit the host saves a draft for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Target {
+    /// The workspace of the thread.
+    pub workspace: String,
+    /// The thread.
+    pub session: String,
+}
+
+impl Target {
+    /// The key of the thread: workspace and thread joined.
+    #[must_use]
+    pub fn key(&self) -> String {
+        format!("{}:{}", self.workspace, self.session)
+    }
+}
+
+/// One save of the draft to the host.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Write {
+    /// The id the shell uses to report the save done.
+    pub id: u32,
+    /// The text saved.
+    pub draft: String,
+    /// The edit count the text had.
+    pub generation: u64,
+    /// The key of the thread saved for.
+    pub key: String,
+    /// The thread saved for.
+    pub target: Target,
+}
+
+/// What the shell must do after a call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DraftEffect {
+    /// Start the debounce timer, replacing any timer running.
+    ArmTimer {
+        /// The delay in milliseconds.
+        ms: u32,
+    },
+    /// Stop the debounce timer.
+    CancelTimer,
+    /// Send the write to the host as a debounced save.
+    Save(Write),
+}
+
+/// The result of a call: text to show, and the effects to run.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct DraftOutcome {
+    /// The text the composer shows now, when it changed.
+    pub show: Option<String>,
+    /// What the shell must do.
+    pub effects: Vec<DraftEffect>,
+}
+
+/// What an explicit flush asks the shell after a step.
+#[derive(Debug, PartialEq, Eq)]
+pub enum FlushStep {
+    /// The thread is not the one the composer shows.
+    Stale,
+    /// Wait for these writes, then ask again.
+    Wait(Vec<u32>, Vec<DraftEffect>),
+    /// Send this write and wait for it.
+    Write(Write, Vec<DraftEffect>),
+    /// The latest text is saved.
+    Done(Vec<DraftEffect>),
+    /// An edit came in meanwhile; write again.
+    Again,
+}
+
+/// The debounce delay of a draft save.
+pub const SAVE_DELAY_MS: u32 = 350;
+
+/// The window's draft: the text, its edit count, and the saves to the host.
+#[derive(Debug, Default)]
+pub struct DraftSync {
+    selected: Option<Target>,
+    hydrated: String,
+    handled_nonce: u64,
+    edits: u64,
+    acknowledged: u64,
+    text: String,
+    persisted: String,
+    pending: Option<Write>,
+    in_flight: Vec<Write>,
+    timer: Option<Write>,
+    last_inputs: Option<(String, String, String)>,
+    next_write: u32,
+}
+
+impl DraftSync {
+    /// The thread the composer shows now.
+    pub fn set_selected(&mut self, target: Option<Target>) {
+        self.selected = target;
+    }
+
+    /// The text of the composer.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// How many times the composer text changed in this window.
+    #[must_use]
+    pub fn edit_count(&self) -> u64 {
+        self.edits
+    }
+
+    /// Whether the composer text changed since the host last held it.
+    #[must_use]
+    pub fn edit_pending(&self) -> bool {
+        self.edits > self.acknowledged
+    }
+
+    fn selected_key(&self) -> String {
+        self.selected.as_ref().map(Target::key).unwrap_or_default()
+    }
+
+    /// The composer shows another thread: take the host's draft for it. None when it is the thread shown already.
+    pub fn select(&mut self, host_draft: &str, nonce: u64) -> Option<DraftOutcome> {
+        let key = self.selected_key();
+        host_draft.clone_into(&mut self.persisted);
+        if self.hydrated == key {
+            return None;
+        }
+        self.hydrated = key;
+        self.handled_nonce = nonce;
+        self.acknowledged = self.edits;
+        let mut effects = self.flush();
+        host_draft.clone_into(&mut self.text);
+        effects.extend(self.reconcile());
+        Some(DraftOutcome {
+            show: Some(host_draft.to_owned()),
+            effects,
+        })
+    }
+
+    /// The host's draft changed or was pushed again.
+    pub fn host_snapshot(
+        &mut self,
+        host_draft: &str,
+        nonce: u64,
+        source: Option<&str>,
+    ) -> DraftOutcome {
+        host_draft.clone_into(&mut self.persisted);
+        let mut outcome = DraftOutcome::default();
+        if nonce != self.handled_nonce {
+            self.handled_nonce = nonce;
+            let local_edit_pending = self.edits > self.acknowledged;
+            if should_adopt_composer_snapshot(source, local_edit_pending) {
+                self.acknowledged = self.edits;
+                self.pending = None;
+                host_draft.clone_into(&mut self.text);
+                outcome.show = Some(host_draft.to_owned());
+            }
+        }
+        outcome.effects = self.reconcile();
+        outcome
+    }
+
+    /// The user (or the window) changed the composer text.
+    pub fn edit(&mut self, text: &str) -> DraftOutcome {
+        if text == self.text {
+            return DraftOutcome::default();
+        }
+        text.clone_into(&mut self.text);
+        self.edits += 1;
+        DraftOutcome {
+            show: Some(text.to_owned()),
+            effects: self.reconcile(),
+        }
+    }
+
+    fn write(&mut self, target: &Target) -> Write {
+        self.next_write += 1;
+        Write {
+            id: self.next_write,
+            draft: self.text.clone(),
+            generation: self.edits,
+            key: target.key(),
+            target: target.clone(),
+        }
+    }
+
+    /// Decides whether the text needs a save, and arms the timer for it.
+    fn reconcile(&mut self) -> Vec<DraftEffect> {
+        let key = self.selected_key();
+        let inputs = (self.text.clone(), self.persisted.clone(), key.clone());
+        if self.last_inputs.as_ref() == Some(&inputs) {
+            return Vec::new();
+        }
+        self.last_inputs = Some(inputs);
+        let mut effects = Vec::new();
+        if self.timer.take().is_some() {
+            effects.push(DraftEffect::CancelTimer);
+        }
+        let generation = self.edits;
+        if generation <= self.acknowledged {
+            self.pending = None;
+            return effects;
+        }
+        let Some(target) = self.selected.clone() else {
+            return effects;
+        };
+        let held = self.in_flight.iter().filter(|w| w.key == key).count();
+        if self.text == self.persisted && held == 0 {
+            self.acknowledged = generation;
+            self.pending = None;
+            return effects;
+        }
+        if self
+            .in_flight
+            .iter()
+            .any(|w| w.key == key && w.generation == generation && w.draft == self.text)
+        {
+            self.pending = None;
+            return effects;
+        }
+        let write = self.write(&target);
+        self.pending = Some(write.clone());
+        self.timer = Some(write);
+        effects.push(DraftEffect::ArmTimer { ms: SAVE_DELAY_MS });
+        effects
+    }
+
+    fn save(&mut self, write: Write) -> DraftEffect {
+        self.in_flight.push(write.clone());
+        DraftEffect::Save(write)
+    }
+
+    /// The debounce timer fired.
+    pub fn timer_fired(&mut self) -> Vec<DraftEffect> {
+        let Some(write) = self.timer.take() else {
+            return Vec::new();
+        };
+        if self.pending.as_ref() == Some(&write) {
+            self.pending = None;
+        }
+        vec![self.save(write)]
+    }
+
+    /// A save ended. `host_draft` is the draft the host answered with, None when the save failed.
+    pub fn save_done(&mut self, write: u32, host_draft: Option<&str>) {
+        let Some(at) = self.in_flight.iter().position(|w| w.id == write) else {
+            return;
+        };
+        let done = self.in_flight.remove(at);
+        let other = self.in_flight.iter().any(|w| w.key == done.key);
+        if host_draft == Some(done.draft.as_str())
+            && done.key == self.selected_key()
+            && done.generation == self.edits
+            && !other
+        {
+            self.acknowledged = done.generation;
+        }
+    }
+
+    /// Sends a debounced write now.
+    pub fn flush(&mut self) -> Vec<DraftEffect> {
+        let mut effects = Vec::new();
+        if self.timer.take().is_some() {
+            effects.push(DraftEffect::CancelTimer);
+        }
+        if let Some(pending) = self.pending.take() {
+            effects.push(self.save(pending));
+        }
+        effects
+    }
+
+    /// Empties the composer for a send without saving the empty draft.
+    pub fn clear_for_submit(&mut self) -> DraftOutcome {
+        let mut effects = Vec::new();
+        if self.timer.take().is_some() {
+            effects.push(DraftEffect::CancelTimer);
+        }
+        self.pending = None;
+        self.text.clear();
+        self.edits += 1;
+        self.acknowledged = self.edits;
+        effects.extend(self.reconcile());
+        DraftOutcome {
+            show: Some(String::new()),
+            effects,
+        }
+    }
+
+    fn cancel_pending(&mut self, effects: &mut Vec<DraftEffect>) {
+        if self.timer.take().is_some() {
+            effects.push(DraftEffect::CancelTimer);
+        }
+        self.pending = None;
+    }
+
+    fn is_current(&self, target: &Target) -> bool {
+        let key = target.key();
+        self.selected_key() == key && self.hydrated == key
+    }
+
+    /// The first step of an explicit flush: the ids of the earlier writes of the thread to wait for.
+    pub fn explicit_flush_start(&mut self, target: &Target) -> FlushStep {
+        if !self.is_current(target) {
+            return FlushStep::Stale;
+        }
+        let mut effects = Vec::new();
+        self.cancel_pending(&mut effects);
+        let pending = self.write(target);
+        self.pending = Some(pending);
+        let earlier = self
+            .in_flight
+            .iter()
+            .filter(|w| w.key == target.key())
+            .map(|w| w.id)
+            .collect();
+        FlushStep::Wait(earlier, effects)
+    }
+
+    /// The second step: after the earlier writes ended, the write to send.
+    pub fn explicit_flush_write(&mut self, target: &Target) -> FlushStep {
+        if !self.is_current(target) {
+            return FlushStep::Stale;
+        }
+        let mut effects = Vec::new();
+        self.cancel_pending(&mut effects);
+        let write = self.write(target);
+        self.pending = Some(self.write(target));
+        self.in_flight.push(write.clone());
+        FlushStep::Write(write, effects)
+    }
+
+    /// The third step: the explicit write `write` ended (`failed` when the host refused it).
+    pub fn explicit_flush_done(&mut self, write: u32, failed: bool) -> FlushStep {
+        let Some(at) = self.in_flight.iter().position(|w| w.id == write) else {
+            return FlushStep::Stale;
+        };
+        let write = self.in_flight.remove(at);
+        if failed || !self.is_current(&write.target) {
+            return FlushStep::Stale;
+        }
+        let other = self.in_flight.iter().any(|w| w.key == write.key);
+        if write.generation == self.edits && write.draft == self.text && !other {
+            let mut effects = Vec::new();
+            self.cancel_pending(&mut effects);
+            self.acknowledged = write.generation;
+            return FlushStep::Done(effects);
+        }
+        FlushStep::Again
+    }
+}

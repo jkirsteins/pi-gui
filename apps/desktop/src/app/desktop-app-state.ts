@@ -14,6 +14,7 @@ import {
   type SelectedTranscriptRecord,
   type SessionExtensionUiUpdate,
 } from "../../contracts/desktop-state";
+import { windowCore } from "../../contracts/client-core";
 import { applyDesktopStateDelta } from "../../contracts/desktop-state-delta";
 import type { PiDesktopApi, PiDesktopStatePush } from "../../contracts/ipc";
 
@@ -539,27 +540,27 @@ export function useDesktopAppState(): DesktopAppSession {
       }
       apply({ type: "state-pushed", push });
     });
-    let resendRequested = false;
     const unsubscribeTranscript = api.onSelectedTranscriptChanged((payload) => {
       if (!active) {
         return;
       }
-      if (payload && "rows" in payload) {
-        // A patch only fits the record main last pushed, not one this window pulled itself.
-        const current = modelRef.current;
-        const record = current.receivedPushedTranscript
-          ? applySelectedTranscriptPatch(current.transcriptRecord, payload)
-          : undefined;
-        if (record) {
-          apply({ type: "transcript-pushed", record });
-        } else if (!resendRequested) {
-          resendRequested = true;
-          api.resendSelectedTranscript();
-        }
-        return;
+      // A patch only fits the record main last pushed, not one this window pulled itself.
+      const current = modelRef.current;
+      const patch = payload && "rows" in payload ? payload : undefined;
+      const patched = current.receivedPushedTranscript
+        ? patch && applySelectedTranscriptPatch(current.transcriptRecord, patch)
+        : undefined;
+      const decision = windowCore.transcriptPayload(
+        patch !== undefined,
+        current.receivedPushedTranscript,
+        patched !== undefined && patched !== null,
+      );
+      const next = patch ? patched : (payload as SelectedTranscriptRecord | null);
+      if (decision === "apply" && next !== undefined) {
+        apply({ type: "transcript-pushed", record: next });
+      } else if (decision === "resend") {
+        api.resendSelectedTranscript();
       }
-      resendRequested = false;
-      apply({ type: "transcript-pushed", record: payload });
     });
     const unsubscribeExtensionUi = api.onExtensionUiChanged((update) => {
       if (active) {
