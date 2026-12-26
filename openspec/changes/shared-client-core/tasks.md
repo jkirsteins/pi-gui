@@ -71,3 +71,40 @@ All seven findings are accepted. No scenario text and no `Verified by` command c
 - [x] 1.7 Finding: the wiring test accepts `||` before the guard (rule 3). Fix in `test("pnpm check and the guard tests run the guard", ...)` of `scripts/check-client-core-owner.test.mjs`: split `scripts.check` with `.split(" && ")`; assert that no part contains `||`, `;`, `|` or `&`; and assert that one part, trimmed, equals exactly `node scripts/check-client-core-owner.mjs`. For `scripts["test:guards"]`, split the same way, assert the same separator rule, and assert that one part starts with `node --test ` and has `scripts/check-client-core-owner.test.mjs` among its space-separated words. Check it by hand on a scratch copy of `package.json` with `||` before the guard: the test must fail.
 - [x] 1.8 Deviation kept: Electron main loads the core module because `contracts/desktop-state.ts` imports the facade, and many main modules import that file. Main calls nothing in the core, the init takes about 1 ms (spike 2), and the preload and IPC API do not change. design.md Decisions 2 and 3 now say so. No code change.
 - [x] 1.9 Run every scenario command of the change, `cargo test -p pi-client-core --test draft_flush` and `pnpm check`. Push.
+
+## Review fix round 2
+
+All three findings are accepted. No scenario text and no `Verified by` command changes: every new test sits in a file or under a test name that an existing scenario command already runs. Commit this section with task 2.1. Commit and push after each task.
+
+- [ ] 2.1 Finding: the build script does nothing when called by a path through a symlink (rule 1). Cause: `scripts/build-client-core.mjs` compares the lexical `path.resolve(process.argv[1])` with `fileURLToPath(import.meta.url)`, which Node has already resolved to the physical path. The owner guard `scripts/check-client-core-owner.mjs`, also new in this PR, has the same entry check, so `node <symlinked path>/scripts/check-client-core-owner.mjs` exits 0 without checking anything. Fix both files the same way: import `realpathSync` from `node:fs`, and run the entry only when `process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))`. Do not change `scripts/check-renderer-boundary.mjs:278`, which this PR did not write. Tests first:
+  - In `scripts/build-client-core.test.mjs`, `test("the build runs when called through a symlinked path", ...)`: make a temporary folder, `symlinkSync(realpathSync(repo), join(tmp, "link"))`, run `process.execPath join(tmp, "link", "scripts", "build-client-core.mjs") --out <empty temporary folder>` with `CARGO_TARGET_DIR` set to another empty temporary folder, and expect exit 0 and the four files in the out folder. It fails before the fix: the exit is 0, but the out folder is empty.
+  - In `scripts/check-client-core-owner.test.mjs`, `test("the guard runs when called through a symlinked path", ...)`: build the fixture of the existing test "one more if in a .ts file under the window fails" in its temporary folder, make a symlink to the real repository as above, run `process.execPath join(link, "scripts", "check-client-core-owner.mjs") --area ratchet` with `cwd` set to the fixture folder, and expect exit 1 and stderr naming the fixture's file. It fails before the fix: the exit is 0.
+- [ ] 2.2 Finding: a relative import inside the generated folder can resolve outside it through a symlink (rule 3). Cause: round 1 replaced the resolved-target confinement with a lexical one. Fix in the import inspection of `scripts/check-renderer-boundary.mjs`: compute `const coreFolder = realpathSync(generatedCore)` once. For an importing file whose `realpathSync(file)` is inside `coreFolder`, keep the lexical check, then before any other check (built-ins, host-only, assets, resolution) find the real target. Use `const lexical = path.resolve(path.dirname(file), specifier)`. When `ts.resolveModuleName` resolves, the target is `realpathSync(resolved.resolvedFileName)`; otherwise, when `existsSync(lexical)`, it is `realpathSync(lexical)`; otherwise fail with `Cannot resolve '<specifier>'; the renderer dependency graph must be checkable.`. When the target is not inside `coreFolder`, fail with the existing message `Generated core binding imports '<specifier>' from outside its folder '<folder>'.` and return. Compare real paths on both sides everywhere this confinement runs, because the test fixtures live under the temporary folder, which is a symlinked path on macOS. Tests first, in `scripts/check-renderer-boundary.test.mjs`, built like the four existing generated-binding tests:
+  - `test("generated core binding: a glue file that imports a symlink leading outside its folder fails", ...)`: write `packages/shared/local.js` with `export const x = 1;`, make `crates/pi-client-wasm/pkg/local.js` a symlink to it, and put `import "./local.js";` in the glue. Expect one failure naming `./local.js`. It passes before the fix.
+  - `test("generated core binding: a glue file that imports a symlinked stylesheet from outside its folder fails", ...)`: the same with `apps/desktop/src/theme.css` and a symlink `pkg/theme.css`, imported as `import "./theme.css";`. Expect one failure. It passes before the fix, because the asset exemption ran after only the lexical check.
+  - The scenario's `--test-name-pattern="generated core binding"` runs both. The existing passing case, a glue file with no outside imports, must still pass.
+- [ ] 2.3 Finding: the ratchet misses a hook destructured from an imported React object (rule 3). Cause: round 1 replaced the spelling rule with the import rule instead of adding to it. Fix in `countLogic` of `scripts/check-client-core-owner.mjs`: a call is a state hook when its callee is one of these, and only these:
+  1. an `Identifier` named `useState`, `useReducer` or `useRef`, whatever binds it;
+  2. a `PropertyAccessExpression` whose name is `useState`, `useReducer` or `useRef`, on any object;
+  3. an `Identifier` that the file binds to a hook. A name is bound to a hook by a named import from `"react"` whose imported name (`propertyName ?? name`) is a hook; by a destructuring `BindingElement` whose property name (`propertyName ?? name`) is a hook, from any initializer; or by a `VariableDeclaration` with an identifier name whose initializer is form 2, or an identifier already bound to a hook. Collect the bindings in one pass over the file before counting.
+
+  Write the three hook names once, as `STATE_HOOKS`. In Decision 9 the designer already counts "React state hooks (`useState`, `useReducer`, `useRef`)"; these three forms are how they are counted. Other ways to reach a hook, such as through an array or a function argument, stay a review matter, as the review bar says for syntax the ratchet does not count. Test first, in `scripts/check-client-core-owner.test.mjs`: `test("every counted form of a React state hook counts", ...)` imports `countLogic` and counts this `.tsx` text, expecting `state` to be 6 and `decisions` 0:
+
+  ```tsx
+  import React, { useState, useReducer as makeReducer } from "react";
+  const { useState: makeState } = React;
+  const makeRef = React.useRef;
+  export function C() {
+    useState(0);
+    React.useState(1);
+    makeReducer((s: number) => s, 0);
+    makeState(2);
+    makeRef(null);
+    const { useRef } = React;
+    useRef(null);
+    return null;
+  }
+  ```
+
+  It fails before the fix: the head counts `{ decisions: 0, state: 3 }` (measured by the designer). It misses `makeState(2)`, `makeRef(null)` and `useRef(null)`. Also add `test("a hook destructured from React adds to the count", ...)`, the reviewer's case: a fixture file with a baseline of `state: 1` and the text `React.useState(0); const { useState } = React; useState(1);` inside a component; expect `--area ratchet` to fail. It passes before the fix. Then run the guard on the repository. If a count now differs only because of the new forms, rewrite the baseline with `--write` and say so in the commit message.
+- [ ] 2.4 Run every scenario command of the change, `cargo test -p pi-client-core --test draft_flush` and `pnpm check`. Push.
