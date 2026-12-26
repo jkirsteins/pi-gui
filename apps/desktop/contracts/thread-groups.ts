@@ -347,12 +347,12 @@ export function buildThreadSidebarModel(
         : [],
     ),
   );
-  const roleByKey = new Map(
+  const roleByKey = new Map<string, WorkerRole>(
     state.childThreadLinks.flatMap((link) =>
       link.role ? [[`${link.childWorkspaceId}:${link.childSessionId}`, link.role] as const] : [],
     ),
   );
-  const workflowTaskByKey = new Map(
+  const workflowTaskByKey = new Map<string, string>(
     state.workflows.flatMap((workflow) =>
       workflow.nodes.flatMap((node) =>
         node.lead

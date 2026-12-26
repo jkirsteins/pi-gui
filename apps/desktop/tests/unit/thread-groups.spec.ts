@@ -1615,7 +1615,11 @@ test("rolled-up workers name roles in order, then count helpers", () => {
     const sessions = ids.map((id) =>
       session(id, id, runningIds.includes(id) ? { ...at, status: "running" as const } : at),
     );
-    const worker = (id: string, parent: string, role?: ChildThreadLink["role"]): ChildThreadLink => ({
+    const worker = (
+      id: string,
+      parent: string,
+      role?: ChildThreadLink["role"],
+    ): ChildThreadLink => ({
       ...link(`l-${id}`, parent, id, "task", "task"),
       ...(role ? { role } : {}),
     });
@@ -1636,11 +1640,11 @@ test("rolled-up workers name roles in order, then count helpers", () => {
     );
     return rolledUpWorkers(model.recencyOrder.find((entry) => entry.session.id === "lead")!);
   };
-  expect([
-    names(["I1", "I2", "R", "H2", "H3"]),
-    names(["H2"]),
-    names(["B", "D"]),
-  ]).toEqual(["Implementer, Reviewer, 2 helpers", "1 helper", "Designer, PR Babysitter"]);
+  expect([names(["I1", "I2", "R", "H2", "H3"]), names(["H2"]), names(["B", "D"])]).toEqual([
+    "Implementer, Reviewer, 2 helpers",
+    "1 helper",
+    "Designer, PR Babysitter",
+  ]);
 });
 
 test("a workflow row names its running subtasks by backlog id", () => {
