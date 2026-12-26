@@ -1,14 +1,16 @@
 ---
 id: TASK-473.10
-title: 'Phone: render only what changed, off the main actor'
+title: Render only what changed (desktop and phone)
 status: To Do
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
+updated_date: '2026-12-26T03:41:46Z'
 labels:
   - ios
   - remote
   - performance
-dependencies: []
+dependencies:
+  - TASK-473.17
 parent_task_id: TASK-473
 priority: medium
 type: enhancement
@@ -27,3 +29,9 @@ Scope: measure publishView and view() with a 50-entry fixture, then render only 
 - [ ] #1 A benchmark of view() and publishView with a 50-entry streaming fixture exists and records the before and after numbers
 - [ ] #2 An event that changes nothing visible produces no render
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-26 reshape: Covers the desktop and the phone with the same code in the shared client core (TASK-473.17), as the user decided on 2026-12-26. No subtask merges with only one surface done.
+<!-- SECTION:NOTES:END -->
