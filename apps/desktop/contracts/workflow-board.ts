@@ -1,0 +1,134 @@
+import { DESIGN_APPROVAL_TITLE_PREFIX } from "../../../plugins/lifecycle/src/approval-title";
+import type { SessionExtensionDialogRecord } from "./desktop-state";
+import { directBlockers, milestoneName, sharedBlockers, workflowSteps } from "./workflow-order";
+import {
+  workflowCounts,
+  workflowNodeKind,
+  type UiBySession,
+  type WorkflowCounts,
+  type WorkflowNodeKind,
+} from "./workflow-progress";
+import { blockingDependencies, type WorkflowNodeView, type WorkflowView } from "./workflows";
+
+interface LeadRef {
+  readonly workspaceId: string;
+  readonly sessionId: string;
+}
+
+export interface DesignApproval {
+  readonly lead: LeadRef;
+  readonly requestId: string;
+  readonly title: string;
+  readonly message: string;
+}
+
+export interface NodeState {
+  readonly kind: WorkflowNodeKind;
+  readonly label: string;
+}
+
+const leadUi = (ui: UiBySession, lead: LeadRef) =>
+  ui[`${lead.workspaceId}:${lead.sessionId}`]?.pendingDialogs ?? [];
+
+export function nodeState(
+  node: WorkflowNodeView,
+  workflow: WorkflowView,
+  ui: UiBySession,
+  hidden: readonly string[],
+): NodeState {
+  const kind = workflowNodeKind(node, workflow, ui);
+  if (kind === "done") return { kind, label: "Done" };
+  if (kind === "failed") return { kind, label: "Failed" };
+  if (kind === "needs-you") return { kind, label: "Needs you" };
+  if (kind === "running") return { kind, label: "Running" };
+  if (kind === "queued") return { kind, label: "Ready - queued" };
+  const ended = blockingDependencies(node, workflow.nodes).filter(
+    (id) => workflow.nodes.find((entry) => entry.taskId === id)?.status === "failed",
+  );
+  if (ended.length > 0)
+    return { kind: "waiting", label: `Blocked: ${ended.join(", ")} ended without a merge` };
+  const blockers = directBlockers(node, workflow.nodes).filter((id) => !hidden.includes(id));
+  return {
+    kind: "waiting",
+    label: blockers.length > 0 ? `Waiting on ${blockers.join(", ")}` : "Waiting",
+  };
+}
+
+/** Every open "Approve design" confirm card of the workflow's running leads. */
+export function designApprovals(workflow: WorkflowView, ui: UiBySession): DesignApproval[] {
+  return workflow.nodes.flatMap((node) =>
+    node.status !== "running" || !node.lead
+      ? []
+      : leadUi(ui, node.lead)
+          .filter(
+            (dialog): dialog is Extract<SessionExtensionDialogRecord, { kind: "confirm" }> =>
+              dialog.kind === "confirm" && dialog.title.startsWith(DESIGN_APPROVAL_TITLE_PREFIX),
+          )
+          .map((dialog) => ({
+            lead: node.lead!,
+            requestId: dialog.requestId,
+            title: dialog.title,
+            message: dialog.message,
+          })),
+  );
+}
+
+export interface BoardModelRow {
+  readonly node: WorkflowNodeView;
+  readonly state: NodeState;
+}
+export interface BoardModelStep {
+  readonly number: number;
+  readonly name: string;
+  readonly shared: readonly string[];
+  readonly done: number;
+  readonly complete: boolean;
+  readonly hasFold: boolean;
+  readonly rows: readonly BoardModelRow[];
+}
+export interface BoardModelAttention {
+  readonly node: WorkflowNodeView;
+  readonly kind: "failed" | "needs-you";
+}
+export interface WorkflowBoardModel {
+  readonly title: string;
+  readonly counts: WorkflowCounts;
+  readonly slots: number;
+  readonly concurrency: number;
+  readonly attention: readonly BoardModelAttention[];
+  readonly steps: readonly BoardModelStep[];
+  readonly approvals: readonly DesignApproval[];
+}
+
+export function workflowBoard(workflow: WorkflowView, ui: UiBySession): WorkflowBoardModel {
+  const { nodes } = workflow;
+  const kindOf = (node: WorkflowNodeView) => workflowNodeKind(node, workflow, ui);
+  const attention = (["failed", "needs-you"] as const).flatMap((kind) =>
+    [...nodes]
+      .filter((node) => kindOf(node) === kind)
+      .sort((a, b) => a.ordinal - b.ordinal)
+      .map((node) => ({ node, kind })),
+  );
+  const steps = workflowSteps(nodes).map((step, index): BoardModelStep => {
+    const shared = sharedBlockers(step, nodes);
+    const done = step.filter((node) => node.status === "merged").length;
+    return {
+      number: index + 1,
+      name: milestoneName(workflow.milestones, index),
+      shared,
+      done,
+      complete: done === step.length,
+      hasFold: done > 0 && done < step.length,
+      rows: step.map((node) => ({ node, state: nodeState(node, workflow, ui, shared) })),
+    };
+  });
+  return {
+    title: `Workflow: ${workflow.parentTask}`,
+    counts: workflowCounts(workflow, ui),
+    slots: nodes.filter((node) => node.status === "running").length,
+    concurrency: workflow.concurrency,
+    attention,
+    steps,
+    approvals: designApprovals(workflow, ui),
+  };
+}

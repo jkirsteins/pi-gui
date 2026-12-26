@@ -514,6 +514,8 @@ pub enum Event {
     },
     /// The user dismissed or cancelled the card.
     DismissCard,
+    /// The user approved every design the open workflow board lists.
+    ApproveDesigns,
     /// The user asked for a section of a question record.
     LoadSection {
         /// The id of the question.
