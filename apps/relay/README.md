@@ -363,3 +363,25 @@ desktop got no phone
 push reached APNs
 RELAY_SMOKE_OK
 ```
+
+Update, 2026-12-26: the relay tells the desktop which phone it knows (`known` in `ready`, and a `known` message), accepts `{"type":"unpair"}` from the proven phone, and forgets a phone it has not seen for 30 days (`PHONE_IDLE_MS`, a second table `seen`). This was a script update through the Cloudflare API (Cloudflare MCP tools) with the bundle that `pnpm relay:deploy --dry-run --outdir /tmp/pi-relay-bundle` builds, never `wrangler login` or `wrangler deploy`. SHA-256 of that `worker.js`: `367af6e6f954d51fca7280bd663b1a7d872d99dc73079a4133f1454a03903324`. The upload had the one `ROOM` binding, no vars, no migration (the `phone` table is unchanged and `seen` is created in SQL by the existing class) and `keep_bindings: ["secret_text"]`, so the secrets `APNS_ENVIRONMENT`, `APNS_KEY` and `APNS_KEY_ID` were kept and not set again. Read back after the upload: those three secrets and `ROOM` are the bindings, `workers.dev` and preview URLs are off, and the custom domain `pi-relay.kirsteins.me` was not touched. The new version is `62d1b11c-275d-4f13-882a-90e4f17c138a` (number 13). The first smoke run, a few seconds after the upload, still saw the old `ready`; it passed on the next run after about ten seconds.
+
+Rollback: create a deployment of the previous version, `014ac6b1-df7c-4c24-a7ac-025bd81c1230` (number 12), at 100%: `POST /accounts/<account>/workers/scripts/pi-relay/deployments` with `{"strategy":"percentage","versions":[{"version_id":"014ac6b1-df7c-4c24-a7ac-025bd81c1230","percentage":100}]}`. The old code never reads or writes `seen`, and rows an `unpair` or an expiry deleted stay deleted.
+
+Smoke run (after the update):
+
+```sh
+node apps/relay/scripts/smoke.mjs wss://pi-relay.kirsteins.me --idle 20 --push
+```
+
+```text
+desktop ready
+idle 20 s
+unproven phone refused
+bypass refused
+test attestation refused
+unpaired phone refused
+desktop got no phone
+push reached APNs
+RELAY_SMOKE_OK
+```
