@@ -48,7 +48,7 @@ fn two_threads() -> Message {
 }
 
 #[test]
-fn the_push_token_goes_to_the_desktop_on_every_session_and_never_in_the_demo() {
+fn the_push_token_goes_to_the_desktop_on_every_session() {
     let t1 = "ab".repeat(32);
     let t2 = "cd".repeat(32);
     let (stored, mut desktop) = stored_pairing();
@@ -69,28 +69,6 @@ fn the_push_token_goes_to_the_desktop_on_every_session_and_never_in_the_demo() {
     shell.presence(true);
     assert_eq!(shell.handshake(&mut restarted), Ok(false));
     assert_eq!(registrations(&restarted.read(&shell)), vec![t2.clone()]);
-
-    let mut demo = Shell::new();
-    demo.send(Event::Start);
-    demo.send(Event::StartDemo);
-    let before = (
-        demo.log.connects.len(),
-        demo.log.binaries.len(),
-        demo.log.texts.len(),
-        demo.log.closes.len(),
-    );
-    demo.send(Event::PushToken { token: t1 });
-    assert_eq!(
-        before,
-        (
-            demo.log.connects.len(),
-            demo.log.binaries.len(),
-            demo.log.texts.len(),
-            demo.log.closes.len(),
-        ),
-        "no socket operation in the demo"
-    );
-    assert_eq!(demo.view().connection, ConnectionView::Demo);
 }
 
 #[test]

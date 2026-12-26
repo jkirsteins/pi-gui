@@ -1,5 +1,6 @@
 import type { MergeQueueLaneView } from "./merge-queue";
 import type { WorkflowView } from "./workflows";
+import type { LeadDecisionSettings } from "./lead-decisions";
 import type { WorkerRole } from "./task-threads";
 import type {
   ExtensionFlagValues,
@@ -731,6 +732,8 @@ export interface DesktopAppState {
   readonly enableTransparency: boolean;
   /** Quick answers on sidebar rows and phone notifications. Experimental, off by default. */
   readonly quickAnswers: boolean;
+  /** Lead decision defaults per project and pins per thread; see `resolveDecisions`. */
+  readonly leadDecisions: LeadDecisionSettings;
   /** Set only on macOS, where Settings shows the Phone access row. */
   readonly phoneAccess?: PhoneAccessState;
   readonly startupDiagnostics: readonly StartupDiagnostic[];
@@ -819,6 +822,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     collapsedWorkspaceIds: [],
     enableTransparency: false,
     quickAnswers: false,
+    leadDecisions: { defaultsByWorkspace: {}, pinsBySession: {} },
     pausedThreadCount: 0,
     pauseAllAvailable: false,
     startupDiagnostics: [],

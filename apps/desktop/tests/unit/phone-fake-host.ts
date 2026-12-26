@@ -107,6 +107,10 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
     leave?: (ref: SessionRef) => Promise<unknown>;
     resume?: (laneId: string) => Promise<unknown>;
   } = {};
+  const decisions = {
+    thread: [] as { ref: SessionRef; type: string; pick: string }[],
+    defaults: [] as { workspaceId: string; type: string; value: string }[],
+  };
   const backlog = {
     repositories: [] as BacklogRepository[],
     lists: new Map<string, BacklogResult<BacklogTaskList> | Error>(),
@@ -179,6 +183,10 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
         groups: [],
         pinnedScriptIds: [],
       }),
+      setLeadDecisionDefault: async (workspaceId, type, value) => {
+        decisions.defaults.push({ workspaceId, type, value });
+        return current;
+      },
       startScriptRun: async () => "run-fake",
       stopScriptRun: async () => undefined,
     },
@@ -209,6 +217,9 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
       setThinkingLevel: async (ref, level) => {
         thinkingChanges.push({ ref, level });
       },
+      setThreadDecision: async (ref, type, pick) => {
+        decisions.thread.push({ ref, type, pick });
+      },
     },
   };
   return {
@@ -225,6 +236,8 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
     lanesResumed,
     /** What Leave queue and Resume do besides recording the call. */
     mergeQueueRoutes,
+    /** Every call of the store's decision functions, in order. */
+    decisions,
     transcripts,
     /** The lifecycle task state of each worktree path; a missing path has none. */
     taskStates,

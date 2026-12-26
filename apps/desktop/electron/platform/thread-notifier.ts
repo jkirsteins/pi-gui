@@ -55,21 +55,32 @@ export class ThreadNotifier {
   start(): () => void {
     return this.options.store.subscribeToSessionEvents((event, state) => {
       const pick = this.decide(event, state);
-      if (!pick) return;
-      const shown = this.options.showOnDesktop(pick);
-      try {
-        this.options.pushToPhone({
-          thread: sessionKey(pick.target),
-          title: pick.title,
-          body: pick.body,
-          ...(pick.quick ? { quick: pick.quick } : {}),
-        });
-      } catch (error) {
-        console.error("[thread-notifier] pushToPhone failed", error);
-      }
-      void shown.catch((error: unknown) => {
-        console.error("[thread-notifier] showOnDesktop failed", error);
+      if (pick) this.send(pick);
+    });
+  }
+
+  /** A merge notice shows whatever the notification settings are; the text comes from its sender. */
+  notifyMerge(target: SessionRef, body: string, state: DesktopAppState): void {
+    if (this.options.isActivelyViewed(state, target) || this.options.isMuted(target.sessionId)) {
+      return;
+    }
+    this.send({ target, title: titleForSession(state, target), body });
+  }
+
+  private send(pick: ThreadNotification): void {
+    const shown = this.options.showOnDesktop(pick);
+    try {
+      this.options.pushToPhone({
+        thread: sessionKey(pick.target),
+        title: pick.title,
+        body: pick.body,
+        ...(pick.quick ? { quick: pick.quick } : {}),
       });
+    } catch (error) {
+      console.error("[thread-notifier] pushToPhone failed", error);
+    }
+    void shown.catch((error: unknown) => {
+      console.error("[thread-notifier] showOnDesktop failed", error);
     });
   }
 
@@ -167,7 +178,16 @@ export class ThreadNotifier {
     ) {
       return false;
     }
-    if (event.type === "hostUiRequest" && preferences && !preferences.attentionNeeded) {
+    const alwaysNotify =
+      event.type === "hostUiRequest" &&
+      event.request.kind === "select" &&
+      event.request.alwaysNotify === true;
+    if (
+      event.type === "hostUiRequest" &&
+      !alwaysNotify &&
+      preferences &&
+      !preferences.attentionNeeded
+    ) {
       return false;
     }
     return !this.options.isActivelyViewed(state, target);

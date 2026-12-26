@@ -70,22 +70,21 @@ final class PushRoutingTests: XCTestCase {
     func testPermissionIsAskedOnceWhenPairedAndRegistrationFollowsOnlyAYes() async {
         let granting = RecordingCenter(grants: true)
         let registrar = PushRegistrar(center: granting, environment: [:])
-        await registrar.viewChanged(screen: .pairing(busy: false), connection: .unpaired)
-        await registrar.viewChanged(screen: .threads, connection: .demo)
+        await registrar.viewChanged(screen: .pairing(busy: false))
         XCTAssertEqual(granting.calls, [])
-        await registrar.viewChanged(screen: .threads, connection: .online)
+        await registrar.viewChanged(screen: .threads)
         XCTAssertEqual(granting.calls, ["request", "register"])
-        await registrar.viewChanged(screen: .threads, connection: .online)
+        await registrar.viewChanged(screen: .threads)
         XCTAssertEqual(granting.calls, ["request", "register"])
 
         let refusing = RecordingCenter(grants: false)
         await PushRegistrar(center: refusing, environment: [:])
-            .viewChanged(screen: .threads, connection: .online)
+            .viewChanged(screen: .threads)
         XCTAssertEqual(refusing.calls, ["request"])
 
         let seams = RecordingCenter(grants: true)
         await PushRegistrar(center: seams, environment: ["PI_TEST_SEAMS": "1"])
-            .viewChanged(screen: .threads, connection: .online)
+            .viewChanged(screen: .threads)
         XCTAssertEqual(seams.calls, [])
     }
 

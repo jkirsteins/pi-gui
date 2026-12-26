@@ -895,3 +895,76 @@ The `stage` of a projected thread summary SHALL be the lowercased stage that `sh
 - **THEN** the summary of "Land it" has stage "merged" and title "Land it"
 - **AND** the summary of "Keep it" has stage "merge"
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts --grep "a lead with a merged pull request is projected as merged"`
+
+### Requirement: The phone gets the open workflow thread's board as the desktop computes it
+
+When the open thread is a workflow thread, the phone SHALL get its board, computed by the desktop's own board function, and every change to it. Rows and attention items SHALL name a lead only when the phone lists it. Each design approval SHALL name its lead's thread and card. Other threads SHALL get no board. Long texts SHALL be cut so every message fits. Details are in design.md, Decisions 1, 2 and 4.
+
+#### Scenario: The phone gets the workflow board as the desktop computes it, live
+
+- **WHEN** the phone opens the workflow thread of the epic TASK-1 with concurrency 1 and the milestones "Plans" and "Checkout", whose subtasks (ID, title, ordinal, waits on, status) are: TASK-1.1 "First", 1, none, running, with the listed lead L that has an open confirm card "r1" titled "Approve design: First" with the message "Two scenarios."; TASK-1.2 "Second", 2, none, merged, whose lead is not a listed thread; TASK-1.3 "Third", 3, none, failed, with the error "Gate failed."; TASK-1.4 "Fourth", 4, TASK-1.1, waiting; TASK-1.5 "Fifth", 5, TASK-1.1 and TASK-1.3, waiting; TASK-1.6 "Sixth", 6, TASK-1.2, waiting
+- **THEN** the snapshot's `workflow` has `parent_task` "TASK-1", `total` 6, `merged` 1, `needs_you` 1, `running` 0, `failed` 1, `slots` 1 and `concurrency` 1
+- **AND** its attention list is TASK-1.3 `failed` without a lead, then TASK-1.1 `needs_you` with the lead L
+- **AND** its steps are "Plans" with the rows TASK-1.1 (`needs_you`, "Needs you", lead L), TASK-1.2 (`done`, "Done", no lead) and TASK-1.3 (`failed`, "Failed", error "Gate failed."), and "Checkout" with `after` ["TASK-1.1"] and the rows TASK-1.4 (`waiting`, "Waiting"), TASK-1.5 (`waiting`, "Blocked: TASK-1.3 ended without a merge") and TASK-1.6 (`queued`, "Ready - queued")
+- **AND** its approvals are one item with the thread L, the card "r1", the title "First" and the message "Two scenarios."
+- **WHEN** another thread's title changes; then L's card "r1" closes
+- **THEN** the first change has no `workflow` key
+- **AND** the second change's `workflow` has TASK-1.1 as `running` "Running", the attention list TASK-1.3 only, `needs_you` 0, `running` 1 and no approvals
+- **WHEN** the phone opens a thread that is not a workflow thread
+- **THEN** its snapshot has no `workflow`
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "the phone gets the workflow board as the desktop computes it, live"`
+
+#### Scenario: A large board is cut and every message still fits
+
+- **WHEN** the phone opens, among 400 listed threads, a workflow thread whose intent is 20000 bytes of "é", with 37 failed subtasks that each have a 300-character title and a 5000-character error, and 3 running subtasks whose leads each have an open design approval card with a 20000-byte message
+- **THEN** every message the phone gets is at most 65519 bytes
+- **AND** the phone gets the intent and the board, in the snapshot or in changes with the snapshot's `seq`
+- **AND** every row title in the board is at most 120 characters, every error ends with " [trimmed]" and is at most 512 bytes plus the suffix, and every approval message ends with " [trimmed]" and is at most 1024 bytes plus the suffix
+- **WHEN** the phone opens a workflow thread with 1000 subtasks that each have a 120-character title
+- **THEN** it gets no board, every message is at most 65519 bytes, and every listed thread still arrives
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts -g "a large board is cut and every message still fits"`
+
+### Requirement: The phone gets decision entries from version 13
+
+The desktop SHALL send every `pi-gui.decision` entry of an opened thread to a phone whose session version is 13 or more as a transcript entry of kind `decision`, with the type, the type's label, who decided, the subtask when there is one, and the what, why, cost and impact texts. For a phone at an older version it SHALL leave decision entries out and send every other entry as before.
+
+#### Scenario: Decision entries go to a phone from version 13 and are left out for older phones
+
+- **WHEN** a transcript holds a user message, a `pi-gui.decision` entry decided by the lead for `question`, a `pi-gui.decision` entry decided by the workflow lead for `design` with the subtask "TASK-1.2 Second", and an assistant reply, and it is projected once for a phone at version 13 and once for a phone at version 12
+- **THEN** at version 13 the entries are, in order, user, decision, decision and assistant; the first decision entry has the label "Questions", `decided_by` `lead` and the four texts; the second has the label "Design and plan approval", `decided_by` `workflow_lead`, the subtask "TASK-1.2 Second" and the four texts
+- **AND** at version 12 the entries are user and assistant, with the same index order and texts as before this change
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-decisions.spec.ts -g "decision entries go to a phone from version 13 and are left out for older phones"`
+
+### Requirement: The phone reads and sets decision settings through the desktop's paths
+
+The desktop SHALL answer `thread_decisions_request` for a thread with a Decisions control, and `project_decisions_request`, with one row per type in the order of design.md decision 1: label, value and, for a thread, whether it is pinned. `set_decision` and `set_decision_default` SHALL call the store functions of the Decisions control and the Settings page. A command with a bad type, value, thread or project SHALL be refused.
+
+#### Scenario: The phone reads and sets decision settings through the desktop's paths
+
+- **WHEN** a phone view host has a project P with defaults `question` "lead" and a task lead thread T with `done` pinned to "lead", and the phone asks for T's decisions and P's decisions, sends `set_decision` for T with `design` "lead" and then with `done` `default`, sends `set_decision_default` for P with `merge` "lead", and sends `set_decision` with the type "wizard", `set_decision_default` with the value `default`, and `set_decision` for a worker thread
+- **THEN** T's answer has the eleven rows in order, with `question` "lead" not pinned, `done` "lead" pinned and `subtask_question` "lead" not pinned; P's answer has `question` "lead" and every other row at its default, none pinned
+- **AND** the first two commands each call the store's thread decision function once, with (T, `design`, "lead") and (T, `done`, `default`), and the third calls the store's default function once with (P, `merge`, "lead"); each answers `command_result` ok
+- **AND** the last three each answer `command_result` not ok with an error and call no store function
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-decisions.spec.ts -g "the phone reads and sets decision settings through the desktop's paths"`
+
+### Requirement: A phone archive command archives the thread like the sidebar
+
+A phone `command` with the `archive` action SHALL run the sidebar's Archive (`archiveSession`): it stops the thread and archives it with every thread it started and its workflow tree. It SHALL run in the window action queue, in the window that shows the thread when one does, so that window moves off the thread. It SHALL answer after the archive ends, with `ok` true or the store's error. An unknown thread SHALL get "Unknown thread" and an archived thread "The thread is archived".
+
+#### Scenario: A phone archives a thread with the thread it started, and an unknown or archived thread is refused
+
+- **WHEN** the desktop has a thread "Parent thread" that started a child thread, the window shows "Parent thread", a test phone is paired and subscribed, and the phone sends `archive` for "Parent thread" as command "c1"
+- **THEN** the answer to "c1" is `ok` true, both threads have `archivedAt` set in the desktop state, the window's active view is the New thread screen (`activeView` "new-thread"), the sidebar's active list no longer shows "Parent thread", and the phone gets a `state_change` whose `removed_threads` holds both thread ids
+- **AND** an `archive` for "Parent thread" again as "c2" answers `ok` false with "The thread is archived", and an `archive` for the thread id "nope:nope" as "c3" answers `ok` false with "Unknown thread"
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remote-api.spec.ts -g "a phone archives a thread with the thread it started and is refused an unknown or archived thread"`
+
+### Requirement: The projection sends each task pill's provider
+
+Each pill in a lead's `task_threads` SHALL carry `provider`: its thread's `config.provider`, or else its `modelProvider`. This is the same source the desktop pill row uses for its model mark. A pill whose thread has neither SHALL have no `provider`.
+
+#### Scenario: Task pills carry their thread's provider
+
+- **WHEN** the projection is built from a state with a worktree workspace W that uses OpenSpec, holding a lead thread L with `config.provider` "claude-bridge" and child links to a designer D with `config.provider` "openai" and `modelProvider` "anthropic", an implementer I with no `config` and `modelProvider` "anthropic", and a helper H with neither
+- **THEN** L's `task_threads` pills have the `provider` values: L "claude-bridge", D "openai", I "anthropic"
+- **AND** the pill of H has no `provider` key
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "task pills carry their thread's provider"`

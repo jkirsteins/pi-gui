@@ -18,6 +18,7 @@ fn msg(seq: u32) -> Message {
         merge_queue: None,
         limits: None,
         intent: None,
+        workflow: None,
     })
 }
 

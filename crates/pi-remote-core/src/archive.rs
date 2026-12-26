@@ -1,7 +1,6 @@
 //! Archiving a thread from the list.
 
 use crate::app::{Cmd, Model};
-use crate::connection::NOT_CONFIRMED;
 use crate::header::{Confirm, ConfirmKind};
 use crate::view::{ConnectionView, StageToneView, ThreadRow};
 use crux_core::Command;
@@ -15,12 +14,11 @@ pub(crate) struct PendingArchive {
 }
 
 impl Model {
-    /// Whether archiving is possible: the demo, or online, fresh and on a desktop that has it.
+    /// Whether archiving is possible: online, fresh and on a desktop that has it.
     pub(crate) fn can_archive(&self) -> bool {
-        self.state == ConnectionView::Demo
-            || (self.state == ConnectionView::Online
-                && !self.stale()
-                && self.peer_version >= Some(ARCHIVE_SINCE_VERSION))
+        self.state == ConnectionView::Online
+            && !self.stale()
+            && self.peer_version >= Some(ARCHIVE_SINCE_VERSION)
     }
 
     pub(crate) fn is_archiving(&self, thread: &str) -> bool {
@@ -67,7 +65,7 @@ impl Model {
             thread: thread.to_owned(),
             project: project.clone(),
         });
-        let result = self.transmit(Message::Command {
+        let result = self.transmit(&Message::Command {
             id: id.clone(),
             thread: thread.to_owned(),
             action: ThreadAction::Archive,
@@ -94,12 +92,8 @@ impl Model {
         true
     }
 
-    /// Ends every pending archive as not confirmed.
+    /// Ends every pending archive without an error; the fresh snapshot after a reconnect shows the result.
     pub(crate) fn end_archives(&mut self) {
-        for pending in std::mem::take(&mut self.archiving) {
-            self.header
-                .errors
-                .insert(pending.project, NOT_CONFIRMED.into());
-        }
+        self.archiving.clear();
     }
 }

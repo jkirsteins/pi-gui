@@ -206,7 +206,7 @@ pub struct ThreadSummary {
     /// The progress text of an epic workflow thread, as the desktop sidebar shows it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workflow_progress: Option<String>,
-    /// The merge status line of a task's lead, "Approved for merge - <what>", as the desktop sidebar shows it. Needs protocol version 13.
+    /// The merge status line of a task's lead, "Approved for merge - <what>", as the desktop sidebar shows it. Needs protocol version 14.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merge_status: Option<String>,
 }
@@ -260,7 +260,7 @@ pub struct BaseFolder {
     pub project_count: u32,
 }
 
-/// What a merge queue lane is doing. Needs protocol version 13.
+/// What a merge queue lane is doing. Needs protocol version 14.
 #[typeshare]
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -273,7 +273,7 @@ pub enum MergeActivity {
     Paused,
 }
 
-/// One task of a merge queue lane. Needs protocol version 13.
+/// One task of a merge queue lane. Needs protocol version 14.
 #[typeshare]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct MergeEntry {
@@ -292,7 +292,7 @@ pub struct MergeEntry {
     pub step_since: String,
 }
 
-/// One lane of the merge queue: a repository and a base branch. Needs protocol version 13.
+/// One lane of the merge queue: a repository and a base branch. Needs protocol version 14.
 #[typeshare]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct MergeLane {
@@ -345,6 +345,110 @@ pub enum EntryKind {
     Tool,
     /// A question record: a card the user was asked, open or closed.
     Question,
+    /// A decision a lead made itself. Needs protocol version 13.
+    Decision,
+}
+
+/// The decision types a lead can decide on its own. Needs protocol version 13.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DecisionType {
+    /// The lead's own questions.
+    Question,
+    /// Backlog and out-of-scope findings.
+    Backlog,
+    /// The understanding card.
+    Understanding,
+    /// Design and plan approval.
+    Design,
+    /// Contract changes.
+    Amendment,
+    /// Worker model switch.
+    WorkerModel,
+    /// Task kind switch.
+    TaskKind,
+    /// Skip local tests.
+    WaiveChecks,
+    /// Merge.
+    Merge,
+    /// Done.
+    Done,
+    /// A subtask lead's questions, in an epic.
+    SubtaskQuestion,
+}
+
+/// Who made a decision. Needs protocol version 13.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DecidedBy {
+    /// The task lead.
+    Lead,
+    /// The lead of an epic workflow.
+    WorkflowLead,
+}
+
+/// The setting of a decision type. Needs protocol version 13.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DecisionValue {
+    /// The user decides.
+    Ask,
+    /// The lead decides.
+    Lead,
+}
+
+/// What a pick sets a thread's decision type to. Needs protocol version 13.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DecisionPick {
+    /// The user decides.
+    Ask,
+    /// The lead decides.
+    Lead,
+    /// Remove the thread's pin and follow the project default.
+    Default,
+}
+
+/// A decision a lead made itself, for an entry of kind `decision`. Needs protocol version 13.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct DecisionEntry {
+    /// The decision type.
+    pub decision_type: DecisionType,
+    /// The label of the decision type.
+    pub label: String,
+    /// Who decided.
+    pub decided_by: DecidedBy,
+    /// The subtask the decision is for, in an epic.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtask: Option<String>,
+    /// What was decided.
+    pub what: String,
+    /// Why.
+    pub why: String,
+    /// What it costs.
+    pub cost: String,
+    /// What it changes.
+    pub impact: String,
+}
+
+/// One decision type of a thread or a project with its setting. Needs protocol version 13.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct DecisionRow {
+    /// The decision type.
+    pub decision_type: DecisionType,
+    /// The label of the decision type.
+    pub label: String,
+    /// The setting.
+    pub value: DecisionValue,
+    /// Whether the thread pinned this type; never set for a project.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub pinned: bool,
 }
 
 /// What a question record holds besides its heading, which is the entry text.
@@ -436,6 +540,9 @@ pub struct TranscriptEntry {
     /// How long the turn that starts here worked, in milliseconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worked_ms: Option<u32>,
+    /// The decision, for an entry of kind `decision`. Needs protocol version 13.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision: Option<DecisionEntry>,
 }
 
 /// The tool call of a transcript entry of kind `tool`.
@@ -556,6 +663,117 @@ pub struct ThreadIntent {
     pub text: String,
 }
 
+/// The status of a row of the workflow board.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum BoardNodeKind {
+    /// The subtask is merged.
+    Done,
+    /// The subtask failed.
+    Failed,
+    /// The subtask's lead waits for the user.
+    NeedsYou,
+    /// The subtask's lead runs.
+    Running,
+    /// The subtask is ready and waits for a free slot.
+    Queued,
+    /// The subtask waits on other subtasks.
+    Waiting,
+}
+
+/// A subtask row of the workflow board.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct BoardRow {
+    /// The subtask's task id.
+    pub task_id: String,
+    /// The subtask's title.
+    pub title: String,
+    /// The status kind.
+    pub kind: BoardNodeKind,
+    /// The status text, worded by the desktop.
+    pub label: String,
+    /// The error of a failed subtask.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// The lead's thread id, when the phone lists it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead: Option<String>,
+}
+
+/// A step of the workflow board.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct BoardStep {
+    /// The step's name.
+    pub name: String,
+    /// Blockers that every blocked row of the step shares.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub after: Vec<String>,
+    /// The rows of the step.
+    pub rows: Vec<BoardRow>,
+}
+
+/// A subtask that needs the user's attention.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct BoardAttention {
+    /// The subtask's task id.
+    pub task_id: String,
+    /// The subtask's title.
+    pub title: String,
+    /// `failed` or `needs_you`.
+    pub kind: BoardNodeKind,
+    /// The lead's thread id, when the phone lists it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead: Option<String>,
+}
+
+/// A design that waits for the user's approval.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct BoardApproval {
+    /// The lead's thread; the answer goes to it.
+    pub thread: String,
+    /// The request id of the confirm card.
+    pub card: String,
+    /// The task name, without the "Approve design: " prefix.
+    pub title: String,
+    /// Markdown.
+    pub message: String,
+}
+
+/// The board of a workflow thread.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct WorkflowBoard {
+    /// The parent task's id.
+    pub parent_task: String,
+    /// The number of subtasks.
+    pub total: u32,
+    /// The number of merged subtasks.
+    pub merged: u32,
+    /// The number of subtasks that need the user.
+    pub needs_you: u32,
+    /// The number of running subtasks that do not need the user.
+    pub running: u32,
+    /// The number of failed subtasks.
+    pub failed: u32,
+    /// Subtasks with a running lead, whether they need the user or not.
+    pub slots: u32,
+    /// The most leads that run at once.
+    pub concurrency: u32,
+    /// Failed subtasks, then subtasks that need the user.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attention: Vec<BoardAttention>,
+    /// The steps, in order.
+    pub steps: Vec<BoardStep>,
+    /// The designs that wait for approval.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub approvals: Vec<BoardApproval>,
+}
+
 /// The full projection, sent for every `subscribe`.
 #[typeshare]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -575,7 +793,7 @@ pub struct StateSnapshot {
     /// The queued messages of the subscribed thread, in queue order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub queue: Vec<QueuedMessage>,
-    /// The lanes of the merge queue. Needs protocol version 13.
+    /// The lanes of the merge queue. Needs protocol version 14.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub merge_queue: Vec<MergeLane>,
     /// The provider limit lines to show, if any.
@@ -584,6 +802,9 @@ pub struct StateSnapshot {
     /// The intent of the subscribed thread, when there is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intent: Option<ThreadIntent>,
+    /// The board of the subscribed workflow thread, when it is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow: Option<WorkflowBoard>,
 }
 
 /// A numbered change that applies to the push numbered `base`.
@@ -615,7 +836,7 @@ pub struct StateChange {
     /// The new queue of the subscribed thread, when it changed; empty once it is empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queue: Option<Vec<QueuedMessage>>,
-    /// The new lanes of the merge queue, when they changed; empty once there are none. Needs protocol version 13.
+    /// The new lanes of the merge queue, when they changed; empty once there are none. Needs protocol version 14.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merge_queue: Option<Vec<MergeLane>>,
     /// The new limit lines, when they changed; empty once none shows.
@@ -624,6 +845,9 @@ pub struct StateChange {
     /// The new intent of the subscribed thread, when it changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intent: Option<ThreadIntent>,
+    /// The new board of the subscribed workflow thread, when it changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workflow: Option<WorkflowBoard>,
 }
 
 /// The kind of an uploaded attachment.
@@ -715,8 +939,15 @@ pub enum ThreadAction {
         /// The queued message id.
         message: String,
     },
-    /// Take the task out of the merge queue, like the desktop's Leave queue. Needs protocol version 13.
+    /// Take the task out of the merge queue, like the desktop's Leave queue. Needs protocol version 14.
     LeaveMergeQueue,
+    /// Set or reset one decision type of the thread. Needs protocol version 13.
+    SetDecision {
+        /// The decision type.
+        decision_type: DecisionType,
+        /// The new setting, or `default` to remove the pin.
+        value: DecisionPick,
+    },
 }
 
 /// What the phone asks a project header to do. Needs protocol version 5.
@@ -746,6 +977,13 @@ pub enum ProjectAction {
     StopRun {
         /// The id of the run.
         run: String,
+    },
+    /// Set the project's default for one decision type. Needs protocol version 13.
+    SetDecisionDefault {
+        /// The decision type.
+        decision_type: DecisionType,
+        /// The new default.
+        value: DecisionValue,
     },
 }
 
@@ -1164,12 +1402,38 @@ pub enum Message {
         /// What the user wants to build: the first message of the bootstrap thread.
         text: String,
     },
-    /// Resumes a paused merge queue lane, like the desktop's Resume; answered by `command_result`. Needs protocol version 13.
+    /// Resumes a paused merge queue lane, like the desktop's Resume; answered by `command_result`. Needs protocol version 14.
     ResumeMergeLane {
         /// The id that ties the result to the command.
         id: String,
         /// The lane id, `<repository>:<base>`.
         lane: String,
+    },
+    /// Asks for a thread's decision settings. Needs protocol version 13.
+    ThreadDecisionsRequest {
+        /// The thread id.
+        thread: String,
+    },
+    /// A thread's decision settings, one row per decision type. Needs protocol version 13.
+    ThreadDecisions {
+        /// The thread id.
+        thread: String,
+        /// The rows, in the order of the decision types.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        rows: Vec<DecisionRow>,
+    },
+    /// Asks for a project's decision defaults. Needs protocol version 13.
+    ProjectDecisionsRequest {
+        /// The project id.
+        project: String,
+    },
+    /// A project's decision defaults, one row per decision type. Needs protocol version 13.
+    ProjectDecisions {
+        /// The project id.
+        project: String,
+        /// The rows, in the order of the decision types.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        rows: Vec<DecisionRow>,
     },
     /// A header action for a project. Needs protocol version 5.
     ProjectCommand {

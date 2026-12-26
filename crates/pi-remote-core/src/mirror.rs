@@ -6,7 +6,7 @@ use crate::view::{
 use pi_remote_protocol::{
     Card, EntryKind, IntentKind, LimitLine, MergeLane, Project, QueuedMessage, QuietKind,
     QuietMark, SectionPage, StateChange, StateSnapshot, TaskThread, ThreadIntent, ThreadStatus,
-    ThreadSummary, TranscriptEntry, TranscriptPage,
+    ThreadSummary, TranscriptEntry, TranscriptPage, WorkflowBoard,
 };
 
 use std::collections::HashMap;
@@ -53,7 +53,11 @@ pub(crate) struct Mirror {
     pub intent: Option<ThreadIntent>,
     /// The text of the intent and its blocks, rendered once per text.
     pub intent_blocks: Option<(String, Vec<BlockView>)>,
-    /// A snapshot for the open thread arrived since it was opened, so changes may set its cards and intent.
+    /// The open workflow thread's board, from its newest snapshot or change.
+    pub workflow: Option<WorkflowBoard>,
+    /// The blocks of each design approval's message: card id, message, blocks.
+    pub approval_blocks: Vec<(String, String, Vec<BlockView>)>,
+    /// A snapshot for the open thread arrived since it was opened, so changes may set its cards, intent and board.
     pub open_snapshot_seen: bool,
     pub sections: HashMap<(String, u32), SectionText>,
 }
@@ -86,6 +90,7 @@ impl Mirror {
         self.cards.clear();
         self.queue.clear();
         self.intent = None;
+        self.workflow = None;
         self.open_snapshot_seen = false;
         self.sections.clear();
     }
@@ -108,6 +113,7 @@ impl Mirror {
         self.merge_queue = snapshot.merge_queue;
         self.limits = snapshot.limits;
         self.intent = snapshot.intent;
+        self.workflow = snapshot.workflow;
         self.open_snapshot_seen = true;
         self.sections.retain(|_, s| s.blocks.is_some());
         if let Some(page) = snapshot.transcript {
@@ -160,6 +166,9 @@ impl Mirror {
         }
         if let Some(intent) = change.intent.filter(|_| self.open_snapshot_seen) {
             self.intent = Some(intent);
+        }
+        if let Some(workflow) = change.workflow.filter(|_| self.open_snapshot_seen) {
+            self.workflow = Some(workflow);
         }
         if let Some(page) = change.transcript {
             self.apply_transcript(page);
@@ -214,6 +223,26 @@ impl Mirror {
         if self.intent_blocks.as_ref().map(|(text, _)| text) != Some(&intent.text) {
             self.intent_blocks = Some((intent.text.clone(), markdown::render(&intent.text, false)));
         }
+    }
+
+    /// Renders each design approval's message once, and forgets the ones that are gone.
+    pub fn refresh_workflow_blocks(&mut self) {
+        let approvals = self.workflow.as_ref().map_or(&[][..], |w| &w.approvals[..]);
+        let mut kept = Vec::with_capacity(approvals.len());
+        for approval in approvals {
+            let cached = self.approval_blocks.iter().position(|(card, message, _)| {
+                *card == approval.card && *message == approval.message
+            });
+            kept.push(match cached {
+                Some(at) => self.approval_blocks.swap_remove(at),
+                None => (
+                    approval.card.clone(),
+                    approval.message.clone(),
+                    markdown::render(&approval.message, false),
+                ),
+            });
+        }
+        self.approval_blocks = kept;
     }
 
     /// Marks the first section of each waiting record as in flight and returns the requests to send.
@@ -338,6 +367,7 @@ impl Mirror {
                 menu: None,
                 pending: false,
                 error: None,
+                can_decide: false,
                 threads: self
                     .threads
                     .iter()
@@ -432,7 +462,7 @@ impl Mirror {
                     EntryKind::User => EntryKindView::User,
                     EntryKind::Assistant => EntryKindView::Assistant,
                     EntryKind::Tool => EntryKindView::Tool,
-                    EntryKind::Question => return None,
+                    EntryKind::Question | EntryKind::Decision => return None,
                 };
                 Some(EntryView {
                     index: e.index,

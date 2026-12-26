@@ -11,13 +11,15 @@ mod session;
 
 pub use envelope::{
     BacklogComment, BacklogCriterion, BacklogList, BacklogProblem, BacklogProblemKind,
-    BacklogProject, BacklogTask, BacklogTaskDetail, BaseFolder, Card, CardClose, EntryKind, Hello,
-    HelloReply, ImagePage, ImageSource, IntentKind, LimitLine, LimitTone, MergeActivity,
-    MergeEntry, MergeLane, Message, ModelChoice, ModelRef, Project, ProjectAction, QuestionEntry,
-    QueuedMessage, QuietKind, QuietMark, RunOutput, RunState, Script, ScriptGroup, ScriptList,
-    SectionPage, StartEnvironment, StartKind, StateChange, StateSnapshot, TaskThread, ThreadAction,
-    ThreadIntent, ThreadStatus, ThreadSummary, ToolCall, TranscriptEntry, TranscriptPage,
-    UploadKind, VersionRange,
+    BacklogProject, BacklogTask, BacklogTaskDetail, BaseFolder, BoardApproval, BoardAttention,
+    BoardNodeKind, BoardRow, BoardStep, Card, CardClose, DecidedBy, DecisionEntry, DecisionPick,
+    DecisionRow, DecisionType, DecisionValue, EntryKind, Hello, HelloReply, ImagePage, ImageSource,
+    IntentKind, LimitLine, LimitTone, MergeActivity, MergeEntry, MergeLane, Message, ModelChoice,
+    ModelRef, Project, ProjectAction, QuestionEntry, QueuedMessage, QuietKind, QuietMark,
+    RunOutput, RunState, Script, ScriptGroup, ScriptList, SectionPage, StartEnvironment, StartKind,
+    StateChange, StateSnapshot, TaskThread, ThreadAction, ThreadIntent, ThreadStatus,
+    ThreadSummary, ToolCall, TranscriptEntry, TranscriptPage, UploadKind, VersionRange,
+    WorkflowBoard,
 };
 pub use handshake::{
     Accepted, Incompatible, Initiator, InitiatorError, Refusal, Response, initiate,
@@ -33,7 +35,7 @@ pub use registry::DeviceRegistry;
 pub use session::{FrameError, Session};
 
 /// The protocol versions this build supports.
-pub const SUPPORTED_VERSIONS: VersionRange = VersionRange { min: 1, max: 13 };
+pub const SUPPORTED_VERSIONS: VersionRange = VersionRange { min: 1, max: 14 };
 
 /// The first protocol version that has image messages.
 pub const IMAGES_SINCE_VERSION: u16 = 2;
@@ -71,8 +73,11 @@ pub const NEW_PROJECT_SINCE_VERSION: u16 = 11;
 /// The first protocol version that has the queue actions.
 pub const QUEUE_SINCE_VERSION: u16 = 12;
 
+/// The first protocol version that has decision entries and decision settings.
+pub const DECISIONS_SINCE_VERSION: u16 = 13;
+
 /// The first protocol version that has the merge queue and its actions.
-pub const MERGE_QUEUE_SINCE_VERSION: u16 = 13;
+pub const MERGE_QUEUE_SINCE_VERSION: u16 = 14;
 
 /// The most bytes of one uploaded attachment.
 pub const MAX_UPLOAD_BYTES: u32 = 26_214_400;

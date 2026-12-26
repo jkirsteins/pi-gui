@@ -95,6 +95,9 @@ struct ThreadListView: View {
         .sheet(isPresented: backlogShown) {
             BacklogSheet(core: core)
         }
+        .sheet(isPresented: decisionsShown) {
+            DecisionsSheet(core: core)
+        }
         .sheet(isPresented: runMenuShown) {
             RunMenuSheet(core: core)
         }
@@ -115,6 +118,12 @@ struct ThreadListView: View {
         Binding(
             get: { core.view.backlog != nil },
             set: { if !$0 && core.view.backlog != nil { core.send(.closeBacklog) } })
+    }
+
+    private var decisionsShown: Binding<Bool> {
+        Binding(
+            get: { core.view.decisions?.project == true },
+            set: { if !$0 && core.view.decisions != nil { core.send(.closeDecisions) } })
     }
 
     private var runMenuShown: Binding<Bool> {

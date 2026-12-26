@@ -88,6 +88,9 @@ import {
   expectThinkingLevel,
   expectWorkspaceFileListOptions,
   expectExtensionActionRequest,
+  expectDecisionPick,
+  expectDecisionType,
+  expectDecisionValue,
 } from "./request-validation";
 import { runExtensionAction, type AppOperationHost } from "../extensions/app-operations";
 
@@ -216,6 +219,8 @@ type SettingsOwner = Pick<
   | "setIntegratedTerminalShell"
   | "setEnableTransparency"
   | "setQuickAnswers"
+  | "setLeadDecisionDefault"
+  | "setThreadLeadDecision"
   | "setPhoneAccessEnabled"
   | "setRemoteRelayUrl"
   | "getSkillFilePath"
@@ -991,6 +996,26 @@ export function registerDesktopIpc({
     const on = expectBoolean(rawOn, "on");
     return run(event, () => owners.settings.setQuickAnswers(on));
   });
+
+  ipcMain.handle(
+    desktopIpc.setLeadDecisionDefault,
+    (event, rawWorkspaceId: unknown, rawType: unknown, rawValue: unknown) => {
+      const workspaceId = expectNonEmptyString(rawWorkspaceId, "workspaceId");
+      const type = expectDecisionType(rawType);
+      const value = expectDecisionValue(rawValue);
+      return run(event, () => owners.settings.setLeadDecisionDefault(workspaceId, type, value));
+    },
+  );
+
+  ipcMain.handle(
+    desktopIpc.setThreadLeadDecision,
+    (event, rawTarget: unknown, rawType: unknown, rawPick: unknown) => {
+      const target = expectSessionTarget(rawTarget);
+      const type = expectDecisionType(rawType);
+      const pick = expectDecisionPick(rawPick);
+      return run(event, () => owners.settings.setThreadLeadDecision(target, type, pick));
+    },
+  );
 
   ipcMain.handle(desktopIpc.setPhoneAccessEnabled, (event, rawEnabled: unknown) => {
     const enabled = expectPhoneAccessEnabled(rawEnabled);

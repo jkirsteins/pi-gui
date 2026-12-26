@@ -84,6 +84,7 @@ fn merge_queue_and_its_actions_have_the_documented_json() {
         merge_queue: vec![lane.clone()],
         limits: vec![],
         intent: None,
+        workflow: None,
     });
     let json = round_trip(&snapshot);
     assert!(
@@ -115,6 +116,7 @@ fn merge_queue_and_its_actions_have_the_documented_json() {
         merge_queue: Some(vec![]),
         limits: None,
         intent: None,
+        workflow: None,
     });
     assert!(round_trip(&change).contains(r#""merge_queue":[]"#));
 
@@ -148,9 +150,10 @@ fn merge_queue_and_its_actions_have_the_documented_json() {
         merge_queue: vec![],
         limits: vec![],
         intent: None,
+        workflow: None,
     });
     assert!(!round_trip(&empty).contains("merge_queue"));
 
-    assert_eq!(SUPPORTED_VERSIONS.max, 13);
-    assert_eq!(MERGE_QUEUE_SINCE_VERSION, 13);
+    assert_eq!(SUPPORTED_VERSIONS.max, 14);
+    assert_eq!(MERGE_QUEUE_SINCE_VERSION, 14);
 }

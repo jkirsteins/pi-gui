@@ -120,6 +120,10 @@ export const SETTINGS_THEME_MODE_KEY = "settings-theme-mode";
 export const SETTINGS_THEME_PRESET_KEY = "settings-theme-preset";
 export const SETTINGS_TRANSPARENCY_KEY = "settings-transparency";
 export const SETTINGS_QUICK_ANSWERS_KEY = "settings-quick-answers";
+export const leadDecisionDefaultKey = (workspaceId: string, type: string) =>
+  `lead-decision-default:${workspaceId}:${type}`;
+export const threadLeadDecisionKey = (workspaceId: string, sessionId: string, type: string) =>
+  `thread-lead-decision:${workspaceId}:${sessionId}:${type}`;
 export const notificationPreferenceKey = (field: string) =>
   `settings-notification-preference:${field}`;
 export const NOTIFICATION_PERMISSION_REQUEST_KEY = "notification-permission-request";

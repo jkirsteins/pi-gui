@@ -125,12 +125,12 @@ impl TaskText {
 }
 
 impl Model {
-    /// Whether the thread list offers the backlog: the demo, or a desktop that has it.
+    /// Whether the thread list offers the backlog: a desktop that has it.
     pub(crate) fn offers_backlog(&self) -> bool {
-        self.demo.is_some() || self.peer_version >= Some(BACKLOG_SINCE_VERSION)
+        self.peer_version >= Some(BACKLOG_SINCE_VERSION)
     }
 
-    fn send_backlog(&mut self, message: Message) -> Cmd {
+    fn send_backlog(&mut self, message: &Message) -> Cmd {
         if !self.offers_backlog() {
             return Command::done();
         }
@@ -150,7 +150,7 @@ impl Model {
             query: String::new(),
             task: None,
         });
-        self.send_backlog(Message::BacklogProjectsRequest)
+        self.send_backlog(&Message::BacklogProjectsRequest)
     }
 
     pub(crate) fn open_backlog_task(&mut self, project: String, task: String) -> Cmd {
@@ -187,7 +187,7 @@ impl Model {
         open.query.clear();
         open.task = None;
         self.backlog_last = Some(project.clone());
-        self.send_backlog(Message::BacklogWatch {
+        self.send_backlog(&Message::BacklogWatch {
             project: Some(project),
         })
     }
@@ -195,7 +195,7 @@ impl Model {
     pub(crate) fn close_backlog(&mut self) -> Cmd {
         self.backlog = None;
         if self.offers_backlog() {
-            return self.send_backlog(Message::BacklogWatch { project: None });
+            return self.send_backlog(&Message::BacklogWatch { project: None });
         }
         Command::done()
     }
@@ -277,7 +277,7 @@ impl Model {
             return Command::done();
         }
         task.asked = Some(list.revision);
-        self.send_backlog(Message::BacklogTaskRequest { project, task: id })
+        self.send_backlog(&Message::BacklogTaskRequest { project, task: id })
     }
 
     pub(crate) fn on_backlog_task_detail(&mut self, detail: BacklogTaskDetail) {
@@ -320,10 +320,10 @@ impl Model {
         let project = open.project.clone();
         let mut cmds = Vec::new();
         if open.projects.is_none() {
-            cmds.push(self.send_backlog(Message::BacklogProjectsRequest));
+            cmds.push(self.send_backlog(&Message::BacklogProjectsRequest));
         }
         if let Some(project) = project {
-            cmds.push(self.send_backlog(Message::BacklogWatch {
+            cmds.push(self.send_backlog(&Message::BacklogWatch {
                 project: Some(project),
             }));
         }

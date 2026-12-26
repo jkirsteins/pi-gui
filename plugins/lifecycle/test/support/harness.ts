@@ -13,6 +13,7 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import lifecycle, { createLifecycle } from "../../extensions/lifecycle.ts";
 import type { Exec } from "../../src/exec.ts";
 import { fileURLToPath } from "node:url";
+import type { DecisionType } from "../../src/decisions.ts";
 import { planPath, readState, writeState, type TaskState } from "../../src/state.ts";
 import { writeWorkers } from "../../src/workers.ts";
 
@@ -45,6 +46,14 @@ export interface Options {
   inPrimary?: boolean;
   /** Picks the answer of a `select` card; the first option by default. */
   select?: (title: string, options: string[]) => string | undefined;
+  /** The host's answer to `pi-gui:decision-policy`; no host answers when it is missing. */
+  decisions?: {
+    all?: "ask" | "lead";
+    values?: Partial<Record<DecisionType, "ask" | "lead">>;
+    workflowThread?: boolean;
+  };
+  /** The state the fake `gh` reports for the pull request; OPEN by default. */
+  ghState?: "OPEN" | "MERGED";
   /** Runs while a card is open, before `select` returns. */
   onSelect?: (title: string, options: string[]) => Promise<void> | void;
 }
@@ -123,7 +132,7 @@ export function harness(options: Options = {}) {
   chmodSync(join(bin, "openspec"), 0o755);
   writeFileSync(
     join(bin, "gh"),
-    `#!/bin/sh\necho '{"number":7,"state":"OPEN","isDraft":${options.ready ? "false" : "true"},"url":"u"}'\n`,
+    `#!/bin/sh\necho '{"number":7,"state":"${options.ghState ?? "OPEN"}","isDraft":${options.ready ? "false" : "true"},"url":"u"}'\n`,
   );
   chmodSync(join(bin, "gh"), 0o755);
 
@@ -136,7 +145,22 @@ export function harness(options: Options = {}) {
   const fakePi = {
     on: (event: string, handler: Handler) =>
       handlers.set(event, [...(handlers.get(event) ?? []), handler]),
-    events: { emit: () => true, on: () => () => {} },
+    events: {
+      emit: (channel: string, data: { reply?: (answer: Promise<unknown>) => void }) => {
+        if (channel === "pi-gui:decision-policy" && options.decisions) {
+          const { all = "ask", values = {}, workflowThread = false } = options.decisions;
+          const resolved = (type: string) => (values as Record<string, string>)[type] ?? all;
+          data.reply?.(
+            Promise.resolve({
+              values: new Proxy({}, { get: (_t, type) => resolved(String(type)) }),
+              workflowThread,
+            }),
+          );
+        }
+        return true;
+      },
+      on: () => () => {},
+    },
     getSessionName: () => undefined,
     setSessionName: () => {},
     appendEntry: () => {},
@@ -192,6 +216,7 @@ export function harness(options: Options = {}) {
     },
     modelRegistry: {
       find: () => ({ id: "gate" }),
+      hasConfiguredAuth: () => true,
       complete: async (
         _model: unknown,
         request: { messages: { content: { text: string }[] }[] },

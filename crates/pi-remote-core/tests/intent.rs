@@ -45,6 +45,7 @@ fn with_intent(seq: u32, thread: &str, intent: Option<ThreadIntent>) -> Message 
         merge_queue: Vec::new(),
         limits: Vec::new(),
         intent,
+        workflow: None,
     })
 }
 
@@ -59,7 +60,13 @@ fn intent_change(seq: u32, base: u32, intent: Option<ThreadIntent>) -> Message {
     })
 }
 
-fn open_intent(shell: &Shell) -> Option<IntentView> {
+fn assert_empty(view: &IntentView) {
+    assert_eq!(view.kind, IntentKindView::Empty);
+    assert_eq!(view.note.as_deref(), Some(EMPTY_LINE));
+    assert!(view.blocks.is_empty());
+}
+
+fn open_intent(shell: &Shell) -> IntentView {
     shell.view().thread.expect("a thread is open").intent
 }
 
@@ -82,7 +89,7 @@ fn opened(desktop: &mut FakeDesktop) -> Shell {
 fn the_open_thread_shows_its_intent_and_follows_changes() {
     let mut desktop = FakeDesktop::new();
     let mut shell = opened(&mut desktop);
-    assert_eq!(open_intent(&shell), None);
+    assert_empty(&open_intent(&shell));
 
     shell.deliver(
         &mut desktop,
@@ -92,7 +99,7 @@ fn the_open_thread_shows_its_intent_and_follows_changes() {
             Some(intent(IntentKind::Unconfirmed, "Show the **goal**.")),
         ),
     );
-    let view = open_intent(&shell).expect("an intent");
+    let view = open_intent(&shell);
     assert_eq!(view.kind, IntentKindView::Unconfirmed);
     assert_eq!(view.note.as_deref(), Some(NOT_CONFIRMED));
     assert_eq!(
@@ -107,7 +114,7 @@ fn the_open_thread_shows_its_intent_and_follows_changes() {
         &mut desktop,
         &intent_change(3, 2, Some(intent(IntentKind::Understanding, text))),
     );
-    let view = open_intent(&shell).expect("an intent");
+    let view = open_intent(&shell);
     assert_eq!(view.kind, IntentKindView::Understanding);
     assert_eq!(view.note, None);
     assert_eq!(
@@ -128,21 +135,21 @@ fn the_open_thread_shows_its_intent_and_follows_changes() {
     );
 
     shell.deliver(&mut desktop, &intent_change(4, 3, None));
-    assert_eq!(open_intent(&shell), Some(view));
+    assert_eq!(open_intent(&shell), view);
 
     shell.deliver(
         &mut desktop,
         &intent_change(5, 4, Some(intent(IntentKind::Empty, ""))),
     );
-    let view = open_intent(&shell).expect("an intent");
+    let view = open_intent(&shell);
     assert_eq!(view.kind, IntentKindView::Empty);
     assert_eq!(view.note.as_deref(), Some(EMPTY_LINE));
     assert!(view.blocks.is_empty());
 
     shell.send(Event::OpenThread { thread: "U".into() });
-    assert_eq!(open_intent(&shell), None);
+    assert_empty(&open_intent(&shell));
     shell.deliver(&mut desktop, &with_intent(6, "U", None));
-    assert_eq!(open_intent(&shell), None);
+    assert_empty(&open_intent(&shell));
 }
 
 #[test]
@@ -184,26 +191,23 @@ fn an_intent_change_for_the_old_thread_does_not_reach_a_new_one() {
         &with_intent(2, "T", Some(intent(IntentKind::Message, "Old thread"))),
     );
     shell.send(Event::OpenThread { thread: "U".into() });
-    assert_eq!(open_intent(&shell), None);
+    assert_empty(&open_intent(&shell));
 
     shell.deliver(
         &mut desktop,
         &intent_change(3, 2, Some(intent(IntentKind::Message, "Changed for T"))),
     );
-    assert_eq!(open_intent(&shell), None);
+    assert_empty(&open_intent(&shell));
 
     shell.deliver(
         &mut desktop,
         &with_intent(4, "U", Some(intent(IntentKind::Message, "New thread"))),
     );
-    let view = open_intent(&shell).expect("an intent");
+    let view = open_intent(&shell);
     assert_eq!(view.kind, IntentKindView::Message);
     shell.deliver(
         &mut desktop,
         &intent_change(5, 4, Some(intent(IntentKind::Empty, ""))),
     );
-    assert_eq!(
-        open_intent(&shell).expect("an intent").kind,
-        IntentKindView::Empty
-    );
+    assert_eq!(open_intent(&shell).kind, IntentKindView::Empty);
 }

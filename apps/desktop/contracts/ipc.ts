@@ -1,3 +1,4 @@
+import type { LeadDecisionPick, LeadDecisionType, LeadDecisionValue } from "./lead-decisions";
 import type {
   ExtensionViewOpenFile,
   DesktopExtensionViewInfo,
@@ -342,6 +343,8 @@ export const desktopIpc = {
   setIntegratedTerminalShell: "pi-gui:set-integrated-terminal-shell",
   setEnableTransparency: "pi-gui:set-enable-transparency",
   setQuickAnswers: "pi-gui:set-quick-answers",
+  setLeadDecisionDefault: "pi-gui:set-lead-decision-default",
+  setThreadLeadDecision: "pi-gui:set-thread-lead-decision",
   setPhoneAccessEnabled: "pi-gui:set-phone-access-enabled",
   setRemoteRelayUrl: "pi-gui:set-remote-relay-url",
   createPhonePairing: "pi-gui:create-phone-pairing",
@@ -1108,6 +1111,18 @@ export interface PiDesktopApi {
   setIntegratedTerminalShell(shell: string): Promise<DesktopAppState>;
   setEnableTransparency(enabled: boolean): Promise<DesktopAppState>;
   setQuickAnswers(on: boolean): Promise<DesktopAppState>;
+  /** Sets a project's default for one lead decision type. */
+  setLeadDecisionDefault(
+    workspaceId: string,
+    type: LeadDecisionType,
+    value: LeadDecisionValue,
+  ): Promise<DesktopAppState>;
+  /** Pins a lead decision type for one thread, or removes the pin with "default". */
+  setThreadLeadDecision(
+    target: SessionRef,
+    type: LeadDecisionType,
+    pick: LeadDecisionPick,
+  ): Promise<DesktopAppState>;
   /** Turns the remote bridge for the phone on or off; main saves the switch. */
   setPhoneAccessEnabled(enabled: boolean): Promise<DesktopAppState>;
   /** Saves the relay phone access uses and restarts a running bridge. Main rejects other than wss:// URLs, or ws:// for this Mac. */

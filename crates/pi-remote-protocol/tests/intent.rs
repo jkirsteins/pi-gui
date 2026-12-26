@@ -13,6 +13,7 @@ fn snapshot(intent: Option<ThreadIntent>) -> StateSnapshot {
         merge_queue: Vec::new(),
         limits: Vec::new(),
         intent,
+        workflow: None,
     }
 }
 
@@ -46,6 +47,7 @@ fn the_intent_round_trips_and_a_snapshot_without_it_is_unchanged() {
             kind: IntentKind::Empty,
             text: String::new(),
         }),
+        workflow: None,
     });
     let json = serde_json::to_value(&change).unwrap();
     assert_eq!(

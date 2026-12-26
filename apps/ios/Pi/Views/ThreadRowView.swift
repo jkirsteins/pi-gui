@@ -76,6 +76,18 @@ struct ProjectHeaderView: View {
             .accessibilityLabel("Run")
             .accessibilityIdentifier("project-run-\(project.id)")
         }
+        if project.canDecide {
+            Button {
+                core.send(.openProjectDecisions(project: project.id))
+            } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .foregroundStyle(Theme.Palette.accent)
+            }
+            .buttonStyle(.plain)
+            .minTouchTarget()
+            .accessibilityLabel("Lead decisions")
+            .accessibilityIdentifier("project-decisions-\(project.id)")
+        }
         if core.view.newThread.available {
             Button {
                 core.send(.openNewThread(project: project.id))
@@ -146,7 +158,7 @@ struct ThreadRowView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if !typeSize.isAccessibilitySize, thread.stage != nil {
+            if !typeSize.isAccessibilitySize, thread.stage != nil || thread.workflowProgress != nil {
                 badge.frame(minHeight: Theme.Touch.target)
             }
             taskControl
@@ -155,6 +167,7 @@ struct ThreadRowView: View {
         .accessibilityIdentifier("thread-\(thread.id)")
     }
 
+    // The title, and a workflow thread's progress line under it.
     private var title: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xxs) {
             Text(verbatim: thread.title)
@@ -168,6 +181,13 @@ struct ThreadRowView: View {
                     .foregroundStyle(Theme.Palette.mutedSoft)
                     .lineLimit(2)
                     .accessibilityIdentifier("thread-\(thread.id)-merge-status")
+            }
+            if let progress = thread.workflowProgress {
+                Text(verbatim: progress)
+                    .font(Theme.Font.rowMeta)
+                    .foregroundStyle(Theme.Palette.mutedSoft)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("thread-\(thread.id)-progress")
             }
         }
     }
@@ -195,13 +215,6 @@ struct ThreadRowView: View {
                     .lineLimit(1)
                     .frame(minHeight: Theme.Touch.target)
                     .accessibilityIdentifier("thread-\(thread.id)-task")
-            }
-            if let progress = thread.workflowProgress {
-                Text(verbatim: progress)
-                    .font(Theme.Font.rowMeta)
-                    .foregroundStyle(Theme.Palette.mutedSoft)
-                    .lineLimit(1)
-                    .accessibilityIdentifier("thread-\(thread.id)-progress")
             }
         }
     }

@@ -144,7 +144,7 @@ fn resume(lane: &str) -> Event {
 fn the_merge_queue_follows_the_desktop_and_its_actions_are_gated() {
     let mut desktop = FakeDesktop::new();
     let mut shell = opened(&mut desktop);
-    assert_eq!(desktop.session.as_ref().map(Session::version), Some(13));
+    assert_eq!(desktop.session.as_ref().map(Session::version), Some(14));
 
     let view = shell.view();
     assert_eq!(

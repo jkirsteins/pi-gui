@@ -255,8 +255,6 @@ pub enum Event {
         /// The phone's display name.
         name: Option<String>,
     },
-    /// The user chose the demo.
-    StartDemo,
     /// The app came to the foreground.
     Foreground,
     /// The network changed.
@@ -452,6 +450,29 @@ pub enum Event {
         /// The thinking level.
         level: String,
     },
+    /// The user opened the Decisions sheet of the open thread.
+    OpenThreadDecisions,
+    /// The user opened the Lead decisions sheet of a project.
+    OpenProjectDecisions {
+        /// The project id.
+        project: String,
+    },
+    /// The user closed the Decisions sheet.
+    CloseDecisions,
+    /// The user picked a setting in the open thread's Decisions sheet.
+    SetDecision {
+        /// The id of the decision type.
+        decision_type: String,
+        /// `ask`, `lead` or `default`.
+        value: String,
+    },
+    /// The user picked a setting in a project's Lead decisions sheet.
+    SetDecisionDefault {
+        /// The id of the decision type.
+        decision_type: String,
+        /// `ask` or `lead`.
+        value: String,
+    },
     /// The user opened the backlog.
     OpenBacklog,
     /// The user opened a task of a project's backlog.
@@ -501,6 +522,8 @@ pub enum Event {
     },
     /// The user dismissed or cancelled the card.
     DismissCard,
+    /// The user approved every design the open workflow board lists.
+    ApproveDesigns,
     /// The user asked for a section of a question record.
     LoadSection {
         /// The id of the question.
@@ -627,10 +650,6 @@ pub enum Event {
     #[serde(skip)]
     #[facet(skip)]
     UploadTick(u32),
-    /// A demo timer fired.
-    #[serde(skip)]
-    #[facet(skip)]
-    DemoTick(u32),
     /// A notification answer's time ran out.
     #[serde(skip)]
     #[facet(skip)]

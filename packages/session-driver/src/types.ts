@@ -385,6 +385,8 @@ export type HostUiRequest =
       readonly message: string;
       /** Shown in place of the message by hosts that can draw tabs. */
       readonly tabs?: readonly HostUiTab[];
+      /** The lead decision type this card covers, set by the lifecycle plugin. */
+      readonly decisionType?: string;
       readonly defaultValue?: boolean;
       readonly timeoutMs?: number;
     }
@@ -404,12 +406,16 @@ export type HostUiRequest =
       readonly allowMultiple?: boolean;
       /** The sender marked the card safe to answer from the thread's sidebar row. */
       readonly quickAnswer?: boolean;
+      /** The card notifies whatever the user's notification settings are. */
+      readonly alwaysNotify?: boolean;
       /** The sender takes the text typed with the answer (`onNote`). */
       readonly takesNote?: boolean;
       /** Progress text per option, shown in the sidebar row until that answer's outcome lands. */
       readonly quickAnswerProgress?: Readonly<Record<string, string>>;
       /** The lifecycle's ask_user question. */
       readonly askUser?: boolean;
+      /** The lead decision type this card covers, set by the lifecycle plugin. */
+      readonly decisionType?: string;
       readonly timeoutMs?: number;
     }
   | {

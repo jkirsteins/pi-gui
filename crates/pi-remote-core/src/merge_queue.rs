@@ -84,7 +84,7 @@ impl Model {
         // The command is pending before it is sent.
         self.merge_pending
             .push(PendingMergeCommand { id: id.clone() });
-        if let Ok(send) = self.transmit(message(id.clone())) {
+        if let Ok(send) = self.transmit(&message(id.clone())) {
             self.command_counter += 1;
             send
         } else {
