@@ -69,6 +69,7 @@ export function fakeHost(
     isArchiving: () => false,
     isPaused: () => false,
     isRunning: () => false,
+    stopLeadTree: async () => undefined,
     archiveLead: async () => undefined,
     pendingDialogs: () => [],
     appendQuestionRecord: async () => undefined,

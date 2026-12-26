@@ -103,6 +103,7 @@ test("a lead archive that fails or finds the lead busy is tried again later", as
     isArchiving: () => false,
     isPaused: () => false,
     isRunning: (target) => sessions.get(target.sessionId)?.status === "running",
+    stopLeadTree: async () => undefined,
     archiveLead: (target) => workspace.archiveFinishedLead(target),
     threadTitle: () => "Epic",
     startLead: async () => {
@@ -142,6 +143,7 @@ test("a lead created while its workflow is archived is archived at once and gets
       fake.state.archived = true;
       return { ref: ref("new-lead"), path: project };
     },
+    stopLeadTree: async () => undefined,
     archiveLead: async (target) => {
       archivedLeads.push(target);
     },
@@ -252,6 +254,7 @@ test("a lead whose start resolves while the workflow archive is in progress is a
       sessions.set("new-lead", { id: "new-lead", status: "idle", archivedAt: undefined });
       return { ref: ref("new-lead"), path: project };
     },
+    stopLeadTree: async () => undefined,
     archiveLead: (target) => workspace.archiveFinishedLead(target),
     deliver: async (target) => {
       delivered.push(target.sessionId);
@@ -295,6 +298,7 @@ test("a finished lead whose archive is in progress is not marked archived", asyn
     workspacePath: () => undefined,
     isArchived: () => false,
     isArchiving: () => archiving,
+    stopLeadTree: async () => undefined,
     archiveLead: async (target) => {
       archiveCalls.push(target);
     },

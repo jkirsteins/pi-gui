@@ -250,14 +250,17 @@ import {
   type ScheduledTaskOwner,
 } from "../scheduled-tasks/app-store-scheduled-tasks";
 import {
+  changePlan,
   type PlanChange,
   type PlanChangeResult,
+  type WorkflowNodeStatus,
   type WorkflowRecord,
   type WorkflowView,
 } from "../../contracts/workflows";
+import { nextMilestones, planShape } from "../../contracts/workflow-order";
 import { createWorkflowOwner, type AnswerResult } from "../workflows/app-store-workflows";
 import { ThreadPauseOwner, type ThreadPauseView } from "../thread-pause/pause-owner";
-import { isTopLevel, subThreadKeys, type PauseTopology } from "../thread-pause/pause-tree";
+import { isTopLevel, pauseTreeOf, subThreadKeys, type PauseTopology } from "../thread-pause/pause-tree";
 import { ThreadPauseStore } from "../thread-pause/pause-store";
 import { stopTree } from "../thread-pause/tree-stop";
 import { readWorkflowsFile, writeWorkflowsFile } from "../workflows/workflow-store";
@@ -1177,6 +1180,13 @@ export class DesktopAppStore {
       isRunning: (ref) => this.sessionFromState(ref)?.status === "running",
       isPaused: (ref) => this.threadPauses.isPaused(ref),
       archiveLead: (ref) => this.workspaceOwner.archiveFinishedLead(ref),
+      stopLeadTree: async (ref) => {
+        await Promise.all(
+          pauseTreeOf(this.pauseTopology(), ref).map((thread) =>
+            this.stopThreadRunIfBusy(thread, { dropNotice: true }),
+          ),
+        );
+      },
       threadTitle: (ref) => this.sessionFromState(ref)?.title ?? "",
       publishWorkflows: () => {
         this.state = { ...this.state, workflows: this.workflowOwner.views() };
@@ -2254,6 +2264,24 @@ export class DesktopAppStore {
     const result = await this.workflowOwner.changeWorkflow(ref, change);
     if (result.saved) this.tickWorkflowsInBackground();
     return result;
+  }
+
+  async retryWorkflowSubtask(
+    ref: SessionRef,
+    taskId: string,
+    seen: Readonly<Record<string, WorkflowNodeStatus>>,
+  ): Promise<PlanChangeResult> {
+    await this.initialize();
+    const workflow = this.state.workflows.find(
+      (entry) => entry.workspaceId === ref.workspaceId && entry.sessionId === ref.sessionId,
+    );
+    if (!workflow) return { saved: false, reason: "This thread runs no workflow." };
+    const plan = { satisfied: [], drop: [], retry: [taskId], seen };
+    const nodes = changePlan(workflow.nodes, plan);
+    if (typeof nodes === "string") return { saved: false, reason: nodes };
+    const next = nextMilestones(workflow.nodes, nodes, workflow.milestones, undefined);
+    if (typeof next === "string") return { saved: false, reason: next };
+    return this.changeWorkflow(ref, { ...plan, shown: planShape(nodes, next.milestones) });
   }
 
   /** The project a thread's workspace belongs to: a worktree maps to its primary checkout. */

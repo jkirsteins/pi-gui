@@ -320,6 +320,16 @@
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--merged) 40%, transparent);
 }
 
+.workflow-board__retry {
+  margin: 0 0 4px 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 12px;
+  cursor: pointer;
+}
+
 .workflow-board__error {
   margin: 0 0 4px;
   color: var(--error);

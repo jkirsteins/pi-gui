@@ -272,9 +272,12 @@ function changeSetup() {
     ],
   };
   const state = { workflows: [initial] as WorkflowRecord[] };
+  const events: string[] = [];
+  const stop: { error?: Error } = {};
   const owner = createWorkflowOwner({
     workflows: () => state.workflows,
     saveWorkflows: async (next) => {
+      events.push("save");
       state.workflows = [...next];
       await Promise.resolve();
     },
@@ -282,6 +285,10 @@ function changeSetup() {
     isArchived: () => false,
     isArchiving: () => false,
     isRunning: () => false,
+    stopLeadTree: async (target) => {
+      events.push(`stop ${target.sessionId}`);
+      if (stop.error) throw stop.error;
+    },
     archiveLead: async () => undefined,
     publishWorkflows: () => undefined,
     pendingDialogs: () => [],
@@ -324,6 +331,8 @@ function changeSetup() {
     owner,
     state,
     cards,
+    events,
+    stop,
     run,
     setAnswer: (next: () => boolean | Promise<boolean>) => (answer = next),
   };
@@ -398,6 +407,80 @@ test("plan changes that are refused, declined or out of date change nothing", as
   expect(outdated).toContain("Nothing was changed");
   const expected = structuredClone(before);
   expected[0]!.nodes[4]!.status = "running";
+  expect(state.workflows).toEqual(expected);
+});
+
+test("an approved retry is saved", async () => {
+  const { tool, state, cards, events, run } = changeSetup();
+  expect(tool.description).toContain("retry failed or running subtasks with a fresh lead");
+  const before = structuredClone(state.workflows[0]!.nodes);
+  const reply = await run({ retry: ["TASK-1.2", "TASK-1.7"] });
+  expect(cards).toHaveLength(1);
+  for (const text of [
+    "Retry: TASK-1.2, TASK-1.7.",
+    "The running lead of TASK-1.7 and its workers will be stopped first.",
+    "pull requests are kept",
+  ])
+    expect(cards[0]?.message).toContain(text);
+  expect(reply).toContain("approved the change");
+  expect(events).toEqual(["stop l7", "save"]);
+  const nodes = state.workflows[0]!.nodes;
+  const byId = (id: string) => nodes.find((entry) => entry.taskId === id)!;
+  for (const id of ["TASK-1.2", "TASK-1.7"]) {
+    expect(byId(id).status).toBe("waiting");
+    expect(byId(id).lead).toBeUndefined();
+    expect(byId(id).error).toBeUndefined();
+  }
+  expect(byId("TASK-1.4")).toEqual(before[3]);
+  for (const id of ["TASK-1.1", "TASK-1.3", "TASK-1.5", "TASK-1.6"])
+    expect(byId(id)).toEqual(before.find((entry) => entry.taskId === id));
+});
+
+test("retries that are refused, declined or out of date change nothing", async () => {
+  const { state, cards, events, stop, run, setAnswer } = changeSetup();
+  const before = structuredClone(state.workflows);
+  const replies = [
+    await run({ retry: ["TASK-1.4"] }),
+    await run({ retry: ["TASK-1.1"] }),
+    await run({ retry: ["TASK-1.2"], satisfied: ["TASK-1.2"] }),
+  ];
+  expect(replies[0]).toContain("TASK-1.4");
+  expect(replies[0]).toContain("only a failed or running subtask can be retried");
+  expect(replies[1]).toContain("TASK-1.1");
+  expect(replies[1]).toContain("follow-up");
+  expect(replies[2]).toContain("named in retry and in satisfied or drop");
+  expect(cards).toHaveLength(0);
+
+  setAnswer(() => false);
+  expect(await run({ retry: ["TASK-1.7"] })).toContain("did not approve");
+  expect(cards).toHaveLength(1);
+  expect(state.workflows).toEqual(before);
+
+  setAnswer(() => {
+    state.workflows = state.workflows.map((workflow) => ({
+      ...workflow,
+      nodes: workflow.nodes.map((entry) =>
+        entry.taskId === "TASK-1.2" ? { ...entry, status: "merged" as const } : entry,
+      ),
+    }));
+    return true;
+  });
+  const outdated = await run({ retry: ["TASK-1.2"] });
+  expect(cards).toHaveLength(2);
+  expect(outdated).toContain("Nothing was changed");
+  const expected = structuredClone(before);
+  expected[0]!.nodes[1]!.status = "merged";
+  expect(state.workflows).toEqual(expected);
+  expect(events).toEqual([]);
+
+  setAnswer(() => true);
+  stop.error = new Error("busy");
+  const failed = await run({ retry: ["TASK-1.7"] });
+  expect(cards).toHaveLength(3);
+  expect(failed).toContain("Nothing was changed");
+  expect(failed).toContain("could not be stopped");
+  expect(failed).toContain("busy");
+  expect(events).toEqual(["stop l7"]);
   expect(state.workflows).toEqual(expected);
 });
 

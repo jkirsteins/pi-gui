@@ -1,3 +1,4 @@
+import type { PlanChangeResult, WorkflowNodeStatus } from "./workflows";
 import type {
   ExtensionViewOpenFile,
   DesktopExtensionViewInfo,
@@ -321,6 +322,7 @@ export const desktopIpc = {
   runMcpCardAction: "pi-gui:run-mcp-card-action",
   setCodemodeAlwaysOn: "pi-gui:set-codemode-always-on",
   respondToHostUiRequest: "pi-gui:respond-to-host-ui-request",
+  retryWorkflowSubtask: "pi-gui:retry-workflow-subtask",
   answerQuestionCard: "pi-gui:answer-question-card",
   setNotificationPreferences: "pi-gui:set-notification-preferences",
   setTurnSlotSettings: "pi-gui:set-turn-slot-settings",
@@ -1051,6 +1053,13 @@ export interface PiDesktopApi {
   /** A button on a thread's MCP card. Check again resolves when pi has answered. */
   runMcpCardAction(request: McpCardActionRequest): Promise<void>;
   setCodemodeAlwaysOn(workspaceId: string, alwaysOn: boolean): Promise<DesktopAppState>;
+  /** Retries a failed or running subtask of a workflow, as `update_epic_plan` with `retry` does. */
+  retryWorkflowSubtask(
+    workspaceId: string,
+    sessionId: string,
+    taskId: string,
+    seen: Readonly<Record<string, WorkflowNodeStatus>>,
+  ): Promise<PlanChangeResult>;
   respondToHostUiRequest(
     workspaceId: string,
     sessionId: string,

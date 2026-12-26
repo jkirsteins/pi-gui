@@ -87,6 +87,8 @@ export interface PlanChange {
   readonly satisfied: readonly string[];
   /** Waiting subtasks to remove. */
   readonly drop: readonly string[];
+  /** Failed or running subtasks to start again with a fresh lead. */
+  readonly retry?: readonly string[];
   /** Subtasks of the parent to add; each starts with no dependencies before the edges apply. */
   readonly add?: readonly AddedNode[];
   /** The full new edges of the subtasks that have not started; undefined keeps the current ones. */
@@ -118,14 +120,19 @@ export function changePlan<N extends WorkflowNodeView>(
   const all = [...nodes, ...added.map((entry) => ({ ...entry, waitsOn: [] }) as unknown as N)];
   const byId = new Map(all.map((node) => [node.taskId, node]));
   const edges = change.edges ?? [];
+  const retry = change.retry ?? [];
   for (const id of [
     ...change.satisfied,
     ...change.drop,
+    ...retry,
     ...edges.flatMap((edge) => [edge.task, edge.waitsOn]),
   ])
     if (!byId.has(id)) return `${id} is not a subtask of this workflow.`;
   for (const id of change.satisfied)
     if (change.drop.includes(id)) return `${id} is named in both satisfied and drop.`;
+  for (const id of retry)
+    if (change.satisfied.includes(id) || change.drop.includes(id))
+      return `${id} is named in retry and in satisfied or drop.`;
   for (const id of change.satisfied) {
     const status = byId.get(id)!.status;
     if (status !== "failed")
@@ -134,6 +141,11 @@ export function changePlan<N extends WorkflowNodeView>(
   for (const id of change.drop) {
     const status = byId.get(id)!.status;
     if (status !== "waiting") return `${id} is ${status}; only a waiting subtask can be dropped.`;
+  }
+  for (const id of retry) {
+    const status = byId.get(id)!.status;
+    if (status !== "failed" && status !== "running")
+      return `${id} is ${status}; only a failed or running subtask can be retried.${status === "merged" ? " File a follow-up subtask instead." : ""}`;
   }
   for (const edge of edges)
     if (change.drop.includes(edge.task) || change.drop.includes(edge.waitsOn))
@@ -147,12 +159,16 @@ export function changePlan<N extends WorkflowNodeView>(
     .filter((node) => !change.drop.includes(node.taskId))
     .map((node) => {
       let next: N = node;
+      if (retry.includes(node.taskId)) {
+        const { lead: _lead, error: _error, leadArchived: _archived, ...rest } = node;
+        next = { ...rest, status: "waiting" } as unknown as N;
+      }
       if (change.satisfied.includes(node.taskId)) {
         const { error: _error, ...rest } = node;
         next = { ...rest, status: "merged" } as N;
       }
       const waitsOn =
-        change.edges && (next.status === "waiting" || addedIds.has(node.taskId))
+        change.edges && (node.status === "waiting" || addedIds.has(node.taskId))
           ? edges.filter((edge) => edge.task === node.taskId).map((edge) => edge.waitsOn)
           : next.waitsOn;
       return { ...next, waitsOn: waitsOn.filter((id) => !change.drop.includes(id)) } as N;
@@ -162,4 +178,20 @@ export function changePlan<N extends WorkflowNodeView>(
     result.flatMap((node) => node.waitsOn.map((waitsOn) => ({ task: node.taskId, waitsOn }))),
   );
   return cyclic ? "The edges form a cycle, so nothing could start." : result;
+}
+
+/** The retry lines both retry cards show. */
+export function retryNote(
+  nodes: readonly Pick<WorkflowNodeView, "taskId" | "status">[],
+  ids: readonly string[],
+): string[] {
+  if (ids.length === 0) return [];
+  const running = ids.filter((id) => nodes.some((node) => node.taskId === id && node.status === "running"));
+  return [
+    `Retry: ${ids.join(", ")}. Each gets a fresh lead once its dependencies are merged and a slot is free.`,
+    ...(running.length
+      ? [`The running lead of ${running.join(", ")} and its workers will be stopped first.`]
+      : []),
+    "The old lead threads, worktrees, branches and pull requests are kept.",
+  ];
 }
