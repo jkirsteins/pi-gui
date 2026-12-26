@@ -255,8 +255,6 @@ pub enum Event {
         /// The phone's display name.
         name: Option<String>,
     },
-    /// The user chose the demo.
-    StartDemo,
     /// The app came to the foreground.
     Foreground,
     /// The network changed.
@@ -514,6 +512,8 @@ pub enum Event {
     },
     /// The user dismissed or cancelled the card.
     DismissCard,
+    /// The user approved every design the open workflow board lists.
+    ApproveDesigns,
     /// The user asked for a section of a question record.
     LoadSection {
         /// The id of the question.
@@ -640,10 +640,6 @@ pub enum Event {
     #[serde(skip)]
     #[facet(skip)]
     UploadTick(u32),
-    /// A demo timer fired.
-    #[serde(skip)]
-    #[facet(skip)]
-    DemoTick(u32),
     /// A notification answer's time ran out.
     #[serde(skip)]
     #[facet(skip)]

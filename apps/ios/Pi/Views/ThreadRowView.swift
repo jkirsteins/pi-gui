@@ -146,11 +146,11 @@ struct ThreadRowView: View {
                         .padding(.top, Theme.Space.xxs)
                     if typeSize.isAccessibilitySize {
                         VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                            headline
+                            title
                             badge
                         }
                     } else {
-                        headline
+                        title
                         Spacer(minLength: Theme.Space.sm)
                     }
                 }
@@ -167,9 +167,14 @@ struct ThreadRowView: View {
         .accessibilityIdentifier("thread-\(thread.id)")
     }
 
-    private var headline: some View {
+    // The title, and a workflow thread's progress line under it.
+    private var title: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-            title
+            Text(verbatim: thread.title)
+                .font(Theme.Font.rowTitle)
+                .foregroundStyle(Theme.Palette.textStrong)
+                .lineLimit(2)
+                .accessibilityIdentifier("thread-\(thread.id)-title")
             if let progress = thread.workflowProgress {
                 Text(verbatim: progress)
                     .font(Theme.Font.rowMeta)
@@ -178,14 +183,6 @@ struct ThreadRowView: View {
                     .accessibilityIdentifier("thread-\(thread.id)-progress")
             }
         }
-    }
-
-    private var title: some View {
-        Text(verbatim: thread.title)
-            .font(Theme.Font.rowTitle)
-            .foregroundStyle(Theme.Palette.textStrong)
-            .lineLimit(2)
-            .accessibilityIdentifier("thread-\(thread.id)-title")
     }
 
     @ViewBuilder

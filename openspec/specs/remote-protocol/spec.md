@@ -73,7 +73,7 @@ A session SHALL refuse every frame that fails Noise authentication: a changed by
 
 ### Requirement: Peers agree on a protocol version in the handshake
 
-Both sessions SHALL use the highest version in both peers' ranges. Ranges that do not overlap SHALL give both sides an incompatible-version result naming both ranges, open no session and use up no secret. The crate SHALL support versions 1 to 9. Each feature's first version is a `*_SINCE_VERSION` constant of the crate; the `archive` thread action needs version 9.
+Both sessions SHALL use the highest version in both peers' ranges. Ranges that do not overlap SHALL give both sides an incompatible-version result naming both ranges, open no session and use up no secret. The crate SHALL support versions 1 to 13. Each feature's first version is a `*_SINCE_VERSION` constant of the crate; the `archive` thread action needs version 9, the backlog messages need version 10, the New project messages need version 11, the queue actions need version 12 and the decision messages need version 13.
 
 #### Scenario: Overlapping ranges agree on the highest common version
 
@@ -81,9 +81,9 @@ Both sessions SHALL use the highest version in both peers' ranges. Ranges that d
 - **AND** separately, a phone and a desktop that both use the crate's own supported range connect
 - **AND** separately, a phone with the crate's own range connects to a desktop supporting versions 1 to 6, and another to a desktop supporting versions 1 to 5
 - **THEN** both sessions of the first pair report version 3
-- **AND** the crate's own supported range is 1 to 9, and both sessions of the second pair report version 9
+- **AND** the crate's own supported range is 1 to 13, and both sessions of the second pair report version 13
 - **AND** both sessions with the desktop supporting 1 to 6 report version 6, and both with the desktop supporting 1 to 5 report version 5
-- **AND** the crate's `NEW_THREAD_SINCE_VERSION` is 4, its `PROJECT_ACTIONS_SINCE_VERSION` is 5, its `NEW_THREAD_OPTIONS_SINCE_VERSION` is 6, its `THREAD_MODEL_SINCE_VERSION` is 7, its `START_RETRY_SINCE_VERSION` is 8 and its `ARCHIVE_SINCE_VERSION` is 9
+- **AND** the crate's `NEW_THREAD_SINCE_VERSION` is 4, its `PROJECT_ACTIONS_SINCE_VERSION` is 5, its `NEW_THREAD_OPTIONS_SINCE_VERSION` is 6, its `THREAD_MODEL_SINCE_VERSION` is 7, its `START_RETRY_SINCE_VERSION` is 8, its `ARCHIVE_SINCE_VERSION` is 9, its `BACKLOG_SINCE_VERSION` is 10, its `NEW_PROJECT_SINCE_VERSION` is 11, its `QUEUE_SINCE_VERSION` is 12 and its `DECISIONS_SINCE_VERSION` is 13
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol versions overlapping_ranges_agree_on_the_highest_common_version`
 
 #### Scenario: Disjoint ranges give an incompatible-version result naming both ranges
@@ -167,13 +167,14 @@ The envelope SHALL have `upload_start`, `upload_chunk`, `upload_ack` and `upload
 
 ### Requirement: A thread summary carries optional task and workflow fields
 
-`ThreadSummary` SHALL have these optional fields: `rolled_up_running`, `task_lead`, `task_threads`, `workflow_thread` and `workflow_threads`. A pill (`TaskThread`) SHALL have `id`, `label`, `status`, `needs_you` and an optional `rolled_up_running`. Each optional field SHALL be left out of the JSON when it is empty or false, so a summary without them reads and writes as before.
+`ThreadSummary` SHALL have these optional fields: `rolled_up_running`, `task_lead`, `task_threads`, `workflow_thread` and `workflow_threads`. A pill (`TaskThread`) SHALL have `id`, `label`, `status`, `needs_you` and the optional fields `rolled_up_running` and `provider`. `provider` is the provider id of the pill's thread, for example "claude-bridge". Each optional field SHALL be left out of the JSON when it is empty or false, so a summary without them reads and writes as before.
 
 #### Scenario: Task and workflow fields round-trip and a summary without them is unchanged
 
-- **WHEN** a test serializes and deserializes a `ThreadSummary` with `task_lead` "w:lead"; one whose `task_threads` holds "Lead" (idle, not needing the user) and "Designer" (running, needing the user); and one with `rolled_up_running` true, `workflow_thread` "w:flow" and `workflow_threads` holding "Workflow" and "TASK-9.1" (idle, `rolled_up_running` true)
+- **WHEN** a test serializes and deserializes a `ThreadSummary` with `task_lead` "w:lead"; one whose `task_threads` holds "Lead" (idle, not needing the user) and "Designer" (running, needing the user, `provider` "claude-bridge"); and one with `rolled_up_running` true, `workflow_thread` "w:flow" and `workflow_threads` holding "Workflow" and "TASK-9.1" (idle, `rolled_up_running` true)
 - **AND** it deserializes the JSON `{"id":"t1","project_id":"p1","title":"Add a banner","status":"idle","needs_you":false}` and serializes it again
 - **THEN** every summary with the new fields comes back equal, with the fields in the JSON under those names
+- **AND** the "Lead" pill's JSON has no `provider` key
 - **AND** the summary without them has `rolled_up_running` false, no `task_lead` or `workflow_thread`, empty `task_threads` and `workflow_threads`, and serializes to the same JSON byte for byte
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol generated thread_summaries_carry_task_fields_and_read_without_them`
 
@@ -332,6 +333,19 @@ The envelope SHALL have `new_project_options_request` (no content), `new_project
 - **AND** the snapshot's `queue` is `[{"id":"q1","text":"hi","attachments":2,"can_steer":true}]`, and the change has `"queue":[]`
 - **AND** each JSON parses back to an equal value
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol queue queue_and_queue_actions_have_the_documented_json`
+
+### Requirement: Snapshots and changes may carry the subscribed workflow thread's board
+
+Snapshots and changes SHALL be able to carry the board of the open workflow thread as `workflow`. The board holds the parent task, the counts and slots, the attention list, the steps with their rows, and the design approvals. Each row's status is a kind (`done`, `failed`, `needs_you`, `running`, `queued` or `waiting`) and a status text. A message without a board SHALL read and write exactly as before, so the protocol version SHALL NOT change. Fields and JSON are in design.md, Decision 3.
+
+#### Scenario: The board round-trips and a snapshot without it is unchanged
+
+- **WHEN** a test serializes and deserializes a `state_snapshot` whose `workflow` has the parent task "TASK-1", one attention item, one step named "Step 1" with one row (task "TASK-1.1", kind `needs_you`, label "Needs you", lead "ws:lead") and one row without error or lead, and one approval; and a `state_change` whose `workflow` has no attention item, no approval and a step with an empty `after`; and deserializes the JSON `{"type":"state_snapshot","content":{"seq":1,"projects":[],"threads":[]}}` and serializes it again
+- **THEN** both messages with a board come back equal
+- **AND** the snapshot's JSON has the row `{"task_id":"TASK-1.1","title":"First","kind":"needs_you","label":"Needs you","lead":"ws:lead"}`, and the row without error or lead has neither key
+- **AND** the change's board JSON has no `attention`, `approvals` or `after` key
+- **AND** the snapshot without a board has `workflow` absent and serializes to the same JSON byte for byte
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol workflow_board the_board_round_trips_and_a_snapshot_without_it_is_unchanged`
 
 ### Requirement: The envelope carries decision entries and decision settings at version 13
 

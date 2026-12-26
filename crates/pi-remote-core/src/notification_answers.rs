@@ -46,7 +46,7 @@ impl Model {
         if self.state == crate::view::ConnectionView::Starting {
             return Command::done();
         }
-        if self.creds.is_none() || self.demo.is_some() {
+        if self.creds.is_none() {
             self.finish_answers(|_| true, NOT_PAIRED);
             return Command::done();
         }
@@ -82,7 +82,7 @@ impl Model {
                     text: None,
                 },
             };
-            if let Ok(send) = self.transmit(message) {
+            if let Ok(send) = self.transmit(&message) {
                 self.command_counter += 1;
                 self.notification_answers[index].command = Some(id);
                 cmds.push(send);

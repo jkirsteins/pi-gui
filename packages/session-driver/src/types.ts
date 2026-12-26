@@ -406,6 +406,8 @@ export type HostUiRequest =
       readonly allowMultiple?: boolean;
       /** The sender marked the card safe to answer from the thread's sidebar row. */
       readonly quickAnswer?: boolean;
+      /** The card notifies whatever the user's notification settings are. */
+      readonly alwaysNotify?: boolean;
       /** The sender takes the text typed with the answer (`onNote`). */
       readonly takesNote?: boolean;
       /** Progress text per option, shown in the sidebar row until that answer's outcome lands. */
@@ -534,7 +536,15 @@ export interface SessionDriver {
   ): Promise<void>;
   setSessionModel(sessionRef: SessionRef, selection: SessionModelSelection): Promise<void>;
   setSessionThinkingLevel(sessionRef: SessionRef, thinkingLevel: string): Promise<void>;
-  renameSession(sessionRef: SessionRef, title: string): Promise<void>;
+  /**
+   * With `overPlaceholders`, the title applies only while the session's live name is one of these
+   * titles, and keeps the text in front of "New thread".
+   */
+  renameSession(
+    sessionRef: SessionRef,
+    title: string,
+    options?: { readonly overPlaceholders?: readonly string[] },
+  ): Promise<void>;
   compactSession(sessionRef: SessionRef, customInstructions?: string): Promise<void>;
   reloadSession(sessionRef: SessionRef): Promise<void>;
   getSessionTree(sessionRef: SessionRef): Promise<SessionTreeSnapshot>;

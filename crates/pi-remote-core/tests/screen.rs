@@ -148,16 +148,4 @@ fn screen_and_banner_follow_the_connection() {
         BannerTone::Error,
     );
     assert_eq!(shell.view().screen, ScreenView::Pairing { busy: false });
-
-    // demo
-    let mut shell = Shell::new();
-    shell.send(Event::Start);
-    shell.send(Event::StartDemo);
-    expect(
-        &shell,
-        "Demo",
-        Some("No desktop is connected."),
-        BannerTone::Neutral,
-    );
-    assert_eq!(shell.view().screen, ScreenView::Threads);
 }

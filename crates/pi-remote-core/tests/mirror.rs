@@ -1009,10 +1009,4 @@ fn settled_threads_follow_the_mirror_only_while_it_is_current() {
     desktop.read(&shell);
     shell.deliver(&mut desktop, &settled_snapshot(1));
     assert_eq!(shell.view().settled_threads, Some(ids(&["w:b"])));
-
-    let mut fresh = Shell::new();
-    fresh.send(Event::Start);
-    fresh.send(Event::StartDemo);
-    assert_eq!(fresh.view().connection, ConnectionView::Demo);
-    assert_eq!(fresh.view().settled_threads, None);
 }

@@ -251,6 +251,7 @@ async function runScheduledTaskRuntimeToolForTest(
 }
 
 let stopNotifications: (() => void) | undefined;
+let threadNotifier: ThreadNotifier | undefined;
 let stopUpdateChecker: (() => void) | undefined;
 let stopPruningTerminals: (() => void) | undefined;
 let retainedTerminalWorkspacePathSignature = "";
@@ -272,6 +273,12 @@ const SUPPORTED_IMAGE_MIME_TYPES = new Set<string>(
 );
 const NEW_WINDOW_MENU_ITEM_ID = "file.new-window";
 
+async function deliverMergeNotice(target: SessionRef, body: string): Promise<void> {
+  await store.initialize();
+  const state = await store.getState();
+  threadNotifier?.notifyMerge(target, body, state);
+}
+
 function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBridge {
   return {
     muteNotifications: (ctx) => {
@@ -280,6 +287,11 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
     decisionPolicy: async (ctx) => {
       await store.initialize();
       return store.decisionPolicyOf(sessionRefFromExtensionContext(ctx));
+    },
+    mergeNotice: (ctx, body) => {
+      void deliverMergeNotice(sessionRefFromExtensionContext(ctx), body).catch((error: unknown) => {
+        console.error("[merge-notice] delivery failed", error);
+      });
     },
     archiveTaskPending: async (ctx) => {
       const sessionRef = sessionRefFromExtensionContext(ctx);
@@ -1528,7 +1540,14 @@ app
               archive: (sessionRef) =>
                 withActionErrorScope(() =>
                   windowOwner.runStateAction(windowOwner.windowShowingSession(sessionRef), () =>
-                    archiveIfLive(store, sessionRef),
+                    archiveIfLive(
+                      {
+                        snapshot: () => store.snapshot(),
+                        archivingThreads: () => store.archivingThreadRefs(),
+                        archiveSession: (ref) => store.archiveSession(ref),
+                      },
+                      sessionRef,
+                    ),
                   ),
                 ),
               isSubThread: (sessionRef) => store.isSubThread(sessionRef),
@@ -1686,6 +1705,9 @@ app
           holdStateRefreshes: () => store.holdStateRefreshesForTest(),
           stateRefreshHeld: () => store.stateRefreshHeldForTest(),
           releaseStateRefreshes: () => store.releaseStateRefreshesForTest(),
+          holdSlowSteps: () => store.holdSlowStepsForTest(),
+          slowStepHeld: () => store.slowStepHeldForTest(),
+          releaseSlowSteps: () => store.releaseSlowStepsForTest(),
           holdSelectionHydrations: () => store.holdSelectionHydrationsForTest(),
           selectionHydrationHeld: () => store.selectionHydrationHeldForTest(),
           releaseSelectionHydrations: () => store.releaseSelectionHydrationsForTest(),
@@ -1767,7 +1789,7 @@ app
     );
     const manager = notificationManager;
     const stopManager = manager.start();
-    const stopThreadNotifier = new ThreadNotifier({
+    threadNotifier = new ThreadNotifier({
       store,
       isMuted: (id) => silentSessionIds.has(id),
       isActivelyViewed: (state, target) => {
@@ -1776,7 +1798,8 @@ app
       },
       showOnDesktop: (notification) => manager.showThreadNotification(notification),
       pushToPhone: phonePushSink(() => remoteBridgeOwner),
-    }).start();
+    });
+    const stopThreadNotifier = threadNotifier.start();
     const stopPhoneBadge = watchPhoneBadge(
       store,
       phoneBadgeSink(() => remoteBridgeOwner),
@@ -1784,6 +1807,7 @@ app
     stopNotifications = () => {
       stopPhoneBadge();
       stopThreadNotifier();
+      threadNotifier = undefined;
       stopManager();
     };
     if (!isDev) {

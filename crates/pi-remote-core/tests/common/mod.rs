@@ -464,6 +464,7 @@ pub fn snapshot(
         queue: Vec::new(),
         limits: Vec::new(),
         intent: None,
+        workflow: None,
     })
 }
 
@@ -480,6 +481,7 @@ pub fn change(seq: u32, base: u32) -> StateChange {
         queue: None,
         limits: None,
         intent: None,
+        workflow: None,
     }
 }
 

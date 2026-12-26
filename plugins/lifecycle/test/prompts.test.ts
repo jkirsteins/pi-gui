@@ -721,15 +721,27 @@ test("only threads that talk to the user get the out-of-scope instructions", asy
     assert.ok(line?.includes(`Give the options ${options}.`), "ask_user line");
   };
   for (const text of [withBacklog, without]) assert.ok(text.includes("one card per finding"));
-  callLine(withBacklog, '"File a backlog task" and "Start a new thread"');
+  callLine(
+    withBacklog,
+    '"File a backlog task", "Start a new thread", "Accept, no backlog task" and "Fix it in current scope"',
+  );
+  for (const text of [withBacklog, without])
+    assert.ok(
+      text
+        .split("\n")
+        .includes(
+          '- On "Fix it in current scope", if you lead a task, follow the Findings in scope section. Otherwise make it part of the work you are doing.',
+        ),
+    );
+  assert.ok(linesOf(withBacklog).includes("- Do nothing before the user picks."));
   assert.ok(
     linesOf(withBacklog).includes(
-      "- Do neither before the user picks. If the user closes the card, do nothing more for that finding.",
+      '- On "Accept, no backlog task", or if the user closes the card, do nothing more for that finding.',
     ),
   );
   onlyIn(withBacklog, "task_create", '- On "File a backlog task", create it with `task_create`');
   onlyIn(withBacklog, "start_thread", '- On "Start a new thread", call `start_thread`');
-  callLine(without, '"Start a new thread" and "Not now"');
+  callLine(without, '"Start a new thread", "Fix it in current scope" and "Not now"');
   assert.ok(
     linesOf(without).includes(
       '- On "Not now", or if the user closes the card, do nothing more for that finding.',
@@ -737,6 +749,7 @@ test("only threads that talk to the user get the out-of-scope instructions", asy
   );
   onlyIn(without, "start_thread", '- On "Start a new thread", call `start_thread`');
   assert.ok(!without.includes("File a backlog task"));
+  assert.ok(!without.includes("Accept, no backlog task"));
 
   const { harness } = await import("./support/harness.ts");
   const systemPrompt = async (
@@ -804,10 +817,34 @@ test("the lead keeps the backlog in step with the task", async () => {
   assert.ok(closedLine, "closed-ending line");
   assert.doesNotMatch(closedLine, /\bask\b/i);
   assert.ok(!upkeep.includes("ask the user when you find it"));
+  assert.ok(!upkeep.includes("without that card"));
+  assert.ok(
+    upkeep
+      .split("\n")
+      .includes(
+        "- When you or a worker find an issue that is out of scope, or the reviewer reports a NOTE, offer it to the user as the Out-of-scope findings section says.",
+      ),
+  );
 
   const lead = read("lead.md");
   assert.ok(!lead.includes("\n## Backlog\n"), "lead.md has no Backlog section");
-  assert.ok(section(lead, "Review").includes("turn it into a backlog task"));
+  const review = section(lead, "Review");
+  assert.ok(
+    review
+      .split("\n")
+      .includes(
+        '- For each NOTE, show the user one card as the Out-of-scope findings section says. Fix a NOTE only after the user picks "Fix it in current scope".',
+      ),
+  );
+  assert.ok(!review.includes("turn it into a backlog task"));
+  assert.ok(
+    read("backlog.md")
+      .split("\n")
+      .includes(
+        'Ideas, follow-ups, review notes and anything outside the current change never go into a loose file. They go into the current change only when the user picks "Fix it in current scope". The ones the user keeps for later go to the project backlog.',
+      ),
+  );
+  assert.ok(!read("backlog.md").includes("never go into the current change"));
 
   const { harness } = await import("./support/harness.ts");
   const systemPrompt = async (role: "lead" | "implementer", backlog: boolean) => {
@@ -822,6 +859,23 @@ test("the lead keeps the backlog in step with the task", async () => {
   assert.ok(hasUpkeep(await systemPrompt("lead", true)), "lead with a backlog");
   assert.ok(!hasUpkeep(await systemPrompt("lead", false)), "lead without a backlog");
   assert.ok(!hasUpkeep(await systemPrompt("implementer", true)), "implementer with a backlog");
+});
+
+test("the lead brings a finding picked for the current scope into the contract", () => {
+  const scope = section(read("lead.md"), "Findings in scope");
+  hasLines(scope, [
+    'When the user picks "Fix it in current scope" on an out-of-scope card, the finding joins this task. Nothing is built outside the approved contract.',
+    "- In discuss, add the finding to your understanding summary and to the designer's brief.",
+    "- In design, send the finding to the designer with `send_message_to_thread`. The user approves it with the rest of the contract.",
+    '- In build, pr, review and monitor (Merge), call `set_stage` with `stage: "design"` and a `reason` that names the finding, then send it to the designer, in review together with the BLOCKING lines of the current fix round. The user approves the changed contract on the next approval card, before anything is built.',
+    "- If the change is already archived, tell the designer to restore it. If the pull request is already ready, tell the implementer to turn it back into a draft with `gh pr ready --undo`, because the review gate needs a draft.",
+  ]);
+  assert.ok(!scope.includes("amend_contract"));
+  const designer = read("designer.md");
+  hasLines(designer, [
+    "- If design is reopened after the change was archived, restore it first: move `openspec/changes/archive/<date>-<name>/` back to `openspec/changes/<name>/`, and reset each main spec under `openspec/specs/` that the archive changed to its text on the base branch (`git show origin/<base>:<path>`), and delete each main spec the archive created that the base branch does not have. The final archive then applies the change once.",
+  ]);
+  assert.ok(!designer.includes("A finding the user picked for the current scope"));
 });
 
 test("the lead passes a short summary at monitor and done", async () => {
@@ -891,17 +945,54 @@ test("the shared rules point to helper threads and forbid other agent CLIs throu
     assert.ok(always.includes(text), text);
 });
 
+test("the lead narrows the request, checks simpler options and cuts it to an MVP", () => {
+  const discuss = section(read("lead.md"), "Discuss");
+  for (const phrase of [
+    "the real problem",
+    "the situation and the pain",
+    'one "why"',
+    "Split a request",
+    "Read the code before you ask",
+    "simpler path",
+    "an existing feature",
+    "as your own call",
+    "smallest end-to-end slice",
+    "has this actually happened?",
+    "the trigger that would bring it back",
+    "premortem",
+    "at most 3",
+    "as backlog suggestions, not as scope",
+    "only if the user agrees",
+    "about 5 questions at most",
+    "one at a time",
+    "scope, security or the user experience",
+    "never how to build it",
+    "your recommended option first",
+    "why the answer matters",
+    "list them under Assumptions",
+  ])
+    assert.ok(discuss.includes(phrase), phrase);
+  assert.ok(!discuss.includes("Find out what the user wants and why"));
+});
+
 test("the lead writes an understanding summary and the user confirms it on a card", () => {
   const lead = read("lead.md");
   const discuss = section(lead, "Discuss");
   for (const phrase of [
     "**Here's my understanding of what you want:**",
+    "**Problem**",
+    "**Requirements**",
+    "**Simpler options considered**",
+    "**MVP scope**",
     "Not changing:",
-    "Why:",
     "mermaid",
+    "**Dropped or deferred**",
+    "back when",
+    "**Assumptions**",
+    "**Backlog suggestions**",
     "**Validation**",
-    "3 to 5",
     "2 to 4",
+    "not a second spec",
     "no commands, file paths or scenario syntax",
     "`understanding`",
     "Spec and Plan",
@@ -912,6 +1003,7 @@ test("the lead writes an understanding summary and the user confirms it on a car
     "call `set_stage` again",
   ])
     assert.ok(discuss.includes(phrase), phrase);
+  assert.ok(!discuss.includes("Why:"));
   assert.ok(section(lead, "Design").includes("word for word"));
   assert.ok(
     !discuss.includes("pass only the `task_name`"),

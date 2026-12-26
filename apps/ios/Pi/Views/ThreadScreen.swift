@@ -26,70 +26,16 @@ private struct Parts {
     var readOnly: ReadOnlyView?
 }
 
-#if DEBUG
-    // Lets the UI tests draw states the demo never reaches.
-    private func seamed(_ parts: Parts) -> Parts {
-        var composer = parts.composer
-        var card = parts.card
-        var readOnly = parts.readOnly
-        for value in (ProcessInfo.processInfo.environment["PI_TEST_COMPOSER"] ?? "").split(separator: ",") {
-            switch value {
-            case "stale":
-                composer.stale = true
-                composer.canSend = false
-                composer.canSteer = false
-                composer.canQueue = false
-                composer.canStop = false
-                composer.running = false
-                composer.error = "Not confirmed: the connection was lost."
-            case "pending":
-                composer.pending = true
-                card?.pending = true
-            case "attachments":
-                composer.canAttach = true
-                composer.attachments = [
-                    ComposerAttachmentView(id: 1, kind: .image, name: "photo.jpg", size: 1000, key: "draft:1"),
-                    ComposerAttachmentView(id: 2, kind: .file, name: "notes.txt", size: 2048, key: nil),
-                ]
-            case "uploading":
-                composer.upload = UploadView(current: 1, count: 2, percent: 47)
-                composer.pending = true
-            case "many-options":
-                card?.options = (1...10).map { "Option \($0)" }
-            case "read-only":
-                readOnly = ReadOnlyView(
-                    notice: "Subagents are read-only. The Lead Agent coordinates with them as necessary.",
-                    button: ReadOnlyButton(label: "Chat with Lead", target: "demo-1"))
-            default:
-                break
-            }
-        }
-        return Parts(composer: composer, card: card, readOnly: readOnly)
-    }
-#endif
-
 struct ThreadScreen: View {
     @ObservedObject var core: CoreShell
     let thread: ThreadView
     @State private var expanded: Set<UInt32> = []
     @State private var unfolded: Set<UInt32> = []
     @State private var position = ScrollPosition(edge: .bottom)
-    @State private var showsIntent = false
+    @State private var showsPanel = false
     @State private var draft = ""
-    #if DEBUG
-        @State private var cardHeld = (ProcessInfo.processInfo.environment["PI_TEST_COMPOSER"] ?? "")
-            .split(separator: ",").contains("late-card")
-    #endif
-
     private var shown: Parts {
-        let parts = Parts(composer: thread.composer, card: thread.card, readOnly: thread.readOnly)
-        #if DEBUG
-            var seam = seamed(parts)
-            if cardHeld { seam.card = nil }
-            return seam
-        #else
-            return parts
-        #endif
+        Parts(composer: thread.composer, card: thread.card, readOnly: thread.readOnly)
     }
 
     var body: some View {
@@ -161,14 +107,6 @@ struct ThreadScreen: View {
                 ComposerBar(core: core, thread: thread.id, composer: composer, card: card, text: $draft)
             }
         }
-        #if DEBUG
-            .task {
-                if cardHeld {
-                    try? await Task.sleep(for: .seconds(3))
-                    cardHeld = false
-                }
-            }
-        #endif
         .background(Theme.Palette.main)
         .navigationTitle(thread.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -180,16 +118,19 @@ struct ThreadScreen: View {
                         .accessibilityIdentifier("thread-decisions")
                 }
             }
-            if thread.intent != nil {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Intent") { showsIntent = true }
-                        .minTouchTarget()
-                        .accessibilityIdentifier("intent-button")
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showsPanel = true
+                } label: {
+                    Image(systemName: "sidebar.right")
                 }
+                .accessibilityLabel("Side panel")
+                .minTouchTarget()
+                .accessibilityIdentifier("side-panel-button")
             }
         }
-        .sheet(isPresented: $showsIntent) {
-            IntentSheet(core: core)
+        .sheet(isPresented: $showsPanel) {
+            SidePanelSheet(core: core, isPresented: $showsPanel)
                 .environmentObject(core)
         }
         .sheet(isPresented: decisionsShown) {

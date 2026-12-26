@@ -49,6 +49,7 @@ fn snapshot_with(seq: u32, entries: Vec<TranscriptEntry>, cards: Vec<Card>) -> M
         queue: Vec::new(),
         limits: Vec::new(),
         intent: None,
+        workflow: None,
     })
 }
 
