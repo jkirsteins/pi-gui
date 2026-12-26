@@ -891,17 +891,54 @@ test("the shared rules point to helper threads and forbid other agent CLIs throu
     assert.ok(always.includes(text), text);
 });
 
+test("the lead narrows the request, checks simpler options and cuts it to an MVP", () => {
+  const discuss = section(read("lead.md"), "Discuss");
+  for (const phrase of [
+    "the real problem",
+    "the situation and the pain",
+    'one "why"',
+    "Split a request",
+    "Read the code before you ask",
+    "simpler path",
+    "an existing feature",
+    "as your own call",
+    "smallest end-to-end slice",
+    "has this actually happened?",
+    "the trigger that would bring it back",
+    "premortem",
+    "at most 3",
+    "as backlog suggestions, not as scope",
+    "only if the user agrees",
+    "about 5 questions at most",
+    "one at a time",
+    "scope, security or the user experience",
+    "never how to build it",
+    "your recommended option first",
+    "why the answer matters",
+    "list them under Assumptions",
+  ])
+    assert.ok(discuss.includes(phrase), phrase);
+  assert.ok(!discuss.includes("Find out what the user wants and why"));
+});
+
 test("the lead writes an understanding summary and the user confirms it on a card", () => {
   const lead = read("lead.md");
   const discuss = section(lead, "Discuss");
   for (const phrase of [
     "**Here's my understanding of what you want:**",
+    "**Problem**",
+    "**Requirements**",
+    "**Simpler options considered**",
+    "**MVP scope**",
     "Not changing:",
-    "Why:",
     "mermaid",
+    "**Dropped or deferred**",
+    "back when",
+    "**Assumptions**",
+    "**Backlog suggestions**",
     "**Validation**",
-    "3 to 5",
     "2 to 4",
+    "not a second spec",
     "no commands, file paths or scenario syntax",
     "`understanding`",
     "Spec and Plan",
@@ -912,6 +949,7 @@ test("the lead writes an understanding summary and the user confirms it on a car
     "call `set_stage` again",
   ])
     assert.ok(discuss.includes(phrase), phrase);
+  assert.ok(!discuss.includes("Why:"));
   assert.ok(section(lead, "Design").includes("word for word"));
   assert.ok(
     !discuss.includes("pass only the `task_name`"),
