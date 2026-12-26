@@ -23,7 +23,10 @@ import {
   type WorkspaceOwnerHost,
 } from "./app-store-workspace";
 import { withoutWorkflowLeadFlag } from "../orchestration/child-parent-flag";
-import { NEW_THREAD_PLACEHOLDER_TITLE } from "../conversation/thread-title-constants";
+import {
+  NEW_THREAD_PLACEHOLDER_TITLE,
+  placeholderStageTag,
+} from "../conversation/thread-title-constants";
 
 /* ── Public methods ─────────────────────────────────────── */
 
@@ -730,10 +733,11 @@ async function generateAndApplyAutoTitle(
     }
     const pendingAutoTitle = store.getPendingAutoTitle(sessionRef);
     const currentSession = store.sessionFromState(sessionRef);
+    const tag = placeholderStageTag(currentSession?.title);
     if (
       !pendingAutoTitle ||
       pendingAutoTitle.requestToken !== options.requestToken ||
-      currentSession?.title !== NEW_THREAD_PLACEHOLDER_TITLE
+      tag === undefined
     ) {
       // Expected when the user renamed first; anything else here means a
       // generated title was dropped — make the reason visible.
@@ -746,7 +750,7 @@ async function generateAndApplyAutoTitle(
     }
 
     store.clearPendingAutoTitle(sessionRef);
-    await store.driver.renameSession(sessionRef, generatedTitle);
+    await store.driver.renameSession(sessionRef, `${tag}${generatedTitle}`);
     await store.refreshState({ clearLastError: true });
   } catch (error) {
     // Auto-title is best-effort, but a swallowed rename failure must at least
