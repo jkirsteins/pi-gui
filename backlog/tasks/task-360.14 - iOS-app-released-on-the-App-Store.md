@@ -4,12 +4,13 @@ title: iOS app released on the App Store
 status: In Progress
 assignee: []
 created_date: '2026-12-13T00:07:50Z'
-updated_date: '2026-12-23T10:30:44Z'
+updated_date: '2026-12-26T16:00:33Z'
 labels:
   - remote
   - ios
 dependencies:
   - TASK-360.13
+  - TASK-360.54
 parent_task_id: TASK-360
 priority: medium
 type: task
