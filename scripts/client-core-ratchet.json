@@ -6,7 +6,7 @@
       "state": 0
     },
     "apps/desktop/src/app/App.tsx": {
-      "decisions": 219,
+      "decisions": 218,
       "state": 17
     },
     "apps/desktop/src/app/actions/action-feedback.tsx": {
@@ -461,6 +461,14 @@
       "decisions": 11,
       "state": 1
     },
+    "apps/desktop/src/features/merge-queue/merge-queue-section.tsx": {
+      "decisions": 2,
+      "state": 0
+    },
+    "apps/desktop/src/features/merge-queue/merge-queue-status.tsx": {
+      "decisions": 5,
+      "state": 1
+    },
     "apps/desktop/src/features/project-runs/run-menu.tsx": {
       "decisions": 44,
       "state": 8
@@ -482,7 +490,7 @@
       "state": 5
     },
     "apps/desktop/src/features/scheduled-tasks/scheduled-task-chip.tsx": {
-      "decisions": 0,
+      "decisions": 1,
       "state": 0
     },
     "apps/desktop/src/features/scheduled-tasks/scheduled-task-editor.tsx": {
@@ -682,7 +690,7 @@
       "state": 0
     },
     "apps/desktop/src/features/threads/sidebar.tsx": {
-      "decisions": 303,
+      "decisions": 304,
       "state": 18
     },
     "apps/desktop/src/features/threads/thread-actions.tsx": {
