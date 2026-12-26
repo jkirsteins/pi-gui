@@ -1,9 +1,10 @@
 ---
 id: TASK-473.1
 title: 'Desktop: sent text never comes back into the composer'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
+updated_date: '2026-12-26T03:17:23Z'
 labels:
   - desktop
   - composer
@@ -26,3 +27,9 @@ Scope: after a submit the window ignores draft syncs from before the send, and m
 - [ ] #1 A test lets the draft save reach main, holds the state push, sends, releases the push, and the composer stays empty
 - [ ] #2 The test fails on the code before the fix
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: fix-composer-sent-text-resurrection. Scope decided: desktop fix only; the phone rule (a late draft update never brings sent text back) goes into TASK-473.4, added by the workflow thread.
+<!-- SECTION:NOTES:END -->
