@@ -1544,7 +1544,7 @@ test("board steps", async () => {
   }
 });
 
-test("finished leads are archived with their workers, closed ones are not", async () => {
+test("finished leads of any outcome are archived with their workers", async () => {
   test.setTimeout(240_000);
   const s = await setup({ noEdges: true });
   try {
@@ -1602,13 +1602,23 @@ test("finished leads are archived with their workers, closed ones are not", asyn
     await expect
       .poll(archived)
       .toEqual(
-        [leads["TASK-1.2"]!.sessionId, workers["TASK-1.2"]!, leads["TASK-1.3"]!.sessionId].sort(),
+        [
+          leads["TASK-1.2"]!.sessionId,
+          workers["TASK-1.2"]!,
+          leads["TASK-1.3"]!.sessionId,
+          leads["TASK-1.4"]!.sessionId,
+          workers["TASK-1.4"]!,
+        ].sort(),
       );
     expect((await getDesktopState(s.window)).selectedSessionId).toBe(workflowRef.sessionId);
-    // An archived lead loses its worktree; the closed lead is not archived and keeps it.
-    await expect.poll(() => existsSync(paths[0]!)).toBe(false);
-    await expect.poll(() => existsSync(paths[1]!)).toBe(false);
-    expect(existsSync(paths[2]!)).toBe(true);
+    // An archived lead loses its worktree.
+    for (const path of paths) await expect.poll(() => existsSync(path)).toBe(false);
+    await s.window.locator(".session-row").filter({ hasText: "Epic workflow" }).first().click();
+    const closedNotice = s.window
+      .getByTestId("transcript")
+      .getByTestId("thread-message-row")
+      .filter({ hasText: /Subtask TASK-1\.4 \(.*ended without a merge: its lead closed it\./s });
+    await expect(closedNotice).toHaveCount(1, { timeout: 60_000 });
 
     // A lead whose worktree was removed cannot be restored; the workflow keeps counting it as done.
     await tickWorkflows(s.harness);
