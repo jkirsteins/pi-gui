@@ -17,7 +17,9 @@ export type ThreadStage = (typeof STAGES)[number];
 
 const LEGACY: Record<string, ThreadStage> = { Monitor: "Merge" };
 
-const TAGGED = new RegExp(`^\\[(${[...STAGES, ...Object.keys(LEGACY), "CI"].join("|")})\\] (.+)$`);
+export const STAGE_TAG_NAMES = [...STAGES, ...Object.keys(LEGACY), "CI"];
+
+const TAGGED = new RegExp(`^\\[(${STAGE_TAG_NAMES.join("|")})\\] (.+)$`);
 const BACKLOG_TASK = /^(?:([^:]+): )?([A-Z][A-Z0-9]*-\d+(?:\.\d+)*): (.+)$/;
 
 /**

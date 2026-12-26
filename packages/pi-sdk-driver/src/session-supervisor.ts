@@ -2357,14 +2357,23 @@ export class SessionSupervisor {
     await this.emit(record, sessionUpdatedEvent(record));
   }
 
-  async renameSession(sessionRef: SessionRef, title: string): Promise<void> {
+  async renameSession(
+    sessionRef: SessionRef,
+    title: string,
+    options?: { readonly overPlaceholders?: readonly string[] },
+  ): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
-    const nextTitle = title.trim();
+    let nextTitle = title.trim();
     if (!nextTitle) {
       throw new Error("Session title cannot be empty.");
     }
 
     const sessionManager = this.getWritableSessionManager(record);
+    if (options?.overPlaceholders) {
+      const live = sessionManager.getSessionName()?.trim() ?? record.title;
+      if (!options.overPlaceholders.includes(live)) return;
+      nextTitle = `${live.slice(0, live.length - NEW_THREAD_PLACEHOLDER_TITLE.length)}${nextTitle}`;
+    }
     sessionManager.appendSessionInfo(nextTitle);
     forcePersistPiSession(sessionManager);
     record.title = nextTitle;

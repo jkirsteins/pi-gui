@@ -17,6 +17,7 @@ import {
   waitForSelectedSessionReady,
   waitForSessionByTitle,
   waitForWorkspaceByPath,
+  writeProjectExtension,
 } from "../helpers/electron-app";
 
 test("auto-titles a brand-new local thread after showing the placeholder first", async () => {
@@ -371,3 +372,51 @@ async function waitForComposerReadyForNextSubmit(window: Page): Promise<void> {
   }
   await expect(sendButton).toBeVisible({ timeout: 15_000 });
 }
+
+const discussTagExtension = String.raw`
+export default function discussTag(pi) {
+  pi.on("before_agent_start", async () => {
+    const name = pi.getSessionName();
+    if (name && !name.startsWith("[Discuss] ")) pi.setSessionName("[Discuss] " + name);
+  });
+}
+`;
+
+test("a stage tag set before the generated title lands is kept", async () => {
+  test.setTimeout(180_000);
+  const userDataDir = await makeUserDataDir("pi-app-user-data-");
+  const workspacePath = await makeWorkspace("auto-title-stage-tag-workspace");
+  await writeProjectExtension(workspacePath, "discuss-tag.ts", discussTagExtension);
+  const harness = await launchDesktop(userDataDir, {
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+  });
+
+  try {
+    const window = await harness.firstWindow();
+    await waitForWorkspaceByPath(window, workspacePath);
+    await setDeferredThreadTitleMode(harness);
+
+    await startThreadViaIpc(window, { prompt: "Shape the intake of new requests" });
+
+    const row = window.locator(".session-row", {
+      has: window.locator(".session-row__stage--discuss"),
+    });
+    await expect(row.locator(".session-row__stage--discuss")).toHaveText("Discuss");
+    await expect(row.locator(".session-row__select")).toContainText("New thread");
+
+    await resolveDeferredThreadTitleEventually(harness, "Shape the intake");
+
+    await expect
+      .poll(async () => {
+        const state = await getDesktopState(window);
+        return state.workspaces.flatMap((workspace) => workspace.sessions).map((s) => s.title);
+      })
+      .toContain("[Discuss] Shape the intake");
+    await expect(row.locator(".session-row__stage--discuss")).toHaveText("Discuss");
+    await expect(row.locator(".session-row__select")).toContainText("Shape the intake");
+    await expect(row.locator(".session-row__select")).not.toContainText("[Discuss]");
+  } finally {
+    await harness.close();
+  }
+});
