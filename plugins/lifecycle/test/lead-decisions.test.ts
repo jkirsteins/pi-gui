@@ -609,6 +609,7 @@ async function monitor(options: {
   let host = options.decisions;
   let mergeAnswer: string | undefined;
   const listeners = new Map<string, ((data: unknown) => void)[]>();
+  const emitted: { channel: string; data: unknown }[] = [];
   const fakePi = {
     on: (event: string, handler: Handler) =>
       handlers.set(event, [...(handlers.get(event) ?? []), handler]),
@@ -618,6 +619,7 @@ async function monitor(options: {
         return () => {};
       },
       emit: (channel: string, data: { reply?: (answer: Promise<unknown>) => void }) => {
+        emitted.push({ channel, data });
         if (channel === "pi-gui:decision-policy" && host) {
           const { all = "ask", values = {} } = host;
           const answer = {
@@ -689,6 +691,7 @@ async function monitor(options: {
     wt,
     selects,
     sent,
+    emitted,
     settle: () => fire("agent_settled"),
     merged: (number = 21) =>
       writeFileSync(
@@ -755,7 +758,10 @@ test("on Lead decides for merge a safe pull request is merged without the merge 
     const reply = await t.call("set_stage", { stage: "done", summary: "Shipped." });
     assert.ok(!/approved on the merge card/.test(reply), reply);
     assert.equal(t.selects.length, 1, "the Done card shows");
-    assert.equal(t.selects[0]?.title.split("\n")[0], "PR #21 merged. Mark ship it done?");
+    assert.equal(
+      t.selects[0]?.title.split("\n")[0],
+      "PR #21 merged into main by the lead's decision. Shipped. Mark ship it done?",
+    );
     assert.equal((t.selects[0]?.opts as { decisionType?: string }).decisionType, "done");
   } finally {
     t.restore();
@@ -921,3 +927,27 @@ async function checkSavedUserApproval() {
     stale.restore();
   }
 }
+
+test("a lead-decided merge with Done on Lead decides sends one merge notice", async () => {
+  const t = await monitor({ decisions: { values: { merge: "lead", done: "lead" } } });
+  try {
+    await t.settle();
+    const notices = () => t.emitted.filter((e) => e.channel === "pi-gui:merge-notice");
+    assert.equal(notices().length, 0);
+    t.merged();
+    const params = {
+      stage: "done",
+      summary: "Ships it.",
+      lead_decisions: { done: entry({ choice: "Done, keep open" }) },
+    };
+    await t.call("set_stage", params);
+    await t.call("set_stage", params);
+    assert.deepEqual(t.selects, []);
+    assert.deepEqual(
+      notices().map((e) => e.data),
+      [{ sessionId: "s", body: "PR #21 merged into main by the lead's decision. Ships it." }],
+    );
+  } finally {
+    t.restore();
+  }
+});

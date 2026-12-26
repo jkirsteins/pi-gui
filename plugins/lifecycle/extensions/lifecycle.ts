@@ -20,6 +20,7 @@ import {
 } from "../src/ask.ts";
 import { changeLockError, nextAssignment, toAssignment, type Assignment } from "../src/assign.ts";
 import { finishBacklogTask, hasBacklog, setUpBacklog } from "../src/backlog.ts";
+import { mergeLine } from "../src/merge-notice.ts";
 import { DESIGN_APPROVAL_TITLE_PREFIX } from "../src/approval-title.ts";
 import {
   amendmentChanges,
@@ -2575,6 +2576,38 @@ function lifecycle(
       const ending = next.outcome ?? "merged";
       const before = current.stage === "done" ? (current.outcome ?? "merged") : undefined;
       const approval = current.mergeApproval;
+      const announce =
+        before === undefined &&
+        ending === "merged" &&
+        mergedNumber !== undefined &&
+        approval?.pr === mergedNumber &&
+        (approval.by === "lead" || workflowLead()) &&
+        current.mergeNoticeSent !== mergedNumber;
+      let mergeNotice: string | undefined;
+      if (announce) {
+        mergeNotice = mergeLine({
+          pr: mergedNumber,
+          base: place.base ?? "the base branch",
+          workflow: workflowLead(),
+          summary: next.summary,
+        });
+      }
+      const markSent = () => {
+        try {
+          writeState(place!.checkout.root, { ...stateOf(place), mergeNoticeSent: mergedNumber });
+        } catch {
+          // A failed write must not fail the call.
+        }
+      };
+      const emitMergeNotice = () => {
+        if (mergeNotice !== undefined) {
+          markSent();
+          pi.events.emit(MERGE_NOTICE_EVENT, {
+            sessionId: ctx.sessionManager.getSessionId(),
+            body: mergeNotice,
+          });
+        }
+      };
       if (before === ending) {
         // The same ending again: the summary or the reason is updated.
       } else if (
@@ -2586,6 +2619,7 @@ function lifecycle(
       ) {
         archiveOnSettle = approval.archive;
         report.push("Done was approved on the merge card.");
+        emitMergeNotice();
       } else {
         const task = next.taskName;
         const heading =
@@ -2595,8 +2629,10 @@ function lifecycle(
               ? `End ${task} as completed?`
               : ending === "closed"
                 ? `Close ${task}?`
-                : mergedNumber !== undefined
-                  ? `PR #${mergedNumber} merged. Mark ${task} done?`
+                : mergeNotice !== undefined
+                  ? `${mergeNotice} Mark ${task} done?`
+                  : mergedNumber !== undefined
+                    ? `PR #${mergedNumber} merged. Mark ${task} done?`
                   : `The pull request is merged. Mark ${task} done?`;
         const cardText =
           before !== undefined
@@ -2607,12 +2643,15 @@ function lifecycle(
         const choices = doneChoices;
         const decided = lead.decide("done", leadInputs, choices);
         if ("refusal" in decided) return text(decided.refusal);
+        if ("decision" in decided) emitMergeNotice();
+        else if (mergeNotice !== undefined) markSent();
         const answer =
           "decision" in decided
             ? decided.decision.choice
             : await ctx.ui.select(cardText ? questionTitle(heading, cardText) : heading, choices, {
                 signal,
                 decisionType: "done",
+                ...(mergeNotice !== undefined ? { alwaysNotify: true } : {}),
               } as ExtensionUIDialogOptions);
         if ("decision" in decided)
           taken.push(() => lead.post("done", picked(answer, heading), decided.decision));
@@ -2747,6 +2786,7 @@ function lifecycle(
 }
 
 const ARCHIVE_PENDING_EVENT = "pi-gui:archive-task-pending";
+const MERGE_NOTICE_EVENT = "pi-gui:merge-notice";
 const DONE_ARCHIVE_OPTION = "Done and archive";
 const DONE_KEEP_OPTION = "Done, keep open";
 const MARK_DONE_OPTION = "Mark done";
