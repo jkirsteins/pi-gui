@@ -3,9 +3,10 @@ id: TASK-490
 title: >-
   Notify on Mac and phone when a task's pull request is merged without the
   user's approval
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-26T08:30:59Z'
+updated_date: '2026-12-26T08:31:37Z'
 labels:
   - lead-decisions
   - notifications
@@ -37,3 +38,9 @@ Related tasks: TASK-360.12 (phone pushes), TASK-484 (autonomous merge decision e
 - [ ] #3 The relay still only sees generic text; the phone shows the merge text from the sealed notice
 - [ ] #4 Clicking or tapping the notice opens the task's lead thread
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: merge-notifications. Follow-up inbox: TASK-491.
+<!-- SECTION:NOTES:END -->
