@@ -645,3 +645,24 @@ test("concurrent leads announce a merge once", async () => {
     t.restore();
   }
 });
+
+test("concurrent leads announce a merge once after Done", async () => {
+  const t = await setUp({ answerDone: "Done, keep open" });
+  try {
+    writeState(t.wt, {
+      stage: "monitor",
+      taskName: "ship it",
+      mergeApproval: { pr: 21, archive: false, by: "lead" },
+    });
+    const other = await t.secondLead();
+    const params = { stage: "done", summary: "Ships it." };
+    await Promise.all([t.call(params), other.call(params)]);
+    const marked = t.selects.filter(
+      (card) => (card.opts as { alwaysNotify?: boolean }).alwaysNotify === true,
+    );
+    assert.equal(marked.length, 1);
+    assert.equal(mergeNotices(t).length, 0);
+  } finally {
+    t.restore();
+  }
+});

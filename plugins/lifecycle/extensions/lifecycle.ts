@@ -2587,7 +2587,13 @@ function lifecycle(
       const claimMergeNotice = (): boolean => {
         if (noticePr === undefined || !place) return false;
         const saved = stateOf(place);
-        if (saved.mergeNoticeSent === noticePr) return false;
+        if (
+          saved.stage !== current.stage ||
+          saved.mergeApproval?.pr !== noticePr ||
+          saved.mergeApproval.by !== approval?.by ||
+          saved.mergeNoticeSent === noticePr
+        )
+          return false;
         try {
           writeState(place.checkout.root, { ...saved, mergeNoticeSent: noticePr });
         } catch {
@@ -2595,13 +2601,13 @@ function lifecycle(
         }
         return true;
       };
-      const mergeText = (question?: string) =>
+      const mergeText = (doneTask?: string) =>
         mergeLine({
           pr: noticePr ?? 0,
           base: place?.base ?? "the base branch",
           workflow: workflowLead(),
           summary: next.summary,
-          question,
+          doneTask,
         });
       const emitMergeNotice = () => {
         if (claimMergeNotice())
@@ -2638,7 +2644,7 @@ function lifecycle(
               : ending === "closed"
                 ? `Close ${task}?`
                 : combined
-                  ? mergeText(`Mark ${task} done?`)
+                  ? mergeText(task)
                   : mergedNumber !== undefined
                     ? `PR #${mergedNumber} merged. Mark ${task} done?`
                     : `The pull request is merged. Mark ${task} done?`;
