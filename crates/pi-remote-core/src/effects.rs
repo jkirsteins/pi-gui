@@ -257,6 +257,8 @@ pub enum Event {
     },
     /// The user chose the demo.
     StartDemo,
+    /// The user unpaired the phone or left the demo.
+    Unpair,
     /// The app came to the foreground.
     Foreground,
     /// The network changed.

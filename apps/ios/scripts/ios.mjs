@@ -145,7 +145,7 @@ async function generateCore() {
   ]);
   await must(boltffi, ["pack", "apple", "--release"], {
     cwd: path.join(repoRoot, "crates", "pi-remote-core"),
-    extraEnv: { IPHONEOS_DEPLOYMENT_TARGET: "18.0" },
+    extraEnv: { IPHONEOS_DEPLOYMENT_TARGET: "26.0" },
   });
 }
 
