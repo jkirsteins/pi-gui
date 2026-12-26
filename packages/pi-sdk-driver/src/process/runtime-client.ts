@@ -153,7 +153,7 @@ export class RuntimeClient {
           const expected = this.options.protocolVersion ?? PROTOCOL_VERSION;
           this.rejectReady(
             new Error(
-              `The pi runtime speaks protocol version ${message.protocolVersion}, but pi-gui expects version ${expected}.`,
+              `The pi runtime speaks protocol version ${message.protocolVersion}, but the app expects version ${expected}.`,
             ),
           );
           this.handle.kill("SIGKILL");

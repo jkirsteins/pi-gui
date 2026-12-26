@@ -20,8 +20,7 @@ export function createLifecycleBuiltin(root: string, tools?: Tools): BuiltinExte
   return {
     name: "pi-gui-lifecycle",
     displayName: "Task lifecycle",
-    description:
-      "Task lifecycle for pi-gui: roles and models, stages, gates, an edit guard and the backlog.",
+    description: "Task lifecycle: roles and models, stages, gates, an edit guard and the backlog.",
     factory: (pi) => {
       lifecycle(pi);
       usageWarning(pi);

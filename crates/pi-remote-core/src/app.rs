@@ -30,7 +30,7 @@ use pi_remote_protocol::{
     StateChange, THREAD_MODEL_SINCE_VERSION, ThreadAction, ThreadStatus,
 };
 
-const NEW_THREAD_ATTACH_UNSUPPORTED: &str = "This desktop cannot take attachments for a new thread. Update pi-gui on the desktop, or remove the attachments to start.";
+const NEW_THREAD_ATTACH_UNSUPPORTED: &str = "This desktop cannot take attachments for a new thread. Update the desktop app, or remove the attachments to start.";
 
 const READ_ONLY_NOTICE: &str =
     "Subagents are read-only. The Lead Agent coordinates with them as necessary.";
