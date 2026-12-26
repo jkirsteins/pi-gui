@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,6 +35,8 @@ export function checkRendererBoundary(root) {
   const renderer = path.join(root, "apps/desktop/src");
   const main = path.join(root, "apps/desktop/electron");
   const contracts = path.join(root, "apps/desktop/contracts");
+  // The generated WebAssembly binding of the shared client core: its glue may import only from its own folder.
+  const generatedCore = path.join(root, "crates/pi-client-wasm/pkg");
   const configPath = path.join(root, "apps/desktop/tsconfig.json");
   const config = ts.readConfigFile(configPath, ts.sys.readFile);
   if (config.error)
@@ -140,8 +142,16 @@ export function checkRendererBoundary(root) {
           expression,
           `Renderer reaches main/preload implementation '${path.relative(root, target)}'. ${repair}`,
         );
+      } else if (isInside(generatedCore, file) && !isInside(generatedCore, target)) {
+        fail(
+          expression,
+          `Generated core binding imports '${specifier}' from outside its folder '${path.relative(root, generatedCore)}'.`,
+        );
       } else if (isInside(root, target) && !target.includes(`${path.sep}node_modules${path.sep}`)) {
-        if (/\.d\.[cm]?ts$/.test(target)) {
+        const glue = target.replace(/\.d\.([cm]?)ts$/, ".$1js");
+        if (isInside(generatedCore, target) && glue !== target && existsSync(glue)) {
+          pending.push(glue);
+        } else if (/\.d\.[cm]?ts$/.test(target)) {
           fail(
             expression,
             `Runtime import '${specifier}' resolves only to local declarations. Use an explicit type-only import or a source entry point.`,

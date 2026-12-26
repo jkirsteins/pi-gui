@@ -237,3 +237,37 @@ test("allows type-only imports from host-only extension-ui entry points", () => 
   `);
   assert.deepEqual(result.failures, []);
 });
+
+const generatedImport =
+  'import { value } from "../../../crates/pi-client-wasm/pkg/pi_client_wasm.js"; void value;';
+const generatedDeclarations = "export declare const value: number;";
+
+test("generated core binding: a glue file with no outside imports passes", () => {
+  const result = fixture(generatedImport, {
+    "crates/pi-client-wasm/pkg/pi_client_wasm.js": "export const value = 1;",
+    "crates/pi-client-wasm/pkg/pi_client_wasm.d.ts": generatedDeclarations,
+  });
+  assert.deepEqual(result.failures, []);
+});
+
+test("generated core binding: a glue file that imports node:fs fails", () => {
+  const result = fixture(generatedImport, {
+    "crates/pi-client-wasm/pkg/pi_client_wasm.js": 'import "node:fs"; export const value = 1;',
+    "crates/pi-client-wasm/pkg/pi_client_wasm.d.ts": generatedDeclarations,
+  });
+  assert.match(result.failures.join("\n"), /node:fs/);
+});
+
+test("generated core binding: a glue file in another local folder fails", () => {
+  const result = fixture(
+    'import { value } from "../../../crates/other/pkg/other.js"; void value;',
+    {
+      "crates/other/pkg/other.js": "export const value = 1;",
+      "crates/other/pkg/other.d.ts": generatedDeclarations,
+    },
+  );
+  assert.match(
+    result.failures.join("\n"),
+    /crates\/other\/pkg\/other\.js|resolves only to local declarations/,
+  );
+});

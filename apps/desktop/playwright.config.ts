@@ -6,6 +6,8 @@ export default defineConfig({
   testDir: resolve(__dirname, "tests"),
   // Demo specs record marketing videos on demand; keep them out of default/CI discovery.
   testIgnore: "**/demo/**",
+  // The generated core binding is an ES module; Playwright must not turn it into CommonJS.
+  build: { external: ["**/crates/pi-client-wasm/pkg/**"] },
   timeout: 60_000,
   // CI runners are routinely 2-3x slower than dev machines; the default 5s
   // expect timeout flakes on UI convergence that is sub-second locally.
