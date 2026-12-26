@@ -271,3 +271,13 @@ test("generated core binding: a glue file in another local folder fails", () => 
     /crates\/other\/pkg\/other\.js|resolves only to local declarations/,
   );
 });
+
+test("generated core binding: a glue file that imports a stylesheet outside its folder fails", () => {
+  const result = fixture(generatedImport, {
+    "crates/pi-client-wasm/pkg/pi_client_wasm.js":
+      'import "../../../apps/desktop/src/theme.css"; export const value = 1;',
+    "crates/pi-client-wasm/pkg/pi_client_wasm.d.ts": generatedDeclarations,
+    "apps/desktop/src/theme.css": "body {}",
+  });
+  assert.match(result.failures.join("\n"), /theme\.css/);
+});

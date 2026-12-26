@@ -94,6 +94,19 @@ export function checkRendererBoundary(root) {
       }
       const specifier = expression.text.split(/[?#]/, 1)[0];
       if (
+        isInside(generatedCore, file) &&
+        !(
+          /^\.\.?\//.test(specifier) &&
+          isInside(generatedCore, path.resolve(path.dirname(file), specifier))
+        )
+      ) {
+        fail(
+          expression,
+          `Generated core binding imports '${specifier}' from outside its folder '${path.relative(root, generatedCore)}'.`,
+        );
+        return;
+      }
+      if (
         isBuiltin(specifier) ||
         specifier.startsWith("node:") ||
         runtimePackages.has(packageName(specifier))
@@ -141,11 +154,6 @@ export function checkRendererBoundary(root) {
         fail(
           expression,
           `Renderer reaches main/preload implementation '${path.relative(root, target)}'. ${repair}`,
-        );
-      } else if (isInside(generatedCore, file) && !isInside(generatedCore, target)) {
-        fail(
-          expression,
-          `Generated core binding imports '${specifier}' from outside its folder '${path.relative(root, generatedCore)}'.`,
         );
       } else if (isInside(root, target) && !target.includes(`${path.sep}node_modules${path.sep}`)) {
         const glue = target.replace(/\.d\.([cm]?)ts$/, ".$1js");
