@@ -3,10 +3,10 @@ id: TASK-490
 title: >-
   Notify on Mac and phone when a task's pull request is merged without the
   user's approval
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-26T08:30:59Z'
-updated_date: '2026-12-26T08:31:37Z'
+updated_date: '2026-12-26T09:41:53Z'
 labels:
   - lead-decisions
   - notifications
@@ -44,3 +44,9 @@ Related tasks: TASK-360.12 (phone pushes), TASK-484 (autonomous merge decision e
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: merge-notifications. Follow-up inbox: TASK-491.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in PR #266. A merge the user did not approve (lead-decided, or by a workflow subtask lead) is announced once per pull request, with the same text on the Mac and the phone. The first Done card carries the merge line and always notifies; with no card, a standalone pi-gui:merge-notice goes out. The text is capped at 240 characters, and the notice stays once across restarts and concurrent leads. The relay still sees only generic text.
+<!-- SECTION:FINAL_SUMMARY:END -->
