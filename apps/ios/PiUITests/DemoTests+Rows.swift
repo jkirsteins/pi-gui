@@ -5,8 +5,11 @@ extension DemoTests {
     func revealRow(_ app: XCUIApplication, id: String) {
         let title = app.element("thread-\(id)-title")
         _ = title.waitForExistence(timeout: 2)
-        for _ in 0..<6 where !title.isHittable { app.swipeUp() }
-        for _ in 0..<12 where !title.isHittable { app.swipeDown() }
+        var swipes = 0
+        while !title.isHittable, swipes < 18 {
+            if swipes < 6 { app.swipeUp() } else { app.swipeDown() }
+            swipes += 1
+        }
         XCTAssertTrue(title.isHittable, "\(id) is on screen")
     }
 
