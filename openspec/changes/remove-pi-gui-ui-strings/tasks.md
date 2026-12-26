@@ -36,6 +36,6 @@
 
 ## 6. Finish
 
-- [ ] 6.1 Run `rg -n "pi-gui" apps/desktop/tests apps/ios/PiUITests apps/relay/test packages/*/test crates/pi-remote-core/tests` and check that no test still asserts an old text from Decision 1. The fixtures kept in Decision 2 stay.
-- [ ] 6.2 Run every `Verified by` command of this change that runs without a simulator, and the baseline checks in `docs/ci-baseline.md`. Fix what this change broke.
-- [ ] 6.3 Review the diff for unused code. Commit and push.
+- [x] 6.1 Run `rg -n "pi-gui" apps/desktop/tests apps/ios/PiUITests apps/relay/test packages/*/test crates/pi-remote-core/tests` and check that no test still asserts an old text from Decision 1. The fixtures kept in Decision 2 stay.
+- [x] 6.2 Run every `Verified by` command of this change that runs without a simulator, and the baseline checks in `docs/ci-baseline.md`. Fix what this change broke.
+- [x] 6.3 Review the diff for unused code. Commit and push.
