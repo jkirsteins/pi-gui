@@ -434,6 +434,7 @@ async function archiveSession(
       const viewBefore = {
         selectedWorkspaceId: before.selectedWorkspaceId ?? "",
         selectedSessionId: before.selectedSessionId ?? "",
+        selectedStartId: before.selectedStartId ?? "",
         activeView: before.activeView,
       };
       try {

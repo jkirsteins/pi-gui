@@ -1007,6 +1007,7 @@ export class DesktopAppStore {
         selectedWorkspaceId: this.state.selectedWorkspaceId,
         selectedSessionId: this.state.selectedSessionId,
         activeView: this.state.activeView,
+        selectedStartId: this.state.selectedStartId,
         workspaces: structuredClone(this.state.workspaces),
         childThreadLinks: structuredClone(this.state.childThreadLinks),
         workflows: this.state.workflows,

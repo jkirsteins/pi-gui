@@ -62,3 +62,37 @@ test("an orphan worktree's project root is resolved inside the slow step", async
   await removeWorktree(store, { workspaceId: repo, worktreeId: worktreePath });
   expect(listed).toEqual([true]);
 });
+
+test("a worktree removal keeps the draft of a thread outside the worktree", async () => {
+  const run = async (selectedWorkspaceId: string, selectedSessionId: string) => {
+    const options: Record<string, unknown>[] = [];
+    const store = {
+      initialize: async () => undefined,
+      workspaceRefFromState: () => ({ workspaceId: "project", path: "/project" }),
+      catalogStore: {
+        worktrees: {
+          getWorktree: async () => ({
+            kind: "linked",
+            workspaceId: "project",
+            path: "/project-wt",
+          }),
+        },
+        sessions: { listSessions: async () => ({ sessions: [] }) },
+      },
+      runSlowStep: async <T>(_lane: string, work: () => Promise<T>) => work(),
+      worktreeManager: { removeWorktree: async () => undefined },
+      driver: { closeSession: async () => undefined },
+      withErrorHandling: <T>(fn: () => Promise<T>) => fn(),
+      workspaceState: () => ({ workspaces: [], selectedWorkspaceId, selectedSessionId }),
+      refreshState: async (refresh: Record<string, unknown>) => {
+        options.push(refresh);
+        return {};
+      },
+      withError: async () => ({}),
+    } as unknown as WorkspaceOwnerHost;
+    await removeWorktree(store, { workspaceId: "project", worktreeId: "/project-wt" });
+    return options[0]!;
+  };
+  expect("composerDraft" in (await run("project", "b"))).toBe(false);
+  expect((await run("/project-wt", "a")).composerDraft).toBe("");
+});

@@ -27,6 +27,7 @@ export class SerializedActionQueue {
     let pauses = 0;
     let active = true;
     let holding = true;
+    let resuming: Promise<void> | undefined;
     const lease: ActionQueueLease = {
       get active() {
         return active;
@@ -41,16 +42,20 @@ export class SerializedActionQueue {
       },
       resume: async () => {
         pauses -= 1;
-        if (pauses === 0 && active && !holding) {
-          slot = this.takeSlot();
-          await slot.start;
+        if (pauses !== 0 || !active || holding) return;
+        resuming ??= (async () => {
+          const mine = this.takeSlot();
+          await mine.start;
+          resuming = undefined;
           if (!active) {
-            slot.release();
+            mine.release();
             return;
           }
+          slot = mine;
           holding = true;
           hooks?.onResume();
-        }
+        })();
+        await resuming;
       },
     };
     try {

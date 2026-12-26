@@ -62,3 +62,45 @@ Each test below is a regression test. No scenario text or `Verified by` command 
 Refuted:
 
 - Finding 6 (worktree removal erases the draft of a thread selected while it waited): the code that erases the draft is not on lines this pull request changed. `removeWorktree` in `apps/desktop/electron/workspace/app-store-worktree.ts` (the final `refreshState` with `composerDraft: ""` and `selectedSessionId = state.selectedSessionId` when the selection is not in the worktree) is unchanged against base `9f1fa43bc` (`git diff 9f1fa43bc -- apps/desktop/electron/workspace/app-store-worktree.ts` shows only the `runSlowStep` wrap). On base, removing a worktree from the sidebar while an unrelated thread C with a saved draft is selected already passes `composerDraft: ""` for C, and `resolveComposerDraft` (`app-store.ts` near line 7609) deletes C's draft. So the defect exists without the pause; the pause adds no new kind of fault. It meets none of the blocking rules for this pull request (closest: rule 2, but the line it names is not changed here). It should become a backlog task: "Removing a worktree erases the draft of the selected unrelated thread".
+
+## Review fix round 2
+
+No scenario text or `Verified by` command changes in this round. Each test below is a regression test.
+
+- [x] R2.1 (Finding 6 kept, rule 2, and the user decided it is fixed in this round. Trigger: remove a worktree while one of its threads, A, is shown, then select an unrelated thread B with a saved draft while the removal is paused. Invariant: an action that resumes must not change state that belongs to a selection made while it was paused. Consequence: the final `refreshState` passes `composerDraft: ""` for B, and `resolveComposerDraft` deletes B's saved draft.)
+  - Test first: in `apps/desktop/tests/unit/remove-worktree-slow-step.spec.ts`, add `test("a worktree removal keeps the draft of a thread outside the worktree")`. Use the same kind of fake host as the existing test. `workspaceRefFromState` returns `{ workspaceId: "project", path: "/project" }`, so no git runs. `getWorktree` returns `{ kind: "linked", workspaceId: "project", path: "/project-wt" }`. `refreshState` records its options. Make two calls of `removeWorktree(host, { workspaceId: "project", worktreeId: "/project-wt" })`:
+    1. `workspaceState` returns `selectedWorkspaceId: "project"` and `selectedSessionId: "b"`. Expect the recorded options to have no `composerDraft` key (`"composerDraft" in options` is false).
+    2. `workspaceState` returns `selectedWorkspaceId: "/project-wt"` and `selectedSessionId: "a"`. Expect `composerDraft` to be `""`.
+    Before the fix, call 1 records `composerDraft: ""`.
+  - Fix: in `apps/desktop/electron/workspace/app-store-worktree.ts` `removeWorktree`, in the last `refreshState` call, replace `composerDraft: "",` with `...(state.selectedWorkspaceId === input.worktreeId ? { composerDraft: "" } : {}),`. Do not change anything else in that call. `state` is the `store.workspaceState()` that is read after the slow step, so it holds the window's current selection. The draft is cleared only when the selection leaves the removed worktree.
+- [x] R2.2 (Finding R1 cleanup, rule 1: demonstrated by the reviewer's failing repro `round-one-repros.spec.ts:36`, `nextRan: false`) Two resumes of one finished action share the mutable `slot`, so one resume releases the other's slot and the queue wedges.
+  - Test first: in `apps/desktop/tests/unit/window-action-queue.spec.ts`, add `test("two detached resumes of one action release their own slots")`. Copy the body of the reviewer's test `two detached resumes clean up their own slots` from `/tmp/pi-review-263.fKBcaK/tests/unit/round-one-repros.spec.ts` (lines 9 to 37). Replace its last check with `await queue.run(async () => { nextRan = true; })` raced against a 1 second timer, then `expect(nextRan).toBe(true)`. Before the fix the next action never runs.
+  - Fix: in `apps/desktop/electron/windows/action-queue.ts` `run`, add `let resuming: Promise<void> | undefined;`. Change `resume` to:
+    ```ts
+    resume: async () => {
+      pauses -= 1;
+      if (pauses !== 0 || !active || holding) return;
+      resuming ??= (async () => {
+        const mine = this.takeSlot();
+        await mine.start;
+        resuming = undefined;
+        if (!active) {
+          mine.release();
+          return;
+        }
+        slot = mine;
+        holding = true;
+        hooks?.onResume();
+      })();
+      await resuming;
+    },
+    ```
+    So at most one slot is reserved for a resume at a time. A resume that ends after its action settled releases the slot it reserved itself (`mine`), never the shared `slot`. A pause that happens while a resume waits does not free anything, because `holding` is still false. The detached step then runs while the action holds the queue again. That does not wedge the queue. Run the whole `window-action-queue.spec.ts` and `action-error-scope.spec.ts`.
+- [x] R2.3 (Finding R1.4 follow-up, rule 2: demonstrated by the reviewer's failing repro `round-one-repros.spec.ts:42`. Trigger: while Start 1 is shown, archive another thread, then click Start 2 in the sidebar while the archive is paused. Invariant: an archive keeps a view the window moved to during the pause (design Decision 3, fix R1.4). Consequence: `selectedStartId` is not compared, so the archive's refresh returns `activeView: "threads"` and drops the Start 2 view and its handover.)
+  - Test first: in `apps/desktop/tests/unit/archive-family.spec.ts`, add `test("a window that picked another start while an archive was held keeps its view")`. Use the reviewer's input: `before = { activeView: "thread-start", selectedWorkspaceId: "W", selectedSessionId: "B", selectedStartId: "start-1" }`, `state = { ...before, selectedStartId: "start-2", workspaces: [] }`, target `{ workspaceId: "W", sessionId: "A" }`. Expect `selectionAfterHeldArchive(before, state, target, [])` to be `undefined`. Before the fix it returns `activeView: "threads"`.
+  - Fix:
+    - In `apps/desktop/contracts/archive-family.ts`, add `readonly selectedStartId?: string;` to `ArchiveFamilyState`. Add `readonly selectedStartId?: string` to the `before` parameter type of `selectionAfterHeldArchive`. Add the check `(state.selectedStartId ?? "") !== (before.selectedStartId ?? "")` to its moved test.
+    - In `apps/desktop/electron/application/app-store.ts`, add `selectedStartId: this.state.selectedStartId,` to the `workspaceState: () => ({ ... })` object near line 1006.
+    - In `apps/desktop/electron/workspace/app-store-workspace.ts` `archiveSession`, add `selectedStartId: before.selectedStartId ?? "",` to `viewBefore`.
+    - Run `archive-family.spec.ts`, then the scenario 1 command and `tests/core/archive.spec.ts`.
+- [x] R2.4 Run the four `Verified by` commands and `pnpm check`. Commit and push.

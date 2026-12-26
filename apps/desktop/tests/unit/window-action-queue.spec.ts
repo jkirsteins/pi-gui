@@ -202,3 +202,44 @@ test("a callback made inside a slow step waits for its lane after the step ended
   await pending;
   expect(events).toContain("later");
 });
+
+test("two detached resumes of one action release their own slots", async () => {
+  const queue = new SerializedActionQueue();
+  const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+  const actionDone = Promise.withResolvers<void>();
+  const queuedDone = Promise.withResolvers<void>();
+  const queuedStarted = Promise.withResolvers<void>();
+  const slowDone = Promise.withResolvers<void>();
+  const slowStarted = Promise.withResolvers<void>();
+  let second!: () => Promise<void>;
+  const a = queue.run(async () => {
+    second = AsyncResource.bind(() => outsideActionQueue("S", async () => {}));
+    outsideActionQueue("R", async () => {
+      slowStarted.resolve();
+      await slowDone.promise;
+    }).catch(() => undefined);
+    await actionDone.promise;
+  });
+  await slowStarted.promise;
+  const b = queue.run(async () => {
+    queuedStarted.resolve();
+    await queuedDone.promise;
+  });
+  await queuedStarted.promise;
+  slowDone.resolve();
+  await turn();
+  second().catch(() => undefined);
+  await turn();
+  actionDone.resolve();
+  await a;
+  queuedDone.resolve();
+  await b;
+  let nextRan = false;
+  await Promise.race([
+    queue.run(async () => {
+      nextRan = true;
+    }),
+    new Promise<void>((resolve) => setTimeout(resolve, 1000)),
+  ]);
+  expect(nextRan).toBe(true);
+});

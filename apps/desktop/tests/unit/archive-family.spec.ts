@@ -95,3 +95,14 @@ test("a window that moved while an archive was held keeps its view", () => {
     selectionAfterArchive(same, target("a"), []),
   );
 });
+
+test("a window that picked another start while an archive was held keeps its view", () => {
+  const before = {
+    activeView: "thread-start" as const,
+    selectedWorkspaceId: "W",
+    selectedSessionId: "B",
+    selectedStartId: "start-1",
+  };
+  const state = { ...before, selectedStartId: "start-2", workspaces: [] };
+  expect(selectionAfterHeldArchive(before, state, target("A", "W"), [])).toBeUndefined();
+});

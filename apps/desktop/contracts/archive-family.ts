@@ -9,6 +9,7 @@ export interface ArchiveSelection {
 export interface ArchiveFamilyState {
   readonly selectedWorkspaceId?: string;
   readonly selectedSessionId?: string;
+  readonly selectedStartId?: string;
   readonly activeView?: DesktopAppState["activeView"];
   readonly workspaces: DesktopAppState["workspaces"];
   readonly childThreadLinks?: DesktopAppState["childThreadLinks"];
@@ -194,7 +195,10 @@ export function archiveFamilyOf(
 
 /** Like selectionAfterArchive, but undefined when the window moved while the archive was held. */
 export function selectionAfterHeldArchive(
-  before: Omit<ArchiveSelection, "activeView"> & { readonly activeView?: AppView },
+  before: Omit<ArchiveSelection, "activeView"> & {
+    readonly activeView?: AppView;
+    readonly selectedStartId?: string;
+  },
   state: ArchiveFamilyState,
   target: WorkspaceSessionTarget,
   family: readonly WorkspaceSessionTarget[],
@@ -202,7 +206,8 @@ export function selectionAfterHeldArchive(
   if (
     (state.selectedWorkspaceId ?? "") !== before.selectedWorkspaceId ||
     (state.selectedSessionId ?? "") !== before.selectedSessionId ||
-    state.activeView !== before.activeView
+    state.activeView !== before.activeView ||
+    (state.selectedStartId ?? "") !== (before.selectedStartId ?? "")
   ) {
     return undefined;
   }
