@@ -9,6 +9,7 @@ export const PUSH_BURST = 10;
 export const PUSH_REFILL_MS = 60000;
 export const BADGE_BURST = 30;
 export const BADGE_REFILL_MS = 10000;
+export const PHONE_IDLE_MS = 2592000000;
 
 export function admitExpiry(now: number, ms: number): number {
   if (!Number.isFinite(ms) || ms <= 0) return 0;
