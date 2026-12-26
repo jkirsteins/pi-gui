@@ -3,9 +3,10 @@ id: TASK-473.20
 title: >-
   No action waits for another: slow work leaves the app-wide action queue
   (desktop and phone)
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-26T03:54:01Z'
+updated_date: '2026-12-26T08:04:13Z'
 labels:
   - desktop
   - ios
@@ -29,3 +30,9 @@ Scope: the queue keeps only the state change; slow work runs outside it in the b
 - [ ] #1 While an archive's run-stop step is held inside its handler, Start thread shows its progress within 150 ms and a model pick is saved
 - [ ] #2 A phone command is not delayed by a held desktop action
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: slow-work-leaves-action-queue
+<!-- SECTION:NOTES:END -->

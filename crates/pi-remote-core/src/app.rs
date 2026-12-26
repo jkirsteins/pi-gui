@@ -2,10 +2,9 @@ use crate::backlog::{BacklogPrefs, OpenBacklog};
 use crate::backlog_view::Filters;
 use crate::connection::{NOT_SENT, PendingPairing};
 use crate::credentials::{Credentials, RelayKey};
-use crate::demo::DemoHost;
 use crate::effects::NotificationOutcome;
 use crate::effects::{
-    Effect, Event, RandomOperation, SocketOperation, StoreOperation, StoreOutput, TimerOperation,
+    Effect, Event, RandomOperation, SocketOperation, StoreOperation, StoreOutput,
 };
 use crate::header::Header;
 use crate::images::Images;
@@ -16,17 +15,19 @@ use crate::queue::QueuedEdit;
 use crate::runs::{OpenRun, RunMenu};
 use crate::uploads::Uploads;
 use crate::view::{
-    BaseFolderView, CardView, ComposerFillView, ComposerView, ConnectionView, INTENT_EMPTY,
-    INTENT_NOT_CONFIRMED, IntentKindView, IntentView, ModelOptionView, NewProjectView,
-    NewThreadModelView, NewThreadProjectView, NewThreadView, PairingError, PillView,
-    ReadOnlyButton, ReadOnlyView, ScreenView, ThreadIndicatorView, ThreadView, ViewModel, banner,
+    BaseFolderView, BoardApprovalView, BoardAttentionView, BoardDesignsView, BoardKindView,
+    BoardRowView, BoardStepView, CardView, ComposerFillView, ComposerView, ConnectionView,
+    DESIGNS_HEADING, INTENT_EMPTY, INTENT_NOT_CONFIRMED, IntentKindView, IntentView,
+    ModelOptionView, NewProjectView, NewThreadModelView, NewThreadProjectView, NewThreadView,
+    PairingError, PillView, ReadOnlyButton, ReadOnlyView, ScreenView, ThreadIndicatorView,
+    ThreadView, ViewModel, WorkflowBoardView, banner,
 };
 use crux_core::{App, Command, render::render};
 use pi_remote_protocol::{
-    BaseFolder, CardClose, FrameError, Initiator, IntentKind, Message, ModelChoice, ModelRef,
-    NEW_PROJECT_SINCE_VERSION, NEW_THREAD_OPTIONS_SINCE_VERSION, NEW_THREAD_SINCE_VERSION,
-    PairingPayload, Project, Session, StartEnvironment, StartKind, StateChange,
-    THREAD_MODEL_SINCE_VERSION, ThreadAction, ThreadStatus,
+    BaseFolder, BoardNodeKind, CardClose, FrameError, Initiator, IntentKind, Message, ModelChoice,
+    ModelRef, NEW_PROJECT_SINCE_VERSION, NEW_THREAD_OPTIONS_SINCE_VERSION,
+    NEW_THREAD_SINCE_VERSION, PairingPayload, Project, Session, StartEnvironment, StartKind,
+    StateChange, THREAD_MODEL_SINCE_VERSION, ThreadAction, ThreadStatus,
 };
 
 const NEW_THREAD_ATTACH_UNSUPPORTED: &str = "This desktop cannot take attachments for a new thread. Update pi-gui on the desktop, or remove the attachments to start.";
@@ -53,6 +54,8 @@ pub(crate) struct PendingCommand {
     pub open: String,
     /// The card an answer or dismiss is for.
     pub card: Option<String>,
+    /// Set for an answer sent by `Event::ApproveDesigns`; its error shows in the designs block.
+    pub approval: bool,
 }
 
 /// The state of the app. Only the core changes it.
@@ -86,6 +89,8 @@ pub struct Model {
     pub(crate) command_counter: u32,
     /// The open thread's composer error; opening or closing a thread clears it.
     pub(crate) composer_error: Option<String>,
+    /// The desktop's error for the last design approval; opening a thread clears it.
+    pub(crate) approval_error: Option<String>,
     /// The phone's edit of a queued message, when one is open.
     pub(crate) queued_edit: Option<QueuedEdit>,
     /// The text the shell puts into the composer field when its id changes.
@@ -94,8 +99,6 @@ pub struct Model {
     pub(crate) fill_counter: u32,
     pub(crate) store_busy: bool,
     pub(crate) store_next: Option<StoreOperation>,
-    pub(crate) demo: Option<DemoHost>,
-    pub(crate) demo_gen: u32,
     pub(crate) images: Images,
     pub(crate) uploads: Uploads,
     /// Whether the shell draws in the dark theme.
@@ -140,6 +143,8 @@ pub struct Model {
     pub(crate) run: Option<OpenRun>,
     pub(crate) backlog: Option<OpenBacklog>,
     pub(crate) backlog_prefs: BacklogPrefs,
+    /// The Decisions sheet of the open thread or of a project, when it is open.
+    pub(crate) decisions: Option<crate::decisions::Sheet>,
     /// The last project the backlog showed.
     pub(crate) backlog_last: Option<String>,
 }
@@ -167,7 +172,6 @@ pub struct RemoteCore;
 impl Model {
     pub(crate) fn stale(&self) -> bool {
         match self.state {
-            ConnectionView::Demo => false,
             ConnectionView::Online => !self.mirror.fresh,
             _ => true,
         }
@@ -191,7 +195,7 @@ impl Model {
     fn screen(&self) -> ScreenView {
         if self.state == ConnectionView::Starting {
             ScreenView::Starting
-        } else if self.creds.is_some() || self.state == ConnectionView::Demo {
+        } else if self.creds.is_some() {
             ScreenView::Threads
         } else {
             let waiting = !matches!(
@@ -206,10 +210,9 @@ impl Model {
 
     /// Whether a thread start is possible now.
     fn can_start(&self) -> bool {
-        self.state == ConnectionView::Demo
-            || (self.state == ConnectionView::Online
-                && !self.stale()
-                && self.peer_version >= Some(NEW_THREAD_SINCE_VERSION))
+        self.state == ConnectionView::Online
+            && !self.stale()
+            && self.peer_version >= Some(NEW_THREAD_SINCE_VERSION)
     }
 
     /// Whether New project is possible now.
@@ -242,7 +245,7 @@ impl Model {
             return Command::done();
         }
         self.new_project_folders.clear();
-        self.transmit(Message::NewProjectOptionsRequest)
+        self.transmit(&Message::NewProjectOptionsRequest)
             .unwrap_or_else(|_| Command::done())
     }
 
@@ -280,15 +283,13 @@ impl Model {
     /// The image key of a project's icon.
     pub(crate) fn icon_key(&self, project: &Project) -> Option<String> {
         let icon = project.icon.as_ref()?;
-        (self.demo.is_some() || self.peer_version >= Some(NEW_THREAD_SINCE_VERSION))
+        (self.peer_version >= Some(NEW_THREAD_SINCE_VERSION))
             .then(|| format!("icon:{}:{icon}", project.id))
     }
 
     /// Whether the session knows New thread options and start picks.
     fn offers_new_thread_options(&self) -> bool {
-        self.demo.is_some()
-            || (self.can_start()
-                && self.session_version() >= Some(NEW_THREAD_OPTIONS_SINCE_VERSION))
+        self.can_start() && self.session_version() >= Some(NEW_THREAD_OPTIONS_SINCE_VERSION)
     }
 
     pub(crate) fn can_attach_to_new_thread(&self) -> bool {
@@ -305,7 +306,7 @@ impl Model {
             return Command::done();
         }
         self.new_thread_options_asked = Some(project.clone());
-        self.transmit(Message::NewThreadOptionsRequest { project })
+        self.transmit(&Message::NewThreadOptionsRequest { project })
             .unwrap_or_else(|_| Command::done())
     }
 
@@ -321,7 +322,7 @@ impl Model {
             return Command::done();
         }
         self.new_thread_options_asked = Some(project.clone());
-        self.transmit(Message::NewThreadOptionsRequest { project })
+        self.transmit(&Message::NewThreadOptionsRequest { project })
             .unwrap_or_else(|_| Command::done())
     }
 
@@ -474,7 +475,7 @@ impl Model {
         }
         let message = message.clone();
         if matches!(message, Message::StartThread { .. }) && self.uploads.has_new_thread_drafts() {
-            if self.session.is_none() && self.demo.is_none() {
+            if self.session.is_none() {
                 self.fail_start(NOT_SENT.into());
                 return Command::done();
             }
@@ -488,7 +489,7 @@ impl Model {
         let Some(PendingStart { message, .. }) = self.starting.as_ref() else {
             return Command::done();
         };
-        match self.transmit(message.clone()) {
+        match self.transmit(&message.clone()) {
             Ok(send) => send,
             Err(FrameError::TooLarge) => {
                 self.fail_start("Too long to send.".into());
@@ -500,8 +501,8 @@ impl Model {
 
     fn on_push_token(&mut self, token: String) -> Cmd {
         self.push_token = Some(token.clone());
-        if self.demo.is_none() && self.session.is_some() {
-            self.transmit(Message::PushRegistration { token })
+        if self.session.is_some() {
+            self.transmit(&Message::PushRegistration { token })
                 .unwrap_or_else(|_| Command::done())
         } else {
             Command::done()
@@ -512,7 +513,7 @@ impl Model {
         if self.state == ConnectionView::Starting {
             self.tapped = Some(thread);
             Command::done()
-        } else if self.creds.is_some() && self.demo.is_none() {
+        } else if self.creds.is_some() {
             self.open_thread(thread)
         } else {
             Command::done()
@@ -521,10 +522,9 @@ impl Model {
 
     /// Whether the session knows thread model options and picks.
     pub(crate) fn offers_thread_model(&self) -> bool {
-        self.demo.is_some()
-            || (self.state == ConnectionView::Online
-                && !self.stale()
-                && self.session_version() >= Some(THREAD_MODEL_SINCE_VERSION))
+        self.state == ConnectionView::Online
+            && !self.stale()
+            && self.session_version() >= Some(THREAD_MODEL_SINCE_VERSION)
     }
 
     /// Asks for the open thread's model options when none were asked for yet.
@@ -542,7 +542,7 @@ impl Model {
             return Command::done();
         }
         self.thread_model_options_asked = Some(thread.clone());
-        self.transmit(Message::ThreadModelOptionsRequest { thread })
+        self.transmit(&Message::ThreadModelOptionsRequest { thread })
             .unwrap_or_else(|_| Command::done())
     }
 
@@ -604,8 +604,9 @@ impl Model {
         self.forget_images();
         self.uploads.clear_drafts();
         self.composer_error = None;
+        self.approval_error = None;
         let subscribe = self
-            .transmit(Message::Subscribe {
+            .transmit(&Message::Subscribe {
                 thread: Some(thread),
             })
             .unwrap_or_else(|_| Command::done());
@@ -644,15 +645,10 @@ impl Model {
         }
     }
 
-    pub(crate) fn transmit(&mut self, message: Message) -> Result<Cmd, FrameError> {
-        if let Some(demo) = self.demo.as_mut() {
-            let replies = demo.handle(message);
-            let commands = replies.into_iter().map(|m| self.handle_message(m));
-            return Ok(Command::all(commands.collect::<Vec<_>>()));
-        }
+    pub(crate) fn transmit(&mut self, message: &Message) -> Result<Cmd, FrameError> {
         let conn = self.conn;
         let session = self.session.as_mut().ok_or(FrameError::Closed)?;
-        let bytes = session.encrypt(&message)?;
+        let bytes = session.encrypt(message)?;
         Ok(Command::notify_shell(SocketOperation::SendBinary { conn, bytes }).into())
     }
 
@@ -715,6 +711,12 @@ impl Model {
             } if self.mirror.open.as_deref() == Some(thread.as_str()) => {
                 self.store_thread_model_options(thread, models, thinking_levels);
             }
+            Message::ThreadDecisions { thread, rows } => {
+                self.on_thread_decisions(&thread, rows);
+            }
+            Message::ProjectDecisions { project, rows } => {
+                self.on_project_decisions(&project, rows);
+            }
             Message::UploadAck { upload, received } => {
                 return self.on_upload_ack(&upload, received);
             }
@@ -759,6 +761,9 @@ impl Model {
                         }
                     };
                 }
+                if let Some(cmd) = self.on_decision_result(&id, ok, error.clone()) {
+                    return cmd;
+                }
                 let Some(at) = self.commands.iter().position(|c| c.id == id) else {
                     return Command::done();
                 };
@@ -766,9 +771,16 @@ impl Model {
                 if self.mirror.open.as_ref() != Some(&pending.open) {
                     return Command::done();
                 }
-                self.composer_error = (!ok).then(|| {
+                let error = (!ok).then(|| {
                     error.unwrap_or_else(|| "The desktop refused the command.".to_owned())
                 });
+                if pending.approval {
+                    if error.is_some() {
+                        self.approval_error = error;
+                    }
+                } else {
+                    self.composer_error = error;
+                }
             }
             _ => {}
         }
@@ -790,7 +802,7 @@ impl Model {
         let commands: Vec<_> = asks
             .into_iter()
             .map(|(question, section, offset)| {
-                self.transmit(Message::SectionRequest {
+                self.transmit(&Message::SectionRequest {
                     thread: thread.clone(),
                     question,
                     section,
@@ -878,6 +890,40 @@ impl Model {
         )
     }
 
+    fn approve_designs(&mut self) -> Cmd {
+        let Some(open) = self.mirror.open.clone() else {
+            return Command::done();
+        };
+        let Some(board) = self.mirror.workflow.as_ref() else {
+            return Command::done();
+        };
+        if self.stale() || self.commands.iter().any(|c| c.approval) {
+            return Command::done();
+        }
+        let approvals: Vec<_> = board
+            .approvals
+            .iter()
+            .map(|a| (a.thread.clone(), a.card.clone()))
+            .collect();
+        self.approval_error = None;
+        let mut sends = Vec::new();
+        for (thread, card) in approvals {
+            let id = format!("c{}", self.command_counter + 1);
+            let action = ThreadAction::Answer {
+                card: card.clone(),
+                option: Some(0),
+                text: None,
+            };
+            if let Ok(send) =
+                self.dispatch_command(&id, open.clone(), thread, Some(card), action, true)
+            {
+                self.command_counter += 1;
+                sends.push(send);
+            }
+        }
+        Command::all(sends)
+    }
+
     fn dismiss_card(&mut self) -> Cmd {
         let Some(card) = self.shown_card() else {
             return Command::done();
@@ -906,7 +952,7 @@ impl Model {
             return Command::done();
         };
         let id = format!("c{}", self.command_counter + 1);
-        match self.dispatch_command(&id, open, thread, card, action) {
+        match self.dispatch_command(&id, open, thread, card, action, false) {
             Ok(send) => {
                 self.command_counter += 1;
                 send
@@ -928,13 +974,15 @@ impl Model {
         thread: String,
         card: Option<String>,
         action: ThreadAction,
+        approval: bool,
     ) -> Result<Cmd, FrameError> {
         self.commands.push(PendingCommand {
             id: id.to_owned(),
             open,
             card,
+            approval,
         });
-        self.transmit(Message::Command {
+        self.transmit(&Message::Command {
             id: id.to_owned(),
             thread,
             action,
@@ -947,7 +995,7 @@ impl Model {
             return Command::done();
         }
         let thread = self.mirror.open.clone();
-        self.transmit(Message::Subscribe { thread })
+        self.transmit(&Message::Subscribe { thread })
             .unwrap_or_else(|_| Command::done())
     }
 
@@ -965,6 +1013,7 @@ impl Model {
             | ThreadAction::SteerQueued { .. }
             | ThreadAction::EditQueued { .. }
             | ThreadAction::RemoveQueued { .. }
+            | ThreadAction::SetDecision { .. }
             | ThreadAction::Archive => (false, None),
         };
         let attaching = text.is_some() && !self.uploads.view().is_empty();
@@ -984,7 +1033,7 @@ impl Model {
     fn start_pairing(&mut self, code: &str, name: Option<String>) -> Cmd {
         if !matches!(
             self.state,
-            ConnectionView::Unpaired | ConnectionView::Revoked | ConnectionView::Demo
+            ConnectionView::Unpaired | ConnectionView::Revoked
         ) {
             return Command::done();
         }
@@ -993,7 +1042,6 @@ impl Model {
             return Command::done();
         };
         self.pairing_error = None;
-        self.demo = None;
         self.peer_version = None;
         self.mirror = Mirror::default();
         let phone_id = payload.secret.phone_id();
@@ -1008,44 +1056,6 @@ impl Model {
         self.fresh_start = true;
         self.failed = 0;
         Command::request_from_shell(RandomOperation { len: 32 }).then_send(Event::PhoneKey)
-    }
-
-    fn start_demo(&mut self) -> Cmd {
-        if !matches!(
-            self.state,
-            ConnectionView::Unpaired | ConnectionView::Revoked
-        ) {
-            return Command::done();
-        }
-        self.state = ConnectionView::Demo;
-        self.pairing_error = None;
-        self.peer_version = None;
-        self.mirror = Mirror::default();
-        self.demo = Some(DemoHost::new());
-        self.demo_gen += 1;
-        let subscribe = self
-            .transmit(Message::Subscribe { thread: None })
-            .unwrap_or_else(|_| Command::done());
-        subscribe.and(self.demo_timer())
-    }
-
-    fn demo_timer(&self) -> Cmd {
-        let generation = self.demo_gen;
-        Command::request_from_shell(TimerOperation { ms: 400 })
-            .then_send(move |()| Event::DemoTick(generation))
-    }
-
-    fn on_demo_tick(&mut self, generation: u32) -> Cmd {
-        let Some(demo) = self.demo.as_mut().filter(|_| generation == self.demo_gen) else {
-            return Command::done();
-        };
-        let messages = demo.tick();
-        let mut commands: Vec<_> = messages
-            .into_iter()
-            .map(|m| self.handle_message(m))
-            .collect();
-        commands.push(self.demo_timer());
-        Command::all(commands)
     }
 
     fn pairing_failed(&mut self) -> Cmd {
@@ -1097,8 +1107,6 @@ impl Model {
             Event::PushToken { token } => self.on_push_token(token),
             Event::NotificationOpened { thread } => self.on_notification_opened(thread),
             Event::Pair { code, name } => self.start_pairing(&code, name),
-            Event::StartDemo => self.start_demo(),
-            Event::DemoTick(generation) => self.on_demo_tick(generation),
             Event::PhoneKey(bytes) => match (self.pending.as_mut(), <[u8; 32]>::try_from(bytes)) {
                 (Some(pending), Ok(key)) if pending.key.is_none() => {
                     pending.key = Some(key);
@@ -1124,8 +1132,9 @@ impl Model {
                 self.forget_images();
                 self.uploads.clear_drafts();
                 self.composer_error = None;
+                self.approval_error = None;
                 let subscribe = self
-                    .transmit(Message::Subscribe { thread: None })
+                    .transmit(&Message::Subscribe { thread: None })
                     .unwrap_or_else(|_| Command::done());
                 subscribe.and(self.pump_images())
             }
@@ -1163,7 +1172,7 @@ impl Model {
                 let can_ask = !self.stale();
                 match self.mirror.older_request(can_ask) {
                     Some((thread, before)) => self
-                        .transmit(Message::PageRequest { thread, before })
+                        .transmit(&Message::PageRequest { thread, before })
                         .unwrap_or_else(|_| Command::done()),
                     None => Command::done(),
                 }
@@ -1175,6 +1184,7 @@ impl Model {
             }),
             Event::TickOption { index } => self.tick_option(index),
             Event::DismissCard => self.dismiss_card(),
+            Event::ApproveDesigns => self.approve_designs(),
             Event::LoadSection { question, section } => self.load_section(&question, section),
             Event::LoadImage { key } => self.load_image(&key),
             Event::Attach {
@@ -1207,6 +1217,20 @@ impl Model {
                 self.pick_thread(ThreadAction::SetThinkingLevel { level })
             }
             Event::StoreDone => self.on_store_done(),
+            Event::OpenThreadDecisions => self.open_thread_decisions(),
+            Event::OpenProjectDecisions { project } => self.open_project_decisions(project),
+            Event::CloseDecisions => {
+                self.decisions = None;
+                Command::done()
+            }
+            Event::SetDecision {
+                decision_type,
+                value,
+            } => self.set_decision(&decision_type, &value),
+            Event::SetDecisionDefault {
+                decision_type,
+                value,
+            } => self.set_decision_default(&decision_type, &value),
             Event::OpenBacklog => self.open_backlog(),
             Event::OpenBacklogTask { project, task } => self.open_backlog_task(project, task),
             Event::PickBacklogProject { project } => self.pick_backlog_project(project),
@@ -1290,6 +1314,7 @@ impl App for RemoteCore {
         let command = command.and(model.drain_notification_outcomes());
         model.mirror.refresh_blocks();
         model.mirror.refresh_intent_blocks();
+        model.mirror.refresh_workflow_blocks();
         if quiet {
             command
         } else {
@@ -1359,9 +1384,11 @@ impl App for RemoteCore {
                     fill: model.composer_fill.clone(),
                 },
                 queue: model.queue_view(),
+                can_decide: model.thread_can_decide(),
                 read_only: read_only_of(summary),
                 images: model.images.view(),
                 intent: intent_view(&model.mirror),
+                workflow: workflow_view(model),
                 card: model.card_view(),
             }
         });
@@ -1382,6 +1409,7 @@ impl App for RemoteCore {
             run: model.run_view(),
             backlog_available: model.offers_backlog(),
             backlog: model.backlog_view(),
+            decisions: model.decisions_view(),
         }
     }
 }
@@ -1406,15 +1434,14 @@ fn folder_hint(folder: &BaseFolder) -> Option<String> {
     Some(format!("Has {list}"))
 }
 
-fn intent_view(mirror: &Mirror) -> Option<IntentView> {
-    let intent = mirror.intent.as_ref()?;
-    let (kind, note) = match intent.kind {
-        IntentKind::Understanding => (IntentKindView::Understanding, None),
-        IntentKind::Unconfirmed => (IntentKindView::Unconfirmed, Some(INTENT_NOT_CONFIRMED)),
-        IntentKind::Message => (IntentKindView::Message, None),
-        IntentKind::Empty => (IntentKindView::Empty, Some(INTENT_EMPTY)),
+fn intent_view(mirror: &Mirror) -> IntentView {
+    let (kind, note) = match mirror.intent.as_ref().map(|intent| intent.kind) {
+        Some(IntentKind::Understanding) => (IntentKindView::Understanding, None),
+        Some(IntentKind::Unconfirmed) => (IntentKindView::Unconfirmed, Some(INTENT_NOT_CONFIRMED)),
+        Some(IntentKind::Message) => (IntentKindView::Message, None),
+        Some(IntentKind::Empty) | None => (IntentKindView::Empty, Some(INTENT_EMPTY)),
     };
-    Some(IntentView {
+    IntentView {
         kind,
         note: note.map(str::to_owned),
         blocks: mirror
@@ -1422,6 +1449,136 @@ fn intent_view(mirror: &Mirror) -> Option<IntentView> {
             .as_ref()
             .map(|(_, blocks)| blocks.clone())
             .unwrap_or_default(),
+    }
+}
+
+fn board_kind(kind: BoardNodeKind) -> BoardKindView {
+    match kind {
+        BoardNodeKind::Done => BoardKindView::Done,
+        BoardNodeKind::Failed => BoardKindView::Failed,
+        BoardNodeKind::NeedsYou => BoardKindView::NeedsYou,
+        BoardNodeKind::Running => BoardKindView::Running,
+        BoardNodeKind::Queued => BoardKindView::Queued,
+        BoardNodeKind::Waiting => BoardKindView::Waiting,
+    }
+}
+
+fn step_view(step: &pi_remote_protocol::BoardStep, number: u32) -> BoardStepView {
+    let total = u32::try_from(step.rows.len()).unwrap_or(u32::MAX);
+    let done = u32::try_from(
+        step.rows
+            .iter()
+            .filter(|row| row.kind == BoardNodeKind::Done)
+            .count(),
+    )
+    .unwrap_or(u32::MAX);
+    let fold = done > 0 && done < total;
+    BoardStepView {
+        number,
+        name: step.name.clone(),
+        after: (!step.after.is_empty()).then(|| format!("after {}", step.after.join(", "))),
+        progress: format!("{done} of {total} done"),
+        done,
+        total,
+        complete: done == total,
+        fold: fold.then(|| format!("{done} done")),
+        rows: step
+            .rows
+            .iter()
+            .map(|row| BoardRowView {
+                task_id: row.task_id.clone(),
+                title: row.title.clone(),
+                kind: board_kind(row.kind),
+                status: row.label.clone(),
+                error: row.error.clone(),
+                lead: row.lead.clone(),
+                folded: fold && row.kind == BoardNodeKind::Done,
+            })
+            .collect(),
+    }
+}
+
+fn designs_view(
+    model: &Model,
+    board: &pi_remote_protocol::WorkflowBoard,
+) -> Option<BoardDesignsView> {
+    let approving = model.commands.iter().any(|c| c.approval);
+    let waiting = u32::try_from(board.approvals.len()).unwrap_or(u32::MAX);
+    (waiting > 0 || approving || model.approval_error.is_some()).then(|| BoardDesignsView {
+        heading: DESIGNS_HEADING.into(),
+        approvals: board
+            .approvals
+            .iter()
+            .map(|approval| BoardApprovalView {
+                title: approval.title.clone(),
+                blocks: model
+                    .mirror
+                    .approval_blocks
+                    .iter()
+                    .find(|(card, _, _)| *card == approval.card)
+                    .map(|(_, _, blocks)| blocks.clone())
+                    .unwrap_or_default(),
+            })
+            .collect(),
+        button: (waiting > 0).then(|| {
+            format!(
+                "Approve {waiting} {}",
+                if waiting == 1 { "design" } else { "designs" }
+            )
+        }),
+        approving,
+        error: model.approval_error.clone(),
+    })
+}
+
+fn workflow_view(model: &Model) -> Option<WorkflowBoardView> {
+    let board = model.mirror.workflow.as_ref()?;
+    let attention = board
+        .attention
+        .iter()
+        .map(|item| BoardAttentionView {
+            task_id: item.task_id.clone(),
+            text: format!(
+                "{} {}",
+                item.task_id,
+                if item.kind == BoardNodeKind::Failed {
+                    "failed"
+                } else {
+                    "needs you"
+                }
+            ),
+            title: item.title.clone(),
+            kind: board_kind(item.kind),
+            lead: item.lead.clone(),
+        })
+        .collect();
+    let steps = board
+        .steps
+        .iter()
+        .zip(1u32..)
+        .map(|(step, number)| step_view(step, number))
+        .collect();
+    let designs = designs_view(model, board);
+    let mut counts = Vec::new();
+    for (count, text) in [
+        (board.needs_you, "needs you"),
+        (board.running, "running"),
+        (board.failed, "failed"),
+    ] {
+        if count > 0 {
+            counts.push(format!("{count} {text}"));
+        }
+    }
+    Some(WorkflowBoardView {
+        title: format!("Workflow: {}", board.parent_task),
+        done: format!("{} of {} done", board.merged, board.total),
+        merged: board.merged,
+        total: board.total,
+        counts,
+        slots: format!("{} of {} slots in use", board.slots, board.concurrency),
+        attention,
+        steps,
+        designs,
     })
 }
 

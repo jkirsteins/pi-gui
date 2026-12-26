@@ -17,6 +17,7 @@ fn msg(seq: u32) -> Message {
         queue: None,
         limits: None,
         intent: None,
+        workflow: None,
     })
 }
 

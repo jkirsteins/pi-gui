@@ -508,7 +508,7 @@ impl Bridge {
             && self.session.is_some()
         {
             self.phone_live = true;
-            out.push(BridgeOutput::Phone { connected: true });
+            out.push(self.phone_output());
             if let Some(message) = self.held.take() {
                 out.push(received(&message));
             }
@@ -594,11 +594,21 @@ impl Bridge {
         if self.phone_live {
             self.phone_live = false;
             self.touch_phone(self.session_device);
-            out.push(BridgeOutput::Phone { connected: false });
+            out.push(BridgeOutput::Phone {
+                connected: false,
+                version: None,
+            });
         }
         self.session_device = None;
         self.session_decrypted = false;
         self.held = None;
+    }
+
+    fn phone_output(&self) -> BridgeOutput {
+        BridgeOutput::Phone {
+            connected: true,
+            version: self.session.as_ref().map(Session::version),
+        }
     }
 
     fn touch_phone(&mut self, device: Option<PublicKey>) {
@@ -713,7 +723,7 @@ impl Bridge {
                     if !self.phone_live {
                         self.phone_live = true;
                         self.touch_phone(self.session_device);
-                        out.push(BridgeOutput::Phone { connected: true });
+                        out.push(self.phone_output());
                     }
                     out.push(received(&message));
                 }

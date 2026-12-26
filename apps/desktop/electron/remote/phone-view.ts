@@ -18,6 +18,7 @@ import {
   type PhoneProjectHost,
 } from "./phone-projects";
 import { PhoneBacklog, type PhoneBacklogHost } from "./phone-backlog";
+import { projectDecisionsMessage, threadDecisionsMessage } from "./phone-decisions";
 import { PhoneRunWatch, type PhoneRunHost } from "./phone-run-watch";
 import {
   handlePhoneStart,
@@ -39,9 +40,11 @@ import {
   projectQuestionSections,
   projectThreads,
   projectQueue,
+  DECISIONS_SINCE_VERSION,
   projectTranscript,
   sectionMessage,
   projectIntent,
+  projectWorkflow,
   snapshotMessages,
   threadStartTranscript,
   type PhoneChange,
@@ -64,6 +67,8 @@ export interface PhoneViewHost {
   readonly commands: Omit<PhoneCommandHost, "takeAttachments">;
   readonly start: Omit<PhoneStartHost, "takeAttachments" | "dropAttachments">;
   readonly create: PhoneCreateHost;
+  /** The protocol version of the phone's session; the newest when it is not known. */
+  readonly phoneVersion?: number;
   readonly projects: PhoneProjectHost;
   readonly runs: PhoneRunHost;
   readonly backlog: PhoneBacklogHost;
@@ -87,6 +92,9 @@ export function diffProjection(
   if (next.transcript !== undefined && previous.transcript?.thread !== next.transcript.thread) {
     return RESEND_SNAPSHOT;
   }
+  // A change cannot clear a field, so a board that went away (it stopped fitting, or the
+  // transcript read failed) goes out as a snapshot without one.
+  if (previous.workflow && !next.workflow) return RESEND_SNAPSHOT;
   const change: {
     -readonly [K in keyof PhoneChange]: PhoneChange[K];
   } = {};
@@ -112,6 +120,9 @@ export function diffProjection(
   }
   if (next.intent && !sameJson(previous.intent, next.intent)) {
     change.intent = next.intent;
+  }
+  if (next.workflow && !sameJson(previous.workflow, next.workflow)) {
+    change.workflow = next.workflow;
   }
   const nextIds = next.threads.map((thread) => thread.id);
   const nextSet = new Set(nextIds);
@@ -338,6 +349,16 @@ export class PhoneView {
           .task(message.content)
           .catch((error: unknown) => console.error("[phone] backlog failed", error));
         return;
+      case "thread_decisions_request": {
+        const answer = threadDecisionsMessage(this.host.snapshot(), message.content);
+        if (answer) this.host.send(answer);
+        return;
+      }
+      case "project_decisions_request": {
+        const answer = projectDecisionsMessage(this.host.snapshot(), message.content);
+        if (answer) this.host.send(answer);
+        return;
+      }
       case "scripts_request":
         this.answer(handlePhoneScriptsRequest(message.content, this.host.projects));
         return;
@@ -433,6 +454,8 @@ export class PhoneView {
     const cards = projectCards(state, open);
     const queue = projectQueue(this.host.commands.queuedMessages(open));
     const openIds = openQuestionIds(state, open);
+    const workflow = projectWorkflow(state, open, new Set(list.threads.map((entry) => entry.id)));
+    const version = this.host.phoneVersion ?? DECISIONS_SINCE_VERSION;
     const intent = this.host.threadIntent(open).then(
       (value) => projectIntent(value),
       (error: unknown) => {
@@ -449,16 +472,19 @@ export class PhoneView {
           queue,
           limits,
           ...(projectedIntent ? { intent: projectedIntent } : {}),
+          ...(workflow ? { workflow } : {}),
           transcript: {
             thread,
-            entries: projectTranscript(transcript ?? [], session.status, openIds),
-            questions: projectQuestionSections(transcript ?? [], openIds),
-            attachments: projectAttachments(transcript ?? [], openIds),
+            entries: projectTranscript(transcript ?? [], session.status, openIds, version),
+            questions: projectQuestionSections(transcript ?? [], openIds, version),
+            attachments: projectAttachments(transcript ?? [], openIds, version),
           },
         });
       })
       .catch((error: unknown) => {
         console.error("[phone] transcript failed", error);
+        // No board without its thread's transcript: the phone takes a snapshot's board only
+        // together with the transcript of the thread it has open.
         if (id === this.refreshId && !this.disposed) this.push({ ...list, cards, queue, limits });
       });
   }

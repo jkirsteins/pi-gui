@@ -15,6 +15,7 @@ import {
   SETTINGS_THEME_MODE_KEY,
   SETTINGS_THEME_PRESET_KEY,
   SETTINGS_QUICK_ANSWERS_KEY,
+  leadDecisionDefaultKey,
   SETTINGS_TRANSPARENCY_KEY,
   TURN_SLOT_SETTINGS_KEY,
   customProviderDeleteKey,
@@ -47,6 +48,7 @@ import {
   type DesktopNotificationPermissionStatus,
 } from "../../contracts/ipc";
 import { CustomizePage } from "../features/extensions/customize-page";
+import type { LeadDecisionType, LeadDecisionValue } from "../../contracts/lead-decisions";
 import { SettingsView, type SettingsSection } from "../features/settings/settings-view";
 import {
   CUSTOMIZE_SECTION_ID,
@@ -393,6 +395,15 @@ export function SecondarySurfaces({
     }).catch(logUnexpectedActionError);
   };
 
+  const handleSetLeadDecisionDefault = (type: LeadDecisionType, value: LeadDecisionValue) => {
+    if (!settingsWorkspace) return;
+    void runStateAction({
+      key: leadDecisionDefaultKey(settingsWorkspace.id, type),
+      label: "Saving lead decision...",
+      run: () => api.setLeadDecisionDefault(settingsWorkspace.id, type, value),
+    }).catch(logUnexpectedActionError);
+  };
+
   const handleSetPhoneAccessEnabled = (enabled: boolean) => {
     void runStateAction({
       key: SETTINGS_PHONE_ACCESS_KEY,
@@ -578,6 +589,7 @@ export function SecondarySurfaces({
           headerAccessory={
             settingsSection === "providers" ||
             settingsSection === "mcp" ||
+            settingsSection === "lead-decisions" ||
             (settingsSection === "models" && snapshot.modelSettingsScopeMode === "per-repo")
               ? workspacePicker(settingsWorkspace, onSelectSettingsWorkspace)
               : undefined
@@ -594,6 +606,8 @@ export function SecondarySurfaces({
           themePresetId={snapshot.themePresetId}
           enableTransparency={snapshot.enableTransparency}
           quickAnswers={snapshot.quickAnswers}
+          leadDecisions={snapshot.leadDecisions}
+          onSetLeadDecisionDefault={handleSetLeadDecisionDefault}
           onLoginProvider={handleLoginProvider}
           onSelectSection={onSelectSettingsSection}
           onLogoutProvider={handleLogoutProvider}

@@ -37,7 +37,7 @@ export interface WorkflowRecord {
   readonly nodes: readonly WorkflowNode[];
 }
 
-export interface WorkflowView extends Omit<WorkflowRecord, "nodes" | "projectWorkspaceId"> {
+export interface WorkflowView extends Omit<WorkflowRecord, "nodes"> {
   readonly nodes: readonly WorkflowNodeView[];
 }
 
@@ -52,7 +52,7 @@ export function blockingDependencies(
 
 /** What the window gets: no worktree paths. */
 export function workflowView(record: WorkflowRecord): WorkflowView {
-  const { projectWorkspaceId: _project, nodes, ...rest } = record;
+  const { nodes, ...rest } = record;
   return {
     ...rest,
     nodes: nodes.map(({ lead, ...node }) => ({

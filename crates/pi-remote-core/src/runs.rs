@@ -240,7 +240,7 @@ impl Model {
         if !self.menu_offers_run(&project) {
             return Command::done();
         }
-        let Ok(send) = self.transmit(Message::ScriptsRequest {
+        let Ok(send) = self.transmit(&Message::ScriptsRequest {
             project: project.clone(),
         }) else {
             return Command::done();
@@ -294,7 +294,7 @@ impl Model {
             missing: false,
             error: None,
         });
-        self.transmit(Message::WatchRun { run: Some(run) })
+        self.transmit(&Message::WatchRun { run: Some(run) })
             .unwrap_or_else(|_| Command::done())
     }
 
@@ -319,7 +319,7 @@ impl Model {
         }
         if self.session.is_some() && self.peer_version >= Some(PROJECT_ACTIONS_SINCE_VERSION) {
             return self
-                .transmit(Message::WatchRun { run: None })
+                .transmit(&Message::WatchRun { run: None })
                 .unwrap_or_else(|_| Command::done());
         }
         Command::done()
@@ -344,7 +344,7 @@ impl Model {
         if self.peer_version < Some(PROJECT_ACTIONS_SINCE_VERSION) {
             return None;
         }
-        self.transmit(Message::WatchRun {
+        self.transmit(&Message::WatchRun {
             run: Some(run.id.clone()),
         })
         .ok()

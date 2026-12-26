@@ -12,19 +12,7 @@ struct NewThreadSheet: View {
     @State private var creatingProject = false
 
     private var newThread: NewThreadView {
-        #if DEBUG
-            var view = core.view.newThread
-            if (ProcessInfo.processInfo.environment["PI_TEST_NEW_THREAD"] ?? "").contains("attachments") {
-                view.canAttach = true
-                view.attachments = [
-                    ComposerAttachmentView(id: 1, kind: .image, name: "photo.jpg", size: 1000, key: "draft:1"),
-                    ComposerAttachmentView(id: 2, kind: .file, name: "notes.txt", size: 2048, key: nil),
-                ]
-            }
-            return view
-        #else
-            return core.view.newThread
-        #endif
+        core.view.newThread
     }
 
     private var project: NewThreadProjectView? {

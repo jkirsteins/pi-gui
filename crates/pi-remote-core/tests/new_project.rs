@@ -132,12 +132,6 @@ fn the_new_project_part_shows_the_desktops_folders_with_the_default_first() {
             .iter()
             .all(|m| !matches!(m, Message::NewProjectOptionsRequest))
     );
-
-    let mut shell = Shell::new();
-    shell.send(Event::Start);
-    shell.send(Event::StartDemo);
-    shell.send(Event::OpenNewProject);
-    assert!(!shell.view().new_project.available);
 }
 
 #[test]

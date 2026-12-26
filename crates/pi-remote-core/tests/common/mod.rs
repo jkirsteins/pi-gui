@@ -437,6 +437,7 @@ pub fn entry(index: u32, kind: EntryKind, text: &str, streaming: bool) -> Transc
         images: Vec::new(),
         tool: None,
         worked_ms: None,
+        decision: None,
     }
 }
 
@@ -463,6 +464,7 @@ pub fn snapshot(
         queue: Vec::new(),
         limits: Vec::new(),
         intent: None,
+        workflow: None,
     })
 }
 
@@ -479,6 +481,7 @@ pub fn change(seq: u32, base: u32) -> StateChange {
         queue: None,
         limits: None,
         intent: None,
+        workflow: None,
     }
 }
 
