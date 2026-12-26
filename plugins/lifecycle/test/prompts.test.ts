@@ -723,8 +723,9 @@ test("only threads that talk to the user get the out-of-scope instructions", asy
   for (const text of [withBacklog, without]) assert.ok(text.includes("one card per finding"));
   callLine(
     withBacklog,
-    '"File a backlog task", "Start a new thread" and "Accept, no backlog task"',
+    '"File a backlog task", "Start a new thread", "Accept, no backlog task" and "Fix it in current scope"',
   );
+  for (const text of [withBacklog, without]) assert.ok(text.split("\n").includes('- On "Fix it in current scope", if you lead a task, follow the Findings in scope section. Otherwise make it part of the work you are doing.'));
   assert.ok(linesOf(withBacklog).includes("- Do nothing before the user picks."));
   assert.ok(
     linesOf(withBacklog).includes(
@@ -733,7 +734,7 @@ test("only threads that talk to the user get the out-of-scope instructions", asy
   );
   onlyIn(withBacklog, "task_create", '- On "File a backlog task", create it with `task_create`');
   onlyIn(withBacklog, "start_thread", '- On "Start a new thread", call `start_thread`');
-  callLine(without, '"Start a new thread" and "Not now"');
+  callLine(without, '"Start a new thread", "Fix it in current scope" and "Not now"');
   assert.ok(
     linesOf(without).includes(
       '- On "Not now", or if the user closes the card, do nothing more for that finding.',
@@ -825,7 +826,7 @@ test("the lead keeps the backlog in step with the task", async () => {
     review
       .split("\n")
       .includes(
-        "- For each NOTE, show the user one card as the Out-of-scope findings section says, and do not fix it here.",
+        '- For each NOTE, show the user one card as the Out-of-scope findings section says. Fix a NOTE only after the user picks "Fix it in current scope".',
       ),
   );
   assert.ok(!review.includes("turn it into a backlog task"));
@@ -850,6 +851,19 @@ test("the lead keeps the backlog in step with the task", async () => {
   assert.ok(hasUpkeep(await systemPrompt("lead", true)), "lead with a backlog");
   assert.ok(!hasUpkeep(await systemPrompt("lead", false)), "lead without a backlog");
   assert.ok(!hasUpkeep(await systemPrompt("implementer", true)), "implementer with a backlog");
+});
+
+test("the lead brings a finding picked for the current scope into the contract", () => {
+  hasLines(section(read("lead.md"), "Findings in scope"), [
+    'When the user picks "Fix it in current scope" on an out-of-scope card, the finding joins this task. Nothing is built outside the approved contract.',
+    "- In discuss, add the finding to your understanding summary and to the designer's brief.",
+    "- In design, send the finding to the designer with `send_message_to_thread`. The user approves it with the rest of the contract.",
+    '- In build, pr and monitor (Merge), call `set_stage` with `stage: "design"` and a `reason` that names the finding, then send it to the designer. The user approves the changed contract on the next approval card.',
+    "- In review, send the finding to the designer with the BLOCKING lines of the current fix round, and say the user picked it. The designer adds it to the contract and the fix plan. Call `amend_contract` after the implementer pushes the fixes, as the Review section says.",
+  ]);
+  hasLines(section(read("designer.md"), "Review findings"), [
+    "- A finding the user picked for the current scope needs no blocking rule. Accept it, change the contract for it as this section says, and write its fix plan.",
+  ]);
 });
 
 test("the lead passes a short summary at monitor and done", async () => {
