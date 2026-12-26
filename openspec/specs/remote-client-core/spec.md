@@ -8,7 +8,7 @@ The phone-side Crux core (`pi-remote-core`): pairing, connection recovery, the m
 
 ### Requirement: The core pairs from a scanned code and reconnects with stored credentials
 
-The `pi-remote-core` crate SHALL pair from a scanned code, save the credentials, and reconnect with them and no secret. Its relay phone id SHALL come from the secret through `PairingSecret::phone_id`. Its state SHALL be one of starting, unpaired, connecting, online, desktop offline, reconnecting, in use elsewhere, incompatible, revoked and demo. A relay close because this phone connected again SHALL stop retrying until a foreground report.
+The `pi-remote-core` crate SHALL pair from a scanned code, save the credentials, and reconnect with them and no secret. Its relay phone id SHALL come from the secret through `PairingSecret::phone_id`. Its state SHALL be one of starting, unpaired, connecting, online, desktop offline, reconnecting, in use elsewhere, incompatible and revoked. A relay close because this phone connected again SHALL stop retrying until a foreground report.
 
 #### Scenario: A scanned code pairs, and a relaunch reconnects from stored credentials
 
@@ -87,43 +87,14 @@ While the state is not online with a snapshot of the current session, the view S
 - **AND** after the next accepted handshake and snapshot the view is not stale and the composer actions are enabled again
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core mirror unreachable_desktop_keeps_a_stale_read_only_view`
 
-### Requirement: A demo host in the core simulates a desktop
-
-The core SHALL have a demo mode that runs a simulated desktop inside the core, with projects, a running thread that streams a reply, and a thread with the needs-you mark and an open approval card. The approval card SHALL have a question record with two sections, served page by page. The demo SHALL answer the card like a desktop: an option, text, or both, or Cancel. The demo SHALL feed its pushes through the same mirror as a real desktop and SHALL use only the timer and render effects.
-
-#### Scenario: The demo shows projects, streaming replies and a thread that needs the user
-
-- **WHEN** an unpaired core starts the demo, the user opens the running thread, and fake time advances in steps of the demo timer
-- **THEN** the state is demo, the view is not stale, and it shows at least 2 projects and a thread with the needs-you mark
-- **AND** the open running thread's last assistant entry streams, grows with each tick and then finishes with the thread idle
-- **AND** older entries of the open thread load by paging; sending to an idle thread adds the user entry and a streamed reply, with the thread running and then idle; and stop ends a running reply at once with the thread idle
-- **AND** during the whole run the core requests no socket, storage or random effect
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core demo demo_host_simulates_a_desktop_inside_the_core`
-
-#### Scenario: The demo approval card is read and answered
-
-- **WHEN** the demo starts and the user opens "Approve the dark mode design"
-- **THEN** the view shows the card with the heading "Approve the dark mode design", the subtask "TASK-15 Dark mode", the option "Confirm" and the close label "Cancel"
-- **AND** item 6 is a waiting question with the sections "Proposal" and "Design", and "Proposal" shows blocks whose text starts "Switch the app to a dark theme when the system is dark."
-- **WHEN** the user asks for "Design"
-- **THEN** "Design" shows blocks, and its last block's text ends "End of the design."
-- **WHEN** the user ticks "Confirm" and sends "Ship it"
-- **THEN** no card shows, question 6 has the outcome "Confirm", "Ship it" is a user entry followed by a streamed reply, and the thread has no needs-you mark
-- **WHEN** in a new demo the user sends "Approved" with no tick
-- **THEN** question 6 has the outcome "Not answered" and no card shows
-- **WHEN** in a new demo the user dismisses the card
-- **THEN** question 6 has the outcome "Cancel", no card shows, and the thread has no needs-you mark
-- **AND** in all three runs the core requests no socket, storage or random effect
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core demo demo_approval_card_is_read_and_answered`
-
 ### Requirement: Shells drive the core through one FFI object, and the core needs no Apple API
 
 The crate SHALL export one FFI object with BoltFFI that takes bincode events and effect outputs and returns bincode effect requests and the bincode view model, and it SHALL NOT panic on bytes it cannot decode. Every effect (socket, secure storage, time, randomness) SHALL be a Crux effect of the core. The crate SHALL build for a target that is not an Apple platform, and the Swift types of its shell interface SHALL generate with cargo alone.
 
 #### Scenario: A shell drives the core through the FFI object
 
-- **WHEN** a test calls the FFI object's `update` with the bincode of the start-demo event and then of the open-thread event for the running demo thread, resolves the timer request it returns by its id with the bincode of unit, reads the view, and calls `update` with bytes that are not an event
-- **THEN** the decoded requests hold a render and a timer request, and the decoded view is in demo state with the streaming entry longer than before the timer fired
+- **WHEN** a test calls the FFI object's `update` with the bincode of the start event, resolves the storage request it returns by its id with the bincode of stored credentials, resolves the connect request that this returns by its id with the bincode of an opened socket, resolves the timer request that this returns by its id with the bincode of unit, reads the view, and calls `update` with bytes that are not an event
+- **THEN** the storage answer returns a socket connect request and the decoded view is in the connecting state, the opened socket returns a timer request, and the timer answer returns a new timer request
 - **AND** the bytes that are not an event return an empty list and leave the view unchanged
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core ffi a_shell_drives_the_core_through_the_ffi_bridge`
 
@@ -148,7 +119,7 @@ The shell SHALL give the device name, or none, with the scanned code, and the co
 
 ### Requirement: The view model names the screen and the connection banner
 
-The view model SHALL have a `screen` and a `banner`, so a shell draws them without logic of its own. The screen SHALL be starting before the start event is handled, threads while the core has credentials or runs the demo, and pairing otherwise, with a busy flag while a pairing attempt is still going. The banner SHALL have a title, an optional detail and a tone (neutral, good, warning or error), set by the connection state and the stale flag as the scenario's table says.
+The view model SHALL have a `screen` and a `banner`, so a shell draws them without logic of its own. The screen SHALL be starting before the start event is handled, threads while the core has credentials, and pairing otherwise, with a busy flag while a pairing attempt is still going. The banner SHALL have a title, an optional detail and a tone (neutral, good, warning or error), set by the connection state and the stale flag as the scenario's table says.
 
 #### Scenario: The screen and the banner follow the connection
 
@@ -170,9 +141,8 @@ The view model SHALL have a `screen` and a `banner`, so a shell draws them witho
   | incompatible, phone 1 to 1, desktop 2 to 2 | Update needed            | Update this app. It speaks protocol 1 to 1, and the desktop speaks 2 to 2.                 | error   |
   | incompatible, phone 1 to 1, desktop 0 to 0 | Update needed            | Update pi-gui on your Mac. This app speaks protocol 1 to 1, and the desktop speaks 0 to 0. | error   |
   | revoked                                    | Access revoked           | The desktop removed this phone. Pair again.                                                | error   |
-  | demo                                       | Demo                     | No desktop is connected.                                                                   | neutral |
 
-- **AND** the screen is starting before the start event; pairing and not busy when unpaired; pairing and busy after a valid pairing code while the handshake is in flight; threads once the desktop accepted the pairing; pairing and not busy when revoked; and threads in the demo
+- **AND** the screen is starting before the start event; pairing and not busy when unpaired; pairing and busy after a valid pairing code while the handshake is in flight; threads once the desktop accepted the pairing; and pairing and not busy when revoked
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core screen screen_and_banner_follow_the_connection`
 
 ### Requirement: The thread view gives drawable items and folds runs of tool calls
@@ -326,7 +296,7 @@ The core SHALL give each thread row one status mark, first match wins: needs you
 
 ### Requirement: The composer view carries the model, the thinking level, the run state and staleness
 
-`ComposerView` SHALL have `model` and `thinking_level`, copied from the open thread's summary, `running`, true when the open thread runs and the view is not stale, and `stale`, equal to the view model's `stale`. The demo threads SHALL have the model "claude-bridge:claude-opus-5-5" and the thinking level "medium".
+`ComposerView` SHALL have `model` and `thinking_level`, copied from the open thread's summary, `running`, true when the open thread runs and the view is not stale, and `stale`, equal to the view model's `stale`.
 
 #### Scenario: The composer view follows the summary, the run state and the connection
 
@@ -463,7 +433,7 @@ The core SHALL keep the open thread's composer attachments with their bytes, lis
 - **THEN** the composer view lists no attachment
 - **WHEN** the shell then sends `Attach` for thread T with the image "late.png" with 10 bytes
 - **THEN** U's composer view still lists no attachment, and the shell gets no further image effect
-- **AND** separately, a core on a version 2 session, a core in the demo, and a core whose view is stale each cannot attach, and `Attach` adds nothing to their lists
+- **AND** separately, a core on a version 2 session and a core whose view is stale each cannot attach, and `Attach` adds nothing to their lists
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core uploads attachments_are_added_shown_removed_and_refused`
 
 ### Requirement: Sending with attachments uploads them one by one, paced under the relay's limit, and then sends the message
@@ -596,7 +566,7 @@ The open thread's view SHALL give, for its `pills`: `selected_pill`, the index o
 
 ### Requirement: The user starts a new thread from the phone
 
-The view model SHALL have a New thread part: each project with its offers and icon key, whether a start is possible (demo, or online and fresh on version 4 or higher), pending and the error. A start SHALL send one `start_thread` with the offered choices and the id `s-` plus 16 shell random bytes in base64url. One start SHALL be pending at a time. A thread answer SHALL open it; a refusal SHALL show the error. The thread list SHALL list only projects with a thread.
+The view model SHALL have a New thread part: each project with its offers and icon key, whether a start is possible (online and fresh on version 4 or higher), pending and the error. A start SHALL send one `start_thread` with the offered choices and the id `s-` plus 16 shell random bytes in base64url. One start SHALL be pending at a time. A thread answer SHALL open it; a refusal SHALL show the error. The thread list SHALL list only projects with a thread.
 
 #### Scenario: A start sends the choices and opens the new thread
 
@@ -625,22 +595,6 @@ The view model SHALL have a New thread part: each project with its offers and ic
 - **THEN** the error is cleared while the new start is pending
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core new_thread a_refused_start_shows_the_error_and_opens_nothing`
 
-### Requirement: The demo starts threads and serves a project icon
-
-The demo host SHALL offer New thread. Its project "demo-pi-gui" SHALL offer a worktree and the Spec / Plan choice and have the icon "demo"; "demo-website" SHALL offer neither and have no icon. A demo start SHALL add an idle thread titled with the first line of the text, with the text as its first user entry, and answer with its id. A start whose text is "fail" SHALL be refused with "The demo refused this start.". The demo SHALL serve the icon as a PNG.
-
-#### Scenario: The demo starts threads and serves a project icon
-
-- **WHEN** the core runs the demo
-- **THEN** the New thread part is possible and lists "demo-pi-gui" with both offers and the icon key "icon:demo-pi-gui:demo", and "demo-website" with no offers and no icon key, and the thread list's "demo-pi-gui" has the same icon key
-- **WHEN** the shell asks for "icon:demo-pi-gui:demo"
-- **THEN** the shell gets PNG bytes under that key and its icon state is ready
-- **WHEN** the user starts a thread in "demo-pi-gui" with the text "fail"
-- **THEN** the New thread part shows "The demo refused this start." and no thread opens
-- **WHEN** the user starts a thread in "demo-pi-gui" with worktree, Plan and the text "Build it"
-- **THEN** the open thread view is titled "Build it", is idle, and its first entry is the user entry "Build it"
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core demo demo_starts_threads_and_serves_a_project_icon`
-
 ### Requirement: The core loads project icons page by page and keeps them across threads
 
 The thread list's projects and the New thread part SHALL carry the same icon key. The core SHALL fetch a project icon the shell asks for with `image_request` for thread "" and a `project_icon` source, page by page like other images, and hand the bytes to the shell under its key. The view model SHALL hold each icon key's state. Opening or leaving a thread SHALL keep icon states and an icon in flight. A key that is not the project's current icon, and a missing icon, SHALL be failed.
@@ -658,21 +612,9 @@ The thread list's projects and the New thread part SHALL carry the same icon key
 - **THEN** the core sends no `image_request` with a `project_icon` source on the new session, and the icon state of "icon:P1:aaa" is failed
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core new_thread project_icons_load_in_pages_and_survive_thread_switches`
 
-### Requirement: The core sends the phone's push token to the desktop on every session
-
-The shell SHALL pass each APNs device token it gets to the core with the event `PushToken { token }`, as lowercase hex. The core SHALL keep the latest token in memory. It SHALL send `push_registration` with the token at once when a session with the desktop is open, and again each time a new session opens. It SHALL send nothing in demo mode.
-
-#### Scenario: The token goes to the desktop at once and again on each new session, and never in the demo
-
-- **WHEN** a paired core gets `PushToken` with token T1 before its session opens, then its session opens, then it gets `PushToken` with token T2, then the desktop goes offline and comes back and a new session opens
-- **THEN** the fake desktop reads `push_registration` with T1 once after the first session opens, then `push_registration` with T2, then `push_registration` with T2 once after the new session opens
-- **WHEN** a core that was never paired starts the demo and gets `PushToken` with token T1
-- **THEN** the demo host gets no `push_registration`, and the core asks the shell for no socket operation
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core push the_push_token_goes_to_the_desktop_on_every_session_and_never_in_the_demo`
-
 ### Requirement: A tapped notification opens its thread
 
-The shell SHALL pass a tapped notification's `thread` value to the core with the event `NotificationOpened { thread }`. When the core has credentials, it SHALL open that thread as `OpenThread` does. While the core is still starting, it SHALL keep the thread and open it once the stored credentials load, before the first `subscribe`. Without credentials, or in demo mode, the core SHALL ignore the event.
+The shell SHALL pass a tapped notification's `thread` value to the core with the event `NotificationOpened { thread }`. When the core has credentials, it SHALL open that thread as `OpenThread` does. While the core is still starting, it SHALL keep the thread and open it once the stored credentials load, before the first `subscribe`. Without credentials, the core SHALL ignore the event.
 
 #### Scenario: A tap opens its thread on a cold launch and while another thread is open
 
@@ -728,8 +670,6 @@ When the open summary has `workflow_thread`, `pills` SHALL start with an unselec
 - **THEN** P1 is folded with the active count 3, and P2 is not folded
 - **WHEN** a new core starts with the saved preferences "not json" and gets the same snapshot
 - **THEN** no project is folded
-- **WHEN** a core runs the demo and the user toggles "demo-pi-gui"
-- **THEN** "demo-pi-gui" is folded and lists no threads
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core project_header folding_stays_on_the_phone_and_survives_a_restart`
 
 ### Requirement: "+" opens the New thread sheet with its project chosen
@@ -748,7 +688,7 @@ The New thread part SHALL have the project the sheet opens with. `OpenNewThread`
 
 ### Requirement: The header menu sends one project command at a time and shows the desktop's answer
 
-While header actions are possible (online and fresh on version 5 or higher, not the demo), each project SHALL have a menu with only its actions. Each action SHALL send one `project_command`; removes only once confirmed. A project SHALL have at most one pending command. A refusal or lost session SHALL show where the action was taken, or on the project's header once that Run menu or run view is gone. Otherwise header actions SHALL send nothing.
+While header actions are possible (online and fresh on version 5 or higher), each project SHALL have a menu with only its actions. Each action SHALL send one `project_command`; removes only once confirmed. A project SHALL have at most one pending command. A refusal or lost session SHALL show where the action was taken, or on the project's header once that Run menu or run view is gone. Otherwise header actions SHALL send nothing.
 
 #### Scenario: Header actions send one command per project and show the desktop's answer
 
@@ -781,7 +721,7 @@ While header actions are possible (online and fresh on version 5 or higher, not 
 - **THEN** the core sends one `project_command` for P2 with `remove_worktree`, and there is no confirmation
 - **WHEN** the user asks to remove P1, the desktop goes offline, and the user confirms
 - **THEN** the core sends nothing and there is no confirmation
-- **WHEN** the core is offline; a second core on a session of version 5 had the same snapshot, lost its connection and reconnected, and has had its new handshake but no snapshot on the new session, so its view is stale; a core is paired on a session of version 4 with the same snapshot; and a core runs the demo
+- **WHEN** the core is offline; a second core on a session of version 5 had the same snapshot, lost its connection and reconnected, and has had its new handshake but no snapshot on the new session, so its view is stale; and a core is paired on a session of version 4 with the same snapshot
 - **THEN** in each no project has a menu
 - **AND** in the offline core, the stale core and the version 4 core, a rename, hide icon, detect icon, remove, remove worktree, confirm and opening the Run menu send nothing
 - **AND** in each, asking to remove shows no confirmation and opening the Run menu shows no Run menu
@@ -868,7 +808,7 @@ A summary with `workflow_archived` and no `task_lead` SHALL be listed as a row. 
 
 ### Requirement: The New thread part holds the chosen project's models and thinking levels
 
-When the shell chooses a project, the core SHALL ask for its New thread options on version 6 or higher and in the demo. The New thread part SHALL list the chosen project's models with the default marked, its thinking levels, its default level, and whether attaching is possible. An answer for another project SHALL be ignored. Below version 6 the core SHALL ask nothing and offer none of these. Details are in design.md, decision 4.
+When the shell chooses a project, the core SHALL ask for its New thread options on version 6 or higher. The New thread part SHALL list the chosen project's models with the default marked, its thinking levels, its default level, and whether attaching is possible. An answer for another project SHALL be ignored. Below version 6 the core SHALL ask nothing and offer none of these. Details are in design.md, decision 4.
 
 #### Scenario: New thread options follow the chosen project
 
@@ -958,33 +898,9 @@ The open thread's view SHALL carry that thread's intent as rendered markdown, wi
 - **THEN** that key's image state is ready and the shell gets one image effect for it whose bytes start with the PNG signature
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core intent a_diagram_in_the_intent_draws_like_a_transcript_diagram`
 
-### Requirement: The demo threads carry intents
-
-Every demo thread SHALL have an intent. The pricing-page task ("Add a pricing page", its Designer and its Implementer) SHALL share one confirmed understanding with a diagram. "Write the release notes" SHALL show its first message as not confirmed yet. Every other demo thread SHALL show its first message, or the empty line when it has none.
-
-#### Scenario: The demo sends each kind of intent
-
-- **WHEN** the demo starts and the user opens, in turn, "Add a pricing page" from the "TASK-30.1" pill of "Run epic TASK-30", its Designer, "Write the release notes", and "Add an offline banner"
-- **THEN** the lead and the Designer show the same intent of kind understanding with a diagram block
-- **AND** "Write the release notes" shows kind unconfirmed with the note "Not confirmed yet." and the blocks of its first user entry's text
-- **AND** "Add an offline banner" shows kind message with one paragraph block "Question 0" and no note
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core demo the_demo_sends_each_kind_of_intent`
-
-### Requirement: The demo confirms an understanding live
-
-About 6 seconds after the user first sends a message to "Write the release notes", the demo SHALL confirm that task's understanding, and an open thread of that task SHALL show it.
-
-#### Scenario: The demo confirms the release notes understanding while the thread is open
-
-- **WHEN** the demo starts, the user opens "Write the release notes" and sends "Confirm it", and fake time advances 14 demo ticks, then 1 more
-- **THEN** after 14 ticks the view's `intent` still has kind unconfirmed with the note "Not confirmed yet."
-- **AND** after the 15th tick it has kind understanding, no note, and a heading block "Release notes"
-- **AND** opening "Check every link in the release notes draft", a helper of that task, then shows the same understanding
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core demo the_demo_confirms_the_release_notes_understanding_while_open`
-
 ### Requirement: The composer holds the open thread's model options
 
-When a thread opens on version 7 or higher or in the demo, the core SHALL ask for its model options, and ask again after a resync when it holds none. The composer SHALL list the open thread's models and thinking levels. An answer for another thread SHALL be ignored. Below version 7 the core SHALL ask nothing and list none. Details are in design.md, decision 4.
+When a thread opens on version 7 or higher, the core SHALL ask for its model options, and ask again after a resync when it holds none. The composer SHALL list the open thread's models and thinking levels. An answer for another thread SHALL be ignored. Below version 7 the core SHALL ask nothing and list none. Details are in design.md, decision 4.
 
 #### Scenario: Thread model options follow the open thread
 
@@ -1083,7 +999,7 @@ On version 8 or higher, a session end after the `start_thread` went out SHALL ke
 
 ### Requirement: The view lists the threads that do not wait, only while the data is current
 
-`ViewModel.settled_threads` SHALL be the sorted ids of every mirrored thread without `needs_you`, workers and subtask leads included, while the connection is `Online` and the mirror is current. In every other state, the demo included, it SHALL be `None`. A thread the mirror has not received yet SHALL not be in it.
+`ViewModel.settled_threads` SHALL be the sorted ids of every mirrored thread without `needs_you`, workers and subtask leads included, while the connection is `Online` and the mirror is current. In every other state it SHALL be `None`. A thread the mirror has not received yet SHALL not be in it.
 
 #### Scenario: Settled threads follow the snapshot and later pages, and vanish when the data goes stale
 
@@ -1093,8 +1009,6 @@ On version 8 or higher, a session end after the `start_thread` went out SHALL ke
 - **THEN** `settled_threads` is `Some(["w:a","w:b","w:c"])`
 - **WHEN** the desktop goes offline, and then the socket reconnects before a new snapshot arrives
 - **THEN** `settled_threads` is `None` in both states, and `Some` again after the new snapshot
-- **WHEN** a fresh core starts the demo
-- **THEN** `settled_threads` is `None`
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core mirror settled_threads_follow_the_mirror_only_while_it_is_current`
 
 ### Requirement: The FFI object frees the socket stream of a closed connection
@@ -1158,7 +1072,7 @@ The core SHALL compute the backlog list from the shown project's tasks with the 
 
 ### Requirement: The backlog screen watches the shown project and collects its pages
 
-On version 10 or in the demo, opening the backlog SHALL ask for the projects and show the last shown project, or else the first. The core SHALL watch the shown project and show a list only once all pages of its newest revision arrived. It SHALL watch again after a reconnect and stop when the backlog closes. Below version 10 it SHALL offer no backlog and send no backlog message. Details are in design.md, decisions 4 and 6.
+On version 10, opening the backlog SHALL ask for the projects and show the last shown project, or else the first. The core SHALL watch the shown project and show a list only once all pages of its newest revision arrived. It SHALL watch again after a reconnect and stop when the backlog closes. Below version 10 it SHALL offer no backlog and send no backlog message. Details are in design.md, decisions 4 and 6.
 
 #### Scenario: The backlog watches the shown project and shows only complete lists
 
@@ -1242,7 +1156,7 @@ Opening a task SHALL show the backlog of its project. When a complete list holds
 
 ### Requirement: The New project part offers the desktop's suggested base folders
 
-The view model SHALL have a New project part: whether New project is possible (online and fresh on version 11 or higher; never in the demo), the suggested folders, pending and the error. `OpenNewProject` SHALL send `new_project_options_request` when New project is possible. Each folder in the answer SHALL become a row with its path, a hint and whether it is the default; the first folder is the default. The hint rules are in design.md, decision 4.
+The view model SHALL have a New project part: whether New project is possible (online and fresh on version 11 or higher), the suggested folders, pending and the error. `OpenNewProject` SHALL send `new_project_options_request` when New project is possible. Each folder in the answer SHALL become a row with its path, a hint and whether it is the default; the first folder is the default. The hint rules are in design.md, decision 4.
 
 #### Scenario: The New project part shows the desktop's folders with the default first
 
@@ -1254,8 +1168,8 @@ The view model SHALL have a New project part: whether New project is possible (o
 - **THEN** the folders are, in order: `/a` with the hint "Has one, two, three and 2 more" and the default mark, `/b` with "Has two", `/c` with "Has x and y", and `/d` with no hint, and only `/a` has the default mark
 - **WHEN** the desktop goes offline
 - **THEN** the New project part is not possible
-- **WHEN** separately a core is paired on a session of version 10 and the user sends `OpenNewProject`, and separately a core runs the demo and the user sends `OpenNewProject`
-- **THEN** in each the New project part is not possible and the core sends no `new_project_options_request`
+- **WHEN** separately a core is paired on a session of version 10 and the user sends `OpenNewProject`
+- **THEN** its New project part is not possible and the core sends no `new_project_options_request`
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core new_project the_new_project_part_shows_the_desktops_folders_with_the_default_first`
 
 ### Requirement: A create sends one command and opens the bootstrap thread
@@ -1297,7 +1211,7 @@ A session end after the `create_project` went out SHALL keep the create pending 
 
 ### Requirement: The thread view shows the open thread's queue and its actions
 
-`ThreadView.queue` SHALL follow the open thread's `queue` from snapshots and changes, and clear when another thread opens. Queue actions SHALL be allowed only on a writable thread with no pending command, in the demo or online on a fresh view of a version 12 desktop. Each action SHALL be offered when allowed and the desktop's flag allows it. `SteerQueued` and `RemoveQueued` SHALL send their command only when offered. A refusal SHALL show as the composer error.
+`ThreadView.queue` SHALL follow the open thread's `queue` from snapshots and changes, and clear when another thread opens. Queue actions SHALL be allowed only on a writable thread with no pending command, online on a fresh view of a version 12 desktop. Each action SHALL be offered when allowed and the desktop's flag allows it. `SteerQueued` and `RemoveQueued` SHALL send their command only when offered. A refusal SHALL show as the composer error.
 
 #### Scenario: The open thread's queue follows the desktop and its actions are gated
 
@@ -1338,18 +1252,6 @@ A session end after the `create_project` went out SHALL keep the create pending 
 - **AND** when the desktop answers the archive of "N" with `ok` false and the error "Disk full", project "P1" shows the error "Disk full"; after a `state_change` that removes "D", the list no longer has the row "D"
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core archive a_finished_thread_archives_at_once_and_one_not_done_asks_first`
 
-### Requirement: Archive is offered only when the desktop can take it
-
-A thread row's `can_archive` SHALL be true only online on a fresh view of a version 9 desktop, or in the demo, and while no archive of that row waits for an answer. `ArchiveThread` SHALL send nothing when it is false. A lost connection SHALL end a waiting archive with "Not confirmed: the connection was lost." on the project header.
-
-#### Scenario: Archive is offered only on a fresh online version 9 desktop or the demo, once per row
-
-- **WHEN** the phone's rows are read on an online version 8 desktop, on a stale view of a version 9 desktop, offline, online on a fresh version 9 desktop, and in the demo
-- **THEN** every row has `can_archive` false in the first three cases, and `ArchiveThread` for a finished thread sends nothing there; every row has `can_archive` true in the last two
-- **AND** on the version 9 desktop, after `ArchiveThread` for a finished thread "D", the row "D" has `can_archive` false and a second `ArchiveThread` for "D" sends nothing
-- **AND** when the connection is lost before the answer, project "P1" shows the error "Not confirmed: the connection was lost."
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core archive archive_is_offered_only_on_a_fresh_online_version_9_desktop_or_the_demo`
-
 ### Requirement: A worker or helper pill carries the model mark of its provider
 
 Each `PillView` SHALL have an optional `model_mark`: `Claude`, `Openai` or `Generic`. A worker or helper pill (from the lead's `task_threads`, not the lead's own) SHALL get the mark of its `provider` with the desktop's map: "anthropic" and "claude-bridge" give `Claude`, "openai" and "openai-codex" give `Openai`, others give `Generic`. Without `provider` it SHALL get none. Lead, Workflow and `workflow_threads` pills SHALL get none.
@@ -1362,3 +1264,35 @@ Each `PillView` SHALL have an optional `model_mark`: `Claude`, `Openai` or `Gene
 - **AND** with S1 open, the pills "Workflow", "Lead", "Implementer" have the marks: none, none, `Openai`
 - **AND** with F open, the pills "Workflow", "TASK-9.2" have the marks: none, none
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core task_threads worker_and_helper_pills_get_the_model_mark_of_their_provider`
+
+### Requirement: The phone has no demo mode
+
+The core SHALL have no demo host, demo events or demo state, and the pairing screen no "Try demo" button. Pairing SHALL be the only way past the pairing screen. The core, the iOS app and `docs/remote-architecture.md` SHALL not mention a demo, and the iOS app SHALL have no seams `PI_TEST_COMPOSER` and `PI_TEST_NEW_THREAD`.
+
+#### Scenario: No demo and no demo test seam is left in the core, the iOS app or the remote architecture doc
+
+- **WHEN** `git grep` searches the tracked files under `crates/pi-remote-core` and `apps/ios`, and the file `docs/remote-architecture.md`, for "demo" in any case, and for `PI_TEST_COMPOSER` and `PI_TEST_NEW_THREAD`
+- **THEN** it finds nothing
+- **Verified by:** `sh -c '! git grep -n -i -E "demo|PI_TEST_COMPOSER|PI_TEST_NEW_THREAD" -- crates/pi-remote-core apps/ios docs/remote-architecture.md'`
+
+### Requirement: The core sends the phone's push token to the desktop on each new session
+
+The shell SHALL pass each APNs device token it gets to the core with the event `PushToken { token }`, as lowercase hex. The core SHALL keep the latest token in memory. It SHALL send `push_registration` with the token at once when a session with the desktop is open, and again each time a new session opens.
+
+#### Scenario: The token goes to the desktop at once and again on each new session
+
+- **WHEN** a paired core gets `PushToken` with token T1 before its session opens, then its session opens, then it gets `PushToken` with token T2, then the desktop goes offline and comes back and a new session opens
+- **THEN** the fake desktop reads `push_registration` with T1 once after the first session opens, then `push_registration` with T2, then `push_registration` with T2 once after the new session opens
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core push the_push_token_goes_to_the_desktop_on_every_session`
+
+### Requirement: Archive is offered only when a current desktop can take it
+
+A thread row's `can_archive` SHALL be true only online on a fresh view of a version 9 desktop, and while no archive of that row waits for an answer. `ArchiveThread` SHALL send nothing when it is false. A lost connection SHALL end a waiting archive with "Not confirmed: the connection was lost." on the project header.
+
+#### Scenario: Archive is offered only on a fresh online version 9 desktop, once per row
+
+- **WHEN** the phone's rows are read on an online version 8 desktop, on a stale view of a version 9 desktop, offline, and online on a fresh version 9 desktop
+- **THEN** every row has `can_archive` false in the first three cases, and `ArchiveThread` for a finished thread sends nothing there; every row has `can_archive` true in the last
+- **AND** on the version 9 desktop, after `ArchiveThread` for a finished thread "D", the row "D" has `can_archive` false and a second `ArchiveThread` for "D" sends nothing
+- **AND** when the connection is lost before the answer, project "P1" shows the error "Not confirmed: the connection was lost."
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core archive archive_is_offered_only_on_a_fresh_online_version_9_desktop`

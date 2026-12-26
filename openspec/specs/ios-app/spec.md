@@ -31,83 +31,17 @@ The app and UI test targets SHALL use the Swift 6 language mode, complete strict
 
 ### Requirement: The user pairs by pasting or scanning the desktop's code
 
-With no stored pairing the app SHALL show the pairing screen: a "Pairing code" field, a Pair button, a "Scan QR code" button and a "Try demo" button. Pair SHALL send the field's text to the core's `Pair` event. The scanner SHALL send the first QR code it reads to the same event and close. A debug build SHALL take the scanner's result from the launch environment variable `PI_TEST_SCAN_RESULT` when it is set, instead of the camera. The pairing screen SHALL show the core's pairing error.
+With no stored pairing the app SHALL show the pairing screen: a "Pairing code" field, a Pair button and a "Scan QR code" button. Pair SHALL send the field's text to the core's `Pair` event. The scanner SHALL send the first QR code it reads to the same event and close. A debug build SHALL take the scanner's result from the launch environment variable `PI_TEST_SCAN_RESULT` when it is set, instead of the camera. The pairing screen SHALL show the core's pairing error.
 
 #### Scenario: Paste and scan both feed the pairing, and a bad code shows an error
 
 - **WHEN** the app starts on a new simulator
-- **THEN** it shows the banner "Not paired", the "Pairing code" field and the buttons Pair, "Scan QR code" and "Try demo"
+- **THEN** it shows the banner "Not paired", the "Pairing code" field and the buttons Pair and "Scan QR code"
 - **WHEN** the user types `not a code` into the field and taps Pair
 - **THEN** the screen shows "This is not a pi-gui pairing code." and still shows the "Pairing code" field
 - **WHEN** the app starts again with `PI_TEST_SCAN_RESULT` set to `still not a code`, and the user taps "Scan QR code"
 - **THEN** the scanner closes and the screen shows "This is not a pi-gui pairing code."
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/PairingTests/testPasteAndScanFeedPairing`
-
-### Requirement: The banner and the thread list draw the core's view
-
-The thread list SHALL show a header per project, then the project's threads in the core's order. A row SHALL show the core's status mark, the title, the backlog task and the stage badge. Tapping a row SHALL open the thread.
-
-#### Scenario: Try demo shows the thread list grouped by project
-
-- **WHEN** the user taps "Try demo"
-- **THEN** the banner reads "Demo"
-- **AND** the project header "pi-gui" is followed by the row "Add an offline banner" with the mark "Running", the task "TASK-12" and the badge "Build", then the row "Approve the dark mode design" with the mark "Needs you", the task "TASK-15" and the badge "Design"
-- **AND** the project header "website" is below both "pi-gui" rows and is followed by the row "Fix the contact form" with no mark and the badge "Review", then the row "Update dependencies" with the mark "Failed" and no badge
-- **WHEN** the user taps the row "Fix the contact form"
-- **THEN** the thread screen titled "Fix the contact form" shows
-- **Verified by:** `node apps/ios/scripts/ios.mjs test`
-
-### Requirement: An opened thread shows the live transcript
-
-The thread screen SHALL draw the core's items in order: user messages as their plain text, assistant replies as their markdown blocks, and tool groups as compact rows. A reply SHALL never be wider than the screen: a long code line and a wide table scroll sideways. A tool group of more than one row SHALL be collapsed to its summary until the user taps it. When the top of the transcript shows and older entries exist, the app SHALL send `LoadOlder`.
-
-#### Scenario: The running demo thread streams and loads older entries on scroll
-
-- **WHEN** the user taps "Try demo" and opens "Add an offline banner"
-- **THEN** the last assistant message `message-44` grows while the thread runs, and the composer shows Steer, Queue and Stop and no Send
-- **AND** within 60 seconds the reply finishes and the composer shows Send
-- **WHEN** the user scrolls to the top of the transcript, up to 20 times
-- **THEN** the text "Question 0" shows
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testOpenThreadStreamsAndLoadsOlder`
-
-#### Scenario: The streaming reply stays inside the window as it grows
-
-- **WHEN** the user taps "Try demo" and opens "Add an offline banner"
-- **THEN** the frame of `message-44`, read every half second while the composer shows Stop, lies inside the window's width every time
-- **AND** after the reply finishes, its frame is taller than at the start, and the code line `expect(response.status).toBe(200);` shows
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testStreamingReplyStaysInsideTheWindow`
-
-#### Scenario: A run of tool calls shows as one row that expands
-
-- **WHEN** the user taps "Try demo" and opens "Fix the contact form"
-- **THEN** a row "3 tool calls" shows, and the texts "Read src/form.ts", "Ran pnpm test" and "Edited src/form.ts" do not show
-- **WHEN** the user taps "3 tool calls"
-- **THEN** the three texts show
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testToolCallsFold`
-
-### Requirement: The composer sends, steers, queues and stops
-
-Without input, the primary button SHALL be Stop when the core allows stop. With input, it SHALL be Steer when the core allows steer, with a Queue button next to it when the core allows queue. Otherwise it SHALL be Send, enabled if the core allows send and there is input. Input is non-blank text or a ticked card option. A pending command or answer SHALL show a spinner. A stale composer SHALL be disabled. Its error SHALL show above the box. A streaming reply SHALL show an activity mark.
-
-#### Scenario: The composer drives the demo thread
-
-- **WHEN** the user taps "Try demo" and opens "Add an offline banner"
-- **THEN** the running spinner and the streaming mark of the streaming reply show, and the composer shows Stop and no Send, Steer or Queue
-- **WHEN** the user types "Use X"
-- **THEN** the composer shows Steer and Queue and no Stop
-- **WHEN** the user taps Steer
-- **THEN** "Use X" shows as a message within 3 seconds, the field is empty, and the composer shows Stop
-- **WHEN** the user taps Stop
-- **THEN** within 10 seconds the composer shows Send and no Stop, and the running spinner and the streaming mark are gone
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testComposerSteersQueuesAndStopsWhileRunning`
-
-#### Scenario: A stale or pending composer shows it
-
-- **WHEN** the app is launched with the debug test seam `PI_TEST_COMPOSER=stale`, and the user starts the demo, opens "Approve the dark mode design" and types nothing
-- **THEN** the field, Send, the chevron, the x and the option "Confirm" are disabled, and the error "Not confirmed: the connection was lost." shows above the composer box
-- **WHEN** the app is launched with `PI_TEST_COMPOSER=pending`, and the user starts the demo and opens the same thread
-- **THEN** the primary button shows the pending spinner and is disabled, and the card row shows its pending spinner
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testComposerShowsStaleAndPending`
 
 ### Requirement: The app pairs with and follows a real desktop through a local relay
 
@@ -128,32 +62,6 @@ The app SHALL keep its credentials in the Keychain through the core's storage ef
 - **AND** the test then taps "Simulate network change" (the app runs with `PI_TEST_SEAMS=1`), and within 4 seconds the banner shows "Reconnecting (attempt 7)", which the backoff alone shows only 15 seconds or more after attempt 6
 - **AND** the XCUITest run exits with code 0 and the simulator is deleted
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app pairs, follows a thread and reconnects"`
-
-### Requirement: Assistant replies draw as markdown
-
-The app SHALL draw each block of a reply: headings, paragraphs, list items with their marker or a checkbox, quotes, code lines coloured by token class, tables, footnotes and rules. Swift SHALL build text from span text only (`AttributedString(span.text)`) and SHALL NOT parse markdown. Only a span with a link SHALL be a link, and a link SHALL open in the system browser.
-
-#### Scenario: The demo reply draws its markdown blocks
-
-- **WHEN** the user taps "Try demo" and opens "Fix the contact form"
-- **THEN** the heading "Fixed the contact form", the task item "Update the endpoint" and the code line `return fetch("/api/contact", { method: "POST", body: form });` show
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testMarkdownReplyDrawsBlocks`
-
-#### Scenario: Only the safe link is a link, and it opens Safari
-
-- **WHEN** the user taps "Try demo" and opens "Fix the contact form"
-- **THEN** a link "form docs" exists, and no link "unsafe link" exists while a text containing "unsafe link" shows
-- **WHEN** the user taps the link "form docs"
-- **THEN** Safari (`com.apple.mobilesafari`) runs in the foreground within 15 seconds
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testMarkdownLinksOpenOnlyWhenSafe`
-
-#### Scenario: A wide table scrolls sideways
-
-- **WHEN** the user taps "Try demo" and opens "Fix the contact form"
-- **THEN** the table's last header "Notes" lies outside the window
-- **WHEN** the user swipes left on the table, at most three times
-- **THEN** "Notes" lies inside the window
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testWideTableScrollsSideways`
 
 ### Requirement: The cost of markdown rendering is recorded
 
@@ -184,29 +92,6 @@ The `Pi` target (bundle id `me.kirsteins.pi`) and the `PiNotifications` extensio
 - **AND** the command exits 0, and it exits 1 when any of these differs
 - **Verified by:** `node apps/ios/scripts/ios.mjs signing`
 
-### Requirement: A question shows in the transcript, and the card at the end of the transcript answers it
-
-The thread screen SHALL draw each question item where it was asked, with its subtask label, heading, and "Waiting for your answer" or its outcome. A waiting question SHALL show its sections; an answered one SHALL show them after a tap. A tap on a section SHALL load it. While the core shows a card, a card at the end of the transcript SHALL show its subtask label, heading, options with a tick, and its close button. The composer's Send SHALL send the answer.
-
-#### Scenario: The demo approval is read and answered with an option and text, with text alone, and cancelled
-
-- **WHEN** the user taps "Try demo"
-- **THEN** the row "Approve the dark mode design" shows "Needs you"
-- **WHEN** the user opens it
-- **THEN** the card bar shows "TASK-15 Dark mode", the heading "Approve the dark mode design", the option "Confirm" and "Cancel", and the composer shows Send and no Steer or Queue
-- **AND** question 6 shows "TASK-15 Dark mode", "Waiting for your answer" and the text "Switch the app to a dark theme when the system is dark."
-- **WHEN** the user taps the section "Design"
-- **THEN** "End of the design." shows
-- **WHEN** the user taps "Confirm", types "Ship it" and taps Send
-- **THEN** the card bar is gone, question 6 shows the outcome "Confirm", "Ship it" shows as a message, and the text "Switch the app to a dark theme when the system is dark." no longer shows
-- **AND** after a tap on question 6 the text "Switch the app to a dark theme when the system is dark." shows again
-- **AND** back in the thread list the row "Approve the dark mode design" does not show "Needs you"
-- **WHEN** the app is launched again, the user starts the demo, opens the thread, types "Not yet" and taps Send
-- **THEN** question 6 shows the outcome "Not answered"
-- **WHEN** the app is launched again, the user starts the demo, opens the thread and taps "Cancel"
-- **THEN** the card bar is gone and question 6 shows the outcome "Cancel"
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testDemoApprovalIsReadAndAnswered`
-
 ### Requirement: The app answers a real desktop's card through a local relay and shows a lost race
 
 A desktop in app test mode SHALL have the test hooks `holdPhoneCommands()`, `heldPhoneCommands(): number` and `releasePhoneCommands()`. While held, the desktop SHALL keep each `command` message from the phone in a queue and pass every other message on at once. Release SHALL pass the queued commands on in order and stop holding. The hooks SHALL NOT exist outside app test mode.
@@ -224,27 +109,15 @@ A desktop in app test mode SHALL have the test hooks `holdPhoneCommands()`, `hel
 - **AND** the XCUITest run exits with code 0
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app answers a card, loses a race to the desktop, and follows the needs-you mark"`
 
-### Requirement: Back in a thread screen returns to the thread list
-
-Tapping the navigation bar's Back button in a thread screen SHALL close the thread and show the thread list.
-
-#### Scenario: Back returns to the list, twice
-
-- **WHEN** the user starts the demo, opens "Approve the dark mode design" and taps Back
-- **THEN** the composer is gone and the thread list shows the row "Approve the dark mode design"
-- **WHEN** the user opens "Add an offline banner" and taps Back
-- **THEN** the composer is gone and the thread list shows the row "Add an offline banner"
-- **Verified by:** `node apps/ios/scripts/ios.mjs test`
-
 ### Requirement: Screens do not overlap, clip or have small controls
 
-On pairing, the thread list and a thread screen, no element SHALL leave the window from left to right, no element outside a scroll view SHALL leave the window, and no two elements SHALL overlap. Thread list content MAY scroll under the navigation bar and the banner. Every hittable button, text field, link and switch on pairing, every thread row, and every button in a thread screen's navigation bar or composer box SHALL be at least 44 x 44 points.
+On the pairing screen, the pairing screen with its error and the scanner, no element SHALL leave the window from left to right, no element outside a scroll view SHALL leave the window, and no two elements SHALL overlap. Every hittable button, text field, link and switch on these screens SHALL be at least 44 x 44 points.
 
 #### Scenario: The layout and touch checks pass on every screen
 
-- **WHEN** the UI tests walk pairing, the thread list, the thread "Approve the dark mode design" with its card row, and the running thread "Add an offline banner"
+- **WHEN** the UI tests walk the pairing screen, the pairing screen with the error for an empty code, and the scanner
 - **THEN** on each screen no element leaves the window or overlaps another, by the probe's rules
-- **AND** every control named in the requirement is at least 44 points wide and 44 points high, including the chevron, the x, the card's options, the `+` button and the primary button
+- **AND** every control named in the requirement is at least 44 points wide and 44 points high
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/LayoutTests/testScreensDoNotOverlapOrClip && node apps/ios/scripts/ios.mjs test --no-build --only PiUITests/LayoutTests/testControlsAreBigEnoughToTap`
 
 ### Requirement: UI test runs reuse one simulator per worktree
@@ -266,63 +139,6 @@ On pairing, the thread list and a thread screen, no element SHALL leave the wind
 - **THEN** it exits 0, and the fake `xcrun` got `simctl delete` only for the simulator of the missing folder
 - **Verified by:** `node --test --test-name-pattern="prune deletes only the simulators of removed worktrees" apps/ios/scripts/ios.test.mjs`
 
-### Requirement: The composer looks like the desktop composer
-
-The composer SHALL be one rounded framed box holding, from the top, a growing multi-line field with the desktop placeholder, and a bottom row. The bottom row SHALL hold the model and thinking chips (display only, each when the core gives a value), a spinner while the thread runs, a disabled `+` button and the primary button. The card row SHALL show its options when the card appears, a chevron that hides and shows them, and an x that closes the card.
-
-#### Scenario: The idle demo thread with a card shows the desktop's composer parts
-
-- **WHEN** the user taps "Try demo" and opens "Approve the dark mode design"
-- **THEN** the field shows the placeholder "Ask pi to inspect the repo, run a fix, or continue the current thread...", the chips show "claude-bridge:claude-opus-5-5" and "medium", the `+` button exists and is disabled, Send exists and is disabled, and there is no Stop and no running spinner
-- **AND** the card row shows the heading "Approve the dark mode design", the option "Confirm", the chevron, and the x with the label "Cancel"
-- **WHEN** the user taps the chevron
-- **THEN** "Confirm" is gone and the heading still shows
-- **WHEN** the user taps the chevron again and types "Ship it"
-- **THEN** "Confirm" shows and Send is enabled
-- **WHEN** the user types 2 more lines
-- **THEN** the field is taller than it was when empty
-- **WHEN** the user types 8 more lines, and then 4 more
-- **THEN** the field's height after the last 4 lines equals its height before them, because it stops growing at 6 lines
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testComposerLooksLikeTheDesktop`
-
-### Requirement: The transcript draws like the desktop, with images and diagrams
-
-The transcript SHALL draw user messages as markdown bubbles with attachment thumbnails, replies as markdown, tool rows with glyph, label and meta text, and worked lines. An image SHALL show a placeholder while it loads, then the image. A failed image SHALL show its alt text and source; a failed diagram its source and error line. The demo SHALL show each of these, with one slow image.
-
-#### Scenario: The demo thread draws its images, diagrams, tool rows and worked line
-
-- **WHEN** the user taps "Try demo" and opens "Update dependencies"
-- **THEN** the attachment thumbnail of the user message and the reply's local image show as loaded images
-- **AND** the missing local image shows its alt text and its path, and the remote image shows its alt text and its URL
-- **AND** the first diagram shows as a loaded image, and the broken diagram shows its source and a line that starts with "Diagram could not be rendered: "
-- **AND** the worked line reads "Worked for 2m 5s", and the failed tool row's meta text ends with "failed"
-- **WHEN** the user goes back and opens "Fix the contact form"
-- **THEN** its chart image shows the loading placeholder
-- **AND** within 20 seconds it shows as a loaded image
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testTranscriptDrawsLikeTheDesktop`
-
-### Requirement: The card's options tick like the desktop's checkbox rows
-
-Each option of the card at the end of the transcript SHALL draw as the desktop's option row: a rounded mark box, filled with a check when ticked, and the option's label, the whole row one button at least 44 points high. A tap SHALL tick the option, and a tap on the ticked option SHALL untick it. The row SHALL report itself as selected while ticked. The card row's frame, heading, chevron and dismiss button are TASK-360.32.
-
-#### Scenario: An option ticks and unticks
-
-- **WHEN** the user opens the demo thread "Approve the dark mode design" and taps the option "Confirm"
-- **THEN** the option's button is selected and its value is "checked"
-- **WHEN** the user taps it again
-- **THEN** it is not selected and its value is "unchecked"
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testCardOptionsTickLikeCheckboxes`
-
-### Requirement: Transcript controls are at least 44 points
-
-Every hittable button in a thread's transcript SHALL be at least 44 x 44 points: tool group folds, question record toggles, section buttons and any other button there.
-
-#### Scenario: Every transcript button is big enough to tap
-
-- **WHEN** the UI test opens the demo threads "Approve the dark mode design", "Fix the contact form" and "Update dependencies", and in each scrolls the transcript from top to bottom
-- **THEN** every hittable button inside the transcript is at least 44 points wide and 44 points high
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/LayoutTests/testTranscriptControlsAreBigEnoughToTap`
-
 ### Requirement: Picked photos and files become attachments of the types the desktop accepts
 
 The app SHALL turn every pick into an attachment in plain Swift code. A PNG, JPEG, GIF or WebP image SHALL keep its bytes and name. Any other image, such as HEIC, and every camera shot SHALL become a JPEG with the extension `.jpg`. Bytes that are not an image SHALL give no attachment. A picked file SHALL be read up to 25 MB and one byte, so a larger one never fills memory and the core refuses it. A picked file of an image type SHALL go the image way.
@@ -340,163 +156,6 @@ The app SHALL turn every pick into an attachment in plain Swift code. A PNG, JPE
 - **WHEN** it reads the temporary files "notes.txt" of 10 bytes, "big.bin" of 26214500 bytes and "shot.heic" holding an 8 by 6 HEIC image
 - **THEN** "notes.txt" becomes a file attachment with its 10 bytes, "big.bin" becomes a file attachment with exactly its first 26214401 bytes, and "shot.heic" becomes an image attachment named "shot.jpg" whose bytes start with `FF D8 FF`
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/AttachmentReaderTests/testPicksBecomeAttachmentsTheDesktopAccepts`
-
-### Requirement: The composer shows its attachments, the attach menu and the upload progress
-
-The composer SHALL show each image attachment as a thumbnail and each file as a chip with its name and size, each with a remove button of at least 44 by 44 points. When the core allows attachments, the attach button SHALL open a menu with "Photo Library", "Choose File" and, on a device with a camera, "Take Photo". While an upload runs, the composer SHALL show "Uploading <current> of <count> - <percent>%".
-
-#### Scenario: The composer draws attachments with remove buttons, the attach menu and the upload progress
-
-- **WHEN** the demo starts with `PI_TEST_COMPOSER` set to "attachments", which shows an image attachment 1 "photo.jpg" of 1000 bytes and a file attachment 2 "notes.txt" of 2048 bytes and allows attachments, and the user opens the thread `demo-3`
-- **THEN** the composer shows `attachment-1` labelled "photo.jpg" and `attachment-2` whose label holds "notes.txt" and "2 KB"
-- **AND** `attachment-remove-1` and `attachment-remove-2` are hittable, labelled "Remove photo.jpg" and "Remove notes.txt", and at least 43.5 by 43.5 points
-- **AND** the send button is enabled while the text field is empty
-- **WHEN** the user taps `composer-attach`
-- **THEN** the buttons "Photo Library" and "Choose File" show
-- **WHEN** the app starts again with `PI_TEST_COMPOSER` set to "uploading", which shows upload 1 of 2 at 47 percent, and the user opens `demo-3`
-- **THEN** `composer-upload` shows with the label "Uploading 1 of 2 - 47%", and the send button is not enabled
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testComposerShowsAttachmentsAndUploadProgress`
-
-### Requirement: The thread screen shows pill rows and a read-only box for workers
-
-The thread screen SHALL draw the core's `pills` as a row of buttons above the composer, with the selected pill marked. A tap SHALL open that thread. For `read_only`, the screen SHALL draw its notice and one button with its `button` label that opens its `target`, in place of the composer. A list row SHALL draw rolled-up running as a grey spinner. The demo SHALL have a workflow "Run epic TASK-30" whose subtask lead has a designer and a running implementer, all three with `workflow_thread`.
-
-#### Scenario: Workflow pills open the subtask lead, a worker pill is read-only, and Chat with Lead returns
-
-- **WHEN** the user taps "Try demo"
-- **THEN** the thread list shows "Run epic TASK-30" with the mark "Running in subthreads", and no row for `demo-5`, `demo-6` or `demo-7`
-- **WHEN** the user opens "Run epic TASK-30"
-- **THEN** the pills "Workflow" and "TASK-30.1" show in that order above the composer field, only "Workflow" is selected, and the "TASK-30.1" pill has the value `running-rolled-up`
-- **WHEN** the user taps the "TASK-30.1" pill
-- **THEN** within 10 seconds the pills `pill-demo-8` "Workflow", `pill-demo-5` "Lead", `pill-demo-6` "Designer" and `pill-demo-7` "Implementer" show in that order on one line (the same vertical centre) above the notice, only "Lead" is selected, the "Implementer" pill has the value `running`, the notice "Workflow subtasks are read-only. The Workflow Agent coordinates with them as necessary." and the "Chat with Workflow" button show, and neither the composer field nor a "Chat with Lead" button exists
-- **WHEN** the user taps the "Designer" pill
-- **THEN** within 10 seconds only "Designer" is selected, `pill-demo-8` "Workflow" is still the leftmost pill, the same notice and the "Chat with Workflow" button show, and neither the composer field nor a "Chat with Lead" button exists
-- **WHEN** the user taps the "Implementer" pill
-- **THEN** within 10 seconds only "Implementer" is selected, `pill-demo-8` "Workflow" is still the leftmost pill, the same notice and the "Chat with Workflow" button show, and neither the composer field nor a "Chat with Lead" button exists
-- **WHEN** the user taps the "Workflow" pill
-- **THEN** within 10 seconds the composer field shows, `pill-demo-8` is labelled "Workflow" and is selected, `pill-demo-5` is labelled "TASK-30.1", and the notice does not exist
-- **WHEN** the user taps the "TASK-30.1" pill and then "Chat with Workflow"
-- **THEN** within 10 seconds the composer field shows, `pill-demo-8` is selected, and the notice does not exist
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testTaskPillsAndReadOnlyWorker`
-
-### Requirement: A pill row wider than the screen scrolls on one line
-
-The pill row SHALL stay one line that scrolls sideways, and SHALL never wrap. It SHALL fade any edge that cuts pills off. It SHALL scroll the selected pill into view when the thread opens and when the selection changes. When a pill that needs the user is out of view, a needs-you dot SHALL show at that edge. The demo SHALL have a task whose pills are wider than any iPhone screen.
-
-#### Scenario: An overflowing pill row fades, scrolls the selected pill into view and points to an off-screen needs-you pill
-
-- **WHEN** the user taps "Try demo" and opens "Write the release notes"
-- **THEN** the pill row's value is `fade-trailing`, the pill "Lead" is selected and lies inside the window, all pills share one line (the same vertical centre), and the trailing needs-you dot shows while the leading one does not
-- **WHEN** the user swipes the pill row to its end and taps the pill "Spell check the release notes before they ship"
-- **THEN** within 10 seconds that pill is selected and lies inside the window, the pill row's value is `fade-leading`, and neither needs-you dot shows
-- **WHEN** the user taps "Chat with Lead"
-- **THEN** within 10 seconds "Lead" is selected and lies inside the window, the pill row's value is `fade-trailing`, and the trailing needs-you dot shows
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testTaskPillsAndReadOnlyWorker`
-
-### Requirement: The phone has a New thread sheet and shows project icons
-
-The thread list SHALL have a New thread button when a start is possible. Its sheet SHALL show a project picker, only the choices the project offers, a message field and Send, disabled for blank text. It SHALL show the desktop's error and close when the new thread opens. Picker rows and thread list project headers SHALL show the project icon, or a folder symbol when there is none or it failed.
-
-#### Scenario: The New thread sheet offers only the project's choices, shows errors and opens the new thread
-
-- **WHEN** the app runs the demo
-- **THEN** the thread list's header icon `list-icon-demo-pi-gui` has the accessibility value "image" and `list-icon-demo-website` has "folder"
-- **WHEN** the user taps `new-thread`
-- **THEN** the sheet shows `picker-icon-demo-pi-gui` with the value "image" and `picker-icon-demo-website` with "folder"
-- **WHEN** the user picks "website"
-- **THEN** neither `new-thread-environment` nor `new-thread-kind` exists
-- **WHEN** the user picks "pi-gui"
-- **THEN** `new-thread-environment` shows Worktree selected and `new-thread-kind` shows Spec selected; after tapping Local, `new-thread-kind` does not exist; after tapping Worktree it exists again
-- **AND** `new-thread-send` is disabled while `new-thread-field` is empty
-- **WHEN** the user types "fail" and taps Send
-- **THEN** `new-thread-error` reads "The demo refused this start." and the sheet stays open
-- **WHEN** the user replaces the text with "Build it", taps Plan and taps Send
-- **THEN** the sheet closes and the thread screen opens with the navigation title "Build it" and `composer-field`
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testNewThreadSheetAndProjectIcons`
-
-### Requirement: The demo has a task lead that runs a workflow, and its row holds both lists
-
-The demo SHALL have a task lead "Plan the docs site" that also runs a workflow. Its pill row SHALL show the core's combined `pills`: its own pills, then its subtask lead pills, on the one sideways-scrolling line of the existing pill row. Its subtask lead SHALL show the "Workflow" pill of "Plan the docs site" first and SHALL be read-only.
-
-#### Scenario: The combined row opens a worker read-only and a subtask lead with its own pills
-
-- **WHEN** the user taps "Try demo" and opens "Plan the docs site"
-- **THEN** the pills "Lead", "Designer" and "TASK-40.1" show in that order on one line above the composer field, only "Lead" is selected, and no pill is labelled "Workflow"
-- **WHEN** the user taps the "Designer" pill
-- **THEN** within 10 seconds only "Designer" is selected, the "Lead" and "TASK-40.1" pills still show, the "Chat with Lead" button shows, and the composer field does not exist
-- **WHEN** the user taps the "TASK-40.1" pill
-- **THEN** within 10 seconds the "Chat with Workflow" button shows, the composer field does not exist, `pill-demo-14` is labelled "Lead" and is selected, `pill-demo-12` is labelled "Workflow" and lies left of it on the same line, and the "Designer" pill of "Plan the docs site" does not exist
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testLeadThatRunsAWorkflowShowsBothListsInOneRow`
-
-### Requirement: A downward drag on the transcript closes the keyboard
-
-While the keyboard is open, the transcript SHALL close it interactively. A drag that moves down from the transcript into the keyboard SHALL pull the keyboard down with the finger, and the keyboard SHALL close when the finger lifts.
-
-#### Scenario: Dragging the transcript down closes the keyboard
-
-- **WHEN** the user taps "Try demo", opens "Approve the dark mode design" and taps the composer field
-- **THEN** the keyboard shows
-- **WHEN** the user presses the middle of the transcript and drags slowly down to the bottom edge of the window
-- **THEN** within 5 seconds the keyboard is gone
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testTranscriptDragClosesTheKeyboard`
-
-### Requirement: The card is the last item of the transcript
-
-While the core shows a card, the thread screen SHALL draw it as the last item inside the transcript, not in the composer or the read-only box. The card SHALL show every option at full height, with no scroll area of its own. When the transcript is at the bottom and the keyboard opens or a card arrives, the transcript SHALL stay at the bottom. Scrolling up SHALL move the card out of view; scrolling back down SHALL show it again.
-
-#### Scenario: A card with many options is reachable with the keyboard open
-
-- **WHEN** the demo runs with the debug seam `PI_TEST_COMPOSER=many-options`, so the card has the 10 options "Option 1" to "Option 10", and the user opens "Approve the dark mode design" and taps the composer field
-- **THEN** the keyboard shows
-- **AND** the card's heading and its 10 options are inside the transcript scroll view and not inside the composer, and the card's options hold no scroll view
-- **AND** within 2 seconds the last option is hittable without any scrolling, its frame lies inside the transcript's frame, and its bottom is above the top of the composer
-- **WHEN** the user drags inside the transcript, in short slow drags that stay above the keyboard, to reach each option
-- **THEN** each of the 10 options becomes hittable, is at least 44 points high, and the keyboard is still open
-- **WHEN** the user swipes down on the transcript 3 times
-- **THEN** the last option is not hittable
-- **WHEN** the user swipes up on the transcript, up to 10 times, until the last option is hittable
-- **THEN** the last option is hittable
-- **WHEN** the user drags until the first option is hittable and taps it
-- **THEN** within 5 seconds the first option's value is "checked"
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testCardIsTheLastItemOfTheTranscript`
-
-#### Scenario: A card that arrives while the keyboard is open shows at the bottom
-
-- **WHEN** the demo runs with the debug seam `PI_TEST_COMPOSER=many-options,late-card`, so the card shows 3 seconds after the thread screen appears, and the user opens "Approve the dark mode design"
-- **THEN** the card's heading does not exist
-- **WHEN** the user taps the composer field
-- **THEN** the keyboard shows
-- **AND** within 10 seconds the card's last option exists, and within 2 more seconds it is hittable without any scrolling, its frame lies inside the transcript's frame, its bottom is above the top of the composer, and the keyboard is still open
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testLateCardShowsAtTheBottom`
-
-#### Scenario: A read-only thread shows the card in the transcript above the read-only box
-
-- **WHEN** the demo runs with the debug seam `PI_TEST_COMPOSER=read-only`, so the thread gets a read-only notice, and the user opens "Approve the dark mode design"
-- **THEN** the notice "Subagents are read-only. The Lead Agent coordinates with them as necessary." shows and the composer field does not exist
-- **AND** the card's heading and the option "Confirm" are inside the transcript scroll view, the option is hittable, and its bottom is above the top of the notice
-- **WHEN** the user taps "Confirm"
-- **THEN** within 5 seconds its value is "checked", and the read-only box shows a Send button whose top is below the bottom of "Confirm"
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testReadOnlyThreadShowsTheCardInTheTranscript`
-
-### Requirement: The banner takes its own space above the transcript
-
-On a thread screen the connection banner SHALL sit between the navigation bar and the transcript and SHALL take its own layout space. The transcript's scroll view SHALL start at or below the banner's bottom edge, with the keyboard closed and with the keyboard open. When the transcript is scrolled to its top, its first item SHALL start at or below the banner's bottom edge and SHALL be hittable. A drag that starts at the top of the transcript SHALL scroll it.
-
-#### Scenario: The first item sits below the banner with the keyboard closed
-
-- **WHEN** the user taps "Try demo", opens "Approve the dark mode design" and scrolls the transcript to its top
-- **THEN** the transcript's top edge and the top edge of the first item (`message-0`) are at or below the bottom edge of the banner (`banner`), within 0.5 points
-- **AND** the first item is hittable
-- **AND** after a drag that starts 2 percent down the transcript and moves 80 points up, the first item is gone or is more than 30 points higher than before
-- **Verified by:** `pnpm check:ios && node apps/ios/scripts/ios.mjs test --only PiUITests/BannerLayoutTests/testFirstItemBelowBanner`
-
-#### Scenario: The first item sits below the banner with the keyboard open
-
-- **WHEN** the user taps "Try demo", opens "Approve the dark mode design", scrolls the transcript to its top, and then taps the composer field so the keyboard opens
-- **THEN** while the keyboard is open, the transcript's top edge and the top edge of the first item (`message-0`) are at or below the bottom edge of the banner (`banner`), within 0.5 points
-- **AND** the first item is hittable
-- **AND** the keyboard is still open when a drag starts 2 percent down the transcript and moves 80 points up, and after the drag the first item is gone or is more than 30 points higher than before
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/BannerLayoutTests/testFirstItemBelowBannerWithKeyboard`
 
 ### Requirement: The app installs on iPhone and iPad in every orientation
 
@@ -541,15 +200,15 @@ The app SHALL turn each APNs device token into the core event `pushToken` with t
 
 ### Requirement: The app asks for notification permission once it is paired, and registers only when allowed
 
-`PushRegistrar` (`apps/ios/Pi/Shell/PushRouting.swift`) SHALL ask its notification center for permission once per launch, the first time the view shows the thread list with a connection other than the demo, and never when the environment has `PI_TEST_SEAMS=1`. When permission is granted, it SHALL register for remote notifications. When it is refused, it SHALL NOT register.
+`PushRegistrar` (`apps/ios/Pi/Shell/PushRouting.swift`) SHALL ask its notification center for permission once per launch, the first time the view shows the thread list, and never when the environment has `PI_TEST_SEAMS=1`. When permission is granted, it SHALL register for remote notifications. When it is refused, it SHALL NOT register.
 
 #### Scenario: Permission is asked once when paired, and registration follows only a yes
 
-- **WHEN** a `PushRegistrar` with a recording fake center that grants permission sees, in order, the pairing screen, the thread list in the demo, the thread list while online, and the thread list while online again
-- **THEN** the fake records exactly one permission request, after the third view, and then exactly one registration
-- **WHEN** a `PushRegistrar` with a fake center that refuses sees the thread list while online
+- **WHEN** a `PushRegistrar` with a recording fake center that grants permission sees, in order, the pairing screen, the thread list, and the thread list again
+- **THEN** the fake records exactly one permission request, after the second view, and then exactly one registration
+- **WHEN** a `PushRegistrar` with a fake center that refuses sees the thread list
 - **THEN** the fake records one permission request and no registration
-- **WHEN** a `PushRegistrar` with the environment `PI_TEST_SEAMS=1` sees the thread list while online
+- **WHEN** a `PushRegistrar` with the environment `PI_TEST_SEAMS=1` sees the thread list
 - **THEN** the fake records no request and no registration
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/PushRoutingTests/testPermissionIsAskedOnceWhenPairedAndRegistrationFollowsOnlyAYes`
 
@@ -594,17 +253,6 @@ The app SHALL keep the pairing in the keychain group it shares with the notifica
 - **AND** the app shows the thread list, not the pairing screen: the banner does not say "Not paired" and no "Pairing code" field shows
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --runtime 26.3 --only PiUITests/PairingTests/testOlderPairingMovesToTheSharedGroup`
 
-### Requirement: The New thread field stays above the keyboard
-
-While the user types in the New thread field and the field grows, the sheet SHALL scroll so that the whole field stays above the keyboard.
-
-#### Scenario: The field grows above the keyboard while the user types many lines
-
-- **WHEN** the demo runs on an iOS 26.3 simulator with the text size Accessibility Large, the user opens New thread, taps the field and types "line 1" to "line 10", each followed by a new line
-- **THEN** after each line from the third to the ninth, the field's height on screen is greater than after the line before
-- **AND** after the tenth line, the field's bottom edge is at or above the keyboard's top edge
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --runtime 26.3 --only PiUITests/DemoTests/testNewThreadFieldStaysAboveTheKeyboard`
-
 ### Requirement: The iOS shell handles every effect of the core
 
 The shell's effect switch in `CoreShell.perform` SHALL name every case of the core's `Effect`, including the new `Prefs` effect, and SHALL have no `default` case, so the app does not compile when a core effect has no handler. Because the `Prefs` handler uses `UserDefaults`, the app's privacy manifest `Pi/PrivacyInfo.xcprivacy` SHALL declare the API category `NSPrivacyAccessedAPICategoryUserDefaults` with the reason `CA92.1`, as App Store Connect requires.
@@ -616,115 +264,6 @@ The shell's effect switch in `CoreShell.perform` SHALL name every case of the co
 - **AND** `apps/ios/Pi/Shell/CoreShell.swift` has no `default:` in the switch of `perform`
 - **AND** `apps/ios/Pi/PrivacyInfo.xcprivacy` lists, in `NSPrivacyAccessedAPITypes`, the type `NSPrivacyAccessedAPICategoryUserDefaults` with the reason `CA92.1`, and keeps its file timestamp entry
 - **Verified by:** `node apps/ios/scripts/ios.mjs build && ! awk '/func perform\(_ effect: Effect/,/^    }$/' apps/ios/Pi/Shell/CoreShell.swift | grep -q 'default:' && node apps/ios/scripts/check-privacy-manifest.mjs`
-
-### Requirement: The read-only box shows a button only when the core gives one
-
-The thread screen's read-only box SHALL show the core's notice. It SHALL show the "Chat with ..." button only when `read_only.button` is set, with its label, and a tap SHALL open its target.
-
-#### Scenario: A lead of an archived workflow opens from the list and is read-only
-
-- **WHEN** the demo app shows the thread list and the user taps the row "Write the migration guide"
-- **THEN** the thread opens, the read-only notice "Workflow subtasks are read-only. The Workflow Agent coordinates with them as necessary." is shown, there is no `chat-with-lead` button and no message field, and the pill row shows "Lead" and "Designer" with no "Workflow" pill
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testArchivedWorkflowLeadIsListedAndReadOnly`
-
-### Requirement: The window content does not depend on the main actor
-
-The closure that `PiApp.body` passes to `WindowGroup` SHALL not be isolated to the main actor, so SwiftUI may run it on any thread. Main-actor work SHALL run in view actions that SwiftUI calls on the main thread. Swift's runtime isolation checks SHALL stay on.
-
-#### Scenario: The closure passed to WindowGroup carries no main-actor runtime check
-
-- **WHEN** `node apps/ios/scripts/ios.mjs build` has built the app, and the test disassembles every object file of the `Pi` target with `xcrun objdump -d -r` and demangles the output with `xcrun swift-demangle --simplified`
-- **THEN** at least one function of the app (not of `WindowGroup` itself) calls a `WindowGroup.init(` initializer
-- **AND** the closures that those functions pass to it are found: every relocation target of those functions whose name contains `closure #`, `partial apply` or `thunk for` and that the scanned objects define, and, repeated, the same kind of targets of each found function; at least one found name contains `closure #`
-- **AND** no found function refers to `swift_task_isCurrentExecutor` or `swift_task_reportUnexpectedExecutor`
-- **AND** at least one function of the `Pi` target refers to `swift_task_isCurrentExecutor`, which shows that the scan sees the check
-- **Verified by:** `node apps/ios/scripts/ios.mjs build && node --test apps/ios/scripts/scene-isolation.test.mjs`
-
-#### Scenario: Long typing in the New thread sheet does not stop the app
-
-- **WHEN** the app runs the demo, the user taps `new-thread`, picks the project `new-thread-project-demo-pi-gui` and taps `new-thread-field`
-- **AND** the user types "hello world " 50 times
-- **THEN** after every round the app's state is running in the foreground
-- **AND** at the end `new-thread-field` exists and `new-thread-send` is enabled
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testNewThreadSheetTypingDoesNotCrash`
-
-### Requirement: The New thread sheet has attachments, a model picker and a thinking picker
-
-The New thread sheet SHALL tell the core the chosen project, and SHALL have the composer's attach menu and chips, a model picker and a thinking picker. Each picker starts on "Default" and names the default. Send SHALL work with an attachment and no text, and pass only what the user picked. The demo SHALL offer three models, and a demo start SHALL put the picked model and level, else the defaults, on the new thread. Details are in design.md, decision 5.
-
-#### Scenario: The sheet shows attachments and sends the picked model and thinking level
-
-- **WHEN** the app runs the demo with `PI_TEST_NEW_THREAD` set to "attachments" and the user taps `new-thread`
-- **THEN** `new-thread-attach` is enabled, `attachment-1` reads "photo.jpg" and `attachment-2` contains "notes.txt", and `new-thread-send` is enabled while `new-thread-field` is empty
-- **WHEN** the app runs the demo without that setting, the user taps `new-thread` and picks "pi-gui"
-- **THEN** `new-thread-model` reads "Default (Claude Opus 5.5)" and `new-thread-thinking` reads "Default (medium)"
-- **WHEN** the user picks "Claude Sonnet 5.5" in `new-thread-model` and "high" in `new-thread-thinking`, types "Use sonnet" and taps Send
-- **THEN** the thread screen opens with the navigation title "Use sonnet", `composer-model` reads "claude-bridge:claude-sonnet-5-5" and `composer-thinking` reads "high"
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testNewThreadAttachmentsModelAndThinking`
-
-### Requirement: The thread screen opens the thread's intent in a sheet
-
-When the open thread has an intent, the thread screen SHALL show an "Intent" button. It SHALL open a sheet titled "Intent" with a "Done" button, which shows the note, if any, above the intent text, with diagrams drawn. The open sheet SHALL follow changes to the intent. Without an intent there SHALL be no button.
-
-#### Scenario: The sheet shows the confirmed understanding with its diagram, the same in the lead and its worker
-
-- **WHEN** the user starts the demo, opens "Run epic TASK-30", taps the "TASK-30.1" pill (the subtask lead "Add a pricing page"), taps "Intent", taps "Done", taps the "Designer" pill and taps "Intent" again
-- **THEN** both times `intent-sheet` shows a text containing "pricing page", no `intent-note`, and one element whose identifier starts with `diagram-mermaid:` with the value "loaded"
-- **AND** both times the diagram element has the same identifier
-- **AND** after "Done" the sheet is gone and `read-only-notice` shows
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testIntentSheetShowsTheUnderstandingInLeadAndWorker`
-
-#### Scenario: The sheet marks an unconfirmed task and shows a plain thread's first message
-
-- **WHEN** the user starts the demo, opens "Write the release notes" and taps "Intent"; then closes the sheet and the thread and opens "Add an offline banner" and taps "Intent"
-- **THEN** in "Write the release notes", `intent-note` reads "Not confirmed yet." and is above the first text of the sheet
-- **AND** in "Add an offline banner", there is no `intent-note` and the sheet shows the text "Question 0", that thread's first user entry
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testIntentSheetMarksAnUnconfirmedTaskAndShowsAPlainThread`
-
-#### Scenario: The open sheet follows a live change of the intent
-
-- **WHEN** the user starts the demo, opens "Write the release notes", sends "Confirm it", and at once taps "Intent", and keeps the sheet open
-- **THEN** right after the tap, `intent-note` reads "Not confirmed yet."
-- **AND** within 20 seconds, without closing the sheet, `intent-note` is gone and the sheet shows the heading "Release notes" and a text containing "2.0 release notes"
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testIntentSheetFollowsALiveChange`
-
-#### Scenario: The Intent button keeps the layout and touch rules
-
-- **WHEN** the UI tests walk the thread "Approve the dark mode design" and the running thread "Add an offline banner", both of which show the Intent button
-- **THEN** no element leaves the window or overlaps another, by the probe's rules, and the Intent button is at least 44 points wide and 44 points high
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/LayoutTests/testScreensDoNotOverlapOrClip && node apps/ios/scripts/ios.mjs test --no-build --only PiUITests/LayoutTests/testControlsAreBigEnoughToTap`
-
-### Requirement: The composer has a model picker and a thinking picker
-
-When the core lists models or thinking levels, the composer's chips SHALL be menus of them, one row per offered entry. Each menu SHALL show the thread's current value and SHALL be disabled when the user cannot pick. With no lists, the chips stay read-only. The demo SHALL offer three models for every thread, two with the same model id under different providers, and five levels, and SHALL put a pick on the thread. Details are in design.md, decisions 4 and 5.
-
-#### Scenario: The composer picks a model and a thinking level in the demo
-
-- **WHEN** the app runs the demo and the user opens the running thread `demo-1`
-- **THEN** `composer-model` reads "claude-bridge:claude-opus-5-5" and is disabled, and `composer-thinking` reads "medium" and is disabled
-- **WHEN** the reply finishes and the Send button shows
-- **THEN** `composer-model` and `composer-thinking` are enabled
-- **WHEN** the user picks "Claude Sonnet 5.5" in `composer-model` and "high" in `composer-thinking`
-- **THEN** `composer-model` reads "claude-bridge:claude-sonnet-5-5" and `composer-thinking` reads "high"
-- **WHEN** the user opens `composer-model` again
-- **THEN** the menu has exactly one "Claude Sonnet 5.5" row and one "Anthropic: Claude Sonnet 5.5" row
-- **WHEN** the user picks "Anthropic: Claude Sonnet 5.5"
-- **THEN** `composer-model` reads "anthropic:claude-sonnet-5-5"
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testComposerPicksModelAndThinking`
-
-### Requirement: A project header button fires only on its own tap
-
-In the thread list, a tap on one button of a project header SHALL fire only that button. Details are in design.md, decision 6.
-
-#### Scenario: Plus opens only the New thread sheet and play opens only the Run sheet
-
-- **WHEN** the app runs the demo and the user taps `project-new-thread-demo-pi-gui`
-- **THEN** the New thread sheet shows, and after the user taps `new-thread-cancel` and the sheet closes, `run-menu-close` does not show within 3 seconds
-- **WHEN** the user taps `project-run-demo-pi-gui`
-- **THEN** `run-menu-close` shows and `new-thread-cancel` does not
-- **WHEN** the user taps `run-menu-close` and the Run sheet closes
-- **THEN** neither `new-thread-cancel` nor `run-menu-close` shows within 3 seconds
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testProjectHeaderButtonsFireAlone`
 
 ### Requirement: The notification extension adds one action per option of a quick answer
 
@@ -770,20 +309,6 @@ On a chosen option, the app SHALL take the card and options only from the sealed
 - **AND** with unsealed data allowed, the same content with the category id for "Yes" and "No" gives nothing, the matching content with one character of `sealed` changed gives nothing, and the matching content plus that plain `quick`, with one character of `sealed` changed and the category id for "A", "B" and "C", gives nothing
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/PushRoutingTests/testQuickAnswerComesOnlyFromTheSealedNotice`
 
-### Requirement: The New thread model menu shows each provider's model once
-
-The New thread model menu SHALL show one row for each provider and model, even when two providers offer the same model ID. Picking a row SHALL pick that row's provider and model. The demo New thread options SHALL include "Claude Sonnet 5.5" from `claude-bridge` and "Anthropic: Claude Sonnet 5.5" from `anthropic`, both with the model ID `claude-sonnet-5-5`.
-
-#### Scenario: Two providers' models with the same ID each show once and pick their own provider
-
-- **WHEN** the app runs the demo, the user taps `new-thread`, picks "pi-gui" and opens `new-thread-model`
-- **THEN** the menu has exactly one "Claude Sonnet 5.5" button and exactly one "Anthropic: Claude Sonnet 5.5" button
-- **WHEN** the user picks "Claude Sonnet 5.5"
-- **THEN** `new-thread-model` reads "Claude Sonnet 5.5"
-- **WHEN** the user opens `new-thread-model` again, picks "Anthropic: Claude Sonnet 5.5", types "Use anthropic" and taps Send
-- **THEN** `new-thread-model` read "Anthropic: Claude Sonnet 5.5" before Send, and on the thread screen `composer-model` reads "anthropic:claude-sonnet-5-5"
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testNewThreadModelsWithTheSameIdFromTwoProviders`
-
 ### Requirement: The app asks for badge permission and lets a foreground push set the badge
 
 The app SHALL ask for notification permission with the options alert, sound and badge (`PushRouting.authorizationOptions`). For a push that arrives while the app is in the foreground, `AppDelegate` SHALL implement `userNotificationCenter(_:willPresent:withCompletionHandler:)` and pass `PushRouting.foregroundPresentation`, which SHALL be exactly the badge option: the push sets the badge and shows no banner, list entry or sound.
@@ -814,108 +339,6 @@ When `settled_threads` of the core's view is not nil, and again each time the ap
 - **THEN** the fake center is asked to remove nothing
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/PushRoutingTests/testCancelledDismissRemovesNothing`
 
-### Requirement: A workflow row shows the Workflow tag and its progress line
-
-A row with `workflow_progress` SHALL show a "Workflow" tag (`thread-<id>-workflow`), styled like the stage badge, before the stage badge. It SHALL show the text on a line under the title (`thread-<id>-progress`). A row without it SHALL show neither. The demo texts are in design.md.
-
-#### Scenario: Workflow rows show the tag and the progress line, other rows do not
-
-- **WHEN** the user taps "Try demo" and the thread list shows
-- **THEN** within 10 seconds `thread-demo-8-workflow` exists with the label "Workflow", and `thread-demo-8-progress` exists with the label "1 of 2 merged - 1 needs you"
-- **AND** the top of `thread-demo-8-progress` is at or below the bottom of `thread-demo-8-title`
-- **AND** the tag `thread-demo-8-workflow` is right of the title or below it
-- **AND** `thread-demo-12-progress` has the label "0 of 1 merged - 1 running", and `thread-demo-12-workflow` lies left of `thread-demo-12-stage` on the same line
-- **AND** neither `thread-demo-1-workflow` nor `thread-demo-1-progress` exists
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testWorkflowRowsShowTheTagAndProgress`
-
-### Requirement: The backlog sheet lists a project's tasks with the desktop's controls
-
-When the core offers the backlog, a Backlog button on the thread list SHALL open the backlog sheet. The sheet SHALL draw the core's backlog view: a project picker, search, sort with "show done", grouping, a filter menu with every choice by group, a chip per active filter with "Clear all", group headers and task rows. Each control SHALL send its event to the core. The demo SHALL have the backlog of design.md, decision 9. Details are in design.md, decision 8.
-
-#### Scenario: The backlog controls change the demo's list
-
-- **WHEN** the app runs the demo and the user taps `backlog-open`
-- **THEN** the sheet's title is "pi-gui", the headers `backlog-group-To Do` and `backlog-group-In Progress` show, and the rows `backlog-row-<id>` are, from top to bottom, TASK-15, TASK-40, TASK-40.1 and TASK-12
-- **WHEN** the user opens `backlog-project`
-- **THEN** it offers "pi-gui"
-- **WHEN** the user picks "ID" in `backlog-sort` and "No grouping" in `backlog-group`
-- **THEN** no `backlog-group-` header shows, and the rows are TASK-12, TASK-15, TASK-40 and TASK-40.1
-- **WHEN** the user picks "Show done tasks" in `backlog-sort`
-- **THEN** the rows are TASK-11, TASK-12, TASK-15, TASK-40 and TASK-40.1
-- **WHEN** the user picks "Priority" in `backlog-group`
-- **THEN** the headers `backlog-group-High`, `backlog-group-Medium`, `backlog-group-Low` and `backlog-group-No priority` show, and the rows are TASK-12, TASK-11, TASK-15, TASK-40 and TASK-40.1
-- **WHEN** the user picks "Feature" in `backlog-filter`
-- **THEN** the rows are TASK-12 and TASK-11, and the chip `backlog-chip-Type:feature` reads "Type: Feature"
-- **WHEN** the user picks "Medium" in `backlog-filter`
-- **THEN** the only row is TASK-11
-- **WHEN** the user taps `backlog-chips-clear`
-- **THEN** no `backlog-chip-` chip shows, and the rows are TASK-12, TASK-11, TASK-15, TASK-40 and TASK-40.1
-- **WHEN** the user picks "Epic" in `backlog-filter`
-- **THEN** the only row is TASK-40
-- **WHEN** the user taps `backlog-chip-type-flag:epic`
-- **THEN** no `backlog-chip-` chip shows, and the five rows show again
-- **WHEN** the user picks "v1" in `backlog-filter`
-- **THEN** the rows are TASK-12, TASK-11 and TASK-15
-- **WHEN** the user picks "v1" again and then "ios" in `backlog-filter`
-- **THEN** the rows are TASK-12 and TASK-11
-- **WHEN** the user picks "ios" again and then "Blocked" in `backlog-filter`
-- **THEN** the only row is TASK-15, and `backlog-row-TASK-15-blocked` shows
-- **WHEN** the user picks "Blocked" again and types "docs" in the search field
-- **THEN** the rows are TASK-40 and TASK-40.1
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testBacklogListControls`
-
-### Requirement: A thread row's task ID opens the task's detail
-
-When the core offers the backlog, a thread row's backlog task ID SHALL be its own button. A tap on it SHALL open the backlog sheet on that task's detail, and SHALL NOT open the thread. The detail SHALL show every property and section the core gives, and a link SHALL open the linked task. Details are in design.md, decisions 8 and 10.
-
-#### Scenario: The task ID of a demo thread opens its detail with every section
-
-- **WHEN** the app runs the demo and the user taps `thread-demo-1-task`
-- **THEN** `backlog-detail-id` reads "TASK-12", `backlog-detail-title` "Add an offline banner", `backlog-detail-status` "In Progress", `backlog-detail-priority` "High", `backlog-detail-type` "Feature" and `backlog-detail-milestone` "v1"
-- **AND** `backlog-label-ios`, `backlog-label-ui` and `backlog-link-TASK-11` show
-- **AND** `backlog-section-description` holds the text "Show it at the top", `backlog-section-criteria` holds `backlog-criterion-0` with the value "checked" and `backlog-criterion-1` with the value "unchecked", `backlog-section-plan`, `backlog-section-notes` and `backlog-section-summary` show, `backlog-section-comments` holds the text "Looks good on iPad too.", and `backlog-section-references` holds the text "apps/ios/Pi/Views/BannerBar.swift"
-- **AND** `composer-field` does not show
-- **WHEN** the user taps `backlog-link-TASK-11`
-- **THEN** `backlog-detail-id` reads "TASK-11", and `backlog-section-description` holds the text "A demo task."
-- **WHEN** the user goes back
-- **THEN** the row `backlog-row-TASK-12` shows
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testThreadTaskOpensItsDetail`
-
-### Requirement: The composer's model and thinking menus are 44-point tap targets
-
-The composer's model and thinking menus SHALL each be at least 44 by 44 points, so that `testControlsAreBigEnoughToTap` passes on every screen it walks with no exception. The drawn chip SHALL keep its size; only the tapped frame grows. Details are in design.md, decision 11.
-
-#### Scenario: Every composer button is big enough to tap, including the model and thinking menus
-
-- **WHEN** the UI test walks pairing, the thread list, the thread "Approve the dark mode design" with its card row, and the running thread "Add an offline banner"
-- **THEN** every control the requirement "Screens do not overlap, clip or have small controls" names is at least 44 points wide and 44 points high
-- **AND** that includes `composer-model` and `composer-thinking` on both thread screens
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/LayoutTests/testControlsAreBigEnoughToTap`
-
-### Requirement: Rows draw the CI ring and the moon, and pills name their quiet mark
-
-A CI row SHALL draw an 11 pt pulsing dashed ring in the running colour where the spinner sits, muted when rolled up. A sleeping row SHALL draw a muted moon there, fainter when rolled up. The mark SHALL be labelled by `QuietMarkText.label`, which gives the wake time as the local short time, with the date when it is not today. A pill SHALL draw the same mark, and its accessibility value SHALL name it. The demo SHALL hold the rows and pills in design.md.
-
-#### Scenario: Quiet mark labels say when the thread wakes
-
-- **WHEN** `QuietMarkText.label` gets the locale "en_GB", the time zone "UTC" and now "2026-12-24T09:00:00Z", for: `Sleeping` waking "2026-12-24T14:30:00.000Z"; `Sleeping` waking "2026-12-26T14:30:00.000Z"; `CiWaiting` waking "2026-12-24T14:30:00.000Z"; `CiWaiting` with no wake time; `CiWaitingRolledUp`; `SleepingRolledUp` waking "2026-12-24T14:30:00.000Z"; `Running`
-- **THEN** the labels are, in order: "Sleeping - wakes 14:30"; "Sleeping - wakes 26 Dec at 14:30"; "Waiting for CI checks - next check 14:30"; "Waiting for CI checks"; "Waiting for CI checks in subthreads"; "Sleeping in subthreads - wakes 14:30"; nil
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/QuietMarkTextTests/testLabelsSayWhenTheThreadWakes`
-
-#### Scenario: The demo shows the CI ring and the moon on rows and pills
-
-- **WHEN** the user taps "Try demo"
-- **THEN** within 10 seconds `thread-demo-19-mark` is labelled "Waiting for CI checks" and `thread-demo-19-stage` reads "Merge"
-- **AND** `thread-demo-20-mark` is labelled "Waiting for CI checks in subthreads"
-- **AND** `thread-demo-21-mark` has a label that starts with "Sleeping in subthreads - wakes "
-- **AND** `thread-demo-22-mark` has a label that starts with "Sleeping - wakes "
-- **AND** each of those four marks is 11 pt wide and 11 pt high, within 0.5 pt
-- **WHEN** the user opens "Add a search box" (`demo-19`)
-- **THEN** within 10 seconds `pill-demo-19` has the value "ci-waiting" and `pill-demo-23` (labelled "PR Babysitter") has the value "ci-waiting"
-- **WHEN** the user goes back and opens "Ship the onboarding flow" (`demo-21`)
-- **THEN** within 10 seconds `pill-demo-24` (labelled "PR Babysitter") has the value "sleeping" and `pill-demo-21` has the value "none"
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testQuietMarksShowOnRowsAndPills`
-
 ### Requirement: The New thread sheet has a New project row that opens the New project form
 
 When New project is possible, the New thread sheet SHALL show a "New project..." row after the last project, in the accent color with a folder-plus icon. Tapping it SHALL switch the sheet to the New project form and send `OpenNewProject`. The form SHALL have Location, Name with a "Creates" line, and "What do you want to build?". Create SHALL send `CreateProject`, the error SHALL show under the form, and the form SHALL keep its fields after a refusal. Details are in design.md, decision 5.
@@ -930,47 +353,25 @@ When New project is possible, the New thread sheet SHALL show a "New project..."
 - **AND** the check fails for a copy of `NewThreadSheet.swift` without the row, for a copy of `NewProjectForm.swift` without the error text, and for a copy of `NewProjectForm.swift` that sets `name = ""` after sending `.createProject`
 - **Verified by:** `node apps/ios/scripts/ios.mjs build && node --test --test-name-pattern "new project sheet" apps/ios/scripts/new-project-sheet.test.mjs`
 
-### Requirement: The thread screen shows the queue above the composer with the desktop's actions
+### Requirement: The window group content does not depend on the main actor
 
-The thread screen SHALL show the core's `ThreadView.queue` right above the composer of a thread that is not read-only. Each item SHALL show its text, and Steer, Edit and Delete only when the core offers them. While the core's composer edits a queued message, the screen SHALL show "Editing queued message" with a Cancel button, and the composer's primary button SHALL be Queue. The composer field SHALL take the text of each new `composer.fill`.
+The closure that `PiApp.body` passes to `WindowGroup` SHALL not be isolated to the main actor, so SwiftUI may run it on any thread. Main-actor work SHALL run in view actions that SwiftUI calls on the main thread. Swift's runtime isolation checks SHALL stay on.
 
-#### Scenario: Queued messages show and act like the desktop's
+#### Scenario: The closure passed to WindowGroup carries no main-actor runtime check
 
-- **WHEN** the app runs the demo and the user opens the running thread "Refactor the router"
-- **THEN** the queue shows "Then update the changelog" with Steer, Edit and Delete, and "Fix this line - 1 annotation" with Steer and Delete and no Edit
-- **AND** after the user types "Add a test" and taps Queue, the queue also shows "Add a test" and the field is empty
-- **AND** after the user types "draft" and taps Edit on "Add a test", the field holds "Add a test" and "Editing queued message" shows; after the user replaces the text with "Add two tests" and taps Queue, the item shows "Add two tests", "Add a test" is gone, and "Editing queued message" is gone
-- **AND** after the user types "draft" again, taps Edit on "Add two tests" and taps Cancel, the field holds "draft" and the item still shows "Add two tests"
-- **AND** after the user taps Steer on "Then update the changelog", it leaves the queue and shows in the transcript
-- **AND** after the user taps Delete on "Fix this line - 1 annotation", it leaves the queue
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testQueuedMessagesShowAndActLikeTheDesktop`
+- **WHEN** `node apps/ios/scripts/ios.mjs build` has built the app, and the test disassembles every object file of the `Pi` target with `xcrun objdump -d -r` and demangles the output with `xcrun swift-demangle --simplified`
+- **THEN** at least one function of the app (not of `WindowGroup` itself) calls a `WindowGroup.init(` initializer
+- **AND** the closures that those functions pass to it are found: every relocation target of those functions whose name contains `closure #`, `partial apply` or `thunk for` and that the scanned objects define, and, repeated, the same kind of targets of each found function; at least one found name contains `closure #`
+- **AND** no found function refers to `swift_task_isCurrentExecutor` or `swift_task_reportUnexpectedExecutor`
+- **AND** at least one function of the `Pi` target refers to `swift_task_isCurrentExecutor`, which shows that the scan sees the check
+- **Verified by:** `node apps/ios/scripts/ios.mjs build && node --test apps/ios/scripts/scene-isolation.test.mjs`
 
-### Requirement: Thread rows archive with a swipe or a long press
+### Requirement: Quiet marks are labelled with the wake time
 
-Each thread row whose `can_archive` is true SHALL have a trailing swipe action "Archive", with full swipe on, and a long press context menu item "Archive". Both SHALL send `ArchiveThread` for the row. The list's existing confirmation dialog SHALL show the core's confirmation, send `ConfirmAction` from its destructive button and `CancelConfirm` from Cancel.
+The CI mark and the sleeping mark of a row or a pill SHALL be labelled by `QuietMarkText.label`, which gives the wake time as the local short time, with the date when it is not today.
 
-#### Scenario: Swipe and long press archive rows, and a thread that is not done asks first
+#### Scenario: Quiet mark labels say when the thread wakes
 
-- **WHEN** the app runs the demo, the user swipes left on the finished row "Publish the changelog" and taps its "Archive" button
-- **THEN** no dialog opens and the row leaves the list
-- **AND** when the user long presses the row "Update dependencies" and taps "Archive" in the menu, a dialog shows `Archive "Update dependencies"? It is not done.`; after Cancel the row is still in the list
-- **AND** when the user swipes left on "Update dependencies", taps "Archive" and then the dialog's "Archive", the row leaves the list
-- **AND** when the user does a full swipe (a fast drag from 95% to -30% of the row's width) on the finished row "Ship the docs", the row leaves the list with no dialog
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testThreadRowsArchiveBySwipeAndLongPress`
-
-### Requirement: A pill draws its model mark after the label
-
-A pill with a `model_mark` SHALL draw the desktop's glyph after its label: the Claude logo in #D97757, or the OpenAI logo or generic glyph in the pill's text colour. The mark SHALL be its own accessibility element `pill-<id>-model-mark` labelled "Claude model", "OpenAI model" or "Model". The pill's label, value, selection and tap SHALL not change; a tap on the mark SHALL open the thread. The demo SHALL give some pills a provider (see design.md).
-
-#### Scenario: Worker and helper pills show their model mark and the Lead and Workflow pills show none
-
-- **WHEN** the user taps "Try demo", opens "Run epic TASK-30" and taps the "TASK-30.1" pill
-- **THEN** within 10 seconds `pill-demo-6-model-mark` exists with the label "Claude model" and `pill-demo-7-model-mark` exists with the label "OpenAI model"
-- **AND** each of those two marks lies inside its pill's frame, right of the pill's horizontal centre
-- **AND** `pill-demo-6` is still labelled "Designer" and `pill-demo-7` "Implementer"
-- **AND** neither `pill-demo-5-model-mark` (the "Lead" pill) nor `pill-demo-8-model-mark` (the "Workflow" pill) exists
-- **WHEN** the user taps `pill-demo-6-model-mark`
-- **THEN** within 10 seconds `pill-demo-6` is selected and the "Chat with Workflow" button shows
-- **WHEN** the user goes back to the thread list and opens "Write the release notes"
-- **THEN** within 10 seconds `pill-demo-10-model-mark` exists with the label "Model", and `pill-demo-9-model-mark` does not exist
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testWorkerPillsShowTheirModelMark`
+- **WHEN** `QuietMarkText.label` gets the locale "en_GB", the time zone "UTC" and now "2026-12-24T09:00:00Z", for: `Sleeping` waking "2026-12-24T14:30:00.000Z"; `Sleeping` waking "2026-12-26T14:30:00.000Z"; `CiWaiting` waking "2026-12-24T14:30:00.000Z"; `CiWaiting` with no wake time; `CiWaitingRolledUp`; `SleepingRolledUp` waking "2026-12-24T14:30:00.000Z"; `Running`
+- **THEN** the labels are, in order: "Sleeping - wakes 14:30"; "Sleeping - wakes 26 Dec at 14:30"; "Waiting for CI checks - next check 14:30"; "Waiting for CI checks"; "Waiting for CI checks in subthreads"; "Sleeping in subthreads - wakes 14:30"; nil
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/QuietMarkTextTests/testLabelsSayWhenTheThreadWakes`
