@@ -25,7 +25,7 @@
 - [x] 4.3 Apply Decision 1 to `plugins/lifecycle/prompts/out-of-scope.md` (first paragraph, options line, new "Fix it in current scope" line), and Decision 9 to `plugins/lifecycle/prompts/out-of-scope-no-backlog.md`.
 - [x] 4.4 Apply Decision 2 (Review NOTE line) and Decision 7 (new section) to `plugins/lifecycle/prompts/lead.md`, and Decision 8 to `plugins/lifecycle/prompts/designer.md`.
 - [x] 4.5 Run the three `Verified by` commands and `pnpm --dir plugins/lifecycle test`.
-- [ ] 4.6 At the end of review, archive again with `openspec archive accept-finding-without-backlog -y`.
+- [x] 4.6 At the end of review, archive again with `openspec archive accept-finding-without-backlog -y`.
 
 ## Review fix round 1
 
