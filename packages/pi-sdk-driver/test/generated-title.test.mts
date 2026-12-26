@@ -51,7 +51,7 @@ async function rename(liveName: string, title: string) {
   return { names, record };
 }
 
-void test("a generated title is applied over the live placeholder and keeps its tag", async () => {
+await test("a generated title is applied over the live placeholder and keeps its tag", async () => {
   const tagged = await rename("[Discuss] New thread", "Shape the intake");
   assert.deepEqual(tagged.names, ["[Discuss] Shape the intake"]);
   assert.equal(tagged.record.title, "[Discuss] Shape the intake");
