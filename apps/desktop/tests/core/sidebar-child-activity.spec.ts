@@ -13,6 +13,7 @@ import {
   seedAgentDir,
   seedNamedTextSessionFixture,
   selectSession,
+  waitForSelectedSessionReady,
 } from "../helpers/electron-app";
 import { answerCard } from "../helpers/question-cards";
 import { createBacklogFixture, launchBacklogFixture } from "../helpers/backlog-fixtures";
@@ -127,16 +128,15 @@ async function setChildStatus(
   await emitTestSessionEvent(scene.harness, event);
 }
 
-// A late refresh of the app's session list can overwrite a run that was just injected, so the run is injected again and the checks run again until they all hold together.
-async function whileChildRuns(
-  scene: Scene,
-  runId: string,
-  checks: () => Promise<void>,
-): Promise<void> {
-  await expect(async () => {
-    await setChildStatus(scene, "running", runId);
-    await checks();
-  }).toPass({ timeout: 25_000 });
+// An injected run survives a state refresh only for a session main listens to, so open the child once.
+async function listenToChild(scene: Scene): Promise<void> {
+  await row(scene, scene.childRef.sessionId).locator(".session-row__select").click();
+  await waitForSelectedSessionReady(scene.window, scene.childRef);
+  await row(scene, scene.parentId).locator(".session-row__select").click();
+  await waitForSelectedSessionReady(scene.window, {
+    sessionId: scene.parentId,
+    workspaceId: scene.workspacePath,
+  });
 }
 
 async function collapseParent(scene: Scene): Promise<void> {
@@ -561,6 +561,7 @@ test("a row with no subtitle line gets the text as its own line", async () => {
   test.setTimeout(60_000);
   const scene = await openScene("own-line");
   try {
+    await listenToChild(scene);
     await scene.window.getByRole("button", { name: "Customize Sidebar" }).click();
     await scene.window.getByRole("menuitem", { name: "Grouping" }).click();
     await scene.window.getByRole("menuitemradio", { name: "Workspace", exact: true }).click();
@@ -572,14 +573,13 @@ test("a row with no subtitle line gets the text as its own line", async () => {
     await expect(parent.locator(".session-row__subtitle")).toHaveCount(0);
     const before = (await box(parent)).height;
     const subtitle = parent.locator(".session-row__subtitle");
-    await whileChildRuns(scene, "child-run", async () => {
-      await expect(subtitle).toHaveCount(1);
-      await expect(subtitle).toHaveText("1 helper");
-      await expect(parent.locator(".session-row__running-workers")).toHaveText("1 helper");
-      const titleBox = await box(parent.locator(".session-row__title"));
-      expect((await box(subtitle)).y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height - 0.5);
-      expect((await box(parent)).height).toBeGreaterThan(before);
-    });
+    await setChildStatus(scene, "running", "child-run");
+    await expect(subtitle).toHaveCount(1);
+    await expect(subtitle).toHaveText("1 helper");
+    await expect(parent.locator(".session-row__running-workers")).toHaveText("1 helper");
+    const titleBox = await box(parent.locator(".session-row__title"));
+    expect((await box(subtitle)).y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height - 0.5);
+    expect((await box(parent)).height).toBeGreaterThan(before);
     await setChildStatus(scene, "idle", "child-run");
     await expect(parent.locator(".session-row__subtitle")).toHaveCount(0);
     await expect(parent.locator(".session-row__running-workers")).toHaveCount(0);
@@ -593,6 +593,7 @@ test("a pinned parent names its running workers on its project label line", asyn
   test.setTimeout(60_000);
   const scene = await openScene("pinned");
   try {
+    await listenToChild(scene);
     await collapseParent(scene);
     const parentRow = row(scene, scene.parentId);
     await parentRow.hover();
@@ -607,12 +608,11 @@ test("a pinned parent names its running workers on its project label line", asyn
     expect(label).not.toBe("");
     const before = (await box(pinned)).height;
     const workers = pinned.locator(".session-row__running-workers");
-    await whileChildRuns(scene, "child-run", async () => {
-      await expect(workers).toHaveText("1 helper");
-      await expect(pinned.locator(".session-row__subtitle")).toHaveText(`${label} - 1 helper`);
-      expect(Math.abs((await box(workers)).y - (await box(context)).y)).toBeLessThanOrEqual(1);
-      expect(Math.abs((await box(pinned)).height - before)).toBeLessThanOrEqual(0.5);
-    });
+    await setChildStatus(scene, "running", "child-run");
+    await expect(workers).toHaveText("1 helper");
+    await expect(pinned.locator(".session-row__subtitle")).toHaveText(`${label} - 1 helper`);
+    expect(Math.abs((await box(workers)).y - (await box(context)).y)).toBeLessThanOrEqual(1);
+    expect(Math.abs((await box(pinned)).height - before)).toBeLessThanOrEqual(0.5);
     await setChildStatus(scene, "idle", "child-run");
     await expect(pinned.locator(".session-row__running-workers")).toHaveCount(0);
     await expect(pinned.locator(".session-row__subtitle")).toHaveText(label);

@@ -35,3 +35,21 @@ Finding 3 (role order not enforced): accepted. No case had Designer and Implemen
 - [x] R1.4 Set the four new tests' timeouts back to their approved values: 60s for the three single-parent tests, as in the rest of the file, and 120s for "a workflow row names its running subtasks on its progress line", as in Decision 6. Do not raise any other timeout or add retries.
 - [x] R1.5 Find what holds quit, if anything. Run `uptime` first. Run the four new tests and "parent shows the running spinner while a child runs" in one run, and read the `[test quit]` stage lines the close helper writes to stderr, with the time of each. If a new test spends clearly longer between `before-quit` and exit than the existing test in the same run, find which quit step it waits on (a fake run still marked running, a workflow tick, the fake backlog CLI) and fix that cause in the test setup or in quit handling, then say what it was. If the new tests quit as fast as the existing one and only the machine load makes all of them slow, report the load average and the per-test quit times, and rerun when the load is normal. Do not change a timeout to pass.
 - [x] R1.6 Run the `Verified by` commands of all six scenarios. Commit and push.
+
+## Review fix round 2
+
+The finding is accepted. `whileChildRuns` injects the run again inside `toPass`, so a lost run is retried rather than prevented.
+
+Why the run is lost:
+- The test hook applies the fake run to main's state only (`applySessionEventState`). It does not write it to the session catalog on disk, which still says "idle".
+- Every `refreshState` rebuilds the session list from the catalog. It keeps a newer status only through `withLiveSessionStatus`, and `liveStatusOf` returns the kept status only while main subscribes to that session (`apps/desktop/electron/conversation/session-state-map.ts`, `liveStatusOf`).
+- Main subscribes to a session only when it opens it (`ensureSessionReady` -> `ensureSessionSubscribed`). In `openScene`, only the selected parent is opened. The child never is.
+- So any refresh after the injection puts the child back to "idle". Both flaky tests run a refresh just before the injection: the grouping change and the pin each end in `refreshState`, and the renderer shows the new grouping or the pinned row before main's refresh finishes. Startup refreshes (workspace icons, pull requests) can also land late.
+
+In the product a running thread is always subscribed, because main runs it. The fixture should match that: the child must be a session main listens to before the run is injected. Then no refresh can overwrite the run, whenever it lands.
+
+- [x] R2.1 In `apps/desktop/tests/core/sidebar-child-activity.spec.ts`, delete `whileChildRuns` and its comment.
+- [x] R2.2 Add a helper in the same file, `listenToChild(scene)`. It clicks the child row's select button and waits with `waitForSelectedSessionReady(window, scene.childRef)`, which means main has opened and subscribed to the child. Then it clicks the parent row and waits with `waitForSelectedSessionReady` for the parent. Call it in "a row with no subtitle line gets the text as its own line" and "a pinned parent names its running workers on its project label line" right after `openScene`, before the grouping change or the pin and before `collapseParent`.
+- [x] R2.3 In both tests, inject the run once with `setChildStatus(scene, "running", "child-run")` after the setup steps, then run the checks once, with no retry around the injection.
+- [x] R2.4 Prove the fix holds. Run both tests with `--repeat-each=20`; all 40 runs must pass. Then, in a scratch edit not committed, remove the `listenToChild` call from the pinned test and run it with `--repeat-each=10`. Report whether it fails at least once. If it does not fail, say so, and keep the call anyway: the cause is in the code above.
+- [x] R2.5 Read the new line under Decision 6 in `design.md` (an injected thread must be opened once first). Run the `Verified by` commands of all six scenarios. Commit and push.
