@@ -120,6 +120,12 @@ In `generateAndApplyAutoTitle` in `apps/desktop/electron/workspace/app-store-wor
 - replace the condition `currentSession?.title !== NEW_THREAD_PLACEHOLDER_TITLE` with `tag === undefined`;
 - call `store.driver.renameSession(sessionRef, `${tag}${generatedTitle}`)`.
 
+### A stale tagged placeholder does not replace a resolved title
+
+`updateSessionRecord` in `apps/desktop/electron/conversation/app-store-session-state.ts` keeps the current title when a queued session snapshot carries the placeholder and the current title is resolved. It now uses `placeholderStageTag` on both sides: the current title is kept when `placeholderStageTag(snapshotTitle) !== undefined` and `placeholderStageTag(session.title) === undefined`.
+
+Evidence: while looping the end-to-end test of scenario 4, the implementer saw a stale snapshot with "[Discuss] New thread" overwrite the generated title "[Discuss] Shape the intake" in `updateSessionRecord`. About half the runs failed. With the guard change (commit 859ad4acb), the test passed 16 runs in a row. The plugin's rename at `agent_start` and the auto-title rename both emit session updates, so an older event can arrive after the newer title. The plain guard covered only "New thread", not the tagged form.
+
 A manual rename still wins: it clears the pending auto-title and sets a title that is not a placeholder. The existing test "manual rename beats a delayed auto-title result" keeps covering that.
 
 ### Tests
@@ -135,7 +141,7 @@ The checks prove:
 
 - the Discuss section of `lead.md` holds the method phrases and the new summary headings, and still names the card and its options;
 - the plugin tags a discuss lead without a task name once, keeps the tag across runs, leaves a nameless session alone, and still names the lead by task after `set_stage` with a `task_name`;
-- in the real Electron app, a stage tag put in front of the placeholder shows a Discuss badge before the generated title lands, and the generated title then lands behind the tag;
+- in the real Electron app, a stage tag put in front of the placeholder shows a Discuss badge before the generated title lands, and the generated title then lands behind the tag and stays (this also covers the stale snapshot guard, which made that test fail about half the time without it);
 - the Discuss badge text has at least 4.5:1 contrast in every theme preset, light and dark, selected or not.
 
 Accepted risks, not verified:
@@ -147,7 +153,7 @@ Accepted risks, not verified:
 ## Left out
 
 - Plugin-side checks that the summary has the new sections: the brief rules it out, and the plugin does not parse the summary today.
-- Extending the "placeholder must not replace a resolved title" guard in `app-store-session-state.ts` and the catalog heal in `resolvedCatalogSessionTitle` to tagged placeholders: neither problem has been seen with a tag. Back when a generated title is seen reverting to "[Discuss] New thread".
+- Extending the catalog heal in `resolvedCatalogSessionTitle` (`packages/pi-sdk-driver`) to tagged placeholders: not seen with a tag. Back when a reopened thread shows "[Discuss] New thread" although a title was generated.
 - Phone app changes: not needed, it already labels any stage.
 - A separate unit test of `placeholderStageTag`: the end-to-end test covers it.
 - Changing the `understanding` parameter description in `lifecycle.ts`: `lead.md` already gives the shape, and the description needs no change for the lead to follow it.

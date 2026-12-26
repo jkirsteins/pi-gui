@@ -13,6 +13,7 @@ In discuss, the lead only "finds out what the user wants". It tends to agree wit
 - The understanding summary gets a new shape: Problem, Requirements, Simpler options considered, MVP scope (with "Not changing" and the diagram), Dropped or deferred, Assumptions, Backlog suggestions, Validation. It applies to Spec and Plan tasks.
 - A lead thread in discuss is tagged "[Discuss]" in front of its current title from its first run, before the task has a name. The sidebar already draws that tag as a Discuss badge.
 - The app's generated title keeps a stage tag that was put in front of the "New thread" placeholder before the title landed. Today the generated title is dropped in that case.
+- A late session event that still carries a plain or tagged placeholder title ("New thread" or "[Discuss] New thread") no longer replaces a title that is already resolved. Today only the plain placeholder is held back.
 
 Not changing: the stage list, the name "discuss", the confirmation card, how `understanding` is stored, the Intent tab and the word-for-word handoff to the designer.
 
@@ -34,5 +35,6 @@ None.
 - `plugins/lifecycle/prompts/lead.md` (Discuss section).
 - `plugins/lifecycle/extensions/lifecycle.ts` (`nameLead`).
 - `apps/desktop/electron/workspace/app-store-worktree.ts` (`generateAndApplyAutoTitle`) and `apps/desktop/electron/conversation/thread-title-constants.ts`.
+- `apps/desktop/electron/conversation/app-store-session-state.ts` (`updateSessionRecord`, the guard that keeps a resolved title over a stale placeholder snapshot).
 - Tests: `plugins/lifecycle/test/prompts.test.ts`, a new `plugins/lifecycle/test/discuss-title.test.ts`, `plugins/lifecycle/test/support/harness.ts`, `apps/desktop/tests/core/new-thread-auto-title.spec.ts`, `apps/desktop/tests/core/sidebar-stage-badge.spec.ts`.
 - The phone app needs no change: it turns any stage into a neutral label.
