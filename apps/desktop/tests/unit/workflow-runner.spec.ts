@@ -194,6 +194,7 @@ test("a failed subtask wakes the workflow thread once", async () => {
     "TASK-1.6",
     "ask_user",
     "update_epic_plan",
+    "retry gives it a fresh lead",
   ])
     expect(about("TASK-1.2")).toContain(word);
   expect(about("TASK-1.3")).toContain("pi-gui stopped while starting this lead");
@@ -425,4 +426,135 @@ test("an added subtask starts once its dependencies are merged", async () => {
   expect(byId("TASK-1.4").status).toBe("waiting");
   expect(byId("TASK-1.4").lead).toBeUndefined();
   expect(leads).toBe(1);
+});
+
+async function retryOf(
+  owner: ReturnType<typeof createWorkflowOwner>,
+  nodes: readonly WorkflowNode[],
+  retry: string[],
+) {
+  const plan: Omit<PlanChange, "shown"> = {
+    satisfied: [],
+    drop: [],
+    retry,
+    seen: Object.fromEntries(nodes.map((entry) => [entry.taskId, entry.status])),
+  };
+  const changed = changePlan(nodes, plan);
+  return owner.changeWorkflow(ref("wf"), {
+    ...plan,
+    shown: planShape(changed as WorkflowNode[], undefined),
+  });
+}
+
+test("a retried subtask gets one fresh lead, after its old lead is stopped", async () => {
+  const { project } = makeRepo();
+  const events: string[] = [];
+  const messages: string[] = [];
+  const oldLead = leadWith({ stage: "discuss" });
+  const fresh: Record<string, { path: string }> = {};
+  let leads = 0;
+  const overrides: Partial<WorkflowOwnerHost> = {
+    stopLeadTree: async (target) => {
+      events.push(`stop ${target.sessionId}`);
+    },
+    startLead: async ({ title }) => {
+      leads += 1;
+      const taskId = title.split(" ")[0]!;
+      events.push(`start ${taskId}`);
+      fresh[taskId] = leadWith({ stage: "discuss" });
+      return { ref: ref(`new-${leads}`), path: fresh[taskId]!.path };
+    },
+    deliver: async (to, text) => {
+      if (to.sessionId === "wf") messages.push(text);
+    },
+  };
+  const fake = fakeHost(
+    [
+      record([
+        {
+          ...node("TASK-1.2", 1),
+          status: "running",
+          lead: { workspaceId: "ws", sessionId: "lead-1", path: oldLead.path },
+        },
+        { ...node("TASK-1.3", 2), status: "failed", error: "no space left on device" },
+        node("TASK-1.4", 3, ["TASK-1.3"]),
+      ]),
+    ],
+    project,
+    overrides,
+  );
+  const owner = createWorkflowOwner(fake.host);
+  expect(await retryOf(owner, fake.state.workflows[0]!.nodes, ["TASK-1.2", "TASK-1.3"])).toEqual({
+    saved: true,
+  });
+  await owner.tick();
+  expect(events.slice(0, 1)).toEqual(["stop lead-1"]);
+  expect(events.filter((event) => event.startsWith("start")).sort()).toEqual([
+    "start TASK-1.2",
+    "start TASK-1.3",
+  ]);
+  let nodes = fake.state.workflows[0]!.nodes;
+  expect(nodes.map((entry) => entry.status)).toEqual(["running", "running", "waiting"]);
+  expect(nodes[0]!.lead!.sessionId).not.toBe("lead-1");
+  expect(nodes[1]!.lead).toBeDefined();
+  expect(nodes[2]!.lead).toBeUndefined();
+
+  const done = JSON.stringify({ stage: "done" });
+  const write = (path: string) =>
+    writeFileSync(join(path, ".pi-gui", "bundled-plugins", "lifecycle", "state.json"), done);
+  write(oldLead.path);
+  write(fresh["TASK-1.3"]!.path);
+  await owner.tick();
+  const second = fakeHost(structuredClone(fake.state.workflows), project, overrides);
+  await createWorkflowOwner(second.host).tick();
+  nodes = second.state.workflows[0]!.nodes;
+  expect(nodes[0]).toMatchObject({ status: "running" });
+  expect(nodes[0]!.lead!.path).toBe(fresh["TASK-1.2"]!.path);
+  expect(nodes[1]!.status).toBe("merged");
+  expect(nodes[2]!.lead).toBeDefined();
+  expect(messages.filter((text) => text.includes("TASK-1.2"))).toEqual([]);
+  expect(leads).toBe(3);
+});
+
+test("a retry during a pass is never overwritten", async () => {
+  const { project } = makeRepo();
+  const stops: string[] = [];
+  let starts = 0;
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let waiting = false;
+  const closed = started("TASK-1.3", 3, { stage: "done", outcome: "closed" });
+  const second = started("TASK-1.2", 2, { stage: "discuss" });
+  const fake = fakeHost([record([closed, second])], project, {
+    stopLeadTree: async (target) => {
+      stops.push(target.sessionId);
+    },
+    startLead: async () => {
+      starts += 1;
+      throw new Error("not expected");
+    },
+    deliver: async (to) => {
+      if (to.sessionId !== "wf") return;
+      waiting = true;
+      await gate;
+    },
+  });
+  const owner = createWorkflowOwner(fake.host);
+  const pass = owner.tick();
+  while (!waiting) await new Promise((resolve) => setTimeout(resolve, 5));
+  writeFileSync(
+    join(second.lead!.path, ".pi-gui", "bundled-plugins", "lifecycle", "state.json"),
+    JSON.stringify({ stage: "done" }),
+  );
+  const retry = retryOf(owner, fake.state.workflows[0]!.nodes, ["TASK-1.2"]);
+  release();
+  await pass;
+  const result = await retry;
+  expect(result.saved).toBe(false);
+  expect(!result.saved && result.reason).toContain("changed while the card was open");
+  const saved = fake.state.workflows[0]!.nodes.find((entry) => entry.taskId === "TASK-1.2")!;
+  expect(saved.status).toBe("merged");
+  expect(saved.lead!.sessionId).toBe("lead-TASK-1.2");
+  expect(stops).toEqual([]);
+  expect(starts).toBe(0);
 });
