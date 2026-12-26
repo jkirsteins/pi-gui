@@ -211,7 +211,7 @@ export class GitWorktreeManager {
       throw new Error("The primary workspace cannot be removed as a git worktree.");
     }
     if (this.options.isAppWorktreePath && !(await this.isRemovableAppWorktree(targetPath))) {
-      throw new Error("Only worktrees created by pi-gui can be removed here.");
+      throw new Error("Only worktrees created by this app can be removed here.");
     }
 
     await this.removeAppWorktree({
@@ -247,7 +247,7 @@ export class GitWorktreeManager {
   async removeAppWorktree(input: RemoveAppWorktreeInput): Promise<void> {
     const targetPath = await canonicalPath(input.path);
     if (this.options.isAppWorktreePath && !(await this.options.isAppWorktreePath(targetPath))) {
-      throw new Error("Only worktrees created by pi-gui can be removed here.");
+      throw new Error("Only worktrees created by this app can be removed here.");
     }
     const piBranch = input.branchName?.startsWith("pi/") ? input.branchName : undefined;
     if (input.force && !piBranch) {

@@ -33,11 +33,7 @@ test("rejects the app name in every user-visible source kind", () => {
       "export const V = () => (\n  <div>\n    pi-gui's window\n  </div>\n);\n",
       3,
     ],
-    "desktop contract": [
-      "apps/desktop/contracts/x.ts",
-      'export const label = "From pi-gui";\n',
-      1,
-    ],
+    "desktop contract": ["apps/desktop/contracts/x.ts", 'export const label = "From pi-gui";\n', 1],
     "electron dialog title": [
       "apps/desktop/electron/main.ts",
       'dialog.showMessageBox({\n  title: "pi-gui",\n});\n',
@@ -53,11 +49,7 @@ test("rejects the app name in every user-visible source kind", () => {
       'export function f() {\n  throw new Error("pi-gui could not start");\n}\n',
       2,
     ],
-    "relay source": [
-      "apps/relay/src/push.ts",
-      'export const PUSH_TITLE = "pi-gui";\n',
-      1,
-    ],
+    "relay source": ["apps/relay/src/push.ts", 'export const PUSH_TITLE = "pi-gui";\n', 1],
     "swift literal": [
       "apps/ios/Pi/X.swift",
       'struct X {\n  let a = "Open pi-gui Settings"\n}\n',
@@ -102,10 +94,9 @@ test("accepts names that users do not see", () => {
     ].join("\n"),
     "apps/desktop/electron/scheduled-tasks/scheduled-task-runtime.ts":
       'export const p = "Tell the model about the pi-gui thread";\n',
-    "apps/ios/Pi/Crypto.swift": [
-      'let info = "pi-gui-notice-v1"',
-      '// shows "pi-gui" text',
-    ].join("\n"),
+    "apps/ios/Pi/Crypto.swift": ['let info = "pi-gui-notice-v1"', '// shows "pi-gui" text'].join(
+      "\n",
+    ),
     "crates/pi-remote-core/src/x.rs": '// "pi-gui" in a comment\nfn f() {}\n',
   };
   const { failures, checkedFiles } = fixture(files);

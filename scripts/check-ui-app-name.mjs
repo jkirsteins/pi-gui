@@ -52,9 +52,16 @@ function hasUserVisibleName(text) {
 const cut = (text) => text.replace(/\s+/g, " ").trim().slice(0, 100);
 
 function scanTypeScript(file, rel, failures) {
-  const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+  const source = ts.createSourceFile(
+    file,
+    readFileSync(file, "utf8"),
+    ts.ScriptTarget.Latest,
+    true,
+  );
   const propertyName = (node) =>
-    node && ts.isPropertyAssignment(node) && (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name))
+    node &&
+    ts.isPropertyAssignment(node) &&
+    (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name))
       ? node.name.text
       : undefined;
   const isNotVisible = (node) => {
@@ -113,7 +120,12 @@ export function checkUiAppName(root) {
   const failures = [];
   let checkedFiles = 0;
   const rel = (file) => path.relative(root, file).split(path.sep).join("/");
-  const tsDirs = ["apps/desktop/src", "apps/desktop/electron", "apps/desktop/contracts", "apps/relay/src"];
+  const tsDirs = [
+    "apps/desktop/src",
+    "apps/desktop/electron",
+    "apps/desktop/contracts",
+    "apps/relay/src",
+  ];
   const packagesDir = path.join(root, "packages");
   if (existsSync(packagesDir))
     for (const entry of readdirSync(packagesDir)) tsDirs.push(`packages/${entry}/src`);

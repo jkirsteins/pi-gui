@@ -466,7 +466,7 @@ export function createWorkflowOwner(
     for (const node of find(id)?.nodes ?? []) {
       if (node.status === "running" && !node.lead) {
         // Ticks are serial, so a running node with no lead was cut off by a restart.
-        const error = `pi-gui stopped while starting this lead. A worktree for ${node.taskId} may be left in the project. Remove it, or start the task by hand.`;
+        const error = `The app stopped while starting this lead. A worktree for ${node.taskId} may be left in the project. Remove it, or start the task by hand.`;
         await patch(id, node.taskId, { status: "failed", error });
         await tell(id, node.taskId, { kind: "not-started", reason: error });
         continue;
