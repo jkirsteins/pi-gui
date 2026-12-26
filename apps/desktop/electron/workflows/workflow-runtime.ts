@@ -25,6 +25,7 @@ import {
   type WorkflowNode,
   type WorkflowRecord,
   type WorkflowView,
+  retryNote,
 } from "../../contracts/workflows";
 
 export const proposeEpicPlanToolName = "propose_epic_plan";
@@ -243,7 +244,7 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
     name: updateEpicPlanToolName,
     label: "Update epic plan",
     description:
-      "Change the epic workflow this thread runs: count failed subtasks as done, drop waiting subtasks, add subtasks filed under the parent after the plan was approved, or change the dependencies of subtasks that have not started. Use it after a subtask ended without a merge or when the user asks to change the plan. Always ask the user with ask_user first and do what they chose; never call it on your own. The user approves the change on one card. Merged and running subtasks keep their state. milestones renames the steps; a change that moves subtasks between steps must give milestones again, named by outcome.",
+      "Change the epic workflow this thread runs: count failed subtasks as done, retry failed or running subtasks with a fresh lead, drop waiting subtasks, add subtasks filed under the parent after the plan was approved, or change the dependencies of subtasks that have not started. Use it after a subtask ended without a merge or when the user asks to change the plan. Always ask the user with ask_user first and do what they chose; never call it on your own. The user approves the change on one card. Merged subtasks keep their state, and running ones do unless retried. milestones renames the steps; a change that moves subtasks between steps must give milestones again, named by outcome.",
     promptSnippet:
       "update_epic_plan: change this thread's epic workflow after the user decided how.",
     parameters: {
@@ -254,6 +255,12 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
           items: { type: "string" },
           description:
             "Failed subtasks to count as done, so the subtasks waiting on them may start.",
+        },
+        retry: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Failed or running subtasks to start again with a fresh lead. A running subtask's lead and its workers are stopped first. The old lead thread, worktree, branch and pull request are kept. A retried subtask keeps its dependencies.",
         },
         drop: {
           type: "array",
@@ -299,6 +306,8 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
       if (typeof satisfied === "string") return reply(satisfied);
       const drop = parseIds(input.drop, "drop");
       if (typeof drop === "string") return reply(drop);
+      const retry = parseIds(input.retry, "retry");
+      if (typeof retry === "string") return reply(retry);
       const add = parseIds(input.add, "add");
       if (typeof add === "string") return reply(add);
       let edges: PlanEdge[] | undefined;
@@ -340,6 +349,7 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
         satisfied,
         drop,
         seen,
+        ...(retry.length ? { retry } : {}),
         ...(added.length ? { add: added } : {}),
         ...(edges ? { edges } : {}),
       };
@@ -363,6 +373,7 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
           `Count as done: ${list(satisfied)}.`,
           `Drop: ${list(drop)}.`,
           `Add: ${list(add)}.`,
+          ...(retry.length ? retryNote(workflow.nodes, retry) : ["Retry: -."]),
         ].join("\n"),
         { signal },
       );
@@ -373,7 +384,7 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
       const result = await deps.changeWorkflow(caller, change, ctx);
       if (!result.saved)
         return reply(
-          `${result.reason} The workflow changed while the card was open. Nothing was changed. Look at the board and ask the user again.`,
+          `${result.reason} Nothing was changed. Look at the board and ask the user again.`,
         );
       return reply(
         "The user approved the change. pi-gui starts the subtasks that may start now. Tell the user and end your turn.",

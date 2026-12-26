@@ -6,6 +6,7 @@ import type {
 } from "../../../contracts/desktop-state";
 import {
   blockingDependencies,
+  retryNote,
   type WorkflowNodeView,
   type WorkflowView,
 } from "../../../contracts/workflows";
@@ -223,11 +224,13 @@ function WorkflowBoard({
   sessionExtensionUiBySession,
   onOpenLead,
   onApproveDesigns,
+  onRetry,
 }: {
   readonly workflow: WorkflowView;
   readonly sessionExtensionUiBySession: UiBySession;
   readonly onOpenLead: (lead: LeadRef) => void;
   readonly onApproveDesigns: (approvals: readonly DesignApproval[]) => void;
+  readonly onRetry: (node: WorkflowNodeView) => void;
 }) {
   const approvals = designApprovals(workflow, sessionExtensionUiBySession);
   const approvalKey = (a: DesignApproval) =>
@@ -433,6 +436,17 @@ function WorkflowBoard({
                             {state.label}
                           </span>
                         </button>
+                        {node.status === "failed" || node.status === "running" ? (
+                          <button
+                            type="button"
+                            className="workflow-board__retry"
+                            data-testid="workflow-retry"
+                            data-task-id={node.taskId}
+                            onClick={() => onRetry(node)}
+                          >
+                            Retry
+                          </button>
+                        ) : null}
                         {node.error ? <p className="workflow-board__error">{node.error}</p> : null}
                       </li>
                     );
@@ -495,6 +509,24 @@ export function WorkflowPane({
       workflow={workflow}
       sessionExtensionUiBySession={snapshot.sessionExtensionUiBySession}
       onOpenLead={onOpen}
+      onRetry={(node) => {
+        if (!api) return;
+        const text = [
+          `Retry ${node.taskId}?`,
+          "",
+          ...retryNote(workflow.nodes, [node.taskId]),
+        ].join("\n");
+        if (!window.confirm(text)) return;
+        const seen = Object.fromEntries(
+          workflow.nodes.map((entry) => [entry.taskId, entry.status]),
+        );
+        void api
+          .retryWorkflowSubtask(workflow.workspaceId, workflow.sessionId, node.taskId, seen)
+          .then((result) => {
+            if (!result.saved) window.alert(`${result.reason} Nothing was changed.`);
+          })
+          .catch(logUnexpectedActionError);
+      }}
       onApproveDesigns={(approvals) => {
         if (!api) return;
         for (const { lead, requestId } of approvals) {

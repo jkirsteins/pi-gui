@@ -1,3 +1,4 @@
+import type { WorkflowNodeStatus } from "../../contracts/workflows";
 import { getActiveLagProbe } from "../diagnostics/lag-probe-active";
 import { ingestRendererBatch } from "../diagnostics/lag-probe";
 import { ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
@@ -164,7 +165,7 @@ type ConversationOwner = Pick<
 
 type OrchestrationOwner = Pick<
   DesktopAppStore,
-  "sendChildThreadFollowUp" | "setChildSupervisionLoop"
+  "sendChildThreadFollowUp" | "setChildSupervisionLoop" | "retryWorkflowSubtask"
 >;
 
 type ScriptRunsOwner = Pick<
@@ -1089,6 +1090,35 @@ export function registerDesktopIpc({
     run(event, () =>
       owners.orchestration.sendChildThreadFollowUp(expectSendChildThreadFollowUpInput(rawInput)),
     ),
+  );
+  ipcMain.handle(
+    desktopIpc.retryWorkflowSubtask,
+    (
+      event,
+      rawWorkspaceId: unknown,
+      rawSessionId: unknown,
+      rawTaskId: unknown,
+      rawSeen: unknown,
+    ) => {
+      windows.windowForSender(event.sender);
+      const seen =
+        typeof rawSeen === "object" && rawSeen !== null && !Array.isArray(rawSeen)
+          ? (rawSeen as Record<string, unknown>)
+          : undefined;
+      if (
+        typeof rawWorkspaceId !== "string" ||
+        typeof rawSessionId !== "string" ||
+        typeof rawTaskId !== "string" ||
+        !seen ||
+        !Object.values(seen).every((status) => typeof status === "string")
+      )
+        return { saved: false, reason: "Invalid retry request." };
+      return owners.orchestration.retryWorkflowSubtask(
+        { workspaceId: rawWorkspaceId, sessionId: rawSessionId },
+        rawTaskId,
+        seen as Record<string, WorkflowNodeStatus>,
+      );
+    },
   );
   ipcMain.handle(desktopIpc.setChildSupervisionLoop, (event, rawInput: unknown) =>
     run(event, () =>

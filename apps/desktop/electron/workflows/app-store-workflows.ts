@@ -45,6 +45,8 @@ export interface WorkflowOwnerHost {
   isPaused(ref: SessionRef): boolean;
   /** The session's status is "running". */
   isRunning(ref: SessionRef): boolean;
+  /** Ends the runs of the lead and every thread below it, as Stop on a top-level thread does for the threads below it. Archives and deletes nothing. */
+  stopLeadTree(ref: SessionRef): Promise<void>;
   /** Archives the thread and every thread it started, as the sidebar's Archive does. */
   archiveLead(ref: SessionRef): Promise<void>;
   threadTitle(ref: SessionRef): string;
@@ -136,7 +138,7 @@ export function endingNotice(workflow: WorkflowRecord, node: WorkflowNode, endin
     ...(ending.kind === "completed"
       ? []
       : [
-          "Ask the user with ask_user what to do before you act. Then call update_epic_plan: satisfied counts it as done so the subtasks waiting on it may start, and drop and edges change the rest of the plan.",
+          "Ask the user with ask_user what to do before you act. Then call update_epic_plan: retry gives it a fresh lead, satisfied counts it as done so the subtasks waiting on it may start, and drop and edges change the rest of the plan.",
         ]),
   ].join("\n");
 }
@@ -462,6 +464,58 @@ export function createWorkflowOwner(
       .workflows()
       .some((entry) => entry.workspaceId === ref.workspaceId && entry.sessionId === ref.sessionId);
 
+  type Checked =
+    | { readonly workflow: WorkflowRecord; readonly nodes: WorkflowNode[]; readonly next: object }
+    | { readonly saved: false; readonly reason: string };
+
+  const checkChange = (ref: SessionRef, change: PlanChange): Checked => {
+    const workflow = host
+      .workflows()
+      .find((entry) => entry.workspaceId === ref.workspaceId && entry.sessionId === ref.sessionId);
+    if (!workflow) return { saved: false, reason: "This thread runs no workflow." };
+    const unchanged =
+      workflow.nodes.length === Object.keys(change.seen).length &&
+      workflow.nodes.every((node) => change.seen[node.taskId] === node.status);
+    if (!unchanged)
+      return { saved: false, reason: "A subtask's status changed while the card was open." };
+    const nodes = changePlan(workflow.nodes, change);
+    if (typeof nodes === "string") return { saved: false, reason: nodes };
+    const next = nextMilestones(workflow.nodes, nodes, workflow.milestones, change.milestones);
+    if (typeof next === "string") return { saved: false, reason: next };
+    if (planShape(nodes, next.milestones) !== change.shown)
+      return { saved: false, reason: "The plan changed while the card was open." };
+    return { workflow, nodes, next };
+  };
+
+  const applyChange = async (ref: SessionRef, change: PlanChange): Promise<PlanChangeResult> => {
+    const first = checkChange(ref, change);
+    if ("saved" in first) return first;
+    for (const id of change.retry ?? []) {
+      const node = first.workflow.nodes.find((entry) => entry.taskId === id);
+      const lead = node && node.status === "running" ? leadRef(node) : undefined;
+      if (!lead) continue;
+      try {
+        await host.stopLeadTree(lead);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return { saved: false, reason: `The lead of ${id} could not be stopped: ${message}.` };
+      }
+    }
+    const checked = checkChange(ref, change);
+    if ("saved" in checked) return checked;
+    const { milestones: _old, ...rest } = checked.workflow;
+    await host.saveWorkflows(
+      host
+        .workflows()
+        .map((entry) =>
+          entry.id === checked.workflow.id
+            ? { ...rest, nodes: checked.nodes, ...checked.next }
+            : entry,
+        ),
+    );
+    return { saved: true };
+  };
+
   return {
     /** The workflows as the window sees them, with the leads that are still starting. */
     views: (): WorkflowView[] =>
@@ -482,40 +536,14 @@ export function createWorkflowOwner(
     mirrorLeadQuestions,
     mirrorLeadOutcome,
     answerQuestion,
-    /** Checks and saves the change in one synchronous step, against the workflow as it is now. */
+    /** Runs between passes: stops running leads being retried, then checks and saves in one synchronous step. */
     changeWorkflow(ref: SessionRef, change: PlanChange): Promise<PlanChangeResult> {
-      const workflow = host
-        .workflows()
-        .find(
-          (entry) => entry.workspaceId === ref.workspaceId && entry.sessionId === ref.sessionId,
-        );
-      if (!workflow)
-        return Promise.resolve({ saved: false, reason: "This thread runs no workflow." });
-      const unchanged =
-        workflow.nodes.length === Object.keys(change.seen).length &&
-        workflow.nodes.every((node) => change.seen[node.taskId] === node.status);
-      if (!unchanged)
-        return Promise.resolve({
-          saved: false,
-          reason: "A subtask's status changed while the card was open.",
-        });
-      const nodes = changePlan(workflow.nodes, change);
-      if (typeof nodes === "string") return Promise.resolve({ saved: false, reason: nodes });
-      const next = nextMilestones(workflow.nodes, nodes, workflow.milestones, change.milestones);
-      if (typeof next === "string") return Promise.resolve({ saved: false, reason: next });
-      if (planShape(nodes, next.milestones) !== change.shown)
-        return Promise.resolve({
-          saved: false,
-          reason: "The plan changed while the card was open.",
-        });
-      const { milestones: _old, ...rest } = workflow;
-      return host
-        .saveWorkflows(
-          host
-            .workflows()
-            .map((entry) => (entry === workflow ? { ...rest, nodes, ...next } : entry)),
-        )
-        .then(() => ({ saved: true as const }));
+      const step = chain.then(() => applyChange(ref, change));
+      chain = step.then(
+        () => undefined,
+        (error: unknown) => console.error("[workflows] plan change failed", error),
+      );
+      return step;
     },
   };
 }

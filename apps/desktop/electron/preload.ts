@@ -1,3 +1,4 @@
+import type { PlanChangeResult, WorkflowNodeStatus } from "../contracts/workflows";
 import type {
   ExtensionViewOpenFile,
   DesktopExtensionViewInfo,
@@ -593,6 +594,19 @@ contextBridge.exposeInMainWorld("piApp", {
       workspaceId,
       alwaysOn,
     ) as Promise<DesktopAppState>,
+  retryWorkflowSubtask: (
+    workspaceId: string,
+    sessionId: string,
+    taskId: string,
+    seen: Readonly<Record<string, WorkflowNodeStatus>>,
+  ) =>
+    ipcRenderer.invoke(
+      desktopIpc.retryWorkflowSubtask,
+      workspaceId,
+      sessionId,
+      taskId,
+      seen,
+    ) as Promise<PlanChangeResult>,
   respondToHostUiRequest: (workspaceId: string, sessionId: string, response: HostUiResponse) =>
     ipcRenderer.invoke(
       desktopIpc.respondToHostUiRequest,
