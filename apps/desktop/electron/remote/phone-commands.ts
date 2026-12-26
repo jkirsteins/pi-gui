@@ -30,11 +30,14 @@ export function archiveRefusal(state: DesktopAppState, ref: SessionRef): string 
 export function archiveIfLive(
   store: {
     snapshot(): DesktopAppState;
+    isArchiving(ref: SessionRef): boolean;
     archiveSession(ref: SessionRef): Promise<DesktopAppState>;
   },
   ref: SessionRef,
 ): Promise<DesktopAppState> {
-  const refusal = archiveRefusal(store.snapshot(), ref);
+  const refusal = store.isArchiving(ref)
+    ? "The thread is archived"
+    : archiveRefusal(store.snapshot(), ref);
   return refusal ? Promise.reject(new Error(refusal)) : store.archiveSession(ref);
 }
 

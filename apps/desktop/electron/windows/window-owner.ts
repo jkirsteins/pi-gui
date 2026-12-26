@@ -329,20 +329,28 @@ export class WindowOwner {
     options: WindowActionOptions = {},
   ): Promise<DesktopAppState> {
     let context!: ReturnType<WindowOwner["beginAction"]>;
-    return this.enqueueAction(async () => {
-      context = this.beginAction(window, options);
-      try {
-        const state = await action();
-        if (!context.window || context.webContentsId === undefined) {
-          return state;
+    return this.enqueueAction(
+      async () => {
+        context = this.beginAction(window, options);
+        try {
+          const state = await action();
+          if (!context.window || context.webContentsId === undefined) {
+            return state;
+          }
+          return this.finishStateAction(context.window, state);
+        } finally {
+          this.endAction(context.webContentsId, context.previousActionWebContentsId);
         }
-        return this.finishStateAction(context.window, state);
-      } finally {
-        this.endAction(context.webContentsId, context.previousActionWebContentsId);
-      }
-    }, this.pauseHooks(() => context, (next) => {
-      context = next;
-    }, window, options));
+      },
+      this.pauseHooks(
+        () => context,
+        (next) => {
+          context = next;
+        },
+        window,
+        options,
+      ),
+    );
   }
 
   async runStateResultAction<T extends { readonly state: DesktopAppState }>(
@@ -351,21 +359,29 @@ export class WindowOwner {
     options: WindowActionOptions = {},
   ): Promise<T> {
     let context!: ReturnType<WindowOwner["beginAction"]>;
-    return this.enqueueAction(async () => {
-      context = this.beginAction(window, options);
-      try {
-        const result = await action();
-        if (!context.window || context.webContentsId === undefined) {
-          return result;
+    return this.enqueueAction(
+      async () => {
+        context = this.beginAction(window, options);
+        try {
+          const result = await action();
+          if (!context.window || context.webContentsId === undefined) {
+            return result;
+          }
+          const state = this.finishStateAction(context.window, result.state);
+          return { ...result, state };
+        } finally {
+          this.endAction(context.webContentsId, context.previousActionWebContentsId);
         }
-        const state = this.finishStateAction(context.window, result.state);
-        return { ...result, state };
-      } finally {
-        this.endAction(context.webContentsId, context.previousActionWebContentsId);
-      }
-    }, this.pauseHooks(() => context, (next) => {
-      context = next;
-    }, window, options));
+      },
+      this.pauseHooks(
+        () => context,
+        (next) => {
+          context = next;
+        },
+        window,
+        options,
+      ),
+    );
   }
 
   async runUnscopedStateAction(

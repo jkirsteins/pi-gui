@@ -54,18 +54,20 @@ export async function removeWorktree(
       ]),
     };
     const worktree = known;
-    await store.worktreeManager.removeWorktree(
-      rootWorkspace,
-      input.worktreeId,
-      orphanOf ? { projectPath: input.workspaceId } : {},
-    );
-    if (worktree?.path) {
-      const { sessions } = await store.catalogStore.sessions.listSessions();
-      for (const session of sessions) {
-        if (session.workspaceId !== worktree.path) continue;
-        await store.driver.closeSession(session.sessionRef).catch(() => undefined);
+    await store.runSlowStep(input.worktreeId, async () => {
+      await store.worktreeManager.removeWorktree(
+        rootWorkspace,
+        input.worktreeId,
+        orphanOf ? { projectPath: input.workspaceId } : {},
+      );
+      if (worktree?.path) {
+        const { sessions } = await store.catalogStore.sessions.listSessions();
+        for (const session of sessions) {
+          if (session.workspaceId !== worktree.path) continue;
+          await store.driver.closeSession(session.sessionRef).catch(() => undefined);
+        }
       }
-    }
+    });
 
     const state = store.workspaceState();
     if (state.selectedWorkspaceId === input.worktreeId && !projectInApp) {
@@ -470,57 +472,65 @@ export async function forkThread(
       ...(input.userMessageIndex !== undefined ? { userMessageIndex: input.userMessageIndex } : {}),
       ...(input.position ? { position: input.position } : {}),
     };
-    await store.driver.validateForkSession(sourceRef, {
-      targetWorkspace: sourceWorkspace,
-      ...forkOptions,
-    });
+    const rootWorkspaceForWorktree =
+      input.environment === "worktree"
+        ? store.workspaceRefFromState(input.rootWorkspaceId)
+        : undefined;
+    if (input.environment === "worktree" && !rootWorkspaceForWorktree) {
+      return store.withError(`Unknown workspace: ${input.rootWorkspaceId}`);
+    }
+    const forked = await store.runSlowStep(input.sourceWorkspaceId, async () => {
+      await store.driver.validateForkSession(sourceRef, {
+        targetWorkspace: sourceWorkspace,
+        ...forkOptions,
+      });
 
-    let targetWorkspace = sourceWorkspace;
-    let rollbackWorktree: (() => Promise<void>) | undefined;
-    let tracked: { readonly projectPath: string; readonly branchName: string } | undefined;
-    if (input.environment === "worktree") {
-      const rootWorkspace = store.workspaceRefFromState(input.rootWorkspaceId);
-      if (!rootWorkspace) {
-        return store.withError(`Unknown workspace: ${input.rootWorkspaceId}`);
+      let targetWorkspace = sourceWorkspace;
+      let rollbackWorktree: (() => Promise<void>) | undefined;
+      let tracked: { readonly projectPath: string; readonly branchName: string } | undefined;
+      if (rootWorkspaceForWorktree) {
+        const rootWorkspace = rootWorkspaceForWorktree;
+        const worktreeOptions = buildWorktreeOptions(
+          store,
+          rootWorkspace,
+          input.sourceWorkspaceId,
+          input.sourceSessionId,
+        );
+        const created = await store.worktreeManager.createWorktree(rootWorkspace, worktreeOptions);
+        rollbackWorktree = () => rollbackCreatedWorktree(store, rootWorkspace, worktreeOptions);
+        tracked = { projectPath: rootWorkspace.path, branchName: worktreeOptions.branchName! };
+        try {
+          const synced = await store.driver.syncWorkspace(created.path, created.displayName);
+          targetWorkspace = synced.workspace;
+        } catch (error) {
+          await rollbackWorktree();
+          throw error;
+        }
       }
-      const worktreeOptions = buildWorktreeOptions(
-        store,
-        rootWorkspace,
-        input.sourceWorkspaceId,
-        input.sourceSessionId,
-      );
-      const created = await store.worktreeManager.createWorktree(rootWorkspace, worktreeOptions);
-      rollbackWorktree = () => rollbackCreatedWorktree(store, rootWorkspace, worktreeOptions);
-      tracked = { projectPath: rootWorkspace.path, branchName: worktreeOptions.branchName! };
+
+      let session: Awaited<ReturnType<typeof store.driver.forkSession>>["snapshot"];
+      let selectedText: Awaited<ReturnType<typeof store.driver.forkSession>>["selectedText"];
+      // A fork keeps the flags its source thread started with, as terminal pi keeps them for the process.
+      const extensionFlagValues =
+        withoutWorkflowLeadFlag(store.extensionFlagsForSession(sourceRef)) ?? {};
       try {
-        const synced = await store.driver.syncWorkspace(created.path, created.displayName);
-        targetWorkspace = synced.workspace;
+        ({ snapshot: session, selectedText } = await store.driver.forkSession(sourceRef, {
+          targetWorkspace,
+          ...forkOptions,
+          extensionFlagValues,
+        }));
       } catch (error) {
-        await rollbackWorktree();
+        if (rollbackWorktree) {
+          await rollbackWorktree();
+        }
         throw error;
       }
-    }
-
-    let session: Awaited<ReturnType<typeof store.driver.forkSession>>["snapshot"];
-    let selectedText: Awaited<ReturnType<typeof store.driver.forkSession>>["selectedText"];
-    // A fork keeps the flags its source thread started with, as terminal pi keeps them for the process.
-    const extensionFlagValues =
-      withoutWorkflowLeadFlag(store.extensionFlagsForSession(sourceRef)) ?? {};
-    try {
-      ({ snapshot: session, selectedText } = await store.driver.forkSession(sourceRef, {
-        targetWorkspace,
-        ...forkOptions,
-        extensionFlagValues,
-      }));
-    } catch (error) {
-      if (rollbackWorktree) {
-        await rollbackWorktree();
+      if (tracked) {
+        await store.recordWorktree({ path: targetWorkspace.path, owner: session.ref, ...tracked });
       }
-      throw error;
-    }
-    if (tracked) {
-      await store.recordWorktree({ path: targetWorkspace.path, owner: session.ref, ...tracked });
-    }
+      return { session, selectedText, targetWorkspace, extensionFlagValues };
+    });
+    const { session, selectedText, targetWorkspace, extensionFlagValues } = forked;
     store.noteSessionCreated(session.ref);
     store.updateSessionConfig(session.ref, session.config);
     store.recordExtensionFlags(session.ref, extensionFlagValues);

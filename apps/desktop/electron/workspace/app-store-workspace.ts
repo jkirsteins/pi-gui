@@ -95,6 +95,8 @@ export interface WorkspaceOwnerHost {
   }): Promise<void>;
   /** The thread's worktree was removed after its owner was archived. */
   isInRemovedWorktree(sessionRef: SessionRef): boolean;
+  /** Runs the slow part of an action outside the app-wide action queue, in order per lane. */
+  runSlowStep<T>(lane: string, work: () => Promise<T>): Promise<T>;
   /** Marks a thread whose archive has started, so the workflow loop counts it as archived. */
   beginArchiving(sessionRef: SessionRef): void;
   /** Drops the mark of a Done-path archive that waits for the lead's run to end. */
@@ -430,15 +432,13 @@ async function archiveSession(
       // An epic workflow thread's subtask leads and their workers go too, so each lead's worktree is removed.
       const children = archiveFamilyOf(before, target);
       try {
-        await archiveThreads(store, [...[...children].reverse(), target], target);
+        await store.runSlowStep(target.workspaceId, () =>
+          archiveThreads(store, [...[...children].reverse(), target], target),
+        );
       } finally {
         store.clearArchivePending(target);
       }
-      const selection = selectionAfterArchive(
-        { ...store.workspaceState(), activeView: before.activeView },
-        target,
-        children,
-      );
+      const selection = selectionAfterArchive(store.workspaceState(), target, children);
       return await store.refreshState({ ...selection, clearLastError: true });
     } finally {
       store.endArchiving(target);

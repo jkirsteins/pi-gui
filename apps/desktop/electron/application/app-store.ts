@@ -281,6 +281,7 @@ import { cpus, loadavg } from "node:os";
 import { DiskMonitor, type DiskLevel } from "../turn-gate/disk-monitor";
 import { LoadMonitor } from "../turn-gate/load-monitor";
 import { isLowPriorityBrief, TurnGate, type TurnGateFacts } from "../turn-gate/turn-gate";
+import { outsideActionQueue } from "./slow-step";
 import { earliestScheduledWakeAt } from "../scheduled-tasks/scheduled-task-schedule";
 import {
   readScheduledTasksFile,
@@ -1050,6 +1051,7 @@ export class DesktopAppStore {
       recordWorktree: (entry) => this.worktreeTracker.record(entry),
       retireOwnedWorktree: (sessionRef) => this.worktreeTracker.retire(sessionRef),
       isInRemovedWorktree: (sessionRef) => this.inRemovedWorktree(sessionRef),
+      runSlowStep: (lane, work) => this.runSlowStep(lane, work),
       beginArchiving: (sessionRef) => void this.archivingThreads.add(sessionKey(sessionRef)),
       endArchiving: (sessionRef) => void this.archivingThreads.delete(sessionKey(sessionRef)),
       clearArchivePending: (target) => this.clearArchivePending(target),
@@ -3236,10 +3238,13 @@ export class DesktopAppStore {
     }
 
     return this.withErrorHandling(async () => {
-      const snapshot = await this.driver.runtimeSupervisor.refreshRuntime(ws);
-      this.runtimeByWorkspace.set(ws.workspaceId, snapshot);
-      const reloaded = await this.reloadOpenSessions([ws.workspaceId]);
-      await this.refreshSessionCommandsForWorkspace(ws.workspaceId);
+      const reloaded = await this.runSlowStep(ws.workspaceId, async () => {
+        const snapshot = await this.driver.runtimeSupervisor.refreshRuntime(ws);
+        this.runtimeByWorkspace.set(ws.workspaceId, snapshot);
+        const reloadedSessions = await this.reloadOpenSessions([ws.workspaceId]);
+        await this.refreshSessionCommandsForWorkspace(ws.workspaceId);
+        return reloadedSessions;
+      });
       const state = await this.refreshState({ clearLastError: true });
       return reloaded
         ? state
@@ -3941,27 +3946,30 @@ export class DesktopAppStore {
     }
 
     return this.withErrorHandling(async () => {
-      const snapshot = await action(ws);
-      // The action just flushed settings files that focus reconcile watches by mtime; record the
-      // new mtimes so this self-write is not mistaken for an external edit on the next focus.
-      await this.recordSettingsSelfWrite();
-      if (options?.refreshAllWorkspaces) {
-        await this.refreshRuntimeForAllWorkspaces(workspaceId, snapshot);
-      } else {
-        this.runtimeByWorkspace.set(workspaceId, snapshot);
-      }
-      const reloaded = options?.reloadSessions
-        ? await this.reloadOpenSessions(
-            options.refreshAllWorkspaces
-              ? this.state.workspaces.map((workspace) => workspace.id)
-              : [workspaceId],
-          )
-        : true;
-      if (options?.refreshAllWorkspaces) {
-        await this.refreshSessionCommandsForAllWorkspaces();
-      } else {
-        await this.refreshSessionCommandsForWorkspace(workspaceId);
-      }
+      const reloaded = await this.runSlowStep(workspaceId, async () => {
+        const snapshot = await action(ws);
+        // The action just flushed settings files that focus reconcile watches by mtime; record the
+        // new mtimes so this self-write is not mistaken for an external edit on the next focus.
+        await this.recordSettingsSelfWrite();
+        if (options?.refreshAllWorkspaces) {
+          await this.refreshRuntimeForAllWorkspaces(workspaceId, snapshot);
+        } else {
+          this.runtimeByWorkspace.set(workspaceId, snapshot);
+        }
+        const reloadedSessions = options?.reloadSessions
+          ? await this.reloadOpenSessions(
+              options.refreshAllWorkspaces
+                ? this.state.workspaces.map((workspace) => workspace.id)
+                : [workspaceId],
+            )
+          : true;
+        if (options?.refreshAllWorkspaces) {
+          await this.refreshSessionCommandsForAllWorkspaces();
+        } else {
+          await this.refreshSessionCommandsForWorkspace(workspaceId);
+        }
+        return reloadedSessions;
+      });
       const state = await this.refreshState({ clearLastError: true });
       return reloaded
         ? state
@@ -7069,6 +7077,7 @@ export class DesktopAppStore {
   private sessionEventHold: Promise<void> = Promise.resolve();
   private stateRefreshHold: TestHold | undefined;
   private selectionHydrationHold: TestHold | undefined;
+  private slowStepHold: TestHold | undefined;
   private readonly startingPrompts = new Map<string, Promise<void>>();
   /** How many sends waited on each thread's starting prompt; it never goes down. */
   private readonly startingPromptWaits = new Map<string, number>();
@@ -7152,6 +7161,30 @@ export class DesktopAppStore {
   releaseStateRefreshesForTest(): void {
     this.stateRefreshHold?.release();
     this.stateRefreshHold = undefined;
+  }
+
+  holdSlowStepsForTest(): void {
+    this.slowStepHold = createTestHold();
+  }
+
+  slowStepHeldForTest(): boolean {
+    return (this.slowStepHold?.waiting ?? 0) > 0;
+  }
+
+  releaseSlowStepsForTest(): void {
+    this.slowStepHold?.release();
+    this.slowStepHold = undefined;
+  }
+
+  runSlowStep<T>(lane: string, work: () => Promise<T>): Promise<T> {
+    return outsideActionQueue(lane, async () => {
+      await waitOnTestHold(this.slowStepHold);
+      return work();
+    });
+  }
+
+  isArchiving(ref: SessionRef): boolean {
+    return this.archivingThreads.has(sessionKey(ref));
   }
 
   holdSelectionHydrationsForTest(): void {
