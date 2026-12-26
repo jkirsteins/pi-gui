@@ -478,13 +478,13 @@ test("a phone archive of a thread that is still archiving is refused at once", a
     workspaceName: "remote-api-archiving",
     reply: () => ({ text: "ok" }),
   });
-  const hook = (name: string) =>
+  const hook = (name: string): Promise<boolean> =>
     harness.electronApp.evaluate((_electron, hookName: string) => {
       const hooks = (
         globalThis as unknown as { __PI_APP_TEST_HOOKS: Record<string, () => unknown> }
       ).__PI_APP_TEST_HOOKS;
       return hooks[hookName]!() as never;
-    }, name);
+    }, name) as Promise<boolean>;
   let phone: InteractivePhone | undefined;
   try {
     await createNamedThread(window, "Archiving thread");

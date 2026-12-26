@@ -241,6 +241,7 @@ test("a refused queued archive reaches only the phone, not the desktop's error s
   const archived: string[] = [];
   const store = {
     snapshot: () => live,
+    isArchiving: () => false,
     archiveSession: async (r: SessionRef) => {
       archived.push(r.sessionId);
       live.workspaces[0]!.sessions.find((s) => s.id === r.sessionId)!.archivedAt =
