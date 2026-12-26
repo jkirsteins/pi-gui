@@ -1,10 +1,10 @@
 ---
 id: TASK-473.21
 title: Remove every user-facing "pi-gui" reference (desktop and phone)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-26T03:54:01Z'
-updated_date: '2026-12-26T12:48:13Z'
+updated_date: '2026-12-26T15:49:03Z'
 labels:
   - desktop
   - ios
@@ -33,3 +33,9 @@ Why: the user asked, as part of TASK-473, to remove any UI-facing reference to "
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: remove-pi-gui-ui-strings
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #269: https://github.com/jkirsteins/pi-gui/pull/269
+<!-- SECTION:FINAL_SUMMARY:END -->
