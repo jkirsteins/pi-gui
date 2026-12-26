@@ -2,7 +2,7 @@
 
 ### Requirement: The view shows the merge queue and gates its actions
 
-`ViewModel.merge_queue` SHALL follow the desktop's `merge_queue`, and each `ThreadRow.merge_status` its summary's `merge_status`, from snapshots and changes. `ThreadView.merge_queue` SHALL show the open thread's place: lane label, status text, head and step start. `LeaveMergeQueue` and `ResumeMergeLane` SHALL be offered and send their command only in the demo or online on a fresh view of a version 13 desktop, with no merge queue command pending. A refusal SHALL show as `merge_queue_error`.
+`ViewModel.merge_queue` SHALL follow the desktop's `merge_queue`, and each `ThreadRow.merge_status` its summary's `merge_status`, from snapshots and changes. `ThreadView.merge_queue` SHALL show the open thread's place: lane label, status text, head and step start. `LeaveMergeQueue` and `ResumeMergeLane` SHALL be offered and send their command only online on a fresh view of a version 13 desktop, with no merge queue command pending. A refusal SHALL show as `merge_queue_error`.
 
 #### Scenario: The merge queue follows the desktop and its actions are gated
 

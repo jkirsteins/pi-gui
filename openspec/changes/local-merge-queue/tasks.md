@@ -26,8 +26,8 @@
 
 - [ ] 4.1 `crates/pi-remote-protocol`: `MergeLane`, `MergeEntry`, `MergeActivity`, `ThreadSummary.merge_status`, `ThreadAction::LeaveMergeQueue`, `Message::ResumeMergeLane`, version 13, generated TypeScript and Swift types, README. Test `tests/merge_queue.rs`.
 - [ ] 4.2 Desktop: `apps/desktop/electron/remote/phone-merge-queue.ts` projection, `merge_status` in `phone-projection.ts`, and the two commands in `phone-commands.ts`. Test `apps/desktop/tests/unit/phone-merge-queue.spec.ts`.
-- [ ] 4.3 `crates/pi-remote-core`: view fields (including `ThreadRow.merge_status`), events, gates, demo data. Test `tests/merge_queue.rs`.
-- [ ] 4.4 iOS: the section, the row's approved line and the thread status. Test `PiUITests/DemoTests/testMergeQueueShowsOpensLeavesAndResumes`.
+- [ ] 4.3 `crates/pi-remote-core`: view fields (including `ThreadRow.merge_status`), events and gates. Test `tests/merge_queue.rs`. No demo data, and no `mirror.rs` exception that lists workflow subtask leads because of `merge_status`; remove the demo merge queue data and that exception added earlier.
+- [ ] 4.4 iOS: the section, the row's approved line and the thread status. Remove `apps/ios/PiUITests/DemoTests+MergeQueue.swift`. After PR #264 is merged into `jk` and `jk` is merged into this branch: write `PiUITests/DesktopE2ETests+MergeQueue.swift` (`testShowsMergeQueueLeavesAndResumes`) and its desktop side in `apps/desktop/tests/production/ios-app.spec.ts`, as in design.md, decision 10.
 
 ## 5. Close
 
