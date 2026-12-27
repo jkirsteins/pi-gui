@@ -36,6 +36,14 @@ const codexWindow = (used: number, credits = "True") => ({
   "x-codex-credits-unlimited": "False",
 });
 
+const CODEX_PLAN_TOKEN = [
+  Buffer.from(JSON.stringify({ alg: "none" })).toString("base64url"),
+  Buffer.from(
+    JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "acct-test" } }),
+  ).toString("base64url"),
+  "sig",
+].join(".");
+
 async function setup(
   t: TestContext,
   provider: string,
@@ -56,7 +64,19 @@ async function setup(
   t.mock.method(globalThis, "fetch", async () => {
     throw new Error("response billing tests must never use the network");
   });
-  await writeFile(join(agentDir, "auth.json"), "{}");
+  // Each billing type needs its own credential: a saved Anthropic API key (passed below as
+  // providerApiKey) and a ChatGPT Plus/Pro plan sign-in in auth.json.
+  await writeFile(
+    join(agentDir, "auth.json"),
+    JSON.stringify({
+      "openai-codex": {
+        type: "oauth",
+        access: CODEX_PLAN_TOKEN,
+        refresh: "refresh-unused",
+        expires: Date.now() + 86_400_000,
+      },
+    }),
+  );
   await writeFile(
     join(agentDir, "settings.json"),
     JSON.stringify({ packages: [], cacheWarming: "off", retry: { enabled: false }, ...settings }),
@@ -109,6 +129,7 @@ async function setup(
   const driver = new PiSdkDriver({
     agentDir,
     catalogFilePath: join(root, "catalogs.json"),
+    providerApiKey: (id) => (id === "anthropic" ? "sk-ant-api03-LOCAL-TEST-CANARY" : undefined),
     createAgentSessionRuntimeImpl: async (options) => {
       const runtime = await createAgentSessionRuntimeWithNpmFallback({
         ...options,
