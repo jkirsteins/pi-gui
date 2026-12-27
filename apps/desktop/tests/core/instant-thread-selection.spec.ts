@@ -365,6 +365,16 @@ test("a send while a thread opens waits until main has the thread", async () => 
     await slowMainIpc(harness, { channels: [SELECT_THREAD], hold: true });
     await clickSession(window, "Bravo");
     await expect(window.locator(".chat-header__title")).toHaveText("Bravo");
+    await composer.fill("");
+    await window.keyboard.type("/status");
+    await expect(window.getByTestId("slash-menu"))
+      .toContainText("status", { timeout: 3000 })
+      .catch(() => window.waitForTimeout(300));
+    await window.keyboard.press("Enter");
+    await window.waitForTimeout(500);
+    expect(await readMainIpcCalls(harness, desktopIpc.submitComposer)).toBe(0);
+    await expect(composer).toHaveValue("/status");
+    await composer.fill("");
     await window.keyboard.type("for bravo");
     await window.keyboard.press("Enter");
     await expect(composer).toHaveValue("for bravo");

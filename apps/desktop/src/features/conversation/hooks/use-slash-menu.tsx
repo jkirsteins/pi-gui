@@ -29,6 +29,7 @@ import {
   type ComposerSlashOptionEmptyState,
   type ComposerSlashOption,
 } from "../composer-commands";
+import { windowCore } from "../../../../contracts/client-core";
 import type { PiDesktopApi } from "../../../../contracts/ipc";
 import { deriveModelOnboardingState } from "../../settings/model-onboarding";
 import type { SettingsSection } from "../../settings/settings-view";
@@ -320,13 +321,15 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
 
     if (submitMode === "immediate") {
       if (mode === "enter" && immediateCommandMode === "submit") {
-        if (!api || !selectedWorkspace || !selectedSession) {
+        // The core gives no target while a selection waits for main: the command waits too.
+        const target = windowCore.actionTarget(selectedWorkspace?.id, selectedSession?.id);
+        if (!api || !target) {
           return;
         }
         resetSlashUi();
         setComposerDraft(command.command);
         void runStateAction({
-          key: composerSendKey(selectedWorkspace.id, selectedSession.id),
+          key: composerSendKey(target.workspaceId, target.sessionId),
           label: "Sending...",
           run: () => api.submitComposer(command.command),
         })
@@ -379,10 +382,10 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
         onSelectModelOption(providerId, option.value);
         return;
       }
-      if (!selectedWorkspace || !selectedSession || !api) {
+      const target = windowCore.actionTarget(selectedWorkspace?.id, selectedSession?.id);
+      if (!target || !api) {
         return;
       }
-      const target = { workspaceId: selectedWorkspace.id, sessionId: selectedSession.id };
       // The pick consumed the command text: save the cleared draft now rather than after the
       // debounce, so quitting right away cannot bring "/model" back.
       void runStateAction({
@@ -408,10 +411,10 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
         onSelectThinkingOption(option.value);
         return;
       }
-      if (!selectedWorkspace || !selectedSession || !api) {
+      const target = windowCore.actionTarget(selectedWorkspace?.id, selectedSession?.id);
+      if (!target || !api) {
         return;
       }
-      const target = { workspaceId: selectedWorkspace.id, sessionId: selectedSession.id };
       void runStateAction({
         key: sessionThinkingKey(target.workspaceId, target.sessionId),
         label: "Changing thinking level...",

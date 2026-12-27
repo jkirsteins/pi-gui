@@ -246,7 +246,7 @@
       "state": 4
     },
     "apps/desktop/src/features/conversation/hooks/use-slash-menu.tsx": {
-      "decisions": 106,
+      "decisions": 103,
       "state": 4
     },
     "apps/desktop/src/features/conversation/hooks/use-thread-search.ts": {
