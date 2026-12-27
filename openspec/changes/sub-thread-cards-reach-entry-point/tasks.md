@@ -53,3 +53,38 @@
 ## 8. Close
 
 - [x] 8.1 Run every `Verified by` command of this change, `pnpm --dir apps/desktop run typecheck`, `pnpm --dir plugins/lifecycle test` and the repository's lint. Review the diff for unused code and duplicate paths. Commit and push.
+
+## Review fix round 1
+
+- [x] R1.1 Ratchet raised (rule 5: `apps/desktop/AGENTS.md` says "Do not raise a count in `scripts/client-core-ratchet.json`"). Accepted. Each of the three files now has one more decision than on `jk`: one new `from ? ... : null`. Fix: move the choice of label lines into a contract function, and draw the lines with a plain `map`. Each file then has one decision fewer than on `jk`, so the ratchet goes down, not up.
+  - In `apps/desktop/contracts/question-dialogs.ts`, add:
+    ```ts
+    export interface QuestionLabelLine {
+      readonly kind: "subtask" | "from";
+      readonly text: string;
+    }
+    /** The label lines over a card or a question record: the subtask, then the raising thread. */
+    export function questionLabelLines(
+      subtask: { readonly taskId: string; readonly title: string } | undefined,
+      from: string | undefined,
+    ): QuestionLabelLine[]
+    ```
+    It returns `{ kind: "subtask", text: "<taskId> <title>" }` when `subtask` is set, then `{ kind: "from", text: from }` when `from` is a non-empty string, in that order.
+  - In `question-card.tsx` (`QuestionCard`) and `extension-session-ui.tsx` (`ExtensionDialog`), replace both the `{subtask ? (...) : null}` block and the `{from ? (...) : null}` block with:
+    `{questionLabelLines(subtask, from).map((line) => (<div key={line.kind} className={`question-card__${line.kind}`} data-testid={`question-card-${line.kind}`}>{line.text}</div>))}`
+  - In `question-record.tsx`, replace `subtaskLine` and `fromLine` with one `const labelLines = questionLabelLines(subtask, from).map((line) => (<div key={line.kind} className={`question-record__${line.kind}`} data-testid={`question-record-${line.kind}`}>{line.text}</div>));`, and render `{labelLines}` where both lines were, in the open and in the closed form.
+  - In `scripts/client-core-ratchet.json`, set the three entries to exactly what the guard counts. A spike on a copy of `question-card.tsx` gave 16 decisions (17 on `jk`). Expected: `question-record.tsx` 6, `question-card.tsx` 16, `extension-session-ui.tsx` 55. Edit only those three numbers; do not run `--write`, which rewrites every entry.
+  - Proof: `node scripts/check-client-core-owner.mjs --area ratchet` exits 0, and `git diff origin/jk -- scripts/client-core-ratchet.json` shows only those three numbers, each lower than on `jk`. Today the diff shows three raised numbers, which breaks the rule. Then run the unit scenario "a sub-thread card shows at its entry point", the e2e scenarios "a worker's forced git card is answered in the lead thread" and "a helper's forced git card in an epic is answered in the workflow thread", and the existing "a lead's cards are answered in the workflow thread". They check the `question-card-subtask`, `question-card-from`, `question-record-subtask` and `question-record-from` test ids, which keep their names and their order.
+- [x] R1.2 Lag fixtures reformatted (rule 1: a failing test). Accepted. Commit d63dcc38e ran the formatter over `apps/desktop/tests/fixtures/lag-compare/compare.expected.md` and `apps/desktop/tests/fixtures/lag-probe/session.expected.md`. Both are byte-for-byte expected output and are already listed in `.prettierignore` (lines 74 and 77), so no tool needs them changed. Fix: `git checkout origin/jk -- apps/desktop/tests/fixtures/lag-compare/compare.expected.md apps/desktop/tests/fixtures/lag-probe/session.expected.md`. Do not run a formatter on explicit file lists that include them. Proof: `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lag-compare.spec.ts apps/desktop/tests/unit/lag-report.spec.ts` exits 0; it exits 1 with three failures today. `git diff origin/jk -- apps/desktop/tests/fixtures/` is empty.
+- [x] R1.3 Version 15 JSON check misses `from: null` on `QuestionEntry` (rule 3). Accepted. The reviewer removed `skip_serializing_if` from `QuestionEntry.from` and the check still passed, while the scenario says an entry without `from` has no `from` key. Fix in `crates/pi-remote-protocol/tests/subthread_cards.rs`, test `subthread_cards_and_the_raising_thread_label_have_the_documented_json`: serialize exactly the values the scenario names and compare the exact strings with `json(...)`:
+  - `DecisionType::SubthreadCard` -> `"subthread_card"`;
+  - the row with the value `DecisionValue::Ask` -> `{"decision_type":"subthread_card","label":"Sub-thread cards","value":"ask"}`;
+  - the card with thread `"w:r"`, no subtask, from "Reviewer" -> `{"id":"q1","thread":"w:r","from":"Reviewer","heading":"Allow a forced git command?","options":["Allow once","Refuse"],"close":"dismiss"}`;
+  - the entry with id "q1", from "Reviewer", outcome "Allow once" -> `{"id":"q1","from":"Reviewer","outcome":"Allow once"}`;
+  - the same card with `from: None` -> the card string without `"from":"Reviewer",`;
+  - the same entry with `from: None` -> `{"id":"q1","outcome":"Allow once"}` (new; this line fails when `skip_serializing_if` is removed).
+  Keep the version asserts. Drop the parse-only `old` check, which the round trip in `json` covers. Proof: run the scenario command; then, in a scratch copy only, remove `skip_serializing_if` from `QuestionEntry.from` and see it fail, and restore it.
+- [x] R1.4 Scenario wording (the lead's decision on a review note). In `specs/sub-thread-cards/spec.md`, the scenario "A worker's forced git card is answered in the lead thread" now says the user ticks "Refuse" on R's card, which answers it at once, because R is read-only and has no send button. Its name and `Verified by` command are unchanged. The test already does this (`apps/desktop/tests/core/sub-thread-cards.spec.ts` line 204), so no code changes. Commit the spec edit with R1.1.
+
+Refuted:
+- Settings switch does not re-route an open card (`apps/desktop/contracts/workflow-cards.ts:179`, rule 2). The claimed consequence, "an otherwise idle task lead never gets the question id", is not reachable. `initializeInternal` in `apps/desktop/electron/application/app-store.ts` starts `this.workflowTimer = setInterval(() => this.tickWorkflowsInBackground(), 60_000)` whatever workflows exist. `tickOnce` in `app-store-workflows.ts` (line 607) runs `relayQuestions()` and `mirrorQuestions()` after its workflow loop, also with no workflows, and both now walk every thread with open dialogs. So after a switch to Lead decides, the open card reaches the idle lead within 60 seconds, and after a switch back its record is written within 60 seconds. What remains is a delay of up to 60 seconds after a settings change. That is not a broken invariant with a material consequence, and it is the same delay a subtask lead's card has today after a workflow thread's settings change. Rule 2 needs a material consequence; this finding has none. At most it is a NOTE.

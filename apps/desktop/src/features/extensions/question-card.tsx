@@ -1,7 +1,11 @@
 import { useId } from "react";
 import type { HostUiResponse } from "@pi-gui/session-driver";
 import type { SessionExtensionDialogRecord } from "../../../contracts/desktop-state";
-import { isQuestionDialog, splitQuestionTitle } from "../../../contracts/question-dialogs";
+import {
+  isQuestionDialog,
+  questionLabelLines,
+  splitQuestionTitle,
+} from "../../../contracts/question-dialogs";
 import type { ThreadCard } from "../../../contracts/workflow-cards";
 import { ExtensionDialog } from "./extension-session-ui";
 import { hostUiResponseKey } from "../../app/actions/action-keys";
@@ -146,16 +150,15 @@ export function QuestionCard({
       data-testid="extension-dialog"
       data-question-card={dialog.kind}
     >
-      {subtask ? (
-        <div className="question-card__subtask" data-testid="question-card-subtask">
-          {subtask.taskId} {subtask.title}
+      {questionLabelLines(subtask, from).map((line) => (
+        <div
+          key={line.kind}
+          className={`question-card__${line.kind}`}
+          data-testid={`question-card-${line.kind}`}
+        >
+          {line.text}
         </div>
-      ) : null}
-      {from ? (
-        <div className="question-card__from" data-testid="question-card-from">
-          {from}
-        </div>
-      ) : null}
+      ))}
       <div className="question-card__title-row">
         <div className="question-card__title" id={titleId}>
           {heading}
