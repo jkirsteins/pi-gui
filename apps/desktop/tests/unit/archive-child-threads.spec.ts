@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { sessionKey, type SessionRef } from "@pi-gui/session-driver";
 import type { OrchestrationChildThread, TranscriptMessage } from "../../contracts/desktop-state";
 import { createOrchestrationOwner } from "../../electron/orchestration/app-store-orchestration";
-import { workflowArchiveOrderOf } from "../../contracts/archive-family";
+import { archiveOrderUnder } from "../../contracts/archive-family";
 import { createWorkspaceOwner } from "../../electron/workspace/app-store-workspace";
 import {
   createOrchestrationRuntimeTools,
@@ -41,6 +41,7 @@ interface FixtureOptions {
   readonly transcript?: readonly TranscriptMessage[];
   readonly archiveIdleSession?: (ref: SessionRef) => Promise<void>;
   readonly workflow?: {
+    readonly owner?: string;
     readonly leads: readonly string[];
     readonly workerLinks: readonly { parent: string; child: string }[];
     readonly archived?: readonly string[];
@@ -58,20 +59,46 @@ function fixture(options: FixtureOptions = {}) {
     ["grandchild", timestamp],
     ...(options.workflow?.archived ?? []).map((id): [string, string] => [id, timestamp]),
   ]);
-  const workflowState = options.workflow && {
-    workflows: [
-      {
-        workspaceId: "ws",
-        sessionId: "child",
-        nodes: options.workflow.leads.map((id) => ({ lead: { workspaceId: "ws", sessionId: id } })),
-      },
+  const treeState = {
+    workflows: options.workflow
+      ? [
+          {
+            workspaceId: "ws",
+            sessionId: options.workflow.owner ?? "child",
+            nodes: options.workflow.leads.map((id) => ({
+              lead: { workspaceId: "ws", sessionId: id },
+            })),
+          },
+        ]
+      : [],
+    childThreadLinks: [
+      ...(options.workflow?.owner === "parent"
+        ? []
+        : [
+            {
+              parentWorkspaceId: "ws",
+              parentSessionId: "parent",
+              childWorkspaceId: "ws",
+              childSessionId: "child",
+            },
+          ]),
+      ...(options.workflow
+        ? []
+        : [
+            {
+              parentWorkspaceId: "ws",
+              parentSessionId: "child",
+              childWorkspaceId: "ws",
+              childSessionId: "grandchild",
+            },
+          ]),
+      ...(options.workflow?.workerLinks ?? []).map((entry) => ({
+        parentWorkspaceId: "ws",
+        parentSessionId: entry.parent,
+        childWorkspaceId: "ws",
+        childSessionId: entry.child,
+      })),
     ],
-    childThreadLinks: options.workflow.workerLinks.map((entry) => ({
-      parentWorkspaceId: "ws",
-      parentSessionId: entry.parent,
-      childWorkspaceId: "ws",
-      childSessionId: entry.child,
-    })),
   };
   const archiveWrites: string[] = [];
   const archiving = new Set<string>();
@@ -82,7 +109,7 @@ function fixture(options: FixtureOptions = {}) {
     replaceOrchestrationChildren: (next: readonly OrchestrationChildThread[]) => {
       children = next;
     },
-    workflowArchiveOrderOf: (ref: SessionRef) => workflowArchiveOrderOf(workflowState ?? {}, ref),
+    archiveOrderUnder: (ref: SessionRef) => archiveOrderUnder(treeState, ref),
     runSlowStep: <T>(_lane: string, work: () => Promise<T>) => work(),
     beginArchiving: (ref: SessionRef) => void archiving.add(sessionKey(ref)),
     endArchiving: (ref: SessionRef) => void archiving.delete(sessionKey(ref)),
@@ -133,17 +160,17 @@ test("a finished child with only archived children is archived", async () => {
   expect(f.archiveWrites).toEqual([sessionKey({ workspaceId: "ws", sessionId: "child" })]);
 });
 
-test("a grandchild restored while the child opens keeps the child unarchived", async () => {
+test("a grandchild restored while the child opens is archived with the child", async () => {
   const f = fixture({
     // The user restores the grandchild while a cold child session is being opened.
     onEnsureSessionReady: () => f.archivedAt.delete("grandchild"),
   });
   const result = await f.owner.archiveChildThreadsToolResult(parentRef, ["child"]);
-  expect(result.details.archived).toEqual([]);
-  expect(result.details.skipped).toEqual([
-    { threadId: "child", reason: "This child has its own unarchived child threads." },
+  expect(result.details.archived).toEqual(["child"]);
+  expect(f.archiveWrites).toEqual([
+    sessionKey({ workspaceId: "ws", sessionId: "grandchild" }),
+    sessionKey({ workspaceId: "ws", sessionId: "child" }),
   ]);
-  expect(f.archiveWrites).toEqual([]);
 });
 
 test("a child the user archived while it opened is not archived again", async () => {
@@ -322,12 +349,53 @@ for (const [name, busy, title] of [
     expect(result.details.skipped).toEqual([
       {
         threadId: "child",
-        reason: `Subtask thread "${title}" is running or has queued messages; nothing in the workflow was archived.`,
+        reason: `Thread "${title}" under it is running or has queued messages; nothing was archived.`,
       },
     ]);
     expect(writes).toEqual([]);
   });
 }
+
+test("a workflow thread archives a subtask lead and nothing outside its tree", async () => {
+  const f = fixture({
+    workflow: {
+      owner: "parent",
+      leads: ["lead-1", "lead-2", "lead-3"],
+      workerLinks: [
+        { parent: "lead-1", child: "impl-1" },
+        { parent: "impl-1", child: "helper-1" },
+        { parent: "lead-2", child: "reviewer-2" },
+      ],
+      running: ["lead-3"],
+    },
+  });
+  const result = await f.owner.archiveChildThreadsToolResult(parentRef, [
+    "lead-1",
+    "ws:reviewer-2",
+    "lead-3",
+    "child",
+  ]);
+  expect(result.details.archived).toEqual(["ws:lead-1", "ws:reviewer-2"]);
+  expect(result.details.skipped).toEqual([
+    {
+      threadId: "lead-3",
+      reason: "Child thread is running or has queued messages; it was not archived.",
+    },
+    { threadId: "child", reason: "Only threads under this thread can be archived." },
+  ]);
+  expect(f.archiveWrites).toEqual(
+    ["helper-1", "impl-1", "lead-1", "reviewer-2"].map((sessionId) =>
+      sessionKey({ workspaceId: "ws", sessionId }),
+    ),
+  );
+  const { archive } = tools();
+  expect(archive.description).toContain("with every thread under them");
+  expect(
+    (archive.promptGuidelines ?? []).some((line) =>
+      line.includes("after the user explicitly asks"),
+    ),
+  ).toBe(true);
+});
 
 function tools() {
   const done = { content: [{ type: "text" as const, text: "ok" }], details: {} as never };

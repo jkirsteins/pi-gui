@@ -40,6 +40,8 @@ export interface StopChildThreadToolDetails {
   readonly reason: string;
   /** Whether the child had a run or queued messages to stop. */
   readonly stopped?: boolean;
+  /** Set when the child was a helper and was archived after the stop. */
+  readonly archived?: boolean;
   readonly error?: string;
 }
 
@@ -270,6 +272,7 @@ function createCreateChildThreadTool(
     promptGuidelines: [
       "Use create_child_thread when the user asks you to spin up, delegate to, or run a separate child thread.",
       "Keep the child prompt concrete and self-contained so the user can inspect the resulting thread.",
+      "A child whose prompt has no Role: header is archived once its report reaches you. For more work, start a new child thread.",
     ],
     parameters: {
       type: "object",
@@ -464,7 +467,7 @@ function createArchiveChildThreadsTool(
     name: archiveChildThreadsToolName,
     label: "Archive idle child threads",
     description:
-      "Archive idle direct child threads of the current thread (not running, no queued messages, started their work), whatever their last run outcome, preserving their history and drafts. Running, queued, not-started and unrelated threads are skipped. Archived threads can be restored from the sidebar.",
+      "Archive idle threads under the current thread (its child threads, their children, and the subtask leads of the epic workflow it runs), with every thread under them, whatever their last run outcome, preserving their history and drafts. A target with a running or queued thread anywhere under it is skipped whole. Running, queued, not-started and unrelated threads are skipped. Archived threads can be restored from the sidebar.",
     promptSnippet:
       "archive_child_threads: archive idle child threads only when the user requests it.",
     promptGuidelines: [
@@ -480,7 +483,7 @@ function createArchiveChildThreadsTool(
           items: { type: "string" },
           minItems: 1,
           maxItems: 100,
-          description: "Exact idle direct child thread ids returned by list_threads.",
+          description: "Exact ids of idle threads under this thread, as list_threads returns them.",
         },
       },
       required: ["thread_ids"],

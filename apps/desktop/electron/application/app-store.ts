@@ -239,9 +239,9 @@ import { createWorkspaceOwner, type WorkspaceOwner } from "../workspace/app-stor
 import { ArchivePendingMarks } from "./archive-pending";
 import {
   type ArchiveFamilyState,
+  archiveOrderUnder,
   descendantThreads,
   selectionAfterArchive,
-  workflowArchiveOrderOf,
   workflowTreeOf,
 } from "../../contracts/archive-family";
 import { resolveExtensionFlags, type ResolvedExtensionFlags } from "../workspace/extension-flags";
@@ -1127,7 +1127,7 @@ export class DesktopAppStore {
       archiveIdleSession: async (ref) => {
         await this.workspaceOwner.archiveIdleSession(ref);
       },
-      workflowArchiveOrderOf: (ref) => workflowArchiveOrderOf(this.state, ref),
+      archiveOrderUnder: (ref) => archiveOrderUnder(this.state, ref),
       beginArchiving: (ref) => void this.archivingThreads.set(sessionKey(ref), ref),
       endArchiving: (ref) => void this.archivingThreads.delete(sessionKey(ref)),
       stopThreadRunIfBusy: (ref, stopOptions) => this.stopThreadRunIfBusy(ref, stopOptions),

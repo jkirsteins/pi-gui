@@ -184,7 +184,7 @@ test("children nest under their parent; the archive tool archives idle own child
       "child-1",
       "child-3",
     ]);
-    const notOwn = "Only direct child threads of this thread can be archived.";
+    const notOwn = "Only threads under this thread can be archived.";
     expect(result.details?.skipped).toEqual([
       { threadId: "child-2", reason: notOwn },
       { threadId: parent.sessionId, reason: notOwn },

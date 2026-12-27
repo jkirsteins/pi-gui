@@ -483,12 +483,13 @@ export function createWorkflowOwner(
     }
   }
 
-  /** Archives the lead of a subtask that ended merged or completed, with its workers, once it is idle. */
+  /** Archives the lead of a subtask whose task is done, whatever the outcome, with its workers, once it is idle. */
   async function archiveFinishedLeads(id: string): Promise<void> {
     for (const node of find(id)?.nodes ?? []) {
-      if (node.status !== "merged" || !node.lead || node.leadArchived) continue;
+      if ((node.status !== "merged" && node.status !== "failed") || !node.lead || node.leadArchived)
+        continue;
       const state = readState(node.lead.path);
-      if (state?.stage !== "done" || state.outcome === "closed") continue;
+      if (state?.stage !== "done") continue;
       const lead = leadRef(node)!;
       if (host.isRunning(lead) || host.isArchiving(lead)) continue;
       try {
