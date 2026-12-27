@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-05T18:06:00Z'
-updated_date: '2026-12-13T17:45:17Z'
+updated_date: '2026-12-27T08:25:23Z'
 labels:
   - fork
   - gates
@@ -53,6 +53,7 @@ Open questions:
 - [ ] #4 A push to an open PR's branch starts a new CI run, shown by gh run list --branch <branch>
 - [ ] #5 gh run list --repo jkirsteins/pi-gui shows no failing run of the release, trend or Claude workflows caused by missing secrets
 - [ ] #6 The PR to Done gate's behaviour for a PR with no checks is decided and covered by a gate test
+- [ ] #7 Pull requests into jk run the Linux desktop Core e2e shards (or an agreed subset), shown by gh pr checks <n>
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -79,4 +80,6 @@ Acceptance criteria of TASK-315:
 
 ### TASK-314: Root Electron install check makes Electron system libraries an install prerequisite on Linux
 Review NOTE from PR #80 (TASK-310). The root postinstall now starts the Electron binary, so `pnpm install` fails on a Linux machine that lacks Electron's runtime libraries (measured in design on bare node:22-bookworm: missing libnspr4.so). That includes jobs that never launch Electron, such as the website build and release metadata jobs. ubuntu-latest has the libraries today, but there is no CI run on the fork to confirm. Consider skipping the binary probe (keeping the file checks) where Electron is not needed, for example via an env flag in those jobs, or confirm the hosted runners keep passing.
+
+2026-12-27, review note from PR #280 (TASK-470.3, change plan-and-api-key-credentials): PRs into jk run only the Fork CI workflow (.github/workflows/fork-ci.yml: pnpm check, ios lint, lifecycle tests, openspec validate). The ci.yml Linux "Desktop Core (n/4)" shards never start on a PR, so no Electron e2e test runs on Linux for any desktop PR. Concrete gap: apps/desktop/tests/core/provider-api-keys.spec.ts and the Linux password-store=basic test switch plus the basic_text refusal (secure API key storage) ran only on macOS locally.
 <!-- SECTION:NOTES:END -->
