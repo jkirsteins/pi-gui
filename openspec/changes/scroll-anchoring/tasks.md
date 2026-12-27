@@ -47,7 +47,7 @@
      Both fail before the fix, because `settle` does not exist.
   5. In `crates/pi-remote-core/tests/scroll.rs`, add `a_settle_after_a_user_scroll_renders_nothing_and_does_not_jump`. It drives the same case through `TranscriptPhase`, `TranscriptGeometry` and `TranscriptSettle`, and asserts that `scroll.to_bottom` is unchanged and the settle event rendered nothing.
   6. Run `cargo test -p pi-client-core --test viewport`, `cargo test -p pi-remote-core --test scroll`, `node apps/ios/scripts/ios.mjs build`, `pnpm check:ios`, and the phone scenario's `Verified by` command.
-- [ ] R1.5 Run every scenario's `Verified by` command again, plus `pnpm check` and `pnpm check:rust`. Commit and push. Record the deviation from design.md Decision 1 (`moved_up`) and Decision 4 (`TranscriptSettle`) in the PR description.
+- [x] R1.5 Run every scenario's `Verified by` command again, plus `pnpm check` and `pnpm check:rust`. Commit and push. Record the deviation from design.md Decision 1 (`moved_up`) and Decision 4 (`TranscriptSettle`) in the PR description.
 
 No finding is refuted. The contract does not change: no scenario text and no `Verified by` command changes.
 - [x] R1.3b (replaces the rule of R1.3; same finding, Rule 1; it also fixes the scenario 7 regression that R1.3 caused) In `crates/pi-client-core/src/viewport.rs`:

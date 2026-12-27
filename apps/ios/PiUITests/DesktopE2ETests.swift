@@ -76,24 +76,6 @@ final class DesktopE2ETests: XCTestCase {
         waitForLabel(banner, equals: "Reconnecting (attempt 7)", timeout: 4)
     }
 
-    private func lineIsHittable(
-        _ app: XCUIApplication, _ text: String, prefix: Bool = false, timeout: TimeInterval
-    ) -> Bool {
-        let format = prefix ? "label BEGINSWITH %@" : "label == %@"
-        let lines = app.staticTexts.matching(NSPredicate(format: format, text))
-        let transcript = app.scrollViews["transcript"]
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            let shown = lines.allElementsBoundByIndex.contains { line in
-                let frame = line.frame
-                return transcript.frame.contains(CGPoint(x: frame.midX, y: frame.midY))
-            }
-            if shown { return true }
-            Thread.sleep(forTimeInterval: 0.5)
-        }
-        return false
-    }
-
     private func dragDuringStream(_ app: XCUIApplication) {
         let transcript = app.scrollViews["transcript"]
         let jump = app.buttons["jump-to-latest"]
@@ -282,5 +264,34 @@ final class DesktopE2ETests: XCTestCase {
         field.tap()
         field.typeText(text)
         app.buttons["Send"].tap()
+    }
+}
+
+extension DesktopE2ETests {
+    fileprivate func lineIsHittable(
+        _ app: XCUIApplication, _ text: String, prefix: Bool = false, timeout: TimeInterval
+    ) -> Bool {
+        let format = prefix ? "label BEGINSWITH %@" : "label == %@"
+        let matches = NSPredicate(format: format, text)
+        let transcript = app.scrollViews["transcript"]
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            // One snapshot of the transcript: the lazy stack recycles rows, so resolving each row on its own
+            // can fail when a row goes away between the query and the frame read.
+            if let snapshot = try? transcript.snapshot(), shows(snapshot, matches, in: snapshot.frame) {
+                return true
+            }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        return false
+    }
+
+    fileprivate func shows(_ node: XCUIElementSnapshot, _ matches: NSPredicate, in frame: CGRect) -> Bool {
+        if node.elementType == .staticText, matches.evaluate(with: ["label": node.label]),
+            frame.contains(CGPoint(x: node.frame.midX, y: node.frame.midY))
+        {
+            return true
+        }
+        return node.children.contains { shows($0, matches, in: frame) }
     }
 }
