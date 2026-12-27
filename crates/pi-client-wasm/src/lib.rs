@@ -5,10 +5,10 @@
 
 mod client;
 
-pub use client::{DesktopClient, DesktopEffect, Flush, Out, PayloadDecision, patch_tokens};
+pub use client::{DesktopClient, DesktopEffect, Flush, Out, PayloadDecision, Shown, patch_tokens};
 
 use serde::Serialize;
-use wasm_bindgen::prelude::wasm_bindgen;
+use wasm_bindgen::{JsValue, prelude::wasm_bindgen};
 
 fn json<T: Serialize>(value: &T) -> String {
     serde_json::to_string(value).unwrap_or_default()
@@ -60,7 +60,7 @@ pub fn should_adopt_composer_snapshot(source: Option<String>, local_edit_pending
 /// The client core of one window.
 #[wasm_bindgen]
 pub struct ClientCore {
-    client: DesktopClient<u32>,
+    client: DesktopClient<u32, JsValue>,
 }
 
 #[wasm_bindgen]
@@ -102,9 +102,13 @@ impl ClientCore {
         session_id: Option<String>,
         host_draft: &str,
         host_nonce: u32,
+        source: Option<String>,
     ) -> String {
         let selected = thread(workspace_id.as_deref(), session_id.as_deref());
-        match self.client.draft_select(selected, host_draft, host_nonce) {
+        match self
+            .client
+            .draft_select(selected, host_draft, host_nonce, source.as_deref())
+        {
             Some(out) => json(&HydratedOut {
                 hydrated: true,
                 out,
@@ -113,6 +117,43 @@ impl ClientCore {
                 hydrated: false,
                 out: Out::default(),
             }),
+        }
+    }
+
+    /// Keeps the transcript record main pushed for a thread.
+    #[wasm_bindgen(js_name = rememberTranscript)]
+    pub fn remember_transcript(
+        &mut self,
+        workspace_id: Option<String>,
+        session_id: Option<String>,
+        record: JsValue,
+    ) {
+        self.client
+            .remember_transcript(workspace_id.as_deref(), session_id.as_deref(), record);
+    }
+
+    /// The record to show for the selected thread, and whether the window shows the loading state.
+    #[wasm_bindgen(js_name = shownTranscript)]
+    #[must_use]
+    pub fn shown_transcript(
+        &self,
+        workspace_id: Option<String>,
+        session_id: Option<String>,
+        held_workspace_id: Option<String>,
+        held_session_id: Option<String>,
+        held: JsValue,
+    ) -> ShownTranscript {
+        let held = (!held.is_null() && !held.is_undefined()).then_some(held);
+        let shown = self.client.shown_transcript(
+            workspace_id.as_deref(),
+            session_id.as_deref(),
+            held_workspace_id.as_deref(),
+            held_session_id.as_deref(),
+            held,
+        );
+        ShownTranscript {
+            record: shown.record.unwrap_or(JsValue::NULL),
+            loading: shown.loading,
         }
     }
 
@@ -317,6 +358,30 @@ impl ClientCore {
     #[wasm_bindgen(js_name = clearComposerError)]
     pub fn clear_composer_error(&mut self, workspace_id: &str, session_id: &str) -> bool {
         self.client.clear_composer_error(workspace_id, session_id)
+    }
+}
+
+/// The answer of `shownTranscript`.
+#[wasm_bindgen]
+pub struct ShownTranscript {
+    record: JsValue,
+    loading: bool,
+}
+
+#[wasm_bindgen]
+impl ShownTranscript {
+    /// The record to show, or null.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn record(&self) -> JsValue {
+        self.record.clone()
+    }
+
+    /// Whether the window shows the loading state.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn loading(&self) -> bool {
+        self.loading
     }
 }
 

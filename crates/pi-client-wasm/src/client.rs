@@ -3,6 +3,7 @@
 use pi_client_core::composer::Composer;
 use pi_client_core::drafts::{DraftEffect, DraftOutcome, DraftSync, FlushStep, Target, Write};
 use pi_client_core::outgoing::{Outgoing, SendFailure};
+use pi_client_core::thread_cache::{RECENT_THREADS, ThreadCache};
 use pi_client_core::transcript::{Splice, Transcript};
 use serde::Serialize;
 
@@ -174,9 +175,19 @@ fn target(workspace: &str, session: &str) -> Target {
     }
 }
 
-/// The window's client state.
-pub struct DesktopClient<R> {
+/// What the window shows for the selected thread's transcript.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shown<C> {
+    /// The record to show, when there is one.
+    pub record: Option<C>,
+    /// Whether the window shows "Loading history...": a thread is selected and no record is held for it.
+    pub loading: bool,
+}
+
+/// The window's client state. `C` is an opaque handle of a transcript record.
+pub struct DesktopClient<R, C> {
     transcript: Transcript<R>,
+    records: ThreadCache<C>,
     drafts: DraftSync,
     outgoing: Outgoing,
     composer: Composer,
@@ -184,18 +195,19 @@ pub struct DesktopClient<R> {
     resend_requested: bool,
 }
 
-impl<R> Default for DesktopClient<R> {
+impl<R, C: Clone> Default for DesktopClient<R, C> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<R> DesktopClient<R> {
+impl<R, C: Clone> DesktopClient<R, C> {
     /// A client with nothing open.
     #[must_use]
     pub fn new() -> Self {
         Self {
             transcript: Transcript::default(),
+            records: ThreadCache::new(RECENT_THREADS + 1),
             drafts: DraftSync::default(),
             outgoing: Outgoing::new(SendFailure::RestoreText),
             composer: Composer::default(),
@@ -207,6 +219,44 @@ impl<R> DesktopClient<R> {
     /// Opens the transcript of a thread, or closes it.
     pub fn open_thread(&mut self, thread: Option<String>) {
         self.transcript.open(thread);
+    }
+
+    /// Keeps the record main pushed for a thread; nothing when either id is missing.
+    pub fn remember_transcript(
+        &mut self,
+        workspace: Option<&str>,
+        session: Option<&str>,
+        record: C,
+    ) {
+        if let (Some(workspace), Some(session)) = (workspace, session) {
+            self.records.put(&key(workspace, session), record);
+        }
+    }
+
+    /// The record to show for the selected thread: `held`, the record the window holds, when it is
+    /// for that thread, else the record kept for it.
+    #[must_use]
+    pub fn shown_transcript(
+        &self,
+        workspace: Option<&str>,
+        session: Option<&str>,
+        held_workspace: Option<&str>,
+        held_session: Option<&str>,
+        held: Option<C>,
+    ) -> Shown<C> {
+        let (Some(workspace), Some(session)) = (workspace, session) else {
+            return Shown {
+                record: None,
+                loading: false,
+            };
+        };
+        let held =
+            held.filter(|_| held_workspace == Some(workspace) && held_session == Some(session));
+        let record = held.or_else(|| self.records.get(&key(workspace, session)).cloned());
+        Shown {
+            loading: record.is_none(),
+            record,
+        }
     }
 
     /// The rows held.
@@ -260,11 +310,12 @@ impl<R> DesktopClient<R> {
         thread: Option<(&str, &str)>,
         host_draft: &str,
         nonce: u32,
+        source: Option<&str>,
     ) -> Option<Out> {
         self.drafts
             .set_selected(thread.map(|(workspace, session)| target(workspace, session)));
         self.drafts
-            .select(host_draft, u64::from(nonce))
+            .select(host_draft, u64::from(nonce), source)
             .map(Out::from)
     }
 
@@ -514,7 +565,7 @@ pub fn patch_tokens(
     patch_len: u32,
 ) -> Option<Vec<u32>> {
     let held = record_thread?;
-    let mut client = DesktopClient::<u32>::new();
+    let mut client = DesktopClient::<u32, ()>::new();
     client.open_thread(Some(held.to_owned()));
     client.replace_record(held, (0..record_len).collect());
     let fitted = client.apply_patch(
