@@ -45,7 +45,8 @@ The phone core's `Unpair` event comes from the change `ios-glass-ui-and-settings
 ### 4. Desktop bridge
 
 - `on_text`: in the `ready` branch, after the existing work, when `value.get("known")` is `Some`, call `self.forget_unknown(value["known"].as_str(), out)`. A new branch `Some("known")` does the same when `value.get("known")` is `Some`.
-- New `fn forget_unknown(&mut self, known: Option<&str>, out: &mut Vec<BridgeOutput>)`. When `known` is `Some(id)` and the paired or the awaiting record has `relay_id == Some(id)`, it returns. Otherwise it collects the keys of the records that have a `relay_id`, awaiting first, then paired, and calls `self.revoke(key, out)` for each key still saved. `revoke` already clears `done`, sends `drop`, revokes the registry entry, clears the record, and reconnects when the revoked phone has the session. The handler's end already emits `Saved` when the saved phones changed.
+- New `fn forget_unknown(&mut self, known: Option<&str>, out: &mut Vec<BridgeOutput>)`. When `known` is `Some(id)` and the paired or the awaiting record has `relay_id == Some(id)`, it returns. Otherwise it takes every record that has a `relay_id` out of its slot, revokes those keys in the registry, clears `done`, and calls `drop_session` when one of them has the session. The handler's end emits `Saved`.
+- It does not call `revoke`: no `drop` (the relay already deleted its row) and no reconnect (that would close the desktop socket that holds a pairing phone's admit). `drop_session` only ends the session; the relay socket stays.
 - Records with `relay_id: None` stay, because the bridge cannot tell which relay id they use.
 - After the forget `saved.phone` is `None`, so `Push` and `badge_due` send nothing. No other push change is needed.
 

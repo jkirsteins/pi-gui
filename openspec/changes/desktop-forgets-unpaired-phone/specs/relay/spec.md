@@ -72,15 +72,15 @@ An accepted proof and the proven phone's leaving SHALL set the `seen` time to no
 
 #### Scenario: The relay before this change and the new relay share a room's storage both ways, and an assertion refreshes the seen time
 
-- **WHEN** the relay code of commit `2ff369654` (a frozen copy in `apps/relay/test/fixtures/relay-before-unpair`) runs in development mode, phone A attests while admitted, and the runtime stops
-- **AND** the current relay starts on the same folder with `PHONE_IDLE_MS` set to 3000, and a desktop authenticates at time T0
+- **WHEN** the relay code of commit `2ff369654` (a frozen copy in `apps/relay/test/fixtures/relay-before-unpair`) runs in development mode with a test authority's root, phone A attests while admitted with a valid attestation by the test authority (no development proof), and the runtime stops
+- **AND** the current relay starts on the same folder with the same root and `PHONE_IDLE_MS` set to 3000, and a desktop authenticates at time T0
 - **THEN** the desktop's `ready` has `"known":"<id of A>"`
-- **WHEN** 1500 milliseconds pass, A connects at time T1 with an assertion, gets `desktop online` at time T2, stays connected, 2000 more milliseconds pass, and the runtime stops while A is still connected (a stop runs no close handler, so A's leaving does not refresh the seen time)
+- **WHEN** 1500 milliseconds pass, A connects at time T1 with a valid assertion by its key with counter 1, gets `desktop online` at time T2, stays connected, 2000 more milliseconds pass, and the runtime stops while A is still connected (a stop runs no close handler, so A's leaving does not refresh the seen time)
 - **THEN** `seen` has one row: A's id and an `at` from T1 to T2, so later than T0 + 1000 and earlier than the stop - 1000
-- **WHEN** the relay code of commit `2ff369654` starts again on the same folder (a rollback), a desktop admits phone B, B attests, B closes, B connects again with an assertion, and the runtime stops
+- **WHEN** the relay code of commit `2ff369654` starts again on the same folder (a rollback), a desktop admits phone B, B attests with the test authority, B closes, B connects again with a valid assertion with counter 1, and the runtime stops
 - **THEN** B's attestation and assertion each get `desktop online`
 - **WHEN** the current relay starts again on the same folder with `PHONE_IDLE_MS` set to 3000, and a desktop authenticates
-- **THEN** its `ready` has `"known":"<id of B>"`, B connects with an assertion and gets `desktop online`, and after the runtime stops `seen` has one row with B's id
+- **THEN** its `ready` has `"known":"<id of B>"`, B connects with a valid assertion with counter 2 and gets `desktop online`, and after the runtime stops `seen` has one row with B's id
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs apps/relay/test/relay.test.mjs "the relay before this change and the new relay share a room's storage both ways"`
 
 ### Requirement: The hosted relay runs the code that reports the known phone

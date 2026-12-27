@@ -465,33 +465,33 @@ impl Bridge {
 
     /// The relay reports the phone it knows. Phones with a relay id that it does not know are forgotten.
     fn forget_unknown(&mut self, known: Option<&str>, out: &mut Vec<BridgeOutput>) {
-        let saved = [&self.saved.awaiting, &self.saved.phone];
         if let Some(id) = known
-            && saved
+            && [&self.saved.awaiting, &self.saved.phone]
                 .into_iter()
                 .flatten()
                 .any(|r| r.relay_id.as_deref() == Some(id))
         {
             return;
         }
-        let keys: Vec<String> = saved
-            .into_iter()
-            .flatten()
-            .filter(|r| r.relay_id.is_some())
-            .map(|r| r.key.clone())
-            .collect();
-        for key in keys {
-            let still_saved = [&self.saved.awaiting, &self.saved.phone]
-                .into_iter()
-                .flatten()
-                .any(|r| r.key == key);
-            let decoded = BASE64URL_NOPAD
-                .decode(key.as_bytes())
-                .ok()
-                .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok());
-            if still_saved && let Some(bytes) = decoded {
-                self.revoke(PublicKey(bytes), out);
+        // The relay already deleted its row: no `drop`, and no reconnect, which would end a pairing phone's admit.
+        let mut forgotten: Vec<PublicKey> = Vec::new();
+        for slot in [&mut self.saved.awaiting, &mut self.saved.phone] {
+            if slot.as_ref().is_some_and(|r| r.relay_id.is_some())
+                && let Some(record) = slot.take()
+                && let Some(key) = device_key(&record.key)
+            {
+                forgotten.push(key);
             }
+        }
+        if forgotten.is_empty() {
+            return;
+        }
+        for key in &forgotten {
+            self.saved.registry.revoke(key);
+        }
+        self.done.clear();
+        if self.session_device.is_some_and(|d| forgotten.contains(&d)) {
+            self.drop_session(out);
         }
     }
 

@@ -834,24 +834,27 @@ test("a phone not seen for the idle time is forgotten and a connected phone is n
 });
 
 test("the relay before this change and the new relay share a room's storage both ways", async () => {
-  const old = await startRelay({ dir: RELAY_BEFORE_UNPAIR_DIR });
+  const authority = await createTestAuthority();
+  const deviceA = await authority.device();
+  const deviceB = await authority.device();
+  const old = await startRelay({ dir: RELAY_BEFORE_UNPAIR_DIR, testRoot: authority.root });
   const { port, persistDir } = old;
   const key = relayKey();
   const idA = phoneId();
   const idB = phoneId();
-  const oldPhase = async (relay, id, attest, assertAfter) => {
+  const oldPhase = async (relay, id, device, attest, assertAfter) => {
     const desktop = await connectDesktop(relay.url, key);
     await desktop.nextJson();
     desktop.admit(id);
     if (attest) {
-      const phone = await connectPhone(relay.url, key.room, id, devAttest(id));
+      const phone = await connectPhone(relay.url, key.room, id, { attest: device });
       assert.equal((await phone.nextJson(1000)).type, "presence");
       assert.deepEqual(await desktop.nextJson(1000), { type: "phone-joined" });
       phone.close();
       assert.deepEqual(await desktop.nextJson(1000), { type: "phone-left" });
     }
     if (assertAfter) {
-      const again = await connectPhone(relay.url, key.room, id, devAssert(id));
+      const again = await connectPhone(relay.url, key.room, id, { assert: device, counter: 1 });
       assert.deepEqual(await again.nextJson(1000), presence("online"));
       assert.deepEqual(await desktop.nextJson(1000), { type: "phone-joined" });
       again.close();
@@ -862,11 +865,16 @@ test("the relay before this change and the new relay share a room's storage both
     await sleep(500);
   };
   try {
-    await oldPhase(old, idA, true, false);
+    await oldPhase(old, idA, deviceA, true, false);
   } finally {
     await old.stop({ keep: true });
   }
-  const again = await startRelay({ port, persistDir, vars: { PHONE_IDLE_MS: "3000" } });
+  const again = await startRelay({
+    port,
+    persistDir,
+    vars: { PHONE_IDLE_MS: "3000" },
+    testRoot: authority.root,
+  });
   const bounds = {};
   try {
     bounds.t0 = Date.now();
@@ -874,7 +882,7 @@ test("the relay before this change and the new relay share a room's storage both
     assert.deepEqual(await desktop.nextJson(), ready(false, idA));
     await sleep(1500);
     bounds.t1 = Date.now();
-    const a = await connectPhone(again.url, key.room, idA, devAssert(idA));
+    const a = await connectPhone(again.url, key.room, idA, { assert: deviceA, counter: 1 });
     assert.deepEqual(await a.nextJson(1000), presence("online"));
     bounds.t2 = Date.now();
     await sleep(2000);
@@ -889,17 +897,27 @@ test("the relay before this change and the new relay share a room's storage both
   assert.ok(at >= bounds.t1 - 50 && at <= bounds.t2 + 50, `seen at ${at} from T1 to T2`);
   assert.ok(at > bounds.t0 + 1000 && at < bounds.stopped - 1000);
 
-  const rolledBack = await startRelay({ port, persistDir, dir: RELAY_BEFORE_UNPAIR_DIR });
+  const rolledBack = await startRelay({
+    port,
+    persistDir,
+    dir: RELAY_BEFORE_UNPAIR_DIR,
+    testRoot: authority.root,
+  });
   try {
-    await oldPhase(rolledBack, idB, true, true);
+    await oldPhase(rolledBack, idB, deviceB, true, true);
   } finally {
     await rolledBack.stop({ keep: true });
   }
-  const last = await startRelay({ port, persistDir, vars: { PHONE_IDLE_MS: "3000" } });
+  const last = await startRelay({
+    port,
+    persistDir,
+    vars: { PHONE_IDLE_MS: "3000" },
+    testRoot: authority.root,
+  });
   try {
     const desktop = await connectDesktop(last.url, key);
     assert.deepEqual(await desktop.nextJson(), ready(false, idB));
-    const b = await connectPhone(last.url, key.room, idB, devAssert(idB));
+    const b = await connectPhone(last.url, key.room, idB, { assert: deviceB, counter: 2 });
     assert.deepEqual(await b.nextJson(1000), presence("online"));
     await sleep(500);
   } finally {

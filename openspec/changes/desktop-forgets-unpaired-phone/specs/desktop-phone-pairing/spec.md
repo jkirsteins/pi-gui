@@ -2,7 +2,7 @@
 
 ### Requirement: The desktop forgets a phone the relay no longer knows
 
-When the relay reports a known phone, in `ready` or in a `known` message, and neither saved phone (paired or awaiting) has that relay id, the bridge SHALL forget every saved phone that has a relay id, exactly as Revoke does. Settings then shows "No phone paired", and no `push` or `badge` text goes out for that phone. A saved phone with no relay id SHALL stay. A `ready` with no `known` field SHALL change nothing.
+When the relay reports a known phone (in `ready` or a `known` message) that no saved phone has as its relay id, the bridge SHALL forget each saved phone that has a relay id: the record, its registry entry and its session. It SHALL NOT close the relay socket or send `drop`. Then no `push` or `badge` goes to that phone. A phone with no relay id SHALL stay. A `ready` with no `known` SHALL change nothing.
 
 #### Scenario: A phone that unpairs while the desktop is connected disappears from Settings at once
 
@@ -23,10 +23,14 @@ When the relay reports a known phone, in `ready` or in a `known` message, and ne
 #### Scenario: The bridge forgets the phones the relay does not know, and then sends no push
 
 - **WHEN** a bridge with a paired phone P (relay id `idP`, a push token and a badge count) and an awaiting phone Q (relay id `idQ`) gets `ready` with `"known":"idR"`
-- **THEN** its output has a `saved` with no paired and no awaiting phone, and `drop` texts for `idQ` and `idP`
-- **AND** a following `push` input and a badge count change send no `push` and no `badge` text
+- **THEN** its output has a `saved` with no paired and no awaiting phone, and no text to the relay
+- **AND** a following `push` input, a badge count change, and the badge timer that was armed before the `ready` send no `push` and no `badge` text
 - **WHEN** a second bridge with paired phone P gets `ready` with `"known":"idP"`, and then `{"type":"known","known":null}`
 - **THEN** after the `ready` it still has P, and after the `known` message its output has a `saved` with no paired phone
+- **WHEN** a third bridge with paired phone P (relay id `idP`) has an open session with P that has decrypted a message, and gets `{"type":"known","known":null}`
+- **THEN** its output has `Phone` with `connected` false, a `saved` with no paired phone, and no `Close`, no `Connect` and no text to the relay
+- **WHEN** a fourth bridge with paired phone P with no relay id and awaiting phone Q (relay id `idQ`), whose registry knows both, gets `ready` with `"known":null`
+- **THEN** its output has a `saved` that still has P as the paired phone, no awaiting phone, and a registry that still knows P and no longer knows Q
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-node bridge a_phone_the_relay_does_not_know_is_forgotten_and_gets_no_push`
 
 #### Scenario: The bridge keeps its phones when the relay knows one of them, does not report, or the phone has no relay id

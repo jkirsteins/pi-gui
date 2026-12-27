@@ -496,6 +496,27 @@ fn a_replayed_handshake_does_not_count_as_a_connected_phone() {
     assert_eq!(out, vec![]);
 }
 
+fn registry_knowing_all(phones: &[&StaticKeypair]) -> DeviceRegistry {
+    let mut registry = DeviceRegistry::new();
+    let desktop = StaticKeypair::from_private(NOISE_KEY).public;
+    for (i, phone) in phones.iter().enumerate() {
+        let secret = PairingSecret([5 + u8::try_from(i).unwrap(); 16]);
+        registry.add_pairing(secret, u64::MAX);
+        let (_, first) =
+            initiate(phone, &desktop, SUPPORTED_VERSIONS, Some(&secret), [3; 32]).unwrap();
+        let response = respond(
+            &StaticKeypair::from_private(NOISE_KEY),
+            SUPPORTED_VERSIONS,
+            &mut registry,
+            0,
+            [4; 32],
+            &first,
+        );
+        assert!(response.outcome.is_ok());
+    }
+    registry
+}
+
 fn saved_of(outputs: &[BridgeOutput]) -> Option<String> {
     outputs.iter().rev().find_map(|o| match o {
         BridgeOutput::Saved { saved } => Some(saved.clone()),
@@ -1852,18 +1873,19 @@ fn a_phone_the_relay_does_not_know_is_forgotten_and_gets_no_push() {
     );
     let mut rig = Rig::new("wss://relay.test", Some(saved));
     rig.sign_in();
-    rig.feed(badge_input(2, &[]));
+    let armed = badge_timer_of(&rig.feed(badge_input(2, &[]))).expect("the badge timer is armed");
     assert_eq!(pushes(&rig.feed(push_input("w1:s1"))).len(), 1);
 
     let out = rig.text(1, &ready_with(r#""idR""#));
     let saved = saved_phones(&out);
     assert!(saved.phone.is_none() && saved.awaiting.is_none());
-    assert_eq!(drops(&out), vec!["idQ", "idP"]);
+    assert!(control_texts(&out).is_empty());
     assert!(pushes(&rig.feed(push_input("w1:s2"))).is_empty());
     let out = rig.feed(badge_input(3, &["w1:s1"]));
     assert!(badge_texts(&out).is_empty());
-    if let Some(timer) = badge_timer_of(&out) {
-        assert!(badge_texts(&rig.timer(timer)).is_empty());
+    assert!(badge_texts(&rig.timer(armed)).is_empty());
+    if let Some(t) = badge_timer_of(&out) {
+        assert!(badge_texts(&rig.timer(t)).is_empty());
     }
 
     let saved = saved_with_relay_phones(Some((&p, Some("idP"))), None, Some(&token));
@@ -1873,7 +1895,52 @@ fn a_phone_the_relay_does_not_know_is_forgotten_and_gets_no_push() {
     assert!(saved_of(&out).is_none() && drops(&out).is_empty());
     let out = rig.text(1, r#"{"type":"known","known":null}"#);
     assert!(saved_phones(&out).phone.is_none());
-    assert_eq!(drops(&out), vec!["idP"]);
+    assert!(control_texts(&out).is_empty());
+
+    // A live phone's session ends, and the relay socket stays: no Close, no Connect, no drop.
+    let saved = saved_with_relay_phones(Some((&p, Some("idP"))), None, Some(&token));
+    let mut rig = Rig::new("wss://relay.test", Some(saved));
+    rig.sign_in();
+    reconnect_phone(&mut rig, 1, &p, 21);
+    let out = rig.text(1, r#"{"type":"known","known":null}"#);
+    assert!(
+        out.iter().any(|o| matches!(
+            o,
+            BridgeOutput::Phone {
+                connected: false,
+                ..
+            }
+        )),
+        "{out:?}"
+    );
+    assert!(
+        !out.iter()
+            .any(|o| matches!(o, BridgeOutput::Close { .. } | BridgeOutput::Connect { .. })),
+        "{out:?}"
+    );
+    assert!(control_texts(&out).is_empty());
+    assert!(saved_phones(&out).phone.is_none());
+
+    // A paired phone with no relay id stays when the awaiting phone is forgotten.
+    let mut saved: SavedPhones = serde_json::from_str(&saved_with_relay_phones(
+        Some((&p, None)),
+        Some((&q, Some("idQ"))),
+        None,
+    ))
+    .unwrap();
+    saved.registry = registry_knowing_all(&[&p, &q]);
+    let paired = saved.phone.clone();
+    let mut rig = Rig::new(
+        "wss://relay.test",
+        Some(serde_json::to_string(&saved).unwrap()),
+    );
+    rig.sign_in();
+    let out = rig.text(1, &ready_with("null"));
+    let saved = saved_phones(&out);
+    assert_eq!(saved.phone, paired);
+    assert!(saved.awaiting.is_none());
+    let known = saved.registry.known_devices();
+    assert!(known.contains(&p.public) && !known.contains(&q.public));
 }
 
 #[test]
