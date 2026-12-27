@@ -5,6 +5,7 @@ import {
   type SessionExtensionDialogRecord,
   type SessionRecord,
 } from "../../contracts/desktop-state";
+import { EMPTY_LEAD_DECISION_SETTINGS, withDecisionDefault } from "../../contracts/lead-decisions";
 import type { WorkflowView } from "../../contracts/workflows";
 import { notificationTarget, threadCards } from "../../contracts/workflow-cards";
 import { buildThreadSidebarModel, type ThreadListEntry } from "../../contracts/thread-groups";
@@ -120,10 +121,19 @@ test("a thread outside a workflow keeps its own cards and waiting mark", () => {
   expect(threadCards(state, ref("L"))).toEqual([]);
   expect(awaiting("L")).toBe(false);
   const shown = threadCards(state, ref("W"));
+  const subtask = { taskId: "TASK-1.2", title: "Second" };
   expect(shown.map((card) => [card.owner, card.dialog.requestId, card.subtask])).toEqual([
-    [ref("L"), "l1", { taskId: "TASK-1.2", title: "Second" }],
+    [ref("L"), "l1", subtask],
+    [ref("L"), "l2", subtask],
   ]);
   expect(awaiting("W")).toBe(true);
   expect(notificationTarget(state, ref("L"), confirm("l1") as never)).toEqual(ref("W"));
-  expect(notificationTarget(state, ref("L"), ask("l2") as never)).toBeUndefined();
+  expect(notificationTarget(state, ref("L"), ask("l2") as never)).toEqual(ref("W"));
+
+  const leadDecides: DesktopAppState = {
+    ...state,
+    leadDecisions: withDecisionDefault(EMPTY_LEAD_DECISION_SETTINGS, WS, "question", "lead"),
+  };
+  expect(threadCards(leadDecides, ref("W")).map((card) => card.dialog.requestId)).toEqual(["l1"]);
+  expect(notificationTarget(leadDecides, ref("L"), ask("l2") as never)).toBeUndefined();
 });

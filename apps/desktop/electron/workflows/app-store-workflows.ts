@@ -15,7 +15,7 @@ import {
   type DecisionEntryMessage,
   type LeadDecisionType,
 } from "../../contracts/lead-decisions";
-import type { CardRoute } from "../../contracts/workflow-cards";
+import { cardDecisionType, type CardRoute } from "../../contracts/workflow-cards";
 import { nextMilestones, planShape } from "../../contracts/workflow-order";
 import {
   changePlan,
@@ -139,7 +139,7 @@ export function questionNotice(
     ...(context ? ["Context:", context] : []),
     `Options: ${dialog.options.join(" | ")}`,
     `Question id: ${dialog.requestId}`,
-    "Answer it with answer_subtask_question when the epic and what you know make the answer clear. Otherwise ask the user with ask_user first, then pass on their answer with answer_subtask_question. The answer can be one of the options or your own text.",
+    "Answer it with answer_subtask_question, decided_by workflow, with a reason, a cost and an impact. The answer can be one of the options or your own text.",
   ].join("\n");
 }
 
@@ -423,11 +423,8 @@ export function createWorkflowOwner(
       };
     }
     const heading = splitQuestionTitle(card.title).heading;
-    const type: LeadDecisionType = route.from
-      ? "subthread_card"
-      : card.kind === "select" && card.askUser === true
-        ? "subtask_question"
-        : ((card as { decisionType?: LeadDecisionType }).decisionType ?? "subtask_question");
+    // A subtask lead's relayed card always has a type: a card without one never goes to the workflow lead.
+    const type: LeadDecisionType = route.from ? "subthread_card" : cardDecisionType(card)!;
     const runsWorkflow = host
       .workflows()
       .some(

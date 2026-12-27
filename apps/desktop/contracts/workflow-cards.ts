@@ -51,13 +51,13 @@ export interface CardRoute {
   readonly from?: string;
 }
 
-/** The decision type of a card: `subtask_question` for every ask_user card, else its own type, if any. */
-function cardType(
+/** The decision type of a card: its own type, `question` for an ask_user card that carries none, else none. */
+export function cardDecisionType(
   dialog: SessionExtensionDialogRecord | HostUiRequest,
 ): LeadDecisionType | undefined {
-  if (dialog.kind === "select" && dialog.askUser === true) return "subtask_question";
   const type = (dialog as { readonly decisionType?: unknown }).decisionType;
-  return isDecisionType(type) ? type : undefined;
+  if (isDecisionType(type)) return type;
+  return dialog.kind === "select" && dialog.askUser === true ? "question" : undefined;
 }
 
 /**
@@ -68,7 +68,7 @@ export function goesToWorkflowLead(
   dialog: SessionExtensionDialogRecord | HostUiRequest,
   workflowValues: Readonly<Record<LeadDecisionType, LeadDecisionValue>>,
 ): boolean {
-  const type = cardType(dialog);
+  const type = cardDecisionType(dialog);
   return type !== undefined && workflowValues[type] === "lead";
 }
 

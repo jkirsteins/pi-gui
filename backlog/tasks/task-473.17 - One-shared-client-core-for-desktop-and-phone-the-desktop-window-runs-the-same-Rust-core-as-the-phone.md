@@ -3,10 +3,10 @@ id: TASK-473.17
 title: >-
   One shared client core for desktop and phone: the desktop window runs the same
   Rust core as the phone
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-26T03:31:51Z'
-updated_date: '2026-12-26T12:26:21Z'
+updated_date: '2026-12-27T00:47:11Z'
 labels:
   - desktop
   - ios
@@ -48,3 +48,9 @@ OpenSpec change: shared-client-core. Shape decided 2026-12-26: option A, a new s
 
 2026-12-26 user decisions: (1) scope adds the thread list and thread actions (archive, restore, mark read, rename, pin, fork, remove project or worktree, Stop). Cards, the message queue, pickers and settings stay per surface for now. (2) Standing rule, user's words: "We need to make sure new features are added in the core btw we should never extend anything specifically in typescript." The desktop window's TypeScript is a thin view over the core.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #270: https://github.com/jkirsteins/pi-gui/pull/270
+<!-- SECTION:FINAL_SUMMARY:END -->
