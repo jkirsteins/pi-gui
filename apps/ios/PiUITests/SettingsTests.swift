@@ -15,7 +15,7 @@ final class SettingsTests: XCTestCase {
 
     func testSettingsShowTheState() throws {
         let app = XCUIApplication()
-        try app.launchUnreachable()
+        try launchUnreachable(app)
         openSettings(app)
         let connection = app.staticTexts["settings-connection"].label
         XCTAssertTrue(
@@ -52,7 +52,7 @@ final class SettingsTests: XCTestCase {
 
     func testUnpairAsksAndShowsPairing() throws {
         let app = XCUIApplication()
-        try app.launchUnreachable()
+        try launchUnreachable(app)
         openSettings(app)
         app.buttons["settings-unpair"].tap()
         let unpair = app.buttons.matching(

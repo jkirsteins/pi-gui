@@ -8,7 +8,7 @@ final class GlassTests: XCTestCase {
 
     func testTabsWhileTheDesktopIsUnreachable() throws {
         let app = XCUIApplication()
-        try app.launchUnreachable()
+        try launchUnreachable(app)
         let bar = app.tabBars.firstMatch
         XCTAssertTrue(bar.waitForExistence(timeout: 10), "the tab bar shows")
         let threads = bar.buttons["Threads"]
@@ -29,7 +29,7 @@ final class GlassTests: XCTestCase {
 
     func testHeaderWhileTheDesktopIsUnreachable() throws {
         let app = XCUIApplication()
-        try app.launchUnreachable()
+        try launchUnreachable(app)
         XCTAssertTrue(app.otherElements["banner"].exists, "the banner shows")
         let title = app.staticTexts["banner-title"].label
         let bar = app.navigationBars["Threads"]
@@ -49,7 +49,7 @@ final class GlassTests: XCTestCase {
         XCTAssertEqual(UIDevice.current.userInterfaceIdiom, .pad, "this test runs on an iPad simulator")
         XCUIDevice.shared.orientation = .landscapeLeft
         let app = XCUIApplication()
-        try app.launchUnreachable()
+        try launchUnreachable(app)
         let threads = app.element("tab-threads")
         let settings = app.element("tab-settings")
         XCTAssertTrue(threads.waitForExistence(timeout: 10), "tab-threads shows")

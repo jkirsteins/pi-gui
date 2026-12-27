@@ -28,7 +28,7 @@ extension XCTestCase {
         // A paired phone whose desktop is unreachable shows the thread list and Settings.
         app.terminate()
         do {
-            try app.launchUnreachable()
+            try launchUnreachable(app)
         } catch {
             XCTFail("no test pairing: \(error)")
             return

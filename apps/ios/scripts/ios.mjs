@@ -766,7 +766,13 @@ async function runOnSimulator({ only, runtime, ipad, testEnv }) {
       `id=${udid}`,
       "-derivedDataPath",
       path.join(repoRoot, "target", "ios"),
-      only ? `-only-testing:${only}` : "-skip-testing:PiUITests/DesktopE2ETests",
+      ...(only
+        ? [`-only-testing:${only}`]
+        : [
+            "-skip-testing:PiUITests/DesktopE2ETests",
+            // The iPad test fails on purpose anywhere else; `--ipad --only` runs it.
+            ...(ipad ? [] : ["-skip-testing:PiUITests/GlassTests/testTabsAndSplitOnIPad"]),
+          ]),
     ],
     {
       extraEnv: testEnv,
