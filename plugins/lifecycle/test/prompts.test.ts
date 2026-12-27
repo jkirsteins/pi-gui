@@ -156,6 +156,16 @@ test("the lead has the implementer write the PR description and archive the chan
   );
 });
 
+test("scratch files go in the task's scratch folder, never under /tmp", () => {
+  const text = read("always.md");
+  const rule = text.split("\n").find((line) => line.startsWith("12. ")) ?? "";
+  assert.match(rule, /go in the scratch folder named under Task state/);
+  assert.match(rule, /pi-gui deletes it when the task's worktree is removed/);
+  assert.match(rule, /Never put them under `\/tmp` or `\/private\/tmp`/);
+  assert.match(rule, /When Task state names no scratch folder/);
+  assert.match(rule, /delete it when you are done/);
+});
+
 test("the designer instructions cover spikes, verified-by lines, check_gate build and reporting to the lead", () => {
   const text = read("designer.md");
   assert.match(text, /^# Your role: designer/);

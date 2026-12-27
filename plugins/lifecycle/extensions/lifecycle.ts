@@ -57,6 +57,7 @@ import { DOCK_STATUS_KEY, dockStage, dockText, setDockStage } from "../src/dock.
 import { nodeExec, withTools, type Exec, type Tools } from "../src/exec.ts";
 import { notificationDecision } from "../src/notifications.ts";
 import { refreshMergeReady } from "../src/merge-ready.ts";
+import { scratchLine } from "../src/scratch.ts";
 import { runGateCheck, type GateFile, type GateKind, type Verdict } from "../src/gate-agent.ts";
 import {
   buildToPr,
@@ -1127,6 +1128,7 @@ function lifecycle(
         : `- OpenSpec change: ${state.change ? `openspec/changes/${state.change}/` : "(not created yet)"}`,
       `- Worktree: ${p.checkout.root}`,
       `- Primary checkout: ${p.checkout.primary}`,
+      ...[scratchLine(p.checkout.root) ?? []].flat(),
       workersLine(p.checkout.root),
       ...(workflowLead() ? [`- Workflow thread: session id ${workflowThread()}`] : []),
       ...(taskStatePolicy.decides ? [youDecideLine(taskStatePolicy.policy) ?? []].flat() : []),
