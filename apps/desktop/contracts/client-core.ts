@@ -40,7 +40,11 @@ export type DesktopEffect =
   | { readonly kind: "hide-attachments"; readonly ids: readonly string[] }
   | { readonly kind: "show-attachments" }
   | { readonly kind: "undo-annotations" }
-  | { readonly kind: "resend-transcript" };
+  | { readonly kind: "resend-transcript" }
+  | { readonly kind: "jump-to-latest" };
+
+/** What the jump-to-latest button shows. */
+export type JumpButton = "hidden" | "latest" | "new-activity";
 
 /** The answer to a call: the composer text to show when it changed, and the effects to run. */
 export interface CoreResult {
@@ -247,6 +251,19 @@ class WindowCore {
     annotated: boolean,
   ): CoreResult {
     return parse(this.core.sendSettled(send, stateDraft, text, annotated));
+  }
+
+  cardAnswerBegin(): CoreResult {
+    return parse(this.core.cardAnswerBegin());
+  }
+
+  viewportButton(
+    thread: string,
+    following: boolean,
+    remaining: number,
+    content: string,
+  ): JumpButton {
+    return this.core.viewportButton(thread, following, remaining, content) as JumpButton;
   }
 
   releaseWatch(): readonly { readonly workspaceId: string; readonly sessionId: string }[] {

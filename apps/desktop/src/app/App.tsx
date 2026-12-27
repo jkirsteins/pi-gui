@@ -685,6 +685,7 @@ export default function App() {
     annotations: transcriptAnnotations,
     openQuestion,
     answerCard: appActions.answerCard,
+    onJumpToLatest: viewport.jumpToLatest,
   });
 
   useEffect(() => {
@@ -967,7 +968,6 @@ export default function App() {
       </>
     );
   }
-
   const shellClassName = `shell${snapshot.sidebarCollapsed ? " shell--sidebar-collapsed" : ""}`;
 
   return (

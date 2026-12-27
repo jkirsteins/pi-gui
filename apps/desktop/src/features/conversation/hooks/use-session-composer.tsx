@@ -12,7 +12,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { windowCore, type CoreResult } from "../../../../contracts/client-core";
+import { windowCore, type CoreResult, type DesktopEffect } from "../../../../contracts/client-core";
 import {
   type ComposerImageAttachment,
   type DesktopAppState,
@@ -79,6 +79,8 @@ interface UseSessionComposerParams {
   readonly openQuestion?: OpenQuestion;
   /** Answers a card; resolves true when the card closed. */
   readonly answerCard: (card: ThreadCard, answer: CardAnswer) => Promise<boolean>;
+  /** Brings the transcript view to the bottom. */
+  readonly onJumpToLatest: () => void;
 }
 
 export function useSessionComposer(params: UseSessionComposerParams) {
@@ -104,6 +106,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     annotations,
     openQuestion,
     answerCard,
+    onJumpToLatest,
   } = params;
   const { snapshot } = desktop;
   const runStateAction = useStateActionRunner(desktop);
@@ -213,6 +216,10 @@ export function useSessionComposer(params: UseSessionComposerParams) {
       const taken = annotations.list.length > 0 ? annotations.take() : null;
       const text = taken ? formatAnnotatedPrompt(taken.taken, sent) : sent.trim();
       setAnswering((current) => new Map(current).set(sendKey, openQuestion.key));
+      const answerEffects: Partial<Record<DesktopEffect["kind"], () => void>> = {
+        "jump-to-latest": onJumpToLatest,
+      };
+      for (const effect of windowCore.cardAnswerBegin().effects) answerEffects[effect.kind]?.();
       void answerCard(openQuestion.card, {
         ...(ticked !== undefined ? { option: ticked } : {}),
         ...(text ? { text } : {}),
@@ -280,15 +287,15 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     let sentAnnotations: ReturnType<TranscriptAnnotations["take"]> | null = null;
     let text = previousDraft;
     let sendId: number | undefined;
+    const sendEffects: Partial<Record<DesktopEffect["kind"], () => void>> = {
+      "undo-annotations": () => sentAnnotations?.undo(),
+      "hide-attachments": renderAgain,
+      "show-attachments": renderAgain,
+      "jump-to-latest": onJumpToLatest,
+    };
     const runSendEffects = (result: CoreResult) => {
       applyComposerDraftResult(result);
-      for (const effect of result.effects) {
-        if (effect.kind === "undo-annotations") {
-          sentAnnotations?.undo();
-        } else if (effect.kind === "hide-attachments" || effect.kind === "show-attachments") {
-          renderAgain();
-        }
-      }
+      for (const effect of result.effects) sendEffects[effect.kind]?.();
     };
     // Everything that changes the composer happens inside run, so a skipped start changes nothing.
     void runStateAction({

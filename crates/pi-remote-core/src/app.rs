@@ -2,10 +2,10 @@ use crate::backlog::{BacklogPrefs, OpenBacklog};
 use crate::backlog_view::Filters;
 use crate::connection::{NOT_SENT, PendingPairing};
 use crate::credentials::{Credentials, RelayKey};
-use crate::effects::NotificationOutcome;
 use crate::effects::{
     Effect, Event, RandomOperation, SocketOperation, StoreOperation, StoreOutput,
 };
+use crate::effects::{NotificationOutcome, ScrollPhaseView};
 use crate::header::Header;
 use crate::images::Images;
 use crate::merge_queue::PendingMergeCommand;
@@ -19,14 +19,15 @@ use crate::view::{
     BaseFolderView, BoardApprovalView, BoardAttentionView, BoardDesignsView, BoardKindView,
     BoardRowView, BoardStepView, CardView, ComposerFillView, ComposerView, ConnectionView,
     DESIGNS_HEADING, DraftView, INTENT_EMPTY, INTENT_NOT_CONFIRMED, IntentKindView, IntentView,
-    ModelOptionView, NewProjectView, NewThreadModelView, NewThreadProjectView, NewThreadView,
-    PairingError, PillView, ReadOnlyButton, ReadOnlyView, ScreenView, ThreadIndicatorView,
-    ThreadView, ViewModel, WorkflowBoardView, banner,
+    JumpButtonView, ModelOptionView, NewProjectView, NewThreadModelView, NewThreadProjectView,
+    NewThreadView, PairingError, PillView, ReadOnlyButton, ReadOnlyView, ScreenView,
+    ThreadIndicatorView, ThreadView, TranscriptScrollView, ViewModel, WorkflowBoardView, banner,
 };
 use crux_core::{App, Command, render::render};
 use pi_client_core::composer::Composer;
 use pi_client_core::drafts::Drafts;
 use pi_client_core::outgoing::Outgoing;
+use pi_client_core::viewport::{Geometry, JumpButton, ScrollPhase, Viewport};
 use pi_remote_protocol::{
     BaseFolder, BoardNodeKind, CardClose, FrameError, Initiator, IntentKind, Message, ModelChoice,
     ModelRef, NEW_PROJECT_SINCE_VERSION, NEW_THREAD_OPTIONS_SINCE_VERSION,
@@ -103,6 +104,8 @@ pub struct Model {
     pub(crate) outgoing: Outgoing,
     /// The open thread's composer error and the text the shell puts into the field, held by the shared client core.
     pub(crate) composer: Composer,
+    /// Where the open transcript's view goes, held by the shared client core.
+    pub(crate) viewport: Viewport,
     /// The desktop's error for the last design approval; opening a thread clears it.
     pub(crate) approval_error: Option<String>,
     /// The phone's edit of a queued message, when one is open.
@@ -625,10 +628,41 @@ impl Model {
         self.send_command(thread, None, action)
     }
 
+    fn scroll_view(&self) -> TranscriptScrollView {
+        TranscriptScrollView {
+            button: match self.viewport.last_button() {
+                JumpButton::Hidden => JumpButtonView::Hidden,
+                JumpButton::Latest => JumpButtonView::Latest,
+                JumpButton::NewActivity => JumpButtonView::NewActivity,
+            },
+            to_bottom: self.viewport.to_bottom(),
+        }
+    }
+
+    /// Decides the jump button for the open thread's rows and view.
+    fn refresh_jump_button(&mut self) {
+        let Some(open) = self.mirror.open().map(str::to_owned) else {
+            return;
+        };
+        let marker = self
+            .mirror
+            .entries()
+            .last()
+            .map(|e| format!("{}:{}:{}", e.index, e.text.len(), e.streaming))
+            .unwrap_or_default();
+        let remaining = self
+            .viewport
+            .last_geometry()
+            .map_or(0.0, |g| (g.content - g.bottom).max(0.0));
+        let following = self.viewport.following();
+        self.viewport.button(&open, following, remaining, &marker);
+    }
+
     fn open_thread(&mut self, thread: String) -> Cmd {
         self.thread_model_options = None;
         self.thread_model_options_asked = None;
         self.mirror.open_thread(Some(thread.clone()));
+        self.viewport.show(&thread);
         self.end_lost_edit();
         self.forget_images();
         self.uploads.clear_drafts();
@@ -927,6 +961,7 @@ impl Model {
             return Command::done();
         }
         let (id, thread) = (card.id.clone(), card.thread.clone());
+        self.viewport.follow();
         self.send_command(
             thread,
             Some(id.clone()),
@@ -1088,6 +1123,7 @@ impl Model {
         }
         if text.is_some() {
             self.drafts.clear(&thread);
+            self.viewport.follow();
         }
         if attaching {
             return self.start_send_upload(thread, action);
@@ -1198,6 +1234,7 @@ impl Model {
                 self.thread_model_options = None;
                 self.thread_model_options_asked = None;
                 self.mirror.open_thread(None);
+                self.viewport.leave();
                 self.end_lost_edit();
                 self.forget_images();
                 self.uploads.clear_drafts();
@@ -1270,6 +1307,36 @@ impl Model {
             } => self.attach(&thread, kind, name, bytes),
             Event::RemoveAttachment { id } => self.remove_attachment(id),
             Event::UploadTick(generation) => self.on_upload_tick(generation),
+            Event::TranscriptGeometry {
+                top,
+                bottom,
+                content,
+            } => {
+                self.viewport.geometry(Geometry {
+                    top: f64::from(top),
+                    bottom: f64::from(bottom),
+                    content: f64::from(content),
+                });
+                Command::done()
+            }
+            Event::TranscriptPhase { phase } => {
+                self.viewport.phase(match phase {
+                    ScrollPhaseView::Idle => ScrollPhase::Idle,
+                    ScrollPhaseView::Tracking => ScrollPhase::Tracking,
+                    ScrollPhaseView::Interacting => ScrollPhase::Interacting,
+                    ScrollPhaseView::Decelerating => ScrollPhase::Decelerating,
+                    ScrollPhaseView::Animating => ScrollPhase::Animating,
+                });
+                Command::done()
+            }
+            Event::TranscriptSettle { request } => {
+                self.viewport.settle(request);
+                Command::done()
+            }
+            Event::JumpToLatest => {
+                self.viewport.follow();
+                Command::done()
+            }
             Event::Appearance { dark } => self.set_appearance(dark),
             Event::Steer { text } => self.act(ThreadAction::Steer {
                 text,
@@ -1391,8 +1458,18 @@ impl App for RemoteCore {
                 | Event::UploadTick(_)
                 | Event::EditDraft { .. }
         );
+        let scrolled = matches!(
+            event,
+            Event::TranscriptGeometry { .. }
+                | Event::TranscriptPhase { .. }
+                | Event::TranscriptSettle { .. }
+        );
+        let before = (model.viewport.to_bottom(), model.viewport.last_button());
         let command = model.handle(event);
         let command = command.and(model.drain_notification_outcomes());
+        model.refresh_jump_button();
+        let quiet = quiet
+            || (scrolled && before == (model.viewport.to_bottom(), model.viewport.last_button()));
         model.mirror.refresh_blocks();
         model.mirror.refresh_intent_blocks();
         model.mirror.refresh_workflow_blocks();
@@ -1469,6 +1546,7 @@ impl App for RemoteCore {
                 queue: model.queue_view(),
                 can_decide: model.thread_can_decide(),
                 merge_queue: model.merge_place_view(),
+                scroll: model.scroll_view(),
                 read_only: read_only_of(summary),
                 images: model.images.view(),
                 intent: intent_view(&model.mirror),

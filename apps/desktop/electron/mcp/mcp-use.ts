@@ -21,7 +21,10 @@ function firstLine(description: string | undefined): string | undefined {
     : line;
 }
 
-/** What a search result tells the agent about the servers that need the user. */
+/** Matches the driver's note for an empty list, so the agent reads one wording. */
+export const NO_MCP_ATTENTION_TEXT = "No MCP server in this thread needs the user now.";
+
+/** What the agent's note says about the servers that need the user. */
 export function mcpAttentionHint(
   servers: readonly {
     readonly name: string;

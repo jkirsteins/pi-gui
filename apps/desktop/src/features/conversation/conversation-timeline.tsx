@@ -64,6 +64,7 @@ interface ConversationTimelineProps {
   readonly platform: NodeJS.Platform;
 }
 const NO_MARKERS: readonly AnnotationMarker[] = [];
+const JUMP_LABELS = { latest: "Jump to latest", "new-activity": "New activity below" } as const;
 
 /** App rebuilds its callbacks on every render; the body sees forwarders and re-renders only when data changes. */
 export function ConversationTimeline(props: ConversationTimelineProps) {
@@ -236,14 +237,14 @@ const ConversationTimelineBody = memo(function ConversationTimelineBody({
                 ))}
               </div>
             )}
-            {!transcriptFailed && viewport.showJumpToLatest ? (
+            {!transcriptFailed && viewport.jumpButton !== "hidden" ? (
               <button
                 className="timeline-jump"
                 data-testid="timeline-jump"
                 type="button"
                 onClick={viewport.jumpToLatest}
               >
-                New activity below
+                {JUMP_LABELS[viewport.jumpButton]}
               </button>
             ) : null}
           </div>
