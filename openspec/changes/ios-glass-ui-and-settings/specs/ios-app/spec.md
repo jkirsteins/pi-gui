@@ -9,8 +9,8 @@ The targets `Pi`, `PiNotifications` and `PiUITests` SHALL have the deployment ta
 - **WHEN** the check reads `apps/ios/project.yml`, `apps/ios/scripts/ios.mjs` and every Swift file under `apps/ios/Pi`, `apps/ios/PiNotifications` and `apps/ios/PiUITests`, with comments removed
 - **THEN** the three targets have `deploymentTarget: "26.0"` and no target has another deployment target
 - **AND** `ios.mjs` sets `IPHONEOS_DEPLOYMENT_TARGET` to "26.0" and to no other value
-- **AND** no Swift file holds `#available(iOS` or `#unavailable(iOS`
-- **AND** the check fails when one target says "18.0" or one file holds `if #available(iOS 26`
+- **AND** no Swift file holds an `#available` or `#unavailable` whose argument list names iOS, with any spacing and in any position
+- **AND** the check fails when one target says "18.0", or one file holds `if #available(iOS 26`, `if #available (iOS 26.1, *)` or `if #available(macOS 15, iOS 26.1, *)`
 - **Verified by:** `node --test --test-name-pattern "deployment target" apps/ios/scripts/glass-ui.test.mjs`
 
 ### Requirement: A glass tab bar holds Threads, Backlog and Settings, and a New thread button
@@ -181,7 +181,7 @@ The app SHALL keep its credentials in the Keychain through the core's storage ef
 
 ### Requirement: A tapped notification opens its thread and the app keeps running
 
-When the user taps a notification for a thread, the app SHALL open that thread and SHALL keep running, both when the app was in the background and when it was not running. The app SHALL select the Threads tab whenever the core opens a thread.
+When the user taps a notification for a thread, the app SHALL open that thread and SHALL keep running, both when the app was in the background and when it was not running. Every notification tap SHALL select the Threads tab, also when its thread is already open.
 
 #### Scenario: A tap opens its thread from the background and from a cold launch
 
@@ -192,6 +192,14 @@ When the user taps a notification for a thread, the app SHALL open that thread a
 - **WHEN** the test ends the app and taps the next banner
 - **THEN** the app starts, shows the thread screen titled "Alpha", and 3 seconds later it still runs in the foreground
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "a notification tap opens its thread from the background and from a cold launch"`
+
+#### Scenario: A tap selects Threads even when its thread is already open
+
+- **WHEN** `PushRouting.opensThread` gets the event of `PushRouting.tapEvent(userInfo: ["thread": "w1:s1"])`, the push token event, and `.foreground`
+- **THEN** it is true only for the tap event
+- **AND** `CoreShell.send` adds one to its published `threadOpens` counter after it sends an event for which `PushRouting.opensThread` is true, and `RootView` selects the Threads tab through its tab binding on every change of `core.threadOpens`, so the same thread ID opened twice still selects Threads
+- **AND** `RootView` has no `.onChange(of: core.view.thread?.id)` observer
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/PushRoutingTests/testOnlyANotificationTapOpensTheThreadsTab && node --test --test-name-pattern "glass source" apps/ios/scripts/glass-ui.test.mjs`
 
 ### Requirement: Screens do not overlap, clip or have small controls
 

@@ -135,6 +135,28 @@ function rootProblems(root) {
   return problems;
 }
 
+// A notification tap selects the Threads tab, also when its thread is already open.
+function tapProblems(root, shell) {
+  const problems = [];
+  if (
+    !/\.onChange\(of: core\.threadOpens\)[\s\S]{0,200}?tabSelection\.wrappedValue = \.threads/.test(
+      root,
+    )
+  ) {
+    problems.push("RootView.swift does not select Threads on a change of core.threadOpens");
+  }
+  if (root.includes(".onChange(of: core.view.thread?.id)")) {
+    problems.push("RootView.swift still observes core.view.thread?.id");
+  }
+  if (!shell.includes("@Published private(set) var threadOpens = 0")) {
+    problems.push("CoreShell.swift has no published threadOpens counter");
+  }
+  if (!/if PushRouting\.opensThread\(event\) \{ threadOpens \+= 1 \}/.test(shell)) {
+    problems.push("CoreShell.swift does not count notification taps");
+  }
+  return problems;
+}
+
 function glassProblems(sources) {
   const problems = [];
   for (const [file, rules] of Object.entries(glassRules)) {
@@ -145,12 +167,19 @@ function glassProblems(sources) {
   if (sources["MessageView.swift"].includes("Theme.Palette.surfaceMuted")) {
     problems.push("MessageView.swift still uses Theme.Palette.surfaceMuted");
   }
-  return [...problems, ...rootProblems(sources["RootView.swift"])];
+  return [
+    ...problems,
+    ...rootProblems(sources["RootView.swift"]),
+    ...tapProblems(sources["RootView.swift"], sources["CoreShell.swift"]),
+  ];
 }
 
 test("glass source: the glass APIs and the tinted bubble are used", () => {
   const sources = Object.fromEntries(
     Object.keys(glassRules).map((name) => [name, viewSource(name)]),
+  );
+  sources["CoreShell.swift"] = stripComments(
+    fs.readFileSync(path.join(iosDir, "Pi", "Shell", "CoreShell.swift"), "utf8"),
   );
   assert.deepEqual(glassProblems(sources), []);
   for (const [file, rules] of Object.entries(glassRules)) {
@@ -174,6 +203,13 @@ test("glass source: the glass APIs and the tinted bubble are used", () => {
     mutate("RootView.swift", /\{\s*tab = \.backlog\s*\}/, "{ }"),
     mutate("ThreadListView.swift", "showBacklog()", ""),
     mutate("RootView.swift", /ThreadListView\(/g, "OtherList("),
+    mutate("RootView.swift", /\.onChange\(of: core\.threadOpens\)/, ""),
+    mutate(
+      "RootView.swift",
+      ".tabViewStyle(",
+      ".onChange(of: core.view.thread?.id) {}\n.tabViewStyle(",
+    ),
+    mutate("CoreShell.swift", "threadOpens += 1", ""),
   ];
   for (const changed of mutations)
     assert.ok(glassProblems(changed).length > 0, "a mutation is reported");
