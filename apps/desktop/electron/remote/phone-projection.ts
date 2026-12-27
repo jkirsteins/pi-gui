@@ -211,7 +211,7 @@ export function projectWorkflow(
     (entry) => entry.workspaceId === ref.workspaceId && entry.sessionId === ref.sessionId,
   );
   if (!workflow) return undefined;
-  const model = workflowBoard(workflow, state.sessionExtensionUiBySession);
+  const model = workflowBoard(workflow, state.sessionExtensionUiBySession, state.leadDecisions);
   const leadOf = (lead: SessionRef | undefined) => {
     const key = lead ? sessionKey(lead) : undefined;
     return key !== undefined && listed.has(key) ? { lead: key } : {};
