@@ -3,10 +3,10 @@ id: TASK-470.3
 title: >-
   Plan and API sign-ins for the same maker can be held at once, and a thread can
   use either
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-24T07:12:57Z'
-updated_date: '2026-12-24T08:25:14Z'
+updated_date: '2026-12-27T06:19:30Z'
 labels:
   - providers
   - billing
@@ -35,6 +35,12 @@ Epic context: the user wants to think in terms of "I want Anthropic models" or "
 - [ ] #5 API keys are stored in the operating system's secure storage (for example the macOS Keychain), never in plain text on disk, in logs or in the renderer, proven by a test that checks the saved files and logs hold no key
 - [ ] #6 Settings shows only that a key is set (for example its last 4 characters), never the full key
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: plan-and-api-key-credentials
+<!-- SECTION:NOTES:END -->
 
 ## Comments
 
