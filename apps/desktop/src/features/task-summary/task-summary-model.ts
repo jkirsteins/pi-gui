@@ -7,6 +7,7 @@ import type {
 import type { PullRequestRecord } from "../../../contracts/pull-requests";
 import type { SessionUsageSnapshot } from "@pi-gui/session-driver";
 import type { TranscriptMessage } from "../../../contracts/timeline-types";
+import { costText } from "../conversation/usage-billing";
 import { splitStageTitle, type ThreadStage } from "../../../contracts/stage-title";
 
 export interface TaskSummaryInput {
@@ -42,9 +43,8 @@ export function taskFilesLabel(files: number, complete: boolean): string {
   return files === 1 ? "1 file" : `${files} files`;
 }
 
-function costText(usage: SessionUsageSnapshot | undefined): string {
-  if (!usage) return "Unknown";
-  return usage.subscription ? "Subscription" : `$${usage.totals.cost.toFixed(2)}`;
+function summaryCostText(usage: SessionUsageSnapshot | undefined): string {
+  return usage ? costText(usage) : "Unknown";
 }
 
 /** The selected thread or its nearest parent whose title carries a stage. */
@@ -86,7 +86,7 @@ export function deriveTaskSummary(input: TaskSummaryInput): TaskSummary {
       )?.name ?? selectedWorkspace.name,
     branch,
     worktree,
-    cost: costText(input.usage),
+    cost: summaryCostText(input.usage),
     turns,
   };
   if (!isWorktree || !selectedWorkspace.usesOpenSpec) return summary;
