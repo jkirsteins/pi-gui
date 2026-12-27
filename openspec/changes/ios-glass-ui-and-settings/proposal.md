@@ -7,6 +7,7 @@ The iOS app looks plain next to current iOS apps. It has no way to unpair the ph
 - **BREAKING** Every iOS target (`Pi`, `PiNotifications`, `PiUITests`) and the core's iOS build need iOS 26. There is no older fallback look.
 - A floating glass tab bar with the tabs Threads, Backlog and Settings, and a separate round New thread button (the iOS 26 search-role tab). It shrinks when the user scrolls down and is hidden on a pushed thread screen. On iPad it uses the sidebar-adaptable style, and the Threads tab keeps the side-by-side thread list and thread.
 - Backlog moves from a sheet, opened by a toolbar icon, to its own tab. The tab shows only when the core offers the backlog. Its contents and controls do not change. A thread row's task ID opens the Backlog tab on the task.
+- A tapped notification selects the Threads tab and opens its thread, from the background (also when Settings or Backlog was showing) or from a cold launch, and the app keeps running.
 - The thread list uses the large "Threads" title display mode (iOS shrinks a large title on scroll by itself), with the connection status as its subtitle. The thread screen has the thread's status mark as its subtitle. The transcript scrolls under the header and under a glass composer.
 - The user's own messages sit in an accent-tinted bubble with a soft shadow and slide in when sent. Assistant replies do not change.
 - A Settings tab like the Wordlike settings page: Connection, Notifications (state and a button to the iOS Settings page), Unpair this phone, and About (version, build, git commit, protocol).
