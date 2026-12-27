@@ -22,24 +22,30 @@ function checkPassed(check: Check): boolean {
     : false;
 }
 
-/** Reads `gh pr view --json number,state,isDraft,mergeable,mergeStateStatus,statusCheckRollup` output. `mergeStateStatus` does not matter: the merge queue updates a branch that is behind its base. */
+/**
+ * Reads `gh pr view --json number,state,isDraft,statusCheckRollup` output. A branch that is behind
+ * its base or conflicts with it is still ready: the merge queue updates it, at the head.
+ */
 export function isMergeReady(json: string): boolean {
-  let pr: {
-    state?: unknown;
-    isDraft?: unknown;
-    mergeable?: unknown;
-    statusCheckRollup?: unknown;
-  };
+  let pr: { state?: unknown; isDraft?: unknown; statusCheckRollup?: unknown };
   try {
     pr = JSON.parse(json) as typeof pr;
   } catch {
     return false;
   }
-  if (!pr || pr.state !== "OPEN" || pr.isDraft !== false || pr.mergeable !== "MERGEABLE") {
-    return false;
-  }
+  if (!pr || pr.state !== "OPEN" || pr.isDraft !== false) return false;
   const checks = Array.isArray(pr.statusCheckRollup) ? (pr.statusCheckRollup as Check[]) : [];
   return checks.every(checkPassed);
+}
+
+/** True when the pull request is open and not a draft, whatever its checks say. */
+export function isOpenForMerge(json: string): boolean {
+  try {
+    const pr = JSON.parse(json) as { state?: unknown; isDraft?: unknown } | null;
+    return pr?.state === "OPEN" && pr.isDraft === false;
+  } catch {
+    return false;
+  }
 }
 
 /** True when the pull request is open, a check is still pending and no check failed. */
@@ -69,6 +75,10 @@ export function isCiPending(json: string): boolean {
 export interface ChecksOutcome {
   result: "passed" | "failed" | "pending";
   failed: { name: string; runId?: string; url?: string }[];
+  /** The checks GitHub lists for the head commit. */
+  total: number;
+  /** The checks that ended, passed or not. */
+  done: number;
 }
 
 /** The state of the pull request's checks, by the same rules as `isMergeReady` and `isCiPending`. */
@@ -77,12 +87,19 @@ export function checksOf(json: string): ChecksOutcome {
   try {
     pr = JSON.parse(json) as typeof pr;
   } catch {
-    return { result: "pending", failed: [] };
+    return { result: "pending", failed: [], total: 0, done: 0 };
   }
   const checks = Array.isArray(pr?.statusCheckRollup) ? (pr.statusCheckRollup as Check[]) : [];
   const failed: ChecksOutcome["failed"] = [];
   let pending = false;
+  let done = 0;
   for (const check of checks) {
+    if (
+      typeof check.state === "string"
+        ? check.state !== "PENDING" && check.state !== "EXPECTED"
+        : check.status === "COMPLETED"
+    )
+      done++;
     if (typeof check.state === "string") {
       if (check.state === "PENDING" || check.state === "EXPECTED") pending = true;
       else if (!PASSED.has(check.state)) {
@@ -102,7 +119,12 @@ export function checksOf(json: string): ChecksOutcome {
       });
     }
   }
-  return { result: failed.length > 0 ? "failed" : pending ? "pending" : "passed", failed };
+  return {
+    result: failed.length > 0 ? "failed" : pending ? "pending" : "passed",
+    failed,
+    total: checks.length,
+    done,
+  };
 }
 
 /** Reads the pull request number from `gh pr view --json number,...` output. */
@@ -132,6 +154,8 @@ export interface MergeReadiness {
   name: string;
   /** Checked only in monitor; false in other stages. */
   ready: boolean;
+  /** Open and not a draft: an approved merge can wait in the merge queue. False outside monitor. */
+  open: boolean;
   /** The pull request's number, when `gh` was asked and printed one. */
   number?: number;
   /** The pull request's web address and base branch, when `gh` printed them. */
@@ -161,7 +185,7 @@ export async function refreshMergeReady(
       undefined,
       state.ciPending,
     );
-    return { name, ready: false };
+    return { name, ready: false, open: false };
   }
   const result = await exec(
     "gh",
@@ -188,7 +212,7 @@ export async function refreshMergeReady(
       latest.outcome,
       latest.ciPending,
     );
-    return { name, ready: false };
+    return { name, ready: false, open: false };
   }
   if (latest.mergeReady !== ready || latest.ciPending !== ciPending) {
     writeState(root, { ...latest, mergeReady: ready, ciPending });
@@ -205,6 +229,7 @@ export async function refreshMergeReady(
       ciPending,
     ),
     ready,
+    open: result.code === 0 && isOpenForMerge(result.stdout),
     ...(number === undefined ? {} : { number }),
     ...(result.code === 0 ? prStrings(result.stdout) : {}),
   };

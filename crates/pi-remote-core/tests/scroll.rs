@@ -25,6 +25,7 @@ fn snap(seq: u32, status: ThreadStatus, count: u32, card: bool, queue: bool) -> 
             id: "c1".into(),
             thread: "T".into(),
             subtask: None,
+            from: None,
             heading: "Which?".into(),
             options: vec!["A".into()],
             close: CardClose::Dismiss,

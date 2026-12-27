@@ -3,9 +3,10 @@ id: TASK-470.2
 title: >-
   Each provider response records the billing type it was actually charged to,
   and the thread shows it
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-24T07:12:54Z'
+updated_date: '2026-12-27T11:06:22Z'
 labels:
   - providers
   - billing
@@ -27,7 +28,19 @@ Epic context: the user wants to think in terms of "I want Anthropic models" or "
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Every Anthropic and OpenAI response of a thread is classified as plan, extra usage or API from the provider's signal
-- [ ] #2 The thread shows the billing type of its latest response
-- [ ] #3 Unit tests cover each classification from recorded response signals, including a response with no signal (unknown, never guessed)
+- [x] #1 Every Anthropic and OpenAI response of a thread is classified as plan, extra usage or API from the provider's signal
+- [x] #2 The thread shows the billing type of its latest response
+- [x] #3 Unit tests cover each classification from recorded response signals, including a response with no signal (unknown, never guessed)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: record-response-billing-type
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+PR #279 merged into jk. One shared classifier (packages/pi-sdk-driver/src/response-billing.ts, re-exported by scripts/plan-billing.mjs) classifies every Anthropic and OpenAI response as plan, extra usage, API key or unknown with the TASK-470.1 rules. Each thread keeps its latest billing type in memory (unknown after restart); the context meter card shows "Billed to" and Cost follows it in the card and task summary (text decided in pi-client-core). pi-gui sessions use SSE so ChatGPT Plus/Pro reports headers; real ChatGPT refusals now reach the limit strip (accepted). Spec: openspec/specs/response-billing.
+<!-- SECTION:FINAL_SUMMARY:END -->

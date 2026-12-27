@@ -602,6 +602,25 @@ export function WorktreeIcon() {
   );
 }
 
+/** Two commits joining one line: a task in the merge queue. */
+export function MergeQueueIcon() {
+  return (
+    <Icon>
+      <circle cx="6" cy="5" r="1.85" stroke="currentColor" strokeWidth="1.45" />
+      <circle cx="6" cy="15" r="1.85" stroke="currentColor" strokeWidth="1.45" />
+      <circle cx="14" cy="10" r="1.85" stroke="currentColor" strokeWidth="1.45" />
+      <path d="M6 6.85v6.3" stroke="currentColor" strokeLinecap="round" strokeWidth="1.45" />
+      <path
+        d="M12.15 10H9.6c-1.9 0-3.6-1.2-3.6-3.15"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.45"
+      />
+    </Icon>
+  );
+}
+
 export function ForkIcon() {
   return (
     <Icon>

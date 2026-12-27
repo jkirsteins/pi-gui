@@ -366,7 +366,7 @@ test("card keeps its place after the transcript is reloaded", async () => {
   }
 });
 
-test("the composer sends while the card has an open row and a topic search gets the hint", async () => {
+test("the composer sends while the card has an open row and the model gets the server list", async () => {
   test.setTimeout(120_000);
   const oauth = await startOAuthMcpServer();
   const deadPort = await reserveFreePort();
@@ -407,12 +407,20 @@ test("the composer sends while the card has an open row and a topic search gets 
       request.messages.some((message) => message.content === typed),
     );
     expect(asking[0]?.toolNames).toContain("tool_search");
-    expect(asking[0]?.toolNames).not.toContain("request_mcp_server");
+    expect(asking[0]?.toolNames).toContain("request_mcp_server");
+    const messages = asking[0]?.messages ?? [];
+    const typedAt = messages.findIndex((message) => message.content === typed);
+    const noteAt = messages.findIndex((message) =>
+      message.content.includes("oauth (needs sign-in): OAuth test server."),
+    );
+    expect(noteAt).toBeGreaterThan(typedAt);
+    expect(messages[noteAt]?.content).toContain("down (failed to connect)");
+    expect(messages[noteAt]?.content).toContain("request_mcp_server");
     const searchResult = asking[1]?.messages.at(-1)?.content ?? "";
-    expect(searchResult).toContain("oauth (needs sign-in): OAuth test server.");
-    expect(searchResult).toContain("down (failed to connect)");
-    expect(searchResult).toContain("request_mcp_server");
+    expect(asking[1]?.messages.at(-1)?.role).toBe("tool");
+    expect(searchResult).not.toContain("needs sign-in");
     expect(asking[1]?.toolNames).toContain("request_mcp_server");
+    await expect(transcript).not.toContainText("request_mcp_server");
 
     await expect(card(window)).toHaveAttribute("data-holding", "false");
     await expect(card(window).getByTestId("mcp-card-status")).toHaveText("Not needed yet");

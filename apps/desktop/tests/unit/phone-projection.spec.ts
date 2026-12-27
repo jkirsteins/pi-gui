@@ -1,3 +1,4 @@
+import { mergeQueueViews } from "../../contracts/merge-queue";
 import { expect, test } from "@playwright/test";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import { TASK_KIND_FLAG } from "../../contracts/extension-flags";
@@ -302,6 +303,36 @@ test("a lead with a merged pull request is projected as merged", () => {
   const byId = new Map(projectThreads(state).threads.map((thread) => [thread.id, thread]));
   expect(byId.get("p1:land")).toMatchObject({ stage: "merged", title: "Land it" });
   expect(byId.get("p1:keep")).toMatchObject({ stage: "merge" });
+});
+
+test("a lead in the merge queue is projected with the stage queued", () => {
+  const record = {
+    id: "q",
+    workspaceId: "p1",
+    sessionId: "queued",
+    path: "/tmp/p1",
+    repository: "acme/widgets",
+    base: "jk",
+    pr: 7,
+    url: "https://github.com/acme/widgets/pull/7",
+    joinedAt: "2026-12-26T09:00:00.000Z",
+    step: "waiting" as const,
+    stepSince: "2026-12-26T09:00:00.000Z",
+  };
+  const state = {
+    ...createEmptyDesktopAppState(),
+    workspaces: [
+      workspace("p1", "P1", [
+        session("queued", "[Ready] Queue it", 1),
+        session("ready", "[Ready] Wait for me", 2),
+      ]),
+    ],
+    workspaceOrder: ["p1"],
+    mergeQueue: mergeQueueViews([record], [], () => "[Ready] Queue it"),
+  } as DesktopAppState;
+  const byId = new Map(projectThreads(state).threads.map((thread) => [thread.id, thread]));
+  expect(byId.get("p1:queued")).toMatchObject({ stage: "queued", title: "Queue it" });
+  expect(byId.get("p1:ready")).toMatchObject({ stage: "ready" });
 });
 
 test("a thread summary carries the session's model and thinking level", () => {
@@ -910,7 +941,7 @@ test("task members name their lead and the lead lists its pills", () => {
   const pill = (id: string) => lead.task_threads?.find((entry) => entry.id === id);
   expect(pill("task:D")).toMatchObject({ needs_you: true });
   expect(pill("task:I")).toMatchObject({ status: "running" });
-  expect(pill("task:L")).toMatchObject({ status: "idle", needs_you: false });
+  expect(pill("task:L")).toMatchObject({ status: "idle", needs_you: true });
   expect(lead.needs_you).toBe(true);
   for (const id of ["task:D", "task:I", "task:H1", "task:H2", "root:P", "root:C"]) {
     expect(byId.get(id), id).not.toHaveProperty("task_threads");
@@ -1079,7 +1110,7 @@ test("a workflow lists its subtask leads as pills and rows flag rolled-up runnin
   expect(pill("wt1:S1")).toMatchObject({ status: "idle", rolled_up_running: true });
   expect(pill("wt2:S2").needs_you).toBe(true);
   expect(pill("main:F").rolled_up_running ?? false).toBe(false);
-  expect(pill("main:F").needs_you).toBe(false);
+  expect(pill("main:F").needs_you).toBe(true);
   expect(get("wt1:S1").rolled_up_running).toBe(true);
   for (const id of ["main:R", "wt1:I1", "wt2:S2", "wt2:D2", "main:C"]) {
     expect(get(id).rolled_up_running ?? false, id).toBe(false);

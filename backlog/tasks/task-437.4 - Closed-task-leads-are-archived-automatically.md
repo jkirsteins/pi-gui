@@ -1,10 +1,10 @@
 ---
 id: TASK-437.4
 title: Closed task leads are archived automatically
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-17T10:47:09Z'
-updated_date: '2026-12-26T21:18:10Z'
+updated_date: '2026-12-27T05:21:20Z'
 labels: []
 dependencies: []
 parent_task_id: TASK-437
@@ -30,3 +30,9 @@ A task lead that ends as Closed stays visible in the sidebar (example seen 2026-
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: auto-archive-finished-sub-threads. Scope agreed with user 2026-12-26: epic subtask leads of any outcome archived with their whole tree; helpers archived once their report reaches the parent (in any thread, covers TASK-437.1); role workers stay until task end; epic lead's archive_child_threads reaches its whole sub tree incl. subtask leads. Self-run Closed tasks (AC #3) left out.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #272: https://github.com/jkirsteins/pi-gui/pull/272
+<!-- SECTION:FINAL_SUMMARY:END -->

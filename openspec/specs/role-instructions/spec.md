@@ -701,13 +701,36 @@ The lead's Merge instructions SHALL say to merge only after a pi-gui message say
 - **AND** `workflow-lead.md` says that pi-gui puts the task in the merge queue on the standing approval, that the lead merges with the Merge section's steps when the queue says so, and that the lead reports an eject to the workflow thread with `send_message_to_thread`, and it does not contain "merge-approved"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead merges only at the head of the merge queue"`
 
-### Requirement: The babysitter updates the branch only for conflicts or when the lead asks
+### Requirement: The babysitter merges the base only for the merge queue's update
 
-The PR Babysitter's instructions SHALL say to merge the base branch into the branch only when there are conflicts or when the lead asks for it, and not only because the base moved. The rules to never rebase and never force-push SHALL stay.
+The PR Babysitter's instructions SHALL say to merge the base branch into the branch only when the lead passes on the merge queue's update, to resolve the conflicts and push, and to run no local checks for that update. They SHALL say never to merge the base at any other time, also not for conflicts. The rules to never rebase and never force-push SHALL stay. The lead's and the workflow lead's instructions SHALL say the same about the update, and that an approved merge joins the queue as soon as the pull request is open.
 
 #### Scenario: Babysitter branch step
 
 - **WHEN** `plugins/lifecycle/prompts/babysitter.md` is read
-- **THEN** its Branch step says to merge the base branch in when there are conflicts or when the lead asks, and says not to do it only because the base branch moved, because the merge queue updates the branch once at the head
-- **AND** it still says never to rebase and never to force-push
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the babysitter updates the branch only for conflicts or when the lead asks"`
+- **THEN** its Branch step says "Only when the lead passes on the merge queue's update", "merge the base branch into this branch, resolve the conflicts and push", "Run no local checks", "An update the queue asked for is finished also after the task left the head" and "Never merge the base branch in at any other time, also not for conflicts", and does not say "If there are conflicts, or the lead asks" or "run the task's checks"
+- **AND** it still says never to rebase and never to force-push, its Ready step does not name conflicts, and its rule about re-running checks after a push says "except the merge queue's update"
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the babysitter merges the base only for the merge queue's update, with no local checks"`
+
+#### Scenario: The lead has the base merged only on the queue's update message
+
+- **WHEN** the Merge section of `plugins/lifecycle/prompts/lead.md` is read
+- **THEN** it says "resolve conflicts and push, with no local checks: CI on the pushed commit is the check", "A conflict with the base branch is fixed only on the merge queue's update message" and "After an eject for the update with the base, have the PR Babysitter finish that update"
+- **AND** the section "Decisions you make" of the same file says "as soon as the pull request is open and not a draft and the review log has no open blocking finding, pi-gui puts the task in the merge queue by your decision" and does not say "when the pull request is safe"
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead has the base merged only on the merge queue's update message, with no local checks"`
+
+#### Scenario: A workflow lead is told when its task joins the merge queue
+
+- **WHEN** `plugins/lifecycle/prompts/workflow-lead.md` is read
+- **THEN** it says "As soon as the pull request is open and not a draft and the review log has no open blocking finding, pi-gui puts the task in the merge queue" and "The queue merges it only when every check passed on a commit that holds the latest base", and does not say "has no conflicts"
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "a workflow lead is told that its task joins the merge queue as soon as the pull request is open"`
+
+### Requirement: The lead confirms an epic's understanding before the workflow plan
+
+The lead's instructions SHALL say that when the work becomes an epic in discuss, the lead first gets the understanding of the whole epic confirmed with `set_stage`, `stage: "discuss"`, a `task_name` and the `understanding`, and the stage stays discuss. Only then does the lead file the parent task and its subtasks and call `propose_epic_plan`. The instructions SHALL say that `propose_epic_plan` is refused until the understanding is confirmed.
+
+#### Scenario: The lead's instructions put the confirmation before the plan
+
+- **WHEN** the lead's instructions (`plugins/lifecycle/prompts/lead.md`) are read
+- **THEN** the Discuss section has a line that names an epic, `set_stage` with `stage: "discuss"`, `understanding` and `propose_epic_plan`, and says the stage stays discuss and that `propose_epic_plan` is refused until the understanding is confirmed
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead confirms an epic's understanding before the workflow plan"`

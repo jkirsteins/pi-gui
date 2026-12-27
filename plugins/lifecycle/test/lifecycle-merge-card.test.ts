@@ -406,7 +406,7 @@ test("the merge card shows the pull request link and the summary", async () => {
   }
 });
 
-test("a workflow lead's ready, green pull request is merged with no card, and a blocked one is not", async () => {
+test("a workflow lead's open pull request joins the merge queue with no card, and one with an open blocking finding does not", async () => {
   const flags = { "pi-gui-workflow-lead": "wf-1" };
   const passed = { status: "COMPLETED", conclusion: "SUCCESS" };
   const closed = "- [x] BLOCKING: fixed\n";
@@ -434,21 +434,35 @@ test("a workflow lead's ready, green pull request is merged with no card, and a 
     ready.restore();
   }
 
-  const blocked = [
+  // The standing approval waits in the queue for the checks; the queue merges nothing before they pass.
+  const waiting = [
     { checks: [{ status: "COMPLETED", conclusion: "FAILURE" }], reviewLog: closed },
     { checks: [{ status: "IN_PROGRESS", conclusion: "" }], reviewLog: closed },
-    { checks: [passed], reviewLog: "- [ ] BLOCKING: broken\n" },
   ];
-  for (const options of blocked) {
+  for (const options of waiting) {
     const t = await setUp({ flags, ...options });
     try {
       await t.fire("agent_settled");
-      assert.equal(t.sent.length, 0, JSON.stringify(options));
       assert.equal(t.selects.length, 0, JSON.stringify(options));
-      assert.equal(t.joins().length, 0, JSON.stringify(options));
+      assert.equal(t.joins().length, 1, JSON.stringify(options));
+      assert.deepEqual(
+        t.sent.map((m) => m.message.customType),
+        ["merge-queued"],
+        JSON.stringify(options),
+      );
     } finally {
       t.restore();
     }
+  }
+
+  const blocked = await setUp({ flags, checks: [passed], reviewLog: "- [ ] BLOCKING: broken\n" });
+  try {
+    await blocked.fire("agent_settled");
+    assert.equal(blocked.sent.length, 0);
+    assert.equal(blocked.selects.length, 0);
+    assert.equal(blocked.joins().length, 0);
+  } finally {
+    blocked.restore();
   }
 
   const plain = await setUp({ checks: [passed], reviewLog: closed });

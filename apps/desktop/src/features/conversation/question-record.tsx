@@ -1,6 +1,10 @@
 import { useState } from "react";
 import type { SessionTranscriptQuestion } from "@pi-gui/session-driver";
-import { questionOutcomeLabel, splitQuestionTitle } from "../../../contracts/question-dialogs";
+import {
+  questionLabelLines,
+  questionOutcomeLabel,
+  splitQuestionTitle,
+} from "../../../contracts/question-dialogs";
 import { QuestionContent } from "./question-content";
 
 /**
@@ -9,13 +13,17 @@ import { QuestionContent } from "./question-content";
  */
 export function QuestionRecord({ item }: { readonly item: SessionTranscriptQuestion }) {
   const [expanded, setExpanded] = useState(false);
-  const { outcome, question, subtask } = item;
+  const { outcome, question, subtask, from } = item;
   const { heading } = splitQuestionTitle(question.title);
-  const subtaskLine = subtask ? (
-    <div className="question-record__subtask" data-testid="question-record-subtask">
-      {subtask.taskId} {subtask.title}
+  const labelLines = questionLabelLines(subtask, from).map((line) => (
+    <div
+      key={line.kind}
+      className={`question-record__${line.kind}`}
+      data-testid={`question-record-${line.kind}`}
+    >
+      {line.text}
     </div>
-  ) : null;
+  ));
 
   if (!outcome) {
     return (
@@ -24,7 +32,7 @@ export function QuestionRecord({ item }: { readonly item: SessionTranscriptQuest
         data-testid="question-record"
         data-open="true"
       >
-        {subtaskLine}
+        {labelLines}
         <div className="question-record__header">
           <span className="question-record__heading" data-testid="question-record-heading">
             {heading}
@@ -49,7 +57,7 @@ export function QuestionRecord({ item }: { readonly item: SessionTranscriptQuest
       data-testid="question-record"
       data-outcome={outcome.type}
     >
-      {subtaskLine}
+      {labelLines}
       <button
         aria-expanded={expanded}
         className="question-record__toggle"

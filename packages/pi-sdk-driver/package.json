@@ -33,13 +33,13 @@
   },
   "dependencies": {
     "@earendil-works/chord": "^1.0.0",
-    "@earendil-works/pi-coding-agent": "^1.8.0",
+    "@earendil-works/pi-coding-agent": "^1.12.0",
     "@pi-gui/catalogs": "workspace:*",
     "@pi-gui/extension-ui": "workspace:*",
     "@pi-gui/session-driver": "workspace:*",
-    "pi-claude-bridge": "0.13.2"
+    "pi-claude-bridge": "0.13.4"
   },
   "devDependencies": {
-    "@earendil-works/pi-ai": "^1.8.0"
+    "@earendil-works/pi-ai": "^1.12.0"
   }
 }

@@ -282,7 +282,9 @@ await test("the title request uses the guidance from thread-title-prompt", async
     const request = context.server.requests[0]!;
     // pi appends its own <cwd> section after the custom system prompt
     assert.equal(
-      request.system.replace(/\n\n<cwd>\n[\s\S]*\n<\/cwd>$/, ""),
+      request.system
+        .replace(/\n\n<model>\n[\s\S]*?\n<\/model>/, "")
+        .replace(/\n\n<cwd>\n[\s\S]*\n<\/cwd>$/, ""),
       THREAD_TITLE_SYSTEM_PROMPT,
     );
     assert.ok(request.user.includes(THREAD_TITLE_INSTRUCTION));

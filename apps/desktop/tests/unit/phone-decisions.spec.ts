@@ -96,6 +96,36 @@ const workspace = (id: string, extra: Partial<WorkspaceRecord>, sessions = [] as
     ...extra,
   }) as WorkspaceRecord;
 
+test("a decision entry saved under the removed Subtask questions type still goes to the phone", () => {
+  const transcript = [
+    row({
+      kind: "custom",
+      id: "old",
+      createdAt: at,
+      customType: "pi-gui.decision",
+      text: "decision text",
+      decision: {
+        type: "subtask_question",
+        label: "Subtask questions",
+        decidedBy: "workflow-lead",
+        subtask: { taskId: "TASK-1.2", title: "Second" },
+        what: 'Picked "Postgres" on "Which database?"',
+        why: "The epic names Postgres.",
+        cost: "None.",
+        impact: "TASK-1.2 uses Postgres.",
+      },
+    }),
+  ];
+
+  const [entry] = projectTranscript(transcript, "idle", new Set(), 13);
+  expect(entry?.kind).toBe("decision");
+  expect(entry?.decision).toMatchObject({
+    decision_type: "subtask_question",
+    label: "Subtask questions",
+    decided_by: "workflow_lead",
+  });
+});
+
 test("the phone reads and sets decision settings through the desktop's paths", async () => {
   const state = {
     ...createEmptyDesktopAppState(),
@@ -158,7 +188,6 @@ test("the phone reads and sets decision settings through the desktop's paths", a
     "waive_checks",
     "merge",
     "done",
-    "subtask_question",
   ];
   expect(thread.content.thread).toBe("W:T");
   expect(thread.content.rows.map((entry) => entry.decision_type)).toEqual(order);
@@ -167,15 +196,13 @@ test("the phone reads and sets decision settings through the desktop's paths", a
   expect(byType(thread.content.rows, "question")).toMatchObject({ value: "lead" });
   expect(byType(thread.content.rows, "question").pinned).toBeUndefined();
   expect(byType(thread.content.rows, "done")).toMatchObject({ value: "lead", pinned: true });
-  expect(byType(thread.content.rows, "subtask_question")).toMatchObject({ value: "lead" });
-  expect(byType(thread.content.rows, "subtask_question").pinned).toBeUndefined();
   expect(project.content.project).toBe("P");
   expect(project.content.rows.map((entry) => entry.decision_type)).toEqual(order);
   expect(byType(project.content.rows, "question").value).toBe("lead");
   expect(project.content.rows.filter((entry) => entry.pinned)).toEqual([]);
   expect(
     project.content.rows.filter((entry) => entry.decision_type !== "question").map((e) => e.value),
-  ).toEqual(["ask", "ask", "ask", "ask", "ask", "ask", "ask", "ask", "ask", "lead"]);
+  ).toEqual(["ask", "ask", "ask", "ask", "ask", "ask", "ask", "ask", "ask"]);
 
   view.receive(
     command("c1", "W:T", {
@@ -242,4 +269,169 @@ test("the phone reads and sets decision settings through the desktop's paths", a
   for (const entry of refused) expect(entry.error).toBeTruthy();
   expect(fake.decisions.thread).toHaveLength(2);
   expect(fake.decisions.defaults).toHaveLength(1);
+});
+
+test("a phone from version 15 gets the sub-thread cards type, and an older phone does not", async () => {
+  const decisionRow = (id: string, type: string, label: string, decidedBy: string) =>
+    row({
+      kind: "custom",
+      id,
+      createdAt: at,
+      customType: "pi-gui.decision",
+      text: "decision text",
+      decision: {
+        type,
+        label,
+        decidedBy,
+        what: `What ${id}`,
+        why: "Why.",
+        cost: "None.",
+        impact: "Impact.",
+      },
+    });
+  const dialog = {
+    kind: "select",
+    requestId: "r1",
+    title: "Allow a forced git command?",
+    options: ["Allow once", "Refuse"],
+  };
+  const state = {
+    ...createEmptyDesktopAppState(),
+    workspaces: [
+      workspace("P", {}),
+      workspace("W", {
+        kind: "worktree",
+        rootWorkspaceId: "P",
+        usesOpenSpec: true,
+        sessions: [session("T", "Lead"), session("R", "Review")],
+      }),
+    ],
+    workspaceOrder: ["P"],
+    worktreesByWorkspace: {
+      P: [
+        {
+          id: "w-record",
+          rootWorkspaceId: "P",
+          linkedWorkspaceId: "W",
+          name: "W",
+          path: "/tmp/W",
+          status: "ready",
+          branchName: "w",
+          updatedAt: at,
+        },
+      ],
+    },
+    childThreadLinks: [
+      {
+        id: "l1",
+        parentWorkspaceId: "W",
+        parentSessionId: "T",
+        childWorkspaceId: "W",
+        childSessionId: "R",
+        title: "Review",
+        status: "running",
+        role: "reviewer",
+      },
+    ],
+    sessionExtensionUiBySession: {
+      "W:R": { statuses: [], widgets: [], notices: [], pendingDialogs: [dialog] },
+    },
+  } as never;
+
+  const run = async (version: number) => {
+    const fake = fakeHost(state);
+    fake.transcripts.set("W:T", [
+      row({ kind: "message", id: "u", role: "user", text: "Review it", createdAt: at }),
+      decisionRow("d1", "subtask_question", "Subtask questions", "workflow-lead"),
+      decisionRow("d2", "subthread_card", "Sub-thread cards", "lead"),
+      row({
+        kind: "question",
+        id: "question:r1",
+        requestId: "r1",
+        createdAt: at,
+        question: { kind: "select", title: dialog.title, options: dialog.options },
+        from: "Reviewer",
+      }),
+    ]);
+    const time = fakeClock();
+    const view = new PhoneView({ ...fake.host, phoneVersion: version }, time.clock);
+    view.receive({ type: "thread_decisions_request", content: { thread: "W:T" } });
+    view.receive({ type: "project_decisions_request", content: { project: "P" } });
+    view.receive({
+      type: "command",
+      content: {
+        id: "c1",
+        thread: "W:T",
+        action: {
+          type: "set_decision",
+          content: { decision_type: "subthread_card", value: "lead" },
+        },
+      },
+    } as unknown as Message);
+    view.receive({ type: "subscribe", content: { thread: "W:T" } });
+    for (let step = 1; step <= 6; step += 1) {
+      await flush();
+      time.advanceTo(step * 500);
+    }
+    await flush();
+    const messages = fake.sent.map((entry) => entry.message);
+    const thread = messages.find((message) => message.type === "thread_decisions");
+    const project = messages.find((message) => message.type === "project_decisions");
+    const snapshot = messages
+      .filter((message) => message.type === "state_snapshot" && message.content.transcript)
+      .at(-1);
+    if (
+      thread?.type !== "thread_decisions" ||
+      project?.type !== "project_decisions" ||
+      snapshot?.type !== "state_snapshot"
+    )
+      throw new Error("expected the answers and a snapshot");
+    const result = messages.find((message) => message.type === "command_result");
+    view.dispose();
+    return { thread, project, snapshot, result, fake };
+  };
+
+  const current = await run(15);
+  for (const rows of [current.thread.content.rows, current.project.content.rows]) {
+    expect(rows).toHaveLength(11);
+    expect(rows[9]!.decision_type).toBe("done");
+    expect(rows[10]).toMatchObject({
+      decision_type: "subthread_card",
+      label: "Sub-thread cards",
+      value: "ask",
+    });
+  }
+  expect(current.fake.decisions.thread).toEqual([
+    { ref: { workspaceId: "W", sessionId: "T" }, type: "subthread_card", pick: "lead" },
+  ]);
+  expect(current.result).toMatchObject({ type: "command_result", content: { id: "c1", ok: true } });
+  const entries = current.snapshot.content.transcript!.entries;
+  expect(
+    entries.filter((entry) => entry.kind === "decision").map((e) => e.decision?.decision_type),
+  ).toEqual(["subtask_question", "subthread_card"]);
+  const asked = entries.find((entry) => entry.kind === "question");
+  expect(asked?.question?.from).toBe("Reviewer");
+  expect(current.snapshot.content.cards).toHaveLength(1);
+  expect(current.snapshot.content.cards[0]).toMatchObject({
+    id: "r1",
+    thread: "W:R",
+    from: "Reviewer",
+  });
+
+  const older = await run(14);
+  for (const rows of [older.thread.content.rows, older.project.content.rows]) {
+    expect(rows).toHaveLength(10);
+    expect(rows.some((entry) => entry.decision_type === ("subthread_card" as never))).toBe(false);
+  }
+  const olderEntries = older.snapshot.content.transcript!.entries;
+  expect(
+    olderEntries.filter((entry) => entry.kind === "decision").map((e) => e.decision?.decision_type),
+  ).toEqual(["subtask_question"]);
+  const plain = (list: typeof entries) =>
+    list
+      .filter((entry) => entry.decision?.decision_type !== "subthread_card")
+      .map(({ kind, text, question, decision }) => ({ kind, text, question, decision }));
+  expect(plain(olderEntries)).toEqual(plain(entries));
+  expect(olderEntries.find((entry) => entry.kind === "question")?.question?.from).toBe("Reviewer");
+  expect(older.snapshot.content.cards[0]).toMatchObject({ id: "r1", from: "Reviewer" });
 });

@@ -1093,6 +1093,8 @@ pub struct CardView {
     pub id: String,
     /// The subtask the card belongs to, when there is one.
     pub subtask: Option<String>,
+    /// The label of the worker or helper thread that raised the card, when it is not the open thread.
+    pub from: Option<String>,
     /// The heading.
     pub heading: String,
     /// The options.
@@ -1151,6 +1153,10 @@ pub struct ViewModel {
     pub backlog_available: bool,
     /// The backlog screen, when it is open.
     pub backlog: Option<BacklogView>,
+    /// The protocol versions this phone supports.
+    pub protocol_versions: VersionView,
+    /// The protocol version of the current session, or none when there is no session.
+    pub session_version: Option<u32>,
     /// The lanes of the merge queue.
     pub merge_queue: Vec<MergeLaneView>,
     /// Why the last merge queue command was refused, when it was.
@@ -1339,6 +1345,8 @@ pub enum ItemView {
         heading: String,
         /// The subtask, when there is one.
         subtask: Option<String>,
+        /// The label of the worker or helper thread that raised the question, when there is one.
+        from: Option<String>,
         /// The outcome; none while it waits.
         outcome: Option<String>,
         /// The sections.

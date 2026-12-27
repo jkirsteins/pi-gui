@@ -3,10 +3,10 @@ id: TASK-473.9
 title: >-
   Scroll anchoring: your send goes to the bottom, a jump-to-latest button, no
   fight with your drag (desktop and phone)
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
-updated_date: '2026-12-26T03:39:48Z'
+updated_date: '2026-12-27T00:50:47Z'
 labels:
   - desktop
   - transcript
@@ -36,4 +36,6 @@ Scope: a user send (send, queue, steer) calls jumpToLatest. The always-visible j
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-26 reshape: absorbs TASK-348 (jump-to-latest whenever not at the bottom) and TASK-360.47 (phone bottom pin vs drag). Covers the desktop and the phone with the same code in the shared client core (TASK-473.17), as the user decided on 2026-12-26. No subtask merges with only one surface done.
+
+OpenSpec change: scroll-anchoring
 <!-- SECTION:NOTES:END -->

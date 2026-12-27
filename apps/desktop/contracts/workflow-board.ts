@@ -1,5 +1,7 @@
 import { DESIGN_APPROVAL_TITLE_PREFIX } from "../../../plugins/lifecycle/src/approval-title";
 import type { SessionExtensionDialogRecord } from "./desktop-state";
+import type { LeadDecisionSettings } from "./lead-decisions";
+import { leadCardsForUser } from "./workflow-cards";
 import { directBlockers, milestoneName, sharedBlockers, workflowSteps } from "./workflow-order";
 import {
   workflowCounts,
@@ -27,16 +29,14 @@ export interface NodeState {
   readonly label: string;
 }
 
-const leadUi = (ui: UiBySession, lead: LeadRef) =>
-  ui[`${lead.workspaceId}:${lead.sessionId}`]?.pendingDialogs ?? [];
-
 export function nodeState(
   node: WorkflowNodeView,
   workflow: WorkflowView,
   ui: UiBySession,
+  leadDecisions: LeadDecisionSettings | undefined,
   hidden: readonly string[],
 ): NodeState {
-  const kind = workflowNodeKind(node, workflow, ui);
+  const kind = workflowNodeKind(node, workflow, ui, leadDecisions);
   if (kind === "done") return { kind, label: "Done" };
   if (kind === "failed") return { kind, label: "Failed" };
   if (kind === "needs-you") return { kind, label: "Needs you" };
@@ -54,12 +54,19 @@ export function nodeState(
   };
 }
 
-/** Every open "Approve design" confirm card of the workflow's running leads. */
-export function designApprovals(workflow: WorkflowView, ui: UiBySession): DesignApproval[] {
+/** Every open "Approve design" confirm card of the workflow's running leads that waits for the user. */
+export function designApprovals(
+  workflow: WorkflowView,
+  ui: UiBySession,
+  leadDecisions: LeadDecisionSettings | undefined,
+): DesignApproval[] {
   return workflow.nodes.flatMap((node) =>
     node.status !== "running" || !node.lead
       ? []
-      : leadUi(ui, node.lead)
+      : leadCardsForUser(
+          { workflows: [workflow], sessionExtensionUiBySession: ui, leadDecisions },
+          node.lead,
+        )
           .filter(
             (dialog): dialog is Extract<SessionExtensionDialogRecord, { kind: "confirm" }> =>
               dialog.kind === "confirm" && dialog.title.startsWith(DESIGN_APPROVAL_TITLE_PREFIX),
@@ -100,9 +107,13 @@ export interface WorkflowBoardModel {
   readonly approvals: readonly DesignApproval[];
 }
 
-export function workflowBoard(workflow: WorkflowView, ui: UiBySession): WorkflowBoardModel {
+export function workflowBoard(
+  workflow: WorkflowView,
+  ui: UiBySession,
+  leadDecisions: LeadDecisionSettings | undefined,
+): WorkflowBoardModel {
   const { nodes } = workflow;
-  const kindOf = (node: WorkflowNodeView) => workflowNodeKind(node, workflow, ui);
+  const kindOf = (node: WorkflowNodeView) => workflowNodeKind(node, workflow, ui, leadDecisions);
   const attention = (["failed", "needs-you"] as const).flatMap((kind) =>
     [...nodes]
       .filter((node) => kindOf(node) === kind)
@@ -119,16 +130,19 @@ export function workflowBoard(workflow: WorkflowView, ui: UiBySession): Workflow
       done,
       complete: done === step.length,
       hasFold: done > 0 && done < step.length,
-      rows: step.map((node) => ({ node, state: nodeState(node, workflow, ui, shared) })),
+      rows: step.map((node) => ({
+        node,
+        state: nodeState(node, workflow, ui, leadDecisions, shared),
+      })),
     };
   });
   return {
     title: `Workflow: ${workflow.parentTask}`,
-    counts: workflowCounts(workflow, ui),
+    counts: workflowCounts(workflow, ui, leadDecisions),
     slots: nodes.filter((node) => node.status === "running").length,
     concurrency: workflow.concurrency,
     attention,
     steps,
-    approvals: designApprovals(workflow, ui),
+    approvals: designApprovals(workflow, ui, leadDecisions),
   };
 }

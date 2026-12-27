@@ -300,3 +300,28 @@ test("leaving the queue clears the approval, tells the lead, and the card comes 
     lead.restore();
   }
 });
+
+test("a workflow lead's open pull request joins the merge queue before its checks pass", async () => {
+  const pending = await setUp({ reply: PR, workflow: true });
+  try {
+    await pending.fire("agent_settled");
+    assert.equal(pending.joins().length, 1);
+    assert.deepEqual(readState(pending.wt)?.mergeApproval, { pr: 21, archive: false });
+    await pending.fire("agent_settled");
+    assert.equal(pending.joins().length, 1, "one join after the second settle");
+  } finally {
+    pending.restore();
+  }
+
+  const draft = await setUp({
+    reply: JSON.stringify({ ...JSON.parse(READY), isDraft: true }),
+    workflow: true,
+  });
+  try {
+    await draft.fire("agent_settled");
+    assert.deepEqual(draft.joins(), []);
+    assert.equal(readState(draft.wt)?.mergeApproval, undefined);
+  } finally {
+    draft.restore();
+  }
+});

@@ -11,6 +11,8 @@ final class CoreShell: ObservableObject {
 
     @Published private(set) var view: ViewModel
     @Published private(set) var imageVersion = 0
+    /// Counts notification taps that open a thread, so the root view can select Threads every time.
+    @Published private(set) var threadOpens = 0
     private let core = CoreFfi()
     private let images: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
@@ -34,6 +36,7 @@ final class CoreShell: ObservableObject {
     func send(_ event: Event) {
         guard let bytes = try? event.bincodeSerialize() else { return }
         handle(core.update(data: Data(bytes)))
+        if PushRouting.opensThread(event) { threadOpens += 1 }
     }
 
     /// Answers a card chosen on a notification; `done` gets the error, or nil when the desktop took the answer.
