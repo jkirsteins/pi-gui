@@ -78,3 +78,24 @@ fn the_button_tolerance_is_40() {
     assert_eq!(v.button("t", false, 300.0, "b"), JumpButton::NewActivity);
     assert_eq!(v.button("t", true, 300.0, "c"), JumpButton::Hidden);
 }
+
+#[test]
+fn an_app_scroll_that_stops_short_keeps_following_and_the_next_growth_pins() {
+    let mut v = following_at_bottom();
+    assert!(v.geometry(geo(1000.0, 1800.0, 2400.0)));
+    assert!(!v.geometry(geo(1500.0, 2300.0, 2400.0)));
+    assert!(v.following());
+    assert!(v.geometry(geo(1500.0, 2300.0, 2500.0)));
+    assert_eq!(v.to_bottom(), 2);
+}
+
+#[test]
+fn an_idle_sample_at_the_bottom_follows_again() {
+    let mut v = following_at_bottom();
+    v.phase(ScrollPhase::Interacting);
+    assert!(!v.geometry(geo(500.0, 1300.0, 1800.0)));
+    assert!(!v.following());
+    v.phase(ScrollPhase::Idle);
+    assert!(!v.geometry(geo(1000.0, 1800.0, 1800.0)));
+    assert!(v.following());
+}

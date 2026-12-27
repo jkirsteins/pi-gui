@@ -15,9 +15,22 @@ extension ItemView {
 }
 
 private struct ScrollMetrics: Equatable {
-    var visibleBottom: CGFloat
+    var top: CGFloat
+    var bottom: CGFloat
     var content: CGFloat
-    var container: CGFloat
+}
+
+private func points(_ value: CGFloat) -> UInt32 { UInt32(clamping: Int(value.rounded())) }
+
+private func phaseView(_ phase: ScrollPhase) -> ScrollPhaseView {
+    switch phase {
+    case .idle: .idle
+    case .tracking: .tracking
+    case .interacting: .interacting
+    case .decelerating: .decelerating
+    case .animating: .animating
+    @unknown default: .idle
+    }
 }
 
 private struct Parts {
@@ -31,68 +44,104 @@ struct ThreadScreen: View {
     let thread: ThreadView
     @State private var expanded: Set<UInt32> = []
     @State private var unfolded: Set<UInt32> = []
-    @State private var position = ScrollPosition(edge: .bottom)
+    @State private var dragging = false
     @State private var showsPanel = false
     @State private var draft = ""
     private var shown: Parts {
         Parts(composer: thread.composer, card: thread.card, readOnly: thread.readOnly)
     }
 
+    private var jumpLabel: String? {
+        switch thread.scroll.button {
+        case .hidden: nil
+        case .latest: "Jump to latest"
+        case .newActivity: "New activity below"
+        }
+    }
+
     var body: some View {
         let (composer, card, readOnly) = (shown.composer, shown.card, shown.readOnly)
         VStack(spacing: 0) {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: Theme.Space.md) {
-                    if thread.hasOlder {
-                        olderRow
-                    }
-                    ForEach(thread.items, id: \.key) { item in
-                        switch item {
-                        case .message(let index, let blocks, let attachments):
-                            MessageView(index: index, blocks: blocks, attachments: attachments)
-                        case .worked(let index, let label):
-                            WorkedLine(index: index, label: label)
-                        case .reply(let index, let streaming, let blocks):
-                            ReplyView(index: index, blocks: blocks)
-                            if streaming { StreamingMark(index: index) }
-                        case .question(let index, let id, let heading, let subtask, let outcome, let sections):
-                            QuestionView(
-                                core: core, index: index, id: id, heading: heading, subtask: subtask,
-                                outcome: outcome, sections: sections, unfolded: $unfolded)
-                        case .decision(
-                            let index, let decidedBy, let label, let subtask, let what, let why, let cost, let impact
-                        ):
-                            DecisionEntryView(
-                                index: index, decidedBy: decidedBy, label: label, subtask: subtask,
-                                lines: [("What", what), ("Why", why), ("Cost", cost), ("Impact", impact)])
-                        case .tools(let summary, _, let tools):
-                            ToolGroupView(summary: summary, tools: tools, expanded: $expanded)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: Theme.Space.md) {
+                        if thread.hasOlder {
+                            olderRow
                         }
+                        ForEach(thread.items, id: \.key) { item in
+                            switch item {
+                            case .message(let index, let blocks, let attachments):
+                                MessageView(index: index, blocks: blocks, attachments: attachments)
+                            case .worked(let index, let label):
+                                WorkedLine(index: index, label: label)
+                            case .reply(let index, let streaming, let blocks):
+                                ReplyView(index: index, blocks: blocks)
+                                if streaming { StreamingMark(index: index) }
+                            case .question(let index, let id, let heading, let subtask, let outcome, let sections):
+                                QuestionView(
+                                    core: core, index: index, id: id, heading: heading, subtask: subtask,
+                                    outcome: outcome, sections: sections, unfolded: $unfolded)
+                            case .decision(
+                                let index, let decidedBy, let label, let subtask, let what, let why, let cost,
+                                let impact
+                            ):
+                                DecisionEntryView(
+                                    index: index, decidedBy: decidedBy, label: label, subtask: subtask,
+                                    lines: [("What", what), ("Why", why), ("Cost", cost), ("Impact", impact)])
+                            case .tools(let summary, _, let tools):
+                                ToolGroupView(summary: summary, tools: tools, expanded: $expanded)
+                            }
+                        }
+                        if let card {
+                            CardBar(core: core, card: card, stale: composer.stale)
+                                .id(card.id)
+                        }
+                        Color.clear.frame(height: 1).id("transcript-end")
                     }
-                    if let card {
-                        CardBar(core: core, card: card, stale: composer.stale)
-                            .id(card.id)
+                    .padding()
+                }
+                .background(Theme.Palette.main)
+                .accessibilityIdentifier("transcript")
+                .defaultScrollAnchor(.bottom)
+                // The core decides when to pin; this only measures and applies.
+                .onScrollGeometryChange(for: ScrollMetrics.self) { geometry in
+                    ScrollMetrics(
+                        top: geometry.visibleRect.minY, bottom: geometry.visibleRect.maxY,
+                        content: geometry.contentSize.height)
+                } action: { _, new in
+                    // Sent after the callback returns: the core's answer changes the whole screen.
+                    Task { @MainActor in
+                        core.send(
+                            .transcriptGeometry(
+                                top: points(new.top), bottom: points(new.bottom), content: points(new.content)))
                     }
                 }
-                .padding()
-            }
-            .background(Theme.Palette.main)
-            .accessibilityIdentifier("transcript")
-            .defaultScrollAnchor(.bottom)
-            .scrollPosition($position)
-            // The lazy stack swaps estimated heights for real ones; scroll to the edge, not to an id.
-            .onScrollGeometryChange(for: ScrollMetrics.self) { geometry in
-                ScrollMetrics(
-                    visibleBottom: geometry.visibleRect.maxY, content: geometry.contentSize.height,
-                    container: geometry.containerSize.height)
-            } action: { old, new in
-                if old.container != new.container || old.content != new.content,
-                    old.visibleBottom >= old.content - 1
-                {
-                    position.scrollTo(edge: .bottom)
+                .onScrollPhaseChange { _, new in
+                    dragging = new == .tracking || new == .interacting || new == .decelerating
+                    Task { @MainActor in
+                        core.send(.transcriptPhase(phase: phaseView(new)))
+                    }
                 }
+                .onChange(of: thread.scroll.toBottom) {
+                    // To a row, not the edge: an edge scroll left the lazy stack blank with the keyboard up.
+                    // Again once the stack's height estimates have settled.
+                    proxy.scrollTo("transcript-end", anchor: .bottom)
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(150))
+                        if !dragging { proxy.scrollTo("transcript-end", anchor: .bottom) }
+                    }
+                }
+                .overlay(alignment: .bottom) {
+                    if let label = jumpLabel {
+                        Button(label) { core.send(.jumpToLatest) }
+                            .buttonStyle(.borderedProminent)
+                            .minTouchTarget()
+                            .padding(.bottom, Theme.Space.md)
+                            .accessibilityIdentifier("jump-to-latest")
+                    }
+                }
+                .scrollDismissesKeyboard(.interactively)
             }
-            .scrollDismissesKeyboard(.interactively)
             if !thread.pills.isEmpty {
                 TaskPillRow(
                     core: core, pills: thread.pills, selectedPill: thread.selectedPill,
