@@ -1,10 +1,10 @@
 ---
 id: TASK-473.30
 title: Remove committed gitignored files from git
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-26T23:46:12Z'
-updated_date: '2026-12-26T23:52:44Z'
+updated_date: '2026-12-27T00:08:15Z'
 labels:
   - lifecycle
   - bug
@@ -39,3 +39,9 @@ OpenSpec change: keep-lifecycle-files-out-of-prs
 
 2026-12-27 user decision: add one instruction line to plugins/lifecycle/prompts/lead.md and reviewer.md, next to the review log path, saying the file is local to this machine and never committed or pushed. Cause: lead.md names the path, always.md rule 6 says commit and push everything, and the file is excluded only via .git/info/exclude, so a lead told its reviewer to commit it. Still no guard, test or gate about force-adding or lifecycle file names.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #271: https://github.com/jkirsteins/pi-gui/pull/271
+<!-- SECTION:FINAL_SUMMARY:END -->
