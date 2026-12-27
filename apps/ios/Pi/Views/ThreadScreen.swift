@@ -112,6 +112,21 @@ struct ThreadScreen: View {
         .accessibilityIdentifier("transcript-loading")
     }
 
+    private var refreshingMark: some View {
+        HStack(spacing: Theme.Space.sm) {
+            ProgressView().controlSize(.small)
+            Text("Refreshing...")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, Theme.Space.md)
+        .padding(.vertical, Theme.Space.xs)
+        .background(.regularMaterial, in: Capsule())
+        .padding(.top, Theme.Space.sm)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("transcript-refreshing")
+    }
+
     private func transcript(composer: ComposerView, card: CardView?) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Theme.Space.md) {
@@ -129,6 +144,9 @@ struct ThreadScreen: View {
             .padding()
         }
         .background(Theme.Palette.main)
+        .overlay(alignment: .top) {
+            if thread.refreshing { refreshingMark }
+        }
         .accessibilityIdentifier("transcript")
         .defaultScrollAnchor(.bottom)
         .scrollPosition($position)

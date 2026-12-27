@@ -231,6 +231,29 @@ pub fn the_cache_keeps_the_ten_threads_viewed_before_the_open_one(surface: &mut 
     assert_eq!(surface.composer_text(), "draft t3");
 }
 
+/// A thread reopened while the host holds the open keeps its place among the recent threads.
+pub fn a_reopened_thread_keeps_its_place_before_the_host_answers(surface: &mut impl Surface) {
+    for n in 1..=11 {
+        let thread = format!("t{n}");
+        open_answered(surface, &thread, &[thread.as_str()], "");
+    }
+    let mut host = FakeHost::new();
+    host.plan(RequestKind::Open, Plan::Hold);
+    surface.open("t1");
+    route_opens(surface, &mut host);
+    assert_eq!(surface.shown_rows(), rows(&["t1"]));
+    assert!(!surface.loading());
+    open_answered(surface, "t12", &["t12"], "");
+    surface.open("t1");
+    route_opens(surface, &mut host);
+    assert_eq!(surface.shown_rows(), rows(&["t1"]));
+    assert!(!surface.loading());
+    surface.open("t2");
+    route_opens(surface, &mut host);
+    assert!(surface.shown_rows().is_empty());
+    assert!(surface.loading());
+}
+
 /// Makes one test per case, each with a fresh surface from `$make`.
 #[macro_export]
 macro_rules! client_core_suite {
@@ -266,6 +289,12 @@ macro_rules! client_core_suite {
         #[test]
         fn suite_held_full_copy_keeps_the_shown_rows_until_it_arrives() {
             $crate::testing::suite::held_full_copy_keeps_the_shown_rows_until_it_arrives(
+                &mut $make(),
+            );
+        }
+        #[test]
+        fn suite_a_reopened_thread_keeps_its_place_before_the_host_answers() {
+            $crate::testing::suite::a_reopened_thread_keeps_its_place_before_the_host_answers(
                 &mut $make(),
             );
         }

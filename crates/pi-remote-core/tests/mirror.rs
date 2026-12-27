@@ -516,9 +516,8 @@ fn open_thread_streams_and_pages_older_entries() {
         }]
     );
 
-    // a late page of an older request does not end the request in flight
-    shell.send(Event::OpenThread { thread: "t".into() });
-    desktop.read(&shell);
+    // a snapshot after a gap drops the request in flight and asks again; a late page of the
+    // dropped request does not end the new one
     shell.deliver(
         &mut desktop,
         &snapshot(
@@ -528,15 +527,14 @@ fn open_thread_streams_and_pages_older_entries() {
                 thread("t", "p", "T", ThreadStatus::Idle),
                 thread("u", "p", "U", ThreadStatus::Idle),
             ],
-            Some(page("t", 60, entries(60..80))),
+            Some(page("t", 100, entries(100..120))),
         ),
     );
-    shell.send(Event::LoadOlder);
     assert_eq!(
         desktop.read(&shell),
         vec![Message::PageRequest {
             thread: "t".into(),
-            before: 60
+            before: 100
         }]
     );
     shell.deliver(
@@ -548,10 +546,10 @@ fn open_thread_streams_and_pages_older_entries() {
     assert!(desktop.read(&shell).is_empty());
     shell.deliver(
         &mut desktop,
-        &Message::TranscriptPage(page("t", 40, entries(40..60))),
+        &Message::TranscriptPage(page("t", 80, entries(80..100))),
     );
     assert!(!shell.view().thread.unwrap().loading_older);
-    assert_eq!(indexes(&shell), (40..80).collect::<Vec<_>>());
+    assert_eq!(indexes(&shell), (80..120).collect::<Vec<_>>());
 }
 
 fn allows(shell: &Shell) -> [bool; 4] {
@@ -1067,4 +1065,91 @@ fn snapshot_keeps_older_pages_and_replaces_rows_after_a_gap() {
 
     shell.deliver(&mut desktop, &snap(4, entries(300..350), 300));
     assert_eq!(indexes(&shell), (300..350).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_snapshot_without_the_open_page_keeps_rows_refreshing_and_asks_again() {
+    let (mut shell, mut desktop) = online_with_thread();
+    shell.send(Event::OpenThread { thread: "t".into() });
+    desktop.read(&shell);
+    let threads = || {
+        vec![
+            thread("t", "p", "T", ThreadStatus::Idle),
+            thread("u", "p", "U", ThreadStatus::Idle),
+        ]
+    };
+    shell.deliver(
+        &mut desktop,
+        &snapshot(
+            1,
+            vec![project("p", "P")],
+            threads(),
+            Some(page("t", 0, entries(0..5))),
+        ),
+    );
+    assert!(!shell.view().thread.unwrap().refreshing);
+
+    shell.presence(false);
+    shell.presence(true);
+    let mut desktop = desktop.restarted();
+    assert_eq!(shell.handshake(&mut desktop), Ok(false));
+    assert_eq!(
+        desktop.read(&shell),
+        vec![Message::Subscribe {
+            thread: Some("t".into())
+        }]
+    );
+    shell.deliver(
+        &mut desktop,
+        &snapshot(1, vec![project("p", "P")], threads(), None),
+    );
+    let view = shell.view();
+    assert!(!view.stale);
+    let open = view.thread.unwrap();
+    assert_eq!(open.entries.len(), 5, "the rows stay");
+    assert!(open.refreshing && !open.loading);
+
+    shell.advance(2000);
+    assert_eq!(
+        desktop.read(&shell),
+        vec![Message::Subscribe {
+            thread: Some("t".into())
+        }]
+    );
+    shell.deliver(
+        &mut desktop,
+        &snapshot(
+            2,
+            vec![project("p", "P")],
+            threads(),
+            Some(page("t", 0, entries(0..6))),
+        ),
+    );
+    let open = shell.view().thread.unwrap();
+    assert!(!open.refreshing);
+    assert_eq!(open.entries.len(), 6);
+}
+
+#[test]
+fn opening_the_open_thread_again_keeps_its_rows() {
+    let (mut shell, mut desktop) = online_with_thread();
+    shell.send(Event::OpenThread { thread: "t".into() });
+    desktop.read(&shell);
+    shell.deliver(
+        &mut desktop,
+        &snapshot(
+            1,
+            vec![project("p", "P")],
+            vec![
+                thread("t", "p", "T", ThreadStatus::Idle),
+                thread("u", "p", "U", ThreadStatus::Idle),
+            ],
+            Some(page("t", 0, entries(0..5))),
+        ),
+    );
+    shell.send(Event::NotificationOpened { thread: "t".into() });
+    let open = shell.view().thread.unwrap();
+    assert_eq!(open.entries.len(), 5);
+    assert!(!open.loading);
+    assert!(desktop.read(&shell).is_empty(), "no subscribe is sent");
 }

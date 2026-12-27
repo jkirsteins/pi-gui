@@ -36,6 +36,14 @@ impl<T> ThreadCache<T> {
         self.entries.iter().find(|(k, _)| k == key).map(|(_, v)| v)
     }
 
+    /// Moves an existing entry to the newest place; nothing for a missing key.
+    pub fn touch(&mut self, key: &str) {
+        if let Some(at) = self.entries.iter().position(|(k, _)| k == key) {
+            let entry = self.entries.remove(at);
+            self.entries.push(entry);
+        }
+    }
+
     /// The value held for `key`, to change in place.
     pub fn get_mut(&mut self, key: &str) -> Option<&mut T> {
         self.entries

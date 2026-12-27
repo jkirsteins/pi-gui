@@ -746,6 +746,8 @@ pub struct ThreadView {
     pub status: ThreadStatusView,
     /// Whether the host has not answered for the thread since it opened and no rows are cached.
     pub loading: bool,
+    /// Whether the rows shown are not yet confirmed by a desktop page since the thread opened or the session began.
+    pub refreshing: bool,
     /// The entries.
     pub entries: Vec<EntryView>,
     /// The items.

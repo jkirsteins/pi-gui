@@ -25,3 +25,17 @@ fn the_oldest_entry_goes_beyond_capacity() {
     assert_eq!(cache.get("a"), Some(&3));
     assert_eq!(cache.get("c"), Some(&4));
 }
+
+#[test]
+fn touch_moves_an_entry_to_the_newest_place_and_ignores_a_missing_key() {
+    let mut cache = ThreadCache::new(2);
+    cache.put("a", 1);
+    cache.put("b", 2);
+    cache.touch("a");
+    cache.touch("missing");
+    cache.put("c", 3);
+    assert_eq!(cache.get("b"), None);
+    assert_eq!(cache.get("a"), Some(&1));
+    assert_eq!(cache.get("c"), Some(&3));
+    assert_eq!(cache.get("missing"), None);
+}

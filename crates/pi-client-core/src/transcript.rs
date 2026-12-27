@@ -23,6 +23,7 @@ pub struct Transcript<R> {
     rows: Vec<R>,
     older_in_flight: Option<u32>,
     known: bool,
+    confirmed: bool,
 }
 
 impl<R> Default for Transcript<R> {
@@ -33,6 +34,7 @@ impl<R> Default for Transcript<R> {
             rows: Vec::new(),
             older_in_flight: None,
             known: false,
+            confirmed: false,
         }
     }
 }
@@ -58,6 +60,7 @@ impl<R> Transcript<R> {
         let left_start = self.start;
         let left_rows = std::mem::take(&mut self.rows);
         self.known = held.is_some();
+        self.confirmed = false;
         self.thread = thread;
         self.older_in_flight = None;
         match held {
@@ -68,6 +71,17 @@ impl<R> Transcript<R> {
             None => self.start = 0,
         }
         left.map(|t| (t, left_start, left_rows))
+    }
+
+    /// Whether a host page confirmed the rows since the thread opened or since `unconfirm`.
+    #[must_use]
+    pub fn confirmed(&self) -> bool {
+        self.confirmed
+    }
+
+    /// The rows stay, but no host page confirms them any more: a new session began.
+    pub fn unconfirm(&mut self) {
+        self.confirmed = false;
     }
 
     /// Whether the rows come from a cache entry or from a host answer since the thread opened.
@@ -113,6 +127,7 @@ impl<R> Transcript<R> {
         self.rows = rows;
         self.start = 0;
         self.known = true;
+        self.confirmed = true;
         true
     }
 
@@ -133,6 +148,7 @@ impl<R> Transcript<R> {
         }
         self.rows.splice(start..start + delete, rows);
         self.known = true;
+        self.confirmed = true;
         Splice::Fits
     }
 
@@ -157,6 +173,7 @@ impl<R: Indexed> Transcript<R> {
         self.rows.extend(rows);
         self.start = self.rows.first().map_or(start, Indexed::index);
         self.known = true;
+        self.confirmed = true;
     }
 
     /// Merges a snapshot's page of `thread` into the rows held: the rows before `start` stay and
@@ -175,6 +192,7 @@ impl<R: Indexed> Transcript<R> {
             self.rows = rows;
             self.start = start;
             self.known = true;
+            self.confirmed = true;
         } else {
             self.replace_from(thread, start, rows);
         }

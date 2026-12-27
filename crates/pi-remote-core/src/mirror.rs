@@ -74,6 +74,8 @@ pub(crate) struct Mirror {
     pub open_snapshot_seen: bool,
     /// A snapshot dropped an older page in flight: ask for it again.
     pub older_dropped: bool,
+    /// The newest snapshot listed the open thread but carried no page for it.
+    pub page_missing: bool,
     pub sections: HashMap<(String, u32), SectionText>,
 }
 
@@ -98,6 +100,7 @@ impl Default for Mirror {
             approval_blocks: Vec::new(),
             open_snapshot_seen: false,
             older_dropped: false,
+            page_missing: false,
             sections: HashMap::new(),
         }
     }
@@ -116,6 +119,7 @@ impl Mirror {
         self.fresh = false;
         self.resync_sent = true;
         self.transcript.cancel_older();
+        self.transcript.unconfirm();
     }
 
     pub fn end_session(&mut self) {
@@ -151,6 +155,10 @@ impl Mirror {
         if thread.is_some() && thread != self.open() {
             return false;
         }
+        self.page_missing = snapshot.transcript.is_none()
+            && self
+                .open()
+                .is_some_and(|open| snapshot.threads.iter().any(|t| t.id == open));
         self.projects = snapshot.projects;
         self.threads = snapshot.threads;
         self.seq = snapshot.seq;

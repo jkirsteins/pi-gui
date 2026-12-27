@@ -12,6 +12,7 @@ const required = [
   "suite_transcript_update_that_does_not_fit_asks_for_a_full_copy",
   "suite_held_full_copy_keeps_the_shown_rows_until_it_arrives",
   "suite_held_open_shows_the_cached_rows_and_draft",
+  "suite_a_reopened_thread_keeps_its_place_before_the_host_answers",
   "suite_cold_open_shows_loading_and_keeps_typed_text",
   "suite_the_cache_keeps_the_ten_threads_viewed_before_the_open_one",
 ];

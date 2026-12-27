@@ -79,6 +79,7 @@ extension DesktopE2ETests {
         XCTAssertTrue(threadRow(app, "Go").waitForExistence(timeout: 120), "the rename shows")
         alphaRow(app).tap()
         assertInView(app, "ALPHA-END", timeout: 3)
+        XCTAssertTrue(app.element("transcript-refreshing").exists, "the cached rows show as refreshing")
         waitForComposer(app, equals: "phone draft", timeout: 3)
         // A tap right of the text puts the caret at its end.
         app.element("composer-field").coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
@@ -88,6 +89,8 @@ extension DesktopE2ETests {
 
         XCTAssertTrue(app.navigationBars["Alpha resynced"].waitForExistence(timeout: 180), "the rename shows")
         assertInView(app, "ALPHA-REPLY-9", timeout: 60)
+        XCTAssertTrue(
+            app.element("transcript-refreshing").waitForNonExistence(timeout: 30), "the mark is gone after the resync")
 
         // The desktop quits and starts again, then renames Alpha: the title proves the phone resynced.
         XCTAssertTrue(app.navigationBars["Alpha back"].waitForExistence(timeout: 300), "the desktop came back")

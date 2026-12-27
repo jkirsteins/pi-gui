@@ -312,6 +312,9 @@ impl<R, C: Clone> DesktopClient<R, C> {
         nonce: u32,
         source: Option<&str>,
     ) -> Option<Out> {
+        if let Some((workspace, session)) = thread {
+            self.records.touch(&key(workspace, session));
+        }
         self.drafts
             .set_selected(thread.map(|(workspace, session)| target(workspace, session)));
         self.drafts
