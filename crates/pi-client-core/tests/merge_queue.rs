@@ -66,6 +66,33 @@ fn a_paused_lane_leads_the_summary() {
 }
 
 #[test]
+fn summary_carries_the_counts_its_text_is_built_from() {
+    let counts = |lanes: &[Lane]| {
+        let line = summary(lanes, None, NOW);
+        (line.paused, line.merging, line.waiting, line.fixing)
+    };
+    assert_eq!(counts(&[]), (0, 0, 0, 0));
+    let lanes = [
+        lane(
+            false,
+            vec![
+                entry(true, false),
+                entry(false, false),
+                entry(false, false),
+                entry(false, true),
+            ],
+        ),
+        lane(true, vec![entry(true, false)]),
+        lane(true, vec![]),
+    ];
+    assert_eq!(
+        summary(&lanes, None, NOW).text,
+        "2 lanes paused, 2 merging, 2 waiting, 1 fixing"
+    );
+    assert_eq!(counts(&lanes), (2, 2, 2, 1));
+}
+
+#[test]
 fn times_read_as_short_texts() {
     assert_eq!(ago_text(NOW - 30_000, NOW), "just now");
     assert_eq!(ago_text(NOW - 5 * MIN, NOW), "5 min ago");

@@ -863,6 +863,14 @@ pub struct MergeQueueRowView {
     pub summary_text: String,
     /// A lane is paused or a task is being fixed.
     pub attention: bool,
+    /// The paused lanes.
+    pub paused: u32,
+    /// The tasks that are merging: the heads of the lanes.
+    pub merging: u32,
+    /// The tasks that wait for their turn.
+    pub waiting: u32,
+    /// The tasks that are being fixed.
+    pub fixing: u32,
     /// Whether the row shows its lanes. Not saved.
     pub open: bool,
 }

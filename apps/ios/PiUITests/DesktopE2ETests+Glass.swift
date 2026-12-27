@@ -60,6 +60,10 @@ extension DesktopE2ETests {
         let toggle = app.element("merge-queue-toggle")
         waitForLabel(toggle, equals: "Merge queue, Empty", timeout: 30)
         XCTAssertEqual(toggle.value as? String, "collapsed")
+        // The row's button takes the identifiers of its parts too, so each part is found by its type.
+        XCTAssertEqual(app.staticTexts["merge-queue-empty"].label, "Empty")
+        let chips = app.otherElements.matching(NSPredicate(format: "identifier BEGINSWITH 'merge-queue-chip-'"))
+        XCTAssertEqual(chips.count, 0)
         XCTAssertLessThan(toggle.frame.maxY, alphaRow(app).frame.minY, "the row is above the projects")
         let lanes = app.descendants(matching: .any).matching(
             NSPredicate(format: "identifier BEGINSWITH 'merge-lane-'"))
