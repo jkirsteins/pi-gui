@@ -31,7 +31,6 @@ export function QuestionRecord({ item }: { readonly item: SessionTranscriptQuest
       >
         {subtaskLine}
         {fromLine}
-        {fromLine}
         <div className="question-record__header">
           <span className="question-record__heading" data-testid="question-record-heading">
             {heading}
