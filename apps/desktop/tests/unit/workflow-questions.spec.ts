@@ -1,4 +1,3 @@
-import { defaultDecisionValues } from "../../contracts/lead-decisions";
 import { expect, test } from "@playwright/test";
 import type { HostUiResponse, SessionRef } from "@pi-gui/session-driver";
 import type { SessionExtensionDialogRecord } from "../../contracts/desktop-state";
@@ -21,6 +20,7 @@ import {
 } from "../../contracts/lead-decisions";
 import { leadCardsForUser } from "../../contracts/workflow-cards";
 import { workflowView } from "../../contracts/workflows";
+import { cardRoutingFake, session, workspace } from "./card-routing-fake";
 
 const ref = (sessionId: string): SessionRef => ({ workspaceId: "ws", sessionId });
 
@@ -64,7 +64,13 @@ test("only the workflow's own lead questions are relayed and answered, once each
   const dialogs: Record<string, SessionExtensionDialogRecord[]> = {
     L1: [
       ask("q1"),
-      { kind: "confirm", requestId: "d1", title: "Approve design: A", message: "Design A" },
+      {
+        kind: "confirm",
+        requestId: "d1",
+        title: "Approve design: A",
+        message: "Design A",
+        decisionType: "design",
+      },
     ],
     L2: [
       {
@@ -72,6 +78,7 @@ test("only the workflow's own lead questions are relayed and answered, once each
         requestId: "m1",
         title: "PR #7 is ready. Merge it?",
         options: ["Merge", "Not yet"],
+        decisionType: "merge",
       },
     ],
     L3: [ask("q3")],
@@ -98,7 +105,19 @@ test("only the workflow's own lead questions are relayed and answered, once each
       delivered.push({ ref: to, text });
     },
     pendingDialogs: (of) => dialogs[of.sessionId] ?? [],
-    workflowDecisions: () => defaultDecisionValues(),
+    ...cardRoutingFake({
+      workflows: () => workflows,
+      openThreads: () => Object.keys(dialogs).map(ref),
+      workspaces: () => [
+        workspace(
+          "ws",
+          "primary",
+          ["wf-1", "wf-2", "L1", "L2", "L3", "X"].map((id) => session(id)),
+        ),
+      ],
+      settings: () =>
+        withDecisionDefault(EMPTY_LEAD_DECISION_SETTINGS, "project", "question", "lead"),
+    }),
     appendNote: async () => undefined,
     appendQuestionRecord: async () => undefined,
     respond: async (of, response) => {
@@ -175,6 +194,14 @@ test("answer_subtask_question answers through main and records the answer, and r
     },
     (message) => records.push(message),
   );
+  expect(tool.description).toContain(
+    "a card of a thread under this thread (a subtask lead of the epic workflow this thread runs, a worker or a helper) whose decision type is set to Lead decides for this thread",
+  );
+  expect(tool.description).toContain(
+    "A card with no type of its own has the type Other questions.",
+  );
+  expect(tool.description).not.toContain("Sub-thread cards");
+  expect(tool.description).not.toContain("ask the user with ask_user first");
   const run = async (params: Record<string, unknown>) =>
     (await tool.execute("c", params, undefined, undefined, {} as never)).content
       .map((part) => (part as { text: string }).text)
@@ -196,7 +223,7 @@ test("answer_subtask_question answers through main and records the answer, and r
   const entry = {
     customType: "pi-gui.decision" as const,
     content: "decision text",
-    details: { type: "subtask_question" },
+    details: { type: "question" },
   };
   result = { ...(result as Extract<AnswerResult, { answered: true }>), entry: entry as never };
   expect(await run(good)).toBe(
@@ -218,7 +245,7 @@ test("answer_subtask_question answers through main and records the answer, and r
     {
       customType: "pi-gui.decision",
       content: "decision text",
-      details: { type: "subtask_question" },
+      details: { type: "question" },
     },
   ]);
 
@@ -243,7 +270,7 @@ test("a lead's card goes to the workflow lead only when the workflow thread lets
   let settings = [
     ["design", "lead"],
     ["backlog", "lead"],
-    ["subtask_question", "ask"],
+    ["question", "ask"],
   ].reduce(
     (current, [type, value]) =>
       withDecisionDefault(current, "project", type as LeadDecisionType, value as "ask" | "lead"),
@@ -268,6 +295,14 @@ test("a lead's card goes to the workflow lead only when the workflow thread lets
       decisionType: "done",
     },
     { kind: "confirm", requestId: "x1", title: "Approve design: B", message: "Design B" },
+    ask("n1"),
+    {
+      kind: "select",
+      requestId: "g1",
+      title: "Allow a forced git command?",
+      options: ["Allow once", "Refuse"],
+    },
+    { kind: "input", requestId: "i1", title: "Name it" },
   ];
   const delivered: { ref: SessionRef; text: string }[] = [];
   const responded: { ref: SessionRef; response: HostUiResponse }[] = [];
@@ -290,8 +325,18 @@ test("a lead's card goes to the workflow lead only when the workflow thread lets
     },
     pendingDialogs: () =>
       dialogs.filter((dialog) => !responded.some((r) => r.response.requestId === dialog.requestId)),
-    workflowDecisions: (of) =>
-      resolvedValues(settings, { rootWorkspaceId: "project", sessionKey: `ws:${of.sessionId}` }),
+    ...cardRoutingFake({
+      workflows: () => records,
+      openThreads: () => [ref("L1")],
+      workspaces: () => [
+        workspace(
+          "ws",
+          "primary",
+          ["wf-1", "L1"].map((id) => session(id)),
+        ),
+      ],
+      settings: () => settings,
+    }),
     appendNote: async (to, note) => {
       notes.push({ ref: to, customType: note.customType, text: note.text });
     },
@@ -319,18 +364,18 @@ test("a lead's card goes to the workflow lead only when the workflow thread lets
 
   await owner.relayQuestions();
   await owner.relayQuestions();
-  expect(delivered).toHaveLength(1);
+  const relayed = (id: string) =>
+    delivered.filter((entry) => entry.text.includes(`Question id: ${id}`));
+  expect(delivered).toHaveLength(2);
   expect(delivered[0]!.ref).toEqual(ref("wf-1"));
   for (const text of ["d1", "Approve design: A", "Confirm", "Decline"])
     expect(delivered[0]!.text).toContain(text);
-  for (const id of ["q1", "o1", "m1", "x1"])
-    expect(
-      delivered.some((entry) => entry.text.includes(id)),
-      id,
-    ).toBe(false);
-  expect(forUser()).toEqual(["q1", "o1", "m1", "x1"]);
+  expect(relayed("o1")).toHaveLength(1);
+  const waiting = ["q1", "m1", "x1", "n1", "g1", "i1"];
+  for (const id of waiting) expect(relayed(id), id).toHaveLength(0);
+  expect(forUser()).toEqual(waiting);
 
-  for (const id of ["q1", "o1", "m1", "x1"])
+  for (const id of waiting)
     expect((await owner.answerQuestion(ref("wf-1"), id, "Confirm")).answered, id).toBe(false);
   const own = {
     decidedBy: "workflow" as const,
@@ -361,8 +406,53 @@ test("a lead's card goes to the workflow lead only when the workflow thread lets
     decisionType: "design",
   });
   await owner.relayQuestions();
-  expect(delivered).toHaveLength(1);
+  expect(delivered).toHaveLength(2);
   expect(forUser()).toContain("d2");
+
+  settings = withDecisionDefault(settings, "project", "question", "lead");
+  await owner.relayQuestions();
+  await owner.relayQuestions();
+  for (const id of ["q1", "n1", "x1", "g1"]) expect(relayed(id), id).toHaveLength(1);
+  expect(delivered).toHaveLength(6);
+  expect(relayed("x1")[0]!.text).toContain("Answers: Confirm | Decline");
+  expect(relayed("g1")[0]!.text).toContain("Options: Allow once | Refuse");
+  expect(relayed("g1")[0]!.text).toContain("shows this card. Its lead waits for the answer.");
+  expect(relayed("g1")[0]!.text).not.toContain("ask_user");
+  expect(relayed("q1")[0]!.text).toContain("asks this with ask_user");
+  expect(relayed("q1")[0]!.text).toContain(
+    "Answer it with answer_subtask_question, decided_by workflow, with a reason, a cost and an impact. The answer can be one of the options or your own text.",
+  );
+  expect(relayed("q1")[0]!.text).not.toContain("ask the user");
+  expect(forUser()).toEqual(["m1", "i1", "d2"]);
+  expect((await owner.answerQuestion(ref("wf-1"), "i1", "x")).answered).toBe(false);
+
+  const question = await owner.answerQuestion(ref("wf-1"), "q1", "Postgres", {
+    ...own,
+    cost: "None.",
+  });
+  expect(question).toMatchObject({
+    answered: true,
+    entry: { details: { type: "question", label: "Other questions" } },
+  });
+  expect(responded.at(-1)).toEqual({
+    ref: ref("L1"),
+    response: { requestId: "q1", value: "Postgres" },
+  });
+  expect(
+    (await owner.answerQuestion(ref("wf-1"), "q1", "SQLite", { ...own, cost: "None." })).answered,
+  ).toBe(false);
+  const untyped = await owner.answerQuestion(ref("wf-1"), "x1", "Confirm", {
+    ...own,
+    cost: "None.",
+  });
+  expect(untyped).toMatchObject({
+    answered: true,
+    entry: { details: { type: "question", decidedBy: "workflow-lead" } },
+  });
+  expect(responded.at(-1)).toEqual({
+    ref: ref("L1"),
+    response: { requestId: "x1", confirmed: true },
+  });
 });
 
 test("a lead question still pending after its outcome is not recorded again", async () => {
@@ -390,7 +480,17 @@ test("a lead question still pending after its outcome is not recorded again", as
     },
     deliver: async () => undefined,
     pendingDialogs: () => held,
-    workflowDecisions: () => defaultDecisionValues(),
+    ...cardRoutingFake({
+      workflows: () => workflows,
+      openThreads: () => [ref("L1")],
+      workspaces: () => [
+        workspace(
+          "ws",
+          "primary",
+          ["wf-1", "L1"].map((id) => session(id)),
+        ),
+      ],
+    }),
     appendNote: async () => undefined,
     appendQuestionRecord: async (to, write) => {
       writes.push([
@@ -403,10 +503,10 @@ test("a lead question still pending after its outcome is not recorded again", as
   };
   const owner = createWorkflowOwner(host);
 
-  await owner.mirrorLeadQuestions();
-  await owner.mirrorLeadOutcome("first", { type: "closed" });
+  await owner.mirrorQuestions();
+  await owner.mirrorOutcome("first", { type: "closed" });
   held = [confirm("first", "First"), confirm("second", "Second")];
-  await owner.mirrorLeadQuestions();
+  await owner.mirrorQuestions();
 
   expect(writes).toEqual([
     ["wf-1", "first", "asked"],
@@ -437,7 +537,17 @@ test("a lead question's outcome is recorded once", async () => {
     },
     deliver: async () => undefined,
     pendingDialogs: () => held,
-    workflowDecisions: () => defaultDecisionValues(),
+    ...cardRoutingFake({
+      workflows: () => workflows,
+      openThreads: () => [ref("L1")],
+      workspaces: () => [
+        workspace(
+          "ws",
+          "primary",
+          ["wf-1", "L1"].map((id) => session(id)),
+        ),
+      ],
+    }),
     appendNote: async () => undefined,
     appendQuestionRecord: async (to, write) => {
       writes.push([
@@ -450,13 +560,13 @@ test("a lead question's outcome is recorded once", async () => {
   };
   const owner = createWorkflowOwner(host);
 
-  await owner.mirrorLeadQuestions();
+  await owner.mirrorQuestions();
   await Promise.all([
-    owner.mirrorLeadOutcome("first", { type: "closed" }),
-    owner.mirrorLeadOutcome("first", { type: "closed" }),
-    owner.mirrorLeadOutcome("first", { type: "closed" }),
+    owner.mirrorOutcome("first", { type: "closed" }),
+    owner.mirrorOutcome("first", { type: "closed" }),
+    owner.mirrorOutcome("first", { type: "closed" }),
   ]);
-  await owner.mirrorLeadOutcome("second", { type: "closed" });
+  await owner.mirrorOutcome("second", { type: "closed" });
 
   expect(writes).toEqual([
     ["wf-1", "first", "asked"],

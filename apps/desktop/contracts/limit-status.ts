@@ -1,4 +1,4 @@
-import type { Timestamp } from "@pi-gui/session-driver";
+import type { LimitBilling, Timestamp } from "@pi-gui/session-driver";
 import {
   LimitTone,
   type LimitLine,
@@ -7,8 +7,9 @@ import {
 export interface ProviderLimitStatus {
   readonly provider: string;
   readonly kind: "refused" | "extraUsage";
+  readonly billing?: LimitBilling;
   readonly resetsAt?: Timestamp;
-  readonly model?: string;
+  readonly modelName?: string;
   readonly stoppedThreads: number;
 }
 
@@ -26,18 +27,24 @@ export function formatDuration(ms: number): string {
   return `${minutes} min`;
 }
 
-export function providerLimitLabel(provider: string): string {
+export function providerMaker(provider: string): string {
   switch (provider) {
     case "anthropic":
     case "claude-bridge":
-      return "Claude";
-    case "openai-codex":
-      return "ChatGPT";
+      return "Anthropic";
     case "openai":
+    case "openai-codex":
       return "OpenAI";
     default:
       return provider;
   }
+}
+
+export function providerLimitLabel(provider: string, billing?: LimitBilling): string {
+  const maker = providerMaker(provider);
+  if (billing === "plan") return `${maker} plan`;
+  if (billing === "apiKey") return `${maker} API key`;
+  return maker;
 }
 
 export function limitStatusLines(
@@ -46,29 +53,28 @@ export function limitStatusLines(
   locale?: string,
   timeZone?: string,
 ): LimitStatusLine[] {
-  const entries = statuses.map((status) => ({
-    status,
-    label: providerLimitLabel(status.provider),
-  }));
-  const ordered = [
-    ...entries.filter((entry) => entry.status.kind === "refused"),
-    ...entries.filter((entry) => entry.status.kind === "extraUsage"),
-  ];
   const byKind = (kind: ProviderLimitStatus["kind"]) =>
-    ordered
-      .filter((entry) => entry.status.kind === kind)
-      .sort((a, b) => a.label.localeCompare(b.label));
-  return [...byKind("refused"), ...byKind("extraUsage")].map(({ status, label }) =>
+    statuses
+      .filter((status) => status.kind === kind)
+      .map((status) => ({
+        status,
+        title:
+          kind === "refused"
+            ? `${providerLimitLabel(status.provider, status.billing)} limit reached`
+            : `${providerMaker(status.provider)} extra usage is billed`,
+      }))
+      .sort((a, b) => a.title.localeCompare(b.title));
+  return [...byKind("refused"), ...byKind("extraUsage")].map(({ status, title }) =>
     status.kind === "refused"
       ? {
           tone: LimitTone.Error,
-          title: `${label} limit reached`,
+          title,
           detail: refusedDetail(status, nowMs, locale, timeZone),
         }
       : {
           tone: LimitTone.Warning,
-          title: `${label} extra usage is billed`,
-          detail: `${status.model ? `Model: ${status.model}. ` : ""}Responses cost money beyond your plan.`,
+          title,
+          detail: `${status.modelName ? `Model: ${status.modelName}. ` : ""}Responses cost money beyond your plan.`,
         },
   );
 }

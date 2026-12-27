@@ -393,12 +393,15 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
 const oneLine = (text: string) => text.trim().replace(/\s+/g, " ");
 
 export function answerRecord(
-  result: { taskId: string; title: string; question: string },
+  result: { taskId?: string; title?: string; from?: string; question: string },
   answer: string,
   reason: string,
 ): string {
+  const where = result.taskId ? ` of ${result.taskId} (${result.title})` : "";
   return [
-    `Answered a question from ${result.taskId} (${result.title}): ${result.question}`,
+    result.from
+      ? `Answered a card from the ${result.from} thread${where}: ${result.question}`
+      : `Answered a question from ${result.taskId} (${result.title}): ${result.question}`,
     `Answer: ${answer}`,
     "Decided by: the user",
     `Reason: ${oneLine(reason)}`,
@@ -420,9 +423,9 @@ export function createAnswerSubtaskQuestionTool(
     name: answerSubtaskQuestionToolName,
     label: "Answer subtask question",
     description:
-      "Answer an open card of a subtask lead of the epic workflow this thread runs that goes to you: an ask_user question, or another card of a decision type this thread decides. pi-gui sends each such card to this thread as a message with its question id. A choice takes one of its options or your own text; a confirmation takes Confirm or Decline. Decide yourself only when the epic and what you know make the answer clear and the type is yours to decide; give a reason, a cost and an impact. Otherwise ask the user with ask_user first and pass on their answer. Every answer is shown in this thread and in the lead's thread, with who decided. Cards of a type the user decides wait for the user, who answers them in this thread; this tool cannot answer them.",
+      "Answer an open card that goes to you: a card of a thread under this thread (a subtask lead of the epic workflow this thread runs, a worker or a helper) whose decision type is set to Lead decides for this thread. A card with no type of its own has the type Other questions. pi-gui sends each such card to this thread as a message with its question id. A choice takes one of its options or your own text; a confirmation takes Confirm or Decline. When you decide, give a reason, a cost and an impact. To pass on an answer the user gave you, use decided_by user. Every answer is shown in this thread and in the thread that raised the card, with who decided. Cards of a type the user decides wait for the user, who answers them in this thread; this tool cannot answer them.",
     promptSnippet:
-      "answer_subtask_question: answer a subtask lead's card, with who decided, why, the cost and the impact.",
+      "answer_subtask_question: answer a card of a thread under this thread, with who decided, why, the cost and the impact.",
     parameters: {
       type: "object",
       properties: {
@@ -497,7 +500,11 @@ export function createAnswerSubtaskQuestionTool(
           customType: "workflow-answer",
           content: answerRecord(result, answer, reason),
         });
-      return reply(`The answer went to the lead of ${result.taskId}. It is shown in this thread.`);
+      return reply(
+        result.from
+          ? `The answer went to the ${result.from} thread. It is shown in this thread.`
+          : `The answer went to the lead of ${result.taskId}. It is shown in this thread.`,
+      );
     },
   };
 }

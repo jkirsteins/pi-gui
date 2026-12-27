@@ -113,14 +113,14 @@ fn screen_and_banner_follow_the_connection() {
     // incompatible, in both directions
     for (min, max, detail) in [
         (
-            15,
-            15,
-            "Update this app. It speaks protocol 1 to 14, and the desktop speaks 15 to 15.",
+            17,
+            17,
+            "Update this app. It speaks protocol 1 to 16, and the desktop speaks 17 to 17.",
         ),
         (
             0,
             0,
-            "Update the desktop app on your Mac. This app speaks protocol 1 to 14, and the desktop speaks 0 to 0.",
+            "Update the desktop app on your Mac. This app speaks protocol 1 to 16, and the desktop speaks 0 to 0.",
         ),
     ] {
         let mut desktop = FakeDesktop::new();

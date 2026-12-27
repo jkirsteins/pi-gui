@@ -29,6 +29,16 @@ import { readOptionalLog } from "../helpers/notification-events";
 import { setSessionVisibilityOverride } from "../helpers/session-event-test-helpers";
 import { seedScriptedModelAgentDir } from "../helpers/scripted-model";
 import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
+import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
+import {
+  allowAwaitingPhone,
+  createRemotePairing,
+  newTestPhoneIdentity,
+  startInteractivePhone,
+  startLocalRelay,
+  stopStartedRelays,
+  turnOnPhoneAccess,
+} from "../helpers/remote-bridge";
 
 const execFileAsync = promisify(execFile);
 const git = async (cwd: string, ...args: string[]) =>
@@ -157,11 +167,15 @@ async function setup(
     readonly twice?: boolean;
     /** TASK-1.2's lead opens a "Which store?" question before its first step and waits for it. */
     readonly storeTool?: boolean;
+    /** TASK-1.3's lead opens a "Which store?" question with a context before its first step. */
+    readonly laterStoreTool?: boolean;
     /** TASK-1.2's lead asks a question; the workflow agent answers it once this resolves. */
     readonly questionGate?: Promise<void>;
     readonly notificationLogPath?: string;
     readonly steps?: boolean;
     readonly milestones?: readonly string[];
+    /** A thread whose brief holds "HELPER_GIT" runs a forced git add, then ends. */
+    readonly helperGit?: boolean;
   } = {},
 ) {
   const fixture = await createBacklogFixture();
@@ -213,6 +227,18 @@ async function setup(
 }
 `,
     );
+  if (options.laterStoreTool)
+    await writeProjectExtension(
+      project,
+      "pick-store-later.ts",
+      `export default function pickStoreLater(pi) {
+  pi.on("before_agent_start", async (event, ctx) => {
+    const prompt = event.prompt ?? event.message?.content ?? "";
+    if (prompt.includes("Work on backlog task TASK-1.3")) await ctx.ui.select("Which store?\\n\\nPick where the data lives.", ["Disk", "Memory"]);
+  });
+}
+`,
+    );
   await git(project, "add", "-A");
   await git(project, "commit", "-q", "-m", "epic project");
   await git(project, "push", "-q", "origin", "main");
@@ -256,6 +282,13 @@ async function setup(
       // and, as the role table's lead model is not available here, "The lead runs on ...".
       .find((m) => m.role === "tool" || (m.role === "user" && !isLifecycleNote(m.content)));
     if (!request.toolNames.includes("propose_epic_plan")) return { text: "Thread title" };
+    if (
+      options.helperGit &&
+      request.messages.find((m) => m.role === "user")?.content.includes("HELPER_GIT")
+    )
+      return last?.role === "tool"
+        ? { text: "Helper done." }
+        : { tool: "bash", args: { command: "git add -f notes.md && echo staged-notes" } };
     if (last?.role === "user" && last.content.includes("HANG_WORKER")) return { hang: true };
     if (options.questionGate) {
       if (
@@ -698,11 +731,7 @@ test("workflow messages show as rows from the epic workflow", async () => {
       s.window.locator(".timeline-item__bubble", { hasText: "ended without a merge" }),
     ).toHaveCount(0);
     await expect(s.window.getByTestId("queued-composer-message")).toHaveCount(0);
-    await ended.getByTestId("thread-message-toggle").click();
-    await ended.getByTestId("thread-message-open").click();
-    await expect
-      .poll(async () => (await getDesktopState(s.window)).selectedSessionId)
-      .toBe(lead.sessionId);
+    // The closed lead is archived at once, so its notice has no thread to open.
   } finally {
     await s.harness.close();
     await s.server.close();
@@ -944,12 +973,67 @@ test("a task worktree thread runs its project's epic as a workflow", async () =>
   }
 });
 
+/** Sets the project's "Other questions" to Lead decides, so the workflow lead answers its leads' questions. */
+async function leadsDecideQuestions(window: Page): Promise<void> {
+  const state = await getDesktopState(window);
+  const workspace = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId)!;
+  const rootId = workspace.rootWorkspaceId ?? workspace.id;
+  await window.evaluate(
+    (id) => globalThis.window.piApp.setLeadDecisionDefault(id, "question", "lead"),
+    rootId,
+  );
+  await expect
+    .poll(
+      async () =>
+        (await getDesktopState(window)).leadDecisions.defaultsByWorkspace[rootId]?.question,
+    )
+    .toBe("lead");
+}
+
+test("a lead's question shows to the user in the workflow thread by default", async () => {
+  test.setTimeout(180_000);
+  const s = await setup({ questionGate: Promise.resolve() });
+  try {
+    await approveWorkflow(s.window);
+    await s.window.locator(".session-row").filter({ hasText: "Epic workflow" }).first().click();
+    const card = s.window.locator("[data-question-card]");
+    await expect(card).toHaveCount(1, { timeout: 60_000 });
+    await expect(card.getByTestId("question-card-subtask")).toHaveText("TASK-1.2 Second");
+    await expect(card).toContainText("Which database?");
+    const relayed = () =>
+      s.server.requests
+        .flatMap((request) => request.messages)
+        .some((message) => message.role === "user" && message.content.includes("Question id:"));
+    expect(relayed()).toBe(false);
+
+    await answerCard(s.window, "Postgres", undefined, card);
+    await expect
+      .poll(
+        () =>
+          s.server.requests
+            .flatMap((request) => request.messages)
+            .filter((message) => message.role === "tool")
+            .map((message) => message.content)
+            .find((text) => text.includes("Postgres")),
+        { timeout: 60_000 },
+      )
+      .toBeTruthy();
+    await expect(card).toHaveCount(0);
+    expect(relayed()).toBe(false);
+    await expect(s.window.getByTestId("timeline-decision")).toHaveCount(0);
+  } finally {
+    await s.harness.close();
+    await s.server.close();
+  }
+});
+
 test("a lead's question is answered through the workflow thread", async () => {
   test.setTimeout(180_000);
   let release!: () => void;
   const gate = new Promise<void>((resolve) => (release = resolve));
   const s = await setup({ questionGate: gate });
   try {
+    await leadsDecideQuestions(s.window);
     const workflowRef = await approveWorkflow(s.window);
     const workflowRow = s.window
       .locator(".session-row")
@@ -1213,7 +1297,7 @@ test("a lead's cards are answered in the workflow thread", async () => {
     await expect(labelled.first().getByRole("tab")).toHaveText(["Proposal", "Design"]);
 
     await s.window.locator('[data-testid="workflow-row"][data-task-id="TASK-1.2"]').click();
-    await expect(s.window.locator(".chat-header__title")).toHaveText("TASK-1.2 Second");
+    await expect(s.window.locator(".chat-header__title")).toContainText("TASK-1.2 Second");
     await expect(records).toHaveCount(1);
     await expect(records.getByTestId("question-record-outcome")).toHaveText("Confirm");
     await expect(records.getByTestId("question-record-subtask")).toHaveCount(0);
@@ -1544,7 +1628,7 @@ test("board steps", async () => {
   }
 });
 
-test("finished leads are archived with their workers, closed ones are not", async () => {
+test("finished leads of any outcome are archived with their workers", async () => {
   test.setTimeout(240_000);
   const s = await setup({ noEdges: true });
   try {
@@ -1602,13 +1686,23 @@ test("finished leads are archived with their workers, closed ones are not", asyn
     await expect
       .poll(archived)
       .toEqual(
-        [leads["TASK-1.2"]!.sessionId, workers["TASK-1.2"]!, leads["TASK-1.3"]!.sessionId].sort(),
+        [
+          leads["TASK-1.2"]!.sessionId,
+          workers["TASK-1.2"]!,
+          leads["TASK-1.3"]!.sessionId,
+          leads["TASK-1.4"]!.sessionId,
+          workers["TASK-1.4"]!,
+        ].sort(),
       );
     expect((await getDesktopState(s.window)).selectedSessionId).toBe(workflowRef.sessionId);
-    // An archived lead loses its worktree; the closed lead is not archived and keeps it.
-    await expect.poll(() => existsSync(paths[0]!)).toBe(false);
-    await expect.poll(() => existsSync(paths[1]!)).toBe(false);
-    expect(existsSync(paths[2]!)).toBe(true);
+    // An archived lead loses its worktree.
+    for (const path of paths) await expect.poll(() => existsSync(path)).toBe(false);
+    await s.window.locator(".session-row").filter({ hasText: "Epic workflow" }).first().click();
+    const closedNotice = s.window
+      .getByTestId("transcript")
+      .getByTestId("thread-message-row")
+      .filter({ hasText: /Subtask TASK-1\.4 \(.*ended without a merge: its lead closed it\./s });
+    await expect(closedNotice).toHaveCount(1, { timeout: 60_000 });
 
     // A lead whose worktree was removed cannot be restored; the workflow keeps counting it as done.
     await tickWorkflows(s.harness);
@@ -1733,6 +1827,90 @@ test("a finished lead archived by the workflow loses its worktree", async () => 
     await expect.poll(() => existsSync(path)).toBe(false);
     await expect.poll(() => branchExists(s.project, branch)).toBe(false);
   } finally {
+    await s.harness.close();
+    await s.server.close();
+  }
+});
+
+const testHook = <T>(harness: DesktopHarness, name: string) =>
+  harness.electronApp.evaluate(
+    (_electron, hook) =>
+      (globalThis as unknown as { __PI_APP_TEST_HOOKS: Record<string, () => unknown> })
+        .__PI_APP_TEST_HOOKS[hook]!() as T,
+    name,
+  );
+
+test("the next lead starts while the user views the archived lead before it", async () => {
+  test.setTimeout(240_000);
+  const s = await setup();
+  try {
+    const workflowRef = await approveWorkflow(s.window);
+    await expect.poll(async () => leadOf(await getDesktopState(s.window), "TASK-1.2")).toBeTruthy();
+    const sessionOf = (state: DesktopAppState, id: string) =>
+      state.workspaces.flatMap((workspace) => workspace.sessions).find((entry) => entry.id === id);
+    await expect
+      .poll(async () => {
+        const state = await getDesktopState(s.window);
+        return sessionOf(state, leadOf(state, "TASK-1.2")!.sessionId)?.status;
+      })
+      .toBe("idle");
+    const { lead, path } = await leadWorktree(await getDesktopState(s.window), "TASK-1.2");
+    await expandWorkflow(s.window);
+    await s.window.locator(`.session-row[data-session-id="${lead.sessionId}"]`).click();
+    await expect
+      .poll(async () => (await getDesktopState(s.window)).selectedSessionId)
+      .toBe(lead.sessionId);
+    await finishLead(s, "TASK-1.2");
+
+    // A refresh is under way when the workflow archives the lead, so the refresh after the
+    // archive reaches the viewed lead only once its pi has stopped and its folder is gone.
+    await testHook(s.harness, "holdStateRefreshes");
+    await s.window.evaluate((target) => {
+      globalThis.window.piApp.renameSession(target, "Epic workflow").catch(() => undefined);
+    }, workflowRef);
+    await expect.poll(() => testHook<boolean>(s.harness, "stateRefreshHeld")).toBe(true);
+    const tick = tickWorkflows(s.harness);
+    await expect.poll(() => existsSync(path), { timeout: 60_000 }).toBe(false);
+    await expect
+      .poll(
+        async () =>
+          (await testHook<{ sessionKeys: string[] }[]>(s.harness, "runtimeProcesses")).some(
+            (entry) => entry.sessionKeys.some((key) => key.endsWith(lead.sessionId)),
+          ),
+        { timeout: 60_000 },
+      )
+      .toBe(false);
+    await testHook(s.harness, "releaseStateRefreshes");
+    await tick;
+
+    await expect
+      .poll(
+        async () => {
+          await tickWorkflows(s.harness);
+          const node = (await getDesktopState(s.window)).workflows[0]!.nodes.find(
+            (entry) => entry.taskId === "TASK-1.3",
+          )!;
+          return node.status === "waiting" ? "waiting" : { status: node.status, error: node.error };
+        },
+        { timeout: 60_000 },
+      )
+      .toEqual({ status: "running", error: undefined });
+    const state = await getDesktopState(s.window);
+    const next = leadOf(state, "TASK-1.3")!;
+    expect(sessionOf(state, next.sessionId)?.title).toBe("TASK-1.3 Third");
+    expect(state.workflows[0]!.nodes.find((node) => node.taskId === "TASK-1.2")).toMatchObject({
+      status: "merged",
+      leadArchived: true,
+    });
+    // The viewed lead stays selected, read-only, with no error.
+    expect(state.selectedSessionId).toBe(lead.sessionId);
+    expect(state.lastError).toBeUndefined();
+    expect(sessionOf(state, lead.sessionId)?.archivedAt).toBeTruthy();
+    await expect(
+      s.window.locator(`.session-row[data-session-id="${next.sessionId}"]`),
+    ).toHaveAttribute("data-parent-thread", `${workflowRef.workspaceId}:${workflowRef.sessionId}`);
+  } finally {
+    await testHook(s.harness, "releaseStateRefreshes").catch(() => undefined);
     await s.harness.close();
     await s.server.close();
   }
@@ -2142,6 +2320,170 @@ test("first open keeps the Workflow tab after a thread switch during restore", a
       .toEqual({ kind: "tool", toolId: "workflow" });
   } finally {
     await s.harness.close();
+    await s.server.close();
+  }
+});
+
+test("a helper's forced git card in an epic is answered in the workflow thread", async () => {
+  test.setTimeout(240_000);
+  const s = await setup({ helperGit: true });
+  try {
+    const workflowRef = await approveWorkflow(s.window);
+    await expect.poll(async () => leadOf(await getDesktopState(s.window), "TASK-1.2")).toBeTruthy();
+    const state = await getDesktopState(s.window);
+    const lead = leadOf(state, "TASK-1.2")!;
+    const worktree = leadPath(state, "TASK-1.2");
+    await writeFile(join(worktree, "notes.md"), "notes\n");
+    const childOf = async (parent: SessionRef, prompt: string): Promise<SessionRef> => {
+      const created = await createChild(s.harness, parent, prompt);
+      const childSessionId = String(created.details?.childSessionId);
+      let found: SessionRef | undefined;
+      await expect
+        .poll(async () => {
+          const link = (await getDesktopState(s.window)).childThreadLinks.find(
+            (entry) => entry.childSessionId === childSessionId,
+          );
+          found = link && { workspaceId: link.childWorkspaceId, sessionId: link.childSessionId };
+          return Boolean(found);
+        })
+        .toBe(true);
+      return found!;
+    };
+    const implementer = await childOf(lead, "Role: implementer | Effort: low | Task: Second");
+    const helper = await childOf(implementer, "HELPER_GIT Read the docs");
+    const helperTitle = async () => {
+      const latest = await getDesktopState(s.window);
+      return latest.workspaces
+        .find((workspace) => workspace.id === helper.workspaceId)!
+        .sessions.find((session) => session.id === helper.sessionId)!.title;
+    };
+
+    const workflowRow = s.window.locator(
+      `.session-row[data-session-id="${workflowRef.sessionId}"]`,
+    );
+    await workflowRow.click();
+    const card = s.window.locator("[data-question-card]");
+    await expect(card).toHaveCount(1, { timeout: 60_000 });
+    await expect(card).toContainText("Allow a forced git command?");
+    await expect(card.getByTestId("question-card-subtask")).toHaveText("TASK-1.2 Second");
+    await expect(card.getByTestId("question-card-from")).toHaveText(await helperTitle());
+    await expect(workflowRow).toHaveAttribute("data-sidebar-indicator", "waiting");
+
+    await row(s.window, "TASK-1.2").click();
+    await expect(s.window.locator(".chat-header__title")).toContainText("TASK-1.2 Second");
+    await expect(card).toHaveCount(0);
+
+    await workflowRow.click();
+    await expect(card).toHaveCount(1);
+    await answerCard(s.window, "Allow once");
+    await expect(card).toHaveCount(0);
+    await expect
+      .poll(async () => {
+        const latest = await getDesktopState(s.window);
+        return (
+          latest.sessionExtensionUiBySession[`${helper.workspaceId}:${helper.sessionId}`]
+            ?.pendingDialogs.length ?? 0
+        );
+      })
+      .toBe(0);
+    await expect
+      .poll(() => git(worktree, "diff", "--cached", "--name-only"), { timeout: 60_000 })
+      .toContain("notes.md");
+    await expect
+      .poll(() =>
+        s.server.requests.some((request) =>
+          request.messages.some((m) => m.role === "tool" && m.content.includes("staged-notes")),
+        ),
+      )
+      .toBe(true);
+    const record = s.window
+      .getByTestId("question-record")
+      .filter({ hasText: "Allow a forced git command?" });
+    await expect(record).toHaveCount(1);
+    await expect(record.getByTestId("question-record-outcome")).toHaveText("Allow once");
+    await expect(record.getByTestId("question-record-subtask")).toHaveText("TASK-1.2 Second");
+    await expect(record.getByTestId("question-record-from")).toHaveText(await helperTitle());
+  } finally {
+    await s.harness.close();
+    await s.server.close();
+  }
+});
+
+test.afterEach(stopStartedRelays);
+
+test("the phone gets the record of a subtask card raised after a restart", async () => {
+  test.skip(process.platform !== "darwin", "Phone access runs on macOS only");
+  test.setTimeout(300_000);
+  const s = await setup({ laterStoreTool: true });
+  const relay = await startLocalRelay();
+  let harness: DesktopHarness = s.harness;
+  let phone: Awaited<ReturnType<typeof startInteractivePhone>> | undefined;
+  try {
+    const workflowRef = await approveWorkflow(s.window);
+    await expect.poll(async () => leadOf(await getDesktopState(s.window), "TASK-1.2")).toBeTruthy();
+    await finishLead(s, "TASK-1.2");
+    await createNamedThread(s.window, "Other");
+    await s.harness.close();
+
+    const statePath = join(s.fixture.userDataDir, "ui-state.json");
+    const saved = JSON.parse(await readFile(statePath, "utf8")) as Record<string, unknown>;
+    await writeFile(statePath, JSON.stringify({ ...saved, remoteRelayUrl: relay.url }));
+    const relaunched = await launchBacklogFixture(s.fixture, { repositories: [s.project] });
+    harness = relaunched.harness;
+    const window = relaunched.window;
+
+    await turnOnPhoneAccess(window);
+    const payload = await createRemotePairing(harness);
+    phone = await startInteractivePhone({
+      payload,
+      identity: newTestPhoneIdentity(),
+      pair: true,
+    });
+    await allowAwaitingPhone(window);
+    phone.send({
+      type: "subscribe",
+      content: { thread: `${workflowRef.workspaceId}:${workflowRef.sessionId}` },
+    });
+    await phone.next((message) => message.type === "state_snapshot");
+
+    await expect
+      .poll(async () => {
+        await tickWorkflows(harness);
+        return leadOf(await getDesktopState(window), "TASK-1.3");
+      })
+      .toBeTruthy();
+
+    const carriesState = (message: Message) =>
+      message.type === "state_snapshot" || message.type === "state_change";
+    const hasCard = (message: Message) =>
+      carriesState(message) &&
+      JSON.stringify((message.content as { cards?: unknown }).cards ?? []).includes(
+        '"heading":"Which store?"',
+      );
+    const hasRecord = (message: Message) => {
+      if (!carriesState(message)) return false;
+      const transcript = (message.content as { transcript?: { entries?: unknown[] } }).transcript;
+      return (transcript?.entries ?? []).some((entry) => {
+        const item = entry as {
+          kind?: string;
+          text?: string;
+          question?: { outcome?: unknown; sections?: unknown[] };
+        };
+        return (
+          item.kind === "question" &&
+          item.text === "Which store?" &&
+          item.question &&
+          !item.question.outcome &&
+          item.question.sections?.length === 1
+        );
+      });
+    };
+    const received = phone.received;
+    await expect.poll(() => received.some(hasCard), { timeout: 60_000 }).toBe(true);
+    await expect.poll(() => received.some(hasRecord), { timeout: 60_000 }).toBe(true);
+  } finally {
+    await phone?.close();
+    await harness.close().catch(() => undefined);
     await s.server.close();
   }
 });

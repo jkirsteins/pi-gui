@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds, guards, lints and tests the iOS app. Usage: ios.mjs build | signing | record-app-attest | guardrails | lint | test [options] | simulator | prune-simulators | generate | testflight | testflight-status. See apps/ios/README.md.
+// Builds, guards, lints and tests the iOS app. Usage: ios.mjs build | signing | record-app-attest | guardrails | lint | test [options] | simulator | prune-simulators | generate | view-cost | testflight | testflight-status. See apps/ios/README.md.
 import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -103,9 +103,26 @@ function swiftWarningPattern(projectDir) {
   );
 }
 
+// The first 7 characters of the commit being built: Xcode Cloud's CI_COMMIT, or else HEAD.
+function gitCommit() {
+  const full =
+    process.env.CI_COMMIT ||
+    spawnSync("git", ["rev-parse", "HEAD"], { cwd: repoRoot, encoding: "utf8" }).stdout.trim();
+  return full.slice(0, 7);
+}
+
+// Writes generated/BuildInfo.xcconfig, which project.yml reads for the PiGitCommit Info.plist key.
+// XcodeGen refuses a missing config file, so every xcodegen run needs it first.
+export function writeBuildInfo(projectDir = iosDir) {
+  const generated = path.join(projectDir, "generated");
+  fs.mkdirSync(generated, { recursive: true });
+  fs.writeFileSync(path.join(generated, "BuildInfo.xcconfig"), `PI_GIT_COMMIT = ${gitCommit()}\n`);
+}
+
 // Generates the Xcode project and builds the app and its UI tests for the simulator.
 // Fails when xcodebuild fails and when the compiler warns about a Swift file of the app or its tests.
 export async function buildApp(projectDir, derivedDataPath) {
+  writeBuildInfo(projectDir);
   await must("xcodegen", ["generate", "--quiet"], { cwd: projectDir });
   const result = await run("xcodebuild", [
     "build-for-testing",
@@ -168,13 +185,59 @@ async function generateCore() {
   ]);
   await must(boltffi, ["pack", "apple", "--release"], {
     cwd: path.join(repoRoot, "crates", "pi-remote-core"),
-    extraEnv: { IPHONEOS_DEPLOYMENT_TARGET: "18.0" },
+    extraEnv: { IPHONEOS_DEPLOYMENT_TARGET: "26.0" },
   });
+}
+
+// Streams a 50-entry thread through the core and prints what a view costs, in Rust and in Swift.
+async function viewCost() {
+  const out = path.join("target", "ios", "view-cost");
+  await must(
+    "cargo",
+    [
+      "test",
+      "--locked",
+      "--release",
+      "-p",
+      "pi-remote-core",
+      "--test",
+      "view_cost",
+      "--",
+      "--exact",
+      "view_cost",
+      "--nocapture",
+    ],
+    { extraEnv: { VIEW_COST_OUT: path.join(repoRoot, out, "view.bin") } },
+  );
+  await must("cargo", [
+    "run",
+    "--locked",
+    "-p",
+    "pi-remote-core",
+    "--bin",
+    "codegen",
+    "--features",
+    "facet_typegen",
+    "--",
+    out,
+  ]);
+  await must("swift", [
+    "run",
+    "-c",
+    "release",
+    "--package-path",
+    path.join("apps", "ios", "tools", "view-cost"),
+    "--scratch-path",
+    path.join(out, "build"),
+    "ViewCost",
+    path.join(out, "view.bin"),
+  ]);
 }
 
 // Makes the core, its bindings and the Xcode project (also run by Xcode Cloud after the clone).
 async function generate() {
   await generateCore();
+  writeBuildInfo();
   await must("xcodegen", ["generate", "--quiet"], { cwd: iosDir });
 }
 
@@ -217,12 +280,19 @@ async function build() {
   if (read("NSCameraUsageDescription") === "")
     fail("The built app has no NSCameraUsageDescription.");
   requireBackgroundMode(plist);
+  const commit = spawnSync("git", ["rev-parse", "HEAD"], {
+    cwd: repoRoot,
+    encoding: "utf8",
+  }).stdout.trim();
+  if (read("PiGitCommit") !== commit.slice(0, 7))
+    fail(`The built app's PiGitCommit is "${read("PiGitCommit")}", not ${commit.slice(0, 7)}.`);
   process.stdout.write("ok: the app and its UI tests build\n");
 }
 
 // Generates the project and checks that only `Pi` signs, with the team and the App Attest entitlement.
 async function signing() {
   if (!fs.existsSync(path.join(iosDir, "generated", "PiRemoteCore"))) await generateCore();
+  writeBuildInfo();
   await must("xcodegen", ["generate", "--quiet"], { cwd: iosDir });
   const settings = async (target, configuration) => {
     const { output } = await must(
@@ -377,6 +447,7 @@ async function recordAppAttest(argv) {
     }
     const startedAt = Date.now();
     await generateCore();
+    writeBuildInfo();
     await must("xcodegen", ["generate", "--quiet"], { cwd: iosDir });
     const derived = path.join(repoRoot, "target", "ios-device");
     await must("xcodebuild", [
@@ -610,17 +681,18 @@ function runtimeFor(version) {
   return found;
 }
 
-function newestPhone(version) {
+function newestDevice(version, family) {
   const runtime = runtimeFor(version);
-  const phone = runtime?.supportedDeviceTypes.find((d) => d.productFamily === "iPhone");
-  if (!runtime || !phone) fail("No iOS runtime with an iPhone device type is installed.");
-  return { runtime: runtime.identifier, deviceType: phone.identifier };
+  const device = runtime?.supportedDeviceTypes.find((d) => d.productFamily === family);
+  if (!runtime || !device) fail(`No iOS runtime with an ${family} device type is installed.`);
+  return { runtime: runtime.identifier, deviceType: device.identifier };
 }
 
 function parseTestArgs(argv) {
-  const options = { noBuild: false, only: null, runtime: null, testEnv: {} };
+  const options = { noBuild: false, only: null, runtime: null, ipad: false, testEnv: {} };
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === "--no-build") options.noBuild = true;
+    else if (argv[i] === "--ipad") options.ipad = true;
     else if (argv[i] === "--only") options.only = argv[++i];
     else if (argv[i] === "--runtime")
       options.runtime = argv[++i] ?? fail("--runtime needs a version");
@@ -633,8 +705,9 @@ function parseTestArgs(argv) {
   return options;
 }
 
-function simulatorNameFor(runtime) {
-  return runtime ? `pi-ios-test@${runtime} ${repoRoot}` : `pi-ios-test ${repoRoot}`;
+function simulatorNameFor(runtime, ipad = false) {
+  const parts = ["pi-ios-test", ...(ipad ? ["@ipad"] : []), ...(runtime ? [`@${runtime}`] : [])];
+  return `${parts.join("")} ${repoRoot}`;
 }
 let simulatorHooks = false;
 
@@ -660,12 +733,12 @@ function listDevices() {
 }
 
 // Finds this worktree's simulator by name, or creates it, and boots it when it is not booted.
-async function ensureSimulator(runtimeVersion = null) {
-  const simulatorName = simulatorNameFor(runtimeVersion);
+async function ensureSimulator(runtimeVersion = null, ipad = false) {
+  const simulatorName = simulatorNameFor(runtimeVersion, ipad);
   let device = listDevices().find((d) => d.name === simulatorName && d.isAvailable !== false);
   let udid = device?.udid;
   if (!udid) {
-    const { runtime, deviceType } = newestPhone(runtimeVersion);
+    const { runtime, deviceType } = newestDevice(runtimeVersion, ipad ? "iPad" : "iPhone");
     const created = spawnSync("xcrun", ["simctl", "create", simulatorName, deviceType, runtime], {
       encoding: "utf8",
       stdio: lockedStdio(["ignore", "pipe", "pipe"]),
@@ -718,12 +791,12 @@ async function discardSimulator(udid) {
 }
 
 // Runs the UI tests on the worktree's simulator, which stays for the next run. Resolves with the exit code.
-async function runOnSimulator({ only, runtime, testEnv }) {
+async function runOnSimulator({ only, runtime, ipad, testEnv }) {
   installSimulatorHooks();
-  let udid = await ensureSimulator(runtime);
+  let udid = await ensureSimulator(runtime, ipad);
   if (!(await resetApp(udid))) {
     await discardSimulator(udid);
-    udid = await ensureSimulator(runtime);
+    udid = await ensureSimulator(runtime, ipad);
     if (!(await resetApp(udid))) fail("The new test simulator did not answer either.");
   }
   const result = await run(
@@ -738,7 +811,15 @@ async function runOnSimulator({ only, runtime, testEnv }) {
       `id=${udid}`,
       "-derivedDataPath",
       path.join(repoRoot, "target", "ios"),
-      only ? `-only-testing:${only}` : "-skip-testing:PiUITests/DesktopE2ETests",
+      // Without --only, --ipad runs only the iPad test; the others find tabs as tab bar buttons.
+      ...(only
+        ? [`-only-testing:${only}`]
+        : ipad
+          ? ["-only-testing:PiUITests/GlassTests/testTabsAndSplitOnIPad"]
+          : [
+              "-skip-testing:PiUITests/DesktopE2ETests",
+              "-skip-testing:PiUITests/GlassTests/testTabsAndSplitOnIPad",
+            ]),
     ],
     {
       extraEnv: testEnv,
@@ -765,9 +846,11 @@ async function runOnSimulator({ only, runtime, testEnv }) {
   return code;
 }
 
-// Deletes the test simulators of worktrees that no longer exist.
-async function pruneSimulators() {
-  const pattern = /^pi-ios-test(?:@[0-9.]+)? (\/.*)$/;
+// Deletes the test simulators of worktrees that no longer exist. Every test run does this first, so
+// a removed worktree's simulators go with the next run of any worktree; then a failed delete is
+// only reported.
+async function pruneSimulators({ strict = true } = {}) {
+  const pattern = /^pi-ios-test(?:@[^ ]+)? (\/.*)$/;
   let failed = false;
   for (const device of listDevices()) {
     const match = pattern.exec(device.name);
@@ -781,7 +864,7 @@ async function pruneSimulators() {
       failed = true;
     }
   }
-  if (failed) process.exit(1);
+  if (failed && strict) process.exit(1);
 }
 
 // One worktree has one simulator and one derived data folder, so test runs of the worktree take turns.
@@ -809,11 +892,12 @@ async function lockTests() {
 }
 
 async function test(argv) {
-  const { noBuild, only, runtime, testEnv } = parseTestArgs(argv);
+  const { noBuild, only, runtime, ipad, testEnv } = parseTestArgs(argv);
   const release = await lockTests();
   try {
+    await pruneSimulators({ strict: false });
     if (!noBuild) await build();
-    process.exitCode = await runOnSimulator({ only, runtime, testEnv });
+    process.exitCode = await runOnSimulator({ only, runtime, ipad, testEnv });
   } finally {
     release();
   }
@@ -823,11 +907,13 @@ async function test(argv) {
 // Makes sure the simulator exists and is booted, and prints its UDID.
 async function simulator(argv) {
   let runtime = null;
+  let ipad = false;
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === "--runtime") runtime = argv[++i] ?? fail("--runtime needs a version");
+    else if (argv[i] === "--ipad") ipad = true;
     else fail(`Unknown option ${argv[i]}`);
   }
-  process.stdout.write(`${await ensureSimulator(runtime)}\n`);
+  process.stdout.write(`${await ensureSimulator(runtime, ipad)}\n`);
 }
 
 const ascAppId = "6848133447";
@@ -1117,11 +1203,12 @@ async function main() {
   else if (command === "simulator") await simulator(rest);
   else if (command === "prune-simulators") await pruneSimulators();
   else if (command === "generate") await generate();
+  else if (command === "view-cost") await viewCost();
   else if (command === "testflight") await testflight();
   else if (command === "testflight-status") await testflightStatus();
   else
     fail(
-      "usage: ios.mjs build | signing | record-app-attest --device <udid> | guardrails | lint [<app folder>] | test [--no-build] [--only <Target/Class/test>] [--runtime <version>] [--env NAME=VALUE]... | simulator [--runtime <version>] | prune-simulators | generate | testflight | testflight-status",
+      "usage: ios.mjs build | signing | record-app-attest --device <udid> | guardrails | lint [<app folder>] | test [--no-build] [--only <Target/Class/test>] [--runtime <version>] [--ipad] [--env NAME=VALUE]... | simulator [--runtime <version>] [--ipad] | prune-simulators | generate | view-cost | testflight | testflight-status",
     );
 }
 

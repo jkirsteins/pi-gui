@@ -182,8 +182,7 @@ fn consecutive_tool_entries_fold_into_one_group() {
         }
         other => panic!("two tool groups expected: {other:?}"),
     }
-    let indexes: Vec<_> = thread_view.entries.iter().map(|e| e.index).collect();
-    assert_eq!(indexes, (10..=15).collect::<Vec<_>>());
-    assert_eq!(thread_view.entries[0].text, "**bold** see");
-    assert_eq!(thread_view.entries[3].text, "# Done");
+    assert_eq!(thread_view.first_index, Some(10));
+    let json = serde_json::to_value(&thread_view).expect("the view is JSON");
+    assert!(json.get("entries").is_none(), "the view has no entries key");
 }

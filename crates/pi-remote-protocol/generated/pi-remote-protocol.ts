@@ -212,6 +212,8 @@ export interface Card {
 	thread: string;
 	/** The subtask the card belongs to, in a workflow thread. */
 	subtask?: string;
+	/** The label of the worker or helper thread that raised the card, when it is not the thread itself. */
+	from?: string;
 	/** The heading of the question. */
 	heading: string;
 	/** The options, in order; a confirmation has one, "Confirm". */
@@ -244,6 +246,12 @@ export enum DecisionType {
 	Done = "done",
 	/** A subtask lead's questions, in an epic. */
 	SubtaskQuestion = "subtask_question",
+	/**
+	 * The cards of a task's workers and helpers. Needs protocol version 15. A desktop no longer
+	 * sends it in a decision row: such a card now has the type of its own row. It stays for
+	 * decision entries saved under it and for the rows of an older desktop.
+	 */
+	SubthreadCard = "subthread_card",
 }
 
 /** Who made a decision. Needs protocol version 13. */
@@ -450,6 +458,8 @@ export interface QuestionEntry {
 	id: string;
 	/** The subtask the question belongs to, in a workflow thread. */
 	subtask?: string;
+	/** The label of the worker or helper thread that raised the card, when it is not the thread itself. */
+	from?: string;
 	/** How the question closed; none while it is open. */
 	outcome?: string;
 	/** The labels of the sections of the record; an empty label is the unnamed section. */
@@ -683,6 +693,8 @@ export interface TranscriptEntry {
 	worked_ms?: number;
 	/** The decision, for an entry of kind `decision`. Needs protocol version 13. */
 	decision?: DecisionEntry;
+	/** The sender's id of a user entry. Needs protocol version 16. */
+	message_id?: string;
 }
 
 /** A run of transcript entries; `entries[i].index == start + i`. */

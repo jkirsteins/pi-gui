@@ -1,6 +1,9 @@
+import type { Api, Model } from "@earendil-works/pi-ai";
 import type { AgentSession, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import type {
+  LimitBilling,
   ProviderLimitState,
+  ResponseBilling,
   SessionPlanLimit,
   SessionPlanLimits,
   SessionPromptCache,
@@ -10,6 +13,7 @@ import type {
   Timestamp,
   WorkspaceRef,
 } from "@pi-gui/session-driver";
+import { BILLED_PROVIDERS, classifyBilling, type BillingVerdict } from "./response-billing.js";
 
 /**
  * Reads context, cache and usage from pi at a turn boundary. pi owns every
@@ -18,6 +22,13 @@ import type {
 export function readSessionUsage(
   session: AgentSession,
   planLimits: SessionPlanLimits | undefined,
+  responseBilling:
+    | {
+        readonly sessionId: string;
+        readonly provider: string;
+        readonly billing: ResponseBilling;
+      }
+    | undefined,
 ): SessionUsageSnapshot | undefined {
   const model = session.model;
   if (!model) return undefined;
@@ -52,6 +63,15 @@ export function readSessionUsage(
     subscription:
       model.provider === "kimi-coding" || session.modelRuntime.isUsingSubscription(model.provider),
     ...(planLimits && planLimits.provider === model.provider ? { planLimits } : {}),
+    ...(BILLED_PROVIDERS.has(model.provider)
+      ? {
+          billing:
+            responseBilling?.sessionId === session.sessionManager.getSessionId() &&
+            responseBilling.provider === model.provider
+              ? responseBilling.billing
+              : "unknown",
+        }
+      : {}),
   };
 }
 
@@ -141,8 +161,8 @@ function latestCacheTouchMs(
 
 /**
  * Captures plan-limit headers from provider responses. pi fires
- * `after_provider_response` only on HTTP transports; Codex over WebSocket
- * (pi's default) never reports them.
+ * `after_provider_response` only on HTTP transports, and pi-gui sessions use SSE
+ * (`compat/pi-sse-transport.ts`), so Codex reports them too.
  */
 export function createPlanLimitsExtension(options: {
   readonly workspace: WorkspaceRef;
@@ -152,6 +172,11 @@ export function createPlanLimitsExtension(options: {
     sessionRef: SessionRef,
     provider: string,
     report: ProviderLimitReport | undefined,
+  ) => void;
+  readonly onResponseBilling: (
+    sessionRef: SessionRef,
+    provider: string,
+    billing: ResponseBilling,
   ) => void;
   readonly now?: () => number;
 }): ExtensionFactory {
@@ -164,14 +189,44 @@ export function createPlanLimitsExtension(options: {
         event.headers,
         (options.now ?? Date.now)(),
       );
+      const verdict = BILLED_PROVIDERS.has(provider)
+        ? classifyBilling(provider, event.status, event.headers)
+        : undefined;
+      // pi types the context model as Model<any>.
+      const model = context.model as Model<Api> | undefined;
+      const billing = limitBilling(
+        provider,
+        verdict,
+        model ? context.modelRegistry.isUsingOAuth(model) : false,
+      );
       options.onProviderLimit(
         {
           workspaceId: options.workspace.workspaceId,
           sessionId: context.sessionManager.getSessionId(),
         },
         provider,
-        classified ? { provider, model: context.model?.id ?? "", ...classified } : undefined,
+        classified
+          ? {
+              provider,
+              model: context.model?.id ?? "",
+              modelName: context.model?.name || context.model?.id || "",
+              ...(billing ? { billing } : {}),
+              ...classified,
+            }
+          : undefined,
       );
+      if (verdict) {
+        if (verdict.billing !== "refused") {
+          options.onResponseBilling(
+            {
+              workspaceId: options.workspace.workspaceId,
+              sessionId: context.sessionManager.getSessionId(),
+            },
+            provider,
+            verdict.billing,
+          );
+        }
+      }
       const limits = parsePlanLimitHeaders(event.headers);
       if (limits.length === 0) return;
       const reportedAt = new Date((options.now ?? Date.now)()).toISOString();
@@ -194,6 +249,21 @@ export interface ProviderResponseClass {
 export interface ProviderLimitReport extends ProviderResponseClass {
   readonly provider: string;
   readonly model: string;
+  readonly modelName: string;
+  readonly billing?: LimitBilling;
+}
+
+/** The response decides the billing type; when it does not say, the sign-in does. */
+export function limitBilling(
+  provider: string,
+  verdict: BillingVerdict | undefined,
+  planSignIn: boolean,
+): LimitBilling | undefined {
+  if (provider === "claude-bridge") return "plan";
+  if (!verdict) return undefined;
+  if (verdict.billing === "plan" || verdict.billing === "extra_usage") return "plan";
+  if (verdict.billing === "api_key") return "apiKey";
+  return planSignIn ? "plan" : "apiKey";
 }
 
 /** Same extra-usage rules as the lifecycle plugin's `readUsage`; the plugin stays independent of the driver. */

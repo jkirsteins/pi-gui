@@ -2,6 +2,7 @@
 
 use pi_client_core::client_core_suite;
 use pi_client_core::testing::{Reply, Request, RequestKind, Surface};
+use pi_client_core::viewport::JumpButton;
 use pi_client_wasm::{DesktopClient, DesktopEffect, PayloadDecision, Shown, patch_tokens};
 use std::collections::HashMap;
 
@@ -18,6 +19,9 @@ struct Window {
     requests: Vec<Request>,
     next_request: u64,
     sends: HashMap<u64, u32>,
+    following: bool,
+    remaining: f64,
+    jumps: u32,
 }
 
 fn window() -> Window {
@@ -32,6 +36,9 @@ fn window() -> Window {
         requests: Vec::new(),
         next_request: 0,
         sends: HashMap::new(),
+        following: true,
+        remaining: 0.0,
+        jumps: 0,
     }
 }
 
@@ -117,6 +124,16 @@ impl Window {
         )
     }
 
+    fn run(&mut self, effects: &[DesktopEffect]) {
+        for effect in effects {
+            if *effect == DesktopEffect::JumpToLatest {
+                self.following = true;
+                self.remaining = 0.0;
+                self.jumps += 1;
+            }
+        }
+    }
+
     fn ask(&self) -> (String, String) {
         (WORKSPACE.to_owned(), self.open.clone().unwrap_or_default())
     }
@@ -181,9 +198,17 @@ impl Surface for Window {
         let (workspace, session) = self.ask();
         let text = self.client.draft_text().to_owned();
         self.client.draft_clear_for_submit();
-        let (send, out) =
-            self.client
-                .send_begin(&workspace, &session, &text, &text, Vec::new(), false, None);
+        let (send, out) = self.client.send_begin(
+            &workspace,
+            &session,
+            &text,
+            &text,
+            Vec::new(),
+            false,
+            None,
+            [0; 16],
+        );
+        self.run(&out.effects);
         for effect in out.effects {
             if let DesktopEffect::Submit { text, .. } = effect {
                 let id = self.request(RequestKind::Send, &session, Some(text));
@@ -233,9 +258,53 @@ impl Surface for Window {
         }
     }
 
+    fn view_at(&mut self, remaining: f64, following: bool) {
+        self.remaining = remaining;
+        self.following = following;
+    }
+
+    fn jump_button(&mut self) -> JumpButton {
+        let thread = format!("{WORKSPACE}:{}", self.open.clone().unwrap_or_default());
+        let marker = format!(
+            "{}:{}",
+            self.record.len(),
+            self.record.last().cloned().unwrap_or_default()
+        );
+        self.client
+            .viewport_button(&thread, self.following, self.remaining, &marker)
+    }
+
+    fn follows(&mut self) -> bool {
+        self.following
+    }
+
+    fn to_bottom_requests(&self) -> u32 {
+        self.jumps
+    }
+
     fn assert_failed_send(&self, text: &str, _error: &str) {
         assert_eq!(self.client.draft_text(), text);
     }
 }
 
 client_core_suite!(window);
+
+#[test]
+fn a_window_send_carries_an_id_made_from_the_random_bytes() {
+    let submit = |random: [u8; 16]| {
+        let mut client = DesktopClient::<u32, Vec<String>>::new();
+        let (_, out) =
+            client.send_begin(WORKSPACE, "a", "hi", "hi", Vec::new(), false, None, random);
+        out.effects
+            .into_iter()
+            .find_map(|effect| match effect {
+                DesktopEffect::Submit {
+                    send, message_id, ..
+                } => Some((send, message_id)),
+                _ => None,
+            })
+            .expect("a submit")
+    };
+    assert_eq!(submit([171; 16]), (1, format!("m-{}", "ab".repeat(16))));
+    assert_eq!(submit([1; 16]), (1, format!("m-{}", "01".repeat(16))));
+}

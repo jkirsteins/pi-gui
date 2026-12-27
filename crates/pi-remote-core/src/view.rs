@@ -119,16 +119,13 @@ pub struct StageBadgeView {
     pub tone: StageToneView,
 }
 
-/// Who wrote a transcript entry.
-#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(C)]
-pub enum EntryKindView {
-    /// A user entry.
-    User,
-    /// An assistant entry.
-    Assistant,
-    /// A tool entry.
-    Tool,
+/// The queue mark inside the stage badge of a thread in the merge queue.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct QueueMarkView {
+    /// The place in the lane, "Head" or "Fixing".
+    pub text: String,
+    /// The task is being fixed.
+    pub attention: bool,
 }
 
 /// One row of the thread list.
@@ -152,10 +149,14 @@ pub struct ThreadRow {
     pub workflow_progress: Option<String>,
     /// The "Approved for merge - ..." line of a task in the merge queue.
     pub merge_status: Option<String>,
+    /// The queue mark of a task in the merge queue.
+    pub queue_mark: Option<QueueMarkView>,
     /// Whether needs you.
     pub needs_you: bool,
     /// Whether the row offers Archive now.
     pub can_archive: bool,
+    /// Whether Archive asks first, because the thread is not done.
+    pub archive_asks: bool,
 }
 
 /// A project and its threads.
@@ -602,19 +603,6 @@ pub struct NewThreadModelView {
     pub is_default: bool,
 }
 
-/// One transcript entry.
-#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-pub struct EntryView {
-    /// The index.
-    pub index: u32,
-    /// The kind.
-    pub kind: EntryKindView,
-    /// The text.
-    pub text: String,
-    /// Whether streaming.
-    pub streaming: bool,
-}
-
 /// What the composer of a thread can do.
 #[allow(
     clippy::struct_excessive_bools,
@@ -731,6 +719,29 @@ pub struct UploadView {
     pub percent: u32,
 }
 
+/// What the jump-to-latest button shows.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum JumpButtonView {
+    /// No button.
+    Hidden,
+    /// The button reads "Jump to latest".
+    Latest,
+    /// The button reads "New activity below".
+    NewActivity,
+}
+
+/// Where the transcript view goes.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TranscriptScrollView {
+    /// The jump-to-latest button.
+    pub button: JumpButtonView,
+    /// Rises each time the view must scroll to the bottom.
+    pub to_bottom: u32,
+    /// Rises each time the view must scroll to the card's context.
+    pub to_context: u32,
+}
+
 /// An open thread.
 #[allow(
     clippy::struct_excessive_bools,
@@ -748,10 +759,10 @@ pub struct ThreadView {
     pub loading: bool,
     /// Whether the rows shown are not yet confirmed by a desktop page since the thread opened or the session began.
     pub refreshing: bool,
-    /// The entries.
-    pub entries: Vec<EntryView>,
     /// The items.
     pub items: Vec<ItemView>,
+    /// The index of the first loaded transcript entry; none when no entry is loaded.
+    pub first_index: Option<u32>,
     /// Whether it has older.
     pub has_older: bool,
     /// Whether loading older.
@@ -782,6 +793,8 @@ pub struct ThreadView {
     pub can_decide: bool,
     /// The open thread's place in the merge queue, when it is in it.
     pub merge_queue: Option<MergePlaceView>,
+    /// Where the transcript view goes.
+    pub scroll: TranscriptScrollView,
 }
 
 /// What a merge queue lane is doing.
@@ -830,6 +843,42 @@ pub struct MergeLaneView {
     pub entries: Vec<MergeEntryView>,
     /// Whether Resume is offered now.
     pub can_resume: bool,
+}
+
+/// What a chip of the Merge queue row counts.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum MergeChipKindView {
+    /// The paused lanes.
+    Paused,
+    /// The tasks that are merging: the heads of the lanes.
+    Merging,
+    /// The tasks that wait for their turn.
+    Waiting,
+    /// The tasks that are being fixed.
+    Fixing,
+}
+
+/// One chip of the Merge queue row: a count that is not zero.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct MergeChipView {
+    /// What it counts.
+    pub kind: MergeChipKindView,
+    /// The count, above zero.
+    pub count: u32,
+}
+
+/// The Merge queue row of the thread list. It always shows.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct MergeQueueRowView {
+    /// The summary as words: the accessible name of the chips, and "Empty" when there is no lane.
+    pub summary_text: String,
+    /// A lane is paused or a task is being fixed.
+    pub attention: bool,
+    /// The chips to draw, in order, as the shared client core gives them.
+    pub chips: Vec<MergeChipView>,
+    /// Whether the row shows its lanes. Not saved.
+    pub open: bool,
 }
 
 /// The open thread's place in the merge queue.
@@ -1080,6 +1129,8 @@ pub struct CardView {
     pub id: String,
     /// The subtask the card belongs to, when there is one.
     pub subtask: Option<String>,
+    /// The label of the worker or helper thread that raised the card, when it is not the open thread.
+    pub from: Option<String>,
     /// The heading.
     pub heading: String,
     /// The options.
@@ -1090,6 +1141,8 @@ pub struct CardView {
     pub close_label: String,
     /// Whether an answer waits for the desktop.
     pub pending: bool,
+    /// The index of the loaded entry of the card's waiting record, when that record has a section.
+    pub context: Option<u32>,
 }
 
 /// One section of a question record.
@@ -1138,6 +1191,12 @@ pub struct ViewModel {
     pub backlog_available: bool,
     /// The backlog screen, when it is open.
     pub backlog: Option<BacklogView>,
+    /// The protocol versions this phone supports.
+    pub protocol_versions: VersionView,
+    /// The protocol version of the current session, or none when there is no session.
+    pub session_version: Option<u32>,
+    /// The Merge queue row.
+    pub merge_queue_row: MergeQueueRowView,
     /// The lanes of the merge queue.
     pub merge_queue: Vec<MergeLaneView>,
     /// Why the last merge queue command was refused, when it was.
@@ -1326,6 +1385,8 @@ pub enum ItemView {
         heading: String,
         /// The subtask, when there is one.
         subtask: Option<String>,
+        /// The label of the worker or helper thread that raised the question, when there is one.
+        from: Option<String>,
         /// The outcome; none while it waits.
         outcome: Option<String>,
         /// The sections.

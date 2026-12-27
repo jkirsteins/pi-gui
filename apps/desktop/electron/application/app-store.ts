@@ -1,4 +1,5 @@
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
+import type { ProviderApiKeyStore } from "../providers/provider-api-keys";
 import type { ThreadStartRecord } from "../../contracts/thread-start";
 import { ProviderLimitTracker } from "../conversation/provider-limits";
 import type { ProviderLimitStatus } from "../../contracts/limit-status";
@@ -49,6 +50,7 @@ import {
   pickWorkspaceIcon,
   refinePrompt,
   SessionLeasedError,
+  SECURE_API_KEY_PROVIDER_IDS,
   type McpUseRequest,
   type SharedMcpServer,
   type SharedMcpServerRequest,
@@ -239,9 +241,9 @@ import { createWorkspaceOwner, type WorkspaceOwner } from "../workspace/app-stor
 import { ArchivePendingMarks } from "./archive-pending";
 import {
   type ArchiveFamilyState,
+  archiveOrderUnder,
   descendantThreads,
   selectionAfterArchive,
-  workflowArchiveOrderOf,
   workflowTreeOf,
 } from "../../contracts/archive-family";
 import { resolveExtensionFlags, type ResolvedExtensionFlags } from "../workspace/extension-flags";
@@ -262,7 +264,8 @@ import {
   taskKindFlag,
   workflowLeadFlag,
 } from "../orchestration/child-parent-flag";
-import { workflowLeadOf } from "../../contracts/workflow-cards";
+import { workflowLeadOf } from "../../contracts/task-threads";
+import { cardRoute } from "../../contracts/workflow-cards";
 import * as orchestration from "../orchestration/app-store-orchestration";
 import { workerRoleOfBrief } from "../orchestration/worker-role";
 import {
@@ -334,6 +337,8 @@ export interface DesktopRuntimeOptions {
 
 export interface DesktopAppStoreOptions {
   readonly userDataDir: string;
+  /** The Anthropic and OpenAI API keys in secure storage, loaded before the store starts. */
+  readonly providerApiKeys: ProviderApiKeyStore;
   readonly initialWorkspacePaths: readonly string[];
   readonly getWindow?: () => BrowserWindow | null;
   readonly shouldKeepSessionDialogs?: (sessionRef: SessionRef) => boolean;
@@ -536,6 +541,7 @@ export class DesktopAppStore {
     { sawRunning: boolean; archiving: boolean; settle(error?: string): void }
   >();
   private readonly runtimeRouter: RuntimeRouter;
+  private readonly providerApiKeys: ProviderApiKeyStore;
   private readonly builtinNames: readonly { name: string; extensionPath?: string }[];
   private projectedRuntimeStatus = false;
   private parentIndex:
@@ -637,6 +643,7 @@ export class DesktopAppStore {
   private projectedArchivePending = false;
 
   constructor(options: DesktopAppStoreOptions) {
+    this.providerApiKeys = options.providerApiKeys;
     this.turnGate = new TurnGate(this.turnGateFacts(), () => {
       this.emit();
     });
@@ -698,6 +705,7 @@ export class DesktopAppStore {
       },
       runtimeConfig: () => ({
         disabledBuiltins: [...this.disabledBuiltinExtensions],
+        providerApiKeys: this.providerApiKeys.all(),
         bundledMcpServers: this.bundledMcpServers
           .filter((server) => this.isBundledMcpServerEnabled(server.name))
           .map(({ name, config, scope }) => ({ name, config, ...(scope ? { scope } : {}) })),
@@ -775,6 +783,7 @@ export class DesktopAppStore {
             ? override
             : generateThreadTitle(workspace, titleOptions, {
                 agentDir: dirname(resolveGlobalSettingsPath()),
+                providerApiKey: (id) => this.providerApiKeys.get(id),
               });
         },
         pickWorkspaceIcon: async (workspace, iconOptions) => {
@@ -783,6 +792,7 @@ export class DesktopAppStore {
             ? override
             : pickWorkspaceIcon(workspace, iconOptions, {
                 agentDir: dirname(resolveGlobalSettingsPath()),
+                providerApiKey: (id) => this.providerApiKeys.get(id),
               });
         },
       }),
@@ -1127,7 +1137,7 @@ export class DesktopAppStore {
       archiveIdleSession: async (ref) => {
         await this.workspaceOwner.archiveIdleSession(ref);
       },
-      workflowArchiveOrderOf: (ref) => workflowArchiveOrderOf(this.state, ref),
+      archiveOrderUnder: (ref) => archiveOrderUnder(this.state, ref),
       beginArchiving: (ref) => void this.archivingThreads.set(sessionKey(ref), ref),
       endArchiving: (ref) => void this.archivingThreads.delete(sessionKey(ref)),
       stopThreadRunIfBusy: (ref, stopOptions) => this.stopThreadRunIfBusy(ref, stopOptions),
@@ -1280,13 +1290,23 @@ export class DesktopAppStore {
       },
       pendingDialogs: (ref) =>
         this.sessionState.extensionUiBySession.get(sessionKey(ref))?.pendingDialogs ?? [],
-      workflowDecisions: (workflow) =>
-        resolvedValues(this.state.leadDecisions, {
-          rootWorkspaceId: workflow.projectWorkspaceId,
-          sessionKey: sessionKey(workflow),
-        }),
+      openDialogThreads: () =>
+        this.state.workspaces.flatMap((workspace) =>
+          workspace.sessions
+            .map((session) => ({ workspaceId: workspace.id, sessionId: session.id }))
+            .filter(
+              (ref) =>
+                (this.sessionState.extensionUiBySession.get(sessionKey(ref))?.pendingDialogs
+                  .length ?? 0) > 0,
+            ),
+        ),
+      cardRoute: (owner, dialog) =>
+        cardRoute({ ...this.state, workflows: this.workflowOwner.views() }, owner, dialog),
       appendNote: (ref, note) => this.driver.appendThreadNote(ref, note),
-      appendQuestionRecord: (ref, write) => this.driver.appendQuestionRecord(ref, write),
+      appendQuestionRecord: async (ref, write) => {
+        await this.ensureSessionReady(ref, { refreshCommands: false });
+        await this.driver.appendQuestionRecord(ref, write);
+      },
       respond: (ref, response) => this.answerDialog(ref, response),
       startLead: ({ projectWorkspaceId, title, startPoint, workflowSessionId }) => {
         const appFlags = workflowLeadFlag(
@@ -1321,8 +1341,8 @@ export class DesktopAppStore {
       {
         load: () => readMergeQueueFile(this.mergeQueueFilePath),
         save: (file) => writeMergeQueueFile(this.mergeQueueFilePath, file),
-        publish: (mergeQueue) => {
-          this.state = { ...this.state, mergeQueue };
+        publish: (mergeQueue, mergeQueueMerged) => {
+          this.state = { ...this.state, mergeQueue, mergeQueueMerged };
           this.emit();
         },
         threadTitle: (ref) => this.sessionFromState(ref)?.title ?? "",
@@ -1427,7 +1447,13 @@ export class DesktopAppStore {
   }
 
   refinePrompt(draft: string): Promise<PromptRefineResult> {
-    return refinePrompt({ draft }, { agentDir: dirname(resolveGlobalSettingsPath()) });
+    return refinePrompt(
+      { draft },
+      {
+        agentDir: dirname(resolveGlobalSettingsPath()),
+        providerApiKey: (id) => this.providerApiKeys.get(id),
+      },
+    );
   }
 
   async getState(): Promise<DesktopAppState> {
@@ -2067,7 +2093,7 @@ export class DesktopAppStore {
   async submitComposer(
     sessionRef: SessionRef | undefined,
     textInput: string,
-    options?: { readonly deliverAs?: "steer" | "followUp" },
+    options?: { readonly deliverAs?: "steer" | "followUp"; readonly messageId?: string },
   ): Promise<DesktopAppState> {
     return this.conversationOwner.submitComposer(sessionRef, textInput, options);
   }
@@ -2078,13 +2104,18 @@ export class DesktopAppStore {
     text: string,
     deliverAs: "steer" | "followUp" | undefined,
     attachments: readonly ComposerAttachment[],
+    messageId?: string,
   ): Promise<DesktopAppState> {
     return this.conversationOwner.submitComposerToSession(
       sessionRef,
       text,
       attachments,
-      phoneSubmitOptions(deliverAs),
+      phoneSubmitOptions(deliverAs, messageId),
     );
+  }
+
+  hasPhoneMessage(sessionRef: SessionRef, messageId: string): Promise<boolean> {
+    return this.conversationOwner.hasMessage(sessionRef, messageId);
   }
 
   /** The thread's cached transcript for the phone. It selects nothing and marks nothing viewed. */
@@ -3522,9 +3553,33 @@ export class DesktopAppStore {
     providerId: string,
     apiKey: string,
   ): Promise<DesktopAppState> {
+    if (SECURE_API_KEY_PROVIDER_IDS.has(providerId)) {
+      return this.withRuntimeUpdate(workspaceId, async (ws) => {
+        const key = apiKey.trim();
+        if (!key) throw new Error("API key is required.");
+        await this.providerApiKeys.set(providerId, key);
+        return this.applyProviderApiKeys(ws);
+      });
+    }
     return this.withRuntimeUpdate(workspaceId, (ws) =>
       this.driver.runtimeSupervisor.setProviderApiKey(ws, providerId, apiKey),
     );
+  }
+
+  async removeProviderApiKey(workspaceId: string, providerId: string): Promise<DesktopAppState> {
+    if (!SECURE_API_KEY_PROVIDER_IDS.has(providerId)) {
+      return this.logoutProvider(workspaceId, providerId);
+    }
+    return this.withRuntimeUpdate(workspaceId, async (ws) => {
+      await this.providerApiKeys.delete(providerId);
+      return this.applyProviderApiKeys(ws);
+    });
+  }
+
+  /** Sends the saved keys to the runtime processes, then rereads the provider rows. */
+  private applyProviderApiKeys(ws: WorkspaceRef): Promise<RuntimeSnapshot> {
+    this.runtimeRouter.configChanged();
+    return this.driver.runtimeSupervisor.refreshRuntime(ws);
   }
 
   async listCustomProviders(): Promise<readonly CustomProviderConfig[]> {
@@ -5079,7 +5134,12 @@ export class DesktopAppStore {
   /** The thread's worktree was removed: only its saved transcript can open. */
   private inRemovedWorktree(sessionRef: SessionRef): boolean {
     const workspace = this.state.workspaces.find((entry) => entry.id === sessionRef.workspaceId);
-    return workspace?.worktreeRemoved === true;
+    // The published state learns of a retirement only when a refresh ends, and a refresh asks
+    // this for the selected thread before it ends.
+    return (
+      workspace?.worktreeRemoved === true ||
+      this.worktreeTracker.retiredWorktrees().has(workspace?.path ?? sessionRef.workspaceId)
+    );
   }
 
   /** `refreshCommands: false` asks the runtime for the commands only when it opens the session. */
@@ -5933,8 +5993,8 @@ export class DesktopAppStore {
           this.workflowOwner.relayQuestions().catch((error: unknown) => {
             console.error("[app-store] relayQuestions failed", error);
           });
-          this.workflowOwner.mirrorLeadQuestions().catch((error: unknown) => {
-            console.error("[app-store] mirrorLeadQuestions failed", error);
+          this.workflowOwner.mirrorQuestions().catch((error: unknown) => {
+            console.error("[app-store] mirrorQuestions failed", error);
           });
         }
         break;
@@ -6058,9 +6118,9 @@ export class DesktopAppStore {
       event.item.outcome
     ) {
       this.workflowOwner
-        .mirrorLeadOutcome(event.item.requestId, event.item.outcome)
+        .mirrorOutcome(event.item.requestId, event.item.outcome)
         .catch((error: unknown) => {
-          console.error("[app-store] mirrorLeadOutcome failed", error);
+          console.error("[app-store] mirrorOutcome failed", error);
         });
     }
     if (subscriptionKey !== key) {
@@ -8240,7 +8300,7 @@ function withHomeAsTilde(path: string): string {
   return path.startsWith(`${home}${sep}`) ? `~${path.slice(home.length)}` : path;
 }
 
-function resolveGlobalSettingsPath(): string {
+export function resolveGlobalSettingsPath(): string {
   const override = process.env.PI_CODING_AGENT_DIR;
   const agentDir = override
     ? override.startsWith("~")

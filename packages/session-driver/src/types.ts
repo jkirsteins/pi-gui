@@ -164,6 +164,8 @@ export interface SessionMessageInput {
   readonly literal?: boolean;
   /** Set when the message came from the paired phone; the driver marks it in the session file. */
   readonly sentFrom?: "phone";
+  /** The sender's id for this message, saved with it and used as its queue entry's id. */
+  readonly messageId?: string;
 }
 
 export interface CreateSessionOptions {
@@ -172,6 +174,8 @@ export interface CreateSessionOptions {
   readonly title?: string;
   readonly initialModel?: SessionModelSelection;
   readonly initialThinkingLevel?: string;
+  /** The thread's billing type for its initial model's provider; set by the default rule when omitted. */
+  readonly billing?: "plan" | "api";
   /** Values for flags the session's extensions registered, applied when pi loads them. */
   readonly extensionFlagValues?: ExtensionFlagValues;
 }
@@ -480,10 +484,16 @@ export interface SessionClosedEvent extends SessionEventBase {
 
 export type ProviderLimitState = "refused" | "extraUsage" | "plan" | "served";
 
+export type LimitBilling = "plan" | "apiKey";
+
 export interface ProviderLimitEvent extends SessionEventBase {
   readonly type: "providerLimit";
   readonly provider: string;
   readonly model: string;
+  /** pi's model display name, or the model id when the name is empty. */
+  readonly modelName: string;
+  /** Anthropic and OpenAI providers only. */
+  readonly billing?: LimitBilling;
   readonly state: ProviderLimitState;
   /** Refused only, when known. */
   readonly resetsAt?: Timestamp;
@@ -518,6 +528,8 @@ export type SessionEventListener = (event: SessionDriverEvent) => void | Promise
 export type Unsubscribe = () => void;
 
 export interface SessionDriver {
+  /** Whether the session file holds a user message with this id, on any branch. */
+  hasUserMessage(sessionRef: SessionRef, messageId: string): Promise<boolean>;
   createSession(workspace: WorkspaceRef, options?: CreateSessionOptions): Promise<SessionSnapshot>;
   validateForkSession(sourceRef: SessionRef, options: ForkSessionOptions): Promise<void>;
   forkSession(sourceRef: SessionRef, options: ForkSessionOptions): Promise<ForkSessionResult>;

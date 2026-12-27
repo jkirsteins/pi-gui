@@ -6,6 +6,7 @@
 )]
 
 use super::host::{FakeHost, Plan, Reply, Request, RequestKind};
+use crate::viewport::JumpButton;
 
 /// A surface under test: the phone core or the window core, driven through the same moves.
 pub trait Surface {
@@ -35,6 +36,14 @@ pub trait Surface {
     fn take_requests(&mut self) -> Vec<Request>;
     /// The host's reply reaches the surface.
     fn reply(&mut self, reply: Reply);
+    /// The view now sits `remaining` from the bottom, following new output or not.
+    fn view_at(&mut self, remaining: f64, following: bool);
+    /// The jump button decided for the current rows and view.
+    fn jump_button(&mut self) -> JumpButton;
+    /// Whether the view follows new output.
+    fn follows(&mut self) -> bool;
+    /// How many times the surface asked to go to the bottom.
+    fn to_bottom_requests(&self) -> u32;
     /// Checks today's outcome of a failed send on this surface.
     fn assert_failed_send(&self, text: &str, error: &str);
 }
@@ -254,6 +263,55 @@ pub fn a_reopened_thread_keeps_its_place_before_the_host_answers(surface: &mut i
     assert!(surface.loading());
 }
 
+/// The button shows away from the bottom and says when new content arrived.
+pub fn jump_button_shows_away_from_the_bottom_and_says_when_new_content_arrived(
+    surface: &mut impl Surface,
+) {
+    start(surface);
+    surface.view_at(300.0, true);
+    assert_eq!(surface.jump_button(), JumpButton::Hidden, "following");
+    surface.view_at(40.0, false);
+    assert_eq!(surface.jump_button(), JumpButton::Hidden, "40 away");
+    surface.view_at(41.0, false);
+    assert_eq!(surface.jump_button(), JumpButton::Latest, "41 away");
+    surface.host_update("t1", 3, &["d"]);
+    assert_eq!(surface.jump_button(), JumpButton::NewActivity, "new row");
+    surface.view_at(0.0, true);
+    assert_eq!(surface.jump_button(), JumpButton::Hidden, "following again");
+    surface.view_at(300.0, false);
+    assert_eq!(
+        surface.jump_button(),
+        JumpButton::Latest,
+        "away, nothing new"
+    );
+    surface.open("t2");
+    surface.host_rows("t2", &["x", "y"]);
+    surface.view_at(300.0, false);
+    assert_eq!(surface.jump_button(), JumpButton::Latest, "another thread");
+}
+
+/// An own send brings the view to the bottom and follows again; a host row does not.
+pub fn own_send_brings_the_view_to_the_bottom_and_follows_again(surface: &mut impl Surface) {
+    start(surface);
+    surface.view_at(500.0, false);
+    assert_eq!(surface.jump_button(), JumpButton::Latest);
+    surface.host_update("t1", 3, &["d"]);
+    assert_eq!(surface.jump_button(), JumpButton::NewActivity);
+    let before = surface.to_bottom_requests();
+    surface.type_text("hello");
+    surface.submit();
+    assert_eq!(surface.to_bottom_requests(), before + 1, "asked once");
+    assert_eq!(surface.jump_button(), JumpButton::Hidden);
+    assert!(surface.follows());
+    let after = surface.to_bottom_requests();
+    surface.host_update("t1", 4, &["e"]);
+    assert_eq!(
+        surface.to_bottom_requests(),
+        after,
+        "a host row does not jump"
+    );
+}
+
 /// Makes one test per case, each with a fresh surface from `$make`.
 #[macro_export]
 macro_rules! client_core_suite {
@@ -309,6 +367,18 @@ macro_rules! client_core_suite {
         #[test]
         fn suite_the_cache_keeps_the_ten_threads_viewed_before_the_open_one() {
             $crate::testing::suite::the_cache_keeps_the_ten_threads_viewed_before_the_open_one(
+                &mut $make(),
+            );
+        }
+        #[test]
+        fn suite_jump_button_shows_away_from_the_bottom_and_says_when_new_content_arrived() {
+            $crate::testing::suite::jump_button_shows_away_from_the_bottom_and_says_when_new_content_arrived(
+                &mut $make(),
+            );
+        }
+        #[test]
+        fn suite_own_send_brings_the_view_to_the_bottom_and_follows_again() {
+            $crate::testing::suite::own_send_brings_the_view_to_the_bottom_and_follows_again(
                 &mut $make(),
             );
         }

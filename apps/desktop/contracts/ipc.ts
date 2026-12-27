@@ -303,6 +303,7 @@ export const desktopIpc = {
   loginProvider: "pi-gui:login-provider",
   logoutProvider: "pi-gui:logout-provider",
   setProviderApiKey: "pi-gui:set-provider-api-key",
+  removeProviderApiKey: "pi-gui:remove-provider-api-key",
   listCustomProviders: "pi-gui:list-custom-providers",
   setCustomProvider: "pi-gui:set-custom-provider",
   deleteCustomProvider: "pi-gui:delete-custom-provider",
@@ -1010,6 +1011,7 @@ export interface PiDesktopApi {
     providerId: string,
     apiKey: string,
   ): Promise<DesktopAppState>;
+  removeProviderApiKey(workspaceId: string, providerId: string): Promise<DesktopAppState>;
   listCustomProviders(): Promise<readonly CustomProviderConfig[]>;
   setCustomProvider(workspaceId: string, config: CustomProviderConfig): Promise<DesktopAppState>;
   deleteCustomProvider(workspaceId: string, providerId: string): Promise<DesktopAppState>;
@@ -1192,7 +1194,7 @@ export interface PiDesktopApi {
   onPendingComposerDraftFlush(handler: () => Promise<void>): () => void;
   submitComposer(
     text: string,
-    options?: { readonly deliverAs?: "steer" | "followUp" },
+    options?: { readonly deliverAs?: "steer" | "followUp"; readonly messageId?: string },
   ): Promise<DesktopAppState>;
   getSessionTree(target: WorkspaceSessionTarget): Promise<SessionTreeSnapshot>;
   navigateSessionTree(

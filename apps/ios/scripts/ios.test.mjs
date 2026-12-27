@@ -16,7 +16,7 @@ devices="$FAKE_DIR/devices.json"
 case "$1 $2" in
   "simctl list")
     if [ "$3" = "runtimes" ]; then
-      echo '{"runtimes":[{"isAvailable":true,"platform":"iOS","version":"26.3","identifier":"fake-runtime","supportedDeviceTypes":[{"productFamily":"iPhone","identifier":"fake-phone"}]}]}'
+      echo '{"runtimes":[{"isAvailable":true,"platform":"iOS","version":"26.3","identifier":"fake-runtime","supportedDeviceTypes":[{"productFamily":"iPhone","identifier":"fake-phone"},{"productFamily":"iPad","identifier":"fake-pad"}]}]}'
     else
       cat "$devices"
     fi ;;
@@ -167,6 +167,30 @@ test("a second run reuses the worktree simulator and resets the app", macOnly, (
   });
 });
 
+test("ipad runs on the worktree ipad simulator", macOnly, () => {
+  withFakes((dir) => {
+    const root = path.resolve(path.dirname(script), "..", "..", "..");
+    const result = runScript(dir, ["test", "--ipad", "--no-build", "--only", testName]);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const all = calls(dir);
+    const creates = all.filter((line) => line.startsWith("simctl create"));
+    assert.deepEqual(creates, [`simctl create pi-ios-test@ipad ${root} fake-pad fake-runtime`]);
+    assert.ok(
+      all.some(
+        (line) => line.startsWith("xcodebuild ") && line.includes("-destination id=FAKE-UDID"),
+      ),
+    );
+    const whole = runScript(dir, ["test", "--ipad", "--no-build"]);
+    assert.equal(whole.status, 0, whole.stdout + whole.stderr);
+    const last = calls(dir)
+      .filter((line) => line.startsWith("xcodebuild "))
+      .at(-1);
+    const onlyArgs = last.split(" ").filter((arg) => arg.startsWith("-only-testing:"));
+    assert.deepEqual(onlyArgs, ["-only-testing:PiUITests/GlassTests/testTabsAndSplitOnIPad"]);
+    assert.ok(!last.includes("-skip-testing:"), last);
+  });
+});
+
 test(
   "parallel test runs of one worktree take turns and a simulator that does not answer is replaced",
   macOnly,
@@ -298,6 +322,64 @@ test("prune deletes only the simulators of removed worktrees", () => {
     } finally {
       fs.rmSync(existing, { recursive: true, force: true });
     }
+  });
+});
+
+test("a test run first deletes the simulators of removed worktrees", macOnly, () => {
+  withFakes((dir) => {
+    const device = (name, udid) => ({ name, udid, state: "Shutdown", isAvailable: true });
+    fs.writeFileSync(
+      path.join(dir, "devices.json"),
+      JSON.stringify({
+        devices: {
+          "fake-runtime": [
+            device("pi-ios-test /nowhere/removed-worktree", "GONE-UDID"),
+            device("pi-ios-test@26.3 /nowhere/removed-worktree", "GONE-RUNTIME-UDID"),
+            device("pi-ios-test@ipad /nowhere/removed-worktree", "GONE-IPAD-UDID"),
+            device("iPhone 17", "PHONE-UDID"),
+          ],
+        },
+      }),
+    );
+    const result = runScript(dir, ["test", "--no-build", "--only", testName]);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const all = calls(dir);
+    assert.deepEqual(
+      all.filter((line) => line.startsWith("simctl delete")),
+      [
+        "simctl delete GONE-UDID",
+        "simctl delete GONE-RUNTIME-UDID",
+        "simctl delete GONE-IPAD-UDID",
+      ],
+    );
+    const lastDelete = all.lastIndexOf("simctl delete GONE-IPAD-UDID");
+    const firstBuild = all.findIndex((line) => line.startsWith("xcodebuild "));
+    assert.ok(lastDelete < firstBuild, "the stale simulators go before the tests run");
+  });
+});
+
+test("a test run goes on when a stale simulator cannot be deleted", macOnly, () => {
+  withFakes((dir) => {
+    fs.writeFileSync(
+      path.join(dir, "devices.json"),
+      JSON.stringify({
+        devices: {
+          "fake-runtime": [
+            {
+              name: "pi-ios-test /nowhere/removed-worktree",
+              udid: "GONE-UDID",
+              state: "Shutdown",
+              isAvailable: true,
+            },
+          ],
+        },
+      }),
+    );
+    const result = runScript(dir, ["test", "--no-build", "--only", testName], "pass", {
+      FAKE_XCRUN_DELETE: "fail",
+    });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.ok(calls(dir).some((line) => line.startsWith("xcodebuild ")));
   });
 });
 

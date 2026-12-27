@@ -1,17 +1,46 @@
 import PiRemoteTypes
 import SwiftUI
 
-/// The merge queue above the project headers: one group per lane, one row per task.
+/// The Merge queue row above the project headers. It always shows: closed, the title and the
+/// summary chips; open, also one group per lane with one row per task.
 struct MergeQueueSection: View {
     @ObservedObject var core: CoreShell
 
     var body: some View {
+        let row = core.view.mergeQueueRow
         VStack(alignment: .leading, spacing: Theme.Space.sm) {
-            Text(verbatim: "Merge queue")
-                .font(Theme.Font.projectName)
-                .foregroundStyle(Theme.Palette.mutedStrong)
-            ForEach(core.view.mergeQueue, id: \.id) { lane in
-                MergeLaneGroup(core: core, lane: lane)
+            Button {
+                core.send(.toggleMergeQueue)
+            } label: {
+                HStack(spacing: Theme.Space.sm) {
+                    Image(systemName: row.open ? "chevron.down" : "chevron.right")
+                        .font(Theme.Font.meta)
+                        .foregroundStyle(Theme.Palette.muted)
+                    // The chips go under the title when the two do not fit one line.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: Theme.Space.sm) {
+                            title
+                            MergeQueueChips(row: row)
+                        }
+                        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                            title
+                            MergeQueueChips(row: row)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: Theme.Touch.target, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Merge queue, \(row.summaryText)")
+            .accessibilityValue(row.open ? "expanded" : "collapsed")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("merge-queue-toggle")
+            if row.open {
+                ForEach(core.view.mergeQueue, id: \.id) { lane in
+                    MergeLaneGroup(core: core, lane: lane)
+                }
             }
             if let error = core.view.mergeQueueError {
                 Text(verbatim: error)
@@ -23,6 +52,71 @@ struct MergeQueueSection: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("merge-queue")
+    }
+
+    private var title: some View {
+        Text(verbatim: "Merge queue")
+            .font(Theme.Font.projectName)
+            .foregroundStyle(Theme.Palette.mutedStrong)
+            .lineLimit(1)
+            .fixedSize()
+    }
+}
+
+/// The summary of the Merge queue row: the core's chips as they come, each a symbol and its count,
+/// and the core's text ("Empty") when there is no chip.
+private struct MergeQueueChips: View {
+    let row: MergeQueueRowView
+
+    var body: some View {
+        if row.chips.isEmpty {
+            Text(verbatim: row.summaryText)
+                .font(Theme.Font.rowMeta)
+                .foregroundStyle(Theme.Palette.mutedSoft)
+                .lineLimit(1)
+                .accessibilityIdentifier("merge-queue-empty")
+        } else {
+            HStack(spacing: Theme.Space.sm) {
+                ForEach(row.chips.map(ChipLook.init), id: \.id) { chip in
+                    HStack(spacing: Theme.Space.xxs) {
+                        Image(systemName: chip.symbol)
+                        Text(verbatim: "\(chip.count)")
+                    }
+                    .foregroundStyle(chip.color)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(verbatim: "\(chip.count)"))
+                    .accessibilityIdentifier("merge-queue-chip-\(chip.id)")
+                }
+            }
+            .font(Theme.Font.rowMeta)
+            .fixedSize()
+        }
+    }
+}
+
+/// How a chip is drawn: the symbol and the color of its kind.
+private struct ChipLook {
+    let id: String
+    let symbol: String
+    let color: Color
+    let count: UInt32
+
+    init(_ chip: MergeChipView) {
+        count = chip.count
+        switch chip.kind {
+        case .paused:
+            (id, symbol) = ("paused", "pause.circle.fill")
+            color = Theme.Palette.warning
+        case .merging:
+            (id, symbol) = ("merging", "arrow.triangle.merge")
+            color = Theme.Palette.accent
+        case .waiting:
+            (id, symbol) = ("waiting", "clock")
+            color = Theme.Palette.muted
+        case .fixing:
+            (id, symbol) = ("fixing", "wrench.and.screwdriver.fill")
+            color = Theme.Palette.warning
+        }
     }
 }
 

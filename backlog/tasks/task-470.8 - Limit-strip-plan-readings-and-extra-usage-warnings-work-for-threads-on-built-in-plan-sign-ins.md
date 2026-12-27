@@ -3,9 +3,10 @@ id: TASK-470.8
 title: >-
   Limit strip, plan readings and extra usage warnings work for threads on
   built-in plan sign-ins
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-24T07:13:12Z'
+updated_date: '2026-12-27T16:32:33Z'
 labels:
   - providers
   - billing
@@ -31,3 +32,15 @@ Epic context: the user wants to think in terms of "I want Anthropic models" or "
 - [ ] #2 Extra usage warnings name the maker and model, not a provider id
 - [ ] #3 Existing limit tests pass with built-in provider responses in place of bridge responses
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: limit-texts-name-maker-and-billing. Decision: limit texts name maker + billing type, model by display name.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #284: https://github.com/jkirsteins/pi-gui/pull/284
+<!-- SECTION:FINAL_SUMMARY:END -->

@@ -589,12 +589,27 @@ When the task state holds an `understanding`, the system prompt of a designer th
 
 ### Requirement: The lead's prompts describe the understanding summary
 
-The lead's instructions SHALL tell the lead, in Spec and Plan tasks, to pass an understanding summary of a given sectioned shape as `understanding` when leaving discuss, and SHALL describe the confirm card and what to do after a no. They SHALL say the designer gets the confirmed summary word for word. The workflow lead's instructions SHALL say the card goes to the user in the workflow thread.
+The lead's instructions SHALL tell the lead, in Spec and Plan tasks, to pass a sectioned understanding summary as `understanding` when leaving discuss, and what to do after a no on the confirm card. The summary SHALL state the need, and compare the named solution with the cheapest different one. The instructions SHALL say the designer gets the confirmed summary word for word. The workflow lead's instructions SHALL say the card goes to the user in the workflow thread.
 
 #### Scenario: Lead and workflow lead prompts describe the summary and its card
 
 - **WHEN** the prompt files `plugins/lifecycle/prompts/lead.md` and `plugins/lifecycle/prompts/workflow-lead.md` are read
 - **THEN** the Discuss section of `lead.md` contains "**Here's my understanding of what you want:**", "**Problem**", "**Requirements**", "**Simpler options considered**", "**MVP scope**", "Not changing:", "mermaid", "**Dropped or deferred**", "back when", "**Assumptions**", "**Backlog suggestions**", "**Validation**", "2 to 4", "no commands, file paths or scenario syntax", "not a second spec", "`understanding`", "Spec and Plan", "Does this capture what you want?", "Yes, that's right", "No, needs changes", "File a backlog task" and "call `set_stage` again"
+- **AND** its Problem and Simpler options sections are these, word for word, with nothing added:
+
+```
+**Problem**
+For <who it is for>. <The need: the situation and the pain today, in one or two sentences. Not "there is no <the solution>".>
+```
+
+```
+**Simpler options considered**
+- <Only when the user did not make this choice: "I chose <this> over <that>. You can still pick <that>.">
+- <The solution the user named: its code, its setup and admin work, and who can use it>
+- <The cheapest different solution: the same three points>
+- <The chosen one, and why it wins against the problem, not against the features of the named solution>
+```
+
 - **AND** the Discuss section of `lead.md` does not contain "Why:"
 - **AND** the Design section of `lead.md` contains "word for word", and `workflow-lead.md` contains "Does this capture what you want?"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead writes an understanding summary and the user confirms it on a card"`
@@ -666,13 +681,13 @@ The lead's Merge instructions SHALL say that a merge approval stands until the p
 
 ### Requirement: The lead narrows the request and cuts it to an MVP in discuss
 
-The lead's Discuss instructions SHALL tell the lead to find the real problem behind the request, to look for a simpler path in the code before building, to cut scope to the smallest end-to-end slice and drop unproven concerns with the trigger that would bring them back, to offer at most 3 premortem concerns as backlog suggestions only, and to keep to a budget of about 5 questions, asked one at a time with a recommended option.
+The lead's Discuss instructions SHALL tell the lead to find the real problem behind the request, to read the code before it asks, to cut scope to the smallest end-to-end slice and drop unproven concerns with the trigger that would bring them back, to offer at most 3 premortem concerns as backlog suggestions only, and to keep to a budget of about 5 questions, asked one at a time with a recommended option.
 
 #### Scenario: The Discuss section gives the method
 
 - **WHEN** the Discuss section of `plugins/lifecycle/prompts/lead.md` is read
-- **THEN** it contains "the real problem", "the situation and the pain", "one \"why\"", "Split a request", "Read the code before you ask", "simpler path", "an existing feature", "as your own call", "smallest end-to-end slice", "has this actually happened?", "the trigger that would bring it back", "premortem", "at most 3", "as backlog suggestions, not as scope", "only if the user agrees", "about 5 questions at most", "one at a time", "scope, security or the user experience", "never how to build it", "your recommended option first", "why the answer matters" and "list them under Assumptions"
-- **AND** it does not contain "Find out what the user wants and why"
+- **THEN** it contains "the real problem", "the situation and the pain", "one \"why\"", "Split a request", "Read the code before you ask", "an existing feature", "smallest end-to-end slice", "has this actually happened?", "the trigger that would bring it back", "premortem", "at most 3", "as backlog suggestions, not as scope", "only if the user agrees", "about 5 questions at most", "one at a time", "scope, security or the user experience", "never how to build it", "your recommended option first", "why the answer matters" and "list them under Assumptions"
+- **AND** it does not contain "Find out what the user wants and why", "simpler path" or "as your own call"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead narrows the request, checks simpler options and cuts it to an MVP"`
 
 ### Requirement: A finding the user picks for the current scope goes through the contract
@@ -701,13 +716,54 @@ The lead's Merge instructions SHALL say to merge only after a pi-gui message say
 - **AND** `workflow-lead.md` says that pi-gui puts the task in the merge queue on the standing approval, that the lead merges with the Merge section's steps when the queue says so, and that the lead reports an eject to the workflow thread with `send_message_to_thread`, and it does not contain "merge-approved"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead merges only at the head of the merge queue"`
 
-### Requirement: The babysitter updates the branch only for conflicts or when the lead asks
+### Requirement: The babysitter merges the base only for the merge queue's update
 
-The PR Babysitter's instructions SHALL say to merge the base branch into the branch only when there are conflicts or when the lead asks for it, and not only because the base moved. The rules to never rebase and never force-push SHALL stay.
+The PR Babysitter's instructions SHALL say to merge the base branch into the branch only when the lead passes on the merge queue's update, to resolve the conflicts and push, and to run no local checks for that update. They SHALL say never to merge the base at any other time, also not for conflicts. The rules to never rebase and never force-push SHALL stay. The lead's and the workflow lead's instructions SHALL say the same about the update, and that an approved merge joins the queue as soon as the pull request is open.
 
 #### Scenario: Babysitter branch step
 
 - **WHEN** `plugins/lifecycle/prompts/babysitter.md` is read
-- **THEN** its Branch step says to merge the base branch in when there are conflicts or when the lead asks, and says not to do it only because the base branch moved, because the merge queue updates the branch once at the head
-- **AND** it still says never to rebase and never to force-push
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the babysitter updates the branch only for conflicts or when the lead asks"`
+- **THEN** its Branch step says "Only when the lead passes on the merge queue's update", "merge the base branch into this branch, resolve the conflicts and push", "Run no local checks", "An update the queue asked for is finished also after the task left the head" and "Never merge the base branch in at any other time, also not for conflicts", and does not say "If there are conflicts, or the lead asks" or "run the task's checks"
+- **AND** it still says never to rebase and never to force-push, its Ready step does not name conflicts, and its rule about re-running checks after a push says "except the merge queue's update"
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the babysitter merges the base only for the merge queue's update, with no local checks"`
+
+#### Scenario: The lead has the base merged only on the queue's update message
+
+- **WHEN** the Merge section of `plugins/lifecycle/prompts/lead.md` is read
+- **THEN** it says "resolve conflicts and push, with no local checks: CI on the pushed commit is the check", "A conflict with the base branch is fixed only on the merge queue's update message" and "After an eject for the update with the base, have the PR Babysitter finish that update"
+- **AND** the section "Decisions you make" of the same file says "as soon as the pull request is open and not a draft and the review log has no open blocking finding, pi-gui puts the task in the merge queue by your decision" and does not say "when the pull request is safe"
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead has the base merged only on the merge queue's update message, with no local checks"`
+
+#### Scenario: A workflow lead is told when its task joins the merge queue
+
+- **WHEN** `plugins/lifecycle/prompts/workflow-lead.md` is read
+- **THEN** it says "As soon as the pull request is open and not a draft and the review log has no open blocking finding, pi-gui puts the task in the merge queue" and "The queue merges it only when every check passed on a commit that holds the latest base", and does not say "has no conflicts"
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "a workflow lead is told that its task joins the merge queue as soon as the pull request is open"`
+
+### Requirement: The lead confirms an epic's understanding before the workflow plan
+
+The lead's instructions SHALL say that when the work becomes an epic in discuss, the lead first gets the understanding of the whole epic confirmed with `set_stage`, `stage: "discuss"`, a `task_name` and the `understanding`, and the stage stays discuss. Only then does the lead file the parent task and its subtasks and call `propose_epic_plan`. The instructions SHALL say that `propose_epic_plan` is refused until the understanding is confirmed.
+
+#### Scenario: The lead's instructions put the confirmation before the plan
+
+- **WHEN** the lead's instructions (`plugins/lifecycle/prompts/lead.md`) are read
+- **THEN** the Discuss section has a line that names an epic, `set_stage` with `stage: "discuss"`, `understanding` and `propose_epic_plan`, and says the stage stays discuss and that `propose_epic_plan` is refused until the understanding is confirmed
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead confirms an epic's understanding before the workflow plan"`
+
+### Requirement: The lead challenges the named solution before detail questions
+
+The Discuss instructions SHALL tell the lead to separate the need from the solution the user named, and to compare it with the cheapest different one before any detail question. When the cheaper one meets the need, that choice SHALL be the first question, also when the lead or the workflow lead decides it; the summary SHALL then say who chose. The lead SHALL judge an alternative only against the need, accept the user's choice, and ask nothing extra for a small request.
+
+#### Scenario: The Discuss section holds the challenge
+
+- **WHEN** the Discuss section of `plugins/lifecycle/prompts/lead.md` is read
+- **THEN** it starts with these four bullets, word for word, as consecutive lines:
+
+```
+- Find the real problem first: the need, which is the situation and the pain today. Everything else in the request is the solution the user named. Platform, technology and look are part of that solution unless the user says why they need them. When the need is not plain, ask one "why". Split a request that holds several unrelated problems, and keep one problem per task.
+- Challenge the named solution before any detail question. Read the code before you ask. Then find the cheapest different solution that meets the need: another kind of solution, not a smaller version of the same one. It can be an existing feature, a config change, no code at all, or another platform or technology. Compare the two on code to write, setup and admin work, and who can use it.
+- When the cheaper one meets the need, make the choice between the two your first `ask_user` question, with your recommendation. It is a question of scope, not of how to build it. Never skip this question or make the choice only in the summary. When Other questions are yours to decide, call `ask_user` the same way and pass your decision. When you or the workflow lead made this choice, the summary says so, because the user has not seen the question. When there is no real alternative, or the request is so small that the other choice saves little work, such as a small bug fix or one new option, ask nothing extra: say it in the summary.
+- Judge an alternative only against the need. Never reject it because the user asked for the named solution, because it lacks a feature of that solution, or because of an existing scaffold or an earlier plan. This also holds when the user raises an alternative later: compare it again, do not defend the plan. Once the user picks on a card, gives a reason or repeats the choice, accept it and move on.
+```
+
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead challenges the named solution before any detail question"`

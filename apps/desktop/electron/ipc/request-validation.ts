@@ -1,4 +1,5 @@
 import { isAbsolute } from "node:path";
+import { isMessageId } from "../../contracts/message-id";
 import {
   isDecisionPick,
   isDecisionType,
@@ -645,18 +646,22 @@ export function expectComposerAttachments(
 
 export function expectOptionalDeliverOptions(
   value: unknown,
-): { readonly deliverAs?: "steer" | "followUp" } | undefined {
+): { readonly deliverAs?: "steer" | "followUp"; readonly messageId?: string } | undefined {
   if (value === undefined) {
     return undefined;
   }
   const record = expectRecord(value, "options");
-  if (record.deliverAs === undefined) {
-    return {};
-  }
-  if (record.deliverAs !== "steer" && record.deliverAs !== "followUp") {
+  const { deliverAs, messageId } = record;
+  if (deliverAs !== undefined && deliverAs !== "steer" && deliverAs !== "followUp") {
     throw new TypeError("options.deliverAs must be steer or followUp");
   }
-  return { deliverAs: record.deliverAs };
+  if (messageId !== undefined && !isMessageId(messageId)) {
+    throw new TypeError("options.messageId must be m- and 32 hex characters");
+  }
+  return {
+    ...(deliverAs ? { deliverAs } : {}),
+    ...(messageId ? { messageId } : {}),
+  };
 }
 
 export function expectCreateScheduledTaskInput(value: unknown): CreateScheduledTaskInput {

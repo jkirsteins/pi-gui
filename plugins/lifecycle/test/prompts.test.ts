@@ -156,6 +156,16 @@ test("the lead has the implementer write the PR description and archive the chan
   );
 });
 
+test("scratch files go in the task's scratch folder, never under /tmp", () => {
+  const text = read("always.md");
+  const rule = text.split("\n").find((line) => line.startsWith("12. ")) ?? "";
+  assert.match(rule, /go in the scratch folder named under Task state/);
+  assert.match(rule, /pi-gui deletes it when the task's worktree is removed/);
+  assert.match(rule, /Never put them under `\/tmp` or `\/private\/tmp`/);
+  assert.match(rule, /When Task state names no scratch folder/);
+  assert.match(rule, /delete it when you are done/);
+});
+
 test("the designer instructions cover spikes, verified-by lines, check_gate build and reporting to the lead", () => {
   const text = read("designer.md");
   assert.match(text, /^# Your role: designer/);
@@ -219,16 +229,59 @@ test("the lead merges only at the head of the merge queue", () => {
   assert.ok(!workflow.includes("merge-approved"));
 });
 
-test("the babysitter updates the branch only for conflicts or when the lead asks", () => {
+test("the babysitter merges the base only for the merge queue's update, with no local checks", () => {
   const text = read("babysitter.md");
-  const branch = text.split("\n").find((line) => line.startsWith("3. Branch.")) ?? "";
+  const line = (start: string) => text.split("\n").find((entry) => entry.startsWith(start)) ?? "";
+  const branch = line("3. Branch.");
+  assert.match(branch, /Only when the lead passes on the merge queue's update/);
+  assert.match(branch, /merge the base branch into this branch, resolve the conflicts and push/);
+  assert.match(branch, /Run no local checks/);
+  assert.match(branch, /Never merge the base branch in at any other time, also not for conflicts/);
+  assert.match(branch, /Never rebase, never force-push/);
+  assert.doesNotMatch(branch, /If there are conflicts, or the lead asks/);
+  assert.doesNotMatch(branch, /run the task's checks/);
   assert.match(
     branch,
-    /If there are conflicts, or the lead asks you to bring the branch up to date: merge the base branch into this branch/,
+    /An update the queue asked for is finished also after the task left the head/,
   );
-  assert.match(branch, /Do not do it only because the base branch moved/);
-  assert.match(branch, /the merge queue updates the branch once/);
-  assert.match(branch, /Never rebase, never force-push/);
+  assert.doesNotMatch(line("6. Ready."), /no conflicts/);
+  assert.match(line("- After anything you push"), /except the merge queue's update/);
+});
+
+test("the lead has the base merged only on the merge queue's update message, with no local checks", () => {
+  const text = read("lead.md");
+  const merge = text.slice(text.indexOf("## Merge"));
+  assert.match(
+    merge,
+    /resolve conflicts and push, with no local checks: CI on the pushed commit is the check/,
+  );
+  assert.match(
+    merge,
+    /A conflict with the base branch is fixed only on the merge queue's update message/,
+  );
+  assert.match(
+    merge,
+    /After an eject for the update with the base, have the PR Babysitter finish that update/,
+  );
+  const decisions = text.slice(text.indexOf("## Decisions you make"));
+  assert.match(
+    decisions,
+    /as soon as the pull request is open and not a draft and the review log has no open blocking finding, pi-gui puts the task in the merge queue by your decision/,
+  );
+  assert.doesNotMatch(decisions, /when the pull request is safe/);
+});
+
+test("a workflow lead is told that its task joins the merge queue as soon as the pull request is open", () => {
+  const workflow = read("workflow-lead.md");
+  assert.match(
+    workflow,
+    /As soon as the pull request is open and not a draft and the review log has no open blocking finding, pi-gui puts the task in the merge queue/,
+  );
+  assert.match(
+    workflow,
+    /The queue merges it only when every check passed on a commit that holds the latest base/,
+  );
+  assert.doesNotMatch(workflow, /has no conflicts/);
 });
 
 test("the implementer keeps working until its scenarios pass and stops early only to report to the lead", () => {
@@ -979,9 +1032,7 @@ test("the lead narrows the request, checks simpler options and cuts it to an MVP
     'one "why"',
     "Split a request",
     "Read the code before you ask",
-    "simpler path",
     "an existing feature",
-    "as your own call",
     "smallest end-to-end slice",
     "has this actually happened?",
     "the trigger that would bring it back",
@@ -999,6 +1050,20 @@ test("the lead narrows the request, checks simpler options and cuts it to an MVP
   ])
     assert.ok(discuss.includes(phrase), phrase);
   assert.ok(!discuss.includes("Find out what the user wants and why"));
+  assert.ok(!discuss.includes("simpler path"));
+  assert.ok(!discuss.includes("as your own call"));
+});
+
+test("the lead challenges the named solution before any detail question", () => {
+  const discuss = section(read("lead.md"), "Discuss");
+  const bullets = [
+    '- Find the real problem first: the need, which is the situation and the pain today. Everything else in the request is the solution the user named. Platform, technology and look are part of that solution unless the user says why they need them. When the need is not plain, ask one "why". Split a request that holds several unrelated problems, and keep one problem per task.',
+    "- Challenge the named solution before any detail question. Read the code before you ask. Then find the cheapest different solution that meets the need: another kind of solution, not a smaller version of the same one. It can be an existing feature, a config change, no code at all, or another platform or technology. Compare the two on code to write, setup and admin work, and who can use it.",
+    "- When the cheaper one meets the need, make the choice between the two your first `ask_user` question, with your recommendation. It is a question of scope, not of how to build it. Never skip this question or make the choice only in the summary. When Other questions are yours to decide, call `ask_user` the same way and pass your decision. When you or the workflow lead made this choice, the summary says so, because the user has not seen the question. When there is no real alternative, or the request is so small that the other choice saves little work, such as a small bug fix or one new option, ask nothing extra: say it in the summary.",
+    "- Judge an alternative only against the need. Never reject it because the user asked for the named solution, because it lacks a feature of that solution, or because of an existing scaffold or an earlier plan. This also holds when the user raises an alternative later: compare it again, do not defend the plan. Once the user picks on a card, gives a reason or repeats the choice, accept it and move on.",
+  ].join("\n");
+  const expected = `## Discuss\n\n${bullets}\n`;
+  assert.equal(discuss.slice(0, expected.length), expected);
 });
 
 test("the lead writes an understanding summary and the user confirms it on a card", () => {
@@ -1030,6 +1095,29 @@ test("the lead writes an understanding summary and the user confirms it on a car
   ])
     assert.ok(discuss.includes(phrase), phrase);
   assert.ok(!discuss.includes("Why:"));
+  const between = (from: string, to: string) =>
+    discuss.slice(discuss.indexOf(from), discuss.indexOf(to));
+  assert.equal(
+    between("**Problem**", "**Requirements**"),
+    [
+      "**Problem**",
+      'For <who it is for>. <The need: the situation and the pain today, in one or two sentences. Not "there is no <the solution>".>',
+      "",
+      "",
+    ].join("\n"),
+  );
+  assert.equal(
+    between("**Simpler options considered**", "**MVP scope**"),
+    [
+      "**Simpler options considered**",
+      '- <Only when the user did not make this choice: "I chose <this> over <that>. You can still pick <that>.">',
+      "- <The solution the user named: its code, its setup and admin work, and who can use it>",
+      "- <The cheapest different solution: the same three points>",
+      "- <The chosen one, and why it wins against the problem, not against the features of the named solution>",
+      "",
+      "",
+    ].join("\n"),
+  );
   assert.ok(section(lead, "Design").includes("word for word"));
   assert.ok(
     !discuss.includes("pass only the `task_name`"),
@@ -1079,4 +1167,28 @@ test("the lead and the reviewer say the review log is local and never committed"
       );
     assert.ok(ok, name);
   }
+});
+
+test("the lead confirms an epic's understanding before the workflow plan", () => {
+  const discuss = section(read("lead.md"), "Discuss");
+  const line = discuss
+    .split("\n")
+    .find((l) => l.includes("epic") && l.includes("propose_epic_plan"));
+  assert.ok(line, "no epic line in Discuss");
+  for (const part of [
+    "set_stage",
+    'stage: "discuss"',
+    "understanding",
+    "the stage stays discuss",
+    "refused until the understanding is confirmed",
+  ])
+    assert.ok(line.includes(part), `missing: ${part}`);
+  const confirm = line.indexOf("confirm the understanding of the whole epic first");
+  const file = line.indexOf("Then file the backlog parent task");
+  const plan = line.indexOf("call `propose_epic_plan`");
+  assert.ok(
+    confirm !== -1 && file > confirm && plan > file,
+    "order: confirm, then file, then plan",
+  );
+  assert.doesNotMatch(line.slice(0, confirm), /file|backlog|subtask/i);
 });

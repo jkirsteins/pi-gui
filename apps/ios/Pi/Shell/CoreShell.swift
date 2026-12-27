@@ -11,6 +11,8 @@ final class CoreShell: ObservableObject {
 
     @Published private(set) var view: ViewModel
     @Published private(set) var imageVersion = 0
+    /// Counts notification taps that open a thread, so the root view can select Threads every time.
+    @Published private(set) var threadOpens = 0
     private let core = CoreFfi()
     private let images: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
@@ -19,6 +21,10 @@ final class CoreShell: ObservableObject {
     }()
     private var broken: Set<String> = []
     private var answerWaiters: [String: @MainActor (String?) -> Void] = [:]
+    private lazy var publisher = ViewPublisher<ViewModel>(
+        decode: { try? ViewModel.bincodeDeserialize(input: $0) },
+        apply: { [weak self] in self?.view = $0 }
+    )
     private lazy var sockets = Sockets { [weak self] request, event in
         guard let bytes = try? event.bincodeSerialize() else { return }
         self?.resolve(request, bytes)
@@ -33,7 +39,8 @@ final class CoreShell: ObservableObject {
 
     func send(_ event: Event) {
         guard let bytes = try? event.bincodeSerialize() else { return }
-        handle(core.update(data: Data(bytes)))
+        handle(core.update(data: Data(bytes)), origin: .send)
+        if PushRouting.opensThread(event) { threadOpens += 1 }
     }
 
     /// Answers a card chosen on a notification; `done` gets the error, or nil when the desktop took the answer.
@@ -53,26 +60,20 @@ final class CoreShell: ObservableObject {
     }
 
     private func resolve(_ id: UInt32, _ bytes: [UInt8]) {
-        handle(core.resolve(id: id, data: Data(bytes)))
+        handle(core.resolve(id: id, data: Data(bytes)), origin: .resolve)
     }
 
-    private func handle(_ data: Data) {
+    private func handle(_ data: Data, origin: RenderOrigin) {
         guard let requests = try? Requests.bincodeDeserialize(input: [UInt8](data)).value else { return }
         for request in requests {
-            perform(request.effect, id: request.id)
+            perform(request.effect, id: request.id, origin: origin)
         }
     }
 
-    /// Publishes the view only when it changed, so an open menu is not rebuilt on every timer tick.
-    private func publishView() {
-        guard let model = try? ViewModel.bincodeDeserialize(input: [UInt8](core.view())), model != view else { return }
-        view = model
-    }
-
-    private func perform(_ effect: Effect, id: UInt32) {
+    private func perform(_ effect: Effect, id: UInt32, origin: RenderOrigin) {
         switch effect {
         case .render:
-            publishView()
+            publisher.publish([UInt8](core.view()), origin: origin)
         case .timer(let operation):
             Task {
                 try? await Task.sleep(for: .milliseconds(operation.ms))

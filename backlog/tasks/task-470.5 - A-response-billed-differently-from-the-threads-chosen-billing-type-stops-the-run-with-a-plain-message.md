@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-24T07:13:03Z'
+updated_date: '2026-12-27T15:30:22Z'
 labels:
   - providers
   - billing
@@ -32,3 +33,9 @@ Epic context: the user wants to think in terms of "I want Anthropic models" or "
 - [ ] #2 When the plan limit is reached and extra usage is not available, the run stops and says so instead of switching billing type
 - [ ] #3 Unit tests cover plan-vs-API, plan-vs-extra-usage and extra-usage-unavailable mismatches
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Decided in TASK-470.4 (2026-12-27): the model picker offers only Plan and API key. This task adds the Extra usage choice to the picker together with the stop rule, because extra usage uses the plan sign-in and the choice only means 'this thread may continue on extra usage after the plan limit'.
+<!-- SECTION:NOTES:END -->

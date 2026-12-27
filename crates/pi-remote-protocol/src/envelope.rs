@@ -376,6 +376,10 @@ pub enum DecisionType {
     Done,
     /// A subtask lead's questions, in an epic.
     SubtaskQuestion,
+    /// The cards of a task's workers and helpers. Needs protocol version 15. A desktop no longer
+    /// sends it in a decision row: such a card now has the type of its own row. It stays for
+    /// decision entries saved under it and for the rows of an older desktop.
+    SubthreadCard,
 }
 
 /// Who made a decision. Needs protocol version 13.
@@ -460,6 +464,9 @@ pub struct QuestionEntry {
     /// The subtask the question belongs to, in a workflow thread.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subtask: Option<String>,
+    /// The label of the worker or helper thread that raised the card, when it is not the thread itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
     /// How the question closed; none while it is open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<String>,
@@ -490,6 +497,9 @@ pub struct Card {
     /// The subtask the card belongs to, in a workflow thread.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subtask: Option<String>,
+    /// The label of the worker or helper thread that raised the card, when it is not the thread itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
     /// The heading of the question.
     pub heading: String,
     /// The options, in order; a confirmation has one, "Confirm".
@@ -543,6 +553,9 @@ pub struct TranscriptEntry {
     /// The decision, for an entry of kind `decision`. Needs protocol version 13.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decision: Option<DecisionEntry>,
+    /// The sender's id of a user entry. Needs protocol version 16.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_id: Option<String>,
 }
 
 /// The tool call of a transcript entry of kind `tool`.

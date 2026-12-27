@@ -17,6 +17,12 @@ struct CardBar: View {
                             .foregroundStyle(Theme.Palette.muted)
                             .accessibilityIdentifier("card-subtask")
                     }
+                    if let from = card.from {
+                        Text(verbatim: from)
+                            .font(.caption)
+                            .foregroundStyle(Theme.Palette.muted)
+                            .accessibilityIdentifier("card-from")
+                    }
                     Text(verbatim: card.heading)
                         .font(Theme.Font.bannerTitle)
                         .foregroundStyle(Theme.Palette.textStrong)
@@ -24,6 +30,17 @@ struct CardBar: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if card.pending { ProgressView().accessibilityIdentifier("card-pending") }
+                if card.context != nil {
+                    Button {
+                        core.send(.showCardContext)
+                    } label: {
+                        Label("Show context", systemImage: "text.alignleft")
+                            .labelStyle(.iconOnly)
+                            .minTouchTarget()
+                    }
+                    .accessibilityLabel("Show context")
+                    .accessibilityIdentifier("card-context")
+                }
                 Button {
                     open.toggle()
                 } label: {

@@ -2,10 +2,10 @@ use crate::backlog::{BacklogPrefs, OpenBacklog};
 use crate::backlog_view::Filters;
 use crate::connection::{NOT_SENT, PendingPairing};
 use crate::credentials::{Credentials, RelayKey};
-use crate::effects::NotificationOutcome;
 use crate::effects::{
     Effect, Event, RandomOperation, SocketOperation, StoreOperation, StoreOutput, TimerOperation,
 };
+use crate::effects::{NotificationOutcome, ScrollPhaseView};
 use crate::header::Header;
 use crate::images::Images;
 use crate::merge_queue::PendingMergeCommand;
@@ -14,24 +14,28 @@ use crate::mirror::{ChangeOutcome, Mirror, Row, status_view};
 use crate::notification_answers::NotificationAnswer;
 use crate::queue::QueuedEdit;
 use crate::runs::{OpenRun, RunMenu};
-use crate::uploads::Uploads;
+use crate::uploads::{Draft, Uploads};
 use crate::view::{
     BaseFolderView, BoardApprovalView, BoardAttentionView, BoardDesignsView, BoardKindView,
     BoardRowView, BoardStepView, CardView, ComposerFillView, ComposerView, ConnectionView,
     DESIGNS_HEADING, DraftView, INTENT_EMPTY, INTENT_NOT_CONFIRMED, IntentKindView, IntentView,
-    ModelOptionView, NewProjectView, NewThreadModelView, NewThreadProjectView, NewThreadView,
-    PairingError, PillView, ReadOnlyButton, ReadOnlyView, ScreenView, ThreadIndicatorView,
-    ThreadView, ViewModel, WorkflowBoardView, banner,
+    JumpButtonView, ModelOptionView, NewProjectView, NewThreadModelView, NewThreadProjectView,
+    NewThreadView, PairingError, PillView, ReadOnlyButton, ReadOnlyView, ScreenView,
+    ThreadIndicatorView, ThreadView, TranscriptScrollView, ViewModel, WorkflowBoardView, banner,
 };
 use crux_core::{App, Command, render::render};
 use pi_client_core::composer::Composer;
 use pi_client_core::drafts::Drafts;
+use pi_client_core::merge_queue::MergeQueueRow;
+use pi_client_core::message_id::message_id;
 use pi_client_core::outgoing::Outgoing;
+use pi_client_core::viewport::{Geometry, JumpButton, ScrollPhase, Viewport};
 use pi_remote_protocol::{
-    BaseFolder, BoardNodeKind, CardClose, FrameError, Initiator, IntentKind, Message, ModelChoice,
-    ModelRef, NEW_PROJECT_SINCE_VERSION, NEW_THREAD_OPTIONS_SINCE_VERSION,
-    NEW_THREAD_SINCE_VERSION, PairingPayload, Project, Session, StartEnvironment, StartKind,
-    StateChange, THREAD_MODEL_SINCE_VERSION, ThreadAction, ThreadStatus,
+    BaseFolder, BoardNodeKind, CardClose, FrameError, Initiator, IntentKind,
+    MESSAGE_ID_SINCE_VERSION, Message, ModelChoice, ModelRef, NEW_PROJECT_SINCE_VERSION,
+    NEW_THREAD_OPTIONS_SINCE_VERSION, NEW_THREAD_SINCE_VERSION, PairingPayload, Project, Session,
+    StartEnvironment, StartKind, StateChange, THREAD_MODEL_SINCE_VERSION, ThreadAction,
+    ThreadStatus,
 };
 
 /// How long the phone waits before it asks again for an open thread whose page the desktop left out.
@@ -53,6 +57,14 @@ pub(crate) struct PendingStart {
     pub id: Option<String>,
     /// The `start_thread` to send. `finish_upload` fills in the upload ids; a resend sends it as it is.
     pub message: Message,
+}
+
+/// A send, steer or queue that waits for the random bytes of its message id.
+pub(crate) struct WaitingSend {
+    pub thread: String,
+    pub action: ThreadAction,
+    /// The attachments that go with it.
+    pub drafts: Vec<Draft>,
 }
 
 pub(crate) struct PendingCommand {
@@ -78,6 +90,8 @@ pub struct Model {
     pub(crate) pending: Option<PendingPairing>,
     pub(crate) conn: u32,
     pub(crate) live: bool,
+    /// The relay sent `presence` on the current socket, so it has accepted the phone's proof.
+    pub(crate) relay_proven: bool,
     pub(crate) epoch: u32,
     pub(crate) failed: u32,
     pub(crate) fresh_start: bool,
@@ -91,10 +105,13 @@ pub struct Model {
     pub(crate) session: Option<Session>,
     pub(crate) mirror: Mirror,
     pub(crate) commands: Vec<PendingCommand>,
+    pub(crate) waiting_send: Option<WaitingSend>,
     /// Merge queue commands sent and not answered yet.
     pub(crate) merge_pending: Vec<PendingMergeCommand>,
     /// Why the last merge queue command was refused.
     pub(crate) merge_error: Option<String>,
+    /// Whether the Merge queue row is open, held by the shared client core.
+    pub(crate) merge_row: MergeQueueRow,
     /// The ticked option of a card: the card id and the option.
     pub(crate) ticked: Option<(String, u32)>,
     pub(crate) command_counter: u32,
@@ -104,6 +121,10 @@ pub struct Model {
     pub(crate) outgoing: Outgoing,
     /// The open thread's composer error and the text the shell puts into the field, held by the shared client core.
     pub(crate) composer: Composer,
+    /// Where the open transcript's view goes, held by the shared client core.
+    pub(crate) viewport: Viewport,
+    /// Rises each time the card's context must be scrolled to.
+    pub(crate) to_context: u32,
     /// The desktop's error for the last design approval; opening a thread clears it.
     pub(crate) approval_error: Option<String>,
     /// The phone's edit of a queued message, when one is open.
@@ -583,7 +604,9 @@ impl Model {
 
     /// Whether a command or a send for `open` waits for the desktop.
     pub(crate) fn command_pending(&self, open: &str) -> bool {
-        self.commands.iter().any(|c| c.open == open) || self.outgoing.is_pending(open)
+        self.commands.iter().any(|c| c.open == open)
+            || self.outgoing.is_pending(open)
+            || self.waiting_send.as_ref().is_some_and(|w| w.thread == open)
     }
 
     /// Whether the user can pick a model or thinking level in the open thread now.
@@ -666,6 +689,37 @@ impl Model {
         }
     }
 
+    fn scroll_view(&self) -> TranscriptScrollView {
+        TranscriptScrollView {
+            button: match self.viewport.last_button() {
+                JumpButton::Hidden => JumpButtonView::Hidden,
+                JumpButton::Latest => JumpButtonView::Latest,
+                JumpButton::NewActivity => JumpButtonView::NewActivity,
+            },
+            to_bottom: self.viewport.to_bottom(),
+            to_context: self.to_context,
+        }
+    }
+
+    /// Decides the jump button for the open thread's rows and view.
+    fn refresh_jump_button(&mut self) {
+        let Some(open) = self.mirror.open().map(str::to_owned) else {
+            return;
+        };
+        let marker = self
+            .mirror
+            .entries()
+            .last()
+            .map(|e| format!("{}:{}:{}", e.index, e.text.len(), e.streaming))
+            .unwrap_or_default();
+        let remaining = self
+            .viewport
+            .last_geometry()
+            .map_or(0.0, |g| (g.content - g.bottom).max(0.0));
+        let following = self.viewport.following();
+        self.viewport.button(&open, following, remaining, &marker);
+    }
+
     fn open_thread(&mut self, thread: String) -> Cmd {
         if self.mirror.open() == Some(thread.as_str()) {
             return Command::done();
@@ -674,6 +728,7 @@ impl Model {
         self.thread_model_options = None;
         self.thread_model_options_asked = None;
         self.mirror.open_thread(Some(thread.clone()));
+        self.viewport.show(&thread);
         self.end_lost_edit();
         self.forget_images();
         self.uploads.clear_drafts();
@@ -693,8 +748,9 @@ impl Model {
     /// Which of send, steer, queue and stop the open thread allows now.
     pub(crate) fn allowed(&self) -> [bool; 4] {
         let [send, steer, queue, stop] = self.thread_allows();
-        let busy =
-            self.uploads.sending_from(self.mirror.open()) || self.uploads.blocks_other_thread();
+        let busy = self.waiting_send.is_some()
+            || self.uploads.sending_from(self.mirror.open())
+            || self.uploads.blocks_other_thread();
         if busy {
             [false, false, false, stop]
         } else {
@@ -735,6 +791,7 @@ impl Model {
                     return Command::done();
                 }
                 self.merge_error = None;
+                self.forget_taken_archives();
                 self.end_lost_edit();
                 let restart = self.restart_image();
                 let retry = if std::mem::take(&mut self.mirror.page_missing) {
@@ -922,6 +979,7 @@ impl Model {
         self.mirror.cards.first().map(|card| CardView {
             id: card.id.clone(),
             subtask: card.subtask.clone(),
+            from: card.from.clone(),
             heading: card.heading.clone(),
             options: card.options.clone(),
             ticked: self
@@ -935,6 +993,16 @@ impl Model {
             }
             .into(),
             pending: self.card_pending(&card.id),
+            context: self
+                .mirror
+                .entries()
+                .find(|e| {
+                    e.kind == pi_remote_protocol::EntryKind::Question
+                        && e.question.as_ref().is_some_and(|q| {
+                            q.id == card.id && q.outcome.is_none() && !q.sections.is_empty()
+                        })
+                })
+                .map(|e| e.index),
         })
     }
 
@@ -983,6 +1051,7 @@ impl Model {
             return Command::done();
         }
         let (id, thread) = (card.id.clone(), card.thread.clone());
+        self.viewport.follow();
         self.send_command(
             thread,
             Some(id.clone()),
@@ -1052,20 +1121,33 @@ impl Model {
         card: Option<String>,
         action: ThreadAction,
     ) -> Cmd {
-        let Some(open) = self.mirror.open().map(str::to_owned) else {
-            return Command::done();
-        };
         let id = format!("c{}", self.command_counter + 1);
-        match self.dispatch_command(&id, open.clone(), thread, card, action, false) {
-            Ok(send) => {
-                self.command_counter += 1;
-                send
-            }
+        if self.mirror.open().is_none() {
+            return Command::done();
+        }
+        let open = self.mirror.open().map(str::to_owned).unwrap_or_default();
+        let (frame, accepted) = self.send_command_as(&id, &open, thread, card, action);
+        if accepted {
+            self.command_counter += 1;
+        }
+        frame
+    }
+
+    fn send_command_as(
+        &mut self,
+        id: &str,
+        open: &str,
+        thread: String,
+        card: Option<String>,
+        action: ThreadAction,
+    ) -> (Cmd, bool) {
+        match self.dispatch_command(id, open.to_owned(), thread, card, action, false) {
+            Ok(send) => (send, true),
             Err(error) => {
                 if error == FrameError::TooLarge {
-                    self.composer.set_error(&open, "Too long to send.");
+                    self.composer.set_error(open, "Too long to send.");
                 }
-                Command::done()
+                (Command::done(), false)
             }
         }
     }
@@ -1105,6 +1187,7 @@ impl Model {
     fn on_change(&mut self, change: StateChange) -> Cmd {
         let merge_changed = change.merge_queue.is_some();
         let outcome = self.mirror.apply_change(change);
+        self.forget_archived();
         if merge_changed && outcome == ChangeOutcome::Applied {
             self.merge_error = None;
         }
@@ -1144,11 +1227,75 @@ impl Model {
         }
         if text.is_some() {
             self.drafts.clear(&thread);
+            self.viewport.follow();
+        }
+        let drafts = if attaching {
+            std::mem::take(&mut self.uploads.drafts)
+        } else {
+            Vec::new()
+        };
+        if text.is_some() && self.peer_version >= Some(MESSAGE_ID_SINCE_VERSION) {
+            self.composer.clear_for(&thread);
+            self.waiting_send = Some(WaitingSend {
+                thread,
+                action,
+                drafts,
+            });
+            return Command::request_from_shell(RandomOperation { len: 16 })
+                .then_send(Event::MessageId);
         }
         if attaching {
-            return self.start_send_upload(thread, action);
+            return self.start_send_upload(thread, action, drafts, None);
         }
         self.send_command(thread, None, action)
+    }
+
+    fn on_message_id(&mut self, bytes: &[u8]) -> Cmd {
+        let Ok(random) = <[u8; 16]>::try_from(bytes) else {
+            self.abort_waiting_send("Not sent.");
+            return Command::done();
+        };
+        let Some(WaitingSend {
+            thread,
+            action,
+            drafts,
+        }) = self.waiting_send.take()
+        else {
+            return Command::done();
+        };
+        let id = message_id(random);
+        if drafts.is_empty() {
+            // The result shows in the thread the send was made in, whatever is open now.
+            self.send_command_as(&id, &thread.clone(), thread, None, action)
+                .0
+        } else {
+            self.start_send_upload(thread, action, drafts, Some(id))
+        }
+    }
+
+    /// Gives up a send that has no id yet; its text and attachments return to the composer.
+    pub(crate) fn abort_waiting_send(&mut self, message: &str) {
+        let Some(WaitingSend {
+            thread,
+            action,
+            mut drafts,
+        }) = self.waiting_send.take()
+        else {
+            return;
+        };
+        if self.mirror.open() != Some(thread.as_str()) {
+            return;
+        }
+        self.composer.set_error(&thread, message);
+        if let ThreadAction::Send { text, .. }
+        | ThreadAction::Steer { text, .. }
+        | ThreadAction::Queue { text, .. } = action
+        {
+            self.drafts.edit(&thread, &text);
+            self.composer.fill(text);
+        }
+        drafts.append(&mut self.uploads.drafts);
+        self.uploads.drafts = drafts;
     }
 
     fn start_pairing(&mut self, code: &str, name: Option<String>) -> Cmd {
@@ -1228,6 +1375,7 @@ impl Model {
             Event::PushToken { token } => self.on_push_token(token),
             Event::NotificationOpened { thread } => self.on_notification_opened(thread),
             Event::Pair { code, name } => self.start_pairing(&code, name),
+            Event::Unpair => self.unpair(),
             Event::PhoneKey(bytes) => match (self.pending.as_mut(), <[u8; 32]>::try_from(bytes)) {
                 (Some(pending), Ok(key)) if pending.key.is_none() => {
                     pending.key = Some(key);
@@ -1239,6 +1387,7 @@ impl Model {
             Event::NetworkChanged => self.on_network_changed(),
             Event::Socket { conn, event } => self.on_socket(conn, event),
             Event::StartId(bytes) => self.on_start_id(&bytes),
+            Event::MessageId(bytes) => self.on_message_id(&bytes),
             Event::Seed { epoch, bytes } => self.on_seed(epoch, bytes),
             Event::Jitter { generation, bytes } => self.on_jitter(generation, bytes),
             Event::Proof { conn, output } => self.on_proof(conn, output),
@@ -1254,6 +1403,7 @@ impl Model {
                 self.thread_model_options_asked = None;
                 self.mirror.open_thread(None);
                 self.transcript_retry += 1;
+                self.viewport.leave();
                 self.end_lost_edit();
                 self.forget_images();
                 self.uploads.clear_drafts();
@@ -1315,6 +1465,43 @@ impl Model {
             } => self.attach(&thread, kind, name, bytes),
             Event::RemoveAttachment { id } => self.remove_attachment(id),
             Event::UploadTick(generation) => self.on_upload_tick(generation),
+            Event::TranscriptGeometry {
+                top,
+                bottom,
+                content,
+            } => {
+                self.viewport.geometry(Geometry {
+                    top: f64::from(top),
+                    bottom: f64::from(bottom),
+                    content: f64::from(content),
+                });
+                Command::done()
+            }
+            Event::TranscriptPhase { phase } => {
+                self.viewport.phase(match phase {
+                    ScrollPhaseView::Idle => ScrollPhase::Idle,
+                    ScrollPhaseView::Tracking => ScrollPhase::Tracking,
+                    ScrollPhaseView::Interacting => ScrollPhase::Interacting,
+                    ScrollPhaseView::Decelerating => ScrollPhase::Decelerating,
+                    ScrollPhaseView::Animating => ScrollPhase::Animating,
+                });
+                Command::done()
+            }
+            Event::TranscriptSettle { request } => {
+                self.viewport.settle(request);
+                Command::done()
+            }
+            Event::JumpToLatest => {
+                self.viewport.follow();
+                Command::done()
+            }
+            Event::ShowCardContext => {
+                if self.card_view().is_some_and(|card| card.context.is_some()) {
+                    self.viewport.leave_bottom();
+                    self.to_context += 1;
+                }
+                Command::done()
+            }
             Event::Appearance { dark } => self.set_appearance(dark),
             Event::Steer { text } => self.act(ThreadAction::Steer {
                 text,
@@ -1327,6 +1514,10 @@ impl Model {
             }),
             Event::LeaveMergeQueue { thread } => self.leave_merge_queue(thread),
             Event::ResumeMergeLane { lane } => self.resume_merge_lane(lane),
+            Event::ToggleMergeQueue => {
+                self.merge_row.toggle();
+                Command::done()
+            }
             Event::SteerQueued { message } => self.steer_queued(message),
             Event::RemoveQueued { message } => self.remove_queued(message),
             Event::EditQueued { message, draft } => self.edit_queued(message, draft),
@@ -1437,8 +1628,18 @@ impl App for RemoteCore {
                 | Event::TranscriptRetryDue(_)
                 | Event::EditDraft { .. }
         );
+        let scrolled = matches!(
+            event,
+            Event::TranscriptGeometry { .. }
+                | Event::TranscriptPhase { .. }
+                | Event::TranscriptSettle { .. }
+        );
+        let before = (model.viewport.to_bottom(), model.viewport.last_button());
         let command = model.handle(event);
         let command = command.and(model.drain_notification_outcomes());
+        model.refresh_jump_button();
+        let quiet = quiet
+            || (scrolled && before == (model.viewport.to_bottom(), model.viewport.last_button()));
         model.mirror.refresh_blocks();
         model.mirror.refresh_intent_blocks();
         model.mirror.refresh_workflow_blocks();
@@ -1453,7 +1654,7 @@ impl App for RemoteCore {
         let stale = model.stale();
         let [can_send, can_steer, can_queue, can_stop] = model.composer_allows();
         let thread = model.mirror.open_summary().map(|summary| {
-            let open = &summary.id;
+            let (open, transcript) = (&summary.id, &model.mirror.transcript);
             let pills = model.mirror.pills_view();
             let index = |position: Option<usize>| position.and_then(|i| u32::try_from(i).ok());
             let waiting = |p: &PillView| p.indicator == ThreadIndicatorView::Waiting;
@@ -1465,12 +1666,12 @@ impl App for RemoteCore {
                 id: open.clone(),
                 title: summary.title.clone(),
                 status: status_view(summary.status),
-                entries: model.mirror.entries_view(),
                 items: crate::items::items(&model.mirror),
-                loading: !model.mirror.transcript.known(),
-                refreshing: model.mirror.transcript.known() && !model.mirror.transcript.confirmed(),
-                has_older: model.mirror.transcript.start() > 0,
-                loading_older: model.mirror.transcript.older_in_flight().is_some(),
+                loading: !transcript.known(),
+                refreshing: transcript.known() && !transcript.confirmed(),
+                first_index: model.mirror.entries().next().map(|e| e.index),
+                has_older: transcript.start() > 0,
+                loading_older: transcript.older_in_flight().is_some(),
                 composer: ComposerView {
                     draft: model.drafts.text(open).unwrap_or_default().to_owned(),
                     can_send,
@@ -1506,8 +1707,7 @@ impl App for RemoteCore {
                         .unwrap_or_default(),
                     thinking_levels: model
                         .open_thread_model_options()
-                        .map(|options| options.thinking_levels.clone())
-                        .unwrap_or_default(),
+                        .map_or_else(Vec::new, |options| options.thinking_levels.clone()),
                     can_pick: model.can_pick(),
                     editing: model.open_edit().is_some(),
                     fill: model.composer.last_fill().map(|fill| ComposerFillView {
@@ -1518,6 +1718,7 @@ impl App for RemoteCore {
                 queue: model.queue_view(),
                 can_decide: model.thread_can_decide(),
                 merge_queue: model.merge_place_view(),
+                scroll: model.scroll_view(),
                 read_only: read_only_of(summary),
                 images: model.images.view(),
                 intent: intent_view(&model.mirror),
@@ -1542,6 +1743,9 @@ impl App for RemoteCore {
             run: model.run_view(),
             backlog_available: model.offers_backlog(),
             backlog: model.backlog_view(),
+            protocol_versions: Model::protocol_versions(),
+            session_version: model.current_session_version(),
+            merge_queue_row: model.merge_queue_row_view(),
             merge_queue: model.merge_queue_view(),
             merge_queue_error: model.merge_error.clone(),
             decisions: model.decisions_view(),

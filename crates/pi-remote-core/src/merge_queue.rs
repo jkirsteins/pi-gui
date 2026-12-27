@@ -3,17 +3,85 @@
 use crate::app::{Cmd, Model};
 use crate::connection::NOT_CONFIRMED;
 use crate::view::{
-    ConnectionView, MergeActivityView, MergeEntryView, MergeLaneView, MergePlaceView,
+    ConnectionView, MergeActivityView, MergeChipKindView, MergeChipView, MergeEntryView,
+    MergeLaneView, MergePlaceView, MergeQueueRowView, QueueMarkView,
 };
 use crux_core::Command;
-use pi_remote_protocol::{MERGE_QUEUE_SINCE_VERSION, MergeActivity, Message, ThreadAction};
+use pi_client_core::merge_queue::{ChipKind, Entry, Lane, Place, RowState, mark};
+use pi_remote_protocol::{
+    MERGE_QUEUE_SINCE_VERSION, MergeActivity, MergeEntry, MergeLane, Message, ThreadAction,
+};
 
 /// A merge queue command sent and not answered yet.
 pub(crate) struct PendingMergeCommand {
     pub id: String,
 }
 
+/// A task with no place in its lane's order is being fixed.
+fn fixing(entry: &MergeEntry) -> bool {
+    entry.position.is_none()
+}
+
+/// The queue mark of a thread that is in one of the lanes, by the shared client core's rule.
+pub(crate) fn queue_mark(lanes: &[MergeLane], thread: &str) -> Option<QueueMarkView> {
+    let entry = lanes
+        .iter()
+        .flat_map(|lane| lane.entries.iter())
+        .find(|entry| entry.thread == thread)?;
+    let place = Place {
+        fixing: fixing(entry),
+        head: entry.head,
+        position: entry.position,
+    };
+    let mark = mark(&place, "");
+    Some(QueueMarkView {
+        text: mark.text,
+        attention: mark.attention,
+    })
+}
+
 impl Model {
+    /// The Merge queue row: the shared client core's summary of the lanes, and whether it is open.
+    pub(crate) fn merge_queue_row_view(&self) -> MergeQueueRowView {
+        let lanes: Vec<Lane> = self
+            .mirror
+            .merge_queue
+            .iter()
+            .map(|lane| Lane {
+                paused: lane.activity == MergeActivity::Paused,
+                entries: lane
+                    .entries
+                    .iter()
+                    .map(|entry| Entry {
+                        head: entry.head,
+                        fixing: fixing(entry),
+                    })
+                    .collect(),
+            })
+            .collect();
+        // The protocol carries no merged records, so an empty queue reads "Empty".
+        let row = self.merge_row.view(&lanes, &[]);
+        MergeQueueRowView {
+            summary_text: row.summary.text,
+            attention: row.summary.attention,
+            chips: row
+                .summary
+                .chips
+                .iter()
+                .map(|chip| MergeChipView {
+                    kind: match chip.kind {
+                        ChipKind::Paused => MergeChipKindView::Paused,
+                        ChipKind::Merging => MergeChipKindView::Merging,
+                        ChipKind::Waiting => MergeChipKindView::Waiting,
+                        ChipKind::Fixing => MergeChipKindView::Fixing,
+                    },
+                    count: chip.count,
+                })
+                .collect(),
+            open: row.state == RowState::Open,
+        }
+    }
+
     /// Whether Leave queue and Resume are possible now.
     fn can_change_merge_queue(&self) -> bool {
         self.merge_pending.is_empty()

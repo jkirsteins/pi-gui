@@ -3,6 +3,7 @@
 // `node --test --test-name-pattern` alone exits 0 when the name matches nothing, so a renamed
 // or deleted test would look like a pass. Scenario checks use this instead.
 import { spawnSync } from "node:child_process";
+import { endTestTemp, startTestTemp } from "../../../scripts/test-temp.mjs";
 
 const [file, name] = process.argv.slice(2);
 if (!file || !name) {
@@ -14,6 +15,8 @@ const pattern = `^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`;
 // sub-test reporter instead of a runner.
 const env = { ...process.env };
 delete env.NODE_TEST_CONTEXT;
+// The test's temp folders go into one folder for this run, deleted below.
+const tempRoot = startTestTemp(env);
 // The file is run directly, not through `--test`: the runner would count the file itself as one
 // passing test even when no test inside it matched.
 const run = spawnSync(
@@ -24,6 +27,7 @@ const run = spawnSync(
     env,
   },
 );
+endTestTemp(tempRoot);
 const count = (label) =>
   Number(new RegExp(`^# ${label} (\\d+)$`, "m").exec(run.stdout)?.[1] ?? "0");
 const passed = count("pass");

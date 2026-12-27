@@ -33,6 +33,8 @@ export type RuntimeToMain =
 /** Values main owns and the driver reads synchronously while a session loads. */
 export interface RuntimeConfigUpdate {
   disabledBuiltins?: readonly string[];
+  /** The API keys of the app's secure storage, by provider id. A push carries the full map. */
+  providerApiKeys?: Readonly<Record<string, string>>;
   bundledMcpServers?: readonly {
     readonly name: string;
     readonly config: unknown;
@@ -85,6 +87,7 @@ export const SESSION_METHODS = [
   "closeSession",
   "closeSessions",
   "getTranscript",
+  "hasUserMessage",
   "getSessionSchemaInfo",
   "watchSession",
   "unwatchSession",

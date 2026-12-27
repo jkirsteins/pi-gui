@@ -75,7 +75,7 @@ fn back_online(shell: &mut Shell, desktop: &mut FakeDesktop, saves: usize, title
     shell.deliver(desktop, &t_snapshot(1, title));
     let view = shell.view();
     assert!(!view.stale);
-    assert_eq!(view.thread.unwrap().entries.last().unwrap().text, title);
+    assert_eq!(drawn_rows(&view.thread.unwrap()).last().unwrap().1, title);
     assert_eq!(shell.saves(), saves);
 }
 
@@ -88,7 +88,7 @@ fn after_mac_sleep_and_wake_the_phone_handshakes_again() {
     let view = shell.view();
     assert_eq!(view.connection, ConnectionView::DesktopOffline);
     assert!(view.stale);
-    assert_eq!(view.thread.unwrap().entries.len(), 1);
+    assert_eq!(view.thread.unwrap().items.len(), 1);
     assert_eq!(shell.log.closes.len(), closes);
     shell.presence(true);
     back_online(&mut shell, &mut desktop.restarted(), saves, "after wake");
@@ -109,7 +109,7 @@ fn after_a_relay_redeploy_the_phone_reconnects_and_asserts() {
     let view = shell.view();
     assert_eq!(view.connection, ConnectionView::Reconnecting { attempt: 1 });
     assert!(view.stale);
-    assert_eq!(view.thread.unwrap().entries.len(), 1);
+    assert_eq!(view.thread.unwrap().items.len(), 1);
     shell.advance(499);
     assert_eq!(
         shell.log.connects.len(),

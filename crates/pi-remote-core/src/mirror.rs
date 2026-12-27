@@ -1,7 +1,8 @@
 use crate::markdown;
+use crate::merge_queue::queue_mark;
 use crate::view::{
-    BlockView, EntryKindView, EntryView, ModelMarkView, PillView, ProjectView, StageBadgeView,
-    StageToneView, ThreadIndicatorView, ThreadRow, ThreadStatusView,
+    BlockView, ModelMarkView, PillView, ProjectView, StageBadgeView, StageToneView,
+    ThreadIndicatorView, ThreadRow, ThreadStatusView,
 };
 use pi_remote_protocol::{
     Card, EntryKind, IntentKind, LimitLine, MergeLane, Project, QueuedMessage, QuietKind,
@@ -407,8 +408,10 @@ impl Mirror {
                         backlog_task: t.backlog_task.clone(),
                         workflow_progress: t.workflow_progress.clone(),
                         merge_status: t.merge_status.clone(),
+                        queue_mark: queue_mark(&self.merge_queue, &t.id),
                         needs_you: t.needs_you,
                         can_archive: false,
+                        archive_asks: false,
                     })
                     .collect(),
             })
@@ -472,25 +475,6 @@ impl Mirror {
                     None
                 },
             }))
-            .collect()
-    }
-
-    pub fn entries_view(&self) -> Vec<EntryView> {
-        self.entries()
-            .filter_map(|e| {
-                let kind = match e.kind {
-                    EntryKind::User => EntryKindView::User,
-                    EntryKind::Assistant => EntryKindView::Assistant,
-                    EntryKind::Tool => EntryKindView::Tool,
-                    EntryKind::Question | EntryKind::Decision => return None,
-                };
-                Some(EntryView {
-                    index: e.index,
-                    kind,
-                    text: e.text.clone(),
-                    streaming: e.streaming,
-                })
-            })
             .collect()
     }
 }

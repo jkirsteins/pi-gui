@@ -137,7 +137,7 @@ test("a thread whose first message was plain leads even if a later message is a 
   assert.equal((saved.at(-1)?.data as { role?: string })?.role, "lead");
   assert.deepEqual(
     models.map((m) => (m as { id: string }).id),
-    ["claude-opus-5-5"],
+    ["claude-opus-5-6"],
   );
   assert.ok(!name?.startsWith("Reviewer"));
 });

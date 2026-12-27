@@ -136,16 +136,16 @@ fn ending_answers_stop_retrying() {
     assert_eq!(shell.log.closes, vec![1]);
     no_retry_after_foreground(&mut shell);
 
-    // (c) only protocol version 15
+    // (c) only a newer protocol version
     let mut desktop = FakeDesktop::new();
-    desktop.versions = VersionRange { min: 15, max: 15 };
+    desktop.versions = VersionRange { min: 17, max: 17 };
     let code = desktop.pairing_code(5, 61_000);
     let mut shell = pair_refused(&mut desktop, code);
     assert_eq!(
         shell.state(),
         ConnectionView::Incompatible {
-            phone: VersionView { min: 1, max: 14 },
-            desktop: VersionView { min: 15, max: 15 }
+            phone: VersionView { min: 1, max: 16 },
+            desktop: VersionView { min: 17, max: 17 }
         }
     );
     assert_eq!(shell.saves(), 0);
@@ -232,7 +232,7 @@ fn ending_answers_stop_retrying() {
     assert!(view.stale);
     assert_eq!(view.projects[0].threads.len(), 1);
     let thread_view = view.thread.expect("the thread stays visible");
-    assert_eq!(thread_view.entries.len(), 1);
+    assert_eq!(thread_view.items.len(), 1);
     let composer = thread_view.composer;
     assert!(!(composer.can_send || composer.can_steer || composer.can_queue || composer.can_stop));
 

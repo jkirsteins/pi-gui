@@ -169,18 +169,94 @@ fn archive_is_offered_only_on_a_fresh_online_version_9_desktop() {
 
     let mut desktop = FakeDesktop::new();
     let mut shell = online(&mut desktop);
-    assert_eq!(desktop.session.as_ref().map(Session::version), Some(14));
+    assert_eq!(desktop.session.as_ref().map(Session::version), Some(16));
     all_rows(&shell, true);
     archive(&mut shell, "D");
     assert_eq!(archive_targets(&desktop.read(&shell)), ["D"]);
-    assert!(row(&shell, "D").is_some_and(|r| !r.can_archive));
+    assert!(row(&shell, "D").is_none());
     archive(&mut shell, "D");
     assert!(desktop.read(&shell).is_empty());
 
     shell.closed(1006);
+    assert!(row(&shell, "D").is_some());
     assert_eq!(project_error(&shell), None);
     shell.advance(500);
     shell.connect_and_handshake(&mut desktop).unwrap();
     shell.deliver(&mut desktop, &archive_snapshot());
     assert_eq!(project_error(&shell), None);
+}
+
+fn answer(shell: &mut Shell, desktop: &mut FakeDesktop, sent: &[Message], error: Option<&str>) {
+    let Message::Command { id, .. } = &sent[0] else {
+        unreachable!()
+    };
+    shell.deliver(
+        desktop,
+        &Message::CommandResult {
+            id: id.clone(),
+            ok: error.is_none(),
+            error: error.map(str::to_owned),
+            thread: None,
+            run: None,
+        },
+    );
+}
+
+#[test]
+fn an_archived_row_leaves_the_list_at_once_and_returns_when_the_desktop_refuses() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = online(&mut desktop);
+    let asks = |shell: &Shell, id: &str| row(shell, id).map(|r| r.archive_asks);
+    assert_eq!(asks(&shell, "D"), Some(false));
+    assert_eq!(asks(&shell, "M"), Some(false));
+    assert_eq!(asks(&shell, "X"), Some(false));
+    assert_eq!(asks(&shell, "B"), Some(true));
+    assert_eq!(asks(&shell, "N"), Some(true));
+
+    archive(&mut shell, "D");
+    assert!(
+        row(&shell, "D").is_none(),
+        "gone before the desktop answers"
+    );
+    let sent = desktop.read(&shell);
+    answer(&mut shell, &mut desktop, &sent, None);
+    assert!(
+        row(&shell, "D").is_none(),
+        "still gone between the answer and the change that removes it"
+    );
+    let mut removal = change(2, 1);
+    removal.removed_threads = vec!["D".into()];
+    shell.deliver(&mut desktop, &Message::StateChange(removal));
+    assert!(row(&shell, "D").is_none());
+
+    archive(&mut shell, "M");
+    assert!(row(&shell, "M").is_none());
+    let sent = desktop.read(&shell);
+    answer(&mut shell, &mut desktop, &sent, Some("Disk full"));
+    assert!(row(&shell, "M").is_some_and(|r| r.can_archive));
+    assert_eq!(project_error(&shell).as_deref(), Some("Disk full"));
+
+    archive(&mut shell, "B");
+    assert!(
+        row(&shell, "B").is_some(),
+        "listed while the question is open"
+    );
+    shell.send(Event::ConfirmAction);
+    assert!(row(&shell, "B").is_none(), "gone when the user confirms");
+}
+
+#[test]
+fn a_snapshot_that_still_has_a_taken_archive_lists_the_row_again() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = online(&mut desktop);
+    archive(&mut shell, "D");
+    let sent = desktop.read(&shell);
+    answer(&mut shell, &mut desktop, &sent, None);
+    assert!(row(&shell, "D").is_none());
+    let Message::StateSnapshot(mut again) = archive_snapshot() else {
+        unreachable!()
+    };
+    again.seq = 2;
+    shell.deliver(&mut desktop, &Message::StateSnapshot(again));
+    assert!(row(&shell, "D").is_some());
 }

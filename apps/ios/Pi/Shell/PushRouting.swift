@@ -23,6 +23,12 @@ enum PushRouting {
         return .notificationOpened(thread: thread)
     }
 
+    /// Whether the event is a notification tap that opens a thread.
+    static func opensThread(_ event: Event) -> Bool {
+        if case .notificationOpened = event { return true }
+        return false
+    }
+
     /// The card and option of a quick-answer action (`pi.option.<n>`), with the option's title, else nil.
     /// The card comes only from the sealed notice; a plain `quick` counts only with `allowUnsealed` and no `sealed`.
     static func quickAnswer(

@@ -204,6 +204,10 @@ export class RuntimeDriver {
     return this.forSession(ref, "closeSession", ref);
   }
 
+  hasUserMessage(ref: SessionRef, messageId: string): Promise<boolean> {
+    return this.forSession(ref, "hasUserMessage", ref, messageId);
+  }
+
   getTranscript(ref: SessionRef): ReturnType<PiSdkDriver["getTranscript"]> {
     return this.forSession(ref, "getTranscript", ref);
   }

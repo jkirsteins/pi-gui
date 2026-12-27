@@ -211,7 +211,7 @@ export function projectWorkflow(
     (entry) => entry.workspaceId === ref.workspaceId && entry.sessionId === ref.sessionId,
   );
   if (!workflow) return undefined;
-  const model = workflowBoard(workflow, state.sessionExtensionUiBySession);
+  const model = workflowBoard(workflow, state.sessionExtensionUiBySession, state.leadDecisions);
   const leadOf = (lead: SessionRef | undefined) => {
     const key = lead ? sessionKey(lead) : undefined;
     return key !== undefined && listed.has(key) ? { lead: key } : {};
@@ -401,7 +401,11 @@ export function projectThreads(
     if (!folderIds.has(entry.folderId)) continue;
     const config = entry.session.config;
     const split = splitStageTitle(entry.session.title);
-    const stage = shownStage(split.stage, entry.session.pullRequests);
+    const stage = shownStage(
+      split.stage,
+      entry.session.pullRequests,
+      entry.mergeStatus !== undefined,
+    );
     const ref = { workspaceId: entry.workspaceId, sessionId: entry.session.id };
     const lead = taskLeadOf(state, ref);
     const isLead = lead?.workspaceId === ref.workspaceId && lead.sessionId === ref.sessionId;
@@ -475,6 +479,7 @@ export function projectCards(state: DesktopAppState, ref: SessionRef): Card[] {
 }
 
 type KeptEntry = {
+  messageId?: string;
   kind: EntryKind;
   text: string;
   running: boolean;
@@ -503,6 +508,12 @@ function imageAttachments(attachments: SessionTranscriptMessage["attachments"]):
 
 /** The first protocol version that has decision entries and decision settings. */
 export const DECISIONS_SINCE_VERSION = 13;
+
+/** The first protocol version that has the message id of a transcript entry. */
+const MESSAGE_ID_SINCE_VERSION = 16;
+
+/** The first protocol version that can read a decision entry saved under the removed Sub-thread cards type. */
+const SUBTHREAD_CARDS_SINCE_VERSION = 15;
 
 const DECISION_TEXT_MAX_CHARS = 1000;
 
@@ -556,6 +567,9 @@ function keepTranscript(
           kind: EntryKind.User,
           text: item.text,
           running: false,
+          ...(version >= MESSAGE_ID_SINCE_VERSION && item.messageId
+            ? { messageId: item.messageId }
+            : {}),
           ...(names.length > 0 ? { images: names, imageData: data } : {}),
         });
       } else if (item.role === "assistant") {
@@ -576,6 +590,8 @@ function keepTranscript(
       });
     } else if (item.kind === "custom" && item.decision) {
       if (version < DECISIONS_SINCE_VERSION) return;
+      if (item.decision.type === "subthread_card" && version < SUBTHREAD_CARDS_SINCE_VERSION)
+        return;
       const decision = decisionEntry(item.decision);
       keep({
         kind: EntryKind.Decision,
@@ -595,6 +611,7 @@ function keepTranscript(
         question: {
           id: item.requestId,
           ...(content.subtask ? { subtask: content.subtask } : {}),
+          ...(content.from ? { from: content.from } : {}),
           ...(!open && item.outcome
             ? { outcome: cutChars(questionOutcomeLabel(item.outcome), LABEL_MAX_CHARS) }
             : {}),
@@ -621,6 +638,7 @@ export function projectTranscript(
       entry.kind === EntryKind.Tool
         ? entry.running
         : entry.kind === EntryKind.Assistant && status === "running" && index === kept.length - 1,
+    ...(entry.messageId ? { message_id: entry.messageId } : {}),
     ...(entry.question ? { question: entry.question } : {}),
     ...(entry.images ? { images: [...entry.images] } : {}),
     ...(entry.tool ? { tool: entry.tool } : {}),

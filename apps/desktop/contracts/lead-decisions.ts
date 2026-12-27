@@ -10,7 +10,6 @@ export const DECISION_TYPES = [
   "waive_checks",
   "merge",
   "done",
-  "subtask_question",
 ] as const;
 
 export type LeadDecisionType = (typeof DECISION_TYPES)[number];
@@ -18,7 +17,7 @@ export type LeadDecisionValue = "ask" | "lead";
 export type LeadDecisionPick = LeadDecisionValue | "default";
 
 export const DECISION_LABELS: Readonly<Record<LeadDecisionType, string>> = {
-  question: "Questions",
+  question: "Other questions",
   backlog: "Backlog and out-of-scope findings",
   understanding: "Understanding",
   design: "Design and plan approval",
@@ -28,7 +27,6 @@ export const DECISION_LABELS: Readonly<Record<LeadDecisionType, string>> = {
   waive_checks: "Skip local tests",
   merge: "Merge",
   done: "Done",
-  subtask_question: "Subtask questions",
 };
 
 export const DECISION_DEFAULTS: Readonly<Record<LeadDecisionType, LeadDecisionValue>> = {
@@ -42,7 +40,6 @@ export const DECISION_DEFAULTS: Readonly<Record<LeadDecisionType, LeadDecisionVa
   waive_checks: "ask",
   merge: "ask",
   done: "ask",
-  subtask_question: "lead",
 };
 
 export type DecisionValues = Partial<Record<LeadDecisionType, LeadDecisionValue>>;

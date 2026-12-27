@@ -341,14 +341,7 @@ fn entries(range: std::ops::Range<u32>) -> Vec<TranscriptEntry> {
 }
 
 fn thread_entries(shell: &Shell) -> Vec<(u32, String, bool)> {
-    shell
-        .view()
-        .thread
-        .unwrap()
-        .entries
-        .iter()
-        .map(|e| (e.index, e.text.clone(), e.streaming))
-        .collect()
+    drawn_rows(&shell.view().thread.unwrap())
 }
 
 fn indexes(shell: &Shell) -> Vec<u32> {
@@ -357,9 +350,14 @@ fn indexes(shell: &Shell) -> Vec<u32> {
 
 fn online_with_thread() -> (Shell, FakeDesktop) {
     let mut desktop = FakeDesktop::new();
-    let mut shell = paired_online(&mut desktop);
+    let shell = online_with_thread_on(&mut desktop);
+    (shell, desktop)
+}
+
+fn online_with_thread_on(desktop: &mut FakeDesktop) -> Shell {
+    let mut shell = paired_online(desktop);
     shell.deliver(
-        &mut desktop,
+        desktop,
         &snapshot(
             0,
             vec![project("p", "P")],
@@ -370,7 +368,7 @@ fn online_with_thread() -> (Shell, FakeDesktop) {
             None,
         ),
     );
-    (shell, desktop)
+    shell
 }
 #[allow(
     clippy::too_many_lines,
@@ -401,9 +399,11 @@ fn open_thread_streams_and_pages_older_entries() {
         ),
     );
     let thread_view = shell.view().thread.unwrap();
-    assert_eq!(thread_view.entries.first().unwrap().index, 40);
-    assert_eq!(thread_view.entries.last().unwrap().index, 59);
-    assert!(thread_view.entries.last().unwrap().streaming);
+    assert_eq!(thread_view.first_index, Some(40));
+    let drawn = drawn_rows(&thread_view);
+    assert_eq!(drawn.first().unwrap().0, 40);
+    assert_eq!(drawn.last().unwrap().0, 59);
+    assert!(drawn.last().unwrap().2);
     assert!(thread_view.has_older);
 
     let mut two = change(2, 1);
@@ -580,7 +580,23 @@ fn result(id: &str, ok: bool, error: Option<&str>) -> Message {
 )]
 #[test]
 fn composer_sends_steers_queues_and_stops() {
-    let (mut shell, mut desktop) = online_with_thread();
+    for version in [MESSAGE_ID_SINCE_VERSION, MESSAGE_ID_SINCE_VERSION - 1] {
+        sends_steers_queues_and_stops(version);
+    }
+    errors_belong_to_their_thread();
+    a_waiting_send_keeps_its_result_with_its_thread();
+}
+
+#[allow(clippy::too_many_lines, reason = "one scenario, read top to bottom")]
+fn sends_steers_queues_and_stops(version: u16) {
+    let mut desktop = FakeDesktop::new();
+    desktop.versions = VersionRange {
+        min: 1,
+        max: version,
+    };
+    let mut shell = online_with_thread_on(&mut desktop);
+    let ids = version >= MESSAGE_ID_SINCE_VERSION;
+    let start = shell.log.randoms.len();
     shell.send(Event::OpenThread { thread: "t".into() });
     desktop.read(&shell);
     assert_eq!(allows(&shell), [true, false, false, false]);
@@ -599,10 +615,12 @@ fn composer_sends_steers_queues_and_stops() {
     );
 
     shell.send(Event::Send { text: "Hi".into() });
+    let frames = desktop.read(&shell);
+    let hi = sent_id(&shell, start, 0, "c1", ids);
     assert_eq!(
-        desktop.read(&shell),
+        frames,
         vec![command(
-            "c1",
+            &hi,
             ThreadAction::Send {
                 text: "Hi".into(),
                 attachments: Vec::new()
@@ -610,7 +628,7 @@ fn composer_sends_steers_queues_and_stops() {
         )]
     );
     assert!(shell.view().thread.unwrap().composer.pending);
-    shell.deliver(&mut desktop, &result("c1", true, None));
+    shell.deliver(&mut desktop, &result(&hi, true, None));
     assert!(!shell.view().thread.unwrap().composer.pending);
 
     let mut running = change(1, 0);
@@ -630,39 +648,117 @@ fn composer_sends_steers_queues_and_stops() {
         text: "Then Y".into(),
     });
     shell.send(Event::Stop);
+    let frames = desktop.read(&shell);
+    let use_x = sent_id(&shell, start, 1, "c2", ids);
+    let then_y = sent_id(&shell, start, 2, "c3", ids);
+    let stop = if ids { "c1" } else { "c4" };
     assert_eq!(
-        desktop.read(&shell),
+        frames,
         vec![
             command(
-                "c2",
+                &use_x,
                 ThreadAction::Steer {
                     text: "Use X".into(),
                     attachments: Vec::new()
                 }
             ),
             command(
-                "c3",
+                &then_y,
                 ThreadAction::Queue {
                     text: "Then Y".into(),
                     attachments: Vec::new()
                 }
             ),
-            command("c4", ThreadAction::Stop),
+            command(stop, ThreadAction::Stop),
         ]
     );
-    for (id, ok, error) in [("c2", true, None), ("c3", true, None)] {
+    for id in [&use_x, &then_y] {
         assert!(shell.view().thread.unwrap().composer.pending);
-        shell.deliver(&mut desktop, &result(id, ok, error));
+        shell.deliver(&mut desktop, &result(id, true, None));
     }
     assert!(
         shell.view().thread.unwrap().composer.pending,
-        "c4 is still waiting"
+        "the stop is still waiting"
     );
-    shell.deliver(&mut desktop, &result("c4", false, Some("Thread busy")));
+    shell.deliver(&mut desktop, &result(stop, false, Some("Thread busy")));
     let composer = shell.view().thread.unwrap().composer;
     assert!(!composer.pending);
     assert_eq!(composer.error.as_deref(), Some("Thread busy"));
+    let asked = shell.log.randoms[start..]
+        .iter()
+        .filter(|(len, _)| *len == 16)
+        .count();
+    assert_eq!(asked, if ids { 3 } else { 0 });
+    if ids {
+        assert!(hi != use_x && use_x != then_y && hi != then_y);
+        double_tap_sends_once();
+    }
+}
 
+/// The id of the `nth` message since `start`: from the random bytes on version 16, else `counted`.
+fn sent_id(shell: &Shell, start: usize, nth: usize, counted: &str, ids: bool) -> String {
+    if !ids {
+        return counted.into();
+    }
+    let (_, bytes) = shell.log.randoms[start..]
+        .iter()
+        .filter(|(len, _)| *len == 16)
+        .nth(nth)
+        .expect("random bytes for a message id");
+    format!("m-{}", data_encoding::HEXLOWER.encode(bytes))
+}
+
+/// A second send while the core waits for its random bytes goes nowhere.
+fn double_tap_sends_once() {
+    let (mut shell, mut desktop) = online_with_thread();
+    shell.send(Event::OpenThread { thread: "t".into() });
+    desktop.read(&shell);
+    shell.defer_random = true;
+    shell.send(Event::Send {
+        text: "First".into(),
+    });
+    shell.send(Event::Send {
+        text: "Second".into(),
+    });
+    assert!(desktop.read(&shell).is_empty(), "no frame before the bytes");
+    assert!(shell.view().thread.unwrap().composer.pending);
+    assert_eq!(shell.held_random_count(), 1);
+    shell.release_random();
+    let frames = desktop.read(&shell);
+    assert_eq!(frames.len(), 1);
+    let Message::Command {
+        action: ThreadAction::Send { text, .. },
+        ..
+    } = &frames[0]
+    else {
+        panic!("expected a send command");
+    };
+    assert_eq!(text, "First");
+}
+
+fn a_waiting_send_keeps_its_result_with_its_thread() {
+    let (mut shell, mut desktop) = online_with_thread();
+    shell.send(Event::OpenThread { thread: "t".into() });
+    desktop.read(&shell);
+    shell.defer_random = true;
+    shell.send(Event::Send {
+        text: "to T".into(),
+    });
+    shell.send(Event::OpenThread { thread: "u".into() });
+    desktop.read(&shell);
+    shell.release_random();
+    let frames = desktop.read(&shell);
+    let Message::Command { id, thread, .. } = &frames[0] else {
+        panic!("expected a command");
+    };
+    assert_eq!(thread, "t");
+    shell.deliver(&mut desktop, &result(id, false, Some("T is busy")));
+    let composer = shell.view().thread.unwrap().composer;
+    assert_eq!(composer.error, None);
+    assert!(!composer.pending);
+}
+
+fn errors_belong_to_their_thread() {
     // an error belongs to its thread
     let mut desktop = FakeDesktop::new();
     let mut shell = paired_online(&mut desktop);
@@ -686,6 +782,7 @@ fn composer_sends_steers_queues_and_stops() {
             Some(page("t", 0, vec![])),
         ),
     );
+    let start = shell.log.randoms.len();
     shell.send(Event::Send {
         text: "hello".into(),
     });
@@ -702,17 +799,38 @@ fn composer_sends_steers_queues_and_stops() {
             Some(page("u", 0, vec![])),
         ),
     );
-    shell.deliver(&mut desktop, &result("c1", false, Some("T is busy")));
+    shell.deliver(
+        &mut desktop,
+        &result(
+            &sent_id(&shell, start, 0, "c1", true),
+            false,
+            Some("T is busy"),
+        ),
+    );
     let thread_view = shell.view().thread.unwrap();
     assert_eq!(thread_view.id, "u");
     assert_eq!(thread_view.composer.error, None);
     shell.send(Event::Send {
         text: "hello U".into(),
     });
-    shell.deliver(&mut desktop, &result("c3", false, Some("U is busy")));
+    shell.deliver(
+        &mut desktop,
+        &result(
+            &sent_id(&shell, start, 2, "c3", true),
+            false,
+            Some("U is busy"),
+        ),
+    );
     let error = |shell: &Shell| shell.view().thread.unwrap().composer.error;
     assert_eq!(error(&shell).as_deref(), Some("U is busy"));
-    shell.deliver(&mut desktop, &result("c2", false, Some("T is busy")));
+    shell.deliver(
+        &mut desktop,
+        &result(
+            &sent_id(&shell, start, 1, "c2", true),
+            false,
+            Some("T is busy"),
+        ),
+    );
     assert_eq!(error(&shell).as_deref(), Some("U is busy"));
 }
 
@@ -809,7 +927,7 @@ fn unreachable_desktop_keeps_a_stale_read_only_view() {
         assert!(view.stale);
         assert_eq!(view.projects, before.projects);
         let thread_view = view.thread.unwrap();
-        assert_eq!(thread_view.entries, before.thread.unwrap().entries);
+        assert_eq!(thread_view.items, before.thread.unwrap().items);
         assert!(thread_view.has_older);
         let c = thread_view.composer;
         assert!(!(c.can_send || c.can_steer || c.can_queue || c.can_stop));
@@ -928,7 +1046,7 @@ fn a_thread_of_5000_entries_loads_older_entries_page_by_page() {
     );
     assert!(desktop.read(&shell).is_empty());
     let view = shell.view().thread.unwrap();
-    assert_eq!(view.entries.len(), 50);
+    assert_eq!(view.items.len(), 50);
     assert!(view.has_older);
 
     let mut rounds = 0;
@@ -1106,7 +1224,7 @@ fn a_snapshot_without_the_open_page_keeps_rows_refreshing_and_asks_again() {
     let view = shell.view();
     assert!(!view.stale);
     let open = view.thread.unwrap();
-    assert_eq!(open.entries.len(), 5, "the rows stay");
+    assert_eq!(drawn_rows(&open).len(), 5, "the rows stay");
     assert!(open.refreshing && !open.loading);
 
     shell.advance(2000);
@@ -1127,7 +1245,7 @@ fn a_snapshot_without_the_open_page_keeps_rows_refreshing_and_asks_again() {
     );
     let open = shell.view().thread.unwrap();
     assert!(!open.refreshing);
-    assert_eq!(open.entries.len(), 6);
+    assert_eq!(drawn_rows(&open).len(), 6);
 
     // In the same session, a change with a gap makes the phone resync, and the answer leaves the page out.
     shell.deliver(&mut desktop, &Message::StateChange(change(9, 8)));
@@ -1142,7 +1260,7 @@ fn a_snapshot_without_the_open_page_keeps_rows_refreshing_and_asks_again() {
         &snapshot(10, vec![project("p", "P")], threads(), None),
     );
     let open = shell.view().thread.unwrap();
-    assert_eq!(open.entries.len(), 6, "the rows stay");
+    assert_eq!(drawn_rows(&open).len(), 6, "the rows stay");
     assert!(
         open.refreshing,
         "a page-less resync marks the rows refreshing"
@@ -1175,7 +1293,7 @@ fn opening_the_open_thread_again_keeps_its_rows() {
     );
     shell.send(Event::NotificationOpened { thread: "t".into() });
     let open = shell.view().thread.unwrap();
-    assert_eq!(open.entries.len(), 5);
+    assert_eq!(drawn_rows(&open).len(), 5);
     assert!(!open.loading);
     assert!(desktop.read(&shell).is_empty(), "no subscribe is sent");
 }

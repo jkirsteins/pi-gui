@@ -187,3 +187,39 @@ fn a_bad_output_racing_an_update_keeps_the_updates_effects() {
         assert!(has_connect, "the update's connect request was lost");
     }
 }
+
+fn renders(effects: &[Request<EffectFfi>]) -> usize {
+    effects
+        .iter()
+        .filter(|r| matches!(r.effect, EffectFfi::Render(_)))
+        .count()
+}
+
+#[test]
+fn an_event_that_changes_nothing_visible_requests_no_render() {
+    let (core, connect) = connecting();
+    let before = core.view();
+    assert_eq!(view(&core).connection, ConnectionView::Connecting);
+    let edit = Event::EditDraft {
+        thread: "T".into(),
+        text: "draft".into(),
+    };
+    for event in [Event::CloseRunMenu, Event::CancelConfirm, edit] {
+        let effects = update(&core, &event);
+        assert_eq!(renders(&effects), 0, "{event:?} requests no render");
+        assert_eq!(core.view(), before, "{event:?} leaves the view bytes");
+    }
+    let closed = resolve(&core, connect, &SocketEvent::Closed { code: 1006 });
+    assert_eq!(renders(&closed), 1, "a changed view requests one render");
+    assert_eq!(
+        view(&core).connection,
+        ConnectionView::Reconnecting { attempt: 1 }
+    );
+    assert_eq!(
+        view(&core).drafts,
+        vec![DraftView {
+            thread: "T".into(),
+            text: "draft".into()
+        }]
+    );
+}

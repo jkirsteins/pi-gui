@@ -93,6 +93,7 @@ impl Model {
             .projects_view()
             .into_iter()
             .map(|mut view| {
+                view.threads.retain(|row| !self.is_archiving(&row.id));
                 let project = self.mirror.projects.iter().find(|p| p.id == view.id);
                 view.icon = project.and_then(|p| self.icon_key(p));
                 view.folded = self.header.folded.contains(&view.id);
@@ -119,7 +120,8 @@ impl Model {
                     run: p.offers_run,
                 });
                 for row in &mut view.threads {
-                    row.can_archive = can_archive && !self.is_archiving(&row.id);
+                    row.can_archive = can_archive;
+                    row.archive_asks = !crate::archive::finished(row);
                 }
                 view.can_decide = can && self.offers_decisions();
                 view.pending = self.header.is_pending(&view.id);

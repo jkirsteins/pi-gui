@@ -7,7 +7,7 @@ extension ItemView {
         case .message(let index, _, _): "m\(index)"
         case .worked(let index, _): "w\(index)"
         case .reply(let index, _, _): "m\(index)"
-        case .question(let index, _, _, _, _, _): "q\(index)"
+        case .question(let index, _, _, _, _, _, _): "q\(index)"
         case .decision(let index, _, _, _, _, _, _, _): "d\(index)"
         case .tools(_, _, let tools): "t\(tools.first?.index ?? 0)"
         }
@@ -15,9 +15,22 @@ extension ItemView {
 }
 
 private struct ScrollMetrics: Equatable {
-    var visibleBottom: CGFloat
+    var top: CGFloat
+    var bottom: CGFloat
     var content: CGFloat
-    var container: CGFloat
+}
+
+private func points(_ value: CGFloat) -> UInt32 { UInt32(clamping: Int(value.rounded())) }
+
+private func phaseView(_ phase: ScrollPhase) -> ScrollPhaseView {
+    switch phase {
+    case .idle: .idle
+    case .tracking: .tracking
+    case .interacting: .interacting
+    case .decelerating: .decelerating
+    case .animating: .animating
+    @unknown default: .idle
+    }
 }
 
 private struct Parts {
@@ -26,60 +39,70 @@ private struct Parts {
     var readOnly: ReadOnlyView?
 }
 
-struct ThreadScreen: View {
+struct ThreadScreen<Header: View>: View {
     @ObservedObject var core: CoreShell
     let thread: ThreadView
+    let header: Header
     @State private var expanded: Set<UInt32> = []
     @State private var unfolded: Set<UInt32> = []
-    @State private var position = ScrollPosition(edge: .bottom)
     @State private var showsPanel = false
     @State private var draft: String
     private var shown: Parts {
         Parts(composer: thread.composer, card: thread.card, readOnly: thread.readOnly)
     }
 
-    init(core: CoreShell, thread: ThreadView) {
+    init(core: CoreShell, thread: ThreadView, header: Header) {
         self.core = core
         self.thread = thread
+        self.header = header
         _draft = State(initialValue: thread.composer.draft)
+    }
+
+    private var jumpLabel: String? {
+        switch thread.scroll.button {
+        case .hidden: nil
+        case .latest: "Jump to latest"
+        case .newActivity: "New activity below"
+        }
     }
 
     var body: some View {
         let (composer, card, readOnly) = (shown.composer, shown.card, shown.readOnly)
-        VStack(spacing: 0) {
+        Group {
             if thread.loading {
                 loadingMark
             } else {
                 transcript(composer: composer, card: card)
             }
-            if !thread.pills.isEmpty {
-                TaskPillRow(
-                    core: core, pills: thread.pills, selectedPill: thread.selectedPill,
-                    firstWaitingPill: thread.firstWaitingPill, lastWaitingPill: thread.lastWaitingPill)
-            }
-            if let readOnly {
-                ReadOnlyBox(core: core, readOnly: readOnly, card: card, stale: composer.stale)
-            } else {
-                if let place = thread.mergeQueue {
-                    MergeQueueStatus(core: core, thread: thread.id, place: place)
+        }
+        .safeAreaInset(edge: .top, spacing: 0) { header }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                if !thread.pills.isEmpty {
+                    TaskPillRow(
+                        core: core, pills: thread.pills, selectedPill: thread.selectedPill,
+                        firstWaitingPill: thread.firstWaitingPill, lastWaitingPill: thread.lastWaitingPill)
                 }
-                if !thread.queue.isEmpty || composer.editing {
-                    QueuedMessages(core: core, items: thread.queue, editing: composer.editing, draft: $draft)
+                if let readOnly {
+                    ReadOnlyBox(core: core, readOnly: readOnly, card: card, stale: composer.stale)
+                } else {
+                    if let place = thread.mergeQueue {
+                        MergeQueueStatus(core: core, thread: thread.id, place: place)
+                    }
+                    if !thread.queue.isEmpty || composer.editing {
+                        QueuedMessages(
+                            core: core, items: thread.queue, editing: composer.editing, draft: $draft)
+                    }
+                    ComposerBar(
+                        core: core, thread: thread.id, composer: composer, card: card, text: $draft)
                 }
-                ComposerBar(core: core, thread: thread.id, composer: composer, card: card, text: $draft)
             }
         }
         .background(Theme.Palette.main)
         .navigationTitle(thread.title)
         .navigationBarTitleDisplayMode(.inline)
+        .navigationSubtitle(markLabel ?? "")
         .toolbar {
-            if thread.canDecide {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Decisions") { core.send(.openThreadDecisions) }
-                        .minTouchTarget()
-                        .accessibilityIdentifier("thread-decisions")
-                }
-            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     showsPanel = true
@@ -94,9 +117,6 @@ struct ThreadScreen: View {
         .sheet(isPresented: $showsPanel) {
             SidePanelSheet(core: core, isPresented: $showsPanel)
                 .environmentObject(core)
-        }
-        .sheet(isPresented: decisionsShown) {
-            DecisionsSheet(core: core)
         }
     }
 
@@ -128,43 +148,95 @@ struct ThreadScreen: View {
     }
 
     private func transcript(composer: ComposerView, card: CardView?) -> some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: Theme.Space.md) {
-                if thread.hasOlder {
-                    olderRow
+        ScrollViewReader { proxy in
+            let scroll = ScrollView {
+                // Not a lazy stack: a lazy stack guesses the height of rows it has not drawn, and the bottom
+                // anchor then rests on the guess. That showed as an empty screen or as empty space under the
+                // last row.
+                VStack(alignment: .leading, spacing: Theme.Space.md) {
+                    if thread.hasOlder {
+                        olderRow
+                    }
+                    ForEach(thread.items, id: \.key) { item in
+                        row(item)
+                    }
+                    if let card {
+                        CardBar(core: core, card: card, stale: composer.stale)
+                            .id(card.id)
+                    }
+                    // The end row holds the bottom padding, so a scroll to it reaches the real end.
+                    Color.clear.frame(height: 1).padding(.bottom).id("transcript-end")
                 }
-                ForEach(thread.items, id: \.key) { item in
-                    row(item)
-                }
-                if let card {
-                    CardBar(core: core, card: card, stale: composer.stale)
-                        .id(card.id)
+                .animation(.spring(duration: 0.35), value: lastMessageKey)
+                .padding([.horizontal, .top])
+            }
+            .background(Theme.Palette.main)
+            .accessibilityIdentifier("transcript")
+            .overlay(alignment: .top) {
+                if thread.refreshing { refreshingMark }
+            }
+            .defaultScrollAnchor(.bottom)
+            // A scroll view created with its rows present stops short of the bottom on iOS 26.
+            .onAppear { proxy.scrollTo("transcript-end", anchor: .bottom) }
+
+            following(reporting(scroll), proxy: proxy)
+                .overlay(alignment: .bottom) { jumpButton }
+                .scrollDismissesKeyboard(.interactively)
+        }
+    }
+
+    // The core decides when to pin; this only measures and applies.
+    private func reporting(_ content: some View) -> some View {
+        content
+            .onScrollGeometryChange(for: ScrollMetrics.self) { geometry in
+                // The visible rect is the whole scroll view, also its parts under the header, the composer and
+                // the keyboard. The insets take those parts off.
+                ScrollMetrics(
+                    top: geometry.visibleRect.minY + geometry.contentInsets.top,
+                    bottom: geometry.visibleRect.maxY - geometry.contentInsets.bottom,
+                    content: geometry.contentSize.height)
+            } action: { _, new in
+                // Sent after the callback returns: the core's answer changes the whole screen.
+                Task { @MainActor in
+                    core.send(
+                        .transcriptGeometry(
+                            top: points(new.top), bottom: points(new.bottom), content: points(new.content)))
                 }
             }
-            .padding()
-        }
-        .background(Theme.Palette.main)
-        .accessibilityIdentifier("transcript")
-        .overlay(alignment: .top) {
-            if thread.refreshing { refreshingMark }
-        }
-        .defaultScrollAnchor(.bottom)
-        .scrollPosition($position)
-        // A scroll view created with its rows present stops short of the bottom on iOS 26.
-        .onAppear { position.scrollTo(edge: .bottom) }
-        // The lazy stack swaps estimated heights for real ones; scroll to the edge, not to an id.
-        .onScrollGeometryChange(for: ScrollMetrics.self) { geometry in
-            ScrollMetrics(
-                visibleBottom: geometry.visibleRect.maxY, content: geometry.contentSize.height,
-                container: geometry.containerSize.height)
-        } action: { old, new in
-            if old.container != new.container || old.content != new.content,
-                old.visibleBottom >= old.content - 1
-            {
-                position.scrollTo(edge: .bottom)
+            .onScrollPhaseChange { _, new in
+                Task { @MainActor in
+                    core.send(.transcriptPhase(phase: phaseView(new)))
+                }
             }
+    }
+
+    private func following(_ content: some View, proxy: ScrollViewProxy) -> some View {
+        content
+            .onChange(of: thread.scroll.toBottom) {
+                // Every request gets one settle, tied to the request it follows; the core decides the retry.
+                let request = thread.scroll.toBottom
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(150))
+                    core.send(.transcriptSettle(request: request))
+                }
+                proxy.scrollTo("transcript-end", anchor: .bottom)
+            }
+            .onChange(of: thread.scroll.toContext) {
+                if let index = thread.card?.context {
+                    withAnimation { proxy.scrollTo("q\(index)", anchor: .top) }
+                }
+            }
+    }
+
+    @ViewBuilder
+    private var jumpButton: some View {
+        if let label = jumpLabel {
+            Button(label) { core.send(.jumpToLatest) }
+                .buttonStyle(.borderedProminent)
+                .minTouchTarget()
+                .padding(.bottom, Theme.Space.md)
+                .accessibilityIdentifier("jump-to-latest")
         }
-        .scrollDismissesKeyboard(.interactively)
     }
 
     @ViewBuilder
@@ -177,9 +249,9 @@ struct ThreadScreen: View {
         case .reply(let index, let streaming, let blocks):
             ReplyView(index: index, blocks: blocks)
             if streaming { StreamingMark(index: index) }
-        case .question(let index, let id, let heading, let subtask, let outcome, let sections):
+        case .question(let index, let id, let heading, let subtask, let from, let outcome, let sections):
             QuestionView(
-                core: core, index: index, id: id, heading: heading, subtask: subtask,
+                core: core, index: index, id: id, heading: heading, subtask: subtask, from: from,
                 outcome: outcome, sections: sections, unfolded: $unfolded)
         case .decision(
             let index, let decidedBy, let label, let subtask, let what, let why, let cost, let impact
@@ -192,10 +264,12 @@ struct ThreadScreen: View {
         }
     }
 
-    private var decisionsShown: Binding<Bool> {
-        Binding(
-            get: { core.view.decisions?.project == false },
-            set: { if !$0 && core.view.decisions != nil { core.send(.closeDecisions) } })
+    private var lastMessageKey: String? {
+        thread.items.last { if case .message = $0 { true } else { false } }?.key
+    }
+
+    private var markLabel: String? {
+        core.view.projects.lazy.flatMap(\.threads).first { $0.id == thread.id }?.markLabel
     }
 
     private var olderRow: some View {
@@ -205,9 +279,9 @@ struct ThreadScreen: View {
             Spacer()
         }
         .frame(minHeight: 24)
-        .id(thread.entries.first?.index)
-        .onAppear {
-            if !thread.loadingOlder { core.send(.loadOlder) }
+        .id(thread.firstIndex)
+        .onScrollVisibilityChange { visible in
+            if visible && !thread.loadingOlder { core.send(.loadOlder) }
         }
     }
 }

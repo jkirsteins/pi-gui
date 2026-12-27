@@ -130,3 +130,14 @@ The core SHALL hold per-thread drafts on both surfaces and make every draft deci
 - **AND** the guard finds that `Model` in `crates/pi-remote-core/src/app.rs` has a field of type `Drafts`, and that `crates/pi-remote-core/src` calls `.drafts.edit(`, `.drafts.clear(` and `.drafts.keep_recent(`
 - **AND** the iOS source test finds, on the SwiftUI `TextField` marked `composer-field` in `apps/ios/Pi/Views/ComposerBar.swift`, an `.onChange(of: text)` whose action calls `core.send(.editDraft(thread: thread, text:` with the new value, and fails on a fixture copy of the file without it
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/composer-draft-snapshot.spec.ts && PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-draft-sync.spec.ts apps/desktop/tests/core/composer-draft-flush.spec.ts apps/desktop/tests/core/model-change-keeps-draft.spec.ts && cargo test -p pi-remote-core --test client_drafts && node --test apps/ios/scripts/composer-draft.test.mjs && node scripts/check-client-core-owner.mjs --area drafts`
+
+### Requirement: The core makes the id of each sent message
+
+`pi-client-core` SHALL make the id of each message sent in an open thread, on both surfaces, as `m-` and the 32 lowercase hex characters of 16 random bytes. The surface SHALL give new random bytes for each send.
+
+#### Scenario: A window send carries an id made from the surface's random bytes
+
+- **WHEN** a `DesktopClient` begins a send with 16 bytes of the value 171 (`ab` in hex), and a new `DesktopClient`, as after a restart, begins its first send with 16 bytes of the value 1
+- **THEN** the `Submit` effects carry the message ids `m-` and 16 times `ab`, and `m-` and 16 times `01`
+- **AND** both effects have the same window send number, 1
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-client-wasm client_core a_window_send_carries_an_id_made_from_the_random_bytes`

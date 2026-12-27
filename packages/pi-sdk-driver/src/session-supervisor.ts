@@ -1,5 +1,5 @@
 import { access, readFile, realpath, stat, unlink } from "node:fs/promises";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import {
   getAgentDir,
   ModelRegistry,
@@ -38,6 +38,7 @@ import type {
   SessionEventListener,
   SessionModelSelection,
   SessionRef,
+  ResponseBilling,
   SessionPlanLimits,
   SessionSnapshot,
   SessionUsageSnapshot,
@@ -72,6 +73,20 @@ import type {
   QuestionRecordWrite,
 } from "@pi-gui/session-driver";
 import type { ParsedShellCommand, ThreadMessageDetails } from "@pi-gui/session-driver";
+import {
+  BILLING_PROVIDER_IDS,
+  API_KEY_NAMES,
+  PLAN_NAMES,
+  SECURE_API_KEY_PROVIDER_IDS,
+  createBillingCredentials,
+  defaultBilling,
+  hasApiKey,
+  hasPlanSignIn,
+  type BillingType,
+  type ProviderApiKeyLookup,
+  type ThreadBilling,
+} from "./billing-credentials.js";
+import { createPiAuthStorage } from "./pi-auth-storage.js";
 import { buildSessionSchemaInfo, readSessionFileSchemaVersion } from "./session-schema.js";
 import {
   gatedBuiltinExtensions,
@@ -154,7 +169,15 @@ import {
 } from "./session-supervisor-utils.js";
 import { forcePersistPiSession } from "./compat/pi-session-persistence.js";
 import { timeEndOfRunHandlers } from "./compat/pi-end-of-run-timing.js";
+import {
+  installMessageId,
+  messageIdOf,
+  promptWithMessageId,
+  setMessageId,
+  withMessageId,
+} from "./compat/pi-message-id.js";
 import { installStepEnd } from "./compat/pi-step-end.js";
+import { useSseTransport } from "./compat/pi-sse-transport.js";
 import { confirmTabs } from "./confirm-tabs.js";
 import { createTurnCaptureExtension } from "./turn-capture.js";
 import { createMcpAttentionExtension, type McpAttentionHost } from "./mcp-attention.js";
@@ -232,6 +255,8 @@ export interface PiSdkDriverOptions {
     options?: PiCreateAgentSessionOptions,
   ) => Promise<AgentSessionRuntime>;
   readonly agentDir?: string;
+  /** The API keys the app keeps in secure storage, by provider id. */
+  readonly providerApiKey?: ProviderApiKeyLookup;
   readonly builtinExtensions?: readonly BuiltinExtension[];
   /** Asks the app about a thread's MCP card, so a call naming a server that needs the user waits. */
   readonly mcpAttention?: McpAttentionHost;
@@ -313,7 +338,28 @@ function refusedWhileArchived(
   return Boolean(input.refusesArchived && record.archivedAt && !input.extensionCommandOnly);
 }
 
+const BILLING_CUSTOM_TYPE = "pi-gui-billing";
+
+/** Read by the thread's credential view; the record swaps it when its runtime is rebuilt. */
+interface BillingHolder {
+  billing?: ThreadBilling | undefined;
+}
+
+function readBillingEntry(manager: SessionManager): ThreadBilling | undefined {
+  let found: ThreadBilling | undefined;
+  for (const entry of manager.getBranch()) {
+    if (entry.type !== "custom" || entry.customType !== BILLING_CUSTOM_TYPE) continue;
+    const data = entry.data as Partial<ThreadBilling> | undefined;
+    if (typeof data?.provider === "string" && (data.billing === "plan" || data.billing === "api")) {
+      found = { provider: data.provider, billing: data.billing };
+    }
+  }
+  return found;
+}
+
 interface ManagedSessionRecord {
+  /** The thread's billing type, shared with the runtime's credential view. */
+  billingHolder: BillingHolder;
   ref: SessionRef;
   workspace: WorkspaceRef;
   title: string;
@@ -340,6 +386,8 @@ interface ManagedSessionRecord {
    * run starts. Saved in the session catalog so it survives a restart.
    */
   stoppedReplyId: string | undefined;
+  /** Billing type of the latest billed response; in memory only. */
+  responseBilling?: { sessionId: string; provider: string; billing: ResponseBilling } | undefined;
   /** The provider whose last response in the current run was refused. */
   limitRefusedBy?: string | undefined;
   /**
@@ -372,6 +420,8 @@ interface ManagedSessionRecord {
   nextUserSentFrom: "phone" | undefined;
   /** The phone mark for the user message pi is persisting now. */
   userSentFrom: "phone" | undefined;
+  /** The id of the user message pi is on, written back before pi saves it. */
+  userMessageId: string | undefined;
   queuedStartScheduled: boolean;
   /** The latest rebuild of pi's queue from queuedMessages (see changeQueue). */
   piQueueSync: Promise<void>;
@@ -494,6 +544,7 @@ export class SessionSupervisor {
     options?: PiCreateAgentSessionOptions,
   ) => Promise<AgentSessionRuntime>;
   private readonly agentDir: string | undefined;
+  private readonly providerApiKey: ProviderApiKeyLookup;
   private readonly builtinExtensions: readonly InlineExtension[];
   private readonly builtinExtensionList: readonly BuiltinExtension[];
   private readonly isBuiltinEnabled: BuiltinExtensionEnabled;
@@ -569,6 +620,60 @@ export class SessionSupervisor {
     this.queuedStartGate = options.queuedStartGate;
     this.turnCaptureTimeoutMs = options.turnCaptureTimeoutMs;
     this.agentDir = options.agentDir;
+    this.providerApiKey = options.providerApiKey ?? (() => undefined);
+  }
+
+  private get authPath(): string {
+    return join(this.agentDir ?? getAgentDir(), "auth.json");
+  }
+
+  /** A new runtime for each session keeps it cwd-bound; only its credential view is ours. */
+  private async sessionModelRuntime(holder: BillingHolder): Promise<ModelRuntime> {
+    const agentDir = this.agentDir ?? getAgentDir();
+    return ModelRuntime.create({
+      credentials: createBillingCredentials(
+        await createPiAuthStorage(this.authPath),
+        this.providerApiKey,
+        () => holder.billing?.billing,
+      ),
+      modelsPath: join(agentDir, "models.json"),
+    });
+  }
+
+  private storeBilling(record: ManagedSessionRecord, billing: ThreadBilling): void {
+    const manager = this.getWritableSessionManager(record);
+    manager.appendCustomEntry(BILLING_CUSTOM_TYPE, { ...billing });
+    forcePersistPiSession(manager);
+    record.billingHolder.billing = billing;
+  }
+
+  /** Sets the billing type by the default rule on a first send or a new provider, and refuses a plan thread without its sign-in. */
+  private ensureSendBilling(record: ManagedSessionRecord): void {
+    const model = this.requireSession(record).model;
+    if (!model || !BILLING_PROVIDER_IDS.has(model.provider)) return;
+    if (record.billingHolder.billing?.provider !== model.provider) {
+      this.storeBilling(record, {
+        provider: model.provider,
+        billing: defaultBilling(model.provider, this.authPath),
+      });
+    }
+    if (
+      record.billingHolder.billing?.billing === "plan" &&
+      !hasPlanSignIn(model.provider, this.authPath)
+    ) {
+      throw new Error(
+        `This thread bills to your ${PLAN_NAMES[model.provider]} plan, but you are not signed in to it. Sign in under Settings > Providers.`,
+      );
+    }
+    if (
+      record.billingHolder.billing?.billing === "api" &&
+      SECURE_API_KEY_PROVIDER_IDS.has(model.provider) &&
+      !hasApiKey(model.provider, this.authPath, this.providerApiKey)
+    ) {
+      throw new Error(
+        `This thread bills to an API key, but no ${API_KEY_NAMES[model.provider]} API key is set. Add one under Settings > Providers.`,
+      );
+    }
   }
 
   /**
@@ -611,6 +716,11 @@ export class SessionSupervisor {
               onProviderLimit: (sessionRef, provider, report) => {
                 const record = this.records.get(sessionKey(sessionRef));
                 if (record) this.recordProviderLimit(record, sessionRef, provider, report);
+              },
+              onResponseBilling: (sessionRef, provider, billing) => {
+                const record = this.records.get(sessionKey(sessionRef));
+                if (record)
+                  record.responseBilling = { sessionId: sessionRef.sessionId, provider, billing };
               },
             }),
           },
@@ -866,6 +976,25 @@ export class SessionSupervisor {
     });
   }
 
+  async hasUserMessage(sessionRef: SessionRef, messageId: string): Promise<boolean> {
+    const record = this.records.get(sessionKey(sessionRef));
+    let sessionManager = record?.closed ? undefined : record?.session?.sessionManager;
+    if (!sessionManager) {
+      const sessionEntry = await this.catalogs.sessions.getSession(sessionRef);
+      const sessionFile = await this.resolveSessionFilePath(sessionRef, sessionEntry);
+      if (!sessionFile) return false;
+      sessionManager = SessionManager.open(sessionFile);
+    }
+    return sessionManager
+      .getEntries()
+      .some(
+        (entry) =>
+          entry.type === "message" &&
+          entry.message.role === "user" &&
+          messageIdOf(entry.message) === messageId,
+      );
+  }
+
   async getTranscript(sessionRef: SessionRef): Promise<SessionTranscriptItem[]> {
     const record = this.records.get(sessionKey(sessionRef));
     if (record && record.session && !record.closed) {
@@ -983,7 +1112,12 @@ export class SessionSupervisor {
     await this.registerWorkspaceRef(workspace);
 
     const initialModel = options?.initialModel;
+    const billingHolder: BillingHolder = {};
+    if (initialModel && options?.billing) {
+      billingHolder.billing = { provider: initialModel.provider, billing: options.billing };
+    }
     const createOptions: PiCreateAgentSessionOptions = {
+      modelRuntime: await this.sessionModelRuntime(billingHolder),
       ...this.baseCreateOptions(
         workspace,
         SessionManager.create(
@@ -1017,8 +1151,12 @@ export class SessionSupervisor {
       workspace,
       runtime,
       options?.title ?? deriveWorkspaceTitle(workspace),
+      billingHolder,
     );
     session.sessionManager.appendSessionInfo(record.title);
+    if (billingHolder.billing) {
+      session.sessionManager.appendCustomEntry(BILLING_CUSTOM_TYPE, { ...billingHolder.billing });
+    }
     forcePersistPiSession(session.sessionManager);
     record.config = deriveSessionConfig(session.sessionManager);
     const sessionFile = record.sessionFile ?? session.sessionManager.getSessionFile();
@@ -1152,7 +1290,9 @@ export class SessionSupervisor {
     const forkConfig = deriveSessionConfig(branchedManager);
     const forkProvider = forkConfig?.provider;
     const forkModelId = forkConfig?.modelId;
+    const billingHolder: BillingHolder = { billing: readBillingEntry(branchedManager) };
     const createOptions: PiCreateAgentSessionOptions = {
+      modelRuntime: await this.sessionModelRuntime(billingHolder),
       ...this.baseCreateOptions(targetWorkspace, branchedManager, options.extensionFlagValues),
       ...(forkProvider && forkModelId
         ? {
@@ -1175,7 +1315,7 @@ export class SessionSupervisor {
     const session = runtime.session;
 
     const title = options.title ?? sourceRecord.title;
-    const record = this.createRecord(targetWorkspace, runtime, title);
+    const record = this.createRecord(targetWorkspace, runtime, title, billingHolder);
     forcePersistPiSession(session.sessionManager);
     record.config = deriveSessionConfig(session.sessionManager);
     const sessionFile = record.sessionFile ?? session.sessionManager.getSessionFile();
@@ -1329,6 +1469,7 @@ export class SessionSupervisor {
   /** Synchronous until the session counts as busy (promptStarting, or a command running). */
   private async sendReadyMessage(record: ManagedSessionRecord, input: SendInput): Promise<void> {
     const session = this.requireSession(record);
+    this.ensureSendBilling(record);
     const isExtensionCommand =
       !input.threadMessage &&
       !input.note &&
@@ -1721,11 +1862,16 @@ export class SessionSupervisor {
             });
           } else {
             record.nextUserSentFrom = input.sentFrom;
-            await session.prompt(promptText, {
-              ...(images && images.length > 0 ? { images } : {}),
-              ...(input.literal ? { expandPromptTemplates: false } : {}),
-              source: "interactive",
-            });
+            await promptWithMessageId(
+              session,
+              promptText,
+              {
+                ...(images && images.length > 0 ? { images } : {}),
+                ...(input.literal ? { expandPromptTemplates: false } : {}),
+                source: "interactive",
+              },
+              input.messageId,
+            );
           }
         } finally {
           record.nextUserSentFrom = undefined;
@@ -2018,6 +2164,7 @@ export class SessionSupervisor {
           session.clearQueue();
           sent = this.sendReadyMessage(record, {
             text: starting.text,
+            messageId: starting.id,
             ...(starting.attachments ? { attachments: starting.attachments } : {}),
             ...(starting.threadMessage ? { threadMessage: starting.threadMessage } : {}),
             ...(starting.literal ? { literal: true } : {}),
@@ -2264,6 +2411,7 @@ export class SessionSupervisor {
     if ("question" in write) {
       this.recordQuestion(record, manager, write.requestId, write.question, nowIso(), undefined, {
         ...(write.subtask ? { subtask: write.subtask } : {}),
+        ...(write.from ? { from: write.from } : {}),
         markOpen: false,
       });
       return;
@@ -2280,6 +2428,7 @@ export class SessionSupervisor {
     const data = asked.data as {
       question: QuestionRecordQuestion;
       subtask?: QuestionRecordSubtask;
+      from?: string;
     };
     this.recordQuestion(
       record,
@@ -2290,6 +2439,7 @@ export class SessionSupervisor {
       write.outcome,
       {
         ...(data.subtask ? { subtask: data.subtask } : {}),
+        ...(data.from ? { from: data.from } : {}),
         markOpen: false,
       },
     );
@@ -2386,6 +2536,7 @@ export class SessionSupervisor {
     if (!record.session) {
       throw new Error(`Session ${sessionKey(sessionRef)} is not active.`);
     }
+    this.ensureSendBilling(record);
 
     await record.session.compact(customInstructions);
     record.runningRunId = undefined;
@@ -2480,6 +2631,7 @@ export class SessionSupervisor {
   ): Promise<NavigateSessionTreeResult> {
     const record = await this.ensureRecord(sessionRef);
     const session = this.requireSession(record);
+    if (options.summarize === true) this.ensureSendBilling(record);
     const result = await session.navigateTree(targetId, options);
     if (result.cancelled || result.aborted) {
       return {
@@ -2650,14 +2802,29 @@ export class SessionSupervisor {
     const leasePath = await this.claimSessionLease(sessionFile);
 
     let runtime: AgentSessionRuntime;
+    const openedManager = SessionManager.open(sessionFile);
+    const billingHolder: BillingHolder = { billing: readBillingEntry(openedManager) };
+    // Passed so pi keeps the thread's model instead of picking a default one it has credentials for.
+    const savedConfig = deriveSessionConfig(openedManager);
+    const saved =
+      savedConfig?.provider && savedConfig.modelId
+        ? { provider: savedConfig.provider, modelId: savedConfig.modelId }
+        : undefined;
     try {
-      runtime = await this.createAgentSessionRuntimeImpl(
-        this.baseCreateOptions(
+      runtime = await this.createAgentSessionRuntimeImpl({
+        modelRuntime: await this.sessionModelRuntime(billingHolder),
+        ...(saved
+          ? {
+              resolveInitialModel: (modelRuntime: ModelRuntime) =>
+                modelRuntime.getModel(saved.provider, saved.modelId) ?? undefined,
+            }
+          : {}),
+        ...this.baseCreateOptions(
           workspace,
-          SessionManager.open(sessionFile),
+          openedManager,
           this.extensionFlagValuesForSession?.(sessionRef),
         ),
-      );
+      });
     } catch (error) {
       await this.releaseLeasePath(leasePath);
       throw error;
@@ -2667,7 +2834,9 @@ export class SessionSupervisor {
     let record: ManagedSessionRecord;
     try {
       record =
-        existing ?? this.createRecord(workspaceToRef(workspace), runtime, sessionEntry.title);
+        existing ??
+        this.createRecord(workspaceToRef(workspace), runtime, sessionEntry.title, billingHolder);
+      record.billingHolder = billingHolder;
       record.runtime = runtime;
       record.session = session;
       record.sessionFile = sessionFile;
@@ -2698,6 +2867,7 @@ export class SessionSupervisor {
     workspace: WorkspaceRef,
     runtime: AgentSessionRuntime,
     title: string,
+    billingHolder: BillingHolder,
   ): ManagedSessionRecord {
     const session = runtime.session;
     const ref = {
@@ -2706,6 +2876,7 @@ export class SessionSupervisor {
     };
 
     const record: ManagedSessionRecord = {
+      billingHolder,
       ref,
       workspace: { ...workspace },
       title,
@@ -2734,6 +2905,7 @@ export class SessionSupervisor {
       startingQueuedMessage: undefined,
       nextUserSentFrom: undefined,
       userSentFrom: undefined,
+      userMessageId: undefined,
       queuedStartScheduled: false,
       piQueueSync: Promise.resolve(),
       queuedStartRecheck: false,
@@ -2969,6 +3141,8 @@ export class SessionSupervisor {
     }
 
     record.session = session;
+    useSseTransport(session);
+    installMessageId(session);
     installStepEnd(session, (turn) => {
       if (!record.pauseRequested) return false;
       record.pauseEndedStep = turn.toolResults.length > 0;
@@ -3397,21 +3571,26 @@ export class SessionSupervisor {
           : [],
     );
     const text = injectFileAttachmentPreamble(message.text, message.attachments);
-    if (message.literal) {
-      if (!session.isStreaming) return;
-      await session.prompt(text, {
-        expandPromptTemplates: false,
-        streamingBehavior: message.mode,
-        source: "interactive",
-        ...(images ? { images: [...images] } : {}),
-      });
-      return;
-    }
-    if (message.mode === "steer") {
-      await session.steer(text, images ? [...images] : undefined);
-      return;
-    }
-    await session.followUp(text, images ? [...images] : undefined);
+    if (message.literal && !session.isStreaming) return;
+    await withMessageId(message.id, async () => {
+      if (message.literal) {
+        await promptWithMessageId(
+          session,
+          text,
+          {
+            expandPromptTemplates: false,
+            streamingBehavior: message.mode,
+            source: "interactive",
+            ...(images ? { images: [...images] } : {}),
+          },
+          message.id,
+        );
+      } else if (message.mode === "steer") {
+        await session.steer(text, images ? [...images] : undefined);
+      } else {
+        await session.followUp(text, images ? [...images] : undefined);
+      }
+    });
   }
 
   private applySessionThinkingLevel(session: AgentSession, thinkingLevel: string): void {
@@ -3493,13 +3672,19 @@ export class SessionSupervisor {
     question: QuestionRecordQuestion,
     askedAt: string,
     outcome: QuestionRecordOutcome | undefined,
-    options: { readonly subtask?: QuestionRecordSubtask; readonly markOpen: boolean },
+    options: {
+      readonly subtask?: QuestionRecordSubtask;
+      readonly from?: string;
+      readonly markOpen: boolean;
+    },
   ): string | undefined {
     if (record.closed) return undefined;
-    const { subtask, markOpen } = options;
+    const { subtask, from, markOpen } = options;
     const entryId = manager.appendCustomEntry(
       QUESTION_RECORD_CUSTOM_TYPE,
-      outcome ? { requestId, outcome } : { requestId, question, ...(subtask ? { subtask } : {}) },
+      outcome
+        ? { requestId, outcome }
+        : { requestId, question, ...(subtask ? { subtask } : {}), ...(from ? { from } : {}) },
     );
     if (markOpen) {
       void this.catalogs.sessions
@@ -3522,6 +3707,7 @@ export class SessionSupervisor {
           createdAt,
           question,
           ...(subtask ? { subtask } : {}),
+          ...(from ? { from } : {}),
           ...(outcome ? { outcome } : {}),
         },
         ...(record.runningRunId ? { runId: record.runningRunId } : {}),
@@ -3863,6 +4049,7 @@ export class SessionSupervisor {
             reconcileQueuedMessagesForStartedUserMessage(record, event.message, timestamp);
           record.userSentFrom = queuedMessage?.sentFrom ?? record.nextUserSentFrom;
           record.nextUserSentFrom = undefined;
+          record.userMessageId = messageIdOf(event.message);
           if (queuedMessage) {
             record.startedQueuedMessageIds.add(queuedMessage.id);
             this.updatePreviewFromMessage(record, event.message);
@@ -3903,6 +4090,9 @@ export class SessionSupervisor {
         // Pi persists the user message right after this listener, with no await in between, so
         // the mark becomes that message's parent entry.
         if (event.type === "message_end" && event.message.role === "user") {
+          // An extension's message_end hook can replace the message, which drops the field.
+          if (record.userMessageId) setMessageId(event.message, record.userMessageId);
+          record.userMessageId = undefined;
           if (record.userSentFrom === "phone") {
             record.session?.sessionManager.appendCustomEntry(SENT_FROM_CUSTOM_TYPE, {
               device: "phone",
@@ -4124,6 +4314,7 @@ export class SessionSupervisor {
       record.usage = readSessionUsage(
         session,
         provider ? this.planLimitsByProvider.get(provider) : undefined,
+        record.responseBilling,
       );
     } catch (error) {
       console.warn("[pi-sdk-driver] reading session usage failed", error);
@@ -4979,7 +5170,7 @@ function queuedMessageFromInput(
   timestamp: string,
 ): SessionQueuedMessage {
   return {
-    id: crypto.randomUUID(),
+    id: input.messageId ?? crypto.randomUUID(),
     mode: input.deliverAs!,
     text: input.text,
     ...(input.attachments
@@ -5115,34 +5306,13 @@ function reconcileQueuedMessagesForStartedUserMessage(
   message: unknown,
   timestamp: string,
 ): SessionQueuedMessage | undefined {
-  if (typeof message !== "object" || message === null) {
-    return undefined;
-  }
-
-  const text = messageText(message as Record<string, unknown>);
-  if (!text) {
-    return undefined;
-  }
-
-  const steeringIndex = record.queuedMessages.findIndex(
-    (item) => item.mode === "steer" && item.text === text,
-  );
-  if (steeringIndex !== -1) {
-    const [started] = record.queuedMessages.splice(steeringIndex, 1);
-    record.updatedAt = timestamp;
-    return started;
-  }
-
-  const followUpIndex = record.queuedMessages.findIndex(
-    (item) => item.mode === "followUp" && item.text === text,
-  );
-  if (followUpIndex !== -1) {
-    const [started] = record.queuedMessages.splice(followUpIndex, 1);
-    record.updatedAt = timestamp;
-    return started;
-  }
-
-  return undefined;
+  const id = messageIdOf(message);
+  if (id === undefined) return undefined;
+  const index = record.queuedMessages.findIndex((item) => item.id === id);
+  if (index === -1) return undefined;
+  const [started] = record.queuedMessages.splice(index, 1);
+  record.updatedAt = timestamp;
+  return started;
 }
 
 /**

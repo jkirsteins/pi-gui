@@ -3,20 +3,19 @@ import SwiftUI
 
 struct ThreadListView: View {
     @ObservedObject var core: CoreShell
-    @State private var composing = false
+    @Binding var composing: Bool
+    let showBacklog: () -> Void
 
     var body: some View {
         List {
-            if !core.view.mergeQueue.isEmpty {
-                MergeQueueSection(core: core)
-                    .listRowInsets(
-                        EdgeInsets(
-                            top: Theme.Space.md, leading: Theme.Space.lg, bottom: Theme.Space.xs,
-                            trailing: Theme.Space.lg)
-                    )
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-            }
+            MergeQueueSection(core: core)
+                .listRowInsets(
+                    EdgeInsets(
+                        top: Theme.Space.md, leading: Theme.Space.lg, bottom: Theme.Space.xs,
+                        trailing: Theme.Space.lg)
+                )
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
             ForEach(core.view.projects, id: \.id) { project in
                 ProjectHeaderView(project: project, core: core) { composing = true }
                     .listRowInsets(
@@ -30,7 +29,10 @@ struct ThreadListView: View {
                     ThreadRowView(
                         thread: thread,
                         openTask: core.view.backlogAvailable
-                            ? { task in core.send(.openBacklogTask(project: project.id, task: task)) } : nil
+                            ? { task in
+                                core.send(.openBacklogTask(project: project.id, task: task))
+                                showBacklog()
+                            } : nil
                     ) {
                         if core.view.thread?.id != thread.id { core.send(.openThread(thread: thread.id)) }
                     }
@@ -43,8 +45,13 @@ struct ThreadListView: View {
                     .listRowBackground(Color.clear)
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                         if thread.canArchive {
-                            Button("Archive", role: .destructive) { core.send(.archiveThread(thread: thread.id)) }
-                                .accessibilityIdentifier("archive-\(thread.id)")
+                            // A destructive action makes the list slide the row away at once, so it is only for
+                            // an archive that takes the row out of the view in the same step.
+                            Button("Archive", role: thread.archiveAsks ? nil : .destructive) {
+                                core.send(.archiveThread(thread: thread.id))
+                            }
+                            .tint(Theme.Palette.accent)
+                            .accessibilityIdentifier("archive-\(thread.id)")
                         }
                     }
                     .contextMenu {
@@ -59,42 +66,9 @@ struct ThreadListView: View {
             }
         }
         .listStyle(.plain)
+        .animation(.default, value: core.view.projects.flatMap { $0.threads.map(\.id) })
         .scrollContentBackground(.hidden)
         .background(Theme.Palette.sidebar)
-        .toolbar {
-            if core.view.backlogAvailable {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        core.send(.openBacklog)
-                    } label: {
-                        Image(systemName: "checklist")
-                    }
-                    .minTouchTarget()
-                    .accessibilityLabel("Backlog")
-                    .accessibilityIdentifier("backlog-open")
-                }
-            }
-            if core.view.newThread.available {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        core.send(.openNewThread(project: nil))
-                        composing = true
-                    } label: {
-                        Image(systemName: Theme.Icon.newThread)
-                    }
-                    .minTouchTarget()
-                    .accessibilityLabel("New thread")
-                    .accessibilityIdentifier("new-thread")
-                }
-            }
-        }
-        .sheet(isPresented: $composing) {
-            NewThreadSheet(core: core)
-                .environmentObject(core)
-        }
-        .sheet(isPresented: backlogShown) {
-            BacklogSheet(core: core)
-        }
         .sheet(isPresented: decisionsShown) {
             DecisionsSheet(core: core)
         }
@@ -112,12 +86,6 @@ struct ThreadListView: View {
             }
             Button("Cancel", role: .cancel) { core.send(.cancelConfirm) }
         }
-    }
-
-    private var backlogShown: Binding<Bool> {
-        Binding(
-            get: { core.view.backlog != nil },
-            set: { if !$0 && core.view.backlog != nil { core.send(.closeBacklog) } })
     }
 
     private var decisionsShown: Binding<Bool> {

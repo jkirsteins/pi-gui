@@ -483,6 +483,12 @@ contextBridge.exposeInMainWorld("piApp", {
       providerId,
       apiKey,
     ) as Promise<DesktopAppState>,
+  removeProviderApiKey: (workspaceId: string, providerId: string) =>
+    ipcRenderer.invoke(
+      desktopIpc.removeProviderApiKey,
+      workspaceId,
+      providerId,
+    ) as Promise<DesktopAppState>,
   listCustomProviders: () =>
     ipcRenderer.invoke(desktopIpc.listCustomProviders) as Promise<readonly CustomProviderConfig[]>,
   setCustomProvider: (workspaceId: string, config: CustomProviderConfig) =>
@@ -810,7 +816,10 @@ contextBridge.exposeInMainWorld("piApp", {
       pendingDraftFlushHandlers.delete(handler);
     };
   },
-  submitComposer: (text: string, options?: { readonly deliverAs?: "steer" | "followUp" }) =>
+  submitComposer: (
+    text: string,
+    options?: { readonly deliverAs?: "steer" | "followUp"; readonly messageId?: string },
+  ) =>
     ipcRenderer.invoke(
       desktopIpc.submitComposer,
       text,

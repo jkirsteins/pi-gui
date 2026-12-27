@@ -37,6 +37,8 @@ export interface SessionTranscriptMessage {
   readonly sourceMessageId?: string;
   /** Set on a user message the paired phone sent. */
   readonly sentFrom?: "phone";
+  /** Set on a user message with the sender's id for it. */
+  readonly messageId?: string;
 }
 
 export interface SessionTranscriptToolCall {
@@ -176,6 +178,8 @@ export type QuestionRecordWrite =
       readonly requestId: string;
       readonly question: QuestionRecordQuestion;
       readonly subtask?: QuestionRecordSubtask;
+      /** The label of the worker or helper thread that raised the card. */
+      readonly from?: string;
     }
   | { readonly requestId: string; readonly outcome: QuestionRecordOutcome };
 
@@ -191,6 +195,8 @@ export interface SessionTranscriptQuestion {
   readonly createdAt: string;
   readonly question: QuestionRecordQuestion;
   readonly subtask?: QuestionRecordSubtask;
+  /** The label of the worker or helper thread that raised the card, when it is not this thread. */
+  readonly from?: string;
   readonly outcome?: QuestionRecordOutcome;
 }
 

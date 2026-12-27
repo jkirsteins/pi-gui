@@ -11,6 +11,7 @@ export type {
   ExtensionCompatibilityIssue,
   ExtensionCompatibilityIssueEvent,
   MergeQueueEjectedEvent,
+  LimitBilling,
   ProviderLimitEvent,
   ProviderLimitState,
   HostUiResponse,
@@ -128,6 +129,7 @@ export type {
   TurnCaptureObserver,
 } from "./turn-capture.js";
 export type {
+  ResponseBilling,
   SessionContextUsage,
   SessionPlanLimit,
   SessionPlanLimits,

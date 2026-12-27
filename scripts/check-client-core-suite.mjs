@@ -15,6 +15,8 @@ const required = [
   "suite_a_reopened_thread_keeps_its_place_before_the_host_answers",
   "suite_cold_open_shows_loading_and_keeps_typed_text",
   "suite_the_cache_keeps_the_ten_threads_viewed_before_the_open_one",
+  "suite_jump_button_shows_away_from_the_bottom_and_says_when_new_content_arrived",
+  "suite_own_send_brings_the_view_to_the_bottom_and_follows_again",
 ];
 const surfaces = ["pi-remote-core", "pi-client-wasm"];
 const env = {

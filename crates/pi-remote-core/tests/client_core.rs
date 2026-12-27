@@ -4,9 +4,13 @@ mod common;
 use common::*;
 use pi_client_core::client_core_suite;
 use pi_client_core::testing::{Reply, Request, RequestKind, Surface};
+use pi_client_core::viewport::JumpButton;
 use pi_remote_core::*;
 use pi_remote_protocol::*;
 use std::collections::HashMap;
+
+const HEIGHT: u32 = 800;
+const CONTENT: u32 = 2000;
 
 struct Phone {
     shell: Shell,
@@ -18,6 +22,8 @@ struct Phone {
     next_request: u64,
     commands: HashMap<u64, String>,
     opening: Option<String>,
+    content: u32,
+    at: (u32, u32),
 }
 
 fn phone() -> Phone {
@@ -37,6 +43,8 @@ fn phone() -> Phone {
         next_request: 0,
         commands: HashMap::new(),
         opening: None,
+        content: CONTENT,
+        at: (CONTENT - HEIGHT, CONTENT),
     }
 }
 
@@ -107,6 +115,22 @@ impl Phone {
         }
     }
 
+    fn scroll(&self) -> TranscriptScrollView {
+        self.shell.view().thread.expect("a thread is open").scroll
+    }
+
+    fn geometry(&mut self, top: u32, bottom: u32, content: u32) {
+        self.shell.send(Event::TranscriptGeometry {
+            top,
+            bottom,
+            content,
+        });
+    }
+
+    fn phase(&mut self, phase: ScrollPhaseView) {
+        self.shell.send(Event::TranscriptPhase { phase });
+    }
+
     fn publish(&mut self, thread: &str) {
         self.seq += 1;
         let rows = self.host.get(thread).cloned().unwrap_or_default();
@@ -128,6 +152,9 @@ impl Surface for Phone {
             thread: thread.to_owned(),
         });
         self.collect();
+        self.content = CONTENT;
+        self.at = (CONTENT - HEIGHT, CONTENT);
+        self.geometry(CONTENT - HEIGHT, CONTENT, CONTENT);
     }
 
     fn host_rows(&mut self, thread: &str, rows: &[&str]) {
@@ -186,7 +213,7 @@ impl Surface for Phone {
         self.shell
             .view()
             .thread
-            .map(|t| t.entries.into_iter().map(|e| e.text).collect())
+            .map(|t| drawn_rows(&t).into_iter().map(|r| r.1).collect())
             .unwrap_or_default()
     }
 
@@ -242,6 +269,50 @@ impl Surface for Phone {
                 run: None,
             },
         );
+    }
+
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the suite passes small whole distances"
+    )]
+    fn view_at(&mut self, remaining: f64, following: bool) {
+        let remaining = remaining as u32;
+        if following {
+            self.geometry(self.content - HEIGHT, self.content, self.content);
+            self.content += remaining;
+            self.geometry(
+                self.content - remaining - HEIGHT,
+                self.content - remaining,
+                self.content,
+            );
+        } else {
+            self.phase(ScrollPhaseView::Interacting);
+            let bottom = self.content - remaining;
+            self.geometry(bottom - HEIGHT, bottom, self.content);
+            self.phase(ScrollPhaseView::Idle);
+        }
+        self.at = (self.content - remaining - HEIGHT, self.content - remaining);
+    }
+
+    fn jump_button(&mut self) -> JumpButton {
+        match self.scroll().button {
+            JumpButtonView::Hidden => JumpButton::Hidden,
+            JumpButtonView::Latest => JumpButton::Latest,
+            JumpButtonView::NewActivity => JumpButton::NewActivity,
+        }
+    }
+
+    // Probes with a size change in idle phase: only a following view asks to go to the bottom.
+    fn follows(&mut self) -> bool {
+        let before = self.to_bottom_requests();
+        self.content += 1;
+        self.geometry(self.at.0, self.at.1, self.content);
+        self.to_bottom_requests() > before
+    }
+
+    fn to_bottom_requests(&self) -> u32 {
+        self.scroll().to_bottom
     }
 
     fn assert_failed_send(&self, _text: &str, error: &str) {

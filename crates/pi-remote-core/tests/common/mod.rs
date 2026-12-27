@@ -23,6 +23,8 @@ pub struct Log {
     pub attests: Vec<AttestOperation>,
     pub renders: usize,
     pub outcomes: Vec<NotificationOutcome>,
+    /// Every socket operation, in the order the shell got it.
+    pub socket_ops: Vec<SocketOperation>,
 }
 
 struct Timer {
@@ -40,6 +42,9 @@ pub struct Shell {
     pub now: u64,
     fill: u8,
     pub empty_random: bool,
+    /// Holds 16-byte random requests until `release_random`.
+    pub defer_random: bool,
+    held_random: Vec<Request<RandomOperation>>,
     pub jitter: VecDeque<u32>,
     pub store: Option<Vec<u8>>,
     /// The preference bytes the phone keeps.
@@ -66,6 +71,8 @@ impl Shell {
             now: 0,
             fill: 0,
             empty_random: false,
+            defer_random: false,
+            held_random: Vec::new(),
             jitter: VecDeque::new(),
             store,
             prefs: None,
@@ -177,6 +184,22 @@ impl Shell {
         self.handshake(desktop)
     }
 
+    pub fn held_random_count(&self) -> usize {
+        self.held_random.len()
+    }
+
+    /// Answers the held random requests.
+    pub fn release_random(&mut self) {
+        self.defer_random = false;
+        for mut request in std::mem::take(&mut self.held_random) {
+            let len = request.operation.len;
+            let bytes = self.fill(len);
+            self.log.randoms.push((len, bytes.clone()));
+            let effects = self.core.resolve(&mut request, bytes).expect("resolves");
+            self.run(effects);
+        }
+    }
+
     fn fill(&mut self, len: u32) -> Vec<u8> {
         if self.empty_random {
             return Vec::new();
@@ -193,15 +216,18 @@ impl Shell {
         while let Some(effect) = queue.pop_front() {
             match effect {
                 Effect::Render(_) => self.log.renders += 1,
-                Effect::Socket(request) => match request.operation.clone() {
-                    SocketOperation::Connect { conn, url } => {
-                        self.log.connects.push((conn, url));
-                        self.socket = Some(request);
+                Effect::Socket(request) => {
+                    self.log.socket_ops.push(request.operation.clone());
+                    match request.operation.clone() {
+                        SocketOperation::Connect { conn, url } => {
+                            self.log.connects.push((conn, url));
+                            self.socket = Some(request);
+                        }
+                        SocketOperation::SendText { text, .. } => self.log.texts.push(text),
+                        SocketOperation::SendBinary { bytes, .. } => self.log.binaries.push(bytes),
+                        SocketOperation::Close { conn } => self.log.closes.push(conn),
                     }
-                    SocketOperation::SendText { text, .. } => self.log.texts.push(text),
-                    SocketOperation::SendBinary { bytes, .. } => self.log.binaries.push(bytes),
-                    SocketOperation::Close { conn } => self.log.closes.push(conn),
-                },
+                }
                 Effect::Store(mut request) => {
                     let operation = request.operation.clone();
                     if self.defer_writes && !matches!(operation, StoreOperation::Load) {
@@ -237,6 +263,9 @@ impl Shell {
                     };
                     self.log.prefs.push(operation);
                     queue.extend(self.core.resolve(&mut request, output).expect("resolves"));
+                }
+                Effect::Random(request) if self.defer_random && request.operation.len == 16 => {
+                    self.held_random.push(request);
                 }
                 Effect::Random(mut request) => {
                     let len = request.operation.len;
@@ -439,6 +468,7 @@ pub fn entry(index: u32, kind: EntryKind, text: &str, streaming: bool) -> Transc
         tool: None,
         worked_ms: None,
         decision: None,
+        message_id: None,
     }
 }
 
@@ -508,4 +538,53 @@ pub fn is_phone_id(id: &str) -> bool {
         && id
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// The drawn transcript of a thread as (entry index, plain text, streaming) rows.
+pub fn drawn_rows(thread: &ThreadView) -> Vec<(u32, String, bool)> {
+    fn text(blocks: &[BlockView]) -> String {
+        blocks
+            .iter()
+            .filter_map(|block| match block {
+                BlockView::Paragraph { spans } | BlockView::Heading { spans, .. } => {
+                    Some(spans.iter().map(|s| s.text.as_str()).collect::<String>())
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+    let mut out = Vec::new();
+    for item in &thread.items {
+        match item {
+            ItemView::Message { index, blocks, .. } => out.push((*index, text(blocks), false)),
+            ItemView::Reply {
+                index,
+                streaming,
+                blocks,
+            } => out.push((*index, text(blocks), *streaming)),
+            ItemView::Tools { tools, .. } => {
+                for tool in tools {
+                    out.push((
+                        tool.index,
+                        tool.label.clone(),
+                        tool.status == ToolStatusView::Running,
+                    ));
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The message id made from the last 16 random bytes the core asked for.
+pub fn message_id_sent(shell: &Shell) -> String {
+    let (_, bytes) = shell
+        .log
+        .randoms
+        .iter()
+        .rfind(|(len, _)| *len == 16)
+        .expect("random bytes for a message id");
+    format!("m-{}", data_encoding::HEXLOWER.encode(bytes))
 }

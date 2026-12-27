@@ -546,6 +546,35 @@ export function ClockIcon() {
   );
 }
 
+/** A circle with two bars: a paused merge queue lane. */
+export function PauseIcon() {
+  return (
+    <Icon>
+      <circle cx="10" cy="10" r="6.6" stroke="currentColor" strokeWidth="1.35" />
+      <path
+        d="M8.4 7.7v4.6M11.6 7.7v4.6"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeWidth="1.5"
+      />
+    </Icon>
+  );
+}
+
+/** A wrench: a task that is being fixed. */
+export function WrenchIcon() {
+  return (
+    <Icon>
+      <path
+        d="M12.9 3.3a3.9 3.9 0 0 0-4.1 5.4l-5 5a1.55 1.55 0 0 0 2.2 2.2l5-5a3.9 3.9 0 0 0 5.4-4.1l-2.3 2.3-2.1-.6-.6-2.1 2.3-2.3-.8-.8Z"
+        stroke="currentColor"
+        strokeLinejoin="round"
+        strokeWidth="1.35"
+      />
+    </Icon>
+  );
+}
+
 export function RefreshIcon() {
   return (
     <Icon>
@@ -593,6 +622,25 @@ export function WorktreeIcon() {
       />
       <path
         d="M5.85 9.75v3.95h3.95"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.45"
+      />
+    </Icon>
+  );
+}
+
+/** Two commits joining one line: a task in the merge queue. */
+export function MergeQueueIcon() {
+  return (
+    <Icon>
+      <circle cx="6" cy="5" r="1.85" stroke="currentColor" strokeWidth="1.45" />
+      <circle cx="6" cy="15" r="1.85" stroke="currentColor" strokeWidth="1.45" />
+      <circle cx="14" cy="10" r="1.85" stroke="currentColor" strokeWidth="1.45" />
+      <path d="M6 6.85v6.3" stroke="currentColor" strokeLinecap="round" strokeWidth="1.45" />
+      <path
+        d="M12.15 10H9.6c-1.9 0-3.6-1.2-3.6-3.15"
         stroke="currentColor"
         strokeLinecap="round"
         strokeLinejoin="round"

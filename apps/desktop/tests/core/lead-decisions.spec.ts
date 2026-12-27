@@ -97,8 +97,13 @@ test("settings set the project defaults and a thread pins and resets a type", as
     const settingsRow = (type: string) => window.getByTestId(`lead-decision-row-${type}`);
     const controlRow = (type: string) => window.getByTestId(`decision-row-${type}`);
 
-    // "Questions" is Lead decides in Settings; the thread follows it with no pin.
+    // "Other questions" is Lead decides in Settings; the thread follows it with no pin.
     await openLeadDecisionsSettings(window);
+    await expect(window.locator('[data-testid^="lead-decision-row-"]')).toHaveCount(10);
+    await expect(settingsRow("question").locator(".settings-row__title")).toHaveText(
+      "Other questions",
+    );
+    await expect(settingsRow("subthread_card")).toHaveCount(0);
     await settingsRow("question").getByRole("button", { name: "Lead decides" }).click();
     await expect(settingsRow("question")).toHaveAttribute("data-value", "lead");
     await closeSettings(window);
@@ -183,7 +188,7 @@ test("a lead's own decision shows as a decision entry and no card", async () => 
     await expect(entry).toHaveAttribute("data-decided-by", "lead");
     for (const text of [
       "Decided by the lead",
-      "Questions",
+      "Other questions",
       "Which store?",
       "Disk",
       "The spec names disk.",

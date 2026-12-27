@@ -3,10 +3,10 @@ id: TASK-470.3
 title: >-
   Plan and API sign-ins for the same maker can be held at once, and a thread can
   use either
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-24T07:12:57Z'
-updated_date: '2026-12-24T08:25:14Z'
+updated_date: '2026-12-27T15:28:07Z'
 labels:
   - providers
   - billing
@@ -36,6 +36,12 @@ Epic context: the user wants to think in terms of "I want Anthropic models" or "
 - [ ] #6 Settings shows only that a key is set (for example its last 4 characters), never the full key
 <!-- AC:END -->
 
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: plan-and-api-key-credentials
+<!-- SECTION:NOTES:END -->
+
 ## Comments
 
 <!-- COMMENTS:BEGIN -->
@@ -47,3 +53,9 @@ created: 2026-12-24T08:25:14Z
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+PR #280 merged into jk (merge commit b419f2c1a). Plan sign-ins stay in pi's auth.json; Anthropic and OpenAI API keys move to an Electron safeStorage store in main and reach runtimes in memory only. A billing-aware credential view decides per thread: plan uses only the OAuth sign-in, api uses only the saved / auth.json / env API key, with no fallback (a no-credential marker stops pi's env lookup). The billing type is stored per thread at its first send (plan when a plan sign-in exists, else api). Settings adds, replaces and removes both keys and shows only the last 4 characters. Literal keys in auth.json move to secure storage at start. Specs: openspec/specs/provider-api-keys, openspec/specs/thread-billing. Follow-ups: TASK-511, TASK-512, TASK-470.12, TASK-470.13, TASK-35 note.
+<!-- SECTION:FINAL_SUMMARY:END -->

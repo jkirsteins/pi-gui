@@ -6,6 +6,7 @@ import {
   withDecisionDefault,
   EMPTY_LEAD_DECISION_SETTINGS,
 } from "../../contracts/lead-decisions";
+import { workflowAgentInstructions } from "../../electron/workflows/workflow-agent-prompt";
 import { createWorkflowRuntimeExtension } from "../../electron/workflows/workflow-runtime";
 
 type Handler = (
@@ -66,4 +67,51 @@ test("the workflow agent instructions load only in workflow threads", async () =
 
   const second = await handler({ systemPrompt: "BASE" }, {} as ExtensionContext);
   expect(second).toBeUndefined();
+});
+
+test("the workflow agent is told that the user decides every type, or which types it decides", () => {
+  const epic = { parentTask: "TASK-1", parentTitle: "Epic" };
+  const values = (settings = EMPTY_LEAD_DECISION_SETTINGS) =>
+    resolvedValues(settings, { rootWorkspaceId: "project" });
+
+  const defaults = workflowAgentInstructions(epic, values());
+  expect(defaults).toContain(
+    "The user decides every type. Every card of a lead shows to the user in this thread.",
+  );
+  expect(defaults).not.toContain("except subtask questions");
+
+  const questions = workflowAgentInstructions(
+    epic,
+    values(withDecisionDefault(EMPTY_LEAD_DECISION_SETTINGS, "project", "question", "lead")),
+  );
+  expect(questions).toContain("to Lead decides for this thread: Other questions.");
+  expect(questions).toContain(
+    "A card of such a type, from a lead or from a worker or helper thread under a lead, goes to you as a message",
+  );
+  expect(questions).toContain("A card with no type of its own has the type Other questions.");
+  expect(questions).not.toContain("The user decides every type.");
+});
+
+test("the workflow agent is told to ask the user only while Other questions is Ask me", () => {
+  const epic = { parentTask: "TASK-1", parentTitle: "Epic" };
+  const asks = workflowAgentInstructions(
+    epic,
+    resolvedValues(EMPTY_LEAD_DECISION_SETTINGS, { rootWorkspaceId: "project" }),
+  );
+  expect(asks).toContain("Ask the user with ask_user instead of answering when");
+  expect(asks).toContain("pick the narrower one, or ask the user.");
+
+  const decides = workflowAgentInstructions(
+    epic,
+    resolvedValues(
+      withDecisionDefault(EMPTY_LEAD_DECISION_SETTINGS, "project", "question", "lead"),
+      { rootWorkspaceId: "project" },
+    ),
+  );
+  expect(decides).not.toContain("Ask the user with ask_user");
+  expect(decides).not.toContain("or ask the user");
+  expect(decides).toContain(
+    "Other questions are yours to decide in this thread, so you cannot ask the user: ask_user shows no card and takes your own decision.",
+  );
+  expect(decides).toContain("pick the narrower option that can be undone");
 });

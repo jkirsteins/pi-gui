@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import {
   DECISION_DEFAULTS,
+  DECISION_LABELS,
   DECISION_TYPES,
   EMPTY_LEAD_DECISION_SETTINGS,
   resolveDecisions,
@@ -8,6 +9,7 @@ import {
   withThreadDecision,
   type DecisionRef,
   type LeadDecisionSettings,
+  toDecisionValues,
 } from "../../contracts/lead-decisions";
 import { decodePersistedUiState } from "../../electron/persistence/app-store-persistence";
 
@@ -39,9 +41,35 @@ function roundTrip(settings: LeadDecisionSettings): LeadDecisionSettings {
 
 test("a thread follows the project default until the user pins a type", () => {
   const types = [...DECISION_TYPES];
-  expect(types).toHaveLength(11);
-  expect(DECISION_DEFAULTS.subtask_question).toBe("lead");
-  expect(types.filter((type) => DECISION_DEFAULTS[type] === "ask")).toHaveLength(10);
+  expect(types).toEqual([
+    "question",
+    "backlog",
+    "understanding",
+    "design",
+    "amendment",
+    "worker_model",
+    "task_kind",
+    "waive_checks",
+    "merge",
+    "done",
+  ]);
+  expect(Object.values(DECISION_DEFAULTS)).toEqual(types.map(() => "ask"));
+  expect(DECISION_LABELS.question).toBe("Other questions");
+  expect(
+    toDecisionValues({ subtask_question: "lead", subthread_card: "lead", merge: "lead" }),
+  ).toEqual({ merge: "lead" });
+  const old = decodePersistedUiState({
+    version: 19,
+    leadDecisionDefaultsByWorkspace: { P: { subthread_card: "lead", done: "lead" } },
+    leadDecisionPinsBySession: { "W:T": { subthread_card: "lead" } },
+  });
+  const saved: LeadDecisionSettings = {
+    defaultsByWorkspace: old.leadDecisionDefaultsByWorkspace ?? {},
+    pinsBySession: old.leadDecisionPinsBySession ?? {},
+  };
+  expect(saved.defaultsByWorkspace).toEqual({ P: { done: "lead" } });
+  expect(view(saved, T).values).toEqual({ ...DECISION_DEFAULTS, done: "lead" });
+  expect(view(saved, T).pinned).toEqual([]);
 
   let settings = EMPTY_LEAD_DECISION_SETTINGS;
   settings = withDecisionDefault(settings, "P", "question", "lead");

@@ -248,23 +248,38 @@ await test("a rejected claim without a usable unified reset uses the window's ow
 async function driveExtension() {
   const readings = new Map<string, import("@pi-gui/session-driver").SessionPlanLimits[]>();
   const published: import("@pi-gui/session-driver").SessionPlanLimits[] = [];
+  const reports: import("../dist/session-usage.js").ProviderLimitReport[] = [];
   let nowMs = 0;
   let respond: (event: unknown, context: unknown) => void = () => {};
   await createPlanLimitsExtension({
     workspace: { workspaceId: "w", path: "/w", displayName: "w" },
     readings,
     onPlanLimits: (limits) => published.push(limits),
-    onProviderLimit: () => {},
+    onProviderLimit: (_ref, _provider, report) => {
+      if (report) reports.push(report);
+    },
+    onResponseBilling: () => {},
     now: () => nowMs,
   })({ on: (_event: string, handler: typeof respond) => (respond = handler) } as never);
   return {
     readings,
     published,
-    send(at: number, status: number, headers: Record<string, string>) {
+    reports,
+    send(
+      at: number,
+      status: number,
+      headers: Record<string, string>,
+      model: { provider: string; id: string; name?: string } = { provider: "anthropic", id: "m" },
+      oauth = false,
+    ) {
       nowMs = at;
       respond(
         { type: "after_provider_response", status, headers },
-        { model: { provider: "anthropic", id: "m" }, sessionManager: { getSessionId: () => "s" } },
+        {
+          model,
+          modelRegistry: { isUsingOAuth: () => oauth },
+          sessionManager: { getSessionId: () => "s" },
+        },
       );
     },
   };
@@ -313,6 +328,99 @@ await test("each limit carries the oldest reading of the last hour", async () =>
   assert.equal(five.earlier, undefined);
   assert.equal(week.earlier?.reportedAt, new Date(base - 50 * 60_000).toISOString());
   assert.ok(Math.abs((week.earlier?.usedPercent ?? 0) - 96) < 1e-9);
+});
+
+await test("a built-in anthropic plan thread reports limits and readings", async () => {
+  const P = "anthropic-ratelimit-unified-";
+  const base = Date.parse("2026-12-14T14:45:00.000Z");
+  const resetSeconds = Math.floor(base / 1000) + 3 * 3600;
+  const model = { provider: "anthropic", id: "claude-opus-5-5", name: "Claude Opus 5.5" };
+  const driver = await driveExtension();
+  driver.send(
+    base,
+    200,
+    {
+      [`${P}status`]: "allowed",
+      [`${P}representative-claim`]: "seven_day",
+      [`${P}7d-utilization`]: "0.4",
+      [`${P}7d-reset`]: String(resetSeconds + 86400),
+    },
+    model,
+    true,
+  );
+  driver.send(
+    base + 1000,
+    200,
+    { [`${P}status`]: "allowed", [`${P}representative-claim`]: "overage" },
+    model,
+    true,
+  );
+  driver.send(
+    base + 2000,
+    429,
+    {
+      [`${P}status`]: "rejected",
+      [`${P}representative-claim`]: "seven_day",
+      [`${P}reset`]: String(resetSeconds),
+      [`${P}7d-utilization`]: "0.99",
+    },
+    model,
+    true,
+  );
+  const resetIso = new Date(resetSeconds * 1000).toISOString();
+  assert.deepEqual(driver.reports, [
+    {
+      provider: "anthropic",
+      model: model.id,
+      modelName: model.name,
+      billing: "plan",
+      state: "plan",
+    },
+    {
+      provider: "anthropic",
+      model: model.id,
+      modelName: model.name,
+      billing: "plan",
+      state: "extraUsage",
+    },
+    {
+      provider: "anthropic",
+      model: model.id,
+      modelName: model.name,
+      billing: "plan",
+      state: "refused",
+      resetsAt: resetIso,
+    },
+  ]);
+  const weekly = driver.published.map((entry) =>
+    entry.limits.filter((limit) => limit.windowMinutes === 10080).map((limit) => limit.usedPercent),
+  );
+  assert.ok(Math.abs((weekly[0]?.[0] ?? 0) - 40) < 1e-9);
+  assert.equal(weekly.at(-1)?.[0], 100);
+  assert.equal(
+    driver.published.at(-1)?.limits.find((l) => l.windowMinutes === 10080)?.resetsAt,
+    resetIso,
+  );
+});
+
+await test("limit reports take the billing type from the response, else from the sign-in", async () => {
+  const driver = await driveExtension();
+  const cases: [string, Record<string, string>, boolean][] = [
+    ["openai", { "x-ratelimit-limit-requests": "100" }, true],
+    ["anthropic", {}, false],
+    ["anthropic", {}, true],
+    ["openai-codex", {}, true],
+    ["claude-bridge", {}, false],
+    ["my-provider", {}, false],
+  ];
+  cases.forEach(([provider, headers, oauth], index) =>
+    driver.send(index * 1000, 429, headers, { provider, id: "m1", name: "" }, oauth),
+  );
+  assert.deepEqual(
+    driver.reports.map((report) => report.billing),
+    ["apiKey", "apiKey", "plan", "plan", "plan", undefined],
+  );
+  assert.ok(driver.reports.every((report) => report.modelName === "m1"));
 });
 
 await test("provider responses are classified for limits", () => {
