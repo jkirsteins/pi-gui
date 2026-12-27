@@ -98,7 +98,7 @@ test("only the workflow's own lead questions are relayed and answered, once each
       delivered.push({ ref: to, text });
     },
     pendingDialogs: (of) => dialogs[of.sessionId] ?? [],
-    workflowDecisions: () => defaultDecisionValues(),
+    workflowDecisions: () => ({ ...defaultDecisionValues(), question: "lead" }),
     appendNote: async () => undefined,
     appendQuestionRecord: async () => undefined,
     respond: async (of, response) => {
@@ -196,7 +196,7 @@ test("answer_subtask_question answers through main and records the answer, and r
   const entry = {
     customType: "pi-gui.decision" as const,
     content: "decision text",
-    details: { type: "subtask_question" },
+    details: { type: "question" },
   };
   result = { ...(result as Extract<AnswerResult, { answered: true }>), entry: entry as never };
   expect(await run(good)).toBe(
@@ -218,7 +218,7 @@ test("answer_subtask_question answers through main and records the answer, and r
     {
       customType: "pi-gui.decision",
       content: "decision text",
-      details: { type: "subtask_question" },
+      details: { type: "question" },
     },
   ]);
 
@@ -243,7 +243,7 @@ test("a lead's card goes to the workflow lead only when the workflow thread lets
   let settings = [
     ["design", "lead"],
     ["backlog", "lead"],
-    ["subtask_question", "ask"],
+    ["question", "ask"],
   ].reduce(
     (current, [type, value]) =>
       withDecisionDefault(current, "project", type as LeadDecisionType, value as "ask" | "lead"),
@@ -268,6 +268,7 @@ test("a lead's card goes to the workflow lead only when the workflow thread lets
       decisionType: "done",
     },
     { kind: "confirm", requestId: "x1", title: "Approve design: B", message: "Design B" },
+    ask("n1"),
   ];
   const delivered: { ref: SessionRef; text: string }[] = [];
   const responded: { ref: SessionRef; response: HostUiResponse }[] = [];
@@ -319,18 +320,17 @@ test("a lead's card goes to the workflow lead only when the workflow thread lets
 
   await owner.relayQuestions();
   await owner.relayQuestions();
-  expect(delivered).toHaveLength(1);
+  const relayed = (id: string) =>
+    delivered.filter((entry) => entry.text.includes(`Question id: ${id}`));
+  expect(delivered).toHaveLength(2);
   expect(delivered[0]!.ref).toEqual(ref("wf-1"));
   for (const text of ["d1", "Approve design: A", "Confirm", "Decline"])
     expect(delivered[0]!.text).toContain(text);
-  for (const id of ["q1", "o1", "m1", "x1"])
-    expect(
-      delivered.some((entry) => entry.text.includes(id)),
-      id,
-    ).toBe(false);
-  expect(forUser()).toEqual(["q1", "o1", "m1", "x1"]);
+  expect(relayed("o1")).toHaveLength(1);
+  for (const id of ["q1", "m1", "x1", "n1"]) expect(relayed(id), id).toHaveLength(0);
+  expect(forUser()).toEqual(["q1", "m1", "x1", "n1"]);
 
-  for (const id of ["q1", "o1", "m1", "x1"])
+  for (const id of ["q1", "m1", "x1", "n1"])
     expect((await owner.answerQuestion(ref("wf-1"), id, "Confirm")).answered, id).toBe(false);
   const own = {
     decidedBy: "workflow" as const,
@@ -361,8 +361,36 @@ test("a lead's card goes to the workflow lead only when the workflow thread lets
     decisionType: "design",
   });
   await owner.relayQuestions();
-  expect(delivered).toHaveLength(1);
+  expect(delivered).toHaveLength(2);
   expect(forUser()).toContain("d2");
+
+  settings = withDecisionDefault(settings, "project", "question", "lead");
+  await owner.relayQuestions();
+  await owner.relayQuestions();
+  expect(relayed("q1")).toHaveLength(1);
+  expect(relayed("n1")).toHaveLength(1);
+  expect(delivered).toHaveLength(4);
+  expect(relayed("q1")[0]!.text).toContain(
+    "Answer it with answer_subtask_question, decided_by workflow, with a reason, a cost and an impact. The answer can be one of the options or your own text.",
+  );
+  expect(relayed("q1")[0]!.text).not.toContain("ask the user");
+  expect(forUser()).toEqual(["m1", "x1", "d2"]);
+
+  const question = await owner.answerQuestion(ref("wf-1"), "q1", "Postgres", {
+    ...own,
+    cost: "None.",
+  });
+  expect(question).toMatchObject({
+    answered: true,
+    entry: { details: { type: "question", label: "Questions" } },
+  });
+  expect(responded.at(-1)).toEqual({
+    ref: ref("L1"),
+    response: { requestId: "q1", value: "Postgres" },
+  });
+  expect(
+    (await owner.answerQuestion(ref("wf-1"), "q1", "SQLite", { ...own, cost: "None." })).answered,
+  ).toBe(false);
 });
 
 test("a lead question still pending after its outcome is not recorded again", async () => {
