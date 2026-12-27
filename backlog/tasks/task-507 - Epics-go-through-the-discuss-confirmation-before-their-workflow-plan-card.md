@@ -4,7 +4,7 @@ title: Epics go through the discuss confirmation before their workflow plan card
 status: Done
 assignee: []
 created_date: '2026-12-27T05:58:36Z'
-updated_date: '2026-12-27T06:56:17Z'
+updated_date: '2026-12-27T06:56:30Z'
 labels: []
 dependencies: []
 priority: medium
@@ -26,9 +26,9 @@ Related tasks: TASK-244.4 (Intent tab), TASK-305.12 (discuss understanding card)
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 propose_epic_plan is refused in a lifecycle thread with no confirmed understanding
-- [ ] #2 After the understanding is confirmed, the workflow thread's title is its task name with no [Discuss] tag, and its Intent tab shows the confirmed understanding
-- [ ] #3 A running workflow thread with no confirmed understanding can confirm one and then shows the new title and intent
+- [x] #1 propose_epic_plan is refused in a lifecycle thread with no confirmed understanding
+- [x] #2 After the understanding is confirmed, the workflow thread's title is its task name with no [Discuss] tag, and its Intent tab shows the confirmed understanding
+- [x] #3 A running workflow thread with no confirmed understanding can confirm one and then shows the new title and intent
 <!-- AC:END -->
 
 ## Implementation Notes
