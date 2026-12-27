@@ -420,7 +420,7 @@ export function createAnswerSubtaskQuestionTool(
     name: answerSubtaskQuestionToolName,
     label: "Answer subtask question",
     description:
-      "Answer an open card of a subtask lead of the epic workflow this thread runs that goes to you: an ask_user question, or another card of a decision type this thread decides. pi-gui sends each such card to this thread as a message with its question id. A choice takes one of its options or your own text; a confirmation takes Confirm or Decline. Decide yourself only when the epic and what you know make the answer clear and the type is yours to decide; give a reason, a cost and an impact. Otherwise ask the user with ask_user first and pass on their answer. Every answer is shown in this thread and in the lead's thread, with who decided. Cards of a type the user decides wait for the user, who answers them in this thread; this tool cannot answer them.",
+      "Answer an open card of a subtask lead of the epic workflow this thread runs that goes to you: a card of a decision type this thread decides. pi-gui sends each such card to this thread as a message with its question id. A choice takes one of its options or your own text; a confirmation takes Confirm or Decline. When you decide, give a reason, a cost and an impact. To pass on an answer the user gave you, use decided_by user. Every answer is shown in this thread and in the lead's thread, with who decided. Cards of a type the user decides wait for the user, who answers them in this thread; this tool cannot answer them.",
     promptSnippet:
       "answer_subtask_question: answer a subtask lead's card, with who decided, why, the cost and the impact.",
     parameters: {

@@ -234,7 +234,7 @@ export function createWorkflowOwner(
     sessionId: workflow.sessionId,
   });
 
-  /** Sends each open ask_user question of a lead to its workflow thread, once. */
+  /** Sends each open card of a lead that goes to the workflow lead to its workflow thread, once. */
   async function relayQuestions(): Promise<void> {
     for (const saved of host.workflows()) {
       const workflow = withStarting(saved);

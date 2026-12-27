@@ -87,3 +87,27 @@ test("the workflow agent is told that the user decides every type, or which type
   expect(questions).toContain("to Lead decides for this thread: Questions.");
   expect(questions).not.toContain("The user decides every type.");
 });
+
+test("the workflow agent is told to ask the user only while Questions is Ask me", () => {
+  const epic = { parentTask: "TASK-1", parentTitle: "Epic" };
+  const asks = workflowAgentInstructions(
+    epic,
+    resolvedValues(EMPTY_LEAD_DECISION_SETTINGS, { rootWorkspaceId: "project" }),
+  );
+  expect(asks).toContain("Ask the user with ask_user instead of answering when");
+  expect(asks).toContain("pick the narrower one, or ask the user.");
+
+  const decides = workflowAgentInstructions(
+    epic,
+    resolvedValues(
+      withDecisionDefault(EMPTY_LEAD_DECISION_SETTINGS, "project", "question", "lead"),
+      { rootWorkspaceId: "project" },
+    ),
+  );
+  expect(decides).not.toContain("Ask the user with ask_user");
+  expect(decides).not.toContain("or ask the user");
+  expect(decides).toContain(
+    "Questions are yours to decide in this thread, so you cannot ask the user: ask_user shows no card and takes your own decision.",
+  );
+  expect(decides).toContain("pick the narrower option that can be undone");
+});

@@ -23,7 +23,7 @@ The decisions list has two rows for questions: "Questions" (a lead's own questio
 
 ## What changes for a user
 
-With the defaults, "Questions" is "Ask me". Subtask questions in an epic now show to the user in the workflow thread. Before this change the workflow lead answered them by default. A user who wants the old behaviour sets "Questions" to "Lead decides" for the project or pins it in the workflow thread.
+With the defaults, "Questions" is "Ask me". Subtask questions in an epic now show to the user in the workflow thread. Before this change the workflow lead answered them by default. A user who wants the workflow lead to answer subtask questions sets "Questions" to "Lead decides" for the project or pins it in the workflow thread. That is not the old default: on "Lead decides" the workflow lead also decides its own questions and cannot ask the user. The old middle mode, where the workflow lead answered the clear questions and asked the user about the rest, no longer exists.
 
 ## Approaches
 
