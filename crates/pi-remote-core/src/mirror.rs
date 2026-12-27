@@ -41,6 +41,10 @@ pub(crate) struct SectionText {
 /// The next page to ask for: question id, section index, byte offset.
 pub(crate) type SectionAsk = (String, u32, u32);
 
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one fact the last snapshot or session left behind"
+)]
 pub(crate) struct Mirror {
     pub projects: Vec<Project>,
     pub threads: Vec<ThreadSummary>,
@@ -68,6 +72,8 @@ pub(crate) struct Mirror {
     pub approval_blocks: Vec<(String, String, Vec<BlockView>)>,
     /// A snapshot for the open thread arrived since it was opened, so changes may set its cards, intent and board.
     pub open_snapshot_seen: bool,
+    /// A snapshot dropped an older page in flight: ask for it again.
+    pub older_dropped: bool,
     pub sections: HashMap<(String, u32), SectionText>,
 }
 
@@ -91,6 +97,7 @@ impl Default for Mirror {
             workflow: None,
             approval_blocks: Vec::new(),
             open_snapshot_seen: false,
+            older_dropped: false,
             sections: HashMap::new(),
         }
     }
@@ -158,7 +165,7 @@ impl Mirror {
         self.open_snapshot_seen = true;
         self.sections.retain(|_, s| s.blocks.is_some());
         if let Some(page) = snapshot.transcript {
-            self.transcript.merge_page(
+            self.older_dropped = self.transcript.merge_page(
                 &page.thread,
                 page.start,
                 page.entries.into_iter().map(Row).collect(),

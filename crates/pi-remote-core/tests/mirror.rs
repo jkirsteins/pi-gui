@@ -1041,6 +1041,30 @@ fn snapshot_keeps_older_pages_and_replaces_rows_after_a_gap() {
     assert_eq!(all[90].1, "new text");
     assert!(shell.view().thread.unwrap().has_older);
 
-    shell.deliver(&mut desktop, &snap(3, entries(300..350), 300));
+    shell.send(Event::LoadOlder);
+    assert_eq!(
+        desktop.read(&shell),
+        vec![Message::PageRequest {
+            thread: "t".into(),
+            before: 50
+        }]
+    );
+    shell.deliver(&mut desktop, &snap(3, entries(120..170), 120));
+    assert_eq!(
+        desktop.read(&shell),
+        vec![Message::PageRequest {
+            thread: "t".into(),
+            before: 50
+        }],
+        "a page in flight when a snapshot arrives is asked for again"
+    );
+    shell.deliver(
+        &mut desktop,
+        &Message::TranscriptPage(page("t", 0, entries(0..50))),
+    );
+    assert_eq!(indexes(&shell), (0..170).collect::<Vec<_>>());
+    assert!(!shell.view().thread.unwrap().loading_older);
+
+    shell.deliver(&mut desktop, &snap(4, entries(300..350), 300));
     assert_eq!(indexes(&shell), (300..350).collect::<Vec<_>>());
 }

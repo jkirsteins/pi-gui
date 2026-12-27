@@ -623,6 +623,20 @@ impl Model {
         self.send_command(thread, None, action)
     }
 
+    fn load_older(&mut self) -> Cmd {
+        let can_ask = !self.stale();
+        let listed = self
+            .mirror
+            .open()
+            .is_some_and(|t| self.mirror.has_thread(t));
+        match self.mirror.transcript.older_request(can_ask, listed) {
+            Some((thread, before)) => self
+                .transmit(&Message::PageRequest { thread, before })
+                .unwrap_or_else(|_| Command::done()),
+            None => Command::done(),
+        }
+    }
+
     fn open_thread(&mut self, thread: String) -> Cmd {
         self.thread_model_options = None;
         self.thread_model_options_asked = None;
@@ -690,7 +704,13 @@ impl Model {
                 self.merge_error = None;
                 self.end_lost_edit();
                 let restart = self.restart_image();
+                let older = if std::mem::take(&mut self.mirror.older_dropped) {
+                    self.load_older()
+                } else {
+                    Command::done()
+                };
                 return restart
+                    .and(older)
                     .and(self.auto_sections())
                     .and(self.ask_new_thread_options())
                     .and(self.ask_thread_model_options());
@@ -1235,19 +1255,7 @@ impl Model {
                 self.attach_to_new_thread(kind, name, bytes)
             }
             Event::RemoveNewThreadAttachment { id } => self.remove_new_thread_attachment(id),
-            Event::LoadOlder => {
-                let can_ask = !self.stale();
-                let listed = self
-                    .mirror
-                    .open()
-                    .is_some_and(|t| self.mirror.has_thread(t));
-                match self.mirror.transcript.older_request(can_ask, listed) {
-                    Some((thread, before)) => self
-                        .transmit(&Message::PageRequest { thread, before })
-                        .unwrap_or_else(|_| Command::done()),
-                    None => Command::done(),
-                }
-            }
+            Event::LoadOlder => self.load_older(),
             Event::Send { text } if self.shown_card().is_some() => self.answer(&text),
             Event::Send { text } => self.act(ThreadAction::Send {
                 text,

@@ -161,22 +161,24 @@ impl<R: Indexed> Transcript<R> {
 
     /// Merges a snapshot's page of `thread` into the rows held: the rows before `start` stay and
     /// the page replaces the rest. A page that starts after the end of the rows held replaces all rows.
+    /// True when an older page was in flight: its request is dropped and must be asked again.
     #[allow(
         clippy::cast_possible_truncation,
         reason = "a transcript page holds at most a few hundred rows, far below 2^32"
     )]
-    pub fn merge_page(&mut self, thread: &str, start: u32, rows: Vec<R>) {
+    pub fn merge_page(&mut self, thread: &str, start: u32, rows: Vec<R>) -> bool {
         if self.thread.as_deref() != Some(thread) {
-            return;
+            return false;
         }
+        let dropped = self.older_in_flight.take().is_some();
         if start > self.start + self.rows.len() as u32 {
             self.rows = rows;
             self.start = start;
-            self.older_in_flight = None;
             self.known = true;
         } else {
             self.replace_from(thread, start, rows);
         }
+        dropped
     }
 
     /// Joins the older page asked for in front of the rows held.
