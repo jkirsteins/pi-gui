@@ -15,6 +15,7 @@ import {
 } from "../../contracts/merge-queue";
 import {
   buildThreadSidebarModel,
+  listedThreadKeys,
   threadIndicator,
   type ThreadListEntry,
 } from "../../contracts/thread-groups";
@@ -138,13 +139,13 @@ test("the approved line names what the task is doing", () => {
   expect(rows.find((row) => row.session.id === "L")).toBeDefined();
   expect(rows.some((row) => row.session.id === "BS")).toBe(true);
 
-  const markOf = (id: string) => rows.find((row) => row.session.id === id)?.mergeMark;
-  expect(markOf("A")).toEqual({ text: "Head", attention: false });
-  expect(markOf("B")).toEqual({ text: "2", attention: false });
-  expect(markOf("D")).toEqual({ text: "4", attention: false });
-  expect(markOf("E")).toEqual({ text: "Fixing", attention: true });
-  expect(markOf("L")).toBeUndefined();
-  expect(markOf("BS")).toBeUndefined();
+  const placeOf = (id: string) => rows.find((row) => row.session.id === id)?.mergePlace;
+  expect(placeOf("A")).toMatchObject({ step: "updating", head: true });
+  expect(placeOf("B")).toMatchObject({ step: "waiting", head: false, position: 2 });
+  expect(placeOf("D")).toMatchObject({ position: 4 });
+  expect(placeOf("E")).toMatchObject({ step: "fixing" });
+  expect(placeOf("L")).toBeUndefined();
+  expect(placeOf("BS")).toBeUndefined();
 });
 
 test("a queued lead is not marked as ready for the user", () => {
@@ -161,4 +162,33 @@ test("a queued lead is not marked as ready for the user", () => {
   const row = (id: string) => rows.find((candidate) => candidate.session.id === id)!;
   expect(threadIndicator(row("Q"))).not.toBe("ready");
   expect(threadIndicator(row("R"))).toBe("ready");
+});
+
+test("the sidebar's listed threads include leads in task worktrees and their workers, not archived threads", () => {
+  const archived: SessionRecord = {
+    ...session("OLD", "Old task"),
+    archivedAt: "2026-12-26T08:00:00.000Z",
+  };
+  const state: DesktopAppState = {
+    ...createEmptyDesktopAppState(),
+    workspaces: [
+      workspace("ws-A", [session("A", "Task A"), session("BS", "Babysitter")]),
+      workspace("ws-OLD", [archived]),
+    ],
+    workspaceOrder: [],
+    childThreadLinks: [
+      {
+        parentWorkspaceId: "ws-A",
+        parentSessionId: "A",
+        childWorkspaceId: "ws-A",
+        childSessionId: "BS",
+        role: "babysitter",
+      } as ChildThreadLink,
+    ],
+  };
+  const keys = listedThreadKeys(buildThreadSidebarModel(state, NOW));
+  expect(keys.has("ws-A:A")).toBe(true);
+  expect(keys.has("ws-A:BS")).toBe(true);
+  expect(keys.has("ws-OLD:OLD")).toBe(false);
+  expect(keys.has("ws-A:missing")).toBe(false);
 });

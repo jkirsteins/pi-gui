@@ -474,7 +474,8 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
             id: entry.id,
             workspaceId: entry.workspaceId,
             sessionId: entry.sessionId,
-            ...shownTitle(host.threadTitle(refOf(entry))),
+            // The thread may be gone by now; the record still needs a title to load again.
+            ...shownTitle(host.threadTitle(refOf(entry)) || `PR #${entry.pr}`),
             repository: entry.repository,
             base: entry.base,
             pr: entry.pr,

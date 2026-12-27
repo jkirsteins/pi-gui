@@ -48,7 +48,16 @@ export function startTestTemp(env = process.env, parent = defaultParent()) {
   return root;
 }
 
-/** Deletes the folder `startTestTemp` returned; does nothing for a run inside another run. */
+/**
+ * Deletes the folder `startTestTemp` returned; does nothing for a run inside another run. A folder
+ * that cannot be deleted (still in use, or locked by a test) is left for a later run's sweep: a
+ * failed cleanup must not fail a run whose tests passed.
+ */
 export function endTestTemp(root) {
-  if (root) fs.rmSync(root, { recursive: true, force: true });
+  if (!root) return;
+  try {
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+  } catch (error) {
+    process.stderr.write(`Kept the test temp folder ${root}: ${error?.message ?? error}\n`);
+  }
 }

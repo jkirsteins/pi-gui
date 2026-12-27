@@ -189,7 +189,7 @@ test("removing an app worktree deletes its scratch folder and no other", async (
   try {
     const repo = await makeRepo(root);
     const workspace: WorkspaceRef = { workspaceId: "ws", path: repo, displayName: "repo" };
-    const { manager } = makeManager();
+    const { manager } = makeManager(join(root, "worktrees"));
     const created = await manager.createWorktree(workspace, {
       path: join(root, "worktrees", "repo", "done-1"),
       branchName: "pi/done-1",
@@ -206,6 +206,19 @@ test("removing an app worktree deletes its scratch folder and no other", async (
     expect(await pathExists(created.path)).toBe(false);
     expect(await pathExists(scratch)).toBe(false);
     expect(await pathExists(other)).toBe(true);
+
+    // A manager that cannot tell which folders are the app's deletes no scratch folder.
+    const { manager: unguarded } = makeManager();
+    const second = await unguarded.createWorktree(workspace, {
+      path: join(root, "worktrees", "repo", "done-2"),
+      branchName: "pi/done-2",
+      startPoint: "HEAD",
+    });
+    const kept = join(root, "scratch", "repo", "done-2");
+    await mkdir(kept, { recursive: true });
+    await unguarded.removeWorktree(workspace, second.worktreeId);
+    expect(await pathExists(second.path)).toBe(false);
+    expect(await pathExists(kept)).toBe(true);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

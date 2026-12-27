@@ -122,5 +122,7 @@ export async function writeMergeQueueFile(filePath: string, file: MergeQueueFile
     lanes: file.lanes,
     merged: file.merged ?? [],
   };
+  // A file that does not decode turns the queue off at the next start, so it is never written.
+  decode(payload);
   await writeFileAtomicQueued(filePath, `${JSON.stringify(payload, null, 2)}\n`, decode);
 }

@@ -70,3 +70,21 @@ test("starting a run deletes the folders of runs that ended without cleaning up,
     fs.rmSync(base, { recursive: true, force: true });
   }
 });
+
+test(
+  "a run folder that cannot be deleted does not fail the run",
+  { skip: process.platform === "win32" },
+  () => {
+    const base = parent();
+    const locked = path.join(base, "pi-gui-test-run-locked", "read-only");
+    try {
+      fs.mkdirSync(locked, { recursive: true });
+      fs.writeFileSync(path.join(locked, "file"), "x");
+      fs.chmodSync(locked, 0o500);
+      assert.doesNotThrow(() => endTestTemp(path.dirname(locked)));
+    } finally {
+      fs.chmodSync(locked, 0o700);
+      fs.rmSync(base, { recursive: true, force: true });
+    }
+  },
+);

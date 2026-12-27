@@ -351,76 +351,123 @@ test("pre-commit blocks a commit on a SwiftLint or clippy finding", () => {
   }
 });
 
-test("pre-push runs only the checks for the languages the pushed commits touch", () => {
+function prePushRepo() {
   const { base, root } = makeRepo({ withHookScripts: false });
+  const stub = (name) =>
+    `import fs from "node:fs";\nimport { fileURLToPath } from "node:url";\nexport const clippyFlags = [];\nif (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {\n  fs.appendFileSync(process.env.STUB_MARKER, "${name}\\n");\n  process.exit(process.env.STUB_FAIL === "${name}" ? 1 : 0);\n}\n`;
+  copy(root, "scripts/git-hooks.mjs");
+  copy(root, "scripts/install-git-hooks.mjs");
+  copy(root, "apps/ios/scripts/swift-tools.mjs");
+  copy(root, "apps/ios/tools/pi-ios-tools/Package.swift");
+  copy(root, "apps/ios/tools/pi-ios-tools/Package.resolved");
+  write(root, "scripts/check-rust.mjs", stub("rust"));
+  write(root, "apps/ios/scripts/ios.mjs", stub("ios"));
+  write(root, "scripts/check-client-core-owner.mjs", stub("ratchet"));
+  write(
+    root,
+    "node_modules/prettier/bin/prettier.cjs",
+    `const fs = require("node:fs");\nfs.appendFileSync(process.env.STUB_MARKER, "prettier\\n");\nif (process.env.STUB_ARGS) fs.writeFileSync(process.env.STUB_ARGS, JSON.stringify(process.argv.includes("--") ? process.argv.slice(process.argv.indexOf("--") + 1) : []));\nprocess.exit(process.env.STUB_FAIL === "prettier" ? 1 : 0);\n`,
+  );
+  write(root, ".gitignore", "node_modules\n");
+  git(root, ["add", "-A"]);
+  git(root, ["commit", "-q", "--no-verify", "-m", "scripts"]);
+  assert.equal(install(root).status, 0);
+  const remote = path.join(base, "remote.git");
+  git(base, ["init", "-q", "--bare", remote]);
+  git(root, ["remote", "add", "origin", remote]);
+  git(root, ["push", "-q", "--no-verify", "origin", "main"]);
+  const marker = path.join(base, "marker");
+  const env = { ...baseEnv, STUB_MARKER: marker };
+  const ran = () => {
+    const text = fs.existsSync(marker) ? fs.readFileSync(marker, "utf8") : "";
+    fs.rmSync(marker, { force: true });
+    return text.split("\n").filter(Boolean);
+  };
+  const commit = (file, text) => {
+    write(root, file, text);
+    git(root, ["add", "--", file]);
+    git(root, ["commit", "-q", "--no-verify", "-m", `change ${file}`]);
+  };
+  const push = (branch, extra = {}) =>
+    git(root, ["push", "-q", "origin", branch], {
+      env: { ...env, ...extra },
+      allowFailure: true,
+    });
+  const remoteHead = (branch) =>
+    git(base, ["--git-dir", remote, "rev-parse", branch]).stdout.trim();
+  return { base, root, ran, commit, push, remoteHead };
+}
+
+test("pre-push runs only the checks for the languages the pushed commits touch", () => {
+  const { base, root, ran, commit, push, remoteHead } = prePushRepo();
   try {
-    const marker = path.join(base, "marker");
-    const stub = (name) =>
-      `import fs from "node:fs";\nimport { fileURLToPath } from "node:url";\nexport const clippyFlags = [];\nif (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {\n  fs.appendFileSync(process.env.STUB_MARKER, "${name}\\n");\n  process.exit(${name === "rust" ? 'process.env.STUB_RUST_FAIL === "1" ? 1 : 0' : 0});\n}\n`;
-    copy(root, "scripts/git-hooks.mjs");
-    copy(root, "scripts/install-git-hooks.mjs");
-    copy(root, "apps/ios/scripts/swift-tools.mjs");
-    copy(root, "apps/ios/tools/pi-ios-tools/Package.swift");
-    copy(root, "apps/ios/tools/pi-ios-tools/Package.resolved");
-    write(root, "scripts/check-rust.mjs", stub("rust"));
-    write(root, "apps/ios/scripts/ios.mjs", stub("ios"));
-    git(root, ["add", "-A"]);
-    git(root, ["commit", "-q", "--no-verify", "-m", "scripts"]);
-    assert.equal(install(root).status, 0);
-    const remote = path.join(base, "remote.git");
-    git(base, ["init", "-q", "--bare", remote]);
-    git(root, ["remote", "add", "origin", remote]);
-    git(root, ["push", "-q", "--no-verify", "origin", "main"]);
-
-    const env = { ...baseEnv, STUB_MARKER: marker };
-    const ran = () => {
-      const text = fs.existsSync(marker) ? fs.readFileSync(marker, "utf8") : "";
-      fs.rmSync(marker, { force: true });
-      return text.split("\n").filter(Boolean);
-    };
-    const commit = (file, text) => {
-      write(root, file, text);
-      git(root, ["add", file]);
-      git(root, ["commit", "-q", "--no-verify", "-m", `change ${file}`]);
-    };
-    const push = (branch, extra = {}) =>
-      git(root, ["push", "-q", "origin", branch], {
-        env: { ...env, ...extra },
-        allowFailure: true,
-      });
-
     git(root, ["checkout", "-q", "-b", "ts-only"]);
     commit("a.ts", "export const a = 1;\n");
     assert.equal(push("ts-only").status, 0);
-    assert.deepEqual(ran(), []);
+    assert.deepEqual(ran(), ["prettier"]);
 
     git(root, ["checkout", "-q", "-b", "ios"]);
     commit("apps/ios/Pi/A.swift", "enum A {}\n");
     commit("b.ts", "export const b = 1;\n");
     assert.equal(push("ios").status, 0);
-    assert.deepEqual(ran(), ["ios"]);
+    assert.deepEqual(ran(), ["prettier", "ios"]);
 
     const unicode = "apps/ios/Pi/\u00c4.swift";
     commit(unicode, "enum B {}\n");
     assert.equal(push("ios").status, 0);
-    assert.deepEqual(ran(), ["ios"]);
+    assert.deepEqual(ran(), ["prettier", "ios"]);
     git(root, ["mv", unicode, "nonSwift.txt"]);
     git(root, ["commit", "-q", "--no-verify", "-m", "rename"]);
     assert.equal(push("ios").status, 0);
-    assert.deepEqual(ran(), ["ios"]);
+    assert.deepEqual(ran(), ["prettier", "ios"]);
 
     git(root, ["checkout", "-q", "-b", "rust"]);
     commit("crates/x/src/lib.rs", "//! x\n");
     assert.equal(push("rust").status, 0);
-    assert.deepEqual(ran(), ["rust"]);
+    assert.deepEqual(ran(), ["prettier", "rust"]);
 
-    const remoteHead = () => git(base, ["--git-dir", remote, "rev-parse", "rust"]).stdout.trim();
-    const pushed = remoteHead();
+    const pushed = remoteHead("rust");
     commit("crates/x/src/other.rs", "//! y\n");
-    const failed = push("rust", { STUB_RUST_FAIL: "1" });
+    const failed = push("rust", { STUB_FAIL: "rust" });
     assert.notEqual(failed.status, 0);
-    assert.deepEqual(ran(), ["rust"]);
-    assert.equal(remoteHead(), pushed);
+    assert.deepEqual(ran(), ["prettier", "rust"]);
+    assert.equal(remoteHead("rust"), pushed);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("pre-push blocks a push that breaks Prettier or the client-core ratchet", () => {
+  const { base, root, ran, commit, push, remoteHead } = prePushRepo();
+  try {
+    git(root, ["checkout", "-q", "-b", "desktop"]);
+    commit("apps/desktop/src/x.tsx", "export const x = 1;\n");
+    assert.equal(push("desktop").status, 0);
+    assert.deepEqual(ran(), ["prettier", "ratchet"]);
+
+    const pushed = remoteHead("desktop");
+    commit("apps/desktop/src/y.tsx", "export const y = 1;\n");
+    for (const failing of ["prettier", "ratchet"]) {
+      const failed = push("desktop", { STUB_FAIL: failing });
+      assert.notEqual(failed.status, 0);
+      assert.equal(remoteHead("desktop"), pushed);
+      ran();
+    }
+
+    git(root, ["rm", "-q", "apps/desktop/src/y.tsx"]);
+    git(root, ["commit", "-q", "--no-verify", "-m", "delete y"]);
+    git(root, ["reset", "-q", "--hard", pushed]);
+    git(root, ["rm", "-q", "apps/desktop/src/x.tsx"]);
+    git(root, ["commit", "-q", "--no-verify", "-m", "delete x"]);
+    ran();
+    assert.equal(push("desktop").status, 0);
+    assert.ok(!ran().includes("prettier"));
+
+    const args = path.join(base, "prettier-args");
+    commit("-draft.js", "const  a=1\n");
+    assert.equal(push("desktop", { STUB_ARGS: args }).status, 0);
+    assert.deepEqual(JSON.parse(fs.readFileSync(args, "utf8")), ["-draft.js"]);
+    ran();
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }
