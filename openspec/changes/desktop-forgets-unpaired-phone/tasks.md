@@ -24,9 +24,9 @@
 
 ## 5. Phone core (after `ios-glass-ui-and-settings`)
 
-- [ ] 5.1 Merge `jk` into this branch. Check that `crates/pi-remote-core/src/connection.rs` has `pub(crate) fn unpair`. If it does not, because pull request #260 is not merged yet, stop and report to the lead. Do not merge the other change's branch.
-- [ ] 5.2 In `crates/pi-remote-core/tests/common/mod.rs` add `pub socket_ops: Vec<SocketOperation>` to `Log`, and push every socket operation to it in `run`, in order. Write the failing test `unpair_tells_the_relay_first_only_on_a_proven_socket` in a new file `crates/pi-remote-core/tests/unpair_relay.rs` (`mod common;`, `paired_online`, `closed`, `advance`, `challenge`). For "before Close", find the index of the `SendText` with `{"type":"unpair"}` and of the `Close` of the same conn in `log.socket_ops`, and assert the text comes first.
-- [ ] 5.3 Implement design decision 5 in `crates/pi-remote-core/src/connection.rs` (`relay_proven`, the send in `unpair()`). Run `cargo test -p pi-remote-core` and `cargo clippy -p pi-remote-core --all-targets -- -D warnings`.
+- [x] 5.1 Merge `jk` into this branch. Check that `crates/pi-remote-core/src/connection.rs` has `pub(crate) fn unpair`. If it does not, because pull request #260 is not merged yet, stop and report to the lead. Do not merge the other change's branch.
+- [x] 5.2 In `crates/pi-remote-core/tests/common/mod.rs` add `pub socket_ops: Vec<SocketOperation>` to `Log`, and push every socket operation to it in `run`, in order. Write the failing test `unpair_tells_the_relay_first_only_on_a_proven_socket` in a new file `crates/pi-remote-core/tests/unpair_relay.rs` (`mod common;`, `paired_online`, `closed`, `advance`, `challenge`). For "before Close", find the index of the `SendText` with `{"type":"unpair"}` and of the `Close` of the same conn in `log.socket_ops`, and assert the text comes first.
+- [x] 5.3 Implement design decision 5 in `crates/pi-remote-core/src/connection.rs` (`relay_proven`, the send in `unpair()`). Run `cargo test -p pi-remote-core` and `cargo clippy -p pi-remote-core --all-targets -- -D warnings`.
 
 ## 6. Close
 
