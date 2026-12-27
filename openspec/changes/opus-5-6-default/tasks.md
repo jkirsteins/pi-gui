@@ -894,3 +894,48 @@ The user approved this round. All four findings are accepted. Two scenarios chan
          const answer = await this.hold(session, [row.name], signal);
     ```
 - [x] R4.4 Run the `Verified by` commands of the two changed scenarios, `pnpm --filter @pi-gui/pi-sdk-driver test` with `PI_*` unset, `pnpm --dir apps/desktop run test:core:mcp-thread-card`, `pnpm --dir apps/desktop run test:core:mcp-use-hold`, then `pnpm check`. Commit (with `openspec/changes/opus-5-6-default/`) and push.
+
+## Review fix round 4, amendment check
+
+- [x] A4.1 Make the unknown-name check exact. The scenario "A request for a server with no open row or an unknown name answers at once" was reworded (see `specs/mcp-sign-in/spec.md` in this change). Its `Verified by` command is unchanged. Product code does not change. In `apps/desktop/tests/unit/mcp-thread-cards.spec.ts`, apply this diff. It makes three changes:
+  - In "request_mcp_server for a server with no open row or an unknown name answers at once with the current list", it asserts that the answer for "nope" equals the answer for "works" with the name swapped, and that neither answer contains the word "connected" or "no MCP server named".
+  - In "request_mcp_server gives the same answer before and after the folder's server list is read", it makes `expected` a function of the name.
+  - In the same test, it also asks for "nope" before and after the read.
+  - Spike: all tests pass on the current code. On the round 3 code (`git show 6c2a0ba8a:apps/desktop/electron/mcp/mcp-thread-cards.ts`), these two tests and the skipped-server test fail.
+    ```diff
+    @@ -625,6 +625,11 @@
+         /^MCP server "nope" does not need sign-in or a reconnect in this thread\.\n\n/,
+       );
+       expect(unknown.text).toContain("- oauth (needs sign-in)");
+    +  expect(unknown.text).toBe(connected.text.replace('MCP server "works"', 'MCP server "nope"'));
+    +  for (const text of [connected.text, unknown.text]) {
+    +    expect(text).not.toMatch(/\bconnected\b/);
+    +    expect(text).not.toContain("no MCP server named");
+    +  }
+     
+       const noCard = await cards.holdForRequest(sessionB, "works", signal);
+       expect(noCard.text).toBe(
+    @@ -672,8 +677,10 @@
+         new Map(),
+       );
+       const signal = new AbortController().signal;
+    -  const expected = `MCP server "works" does not need sign-in or a reconnect in this thread.\n\n${NO_MCP_ATTENTION_TEXT}`;
+    -  expect((await cards.holdForRequest(sessionA, "works", signal)).text).toBe(expected);
+    +  const expected = (name: string) =>
+    +    `MCP server "${name}" does not need sign-in or a reconnect in this thread.\n\n${NO_MCP_ATTENTION_TEXT}`;
+    +  expect((await cards.holdForRequest(sessionA, "works", signal)).text).toBe(expected("works"));
+    +  expect((await cards.holdForRequest(sessionA, "nope", signal)).text).toBe(expected("nope"));
+       listing.resolve({
+         stdout: JSON.stringify({
+           servers: [
+    @@ -685,6 +692,7 @@
+         exitCode: 0,
+       });
+       await owner.refresh(sessionA.workspaceId, "folder-shown");
+    -  expect((await cards.holdForRequest(sessionA, "works", signal)).text).toBe(expected);
+    +  expect((await cards.holdForRequest(sessionA, "works", signal)).text).toBe(expected("works"));
+    +  expect((await cards.holdForRequest(sessionA, "nope", signal)).text).toBe(expected("nope"));
+       owner.dispose();
+     });
+    ```
+- [x] A4.2 Run the scenario's `Verified by` command and `pnpm check`. Commit (with `openspec/changes/opus-5-6-default/`) and push.

@@ -20,7 +20,7 @@ None.
 
 - `bundled-claude-bridge`: the bundled bridge offers Opus 5.6 and Sonnet 5.6 with the same 1M context as 5.5, and the composer can select them.
 - `role-models`: the role table defaults and the reviewer fallback move from the 5.5 models to the 5.6 models.
-- `mcp-sign-in`: pi 1.12 broke the search hint (its `codemode` tool no longer reports which tools a script reaches). On the user's decision (review round 3), `request_mcp_server` is always declared, and a hidden note at the start of a run tells the agent which MCP servers need the user when that list changes.
+- `mcp-sign-in`: pi 1.12 broke the search hint (its `codemode` tool no longer reports which tools a script reaches). On the user's decision (review round 3), `request_mcp_server` is always declared, and a hidden note at the start of a run tells the agent which MCP servers need the user when that list changes. `request_mcp_server` for a server with no open row answers at once with one sentence and the current list. Review round 4 changed that answer for an unknown name. It used to be `This thread has no MCP server named "<name>".`. Now it is the same `MCP server "<name>" does not need sign-in or a reconnect in this thread.` answer that a configured server gets. The app cannot tell an unknown name from a configured server while the folder's server list is not read yet, so an answer that claimed the name is unknown could be wrong. The list in the answer names the servers that do need the user.
 
 ## Impact
 

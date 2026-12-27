@@ -625,6 +625,11 @@ test("request_mcp_server for a server with no open row or an unknown name answer
     /^MCP server "nope" does not need sign-in or a reconnect in this thread\.\n\n/,
   );
   expect(unknown.text).toContain("- oauth (needs sign-in)");
+  expect(unknown.text).toBe(connected.text.replace('MCP server "works"', 'MCP server "nope"'));
+  for (const text of [connected.text, unknown.text]) {
+    expect(text).not.toMatch(/\bconnected\b/);
+    expect(text).not.toContain("no MCP server named");
+  }
 
   const noCard = await cards.holdForRequest(sessionB, "works", signal);
   expect(noCard.text).toBe(
@@ -672,8 +677,10 @@ test("request_mcp_server gives the same answer before and after the folder's ser
     new Map(),
   );
   const signal = new AbortController().signal;
-  const expected = `MCP server "works" does not need sign-in or a reconnect in this thread.\n\n${NO_MCP_ATTENTION_TEXT}`;
-  expect((await cards.holdForRequest(sessionA, "works", signal)).text).toBe(expected);
+  const expected = (name: string) =>
+    `MCP server "${name}" does not need sign-in or a reconnect in this thread.\n\n${NO_MCP_ATTENTION_TEXT}`;
+  expect((await cards.holdForRequest(sessionA, "works", signal)).text).toBe(expected("works"));
+  expect((await cards.holdForRequest(sessionA, "nope", signal)).text).toBe(expected("nope"));
   listing.resolve({
     stdout: JSON.stringify({
       servers: [
@@ -685,6 +692,7 @@ test("request_mcp_server gives the same answer before and after the folder's ser
     exitCode: 0,
   });
   await owner.refresh(sessionA.workspaceId, "folder-shown");
-  expect((await cards.holdForRequest(sessionA, "works", signal)).text).toBe(expected);
+  expect((await cards.holdForRequest(sessionA, "works", signal)).text).toBe(expected("works"));
+  expect((await cards.holdForRequest(sessionA, "nope", signal)).text).toBe(expected("nope"));
   owner.dispose();
 });

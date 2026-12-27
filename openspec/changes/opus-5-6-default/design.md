@@ -193,3 +193,7 @@ Spike in `/tmp/spike-b809e7/repo`, synced with the round 3 head:
 | `pnpm typecheck` | Exit 0 |
 | `test:core:mcp-thread-card` | 15 passed |
 | `mcp-use-hold.spec.ts` | 6 passed |
+
+## Amendment check after round 4
+
+The answer for an unknown name changed in round 4. It used to be `This thread has no MCP server named "<name>".`. Now it is `MCP server "<name>" does not need sign-in or a reconnect in this thread.` plus the current list, the same as for a configured server with no open row. Reason: `host.status()` returns no servers until the folder's first status read finishes, so the app cannot know a name is unknown, and the old answer could call a configured, connected server unknown (review finding 3). The proposal says this too. The scenario now states the new answer as an exact claim: the answer for "nope" is exactly the answer for "works" with the name swapped, before and after the status read, and neither answer says the server is connected or does not exist. The tightened unit tests pass on the round 4 code. On the round 3 code all three request tests fail (spike in `/tmp/spike-b809e7/repo`).
