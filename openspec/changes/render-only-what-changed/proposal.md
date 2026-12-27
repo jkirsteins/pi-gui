@@ -2,6 +2,8 @@
 
 People read threads on the phone while the model streams. Today the phone core asks for a redraw after almost every event, including network frames that change nothing on screen. Each redraw makes the phone decode the whole view model on the main thread. The view also carries every transcript entry twice: once as raw `entries`, which the phone does not draw, and once as `items`. This is the likely cause of jank while text streams. Backlog task TASK-473.10 (epic TASK-473) asks to measure it and remove the waste.
 
+Epic TASK-473 gives the desktop and the phone the same fixes. The desktop streams the transcript through a different path: small patches with per-row tokens. Nobody has measured that path while a reply streams. The user decided to measure the desktop with the same 50-entry streaming workload. Its numbers decide whether the desktop needs its own fix.
+
 ## What Changes
 
 - A phone benchmark streams 200 frames into a 50-entry thread, with an unchanged frame after each one. It measures the core's view build, the view's size, the Swift decode time, and how many redraws reach the shell.

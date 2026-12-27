@@ -35,6 +35,12 @@ export function checkCoreShell(source) {
   if (!/handle\(.*origin:\s*\.resolve\)/.test(resolve))
     throw new Error("resolve must call handle with origin: .resolve.");
   if (resolve.includes(".send")) throw new Error("resolve must not use .send.");
+  const handle = body(source, "private func handle(");
+  if (!handle.includes("perform(request.effect, id: request.id, origin: origin)")) {
+    throw new Error("handle must forward its origin to perform.");
+  }
+  if (handle.includes(".send") || handle.includes(".resolve"))
+    throw new Error("handle must not pick an origin.");
   const at = source.indexOf("case .render:");
   if (at < 0) throw new Error("The .render case is missing.");
   const rest = source.slice(at + "case .render:".length);
@@ -86,4 +92,13 @@ test("the check fails when .render calls publishView()", () => {
   );
   assert.notEqual(broken, real);
   assert.throws(() => checkCoreShell(broken), /render|publishView/);
+});
+
+test("the check fails when handle forwards a fixed origin", () => {
+  const broken = real.replace(
+    "perform(request.effect, id: request.id, origin: origin)",
+    "perform(request.effect, id: request.id, origin: .send)",
+  );
+  assert.notEqual(broken, real);
+  assert.throws(() => checkCoreShell(broken), /handle/);
 });

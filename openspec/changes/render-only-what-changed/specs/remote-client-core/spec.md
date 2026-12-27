@@ -6,9 +6,9 @@ After each `update` and `resolve`, the FFI object SHALL encode the view when the
 
 #### Scenario: An event that changes nothing visible requests no render
 
-- **WHEN** a test drives the FFI object to the connecting state with stored credentials, reads the view, sends `Event::CloseRunMenu` and `Event::CancelConfirm` while no run menu and no confirmation are open, and then resolves the connect request with a socket closed with code 1006
-- **THEN** the two events return no render request, and `view()` returns the same bytes as before them
-- **AND** the closed socket returns exactly one render request, and the view decoded from `view()` then shows the connection as reconnecting, attempt 1
+- **WHEN** a test drives the FFI object to the connecting state with stored credentials, reads the view, sends `Event::CloseRunMenu` and `Event::CancelConfirm` while no run menu and no confirmation are open, sends the quiet `Event::EditDraft` with thread `T` and text `draft`, and then resolves the connect request with a socket closed with code 1006
+- **THEN** the three events return no render request, and `view()` returns the same bytes as before them, so it does not show the draft yet
+- **AND** the closed socket returns exactly one render request, and the view decoded from `view()` then shows the connection as reconnecting, attempt 1, and the draft `draft` for thread `T`
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core ffi an_event_that_changes_nothing_visible_requests_no_render`
 
 ## MODIFIED Requirements
