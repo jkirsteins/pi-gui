@@ -177,6 +177,8 @@ interface Hooks {
   holdPhoneCommands(): void;
   heldPhoneCommands(): number;
   releasePhoneCommands(): void;
+  delayPhoneSubscribes(ms: number): void;
+  resyncPhone(): void;
 }
 
 export function remoteBridge(harness: DesktopHarness): Promise<RemoteBridgeInfo> {
@@ -212,6 +214,20 @@ export function holdPhoneCommands(harness: DesktopHarness): Promise<void> {
     (
       globalThis as unknown as { __PI_APP_TEST_HOOKS: Hooks }
     ).__PI_APP_TEST_HOOKS.holdPhoneCommands(),
+  );
+}
+
+export function delayPhoneSubscribes(harness: DesktopHarness, ms: number): Promise<void> {
+  return harness.electronApp.evaluate((_electron, delay) => {
+    (
+      globalThis as unknown as { __PI_APP_TEST_HOOKS: Hooks }
+    ).__PI_APP_TEST_HOOKS.delayPhoneSubscribes(delay);
+  }, ms);
+}
+
+export function resyncPhone(harness: DesktopHarness): Promise<void> {
+  return harness.electronApp.evaluate(() =>
+    (globalThis as unknown as { __PI_APP_TEST_HOOKS: Hooks }).__PI_APP_TEST_HOOKS.resyncPhone(),
   );
 }
 

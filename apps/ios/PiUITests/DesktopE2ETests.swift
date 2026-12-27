@@ -106,7 +106,7 @@ final class DesktopE2ETests: XCTestCase {
         assertOpensAlpha(app, timeout: 90)
     }
 
-    private func tapBanner(_ springboard: XCUIApplication, timeout: TimeInterval) {
+    func tapBanner(_ springboard: XCUIApplication, timeout: TimeInterval) {
         let banner = springboard.descendants(matching: .any).matching(
             NSPredicate(format: "label CONTAINS 'needs your attention'")
         )

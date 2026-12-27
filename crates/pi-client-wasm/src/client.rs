@@ -4,6 +4,7 @@ use pi_client_core::composer::Composer;
 use pi_client_core::drafts::{DraftEffect, DraftOutcome, DraftSync, FlushStep, Target, Write};
 use pi_client_core::message_id::message_id;
 use pi_client_core::outgoing::{Outgoing, SendFailure};
+use pi_client_core::thread_cache::{RECENT_THREADS, ThreadCache};
 use pi_client_core::transcript::{Splice, Transcript};
 use pi_client_core::viewport::{JumpButton, Viewport};
 use serde::Serialize;
@@ -180,9 +181,19 @@ fn target(workspace: &str, session: &str) -> Target {
     }
 }
 
-/// The window's client state.
-pub struct DesktopClient<R> {
+/// What the window shows for the selected thread's transcript.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shown<C> {
+    /// The record to show, when there is one.
+    pub record: Option<C>,
+    /// Whether the window shows "Loading history...": a thread is selected and no record is held for it.
+    pub loading: bool,
+}
+
+/// The window's client state. `C` is an opaque handle of a transcript record.
+pub struct DesktopClient<R, C> {
     transcript: Transcript<R>,
+    records: ThreadCache<C>,
     drafts: DraftSync,
     outgoing: Outgoing,
     composer: Composer,
@@ -191,18 +202,19 @@ pub struct DesktopClient<R> {
     resend_requested: bool,
 }
 
-impl<R> Default for DesktopClient<R> {
+impl<R, C: Clone> Default for DesktopClient<R, C> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<R> DesktopClient<R> {
+impl<R, C: Clone> DesktopClient<R, C> {
     /// A client with nothing open.
     #[must_use]
     pub fn new() -> Self {
         Self {
             transcript: Transcript::default(),
+            records: ThreadCache::new(RECENT_THREADS + 1),
             drafts: DraftSync::default(),
             outgoing: Outgoing::new(SendFailure::RestoreText),
             composer: Composer::default(),
@@ -215,6 +227,44 @@ impl<R> DesktopClient<R> {
     /// Opens the transcript of a thread, or closes it.
     pub fn open_thread(&mut self, thread: Option<String>) {
         self.transcript.open(thread);
+    }
+
+    /// Keeps the record main pushed for a thread; nothing when either id is missing.
+    pub fn remember_transcript(
+        &mut self,
+        workspace: Option<&str>,
+        session: Option<&str>,
+        record: C,
+    ) {
+        if let (Some(workspace), Some(session)) = (workspace, session) {
+            self.records.put(&key(workspace, session), record);
+        }
+    }
+
+    /// The record to show for the selected thread: `held`, the record the window holds, when it is
+    /// for that thread, else the record kept for it.
+    #[must_use]
+    pub fn shown_transcript(
+        &self,
+        workspace: Option<&str>,
+        session: Option<&str>,
+        held_workspace: Option<&str>,
+        held_session: Option<&str>,
+        held: Option<C>,
+    ) -> Shown<C> {
+        let (Some(workspace), Some(session)) = (workspace, session) else {
+            return Shown {
+                record: None,
+                loading: false,
+            };
+        };
+        let held =
+            held.filter(|_| held_workspace == Some(workspace) && held_session == Some(session));
+        let record = held.or_else(|| self.records.get(&key(workspace, session)).cloned());
+        Shown {
+            loading: record.is_none(),
+            record,
+        }
     }
 
     /// The rows held.
@@ -268,12 +318,32 @@ impl<R> DesktopClient<R> {
         thread: Option<(&str, &str)>,
         host_draft: &str,
         nonce: u32,
+        source: Option<&str>,
     ) -> Option<Out> {
+        if let Some((workspace, session)) = thread {
+            self.records.touch(&key(workspace, session));
+        }
         self.drafts
             .set_selected(thread.map(|(workspace, session)| target(workspace, session)));
         self.drafts
-            .select(host_draft, u64::from(nonce))
+            .select(host_draft, u64::from(nonce), source)
             .map(Out::from)
+    }
+
+    /// The host answered the open of a thread. When the window left that open with text typed during it, the core merges the host's draft in and returns the save with its next call.
+    pub fn draft_open_answered(
+        &mut self,
+        workspace: &str,
+        session: &str,
+        answered_workspace: Option<&str>,
+        answered_session: Option<&str>,
+        host_draft: &str,
+    ) {
+        let answered = answered_workspace
+            .zip(answered_session)
+            .map(|(workspace, session)| target(workspace, session));
+        self.drafts
+            .open_answered(&target(workspace, session), answered.as_ref(), host_draft);
     }
 
     /// The host's draft changed or was pushed again.
@@ -301,9 +371,16 @@ impl<R> DesktopClient<R> {
         }
     }
 
-    /// A draft save ended.
-    pub fn draft_save_done(&mut self, write: u32, host_draft: Option<&str>) {
-        self.drafts.save_done(write, host_draft);
+    /// A draft save ended. `host_thread` is the thread whose draft the host's answer holds.
+    pub fn draft_save_done(
+        &mut self,
+        write: u32,
+        host_draft: Option<&str>,
+        host_thread: Option<(&str, &str)>,
+    ) {
+        let host_key = host_thread.map(|(workspace, session)| key(workspace, session));
+        self.drafts
+            .save_done(write, host_draft, host_key.as_deref());
     }
 
     /// Saves a pending draft now.
@@ -336,6 +413,19 @@ impl<R> DesktopClient<R> {
     /// The third step of an explicit flush.
     pub fn draft_explicit_flush_done(&mut self, write: u32, failed: bool) -> Flush {
         self.drafts.explicit_flush_done(write, failed).into()
+    }
+
+    /// The thread a composer action may target: none while a selection waits for main, or when an id is missing.
+    #[must_use]
+    pub fn action_target(
+        &self,
+        workspace: Option<&str>,
+        session: Option<&str>,
+    ) -> Option<(String, String)> {
+        if self.drafts.awaits_host() {
+            return None;
+        }
+        Some((workspace?.to_owned(), session?.to_owned()))
     }
 
     /// How many times the composer text changed.
@@ -545,7 +635,7 @@ pub fn patch_tokens(
     patch_len: u32,
 ) -> Option<Vec<u32>> {
     let held = record_thread?;
-    let mut client = DesktopClient::<u32>::new();
+    let mut client = DesktopClient::<u32, ()>::new();
     client.open_thread(Some(held.to_owned()));
     client.replace_record(held, (0..record_len).collect());
     let fitted = client.apply_patch(

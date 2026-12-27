@@ -500,6 +500,7 @@ impl Model {
                 self.fresh_start = false;
                 self.one_try = false;
                 self.mirror.begin_session();
+                self.transcript_retry += 1;
                 let mut cmds = Vec::new();
                 if self.creds.is_none()
                     && let Some(pending) = self.pending.take()

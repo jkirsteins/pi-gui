@@ -160,6 +160,7 @@ struct RootView: View {
                 ) {
                     if let thread = core.view.thread {
                         ThreadScreen(core: core, thread: thread, header: banner)
+                            .id(thread.id)
                             .toolbar(.hidden, for: .tabBar)
                             .background(Theme.Palette.main)
                     }

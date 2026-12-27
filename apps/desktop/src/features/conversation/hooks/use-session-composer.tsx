@@ -121,8 +121,8 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     (attachment) => !hiddenAttachmentIds.includes(attachment.id),
   );
 
-  const target = () =>
-    workspaceId && selectedSession ? { workspaceId, sessionId: selectedSession.id } : undefined;
+  // The core gives no target while a selection waits for main, so every main-bound action waits too.
+  const target = () => windowCore.actionTarget(workspaceId, selectedSession?.id);
 
   // The thread shown now. An add that finishes reading files after a switch goes to the thread
   // main has selected then, so its feedback must go there too.
@@ -138,7 +138,10 @@ export function useSessionComposer(params: UseSessionComposerParams) {
   const [answering, setAnswering] = useState<ReadonlyMap<string, string>>(() => new Map());
   const targetKey = (sessionTarget: WorkspaceSessionTarget) =>
     `${sessionTarget.workspaceId}:${sessionTarget.sessionId}`;
-  const showWindowError = (sessionTarget: WorkspaceSessionTarget | undefined, message: string) => {
+  const showWindowError = (
+    sessionTarget: WorkspaceSessionTarget | null | undefined,
+    message: string,
+  ) => {
     if (!sessionTarget) return;
     windowCore.showComposerError(sessionTarget.workspaceId, sessionTarget.sessionId, message);
     renderAgain();
@@ -457,7 +460,10 @@ export function useSessionComposer(params: UseSessionComposerParams) {
   const addComposerAttachmentsToSession = (
     attachments: Parameters<PiDesktopApi["addComposerAttachments"]>[0],
   ) => {
-    const sessionTarget = latestTargetRef.current;
+    const sessionTarget = windowCore.actionTarget(
+      latestTargetRef.current?.workspaceId,
+      latestTargetRef.current?.sessionId,
+    );
     if (!api || !sessionTarget) {
       return;
     }

@@ -1,11 +1,13 @@
 //! Drafts: the text of each thread's composer, and the window's sync of its draft with the host.
 
+use crate::thread_cache::{RECENT_THREADS, ThreadCache};
 use std::collections::HashMap;
 
 /// The draft text of each thread the client holds.
 #[derive(Debug, Default)]
 pub struct Drafts {
     threads: HashMap<String, Held>,
+    recent: Vec<String>,
 }
 
 #[derive(Debug, Default)]
@@ -20,6 +22,9 @@ impl Drafts {
         let held = self.threads.entry(thread.to_owned()).or_default();
         text.clone_into(&mut held.text);
         held.edits += 1;
+        if !self.recent.iter().any(|t| t == thread) {
+            self.recent.push(thread.to_owned());
+        }
     }
 
     /// Empties a thread's draft, as a send does.
@@ -27,10 +32,22 @@ impl Drafts {
         self.edit(thread, "");
     }
 
-    /// Drops the drafts of every thread except `open`.
-    pub fn keep_only(&mut self, open: Option<&str>) {
-        self.threads
-            .retain(|thread, _| Some(thread.as_str()) == open);
+    /// Records `open` as the most recent thread and drops the drafts of the threads that are
+    /// neither open nor among the `RECENT_THREADS` threads viewed before it.
+    pub fn keep_recent(&mut self, open: Option<&str>) {
+        if let Some(open) = open {
+            self.recent.retain(|t| t != open);
+            self.recent.push(open.to_owned());
+        }
+        let kept = if open.is_some() {
+            RECENT_THREADS + 1
+        } else {
+            RECENT_THREADS
+        };
+        let from = self.recent.len().saturating_sub(kept);
+        self.recent.drain(..from);
+        let recent = &self.recent;
+        self.threads.retain(|thread, _| recent.contains(thread));
     }
 
     /// The draft held for a thread.
@@ -150,6 +167,35 @@ pub struct DraftSync {
     timer: Option<Write>,
     last_inputs: Option<(String, String, String)>,
     next_write: u32,
+    recent: Option<ThreadCache<Recent>>,
+    awaiting: Option<Awaiting>,
+    queued: Vec<DraftEffect>,
+}
+
+/// A selection the host has not answered yet: what the composer held when it opened.
+#[derive(Debug)]
+struct Awaiting {
+    edits: u64,
+    shown: String,
+    local: Local,
+}
+
+/// Whether a thread's text is newer than the host's draft.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Local {
+    /// The host holds the text.
+    Saved,
+    /// The text was typed and its save is not confirmed.
+    Unsaved,
+    /// The text was typed while an open waited for the host's draft, which was empty-shown or not.
+    TypedDuringOpen { shown_at_open: String },
+}
+
+/// The text last shown for a thread, and whether it is newer than the host's.
+#[derive(Debug, Clone)]
+struct Recent {
+    text: String,
+    local: Local,
 }
 
 impl DraftSync {
@@ -162,6 +208,12 @@ impl DraftSync {
     #[must_use]
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    /// Whether a selection waits for the host's answer: composer actions must not target a thread yet.
+    #[must_use]
+    pub fn awaits_host(&self) -> bool {
+        self.awaiting.is_some()
     }
 
     /// How many times the composer text changed in this window.
@@ -180,23 +232,151 @@ impl DraftSync {
         self.selected.as_ref().map(Target::key).unwrap_or_default()
     }
 
-    /// The composer shows another thread: take the host's draft for it. None when it is the thread shown already.
-    pub fn select(&mut self, host_draft: &str, nonce: u64) -> Option<DraftOutcome> {
+    fn has_write(&self, key: &str) -> bool {
+        self.in_flight.iter().any(|w| w.key == key)
+            || self.pending.as_ref().is_some_and(|w| w.key == key)
+            || self.timer.as_ref().is_some_and(|w| w.key == key)
+    }
+
+    /// Keeps the composer text of a thread for a later selection, with whether it is newer than the host's.
+    fn remember_for(&mut self, key: &str) {
+        if key.is_empty() {
+            return;
+        }
+        let local = if let Some(awaiting) = &self.awaiting {
+            match &awaiting.local {
+                Local::TypedDuringOpen { .. } => awaiting.local.clone(),
+                _ if self.edits > awaiting.edits => Local::TypedDuringOpen {
+                    shown_at_open: awaiting.shown.clone(),
+                },
+                other => other.clone(),
+            }
+        } else if self.edits > self.acknowledged || self.has_write(key) {
+            Local::Unsaved
+        } else {
+            Local::Saved
+        };
+        let text = self.text.clone();
+        self.recent
+            .get_or_insert_with(|| ThreadCache::new(RECENT_THREADS + 1))
+            .put(key, Recent { text, local });
+    }
+
+    fn remember(&mut self) {
         let key = self.selected_key();
-        host_draft.clone_into(&mut self.persisted);
+        self.remember_for(&key);
+    }
+
+    fn with_queued(&mut self, effects: Vec<DraftEffect>) -> Vec<DraftEffect> {
+        let mut all = std::mem::take(&mut self.queued);
+        all.extend(effects);
+        all
+    }
+
+    /// The composer shows another thread: take the host's draft for it, or for the source
+    /// "pending-selection" (the host's draft is not known yet) the text last shown for it.
+    /// None when it is the thread shown already.
+    pub fn select(
+        &mut self,
+        host_draft: &str,
+        nonce: u64,
+        source: Option<&str>,
+    ) -> Option<DraftOutcome> {
+        let key = self.selected_key();
+        let pending_selection = source == Some("pending-selection");
         if self.hydrated == key {
+            if !pending_selection {
+                host_draft.clone_into(&mut self.persisted);
+            }
             return None;
         }
-        self.hydrated = key;
+        let left = std::mem::replace(&mut self.hydrated, key.clone());
         self.handled_nonce = nonce;
         self.acknowledged = self.edits;
-        let mut effects = self.flush();
-        host_draft.clone_into(&mut self.text);
+        let mut effects = self.flush_writes();
+        self.remember_for(&left);
+        let shown = if pending_selection {
+            let entry = self
+                .recent
+                .as_ref()
+                .and_then(|r| r.get(&key))
+                .cloned()
+                .unwrap_or(Recent {
+                    text: String::new(),
+                    local: Local::Saved,
+                });
+            self.awaiting = Some(Awaiting {
+                edits: self.edits,
+                shown: entry.text.clone(),
+                local: entry.local,
+            });
+            entry.text.clone_into(&mut self.persisted);
+            entry.text
+        } else {
+            self.awaiting = None;
+            host_draft.clone_into(&mut self.persisted);
+            let entry = self
+                .recent
+                .as_ref()
+                .and_then(|r| r.get(&key))
+                .filter(|entry| entry.local != Local::Saved)
+                .cloned();
+            if let Some(entry) = entry {
+                // A rollback (a failed selection) must not replace newer local text with main's draft.
+                entry.text.clone_into(&mut self.text);
+                let awaiting = Awaiting {
+                    edits: self.edits,
+                    shown: entry.text,
+                    local: entry.local,
+                };
+                self.resolve(&awaiting, host_draft);
+                self.text.clone()
+            } else {
+                host_draft.to_owned()
+            }
+        };
+        self.text.clone_from(&shown);
         effects.extend(self.reconcile());
+        self.remember();
+        let effects = self.with_queued(effects);
         Some(DraftOutcome {
-            show: Some(host_draft.to_owned()),
+            show: Some(shown),
             effects,
         })
+    }
+
+    /// Puts the host's non-empty draft in front of typed text when the composer showed nothing at the open.
+    fn merged(shown_at_open: &str, host_draft: &str, text: &str) -> Option<String> {
+        (shown_at_open.is_empty() && !host_draft.is_empty() && host_draft != text)
+            .then(|| format!("{host_draft}\n{text}"))
+    }
+
+    /// Applies the host's draft to a selection that waited for it, keeping newer local text.
+    /// Returns the text to show when it changed.
+    fn resolve(&mut self, awaiting: &Awaiting, host_draft: &str) -> Option<String> {
+        let key = self.selected_key();
+        let left_typed = matches!(awaiting.local, Local::TypedDuringOpen { .. });
+        if self.edits > awaiting.edits || left_typed {
+            let shown = match &awaiting.local {
+                Local::TypedDuringOpen { shown_at_open } => shown_at_open,
+                _ => &awaiting.shown,
+            };
+            if let Some(merged) = Self::merged(shown, host_draft, &self.text) {
+                self.text = merged;
+            }
+            self.edits += 1;
+            Some(self.text.clone())
+        } else if awaiting.local == Local::Unsaved {
+            if !self.has_write(&key) {
+                self.edits += 1;
+            }
+            None
+        } else {
+            self.acknowledged = self.edits;
+            self.pending = None;
+            host_draft.clone_into(&mut self.text);
+            Some(host_draft.to_owned())
+        }
     }
 
     /// The host's draft changed or was pushed again.
@@ -211,27 +391,72 @@ impl DraftSync {
         if nonce != self.handled_nonce {
             self.handled_nonce = nonce;
             let local_edit_pending = self.edits > self.acknowledged;
-            if should_adopt_composer_snapshot(source, local_edit_pending) {
+            if let Some(awaiting) = self.awaiting.take() {
+                outcome.show = self.resolve(&awaiting, host_draft);
+            } else if should_adopt_composer_snapshot(source, local_edit_pending) {
                 self.acknowledged = self.edits;
                 self.pending = None;
                 host_draft.clone_into(&mut self.text);
                 outcome.show = Some(host_draft.to_owned());
             }
         }
-        outcome.effects = self.reconcile();
+        let effects = self.reconcile();
+        outcome.effects = self.with_queued(effects);
+        self.remember();
         outcome
+    }
+
+    /// The host answered the open of `target`. When the window left that open with text typed
+    /// during it, merges the host's draft in, and queues the save for the next call.
+    pub fn open_answered(&mut self, target: &Target, answered: Option<&Target>, host_draft: &str) {
+        if answered != Some(target) || self.selected.as_ref() == Some(target) {
+            return;
+        }
+        let key = target.key();
+        let Some(entry) = self.recent.as_ref().and_then(|r| r.get(&key)).cloned() else {
+            return;
+        };
+        let Local::TypedDuringOpen { shown_at_open } = &entry.local else {
+            return;
+        };
+        let text = Self::merged(shown_at_open, host_draft, &entry.text).unwrap_or(entry.text);
+        self.next_write += 1;
+        let write = Write {
+            id: self.next_write,
+            draft: text.clone(),
+            generation: self.edits,
+            key: key.clone(),
+            target: target.clone(),
+        };
+        self.in_flight.push(write.clone());
+        self.queued.push(DraftEffect::Save(write));
+        if let Some(recent) = self.recent.as_mut() {
+            recent.put(
+                &key,
+                Recent {
+                    text,
+                    local: Local::Unsaved,
+                },
+            );
+        }
     }
 
     /// The user (or the window) changed the composer text.
     pub fn edit(&mut self, text: &str) -> DraftOutcome {
         if text == self.text {
-            return DraftOutcome::default();
+            return DraftOutcome {
+                show: None,
+                effects: self.with_queued(Vec::new()),
+            };
         }
         text.clone_into(&mut self.text);
         self.edits += 1;
+        let effects = self.reconcile();
+        self.remember();
+        let effects = self.with_queued(effects);
         DraftOutcome {
             show: Some(text.to_owned()),
-            effects: self.reconcile(),
+            effects,
         }
     }
 
@@ -248,6 +473,18 @@ impl DraftSync {
 
     /// Decides whether the text needs a save, and arms the timer for it.
     fn reconcile(&mut self) -> Vec<DraftEffect> {
+        if self
+            .awaiting
+            .as_ref()
+            .is_some_and(|awaiting| self.edits > awaiting.edits)
+        {
+            // Saving text typed before the host's draft arrived would overwrite that draft.
+            return if self.timer.take().is_some() {
+                vec![DraftEffect::CancelTimer]
+            } else {
+                Vec::new()
+            };
+        }
         let key = self.selected_key();
         let inputs = (self.text.clone(), self.persisted.clone(), key.clone());
         if self.last_inputs.as_ref() == Some(&inputs) {
@@ -295,21 +532,47 @@ impl DraftSync {
     /// The debounce timer fired.
     pub fn timer_fired(&mut self) -> Vec<DraftEffect> {
         let Some(write) = self.timer.take() else {
-            return Vec::new();
+            return self.with_queued(Vec::new());
         };
         if self.pending.as_ref() == Some(&write) {
             self.pending = None;
         }
-        vec![self.save(write)]
+        let save = self.save(write);
+        self.with_queued(vec![save])
     }
 
     /// A save ended. `host_draft` is the draft the host answered with, None when the save failed.
-    pub fn save_done(&mut self, write: u32, host_draft: Option<&str>) {
+    /// `host_key` is the thread whose draft the host's answer holds; main writes the draft of the
+    /// write's own thread, so a successful answer for another thread confirms the write.
+    pub fn save_done(&mut self, write: u32, host_draft: Option<&str>, host_key: Option<&str>) {
         let Some(at) = self.in_flight.iter().position(|w| w.id == write) else {
             return;
         };
         let done = self.in_flight.remove(at);
+        let host_draft = match host_draft {
+            Some(_) if host_key != Some(done.key.as_str()) => Some(done.draft.as_str()),
+            other => other,
+        };
         let other = self.in_flight.iter().any(|w| w.key == done.key);
+        let saved = host_draft == Some(done.draft.as_str()) && !self.has_write(&done.key);
+        let entry = self
+            .recent
+            .as_mut()
+            .and_then(|recent| recent.get_mut(&done.key))
+            .filter(|entry| saved && entry.text == done.draft && entry.local == Local::Unsaved);
+        if let Some(entry) = entry {
+            entry.local = Local::Saved;
+        }
+        // An open of this thread in progress copied the entry before the save ended: confirm it too,
+        // so an older host draft that arrives with the selection answer is taken as current.
+        let selected = done.key == self.selected_key();
+        if let Some(awaiting) = self
+            .awaiting
+            .as_mut()
+            .filter(|a| saved && selected && a.local == Local::Unsaved && a.shown == done.draft)
+        {
+            awaiting.local = Local::Saved;
+        }
         if host_draft == Some(done.draft.as_str())
             && done.key == self.selected_key()
             && done.generation == self.edits
@@ -321,6 +584,11 @@ impl DraftSync {
 
     /// Sends a debounced write now.
     pub fn flush(&mut self) -> Vec<DraftEffect> {
+        let effects = self.flush_writes();
+        self.with_queued(effects)
+    }
+
+    fn flush_writes(&mut self) -> Vec<DraftEffect> {
         let mut effects = Vec::new();
         if self.timer.take().is_some() {
             effects.push(DraftEffect::CancelTimer);
@@ -342,6 +610,8 @@ impl DraftSync {
         self.edits += 1;
         self.acknowledged = self.edits;
         effects.extend(self.reconcile());
+        self.remember();
+        let effects = self.with_queued(effects);
         DraftOutcome {
             show: Some(String::new()),
             effects,

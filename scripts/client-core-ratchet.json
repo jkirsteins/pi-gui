@@ -6,7 +6,7 @@
       "state": 0
     },
     "apps/desktop/src/app/App.tsx": {
-      "decisions": 218,
+      "decisions": 211,
       "state": 17
     },
     "apps/desktop/src/app/actions/action-feedback.tsx": {
@@ -198,7 +198,7 @@
       "state": 0
     },
     "apps/desktop/src/features/conversation/composer-panel.tsx": {
-      "decisions": 50,
+      "decisions": 48,
       "state": 0
     },
     "apps/desktop/src/features/conversation/composer-surface.tsx": {
@@ -242,11 +242,11 @@
       "state": 1
     },
     "apps/desktop/src/features/conversation/hooks/use-session-composer.tsx": {
-      "decisions": 113,
+      "decisions": 111,
       "state": 4
     },
     "apps/desktop/src/features/conversation/hooks/use-slash-menu.tsx": {
-      "decisions": 106,
+      "decisions": 103,
       "state": 4
     },
     "apps/desktop/src/features/conversation/hooks/use-thread-search.ts": {

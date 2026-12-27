@@ -65,16 +65,22 @@ fn a_send_clears_the_draft_of_its_thread() {
 }
 
 #[test]
-fn opening_or_closing_a_thread_drops_the_other_drafts() {
+fn opening_or_closing_a_thread_keeps_the_drafts_of_recent_threads() {
     let mut desktop = FakeDesktop::new();
     let mut shell = online(&mut desktop);
-    edit(&mut shell, "t1", "hello");
+    edit(&mut shell, "t1", "kept");
     shell.send(Event::OpenThread {
         thread: "t2".into(),
     });
-    assert_eq!(held(&shell, "t1"), None);
+    assert_eq!(held(&shell, "t1").as_deref(), Some("kept"));
     edit(&mut shell, "t2", "x");
     assert_eq!(held(&shell, "t2").as_deref(), Some("x"));
     shell.send(Event::CloseThread);
-    assert_eq!(held(&shell, "t2"), None);
+    assert_eq!(held(&shell, "t1").as_deref(), Some("kept"));
+    assert_eq!(held(&shell, "t2").as_deref(), Some("x"));
+    shell.send(Event::OpenThread {
+        thread: "t1".into(),
+    });
+    let draft = shell.view().thread.map(|t| t.composer.draft);
+    assert_eq!(draft.as_deref(), Some("kept"));
 }
