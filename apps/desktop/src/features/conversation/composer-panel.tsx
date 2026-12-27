@@ -267,10 +267,7 @@ export function ComposerPanel({
 
   return (
     <footer className="composer" aria-busy={preparingTaskDraft}>
-      <div
-        className="conversation conversation--composer"
-        inert={preparingTaskDraft}
-      >
+      <div className="conversation conversation--composer" inert={preparingTaskDraft}>
         {taskThreads && onSelectThread ? (
           <TaskPills
             threads={taskThreads}

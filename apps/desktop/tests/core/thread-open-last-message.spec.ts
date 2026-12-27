@@ -49,7 +49,7 @@ test("the last message stays in view after open, a full resend, a hide and show,
     await expect(window.getByTestId("transcript")).toContainText("tall reply 30");
     await expectLastReplyInView(window);
 
-    await window.evaluate(() => window.piApp!.resendSelectedTranscript());
+    await window.evaluate(() => globalThis.window.piApp?.resendSelectedTranscript());
     await expectLastReplyInView(window);
 
     await harness.electronApp.evaluate(({ BrowserWindow }) => {

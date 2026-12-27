@@ -337,10 +337,10 @@ test("drafts show at once and take typing across a slowed switch", async () => {
       .poll(async () => (await getDesktopState(window)).composerDraft)
       .toBe("bravo draft more");
 
-    await window.evaluate(([draft, target]) => window.piApp!.updateComposerDraft(draft, target), [
-      "newer alpha draft",
-      alphaIds,
-    ] as const);
+    await window.evaluate(
+      ([draft, target]) => globalThis.window.piApp?.updateComposerDraft(draft, target),
+      ["newer alpha draft", alphaIds] as const,
+    );
     await slowMainIpc(harness, { channels: [SELECT_THREAD], hold: true });
     await clickSession(window, "Draft Alpha");
     await expect(window.locator(".chat-header__title")).toHaveText("Draft Alpha");
