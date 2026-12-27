@@ -21,6 +21,14 @@ export const RELAY_WITHOUT_HANDOVER_DIR = path.join(
   "relay-without-handover",
 );
 
+/** A frozen copy of the relay code of commit 2ff369654, before `unpair`, `known` and `seen_at`. */
+export const RELAY_BEFORE_UNPAIR_DIR = path.join(
+  relayDir,
+  "test",
+  "fixtures",
+  "relay-before-unpair",
+);
+
 function freePort() {
   return new Promise((resolve, reject) => {
     const server = net.createServer();
