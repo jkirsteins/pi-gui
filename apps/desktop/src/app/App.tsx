@@ -996,7 +996,7 @@ export default function App() {
           threadGrouping={snapshot.threadGrouping}
           quickAnswers={snapshot.quickAnswers}
           pausedThreadCount={snapshot.pausedThreadCount}
-          mergeQueue={snapshot.mergeQueue}
+          mergeQueue={{ lanes: snapshot.mergeQueue, merged: snapshot.mergeQueueMerged }}
           providerLimits={snapshot.providerLimits}
           pauseAllAvailable={snapshot.pauseAllAvailable}
           collapsedWorkspaceIds={snapshot.collapsedWorkspaceIds}

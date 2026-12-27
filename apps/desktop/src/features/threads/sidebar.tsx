@@ -87,7 +87,7 @@ import {
 } from "../../../contracts/ipc";
 import { RunMenuButton } from "../project-runs/run-menu";
 import { MergeQueueSection } from "../merge-queue/merge-queue-section";
-import type { MergeQueueLaneView } from "../../../contracts/merge-queue";
+import type { MergeQueueLaneView, MergeQueueMergedRecord } from "../../../contracts/merge-queue";
 import {
   ScriptRunActionsContext,
   ScriptRunRow,
@@ -185,7 +185,11 @@ interface SidebarProps {
   readonly threadGrouping: ThreadGrouping;
   readonly quickAnswers: boolean;
   readonly pausedThreadCount: number;
-  readonly mergeQueue: readonly MergeQueueLaneView[];
+  /** The merge queue's lanes and its last merges, newest first. */
+  readonly mergeQueue: {
+    readonly lanes: readonly MergeQueueLaneView[];
+    readonly merged: readonly MergeQueueMergedRecord[];
+  };
   readonly providerLimits: readonly ProviderLimitStatus[];
   readonly pauseAllAvailable: boolean;
   readonly collapsedWorkspaceIds: readonly string[];
@@ -986,7 +990,17 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
                 <ThreadListContext.Provider value={threadListContext}>
                   <div className="workspace-list" data-testid="workspace-list">
                     <MergeQueueSection
-                      lanes={mergeQueue}
+                      lanes={mergeQueue.lanes}
+                      merged={mergeQueue.merged}
+                      threadExists={(target) =>
+                        visibleWorkspaces.some(
+                          (workspace) =>
+                            workspace.id === target.workspaceId &&
+                            workspace.sessions.some(
+                              (session) => session.id === target.sessionId && !session.archivedAt,
+                            ),
+                        )
+                      }
                       api={api}
                       runStateAction={runStateAction}
                       onSelectSession={onSelectSession}

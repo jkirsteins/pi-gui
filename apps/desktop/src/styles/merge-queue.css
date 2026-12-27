@@ -13,8 +13,53 @@
   margin: 0;
   font-size: 11px;
   font-weight: 600;
-  text-transform: uppercase;
+}
+
+.merge-queue__toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
   color: var(--muted-soft);
+  cursor: pointer;
+}
+
+.merge-queue__chevron {
+  display: inline-flex;
+  flex: none;
+}
+
+.merge-queue__title {
+  flex: none;
+  text-transform: uppercase;
+}
+
+.merge-queue__summary {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--muted-strong);
+}
+
+.merge-queue__summary[data-attention="true"] {
+  color: var(--warning);
+}
+
+.merge-queue-entry__task {
+  color: var(--muted-soft);
+}
+
+.merge-queue-entry__open--gone {
+  cursor: default;
 }
 
 .merge-lane {
