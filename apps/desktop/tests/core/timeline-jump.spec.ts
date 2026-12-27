@@ -38,7 +38,7 @@ async function seedLongThread(harness: Harness, window: Page, title: string): Pr
   await createNamedThread(window, title);
   await seedTranscriptMessages(harness, window, { count: 60, textFactory: longRow });
   await jumpTimelineToBottom(window);
-  await expect.poll(() => remaining(window), { timeout: 20_000 }).toBeLessThanOrEqual(2);
+  await expect.poll(() => remaining(window)).toBeLessThanOrEqual(2);
   await expect
     .poll(async () => (await getTimelineScrollMetrics(window)).scrollHeight)
     .toBeGreaterThan(3000);
@@ -46,7 +46,7 @@ async function seedLongThread(harness: Harness, window: Page, title: string): Pr
 
 async function scrollUp(window: Page): Promise<void> {
   await scrollTimelineAwayFromBottom(window, 900);
-  await expect.poll(() => remaining(window), { timeout: 20_000 }).toBeGreaterThan(300);
+  await expect.poll(() => remaining(window)).toBeGreaterThan(300);
 }
 
 async function selectedRef(window: Page): Promise<SessionRef> {
@@ -55,7 +55,7 @@ async function selectedRef(window: Page): Promise<SessionRef> {
 }
 
 test("the jump button shows away from the bottom and hides at the bottom", async () => {
-  test.setTimeout(300_000);
+  test.setTimeout(180_000);
   const harness = await launchDesktop(await makeUserDataDir(), {
     initialWorkspaces: [await makeWorkspace("timeline-jump-button")],
     testMode: "background",
@@ -80,7 +80,7 @@ test("the jump button shows away from the bottom and hides at the bottom", async
     }
 
     await scrollTimelineAwayFromBottom(window, 20);
-    await expect.poll(() => remaining(window), { timeout: 20_000 }).toBeGreaterThan(5);
+    await expect.poll(() => remaining(window)).toBeGreaterThan(5);
     expect(await remaining(window)).toBeLessThanOrEqual(40);
     await expect(jump).toHaveCount(0);
 
@@ -167,7 +167,7 @@ export default function openReplyProvider(pi) {
 `;
 
 test("an own send, queue, steer or card answer brings the view to the bottom", async () => {
-  test.setTimeout(360_000);
+  test.setTimeout(240_000);
   const userDataDir = await makeUserDataDir();
   const agentDir = join(userDataDir, "agent");
   const workspacePath = await makeWorkspace("timeline-jump-sends");
@@ -214,7 +214,7 @@ test("an own send, queue, steer or card answer brings the view to the bottom", a
       await expect(window.locator("[data-question-card]")).toBeVisible();
       await scrollUp(window);
       await answerCard(window, undefined, "typed answer");
-      await expect.poll(() => remaining(window), { timeout: 20_000 }).toBeLessThanOrEqual(2);
+      await expect.poll(() => remaining(window)).toBeLessThanOrEqual(2);
       await expect(window.locator("[data-question-card]")).toHaveCount(0);
     }
 
@@ -250,7 +250,7 @@ test("an own send, queue, steer or card answer brings the view to the bottom", a
     await scrollUp(window);
     await composer.fill("own send");
     await composer.press("Enter");
-    await expect.poll(() => remaining(window), { timeout: 20_000 }).toBeLessThanOrEqual(2);
+    await expect.poll(() => remaining(window)).toBeLessThanOrEqual(2);
     const row = window.getByTestId("transcript").getByText("own send", { exact: true });
     await expect(row).toBeVisible();
     const rowBox = await row.boundingBox();
@@ -267,13 +267,13 @@ test("an own send, queue, steer or card answer brings the view to the bottom", a
     await scrollUp(window);
     await composer.fill("queued one");
     await composer.press("Enter");
-    await expect.poll(() => remaining(window), { timeout: 20_000 }).toBeLessThanOrEqual(2);
+    await expect.poll(() => remaining(window)).toBeLessThanOrEqual(2);
 
     // Steer while the reply runs.
     await scrollUp(window);
     await composer.fill("steer one");
     await composer.press(desktopShortcut("Enter"));
-    await expect.poll(() => remaining(window), { timeout: 20_000 }).toBeLessThanOrEqual(2);
+    await expect.poll(() => remaining(window)).toBeLessThanOrEqual(2);
   } finally {
     await harness.close();
   }
