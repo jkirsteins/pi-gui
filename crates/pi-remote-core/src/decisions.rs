@@ -55,7 +55,7 @@ impl Model {
         if !self.thread_can_decide() {
             return Command::done();
         }
-        let Some(thread) = self.mirror.open.clone() else {
+        let Some(thread) = self.mirror.open().map(str::to_owned) else {
             return Command::done();
         };
         self.decisions = Some(Sheet {
@@ -136,7 +136,7 @@ impl Model {
         else {
             return Command::done();
         };
-        if !self.thread_can_decide() || self.mirror.open.as_deref() != Some(thread.as_str()) {
+        if !self.thread_can_decide() || self.mirror.open() != Some(thread.as_str()) {
             return Command::done();
         }
         // The sheet waits for the command's id, and stops waiting when nothing was sent.

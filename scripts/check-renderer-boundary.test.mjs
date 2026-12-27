@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import ts from "typescript";
 import { checkRendererBoundary } from "./check-renderer-boundary.mjs";
 
-function fixture(source, extra = {}) {
+function fixture(source, extra = {}, after = () => {}) {
   const root = mkdtempSync(path.join(os.tmpdir(), "pi-gui-boundary-"));
   const files = {
     "apps/desktop/tsconfig.json": JSON.stringify({
@@ -28,6 +28,7 @@ function fixture(source, extra = {}) {
     mkdirSync(path.dirname(target), { recursive: true });
     writeFileSync(target, content);
   }
+  after(root);
   return checkRendererBoundary(root);
 }
 
@@ -236,4 +237,85 @@ test("allows type-only imports from host-only extension-ui entry points", () => 
     type Parsed = import("@pi-gui/extension-ui/browser").DesktopHostAction;
   `);
   assert.deepEqual(result.failures, []);
+});
+
+const generatedImport =
+  'import { value } from "../../../crates/pi-client-wasm/pkg/pi_client_wasm.js"; void value;';
+const generatedDeclarations = "export declare const value: number;";
+
+test("generated core binding: a glue file with no outside imports passes", () => {
+  const result = fixture(generatedImport, {
+    "crates/pi-client-wasm/pkg/pi_client_wasm.js": "export const value = 1;",
+    "crates/pi-client-wasm/pkg/pi_client_wasm.d.ts": generatedDeclarations,
+  });
+  assert.deepEqual(result.failures, []);
+});
+
+test("generated core binding: a glue file that imports node:fs fails", () => {
+  const result = fixture(generatedImport, {
+    "crates/pi-client-wasm/pkg/pi_client_wasm.js": 'import "node:fs"; export const value = 1;',
+    "crates/pi-client-wasm/pkg/pi_client_wasm.d.ts": generatedDeclarations,
+  });
+  assert.match(result.failures.join("\n"), /node:fs/);
+});
+
+test("generated core binding: a glue file in another local folder fails", () => {
+  const result = fixture(
+    'import { value } from "../../../crates/other/pkg/other.js"; void value;',
+    {
+      "crates/other/pkg/other.js": "export const value = 1;",
+      "crates/other/pkg/other.d.ts": generatedDeclarations,
+    },
+  );
+  assert.match(
+    result.failures.join("\n"),
+    /crates\/other\/pkg\/other\.js|resolves only to local declarations/,
+  );
+});
+
+test("generated core binding: a glue file that imports a stylesheet outside its folder fails", () => {
+  const result = fixture(generatedImport, {
+    "crates/pi-client-wasm/pkg/pi_client_wasm.js":
+      'import "../../../apps/desktop/src/theme.css"; export const value = 1;',
+    "crates/pi-client-wasm/pkg/pi_client_wasm.d.ts": generatedDeclarations,
+    "apps/desktop/src/theme.css": "body {}",
+  });
+  assert.match(result.failures.join("\n"), /theme\.css/);
+});
+
+function fixtureWithLink(link, target, targetText, glue) {
+  const result = fixture(
+    generatedImport,
+    {
+      "crates/pi-client-wasm/pkg/pi_client_wasm.js": glue,
+      "crates/pi-client-wasm/pkg/pi_client_wasm.d.ts": generatedDeclarations,
+      [target]: targetText,
+    },
+    (root) => {
+      symlinkSync(path.join(root, target), path.join(root, "crates/pi-client-wasm/pkg", link));
+    },
+  );
+  return result;
+}
+
+test("generated core binding: a glue file that imports a symlink leading outside its folder fails", () => {
+  const result = fixtureWithLink(
+    "local.js",
+    "packages/shared/local.js",
+    "export const x = 1;",
+    'import "./local.js"; export const value = 1;',
+  );
+  assert.equal(result.failures.length, 1, result.failures.join("\n"));
+  assert.match(result.failures[0], /\.\/local\.js/);
+});
+
+test("generated core binding: a glue file that imports a symlinked stylesheet from outside its folder fails", () => {
+  const result = fixtureWithLink(
+    "theme.css",
+    "apps/desktop/src/theme.css",
+    "body {}",
+    'import "./theme.css"; export const value = 1;',
+  );
+  assert.equal(result.failures.length, 1, result.failures.join("\n"));
+  assert.match(result.failures[0], /theme\.css/);
 });

@@ -266,6 +266,13 @@ pub enum Event {
     },
     /// The user left the open thread.
     CloseThread,
+    /// The user changed the text of a thread's composer. The core keeps it; nothing is drawn.
+    EditDraft {
+        /// The thread.
+        thread: String,
+        /// The whole text of the field.
+        text: String,
+    },
     /// The user started a new thread.
     StartThread {
         /// The project id.

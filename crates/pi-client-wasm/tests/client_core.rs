@@ -1,0 +1,187 @@
+//! The window surface of the shared suite: `DesktopClient` driven the way the window's facade drives it.
+
+use pi_client_core::client_core_suite;
+use pi_client_core::testing::{Reply, Request, RequestKind, Surface};
+use pi_client_wasm::{DesktopClient, DesktopEffect, PayloadDecision, patch_tokens};
+use std::collections::HashMap;
+
+const WORKSPACE: &str = "ws";
+
+struct Window {
+    client: DesktopClient<u32>,
+    open: Option<String>,
+    record: Vec<String>,
+    host: HashMap<String, Vec<String>>,
+    requests: Vec<Request>,
+    next_request: u64,
+    sends: HashMap<u64, u32>,
+}
+
+fn window() -> Window {
+    Window {
+        client: DesktopClient::new(),
+        open: None,
+        record: Vec::new(),
+        host: HashMap::new(),
+        requests: Vec::new(),
+        next_request: 0,
+        sends: HashMap::new(),
+    }
+}
+
+fn strings(rows: &[&str]) -> Vec<String> {
+    rows.iter().map(|r| (*r).to_owned()).collect()
+}
+
+impl Window {
+    fn request(&mut self, kind: RequestKind, thread: &str, text: Option<String>) -> u64 {
+        self.next_request += 1;
+        self.requests.push(Request {
+            id: self.next_request,
+            kind,
+            thread: thread.to_owned(),
+            text,
+        });
+        self.next_request
+    }
+
+    fn push_record(&mut self, thread: &str) {
+        let rows = self.host.get(thread).cloned().unwrap_or_default();
+        let decision = self.client.transcript_payload(false, true, false);
+        assert_eq!(decision, PayloadDecision::Apply);
+        let tokens = (0..u32::try_from(rows.len()).unwrap()).collect();
+        if self.client.replace_record(thread, tokens) {
+            self.record = rows;
+        }
+    }
+
+    fn push_patch(
+        &mut self,
+        thread: &str,
+        base: usize,
+        start: usize,
+        delete: usize,
+        rows: &[String],
+    ) {
+        let count = |n: usize| u32::try_from(n).unwrap();
+        let tokens = patch_tokens(
+            self.open.as_deref(),
+            thread,
+            count(self.record.len()),
+            count(base),
+            count(start),
+            count(delete),
+            count(rows.len()),
+        );
+        let decision = self.client.transcript_payload(true, true, tokens.is_some());
+        match (decision, tokens) {
+            (PayloadDecision::Apply, Some(tokens)) => {
+                let held = self.record.len();
+                let next: Vec<String> = tokens
+                    .iter()
+                    .map(|t| match (*t as usize).checked_sub(held) {
+                        Some(i) => rows[i].clone(),
+                        None => self.record[*t as usize].clone(),
+                    })
+                    .collect();
+                let reset = (0..count(next.len())).collect();
+                self.client.replace_record(thread, reset);
+                self.record = next;
+            }
+            (PayloadDecision::Resend, _) => {
+                self.request(RequestKind::FullTranscript, thread, None);
+            }
+            _ => {}
+        }
+    }
+
+    fn ask(&self) -> (String, String) {
+        (WORKSPACE.to_owned(), self.open.clone().unwrap_or_default())
+    }
+}
+
+impl Surface for Window {
+    fn open(&mut self, thread: &str) {
+        self.open = Some(thread.to_owned());
+        self.record.clear();
+        self.client.open_thread(Some(thread.to_owned()));
+        self.client.draft_select(Some((WORKSPACE, thread)), "", 1);
+    }
+
+    fn host_rows(&mut self, thread: &str, rows: &[&str]) {
+        self.host.insert(thread.to_owned(), strings(rows));
+        self.push_record(thread);
+    }
+
+    fn host_update(&mut self, thread: &str, from: usize, rows: &[&str]) {
+        let truth = self.host.entry(thread.to_owned()).or_default();
+        let base = truth.len();
+        truth.truncate(from);
+        truth.extend(strings(rows));
+        let rows = strings(rows);
+        self.push_patch(thread, base, from, base - from, &rows);
+    }
+
+    fn host_misfit_update(&mut self, thread: &str) {
+        let truth = self.host.entry(thread.to_owned()).or_default();
+        let base = truth.len();
+        truth.push("late".to_owned());
+        self.push_patch(thread, base + 5, base, 0, &strings(&["late"]));
+    }
+
+    fn shown_rows(&self) -> Vec<String> {
+        self.record.clone()
+    }
+
+    fn type_text(&mut self, text: &str) {
+        self.client.draft_edit(text);
+    }
+
+    fn submit(&mut self) {
+        let (workspace, session) = self.ask();
+        let text = self.client.draft_text().to_owned();
+        self.client.draft_clear_for_submit();
+        let (send, out) =
+            self.client
+                .send_begin(&workspace, &session, &text, &text, Vec::new(), false, None);
+        for effect in out.effects {
+            if let DesktopEffect::Submit { text, .. } = effect {
+                let id = self.request(RequestKind::Send, &session, Some(text));
+                self.sends.insert(id, send);
+            }
+        }
+    }
+
+    fn pending(&self) -> bool {
+        let (workspace, session) = self.ask();
+        self.client.send_pending(&workspace, &session)
+    }
+
+    fn take_requests(&mut self) -> Vec<Request> {
+        std::mem::take(&mut self.requests)
+    }
+
+    fn reply(&mut self, reply: Reply) {
+        match reply {
+            Reply::Answer(request) if request.kind == RequestKind::FullTranscript => {
+                self.push_record(&request.thread);
+            }
+            Reply::Answer(request) => {
+                let send = self.sends[&request.id];
+                let text = request.text.unwrap_or_default();
+                self.client.send_settled(send, Some(""), &text, false);
+            }
+            Reply::Failure(request, _) => {
+                let send = self.sends[&request.id];
+                let text = request.text.unwrap_or_default();
+                self.client.send_settled(send, None, &text, false);
+            }
+        }
+    }
+
+    fn assert_failed_send(&self, text: &str, _error: &str) {
+        assert_eq!(self.client.draft_text(), text);
+    }
+}
+
+client_core_suite!(window);

@@ -173,16 +173,17 @@ impl Model {
         name: String,
         bytes: Vec<u8>,
     ) -> Cmd {
-        if self.mirror.open.as_deref() != Some(thread) || !self.can_attach() {
+        if self.mirror.open() != Some(thread) || !self.can_attach() {
             return Command::done();
         }
         if bytes.len() > MAX_UPLOAD_BYTES as usize {
-            self.composer_error = Some(format!("{name} is larger than 25 MB."));
+            self.composer
+                .set_error(thread, &format!("{name} is larger than 25 MB."));
             return Command::done();
         }
         self.uploads.next_id += 1;
         let id = self.uploads.next_id;
-        self.composer_error = None;
+        self.composer.clear();
         let image = (kind == AttachKind::Image).then(|| bytes.clone());
         self.uploads.drafts.push(Draft {
             id,
@@ -272,7 +273,7 @@ impl Model {
             self.command_counter += 1;
             format!("c{}", self.command_counter)
         };
-        self.composer_error = None;
+        self.composer.clear();
         self.uploads.outgoing = Some(Outgoing {
             target,
             command,
@@ -444,8 +445,8 @@ impl Model {
         self.uploads.generation += 1;
         match out.target {
             Target::Thread { thread, .. } => {
-                if self.mirror.open.as_deref() == Some(thread.as_str()) {
-                    self.composer_error = Some(message.to_owned());
+                if self.mirror.open() == Some(thread.as_str()) {
+                    self.composer.set_error(&thread, message);
                     let mut drafts = out.drafts;
                     drafts.append(&mut self.uploads.drafts);
                     self.uploads.drafts = drafts;
