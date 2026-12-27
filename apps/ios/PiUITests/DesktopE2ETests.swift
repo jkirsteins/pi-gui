@@ -92,15 +92,15 @@ final class DesktopE2ETests: XCTestCase {
         let settings = bar.buttons["Settings"]
         XCTAssertTrue(backlog.waitForExistence(timeout: 30), "the Backlog tab shows")
         XCTAssertTrue(bar.buttons["Threads"].exists && settings.exists, "the Threads and Settings tabs show")
-        XCTAssertTrue(
-            app.buttons["new-thread"].waitForExistence(timeout: 30),
-            "the New thread button shows\n\(bar.debugDescription)")
+        // The tab bar drops the identifier of a tab that was hidden and shown again (iOS 26), so the
+        // New thread tab is found by its label here.
+        XCTAssertTrue(bar.buttons["New thread"].waitForExistence(timeout: 30), "the New thread button shows")
 
         backlog.tap()
         XCTAssertTrue(app.searchFields["Search tasks"].waitForExistence(timeout: 30), "the backlog search shows")
         XCTAssertTrue(backlog.isSelected, "Backlog is selected")
 
-        app.buttons["new-thread"].tap()
+        app.tabBars.buttons["New thread"].tap()
         let newField = app.element("new-thread-field")
         XCTAssertTrue(newField.waitForExistence(timeout: 10), "the New thread sheet opens")
         let top = app.navigationBars.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
