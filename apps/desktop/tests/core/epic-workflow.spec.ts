@@ -1866,7 +1866,7 @@ test("the next lead starts while the user views the archived lead before it", as
     // archive reaches the viewed lead only once its pi has stopped and its folder is gone.
     await testHook(s.harness, "holdStateRefreshes");
     await s.window.evaluate((target) => {
-      void globalThis.window.piApp.renameSession(target, "Epic workflow");
+      globalThis.window.piApp.renameSession(target, "Epic workflow").catch(() => undefined);
     }, workflowRef);
     await expect.poll(() => testHook<boolean>(s.harness, "stateRefreshHeld")).toBe(true);
     const tick = tickWorkflows(s.harness);
