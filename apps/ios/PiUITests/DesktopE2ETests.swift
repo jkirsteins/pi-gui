@@ -128,6 +128,42 @@ final class DesktopE2ETests: XCTestCase {
         XCTAssertEqual(app.state, .runningForeground, "the app still runs")
     }
 
+    func testShowsCardContext() throws {
+        guard let payload = ProcessInfo.processInfo.environment["PI_E2E_PAYLOAD"], !payload.isEmpty else {
+            XCTFail("PI_E2E_PAYLOAD is missing")
+            return
+        }
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_TEST_SEAMS"] = "1"
+        app.launch()
+        waitForLabel(app.staticTexts["banner-title"], equals: "Not paired", timeout: 30)
+        let field = app.textFields["Pairing code"]
+        field.tap()
+        field.typeText(payload)
+        app.buttons["Pair"].tap()
+
+        let alpha = alphaId(app, timeout: 180)
+        XCTAssertNotNil(alpha, "the thread Alpha shows after Allow")
+        guard let alpha else { return }
+        app.element("thread-\(alpha)-title").tap()
+
+        waitForLabel(app.staticTexts["card-heading"], equals: "Which database?", timeout: 120)
+        let button = app.buttons["card-context"]
+        XCTAssertTrue(button.waitForExistence(timeout: 30) && button.label == "Show context")
+        let heading = app.staticTexts.matching(
+            NSPredicate(format: "identifier BEGINSWITH 'question-heading-' AND label == 'Which database?'")
+        ).firstMatch
+        let lastLine = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Line 80'")).firstMatch
+        if !lastLine.waitForExistence(timeout: 10) {
+            app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'section-'")).firstMatch.tap()
+        }
+        XCTAssertTrue(lastLine.waitForExistence(timeout: 30), "the record's context is loaded")
+        XCTAssertFalse(heading.exists && heading.isHittable, "the record's heading is off screen")
+        button.tap()
+        let shown = expectation(for: NSPredicate(format: "exists == true AND hittable == true"), evaluatedWith: heading)
+        wait(for: [shown], timeout: 10)
+    }
+
     func testAnswersCards() throws {
         guard let payload = ProcessInfo.processInfo.environment["PI_E2E_PAYLOAD"], !payload.isEmpty else {
             XCTFail("PI_E2E_PAYLOAD is missing")
