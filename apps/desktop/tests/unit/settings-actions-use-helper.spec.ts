@@ -28,6 +28,7 @@ const IN_SCOPE = [
   "loginProvider",
   "logoutProvider",
   "setProviderApiKey",
+  "removeProviderApiKey",
   "setCustomProvider",
   "deleteCustomProvider",
   "probeCustomProviderModels",

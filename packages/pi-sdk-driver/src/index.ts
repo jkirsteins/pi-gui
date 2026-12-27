@@ -88,3 +88,4 @@ export {
   defaultBilling,
 } from "./billing-credentials.js";
 export { createPiAuthStorage } from "./pi-auth-storage.js";
+export { readStoredCredential } from "@earendil-works/pi-coding-agent";

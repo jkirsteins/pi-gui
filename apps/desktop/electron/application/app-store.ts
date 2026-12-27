@@ -1,4 +1,5 @@
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
+import type { ProviderApiKeyStore } from "../providers/provider-api-keys";
 import type { ThreadStartRecord } from "../../contracts/thread-start";
 import { ProviderLimitTracker } from "../conversation/provider-limits";
 import type { ProviderLimitStatus } from "../../contracts/limit-status";
@@ -49,6 +50,7 @@ import {
   pickWorkspaceIcon,
   refinePrompt,
   SessionLeasedError,
+  SECURE_API_KEY_PROVIDER_IDS,
   type McpUseRequest,
   type SharedMcpServer,
   type SharedMcpServerRequest,
@@ -334,6 +336,8 @@ export interface DesktopRuntimeOptions {
 
 export interface DesktopAppStoreOptions {
   readonly userDataDir: string;
+  /** The Anthropic and OpenAI API keys in secure storage, loaded before the store starts. */
+  readonly providerApiKeys: ProviderApiKeyStore;
   readonly initialWorkspacePaths: readonly string[];
   readonly getWindow?: () => BrowserWindow | null;
   readonly shouldKeepSessionDialogs?: (sessionRef: SessionRef) => boolean;
@@ -536,6 +540,7 @@ export class DesktopAppStore {
     { sawRunning: boolean; archiving: boolean; settle(error?: string): void }
   >();
   private readonly runtimeRouter: RuntimeRouter;
+  private readonly providerApiKeys: ProviderApiKeyStore;
   private readonly builtinNames: readonly { name: string; extensionPath?: string }[];
   private projectedRuntimeStatus = false;
   private parentIndex:
@@ -637,6 +642,7 @@ export class DesktopAppStore {
   private projectedArchivePending = false;
 
   constructor(options: DesktopAppStoreOptions) {
+    this.providerApiKeys = options.providerApiKeys;
     this.turnGate = new TurnGate(this.turnGateFacts(), () => {
       this.emit();
     });
@@ -698,6 +704,7 @@ export class DesktopAppStore {
       },
       runtimeConfig: () => ({
         disabledBuiltins: [...this.disabledBuiltinExtensions],
+        providerApiKeys: this.providerApiKeys.all(),
         bundledMcpServers: this.bundledMcpServers
           .filter((server) => this.isBundledMcpServerEnabled(server.name))
           .map(({ name, config, scope }) => ({ name, config, ...(scope ? { scope } : {}) })),
@@ -775,6 +782,7 @@ export class DesktopAppStore {
             ? override
             : generateThreadTitle(workspace, titleOptions, {
                 agentDir: dirname(resolveGlobalSettingsPath()),
+                providerApiKey: (id) => this.providerApiKeys.get(id),
               });
         },
         pickWorkspaceIcon: async (workspace, iconOptions) => {
@@ -783,6 +791,7 @@ export class DesktopAppStore {
             ? override
             : pickWorkspaceIcon(workspace, iconOptions, {
                 agentDir: dirname(resolveGlobalSettingsPath()),
+                providerApiKey: (id) => this.providerApiKeys.get(id),
               });
         },
       }),
@@ -1427,7 +1436,13 @@ export class DesktopAppStore {
   }
 
   refinePrompt(draft: string): Promise<PromptRefineResult> {
-    return refinePrompt({ draft }, { agentDir: dirname(resolveGlobalSettingsPath()) });
+    return refinePrompt(
+      { draft },
+      {
+        agentDir: dirname(resolveGlobalSettingsPath()),
+        providerApiKey: (id) => this.providerApiKeys.get(id),
+      },
+    );
   }
 
   async getState(): Promise<DesktopAppState> {
@@ -3522,9 +3537,33 @@ export class DesktopAppStore {
     providerId: string,
     apiKey: string,
   ): Promise<DesktopAppState> {
+    if (SECURE_API_KEY_PROVIDER_IDS.has(providerId)) {
+      return this.withRuntimeUpdate(workspaceId, async (ws) => {
+        const key = apiKey.trim();
+        if (!key) throw new Error("API key is required.");
+        await this.providerApiKeys.set(providerId, key);
+        return this.applyProviderApiKeys(ws);
+      });
+    }
     return this.withRuntimeUpdate(workspaceId, (ws) =>
       this.driver.runtimeSupervisor.setProviderApiKey(ws, providerId, apiKey),
     );
+  }
+
+  async removeProviderApiKey(workspaceId: string, providerId: string): Promise<DesktopAppState> {
+    if (!SECURE_API_KEY_PROVIDER_IDS.has(providerId)) {
+      return this.logoutProvider(workspaceId, providerId);
+    }
+    return this.withRuntimeUpdate(workspaceId, async (ws) => {
+      await this.providerApiKeys.delete(providerId);
+      return this.applyProviderApiKeys(ws);
+    });
+  }
+
+  /** Sends the saved keys to the runtime processes, then rereads the provider rows. */
+  private applyProviderApiKeys(ws: WorkspaceRef): Promise<RuntimeSnapshot> {
+    this.runtimeRouter.configChanged();
+    return this.driver.runtimeSupervisor.refreshRuntime(ws);
   }
 
   async listCustomProviders(): Promise<readonly CustomProviderConfig[]> {
@@ -8240,7 +8279,7 @@ function withHomeAsTilde(path: string): string {
   return path.startsWith(`${home}${sep}`) ? `~${path.slice(home.length)}` : path;
 }
 
-function resolveGlobalSettingsPath(): string {
+export function resolveGlobalSettingsPath(): string {
   const override = process.env.PI_CODING_AGENT_DIR;
   const agentDir = override
     ? override.startsWith("~")

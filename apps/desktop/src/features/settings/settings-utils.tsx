@@ -179,6 +179,12 @@ function describeProviderStatus(
   provider: RuntimeSnapshot["providers"][number],
   t: Translate,
 ): string {
+  if (provider.apiKeyLast4) {
+    const key = t("settings.provider.status.apiKeyEnding", { last4: provider.apiKeyLast4 });
+    return provider.authSource === "oauth"
+      ? `${t("settings.provider.status.oauth")} · ${key}`
+      : key;
+  }
   switch (provider.authSource) {
     case "oauth":
       return t("settings.provider.status.oauth");
@@ -220,11 +226,20 @@ function resolveProviderActions(
   onConfigureApiKey: (provider: RuntimeSnapshot["providers"][number]) => void,
 ): readonly ProviderAction[] {
   if (provider.authSource === "oauth") {
+    const logout: ProviderAction = {
+      disabled: false,
+      label: t("settings.provider.action.logout"),
+      onClick: () => onLogoutProvider(provider.id),
+    };
+    if (!provider.apiKeySetupSupported) return [logout];
     return [
+      logout,
       {
         disabled: false,
-        label: t("settings.provider.action.logout"),
-        onClick: () => onLogoutProvider(provider.id),
+        label: provider.apiKeyLast4
+          ? t("settings.provider.action.manage")
+          : t("settings.provider.action.setApiKey"),
+        onClick: () => onConfigureApiKey(provider),
       },
     ];
   }
@@ -239,12 +254,14 @@ function resolveProviderActions(
   }
   if (
     provider.apiKeySetupSupported &&
-    (provider.authSource === "none" || provider.authSource === "auth_file")
+    (provider.authSource === "none" ||
+      provider.authSource === "auth_file" ||
+      provider.apiKeyLast4 !== undefined)
   ) {
     actions.push({
       disabled: false,
       label:
-        provider.authSource === "auth_file"
+        provider.authSource === "auth_file" || provider.apiKeyLast4 !== undefined
           ? t("settings.provider.action.manage")
           : t("settings.provider.action.setApiKey"),
       onClick: () => onConfigureApiKey(provider),

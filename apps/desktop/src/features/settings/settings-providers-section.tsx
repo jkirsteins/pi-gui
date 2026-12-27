@@ -253,12 +253,16 @@ export function SettingsProvidersSection({
           statuses={apiKeyStatuses}
           onChangeDraft={setApiKeyDraft}
           onClose={closeApiKeyDialog}
-          onRemove={apiKeyProvider.authSource === "auth_file" ? handleRemoveApiKey : undefined}
+          onRemove={hasSavedKey(apiKeyProvider) ? handleRemoveApiKey : undefined}
           onSave={handleSaveApiKey}
         />
       ) : null}
     </>
   );
+}
+
+function hasSavedKey(provider: RuntimeProviderRecord): boolean {
+  return provider.authSource === "auth_file" || provider.apiKeyLast4 !== undefined;
 }
 
 function ProviderApiKeyDialog({
@@ -281,14 +285,11 @@ function ProviderApiKeyDialog({
   const { t } = useTranslation();
   const pending = isActionBusy(statuses);
 
-  const title =
-    provider.authSource === "auth_file"
-      ? t("providers.manageKey")
-      : t("settings.provider.action.setApiKey");
-  const body =
-    provider.authSource === "auth_file"
-      ? t("providers.replaceKey", { name: provider.name })
-      : t("providers.saveKey", { name: provider.name });
+  const saved = hasSavedKey(provider);
+  const title = saved ? t("providers.manageKey") : t("settings.provider.action.setApiKey");
+  const body = saved
+    ? t("providers.replaceKey", { name: provider.name })
+    : t("providers.saveKey", { name: provider.name });
 
   return (
     <div className="extension-dialog-backdrop">
@@ -354,9 +355,7 @@ function ProviderApiKeyDialog({
               })
             }
           >
-            {provider.authSource === "auth_file"
-              ? t("ui.saveKey")
-              : t("settings.provider.action.setApiKey")}
+            {saved ? t("ui.saveKey") : t("settings.provider.action.setApiKey")}
           </button>
         </div>
       </div>
