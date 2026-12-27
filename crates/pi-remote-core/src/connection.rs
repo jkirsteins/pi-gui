@@ -265,6 +265,7 @@ impl Model {
         {
             self.composer.set_error(&open, NOT_CONFIRMED);
         }
+        self.abort_waiting_send(NOT_SENT);
         self.commands.clear();
         self.outgoing.clear();
         if let Some(sheet) = self.decisions.as_mut() {

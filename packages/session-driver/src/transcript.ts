@@ -37,6 +37,8 @@ export interface SessionTranscriptMessage {
   readonly sourceMessageId?: string;
   /** Set on a user message the paired phone sent. */
   readonly sentFrom?: "phone";
+  /** Set on a user message with the sender's id for it. */
+  readonly messageId?: string;
 }
 
 export interface SessionTranscriptToolCall {

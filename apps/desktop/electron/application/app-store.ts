@@ -2093,7 +2093,7 @@ export class DesktopAppStore {
   async submitComposer(
     sessionRef: SessionRef | undefined,
     textInput: string,
-    options?: { readonly deliverAs?: "steer" | "followUp" },
+    options?: { readonly deliverAs?: "steer" | "followUp"; readonly messageId?: string },
   ): Promise<DesktopAppState> {
     return this.conversationOwner.submitComposer(sessionRef, textInput, options);
   }
@@ -2104,13 +2104,18 @@ export class DesktopAppStore {
     text: string,
     deliverAs: "steer" | "followUp" | undefined,
     attachments: readonly ComposerAttachment[],
+    messageId?: string,
   ): Promise<DesktopAppState> {
     return this.conversationOwner.submitComposerToSession(
       sessionRef,
       text,
       attachments,
-      phoneSubmitOptions(deliverAs),
+      phoneSubmitOptions(deliverAs, messageId),
     );
+  }
+
+  hasPhoneMessage(sessionRef: SessionRef, messageId: string): Promise<boolean> {
+    return this.conversationOwner.hasMessage(sessionRef, messageId);
   }
 
   /** The thread's cached transcript for the phone. It selects nothing and marks nothing viewed. */

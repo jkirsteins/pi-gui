@@ -50,7 +50,7 @@ The core SHALL show desktop offline while the relay reports it, and after each `
 
 ### Requirement: The core mirrors the desktop projection and exposes view models
 
-The core SHALL mirror the desktop's projection: a full snapshot replaces the mirror, and a numbered change applies only when its base is the sequence number of the last applied push. A change for another base SHALL be ignored, and the core SHALL send one `subscribe` to get a full snapshot. The view model SHALL hold the thread list grouped by project, the open thread's transcript with paging, and the composer of the open thread.
+The core SHALL mirror the desktop's projection. A full snapshot replaces the mirror, and a numbered change applies only on the last applied push. For another base the core SHALL ignore the change and send one `subscribe`. The view model SHALL hold the threads by project, the open thread's transcript with paging, and its composer. From protocol version 16 the command id of a send, steer or queue SHALL be its message id, and no other send is allowed while the core waits for its random bytes.
 
 #### Scenario: The thread list follows the snapshot and changes and recovers from a gap
 
@@ -71,8 +71,9 @@ The core SHALL mirror the desktop's projection: a full snapshot replaces the mir
 
 - **WHEN** the open thread T is idle and the user sends "Hi" and the desktop answers ok; then T is running and the user steers with "Use X", queues "Then Y" and stops; the desktop answers ok to the steer and the queue, and refuses the stop with the error "Thread busy"; the user also sends an empty text and a text of only spaces
 - **THEN** while T is idle the composer allows send only, and while T is running it allows steer, queue and stop but not send
-- **AND** each action sends one `command` frame for T, with the ids `c1` to `c4` and the actions send, steer, queue and stop with their texts; the composer is pending until every result arrived; and the refused stop shows "Thread busy"
+- **AND** each action sends one `command` frame for T, with the actions send, steer, queue and stop with their texts; on a version 16 session the first three have three different ids, each `m-` and the hex of the 16 random bytes the core asked the shell for before that frame, and the stop has the id `c1`; on a version 15 session the ids are `c1` to `c4` and the core asks for no 16 random bytes; the composer is pending until every result arrived; and the refused stop shows "Thread busy"
 - **AND** the empty and blank texts send nothing
+- **AND** on the version 16 session, a second `Send` before the shell gives the random bytes sends nothing, so one frame goes out
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core mirror composer_sends_steers_queues_and_stops`
 
 ### Requirement: While the desktop is unreachable the last view stays visible, stale and read-only

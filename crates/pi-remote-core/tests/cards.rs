@@ -34,6 +34,7 @@ fn question(index: u32, id: &str, outcome: Option<&str>, sections: &[&str]) -> T
         tool: None,
         worked_ms: None,
         decision: None,
+        message_id: None,
     }
 }
 
@@ -509,6 +510,7 @@ fn a_sub_thread_card_and_its_record_show_the_raising_threads_label() {
         tool: None,
         worked_ms: None,
         decision: None,
+        message_id: None,
     };
     shell.deliver(
         &mut desktop,

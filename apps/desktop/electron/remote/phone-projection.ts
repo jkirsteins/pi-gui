@@ -479,6 +479,7 @@ export function projectCards(state: DesktopAppState, ref: SessionRef): Card[] {
 }
 
 type KeptEntry = {
+  messageId?: string;
   kind: EntryKind;
   text: string;
   running: boolean;
@@ -507,6 +508,9 @@ function imageAttachments(attachments: SessionTranscriptMessage["attachments"]):
 
 /** The first protocol version that has decision entries and decision settings. */
 export const DECISIONS_SINCE_VERSION = 13;
+
+/** The first protocol version that has the message id of a transcript entry. */
+const MESSAGE_ID_SINCE_VERSION = 16;
 
 /** The first protocol version that can read a decision entry saved under the removed Sub-thread cards type. */
 const SUBTHREAD_CARDS_SINCE_VERSION = 15;
@@ -563,6 +567,9 @@ function keepTranscript(
           kind: EntryKind.User,
           text: item.text,
           running: false,
+          ...(version >= MESSAGE_ID_SINCE_VERSION && item.messageId
+            ? { messageId: item.messageId }
+            : {}),
           ...(names.length > 0 ? { images: names, imageData: data } : {}),
         });
       } else if (item.role === "assistant") {
@@ -631,6 +638,7 @@ export function projectTranscript(
       entry.kind === EntryKind.Tool
         ? entry.running
         : entry.kind === EntryKind.Assistant && status === "running" && index === kept.length - 1,
+    ...(entry.messageId ? { message_id: entry.messageId } : {}),
     ...(entry.question ? { question: entry.question } : {}),
     ...(entry.images ? { images: [...entry.images] } : {}),
     ...(entry.tool ? { tool: entry.tool } : {}),

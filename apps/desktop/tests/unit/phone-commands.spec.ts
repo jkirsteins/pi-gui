@@ -39,6 +39,8 @@ function fakeConversation() {
     removeQueued: async () => undefined,
     editQueued: async () => undefined,
     takeAttachments: async () => ({ error: "unused" }),
+    hasMessage: async () => false,
+    dropAttachments: () => undefined,
     submit: async (ref, text, deliverAs) => {
       calls.push({ kind: "submit", ref, text, ...(deliverAs ? { deliverAs } : {}) });
     },
@@ -107,6 +109,8 @@ test("a phone message to a read-only thread is refused, a card answer is not", a
         },
       ),
     takeAttachments: async () => ({ error: "unused" }),
+    hasMessage: async () => false,
+    dropAttachments: () => undefined,
     submit: async (r) => {
       submitted.push(r.sessionId);
     },
@@ -715,6 +719,57 @@ test("a phone message with attachments takes the window's path", async () => {
   await fs.rm(dir, { recursive: true, force: true });
 });
 
+test("a repeated phone message gets the accepted answer, and an older phone still sends", async () => {
+  const id = `m-${"b".repeat(32)}`;
+  const submits: (string | undefined)[] = [];
+  const dropped: string[] = [];
+  let takes = 0;
+  let saved: (() => void) | undefined;
+  const host: PhoneCommandHost = {
+    ...fakeConversation().host,
+    takeAttachments: () => {
+      takes += 1;
+      return new Promise((resolve) => {
+        saved = () => resolve({ attachments: [] });
+      });
+    },
+    dropAttachments: (command) => {
+      dropped.push(command);
+    },
+    submit: async (_ref, _text, _deliverAs, _attachments, messageId) => {
+      submits.push(messageId);
+    },
+  };
+  const idle = "ws:idle";
+  const withFile = command(id, idle, {
+    type: "send",
+    content: { text: "look", attachments: [`${id}-0`] },
+  });
+  const ok = { type: "command_result", content: { id, ok: true } };
+
+  const first = handlePhoneCommand(withFile, host);
+  const second = handlePhoneCommand(withFile, host);
+  for (let tries = 0; tries < 100 && !saved; tries += 1) await Promise.resolve();
+  saved!();
+  expect(await first).toEqual(ok);
+  expect(await second).toEqual(ok);
+  expect(takes).toBe(1);
+  expect(submits).toEqual([id]);
+
+  const restarted: PhoneCommandHost = { ...host, hasMessage: async () => true };
+  expect(await handlePhoneCommand(withFile, restarted)).toEqual(ok);
+  expect(dropped).toEqual([id]);
+  expect(submits).toEqual([id]);
+
+  for (const value of ["one", "two"]) {
+    expect(await handlePhoneCommand(command("c1", idle, text("send", value)), host)).toEqual({
+      type: "command_result",
+      content: { id: "c1", ok: true },
+    });
+  }
+  expect(submits).toEqual([id, undefined, undefined]);
+});
+
 test("a command to a starting thread is refused", () => {
   const calls: unknown[] = [];
   const start = {
@@ -731,6 +786,8 @@ test("a command to a starting thread is refused", () => {
   const host: PhoneCommandHost = {
     snapshot: () => stateOf([session("s1", "New thread")], { threadStarts: [start] }),
     takeAttachments: async () => ({ error: "unused" }),
+    hasMessage: async () => false,
+    dropAttachments: () => undefined,
     submit: async (...args) => {
       calls.push(args);
     },

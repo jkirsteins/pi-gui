@@ -652,6 +652,10 @@ pub enum Event {
     #[serde(skip)]
     #[facet(skip)]
     StartId(Vec<u8>),
+    /// The shell returned random bytes for a message id.
+    #[serde(skip)]
+    #[facet(skip)]
+    MessageId(Vec<u8>),
     /// The shell returned random bytes for a handshake.
     #[serde(skip)]
     #[facet(skip)]

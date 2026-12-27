@@ -218,6 +218,7 @@ fn attachments_upload_in_order_with_progress_and_then_the_message_is_sent() {
     shell.send(Event::Send {
         text: String::new(),
     });
+    let id = message_id_sent(&shell);
     assert!(desktop.read(&shell).is_empty());
 
     let tick = |shell: &mut Shell, desktop: &mut FakeDesktop| {
@@ -227,8 +228,8 @@ fn attachments_upload_in_order_with_progress_and_then_the_message_is_sent() {
     assert_eq!(
         tick(&mut shell, &mut desktop),
         vec![Message::UploadStart {
-            upload: "c1-0".into(),
-            command: "c1".into(),
+            upload: format!("{id}-0"),
+            command: id.clone(),
             thread: Some("t".into()),
             kind: UploadKind::Image,
             name: "a.png".into(),
@@ -240,7 +241,7 @@ fn attachments_upload_in_order_with_progress_and_then_the_message_is_sent() {
         assert_eq!(
             tick(&mut shell, &mut desktop),
             vec![Message::UploadChunk {
-                upload: "c1-0".into(),
+                upload: format!("{id}-0"),
                 offset: offset as u32,
                 data: data_encoding::BASE64.encode(&png[offset..end])
             }]
@@ -261,17 +262,17 @@ fn attachments_upload_in_order_with_progress_and_then_the_message_is_sent() {
     shell.deliver(
         &mut desktop,
         &Message::UploadAck {
-            upload: "c1-0".into(),
+            upload: format!("{id}-0"),
             received: 48_000,
         },
     );
     assert_eq!(composer(&shell).upload.unwrap().percent, 47);
-    shell.deliver(&mut desktop, &result("c1-0", true, None));
+    shell.deliver(&mut desktop, &result(&format!("{id}-0"), true, None));
     assert_eq!(
         tick(&mut shell, &mut desktop),
         vec![Message::UploadStart {
-            upload: "c1-1".into(),
-            command: "c1".into(),
+            upload: format!("{id}-1"),
+            command: id.clone(),
             thread: Some("t".into()),
             kind: UploadKind::File,
             name: "notes.txt".into(),
@@ -281,21 +282,21 @@ fn attachments_upload_in_order_with_progress_and_then_the_message_is_sent() {
     assert_eq!(
         tick(&mut shell, &mut desktop),
         vec![Message::UploadChunk {
-            upload: "c1-1".into(),
+            upload: format!("{id}-1"),
             offset: 0,
             data: data_encoding::BASE64.encode(&[5; 10])
         }]
     );
     assert_eq!(composer(&shell).upload.unwrap().current, 2);
-    shell.deliver(&mut desktop, &result("c1-1", true, None));
+    shell.deliver(&mut desktop, &result(&format!("{id}-1"), true, None));
     assert_eq!(
         desktop.read(&shell),
         vec![Message::Command {
-            id: "c1".into(),
+            id: id.clone(),
             thread: "t".into(),
             action: ThreadAction::Send {
                 text: String::new(),
-                attachments: vec!["c1-0".into(), "c1-1".into()]
+                attachments: vec![format!("{id}-0"), format!("{id}-1")]
             }
         }]
     );
@@ -304,7 +305,7 @@ fn attachments_upload_in_order_with_progress_and_then_the_message_is_sent() {
     shell.deliver(
         &mut desktop,
         &Message::CommandResult {
-            id: "c1".into(),
+            id: id.clone(),
             ok: true,
             error: None,
             thread: None,
@@ -322,11 +323,12 @@ fn attachments_upload_in_order_with_progress_and_then_the_message_is_sent() {
         } else {
             Event::Queue { text: text.into() }
         });
+        let id = message_id_sent(&shell);
         let messages = drive(&mut shell, &mut desktop);
         let Some(Message::Command { action, .. }) = messages.last() else {
             panic!("no command");
         };
-        let attachments = vec!["c1-0".to_owned()];
+        let attachments = vec![format!("{id}-0")];
         let expected = if kind == "steer" {
             ThreadAction::Steer {
                 text: text.into(),
@@ -344,6 +346,7 @@ fn attachments_upload_in_order_with_progress_and_then_the_message_is_sent() {
     let (mut shell, mut desktop) = online(None, ThreadStatus::Idle);
     attach(&mut shell, AttachKind::File, "n.txt", vec![1; 20]);
     shell.send(Event::Send { text: "hi".into() });
+    let id = message_id_sent(&shell);
     shell.advance(100);
     shell.send(Event::OpenThread { thread: "u".into() });
     attach_in(&mut shell, "u", AttachKind::File, "u.txt", vec![2; 5]);
@@ -363,7 +366,7 @@ fn attachments_upload_in_order_with_progress_and_then_the_message_is_sent() {
         *commands[0].2,
         ThreadAction::Send {
             text: "hi".into(),
-            attachments: vec!["c1-0".into()]
+            attachments: vec![format!("{id}-0")]
         }
     );
 }
@@ -452,6 +455,7 @@ fn a_25_mb_upload_stays_under_the_relay_rate_limit_also_when_acknowledgements_st
     shell.send(Event::Send {
         text: String::new(),
     });
+    let id = message_id_sent(&shell);
     let mut frame_times = Vec::new();
     let mut chunks = 0u32;
     let mut got = 0usize;
@@ -473,12 +477,12 @@ fn a_25_mb_upload_stays_under_the_relay_rate_limit_also_when_acknowledgements_st
                     chunks += 1;
                     upload_times.push(at);
                     if got == bytes.len() {
-                        shell.deliver(&mut desktop, &result("c1-0", true, None));
+                        shell.deliver(&mut desktop, &result(&format!("{id}-0"), true, None));
                     } else if chunks.is_multiple_of(8) {
                         shell.deliver(
                             &mut desktop,
                             &Message::UploadAck {
-                                upload: "c1-0".into(),
+                                upload: format!("{id}-0"),
                                 received: got as u32,
                             },
                         );
@@ -513,6 +517,7 @@ fn a_25_mb_upload_stays_under_the_relay_rate_limit_also_when_acknowledgements_st
     shell.send(Event::Send {
         text: String::new(),
     });
+    let id = message_id_sent(&shell);
     let (mut got, mut chunks, mut acked) = (0usize, 0u32, 0usize);
     let mut silence_from = None;
     let mut chunks_at_full = None;
@@ -529,7 +534,7 @@ fn a_25_mb_upload_stays_under_the_relay_rate_limit_also_when_acknowledgements_st
                     shell.deliver(
                         &mut desktop,
                         &Message::UploadAck {
-                            upload: "c1-0".into(),
+                            upload: format!("{id}-0"),
                             received: got as u32,
                         },
                     );
@@ -554,7 +559,7 @@ fn a_25_mb_upload_stays_under_the_relay_rate_limit_also_when_acknowledgements_st
                 shell.deliver(
                     &mut desktop,
                     &Message::UploadAck {
-                        upload: "c1-0".into(),
+                        upload: format!("{id}-0"),
                         received: 768_000,
                     },
                 );
@@ -617,11 +622,16 @@ fn a_refused_or_interrupted_upload_sends_nothing_and_gives_the_attachments_back(
     shell.send(Event::Send {
         text: String::new(),
     });
+    let id = message_id_sent(&shell);
     shell.advance(100);
     desktop.read(&shell);
     shell.deliver(
         &mut desktop,
-        &result("c1-0", false, Some("a.png: Image is larger than 10 MB.")),
+        &result(
+            &format!("{id}-0"),
+            false,
+            Some("a.png: Image is larger than 10 MB."),
+        ),
     );
     let view = composer(&shell);
     assert_eq!(
@@ -681,10 +691,14 @@ fn a_refused_or_interrupted_upload_sends_nothing_and_gives_the_attachments_back(
     shell.send(Event::Send {
         text: String::new(),
     });
+    let id = message_id_sent(&shell);
     shell.advance(100);
     shell.send(Event::OpenThread { thread: "u".into() });
     desktop.read(&shell);
-    shell.deliver(&mut desktop, &result("c1-0", false, Some("b.txt: Nope")));
+    shell.deliver(
+        &mut desktop,
+        &result(&format!("{id}-0"), false, Some("b.txt: Nope")),
+    );
     let view = composer(&shell);
     assert!(view.error.is_none() && view.attachments.is_empty());
     shell.advance(1000);

@@ -2,6 +2,7 @@
 
 use pi_client_core::composer::Composer;
 use pi_client_core::drafts::{DraftEffect, DraftOutcome, DraftSync, FlushStep, Target, Write};
+use pi_client_core::message_id::message_id;
 use pi_client_core::outgoing::{Outgoing, SendFailure};
 use pi_client_core::transcript::{Splice, Transcript};
 use pi_client_core::viewport::{JumpButton, Viewport};
@@ -42,6 +43,8 @@ pub enum DesktopEffect {
         /// How a send to a running thread is delivered.
         #[serde(skip_serializing_if = "Option::is_none")]
         deliver_as: Option<String>,
+        /// The id of the message, the same in the queue and the transcript.
+        message_id: String,
     },
     /// End the pending state of a send: its thread shows running.
     ReleaseSend {
@@ -367,6 +370,7 @@ impl<R> DesktopClient<R> {
         attachments: Vec<String>,
         started_running: bool,
         deliver_as: Option<String>,
+        random: [u8; 16],
     ) -> (u32, Out) {
         self.next_send += 1;
         let send = self.next_send;
@@ -385,6 +389,7 @@ impl<R> DesktopClient<R> {
             send,
             text: payload.to_owned(),
             deliver_as: started_running.then(|| deliver_as.unwrap_or_else(|| "followUp".into())),
+            message_id: message_id(random),
         });
         (
             send,

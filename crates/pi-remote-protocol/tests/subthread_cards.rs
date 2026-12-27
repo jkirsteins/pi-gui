@@ -65,6 +65,6 @@ fn subthread_cards_and_the_raising_thread_label_have_the_documented_json() {
     };
     assert_eq!(json(&unlabelled), r#"{"id":"q1","outcome":"Allow once"}"#);
 
-    assert_eq!(SUPPORTED_VERSIONS.max, 15);
+    assert_eq!(SUPPORTED_VERSIONS.max, 16);
     assert_eq!(SUBTHREAD_CARDS_SINCE_VERSION, 15);
 }
