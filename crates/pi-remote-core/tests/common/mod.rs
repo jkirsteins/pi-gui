@@ -42,6 +42,9 @@ pub struct Shell {
     pub now: u64,
     fill: u8,
     pub empty_random: bool,
+    /// Holds 16-byte random requests until `release_random`.
+    pub defer_random: bool,
+    held_random: Vec<Request<RandomOperation>>,
     pub jitter: VecDeque<u32>,
     pub store: Option<Vec<u8>>,
     /// The preference bytes the phone keeps.
@@ -68,6 +71,8 @@ impl Shell {
             now: 0,
             fill: 0,
             empty_random: false,
+            defer_random: false,
+            held_random: Vec::new(),
             jitter: VecDeque::new(),
             store,
             prefs: None,
@@ -179,6 +184,18 @@ impl Shell {
         self.handshake(desktop)
     }
 
+    /// Answers the held random requests.
+    pub fn release_random(&mut self) {
+        self.defer_random = false;
+        for mut request in std::mem::take(&mut self.held_random) {
+            let len = request.operation.len;
+            let bytes = self.fill(len);
+            self.log.randoms.push((len, bytes.clone()));
+            let effects = self.core.resolve(&mut request, bytes).expect("resolves");
+            self.run(effects);
+        }
+    }
+
     fn fill(&mut self, len: u32) -> Vec<u8> {
         if self.empty_random {
             return Vec::new();
@@ -242,6 +259,9 @@ impl Shell {
                     };
                     self.log.prefs.push(operation);
                     queue.extend(self.core.resolve(&mut request, output).expect("resolves"));
+                }
+                Effect::Random(request) if self.defer_random && request.operation.len == 16 => {
+                    self.held_random.push(request);
                 }
                 Effect::Random(mut request) => {
                     let len = request.operation.len;
@@ -552,4 +572,15 @@ pub fn drawn_rows(thread: &ThreadView) -> Vec<(u32, String, bool)> {
         }
     }
     out
+}
+
+/// The message id made from the last 16 random bytes the core asked for.
+pub fn message_id_sent(shell: &Shell) -> String {
+    let (_, bytes) = shell
+        .log
+        .randoms
+        .iter()
+        .rfind(|(len, _)| *len == 16)
+        .expect("random bytes for a message id");
+    format!("m-{}", data_encoding::HEXLOWER.encode(bytes))
 }
