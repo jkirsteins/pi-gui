@@ -144,10 +144,10 @@ struct ThreadScreen: View {
             .padding()
         }
         .background(Theme.Palette.main)
+        .accessibilityIdentifier("transcript")
         .overlay(alignment: .top) {
             if thread.refreshing { refreshingMark }
         }
-        .accessibilityIdentifier("transcript")
         .defaultScrollAnchor(.bottom)
         .scrollPosition($position)
         // A scroll view created with its rows present stops short of the bottom on iOS 26.
