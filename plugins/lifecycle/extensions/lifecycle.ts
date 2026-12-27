@@ -2493,6 +2493,7 @@ function lifecycle(
     }
     /** The decisions taken in this call; they are posted once the stage has changed. */
     const taken: (() => void)[] = [];
+    const checkout = place;
     const confirmUnderstanding = async (): Promise<ReturnType<typeof text> | undefined> => {
       const understandingTitle = "Does this capture what you want?";
       const decided = lead.decide("understanding", leadInputs, [
@@ -2515,7 +2516,7 @@ function lifecycle(
       }
       if (answer !== UNDERSTANDING_YES) {
         for (const post of taken) post();
-        const latest = stateOf(place);
+        const latest = stateOf(checkout);
         if (
           next.backlogOffer === "declined" &&
           current.backlogOffer !== "declined" &&
