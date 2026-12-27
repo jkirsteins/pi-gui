@@ -33,9 +33,9 @@
 
 ## 5. Protocol version 15 (design decision 9)
 
-- [ ] 5.1 Write `crates/pi-remote-protocol/tests/subthread_cards.rs` with `subthread_cards_and_the_raising_thread_label_have_the_documented_json`. Change the last asserts of `merge_queue_and_its_actions_have_the_documented_json` as its reworded scenario says. Run the new test and see it fail.
-- [ ] 5.2 Add the version, the constant, the `SubthreadCard` variant and the two `from` fields. Update the version asserts in `tests/versions.rs` and `tests/decisions.rs`, and the README's version list. Regenerate `generated/` with `PI_REMOTE_UPDATE_GENERATED=1 cargo test -p pi-remote-protocol --test generated`.
-- [ ] 5.3 Run both scenario commands of `specs/remote-protocol/spec.md` and `cargo test -p pi-remote-protocol`. Commit and push.
+- [x] 5.1 Write `crates/pi-remote-protocol/tests/subthread_cards.rs` with `subthread_cards_and_the_raising_thread_label_have_the_documented_json`. Change the last asserts of `merge_queue_and_its_actions_have_the_documented_json` as its reworded scenario says. Run the new test and see it fail.
+- [x] 5.2 Add the version, the constant, the `SubthreadCard` variant and the two `from` fields. Update the version asserts in `tests/versions.rs` and `tests/decisions.rs`, and the README's version list. Regenerate `generated/` with `PI_REMOTE_UPDATE_GENERATED=1 cargo test -p pi-remote-protocol --test generated`.
+- [x] 5.3 Run both scenario commands of `specs/remote-protocol/spec.md` and `cargo test -p pi-remote-protocol`. Commit and push.
 
 ## 6. Desktop side of the phone (design decision 9)
 

@@ -311,6 +311,8 @@ public struct Card: Codable {
 	public let thread: String
 	/// The subtask the card belongs to, in a workflow thread.
 	public let subtask: String?
+	/// The label of the worker or helper thread that raised the card, when it is not the thread itself.
+	public let from: String?
 	/// The heading of the question.
 	public let heading: String
 	/// The options, in order; a confirmation has one, "Confirm".
@@ -318,10 +320,11 @@ public struct Card: Codable {
 	/// How the card closes without an option.
 	public let close: CardClose
 
-	public init(id: String, thread: String, subtask: String?, heading: String, options: [String], close: CardClose) {
+	public init(id: String, thread: String, subtask: String?, from: String?, heading: String, options: [String], close: CardClose) {
 		self.id = id
 		self.thread = thread
 		self.subtask = subtask
+		self.from = from
 		self.heading = heading
 		self.options = options
 		self.close = close
@@ -352,6 +355,8 @@ public enum DecisionType: String, Codable {
 	case done
 	/// A subtask lead's questions, in an epic.
 	case subtaskQuestion = "subtask_question"
+	/// The cards of a task's workers and helpers. Needs protocol version 15.
+	case subthreadCard = "subthread_card"
 }
 
 /// Who made a decision. Needs protocol version 13.
@@ -713,14 +718,17 @@ public struct QuestionEntry: Codable {
 	public let id: String
 	/// The subtask the question belongs to, in a workflow thread.
 	public let subtask: String?
+	/// The label of the worker or helper thread that raised the card, when it is not the thread itself.
+	public let from: String?
 	/// How the question closed; none while it is open.
 	public let outcome: String?
 	/// The labels of the sections of the record; an empty label is the unnamed section.
 	public let sections: [String]?
 
-	public init(id: String, subtask: String?, outcome: String?, sections: [String]?) {
+	public init(id: String, subtask: String?, from: String?, outcome: String?, sections: [String]?) {
 		self.id = id
 		self.subtask = subtask
+		self.from = from
 		self.outcome = outcome
 		self.sections = sections
 	}
