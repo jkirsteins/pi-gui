@@ -10,7 +10,6 @@ export const DECISION_TYPES = [
   "waive_checks",
   "merge",
   "done",
-  "subtask_question",
   "subthread_card",
 ] as const;
 
@@ -29,7 +28,6 @@ export const DECISION_LABELS: Readonly<Record<LeadDecisionType, string>> = {
   waive_checks: "Skip local tests",
   merge: "Merge",
   done: "Done",
-  subtask_question: "Subtask questions",
   subthread_card: "Sub-thread cards",
 };
 
@@ -44,7 +42,6 @@ export const DECISION_DEFAULTS: Readonly<Record<LeadDecisionType, LeadDecisionVa
   waive_checks: "ask",
   merge: "ask",
   done: "ask",
-  subtask_question: "lead",
   subthread_card: "ask",
 };
 

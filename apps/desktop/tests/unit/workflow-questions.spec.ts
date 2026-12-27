@@ -187,6 +187,8 @@ test("answer_subtask_question answers through main and records the answer, and r
     },
     (message) => records.push(message),
   );
+  expect(tool.description).toContain("a card of a decision type this thread decides");
+  expect(tool.description).not.toContain("ask the user with ask_user first");
   const run = async (params: Record<string, unknown>) =>
     (await tool.execute("c", params, undefined, undefined, {} as never)).content
       .map((part) => (part as { text: string }).text)

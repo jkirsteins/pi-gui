@@ -316,7 +316,9 @@ export function buildThreadSidebarModel(
   const progressByKey = new Map(
     state.workflows.map((workflow) => [
       `${workflow.workspaceId}:${workflow.sessionId}`,
-      workflowProgressText(workflowCounts(workflow, state.sessionExtensionUiBySession)),
+      workflowProgressText(
+        workflowCounts(workflow, state.sessionExtensionUiBySession, state.leadDecisions),
+      ),
     ]),
   );
   const mergeStatusByKey = mergeStatusByThread(state.mergeQueue);
