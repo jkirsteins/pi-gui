@@ -4,10 +4,12 @@ title: Review comments and requested changes wake the PR Babysitter
 status: To Do
 assignee: []
 created_date: '2026-12-27T00:02:51Z'
+updated_date: '2026-12-27T00:03:55Z'
 labels:
   - lifecycle
   - orchestration
-dependencies: []
+dependencies:
+  - TASK-502.2
 parent_task_id: TASK-502
 priority: high
 type: feature
