@@ -23,7 +23,8 @@ function swiftFilesUnder(dir) {
 function deploymentProblems(yml, mjs, swiftFiles) {
   const problems = [];
   const targets = [...yml.matchAll(/^\s+deploymentTarget: "([^"]*)"$/gm)].map((m) => m[1]);
-  if (targets.length !== 3) problems.push(`expected 3 deploymentTarget lines, found ${targets.length}`);
+  if (targets.length !== 3)
+    problems.push(`expected 3 deploymentTarget lines, found ${targets.length}`);
   for (const value of targets) {
     if (value !== "26.0") problems.push(`deploymentTarget ${value} is not 26.0`);
   }
@@ -76,7 +77,6 @@ const glassRules = {
     ".tabViewStyle(.sidebarAdaptable)",
     /Tab\([^)]*role: \.search\s*\)/,
     ".toolbar(.hidden, for: .tabBar)",
-    /ThreadListView\(/,
   ],
   "ThreadListView.swift": [/\.openBacklogTask\([^)]*\)\)\s*showBacklog\(\)/],
   "ComposerBar.swift": [".glassEffect("],
@@ -115,8 +115,12 @@ function rootProblems(root) {
     problems.push('RootView.swift has no .navigationTitle("Threads")');
   }
   const calls = root.split("ThreadListView(").length - 1;
+  if (calls === 0) problems.push("RootView.swift has no ThreadListView call");
   const handed = [...root.matchAll(/ThreadListView\([^)]*\)\s*\{\s*tab = \.backlog\s*\}/g)].length;
-  if (calls !== handed) problems.push(`RootView.swift: ${calls - handed} ThreadListView calls do not set tab = .backlog`);
+  if (calls !== handed)
+    problems.push(
+      `RootView.swift: ${calls - handed} ThreadListView calls do not set tab = .backlog`,
+    );
   return problems;
 }
 
@@ -134,20 +138,32 @@ function glassProblems(sources) {
 }
 
 test("glass source: the glass APIs and the tinted bubble are used", () => {
-  const sources = Object.fromEntries(Object.keys(glassRules).map((name) => [name, viewSource(name)]));
+  const sources = Object.fromEntries(
+    Object.keys(glassRules).map((name) => [name, viewSource(name)]),
+  );
   assert.deepEqual(glassProblems(sources), []);
   for (const [file, rules] of Object.entries(glassRules)) {
     for (const rule of rules) {
-      const stripped = { ...sources, [file]: sources[file].replace(rule, "") };
+      const text =
+        typeof rule === "string"
+          ? sources[file].split(rule).join("")
+          : sources[file].replace(rule, "");
+      const stripped = { ...sources, [file]: text };
       assert.ok(glassProblems(stripped).length > 0, `removing ${rule} is reported`);
     }
   }
   const mutate = (file, from, to) => ({ ...sources, [file]: sources[file].replace(from, to) });
   const mutations = [
     mutate("MessageView.swift", "accent.opacity(", "surfaceMuted.opacity("),
-    mutate("RootView.swift", ".navigationBarTitleDisplayMode(.large)", ".navigationBarTitleDisplayMode(.inline)"),
+    mutate(
+      "RootView.swift",
+      ".navigationBarTitleDisplayMode(.large)",
+      ".navigationBarTitleDisplayMode(.inline)",
+    ),
     mutate("RootView.swift", /\{\s*tab = \.backlog\s*\}/, "{ }"),
     mutate("ThreadListView.swift", "showBacklog()", ""),
+    mutate("RootView.swift", /ThreadListView\(/g, "OtherList("),
   ];
-  for (const changed of mutations) assert.ok(glassProblems(changed).length > 0, "a mutation is reported");
+  for (const changed of mutations)
+    assert.ok(glassProblems(changed).length > 0, "a mutation is reported");
 });

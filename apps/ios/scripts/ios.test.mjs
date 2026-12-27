@@ -175,7 +175,11 @@ test("ipad runs on the worktree ipad simulator", () => {
     const all = calls(dir);
     const creates = all.filter((line) => line.startsWith("simctl create"));
     assert.deepEqual(creates, [`simctl create pi-ios-test@ipad ${root} fake-pad fake-runtime`]);
-    assert.ok(all.some((line) => line.startsWith("xcodebuild ") && line.includes("-destination id=FAKE-UDID")));
+    assert.ok(
+      all.some(
+        (line) => line.startsWith("xcodebuild ") && line.includes("-destination id=FAKE-UDID"),
+      ),
+    );
   });
 });
 

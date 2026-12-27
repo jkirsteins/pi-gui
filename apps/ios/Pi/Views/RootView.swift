@@ -56,6 +56,7 @@ struct RootView: View {
             if ProcessInfo.processInfo.environment["PI_TEST_SEAMS"] == "1" {
                 Button("Simulate network change") { network.pathUpdated() }
                     .font(Theme.Font.badge)
+                    .minTouchTarget()
                     .accessibilityIdentifier("test-network-change")
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
                     Text(verbatim: Keychain.storedGroup() ?? "none")

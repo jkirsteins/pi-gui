@@ -103,9 +103,26 @@ function swiftWarningPattern(projectDir) {
   );
 }
 
+// The first 7 characters of the commit being built: Xcode Cloud's CI_COMMIT, or else HEAD.
+function gitCommit() {
+  const full =
+    process.env.CI_COMMIT ||
+    spawnSync("git", ["rev-parse", "HEAD"], { cwd: repoRoot, encoding: "utf8" }).stdout.trim();
+  return full.slice(0, 7);
+}
+
+// Writes generated/BuildInfo.xcconfig, which project.yml reads for the PiGitCommit Info.plist key.
+// XcodeGen refuses a missing config file, so every xcodegen run needs it first.
+export function writeBuildInfo(projectDir = iosDir) {
+  const generated = path.join(projectDir, "generated");
+  fs.mkdirSync(generated, { recursive: true });
+  fs.writeFileSync(path.join(generated, "BuildInfo.xcconfig"), `PI_GIT_COMMIT = ${gitCommit()}\n`);
+}
+
 // Generates the Xcode project and builds the app and its UI tests for the simulator.
 // Fails when xcodebuild fails and when the compiler warns about a Swift file of the app or its tests.
 export async function buildApp(projectDir, derivedDataPath) {
+  writeBuildInfo(projectDir);
   await must("xcodegen", ["generate", "--quiet"], { cwd: projectDir });
   const result = await run("xcodebuild", [
     "build-for-testing",
@@ -175,6 +192,7 @@ async function generateCore() {
 // Makes the core, its bindings and the Xcode project (also run by Xcode Cloud after the clone).
 async function generate() {
   await generateCore();
+  writeBuildInfo();
   await must("xcodegen", ["generate", "--quiet"], { cwd: iosDir });
 }
 
@@ -217,12 +235,19 @@ async function build() {
   if (read("NSCameraUsageDescription") === "")
     fail("The built app has no NSCameraUsageDescription.");
   requireBackgroundMode(plist);
+  const commit = spawnSync("git", ["rev-parse", "HEAD"], {
+    cwd: repoRoot,
+    encoding: "utf8",
+  }).stdout.trim();
+  if (read("PiGitCommit") !== commit.slice(0, 7))
+    fail(`The built app's PiGitCommit is "${read("PiGitCommit")}", not ${commit.slice(0, 7)}.`);
   process.stdout.write("ok: the app and its UI tests build\n");
 }
 
 // Generates the project and checks that only `Pi` signs, with the team and the App Attest entitlement.
 async function signing() {
   if (!fs.existsSync(path.join(iosDir, "generated", "PiRemoteCore"))) await generateCore();
+  writeBuildInfo();
   await must("xcodegen", ["generate", "--quiet"], { cwd: iosDir });
   const settings = async (target, configuration) => {
     const { output } = await must(
@@ -377,6 +402,7 @@ async function recordAppAttest(argv) {
     }
     const startedAt = Date.now();
     await generateCore();
+    writeBuildInfo();
     await must("xcodegen", ["generate", "--quiet"], { cwd: iosDir });
     const derived = path.join(repoRoot, "target", "ios-device");
     await must("xcodebuild", [

@@ -29,6 +29,10 @@ test("device family: the app target is for iPhone and iPad in every orientation"
     for (const pkg of ["PiRemoteCore", "PiRemoteTypes"]) {
       fs.mkdirSync(path.join(temp, "generated", pkg), { recursive: true });
     }
+    fs.writeFileSync(
+      path.join(temp, "generated", "BuildInfo.xcconfig"),
+      "PI_GIT_COMMIT = 0000000\n",
+    );
     must("xcodegen", ["generate", "--quiet"], temp);
     const pbx = fs.readFileSync(path.join(temp, "Pi.xcodeproj", "project.pbxproj"), "utf8");
     const lines = pbx.split("\n").filter((line) => line.includes("TARGETED_DEVICE_FAMILY"));

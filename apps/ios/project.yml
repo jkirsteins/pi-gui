@@ -17,6 +17,9 @@ targets:
     type: application
     platform: iOS
     deploymentTarget: "26.0"
+    configFiles:
+      Debug: generated/BuildInfo.xcconfig
+      Release: generated/BuildInfo.xcconfig
     sources:
       - path: Pi
       - path: PiNotifications/NoticeOpener.swift
@@ -40,6 +43,7 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         ITSAppUsesNonExemptEncryption: false
         PiKeychainGroup: $(AppIdentifierPrefix)me.kirsteins.pi.shared
+        PiGitCommit: $(PI_GIT_COMMIT)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: me.kirsteins.pi
