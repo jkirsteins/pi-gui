@@ -51,3 +51,24 @@ test("the bootstrap instructions cover every part", async () => {
   const config = parse(builder) as { extraResources?: unknown[] };
   expect(config.extraResources).toContainEqual({ from: "resources/bootstrap", to: "bootstrap" });
 });
+
+test("the bootstrap instructions challenge the solution before the stack", async () => {
+  const { bootstrapInstructions } = await jiti.import<
+    typeof import("../../electron/extensions/project-bootstrap-prompt")
+  >("../../electron/extensions/project-bootstrap-prompt.ts");
+  const text = bootstrapInstructions("guardrails.sh");
+  for (const phrase of [
+    "Platform, technology and look are part of that solution unless the user says why they need them",
+    "the cheapest different solution that meets the need",
+    "code to write, setup and admin work, and who can use it",
+    "your first card",
+    "Judge both only against the need",
+    "skip this card",
+    "accept it and move on",
+  ]) {
+    expect(text, phrase).toContain(phrase);
+  }
+  const challenge = text.indexOf("Challenge the solution before you choose a stack");
+  expect(challenge).toBeGreaterThan(text.indexOf("## 1. Interview first"));
+  expect(challenge).toBeLessThan(text.indexOf("Ask with ask_user cards"));
+});
