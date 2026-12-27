@@ -4,10 +4,12 @@ title: Task state changes drive consumers through the existing file watcher
 status: To Do
 assignee: []
 created_date: '2026-12-27T00:02:44Z'
+updated_date: '2026-12-27T00:03:39Z'
 labels:
   - lifecycle
   - orchestration
-dependencies: []
+dependencies:
+  - TASK-502.1
 parent_task_id: TASK-502
 priority: high
 type: feature
