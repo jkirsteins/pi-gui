@@ -464,7 +464,7 @@ function createArchiveChildThreadsTool(
     name: archiveChildThreadsToolName,
     label: "Archive idle child threads",
     description:
-      "Archive idle direct child threads of the current thread (not running, no queued messages, started their work), whatever their last run outcome, preserving their history and drafts. Running, queued, not-started and unrelated threads are skipped. Archived threads can be restored from the sidebar.",
+      "Archive idle threads under the current thread (its child threads, their children, and the subtask leads of the epic workflow it runs), with every thread under them, whatever their last run outcome, preserving their history and drafts. A target with a running or queued thread anywhere under it is skipped whole. Running, queued, not-started and unrelated threads are skipped. Archived threads can be restored from the sidebar.",
     promptSnippet:
       "archive_child_threads: archive idle child threads only when the user requests it.",
     promptGuidelines: [
@@ -480,7 +480,7 @@ function createArchiveChildThreadsTool(
           items: { type: "string" },
           minItems: 1,
           maxItems: 100,
-          description: "Exact idle direct child thread ids returned by list_threads.",
+          description: "Exact ids of idle threads under this thread, as list_threads returns them.",
         },
       },
       required: ["thread_ids"],

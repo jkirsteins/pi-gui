@@ -120,7 +120,7 @@ function restarted(
     replaceOrchestrationChildren: (next: readonly OrchestrationChildThread[]) => {
       current = next;
     },
-    workflowArchiveOrderOf: () => [],
+    archiveOrderUnder: () => [],
     beginArchiving: () => undefined,
     endArchiving: () => undefined,
     sessionFromState: (ref: SessionRef) => sessions.find((entry) => entry.id === ref.sessionId),

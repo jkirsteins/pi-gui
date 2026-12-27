@@ -120,8 +120,8 @@ interface OrchestrationOwnerHost {
   lastRunOutcome(sessionRef: SessionRef): SessionRunOutcome | undefined;
   /** Archives only if the driver confirms nothing is in flight; throws otherwise. */
   archiveIdleSession(sessionRef: SessionRef): Promise<void>;
-  /** workflowArchiveOrderOf(state, ref) from archive-family.ts, over the current state. */
-  workflowArchiveOrderOf(sessionRef: SessionRef): readonly SessionRef[];
+  /** archiveOrderUnder(state, ref) from archive-family.ts, over the current state. */
+  archiveOrderUnder(sessionRef: SessionRef): readonly SessionRef[];
   beginArchiving(sessionRef: SessionRef): void;
   endArchiving(sessionRef: SessionRef): void;
   /**
@@ -774,10 +774,13 @@ async function archiveChildThreadsToolResult(
   const skipped: { threadId: string; reason: string }[] = [];
   for (const threadId of new Set(threadIds)) {
     try {
-      const child = ownDirectChild(store, parentRef, threadId);
-      await archiveIdleChild(store, child);
-      updateChildSupervisionLoop(store, child.id, "stop", "Child thread archived.");
-      archived.push(child.id);
+      const target = ownTreeMember(store, parentRef, threadId);
+      const members = await archiveIdleTree(store, target);
+      for (const member of [...members, target]) {
+        const record = orchestrationChildOf(store, member);
+        if (record) updateChildSupervisionLoop(store, record.id, "stop", "Child thread archived.");
+      }
+      archived.push(orchestrationChildOf(store, target)?.id ?? sessionKey(target));
     } catch (error) {
       skipped.push({ threadId, reason: errorMessage(error) });
     }
@@ -864,24 +867,61 @@ function ownDirectChild(
   return child;
 }
 
-/**
- * The app checks that a child is idle whatever its last run outcome; the driver
- * guarantees nothing is in flight at the moment of the write. A child that starts a
- * turn after the check is refused by the driver.
- */
-async function archiveIdleChild(
+/** Resolves an id among the threads under the caller, never the UI selection. */
+function ownTreeMember(
   store: OrchestrationOwnerHost,
-  child: OrchestrationChildThread,
-): Promise<void> {
-  const ref = childSessionRef(child);
-  assertArchivableChild(store, ref);
+  parentRef: SessionRef,
+  threadId: string,
+): SessionRef {
+  const tree = store.archiveOrderUnder(parentRef);
+  const record = store
+    .orchestrationChildren()
+    .find(
+      (entry) =>
+        entry.id === threadId &&
+        tree.some((member) => sessionKey(member) === sessionKey(childSessionRef(entry))),
+    );
+  const member = record
+    ? childSessionRef(record)
+    : tree.find((entry) => entry.sessionId === threadId || sessionKey(entry) === threadId);
+  if (!member || sessionKey(member) === sessionKey(parentRef)) {
+    throw new Error("Only threads under this thread can be archived.");
+  }
+  return { workspaceId: member.workspaceId, sessionId: member.sessionId };
+}
+
+function orchestrationChildOf(
+  store: OrchestrationOwnerHost,
+  ref: SessionRef,
+): OrchestrationChildThread | undefined {
+  return store
+    .orchestrationChildren()
+    .find((entry) => sessionKey(childSessionRef(entry)) === sessionKey(ref));
+}
+
+function assertOpenSession(store: OrchestrationOwnerHost, ref: SessionRef): void {
+  const session = store.sessionFromState(ref);
+  if (!session) throw new Error("Child thread was not found.");
+  if (session.archivedAt) throw new Error("Child thread is already archived.");
+}
+
+/**
+ * The app checks that the thread and everything under it is idle whatever the last run
+ * outcome; the driver guarantees nothing is in flight at the moment of each write. Returns
+ * the threads archived under the target.
+ */
+async function archiveIdleTree(
+  store: OrchestrationOwnerHost,
+  ref: SessionRef,
+): Promise<readonly SessionRef[]> {
+  assertOpenSession(store, ref);
   await store.ensureSessionReady(ref);
-  // Opening a cold child awaits; the user may have restored a grandchild or archived the
-  // child meanwhile, so every check runs again once the session is ready.
-  assertArchivableChild(store, ref);
-  const busy = busyChildReason(store, child);
+  // Opening a cold thread awaits; the user may have archived it meanwhile.
+  assertOpenSession(store, ref);
+  const record = orchestrationChildOf(store, ref);
+  const busy = record ? busyChildReason(store, record) : busyThreadReason(store, ref);
   if (busy) throw new Error(`${busy}; it was not archived.`);
-  const tree = store.workflowArchiveOrderOf(ref).filter((member) => {
+  const tree = store.archiveOrderUnder(ref).filter((member) => {
     const session = store.sessionFromState(member);
     return session !== undefined && !session.archivedAt;
   });
@@ -896,6 +936,18 @@ async function archiveIdleChild(
   } finally {
     store.endArchiving(ref);
   }
+  return tree;
+}
+
+function busyThreadReason(store: OrchestrationOwnerHost, ref: SessionRef): string | undefined {
+  if (
+    store.getQueuedComposerMessages(ref).length > 0 ||
+    store.turnStartPending(ref) ||
+    store.sessionFromState(ref)?.status === "running"
+  ) {
+    return "Child thread is running or has queued messages";
+  }
+  return undefined;
 }
 
 function busyTreeMemberReason(
@@ -908,24 +960,9 @@ function busyTreeMemberReason(
     store.turnStartPending(member) ||
     session?.status === "running"
   ) {
-    return `Subtask thread "${session?.title ?? member.sessionId}" is running or has queued messages; nothing in the workflow was archived.`;
+    return `Thread "${session?.title ?? member.sessionId}" under it is running or has queued messages; nothing was archived.`;
   }
   return undefined;
-}
-
-function assertArchivableChild(store: OrchestrationOwnerHost, ref: SessionRef): void {
-  const session = store.sessionFromState(ref);
-  if (!session) throw new Error("Child thread was not found.");
-  if (session.archivedAt) throw new Error("Child thread is already archived.");
-  const openDescendant = store
-    .orchestrationChildren()
-    .some(
-      (entry) =>
-        entry.parentWorkspaceId === ref.workspaceId &&
-        entry.parentSessionId === ref.sessionId &&
-        !store.sessionFromState(childSessionRef(entry))?.archivedAt,
-    );
-  if (openDescendant) throw new Error("This child has its own unarchived child threads.");
 }
 
 /** Busy means running, with queued messages, or not yet started; any last run outcome is idle. */

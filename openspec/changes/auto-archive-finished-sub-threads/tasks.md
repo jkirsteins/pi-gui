@@ -6,10 +6,10 @@
 
 ## 2. The archive tool reaches the whole tree
 
-- [ ] 2.1 In `apps/desktop/tests/unit/archive-child-threads.spec.ts`: rename "a grandchild restored while the child opens keeps the child unarchived" to "a grandchild restored while the child opens is archived with the child" and expect writes grandchild then child; change the busy reason in "a workflow child with a busy thread in its tree is skipped whole"; add "a workflow thread archives a subtask lead and nothing outside its tree" as the scenario says. Extend the fixture so the workflow thread can be the caller and threads can have link children. Run them and see them fail.
-- [ ] 2.2 Add `archiveOrderUnder` to `apps/desktop/contracts/archive-family.ts`, delete `workflowArchiveOrderOf`, and rename the host member, as in Decision 2. Update `apps/desktop/tests/unit/archive-family.spec.ts` if it uses the old name.
-- [ ] 2.3 Add `ownTreeMember` and `archiveIdleTree`, delete `archiveIdleChild` and the "own unarchived child threads" check, and change the tool texts, as in Decision 3.
-- [ ] 2.4 In `apps/desktop/tests/core/thread-hierarchy-archive.spec.ts`, change the expected refusal to "Only threads under this thread can be archived.". Run it, the whole `archive-child-threads.spec.ts` and `archive-family.spec.ts`.
+- [x] 2.1 In `apps/desktop/tests/unit/archive-child-threads.spec.ts`: rename "a grandchild restored while the child opens keeps the child unarchived" to "a grandchild restored while the child opens is archived with the child" and expect writes grandchild then child; change the busy reason in "a workflow child with a busy thread in its tree is skipped whole"; add "a workflow thread archives a subtask lead and nothing outside its tree" as the scenario says. Extend the fixture so the workflow thread can be the caller and threads can have link children. Run them and see them fail.
+- [x] 2.2 Add `archiveOrderUnder` to `apps/desktop/contracts/archive-family.ts`, delete `workflowArchiveOrderOf`, and rename the host member, as in Decision 2. Update `apps/desktop/tests/unit/archive-family.spec.ts` if it uses the old name.
+- [x] 2.3 Add `ownTreeMember` and `archiveIdleTree`, delete `archiveIdleChild` and the "own unarchived child threads" check, and change the tool texts, as in Decision 3.
+- [x] 2.4 In `apps/desktop/tests/core/thread-hierarchy-archive.spec.ts`, change the expected refusal to "Only threads under this thread can be archived.". Run it, the whole `archive-child-threads.spec.ts` and `archive-family.spec.ts`.
 
 ## 3. Helpers are archived when their report lands
 
