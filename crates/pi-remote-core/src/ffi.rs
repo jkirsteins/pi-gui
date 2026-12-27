@@ -71,6 +71,8 @@ impl Resolvable<&[u8]> for Output<'_> {
 pub struct CoreFfi {
     core: Core<RemoteCore>,
     requests: Mutex<Requests>,
+    /// The encoded bytes of the last view sent to the shell.
+    sent: Mutex<Option<Vec<u8>>>,
 }
 
 impl Default for CoreFfi {
@@ -87,6 +89,7 @@ impl CoreFfi {
         Self {
             core: Core::new(),
             requests: Mutex::new(Requests::default()),
+            sent: Mutex::new(None),
         }
     }
 
@@ -100,7 +103,7 @@ impl CoreFfi {
             .requests
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let effects = self.core.process_event(event);
+        let effects = self.gate_renders(self.core.process_event(event));
         Self::register(&mut requests, effects)
     }
 
@@ -130,7 +133,10 @@ impl CoreFfi {
             requests.open.remove(&id);
         }
         match resolved {
-            Ok(effects) if !failed => Self::register(&mut requests, effects),
+            Ok(effects) if !failed => {
+                let effects = self.gate_renders(effects);
+                Self::register(&mut requests, effects)
+            }
             _ => Vec::new(),
         }
     }
@@ -138,11 +144,14 @@ impl CoreFfi {
     /// The current view model.
     #[must_use]
     pub fn view(&self) -> Vec<u8> {
-        let mut view = Vec::new();
-        match Format::serialize(&mut view, &self.core.view()) {
-            Ok(()) => view,
-            Err(_) => Vec::new(),
+        let mut sent = self
+            .sent
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if sent.is_none() {
+            *sent = Some(self.encode_view());
         }
+        sent.clone().unwrap_or_default()
     }
 }
 
@@ -159,6 +168,44 @@ impl CoreFfi {
             .values()
             .filter(|open| open.socket.is_some())
             .count()
+    }
+
+    fn encode_view(&self) -> Vec<u8> {
+        let mut view = Vec::new();
+        match Format::serialize(&mut view, &self.core.view()) {
+            Ok(()) => view,
+            Err(_) => Vec::new(),
+        }
+    }
+
+    /// Keeps one render request when the view changed since the last one sent, and none otherwise.
+    fn gate_renders(&self, effects: Vec<crate::Effect>) -> Vec<crate::Effect> {
+        if !effects
+            .iter()
+            .any(|effect| matches!(effect, crate::Effect::Render(_)))
+        {
+            return effects;
+        }
+        let view = self.encode_view();
+        let mut sent = self
+            .sent
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let changed = sent.as_ref() != Some(&view);
+        if changed {
+            *sent = Some(view);
+        }
+        let mut keep = changed;
+        effects
+            .into_iter()
+            .filter(|effect| {
+                if matches!(effect, crate::Effect::Render(_)) {
+                    std::mem::take(&mut keep)
+                } else {
+                    true
+                }
+            })
+            .collect()
     }
 
     fn register(requests: &mut Requests, effects: Vec<crate::Effect>) -> Vec<u8> {

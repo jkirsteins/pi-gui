@@ -341,14 +341,7 @@ fn entries(range: std::ops::Range<u32>) -> Vec<TranscriptEntry> {
 }
 
 fn thread_entries(shell: &Shell) -> Vec<(u32, String, bool)> {
-    shell
-        .view()
-        .thread
-        .unwrap()
-        .entries
-        .iter()
-        .map(|e| (e.index, e.text.clone(), e.streaming))
-        .collect()
+    drawn_rows(&shell.view().thread.unwrap())
 }
 
 fn indexes(shell: &Shell) -> Vec<u32> {
@@ -401,9 +394,11 @@ fn open_thread_streams_and_pages_older_entries() {
         ),
     );
     let thread_view = shell.view().thread.unwrap();
-    assert_eq!(thread_view.entries.first().unwrap().index, 40);
-    assert_eq!(thread_view.entries.last().unwrap().index, 59);
-    assert!(thread_view.entries.last().unwrap().streaming);
+    assert_eq!(thread_view.first_index, Some(40));
+    let drawn = drawn_rows(&thread_view);
+    assert_eq!(drawn.first().unwrap().0, 40);
+    assert_eq!(drawn.last().unwrap().0, 59);
+    assert!(drawn.last().unwrap().2);
     assert!(thread_view.has_older);
 
     let mut two = change(2, 1);
@@ -811,7 +806,7 @@ fn unreachable_desktop_keeps_a_stale_read_only_view() {
         assert!(view.stale);
         assert_eq!(view.projects, before.projects);
         let thread_view = view.thread.unwrap();
-        assert_eq!(thread_view.entries, before.thread.unwrap().entries);
+        assert_eq!(thread_view.items, before.thread.unwrap().items);
         assert!(thread_view.has_older);
         let c = thread_view.composer;
         assert!(!(c.can_send || c.can_steer || c.can_queue || c.can_stop));
@@ -930,7 +925,7 @@ fn a_thread_of_5000_entries_loads_older_entries_page_by_page() {
     );
     assert!(desktop.read(&shell).is_empty());
     let view = shell.view().thread.unwrap();
-    assert_eq!(view.entries.len(), 50);
+    assert_eq!(view.items.len(), 50);
     assert!(view.has_older);
 
     let mut rounds = 0;
