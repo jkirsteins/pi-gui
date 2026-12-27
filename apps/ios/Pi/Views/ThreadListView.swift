@@ -45,8 +45,13 @@ struct ThreadListView: View {
                     .listRowBackground(Color.clear)
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                         if thread.canArchive {
-                            Button("Archive", role: .destructive) { core.send(.archiveThread(thread: thread.id)) }
-                                .accessibilityIdentifier("archive-\(thread.id)")
+                            // A destructive action makes the list slide the row away at once, so it is only for
+                            // an archive that takes the row out of the view in the same step.
+                            Button("Archive", role: thread.archiveAsks ? nil : .destructive) {
+                                core.send(.archiveThread(thread: thread.id))
+                            }
+                            .tint(Theme.Palette.accent)
+                            .accessibilityIdentifier("archive-\(thread.id)")
                         }
                     }
                     .contextMenu {
@@ -61,6 +66,7 @@ struct ThreadListView: View {
             }
         }
         .listStyle(.plain)
+        .animation(.default, value: core.view.projects.flatMap { $0.threads.map(\.id) })
         .scrollContentBackground(.hidden)
         .background(Theme.Palette.sidebar)
         .sheet(isPresented: decisionsShown) {
