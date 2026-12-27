@@ -463,6 +463,38 @@ impl Bridge {
         }
     }
 
+    /// The relay reports the phone it knows. Phones with a relay id that it does not know are forgotten.
+    fn forget_unknown(&mut self, known: Option<&str>, out: &mut Vec<BridgeOutput>) {
+        if let Some(id) = known
+            && [&self.saved.awaiting, &self.saved.phone]
+                .into_iter()
+                .flatten()
+                .any(|r| r.relay_id.as_deref() == Some(id))
+        {
+            return;
+        }
+        // The relay already deleted its row: no `drop`, and no reconnect, which would end a pairing phone's admit.
+        let mut forgotten: Vec<PublicKey> = Vec::new();
+        for slot in [&mut self.saved.awaiting, &mut self.saved.phone] {
+            if slot.as_ref().is_some_and(|r| r.relay_id.is_some())
+                && let Some(record) = slot.take()
+                && let Some(key) = device_key(&record.key)
+            {
+                forgotten.push(key);
+            }
+        }
+        if forgotten.is_empty() {
+            return;
+        }
+        for key in &forgotten {
+            self.saved.registry.revoke(key);
+        }
+        self.done.clear();
+        if self.session_device.is_some_and(|d| forgotten.contains(&d)) {
+            self.drop_session(out);
+        }
+    }
+
     fn revoke_one(&mut self, key: PublicKey, out: &mut Vec<BridgeOutput>) {
         let text = BASE64URL_NOPAD.encode(&key.0);
         let relay_id = [&self.saved.phone, &self.saved.awaiting]
@@ -660,6 +692,14 @@ impl Bridge {
                     }
                 }
                 self.drop_session(out);
+                if let Some(known) = value.get("known") {
+                    self.forget_unknown(known.as_str(), out);
+                }
+            }
+            Some("known") => {
+                if let Some(known) = value.get("known") {
+                    self.forget_unknown(known.as_str(), out);
+                }
             }
             Some("phone-joined" | "phone-left") => self.drop_session(out),
             _ => {}

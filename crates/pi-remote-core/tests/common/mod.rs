@@ -23,6 +23,8 @@ pub struct Log {
     pub attests: Vec<AttestOperation>,
     pub renders: usize,
     pub outcomes: Vec<NotificationOutcome>,
+    /// Every socket operation, in the order the shell got it.
+    pub socket_ops: Vec<SocketOperation>,
 }
 
 struct Timer {
@@ -193,15 +195,18 @@ impl Shell {
         while let Some(effect) = queue.pop_front() {
             match effect {
                 Effect::Render(_) => self.log.renders += 1,
-                Effect::Socket(request) => match request.operation.clone() {
-                    SocketOperation::Connect { conn, url } => {
-                        self.log.connects.push((conn, url));
-                        self.socket = Some(request);
+                Effect::Socket(request) => {
+                    self.log.socket_ops.push(request.operation.clone());
+                    match request.operation.clone() {
+                        SocketOperation::Connect { conn, url } => {
+                            self.log.connects.push((conn, url));
+                            self.socket = Some(request);
+                        }
+                        SocketOperation::SendText { text, .. } => self.log.texts.push(text),
+                        SocketOperation::SendBinary { bytes, .. } => self.log.binaries.push(bytes),
+                        SocketOperation::Close { conn } => self.log.closes.push(conn),
                     }
-                    SocketOperation::SendText { text, .. } => self.log.texts.push(text),
-                    SocketOperation::SendBinary { bytes, .. } => self.log.binaries.push(bytes),
-                    SocketOperation::Close { conn } => self.log.closes.push(conn),
-                },
+                }
                 Effect::Store(mut request) => {
                     let operation = request.operation.clone();
                     if self.defer_writes && !matches!(operation, StoreOperation::Load) {

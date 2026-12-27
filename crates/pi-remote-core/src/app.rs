@@ -76,6 +76,8 @@ pub struct Model {
     pub(crate) pending: Option<PendingPairing>,
     pub(crate) conn: u32,
     pub(crate) live: bool,
+    /// The relay sent `presence` on the current socket, so it has accepted the phone's proof.
+    pub(crate) relay_proven: bool,
     pub(crate) epoch: u32,
     pub(crate) failed: u32,
     pub(crate) fresh_start: bool,

@@ -123,6 +123,7 @@ impl Model {
         self.epoch += 1;
         self.timer_gen += 1;
         self.live = true;
+        self.relay_proven = false;
         self.waiting = false;
         self.hb_pings = 0;
         self.sent_key = None;
@@ -381,6 +382,7 @@ impl Model {
                 let Some(online) = presence(&text) else {
                     return Command::done();
                 };
+                self.relay_proven = true;
                 if let Some(pending) = self.pending.as_mut()
                     && let Some(key) = self.sent_key.take()
                 {
@@ -398,6 +400,7 @@ impl Model {
             }
             SocketEvent::Closed { code } => {
                 self.live = false;
+                self.relay_proven = false;
                 match RELAY_CLOSE_RULES.iter().find(|rule| rule.0 == code) {
                     Some((_, _, CloseRule::Replaced)) => {
                         self.session_end();
@@ -588,6 +591,9 @@ impl Model {
         if self.creds.is_none() {
             return Command::done();
         }
+        // Tell the relay first, so the desktop forgets this phone too. Only a proven socket can.
+        let tell_relay =
+            (self.live && self.relay_proven).then(|| self.send_text(r#"{"type":"unpair"}"#.into()));
         self.session_end();
         self.give_up_start();
         self.fresh_start = false;
@@ -602,7 +608,11 @@ impl Model {
         self.mirror = crate::mirror::Mirror::default();
         self.state = ConnectionView::Unpaired;
         let delete = self.write_store(StoreOperation::Delete);
-        self.close_socket().and(delete)
+        let close = self.close_socket();
+        match tell_relay {
+            Some(send) => send.then(close).and(delete),
+            None => close.and(delete),
+        }
     }
 
     /// The desktop or the relay will not have this phone: revoke saved credentials, or fail the pairing.
