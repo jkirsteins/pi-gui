@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createCodemodeExtension } from "@earendil-works/pi-coding-agent";
 import {
   createMcpAttentionExtension,
   REQUEST_MCP_SERVER_TOOL,
@@ -19,21 +20,26 @@ interface FakeTool {
   ): Promise<{ content: { text: string }[] }>;
 }
 
+/** pi's own codemode tool, so a change in what it reports shows up here. */
+async function realCodemodeTool(): Promise<{ name: string }> {
+  const registered: { name: string }[] = [];
+  const pi = new Proxy(
+    { registerTool: (tool: { name: string }) => registered.push(tool) },
+    { get: (target, key) => (key in target ? Reflect.get(target, key) : () => undefined) },
+  );
+  await createCodemodeExtension()(pi as never);
+  return registered.find((tool) => tool.name === "codemode")!;
+}
+
 async function setUp(host: Partial<McpAttentionHost> = {}) {
   const handlers = new Map<string, Handler>();
   const tools = new Map<string, FakeTool>();
   let active = ["tool_search", "codemode"];
-  const known: { name: string; reachesTools?: (input: { code: string }) => unknown }[] = [
+  const known = [
     { name: "tool_search", reachesTools: () => "all" },
-    {
-      name: "codemode",
-      reachesTools: (input: { code: string }) =>
-        /searchTools|describeNamespace|ALL_TOOLS/.test(input.code)
-          ? "all"
-          : input.code.split(/\W+/),
-    },
+    await realCodemodeTool(),
     { name: "bash" },
-  ];
+  ] as { name: string; reachesTools?: (input: { code: string }) => unknown }[];
   const pi = {
     on: (name: string, handler: Handler) => handlers.set(name, handler),
     registerTool: (tool: FakeTool) => tools.set(tool.name, tool),

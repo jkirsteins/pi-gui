@@ -264,9 +264,14 @@ await test("the bundled bridge offers Opus 5.6 and Sonnet 5.6 at the 5.5 context
   const models = s.created.at(-1)!.session.modelRuntime.getAllModels("claude-bridge");
   const windowOf = (id: string) =>
     models.find((model) => model.id === id)?.contextWindow as number | undefined;
-  assert.equal(windowOf("claude-opus-5-5"), 1_000_000);
-  assert.equal(windowOf("claude-opus-5-6"), windowOf("claude-opus-5-5"));
-  assert.equal(windowOf("claude-sonnet-5-6"), windowOf("claude-sonnet-5-5"));
+  for (const id of [
+    "claude-opus-5-6",
+    "claude-sonnet-5-6",
+    "claude-opus-5-5",
+    "claude-sonnet-5-5",
+  ]) {
+    assert.equal(windowOf(id), 1_000_000, id);
+  }
   await finish(s);
 });
 
@@ -275,7 +280,7 @@ await test("a turn on Opus 5.6 or Sonnet 5.6 asks claude for 1M context", async 
     const s = await setup({});
     const { log } = await standIn(join(s.root, "bin"), "claude");
     await withPath(join(s.root, "bin"), () => runTurn(s, modelId));
-    assert.ok((await readLog(log)).includes(`--model=${modelId}[1m]`), modelId);
+    assert.ok((await readLog(log)).split(/\s+/).includes(`--model=${modelId}[1m]`), modelId);
     await finish(s);
   }
 });

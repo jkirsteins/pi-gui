@@ -1,3 +1,4 @@
+import { DISCOVERY_GLOBALS } from "@earendil-works/pi-codemode/discovery";
 import type {
   ExtensionAPI,
   ExtensionContext,
@@ -118,7 +119,7 @@ export function createMcpAttentionExtension(options: {
 
     pi.on("tool_result", async (event, context) => {
       const tool = pi.getAllTools().find((candidate) => candidate.name === event.toolName);
-      if (tool?.reachesTools?.(event.input) !== "all") {
+      if (!searchesTools(tool, event.toolName, event.input as Record<string, unknown>)) {
         if (
           event.toolName !== REQUEST_MCP_SERVER_TOOL &&
           pi.getActiveTools().includes(REQUEST_MCP_SERVER_TOOL)
@@ -147,4 +148,19 @@ export function createMcpAttentionExtension(options: {
       return { content: [...event.content, { type: "text" as const, text: `\n\n${hint}` }] };
     });
   };
+}
+
+const DISCOVERY_CALL = new RegExp(`\\b(?:${DISCOVERY_GLOBALS.join("|")})\\b`);
+
+// pi's codemode tool reports no reach since 1.12, so a searching script is found by its source.
+function searchesTools(
+  tool:
+    { reachesTools?: (input: Record<string, unknown>) => "all" | readonly string[] } | undefined,
+  toolName: string,
+  input: Record<string, unknown>,
+): boolean {
+  if (tool?.reachesTools?.(input) === "all") return true;
+  return (
+    toolName === "codemode" && typeof input.code === "string" && DISCOVERY_CALL.test(input.code)
+  );
 }

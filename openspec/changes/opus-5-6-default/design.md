@@ -146,3 +146,7 @@ They leave out, as accepted risk:
 ## Size
 
 The change has 16 scenarios. 13 are role-models scenarios copied from the main spec. They keep their tests and `Verified by` commands; only the model id changes in their text. The exception is the reviewer fallback requirement: it is removed and added again as "The reviewer falls back to Opus 5.6 when its model cannot be used", because OpenSpec cannot drop a scenario from a MODIFIED block, and its two scenarios for an unknown and a refused reviewer model are merged into one. Keep one change: the pi upgrade, the bridge bump and the new defaults must land together. Defaults on 5.6 without the upgrade fail to set the model, and the upgrade alone delivers nothing the user asked for.
+
+## Review fix round 1
+
+The reviewer's three blocking findings are accepted. The fix plan is in `tasks.md` under "Review fix round 1". Finding 1 is a pi 1.12 change: the `codemode` tool's `reachesTools` now returns `[]`, so the driver's MCP attention extension recognizes a searching script by the source of the script, using pi's own `DISCOVERY_GLOBALS` from `@earendil-works/pi-codemode/discovery`. Spike in `/tmp/spike-b809e7/repo` (pi 1.12): the reviewer's check `check-codemode-attention.mjs` fails on the current driver and passes with that fix (the result ends with the hint and `request_mcp_server` is active). The fake `codemode` tool in `mcp-attention.test.mts` hid the break, so the test now uses pi's real tool. Findings 2 and 3 tighten two bridge test assertions. No scenario changes.

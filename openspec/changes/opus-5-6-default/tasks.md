@@ -23,3 +23,28 @@
 
 - [ ] 4.1 Run `pnpm check`. Fix what this change broke.
 - [ ] 4.2 Run `grep -rn "claude-opus-5-5\|claude-sonnet-5-5" plugins/lifecycle/roles.json packages/*/src apps/desktop/src`: no match.
+
+## Review fix round 1
+
+- [x] R1.1 (finding 1, rule 1: demonstrated defect) MCP sign-in hint after a searching `codemode` script on pi 1.12.
+  - Cause: pi 1.12's `codemode` tool has `reachesTools: () => []` (pi CHANGELOG: "The `codemode` tool's `reachesTools` returns no tools"). pi 1.8 returned `"all"` for a script that used a discovery global. `tool_result` in `packages/pi-sdk-driver/src/mcp-attention.ts` adds the hint and activates `request_mcp_server` only when `reachesTools` returns `"all"`, so a searching script gets neither.
+  - Test first: in `packages/pi-sdk-driver/test/mcp-attention.test.mts`, in `setUp`, replace the fake `codemode` entry of `known` with pi's real codemode tool. Get it with `createCodemodeExtension` from `@earendil-works/pi-coding-agent`: call `await createCodemodeExtension()(pi)` with an object whose `registerTool` pushes the tool to an array and whose other members are no-op functions (a `Proxy` whose `get` returns `() => undefined` for every key but `registerTool` works), then take the tool named `codemode`. Keep the `tool_search` and `bash` entries. Run `pnpm build:shared && node --test --test-name-pattern "the hint and the request tool appear only while a server needs attention" packages/pi-sdk-driver/test/mcp-attention.test.mts`. It fails at the `searchTools` script step, because the real tool returns `[]`.
+  - Fix: add `"@earendil-works/pi-codemode": "1.12.0"` to `dependencies` in `packages/pi-sdk-driver/package.json` (the exact version pi-coding-agent 1.12.0 pins) and run `pnpm install`. In `mcp-attention.ts` add `import { DISCOVERY_GLOBALS } from "@earendil-works/pi-codemode/discovery";`. Add at the end of the file:
+    ```ts
+    const DISCOVERY_CALL = new RegExp(`\\b(?:${DISCOVERY_GLOBALS.join("|")})\\b`);
+
+    // pi's codemode tool reports no reach since 1.12, so a searching script is found by its source.
+    function searchesTools(
+      tool: { reachesTools?: (input: Record<string, unknown>) => "all" | readonly string[] } | undefined,
+      toolName: string,
+      input: Record<string, unknown>,
+    ): boolean {
+      if (tool?.reachesTools?.(input) === "all") return true;
+      return toolName === "codemode" && typeof input.code === "string" && DISCOVERY_CALL.test(input.code);
+    }
+    ```
+    In the `tool_result` handler replace `if (tool?.reachesTools?.(event.input) !== "all") {` with `if (!searchesTools(tool, event.toolName, event.input)) {`. Leave the `tool_call` handler as it is: pi's codemode tool still has a `reachesTools` function. If TypeScript rejects the type of `event.input`, cast it with `as Record<string, unknown>` at the call.
+  - Prove: the test above passes. The scenario "No hint and no request tool while no server needs attention" in `openspec/specs/mcp-sign-in/spec.md` keeps its text and `Verified by` command. Then run `pnpm --filter @pi-gui/pi-sdk-driver test`.
+- [x] R1.2 (finding 2, rule 3: the check misses a failure inside the review bar) In "the bundled bridge offers Opus 5.6 and Sonnet 5.6 at the 5.5 context window" in `packages/pi-sdk-driver/test/bundled-claude-bridge.test.mts`, replace the three `assert.equal` lines on `windowOf` with one loop over `["claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5"]` that asserts `assert.equal(windowOf(id), 1_000_000, id)`. Today the test passes when both Sonnet models register 200000, because it only compares them with each other. The scenario already says 1000000.
+- [x] R1.3 (finding 3, rule 3: the check misses a failure inside the review bar) In "a turn on Opus 5.6 or Sonnet 5.6 asks claude for 1M context" in the same file, replace the `includes` substring check with an exact argument check: `assert.ok((await readLog(log)).split(/\s+/).includes(`--model=${modelId}[1m]`), modelId);`. The stand-in logs its arguments joined by spaces, so this compares whole arguments. Today `--model=claude-sonnet-5-6[1m]-typo` passes, because it contains the expected text.
+- [x] R1.4 Run both `Verified by` commands of `specs/bundled-claude-bridge/spec.md` that name `bundled-claude-bridge.test.mts`, commit, and push.
