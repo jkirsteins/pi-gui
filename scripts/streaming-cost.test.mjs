@@ -32,13 +32,15 @@ function cells(text, label) {
 }
 
 function header(text) {
-  const line = text.split("\n").find((l) => l.startsWith("|"));
+  const line = text
+    .split("\n")
+    .map((l) => l.trim())
+    .find((l) => l.startsWith("|"));
+  if (!line || !line.endsWith("|")) return [];
   return line
-    ? line
-        .split("|")
-        .slice(1, -1)
-        .map((cell) => cell.trim())
-    : [];
+    .split("|")
+    .slice(1, -1)
+    .map((cell) => cell.trim());
 }
 
 export function readCost(markdown) {
@@ -130,4 +132,19 @@ test("a swapped header throws", () => {
 
 test("a Method section without a commit id throws", () => {
   assert.throws(() => readCost(mutated(real.replace(/^Before:.*$/m, "Before: later"))), /Method/);
+});
+
+test("a header with an extra cell or no closing pipe throws", () => {
+  const noPipe = real.replace(
+    /^\|\s*Measure\s*\|\s*Value\s*\|\s*$/m,
+    "| Measure | Value | Unexpected",
+  );
+  assert.notEqual(noPipe, real);
+  assert.throws(() => readCost(noPipe), /header/);
+  const extra = real.replace(
+    /^\|\s*Measure\s*\|\s*Before\s*\|\s*After\s*\|\s*$/m,
+    "| Measure | Before | After | Extra |",
+  );
+  assert.notEqual(extra, real);
+  assert.throws(() => readCost(extra), /header/);
 });

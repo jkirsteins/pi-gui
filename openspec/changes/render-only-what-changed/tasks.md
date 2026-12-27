@@ -75,3 +75,16 @@ Five BLOCKING findings were checked and all are accepted. The user also chose to
   7. Run `git worktree remove "<scratch folder>/before-1c1b9366a"`.
   8. Run `node --test scripts/streaming-cost.test.mjs` and `node apps/ios/scripts/ios.mjs view-cost`.
 - [x] R1.7 Run every scenario's `Verified by` command, `pnpm check:rust` and `pnpm test:guards`. Push.
+
+## Review fix round 2
+
+One BLOCKING finding was checked and accepted. The contract does not change: no scenario text and no `Verified by` command changes.
+
+- [x] R2.1 (rule 3: a header with an extra cell and no closing pipe passes, although the scenario requires the header to be exactly `Measure`, `Value`) I confirmed it in `scripts/streaming-cost.test.mjs`. `header()` splits `| Measure | Value | Unexpected` into `["", " Measure ", " Value ", " Unexpected"]`, and `.slice(1, -1)` drops the real cell `Unexpected`.
+  - Fix: in `header(text)`, trim the found line. If the trimmed line does not both start and end with `|`, return `[]`. Then split, slice and trim as today. `readCost` then throws its existing header error, because `[]` never matches.
+  - Add the test `a header with an extra cell or no closing pipe throws`. It runs two mutations of `real`:
+    - replace the Desktop header line (`/^\|\s*Measure\s*\|\s*Value\s*\|\s*$/m`) with `| Measure | Value | Unexpected`;
+    - replace the Phone header line (`/^\|\s*Measure\s*\|\s*Before\s*\|\s*After\s*\|\s*$/m`) with `| Measure | Before | After | Extra |`.
+
+    For each, assert that the text changed and that `readCost` throws `/header/`. Before the fix, the first mutation does not throw ("Missing expected exception"). The second already throws and guards the closing-pipe case.
+  - Run `node --test scripts/streaming-cost.test.mjs` and `pnpm test:guards`. Push.
