@@ -107,3 +107,12 @@ fn content_that_shrinks_under_a_view_at_the_bottom_keeps_following() {
     assert!(v.following());
     assert_eq!(v.to_bottom(), 0);
 }
+
+#[test]
+fn growth_then_an_upward_move_with_shrinking_content_never_pins() {
+    let mut v = following_at_bottom();
+    assert!(v.geometry(geo(1000.0, 1800.0, 2100.0)));
+    assert!(!v.geometry(geo(970.0, 1770.0, 2000.0)));
+    assert!(!v.following());
+    assert_eq!(v.to_bottom(), 1);
+}
