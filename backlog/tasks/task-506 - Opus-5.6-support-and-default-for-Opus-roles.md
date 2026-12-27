@@ -1,9 +1,10 @@
 ---
 id: TASK-506
 title: Opus 5.6 support and default for Opus roles
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-27T04:40:56Z'
+updated_date: '2026-12-27T04:41:20Z'
 labels: []
 dependencies: []
 priority: medium
@@ -31,3 +32,9 @@ Related tasks: TASK-470.9, TASK-423
 - [ ] #1 The bundled Claude bridge lists claude-opus-5-6 in a session and in the model list
 - [ ] #2 The role table resolves lead, designer, gate and the reviewer fallback to claude-bridge/claude-opus-5-6
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: opus-5-6-default
+<!-- SECTION:NOTES:END -->
