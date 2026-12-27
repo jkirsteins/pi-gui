@@ -28,7 +28,7 @@ This thread is the workflow thread of the epic ${workflow.parentTask} (${workflo
 ${
   decided.length > 0
     ? `- The user set these decision types to Lead decides for this thread: ${decided.map((type) => DECISION_LABELS[type]).join(", ")}. A lead's card of such a type goes to you as a message, and you answer it with answer_subtask_question (a confirmation with Confirm or Decline, a choice with one of its options), decided_by workflow, a reason, a cost and an impact. Every other card of a lead is the user's to answer in this thread.`
-    : "- The user decides every type except subtask questions. Cards of those types show to the user in this thread."
+    : "- The user decides every type. Every card of a lead shows to the user in this thread."
 }
 - ${
     approves
