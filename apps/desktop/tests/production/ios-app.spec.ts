@@ -28,15 +28,24 @@ import {
 } from "../helpers/merge-queue-rig";
 import {
   createRemotePairing,
+  delayPhoneSubscribes,
   heldPhoneCommands,
   holdPhoneCommands,
   releasePhoneCommands,
+  resyncPhone,
   startLocalRelay,
   stopStartedRelays,
   turnOnPhoneAccess,
   writeUiState,
 } from "../helpers/remote-bridge";
-import { endsWithToolResult, startStopWorkRig, userMessages } from "../helpers/stop-work-rig";
+import {
+  endsWithToolResult,
+  firstUser,
+  startStopWorkRig,
+  userMessages,
+  type StopWorkRig,
+} from "../helpers/stop-work-rig";
+import type { ScriptedChatRequest } from "../helpers/scripted-openai-server";
 
 const repoRoot = resolve(__dirname, "..", "..", "..", "..");
 const iosScript = resolve(repoRoot, "apps", "ios", "scripts", "ios.mjs");
@@ -760,5 +769,223 @@ test("the simulator app shows the merge queue from a real desktop, opens a threa
   } finally {
     if (child && child.exitCode === null) child.kill("SIGINT");
     await harness.close().catch(() => undefined);
+  }
+});
+
+// Threads whose first message starts with "a" are Alpha, with "b" Bravo. Each reply holds a 60-line
+// code block, then a line of its own: ALPHA-END for Alpha's eighth reply, else a numbered marker.
+function codeReply(request: ScriptedChatRequest): { text: string } {
+  const count = userMessages(request).length;
+  const marker = firstUser(request).startsWith("b")
+    ? "BRAVO-END"
+    : count === 8
+      ? "ALPHA-END"
+      : `ALPHA-REPLY-${count}`;
+  const lines = Array.from({ length: 60 }, (_, n) => `code line ${n + 1} of reply ${count}`);
+  return { text: `Reply ${count}\n\n\`\`\`\n${lines.join("\n")}\n\`\`\`\n\n${marker}` };
+}
+
+async function sendAndWait(rig: StopWorkRig, text: string, reply: string): Promise<void> {
+  await rig.window.getByTestId("composer").fill(text);
+  await rig.window.getByTestId("send").click();
+  await expect(rig.window.getByTestId("transcript")).toContainText(reply, { timeout: 60_000 });
+}
+
+async function threadWithEightReplies(
+  rig: StopWorkRig,
+  title: string,
+  prefix: string,
+  finalMarker: string,
+): Promise<void> {
+  await createNamedThread(rig.window, title);
+  for (let n = 1; n <= 8; n += 1) {
+    await sendAndWait(rig, `${prefix}${n}`, n === 8 ? finalMarker : `Reply ${n}`);
+  }
+}
+
+function runXcuiTest(
+  name: string,
+  payload: string,
+  extra: readonly string[] = [],
+): { exit: Promise<number | null>; output: () => string; stop: () => void } {
+  let output = "";
+  const child = spawn(
+    "node",
+    [
+      iosScript,
+      "test",
+      "--no-build",
+      ...extra,
+      "--only",
+      `PiUITests/DesktopE2ETests/${name}`,
+      "--env",
+      `PI_E2E_PAYLOAD=${payload}`,
+    ],
+    { cwd: repoRoot },
+  );
+  child.stdout?.on("data", (chunk) => (output += chunk));
+  child.stderr?.on("data", (chunk) => (output += chunk));
+  const exit = new Promise<number | null>((done) => {
+    child.on("close", (code) => done(code));
+    child.on("error", () => done(-1));
+  });
+  return {
+    exit,
+    output: () => output,
+    stop: () => {
+      if (child.exitCode === null) child.kill("SIGINT");
+    },
+  };
+}
+
+test("the simulator app opens a thread from its cache and keeps the last message in view", async () => {
+  test.setTimeout(1_200_000);
+
+  const built = spawnSync("node", [iosScript, "build"], { cwd: repoRoot, encoding: "utf8" });
+  if (built.status !== 0) {
+    throw new Error(`ios.mjs build failed:\n${`${built.stdout}${built.stderr}`.slice(-4000)}`);
+  }
+
+  const relay = await startLocalRelay();
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeWorkspace("ios-cache");
+  await writeUiState(userDataDir, { version: 19, remoteRelayUrl: relay.url });
+  let rig = await startStopWorkRig({ workspacePath, userDataDir, reply: codeReply });
+  let run: ReturnType<typeof runXcuiTest> | undefined;
+  try {
+    await threadWithEightReplies(rig, "Alpha", "a", "ALPHA-END");
+    await createNamedThread(rig.window, "Bravo");
+    await sendAndWait(rig, "b1", "BRAVO-END");
+    await turnOnPhoneAccess(rig.window);
+    const payload = await createRemotePairing(rig.harness);
+    run = runXcuiTest("testOpensFromCacheAndKeepsTheLastMessage", payload);
+
+    const dialog = rig.window.getByRole("dialog", { name: "Allow this phone?" });
+    await expect(dialog)
+      .toBeVisible({ timeout: 180_000 })
+      .catch((error: unknown) => {
+        throw new Error(`${String(error)}\nXCUITest output:\n${run?.output().slice(-6000)}`);
+      });
+    await dialog.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect(dialog).toHaveCount(0, { timeout: 15_000 });
+
+    const refOf = async (title: string) => {
+      const state = await getDesktopState(rig.window);
+      const workspace = state.workspaces.find((entry) => entry.path === workspacePath)!;
+      const thread = workspace.sessions.find((entry) => entry.title === title);
+      if (!thread) throw new Error(`Expected the thread ${title}`);
+      return { workspaceId: workspace.id, sessionId: thread.id };
+    };
+    const rename = (title: string, to: string) =>
+      refOf(title).then((ref) =>
+        rig.window.evaluate(
+          ([target, name]) => globalThis.window.piApp?.renameSession(target, name),
+          [ref, to] as const,
+        ),
+      );
+    const transcript = () => rig.window.getByTestId("transcript");
+
+    await clickSession(rig.window, "Bravo");
+    await expect(transcript()).toContainText("ready", { timeout: 180_000 });
+    await expect(transcript()).toContainText("BRAVO-END", { timeout: 60_000 });
+    await delayPhoneSubscribes(rig.harness, 5000);
+    await rename("Bravo", "Go");
+
+    await clickSession(rig.window, "Alpha");
+    await expect(transcript()).toContainText("phone draft more", { timeout: 180_000 });
+    await expect(transcript()).toContainText("ALPHA-REPLY-9", { timeout: 60_000 });
+    await delayPhoneSubscribes(rig.harness, 0);
+    await resyncPhone(rig.harness);
+    await rename("Alpha", "Alpha resynced");
+
+    await rig.close();
+    rig = await startStopWorkRig({ workspacePath, userDataDir, reply: codeReply });
+
+    const code = await Promise.race([
+      run.exit,
+      new Promise<"timeout">((done) => setTimeout(() => done("timeout"), 600_000)),
+    ]);
+    if (code !== 0) {
+      throw new Error(`The XCUITest run ended with ${String(code)}:\n${run.output().slice(-6000)}`);
+    }
+  } finally {
+    run?.stop();
+    await rig.close().catch(() => undefined);
+  }
+});
+
+test("a notification tap while another thread is open shows the tapped thread with its own draft", async () => {
+  test.setTimeout(1_200_000);
+
+  const built = spawnSync("node", [iosScript, "build"], { cwd: repoRoot, encoding: "utf8" });
+  if (built.status !== 0) {
+    throw new Error(`ios.mjs build failed:\n${`${built.stdout}${built.stderr}`.slice(-4000)}`);
+  }
+  // The iOS 27.0 simulator never shows the notification permission alert, so this runs on 26.3.
+  const simulator = spawnSync("node", [iosScript, "simulator", "--runtime", "26.3"], {
+    cwd: repoRoot,
+    encoding: "utf8",
+  });
+  if (simulator.status !== 0) {
+    throw new Error(
+      `ios.mjs simulator failed:\n${`${simulator.stdout}${simulator.stderr}`.slice(-4000)}`,
+    );
+  }
+  const udid = simulator.stdout.trim();
+
+  const relay = await startLocalRelay();
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeWorkspace("ios-switch");
+  await writeUiState(userDataDir, { version: 19, remoteRelayUrl: relay.url });
+  const rig = await startStopWorkRig({ workspacePath, userDataDir, reply: codeReply });
+  let run: ReturnType<typeof runXcuiTest> | undefined;
+  let pusher: ReturnType<typeof setInterval> | undefined;
+  try {
+    await threadWithEightReplies(rig, "Alpha", "a", "ALPHA-END");
+    await threadWithEightReplies(rig, "Bravo", "b", "BRAVO-END");
+    await turnOnPhoneAccess(rig.window);
+    const payload = await createRemotePairing(rig.harness);
+    const state = await getDesktopState(rig.window);
+    const workspace = state.workspaces.find((entry) => entry.path === workspacePath);
+    const alpha = workspace?.sessions.find((entry) => entry.title === "Alpha");
+    if (!workspace || !alpha) throw new Error("Expected the thread Alpha");
+    const apns = join(await mkdtemp(join(tmpdir(), "ios-switch-")), "push.apns");
+    await writeFile(
+      apns,
+      JSON.stringify({
+        aps: {
+          alert: { body: "A thread needs your attention." },
+          sound: "default",
+          "mutable-content": 1,
+        },
+        thread: `${workspace.id}:${alpha.id}`,
+      }),
+    );
+    run = runXcuiTest("testNotificationTapSwitchesThreadInPlace", payload, ["--runtime", "26.3"]);
+
+    const dialog = rig.window.getByRole("dialog", { name: "Allow this phone?" });
+    await expect(dialog)
+      .toBeVisible({ timeout: 180_000 })
+      .catch((error: unknown) => {
+        throw new Error(`${String(error)}\nXCUITest output:\n${run?.output().slice(-6000)}`);
+      });
+    await dialog.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect(dialog).toHaveCount(0, { timeout: 15_000 });
+
+    pusher = setInterval(() => {
+      spawn("xcrun", ["simctl", "push", udid, "me.kirsteins.pi", apns], { stdio: "ignore" });
+    }, 5_000);
+
+    const code = await Promise.race([
+      run.exit,
+      new Promise<"timeout">((done) => setTimeout(() => done("timeout"), 600_000)),
+    ]);
+    if (code !== 0) {
+      throw new Error(`The XCUITest run ended with ${String(code)}:\n${run.output().slice(-6000)}`);
+    }
+  } finally {
+    if (pusher) clearInterval(pusher);
+    run?.stop();
+    await rig.close().catch(() => undefined);
   }
 });

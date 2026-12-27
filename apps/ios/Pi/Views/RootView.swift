@@ -87,6 +87,7 @@ struct RootView: View {
                         VStack(spacing: 0) {
                             banner
                             ThreadScreen(core: core, thread: thread)
+                                .id(thread.id)
                         }
                         .background(Theme.Palette.main)
                     }

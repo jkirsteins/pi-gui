@@ -1462,6 +1462,7 @@ app
     themeManager.setMode(store.snapshot().themeMode);
     let phoneView: PhoneView | undefined;
     let heldPhoneMessages: Parameters<PhoneView["receive"]>[0][] | undefined;
+    let phoneSubscribeDelayMs = 0;
     const threadIntents = {
       read: (ref: SessionRef) =>
         readThreadIntent(store.snapshot(), ref, {
@@ -1612,7 +1613,10 @@ app
         },
         received: (message) => {
           if (heldPhoneMessages && message.type === "command") heldPhoneMessages.push(message);
-          else phoneView?.receive(message);
+          else if (phoneSubscribeDelayMs > 0 && message.type === "subscribe") {
+            const view = phoneView;
+            setTimeout(() => view?.receive(message), phoneSubscribeDelayMs);
+          } else phoneView?.receive(message);
         },
       },
     });
@@ -1660,6 +1664,13 @@ app
             const held = heldPhoneMessages ?? [];
             heldPhoneMessages = undefined;
             for (const message of held) phoneView?.receive(message);
+          },
+          delayPhoneSubscribes: (ms: number) => {
+            phoneSubscribeDelayMs = ms;
+          },
+          resyncPhone: () => {
+            const thread = phoneView?.openThread();
+            phoneView?.receive({ type: "subscribe", content: { thread } });
           },
           startupRefreshHeld: () => startupRefreshHeld,
           releaseStartupRefresh: () => releaseStartupRefresh?.(),

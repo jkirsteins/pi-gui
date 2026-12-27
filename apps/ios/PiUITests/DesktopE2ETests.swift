@@ -22,7 +22,7 @@ final class DesktopE2ETests: XCTestCase {
         return nil
     }
 
-    private func send(_ app: XCUIApplication, _ text: String) {
+    func send(_ app: XCUIApplication, _ text: String) {
         XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 30), "Send shows")
         let field = app.element("composer-field")
         field.tap()
@@ -104,7 +104,7 @@ final class DesktopE2ETests: XCTestCase {
         assertOpensAlpha(app, timeout: 90)
     }
 
-    private func tapBanner(_ springboard: XCUIApplication, timeout: TimeInterval) {
+    func tapBanner(_ springboard: XCUIApplication, timeout: TimeInterval) {
         let banner = springboard.descendants(matching: .any).matching(
             NSPredicate(format: "label CONTAINS 'needs your attention'")
         )

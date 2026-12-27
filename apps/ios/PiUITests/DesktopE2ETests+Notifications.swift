@@ -99,4 +99,43 @@ extension DesktopE2ETests {
         followUp.tap()
         assertOpensAlpha(app, timeout: 90)
     }
+
+    func testNotificationTapSwitchesThreadInPlace() throws {
+        guard let payload = ProcessInfo.processInfo.environment["PI_E2E_PAYLOAD"], !payload.isEmpty else {
+            XCTFail("PI_E2E_PAYLOAD is missing")
+            return
+        }
+        let app = XCUIApplication()
+        app.launch()
+        waitForLabel(app.staticTexts["banner-title"], equals: "Not paired", timeout: 30)
+        let field = app.textFields["Pairing code"]
+        field.tap()
+        field.typeText(payload)
+        app.buttons["Pair"].tap()
+        XCTAssertTrue(alphaRow(app).waitForExistence(timeout: 180), "the thread Alpha shows after Allow")
+
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.buttons["Allow"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 30), "the permission alert shows")
+        allow.tap()
+
+        alphaRow(app).tap()
+        app.element("composer-field").tap()
+        app.element("composer-field").typeText("alpha draft")
+        app.tapBack()
+        XCTAssertTrue(threadRow(app, "Bravo").waitForExistence(timeout: 30), "the thread Bravo shows")
+        threadRow(app, "Bravo").tap()
+        app.element("composer-field").tap()
+        app.element("composer-field").typeText("bravo draft")
+        for _ in 1...3 { app.scrollViews["transcript"].swipeDown() }
+
+        XCUIDevice.shared.press(.home)
+        tapBanner(springboard, timeout: 90)
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15), "the app comes to the front")
+        XCTAssertTrue(app.navigationBars["Alpha"].waitForExistence(timeout: 60), "the Alpha thread opens")
+        waitForComposer(app, equals: "alpha draft", timeout: 10)
+        assertInView(app, "ALPHA-END", timeout: 10)
+        app.tapBack()
+        XCTAssertTrue(threadRow(app, "Bravo").waitForExistence(timeout: 10), "one Back leads to the thread list")
+    }
 }
