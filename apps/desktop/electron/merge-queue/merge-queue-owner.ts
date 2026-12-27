@@ -95,7 +95,7 @@ const refOf = (entry: MergeQueueEntryRecord): SessionRef => ({
 });
 
 export function updateMessage(entry: MergeQueueEntryRecord): string {
-  return `PR #${entry.pr} is at the head of the merge queue for ${entry.repository} into ${entry.base}. Bring it up to date now: have the PR Babysitter merge origin/${entry.base} into the branch (never rebase, never force-push), resolve any conflicts and push. A behaviour fix goes to the implementer. Tell the user in this thread which conflicts were fixed. Do not merge yet: pi-gui tells you when CI passed. Time limit: 30 minutes, then the task leaves the head and is fixed outside the queue.`;
+  return `PR #${entry.pr} is at the head of the merge queue for ${entry.repository} into ${entry.base}. Bring it up to date now: have the PR Babysitter merge origin/${entry.base} into the branch (never rebase, never force-push), resolve any conflicts and push. Run no local checks: CI on the pushed commit is the check. A behaviour fix goes to the implementer. Tell the user in this thread which conflicts were fixed. Do not merge yet: pi-gui tells you when CI passed. Time limit: 30 minutes, then the task leaves the head and is fixed outside the queue.`;
 }
 
 export function mergeMessage(entry: MergeQueueEntryRecord, head: string, baseTip: string): string {
