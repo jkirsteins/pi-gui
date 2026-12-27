@@ -1,6 +1,7 @@
 import {
   ClientCore,
   initSync,
+  mergeQueueStageBadge as coreMergeQueueStageBadge,
   shouldAdoptComposerSnapshot as coreShouldAdoptComposerSnapshot,
   threadCostRows as coreThreadCostRows,
   transcriptPatchTokens,
@@ -13,6 +14,7 @@ import type {
   SelectedTranscriptPatch,
   SelectedTranscriptRecord,
 } from "./desktop-state";
+import type { MergeQueueLaneView, MergeQueueMergedRecord, MergeQueuePlace } from "./merge-queue";
 import type { TranscriptMessage } from "./timeline-types";
 
 initSync({ module: bytes });
@@ -74,11 +76,80 @@ export type DraftFlushStep =
 
 export type TranscriptDecision = "apply" | "resend" | "ignore";
 
+/** What the Merge queue row shows, as the core decides it. */
+export interface MergeQueueRowView {
+  readonly state: "open" | "closed";
+  readonly summary: { readonly text: string; readonly attention: boolean };
+  /** Indices of the lanes to show in full. */
+  readonly shownLanes: readonly number[];
+  /** Indices of the lanes whose errors show on the closed row. */
+  readonly alertLanes: readonly number[];
+  readonly mergedGroups: readonly {
+    readonly rows: readonly {
+      readonly index: number;
+      readonly queuedFor: string;
+      readonly kind: "open" | "gone";
+    }[];
+  }[];
+}
+
+/** The label and the queue mark of a thread row's stage badge. */
+export interface StageBadgeView {
+  readonly label: string;
+  readonly mark?: { readonly text: string; readonly attention: boolean; readonly status: string };
+}
+
 const parse = <T>(text: string): T => JSON.parse(text) as T;
 
 /** The window's side of the core: typed calls over the WebAssembly class. */
 class WindowCore {
   private readonly core = new ClientCore();
+  private readonly mergeQueueListeners = new Set<() => void>();
+
+  constructor() {
+    this.core.mergeQueueTick(Date.now());
+  }
+
+  readonly subscribeMergeQueueRow = (listener: () => void): (() => void) => {
+    this.mergeQueueListeners.add(listener);
+    return () => {
+      this.mergeQueueListeners.delete(listener);
+    };
+  };
+
+  readonly mergeQueueRevision = (): number => this.core.mergeQueueRevision();
+
+  mergeQueueToggle(): void {
+    this.core.mergeQueueToggle();
+    this.mergeQueueListeners.forEach((listener) => listener());
+  }
+
+  mergeQueueTick(nowMs: number): void {
+    this.core.mergeQueueTick(nowMs);
+    this.mergeQueueListeners.forEach((listener) => listener());
+  }
+
+  mergeQueueRowView(
+    lanes: readonly MergeQueueLaneView[],
+    merged: readonly MergeQueueMergedRecord[],
+    listed: ReadonlySet<string>,
+  ): MergeQueueRowView {
+    return parse(
+      this.core.mergeQueueView(
+        JSON.stringify({
+          lanes: lanes.map((lane) => ({
+            activity: lane.activity,
+            entries: lane.entries.map((entry) => ({ head: entry.head, step: entry.step })),
+          })),
+          merged: merged.map((record) => ({
+            joinedMs: Date.parse(record.joinedAt),
+            mergedMs: Date.parse(record.mergedAt),
+            listed: listed.has(`${record.workspaceId}:${record.sessionId}`),
+          })),
+        }),
+      ),
+    );
+  }
 
   transcriptPayload(isPatch: boolean, receivedPushed: boolean, fits: boolean): TranscriptDecision {
     return parse<{ kind: TranscriptDecision }>(
@@ -211,6 +282,15 @@ class WindowCore {
 
 /** The one client core of this window. */
 export const windowCore = new WindowCore();
+
+/** The label and queue mark of a thread row's stage badge. */
+export function stageBadgeView(
+  stage: string,
+  status: string | undefined,
+  place: MergeQueuePlace | undefined,
+): StageBadgeView {
+  return parse(coreMergeQueueStageBadge(JSON.stringify({ stage, status, place })));
+}
 
 /** Applies a patch to the record held, keeping every row object it does not replace. Undefined when it does not fit. */
 export function applyTranscriptPatch(
