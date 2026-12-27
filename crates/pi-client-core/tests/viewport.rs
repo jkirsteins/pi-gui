@@ -109,15 +109,6 @@ fn content_that_shrinks_under_a_view_at_the_bottom_keeps_following() {
 }
 
 #[test]
-fn growth_then_an_upward_move_with_shrinking_content_never_pins() {
-    let mut v = following_at_bottom();
-    assert!(v.geometry(geo(1000.0, 1800.0, 2100.0)));
-    assert!(!v.geometry(geo(970.0, 1770.0, 2000.0)));
-    assert!(!v.following());
-    assert_eq!(v.to_bottom(), 1);
-}
-
-#[test]
 fn a_settle_after_a_user_scroll_does_not_pin() {
     let mut v = following_at_bottom();
     assert!(v.geometry(geo(1000.0, 1800.0, 2100.0)));
@@ -136,5 +127,53 @@ fn a_settle_retries_a_short_pin_once() {
     assert!(!v.geometry(geo(1295.0, 2095.0, 2100.0)));
     assert!(v.settle());
     assert_eq!(v.to_bottom(), 2);
+    assert!(!v.settle());
+}
+
+#[test]
+fn probe_upward_move_with_shrink_while_a_pin_is_pending_does_not_pin_and_a_drag_cancels_the_settle()
+{
+    let mut v = following_at_bottom();
+    assert!(v.geometry(geo(1000.0, 1800.0, 2100.0)));
+    assert!(!v.geometry(geo(970.0, 1770.0, 2000.0)));
+    assert_eq!(v.to_bottom(), 1);
+    v.phase(ScrollPhase::Tracking);
+    v.phase(ScrollPhase::Interacting);
+    assert!(!v.geometry(geo(900.0, 1700.0, 2000.0)));
+    v.phase(ScrollPhase::Idle);
+    assert!(!v.settle());
+    assert!(!v.following());
+    assert_eq!(v.to_bottom(), 1);
+}
+
+#[test]
+fn implementer_trace_estimate_correction_after_a_send_pin_still_lands_at_the_bottom() {
+    let mut v = Viewport::new();
+    v.show("t");
+    assert!(!v.geometry(geo(500.0, 798.0, 4356.0)));
+    v.follow();
+    assert!(!v.geometry(geo(3638.0, 3936.0, 4356.0)));
+    assert!(!v.geometry(geo(3191.0, 3489.0, 3506.0)));
+    assert!(v.following());
+    assert!(v.settle());
+    assert_eq!(v.to_bottom(), 2);
+}
+
+#[test]
+fn an_upward_move_with_no_pin_pending_stops_following() {
+    let mut v = following_at_bottom();
+    assert!(!v.geometry(geo(970.0, 1770.0, 1800.0)));
+    assert!(!v.following());
+}
+
+#[test]
+fn after_a_user_phase_an_idle_upward_move_stops_following_even_after_a_pin() {
+    let mut v = following_at_bottom();
+    assert!(v.geometry(geo(1000.0, 1800.0, 2000.0)));
+    v.phase(ScrollPhase::Interacting);
+    v.phase(ScrollPhase::Idle);
+    assert!(!v.geometry(geo(1170.0, 1970.0, 2000.0)));
+    assert!(!v.geometry(geo(1140.0, 1940.0, 2200.0)));
+    assert!(!v.following());
     assert!(!v.settle());
 }

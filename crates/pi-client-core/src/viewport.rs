@@ -137,6 +137,9 @@ impl Viewport {
             phase,
             ScrollPhase::Tracking | ScrollPhase::Interacting | ScrollPhase::Decelerating
         );
+        if self.user_scrolling {
+            self.settle_due = false;
+        }
     }
 
     /// True (and `to_bottom` raised) when the view must go to the bottom now.
@@ -148,6 +151,11 @@ impl Viewport {
             || ((old.bottom - old.top) - (sample.bottom - sample.top)).abs() > 0.5;
         let remaining = (sample.content - sample.bottom).max(0.0);
         let moved_up = sample.top < old.top - 0.5 && remaining > AT_BOTTOM;
+        // While a request to go to the bottom is pending, an upward move with no user phase is the lazy
+        // stack correcting its estimates: no pin now, following stays, and `settle` decides.
+        if moved_up && self.settle_due && !self.user_scrolling {
+            return false;
+        }
         if self.user_scrolling || moved_up {
             self.following = remaining <= AT_BOTTOM;
             return false;
