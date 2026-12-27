@@ -32,6 +32,6 @@ Not in this change: the sending row, Failed, Retry and Edit (TASK-473.7); the re
 
 - Rust: `crates/pi-client-core` (new `message_id.rs`), `crates/pi-client-wasm` (`send_begin`), `crates/pi-remote-core` (`app.rs`, `effects.rs`, `uploads.rs`), `crates/pi-remote-protocol` (`lib.rs`, `envelope.rs`, `README.md`, `generated/`).
 - Driver: `packages/session-driver` types, `packages/pi-sdk-driver` (new `compat/pi-message-id.ts`, `session-supervisor.ts`, `session-supervisor-utils.ts`, `process/protocol.ts`).
-- Desktop: `contracts/client-core.ts`, `contracts/desktop-state.ts`, `use-session-composer.tsx`, preload and IPC validation, the composer and timeline owners, `remote/phone-commands.ts`, `remote/phone-projection.ts`, `runtime/runtime-driver.ts`.
+- Desktop: `contracts/client-core.ts`, `contracts/ipc.ts`, new `contracts/message-id.ts`, `use-session-composer.tsx`, preload and IPC validation, `application/app-store.ts`, `main.ts`, the composer and timeline owners, new `conversation/sent-messages.ts`, `remote/phone-commands.ts`, `remote/phone-projection.ts`, `remote/phone-view.ts`, `runtime/runtime-driver.ts`.
 - Saved data: a user message in a pi session file gets one extra field, `clientMessageId`. Old files stay valid. pi's terminal app ignores the field.
 - pi is not patched.
