@@ -64,6 +64,10 @@ impl Model {
         MergeQueueRowView {
             summary_text: row.summary.text,
             attention: row.summary.attention,
+            paused: row.summary.paused,
+            merging: row.summary.merging,
+            waiting: row.summary.waiting,
+            fixing: row.summary.fixing,
             open: row.state == RowState::Open,
         }
     }

@@ -2,7 +2,7 @@ import XCTest
 
 extension DesktopE2ETests {
     // In the open thread of a task lead: the decisions are a tab of the side panel, not a button of
-    // the top bar. Pins "Questions", then resets it, so the desktop ends as it started.
+    // the top bar. Pins "Other questions", then resets it, so the desktop ends as it started.
     func checkDecisionsTab(_ app: XCUIApplication) {
         XCTAssertFalse(app.element("thread-decisions").exists, "the top bar has no Decisions button")
         app.buttons["side-panel-button"].tap()

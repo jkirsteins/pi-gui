@@ -22,6 +22,8 @@ export interface RuntimeProviderRecord {
   readonly authSource: RuntimeProviderAuthSource;
   readonly oauthSupported: boolean;
   readonly apiKeySetupSupported: boolean;
+  /** The last 4 characters of the API key the app keeps in secure storage. */
+  readonly apiKeyLast4?: string;
 }
 
 /**

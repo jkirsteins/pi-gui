@@ -391,6 +391,7 @@ test("limit lines are projected and kept current", () => {
   const refused = [
     {
       provider: "anthropic",
+      billing: "plan" as const,
       kind: "refused" as const,
       resetsAt: new Date(wallStart + 150_000).toISOString(),
       stoppedThreads: 0,
@@ -405,7 +406,7 @@ test("limit lines are projected and kept current", () => {
     return message.content.limits;
   };
   expect(limitsOf(1)).toHaveLength(1);
-  expect(limitsOf(1)![0]).toMatchObject({ tone: "error", title: "Claude limit reached" });
+  expect(limitsOf(1)![0]).toMatchObject({ tone: "error", title: "Anthropic plan limit reached" });
   expect(limitsOf(1)![0]!.detail).toMatch(/\(in 3 min\)\.$/);
 
   const beforeRefresh = fake.sent.length;
@@ -440,6 +441,7 @@ test("the disk line goes to the phone first and clears", () => {
   const refused = [
     {
       provider: "anthropic",
+      billing: "plan" as const,
       kind: "refused" as const,
       resetsAt: new Date(wallStart + 150_000).toISOString(),
       stoppedThreads: 0,
@@ -460,7 +462,7 @@ test("the disk line goes to the phone first and clears", () => {
   if (snapshot.type !== "state_snapshot") throw new Error("expected a snapshot");
   expect(snapshot.content.limits?.map((line) => line.title)).toEqual([
     "Low disk space: 40 GB free",
-    "Claude limit reached",
+    "Anthropic plan limit reached",
   ]);
   expect(snapshot.content.limits?.[0]).toEqual({
     tone: "warning",
@@ -490,7 +492,7 @@ test("the disk line goes to the phone first and clears", () => {
 
   fake.setState(stateOf(sessions, { revision: 3, providerLimits: refused }));
   time.advanceTo(100);
-  expect(lastChange().limits?.map((line) => line.title)).toEqual(["Claude limit reached"]);
+  expect(lastChange().limits?.map((line) => line.title)).toEqual(["Anthropic plan limit reached"]);
   view.dispose();
 });
 

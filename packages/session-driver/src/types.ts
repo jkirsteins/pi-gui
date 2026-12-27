@@ -172,6 +172,8 @@ export interface CreateSessionOptions {
   readonly title?: string;
   readonly initialModel?: SessionModelSelection;
   readonly initialThinkingLevel?: string;
+  /** The thread's billing type for its initial model's provider; set by the default rule when omitted. */
+  readonly billing?: "plan" | "api";
   /** Values for flags the session's extensions registered, applied when pi loads them. */
   readonly extensionFlagValues?: ExtensionFlagValues;
 }
@@ -480,10 +482,16 @@ export interface SessionClosedEvent extends SessionEventBase {
 
 export type ProviderLimitState = "refused" | "extraUsage" | "plan" | "served";
 
+export type LimitBilling = "plan" | "apiKey";
+
 export interface ProviderLimitEvent extends SessionEventBase {
   readonly type: "providerLimit";
   readonly provider: string;
   readonly model: string;
+  /** pi's model display name, or the model id when the name is empty. */
+  readonly modelName: string;
+  /** Anthropic and OpenAI providers only. */
+  readonly billing?: LimitBilling;
   readonly state: ProviderLimitState;
   /** Refused only, when known. */
   readonly resetsAt?: Timestamp;

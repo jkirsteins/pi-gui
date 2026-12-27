@@ -201,6 +201,7 @@ type SettingsOwner = Pick<
   | "loginProvider"
   | "logoutProvider"
   | "setProviderApiKey"
+  | "removeProviderApiKey"
   | "setEnableSkillCommands"
   | "listCustomProviders"
   | "setCustomProvider"
@@ -730,6 +731,16 @@ export function registerDesktopIpc({
           expectNonEmptyString(rawWorkspaceId, "workspaceId"),
           expectNonEmptyString(rawProviderId, "providerId"),
           expectString(rawApiKey, "apiKey"),
+        ),
+      ),
+  );
+  ipcMain.handle(
+    desktopIpc.removeProviderApiKey,
+    (event, rawWorkspaceId: unknown, rawProviderId: unknown) =>
+      run(event, () =>
+        owners.settings.removeProviderApiKey(
+          expectNonEmptyString(rawWorkspaceId, "workspaceId"),
+          expectNonEmptyString(rawProviderId, "providerId"),
         ),
       ),
   );

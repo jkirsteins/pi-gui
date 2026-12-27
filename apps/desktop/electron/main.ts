@@ -36,7 +36,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { augmentPosixPath } from "../scripts/augment-path.cjs";
 import { withActionErrorScope } from "./application/action-error-scope";
-import { DesktopAppStore } from "./application/app-store";
+import { DesktopAppStore, resolveGlobalSettingsPath } from "./application/app-store";
+import { ProviderApiKeyStore, moveAuthFileApiKeys } from "./providers/provider-api-keys";
 import { TOOL_IMAGE_SCHEME } from "../contracts/tool-output-images";
 import { LOCAL_IMAGE_SCHEME } from "../contracts/local-images";
 import { localImageResponse } from "./conversation/local-images";
@@ -1103,6 +1104,8 @@ app.setName("pi");
 // Tests never touch the real Keychain: safeStorage still runs, against a mock one.
 if (process.env.PI_APP_TEST_MODE) {
   app.commandLine.appendSwitch("use-mock-keychain");
+  // Linux CI has no keyring: the basic store lets safeStorage run there, as the mock keychain does on macOS.
+  if (process.platform === "linux") app.commandLine.appendSwitch("password-store", "basic");
 }
 // Chromium writes its bounce-tracking database last at shutdown; under load that held quit for up to a minute.
 const disabledFeatures = app.commandLine.getSwitchValue("disable-features");
@@ -1342,8 +1345,19 @@ app
     endServices();
     const endStore = beginSection("startup.store");
     blockStartupForTest();
+    const providerApiKeys = new ProviderApiKeyStore(configuredUserDataDir);
+    try {
+      await providerApiKeys.load();
+      await moveAuthFileApiKeys(
+        path.join(path.dirname(resolveGlobalSettingsPath()), "auth.json"),
+        providerApiKeys,
+      );
+    } catch (error) {
+      console.error("[provider-api-keys] saved API keys are not available", error);
+    }
     store = new DesktopAppStore({
       userDataDir: configuredUserDataDir,
+      providerApiKeys,
       recordEndOfRunStep: (step) => endOfRunLog.record(step),
       initialWorkspacePaths: resolveInitialWorkspacePaths(),
       getWindow: () => mainWindow,
