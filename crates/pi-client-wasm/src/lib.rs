@@ -4,9 +4,11 @@
 //! TypeScript runs the effects and shows the text; it decides nothing.
 
 mod client;
+mod merge_queue;
 
 pub use client::{DesktopClient, DesktopEffect, Flush, Out, PayloadDecision, patch_tokens};
 
+use pi_client_core::merge_queue::MergeQueueRow;
 use serde::Serialize;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -57,10 +59,18 @@ pub fn should_adopt_composer_snapshot(source: Option<String>, local_edit_pending
     pi_client_core::drafts::should_adopt_composer_snapshot(source.as_deref(), local_edit_pending)
 }
 
+/// The stage badge of a thread row, as JSON: its label and its queue mark.
+#[wasm_bindgen(js_name = mergeQueueStageBadge)]
+#[must_use]
+pub fn merge_queue_stage_badge(input: &str) -> String {
+    merge_queue::stage_badge_json(input)
+}
+
 /// The client core of one window.
 #[wasm_bindgen]
 pub struct ClientCore {
     client: DesktopClient<u32>,
+    merge_queue: MergeQueueRow,
 }
 
 #[wasm_bindgen]
@@ -76,7 +86,38 @@ impl ClientCore {
     pub fn new() -> ClientCore {
         ClientCore {
             client: DesktopClient::new(),
+            merge_queue: MergeQueueRow::default(),
         }
+    }
+
+    /// Opens or closes the Merge queue row.
+    #[wasm_bindgen(js_name = mergeQueueToggle)]
+    pub fn merge_queue_toggle(&mut self) {
+        self.merge_queue.toggle();
+    }
+
+    /// Sets the clock of the Merge queue row, in milliseconds since the epoch.
+    #[wasm_bindgen(js_name = mergeQueueTick)]
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "a millisecond clock fits an i64 and JavaScript numbers are whole there"
+    )]
+    pub fn merge_queue_tick(&mut self, now_ms: f64) {
+        self.merge_queue.tick(now_ms as i64);
+    }
+
+    /// A number that changes whenever what the Merge queue row shows may have changed.
+    #[wasm_bindgen(js_name = mergeQueueRevision)]
+    #[must_use]
+    pub fn merge_queue_revision(&self) -> u32 {
+        self.merge_queue.revision()
+    }
+
+    /// What the Merge queue row shows for the lanes and merges in `input`, as JSON.
+    #[wasm_bindgen(js_name = mergeQueueView)]
+    #[must_use]
+    pub fn merge_queue_view(&self, input: &str) -> String {
+        merge_queue::view_json(&self.merge_queue, input)
     }
 
     /// What to do with a transcript main pushed.
