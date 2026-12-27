@@ -940,12 +940,67 @@ test("a task worktree thread runs its project's epic as a workflow", async () =>
   }
 });
 
+/** Sets the project's "Questions" to Lead decides, so the workflow lead answers its leads' questions. */
+async function leadsDecideQuestions(window: Page): Promise<void> {
+  const state = await getDesktopState(window);
+  const workspace = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId)!;
+  const rootId = workspace.rootWorkspaceId ?? workspace.id;
+  await window.evaluate(
+    (id) => globalThis.window.piApp.setLeadDecisionDefault(id, "question", "lead"),
+    rootId,
+  );
+  await expect
+    .poll(
+      async () =>
+        (await getDesktopState(window)).leadDecisions.defaultsByWorkspace[rootId]?.question,
+    )
+    .toBe("lead");
+}
+
+test("a lead's question shows to the user in the workflow thread by default", async () => {
+  test.setTimeout(180_000);
+  const s = await setup({ questionGate: Promise.resolve() });
+  try {
+    await approveWorkflow(s.window);
+    await s.window.locator(".session-row").filter({ hasText: "Epic workflow" }).first().click();
+    const card = s.window.locator("[data-question-card]");
+    await expect(card).toHaveCount(1, { timeout: 60_000 });
+    await expect(card.getByTestId("question-card-subtask")).toHaveText("TASK-1.2 Second");
+    await expect(card).toContainText("Which database?");
+    const relayed = () =>
+      s.server.requests
+        .flatMap((request) => request.messages)
+        .some((message) => message.role === "user" && message.content.includes("Question id:"));
+    expect(relayed()).toBe(false);
+
+    await answerCard(s.window, "Postgres", undefined, card);
+    await expect
+      .poll(
+        () =>
+          s.server.requests
+            .flatMap((request) => request.messages)
+            .filter((message) => message.role === "tool")
+            .map((message) => message.content)
+            .find((text) => text.includes("Postgres")),
+        { timeout: 60_000 },
+      )
+      .toBeTruthy();
+    await expect(card).toHaveCount(0);
+    expect(relayed()).toBe(false);
+    await expect(s.window.getByTestId("timeline-decision")).toHaveCount(0);
+  } finally {
+    await s.harness.close();
+    await s.server.close();
+  }
+});
+
 test("a lead's question is answered through the workflow thread", async () => {
   test.setTimeout(180_000);
   let release!: () => void;
   const gate = new Promise<void>((resolve) => (release = resolve));
   const s = await setup({ questionGate: gate });
   try {
+    await leadsDecideQuestions(s.window);
     const workflowRef = await approveWorkflow(s.window);
     const workflowRow = s.window
       .locator(".session-row")
