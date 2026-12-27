@@ -1080,3 +1080,17 @@ test("the lead and the reviewer say the review log is local and never committed"
     assert.ok(ok, name);
   }
 });
+
+test("the lead confirms an epic's understanding before the workflow plan", () => {
+  const discuss = section(read("lead.md"), "Discuss");
+  const line = discuss.split("\n").find((l) => l.includes("epic") && l.includes("propose_epic_plan"));
+  assert.ok(line, "no epic line in Discuss");
+  for (const part of [
+    'set_stage',
+    'stage: "discuss"',
+    "understanding",
+    "the stage stays discuss",
+    "refused until the understanding is confirmed",
+  ])
+    assert.ok(line.includes(part), `missing: ${part}`);
+});

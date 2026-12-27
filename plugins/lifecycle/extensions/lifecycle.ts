@@ -563,7 +563,7 @@ function lifecycle(
     pi.appendEntry(ROLE_ENTRY, next);
   }
 
-  function nameLead(p: Place): void {
+  function nameLead(p: Place, workflowThread: boolean): void {
     if (assignment.kind !== "role" || assignment.role !== "lead") return;
     const state = stateOf(p);
     if (!state.taskName) {
@@ -575,7 +575,7 @@ function lifecycle(
     const wanted = sessionName(
       "lead",
       state.taskName,
-      state.stage,
+      workflowThread && state.stage !== "done" ? undefined : state.stage,
       state.backlogTask,
       state.mergeReady,
       state.outcome,
@@ -1267,7 +1267,7 @@ function lifecycle(
         message = `Lifecycle: role ${roleLabel(assignment.role)}, kind ${kindLabel(state)}, model ${model}, effort ${ctx.thinkingLevel ?? "default"}, stage ${stageLabel(state.stage)}. Instructions in force: ${files.join(", ")}.`;
         announced = true;
       }
-      nameLead(place);
+      nameLead(place, taskStatePolicy.policy.workflowThread);
       if (setupFailure) showStatus(ctx, failedStatus(setupFailure.report));
       else showStage(ctx, state.stage);
     } else if (
@@ -1337,6 +1337,15 @@ function lifecycle(
       if (decision.kind === "allow") reserved.set(event.toolCallId, decision.role);
       return;
     }
+    if (event.toolName === "propose_epic_plan") {
+      place ??= await locate(ctx);
+      if (!place?.active || stateOf(place).understanding?.trim()) return;
+      return {
+        block: true,
+        reason:
+          'Confirm the epic\'s understanding first: call set_stage with stage "discuss", a task_name and the understanding. The user confirms it on a card. Then call propose_epic_plan again.',
+      };
+    }
     if (event.toolName === "bash") {
       // No thread of a task pushes to a branch whose pull request is merged or closed.
       const command = (event.input as { command?: unknown } | undefined)?.command;
@@ -1384,6 +1393,12 @@ function lifecycle(
   });
 
   pi.on("tool_result", async (event, ctx) => {
+    if (event.toolName === "propose_epic_plan") {
+      place ??= await locate(ctx);
+      if (!place?.active) return;
+      nameLead(place, (await askPolicy(pi.events, ctx.sessionManager.getSessionId())).workflowThread);
+      return;
+    }
     if (event.toolName === "create_child_thread") {
       const role = reserved.get(event.toolCallId);
       reserved.delete(event.toolCallId);
@@ -2410,6 +2425,8 @@ function lifecycle(
     let approvedPlan: string | undefined;
     const leavingDiscuss = forward && current.stage === "discuss" && target === "design";
     const understanding = typeof input.understanding === "string" ? input.understanding.trim() : "";
+    const confirmingInDiscuss =
+      !closing && current.stage === "discuss" && target === "discuss" && understanding !== "";
     if (leavingDiscuss && !understanding)
       return text(
         'Leaving discuss needs an "understanding": the summary the user confirms on a card. The task state is unchanged.',
@@ -2444,7 +2461,8 @@ function lifecycle(
       );
     const needed: [DecisionType, readonly string[] | undefined][] = [];
     if (mayShowBacklogCard) needed.push(["backlog", [BACKLOG_FILE_OPTION, BACKLOG_SKIP_OPTION]]);
-    if (leavingDiscuss) needed.push(["understanding", [UNDERSTANDING_YES, UNDERSTANDING_NO]]);
+    if (leavingDiscuss || confirmingInDiscuss)
+      needed.push(["understanding", [UNDERSTANDING_YES, UNDERSTANDING_NO]]);
     if (forward && target === "build" && (next.kind === "plan" || next.change))
       needed.push(["design", undefined]);
     if (mayShowDoneCard) needed.push(["done", doneChoices]);
@@ -2452,7 +2470,7 @@ function lifecycle(
       const verdict = lead.decide(type, leadInputs, options);
       if ("refusal" in verdict) return text(verdict.refusal);
     }
-    if (leavingDiscuss && !ctx.hasUI && "ask" in lead.decide("understanding", leadInputs))
+    if ((leavingDiscuss || confirmingInDiscuss) && !ctx.hasUI && "ask" in lead.decide("understanding", leadInputs))
       return text(
         "Leaving discuss needs the user's confirmation of the understanding in the app, and this thread has no UI. The task state is unchanged.",
       );
@@ -2475,6 +2493,56 @@ function lifecycle(
     }
     /** The decisions taken in this call; they are posted once the stage has changed. */
     const taken: (() => void)[] = [];
+    const confirmUnderstanding = async (): Promise<ReturnType<typeof text> | undefined> => {
+      const understandingTitle = "Does this capture what you want?";
+      const decided = lead.decide("understanding", leadInputs, [
+        UNDERSTANDING_YES,
+        UNDERSTANDING_NO,
+      ]);
+      const answer =
+        "decision" in decided
+          ? decided.decision.choice
+          : await ctx.ui.select(
+              questionTitle(understandingTitle, understanding),
+              [UNDERSTANDING_YES, UNDERSTANDING_NO],
+              { signal, decisionType: "understanding" } as ExtensionUIDialogOptions,
+            );
+      if ("decision" in decided) {
+        const post = () =>
+          lead.post("understanding", picked(answer, understandingTitle), decided.decision);
+        if (answer === UNDERSTANDING_YES) taken.push(post);
+        else post();
+      }
+      if (answer !== UNDERSTANDING_YES) {
+        for (const post of taken) post();
+        const latest = stateOf(place);
+        if (
+          next.backlogOffer === "declined" &&
+          current.backlogOffer !== "declined" &&
+          !signal?.aborted &&
+          latest.stage === current.stage &&
+          latest.kind === current.kind &&
+          latest.change === current.change &&
+          latest.backlogTask === current.backlogTask &&
+          latest.approvedSpec === current.approvedSpec
+        )
+          writeState(root, { ...latest, backlogOffer: "declined" });
+        return text(
+          `${report.join("\n")}\n${"decision" in decided ? "You decided that the understanding needs changes." : "The user did not confirm the understanding."} Stage stays ${current.stage}. If a reply from them follows as a message, act on it. Revise the summary with what they said and call set_stage again with the new "understanding".`,
+        );
+      }
+      next.understanding = understanding;
+      report.push(
+        "decision" in decided
+          ? "You decided that the understanding is right."
+          : "The user confirmed the understanding.",
+      );
+      return undefined;
+    };
+    if (confirmingInDiscuss) {
+      const refused = await confirmUnderstanding();
+      if (refused) return refused;
+    }
     if (forward) {
       const gate = await scriptGate(place, target, next, { signal, onProgress });
       if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
@@ -2539,49 +2607,8 @@ function lifecycle(
         );
       }
       if (leavingDiscuss) {
-        const understandingTitle = "Does this capture what you want?";
-        const decided = lead.decide("understanding", leadInputs, [
-          UNDERSTANDING_YES,
-          UNDERSTANDING_NO,
-        ]);
-        const answer =
-          "decision" in decided
-            ? decided.decision.choice
-            : await ctx.ui.select(
-                questionTitle(understandingTitle, understanding),
-                [UNDERSTANDING_YES, UNDERSTANDING_NO],
-                { signal, decisionType: "understanding" } as ExtensionUIDialogOptions,
-              );
-        if ("decision" in decided) {
-          const post = () =>
-            lead.post("understanding", picked(answer, understandingTitle), decided.decision);
-          if (answer === UNDERSTANDING_YES) taken.push(post);
-          else post();
-        }
-        if (answer !== UNDERSTANDING_YES) {
-          for (const post of taken) post();
-          const latest = stateOf(place);
-          if (
-            next.backlogOffer === "declined" &&
-            current.backlogOffer !== "declined" &&
-            !signal?.aborted &&
-            latest.stage === current.stage &&
-            latest.kind === current.kind &&
-            latest.change === current.change &&
-            latest.backlogTask === current.backlogTask &&
-            latest.approvedSpec === current.approvedSpec
-          )
-            writeState(root, { ...latest, backlogOffer: "declined" });
-          return text(
-            `${report.join("\n")}\n${"decision" in decided ? "You decided that the understanding needs changes." : "The user did not confirm the understanding."} Stage stays ${current.stage}. If a reply from them follows as a message, act on it. Revise the summary with what they said and call set_stage again with the new "understanding".`,
-          );
-        }
-        next.understanding = understanding;
-        report.push(
-          "decision" in decided
-            ? "You decided that the understanding is right."
-            : "The user confirmed the understanding.",
-        );
+        const refused = await confirmUnderstanding();
+        if (refused) return refused;
       }
       if (target === "build" && next.kind === "plan") {
         // The whole plan is the card's message; the card scrolls, so no tabs and no model check.
@@ -2877,7 +2904,7 @@ function lifecycle(
       pi.events.emit(ARCHIVE_PENDING_EVENT, { sessionId: ctx.sessionManager.getSessionId() });
     }
     for (const post of taken) post();
-    nameLead(place);
+    nameLead(place, lead.policy.workflowThread);
     showStage(ctx, target);
     report.push(`Stage is now ${target}.`);
     if (endingReason) report.push(`Ended as ${next.outcome}: ${endingReason}`);
