@@ -329,10 +329,8 @@ export function useSessionComposer(params: UseSessionComposerParams) {
           (effect): effect is Extract<typeof effect, { kind: "submit" }> =>
             effect.kind === "submit",
         );
-        return api.submitComposer(
-          submit?.text ?? text,
-          submit?.deliverAs ? { deliverAs: submit.deliverAs } : undefined,
-        );
+        // The effect carries the delivery mode and the message id the core made.
+        return api.submitComposer(submit?.text ?? text, submit);
       },
     })
       .then((outcome) => {

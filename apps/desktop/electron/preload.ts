@@ -816,7 +816,10 @@ contextBridge.exposeInMainWorld("piApp", {
       pendingDraftFlushHandlers.delete(handler);
     };
   },
-  submitComposer: (text: string, options?: { readonly deliverAs?: "steer" | "followUp" }) =>
+  submitComposer: (
+    text: string,
+    options?: { readonly deliverAs?: "steer" | "followUp"; readonly messageId?: string },
+  ) =>
     ipcRenderer.invoke(
       desktopIpc.submitComposer,
       text,

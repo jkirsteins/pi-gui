@@ -27,6 +27,7 @@ import { toSessionRef } from "../application/app-store-utils";
 import { assertComposerAttachmentsAccepted } from "../../contracts/composer-attachments";
 import { composerDelivery, isQuestionDialog } from "../../contracts/question-dialogs";
 import type { CardAnswerResult, PhoneCardAnswer } from "../remote/phone-commands";
+import { SentMessages, type SendAttempt } from "./sent-messages";
 import { CardClaims, lostMessage, type CardAnswerer, type CardClaim } from "./card-claims";
 import {
   formatSessionConfigStatus,
@@ -67,6 +68,7 @@ type ConversationDriver = Pick<
   RuntimeDriver,
   | "cancelCurrentRun"
   | "compactSession"
+  | "hasUserMessage"
   | "reloadSession"
   | "renameSession"
   | "replaceQueuedMessages"
@@ -222,8 +224,10 @@ export interface ConversationOwner {
   submitComposer(
     sessionRef: SessionRef | undefined,
     textInput: string,
-    options?: { readonly deliverAs?: "steer" | "followUp" },
+    options?: { readonly deliverAs?: "steer" | "followUp"; readonly messageId?: string },
   ): Promise<DesktopAppState>;
+  /** True when the thread has this message: being sent, accepted, queued or in its session. */
+  hasMessage(sessionRef: SessionRef, messageId: string): Promise<boolean>;
   composerSubmitNeedsSenderView(sessionRef: SessionRef | undefined, textInput: string): boolean;
   /** Sends a question card: its ticked option, its typed text, or both. */
   answerQuestionCard(
@@ -270,6 +274,8 @@ export interface ConversationOwner {
       /** Runs at once when the turn gate holds the start. */
       readonly onHeld?: () => void;
       readonly sentFrom?: "phone";
+      /** The sender's id for this message; a repeat of it is not sent again. */
+      readonly messageId?: string;
     },
   ): Promise<DesktopAppState>;
   setSessionModel(
@@ -326,6 +332,7 @@ export function createConversationOwner(store: ConversationOwnerHost): Conversat
     replaceQueuedMessageText: (sessionRef, messageId, text) =>
       replaceQueuedMessageText(store, sessionRef, messageId, text),
     submitComposer: (sessionRef, text, options) => submitComposer(store, sessionRef, text, options),
+    hasMessage: (sessionRef, messageId) => hasMessage(store, sessionRef, messageId),
     runExtensionCommand: (sessionRef, command) => runExtensionCommand(store, sessionRef, command),
     answerQuestionCard: (sessionRef, answer, attachmentsFrom) =>
       answerQuestionCard(store, sessionRef, answer, attachmentsFrom),
@@ -635,6 +642,7 @@ async function submitComposer(
   options: {
     readonly deliverAs?: "steer" | "followUp";
     readonly allowCommands?: boolean;
+    readonly messageId?: string;
   } = {},
 ): Promise<DesktopAppState> {
   await store.initialize();
@@ -691,27 +699,69 @@ function serializeQueueWrite<T>(
   return result;
 }
 
-async function submitComposerToSession(
+const sentMessages = new WeakMap<ComposerStore, SentMessages>();
+
+function sentMessagesOf(store: ComposerStore): SentMessages {
+  let sent = sentMessages.get(store);
+  if (!sent) {
+    sent = new SentMessages();
+    sentMessages.set(store, sent);
+  }
+  return sent;
+}
+
+async function hasMessage(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  messageId: string,
+): Promise<boolean> {
+  return (
+    sentMessagesOf(store).has(sessionRef, messageId) ||
+    store.getQueuedComposerMessages(sessionRef).some((message) => message.id === messageId) ||
+    store.driver.hasUserMessage(sessionRef, messageId)
+  );
+}
+
+interface SubmitOptions {
+  readonly deliverAs?: "steer" | "followUp";
+  readonly allowCommands?: boolean;
+  /** Set for the user's own composer submit, never for a message from another agent. */
+  readonly userSubmit?: boolean;
+  /** The person's own action that is not a composer submit; it skips the turn gate only. */
+  readonly startedBy?: "user";
+  readonly onHeld?: () => void;
+  /** Text typed on a question card: it leaves the composer's draft, attachments and edit alone. */
+  readonly cardText?: { readonly closesQuestions: boolean };
+  /**
+   * A message from the paired phone. It is a plain user message that leaves the composer's
+   * draft, attachments and queued edit alone, and it never restores an archived thread.
+   */
+  readonly sentFrom?: "phone";
+  readonly messageId?: string;
+}
+
+function submitComposerToSession(
   store: ComposerStore,
   sessionRef: SessionRef,
   textInput: string,
   attachments: readonly ComposerAttachment[],
-  options: {
-    readonly deliverAs?: "steer" | "followUp";
-    readonly allowCommands?: boolean;
-    /** Set for the user's own composer submit, never for a message from another agent. */
-    readonly userSubmit?: boolean;
-    /** The person's own action that is not a composer submit; it skips the turn gate only. */
-    readonly startedBy?: "user";
-    readonly onHeld?: () => void;
-    /** Text typed on a question card: it leaves the composer's draft, attachments and edit alone. */
-    readonly cardText?: { readonly closesQuestions: boolean };
-    /**
-     * A message from the paired phone. It is a plain user message that leaves the composer's
-     * draft, attachments and queued edit alone, and it never restores an archived thread.
-     */
-    readonly sentFrom?: "phone";
-  } = {},
+  options: SubmitOptions = {},
+): Promise<DesktopAppState> {
+  const send = (attempt?: SendAttempt) =>
+    sendComposerSubmit(store, sessionRef, textInput, attachments, options, attempt);
+  return options.messageId
+    ? sentMessagesOf(store).once(sessionRef, options.messageId, send, () => store.emit())
+    : send();
+}
+
+/** Every path that leaves the message unsent calls `attempt.failed()` or throws. */
+async function sendComposerSubmit(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  textInput: string,
+  attachments: readonly ComposerAttachment[],
+  options: SubmitOptions,
+  attempt: SendAttempt | undefined,
 ): Promise<DesktopAppState> {
   const text = textInput.trim();
   const cardText = options.cardText;
@@ -734,7 +784,10 @@ async function submitComposerToSession(
   if (!keepsComposer && shellDraftMode(text) !== undefined) {
     if (options.userSubmit !== true) throw new Error(SHELL_FROM_AGENT_ERROR);
     // Nothing to run: nothing is sent and the draft stays.
-    if (!shell) return store.emit();
+    if (!shell) {
+      attempt?.failed();
+      return store.emit();
+    }
   }
   const runtimeSlashCommand =
     allowCommands && hasRuntimeSlashCommand(text, runtime, sessionCommands);
@@ -743,7 +796,7 @@ async function submitComposerToSession(
     : undefined;
 
   if (allowCommands && text.startsWith("/") && !runtimeSlashCommand) {
-    const handled = await runComposerCommand(store, sessionRef, text, textInput);
+    const handled = await runComposerCommand(store, sessionRef, text, textInput, attempt);
     if (handled) {
       return handled;
     }
@@ -774,7 +827,10 @@ async function submitComposerToSession(
       passedTurnGate = true;
       isRunning = store.sessionFromState(sessionRef)?.status === "running";
     } catch (error) {
-      if (isTurnStartWithdrawn(error)) return store.emit();
+      if (isTurnStartWithdrawn(error)) {
+        attempt?.failed();
+        return store.emit();
+      }
       if (!isTurnStartPaused(error)) throw error;
       paused = true;
     }
@@ -799,6 +855,7 @@ async function submitComposerToSession(
         }
         store.setComposerDraftForSession(sessionRef, textInput, "command");
         store.publishComposerAttachments(sessionRef, attachments);
+        attempt?.failed();
         return store.withSessionError(sessionRef, learnedCompatibility.message);
       }
 
@@ -829,6 +886,7 @@ async function submitComposerToSession(
           text,
           attachments: shell ? [] : attachments,
           mode: deliverAs,
+          ...(options.messageId ? { id: options.messageId } : {}),
           ...(cardText ? { literal: true } : {}),
           ...(sentFrom ? { sentFrom } : {}),
         });
@@ -906,6 +964,7 @@ async function submitComposerToSession(
           keepsComposer,
           literal: cardText !== undefined,
           ...(sentFrom ? { sentFrom } : {}),
+          ...(options.messageId ? { messageId: options.messageId } : {}),
         });
       } catch (error) {
         // The app showed the thread idle while pi still runs its turn: queue like a running thread.
@@ -923,6 +982,8 @@ async function submitComposerToSession(
     const runtimeCommandOutcome = resolvedRuntimeSlashCommand
       ? store.finishRuntimeCommandExecution(sessionRef)
       : undefined;
+    // The command turned out to need a terminal, so it did not run.
+    if (runtimeCommandOutcome?.blockedMessage) attempt?.failed();
     if (runtimeSlashCommand) {
       await store.refreshSessionCommandsFor(sessionRef);
     }
@@ -968,6 +1029,7 @@ async function submitComposerToSession(
       removeOptimisticQueuedUserMessage(store, sessionRef, optimisticSteerMessage.id);
     }
     if (cardText) throw error;
+    attempt?.failed();
     return store.withSessionError(sessionRef, error);
   }
 }
@@ -1563,6 +1625,7 @@ async function sendMessageToSession(
     /** The text is never run as a shell or extension command. */
     readonly literal?: boolean;
     readonly sentFrom?: "phone";
+    readonly messageId?: string;
     /** Called once the message is handed to the driver, before the driver's answer. */
     readonly onDispatched?: () => void;
   } = {},
@@ -1588,6 +1651,7 @@ async function sendMessageToSession(
         text,
         toTranscriptAttachments(attachments),
         options.sentFrom,
+        options.messageId,
       );
   if (!shell) store.publishSelectedTranscriptFor(sessionRef);
   store.conversationState.sessionErrorsBySession.delete(key);
@@ -1618,6 +1682,7 @@ async function sendMessageToSession(
       ...(options.restoresArchived === true ? { restoresArchived: true } : {}),
       ...(options.literal === true ? { literal: true } : {}),
       ...(options.sentFrom ? { sentFrom: options.sentFrom } : {}),
+      ...(options.messageId && !shell ? { messageId: options.messageId } : {}),
     });
     options.onDispatched?.();
     await sending;
@@ -1642,10 +1707,11 @@ function buildQueuedComposerMessage(options: {
   readonly literal?: boolean;
   readonly sentFrom?: "phone";
   readonly existing?: QueuedComposerMessage;
+  readonly id?: string;
 }): QueuedComposerMessage {
   const timestamp = new Date().toISOString();
   return {
-    id: options.existing?.id ?? randomUUID(),
+    id: options.existing?.id ?? options.id ?? randomUUID(),
     text: options.text,
     mode: options.mode,
     attachments: cloneComposerAttachments(options.attachments),
@@ -1690,6 +1756,7 @@ async function runComposerCommand(
   sessionRef: SessionRef,
   commandText: string,
   draftText: string,
+  attempt: SendAttempt | undefined,
 ): Promise<DesktopAppState | undefined> {
   const parsed = parseComposerCommand(commandText);
   if (!parsed) {
@@ -1697,6 +1764,7 @@ async function runComposerCommand(
     if (message) {
       // A refused command hands its text back, like any failed send.
       store.setComposerDraftForSession(sessionRef, draftText, "command");
+      attempt?.failed();
       return store.withSessionError(sessionRef, message);
     }
     return undefined;
@@ -1766,6 +1834,7 @@ async function runComposerCommand(
   }
 
   store.setComposerDraftForSession(sessionRef, draftText, "command");
+  attempt?.failed();
   return store.withSessionError(sessionRef, `Unsupported slash command: ${commandText}`);
 }
 

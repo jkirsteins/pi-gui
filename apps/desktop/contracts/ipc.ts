@@ -1194,7 +1194,7 @@ export interface PiDesktopApi {
   onPendingComposerDraftFlush(handler: () => Promise<void>): () => void;
   submitComposer(
     text: string,
-    options?: { readonly deliverAs?: "steer" | "followUp" },
+    options?: { readonly deliverAs?: "steer" | "followUp"; readonly messageId?: string },
   ): Promise<DesktopAppState>;
   getSessionTree(target: WorkspaceSessionTarget): Promise<SessionTreeSnapshot>;
   navigateSessionTree(

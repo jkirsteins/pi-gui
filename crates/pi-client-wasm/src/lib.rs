@@ -11,6 +11,7 @@ pub use client::{DesktopClient, DesktopEffect, Flush, Out, PayloadDecision, patc
 use pi_client_core::merge_queue::MergeQueueRow;
 use pi_client_core::viewport::JumpButton;
 use serde::Serialize;
+use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 fn json<T: Serialize>(value: &T) -> String {
@@ -287,6 +288,10 @@ impl ClientCore {
     }
 
     /// A send starts; returns its id and the effects to run.
+    ///
+    /// # Errors
+    ///
+    /// Fails when `random` is not 16 bytes.
     #[wasm_bindgen(js_name = sendBegin)]
     #[allow(
         clippy::too_many_arguments,
@@ -301,7 +306,11 @@ impl ClientCore {
         attachment_ids: Vec<String>,
         started_running: bool,
         deliver_as: Option<String>,
-    ) -> String {
+        random: &[u8],
+    ) -> Result<String, JsError> {
+        let random: [u8; 16] = random
+            .try_into()
+            .map_err(|_| JsError::new("a send needs 16 random bytes"))?;
         let (send, out) = self.client.send_begin(
             workspace_id,
             session_id,
@@ -310,8 +319,9 @@ impl ClientCore {
             attachment_ids,
             started_running,
             deliver_as,
+            random,
         );
-        json(&SendOut { send, out })
+        Ok(json(&SendOut { send, out }))
     }
 
     /// A card answer from the composer starts; returns the effects to run.

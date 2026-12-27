@@ -5,11 +5,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { createAssistantMessageEventStream, type AssistantMessage } from "@earendil-works/pi-ai";
 import type { AgentSessionRuntime } from "@earendil-works/pi-coding-agent";
-import type {
-  SessionDriverEvent,
-  SessionRef,
-  SessionTranscriptItem,
-} from "@pi-gui/session-driver";
+import type { SessionDriverEvent, SessionRef, SessionTranscriptItem } from "@pi-gui/session-driver";
 import { PiSdkDriver } from "../dist/pi-sdk-driver.js";
 import { createAgentSessionRuntimeWithNpmFallback } from "../dist/npm-package-fallback.js";
 
@@ -192,8 +188,16 @@ await test("queued messages leave the queue by id when pi changes their text", a
     deliverAs: "followUp",
     messageId: "id-file",
   });
-  await driver.sendUserMessage(ref, { text: "same", deliverAs: "followUp", messageId: "id-same-1" });
-  await driver.sendUserMessage(ref, { text: "same", deliverAs: "followUp", messageId: "id-same-2" });
+  await driver.sendUserMessage(ref, {
+    text: "same",
+    deliverAs: "followUp",
+    messageId: "id-same-1",
+  });
+  await driver.sendUserMessage(ref, {
+    text: "same",
+    deliverAs: "followUp",
+    messageId: "id-same-2",
+  });
   await driver.sendUserMessage(ref, { text: "/ext-steer" });
   await waitFor(() => sessions[0]!.getSteeringMessages().length === 3);
 

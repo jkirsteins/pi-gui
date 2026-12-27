@@ -4,6 +4,7 @@
 pub mod composer;
 pub mod drafts;
 pub mod merge_queue;
+pub mod message_id;
 pub mod outgoing;
 pub mod transcript;
 pub mod usage;
