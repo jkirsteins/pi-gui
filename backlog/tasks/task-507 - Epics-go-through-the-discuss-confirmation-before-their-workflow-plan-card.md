@@ -1,10 +1,10 @@
 ---
 id: TASK-507
 title: Epics go through the discuss confirmation before their workflow plan card
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-27T05:58:36Z'
-updated_date: '2026-12-27T05:59:50Z'
+updated_date: '2026-12-27T06:56:17Z'
 labels: []
 dependencies: []
 priority: medium
@@ -36,3 +36,9 @@ Related tasks: TASK-244.4 (Intent tab), TASK-305.12 (discuss understanding card)
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: epic-discuss-confirmation
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in PR #278 (merge commit aa98bef into jk), change epic-discuss-confirmation. The lifecycle plugin blocks propose_epic_plan until the task has a confirmed understanding. set_stage with stage "discuss" while in discuss shows the "Does this capture what you want?" card and stores the understanding without leaving discuss. Workflow threads are named "<backlog task>: <task name>" without a stage tag (also right after an approved plan card), and the Intent tab shows the understanding. lead.md tells the lead to confirm an epic before filing and running it. Existing workflow threads (like TASK-470's) can confirm once.
+<!-- SECTION:FINAL_SUMMARY:END -->
