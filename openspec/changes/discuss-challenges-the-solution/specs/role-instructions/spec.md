@@ -7,8 +7,15 @@ The Discuss instructions SHALL tell the lead to separate the need from the solut
 #### Scenario: The Discuss section holds the challenge
 
 - **WHEN** the Discuss section of `plugins/lifecycle/prompts/lead.md` is read
-- **THEN** it contains "Platform, technology and look are part of that solution unless the user says why they need them", "code to write, setup and admin work, and who can use it", "because the user asked for the named solution", "an existing scaffold or an earlier plan" and "when the user raises an alternative later"
-- **AND** it contains these in this order: "Challenge the named solution before any detail question", "the cheapest different solution that meets the need", "When the cheaper one meets the need, make the choice between the two your first `ask_user` question", "When Other questions are yours to decide, call `ask_user` the same way", "the summary says so", "ask nothing extra", "Judge an alternative only against the need", "accept it and move on", "Cut scope to the smallest" and "Ask about 5 questions at most"
+- **THEN** it starts with these four bullets, word for word, as consecutive lines:
+
+```
+- Find the real problem first: the need, which is the situation and the pain today. Everything else in the request is the solution the user named. Platform, technology and look are part of that solution unless the user says why they need them. When the need is not plain, ask one "why". Split a request that holds several unrelated problems, and keep one problem per task.
+- Challenge the named solution before any detail question. Read the code before you ask. Then find the cheapest different solution that meets the need: another kind of solution, not a smaller version of the same one. It can be an existing feature, a config change, no code at all, or another platform or technology. Compare the two on code to write, setup and admin work, and who can use it.
+- When the cheaper one meets the need, make the choice between the two your first `ask_user` question, with your recommendation. It is a question of scope, not of how to build it. Never skip this question or make the choice only in the summary. When Other questions are yours to decide, call `ask_user` the same way and pass your decision. When you or the workflow lead made this choice, the summary says so, because the user has not seen the question. When there is no real alternative, or the request is so small that the other choice saves little work, such as a small bug fix or one new option, ask nothing extra: say it in the summary.
+- Judge an alternative only against the need. Never reject it because the user asked for the named solution, because it lacks a feature of that solution, or because of an existing scaffold or an earlier plan. This also holds when the user raises an alternative later: compare it again, do not defend the plan. Once the user picks on a card, gives a reason or repeats the choice, accept it and move on.
+```
+
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead challenges the named solution before any detail question"`
 
 ## MODIFIED Requirements
@@ -21,7 +28,21 @@ The lead's instructions SHALL tell the lead, in Spec and Plan tasks, to pass a s
 
 - **WHEN** the prompt files `plugins/lifecycle/prompts/lead.md` and `plugins/lifecycle/prompts/workflow-lead.md` are read
 - **THEN** the Discuss section of `lead.md` contains "**Here's my understanding of what you want:**", "**Problem**", "**Requirements**", "**Simpler options considered**", "**MVP scope**", "Not changing:", "mermaid", "**Dropped or deferred**", "back when", "**Assumptions**", "**Backlog suggestions**", "**Validation**", "2 to 4", "no commands, file paths or scenario syntax", "not a second spec", "`understanding`", "Spec and Plan", "Does this capture what you want?", "Yes, that's right", "No, needs changes", "File a backlog task" and "call `set_stage` again"
-- **AND** the text between "**Problem**" and "**Requirements**" contains "The need:", and the text between "**Simpler options considered**" and "**MVP scope**" contains "You can still pick <that>", "The solution the user named: its code, its setup and admin work, and who can use it", "The cheapest different solution: the same three points" and "why it wins against the problem"
+- **AND** its Problem and Simpler options sections are these, word for word, with nothing added:
+
+```
+**Problem**
+For <who it is for>. <The need: the situation and the pain today, in one or two sentences. Not "there is no <the solution>".>
+```
+
+```
+**Simpler options considered**
+- <Only when the user did not make this choice: "I chose <this> over <that>. You can still pick <that>.">
+- <The solution the user named: its code, its setup and admin work, and who can use it>
+- <The cheapest different solution: the same three points>
+- <The chosen one, and why it wins against the problem, not against the features of the named solution>
+```
+
 - **AND** the Discuss section of `lead.md` does not contain "Why:"
 - **AND** the Design section of `lead.md` contains "word for word", and `workflow-lead.md` contains "Does this capture what you want?"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead writes an understanding summary and the user confirms it on a card"`

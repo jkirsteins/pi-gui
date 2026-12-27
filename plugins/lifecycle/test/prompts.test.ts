@@ -1056,30 +1056,14 @@ test("the lead narrows the request, checks simpler options and cuts it to an MVP
 
 test("the lead challenges the named solution before any detail question", () => {
   const discuss = section(read("lead.md"), "Discuss");
-  for (const phrase of [
-    "Platform, technology and look are part of that solution unless the user says why they need them",
-    "code to write, setup and admin work, and who can use it",
-    "because the user asked for the named solution",
-    "an existing scaffold or an earlier plan",
-    "when the user raises an alternative later",
-  ])
-    assert.ok(discuss.includes(phrase), phrase);
-  let previous = -1;
-  for (const phrase of [
-    "Challenge the named solution before any detail question",
-    "the cheapest different solution that meets the need",
-    "When the cheaper one meets the need, make the choice between the two your first `ask_user` question",
-    "When Other questions are yours to decide, call `ask_user` the same way",
-    "the summary says so",
-    "ask nothing extra",
-    "Judge an alternative only against the need",
-    "accept it and move on",
-    "Cut scope to the smallest",
-    "Ask about 5 questions at most",
-  ]) {
-    previous = discuss.indexOf(phrase, previous + 1);
-    assert.notEqual(previous, -1, phrase);
-  }
+  const bullets = [
+    '- Find the real problem first: the need, which is the situation and the pain today. Everything else in the request is the solution the user named. Platform, technology and look are part of that solution unless the user says why they need them. When the need is not plain, ask one "why". Split a request that holds several unrelated problems, and keep one problem per task.',
+    "- Challenge the named solution before any detail question. Read the code before you ask. Then find the cheapest different solution that meets the need: another kind of solution, not a smaller version of the same one. It can be an existing feature, a config change, no code at all, or another platform or technology. Compare the two on code to write, setup and admin work, and who can use it.",
+    "- When the cheaper one meets the need, make the choice between the two your first `ask_user` question, with your recommendation. It is a question of scope, not of how to build it. Never skip this question or make the choice only in the summary. When Other questions are yours to decide, call `ask_user` the same way and pass your decision. When you or the workflow lead made this choice, the summary says so, because the user has not seen the question. When there is no real alternative, or the request is so small that the other choice saves little work, such as a small bug fix or one new option, ask nothing extra: say it in the summary.",
+    "- Judge an alternative only against the need. Never reject it because the user asked for the named solution, because it lacks a feature of that solution, or because of an existing scaffold or an earlier plan. This also holds when the user raises an alternative later: compare it again, do not defend the plan. Once the user picks on a card, gives a reason or repeats the choice, accept it and move on.",
+  ].join("\n");
+  const expected = `## Discuss\n\n${bullets}\n`;
+  assert.equal(discuss.slice(0, expected.length), expected);
 });
 
 test("the lead writes an understanding summary and the user confirms it on a card", () => {
@@ -1113,15 +1097,27 @@ test("the lead writes an understanding summary and the user confirms it on a car
   assert.ok(!discuss.includes("Why:"));
   const between = (from: string, to: string) =>
     discuss.slice(discuss.indexOf(from), discuss.indexOf(to));
-  assert.ok(between("**Problem**", "**Requirements**").includes("The need:"));
-  const options = between("**Simpler options considered**", "**MVP scope**");
-  for (const phrase of [
-    "You can still pick <that>",
-    "The solution the user named: its code, its setup and admin work, and who can use it",
-    "The cheapest different solution: the same three points",
-    "why it wins against the problem",
-  ])
-    assert.ok(options.includes(phrase), phrase);
+  assert.equal(
+    between("**Problem**", "**Requirements**"),
+    [
+      "**Problem**",
+      'For <who it is for>. <The need: the situation and the pain today, in one or two sentences. Not "there is no <the solution>".>',
+      "",
+      "",
+    ].join("\n"),
+  );
+  assert.equal(
+    between("**Simpler options considered**", "**MVP scope**"),
+    [
+      "**Simpler options considered**",
+      '- <Only when the user did not make this choice: "I chose <this> over <that>. You can still pick <that>.">',
+      "- <The solution the user named: its code, its setup and admin work, and who can use it>",
+      "- <The cheapest different solution: the same three points>",
+      "- <The chosen one, and why it wins against the problem, not against the features of the named solution>",
+      "",
+      "",
+    ].join("\n"),
+  );
   assert.ok(section(lead, "Design").includes("word for word"));
   assert.ok(
     !discuss.includes("pass only the `task_name`"),

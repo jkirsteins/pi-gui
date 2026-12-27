@@ -132,7 +132,7 @@ These runs followed review round 1. "Pushed text" is the text of the first pull 
 
 ## Review bar
 
-The scenario checks prove that the instruction texts hold the rules, in the right order, and that the old rule is gone. They do not prove what a model does with the text. The replay is the evidence for that, and it does not run in CI. A later model may act differently. This is an accepted risk.
+The scenario checks prove that the instruction texts hold the rules, in the right order, and that the old rule is gone. They compare the challenge text and the two summary sections word for word, so any edit to them fails until the spec and the test change too. They do not look for a contradicting sentence elsewhere in the prompts. They do not prove what a model does with the text. The replay is the evidence for that, and it does not run in CI. A later model may act differently. This is an accepted risk.
 
 ## Risks / Trade-offs
 

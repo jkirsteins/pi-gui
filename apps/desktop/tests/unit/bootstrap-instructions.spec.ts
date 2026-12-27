@@ -57,24 +57,13 @@ test("the bootstrap instructions challenge the solution before the stack", async
     typeof import("../../electron/extensions/project-bootstrap-prompt")
   >("../../electron/extensions/project-bootstrap-prompt.ts");
   const text = bootstrapInstructions("guardrails.sh");
-  for (const phrase of [
-    "Platform, technology and look are part of that solution unless the user says why they need them",
-    "code to write, setup and admin work, and who can use it",
-  ]) {
-    expect(text, phrase).toContain(phrase);
-  }
-  let previous = -1;
-  for (const phrase of [
-    "## 1. Interview first",
-    "Challenge the solution before you choose a stack",
-    "the cheapest different solution that meets the need",
-    "When the cheaper one meets the need, make the choice between the two your first card",
-    "Judge both only against the need",
-    "skip this card",
-    "accept it and move on",
-    "Ask with ask_user cards",
-  ]) {
-    previous = text.indexOf(phrase, previous + 1);
-    expect(previous, phrase).toBeGreaterThan(-1);
-  }
+  const block = [
+    "Set up nothing before the interview ends.",
+    "",
+    "Challenge the solution before you choose a stack. Separate the need from the solution the user named. Platform, technology and look are part of that solution unless the user says why they need them. Compare it with the cheapest different solution that meets the need, on code to write, setup and admin work, and who can use it. When the cheaper one meets the need, make the choice between the two your first card. Judge both only against the need: a missing feature of the named solution is not a reason to reject the other one. When there is no real alternative, skip this card. Once the user picks, gives a reason or repeats the choice, accept it and move on.",
+    "",
+    "Ask with ask_user cards, one decision per card:",
+    "- The goal, for example a prototype for fast iteration or a production-ready project. Ask about the stack too when the first message and the choice above do not settle it.",
+  ].join("\n");
+  expect(text).toContain(`## 1. Interview first\n\n${block}`);
 });
