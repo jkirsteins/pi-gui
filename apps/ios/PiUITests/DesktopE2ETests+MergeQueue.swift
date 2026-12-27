@@ -118,14 +118,37 @@ extension DesktopE2ETests {
         waitForLabel(toggle, equals: "Merge queue, Lane paused, 1 merging, 1 waiting, 1 fixing", timeout: 180)
         XCTAssertEqual(toggle.value as? String, "collapsed")
         XCTAssertFalse(app.element("merge-lane-acme/widgets:jk").exists, "the closed row shows no lane")
+        checkChips(app, ["paused": "1", "merging": "1", "waiting": "1", "fixing": "1"])
         toggle.tap()
         return toggle
+    }
+
+    // One chip per count that is not zero, in the order paused, merging, waiting, fixing, on one
+    // line right of the title's start and inside the window. No text of the old summary shows.
+    // The row's button takes the identifiers of its parts too, so a chip is found by its type.
+    private func checkChips(_ app: XCUIApplication, _ expected: [String: String]) {
+        var last = app.element("merge-queue-toggle").frame.minX
+        for name in ["paused", "merging", "waiting", "fixing"] {
+            let chip = app.otherElements["merge-queue-chip-\(name)"]
+            guard let count = expected[name] else {
+                XCTAssertFalse(chip.exists, "no \(name) chip")
+                continue
+            }
+            XCTAssertTrue(chip.waitForExistence(timeout: 10), "the \(name) chip")
+            XCTAssertEqual(chip.label, count, name)
+            XCTAssertGreaterThan(chip.frame.minX, last, "\(name) is right of the chip before it")
+            XCTAssertLessThanOrEqual(chip.frame.maxX, app.windows.firstMatch.frame.maxX, name)
+            last = chip.frame.maxX
+        }
+        XCTAssertFalse(app.staticTexts["merge-queue-empty"].exists)
+        XCTAssertFalse(app.element("merge-queue-toggle").staticTexts["1 merging"].exists)
     }
 
     private func resumeAndCloseQueueRow(_ app: XCUIApplication) {
         scrollToTop(app)
         let toggle = app.element("merge-queue-toggle")
         waitForLabel(toggle, equals: "Merge queue, Lane paused, 1 merging, 1 fixing", timeout: 30)
+        checkChips(app, ["paused": "1", "merging": "1", "fixing": "1"])
         app.element("merge-lane-acme/old:jk-resume").tap()
         XCTAssertTrue(app.element("merge-lane-acme/old:jk").waitForNonExistence(timeout: 30))
         waitForLabel(toggle, equals: "Merge queue, 1 merging, 1 fixing", timeout: 30)
@@ -133,6 +156,7 @@ extension DesktopE2ETests {
         XCTAssertTrue(app.element("merge-lane-acme/widgets:jk").waitForNonExistence(timeout: 30))
         XCTAssertEqual(toggle.value as? String, "collapsed")
         XCTAssertEqual(toggle.label, "Merge queue, 1 merging, 1 fixing")
+        checkChips(app, ["merging": "1", "fixing": "1"])
     }
 
     private func checkLines(_ app: XCUIApplication, ids: QueueIds, alpha: String) {
