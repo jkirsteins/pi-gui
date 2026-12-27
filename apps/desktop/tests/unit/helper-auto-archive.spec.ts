@@ -43,8 +43,16 @@ const reply: readonly TranscriptMessage[] = [
 const ref = (sessionId: string): SessionRef => ({ workspaceId: "ws", sessionId });
 const parentRef = ref("P");
 
-function setup() {
-  const children = [
+interface SetupOptions {
+  readonly deliver?: (id: string) => Promise<void>;
+}
+
+function setup(options: SetupOptions = {}) {
+  let children: OrchestrationChildThread[] = [
+    child("H6", "P", helperGoal, {
+      noticeDue: { id: "n6", requestedAt: timestamp, runSeen: true },
+    }),
+    child("H7", "P", helperGoal),
     child("H", "P", helperGoal),
     child("G", "H", helperGoal),
     child("H2", "P", helperGoal),
@@ -61,13 +69,26 @@ function setup() {
     childWorkspaceId: "ws",
     childSessionId: entry.childSessionId,
   }));
+  const deliveredIds: string[] = [];
   const archivedAt = new Set<string>();
   const writes: string[] = [];
   const host = {
     initialize: async () => undefined,
     orchestrationChildren: () => children,
     orchestrationState: () => ({ workspaces: [], orchestrationChildren: children }),
-    replaceOrchestrationChildren: () => undefined,
+    replaceOrchestrationChildren: (next: OrchestrationChildThread[]) => {
+      children = next;
+    },
+    persistUiState: async () => undefined,
+    deliverBackgroundInstruction: async (
+      _target: SessionRef,
+      _text: string,
+      delivery: { threadMessage?: { id: string } },
+    ) => {
+      const id = delivery.threadMessage?.id ?? "";
+      deliveredIds.push(id);
+      await options.deliver?.(id);
+    },
     archiveOrderUnder: (target: SessionRef) =>
       archiveOrderUnder({ workflows: [], childThreadLinks: links }, target),
     beginArchiving: () => undefined,
@@ -86,8 +107,23 @@ function setup() {
     },
     turnStartPending: () => false,
     turnStartGranted: () => false,
+    isHeldByPause: () => false,
     withdrawTurnStart: () => false,
-    getQueuedComposerMessages: () => [],
+    getQueuedComposerMessages: (target: SessionRef) =>
+      target.sessionId === "P"
+        ? [
+            {
+              id: "q7",
+              threadMessage: {
+                id: "tm-new-7",
+                kind: "run-ended",
+                senderWorkspaceId: "ws",
+                senderSessionId: "H7",
+                project: "project",
+              },
+            },
+          ]
+        : [],
     transcriptFor: () => reply,
     stopThreadRunIfBusy: async () => false,
     appendThreadNote: async () => {
@@ -100,10 +136,14 @@ function setup() {
   const owner = createOrchestrationOwner(
     host as unknown as Parameters<typeof createOrchestrationOwner>[0],
   );
-  return { owner, writes };
+  return { owner, writes, deliveredIds };
 }
 
-const reportFrom = (sessionId: string, status: string): SessionDriverEvent =>
+const reportFrom = (
+  sessionId: string,
+  status: string,
+  messageId = `tm-${sessionId}`,
+): SessionDriverEvent =>
   ({
     type: "transcriptItemAppended",
     sessionRef: parentRef,
@@ -115,7 +155,7 @@ const reportFrom = (sessionId: string, status: string): SessionDriverEvent =>
       customType: "pi-gui.thread-message",
       text: "report",
       threadMessage: {
-        id: `tm-${sessionId}`,
+        id: messageId,
         kind: "run-ended",
         senderWorkspaceId: "ws",
         senderSessionId: sessionId,
@@ -155,4 +195,29 @@ test("a helper is archived once its report reaches its parent", async () => {
   expect(create.promptGuidelines).toContain(
     "A child whose prompt has no Role: header is archived once its report reaches you. For more work, start a new child thread.",
   );
+});
+
+test("a helper whose newer report is still on its way is not archived by the older one", async () => {
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const f = setup({ deliver: () => held });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+  f.owner.handleChildSessionEvent({
+    type: "sessionUpdated",
+    sessionRef: ref("H6"),
+    timestamp,
+  } as unknown as SessionDriverEvent);
+  await expect.poll(() => f.deliveredIds.length).toBe(1);
+  f.owner.handleChildSessionEvent(reportFrom("H6", "completed", "tm-old-6"));
+  f.owner.handleChildSessionEvent(reportFrom("H7", "completed", "tm-old-7"));
+  await settle();
+  expect(f.writes).toEqual([]);
+
+  release();
+  await f.owner.childNoticesSettled();
+  f.owner.handleChildSessionEvent(reportFrom("H6", "completed", f.deliveredIds[0]));
+  await settle();
+  expect(f.writes).toEqual(["H6"]);
 });

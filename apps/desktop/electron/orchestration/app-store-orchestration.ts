@@ -1555,10 +1555,23 @@ const isHelper = (child: OrchestrationChildThread) => parseBrief(child.goal) ===
 async function archiveHelper(
   store: OrchestrationOwnerHost,
   helper: OrchestrationChildThread,
+  landedNoticeId: string,
 ): Promise<void> {
   try {
     const child = store.orchestrationChildren().find((entry) => entry.id === helper.id);
     if (!child || child.noticeDue) return;
+    const newest = newestNoticeIds.get(child.id);
+    if (newest !== undefined && newest !== landedNoticeId) return;
+    const newerQueued = store
+      .getQueuedComposerMessages(parentSessionRef(child))
+      .some(
+        (queued) =>
+          queued.threadMessage?.kind === "run-ended" &&
+          queued.threadMessage.senderWorkspaceId === child.childWorkspaceId &&
+          queued.threadMessage.senderSessionId === child.childSessionId &&
+          queued.threadMessage.id !== landedNoticeId,
+      );
+    if (newerQueued) return;
     const ref = childSessionRef(child);
     const session = store.sessionFromState(ref);
     if (
@@ -1571,6 +1584,7 @@ async function archiveHelper(
       return;
     }
     const members = await archiveIdleTree(store, ref);
+    newestNoticeIds.delete(child.id);
     for (const member of [...members, ref]) {
       const record = orchestrationChildOf(store, member);
       if (record)
@@ -1600,7 +1614,7 @@ function handleChildSessionEvent(store: OrchestrationOwnerHost, event: SessionDr
           entry.childSessionId === sender.senderSessionId &&
           isHelper(entry),
       );
-    if (helper) void archiveHelper(store, helper);
+    if (helper) void archiveHelper(store, helper, sender.id);
     return;
   }
   if (
@@ -1694,6 +1708,9 @@ function newestReply(
 /** Every notice delivery the app has begun and not finished. */
 const noticeDeliveries = new Set<Promise<void>>();
 
+/** The thread message id of the newest run-ended notice the app started to deliver, by child record id. In memory only. */
+const newestNoticeIds = new Map<string, string>();
+
 function sendChildNotice(
   store: OrchestrationOwnerHost,
   childThreadId: string,
@@ -1729,6 +1746,8 @@ async function deliverChildNotice(
     if (!child?.noticeDue || !owed(child.noticeDue)) return;
     const requestedAt = Date.parse(child.noticeDue.requestedAt);
     setNoticeDue(store, child.id, undefined);
+    const threadMessageId = randomUUID();
+    newestNoticeIds.set(child.id, threadMessageId);
     await store.persistUiState();
     const reply = newestReply(store, child);
     const childRef = childSessionRef(child);
@@ -1749,7 +1768,7 @@ async function deliverChildNotice(
     await store.deliverBackgroundInstruction(parentSessionRef(child), text, {
       rollbackOnError: true,
       threadMessage: {
-        id: randomUUID(),
+        id: threadMessageId,
         kind: "run-ended",
         status,
         senderWorkspaceId: childRef.workspaceId,
