@@ -175,16 +175,31 @@ export function ProviderRow({
   );
 }
 
+type Flag = "true" | "false";
+const flag = (value: boolean): Flag => String(value) as Flag;
+
+/** A saved API key shows its last 4 characters, after the sign-in state when there is one. */
 function describeProviderStatus(
   provider: RuntimeSnapshot["providers"][number],
   t: Translate,
 ): string {
-  if (provider.apiKeyLast4) {
-    const key = t("settings.provider.status.apiKeyEnding", { last4: provider.apiKeyLast4 });
-    return provider.authSource === "oauth"
-      ? `${t("settings.provider.status.oauth")} · ${key}`
-      : key;
-  }
+  const ending = t("settings.provider.status.apiKeyEnding", {
+    last4: String(provider.apiKeyLast4),
+  });
+  const lead = {
+    true: `${t("settings.provider.status.oauth")} · `,
+    false: "",
+  }[flag(provider.authSource === "oauth")];
+  return {
+    true: `${lead}${ending}`,
+    false: describeProviderConnection(provider, t),
+  }[flag(provider.apiKeyLast4 !== undefined)];
+}
+
+function describeProviderConnection(
+  provider: RuntimeSnapshot["providers"][number],
+  t: Translate,
+): string {
   switch (provider.authSource) {
     case "oauth":
       return t("settings.provider.status.oauth");
@@ -226,21 +241,23 @@ function resolveProviderActions(
   onConfigureApiKey: (provider: RuntimeSnapshot["providers"][number]) => void,
 ): readonly ProviderAction[] {
   if (provider.authSource === "oauth") {
-    const logout: ProviderAction = {
-      disabled: false,
-      label: t("settings.provider.action.logout"),
-      onClick: () => onLogoutProvider(provider.id),
-    };
-    if (!provider.apiKeySetupSupported) return [logout];
+    const keyLabel = {
+      true: t("settings.provider.action.manage"),
+      false: t("settings.provider.action.setApiKey"),
+    }[flag(provider.apiKeyLast4 !== undefined)];
     return [
-      logout,
       {
         disabled: false,
-        label: provider.apiKeyLast4
-          ? t("settings.provider.action.manage")
-          : t("settings.provider.action.setApiKey"),
-        onClick: () => onConfigureApiKey(provider),
+        label: t("settings.provider.action.logout"),
+        onClick: () => onLogoutProvider(provider.id),
       },
+      ...[provider]
+        .filter((entry) => entry.apiKeySetupSupported)
+        .map((entry) => ({
+          disabled: false,
+          label: keyLabel,
+          onClick: () => onConfigureApiKey(entry),
+        })),
     ];
   }
 
@@ -254,14 +271,12 @@ function resolveProviderActions(
   }
   if (
     provider.apiKeySetupSupported &&
-    (provider.authSource === "none" ||
-      provider.authSource === "auth_file" ||
-      provider.apiKeyLast4 !== undefined)
+    (provider.authSource === "none" || provider.authSource === "auth_file")
   ) {
     actions.push({
       disabled: false,
       label:
-        provider.authSource === "auth_file" || provider.apiKeyLast4 !== undefined
+        provider.authSource === "auth_file"
           ? t("settings.provider.action.manage")
           : t("settings.provider.action.setApiKey"),
       onClick: () => onConfigureApiKey(provider),

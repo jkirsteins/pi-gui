@@ -262,7 +262,7 @@ export function SettingsProvidersSection({
 }
 
 function hasSavedKey(provider: RuntimeProviderRecord): boolean {
-  return provider.authSource === "auth_file" || provider.apiKeyLast4 !== undefined;
+  return [provider.authSource === "auth_file", provider.apiKeyLast4 !== undefined].some(Boolean);
 }
 
 function ProviderApiKeyDialog({
