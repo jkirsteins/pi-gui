@@ -1,9 +1,10 @@
 ---
 id: TASK-507
 title: Epics go through the discuss confirmation before their workflow plan card
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-27T05:58:36Z'
+updated_date: '2026-12-27T05:59:50Z'
 labels: []
 dependencies: []
 priority: medium
@@ -29,3 +30,9 @@ Related tasks: TASK-244.4 (Intent tab), TASK-305.12 (discuss understanding card)
 - [ ] #2 After the understanding is confirmed, the workflow thread's title is its task name with no [Discuss] tag, and its Intent tab shows the confirmed understanding
 - [ ] #3 A running workflow thread with no confirmed understanding can confirm one and then shows the new title and intent
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: epic-discuss-confirmation
+<!-- SECTION:NOTES:END -->
