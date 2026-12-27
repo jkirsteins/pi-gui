@@ -219,10 +219,7 @@ test("entries update and clear on reset or on a served response", async () => {
       "Anthropic API key limit reached",
       "OpenAI plan limit reached",
     ]);
-    const openAi = window
-      .getByTestId("limit-status-entry")
-      .last()
-      .locator(".limit-status__detail");
+    const openAi = window.getByTestId("limit-status-entry").last().locator(".limit-status__detail");
     await expect(openAi).toHaveText(/\(in 2 min\)\.$/);
 
     await emitTestSessionEvent(harness, limitEvent(ref, "anthropic", "served"));
