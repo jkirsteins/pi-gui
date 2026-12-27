@@ -89,6 +89,7 @@ await test("an unclassified response after a refusal clears the tag", async () =
   })({ on: (_name: string, handler: typeof respond) => (respond = handler) } as never);
   const context = {
     model: { provider: "openai", id: "m" },
+    modelRegistry: { isUsingOAuth: () => false },
     sessionManager: { getSessionId: () => "session" },
   };
   const send = (status: number) =>

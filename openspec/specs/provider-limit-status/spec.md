@@ -30,33 +30,33 @@ While any provider has a limit status, the sidebar SHALL show a strip above the 
 
 ### Requirement: The limit status clears on its own
 
-The desktop SHALL keep one limit status per provider. A `refused` event SHALL start or keep a refused status, and an `extraUsage` event SHALL replace the status with an extra-usage status. A `plan` event SHALL clear the status. A `served` event, or the passing of the reset time, SHALL clear a refused status.
+The desktop SHALL keep one limit status per provider, with the billing type and the model name of its newest event. A `refused` event SHALL start or keep a refused status, and an `extraUsage` event SHALL replace the status with an extra-usage status. A `plan` event SHALL clear the status. A `served` event, or the passing of the reset time, SHALL clear a refused status. A notification SHALL carry the line's title and detail.
 
 #### Scenario: Entries update, and clear on reset or on a served response
 
-- **WHEN** provider `openai-codex` gets a `refused` event with a reset 100 seconds from now, and provider `anthropic` gets a `refused` event without a reset time
-- **THEN** the strip shows two entries, "ChatGPT limit reached" and "Claude limit reached", sorted by label, and the ChatGPT entry's detail ends with "(in 2 min)."
-- **AND** after `anthropic` gets a `served` event, only the ChatGPT entry is left
-- **AND** within 45 seconds the ChatGPT entry's detail ends with "(in 1 min)."
+- **WHEN** provider `openai-codex` gets a `refused` event with billing `plan` and a reset 100 seconds from now, and provider `anthropic` gets a `refused` event with billing `apiKey` and without a reset time
+- **THEN** the strip shows two entries, "Anthropic API key limit reached" and "OpenAI plan limit reached", in that order, and the OpenAI entry's detail ends with "(in 2 min)."
+- **AND** after `anthropic` gets a `served` event, only the OpenAI entry is left
+- **AND** within 45 seconds the OpenAI entry's detail ends with "(in 1 min)."
 - **AND** within 20 seconds after the reset time the strip is gone
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/limit-status.spec.ts -g "entries update and clear on reset or on a served response"`
 
 #### Scenario: Extra usage shows one entry and one notification, and clears on the plan
 
-- **WHEN** two threads each get an `extraUsage` event for provider `claude-bridge` and model `claude-opus-5-5`
-- **THEN** the strip has exactly one entry, titled "Claude extra usage is billed", with the detail "Model: claude-opus-5-5. Responses cost money beyond your plan."
-- **AND** the notification log has exactly one entry for the provider
-- **AND** after one thread gets a `plan` event for `claude-bridge`, the strip is gone
+- **WHEN** two threads each get an `extraUsage` event for provider `anthropic`, model `claude-opus-5-5`, model name "Claude Opus 5.5" and billing `plan`
+- **THEN** the strip has exactly one entry, titled "Anthropic extra usage is billed", with the detail "Model: Claude Opus 5.5. Responses cost money beyond your plan."
+- **AND** the notification log has exactly one entry for the provider, with the same title and detail
+- **AND** after one thread gets a `plan` event for `anthropic`, the strip is gone
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/limit-status.spec.ts -g "extra usage shows one entry and one notification and clears on the plan"`
 
 ### Requirement: Limit texts are plain and say when the limit is restored
 
-Each status SHALL become one line with a tone, a title and a detail. A refused line SHALL have tone error, the title "<label> limit reached", and a detail with the reset as local time plus relative time (with the weekday when not today, or "Back time unknown."), then the stopped thread count when above 0. An extra-usage line SHALL have tone warning, the title "<label> extra usage is billed", and a detail that names the model. The label names the product, such as "Claude".
+Each status SHALL become one line with a tone, a title and a detail. A refused line SHALL have tone error, the title "<label> limit reached", and a detail with the reset time and the stopped thread count. An extra-usage line SHALL have tone warning, the title "<maker> extra usage is billed", and a detail that names the model by its display name. The maker is "Anthropic" or "OpenAI" for their providers, else the provider id. The label is the maker plus the billing type, when known.
 
 #### Scenario: The status lines read plainly
 
-- **WHEN** the lines are made in locale `en-GB` and time zone `UTC` at 2026-12-14 14:45 (a Monday) for: `claude-bridge` refused until 17:00 the same day with 3 stopped threads; `openai-codex` refused until Wednesday 09:00 with 1 stopped thread; `my-provider` refused without a reset and no stopped thread; and `anthropic` on extra usage with model `claude-opus-5-5`
-- **THEN** the lines are, in order: error "ChatGPT limit reached" / "Back on Wednesday at 09:00 (in 1 d 18 h). 1 thread stopped."; error "Claude limit reached" / "Back at 17:00 (in 2 hr 15 min). 3 threads stopped."; error "my-provider limit reached" / "Back time unknown."; warning "Claude extra usage is billed" / "Model: claude-opus-5-5. Responses cost money beyond your plan."
+- **WHEN** the lines are made in locale `en-GB` and time zone `UTC` at 2026-12-14 14:45 (a Monday) for: `claude-bridge` refused with billing `plan` until 17:00 the same day with 3 stopped threads; `openai-codex` refused with billing `plan` until Wednesday 09:00 with 1 stopped thread; `openai` refused with billing `apiKey` without a reset and no stopped thread; `my-provider` refused without a reset and no stopped thread; and `anthropic` on extra usage with billing `plan` and model name "Claude Opus 5.5"
+- **THEN** the lines are, in order: error "Anthropic plan limit reached" / "Back at 17:00 (in 2 hr 15 min). 3 threads stopped."; error "my-provider limit reached" / "Back time unknown."; error "OpenAI API key limit reached" / "Back time unknown."; error "OpenAI plan limit reached" / "Back on Wednesday at 09:00 (in 1 d 18 h). 1 thread stopped."; warning "Anthropic extra usage is billed" / "Model: Claude Opus 5.5. Responses cost money beyond your plan."
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/limit-status-text.spec.ts -g "the status lines read plainly"`
 
 ### Requirement: The strip is readable in light and dark themes
@@ -102,8 +102,26 @@ While the phone is online and not stale and has limit lines, the core's banner S
 
 #### Scenario: A paired simulator shows the limit and clears it
 
-- **WHEN** the simulator app is paired with the desktop and shows the thread list, and the desktop gets a `refused` event for `anthropic` with a reset 3 hours from now
-- **THEN** the banner title reads "Claude limit reached" and its detail starts with "Back at" or "Back on"
-- **AND** after the user opens a thread, the banner still reads "Claude limit reached"
+- **WHEN** the simulator app is paired with the desktop and shows the thread list, and the desktop gets a `refused` event for `anthropic` with billing `plan` and a reset 3 hours from now
+- **THEN** the banner title reads "Anthropic plan limit reached" and its detail starts with "Back at" or "Back on"
+- **AND** after the user opens a thread, the banner still reads "Anthropic plan limit reached"
 - **AND** after the desktop gets a `served` event for `anthropic`, the banner reads "Online"
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app shows a provider limit in its banner and clears it"`
+
+### Requirement: Each limit report names the model and the billing type
+
+Each `providerLimit` event SHALL carry the model's display name, or its id when the name is empty. For `anthropic`, `openai` and `openai-codex` it SHALL carry the billing type: `plan` when the response is billed to the plan or to extra usage, `apiKey` when the response shows API key limits, and otherwise `plan` when the thread uses an OAuth sign-in and `apiKey` when it does not. For `claude-bridge` it SHALL be `plan`. Other providers SHALL carry no billing type.
+
+#### Scenario: A built-in Anthropic plan thread reports limits and readings like a bridge thread
+
+- **WHEN** the plan-limits extension runs for provider `anthropic`, model id `claude-opus-5-5` with name "Claude Opus 5.5", on an OAuth sign-in, and gets one at a time: a 200 with status `allowed`, claim `seven_day`, 7-day utilization 0.4 and a 7-day reset; a 200 with claim `overage`; and a 429 with status `rejected`, claim `seven_day`, unified reset R and 7-day utilization 0.99
+- **THEN** the reports are, in order: state `plan`, then `extraUsage`, then `refused` with reset R; each has provider `anthropic`, model `claude-opus-5-5`, model name "Claude Opus 5.5" and billing `plan`
+- **AND** the published readings are the weekly window at 40%, then the weekly window at 100% with reset R
+- **Verified by:** `pnpm build:shared && node --test --test-name-pattern "a built-in anthropic plan thread reports limits and readings" packages/pi-sdk-driver/test/session-usage.test.mts`
+
+#### Scenario: The billing type comes from the response, else from the sign-in
+
+- **WHEN** the plan-limits extension gets a 429, one at a time, for: `openai` with `x-ratelimit-limit-requests` headers on an OAuth sign-in; `anthropic` with no headers on an API key sign-in; `anthropic` with no headers on an OAuth sign-in; `openai-codex` with no headers on an OAuth sign-in; `claude-bridge` with no headers and no OAuth sign-in; and `my-provider` with no headers; each model has an empty name and the id `m1`
+- **THEN** the billing types are, in order: `apiKey`, `apiKey`, `plan`, `plan`, `plan`, and none
+- **AND** every report has the model name `m1`
+- **Verified by:** `pnpm build:shared && node --test --test-name-pattern "limit reports take the billing type from the response, else from the sign-in" packages/pi-sdk-driver/test/session-usage.test.mts`

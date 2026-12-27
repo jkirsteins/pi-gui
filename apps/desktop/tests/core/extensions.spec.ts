@@ -764,7 +764,7 @@ const OPENSPEC_SKILL_NAMES = [
   "openspec-sync-specs",
   "openspec-update-change",
 ];
-const USAGE_WARNING = "WARNING: extra usage is being billed";
+const USAGE_WARNING = "extra usage is being billed";
 
 async function openExtensionsList(window: Page) {
   const list = window.getByTestId("extensions-list");

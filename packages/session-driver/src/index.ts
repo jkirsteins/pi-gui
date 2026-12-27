@@ -11,6 +11,7 @@ export type {
   ExtensionCompatibilityIssue,
   ExtensionCompatibilityIssueEvent,
   MergeQueueEjectedEvent,
+  LimitBilling,
   ProviderLimitEvent,
   ProviderLimitState,
   HostUiResponse,

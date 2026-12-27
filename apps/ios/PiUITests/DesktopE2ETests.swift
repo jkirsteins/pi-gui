@@ -230,14 +230,14 @@ final class DesktopE2ETests: XCTestCase {
         app.buttons["Pair"].tap()
         XCTAssertTrue(alphaRow(app).waitForExistence(timeout: 180), "the thread Alpha shows after Allow")
 
-        waitForLabel(banner, equals: "Claude limit reached", timeout: 180)
+        waitForLabel(banner, equals: "Anthropic plan limit reached", timeout: 180)
         let detail = app.staticTexts["banner-detail"]
         XCTAssertTrue(detail.waitForExistence(timeout: 10))
         let namesRestoreTime = detail.label.hasPrefix("Back at") || detail.label.hasPrefix("Back on")
         XCTAssertTrue(namesRestoreTime, "the detail names the restore time: \(detail.label)")
 
         alphaRow(app).tap()
-        waitForLabel(banner, equals: "Claude limit reached", timeout: 30)
+        waitForLabel(banner, equals: "Anthropic plan limit reached", timeout: 30)
         send(app, "limit seen on phone")
 
         waitForLabel(banner, equals: "Online", timeout: 180)
