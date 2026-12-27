@@ -23,6 +23,18 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 const optionalText = (value: unknown) => value === undefined || text(value);
 
+const isCount = (value: unknown) => Number.isInteger(value) && (value as number) >= 0;
+
+function isChecks(value: unknown): boolean {
+  return (
+    isObject(value) &&
+    isCount(value.total) &&
+    isCount(value.done) &&
+    Array.isArray(value.failed) &&
+    value.failed.every(text)
+  );
+}
+
 function decodeEntry(value: unknown): MergeQueueEntryRecord {
   if (
     !isObject(value) ||
@@ -41,6 +53,7 @@ function decodeEntry(value: unknown): MergeQueueEntryRecord {
     (value.fix !== undefined && !FIXES.includes(value.fix as MergeQueueFix)) ||
     (value.step === "fixing") !== (value.fix !== undefined) ||
     (value.green !== undefined && typeof value.green !== "boolean") ||
+    (value.checks !== undefined && !isChecks(value.checks)) ||
     !optionalText(value.testedHead) ||
     !optionalText(value.testedBase) ||
     !optionalText(value.rerunHead) ||

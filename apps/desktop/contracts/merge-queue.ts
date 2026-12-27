@@ -5,6 +5,15 @@ export const MERGE_QUEUE_FILE_VERSION = 1;
 export type MergeQueueStep = "waiting" | "updating" | "checks" | "merging" | "fixing";
 export type MergeQueueFix = "ci" | "update" | "merge";
 
+/** The checks of a pull request's head commit, as the last pass saw them. */
+export interface MergeQueueChecks {
+  readonly total: number;
+  /** Ended, passed or not. */
+  readonly done: number;
+  /** The names of the failed ones. */
+  readonly failed: readonly string[];
+}
+
 export interface MergeQueueEntryRecord {
   readonly id: string;
   /** The lead thread. */
@@ -26,6 +35,8 @@ export interface MergeQueueEntryRecord {
   readonly fix?: MergeQueueFix;
   /** Last seen, for waiting and fixing entries. */
   readonly green?: boolean;
+  /** Last seen. */
+  readonly checks?: MergeQueueChecks;
   /** At checks and merging. */
   readonly testedHead?: string;
   readonly testedBase?: string;
@@ -87,6 +98,7 @@ export interface MergeQueueEntryView {
   readonly fix?: MergeQueueFix;
   /** Waiting entries are green until a pass sees otherwise. */
   readonly green: boolean;
+  readonly checks?: MergeQueueChecks;
   /** At checks: the failed runs of the tested commit were re-run. */
   readonly rerun: boolean;
   readonly stepText: string;
@@ -106,19 +118,31 @@ const APPROVED = "Approved for merge - ";
 const isHeadStep = (step: MergeQueueStep) =>
   step === "updating" || step === "checks" || step === "merging";
 
+const progressOf = (checks: MergeQueueChecks | undefined): string | undefined =>
+  checks && checks.total > 0 ? `${checks.done} of ${checks.total}` : undefined;
+
 function stepTextOf(entry: {
   step: MergeQueueStep;
   fix?: MergeQueueFix;
   green: boolean;
+  checks?: MergeQueueChecks;
   rerun: boolean;
 }): string {
+  const progress = progressOf(entry.checks);
   switch (entry.step) {
-    case "waiting":
-      return entry.green ? "Waiting for its turn" : "Waiting for its checks to pass";
+    case "waiting": {
+      if (entry.green) return "Waiting for its turn";
+      if (entry.checks?.failed.length) {
+        const running = entry.checks.done < entry.checks.total ? ` - ${progress} done` : "";
+        return `Checks failing: ${entry.checks.failed.join(", ")}${running}`;
+      }
+      return progress ? `Checks running - ${progress} done` : "Waiting for its checks to pass";
+    }
     case "updating":
       return "Updating the branch";
     case "checks":
-      return entry.rerun ? "Re-running failed checks" : "Waiting for CI";
+      if (entry.rerun) return "Re-running failed checks";
+      return progress ? `Waiting for CI - ${progress} checks done` : "Waiting for CI";
     case "merging":
       return "Merging";
     case "fixing":
@@ -139,12 +163,22 @@ export function mergeStatusText(
     case "waiting": {
       const place = `${entry.position ?? 1} of ${entry.count} in queue`;
       if (lane.activity === "paused") return `${APPROVED}${place}, lane paused`;
-      return `${APPROVED}${place}${entry.green ? "" : ", checks not passing"}`;
+      if (entry.green) return `${APPROVED}${place}`;
+      const progress = progressOf(entry.checks);
+      const checks = entry.checks?.failed.length
+        ? `failing: ${entry.checks.failed.join(", ")}`
+        : progress
+          ? `checks running, ${progress} done`
+          : "checks not passing";
+      return `${APPROVED}${place}, ${checks}`;
     }
     case "updating":
       return `${APPROVED}updating with base`;
-    case "checks":
-      return `${APPROVED}${entry.rerun ? "re-running failed checks" : "waiting for CI"}`;
+    case "checks": {
+      if (entry.rerun) return `${APPROVED}re-running failed checks`;
+      const progress = progressOf(entry.checks);
+      return `${APPROVED}waiting for CI${progress ? `, ${progress} checks done` : ""}`;
+    }
     case "merging":
       return `${APPROVED}merging`;
     case "fixing":
@@ -221,6 +255,7 @@ export function mergeQueueViews(
         step: entry.step,
         ...(entry.fix ? { fix: entry.fix } : {}),
         green,
+        ...(entry.checks ? { checks: entry.checks } : {}),
         rerun,
         stepSince: entry.stepSince,
       };
