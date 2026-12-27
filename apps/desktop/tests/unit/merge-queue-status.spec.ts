@@ -15,6 +15,7 @@ import {
 } from "../../contracts/merge-queue";
 import {
   buildThreadSidebarModel,
+  listedThreadKeys,
   threadIndicator,
   type ThreadListEntry,
 } from "../../contracts/thread-groups";
@@ -161,4 +162,33 @@ test("a queued lead is not marked as ready for the user", () => {
   const row = (id: string) => rows.find((candidate) => candidate.session.id === id)!;
   expect(threadIndicator(row("Q"))).not.toBe("ready");
   expect(threadIndicator(row("R"))).toBe("ready");
+});
+
+test("the sidebar's listed threads include leads in task worktrees and their workers, not archived threads", () => {
+  const archived: SessionRecord = {
+    ...session("OLD", "Old task"),
+    archivedAt: "2026-12-26T08:00:00.000Z",
+  };
+  const state: DesktopAppState = {
+    ...createEmptyDesktopAppState(),
+    workspaces: [
+      workspace("ws-A", [session("A", "Task A"), session("BS", "Babysitter")]),
+      workspace("ws-OLD", [archived]),
+    ],
+    workspaceOrder: [],
+    childThreadLinks: [
+      {
+        parentWorkspaceId: "ws-A",
+        parentSessionId: "A",
+        childWorkspaceId: "ws-A",
+        childSessionId: "BS",
+        role: "babysitter",
+      } as ChildThreadLink,
+    ],
+  };
+  const keys = listedThreadKeys(buildThreadSidebarModel(state, NOW));
+  expect(keys.has("ws-A:A")).toBe(true);
+  expect(keys.has("ws-A:BS")).toBe(true);
+  expect(keys.has("ws-OLD:OLD")).toBe(false);
+  expect(keys.has("ws-A:missing")).toBe(false);
 });

@@ -141,6 +141,7 @@ function setUp(
     load?: () => Promise<MergeQueueFile>;
     save?: (file: MergeQueueFile) => Promise<void>;
     runCommand?: (ref: SessionRef, command: string) => Promise<void>;
+    threadTitle?: (ref: SessionRef) => string;
   } = {},
 ) {
   const prOfPath = new Map<string, number>(
@@ -169,7 +170,7 @@ function setUp(
       published = lanes;
       publishedMerged = merged;
     },
-    threadTitle: (ref) => `Task ${ref.sessionId}`,
+    threadTitle: options.threadTitle ?? ((ref) => `Task ${ref.sessionId}`),
     workspacePath: (workspaceId) => `/wt/${workspaceId}`,
     isArchived: (ref) => archived.has(key(ref)),
     isArchiving: () => false,
@@ -1100,4 +1101,39 @@ test("a malformed recently merged list fails to load and the file is left alone"
 
   await expect(readMergeQueueFile(file)).rejects.toThrow("merge-queue.json");
   expect(await readFile(file, "utf8")).toBe(bytes);
+});
+
+test("a merged task whose thread is gone is recorded under its pull request number", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "merge-queue-gone-"));
+  const file = join(dir, "merge-queue.json");
+  const t = setUp({
+    threadTitle: () => "",
+    load: () => readMergeQueueFile(file),
+    save: (data) => writeMergeQueueFile(file, data),
+  });
+  await t.owner.initialize();
+  t.gh.tips.set(`${WIDGETS}:jk`, "b1");
+  await t.join("A", WIDGETS, "jk", 21);
+  t.gh.pr(WIDGETS, 21).state = "MERGED";
+  await t.owner.tick();
+
+  expect(t.merged().map((record) => record.title)).toEqual(["PR #21"]);
+  // The file this wrote loads again, and the queue can save after it.
+  expect((await readMergeQueueFile(file)).merged.map((record) => record.title)).toEqual(["PR #21"]);
+  await t.join("B", WIDGETS, "jk", 22);
+  expect(t.entry("B")).toBeDefined();
+  expect((await readMergeQueueFile(file)).entries.map((entry) => entry.pr)).toEqual([22]);
+});
+
+test("the queue file is not written with a record that would not load", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "merge-queue-write-"));
+  const file = join(dir, "merge-queue.json");
+  await writeMergeQueueFile(file, { entries: [], lanes: [] });
+  const before = await readFile(file, "utf8");
+  const bad = { id: "m", title: "" } as unknown as MergeQueueMergedRecord;
+
+  await expect(
+    writeMergeQueueFile(file, { entries: [], lanes: [], merged: [bad] }),
+  ).rejects.toThrow("merge-queue.json");
+  expect(await readFile(file, "utf8")).toBe(before);
 });

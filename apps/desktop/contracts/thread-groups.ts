@@ -308,6 +308,21 @@ export interface ThreadSidebarModel {
   readonly recencyOrder: readonly ThreadListEntry[];
 }
 
+/** The `workspaceId:sessionId` of every thread the sidebar lists, at any depth; archived threads are not listed. */
+export function listedThreadKeys(model: ThreadSidebarModel): ReadonlySet<string> {
+  const keys = new Set<string>();
+  const add = (entries: readonly ThreadListEntry[]) => {
+    for (const entry of entries) {
+      keys.add(`${entry.workspaceId}:${entry.session.id}`);
+      if (entry.children) add(entry.children);
+    }
+  };
+  add(model.pinnedThreads);
+  for (const group of model.workspaceGroups) add(group.threads);
+  for (const section of model.recencySections) add(section.threads);
+  return keys;
+}
+
 export function buildThreadSidebarModel(
   state: DesktopAppState,
   nowMs: number = Date.now(),

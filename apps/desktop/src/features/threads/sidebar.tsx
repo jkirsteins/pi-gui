@@ -129,6 +129,7 @@ import {
   threadHistoryPreview,
   visibleThreadShortcutOrder,
   workspaceHistoryExpansionKey,
+  listedThreadKeys,
   rolledUpWorkers,
   type RecencyThreadSection,
   type ScriptRunListEntry,
@@ -347,11 +348,20 @@ export function Sidebar(props: SidebarProps) {
   const wsMenu = useStableProps(props.wsMenu);
   const threadMenu = useStableProps(props.threadMenu);
   const backlog = useStableProps(props.backlog);
+  const mergeQueue = useStableProps(props.mergeQueue);
   const {
     expandedThreads: [expanded, setExpanded],
     ...rest
   } = props;
-  const stable = useStableProps({ ...rest, wsMenu, threadMenu, backlog, expanded, setExpanded });
+  const stable = useStableProps({
+    ...rest,
+    wsMenu,
+    threadMenu,
+    backlog,
+    mergeQueue,
+    expanded,
+    setExpanded,
+  });
   return <SidebarBody {...stable} />;
 }
 
@@ -551,6 +561,7 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
     },
     [api, runStateAction],
   );
+  const listedThreads = useMemo(() => listedThreadKeys(threadSidebarModel), [threadSidebarModel]);
   const threadListContext = useMemo(
     () => ({
       shortcuts: shortcutByKey,
@@ -998,13 +1009,7 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
                       lanes={mergeQueue.lanes}
                       merged={mergeQueue.merged}
                       threadExists={(target) =>
-                        visibleWorkspaces.some(
-                          (workspace) =>
-                            workspace.id === target.workspaceId &&
-                            workspace.sessions.some(
-                              (session) => session.id === target.sessionId && !session.archivedAt,
-                            ),
-                        )
+                        listedThreads.has(`${target.workspaceId}:${target.sessionId}`)
                       }
                       api={api}
                       runStateAction={runStateAction}

@@ -280,8 +280,9 @@ export class GitWorktreeManager {
     if (!(await confirmPathMissing(targetPath))) {
       throw new Error(`Worktree folder ${targetPath} still exists.`);
     }
-    // The task's spikes and clones live outside the worktree; they go with it.
-    const scratch = scratchDirOf(targetPath);
+    // The task's spikes and clones live outside the worktree; they go with it. Only for a path the
+    // app's own check accepted above: the scratch path is worked out from the worktree path alone.
+    const scratch = this.options.isAppWorktreePath ? scratchDirOf(targetPath) : undefined;
     if (scratch) {
       await rm(scratch, { recursive: true, force: true }).catch((error: unknown) =>
         console.warn(`pi-gui: kept the scratch folder ${scratch}:`, error),
