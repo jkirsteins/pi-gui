@@ -51,7 +51,7 @@ A turn that an agent, an epic workflow, a scheduled task or a child completion n
 
 ### Requirement: A turn waiting for the user holds no slot
 
-The gate SHALL NOT count a running turn toward the limit while its thread has a question or prompt open for the user. This includes the `ask_user` question of an epic workflow's subtask lead, which the workflow thread answers. When the question closes, the turn SHALL go on without waiting and count again.
+The gate SHALL NOT count a running turn toward the limit while its thread has a question or prompt open for the user. This includes the `ask_user` question of an epic workflow's subtask lead, which the user answers in the workflow thread or the workflow lead answers. When the question closes, the turn SHALL go on without waiting and count again.
 
 #### Scenario: A turn with an open question frees its slot
 

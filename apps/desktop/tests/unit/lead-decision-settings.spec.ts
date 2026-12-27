@@ -8,6 +8,7 @@ import {
   withThreadDecision,
   type DecisionRef,
   type LeadDecisionSettings,
+  toDecisionValues,
 } from "../../contracts/lead-decisions";
 import { decodePersistedUiState } from "../../electron/persistence/app-store-persistence";
 
@@ -39,9 +40,20 @@ function roundTrip(settings: LeadDecisionSettings): LeadDecisionSettings {
 
 test("a thread follows the project default until the user pins a type", () => {
   const types = [...DECISION_TYPES];
-  expect(types).toHaveLength(11);
-  expect(DECISION_DEFAULTS.subtask_question).toBe("lead");
-  expect(types.filter((type) => DECISION_DEFAULTS[type] === "ask")).toHaveLength(10);
+  expect(types).toEqual([
+    "question",
+    "backlog",
+    "understanding",
+    "design",
+    "amendment",
+    "worker_model",
+    "task_kind",
+    "waive_checks",
+    "merge",
+    "done",
+  ]);
+  expect(Object.values(DECISION_DEFAULTS)).toEqual(types.map(() => "ask"));
+  expect(toDecisionValues({ subtask_question: "lead", merge: "lead" })).toEqual({ merge: "lead" });
 
   let settings = EMPTY_LEAD_DECISION_SETTINGS;
   settings = withDecisionDefault(settings, "P", "question", "lead");

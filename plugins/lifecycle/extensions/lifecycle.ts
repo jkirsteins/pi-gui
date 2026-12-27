@@ -786,7 +786,7 @@ function lifecycle(
     },
   });
   const leadMergeSafe = (number: number) =>
-    `PR #${number} is safe: open, ready, no conflicts, every check passed, no open blocking finding.`;
+    `PR #${number} is open, not a draft and has no open blocking finding. The merge queue merges it only when every check passed on a commit that holds the latest base.`;
   const leadMergeText = (number: number) =>
     `Merging is yours to decide, and PR #${number} is safe: open, ready, no conflicts, every check passed, no open blocking finding. Merge it now with the Merge section's steps.`;
 
@@ -800,7 +800,7 @@ function lifecycle(
     const run = runs;
     const refresh = ++refreshes;
     const current = () => refresh === refreshes;
-    const { name, ready, number, url, base } = await refreshMergeReady(
+    const { name, ready, open, number, url, base } = await refreshMergeReady(
       place.checkout.root,
       state.taskName,
       state.stage,
@@ -812,12 +812,14 @@ function lifecycle(
     const root = place.checkout.root;
     const latest = readState(root);
     if (latest?.stage !== "monitor") return;
-    if (!ready || number === undefined || run !== runs) return;
+    if (number === undefined || run !== runs) return;
     // An approval stands while the task is in the queue, also after an eject.
     if (latest.mergeApproval?.pr === number && latest.mergeApproval.by !== "lead") return;
     const declined = latest.mergeDeclined === number;
+    // A merge that is approved already waits in the queue for its checks: the queue looks every
+    // 30 seconds, a lead only when a turn ends.
     if (workflowLead()) {
-      if (!declined && reviewClear(root).ok)
+      if (open && !declined && reviewClear(root).ok)
         joinMergeQueue(
           ctx,
           root,
@@ -826,8 +828,8 @@ function lifecycle(
           { archive: false, origin: "workflow" },
         );
     } else if (lead?.decides && lead.policy.values.merge === "lead" && !declined) {
-      if (latest.mergeApproval?.pr !== number && reviewClear(root).ok) {
-        lead.post("merge", `Merged PR #${number} by the lead's decision`, {
+      if (open && latest.mergeApproval?.pr !== number && reviewClear(root).ok) {
+        lead.post("merge", `Approved PR #${number} for merge by the lead's decision`, {
           why: leadMergeSafe(number),
           cost: "The user does not review the final diff before the merge.",
           impact: `The work lands on ${place.base ?? "the base branch"}.`,
@@ -840,7 +842,7 @@ function lifecycle(
           { archive: false, origin: "lead", by: "lead" },
         );
       }
-    } else if (ctx.hasUI && !mergeCard) {
+    } else if (ready && ctx.hasUI && !mergeCard) {
       offerMerge(
         ctx,
         number,

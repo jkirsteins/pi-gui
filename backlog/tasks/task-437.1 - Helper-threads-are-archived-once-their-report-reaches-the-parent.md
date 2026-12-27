@@ -1,9 +1,10 @@
 ---
 id: TASK-437.1
 title: Helper threads are archived once their report reaches the parent
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-17T10:18:58Z'
+updated_date: '2026-12-27T05:18:44Z'
 labels: []
 dependencies: []
 parent_task_id: TASK-437
@@ -24,3 +25,9 @@ In a lifecycle task, the app archives a helper thread (a child started without a
 - [ ] #3 A child thread outside a lifecycle task is not archived automatically
 - [ ] #4 The lead instructions say to start a new helper for follow-up work
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Delivered by TASK-437.4 (PR #272, change auto-archive-finished-sub-threads). A helper is archived once its final report, failure or stop notice reaches its parent, and not while a newer report is still on its way. Per user decision this applies in any thread, not only lifecycle tasks, so AC #3 was replaced. The create_child_thread guideline tells threads to start a new helper for follow-up work.
+<!-- SECTION:FINAL_SUMMARY:END -->

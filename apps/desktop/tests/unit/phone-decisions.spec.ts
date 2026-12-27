@@ -96,6 +96,36 @@ const workspace = (id: string, extra: Partial<WorkspaceRecord>, sessions = [] as
     ...extra,
   }) as WorkspaceRecord;
 
+test("a decision entry saved under the removed Subtask questions type still goes to the phone", () => {
+  const transcript = [
+    row({
+      kind: "custom",
+      id: "old",
+      createdAt: at,
+      customType: "pi-gui.decision",
+      text: "decision text",
+      decision: {
+        type: "subtask_question",
+        label: "Subtask questions",
+        decidedBy: "workflow-lead",
+        subtask: { taskId: "TASK-1.2", title: "Second" },
+        what: 'Picked "Postgres" on "Which database?"',
+        why: "The epic names Postgres.",
+        cost: "None.",
+        impact: "TASK-1.2 uses Postgres.",
+      },
+    }),
+  ];
+
+  const [entry] = projectTranscript(transcript, "idle", new Set(), 13);
+  expect(entry?.kind).toBe("decision");
+  expect(entry?.decision).toMatchObject({
+    decision_type: "subtask_question",
+    label: "Subtask questions",
+    decided_by: "workflow_lead",
+  });
+});
+
 test("the phone reads and sets decision settings through the desktop's paths", async () => {
   const state = {
     ...createEmptyDesktopAppState(),
@@ -158,7 +188,6 @@ test("the phone reads and sets decision settings through the desktop's paths", a
     "waive_checks",
     "merge",
     "done",
-    "subtask_question",
   ];
   expect(thread.content.thread).toBe("W:T");
   expect(thread.content.rows.map((entry) => entry.decision_type)).toEqual(order);
@@ -167,15 +196,13 @@ test("the phone reads and sets decision settings through the desktop's paths", a
   expect(byType(thread.content.rows, "question")).toMatchObject({ value: "lead" });
   expect(byType(thread.content.rows, "question").pinned).toBeUndefined();
   expect(byType(thread.content.rows, "done")).toMatchObject({ value: "lead", pinned: true });
-  expect(byType(thread.content.rows, "subtask_question")).toMatchObject({ value: "lead" });
-  expect(byType(thread.content.rows, "subtask_question").pinned).toBeUndefined();
   expect(project.content.project).toBe("P");
   expect(project.content.rows.map((entry) => entry.decision_type)).toEqual(order);
   expect(byType(project.content.rows, "question").value).toBe("lead");
   expect(project.content.rows.filter((entry) => entry.pinned)).toEqual([]);
   expect(
     project.content.rows.filter((entry) => entry.decision_type !== "question").map((e) => e.value),
-  ).toEqual(["ask", "ask", "ask", "ask", "ask", "ask", "ask", "ask", "ask", "lead"]);
+  ).toEqual(["ask", "ask", "ask", "ask", "ask", "ask", "ask", "ask", "ask"]);
 
   view.receive(
     command("c1", "W:T", {

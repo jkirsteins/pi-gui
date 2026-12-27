@@ -582,13 +582,19 @@ async function monitor(options: {
     options.reviewLog ?? "- [x] BLOCKING: fixed\n",
   );
   const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-lead-merge-gh-")));
-  const pr = (state: string, check = { status: "COMPLETED", conclusion: "SUCCESS" }, number = 21) =>
+  const pr = (
+    state: string,
+    check = { status: "COMPLETED", conclusion: "SUCCESS" },
+    number = 21,
+    over: Record<string, unknown> = {},
+  ) =>
     JSON.stringify({
       number,
       state,
       isDraft: false,
       mergeable: "MERGEABLE",
       statusCheckRollup: [check],
+      ...over,
     });
   writeFileSync(join(bin, "reply.json"), pr("OPEN"));
   const ghLog = join(bin, "calls.log");
@@ -699,6 +705,14 @@ async function monitor(options: {
         pr("MERGED", { status: "COMPLETED", conclusion: "SUCCESS" }, number),
       ),
     ready: () => writeFileSync(join(bin, "reply.json"), pr("OPEN")),
+    draft: () =>
+      writeFileSync(join(bin, "reply.json"), pr("OPEN", undefined, 21, { isDraft: true })),
+    /** Open, not a draft, one check still running, and a conflict with the base. */
+    conflictingPending: () =>
+      writeFileSync(
+        join(bin, "reply.json"),
+        pr("OPEN", { status: "IN_PROGRESS", conclusion: "" }, 21, { mergeable: "CONFLICTING" }),
+      ),
     checks: (status: string, conclusion: string) =>
       writeFileSync(join(bin, "reply.json"), pr("OPEN", { status, conclusion })),
     reviewLog: (text: string) =>
@@ -741,9 +755,10 @@ const joinsOf = (t: { emitted: { channel: string; data: unknown }[] }) =>
     .map((e) => e.data as { pr: number });
 const approvals = (sent: Sent[]) => sent.filter((m) => m.message.customType === "merge-queued");
 
-test("on Lead decides for merge a safe pull request is merged without the merge card", async () => {
+test("on Lead decides for merge an open pull request joins the merge queue before its checks pass", async () => {
   const t = await monitor({ decisions: { values: { merge: "lead" } } });
   try {
+    t.conflictingPending();
     await t.settle();
     assert.deepEqual(t.selects, [], "no merge card");
     assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: false, by: "lead" });
@@ -751,7 +766,14 @@ test("on Lead decides for merge a safe pull request is merged without the merge 
     assert.equal(entries.length, 1);
     assert.equal(entries[0]?.message.details.type, "merge");
     assert.equal(entries[0]?.message.details.decidedBy, "lead");
-    assert.ok(String(entries[0]?.message.details.what).includes("PR #21"));
+    assert.equal(
+      entries[0]?.message.details.what,
+      "Approved PR #21 for merge by the lead's decision",
+    );
+    assert.match(
+      String(entries[0]?.message.details.why),
+      /PR #21 is open, not a draft and has no open blocking finding\. The merge queue merges it only when every check passed on a commit that holds the latest base\./,
+    );
     assert.equal(approvals(t.sent).length, 1);
     assert.equal(joinsOf(t).length, 1);
     assert.equal(joinsOf(t)[0]?.pr, 21);
@@ -786,6 +808,28 @@ test("on Lead decides for merge a safe pull request is merged without the merge 
   } finally {
     blocked.restore();
   }
+
+  const draft = await monitor({ decisions: { values: { merge: "lead" } } });
+  try {
+    draft.draft();
+    await draft.settle();
+    assert.deepEqual(draft.selects, []);
+    assert.deepEqual(decisionsSent(draft.sent), []);
+    assert.deepEqual(joinsOf(draft), []);
+    assert.equal(readState(draft.wt)?.mergeApproval, undefined);
+  } finally {
+    draft.restore();
+  }
+
+  const asked = await monitor({ decisions: { all: "ask" } });
+  try {
+    asked.conflictingPending();
+    await asked.settle();
+    assert.deepEqual(asked.selects, [], "Ask me: no card before the checks pass");
+    assert.deepEqual(joinsOf(asked), []);
+  } finally {
+    asked.restore();
+  }
 });
 
 test("a lead's merge approval stands in the merge queue while the pull request is not ready", async () => {
@@ -816,7 +860,7 @@ test("a refresh that is overtaken while it reads the settings sends no merge app
   try {
     const first = t.settle();
     await new Promise((resolve) => setTimeout(resolve, 300));
-    t.checks("COMPLETED", "FAILURE");
+    t.draft();
     await t.command("lifecycle-merge-check");
     t.release();
     await first;
