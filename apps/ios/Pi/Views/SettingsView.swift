@@ -16,7 +16,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: Theme.Space.lg) {
                     SettingsRow(
                         name: "connection", title: "Connection",
-                        caption: "How this phone reaches pi-gui on your Mac."
+                        caption: "How this phone reaches the desktop app on your Mac."
                     ) {
                         HStack(spacing: Theme.Space.sm) {
                             Circle().fill(toneColor).frame(width: 10, height: 10)
@@ -49,7 +49,7 @@ struct SettingsView: View {
                     Divider()
                     SettingsRow(
                         name: "unpair", title: "Unpair this phone",
-                        caption: "Forget this Mac. You need a new code from pi-gui to pair again."
+                        caption: "Forget this Mac. You need a new code from the desktop app to pair again."
                     ) {
                         Button("Unpair", role: .destructive) { confirmUnpair = true }
                             .buttonStyle(.glass)

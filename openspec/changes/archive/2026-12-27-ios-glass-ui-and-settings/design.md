@@ -104,9 +104,9 @@ New `apps/ios/Pi/Views/SettingsView.swift`, in its own `NavigationStack` with th
 
 | Group | Title / caption | Trailing | Ids |
 | --- | --- | --- | --- |
-| Connection | "Connection" / "How this phone reaches pi-gui on your Mac." | a 10-point `Circle` filled by the banner tone (good green, warning orange, error red, neutral grey; hidden from accessibility) and `Text(verbatim: banner.title)` | `settings-connection` on the text |
+| Connection | "Connection" / "How this phone reaches the desktop app on your Mac." | a 10-point `Circle` filled by the banner tone (good green, warning orange, error red, neutral grey; hidden from accessibility) and `Text(verbatim: banner.title)` | `settings-connection` on the text |
 | Notifications | "Notifications" / "Alerts when a thread needs you." | the state text and below it the button "Open Settings" with `.buttonStyle(.glass)` | `settings-notifications`, `settings-open-ios-settings` |
-| Unpair | "Unpair this phone" / "Forget this Mac. You need a new code from pi-gui to pair again." | button "Unpair", `.buttonStyle(.glass)`, red tint | `settings-unpair` |
+| Unpair | "Unpair this phone" / "Forget this Mac. You need a new code from the desktop app to pair again." | button "Unpair", `.buttonStyle(.glass)`, red tint | `settings-unpair` |
 | About (footer, caption font) | Version, Build, Git, Protocol rows, label left, value right in `mutedStrong` | | `settings-version`, `settings-build`, `settings-git`, `settings-protocol` on the values |
 
 - Notification state: `UNUserNotificationCenter.current().notificationSettings()` in `.task` and in `.onChange(of: scenePhase)` when it becomes `.active`. `.authorized`, `.provisional` and `.ephemeral` give "Allowed", `.denied` "Not allowed", anything else "Not asked yet".
