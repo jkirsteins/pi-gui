@@ -1051,27 +1051,35 @@ test("the lead narrows the request, checks simpler options and cuts it to an MVP
     assert.ok(discuss.includes(phrase), phrase);
   assert.ok(!discuss.includes("Find out what the user wants and why"));
   assert.ok(!discuss.includes("simpler path"));
+  assert.ok(!discuss.includes("as your own call"));
 });
 
 test("the lead challenges the named solution before any detail question", () => {
   const discuss = section(read("lead.md"), "Discuss");
   for (const phrase of [
     "Platform, technology and look are part of that solution unless the user says why they need them",
-    "before any detail question",
-    "the cheapest different solution that meets the need",
     "code to write, setup and admin work, and who can use it",
-    "your first `ask_user` question",
-    "ask nothing extra",
-    "Judge an alternative only against the need",
+    "because the user asked for the named solution",
     "an existing scaffold or an earlier plan",
     "when the user raises an alternative later",
-    "accept it and move on",
   ])
     assert.ok(discuss.includes(phrase), phrase);
-  const challenge = discuss.indexOf("Challenge the named solution");
-  assert.notEqual(challenge, -1);
-  for (const later of ["Cut scope to the smallest", "Ask about 5 questions at most"])
-    assert.ok(challenge < discuss.indexOf(later), later);
+  let previous = -1;
+  for (const phrase of [
+    "Challenge the named solution before any detail question",
+    "the cheapest different solution that meets the need",
+    "When the cheaper one meets the need, make the choice between the two your first `ask_user` question",
+    "When Other questions are yours to decide, call `ask_user` the same way",
+    "the summary says so",
+    "ask nothing extra",
+    "Judge an alternative only against the need",
+    "accept it and move on",
+    "Cut scope to the smallest",
+    "Ask about 5 questions at most",
+  ]) {
+    previous = discuss.indexOf(phrase, previous + 1);
+    assert.notEqual(previous, -1, phrase);
+  }
 });
 
 test("the lead writes an understanding summary and the user confirms it on a card", () => {
@@ -1108,8 +1116,9 @@ test("the lead writes an understanding summary and the user confirms it on a car
   assert.ok(between("**Problem**", "**Requirements**").includes("The need:"));
   const options = between("**Simpler options considered**", "**MVP scope**");
   for (const phrase of [
-    "The solution the user named",
-    "The cheapest different solution",
+    "You can still pick <that>",
+    "The solution the user named: its code, its setup and admin work, and who can use it",
+    "The cheapest different solution: the same three points",
     "why it wins against the problem",
   ])
     assert.ok(options.includes(phrase), phrase);

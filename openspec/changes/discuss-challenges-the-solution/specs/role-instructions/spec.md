@@ -2,13 +2,13 @@
 
 ### Requirement: The lead challenges the named solution before detail questions
 
-The lead's Discuss instructions SHALL tell the lead to separate the need from the solution the user named, and to compare that solution with the cheapest different one before any detail question. When the cheaper one meets the need, they SHALL make the choice the lead's first question. They SHALL tell the lead to judge an alternative only against the need, to accept the user's choice, and to ask nothing extra for a small request.
+The Discuss instructions SHALL tell the lead to separate the need from the solution the user named, and to compare it with the cheapest different one before any detail question. When the cheaper one meets the need, that choice SHALL be the first question, also when the lead or the workflow lead decides it; the summary SHALL then say who chose. The lead SHALL judge an alternative only against the need, accept the user's choice, and ask nothing extra for a small request.
 
 #### Scenario: The Discuss section holds the challenge
 
 - **WHEN** the Discuss section of `plugins/lifecycle/prompts/lead.md` is read
-- **THEN** it contains "Platform, technology and look are part of that solution unless the user says why they need them", "before any detail question", "the cheapest different solution that meets the need", "code to write, setup and admin work, and who can use it", "your first `ask_user` question", "ask nothing extra", "Judge an alternative only against the need", "an existing scaffold or an earlier plan", "when the user raises an alternative later" and "accept it and move on"
-- **AND** "Challenge the named solution" comes before "Cut scope to the smallest" and before "Ask about 5 questions at most"
+- **THEN** it contains "Platform, technology and look are part of that solution unless the user says why they need them", "code to write, setup and admin work, and who can use it", "because the user asked for the named solution", "an existing scaffold or an earlier plan" and "when the user raises an alternative later"
+- **AND** it contains these in this order: "Challenge the named solution before any detail question", "the cheapest different solution that meets the need", "When the cheaper one meets the need, make the choice between the two your first `ask_user` question", "When Other questions are yours to decide, call `ask_user` the same way", "the summary says so", "ask nothing extra", "Judge an alternative only against the need", "accept it and move on", "Cut scope to the smallest" and "Ask about 5 questions at most"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead challenges the named solution before any detail question"`
 
 ## MODIFIED Requirements
@@ -21,7 +21,7 @@ The lead's instructions SHALL tell the lead, in Spec and Plan tasks, to pass a s
 
 - **WHEN** the prompt files `plugins/lifecycle/prompts/lead.md` and `plugins/lifecycle/prompts/workflow-lead.md` are read
 - **THEN** the Discuss section of `lead.md` contains "**Here's my understanding of what you want:**", "**Problem**", "**Requirements**", "**Simpler options considered**", "**MVP scope**", "Not changing:", "mermaid", "**Dropped or deferred**", "back when", "**Assumptions**", "**Backlog suggestions**", "**Validation**", "2 to 4", "no commands, file paths or scenario syntax", "not a second spec", "`understanding`", "Spec and Plan", "Does this capture what you want?", "Yes, that's right", "No, needs changes", "File a backlog task" and "call `set_stage` again"
-- **AND** the text between "**Problem**" and "**Requirements**" contains "The need:", and the text between "**Simpler options considered**" and "**MVP scope**" contains "The solution the user named", "The cheapest different solution" and "why it wins against the problem"
+- **AND** the text between "**Problem**" and "**Requirements**" contains "The need:", and the text between "**Simpler options considered**" and "**MVP scope**" contains "You can still pick <that>", "The solution the user named: its code, its setup and admin work, and who can use it", "The cheapest different solution: the same three points" and "why it wins against the problem"
 - **AND** the Discuss section of `lead.md` does not contain "Why:"
 - **AND** the Design section of `lead.md` contains "word for word", and `workflow-lead.md` contains "Does this capture what you want?"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead writes an understanding summary and the user confirms it on a card"`
@@ -34,5 +34,5 @@ The lead's Discuss instructions SHALL tell the lead to find the real problem beh
 
 - **WHEN** the Discuss section of `plugins/lifecycle/prompts/lead.md` is read
 - **THEN** it contains "the real problem", "the situation and the pain", "one \"why\"", "Split a request", "Read the code before you ask", "an existing feature", "smallest end-to-end slice", "has this actually happened?", "the trigger that would bring it back", "premortem", "at most 3", "as backlog suggestions, not as scope", "only if the user agrees", "about 5 questions at most", "one at a time", "scope, security or the user experience", "never how to build it", "your recommended option first", "why the answer matters" and "list them under Assumptions"
-- **AND** it does not contain "Find out what the user wants and why" or "simpler path"
+- **AND** it does not contain "Find out what the user wants and why", "simpler path" or "as your own call"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead narrows the request, checks simpler options and cuts it to an MVP"`

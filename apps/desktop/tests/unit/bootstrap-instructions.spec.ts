@@ -59,16 +59,22 @@ test("the bootstrap instructions challenge the solution before the stack", async
   const text = bootstrapInstructions("guardrails.sh");
   for (const phrase of [
     "Platform, technology and look are part of that solution unless the user says why they need them",
-    "the cheapest different solution that meets the need",
     "code to write, setup and admin work, and who can use it",
-    "your first card",
-    "Judge both only against the need",
-    "skip this card",
-    "accept it and move on",
   ]) {
     expect(text, phrase).toContain(phrase);
   }
-  const challenge = text.indexOf("Challenge the solution before you choose a stack");
-  expect(challenge).toBeGreaterThan(text.indexOf("## 1. Interview first"));
-  expect(challenge).toBeLessThan(text.indexOf("Ask with ask_user cards"));
+  let previous = -1;
+  for (const phrase of [
+    "## 1. Interview first",
+    "Challenge the solution before you choose a stack",
+    "the cheapest different solution that meets the need",
+    "When the cheaper one meets the need, make the choice between the two your first card",
+    "Judge both only against the need",
+    "skip this card",
+    "accept it and move on",
+    "Ask with ask_user cards",
+  ]) {
+    previous = text.indexOf(phrase, previous + 1);
+    expect(previous, phrase).toBeGreaterThan(-1);
+  }
 });
