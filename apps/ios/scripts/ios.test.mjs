@@ -167,7 +167,7 @@ test("a second run reuses the worktree simulator and resets the app", macOnly, (
   });
 });
 
-test("ipad runs on the worktree ipad simulator", () => {
+test("ipad runs on the worktree ipad simulator", macOnly, () => {
   withFakes((dir) => {
     const root = path.resolve(path.dirname(script), "..", "..", "..");
     const result = runScript(dir, ["test", "--ipad", "--no-build", "--only", testName]);
@@ -180,6 +180,14 @@ test("ipad runs on the worktree ipad simulator", () => {
         (line) => line.startsWith("xcodebuild ") && line.includes("-destination id=FAKE-UDID"),
       ),
     );
+    const whole = runScript(dir, ["test", "--ipad", "--no-build"]);
+    assert.equal(whole.status, 0, whole.stdout + whole.stderr);
+    const last = calls(dir)
+      .filter((line) => line.startsWith("xcodebuild "))
+      .at(-1);
+    const onlyArgs = last.split(" ").filter((arg) => arg.startsWith("-only-testing:"));
+    assert.deepEqual(onlyArgs, ["-only-testing:PiUITests/GlassTests/testTabsAndSplitOnIPad"]);
+    assert.ok(!last.includes("-skip-testing:"), last);
   });
 });
 
