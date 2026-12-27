@@ -14,7 +14,10 @@
   5. HTTP 200, `anthropic-ratelimit-requests-limit: 50` and `anthropic-ratelimit-tokens-remaining: 1000`, no unified headers
   6. HTTP 200 with no rate-limit headers
   7. HTTP 401 with no rate-limit headers
-- **THEN** the billing types are, in order: `plan`, `extra_usage`, `extra_usage`, `refused`, `api_key`, `unknown`, `refused`
+  8. HTTP 200 with only `anthropic-ratelimit-unified-7d-utilization: 0.23`
+  9. HTTP 200, unified status `allowed`, no representative claim
+  10. HTTP 200, unified status `allowed`, claim `unknown_window`
+- **THEN** the billing types are, in order: `plan`, `extra_usage`, `extra_usage`, `refused`, `api_key`, `unknown`, `refused`, `unknown`, `unknown`, `unknown`
 - **AND** case 1 also gives `plan` when every header name is in upper case
 - **Verified by:** `node --test --test-name-pattern "anthropic responses get the right billing type" scripts/plan-billing.test.mjs`
 
@@ -27,16 +30,20 @@
   4. provider `openai`, HTTP 200, `x-ratelimit-limit-requests: 500` and `x-ratelimit-remaining-tokens: 1`, no `x-codex-` headers
   5. provider `openai-codex`, HTTP 200 with no `x-codex-` and no `x-ratelimit-` headers
   6. provider `openai`, HTTP 401 with no rate-limit headers
-- **THEN** the billing types are, in order: `plan`, `extra_usage`, `refused`, `api_key`, `unknown`, `refused`
+  7. provider `openai-codex`, HTTP 200, the live capture with the primary window at 7 percent and an active secondary window (`x-codex-secondary-window-minutes: 300`) at 100 percent, `x-codex-credits-has-credits: True`
+  8. provider `openai-codex`, HTTP 200 with only `x-codex-turn-state`
+  9. provider `openai-codex`, HTTP 200, the live capture without `x-codex-plan-type`
+  10. provider `openai-codex`, HTTP 200, `x-codex-plan-type: prolite`, primary window 10080 minutes at 100 percent, secondary window 0 minutes, `x-codex-credits-has-credits: False`, `x-codex-credits-unlimited: False`
+- **THEN** the billing types are, in order: `plan`, `extra_usage`, `refused`, `api_key`, `unknown`, `refused`, `extra_usage`, `unknown`, `unknown`, `unknown`
 - **Verified by:** `node --test --test-name-pattern "openai responses get the right billing type" scripts/plan-billing.test.mjs`
 
 ### Requirement: The proof command exits by the billing each response reports
 
-`pnpm proof:plan-billing` SHALL send one request per plan sign-in and expect `plan`. For each API key that is set, it SHALL send one request with it and expect `api_key`. For each unset key, it SHALL log a `skipped:` line. It SHALL exit 0 only when every request got the expected billing type. A thrown request or an error stop counts as `refused`. The log SHALL hold no id, token or cookie. `runProof` in `scripts/plan-billing.mjs` holds the logic; `design.md` Decisions 3 and 4 give the details.
+`pnpm proof:plan-billing` SHALL send one request per stored plan sign-in and expect `plan`, and one request per set API key and expect `api_key`. It SHALL log `skipped:` for an unset key, and SHALL NOT send a plan request without a stored sign-in. It SHALL exit 0 only when every target got its expected type. A thrown request or an error stop counts as `refused`. The log SHALL hold no id, token, cookie or provider error text. See `design.md` Decisions 3 and 4.
 
 #### Scenario: A missing API key is skipped without failing
 
-- **WHEN** `runProof` runs with an `env` that has no `ANTHROPIC_API_KEY` and an empty `OPENAI_API_KEY`, and a fake `send` that returns the two live plan captures
+- **WHEN** `runProof` runs with an `env` that has no `ANTHROPIC_API_KEY` and an empty `OPENAI_API_KEY`, a `hasPlanSignIn` that returns true, and a fake `send` that returns the two live plan captures
 - **THEN** `send` is called exactly twice: for `anthropic` without an API key and for `openai-codex` without an API key
 - **AND** the log has a line that starts with `skipped:` and names `anthropic`, and one that starts with `skipped:` and names `openai`
 - **AND** the exit code is 0
@@ -44,7 +51,7 @@
 
 #### Scenario: Any billing other than the expected one fails the proof
 
-- **WHEN** `runProof` runs with a fake `send`, in these cases:
+- **WHEN** `runProof` runs with a fake `send` and a `hasPlanSignIn` that returns true unless a case says otherwise, in these cases:
   1. no keys; the `anthropic` plan request returns the extra usage response (Anthropic case 2)
   2. no keys; the `openai-codex` plan request returns the API key response (OpenAI case 4)
   3. no keys; the `anthropic` plan request throws
@@ -52,9 +59,14 @@
   5. no keys; the `anthropic` plan request returns HTTP 200 with no headers
   6. both keys set; plan requests return the live captures; the API key requests return the API key responses (Anthropic case 5, OpenAI case 4)
   7. both keys set; plan requests return the live captures; the `openai` API key request returns the `openai-codex` live capture
-- **THEN** the exit codes are, in order: 1, 1, 1, 1, 1, 0, 1
+  8. no keys; the `anthropic` plan request throws an error whose message is `fake-key-in-message req_fake_id`
+  9. no keys; the `openai-codex` plan request returns the live capture with `stopReason: "error"` and `errorMessage: "fake-key-in-message req_fake_id"`
+  10. `ANTHROPIC_API_KEY` set; `hasPlanSignIn` returns false for `anthropic`; the other requests return their expected responses
+- **THEN** the exit codes are, in order: 1, 1, 1, 1, 1, 0, 1, 1, 1, 1
+- **AND** in cases 3, 4, 8 and 9, the failing target's report has `"billing": "refused"`, and the log also holds the report of the other plan target with `"billing": "plan"`
+- **AND** in case 10, `send` is never called for `anthropic` without an API key, the log holds an `anthropic` plan report with `"billing": "refused"`, and the `openai-codex` plan request and the `anthropic` API key request are still sent
 - **AND** in cases 6 and 7, `send` gets the key from `env` for the `anthropic` and `openai` API key requests
-- **AND** in every case, the log contains none of the values of the headers `x-codex-turn-state`, `anthropic-organization-id`, `x-oai-request-id` and `set-cookie`, which the fake responses carry
+- **AND** in every case, the log contains none of the values of the headers `x-codex-turn-state`, `anthropic-organization-id`, `x-oai-request-id` and `set-cookie`, which the fake responses carry, and neither `fake-key-in-message` nor `req_fake_id`
 - **Verified by:** `node --test --test-name-pattern "any billing other than the expected one fails the proof" scripts/plan-billing.test.mjs`
 
 #### Scenario: The live plan sign-ins bill the plan

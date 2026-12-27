@@ -41,17 +41,19 @@ Anthropic (provider `anthropic`). Let `U` be `anthropic-ratelimit-unified-`. Che
 3. `U + "representative-claim"` starts with `overage` -> `extra_usage`.
 4. `U + "status"` is `rejected` and `U + "overage-status"` is `allowed` or `allowed_warning` -> `extra_usage`.
 5. Status is 429, or `U + "status"` is `rejected` -> `refused`.
-6. Status < 400 -> `plan`.
-7. Otherwise -> `refused`.
+6. Status < 400, `U + "status"` is `allowed` or `allowed_warning`, and `U + "representative-claim"` matches `^(five_hour|seven_day)` (for example `five_hour`, `seven_day`, `seven_day_opus`) -> `plan`. This is the positive plan evidence. The live capture has status `allowed` and claim `seven_day`.
+7. Status < 400 -> `unknown` (unified headers, but no positive plan evidence, for example only `U + "7d-utilization"`).
+8. Otherwise -> `refused`.
 
 OpenAI (providers `openai-codex` and `openai`). Check in this order:
 
 1. No header starts with `x-codex-`, and some header matches `^x-ratelimit-(limit|remaining|reset)-(requests|tokens)` -> `api_key`.
 2. No header starts with `x-codex-` -> `refused` when status >= 400, else `unknown`.
 3. Status is 429 -> `refused`.
-4. Some window `w` in `primary`, `secondary` has `x-codex-<w>-window-minutes` > 0 and `x-codex-<w>-used-percent` >= 100, and `x-codex-credits-has-credits` or `x-codex-credits-unlimited` is `true` -> `extra_usage`.
-5. Status < 400 -> `plan`.
-6. Otherwise -> `refused`.
+4. Some window `w` in `primary`, `secondary` has `x-codex-<w>-window-minutes` > 0 and `x-codex-<w>-used-percent` >= 100, and `x-codex-credits-has-credits` or `x-codex-credits-unlimited` is `true` -> `extra_usage`. Either window counts: a primary window at 7 percent with an active secondary window at 100 percent and credits is `extra_usage`.
+5. Status < 400, `x-codex-plan-type` is not empty, and some window `w` has `x-codex-<w>-window-minutes` > 0 and a finite `x-codex-<w>-used-percent` below 100 -> `plan`. This is the positive plan evidence. The live capture has plan type `prolite` and an active primary window (10080 minutes) at 7 percent.
+6. Status < 400 -> `unknown` (`x-codex-` headers, but no positive plan evidence, for example only `x-codex-turn-state`, or every active window at 100 percent with no credits).
+7. Otherwise -> `refused`.
 
 `why` is a short text with the deciding header values, for example `status=allowed, claim=seven_day, overage-status=rejected`.
 
@@ -75,18 +77,20 @@ These rules are the signals the parent task's notes record:
 
 `runProof` always runs both plan targets. It runs an API key target only when its env value is set and not empty, and passes that value as `apiKey`. Otherwise it logs the skip line of Decision 4. It returns 0 only when every target it ran got its expected billing type, else 1. A thrown `send`, or a result with `stopReason: "error"`, counts as `refused`.
 
-`send({ provider, model, apiKey })` returns `{ status, headers, stopReason, errorMessage }`. `headers` are the raw headers of the last HTTP response.
+Before each plan target, `runProof` calls `await hasPlanSignIn(provider)`. When it returns false, `runProof` does not call `send` for that target. It logs a report with `billing: "refused"` and `why: "no stored plan sign-in for <provider>"`, and goes on with the next target. This stops pi from falling back to an env API key for a plan request (shown by the reviewer and by `PI_CODING_AGENT_DIR` with an empty `auth.json`: `getAuth("anthropic")` then returns `ANTHROPIC_API_KEY`). `runProof` takes `{ env, send, log, hasPlanSignIn }`. `scripts/prove-plan-billing.mjs` passes `hasPlanSignIn = async (provider) => (await planRuntime.listCredentials()).some((c) => c.providerId === provider && c.type === "oauth")`, using the same plan runtime that `send` uses. On this machine `listCredentials` returns type `oauth` for `anthropic` and `openai-codex`.
+
+`send({ provider, model, apiKey })` returns `{ status, headers, stopReason }`. `headers` are the raw headers of the last HTTP response.
 
 - Plan requests (`apiKey` undefined): one `ModelRuntime.create({ refreshOnCreate: false })` with the default auth path, so pi reads, refreshes and writes back the user's sign-ins as it always does. Call `await runtime.settleCredentialWrites?.()` before exit.
 - API key requests: a separate `ModelRuntime.create({ refreshOnCreate: false, authPath })`, where `authPath` is `auth.json` with content `{}` in a fresh `fs.mkdtemp(os.tmpdir() + "/plan-billing-")` folder. Also pass `apiKey` in the request options. Remove the temp folder at the end.
 - Each request: `runtime.complete(model, { messages: [{ role: "user", content: "Reply with the single word: ok", timestamp: Date.now() }] }, options)` with `maxTokens` 16 for `anthropic` and 64 otherwise, `maxRetries: 0`, `cacheRetention: "none"`, `transport: "sse"`, `reasoningEffort: "low"` for the OpenAI providers, and `onResponse: (r) => { last = r }`. The result's `status` and `headers` come from `last`. If `onResponse` never fired, return `status: 0` and empty headers.
-- A model that `runtime.getModel` does not find makes `send` throw.
+- A model that `runtime.getModel` does not find makes `send` throw an `Error` with `code: "MODEL_NOT_FOUND"`.
 
 `transport: "sse"` is required. pi-ai calls `onResponse` for Codex only on the HTTP/SSE transport. pi's default Codex transport is WebSocket, which never calls it.
 
 ### 4. What the report prints
 
-One JSON object per request: `provider`, `model`, `part` (`plan` or `api_key`), `expected`, `billing`, `why`, `status`, `stopReason`, `errorMessage` (cut to 300 characters) and `headers`. `pickSignalHeaders(headers)` keeps only names that start with `anthropic-ratelimit-`, `x-codex-` or `x-ratelimit-`, and `retry-after`, and drops `x-codex-turn-state`. It never prints any other header, so ids, cookies and tokens never appear. A thrown `send` gives a report with `billing: "refused"` and `error` set to the message, cut to 300 characters. A skipped part prints `skipped: <provider> API key part, <ENV_NAME> is not set`.
+One JSON object per request: `provider`, `model`, `part` (`plan` or `api_key`), `expected`, `billing`, `why`, `status`, `stopReason` and `headers`. The report never holds provider error text: an error body can echo a request id or the API key. `pickSignalHeaders(headers)` keeps only names that start with `anthropic-ratelimit-`, `x-codex-` or `x-ratelimit-`, and `retry-after`, and drops `x-codex-turn-state`. It never prints any other header, so ids, cookies and tokens never appear. A thrown `send` gives a report with `billing: "refused"`, `why: "request threw"` and `error` set to `error.code` when it is a string, else to `"Error"`. The error message is never printed. A skipped part prints `skipped: <provider> API key part, <ENV_NAME> is not set`.
 
 ### 5. When a live run fails
 
@@ -110,8 +114,8 @@ The command only exits 1 and prints the reports. The procedure is a task, not co
 
 The scenario checks prove:
 
-- The billing rules for both makers: plan, extra usage, API key, refused and unknown, from status and headers, including the two live captures and header names in upper case.
-- The proof runner: which requests it sends with and without keys, that it passes the env key to API key requests, the skip lines, the exit code for every billing type, a thrown request and an error stop, and that id, turn-state and cookie header values never reach the log.
+- The billing rules for both makers: plan, extra usage, API key, refused and unknown, from status and headers, including the two live captures, header names in upper case, extra usage from either Codex window, and `unknown` for responses with maker headers but no positive plan evidence.
+- The proof runner: which requests it sends with and without keys, that it passes the env key to API key requests, the skip lines, the exit code for every billing type, that a thrown request and an error stop are reported as `refused` while the other plan target still runs, that a plan target without a stored sign-in is not sent, and that header values for ids, turn state and cookies, and provider error text, never reach the log.
 - The live plan part, on this machine with the user's real sign-ins: both plan sign-ins report `plan` and the command exits 0.
 - That `test:guards` runs the offline tests, so CI checks them.
 - That TASK-470's notes name the plan and API key signals of both makers and the proof command. The check reads the file in the primary checkout, where the backlog tools write.
@@ -121,4 +125,5 @@ They leave out:
 - The real `send` with an API key: that the empty credential store and the passed key reach the provider. No key exists on this machine. The offline precedence spike covers which credential pi picks.
 - The live extra usage and refused paths, and the real API key headers. They cannot be produced on demand today.
 - The temp folder cleanup and `settleCredentialWrites`.
+- The real `hasPlanSignIn` in `scripts/prove-plan-billing.mjs` (it needs pi and a credential store). The live plan scenario runs it on the success path.
 - The wording of TASK-470's notes beyond the named signals, and the no-go procedure, which is a task.

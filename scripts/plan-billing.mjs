@@ -56,7 +56,14 @@ function classifyAnthropic(status, h) {
     return { billing: "extra_usage", why };
   if (status === 429 || st === "rejected")
     return { billing: "refused", why: `HTTP ${status}, ${why}` };
-  if (status < 400) return { billing: "plan", why };
+  if (
+    status < 400 &&
+    (st === "allowed" || st === "allowed_warning") &&
+    /^(five_hour|seven_day)/.test(claim ?? "")
+  ) {
+    return { billing: "plan", why };
+  }
+  if (status < 400) return { billing: "unknown", why: `no plan evidence: ${why}` };
   return { billing: "refused", why: `HTTP ${status}, ${why}` };
 }
 
@@ -96,12 +103,26 @@ function classifyOpenAI(status, h) {
       why: `window(s) ${exhausted.join(",")} at >=100% and credits available`,
     };
   }
-  if (status < 400) {
+  const planType = h.get("x-codex-plan-type") ?? "";
+  const active = ["primary", "secondary"].some((w) => {
+    const raw = h.get(`x-codex-${w}-used-percent`);
+    const used = Number(raw);
+    return (
+      Number(h.get(`x-codex-${w}-window-minutes`)) > 0 &&
+      raw !== undefined &&
+      raw !== "" &&
+      Number.isFinite(used) &&
+      used < 100
+    );
+  });
+  if (status < 400 && planType !== "" && active) {
     return {
       billing: "plan",
-      why: `plan-type=${h.get("x-codex-plan-type")}, primary-used=${h.get("x-codex-primary-used-percent")}%`,
+      why: `plan-type=${planType}, primary-used=${h.get("x-codex-primary-used-percent")}%`,
     };
   }
+  if (status < 400)
+    return { billing: "unknown", why: `no plan evidence: plan-type=${planType || "none"}` };
   return { billing: "refused", why: `HTTP ${status}` };
 }
 
@@ -127,9 +148,7 @@ export function pickSignalHeaders(headers) {
   return Object.fromEntries(Object.entries(out).sort());
 }
 
-const cut = (text) => String(text ?? "").slice(0, 300);
-
-export async function runProof({ env, send, log }) {
+export async function runProof({ env, send, hasPlanSignIn, log }) {
   let failed = false;
   for (const target of TARGETS) {
     const { part, provider, model, keyEnv, expected } = target;
@@ -139,6 +158,13 @@ export async function runProof({ env, send, log }) {
       continue;
     }
     const report = { provider, model, part, expected };
+    if (part === "plan" && !(await hasPlanSignIn(provider))) {
+      report.billing = "refused";
+      report.why = `no stored plan sign-in for ${provider}`;
+      failed = true;
+      log(JSON.stringify(report, null, 2));
+      continue;
+    }
     try {
       const res = await send({ provider, model, ...(apiKey ? { apiKey } : {}) });
       const verdict = classifyBilling(provider, res.status, res.headers);
@@ -148,14 +174,13 @@ export async function runProof({ env, send, log }) {
         why: errored ? `stopReason=error; ${verdict.why}` : verdict.why,
         status: res.status,
         stopReason: res.stopReason,
-        errorMessage: cut(res.errorMessage),
         headers: pickSignalHeaders(res.headers),
       });
     } catch (error) {
       Object.assign(report, {
         billing: "refused",
         why: "request threw",
-        error: cut(error?.message ?? error),
+        error: typeof error?.code === "string" ? error.code : "Error",
       });
     }
     if (report.billing !== expected) failed = true;

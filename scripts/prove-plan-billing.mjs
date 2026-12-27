@@ -24,7 +24,11 @@ async function getRuntime(withKey) {
 async function send({ provider, model: modelId, apiKey }) {
   const runtime = await getRuntime(Boolean(apiKey));
   const model = runtime.getModel(provider, modelId);
-  if (!model) throw new Error(`model not found: ${provider}/${modelId}`);
+  if (!model) {
+    throw Object.assign(new Error(`model not found: ${provider}/${modelId}`), {
+      code: "MODEL_NOT_FOUND",
+    });
+  }
   let last;
   const message = await runtime.complete(
     model,
@@ -49,13 +53,17 @@ async function send({ provider, model: modelId, apiKey }) {
     status: last?.status ?? 0,
     headers: last?.headers ?? {},
     stopReason: message.stopReason,
-    errorMessage: message.errorMessage,
   };
+}
+
+async function hasPlanSignIn(provider) {
+  const credentials = await (await getRuntime(false)).listCredentials();
+  return credentials.some((c) => c.providerId === provider && c.type === "oauth");
 }
 
 let code = 1;
 try {
-  code = await runProof({ env: process.env, send, log: console.log });
+  code = await runProof({ env: process.env, send, hasPlanSignIn, log: console.log });
 } finally {
   await planRuntime?.settleCredentialWrites?.();
   await keyRuntime?.settleCredentialWrites?.();
