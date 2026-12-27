@@ -69,7 +69,7 @@ fn view_cost() {
     let mut changed = 0;
     let mut total_ms = 0.0;
     for f in 0..FRAMES {
-        text.push_str(if f % 20 == 19 { "\n\n" } else { " word" });
+        text.push_str(if f % 20 == 19 { "\n\nword" } else { " word" });
         let mut frame = change(f + 2, f + 1);
         frame.transcript = Some(page(
             "T",
@@ -88,7 +88,7 @@ fn view_cost() {
             other => panic!("a reply item expected: {other:?}"),
         };
         assert!(
-            grown.contains(text.trim_end().rsplit(' ').next().unwrap()),
+            grown.contains(text.split_whitespace().last().unwrap()),
             "frame {f}: the reply grew"
         );
         assert_ne!(

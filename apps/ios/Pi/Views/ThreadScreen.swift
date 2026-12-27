@@ -213,7 +213,7 @@ struct ThreadScreen<Header: View>: View {
             Spacer()
         }
         .frame(minHeight: 24)
-        .id(thread.entries.first?.index)
+        .id(thread.firstIndex)
         .onAppear {
             if !thread.loadingOlder { core.send(.loadOlder) }
         }

@@ -1503,8 +1503,8 @@ impl App for RemoteCore {
                 id: open.clone(),
                 title: summary.title.clone(),
                 status: status_view(summary.status),
-                entries: model.mirror.entries_view(),
                 items: crate::items::items(&model.mirror),
+                first_index: model.mirror.entries().next().map(|e| e.index),
                 has_older: model.mirror.transcript.start() > 0,
                 loading_older: model.mirror.transcript.older_in_flight().is_some(),
                 composer: ComposerView {
