@@ -59,12 +59,19 @@ test("the checks outcome names the failed checks and their runs", () => {
     name: "lint",
     detailsUrl: "https://github.com/acme/widgets/actions/runs/555/job/1",
   };
-  assert.deepEqual(checksOf(pr()), { result: "passed", failed: [] });
+  assert.deepEqual(checksOf(pr()), { result: "passed", failed: [], total: 0, done: 0 });
   assert.deepEqual(checksOf(pr({}, [run("SUCCESS"), run("SKIPPED")])), {
     result: "passed",
     failed: [],
+    total: 2,
+    done: 2,
   });
-  assert.deepEqual(checksOf(pr({}, [run("", "IN_PROGRESS")])), { result: "pending", failed: [] });
+  assert.deepEqual(checksOf(pr({}, [run("", "IN_PROGRESS")])), {
+    result: "pending",
+    failed: [],
+    total: 1,
+    done: 0,
+  });
   assert.deepEqual(checksOf(pr({}, [failedRun, run("", "QUEUED")])), {
     result: "failed",
     failed: [
@@ -74,12 +81,19 @@ test("the checks outcome names the failed checks and their runs", () => {
         url: "https://github.com/acme/widgets/actions/runs/555/job/1",
       },
     ],
+    total: 2,
+    done: 1,
   });
   assert.deepEqual(
     checksOf(pr({}, [{ __typename: "StatusContext", state: "FAILURE", context: "deploy" }])),
-    { result: "failed", failed: [{ name: "deploy" }] },
+    { result: "failed", failed: [{ name: "deploy" }], total: 1, done: 1 },
   );
-  assert.deepEqual(checksOf(pr({}, [status("PENDING")])), { result: "pending", failed: [] });
+  assert.deepEqual(checksOf(pr({}, [status("PENDING"), status("SUCCESS")])), {
+    result: "pending",
+    failed: [],
+    total: 2,
+    done: 1,
+  });
   assert.equal(checksOf("not json").result, "pending");
 });
 

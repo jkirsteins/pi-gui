@@ -1,7 +1,7 @@
 import PiRemoteTypes
 import SwiftUI
 
-/// The Decisions of the open thread, or the Lead decisions of a project: one row per decision type.
+/// The Lead decisions of a project: one row per decision type.
 struct DecisionsSheet: View {
     @ObservedObject var core: CoreShell
     @Environment(\.dismiss) private var dismiss
@@ -9,16 +9,16 @@ struct DecisionsSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Space.md) {
+                VStack(alignment: .leading) {
                     if let sheet = core.view.decisions {
-                        content(sheet)
+                        DecisionRows(core: core, sheet: sheet)
                     }
                 }
                 .padding()
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .background(Theme.Palette.main)
-            .navigationTitle(core.view.decisions?.project == true ? "Lead decisions" : "Decisions")
+            .navigationTitle("Lead decisions")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -29,20 +29,27 @@ struct DecisionsSheet: View {
         }
         .accessibilityIdentifier("decisions-sheet")
     }
+}
 
-    @ViewBuilder
-    private func content(_ sheet: DecisionsView) -> some View {
-        if sheet.loading {
-            ProgressView().accessibilityIdentifier("decisions-loading")
-        }
-        if let error = sheet.error {
-            Text(verbatim: error)
-                .font(Theme.Font.meta)
-                .foregroundStyle(Theme.Palette.error)
-                .accessibilityIdentifier("decisions-error")
-        }
-        ForEach(sheet.rows, id: \.decisionType) { row in
-            DecisionRow(core: core, row: row, project: sheet.project, busy: sheet.pending)
+/// The open decisions of a thread or a project: loading, the error, and one row per decision type.
+struct DecisionRows: View {
+    @ObservedObject var core: CoreShell
+    let sheet: DecisionsView
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.md) {
+            if sheet.loading {
+                ProgressView().accessibilityIdentifier("decisions-loading")
+            }
+            if let error = sheet.error {
+                Text(verbatim: error)
+                    .font(Theme.Font.meta)
+                    .foregroundStyle(Theme.Palette.error)
+                    .accessibilityIdentifier("decisions-error")
+            }
+            ForEach(sheet.rows, id: \.decisionType) { row in
+                DecisionRow(core: core, row: row, project: sheet.project, busy: sheet.pending)
+            }
         }
     }
 }

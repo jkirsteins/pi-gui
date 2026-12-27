@@ -123,6 +123,7 @@ impl Model {
         self.epoch += 1;
         self.timer_gen += 1;
         self.live = true;
+        self.relay_proven = false;
         self.waiting = false;
         self.hb_pings = 0;
         self.sent_key = None;
@@ -381,6 +382,7 @@ impl Model {
                 let Some(online) = presence(&text) else {
                     return Command::done();
                 };
+                self.relay_proven = true;
                 if let Some(pending) = self.pending.as_mut()
                     && let Some(key) = self.sent_key.take()
                 {
@@ -398,6 +400,7 @@ impl Model {
             }
             SocketEvent::Closed { code } => {
                 self.live = false;
+                self.relay_proven = false;
                 match RELAY_CLOSE_RULES.iter().find(|rule| rule.0 == code) {
                     Some((_, _, CloseRule::Replaced)) => {
                         self.session_end();
@@ -567,6 +570,48 @@ impl Model {
             }
             Err(InitiatorError::Refused) => self.refused(),
             Err(InitiatorError::Handshake) => self.drop_socket(),
+        }
+    }
+
+    /// The protocol versions this phone supports.
+    pub(crate) fn protocol_versions() -> crate::view::VersionView {
+        crate::view::VersionView {
+            min: SUPPORTED_VERSIONS.min.into(),
+            max: SUPPORTED_VERSIONS.max.into(),
+        }
+    }
+
+    /// The protocol version of the current session, or none when there is no session.
+    pub(crate) fn current_session_version(&self) -> Option<u32> {
+        self.session.as_ref().and(self.peer_version).map(u32::from)
+    }
+
+    /// The user unpaired the phone.
+    pub(crate) fn unpair(&mut self) -> Cmd {
+        if self.creds.is_none() {
+            return Command::done();
+        }
+        // Tell the relay first, so the desktop forgets this phone too. Only a proven socket can.
+        let tell_relay =
+            (self.live && self.relay_proven).then(|| self.send_text(r#"{"type":"unpair"}"#.into()));
+        self.session_end();
+        self.give_up_start();
+        self.fresh_start = false;
+        self.one_try = false;
+        self.timer_gen += 1;
+        self.waiting = false;
+        self.notification_answers_unpaired();
+        self.creds = None;
+        self.pending = None;
+        self.peer_version = None;
+        self.pairing_error = None;
+        self.mirror = crate::mirror::Mirror::default();
+        self.state = ConnectionView::Unpaired;
+        let delete = self.write_store(StoreOperation::Delete);
+        let close = self.close_socket();
+        match tell_relay {
+            Some(send) => send.then(close).and(delete),
+            None => close.and(delete),
         }
     }
 

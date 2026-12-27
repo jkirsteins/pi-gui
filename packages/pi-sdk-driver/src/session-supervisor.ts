@@ -38,6 +38,7 @@ import type {
   SessionEventListener,
   SessionModelSelection,
   SessionRef,
+  ResponseBilling,
   SessionPlanLimits,
   SessionSnapshot,
   SessionUsageSnapshot,
@@ -169,6 +170,7 @@ import {
 import { forcePersistPiSession } from "./compat/pi-session-persistence.js";
 import { timeEndOfRunHandlers } from "./compat/pi-end-of-run-timing.js";
 import { installStepEnd } from "./compat/pi-step-end.js";
+import { useSseTransport } from "./compat/pi-sse-transport.js";
 import { confirmTabs } from "./confirm-tabs.js";
 import { createTurnCaptureExtension } from "./turn-capture.js";
 import { createMcpAttentionExtension, type McpAttentionHost } from "./mcp-attention.js";
@@ -377,6 +379,8 @@ interface ManagedSessionRecord {
    * run starts. Saved in the session catalog so it survives a restart.
    */
   stoppedReplyId: string | undefined;
+  /** Billing type of the latest billed response; in memory only. */
+  responseBilling?: { sessionId: string; provider: string; billing: ResponseBilling } | undefined;
   /** The provider whose last response in the current run was refused. */
   limitRefusedBy?: string | undefined;
   /**
@@ -703,6 +707,11 @@ export class SessionSupervisor {
               onProviderLimit: (sessionRef, provider, report) => {
                 const record = this.records.get(sessionKey(sessionRef));
                 if (record) this.recordProviderLimit(record, sessionRef, provider, report);
+              },
+              onResponseBilling: (sessionRef, provider, billing) => {
+                const record = this.records.get(sessionKey(sessionRef));
+                if (record)
+                  record.responseBilling = { sessionId: sessionRef.sessionId, provider, billing };
               },
             }),
           },
@@ -2368,6 +2377,7 @@ export class SessionSupervisor {
     if ("question" in write) {
       this.recordQuestion(record, manager, write.requestId, write.question, nowIso(), undefined, {
         ...(write.subtask ? { subtask: write.subtask } : {}),
+        ...(write.from ? { from: write.from } : {}),
         markOpen: false,
       });
       return;
@@ -2384,6 +2394,7 @@ export class SessionSupervisor {
     const data = asked.data as {
       question: QuestionRecordQuestion;
       subtask?: QuestionRecordSubtask;
+      from?: string;
     };
     this.recordQuestion(
       record,
@@ -2394,6 +2405,7 @@ export class SessionSupervisor {
       write.outcome,
       {
         ...(data.subtask ? { subtask: data.subtask } : {}),
+        ...(data.from ? { from: data.from } : {}),
         markOpen: false,
       },
     );
@@ -3094,6 +3106,7 @@ export class SessionSupervisor {
     }
 
     record.session = session;
+    useSseTransport(session);
     installStepEnd(session, (turn) => {
       if (!record.pauseRequested) return false;
       record.pauseEndedStep = turn.toolResults.length > 0;
@@ -3618,13 +3631,19 @@ export class SessionSupervisor {
     question: QuestionRecordQuestion,
     askedAt: string,
     outcome: QuestionRecordOutcome | undefined,
-    options: { readonly subtask?: QuestionRecordSubtask; readonly markOpen: boolean },
+    options: {
+      readonly subtask?: QuestionRecordSubtask;
+      readonly from?: string;
+      readonly markOpen: boolean;
+    },
   ): string | undefined {
     if (record.closed) return undefined;
-    const { subtask, markOpen } = options;
+    const { subtask, from, markOpen } = options;
     const entryId = manager.appendCustomEntry(
       QUESTION_RECORD_CUSTOM_TYPE,
-      outcome ? { requestId, outcome } : { requestId, question, ...(subtask ? { subtask } : {}) },
+      outcome
+        ? { requestId, outcome }
+        : { requestId, question, ...(subtask ? { subtask } : {}), ...(from ? { from } : {}) },
     );
     if (markOpen) {
       void this.catalogs.sessions
@@ -3647,6 +3666,7 @@ export class SessionSupervisor {
           createdAt,
           question,
           ...(subtask ? { subtask } : {}),
+          ...(from ? { from } : {}),
           ...(outcome ? { outcome } : {}),
         },
         ...(record.runningRunId ? { runId: record.runningRunId } : {}),
@@ -4249,6 +4269,7 @@ export class SessionSupervisor {
       record.usage = readSessionUsage(
         session,
         provider ? this.planLimitsByProvider.get(provider) : undefined,
+        record.responseBilling,
       );
     } catch (error) {
       console.warn("[pi-sdk-driver] reading session usage failed", error);

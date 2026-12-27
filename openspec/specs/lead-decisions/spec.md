@@ -8,7 +8,7 @@ TBD - created by archiving change lead-autonomous-decisions. Update Purpose afte
 
 ### Requirement: Each decision type has a project default and an optional thread pin
 
-pi-gui SHALL know ten decision types, in this order: `question`, `backlog`, `understanding`, `design`, `amendment`, `worker_model`, `task_kind`, `waive_checks`, `merge` and `done`. Each SHALL have the value "ask" (Ask me) or "lead" (Lead decides). Every default SHALL be "ask". A saved value of a type that is not in the list SHALL be dropped when it is read. A project SHALL hold one default per type. A thread SHALL use its pin for a pinned type and its root project's default for every other type. A reset SHALL remove the pin. Defaults and pins SHALL be saved in ui-state and survive a restart.
+pi-gui SHALL know eleven decision types, in this order: `question`, `backlog`, `understanding`, `design`, `amendment`, `worker_model`, `task_kind`, `waive_checks`, `merge`, `done` and `subthread_card` ("Sub-thread cards"). Each SHALL have the value "ask" (Ask me) or "lead" (Lead decides). Every default SHALL be "ask". A saved value of a type that is not in the list SHALL be dropped when it is read. A project SHALL hold one default per type. A thread SHALL use its pin for a pinned type and its root project's default for every other type. A reset SHALL remove the pin. Defaults and pins SHALL be saved in ui-state and survive a restart.
 
 #### Scenario: A thread follows the project default until the user pins a type
 
@@ -18,7 +18,7 @@ pi-gui SHALL know ten decision types, in this order: `question`, `backlog`, `und
 - **AND** after the two default changes, T still resolves `design` to "lead" and resolves `done` to "lead"
 - **AND** after the reset, T resolves `design` to "ask" with no type pinned
 - **AND** the ui-state read back gives the same resolution for T and U, and a thread in a project with no saved defaults resolves every type to its default
-- **AND** the type list holds exactly the ten ids in order, every type's default is "ask", and reading the saved values `subtask_question` "lead" and `merge` "lead" gives only `merge` "lead"
+- **AND** the type list holds exactly the ten ids in order followed by `subthread_card`, every type's default is "ask", and reading the saved values `subtask_question` "lead" and `merge` "lead" gives only `merge` "lead"
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lead-decision-settings.spec.ts -g "a thread follows the project default until the user pins a type"`
 
 ### Requirement: Settings and the thread's Decisions control set the defaults and the pins
@@ -72,18 +72,6 @@ On "lead", a tool that would show a covered card SHALL take the lead's decision 
 - **AND** with Done on "lead", a saved user merge approval for PR #21 and no `done` entry, `set_stage` to done is approved on the merge card when #21 merged, also when the app's pull request list names #20; when #22 merged, it makes exactly one `gh` call, then returns a refusal that names `lead_decisions.done`, shows no card and leaves the task state unchanged
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lead-decisions.test.ts "on Lead decides a tool takes the lead's decision, shows no card and posts a decision entry"`
 
-### Requirement: On Lead decides for Merge a safe pull request is merged without the merge card
-
-When the task lead's `merge` type is "lead" and the monitor settle finds the pull request safe (open, ready, no conflicts, every check passed, no open blocking finding) and the user has not removed it from the merge queue, the plugin SHALL show no merge card, record the merge approval as made by the lead, post a decision entry, emit `pi-gui:merge-queue-join` and send one displayed `merge-queued` message that starts no turn. A merge approval made by the lead SHALL NOT approve Done.
-
-#### Scenario: On Lead decides for merge a safe pull request is merged without the merge card
-
-- **WHEN** a task lead in monitor with `merge` on "lead" and `done` on "ask" settles while its pull request #21 is ready and the review log has no open blocking finding, then settles again, and later calls `set_stage` to done after the merge
-- **THEN** no merge card is shown, the task state holds the merge approval `{ pr: 21, archive: false, by: "lead" }`, one `pi-gui.decision` entry for `merge` names PR #21 and is decided by the lead, `pi-gui:merge-queue-join` was emitted once with `pr` 21, and exactly one `merge-queued` message was sent, not set to start a turn, also after the second settle; no `merge-approved` message was sent
-- **AND** the `set_stage` call to done shows the Done card, whose title starts with "PR #21 merged into main by the lead's decision."
-- **AND** with an open blocking finding in the review log, the settle shows no merge card, posts no entry, emits no join and sends no message
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lead-decisions.test.ts "on Lead decides for merge a safe pull request is merged without the merge card"`
-
 ### Requirement: A decision entry stands out in the desktop transcript
 
 The desktop SHALL draw a `pi-gui.decision` entry as a decision entry, not as a plain custom message. It SHALL show who decided ("Decided by the lead" or "Decided by the workflow lead"), the type's label, the subtask when there is one, and the What, Why, Cost and Impact lines, with a background that differs from a plain custom message.
@@ -118,3 +106,17 @@ When a lead's merge approval is saved and the lead no longer decides merges, a r
 - **AND** after the answer the task state holds the merge approval `{ pr: 21, archive: false }` with no `by`, two `merge-queued` messages were sent in all, the second containing "The user approved merging PR #21 from the merge card", and `pi-gui:merge-queue-join` was emitted twice with `pr` 21
 - **AND** the `set_stage` reply contains "Done was approved on the merge card"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lead-decisions.test.ts "a user's merge card answer replaces a saved lead approval"`
+
+### Requirement: On Lead decides for Merge an open pull request joins the merge queue without the merge card
+
+When the task lead's `merge` type is "lead" and the monitor settle finds the pull request open and not a draft, with no open blocking finding, and the user has not removed it from the merge queue, the plugin SHALL show no merge card, record the merge approval as made by the lead, post a decision entry, emit `pi-gui:merge-queue-join` and send one displayed `merge-queued` message that starts no turn. The join SHALL NOT wait for the checks or for a branch without conflicts: the merge queue merges only a commit that holds the latest base and passed every check. A merge approval made by the lead SHALL NOT approve Done.
+
+#### Scenario: On Lead decides for merge an open pull request joins the merge queue before its checks pass
+
+- **WHEN** a task lead in monitor with `merge` on "lead" and `done` on "ask" settles while its pull request #21 is open, not a draft, has one check in progress and conflicts with its base, and the review log has no open blocking finding, then settles again, and later calls `set_stage` to done after the merge
+- **THEN** no merge card is shown, the task state holds the merge approval `{ pr: 21, archive: false, by: "lead" }`, one `pi-gui.decision` entry for `merge` is decided by the lead, says "Approved PR #21 for merge by the lead's decision" and gives as its reason "PR #21 is open, not a draft and has no open blocking finding. The merge queue merges it only when every check passed on a commit that holds the latest base.", `pi-gui:merge-queue-join` was emitted once with `pr` 21, and exactly one `merge-queued` message was sent, not set to start a turn, also after the second settle; no `merge-approved` message was sent
+- **AND** the `set_stage` call to done shows the Done card, whose title starts with "PR #21 merged into main by the lead's decision."
+- **AND** with an open blocking finding in the review log, the settle shows no merge card, posts no entry, emits no join and sends no message
+- **AND** with the pull request a draft, the settle shows no merge card, posts no entry, emits no join and records no merge approval
+- **AND** with every type on "ask" and the same pull request, the settle shows no merge card and emits no join
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lead-decisions.test.ts "on Lead decides for merge an open pull request joins the merge queue before its checks pass"`

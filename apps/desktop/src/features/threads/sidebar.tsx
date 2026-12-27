@@ -59,6 +59,7 @@ import {
   FolderIcon,
   PinIcon,
   FolderPlusIcon,
+  MergeQueueIcon,
   PlusIcon,
   RestoreIcon,
   SettingsIcon,
@@ -78,7 +79,7 @@ import {
   isFinishedStage,
   shownStage,
   splitStageTitle,
-  type ThreadStage,
+  type ShownStage,
 } from "../../../contracts/stage-title";
 import {
   getDesktopShortcutLabel,
@@ -86,8 +87,13 @@ import {
   type PiDesktopApi,
 } from "../../../contracts/ipc";
 import { RunMenuButton } from "../project-runs/run-menu";
+import { stageBadgeView } from "../../../contracts/client-core";
 import { MergeQueueSection } from "../merge-queue/merge-queue-section";
-import type { MergeQueueLaneView } from "../../../contracts/merge-queue";
+import type {
+  MergeQueueLaneView,
+  MergeQueuePlace,
+  MergeQueueMergedRecord,
+} from "../../../contracts/merge-queue";
 import {
   ScriptRunActionsContext,
   ScriptRunRow,
@@ -124,6 +130,7 @@ import {
   threadHistoryPreview,
   visibleThreadShortcutOrder,
   workspaceHistoryExpansionKey,
+  listedThreadKeys,
   rolledUpWorkers,
   type RecencyThreadSection,
   type ScriptRunListEntry,
@@ -185,7 +192,11 @@ interface SidebarProps {
   readonly threadGrouping: ThreadGrouping;
   readonly quickAnswers: boolean;
   readonly pausedThreadCount: number;
-  readonly mergeQueue: readonly MergeQueueLaneView[];
+  /** The merge queue's lanes and its last merges, newest first. */
+  readonly mergeQueue: {
+    readonly lanes: readonly MergeQueueLaneView[];
+    readonly merged: readonly MergeQueueMergedRecord[];
+  };
   readonly providerLimits: readonly ProviderLimitStatus[];
   readonly pauseAllAvailable: boolean;
   readonly collapsedWorkspaceIds: readonly string[];
@@ -338,11 +349,20 @@ export function Sidebar(props: SidebarProps) {
   const wsMenu = useStableProps(props.wsMenu);
   const threadMenu = useStableProps(props.threadMenu);
   const backlog = useStableProps(props.backlog);
+  const mergeQueue = useStableProps(props.mergeQueue);
   const {
     expandedThreads: [expanded, setExpanded],
     ...rest
   } = props;
-  const stable = useStableProps({ ...rest, wsMenu, threadMenu, backlog, expanded, setExpanded });
+  const stable = useStableProps({
+    ...rest,
+    wsMenu,
+    threadMenu,
+    backlog,
+    mergeQueue,
+    expanded,
+    setExpanded,
+  });
   return <SidebarBody {...stable} />;
 }
 
@@ -542,6 +562,7 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
     },
     [api, runStateAction],
   );
+  const listedThreads = useMemo(() => listedThreadKeys(threadSidebarModel), [threadSidebarModel]);
   const threadListContext = useMemo(
     () => ({
       shortcuts: shortcutByKey,
@@ -986,7 +1007,9 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
                 <ThreadListContext.Provider value={threadListContext}>
                   <div className="workspace-list" data-testid="workspace-list">
                     <MergeQueueSection
-                      lanes={mergeQueue}
+                      lanes={mergeQueue.lanes}
+                      merged={mergeQueue.merged}
+                      listedThreads={listedThreads}
                       api={api}
                       runStateAction={runStateAction}
                       onSelectSession={onSelectSession}
@@ -2115,7 +2138,11 @@ const ThreadSessionRow = memo(
         {workers}
       </span>
     ) : null;
-    const stage = shownStage(stageTitle.stage, thread.session.pullRequests);
+    const stage = shownStage(
+      stageTitle.stage,
+      thread.session.pullRequests,
+      thread.mergeStatus !== undefined,
+    );
     const quickAnswerShown =
       tree?.quickAnswersOn &&
       !overlay &&
@@ -2333,7 +2360,9 @@ const ThreadSessionRow = memo(
               ) : null}
             </span>
             {thread.isWorkflow ? <span className="session-row__workflow">Workflow</span> : null}
-            {stage ? <StageBadge stage={stage} /> : null}
+            {stage ? (
+              <StageBadge stage={stage} status={thread.mergeStatus} place={thread.mergePlace} />
+            ) : null}
             {mark ? <ModelMarkBadge mark={mark} className="session-row__model-mark" /> : null}
           </button>
           {thread.workflowProgress ? (
@@ -2348,15 +2377,6 @@ const ThreadSessionRow = memo(
               </span>
               {workersElement ? " - " : null}
               {workersElement}
-            </span>
-          ) : null}
-          {thread.mergeStatus ? (
-            <span
-              className="session-row__merge-status"
-              data-testid="merge-status"
-              title={thread.mergeStatus}
-            >
-              {thread.mergeStatus}
             </span>
           ) : null}
           {stageTitle.backlogTask && backlogLinked ? (
@@ -2595,16 +2615,39 @@ function QuickAnswer({
   );
 }
 
-/** A lead thread's `[Stage]` tag drawn as a badge. */
-export function StageBadge({ stage }: { readonly stage: ThreadStage }) {
-  const label = `Stage: ${stage}`;
+/**
+ * A lead thread's stage drawn as a badge. For a task in the merge queue it also carries the queue
+ * mark: an icon with the place, "Head" or "Fixing".
+ */
+export function StageBadge({
+  stage,
+  status,
+  place,
+}: {
+  readonly stage: ShownStage;
+  readonly status?: string | undefined;
+  readonly place?: MergeQueuePlace | undefined;
+}) {
+  const badge = stageBadgeView(stage, status, place);
   return (
     <span
-      aria-label={label}
+      aria-label={badge.label}
       className={`session-row__stage session-row__stage--${stage.toLowerCase()}`}
-      title={label}
+      title={badge.label}
     >
       {stage}
+      {badge.mark ? (
+        <span
+          aria-label={badge.mark.status}
+          className="session-row__merge-mark"
+          data-attention={String(badge.mark.attention)}
+          data-testid="merge-status"
+          title={badge.mark.status}
+        >
+          <MergeQueueIcon />
+          {badge.mark.text}
+        </span>
+      ) : null}
     </span>
   );
 }

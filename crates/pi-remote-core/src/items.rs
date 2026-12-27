@@ -151,6 +151,7 @@ pub(crate) fn items(mirror: &Mirror) -> Vec<ItemView> {
                     id: question.id.clone(),
                     heading: entry.text.clone(),
                     subtask: question.subtask.clone(),
+                    from: question.from.clone(),
                     outcome: question.outcome.clone(),
                     sections,
                 });

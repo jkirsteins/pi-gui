@@ -1341,6 +1341,8 @@ A thread row's `can_archive` SHALL be true only online on a fresh view of a vers
 
 `ViewModel.merge_queue` SHALL follow the desktop's `merge_queue`, and each `ThreadRow.merge_status` its summary's `merge_status`, from snapshots and changes. `ThreadView.merge_queue` SHALL show the open thread's place: lane label, status text, head and step start. `LeaveMergeQueue` and `ResumeMergeLane` SHALL be offered and send their command only online on a fresh view of a desktop on version 14 or higher, with no merge queue command pending. A refusal SHALL show as `merge_queue_error`.
 
+`ViewModel.merge_queue_row` SHALL always be there. Its `summary_text` and `attention` SHALL come from the shared client core's Merge queue row (`pi_client_core::merge_queue`) over the lanes, with no merged records: a lane with activity Paused is paused, a head task is merging, a task with no position is fixing, and every other task waits. So `summary_text` is "Empty" for no lane; else the parts that are not zero, in this order, joined with ", ": "Lane paused" or "<n> lanes paused", "<n> merging", "<n> waiting", "<n> fixing". `attention` is true when a lane is paused or a task is being fixed. `open` SHALL start false, `ToggleMergeQueue` SHALL flip it, and it SHALL NOT be saved or sent. The row of a thread that is in a lane SHALL carry `queue_mark` from the shared client core's `mark`: the text "Fixing" with `attention` true, "Head", or the place.
+
 #### Scenario: The merge queue follows the desktop and its actions are gated
 
 - **WHEN** a version 14 desktop is online and its snapshot's `merge_queue` holds the lane "acme/widgets:jk" with A (`w1:a`, position 1, head, "Updating the branch"), B (`w1:b`, position 2, "Waiting for its turn") and E (`w1:e`, no position, "Fixing CI"), and the paused lane "acme/old:jk" with `paused_text` "Paused after 3 ejects in a row"; the summaries of A, B and E carry `merge_status` "Approved for merge - updating with base", "Approved for merge - 2 of 2 in queue" and "Approved for merge - fixing CI", and a plain thread P has none; and the phone opens thread `w1:b`
@@ -1352,3 +1354,44 @@ A thread row's `can_archive` SHALL be true only online on a fresh view of a vers
 - **AND** a change whose `merge_queue` holds only the widgets lane with A and E, and whose `threads` hold B with no `merge_status`, leaves only that lane in the view, B's row has no `merge_status`, and `ThreadView.merge_queue` is none
 - **AND** on an online version 13 desktop and on a stale view of a version 14 desktop the lanes show with every `can_leave` and `can_resume` false, and both events send nothing
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core merge_queue the_merge_queue_follows_the_desktop_and_its_actions_are_gated`
+
+#### Scenario: The Merge queue row is always there, shows the shared summary and opens on a toggle
+
+- **WHEN** a desktop is online with no lane; then a second phone gets the lanes of the scenario "The merge queue follows the desktop and its actions are gated"; then a change leaves only the widgets lane with A (position 1, head) and B (position 2); then a change leaves only two paused lanes with no task
+- **THEN** with no lane `merge_queue_row` has `summary_text` "Empty", `attention` false and `open` false; `ToggleMergeQueue` makes `open` true and a second one false, and both write nothing to the store and send nothing to the desktop
+- **AND** with the lanes of the first scenario `summary_text` is "Lane paused, 1 merging, 1 waiting, 1 fixing" and `attention` is true; after `ToggleMergeQueue`, `open` is true and `merge_queue` still holds both lanes
+- **AND** after the first change `summary_text` is "1 merging, 1 waiting" and `attention` is false
+- **AND** after the second change `summary_text` is "2 lanes paused" and `attention` is true
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core merge_queue the_merge_queue_row_is_always_there_with_the_desktop_summary_and_opens_on_a_toggle`
+
+#### Scenario: A queued thread's row carries the queue mark
+
+- **WHEN** the phone has the lanes and threads of the scenario "The merge queue follows the desktop and its actions are gated"
+- **THEN** the row of A has the `queue_mark` text "Head" with `attention` false, B's is "2" with `attention` false, and E's is "Fixing" with `attention` true
+- **AND** the row of P has no `queue_mark`
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core merge_queue a_queued_thread_row_carries_the_desktop_queue_mark`
+
+### Requirement: The card and the question records show the raising thread's label
+
+The core SHALL show a card's `from` as the card view's `from`, and a question entry's `from` as the question item's `from`. Both SHALL be none when the desktop sends no `from`. An answer to the card SHALL still go to the card's `thread`.
+
+#### Scenario: A sub-thread card and its record show the raising thread's label
+
+- **WHEN** the open thread `t` gets a snapshot with card `q1` (thread `r`, from "Reviewer", heading "Allow a forced git command?", options "Allow once" and "Refuse", close dismiss) and the entries 10 (user) and 11 (waiting question `q1`, from "Reviewer"), and then the user ticks "Allow once" and sends
+- **THEN** the view shows card `q1` with `from` "Reviewer" and no subtask, and the question item 11 has `from` "Reviewer"
+- **AND** the core sent one answer for card `q1` to thread `r` with the option "Allow once"
+- **WHEN** a change brings a card `q2` and an entry 12 (waiting question `q2`), both with no `from`
+- **THEN** card `q2` and question item 12 have no `from`
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core cards a_sub_thread_card_and_its_record_show_the_raising_threads_label`
+
+### Requirement: Unpair tells the relay first when the phone is proven
+
+When the core gets `Unpair` while it has credentials, its socket is open, and the relay sent `presence` on that socket, the core SHALL send the text `{"type":"unpair"}` on that socket and only then close it. In any other state it SHALL send no `unpair` text. The rest of `Unpair` SHALL stay as it is: the core forgets its credentials, closes the socket and never connects again by itself.
+
+#### Scenario: Unpair sends the relay unpair before the close only on a proven socket
+
+- **WHEN** a paired core is online (the relay sent `presence` on its socket) and gets `Unpair`
+- **THEN** its last text is `{"type":"unpair"}` on the current connection, the shell gets that text before the `Close` of that connection, and the store is deleted
+- **WHEN** a paired core whose socket closed with 1006 and is waiting to reconnect gets `Unpair`, and another paired core whose new socket got its `challenge` but no `presence` yet gets `Unpair`
+- **THEN** neither sends a `{"type":"unpair"}` text, and both delete the store
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core unpair_relay unpair_tells_the_relay_first_only_on_a_proven_socket`

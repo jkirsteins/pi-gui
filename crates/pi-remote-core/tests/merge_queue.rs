@@ -144,7 +144,7 @@ fn resume(lane: &str) -> Event {
 fn the_merge_queue_follows_the_desktop_and_its_actions_are_gated() {
     let mut desktop = FakeDesktop::new();
     let mut shell = opened(&mut desktop);
-    assert_eq!(desktop.session.as_ref().map(Session::version), Some(14));
+    assert_eq!(desktop.session.as_ref().map(Session::version), Some(15));
 
     let view = shell.view();
     assert_eq!(
@@ -283,4 +283,75 @@ fn older_and_stale_views_show_the_lanes_but_offer_nothing() {
     assert!(stale.view().stale);
     desktop.read(&stale);
     all_off(&mut stale, &mut desktop);
+}
+
+fn row(shell: &Shell) -> (String, bool, bool) {
+    let row = shell.view().merge_queue_row;
+    (row.summary_text, row.attention, row.open)
+}
+
+#[test]
+fn the_merge_queue_row_is_always_there_with_the_desktop_summary_and_opens_on_a_toggle() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    assert!(shell.view().merge_queue.is_empty());
+    assert_eq!(row(&shell), ("Empty".into(), false, false));
+    let saves = shell.saves();
+    shell.send(Event::ToggleMergeQueue);
+    assert_eq!(row(&shell), ("Empty".into(), false, true));
+    shell.send(Event::ToggleMergeQueue);
+    assert_eq!(row(&shell), ("Empty".into(), false, false));
+    assert_eq!(shell.saves(), saves);
+    assert!(desktop.read(&shell).is_empty());
+
+    let mut shell = opened(&mut FakeDesktop::new());
+    assert_eq!(
+        row(&shell),
+        (
+            "Lane paused, 1 merging, 1 waiting, 1 fixing".into(),
+            true,
+            false
+        )
+    );
+    shell.send(Event::ToggleMergeQueue);
+    assert!(shell.view().merge_queue_row.open);
+    assert_eq!(shell.view().merge_queue.len(), 2);
+
+    let mut desktop = FakeDesktop::new();
+    let mut shell = opened(&mut desktop);
+    let mut calm = change(2, 1);
+    calm.merge_queue = Some(vec![widgets(vec![
+        entry("A", Some(1), true, "Merging"),
+        entry("B", Some(2), false, "Waiting for its turn"),
+    ])]);
+    shell.deliver(&mut desktop, &Message::StateChange(calm));
+    assert_eq!(row(&shell), ("1 merging, 1 waiting".into(), false, false));
+
+    let mut second = old_lane();
+    second.id = "acme/older:jk".into();
+    let mut paused = change(3, 2);
+    paused.merge_queue = Some(vec![old_lane(), second]);
+    shell.deliver(&mut desktop, &Message::StateChange(paused));
+    assert_eq!(row(&shell), ("2 lanes paused".into(), true, false));
+}
+
+#[test]
+fn a_queued_thread_row_carries_the_desktop_queue_mark() {
+    let shell = opened(&mut FakeDesktop::new());
+    let mark = |id: &str| {
+        shell
+            .view()
+            .projects
+            .iter()
+            .flat_map(|project| project.threads.iter())
+            .find(|row| row.id == id)
+            .unwrap_or_else(|| panic!("row {id}"))
+            .queue_mark
+            .clone()
+            .map(|mark| (mark.text, mark.attention))
+    };
+    assert_eq!(mark("A"), Some(("Head".into(), false)));
+    assert_eq!(mark("B"), Some(("2".into(), false)));
+    assert_eq!(mark("E"), Some(("Fixing".into(), true)));
+    assert_eq!(mark("P"), None);
 }

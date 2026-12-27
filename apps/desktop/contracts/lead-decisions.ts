@@ -10,6 +10,7 @@ export const DECISION_TYPES = [
   "waive_checks",
   "merge",
   "done",
+  "subthread_card",
 ] as const;
 
 export type LeadDecisionType = (typeof DECISION_TYPES)[number];
@@ -27,6 +28,7 @@ export const DECISION_LABELS: Readonly<Record<LeadDecisionType, string>> = {
   waive_checks: "Skip local tests",
   merge: "Merge",
   done: "Done",
+  subthread_card: "Sub-thread cards",
 };
 
 export const DECISION_DEFAULTS: Readonly<Record<LeadDecisionType, LeadDecisionValue>> = {
@@ -40,6 +42,7 @@ export const DECISION_DEFAULTS: Readonly<Record<LeadDecisionType, LeadDecisionVa
   waive_checks: "ask",
   merge: "ask",
   done: "ask",
+  subthread_card: "ask",
 };
 
 export type DecisionValues = Partial<Record<LeadDecisionType, LeadDecisionValue>>;

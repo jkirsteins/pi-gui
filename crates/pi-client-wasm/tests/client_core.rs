@@ -2,6 +2,7 @@
 
 use pi_client_core::client_core_suite;
 use pi_client_core::testing::{Reply, Request, RequestKind, Surface};
+use pi_client_core::viewport::JumpButton;
 use pi_client_wasm::{DesktopClient, DesktopEffect, PayloadDecision, patch_tokens};
 use std::collections::HashMap;
 
@@ -15,6 +16,9 @@ struct Window {
     requests: Vec<Request>,
     next_request: u64,
     sends: HashMap<u64, u32>,
+    following: bool,
+    remaining: f64,
+    jumps: u32,
 }
 
 fn window() -> Window {
@@ -26,6 +30,9 @@ fn window() -> Window {
         requests: Vec::new(),
         next_request: 0,
         sends: HashMap::new(),
+        following: true,
+        remaining: 0.0,
+        jumps: 0,
     }
 }
 
@@ -95,6 +102,16 @@ impl Window {
         }
     }
 
+    fn run(&mut self, effects: &[DesktopEffect]) {
+        for effect in effects {
+            if *effect == DesktopEffect::JumpToLatest {
+                self.following = true;
+                self.remaining = 0.0;
+                self.jumps += 1;
+            }
+        }
+    }
+
     fn ask(&self) -> (String, String) {
         (WORKSPACE.to_owned(), self.open.clone().unwrap_or_default())
     }
@@ -144,6 +161,7 @@ impl Surface for Window {
         let (send, out) =
             self.client
                 .send_begin(&workspace, &session, &text, &text, Vec::new(), false, None);
+        self.run(&out.effects);
         for effect in out.effects {
             if let DesktopEffect::Submit { text, .. } = effect {
                 let id = self.request(RequestKind::Send, &session, Some(text));
@@ -177,6 +195,30 @@ impl Surface for Window {
                 self.client.send_settled(send, None, &text, false);
             }
         }
+    }
+
+    fn view_at(&mut self, remaining: f64, following: bool) {
+        self.remaining = remaining;
+        self.following = following;
+    }
+
+    fn jump_button(&mut self) -> JumpButton {
+        let thread = format!("{WORKSPACE}:{}", self.open.clone().unwrap_or_default());
+        let marker = format!(
+            "{}:{}",
+            self.record.len(),
+            self.record.last().cloned().unwrap_or_default()
+        );
+        self.client
+            .viewport_button(&thread, self.following, self.remaining, &marker)
+    }
+
+    fn follows(&mut self) -> bool {
+        self.following
+    }
+
+    fn to_bottom_requests(&self) -> u32 {
+        self.jumps
     }
 
     fn assert_failed_send(&self, text: &str, _error: &str) {

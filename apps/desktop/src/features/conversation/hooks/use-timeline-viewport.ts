@@ -7,6 +7,7 @@ import {
   type MutableRefObject,
 } from "react";
 import { flushSync } from "react-dom";
+import { windowCore, type JumpButton } from "../../../../contracts/client-core";
 import type { DisplayTimelineItem } from "../../../../contracts/timeline-types";
 import {
   anchorAt,
@@ -66,15 +67,13 @@ export function useTimelineViewport({
     frame: 0,
     syncPasses: 0,
     userIntent: 0,
-    activityMarker: "",
-    newActivity: false,
     expectedScrollTop: null as number | null,
     pendingNavigation: true,
   });
   const [, setVersion] = useState(0);
   const [pane, setPane] = useState<HTMLDivElement | null>(null);
   const [searchMode, setSearchMode] = useState(false);
-  const [showJumpToLatest, setShowJumpToLatest] = useState(false);
+  const [jumpButton, setJumpButton] = useState<JumpButton>("hidden");
   const destination = (state: ScrollState): TimelinePosition =>
     state.kind === "restoring" ? state.destination : state;
 
@@ -96,8 +95,6 @@ export function useTimelineViewport({
       generation: previous.generation + 1,
       frame: 0,
       userIntent: 0,
-      activityMarker: "",
-      newActivity: false,
       expectedScrollTop: null,
       pendingNavigation: true,
     };
@@ -297,11 +294,14 @@ export function useTimelineViewport({
     const contentCount = rows.at(-1)?.kind === "working" ? rows.length - 1 : rows.length;
     const last = rows[contentCount - 1];
     const marker = `${contentCount}:${last?.id ?? ""}:${last?.kind === "message" ? last.text.length : last?.kind === "tool" ? last.status : ""}`;
-    if (destination(current.state).kind === "following") current.newActivity = false;
-    else if (current.activityMarker && marker !== current.activityMarker)
-      current.newActivity = true;
-    current.activityMarker = marker;
-    setShowJumpToLatest(current.newActivity);
+    setJumpButton(
+      windowCore.viewportButton(
+        current.key,
+        destination(current.state).kind === "following",
+        pane.scrollHeight - pane.scrollTop - pane.clientHeight,
+        marker,
+      ),
+    );
   }, [
     active,
     transcriptReady,
@@ -414,8 +414,8 @@ export function useTimelineViewport({
     model.current.state = { kind: "following" };
     model.current.pendingNavigation = true;
     model.current.userIntent = 0;
-    schedule();
-  }, [schedule]);
+    flushSync(() => setVersion((value) => value + 1));
+  }, []);
   const scrollToItem = useCallback(
     (id: string) => {
       const row = model.current.layout.find((candidate) => candidate.item.id === id);
@@ -448,7 +448,7 @@ export function useTimelineViewport({
     totalHeight,
     visibleRows: shownPlacements,
     layoutGeneration: current.generation,
-    showJumpToLatest,
+    jumpButton,
     attachPane,
     measureRow,
     savePosition,

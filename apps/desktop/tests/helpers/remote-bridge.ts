@@ -340,6 +340,8 @@ export async function startTestPhone(options: {
   holdMs?: number;
   timeoutMs?: number;
   name?: string;
+  /** Sends the relay `unpair` after the proof and does no handshake. */
+  unpair?: boolean;
 }): Promise<RunningTestPhone> {
   await buildTestPhone();
   const args = [
@@ -351,6 +353,7 @@ export async function startTestPhone(options: {
     String(options.timeoutMs ?? 60_000),
   ];
   if (options.pair) args.push("--pair");
+  if (options.unpair) args.push("--unpair");
   if (options.name !== undefined) args.push("--name", options.name);
   if (options.holdMs) args.push("--hold-ms", String(options.holdMs));
   const child = spawn(testPhonePath, args, { stdio: ["ignore", "pipe", "pipe"] });

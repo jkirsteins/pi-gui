@@ -3,10 +3,10 @@ id: TASK-473.9
 title: >-
   Scroll anchoring: your send goes to the bottom, a jump-to-latest button, no
   fight with your drag (desktop and phone)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
-updated_date: '2026-12-27T00:50:47Z'
+updated_date: '2026-12-27T13:13:23Z'
 labels:
   - desktop
   - transcript
@@ -39,3 +39,9 @@ Scope: a user send (send, queue, steer) calls jumpToLatest. The always-visible j
 
 OpenSpec change: scroll-anchoring
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #274: https://github.com/jkirsteins/pi-gui/pull/274
+<!-- SECTION:FINAL_SUMMARY:END -->

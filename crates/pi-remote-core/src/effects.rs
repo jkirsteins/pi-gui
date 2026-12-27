@@ -242,6 +242,22 @@ pub enum HeaderAction {
     Remove,
 }
 
+/// What the user is doing to the transcript's scroll view.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum ScrollPhaseView {
+    /// Not scrolling.
+    Idle,
+    /// A finger is down and may start a drag.
+    Tracking,
+    /// The user is dragging.
+    Interacting,
+    /// The drag ended and the view coasts.
+    Decelerating,
+    /// A scroll the app made.
+    Animating,
+}
+
 /// The events the shell sends to the core.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug)]
 #[repr(C)]
@@ -255,6 +271,8 @@ pub enum Event {
         /// The phone's display name.
         name: Option<String>,
     },
+    /// The user unpaired the phone.
+    Unpair,
     /// The app came to the foreground.
     Foreground,
     /// The network changed.
@@ -443,6 +461,8 @@ pub enum Event {
         /// The lane id.
         lane: String,
     },
+    /// The user tapped the Merge queue row: it opens when closed and closes when open.
+    ToggleMergeQueue,
     /// The user stopped the running thread.
     Stop,
     /// The user picked a model in the open thread's composer.
@@ -579,6 +599,27 @@ pub enum Event {
         card: String,
         /// The index of the chosen option.
         option: u32,
+    },
+    /// The transcript's scroll view measured itself, in whole points.
+    TranscriptGeometry {
+        /// The top edge of the visible part.
+        top: u32,
+        /// The bottom edge of the visible part.
+        bottom: u32,
+        /// The height of the content.
+        content: u32,
+    },
+    /// The scroll phase of the transcript changed.
+    TranscriptPhase {
+        /// The new phase.
+        phase: ScrollPhaseView,
+    },
+    /// The user tapped the jump-to-latest button.
+    JumpToLatest,
+    /// A short while after the transcript scrolled to the bottom on the core's request.
+    TranscriptSettle {
+        /// The `scroll.to_bottom` value the shell scrolled for.
+        request: u32,
     },
     /// The shell's appearance changed.
     Appearance {

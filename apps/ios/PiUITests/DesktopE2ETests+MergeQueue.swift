@@ -39,6 +39,12 @@ extension DesktopE2ETests {
         return element
     }
 
+    // The Merge queue section is the first row of the list. In a scrolled list it lies under the
+    // test seam button, which then takes the tap.
+    private func scrollToTop(_ app: XCUIApplication) {
+        for _ in 0..<3 { app.swipeDown() }
+    }
+
     private func pair(_ app: XCUIApplication) {
         let payload = ProcessInfo.processInfo.environment["PI_E2E_PAYLOAD"] ?? ""
         XCTAssertFalse(payload.isEmpty, "PI_E2E_PAYLOAD is missing")
@@ -49,7 +55,7 @@ extension DesktopE2ETests {
         field.tap()
         field.typeText(payload)
         app.buttons["Pair"].tap()
-        waitForLabel(app.staticTexts["banner-title"], equals: "Online", timeout: 180)
+        app.waitForStatus("Online", timeout: 180)
     }
 
     func testShowsMergeQueueLeavesAndResumes() throws {
@@ -57,6 +63,7 @@ extension DesktopE2ETests {
         pair(app)
         let section = app.element("merge-queue")
         XCTAssertTrue(section.waitForExistence(timeout: 180))
+        let toggle = openQueueRow(app)
         let lanes = [
             "acme/widgets:jk": "acme/widgets into jk",
             "acme/tools:jk": "acme/tools into jk",
@@ -67,6 +74,7 @@ extension DesktopE2ETests {
             XCTAssertTrue(lane.waitForExistence(timeout: 180), id)
             XCTAssertEqual(lane.label, label)
         }
+        XCTAssertEqual(toggle.value as? String, "expanded")
         let firstHeader = app.descendants(matching: .any).matching(
             NSPredicate(format: "identifier BEGINSWITH 'project-fold-'")
         ).firstMatch
@@ -87,23 +95,44 @@ extension DesktopE2ETests {
 
         checkLines(app, ids: QueueIds(lead: idA, waiting: idB, failing: idD), alpha: alpha)
 
-        let open = reveal(app, "merge-row-\(idB)")
-        open.tap()
+        scrollToTop(app)
+        app.element("merge-row-\(idB)").tap()
         let status = app.element("merge-queue-status")
         XCTAssertTrue(status.waitForExistence(timeout: 30))
         XCTAssertTrue(status.staticTexts["acme/widgets into jk"].exists)
         XCTAssertTrue(status.staticTexts["Approved for merge - 2 of 2 in queue"].exists)
         XCTAssertFalse(status.staticTexts["Head"].exists)
-        XCTAssertLessThan(status.frame.maxY, app.textFields["composer-field"].frame.minY)
+        XCTAssertLessThan(status.frame.maxY, app.element("composer-field").frame.minY)
         app.buttons["merge-queue-leave"].tap()
         XCTAssertTrue(status.waitForNonExistence(timeout: 30))
         app.tapBack()
         XCTAssertTrue(app.element("merge-row-\(idB)").waitForNonExistence(timeout: 30))
         XCTAssertTrue(app.element("thread-\(idB)-merge-status").waitForNonExistence(timeout: 30))
         checkLines(app, ids: QueueIds(lead: idA, waiting: nil, failing: idD), alpha: alpha)
+        resumeAndCloseQueueRow(app)
+    }
 
-        reveal(app, "merge-lane-acme/old:jk-resume").tap()
+    // The closed row shows the summary and no lane. A tap opens it.
+    private func openQueueRow(_ app: XCUIApplication) -> XCUIElement {
+        let toggle = app.element("merge-queue-toggle")
+        waitForLabel(toggle, equals: "Merge queue, Lane paused, 1 merging, 1 waiting, 1 fixing", timeout: 180)
+        XCTAssertEqual(toggle.value as? String, "collapsed")
+        XCTAssertFalse(app.element("merge-lane-acme/widgets:jk").exists, "the closed row shows no lane")
+        toggle.tap()
+        return toggle
+    }
+
+    private func resumeAndCloseQueueRow(_ app: XCUIApplication) {
+        scrollToTop(app)
+        let toggle = app.element("merge-queue-toggle")
+        waitForLabel(toggle, equals: "Merge queue, Lane paused, 1 merging, 1 fixing", timeout: 30)
+        app.element("merge-lane-acme/old:jk-resume").tap()
         XCTAssertTrue(app.element("merge-lane-acme/old:jk").waitForNonExistence(timeout: 30))
+        waitForLabel(toggle, equals: "Merge queue, 1 merging, 1 fixing", timeout: 30)
+        toggle.tap()
+        XCTAssertTrue(app.element("merge-lane-acme/widgets:jk").waitForNonExistence(timeout: 30))
+        XCTAssertEqual(toggle.value as? String, "collapsed")
+        XCTAssertEqual(toggle.label, "Merge queue, 1 merging, 1 fixing")
     }
 
     private func checkLines(_ app: XCUIApplication, ids: QueueIds, alpha: String) {
@@ -112,12 +141,17 @@ extension DesktopE2ETests {
             reveal(app, "thread-\(idA)-merge-status").label, "Approved for merge - updating with base")
         XCTAssertGreaterThanOrEqual(
             app.element("thread-\(idA)-merge-status").frame.minY, app.element("thread-\(idA)-title").frame.maxY)
+        XCTAssertEqual(app.element("thread-\(idA)-stage").label, "Queued")
+        XCTAssertEqual(app.element("thread-\(idA)-queue-mark").label, "Head")
         if let idB {
             XCTAssertEqual(
                 reveal(app, "thread-\(idB)-merge-status").label, "Approved for merge - 2 of 2 in queue")
+            XCTAssertEqual(app.element("thread-\(idB)-queue-mark").label, "2")
         }
         XCTAssertEqual(reveal(app, "thread-\(idD)-merge-status").label, "Approved for merge - fixing CI")
+        XCTAssertEqual(app.element("thread-\(idD)-queue-mark").label, "Fixing")
         XCTAssertTrue(reveal(app, "thread-\(alpha)-title").exists)
         XCTAssertFalse(app.element("thread-\(alpha)-merge-status").exists)
+        XCTAssertFalse(app.element("thread-\(alpha)-queue-mark").exists)
     }
 }
