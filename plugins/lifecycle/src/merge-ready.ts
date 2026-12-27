@@ -22,22 +22,18 @@ function checkPassed(check: Check): boolean {
     : false;
 }
 
-/** Reads `gh pr view --json number,state,isDraft,mergeable,mergeStateStatus,statusCheckRollup` output. `mergeStateStatus` does not matter: the merge queue updates a branch that is behind its base. */
+/**
+ * Reads `gh pr view --json number,state,isDraft,statusCheckRollup` output. A branch that is behind
+ * its base or conflicts with it is still ready: the merge queue updates it, at the head.
+ */
 export function isMergeReady(json: string): boolean {
-  let pr: {
-    state?: unknown;
-    isDraft?: unknown;
-    mergeable?: unknown;
-    statusCheckRollup?: unknown;
-  };
+  let pr: { state?: unknown; isDraft?: unknown; statusCheckRollup?: unknown };
   try {
     pr = JSON.parse(json) as typeof pr;
   } catch {
     return false;
   }
-  if (!pr || pr.state !== "OPEN" || pr.isDraft !== false || pr.mergeable !== "MERGEABLE") {
-    return false;
-  }
+  if (!pr || pr.state !== "OPEN" || pr.isDraft !== false) return false;
   const checks = Array.isArray(pr.statusCheckRollup) ? (pr.statusCheckRollup as Check[]) : [];
   return checks.every(checkPassed);
 }
