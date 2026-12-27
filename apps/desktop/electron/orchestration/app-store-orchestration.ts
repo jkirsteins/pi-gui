@@ -1636,7 +1636,7 @@ function handleChildSessionEvent(store: OrchestrationOwnerHost, event: SessionDr
           entry.childSessionId === sender.senderSessionId &&
           isHelper(entry),
       );
-    if (helper) void archiveHelper(store, helper, sender.id);
+    if (helper) archiveHelper(store, helper, sender.id).catch(() => undefined);
     return;
   }
   if (

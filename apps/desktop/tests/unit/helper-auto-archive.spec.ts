@@ -131,7 +131,6 @@ function setup(options: SetupOptions = {}) {
       writes.push("note");
     },
     schedulePersistUiState: () => undefined,
-    persistUiState: async () => undefined,
     emit: () => undefined,
   };
   const owner = createOrchestrationOwner(
