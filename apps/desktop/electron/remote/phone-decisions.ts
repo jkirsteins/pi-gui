@@ -6,24 +6,21 @@ import type { DesktopAppState } from "../../contracts/desktop-state";
 import { hasDecisionsControl } from "../../contracts/decisions-control";
 import { resolveDecisions } from "../../contracts/lead-decisions";
 import { buildThreadSidebarModel } from "../../contracts/thread-groups";
-import { findSessionByKey, SUBTHREAD_CARDS_SINCE_VERSION } from "./phone-projection";
+import { findSessionByKey } from "./phone-projection";
 
-function rowsOf(rows: ReturnType<typeof resolveDecisions>, version: number): DecisionRow[] {
-  return rows
-    .filter((row) => row.type !== "subthread_card" || version >= SUBTHREAD_CARDS_SINCE_VERSION)
-    .map((row) => ({
-      decision_type: row.type as DecisionRow["decision_type"],
-      label: row.label,
-      value: row.value as DecisionRow["value"],
-      ...(row.pinned ? { pinned: true } : {}),
-    }));
+function rowsOf(rows: ReturnType<typeof resolveDecisions>): DecisionRow[] {
+  return rows.map((row) => ({
+    decision_type: row.type as DecisionRow["decision_type"],
+    label: row.label,
+    value: row.value as DecisionRow["value"],
+    ...(row.pinned ? { pinned: true } : {}),
+  }));
 }
 
 /** A thread's decision settings, for a thread that has a Decisions control; otherwise nothing. */
 export function threadDecisionsMessage(
   state: DesktopAppState,
   raw: unknown,
-  version: number,
 ): Extract<Message, { type: "thread_decisions" }> | undefined {
   const thread = (raw as { thread?: unknown } | null | undefined)?.thread;
   if (typeof thread !== "string") return undefined;
@@ -39,7 +36,6 @@ export function threadDecisionsMessage(
           rootWorkspaceId: workspace?.rootWorkspaceId ?? found.ref.workspaceId,
           sessionKey: thread,
         }),
-        version,
       ),
     },
   };
@@ -49,7 +45,6 @@ export function threadDecisionsMessage(
 export function projectDecisionsMessage(
   state: DesktopAppState,
   raw: unknown,
-  version: number,
 ): Extract<Message, { type: "project_decisions" }> | undefined {
   const project = (raw as { project?: unknown } | null | undefined)?.project;
   if (typeof project !== "string") return undefined;
@@ -59,7 +54,7 @@ export function projectDecisionsMessage(
     type: "project_decisions",
     content: {
       project,
-      rows: rowsOf(resolveDecisions(state.leadDecisions, { rootWorkspaceId: project }), version),
+      rows: rowsOf(resolveDecisions(state.leadDecisions, { rootWorkspaceId: project })),
     },
   };
 }

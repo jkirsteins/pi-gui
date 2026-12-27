@@ -64,7 +64,13 @@ test("only the workflow's own lead questions are relayed and answered, once each
   const dialogs: Record<string, SessionExtensionDialogRecord[]> = {
     L1: [
       ask("q1"),
-      { kind: "confirm", requestId: "d1", title: "Approve design: A", message: "Design A" },
+      {
+        kind: "confirm",
+        requestId: "d1",
+        title: "Approve design: A",
+        message: "Design A",
+        decisionType: "design",
+      },
     ],
     L2: [
       {
@@ -72,6 +78,7 @@ test("only the workflow's own lead questions are relayed and answered, once each
         requestId: "m1",
         title: "PR #7 is ready. Merge it?",
         options: ["Merge", "Not yet"],
+        decisionType: "merge",
       },
     ],
     L3: [ask("q3")],
@@ -187,7 +194,13 @@ test("answer_subtask_question answers through main and records the answer, and r
     },
     (message) => records.push(message),
   );
-  expect(tool.description).toContain("a card of a decision type this thread decides");
+  expect(tool.description).toContain(
+    "a card of a thread under this thread (a subtask lead of the epic workflow this thread runs, a worker or a helper) whose decision type is set to Lead decides for this thread",
+  );
+  expect(tool.description).toContain(
+    "A card with no type of its own has the type Other questions.",
+  );
+  expect(tool.description).not.toContain("Sub-thread cards");
   expect(tool.description).not.toContain("ask the user with ask_user first");
   const run = async (params: Record<string, unknown>) =>
     (await tool.execute("c", params, undefined, undefined, {} as never)).content
@@ -283,6 +296,13 @@ test("a lead's card goes to the workflow lead only when the workflow thread lets
     },
     { kind: "confirm", requestId: "x1", title: "Approve design: B", message: "Design B" },
     ask("n1"),
+    {
+      kind: "select",
+      requestId: "g1",
+      title: "Allow a forced git command?",
+      options: ["Allow once", "Refuse"],
+    },
+    { kind: "input", requestId: "i1", title: "Name it" },
   ];
   const delivered: { ref: SessionRef; text: string }[] = [];
   const responded: { ref: SessionRef; response: HostUiResponse }[] = [];
@@ -351,10 +371,11 @@ test("a lead's card goes to the workflow lead only when the workflow thread lets
   for (const text of ["d1", "Approve design: A", "Confirm", "Decline"])
     expect(delivered[0]!.text).toContain(text);
   expect(relayed("o1")).toHaveLength(1);
-  for (const id of ["q1", "m1", "x1", "n1"]) expect(relayed(id), id).toHaveLength(0);
-  expect(forUser()).toEqual(["q1", "m1", "x1", "n1"]);
+  const waiting = ["q1", "m1", "x1", "n1", "g1", "i1"];
+  for (const id of waiting) expect(relayed(id), id).toHaveLength(0);
+  expect(forUser()).toEqual(waiting);
 
-  for (const id of ["q1", "m1", "x1", "n1"])
+  for (const id of waiting)
     expect((await owner.answerQuestion(ref("wf-1"), id, "Confirm")).answered, id).toBe(false);
   const own = {
     decidedBy: "workflow" as const,
@@ -391,14 +412,19 @@ test("a lead's card goes to the workflow lead only when the workflow thread lets
   settings = withDecisionDefault(settings, "project", "question", "lead");
   await owner.relayQuestions();
   await owner.relayQuestions();
-  expect(relayed("q1")).toHaveLength(1);
-  expect(relayed("n1")).toHaveLength(1);
-  expect(delivered).toHaveLength(4);
+  for (const id of ["q1", "n1", "x1", "g1"]) expect(relayed(id), id).toHaveLength(1);
+  expect(delivered).toHaveLength(6);
+  expect(relayed("x1")[0]!.text).toContain("Answers: Confirm | Decline");
+  expect(relayed("g1")[0]!.text).toContain("Options: Allow once | Refuse");
+  expect(relayed("g1")[0]!.text).toContain("shows this card. Its lead waits for the answer.");
+  expect(relayed("g1")[0]!.text).not.toContain("ask_user");
+  expect(relayed("q1")[0]!.text).toContain("asks this with ask_user");
   expect(relayed("q1")[0]!.text).toContain(
     "Answer it with answer_subtask_question, decided_by workflow, with a reason, a cost and an impact. The answer can be one of the options or your own text.",
   );
   expect(relayed("q1")[0]!.text).not.toContain("ask the user");
-  expect(forUser()).toEqual(["m1", "x1", "d2"]);
+  expect(forUser()).toEqual(["m1", "i1", "d2"]);
+  expect((await owner.answerQuestion(ref("wf-1"), "i1", "x")).answered).toBe(false);
 
   const question = await owner.answerQuestion(ref("wf-1"), "q1", "Postgres", {
     ...own,
@@ -406,7 +432,7 @@ test("a lead's card goes to the workflow lead only when the workflow thread lets
   });
   expect(question).toMatchObject({
     answered: true,
-    entry: { details: { type: "question", label: "Questions" } },
+    entry: { details: { type: "question", label: "Other questions" } },
   });
   expect(responded.at(-1)).toEqual({
     ref: ref("L1"),
@@ -415,6 +441,18 @@ test("a lead's card goes to the workflow lead only when the workflow thread lets
   expect(
     (await owner.answerQuestion(ref("wf-1"), "q1", "SQLite", { ...own, cost: "None." })).answered,
   ).toBe(false);
+  const untyped = await owner.answerQuestion(ref("wf-1"), "x1", "Confirm", {
+    ...own,
+    cost: "None.",
+  });
+  expect(untyped).toMatchObject({
+    answered: true,
+    entry: { details: { type: "question", decidedBy: "workflow-lead" } },
+  });
+  expect(responded.at(-1)).toEqual({
+    ref: ref("L1"),
+    response: { requestId: "x1", confirmed: true },
+  });
 });
 
 test("a lead question still pending after its outcome is not recorded again", async () => {
