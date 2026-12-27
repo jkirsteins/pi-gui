@@ -1,30 +1,24 @@
 import type { ResponseBilling, SessionUsageSnapshot } from "@pi-gui/session-driver";
 
+const BILLED_TO: Readonly<Record<ResponseBilling, string>> = {
+  plan: "Plan",
+  extra_usage: "Extra usage",
+  api_key: "API key",
+  unknown: "Unknown until the next reply",
+};
+
+const FIXED_COST: Readonly<Record<Exclude<ResponseBilling, "api_key">, string>> = {
+  plan: "Included in plan",
+  extra_usage: "Extra usage",
+  unknown: "Unknown",
+};
+
 export function billedToText(billing: ResponseBilling): string {
-  switch (billing) {
-    case "plan":
-      return "Plan";
-    case "extra_usage":
-      return "Extra usage";
-    case "api_key":
-      return "API key";
-    case "unknown":
-      return "Unknown until the next reply";
-  }
+  return BILLED_TO[billing];
 }
 
 export function costText(usage: SessionUsageSnapshot): string {
   const dollars = `$${usage.totals.cost.toFixed(2)}`;
-  switch (usage.billing) {
-    case "plan":
-      return "Included in plan";
-    case "extra_usage":
-      return "Extra usage";
-    case "api_key":
-      return dollars;
-    case "unknown":
-      return "Unknown";
-    case undefined:
-      return usage.subscription ? "Subscription" : dollars;
-  }
+  if (usage.billing === undefined) return usage.subscription ? "Subscription" : dollars;
+  return usage.billing === "api_key" ? dollars : FIXED_COST[usage.billing];
 }

@@ -53,19 +53,16 @@ async function setup(t: TestContext, provider: string, settings: Record<string, 
     join(agentDir, "settings.json"),
     JSON.stringify({ packages: [], cacheWarming: "off", retry: { enabled: false }, ...settings }),
   );
-  const models = ["anthropic", "openai-codex", "usage-test"].map((id) => [
-    id,
-    {
+  const providers: Record<string, unknown> = {};
+  for (const id of ["anthropic", "openai-codex", "usage-test"]) {
+    providers[id] = {
       baseUrl: "http://127.0.0.1:9/never-contact",
       apiKey: "LOCAL_TEST_CANARY",
       api: "openai-completions",
       models: [{ id: "scripted", input: ["text"], contextWindow: 128000, maxTokens: 4096 }],
-    },
-  ]);
-  await writeFile(
-    join(agentDir, "models.json"),
-    JSON.stringify({ providers: Object.fromEntries(models) }),
-  );
+    };
+  }
+  await writeFile(join(agentDir, "models.json"), JSON.stringify({ providers }));
 
   const responses: ScriptedResponse[] = [];
   const transports: unknown[] = [];
@@ -73,7 +70,7 @@ async function setup(t: TestContext, provider: string, settings: Record<string, 
     transports.push((options as { transport?: unknown } | undefined)?.transport);
     const response = responses.shift();
     const out = createAssistantMessageEventStream();
-    void (async () => {
+    (async () => {
       if (response) await options?.onResponse?.(response, model);
       const refused = response !== undefined && response.status >= 400;
       const message: AssistantMessage = {
@@ -97,7 +94,7 @@ async function setup(t: TestContext, provider: string, settings: Record<string, 
       out.push({ type: "start", partial: { ...message, content: [] } });
       if (refused) out.push({ type: "error", reason: "error", error: message });
       else out.push({ type: "done", reason: "stop", message });
-    })();
+    })().catch((error: unknown) => console.error(error));
     return out;
   };
 
@@ -169,6 +166,8 @@ await test("a codex thread asks for sse without changing the user's setting", as
   });
   await turn({ status: 200, headers: codexWindow(7) });
   assert.deepEqual(transports, ["sse"]);
-  const settings = JSON.parse(await readFile(join(agentDir, "settings.json"), "utf8"));
+  const settings = JSON.parse(await readFile(join(agentDir, "settings.json"), "utf8")) as {
+    transport?: string;
+  };
   assert.equal(settings.transport, "websocket");
 });

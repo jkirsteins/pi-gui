@@ -357,6 +357,10 @@
       "decisions": 11,
       "state": 2
     },
+    "apps/desktop/src/features/conversation/usage-billing.ts": {
+      "decisions": 3,
+      "state": 0
+    },
     "apps/desktop/src/features/conversation/use-schema-skew-notice.ts": {
       "decisions": 3,
       "state": 1
@@ -594,7 +598,7 @@
       "state": 1
     },
     "apps/desktop/src/features/task-summary/task-summary-model.ts": {
-      "decisions": 23,
+      "decisions": 22,
       "state": 0
     },
     "apps/desktop/src/features/task-summary/task-summary.tsx": {
