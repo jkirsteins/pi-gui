@@ -34,7 +34,7 @@ function deploymentProblems(yml, mjs, swiftFiles) {
     if (value !== "26.0") problems.push(`IPHONEOS_DEPLOYMENT_TARGET ${value} is not 26.0`);
   }
   for (const [name, text] of Object.entries(swiftFiles)) {
-    if (/#(?:un)?available\(iOS/.test(stripComments(text))) {
+    if (/#(?:un)?available\s*\(\s*iOS/.test(stripComments(text))) {
       problems.push(`${name} checks for an iOS version`);
     }
   }
@@ -60,6 +60,17 @@ test("deployment target: every target and the core build need iOS 26", () => {
       .length > 0,
     "an iOS availability check is reported",
   );
+  for (const text of [
+    "if #available (iOS 26.1, *) {}",
+    "if #available( iOS 26, *) {}",
+    "guard #unavailable (iOS 26) else {}",
+    "if #available(iOSApplicationExtension 26, *) {}",
+  ]) {
+    assert.ok(
+      deploymentProblems(yml, mjs, { ...swiftFiles, "X.swift": text }).length > 0,
+      `${text} is reported`,
+    );
+  }
   assert.deepEqual(
     deploymentProblems(yml, mjs, { ...swiftFiles, "X.swift": "// if #available(iOS 26, *) {}" }),
     [],
