@@ -87,7 +87,7 @@ IPC: `submitComposer` options get `messageId?`. `expectOptionalDeliverOptions` a
 
 `MESSAGE_ID_SINCE_VERSION` is 16, and `SUPPORTED_VERSIONS.max` is 16. The minimum stays 1.
 
-**Phone core:** on version 16 or higher, `act` keeps a checked send, steer or queue, asks for `RandomOperation { len: 16 }`, and goes on in a new `Event::MessageId`. While it waits, send, steer and queue are not allowed, so a double tap sends once. A lost connection or a wrong byte count ends it with "Not sent: the connection was lost." or "Not sent." and keeps the text and attachments. `start_send_upload` uses the same id as the upload's command. Other commands, and all commands on an older version, keep `c1`, `c2`.
+**Phone core:** on version 16 or higher, `act` keeps a checked send, steer or queue, asks for `RandomOperation { len: 16 }`, and goes on in a new `Event::MessageId`. While it waits, send, steer and queue are not allowed, so a double tap sends once. A lost connection or a wrong byte count ends it with "Not sent: the connection was lost." or "Not sent." and gives the text and attachments back when its thread is still open, like a failed upload. When another thread is open they are dropped, because the phone keeps a draft and attachments only for the open thread. The command and its result stay with the thread the send was made in. `start_send_upload` uses the same id as the upload's command. Other commands, and all commands on an older version, keep `c1`, `c2`.
 
 Not chosen: a new field on `Send`, `Steer` and `Queue`. The command id already goes there and back, and phone starts use it the same way.
 

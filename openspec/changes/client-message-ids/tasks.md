@@ -38,3 +38,42 @@
 
 - [x] 5.1 Write the scenario "Queued messages keep their ids into the transcript and over a restart" in `apps/desktop/tests/core/remote-api.spec.ts`.
 - [x] 5.2 Run every scenario's `Verified by` command, `pnpm check`, `pnpm test:desktop-unit`, `cargo test --workspace` and `composer-responsive-actions.spec.ts`. Build the iOS app if the generated Swift changed.
+
+## Review fix round 1
+
+No scenario text and no `Verified by` command changes. Each fix below gets a regression test. Write the test first and see it fail.
+
+- [ ] R1.1 Main keeps an id used once the driver took the message (finding 1, rule 1: demonstrated by `review.BO7lyJ/apps/desktop/tests/unit/post-accept-repro.spec.ts` in the scratch folder).
+  - File: `apps/desktop/electron/conversation/app-store-composer.ts`, function `sendComposerSubmit`.
+  - Add `let taken = false;` next to `sentAsPrompt` and `draftCleared`.
+  - Set `taken = true;` on the line right after each of these awaits resolves: `await store.driver.replaceQueuedMessages(...)` inside `queueForRunningTurn`, `await sendMessageToSession(...)` in the direct send, and `await sendExtensionCommand(...)`.
+  - In the outer `catch`, replace `attempt?.failed();` with `if (!taken) attempt?.failed();`. Leave the rest of the catch as it is.
+  - Test: in `apps/desktop/tests/unit/message-ids.spec.ts`, add `test("an id stays used when a step after the driver took the message fails", ...)` on the existing `conversation()` fake. Case A: a running thread, `persistComposerAttachments` rejects when it gets `[]`; submit text with one attachment and id G; submit G again; the driver's last queue holds G exactly once. Case B: an idle thread, `refreshState` rejects once right after the driver's send; submit H; submit H again; the driver got one send with H. Both cases fail before the fix: the catch frees the id, so the repeat goes to the driver again. Use the scratch repro as the model.
+
+- [ ] R1.2 A send that pi defers during `agent_settled` keeps its id (finding 2, rule 1: demonstrated by `driver-review.nVIOGo/test/deferred-repro.test.mts` in the scratch folder). Cause: while pi emits `agent_settled`, `session.prompt` pushes `() => this.prompt(text, options)` to `_deferredSettledActions` and returns. pi runs that action later inside the first prompt's async call, where the `AsyncLocalStorage` id is already used.
+  - File: `packages/pi-sdk-driver/src/compat/pi-message-id.ts`.
+  - Add `const MESSAGE_ID_OPTION = Symbol("pi-gui.messageId");`.
+  - Add `export function promptWithMessageId(session: AgentSession, text: string, options: Parameters<AgentSession["prompt"]>[1], id: string | undefined): Promise<void>`. It calls `session.prompt(text, id ? { ...options, [MESSAGE_ID_OPTION]: id } : options)`, with a cast for the symbol key.
+  - In `installMessageId`, also wrap `session.prompt` as an own property: `const sessionPrompt = session.prompt.bind(session); session.prompt = (text, options) => { const id = options?.[MESSAGE_ID_OPTION]; return id ? pending.run({ id }, () => sessionPrompt(text, options)) : sessionPrompt(text, options); }`. pi's deferred action calls `this.prompt(text, options)`, so it goes through this wrapper again with the same options and gets a fresh store with the id.
+  - File: `packages/pi-sdk-driver/src/session-supervisor.ts`. Replace every `withMessageId(id, () => session.prompt(text, options))` with `promptWithMessageId(session, text, options, id)`: the direct prompt in `sendCheckedMessage` (near line 1864) and the literal prompt in `queueMessageWithPi`. Keep `withMessageId` for `steer` and `followUp`. Delete `withMessageId` if nothing uses it any more.
+  - Test: in `packages/pi-sdk-driver/test/message-ids.test.mts`, add `pi.on("agent_settled", () => globalThis.__holdIdsSettle?.())` to `EXTENSION`, and add `test("a send that pi defers during agent_settled keeps its id", ...)`. Send direct message A. While the hook holds `agent_settled`, send direct message B with id B. Release the hook and wait for both replies. `getTranscript` has `messageId` B on B's user message, also in a new driver that opens the same file. It fails before the fix: B's message is saved with no id. Use the scratch repro as the model.
+
+- [ ] R1.3 A waiting phone send keeps its result with its own thread (finding 4, rule 1: demonstrated by `review_waiting_send_result_stays_with_its_thread` in `review.BO7lyJ/crates/pi-remote-core/tests/mirror.rs` in the scratch folder).
+  - File: `crates/pi-remote-core/src/app.rs`.
+  - Give `send_command_as` a new first parameter after `id`: `open: String`. Remove its line `let open = self.mirror.open().unwrap_or(&thread).to_owned();`.
+  - In `send_command`, pass the open thread, which it has already checked is set: `self.mirror.open().map(str::to_owned).unwrap_or_default()`.
+  - In `on_message_id`, pass `thread.clone()` as `open`.
+  - Test: in `crates/pi-remote-core/tests/mirror.rs`, add `fn a_waiting_send_keeps_its_result_with_its_thread()` and call it from `composer_sends_steers_queues_and_stops`, like `errors_belong_to_their_thread`. Copy the scratch test: open "t", set `defer_random`, send "to T", open "u", release, read the command for "t", answer it with `ok` false and "T is busy". U's composer has no error and is not pending. Then open "t": its composer shows "T is busy". It fails before the fix: the error shows in U.
+
+- [ ] R1.4 The double-tap check tells the first send from the second (finding 5, rule 3: the scenario "The composer sends, steers, queues and stops" says a second send sends nothing, and the check passed with the gate removed).
+  - File: `crates/pi-remote-core/tests/mirror.rs`, function `double_tap_sends_once`.
+  - Make it take no arguments. It builds its own core with `online_with_thread()` (version 16, thread "t" idle) and opens "t".
+  - Set `defer_random`, then send `Event::Send` "First" and `Event::Send` "Second".
+  - Assert: the desktop got no frame, the composer is pending, and exactly one random request is held. Add `pub fn held_random_count(&self) -> usize` to `crates/pi-remote-core/tests/common/mod.rs` for this.
+  - Release, then assert: exactly one frame, a `command` with action `send` and text "First".
+  - Update its call in `sends_steers_queues_and_stops`. Remove the `Steer "x"` line before it, which was there only to leave a running state.
+  - Check: remove `self.waiting_send.is_some() ||` from `allowed()` in `app.rs`, see the test fail, then put it back.
+
+Refuted:
+
+- Finding 3 (`app.rs` `abort_waiting_send`, text and attachments lost after navigating away): no blocking rule applies. The closest is rule 1. The repro expects behaviour the phone has never had and that an existing scenario contradicts. Opening another thread clears the composer attachments (`open_thread` calls `uploads.clear_drafts()`; remote-client-core scenario "Attachments are added, shown, removed and refused": "WHEN the shell opens thread U THEN the composer view lists no attachment"). It also drops the drafts of other threads (`drafts.keep_only`). `abort_upload` follows the same rule: attachments come back only when their thread is open. So the repro's expected attachment can never be there after reopening "t". The text follows the same rule. design.md Decision 6 said "keeps the text and attachments" without that limit. I corrected its wording to match the code. No code change.
