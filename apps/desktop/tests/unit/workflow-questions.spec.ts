@@ -1,4 +1,3 @@
-import { defaultDecisionValues } from "../../contracts/lead-decisions";
 import { expect, test } from "@playwright/test";
 import type { HostUiResponse, SessionRef } from "@pi-gui/session-driver";
 import type { SessionExtensionDialogRecord } from "../../contracts/desktop-state";
@@ -21,6 +20,7 @@ import {
 } from "../../contracts/lead-decisions";
 import { leadCardsForUser } from "../../contracts/workflow-cards";
 import { workflowView } from "../../contracts/workflows";
+import { cardRoutingFake, session, workspace } from "./card-routing-fake";
 
 const ref = (sessionId: string): SessionRef => ({ workspaceId: "ws", sessionId });
 
@@ -98,7 +98,17 @@ test("only the workflow's own lead questions are relayed and answered, once each
       delivered.push({ ref: to, text });
     },
     pendingDialogs: (of) => dialogs[of.sessionId] ?? [],
-    workflowDecisions: () => defaultDecisionValues(),
+    ...cardRoutingFake({
+      workflows: () => workflows,
+      openThreads: () => Object.keys(dialogs).map(ref),
+      workspaces: () => [
+        workspace(
+          "ws",
+          "primary",
+          ["wf-1", "wf-2", "L1", "L2", "L3", "X"].map((id) => session(id)),
+        ),
+      ],
+    }),
     appendNote: async () => undefined,
     appendQuestionRecord: async () => undefined,
     respond: async (of, response) => {
@@ -290,8 +300,18 @@ test("a lead's card goes to the workflow lead only when the workflow thread lets
     },
     pendingDialogs: () =>
       dialogs.filter((dialog) => !responded.some((r) => r.response.requestId === dialog.requestId)),
-    workflowDecisions: (of) =>
-      resolvedValues(settings, { rootWorkspaceId: "project", sessionKey: `ws:${of.sessionId}` }),
+    ...cardRoutingFake({
+      workflows: () => records,
+      openThreads: () => [ref("L1")],
+      workspaces: () => [
+        workspace(
+          "ws",
+          "primary",
+          ["wf-1", "L1"].map((id) => session(id)),
+        ),
+      ],
+      settings: () => settings,
+    }),
     appendNote: async (to, note) => {
       notes.push({ ref: to, customType: note.customType, text: note.text });
     },
@@ -390,7 +410,17 @@ test("a lead question still pending after its outcome is not recorded again", as
     },
     deliver: async () => undefined,
     pendingDialogs: () => held,
-    workflowDecisions: () => defaultDecisionValues(),
+    ...cardRoutingFake({
+      workflows: () => workflows,
+      openThreads: () => [ref("L1")],
+      workspaces: () => [
+        workspace(
+          "ws",
+          "primary",
+          ["wf-1", "L1"].map((id) => session(id)),
+        ),
+      ],
+    }),
     appendNote: async () => undefined,
     appendQuestionRecord: async (to, write) => {
       writes.push([
@@ -403,10 +433,10 @@ test("a lead question still pending after its outcome is not recorded again", as
   };
   const owner = createWorkflowOwner(host);
 
-  await owner.mirrorLeadQuestions();
-  await owner.mirrorLeadOutcome("first", { type: "closed" });
+  await owner.mirrorQuestions();
+  await owner.mirrorOutcome("first", { type: "closed" });
   held = [confirm("first", "First"), confirm("second", "Second")];
-  await owner.mirrorLeadQuestions();
+  await owner.mirrorQuestions();
 
   expect(writes).toEqual([
     ["wf-1", "first", "asked"],
@@ -437,7 +467,17 @@ test("a lead question's outcome is recorded once", async () => {
     },
     deliver: async () => undefined,
     pendingDialogs: () => held,
-    workflowDecisions: () => defaultDecisionValues(),
+    ...cardRoutingFake({
+      workflows: () => workflows,
+      openThreads: () => [ref("L1")],
+      workspaces: () => [
+        workspace(
+          "ws",
+          "primary",
+          ["wf-1", "L1"].map((id) => session(id)),
+        ),
+      ],
+    }),
     appendNote: async () => undefined,
     appendQuestionRecord: async (to, write) => {
       writes.push([
@@ -450,13 +490,13 @@ test("a lead question's outcome is recorded once", async () => {
   };
   const owner = createWorkflowOwner(host);
 
-  await owner.mirrorLeadQuestions();
+  await owner.mirrorQuestions();
   await Promise.all([
-    owner.mirrorLeadOutcome("first", { type: "closed" }),
-    owner.mirrorLeadOutcome("first", { type: "closed" }),
-    owner.mirrorLeadOutcome("first", { type: "closed" }),
+    owner.mirrorOutcome("first", { type: "closed" }),
+    owner.mirrorOutcome("first", { type: "closed" }),
+    owner.mirrorOutcome("first", { type: "closed" }),
   ]);
-  await owner.mirrorLeadOutcome("second", { type: "closed" });
+  await owner.mirrorOutcome("second", { type: "closed" });
 
   expect(writes).toEqual([
     ["wf-1", "first", "asked"],

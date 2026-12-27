@@ -9,11 +9,16 @@ import { QuestionContent } from "./question-content";
  */
 export function QuestionRecord({ item }: { readonly item: SessionTranscriptQuestion }) {
   const [expanded, setExpanded] = useState(false);
-  const { outcome, question, subtask } = item;
+  const { outcome, question, subtask, from } = item;
   const { heading } = splitQuestionTitle(question.title);
   const subtaskLine = subtask ? (
     <div className="question-record__subtask" data-testid="question-record-subtask">
       {subtask.taskId} {subtask.title}
+    </div>
+  ) : null;
+  const fromLine = from ? (
+    <div className="question-record__from" data-testid="question-record-from">
+      {from}
     </div>
   ) : null;
 
@@ -25,6 +30,8 @@ export function QuestionRecord({ item }: { readonly item: SessionTranscriptQuest
         data-open="true"
       >
         {subtaskLine}
+        {fromLine}
+        {fromLine}
         <div className="question-record__header">
           <span className="question-record__heading" data-testid="question-record-heading">
             {heading}
@@ -50,6 +57,7 @@ export function QuestionRecord({ item }: { readonly item: SessionTranscriptQuest
       data-outcome={outcome.type}
     >
       {subtaskLine}
+      {fromLine}
       <button
         aria-expanded={expanded}
         className="question-record__toggle"

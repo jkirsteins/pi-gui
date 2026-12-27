@@ -6,10 +6,20 @@ import {
   type SessionExtensionDialogRecord,
   type SessionRecord,
 } from "../../contracts/desktop-state";
-import { withThreadDecision } from "../../contracts/lead-decisions";
+import { EMPTY_LEAD_DECISION_SETTINGS, withThreadDecision } from "../../contracts/lead-decisions";
 import { buildThreadSidebarModel, type ThreadListEntry } from "../../contracts/thread-groups";
-import type { WorkflowView } from "../../contracts/workflows";
+import type { HostUiResponse, QuestionRecordWrite, SessionRef } from "@pi-gui/session-driver";
+import type { WorkflowRecord, WorkflowView } from "../../contracts/workflows";
 import { threadCards } from "../../contracts/workflow-cards";
+import {
+  createWorkflowOwner,
+  type WorkflowOwnerHost,
+} from "../../electron/workflows/app-store-workflows";
+import {
+  cardRoutingFake,
+  session as fakeSession,
+  workspace as fakeWorkspace,
+} from "./card-routing-fake";
 
 const TW = "ws-task";
 const PW = "ws-plain";
@@ -194,4 +204,181 @@ test("a sub-thread card shows at its entry point", () => {
   const epic: DesktopAppState = { ...state, leadDecisions: pinnedW };
   expect(shown(epic, EW, "W").map((card) => card[0])).toEqual(["l1"]);
   expect(shown(epic, EW, "IH").map((card) => card[0])).toEqual(["ih1"]);
+});
+
+test("sub-thread cards are relayed once and answered only from their entry point", async () => {
+  const E = "ws-e";
+  const T = "ws-t";
+  const U = "ws-u";
+  const records: WorkflowRecord[] = [
+    {
+      id: "w",
+      workspaceId: E,
+      sessionId: "W",
+      projectWorkspaceId: "project",
+      parentTask: "TASK-1",
+      parentTitle: "Epic",
+      concurrency: 3,
+      nodes: [
+        {
+          taskId: "TASK-1.2",
+          title: "Second",
+          ordinal: 1,
+          waitsOn: [],
+          status: "running",
+          lead: { workspaceId: E, sessionId: "L", path: "/tmp/L" },
+        },
+      ],
+    },
+  ];
+  let settings = EMPTY_LEAD_DECISION_SETTINGS;
+  settings = withThreadDecision(settings, `${E}:W`, "subthread_card", "lead");
+  settings = withThreadDecision(settings, `${E}:L`, "subthread_card", "ask");
+  settings = withThreadDecision(settings, `${T}:T`, "subthread_card", "lead");
+  settings = withThreadDecision(settings, `${U}:U`, "subthread_card", "ask");
+
+  const dialogs: Record<string, SessionExtensionDialogRecord[]> = {
+    [`${E}:I`]: [choose("s1"), confirm("c1"), text("i1")],
+    [`${T}:R`]: [choose("s2")],
+    [`${U}:RU`]: [choose("s3")],
+  };
+  const keyOf = (of: SessionRef) => `${of.workspaceId}:${of.sessionId}`;
+  const delivered: { ref: SessionRef; text: string }[] = [];
+  const responded: { ref: SessionRef; response: HostUiResponse }[] = [];
+  const notes: { ref: SessionRef; customType: string; text: string }[] = [];
+  const recorded: { ref: SessionRef; write: QuestionRecordWrite }[] = [];
+  const host: WorkflowOwnerHost = {
+    workflows: () => records,
+    saveWorkflows: async () => undefined,
+    workspacePath: () => undefined,
+    isArchived: () => false,
+    isArchiving: () => false,
+    isPaused: () => false,
+    isRunning: () => false,
+    archiveLead: async () => undefined,
+    publishWorkflows: () => undefined,
+    threadTitle: () => "Epic thread",
+    startLead: async () => {
+      throw new Error("not expected");
+    },
+    deliver: async (to, body) => {
+      delivered.push({ ref: to, text: body });
+    },
+    pendingDialogs: (of) =>
+      (dialogs[keyOf(of)] ?? []).filter(
+        (dialog) => !responded.some((entry) => entry.response.requestId === dialog.requestId),
+      ),
+    ...cardRoutingFake({
+      workflows: () => records,
+      openThreads: () =>
+        Object.keys(dialogs).map((key) => {
+          const [workspaceId, sessionId] = key.split(":") as [string, string];
+          return { workspaceId, sessionId };
+        }),
+      workspaces: () => [
+        fakeWorkspace(
+          E,
+          "primary",
+          ["W", "L", "I"].map((id) => fakeSession(id)),
+        ),
+        fakeWorkspace(
+          T,
+          "worktree",
+          ["T", "R"].map((id) => fakeSession(id)),
+        ),
+        fakeWorkspace(
+          U,
+          "worktree",
+          ["U", "RU"].map((id) => fakeSession(id)),
+        ),
+      ],
+      links: () => [
+        link([E, "L"], [E, "I"], "implementer"),
+        link([T, "T"], [T, "R"], "reviewer"),
+        link([U, "U"], [U, "RU"], "reviewer"),
+      ],
+      settings: () => settings,
+    }),
+    appendNote: async (to, note) => {
+      notes.push({ ref: to, customType: note.customType, text: note.text });
+    },
+    appendQuestionRecord: async (to, write) => {
+      recorded.push({ ref: to, write });
+    },
+    respond: async (of, response) => {
+      responded.push({ ref: of, response });
+    },
+  };
+  const owner = createWorkflowOwner(host);
+  await owner.relayQuestions();
+  await owner.relayQuestions();
+  await owner.mirrorQuestions();
+  await owner.mirrorQuestions();
+
+  const to = (workspaceId: string, sessionId: string) =>
+    delivered.filter(
+      (entry) => entry.ref.workspaceId === workspaceId && entry.ref.sessionId === sessionId,
+    );
+  expect(to(E, "W")).toHaveLength(2);
+  const forS1 = to(E, "W").find((entry) => entry.text.includes("s1"))!;
+  for (const part of ["Implementer", "TASK-1.2", "Options: Allow once | Refuse"])
+    expect(forS1.text).toContain(part);
+  const forC1 = to(E, "W").find((entry) => entry.text.includes("c1"))!;
+  expect(forC1.text).toContain("Answers: Confirm | Decline");
+  expect(to(T, "T")).toHaveLength(1);
+  expect(to(T, "T")[0]!.text).toContain("s2");
+  expect(to(T, "T")[0]!.text).toContain("Reviewer");
+  expect(delivered).toHaveLength(3);
+  expect(delivered.some((entry) => entry.text.includes("i1") || entry.text.includes("s3"))).toBe(
+    false,
+  );
+
+  expect(recorded).toHaveLength(1);
+  expect(recorded[0]!.ref).toEqual({ workspaceId: U, sessionId: "U" });
+  expect(recorded[0]!.write).toMatchObject({ requestId: "s3", from: "Reviewer" });
+  expect(recorded[0]!.write).not.toHaveProperty("subtask");
+
+  const W = { workspaceId: E, sessionId: "W" };
+  const Tref = { workspaceId: T, sessionId: "T" };
+  const Uref = { workspaceId: U, sessionId: "U" };
+  expect((await owner.answerQuestion(W, "s2", "Allow once")).answered).toBe(false);
+  expect((await owner.answerQuestion(Tref, "s1", "Allow once")).answered).toBe(false);
+  expect((await owner.answerQuestion(Uref, "s3", "Allow once")).answered).toBe(false);
+  expect((await owner.answerQuestion(W, "i1", "x")).answered).toBe(false);
+  const own = { decidedBy: "workflow" as const, reason: "Needed.", cost: "None." };
+  expect(
+    (await owner.answerQuestion(W, "s1", "Allow once", { ...own, impact: " " })).answered,
+  ).toBe(false);
+  expect(responded).toEqual([]);
+
+  const full = { ...own, impact: "It stages." };
+  const first = await owner.answerQuestion(W, "s1", "Allow once", full);
+  expect(first).toMatchObject({ answered: true, from: "Implementer", taskId: "TASK-1.2" });
+  expect(responded[0]).toEqual({
+    ref: { workspaceId: E, sessionId: "I" },
+    response: { requestId: "s1", value: "Allow once" },
+  });
+  const entry = first.answered ? first.entry : undefined;
+  expect(entry?.details).toMatchObject({
+    type: "subthread_card",
+    decidedBy: "workflow-lead",
+    subtask: { taskId: "TASK-1.2" },
+  });
+  expect(entry?.content).toContain("Implementer");
+  expect(notes).toMatchObject([
+    { ref: { workspaceId: E, sessionId: "I" }, customType: "pi-gui.decision" },
+  ]);
+
+  const second = await owner.answerQuestion(Tref, "s2", "Allow once", full);
+  expect(second).toMatchObject({ answered: true, from: "Reviewer" });
+  const secondEntry = second.answered ? second.entry : undefined;
+  expect(secondEntry?.details).toMatchObject({ type: "subthread_card", decidedBy: "lead" });
+  expect(secondEntry?.details).not.toHaveProperty("subtask");
+
+  const third = await owner.answerQuestion(W, "c1", "Confirm", full);
+  expect(third.answered).toBe(true);
+  expect(responded.at(-1)).toEqual({
+    ref: { workspaceId: E, sessionId: "I" },
+    response: { requestId: "c1", confirmed: true },
+  });
 });
