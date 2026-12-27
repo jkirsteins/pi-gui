@@ -1130,6 +1130,10 @@ pub struct ViewModel {
     pub backlog_available: bool,
     /// The backlog screen, when it is open.
     pub backlog: Option<BacklogView>,
+    /// The protocol versions this phone supports.
+    pub protocol_versions: VersionView,
+    /// The protocol version of the current session, or none when there is no session.
+    pub session_version: Option<u32>,
     /// The lanes of the merge queue.
     pub merge_queue: Vec<MergeLaneView>,
     /// Why the last merge queue command was refused, when it was.

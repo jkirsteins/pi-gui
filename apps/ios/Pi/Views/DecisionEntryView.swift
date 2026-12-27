@@ -24,8 +24,9 @@ struct DecisionEntryView: View {
                 }
             }
             ForEach(lines, id: \.name) { line in
-                (Text(verbatim: "\(line.name): ").bold().foregroundStyle(Theme.Palette.muted)
-                    + Text(verbatim: line.text).foregroundStyle(Theme.Palette.text))
+                let name = Text(verbatim: "\(line.name): ").bold().foregroundStyle(Theme.Palette.muted)
+                let text = Text(verbatim: line.text).foregroundStyle(Theme.Palette.text)
+                Text("\(name)\(text)")
                     .font(Theme.Font.rowMeta)
             }
         }

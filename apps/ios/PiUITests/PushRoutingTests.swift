@@ -157,6 +157,12 @@ final class PushRoutingTests: XCTestCase {
         XCTAssertNil(answer("pi.option.1", both, pairing, true))
     }
 
+    func testOnlyANotificationTapOpensTheThreadsTab() throws {
+        XCTAssertTrue(PushRouting.opensThread(try XCTUnwrap(PushRouting.tapEvent(userInfo: ["thread": "w1:s1"]))))
+        XCTAssertFalse(PushRouting.opensThread(PushRouting.tokenEvent(Data([0, 1]))))
+        XCTAssertFalse(PushRouting.opensThread(.foreground))
+    }
+
     func testPermissionIncludesTheBadgeAndAForegroundPushOnlySetsTheBadge() {
         XCTAssertEqual(PushRouting.authorizationOptions, [.alert, .sound, .badge])
         XCTAssertEqual(PushRouting.foregroundPresentation, [.badge])

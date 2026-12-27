@@ -20,7 +20,7 @@ struct BannerBar: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.Space.lg)
         .padding(.vertical, Theme.Space.sm)
-        .background(background)
+        .background(background, ignoresSafeAreaEdges: [])
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("banner")
     }

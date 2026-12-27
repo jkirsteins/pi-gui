@@ -1,11 +1,11 @@
 import XCTest
 
 enum Screen: String {
-    case pairing, pairingError, scanner
+    case pairing, pairingError, scanner, threadList, settings
 }
 
 extension XCTestCase {
-    // Walks pairing, the pairing error and the scanner.
+    // Walks pairing, the pairing error, the scanner, and the unreachable phone's thread list and Settings.
     @MainActor
     func walkScreens(_ visit: (XCUIApplication, String, Screen, XCUIElement?) -> Void) {
         let app = XCUIApplication()
@@ -24,6 +24,20 @@ extension XCTestCase {
         visit(app, "scanner", .scanner, nil)
         app.buttons["Cancel"].tap()
         XCTAssertTrue(app.navigationBars["Scan QR code"].waitForNonExistence(timeout: 10))
+
+        // A paired phone whose desktop is unreachable shows the thread list and Settings.
+        app.terminate()
+        do {
+            try launchUnreachable(app)
+        } catch {
+            XCTFail("no test pairing: \(error)")
+            return
+        }
+        XCTAssertTrue(app.navigationBars["Threads"].waitForExistence(timeout: 10))
+        visit(app, "thread-list", .threadList, nil)
+        app.tabBars.buttons["Settings"].tap()
+        XCTAssertTrue(app.element("settings-connection").waitForExistence(timeout: 10))
+        visit(app, "settings", .settings, nil)
     }
 }
 
@@ -34,8 +48,9 @@ final class LayoutTests: XCTestCase {
     }
 
     func testScreensDoNotOverlapOrClip() {
-        walkScreens { app, name, _, top in
-            assertCleanLayout(app, screen: name, topChrome: top)
+        walkScreens { app, name, screen, top in
+            let bottom = screen == .threadList || screen == .settings ? app.tabBars.firstMatch : nil
+            assertCleanLayout(app, screen: name, topChrome: top, bottomChrome: bottom)
         }
     }
 
@@ -47,7 +62,10 @@ final class LayoutTests: XCTestCase {
     }
 
     private func tooSmall(_ app: XCUIApplication, _ screen: Screen) -> [String] {
-        let queries = [XCUIElement.ElementType.button, .textField, .link, .switch].map { app.descendants(matching: $0) }
+        var queries = [XCUIElement.ElementType.button, .textField, .link, .switch].map { app.descendants(matching: $0) }
+        if screen == .threadList || screen == .settings {
+            queries.append(app.tabBars.descendants(matching: .button))
+        }
         return smallElements(queries)
     }
 

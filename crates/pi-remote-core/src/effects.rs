@@ -255,6 +255,8 @@ pub enum Event {
         /// The phone's display name.
         name: Option<String>,
     },
+    /// The user unpaired the phone.
+    Unpair,
     /// The app came to the foreground.
     Foreground,
     /// The network changed.

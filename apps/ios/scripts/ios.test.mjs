@@ -16,7 +16,7 @@ devices="$FAKE_DIR/devices.json"
 case "$1 $2" in
   "simctl list")
     if [ "$3" = "runtimes" ]; then
-      echo '{"runtimes":[{"isAvailable":true,"platform":"iOS","version":"26.3","identifier":"fake-runtime","supportedDeviceTypes":[{"productFamily":"iPhone","identifier":"fake-phone"}]}]}'
+      echo '{"runtimes":[{"isAvailable":true,"platform":"iOS","version":"26.3","identifier":"fake-runtime","supportedDeviceTypes":[{"productFamily":"iPhone","identifier":"fake-phone"},{"productFamily":"iPad","identifier":"fake-pad"}]}]}'
     else
       cat "$devices"
     fi ;;
@@ -164,6 +164,30 @@ test("a second run reuses the worktree simulator and resets the app", macOnly, (
     const builds = all.flatMap((line, i) => (line.startsWith("xcodebuild ") ? [i] : []));
     assert.equal(builds.length, 2);
     assert.ok(resets[0] < builds[0] && resets[1] < builds[1]);
+  });
+});
+
+test("ipad runs on the worktree ipad simulator", macOnly, () => {
+  withFakes((dir) => {
+    const root = path.resolve(path.dirname(script), "..", "..", "..");
+    const result = runScript(dir, ["test", "--ipad", "--no-build", "--only", testName]);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const all = calls(dir);
+    const creates = all.filter((line) => line.startsWith("simctl create"));
+    assert.deepEqual(creates, [`simctl create pi-ios-test@ipad ${root} fake-pad fake-runtime`]);
+    assert.ok(
+      all.some(
+        (line) => line.startsWith("xcodebuild ") && line.includes("-destination id=FAKE-UDID"),
+      ),
+    );
+    const whole = runScript(dir, ["test", "--ipad", "--no-build"]);
+    assert.equal(whole.status, 0, whole.stdout + whole.stderr);
+    const last = calls(dir)
+      .filter((line) => line.startsWith("xcodebuild "))
+      .at(-1);
+    const onlyArgs = last.split(" ").filter((arg) => arg.startsWith("-only-testing:"));
+    assert.deepEqual(onlyArgs, ["-only-testing:PiUITests/GlassTests/testTabsAndSplitOnIPad"]);
+    assert.ok(!last.includes("-skip-testing:"), last);
   });
 });
 
