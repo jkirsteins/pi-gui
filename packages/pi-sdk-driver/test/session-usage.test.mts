@@ -369,8 +369,20 @@ await test("a built-in anthropic plan thread reports limits and readings", async
   );
   const resetIso = new Date(resetSeconds * 1000).toISOString();
   assert.deepEqual(driver.reports, [
-    { provider: "anthropic", model: model.id, modelName: model.name, billing: "plan", state: "plan" },
-    { provider: "anthropic", model: model.id, modelName: model.name, billing: "plan", state: "extraUsage" },
+    {
+      provider: "anthropic",
+      model: model.id,
+      modelName: model.name,
+      billing: "plan",
+      state: "plan",
+    },
+    {
+      provider: "anthropic",
+      model: model.id,
+      modelName: model.name,
+      billing: "plan",
+      state: "extraUsage",
+    },
     {
       provider: "anthropic",
       model: model.id,
@@ -385,7 +397,10 @@ await test("a built-in anthropic plan thread reports limits and readings", async
   );
   assert.ok(Math.abs((weekly[0]?.[0] ?? 0) - 40) < 1e-9);
   assert.equal(weekly.at(-1)?.[0], 100);
-  assert.equal(driver.published.at(-1)?.limits.find((l) => l.windowMinutes === 10080)?.resetsAt, resetIso);
+  assert.equal(
+    driver.published.at(-1)?.limits.find((l) => l.windowMinutes === 10080)?.resetsAt,
+    resetIso,
+  );
 });
 
 await test("limit reports take the billing type from the response, else from the sign-in", async () => {
