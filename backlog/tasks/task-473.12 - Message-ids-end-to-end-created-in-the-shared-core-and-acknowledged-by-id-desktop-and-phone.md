@@ -3,10 +3,10 @@ id: TASK-473.12
 title: >-
   Message ids end to end, created in the shared core and acknowledged by id
   (desktop and phone)
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
-updated_date: '2026-12-26T03:40:07Z'
+updated_date: '2026-12-27T17:49:20Z'
 labels:
   - desktop
   - remote
@@ -36,4 +36,6 @@ Scope: the composer (desktop) and the phone core create a client id per message;
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-26 reshape: Covers the desktop and the phone with the same code in the shared client core (TASK-473.17), as the user decided on 2026-12-26. No subtask merges with only one surface done.
+
+OpenSpec change: client-message-ids
 <!-- SECTION:NOTES:END -->
