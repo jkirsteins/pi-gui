@@ -69,6 +69,12 @@ export type DraftFlushStep =
   | { readonly state: "done"; readonly effects: readonly DesktopEffect[] }
   | { readonly state: "again" };
 
+/** The transcript record to show for the selected thread, and whether the window shows the loading state. */
+export interface ShownTranscript {
+  readonly record: SelectedTranscriptRecord | null;
+  readonly loading: boolean;
+}
+
 export type TranscriptDecision = "apply" | "resend" | "ignore";
 
 const parse = <T>(text: string): T => JSON.parse(text) as T;
@@ -88,8 +94,33 @@ class WindowCore {
     sessionId: string | undefined,
     hostDraft: string,
     hostNonce: number,
+    source: ComposerDraftSyncSource | undefined,
   ): DraftSelectResult {
-    return parse(this.core.draftSelect(workspaceId, sessionId, hostDraft, hostNonce));
+    return parse(this.core.draftSelect(workspaceId, sessionId, hostDraft, hostNonce, source));
+  }
+
+  rememberTranscript(record: SelectedTranscriptRecord | null): void {
+    this.core.rememberTranscript(record?.workspaceId, record?.sessionId, record);
+  }
+
+  shownTranscript(
+    workspaceId: string | undefined,
+    sessionId: string | undefined,
+    held: SelectedTranscriptRecord | null,
+  ): ShownTranscript {
+    const shown = this.core.shownTranscript(
+      workspaceId,
+      sessionId,
+      held?.workspaceId,
+      held?.sessionId,
+      held,
+    );
+    const result = {
+      record: shown.record as SelectedTranscriptRecord | null,
+      loading: shown.loading,
+    };
+    shown.free();
+    return result;
   }
 
   draftHostSnapshot(

@@ -95,7 +95,7 @@ function clearedThreadFields(state: DesktopAppState): DesktopAppState {
     ...state,
     composerDraft: "",
     composerDraftSyncNonce: OPTIMISTIC_DRAFT_SYNC_NONCE,
-    composerDraftSyncSource: "selection",
+    composerDraftSyncSource: "pending-selection",
     composerAttachments: [],
     queuedComposerMessages: [],
     editingQueuedMessageId: undefined,

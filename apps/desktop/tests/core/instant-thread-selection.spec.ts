@@ -10,6 +10,7 @@ import {
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
+  writeProjectExtension,
   readMainIpcCallArgs,
   readMainIpcCalls,
   releaseMainIpc,
@@ -36,6 +37,7 @@ const VIEW = desktopIpc.setActiveView;
 async function launchSingle(name: string): Promise<{
   harness: DesktopHarness;
   window: Page;
+  workspacePath: string;
 }> {
   const userDataDir = await makeUserDataDir();
   const workspacePath = await makeWorkspace(name);
@@ -45,7 +47,7 @@ async function launchSingle(name: string): Promise<{
   });
   const window = await harness.firstWindow();
   await waitForWorkspaceByPath(window, workspacePath);
-  return { harness, window };
+  return { harness, window, workspacePath };
 }
 
 async function launchPair(name: string): Promise<{
@@ -107,46 +109,36 @@ function activeRows(window: Page) {
   return window.locator(".session-row--active");
 }
 
-test("a slowed thread click switches at once and loads its history", async () => {
-  test.setTimeout(TEST_TIMEOUT_MS);
-  const { harness, window } = await launchSingle("instant-thread");
-  try {
-    await createNamedThread(window, "Alpha");
-    await streamAssistantDeltas(harness, window, ["alpha reply"]);
-    await createNamedThread(window, "Bravo");
-    await streamAssistantDeltas(harness, window, ["bravo reply"]);
-    await openThread(window, "Alpha");
-    const transcript = window.getByTestId("transcript");
-    await expect(transcript).toContainText("alpha reply");
-    const alphaIds = await sessionIds(window, "Alpha");
-    const bravoIds = await sessionIds(window, "Bravo");
-
-    await slowMainIpc(harness, { channels: [SELECT_THREAD], hold: true });
-    await clickSession(window, "Bravo");
-
-    await expect(window.locator(".chat-header__title")).toHaveText("Bravo");
-    await expect(activeRows(window)).toHaveCount(1);
-    await expect(activeRows(window)).toContainText("Bravo");
-    await expect(transcript.getByRole("status", { name: "Loading history..." })).toBeVisible();
-    await expect(transcript).not.toContainText("alpha reply");
-    if (proofDir) {
-      await mkdir(proofDir, { recursive: true });
-      await window.screenshot({ path: join(proofDir, "loading-history-while-main-held.png") });
-    }
-    expect((await getDesktopState(window)).selectedSessionId).toBe(alphaIds.sessionId);
-
-    await waitForMainIpcCalls(harness, SELECT_THREAD, 1);
-    expect(await readMainIpcCalls(harness, SELECT_THREAD)).toBe(1);
-    expect(await readMainIpcCallArgs(harness, SELECT_THREAD)).toEqual([[bravoIds]]);
-
-    await releaseMainIpc(harness, SELECT_THREAD);
-    await expect(transcript).toContainText("bravo reply");
-    await expect(transcript.getByRole("status", { name: "Loading history..." })).toHaveCount(0);
-    await expectMainThread(window, "Bravo");
-  } finally {
-    await harness.close();
+async function streamReplies(
+  harness: DesktopHarness,
+  window: Page,
+  prefix: string,
+  count: number,
+): Promise<void> {
+  for (let n = 1; n <= count; n += 1) {
+    await streamAssistantDeltas(harness, window, [`${prefix} ${n}`], `${prefix}-run-${n}`);
   }
-});
+}
+
+/** The row with `text` lies inside the visible area of the transcript pane once its layout is settled. */
+async function expectRowInPane(window: Page, text: string): Promise<void> {
+  const pane = window.getByTestId("timeline-pane");
+  await expect(pane).toHaveAttribute("data-layout", "settled");
+  await expect
+    .poll(async () => {
+      const paneBox = await pane.boundingBox();
+      const rowBox = await window.getByTestId("transcript").getByText(text).first().boundingBox();
+      if (!paneBox || !rowBox) return false;
+      return (
+        rowBox.y >= paneBox.y - 1 && rowBox.y + rowBox.height <= paneBox.y + paneBox.height + 1
+      );
+    })
+    .toBe(true);
+}
+
+function composerFooter(window: Page) {
+  return window.locator("footer.composer");
+}
 
 test("rapid thread clicks end on the last one without flipping back", async () => {
   test.setTimeout(TEST_TIMEOUT_MS);
@@ -186,7 +178,6 @@ test("rapid thread clicks end on the last one without flipping back", async () =
     await releaseMainIpc(harness, SELECT_THREAD);
     await expectMainThread(window, "Four");
     await expect(window.getByTestId("composer")).toBeVisible();
-    await expect(window.locator("footer.composer")).not.toHaveAttribute("aria-busy", "true");
     await window.evaluate(
       () =>
         new Promise<void>((resolve) =>
@@ -214,7 +205,107 @@ test("rapid thread clicks end on the last one without flipping back", async () =
   }
 });
 
-test("drafts stay with their own thread across a slowed switch", async () => {
+test("a slowed click on a viewed thread shows its cached transcript at once", async () => {
+  test.setTimeout(TEST_TIMEOUT_MS);
+  const { harness, window } = await launchSingle("instant-viewed");
+  try {
+    await createNamedThread(window, "Alpha");
+    await streamAssistantDeltas(harness, window, ["alpha reply"]);
+    await createNamedThread(window, "Bravo");
+    await streamReplies(harness, window, "bravo reply", 30);
+    await openThread(window, "Alpha");
+    await openThread(window, "Bravo");
+    await openThread(window, "Alpha");
+    const transcript = window.getByTestId("transcript");
+    await expect(transcript).toContainText("alpha reply");
+    const alphaIds = await sessionIds(window, "Alpha");
+    const bravoIds = await sessionIds(window, "Bravo");
+
+    await slowMainIpc(harness, { channels: [SELECT_THREAD], hold: true });
+    await clickSession(window, "Bravo");
+
+    await expect(window.locator(".chat-header__title")).toHaveText("Bravo");
+    await expect(activeRows(window)).toHaveCount(1);
+    await expect(activeRows(window)).toContainText("Bravo");
+    await expect(transcript).toContainText("bravo reply 30");
+    await expect(transcript).not.toContainText("alpha reply");
+    await expect(transcript.getByRole("status", { name: "Loading history..." })).toHaveCount(0);
+    await expectRowInPane(window, "bravo reply 30");
+    expect((await getDesktopState(window)).selectedSessionId).toBe(alphaIds.sessionId);
+
+    await waitForMainIpcCalls(harness, SELECT_THREAD, 1);
+    expect(await readMainIpcCalls(harness, SELECT_THREAD)).toBe(1);
+    expect(await readMainIpcCallArgs(harness, SELECT_THREAD)).toEqual([[bravoIds]]);
+
+    await releaseMainIpc(harness, SELECT_THREAD);
+    await expectMainThread(window, "Bravo");
+    await expect(transcript.getByRole("status", { name: "Loading history..." })).toHaveCount(0);
+    await expectRowInPane(window, "bravo reply 30");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a slowed click on a thread that is not cached shows loading history and takes typing", async () => {
+  test.setTimeout(TEST_TIMEOUT_MS);
+  const { harness, window, workspacePath } = await launchSingle("instant-cold");
+  try {
+    await createNamedThread(window, "Alpha");
+    await streamAssistantDeltas(harness, window, ["alpha reply"]);
+    await createNamedThread(window, "Bravo");
+    await streamAssistantDeltas(harness, window, ["bravo reply"]);
+    const composer = window.getByTestId("composer");
+    await composer.fill("saved bravo");
+    await expect
+      .poll(async () => (await getDesktopState(window)).composerDraft)
+      .toBe("saved bravo");
+    await openThread(window, "Alpha");
+    await expectMainThread(window, "Alpha");
+    await window.reload();
+    await waitForWorkspaceByPath(window, workspacePath);
+    await expect(window.locator(".chat-header__title")).toHaveText("Alpha");
+    const transcript = window.getByTestId("transcript");
+    await expect(transcript).toContainText("alpha reply");
+
+    await slowMainIpc(harness, { channels: [SELECT_THREAD], hold: true });
+    await clickSession(window, "Bravo");
+    await window.keyboard.type("typed");
+
+    await expect(window.locator(".chat-header__title")).toHaveText("Bravo");
+    await expect(transcript.getByRole("status", { name: "Loading history..." })).toBeVisible();
+    await expect(transcript).not.toContainText("alpha reply");
+    await expect(composerFooter(window)).not.toHaveAttribute("aria-busy", "true");
+    await expect(composer).toHaveValue("typed");
+    if (proofDir) {
+      await mkdir(proofDir, { recursive: true });
+      await window.screenshot({ path: join(proofDir, "loading-history-while-main-held.png") });
+    }
+
+    await releaseMainIpc(harness, SELECT_THREAD);
+    await expect(transcript).toContainText("bravo reply");
+    await expect(transcript.getByRole("status", { name: "Loading history..." })).toHaveCount(0);
+    await expect(composer).toHaveValue("saved bravo\ntyped");
+    await expect
+      .poll(async () => (await getDesktopState(window)).composerDraft)
+      .toBe("saved bravo\ntyped");
+    await expect
+      .poll(async () =>
+        composer.evaluate((el) => {
+          const area = el as HTMLTextAreaElement;
+          return [
+            document.activeElement === area,
+            area.selectionStart === area.value.length,
+            area.selectionEnd === area.value.length,
+          ];
+        }),
+      )
+      .toEqual([true, true, true]);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("drafts show at once and take typing across a slowed switch", async () => {
   test.setTimeout(TEST_TIMEOUT_MS);
   const { harness, window } = await launchSingle("draft-thread");
   try {
@@ -227,32 +318,90 @@ test("drafts stay with their own thread across a slowed switch", async () => {
       .toBe("bravo draft");
     await openThread(window, "Draft Alpha");
     await composer.fill("alpha draft");
+    const alphaIds = await sessionIds(window, "Draft Alpha");
 
     await slowMainIpc(harness, { channels: [SELECT_THREAD], hold: true });
     await clickSession(window, "Draft Bravo");
 
     await expect(window.locator(".chat-header__title")).toHaveText("Draft Bravo");
-    await expect(composer).toHaveValue("");
-    await expect(window.locator("footer.composer")).toHaveAttribute("aria-busy", "true");
-    await composer.evaluate((el) => (el as HTMLElement).focus());
-    await window.keyboard.type("stray");
-    await expect(composer).toHaveValue("");
+    await expect(composer).toHaveValue("bravo draft");
+    await expect(composerFooter(window)).not.toHaveAttribute("aria-busy", "true");
+    await composer.press("End");
+    await window.keyboard.type(" more");
+    await expect(composer).toHaveValue("bravo draft more");
 
     await releaseMainIpc(harness, SELECT_THREAD);
-    await expect(composer).toHaveValue("bravo draft");
-    await expect(window.locator("footer.composer")).not.toHaveAttribute("aria-busy", "true");
+    await expectMainThread(window, "Draft Bravo");
+    await expect(composer).toHaveValue("bravo draft more");
+    await expect
+      .poll(async () => (await getDesktopState(window)).composerDraft)
+      .toBe("bravo draft more");
 
-    await openThread(window, "Draft Alpha");
+    await window.evaluate(([draft, target]) => window.piApp!.updateComposerDraft(draft, target), [
+      "newer alpha draft",
+      alphaIds,
+    ] as const);
+    await slowMainIpc(harness, { channels: [SELECT_THREAD], hold: true });
+    await clickSession(window, "Draft Alpha");
+    await expect(window.locator(".chat-header__title")).toHaveText("Draft Alpha");
     await expect(composer).toHaveValue("alpha draft");
-    await expect
-      .poll(async () => (await getDesktopState(window)).composerDraft)
-      .toBe("alpha draft");
+    await releaseMainIpc(harness, SELECT_THREAD);
+    await expect(composer).toHaveValue("newer alpha draft");
+  } finally {
+    await harness.close();
+  }
+});
 
-    await openThread(window, "Draft Bravo");
-    await expect(composer).toHaveValue("bravo draft");
+const waitExtensionSource = String.raw`
+export default function waitExtension(pi) {
+  pi.registerCommand("wait", {
+    description: "Wait six seconds",
+    handler: async (_args, ctx) => {
+      await new Promise((resolve) => setTimeout(resolve, 6000));
+      ctx.ui.notify("waited", "info");
+    },
+  });
+}
+`;
+
+test("a thread click answers while a slow slash command runs", async () => {
+  test.setTimeout(TEST_TIMEOUT_MS);
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeWorkspace("slow-command");
+  await writeProjectExtension(workspacePath, "wait.ts", waitExtensionSource);
+  const harness = await launchDesktop(userDataDir, {
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+  });
+  try {
+    const window = await harness.firstWindow();
+    await waitForWorkspaceByPath(window, workspacePath);
+    await createNamedThread(window, "Bravo");
+    await streamAssistantDeltas(harness, window, ["bravo reply"]);
+    await createNamedThread(window, "Alpha");
     await expect
-      .poll(async () => (await getDesktopState(window)).composerDraft)
-      .toBe("bravo draft");
+      .poll(async () => {
+        const state = await getDesktopState(window);
+        const key = `${state.selectedWorkspaceId}:${state.selectedSessionId}`;
+        return state.sessionCommandsBySession[key]?.some((command) => command.name === "wait");
+      })
+      .toBe(true);
+    const composer = window.getByTestId("composer");
+    await composer.fill("/wait");
+    await composer.press("Enter");
+    await window.waitForTimeout(300);
+
+    await clickSession(window, "Bravo");
+    const clickedAt = Date.now();
+    await expect
+      .poll(async () => (await getDesktopState(window)).selectedSessionId, { timeout: 2000 })
+      .toBe((await sessionIds(window, "Bravo")).sessionId);
+    await expect(window.getByTestId("transcript")).toContainText("bravo reply");
+    expect(Date.now() - clickedAt).toBeLessThan(2500);
+
+    await window.waitForTimeout(Math.max(0, 8000 - (Date.now() - clickedAt)));
+    await expectMainThread(window, "Bravo");
+    await expect(window.locator(".chat-header__title")).toHaveText("Bravo");
   } finally {
     await harness.close();
   }
@@ -281,8 +430,8 @@ test("a failed click back to the open thread restores its draft", async () => {
     await expect(window.locator(".chat-header__title")).toHaveText("Draft Bravo");
     await clickSession(window, "Draft Alpha");
     await expect(window.locator(".chat-header__title")).toHaveText("Draft Alpha");
-    await expect(composer).toHaveValue("");
-    await expect(window.locator("footer.composer")).toHaveAttribute("aria-busy", "true");
+    await expect(composer).toHaveValue("saved alpha draft");
+    await expect(composerFooter(window)).not.toHaveAttribute("aria-busy", "true");
     await waitForMainIpcCalls(harness, SELECT_THREAD, 2);
     await releaseMainIpc(harness, SELECT_THREAD);
 
@@ -367,45 +516,6 @@ test("a draft typed just before a project click stays with its thread", async ()
     await expect
       .poll(async () => (await getDesktopState(window)).composerDraft)
       .toBe("unsaved alpha edit");
-  } finally {
-    await harness.close();
-  }
-});
-
-test("a click back to the open thread keeps the composer busy until main settles", async () => {
-  test.setTimeout(TEST_TIMEOUT_MS);
-  const { harness, window } = await launchSingle("return-click");
-  try {
-    await createNamedThread(window, "Draft Alpha");
-    await createNamedThread(window, "Draft Bravo");
-    await openThread(window, "Draft Alpha");
-    const composer = window.getByTestId("composer");
-    await composer.fill("saved alpha draft");
-    await expect
-      .poll(async () => (await getDesktopState(window)).composerDraft)
-      .toBe("saved alpha draft");
-    const alphaIds = await sessionIds(window, "Draft Alpha");
-    const bravoIds = await sessionIds(window, "Draft Bravo");
-
-    await slowMainIpc(harness, { channels: [SELECT_THREAD], hold: true });
-    await clickSession(window, "Draft Bravo");
-    await expect(window.locator(".chat-header__title")).toHaveText("Draft Bravo");
-    await clickSession(window, "Draft Alpha");
-    await expect(window.locator(".chat-header__title")).toHaveText("Draft Alpha");
-    await expect(composer).toHaveValue("");
-    await expect(window.locator("footer.composer")).toHaveAttribute("aria-busy", "true");
-    await composer.evaluate((el) => (el as HTMLElement).focus());
-    await window.keyboard.type("stray");
-    await expect(composer).toHaveValue("");
-    await waitForMainIpcCalls(harness, SELECT_THREAD, 2);
-    expect(await readMainIpcCallArgs(harness, SELECT_THREAD)).toEqual([[bravoIds], [alphaIds]]);
-
-    await releaseMainIpc(harness, SELECT_THREAD);
-    await expect(composer).toHaveValue("saved alpha draft");
-    await expect(window.locator("footer.composer")).not.toHaveAttribute("aria-busy", "true");
-    await expect
-      .poll(async () => (await getDesktopState(window)).composerDraft)
-      .toBe("saved alpha draft");
   } finally {
     await harness.close();
   }

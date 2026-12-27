@@ -412,6 +412,23 @@ export class WindowOwner {
     return projected;
   }
 
+  /** Runs a thread selection outside the action queue and applies the window's view from its answer, as a queued action does. */
+  async runSelectionAction(
+    window: BrowserWindow | null | undefined,
+    action: () => Promise<DesktopAppState>,
+  ): Promise<DesktopAppState> {
+    const context = this.beginAction(window, {});
+    try {
+      const state = await action();
+      if (!context.window || context.webContentsId === undefined) {
+        return state;
+      }
+      return this.finishStateAction(context.window, state);
+    } finally {
+      this.endAction(context.webContentsId, context.previousActionWebContentsId);
+    }
+  }
+
   async withComposerDraftPersistOrigin<T>(
     sender: WebContents,
     action: () => Promise<T>,

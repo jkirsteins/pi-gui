@@ -62,7 +62,6 @@ import type { ExtensionDockModel } from "../extensions/extension-session-ui";
 interface ComposerPanelProps {
   readonly preparingTaskDraft?: boolean;
   readonly workspaceId: string;
-  readonly loadingThread?: boolean;
   readonly selectedSession: SessionRecord;
   readonly lastError?: string;
   readonly runtime?: RuntimeSnapshot;
@@ -145,7 +144,6 @@ const WORKFLOW_READ_ONLY_NOTICE =
 export function ComposerPanel({
   preparingTaskDraft = false,
   workspaceId,
-  loadingThread = false,
   selectedSession,
   lastError,
   runtime,
@@ -268,10 +266,10 @@ export function ComposerPanel({
   const readOnly = worktreeRemoved || readOnlyEntry !== undefined;
 
   return (
-    <footer className="composer" aria-busy={preparingTaskDraft || loadingThread}>
+    <footer className="composer" aria-busy={preparingTaskDraft}>
       <div
         className="conversation conversation--composer"
-        inert={preparingTaskDraft || loadingThread}
+        inert={preparingTaskDraft}
       >
         {taskThreads && onSelectThread ? (
           <TaskPills

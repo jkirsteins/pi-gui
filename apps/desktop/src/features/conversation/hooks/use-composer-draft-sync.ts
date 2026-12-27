@@ -120,6 +120,7 @@ export function useComposerDraftSync(params: UseComposerDraftSyncParams) {
       selectedSession?.sessionId,
       snapshot.composerDraft,
       snapshot.composerDraftSyncNonce,
+      snapshot.composerDraftSyncSource,
     );
     applyComposerDraftResult(
       selected.hydrated

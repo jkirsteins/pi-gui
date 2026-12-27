@@ -332,6 +332,18 @@ impl DraftSync {
 
     /// Decides whether the text needs a save, and arms the timer for it.
     fn reconcile(&mut self) -> Vec<DraftEffect> {
+        if self
+            .awaiting
+            .as_ref()
+            .is_some_and(|awaiting| self.edits > awaiting.edits_at_open)
+        {
+            // Saving text typed before the host's draft arrived would overwrite that draft.
+            return if self.timer.take().is_some() {
+                vec![DraftEffect::CancelTimer]
+            } else {
+                Vec::new()
+            };
+        }
         let key = self.selected_key();
         let inputs = (self.text.clone(), self.persisted.clone(), key.clone());
         if self.last_inputs.as_ref() == Some(&inputs) {

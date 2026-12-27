@@ -533,7 +533,13 @@ export function registerDesktopIpc({
 
   ipcMain.handle(desktopIpc.selectSession, (event, rawTarget: unknown) => {
     const target = expectSessionTarget(rawTarget);
-    return run(event, () => owners.conversation.selectSession(target));
+    return withActionErrorScope(
+      () =>
+        windows.runSelectionAction(senderWindow(windows, event), () =>
+          owners.conversation.selectSession(target),
+        ),
+      windows.rendererId(event.sender),
+    );
   });
   ipcMain.handle(desktopIpc.renameSession, (event, rawTarget: unknown, rawTitle: unknown) => {
     const target = expectSessionTarget(rawTarget);

@@ -77,6 +77,7 @@ export function isThemePresetId(value: unknown): value is ThemePresetId {
 export type ComposerDraftSyncSource =
   | "state"
   | "selection"
+  | "pending-selection"
   | "persist"
   | "remote-persist"
   | "command"

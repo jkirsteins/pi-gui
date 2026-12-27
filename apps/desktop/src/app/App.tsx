@@ -127,6 +127,7 @@ import { useSessionComposer } from "../features/conversation/hooks/use-session-c
 import { useTranscriptAnnotations } from "../features/conversation/annotations/use-transcript-annotations";
 import { SidebarDrawerBackdrop, useNarrowSidebarDrawer } from "../features/threads/sidebar-drawer";
 import { WorkspaceEmptyPanel } from "../features/threads/workspace-empty-panel";
+import { windowCore } from "../../contracts/client-core";
 
 export default function App() {
   const desktop = useDesktopAppState();
@@ -309,14 +310,12 @@ export default function App() {
     workbench.view.selection.kind === "tool" ? workbench.view.selection.toolId : null;
   const sidePanelAvailable = snapshot?.activeView === "threads" && Boolean(workbenchTarget);
   const sidePanelVisible = sidePanelAvailable && workbench.view.visibility === "visible";
-  const selectedTranscriptForSession =
-    selectedTranscript &&
-    selectedWorkspace &&
-    selectedSession &&
-    selectedTranscript.workspaceId === selectedWorkspace.id &&
-    selectedTranscript.sessionId === selectedSession.id
-      ? selectedTranscript
-      : null;
+  const shownTranscript = windowCore.shownTranscript(
+    selectedWorkspace?.id,
+    selectedSession?.id,
+    selectedTranscript,
+  );
+  const selectedTranscriptForSession = shownTranscript.record;
   const activeTranscript = selectedTranscriptForSession?.transcript ?? [];
   const pins = usePinnedCards(selectedSessionKey, activeTranscript);
   const scheduledOrigins = useMemo(() => {
@@ -339,8 +338,7 @@ export default function App() {
       ? transcriptHydration
       : null;
   const isTranscriptLoading =
-    Boolean(selectedSession) &&
-    (desktop.selectionPending || (!selectedTranscriptForSession && !transcriptFailed));
+    Boolean(selectedSession) && shownTranscript.loading && !transcriptFailed;
   const selectedSessionRunning = selectedSession?.status === "running";
   const turnChanges = useTurnChanges({
     api,
@@ -816,11 +814,10 @@ export default function App() {
   }, [handlePastedClipboardImage, newThread]);
 
   useEffect(() => {
-    // Keyed by session: focus after the new node commits, and once the inert pending state ends.
-    if (snapshot?.activeView !== "threads" || !selectedSessionKey || desktop.selectionPending)
-      return;
+    // Keyed by session: focus after the new node commits.
+    if (snapshot?.activeView !== "threads" || !selectedSessionKey) return;
     if (!restoreTopmostDialogFocus()) composerRef.current?.focus();
-  }, [selectedSessionKey, snapshot?.activeView, desktop.selectionPending]);
+  }, [selectedSessionKey, snapshot?.activeView]);
 
   const backlog = useBacklogIntegration(api, snapshot, selectedWorkspace, selectedSession, {
     newThread,
@@ -1208,7 +1205,6 @@ export default function App() {
                 key={selectedSessionKey}
                 workspaceId={selectedWorkspace.id}
                 preparingTaskDraft={extensionHostActions.preparingTaskDraft}
-                loadingThread={desktop.selectionPending}
                 activeSlashCommand={slashMenu.activeSlashFlow?.command}
                 activeSlashCommandMeta={slashMenu.activeSlashFlow?.command?.description}
                 attachments={composerAttachments}
