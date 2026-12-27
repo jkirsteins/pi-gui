@@ -302,7 +302,7 @@
       "state": 3
     },
     "apps/desktop/src/features/conversation/question-record.tsx": {
-      "decisions": 7,
+      "decisions": 8,
       "state": 1
     },
     "apps/desktop/src/features/conversation/queued-composer-messages.tsx": {
@@ -378,7 +378,7 @@
       "state": 0
     },
     "apps/desktop/src/features/extensions/extension-session-ui.tsx": {
-      "decisions": 56,
+      "decisions": 57,
       "state": 5
     },
     "apps/desktop/src/features/extensions/extension-tool-labels.tsx": {
@@ -406,7 +406,7 @@
       "state": 2
     },
     "apps/desktop/src/features/extensions/question-card.tsx": {
-      "decisions": 17,
+      "decisions": 18,
       "state": 0
     },
     "apps/desktop/src/features/extensions/resource-detail.tsx": {
