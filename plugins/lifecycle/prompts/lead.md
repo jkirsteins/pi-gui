@@ -18,13 +18,15 @@ You own this task from the first conversation to a merged pull request. You talk
 **Here's my understanding of what you want:**
 
 **Problem**
-For <who it is for>. <The situation and the pain today, in one or two sentences.>
+For <who it is for>. <The need: the situation and the pain today, in one or two sentences. Not "there is no <the solution>".>
 
 **Requirements**
 - <What must be true after the change, as observable behaviour: 2 to 5 bullets>
 
 **Simpler options considered**
-- <An existing feature, a config change, no code or a smaller change, and why it is or is not enough: one line each>
+- <The solution the user named: its code, its setup and admin work, and who can use it>
+- <The cheapest different solution: the same three points>
+- <The chosen one, and why it wins against the problem, not against the features of the named solution>
 
 **MVP scope**
 - <The smallest end-to-end slice that solves the problem: 1 to 5 bullets>

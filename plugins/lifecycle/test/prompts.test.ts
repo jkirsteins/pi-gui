@@ -1103,6 +1103,16 @@ test("the lead writes an understanding summary and the user confirms it on a car
   ])
     assert.ok(discuss.includes(phrase), phrase);
   assert.ok(!discuss.includes("Why:"));
+  const between = (from: string, to: string) =>
+    discuss.slice(discuss.indexOf(from), discuss.indexOf(to));
+  assert.ok(between("**Problem**", "**Requirements**").includes("The need:"));
+  const options = between("**Simpler options considered**", "**MVP scope**");
+  for (const phrase of [
+    "The solution the user named",
+    "The cheapest different solution",
+    "why it wins against the problem",
+  ])
+    assert.ok(options.includes(phrase), phrase);
   assert.ok(section(lead, "Design").includes("word for word"));
   assert.ok(
     !discuss.includes("pass only the `task_name`"),
