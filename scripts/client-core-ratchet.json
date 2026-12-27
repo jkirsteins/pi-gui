@@ -462,8 +462,8 @@
       "state": 1
     },
     "apps/desktop/src/features/merge-queue/merge-queue-section.tsx": {
-      "decisions": 9,
-      "state": 2
+      "decisions": 2,
+      "state": 0
     },
     "apps/desktop/src/features/merge-queue/merge-queue-status.tsx": {
       "decisions": 5,
@@ -690,7 +690,7 @@
       "state": 0
     },
     "apps/desktop/src/features/threads/sidebar.tsx": {
-      "decisions": 308,
+      "decisions": 304,
       "state": 18
     },
     "apps/desktop/src/features/threads/thread-actions.tsx": {
