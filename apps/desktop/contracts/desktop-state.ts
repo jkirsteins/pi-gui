@@ -1,5 +1,5 @@
 import { applyTranscriptPatch } from "./client-core";
-import type { MergeQueueLaneView } from "./merge-queue";
+import type { MergeQueueLaneView, MergeQueueMergedRecord } from "./merge-queue";
 import type { WorkflowView } from "./workflows";
 import type { LeadDecisionSettings } from "./lead-decisions";
 import type { WorkerRole } from "./task-threads";
@@ -692,6 +692,8 @@ export interface DesktopAppState {
   readonly workflows: readonly WorkflowView[];
   /** The local merge queue, one lane per repository and base branch. */
   readonly mergeQueue: readonly MergeQueueLaneView[];
+  /** The last merges that went through the merge queue, newest first. */
+  readonly mergeQueueMerged: readonly MergeQueueMergedRecord[];
   /** Running totals of the worktrees pi-gui made with a thread and removed after archive. */
   readonly worktreeTotals: { readonly created: number; readonly removed: number };
   readonly notificationPreferences: NotificationPreferences;
@@ -782,6 +784,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     selectedStartId: "",
     workflows: [],
     mergeQueue: [],
+    mergeQueueMerged: [],
     worktreeTotals: { created: 0, removed: 0 },
     notificationPreferences: {
       backgroundFailure: true,

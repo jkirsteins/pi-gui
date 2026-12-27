@@ -184,6 +184,46 @@ test("removeWorktree deletes the merged pi/* branch but keeps unmerged work", as
   }
 });
 
+test("removing an app worktree deletes its scratch folder and no other", async () => {
+  const root = await mkdtemp(join(tmpdir(), "wt-scratch-"));
+  try {
+    const repo = await makeRepo(root);
+    const workspace: WorkspaceRef = { workspaceId: "ws", path: repo, displayName: "repo" };
+    const { manager } = makeManager(join(root, "worktrees"));
+    const created = await manager.createWorktree(workspace, {
+      path: join(root, "worktrees", "repo", "done-1"),
+      branchName: "pi/done-1",
+      startPoint: "HEAD",
+    });
+    const scratch = join(root, "scratch", "repo", "done-1");
+    const other = join(root, "scratch", "repo", "still-open");
+    await mkdir(join(scratch, "spike"), { recursive: true });
+    await writeFile(join(scratch, "spike", "notes.txt"), "a spike\n");
+    await mkdir(other, { recursive: true });
+
+    await manager.removeWorktree(workspace, created.worktreeId);
+
+    expect(await pathExists(created.path)).toBe(false);
+    expect(await pathExists(scratch)).toBe(false);
+    expect(await pathExists(other)).toBe(true);
+
+    // A manager that cannot tell which folders are the app's deletes no scratch folder.
+    const { manager: unguarded } = makeManager();
+    const second = await unguarded.createWorktree(workspace, {
+      path: join(root, "worktrees", "repo", "done-2"),
+      branchName: "pi/done-2",
+      startPoint: "HEAD",
+    });
+    const kept = join(root, "scratch", "repo", "done-2");
+    await mkdir(kept, { recursive: true });
+    await unguarded.removeWorktree(workspace, second.worktreeId);
+    expect(await pathExists(second.path)).toBe(false);
+    expect(await pathExists(kept)).toBe(true);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("pruneOrphanedWorktrees removes clean merged orphans and fails closed for protected worktrees", async () => {
   const root = await mkdtemp(join(tmpdir(), "wt-prune-"));
   try {

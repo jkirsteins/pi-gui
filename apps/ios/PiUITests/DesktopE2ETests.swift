@@ -164,6 +164,47 @@ final class DesktopE2ETests: XCTestCase {
             app.element("thread-\(alpha)-mark").waitForNonExistence(timeout: 60), "Alpha no longer needs you")
     }
 
+    func testAnswersWorkerCard() throws {
+        guard let payload = ProcessInfo.processInfo.environment["PI_E2E_PAYLOAD"], !payload.isEmpty else {
+            XCTFail("PI_E2E_PAYLOAD is missing")
+            return
+        }
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_TEST_SEAMS"] = "1"
+        app.launch()
+        waitForLabel(app.staticTexts["banner-title"], equals: "Not paired", timeout: 30)
+        let field = app.textFields["Pairing code"]
+        field.tap()
+        field.typeText(payload)
+        app.buttons["Pair"].tap()
+
+        let deadline = Date().addingTimeInterval(180)
+        var lead: String?
+        while lead == nil, Date() < deadline {
+            lead = app.threadId(titled: "Lead")
+            if lead == nil { Thread.sleep(forTimeInterval: 0.5) }
+        }
+        XCTAssertNotNil(lead, "the thread Lead shows after Allow")
+        guard let lead else { return }
+        app.element("thread-\(lead)-title").tap()
+
+        waitForLabel(app.staticTexts["card-heading"], equals: "Which store?", timeout: 120)
+        XCTAssertEqual(app.staticTexts["card-from"].label, "Reviewer")
+        XCTAssertEqual(app.buttons["card-option-0"].label, "Disk")
+        XCTAssertEqual(app.buttons["card-option-1"].label, "Memory")
+        let from = app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH 'question-from-'"))
+        XCTAssertTrue(from.firstMatch.waitForExistence(timeout: 30))
+        XCTAssertEqual(from.firstMatch.label, "Reviewer")
+
+        app.buttons["card-option-0"].tap()
+        app.buttons["Send"].tap()
+        let outcome = app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH 'question-outcome-'"))
+        XCTAssertTrue(
+            outcome.matching(NSPredicate(format: "label == 'Disk'")).firstMatch.waitForExistence(timeout: 60))
+        XCTAssertTrue(app.staticTexts["card-heading"].waitForNonExistence(timeout: 60), "the card closes")
+        XCTAssertEqual(from.firstMatch.label, "Reviewer")
+    }
+
     func testShowsProviderLimit() throws {
         guard let payload = ProcessInfo.processInfo.environment["PI_E2E_PAYLOAD"], !payload.isEmpty else {
             XCTFail("PI_E2E_PAYLOAD is missing")

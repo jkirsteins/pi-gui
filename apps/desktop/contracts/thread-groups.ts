@@ -18,7 +18,7 @@ import { THREAD_START_TITLE, type ThreadStartRecord } from "./thread-start";
 import { scriptRunActivityAt, type ScriptRunRecord } from "./project-runs";
 import { threadCards } from "./workflow-cards";
 import { isFinishedStage, splitStageTitle } from "./stage-title";
-import { mergeStatusByThread } from "./merge-queue";
+import { mergeStatusByThread, type MergeQueueMark } from "./merge-queue";
 import { workflowCounts, workflowProgressText } from "./workflow-progress";
 import { taskLeadOf, WORKER_ROLES, WORKER_ROLE_LABELS, type WorkerRole } from "./task-threads";
 
@@ -53,6 +53,8 @@ export interface ThreadListEntry {
   readonly workflowProgress?: string;
   /** "Approved for merge - <what>", set on the row of a lead in the merge queue. */
   readonly mergeStatus?: string;
+  /** The short mark of that row: the place in the queue, "Head" or "Fixing". */
+  readonly mergeMark?: MergeQueueMark;
   /** Set while an active scheduled task targets the thread: the earliest next run, as an ISO time. */
   readonly wakeAt?: string;
   /** Set on a child whose link names a worker role. */
@@ -117,7 +119,8 @@ export function threadIndicator(thread: ThreadListEntry): ThreadIndicator {
   }
   if (thread.session.status === "running") return "running";
   if (thread.session.turnWait) return isPausedWait(thread.session.turnWait) ? "paused" : "slot";
-  if (stage === "Ready") return "ready";
+  // A task in the merge queue waits for the queue, not for the user.
+  if (stage === "Ready" && thread.mergeStatus === undefined) return "ready";
   if (anyNested(thread, (entry) => entry.session.status === "running")) return "running";
   if (anyNested(thread, (entry) => isPausedWait(entry.session.turnWait))) return "paused";
   if (anyNested(thread, (entry) => Boolean(entry.session.turnWait))) return "slot";
@@ -305,6 +308,21 @@ export interface ThreadSidebarModel {
   readonly recencyOrder: readonly ThreadListEntry[];
 }
 
+/** The `workspaceId:sessionId` of every thread the sidebar lists, at any depth; archived threads are not listed. */
+export function listedThreadKeys(model: ThreadSidebarModel): ReadonlySet<string> {
+  const keys = new Set<string>();
+  const add = (entries: readonly ThreadListEntry[]) => {
+    for (const entry of entries) {
+      keys.add(`${entry.workspaceId}:${entry.session.id}`);
+      if (entry.children) add(entry.children);
+    }
+  };
+  add(model.pinnedThreads);
+  for (const group of model.workspaceGroups) add(group.threads);
+  for (const section of model.recencySections) add(section.threads);
+  return keys;
+}
+
 export function buildThreadSidebarModel(
   state: DesktopAppState,
   nowMs: number = Date.now(),
@@ -406,7 +424,10 @@ export function buildThreadSidebarModel(
             : {}),
           ...(wakeAt ? { wakeAt } : {}),
           ...(mergeStatusByKey.has(key) && !taskMember
-            ? { mergeStatus: mergeStatusByKey.get(key) }
+            ? {
+                mergeStatus: mergeStatusByKey.get(key)!.status,
+                mergeMark: mergeStatusByKey.get(key)!.mark,
+              }
             : {}),
           ...(workerRole ? { workerRole } : {}),
           ...(workflowTaskId !== undefined ? { workflowTaskId } : {}),
@@ -548,6 +569,8 @@ function sameEntry(a: ThreadListEntry, b: ThreadListEntry): boolean {
     a.isWorkflow === b.isWorkflow &&
     a.workflowProgress === b.workflowProgress &&
     a.mergeStatus === b.mergeStatus &&
+    a.mergeMark?.text === b.mergeMark?.text &&
+    a.mergeMark?.attention === b.mergeMark?.attention &&
     a.wakeAt === b.wakeAt &&
     a.workerRole === b.workerRole &&
     a.workflowTaskId === b.workflowTaskId &&

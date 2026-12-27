@@ -97,7 +97,18 @@ const customMessages = (window: Page, type: string): Locator =>
     has: window.locator(".timeline-item__custom-type", { hasText: type }),
   });
 
+const queueToggle = (window: Page) => window.getByTestId("merge-queue-toggle");
+const queueSummary = (window: Page) => window.getByTestId("merge-queue-summary");
+
+/** Opens the Merge queue row's details when they are closed. */
+async function openQueue(window: Page): Promise<void> {
+  if ((await queueToggle(window).getAttribute("aria-expanded")) !== "true")
+    await queueToggle(window).click();
+  await expect(queueToggle(window)).toHaveAttribute("aria-expanded", "true");
+}
+
 async function joinAll(harness: DesktopHarness, window: Page, worktrees: Record<string, string>) {
+  await openQueue(window);
   const a = await startAndMerge(window, worktrees.A!, "Task A", 21);
   const b = await startAndMerge(window, worktrees.B!, "Task B", 22);
   const c = await startAndMerge(window, worktrees.C!, "Task C", 23);
@@ -116,8 +127,24 @@ test("the thread and the sidebar show each task's place in the queue", async () 
   test.setTimeout(240_000);
   const { harness, window, worktrees } = await launchQueue();
   try {
+    // An empty queue still shows its row, collapsed.
+    await expect(queueSummary(window)).toHaveText("Empty");
+    await expect(queueSummary(window)).toHaveAttribute("data-attention", "false");
+    await expect(queueToggle(window)).toHaveAttribute("aria-expanded", "false");
+    await expect(window.getByTestId("merge-lane")).toHaveCount(0);
+
     const { a, b, c } = await joinAll(harness, window, worktrees);
     await chooseThreadGrouping(window, "workspace");
+    await expect(queueSummary(window)).toHaveText("2 merging, 1 waiting");
+    for (const row of await window.getByTestId("merge-queue-row").all())
+      await expect(row).not.toContainText("[");
+
+    // Collapsed, the row keeps its summary and shows no lane.
+    await queueToggle(window).click();
+    await expect(queueToggle(window)).toHaveAttribute("aria-expanded", "false");
+    await expect(window.getByTestId("merge-lane")).toHaveCount(0);
+    await expect(queueSummary(window)).toHaveText("2 merging, 1 waiting");
+    await openQueue(window);
 
     const section = window.getByRole("region", { name: "Merge queue" });
     await expect(section).toHaveCount(1);
@@ -149,15 +176,19 @@ test("the thread and the sidebar show each task's place in the queue", async () 
       "Merging",
     );
 
-    await expect(threadRow(window, a).getByTestId("merge-status")).toHaveText(
-      "Approved for merge - updating with base",
-    );
-    await expect(threadRow(window, b).getByTestId("merge-status")).toHaveText(
-      "Approved for merge - 2 of 2 in queue",
-    );
-    await expect(threadRow(window, c).getByTestId("merge-status")).toHaveText(
-      "Approved for merge - merging",
-    );
+    // A queued thread's row shows the pill "Queued" with the queue mark; the full line is its label.
+    const mark = (task: Task) => threadRow(window, task).getByTestId("merge-status");
+    await expect(mark(a)).toHaveText("Head");
+    await expect(mark(a)).toHaveAttribute("aria-label", "Approved for merge - updating with base");
+    await expect(mark(a).locator("svg")).toHaveCount(1);
+    await expect(mark(b)).toHaveText("2");
+    await expect(mark(b)).toHaveAttribute("aria-label", "Approved for merge - 2 of 2 in queue");
+    await expect(mark(c)).toHaveText("Head");
+    await expect(mark(c)).toHaveAttribute("aria-label", "Approved for merge - merging");
+    for (const task of [a, b, c]) {
+      await expect(threadRow(window, task).locator(".session-row__stage")).toContainText("Queued");
+      await expect(threadRow(window, task)).not.toContainText("Approved for merge");
+    }
 
     await openThread(window, a);
     const aStatus = window.getByTestId("merge-queue-status");
@@ -190,12 +221,8 @@ test("the thread and the sidebar show each task's place in the queue", async () 
 
     await chooseThreadGrouping(window, "time");
     await expect(window.getByRole("region", { name: "Merge queue" })).toHaveCount(1);
-    await expect(threadRow(window, a).getByTestId("merge-status")).toHaveText(
-      "Approved for merge - updating with base",
-    );
-    await expect(threadRow(window, c).getByTestId("merge-status")).toHaveText(
-      "Approved for merge - merging",
-    );
+    await expect(mark(a)).toHaveAttribute("aria-label", "Approved for merge - updating with base");
+    await expect(mark(c)).toHaveAttribute("aria-label", "Approved for merge - merging");
   } finally {
     await harness.close();
   }
@@ -214,9 +241,42 @@ test("leave queue and resume work from the thread and the sidebar", async () => 
         pausedAt: "2026-12-26T09:00:00.000Z",
       },
     ],
+    merged: [
+      {
+        id: "gone",
+        workspaceId: "/gone/worktree",
+        sessionId: "gone-session",
+        title: "Shared client core",
+        backlogTask: "TASK-473.17",
+        repository: "acme/old",
+        base: "jk",
+        pr: 270,
+        url: "https://github.com/acme/old/pull/270",
+        joinedAt: "2026-12-26T08:00:00.000Z",
+        mergedAt: "2026-12-26T08:00:23.000Z",
+      },
+    ],
   });
   const { harness, window, worktrees } = await launchQueue({ savedQueue: saved });
   try {
+    // A paused lane shows on the collapsed row.
+    await expect(queueToggle(window)).toHaveAttribute("aria-expanded", "false");
+    await expect(queueSummary(window)).toHaveText("Lane paused");
+    await expect(queueSummary(window)).toHaveAttribute("data-attention", "true");
+    await expect(window.getByTestId("merge-lane")).toHaveCount(0);
+
+    // The details list the last merges; a row whose thread is gone opens nothing.
+    await openQueue(window);
+    const mergedRows = window
+      .getByTestId("merge-queue-merged")
+      .getByTestId("merge-queue-merged-row");
+    await expect(mergedRows).toHaveCount(1);
+    for (const text of ["Shared client core", "TASK-473.17", "#270", "23 s in queue"])
+      await expect(mergedRows).toContainText(text);
+    const before = (await getDesktopState(window)).selectedSessionId;
+    await mergedRows.click();
+    expect((await getDesktopState(window)).selectedSessionId).toBe(before);
+
     const { b, c } = await joinAll(harness, window, worktrees);
 
     const old = lane(window, "acme/old into jk");

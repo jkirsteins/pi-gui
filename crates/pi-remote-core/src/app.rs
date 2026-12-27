@@ -863,6 +863,7 @@ impl Model {
         self.mirror.cards.first().map(|card| CardView {
             id: card.id.clone(),
             subtask: card.subtask.clone(),
+            from: card.from.clone(),
             heading: card.heading.clone(),
             options: card.options.clone(),
             ticked: self

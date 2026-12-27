@@ -765,9 +765,11 @@ async function runOnSimulator({ only, runtime, testEnv }) {
   return code;
 }
 
-// Deletes the test simulators of worktrees that no longer exist.
-async function pruneSimulators() {
-  const pattern = /^pi-ios-test(?:@[0-9.]+)? (\/.*)$/;
+// Deletes the test simulators of worktrees that no longer exist. Every test run does this first, so
+// a removed worktree's simulators go with the next run of any worktree; then a failed delete is
+// only reported.
+async function pruneSimulators({ strict = true } = {}) {
+  const pattern = /^pi-ios-test(?:@[^ ]+)? (\/.*)$/;
   let failed = false;
   for (const device of listDevices()) {
     const match = pattern.exec(device.name);
@@ -781,7 +783,7 @@ async function pruneSimulators() {
       failed = true;
     }
   }
-  if (failed) process.exit(1);
+  if (failed && strict) process.exit(1);
 }
 
 // One worktree has one simulator and one derived data folder, so test runs of the worktree take turns.
@@ -812,6 +814,7 @@ async function test(argv) {
   const { noBuild, only, runtime, testEnv } = parseTestArgs(argv);
   const release = await lockTests();
   try {
+    await pruneSimulators({ strict: false });
     if (!noBuild) await build();
     process.exitCode = await runOnSimulator({ only, runtime, testEnv });
   } finally {

@@ -17,6 +17,12 @@ struct CardBar: View {
                             .foregroundStyle(Theme.Palette.muted)
                             .accessibilityIdentifier("card-subtask")
                     }
+                    if let from = card.from {
+                        Text(verbatim: from)
+                            .font(.caption)
+                            .foregroundStyle(Theme.Palette.muted)
+                            .accessibilityIdentifier("card-from")
+                    }
                     Text(verbatim: card.heading)
                         .font(Theme.Font.bannerTitle)
                         .foregroundStyle(Theme.Palette.textStrong)

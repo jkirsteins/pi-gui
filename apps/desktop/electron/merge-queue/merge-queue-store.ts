@@ -3,6 +3,7 @@ import {
   type MergeLaneRecord,
   type MergeQueueEntryRecord,
   type MergeQueueFix,
+  type MergeQueueMergedRecord,
   type MergeQueueStep,
 } from "../../contracts/merge-queue";
 import { readJsonWithBackup, writeFileAtomicQueued } from "../persistence/atomic-file-write";
@@ -10,6 +11,8 @@ import { readJsonWithBackup, writeFileAtomicQueued } from "../persistence/atomic
 export interface MergeQueueFile {
   readonly entries: readonly MergeQueueEntryRecord[];
   readonly lanes: readonly MergeLaneRecord[];
+  /** The last merges, newest first. A file written before this key existed has none. */
+  readonly merged?: readonly MergeQueueMergedRecord[];
 }
 
 const STEPS: readonly MergeQueueStep[] = ["waiting", "updating", "checks", "merging", "fixing"];
@@ -63,22 +66,49 @@ function decodeLane(value: unknown): MergeLaneRecord {
   return value as unknown as MergeLaneRecord;
 }
 
-function decode(value: unknown): MergeQueueFile {
+function decodeMerged(value: unknown): MergeQueueMergedRecord {
+  if (
+    !isObject(value) ||
+    !text(value.id) ||
+    !text(value.workspaceId) ||
+    !text(value.sessionId) ||
+    !text(value.title) ||
+    !optionalText(value.backlogTask) ||
+    !text(value.repository) ||
+    !text(value.base) ||
+    !Number.isInteger(value.pr) ||
+    (value.pr as number) <= 0 ||
+    !text(value.url) ||
+    !text(value.joinedAt) ||
+    !text(value.mergedAt)
+  ) {
+    throw new Error("Invalid merge-queue.json: a merged task is malformed.");
+  }
+  return value as unknown as MergeQueueMergedRecord;
+}
+
+function decode(value: unknown): Required<MergeQueueFile> {
   if (
     !isObject(value) ||
     value.version !== MERGE_QUEUE_FILE_VERSION ||
     !Array.isArray(value.entries) ||
-    !Array.isArray(value.lanes)
+    !Array.isArray(value.lanes) ||
+    (value.merged !== undefined && !Array.isArray(value.merged))
   ) {
     throw new Error("Invalid merge-queue.json; original data was retained.");
   }
-  return { entries: value.entries.map(decodeEntry), lanes: value.lanes.map(decodeLane) };
+  return {
+    entries: value.entries.map(decodeEntry),
+    lanes: value.lanes.map(decodeLane),
+    merged: ((value.merged as unknown[] | undefined) ?? []).map(decodeMerged),
+  };
 }
 
 /** An absent file is an empty queue; a file that does not decode throws and is never written over. */
-export async function readMergeQueueFile(filePath: string): Promise<MergeQueueFile> {
+export async function readMergeQueueFile(filePath: string): Promise<Required<MergeQueueFile>> {
   const result = await readJsonWithBackup(filePath);
-  if (result.value === undefined && !result.corrupted) return { entries: [], lanes: [] };
+  if (result.value === undefined && !result.corrupted)
+    return { entries: [], lanes: [], merged: [] };
   if (result.corrupted && !result.recovered) {
     throw new Error(`Invalid merge queue at ${filePath}; original data was retained.`);
   }
@@ -86,6 +116,13 @@ export async function readMergeQueueFile(filePath: string): Promise<MergeQueueFi
 }
 
 export async function writeMergeQueueFile(filePath: string, file: MergeQueueFile): Promise<void> {
-  const payload = { version: MERGE_QUEUE_FILE_VERSION, entries: file.entries, lanes: file.lanes };
+  const payload = {
+    version: MERGE_QUEUE_FILE_VERSION,
+    entries: file.entries,
+    lanes: file.lanes,
+    merged: file.merged ?? [],
+  };
+  // A file that does not decode turns the queue off at the next start, so it is never written.
+  decode(payload);
   await writeFileAtomicQueued(filePath, `${JSON.stringify(payload, null, 2)}\n`, decode);
 }

@@ -2,12 +2,15 @@ import { randomUUID } from "node:crypto";
 import type { SessionRef } from "@pi-gui/session-driver";
 import {
   EJECTS_TO_PAUSE,
+  MERGED_HISTORY_MAX,
   mergeLaneId,
   mergeLaneLabel,
   mergeQueueViews,
+  shownTitle,
   type MergeLaneRecord,
   type MergeQueueEntryRecord,
   type MergeQueueFix,
+  type MergeQueueMergedRecord,
   type MergeQueueStep,
   type MergeQueueLaneView,
 } from "../../contracts/merge-queue";
@@ -22,8 +25,8 @@ export interface MergeQueueHost {
   /** The saved queue; rejects when the file does not decode. */
   load(): Promise<MergeQueueFile>;
   save(file: MergeQueueFile): Promise<void>;
-  /** Publishes the lanes as the window shows them. */
-  publish(lanes: readonly MergeQueueLaneView[]): void;
+  /** Publishes the lanes as the window shows them, and the last merges, newest first. */
+  publish(lanes: readonly MergeQueueLaneView[], merged: readonly MergeQueueMergedRecord[]): void;
   threadTitle(ref: SessionRef): string;
   /** The thread's worktree, for the task state. */
   workspacePath(workspaceId: string): string | undefined;
@@ -131,6 +134,7 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
   const iso = () => new Date(now()).toISOString();
   let entries: readonly MergeQueueEntryRecord[] = [];
   let lanes: readonly MergeLaneRecord[] = [];
+  let merged: readonly MergeQueueMergedRecord[] = [];
   let offReason: string | undefined;
   let chain: Promise<void> = Promise.resolve();
   /** Entries whose leave command is running: no head and no step until it ends. */
@@ -152,9 +156,9 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
         lane.pausedAt !== undefined ||
         entries.some((entry) => entry.repository === lane.repository && entry.base === lane.base),
     );
-    host.publish(views());
+    host.publish(views(), merged);
     try {
-      await host.save({ entries, lanes });
+      await host.save({ entries, lanes, merged });
       return true;
     } catch (error) {
       console.error("[merge-queue] could not save the queue", error);
@@ -465,6 +469,22 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
       if (info?.state === "MERGED") {
         if (["updating", "checks", "merging"].includes(entry.step))
           setLane(entry.repository, entry.base, { ejectsInRow: 0 });
+        merged = [
+          {
+            id: entry.id,
+            workspaceId: entry.workspaceId,
+            sessionId: entry.sessionId,
+            // The thread may be gone by now; the record still needs a title to load again.
+            ...shownTitle(host.threadTitle(refOf(entry)) || `PR #${entry.pr}`),
+            repository: entry.repository,
+            base: entry.base,
+            pr: entry.pr,
+            url: entry.url,
+            joinedAt: entry.joinedAt,
+            mergedAt: iso(),
+          },
+          ...merged,
+        ].slice(0, MERGED_HISTORY_MAX);
         drop(entry.id);
         continue;
       }
@@ -547,7 +567,7 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
         ),
         lane,
       ];
-      host.publish(views());
+      host.publish(views(), merged);
       return {
         ok: false,
         reason: "The merge queue could not save merge-queue.json; the lane stays paused.",
@@ -605,7 +625,7 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
         lanes = lanes.filter(
           (lane) => !(lane.repository === parsed.repository && lane.base === input.base),
         );
-      host.publish(views());
+      host.publish(views(), merged);
       await reject("The merge queue could not save merge-queue.json in the app's data folder.");
     }
   }
@@ -623,6 +643,7 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
             : entry,
         );
         lanes = file.lanes;
+        merged = file.merged ?? [];
         offReason = undefined;
       } catch (error) {
         console.error("[merge-queue] merge-queue.json is invalid; the merge queue is off", error);
@@ -630,7 +651,7 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
         lanes = [];
         offReason = "The merge queue is off: merge-queue.json in the app's data folder is invalid.";
       }
-      host.publish(views());
+      host.publish(views(), merged);
     },
     isOff: () => offReason !== undefined,
     /** The task joins the back of its lane; one that is in the queue keeps its place. The caller runs a pass. */
@@ -652,7 +673,7 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
         await host.runCommand(ref, "/lifecycle-merge-queue-left removed");
       } catch (error) {
         leaving.delete(entry.id);
-        host.publish(views());
+        host.publish(views(), merged);
         const message = error instanceof Error ? error.message : String(error);
         return {
           ok: false,
