@@ -3,9 +3,10 @@ id: TASK-515
 title: >-
   jk is red: move the Merge queue row's logic into the client core and block
   direct pushes that break the ratchet or Prettier
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-27T09:58:40Z'
+updated_date: '2026-12-27T09:59:14Z'
 labels: []
 dependencies: []
 priority: high
@@ -29,3 +30,9 @@ Related tasks: TASK-473.17, TASK-143
 - [ ] #2 The Merge queue row's state and decisions live in crates/pi-client-core with Rust tests, and the row looks and behaves the same
 - [ ] #3 The pre-push hook blocks a push that breaks the client-core ratchet or Prettier
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Plan task (lifecycle), worktree jk-fails-the-clien-c9ec1e.
+<!-- SECTION:NOTES:END -->
