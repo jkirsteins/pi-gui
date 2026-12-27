@@ -3,10 +3,10 @@ id: TASK-518
 title: >-
   Phone: an open card's context block is missing from the transcript; the phone
   card gets a Show context button
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-27T13:48:08Z'
-updated_date: '2026-12-27T13:48:33Z'
+updated_date: '2026-12-27T17:35:19Z'
 labels: []
 dependencies: []
 priority: high
@@ -44,3 +44,9 @@ Related tasks: TASK-417 (inline question content), TASK-360.9 (cards to the phon
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: phone-card-context
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #285: https://github.com/jkirsteins/pi-gui/pull/285
+<!-- SECTION:FINAL_SUMMARY:END -->

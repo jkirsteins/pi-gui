@@ -5134,7 +5134,12 @@ export class DesktopAppStore {
   /** The thread's worktree was removed: only its saved transcript can open. */
   private inRemovedWorktree(sessionRef: SessionRef): boolean {
     const workspace = this.state.workspaces.find((entry) => entry.id === sessionRef.workspaceId);
-    return workspace?.worktreeRemoved === true;
+    // The published state learns of a retirement only when a refresh ends, and a refresh asks
+    // this for the selected thread before it ends.
+    return (
+      workspace?.worktreeRemoved === true ||
+      this.worktreeTracker.retiredWorktrees().has(workspace?.path ?? sessionRef.workspaceId)
+    );
   }
 
   /** `refreshCommands: false` asks the runtime for the commands only when it opens the session. */

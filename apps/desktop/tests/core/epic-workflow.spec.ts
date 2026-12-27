@@ -1832,6 +1832,90 @@ test("a finished lead archived by the workflow loses its worktree", async () => 
   }
 });
 
+const testHook = <T>(harness: DesktopHarness, name: string) =>
+  harness.electronApp.evaluate(
+    (_electron, hook) =>
+      (globalThis as unknown as { __PI_APP_TEST_HOOKS: Record<string, () => unknown> })
+        .__PI_APP_TEST_HOOKS[hook]!() as T,
+    name,
+  );
+
+test("the next lead starts while the user views the archived lead before it", async () => {
+  test.setTimeout(240_000);
+  const s = await setup();
+  try {
+    const workflowRef = await approveWorkflow(s.window);
+    await expect.poll(async () => leadOf(await getDesktopState(s.window), "TASK-1.2")).toBeTruthy();
+    const sessionOf = (state: DesktopAppState, id: string) =>
+      state.workspaces.flatMap((workspace) => workspace.sessions).find((entry) => entry.id === id);
+    await expect
+      .poll(async () => {
+        const state = await getDesktopState(s.window);
+        return sessionOf(state, leadOf(state, "TASK-1.2")!.sessionId)?.status;
+      })
+      .toBe("idle");
+    const { lead, path } = await leadWorktree(await getDesktopState(s.window), "TASK-1.2");
+    await expandWorkflow(s.window);
+    await s.window.locator(`.session-row[data-session-id="${lead.sessionId}"]`).click();
+    await expect
+      .poll(async () => (await getDesktopState(s.window)).selectedSessionId)
+      .toBe(lead.sessionId);
+    await finishLead(s, "TASK-1.2");
+
+    // A refresh is under way when the workflow archives the lead, so the refresh after the
+    // archive reaches the viewed lead only once its pi has stopped and its folder is gone.
+    await testHook(s.harness, "holdStateRefreshes");
+    await s.window.evaluate((target) => {
+      globalThis.window.piApp.renameSession(target, "Epic workflow").catch(() => undefined);
+    }, workflowRef);
+    await expect.poll(() => testHook<boolean>(s.harness, "stateRefreshHeld")).toBe(true);
+    const tick = tickWorkflows(s.harness);
+    await expect.poll(() => existsSync(path), { timeout: 60_000 }).toBe(false);
+    await expect
+      .poll(
+        async () =>
+          (await testHook<{ sessionKeys: string[] }[]>(s.harness, "runtimeProcesses")).some(
+            (entry) => entry.sessionKeys.some((key) => key.endsWith(lead.sessionId)),
+          ),
+        { timeout: 60_000 },
+      )
+      .toBe(false);
+    await testHook(s.harness, "releaseStateRefreshes");
+    await tick;
+
+    await expect
+      .poll(
+        async () => {
+          await tickWorkflows(s.harness);
+          const node = (await getDesktopState(s.window)).workflows[0]!.nodes.find(
+            (entry) => entry.taskId === "TASK-1.3",
+          )!;
+          return node.status === "waiting" ? "waiting" : { status: node.status, error: node.error };
+        },
+        { timeout: 60_000 },
+      )
+      .toEqual({ status: "running", error: undefined });
+    const state = await getDesktopState(s.window);
+    const next = leadOf(state, "TASK-1.3")!;
+    expect(sessionOf(state, next.sessionId)?.title).toBe("TASK-1.3 Third");
+    expect(state.workflows[0]!.nodes.find((node) => node.taskId === "TASK-1.2")).toMatchObject({
+      status: "merged",
+      leadArchived: true,
+    });
+    // The viewed lead stays selected, read-only, with no error.
+    expect(state.selectedSessionId).toBe(lead.sessionId);
+    expect(state.lastError).toBeUndefined();
+    expect(sessionOf(state, lead.sessionId)?.archivedAt).toBeTruthy();
+    await expect(
+      s.window.locator(`.session-row[data-session-id="${next.sessionId}"]`),
+    ).toHaveAttribute("data-parent-thread", `${workflowRef.workspaceId}:${workflowRef.sessionId}`);
+  } finally {
+    await testHook(s.harness, "releaseStateRefreshes").catch(() => undefined);
+    await s.harness.close();
+    await s.server.close();
+  }
+});
+
 test("board summary and attention banner", async () => {
   test.setTimeout(180_000);
   const s = await setupSteps();

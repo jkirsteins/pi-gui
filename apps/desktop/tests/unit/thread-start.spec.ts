@@ -6,11 +6,12 @@ import { expect, test } from "@playwright/test";
 import { sessionKey, type SessionRef } from "@pi-gui/session-driver";
 import type { StartThreadInput } from "../../contracts/desktop-state";
 import type { ThreadStartRecord } from "../../contracts/thread-start";
-import { beginThreadStart } from "../../electron/workspace/app-store-worktree";
+import { beginThreadStart, startWorktreeThread } from "../../electron/workspace/app-store-worktree";
 
 async function makeHost(options: {
   failSession?: boolean;
   failRefresh?: boolean;
+  failArchive?: boolean;
   diskLevel?: () => "normal" | "low" | "critical";
   waitForDiskSpace?: () => Promise<void>;
 }) {
@@ -24,6 +25,8 @@ async function makeHost(options: {
   const destroyed: { path: string; branchName?: string }[] = [];
   const created: { path: string; displayName: string; branchName?: string }[] = [];
   const submitted: { text: string; options: unknown }[] = [];
+  const archived: SessionRef[] = [];
+  const retired: SessionRef[] = [];
   let startId = "";
   const host = {
     initialize: async () => undefined,
@@ -52,12 +55,22 @@ async function makeHost(options: {
         createOptions.push(opts);
         if (options.failSession) throw new Error("session failed");
         return {
-          ref: { workspaceId: workspace.workspaceId, sessionId: opts.sessionId! },
+          ref: {
+            workspaceId: workspace.workspaceId,
+            sessionId: opts.sessionId ?? "made-by-driver",
+          },
           title: "New thread",
           status: "idle",
         };
       },
       generateThreadTitle: async () => undefined,
+      archiveSession: async (ref: SessionRef) => {
+        if (options.failArchive) throw new Error("archive failed");
+        archived.push(ref);
+      },
+    },
+    retireOwnedWorktree: (ref: SessionRef) => {
+      retired.push(ref);
     },
     buildCreateSessionOptions: async () => ({}),
     seedSession: () => undefined,
@@ -111,6 +124,8 @@ async function makeHost(options: {
     destroyed,
     created,
     submitted,
+    archived,
+    retired,
   };
 }
 
@@ -167,6 +182,40 @@ test("a failed step leaves the start failed and cleans up, and a finished start 
   expect(sessionKey(ok.handOvers[0]!.ref)).toBe(started.record.id);
   expect(ok.messages).toEqual([{ ref: ok.handOvers[0]!.ref, text: "Go" }]);
   expect(ok.starts.has(started.record.id)).toBe(false);
+});
+
+test("a background start whose publish fails closes the thread it made", async () => {
+  const failed = await makeHost({ failRefresh: true });
+  let made: SessionRef | undefined;
+  await expect(
+    startWorktreeThread(failed.host, {
+      rootWorkspaceId: "P1",
+      title: "TASK-1.2 Second",
+      onCreated: (ref) => {
+        made = ref;
+      },
+    }),
+  ).rejects.toThrow("list failed");
+  expect(failed.calls).toEqual(["createWorktree", "createSession"]);
+  expect(made!.workspaceId).toBe(failed.created[0]!.path);
+  expect(failed.archived).toEqual([made]);
+  expect(failed.retired).toEqual([made]);
+  expect(failed.destroyed).toEqual([]);
+
+  const stuck = await makeHost({ failRefresh: true, failArchive: true });
+  await expect(
+    startWorktreeThread(stuck.host, { rootWorkspaceId: "P1", title: "TASK-1.2 Second" }),
+  ).rejects.toThrow("list failed");
+  expect(stuck.retired).toEqual([]);
+
+  const ok = await makeHost({});
+  const started = await startWorktreeThread(ok.host, { rootWorkspaceId: "P1", title: "Fine" });
+  expect(started).toEqual({
+    ref: { workspaceId: ok.created[0]!.path, sessionId: "made-by-driver" },
+    path: ok.created[0]!.path,
+  });
+  expect(ok.archived).toEqual([]);
+  expect(ok.retired).toEqual([]);
 });
 
 async function storePrototype(): Promise<Record<string, (...args: unknown[]) => Promise<unknown>>> {

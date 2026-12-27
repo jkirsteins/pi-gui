@@ -228,7 +228,19 @@ export async function startWorktreeThread(
     ...(input.appFlags ? { appFlags: input.appFlags } : {}),
   });
   input.onCreated?.(session.ref);
-  await store.refreshState({ refreshWorktrees: environment === "worktree" });
+  try {
+    await store.refreshState({ refreshWorktrees: environment === "worktree" });
+  } catch (error) {
+    // The caller gets no thread, so nothing would ever use or close this one: archive it,
+    // which removes its worktree.
+    await store.driver
+      .archiveSession(session.ref)
+      .then(() => store.retireOwnedWorktree(session.ref))
+      .catch((archiveError: unknown) => {
+        console.error("[app-store-worktree] closing a thread whose start failed", archiveError);
+      });
+    throw error;
+  }
   return { ref: session.ref, path: targetWorkspace.path };
 }
 
