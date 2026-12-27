@@ -1,3 +1,4 @@
+import type { Api, Model } from "@earendil-works/pi-ai";
 import type { AgentSession, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import type {
   LimitBilling,
@@ -191,10 +192,12 @@ export function createPlanLimitsExtension(options: {
       const verdict = BILLED_PROVIDERS.has(provider)
         ? classifyBilling(provider, event.status, event.headers)
         : undefined;
+      // pi types the context model as Model<any>.
+      const model = context.model as Model<Api> | undefined;
       const billing = limitBilling(
         provider,
         verdict,
-        context.model ? context.modelRegistry.isUsingOAuth(context.model) : false,
+        model ? context.modelRegistry.isUsingOAuth(model) : false,
       );
       options.onProviderLimit(
         {
