@@ -21,7 +21,7 @@ test("decision entries go to a phone from version 13 and are left out for older 
       text: "decision text",
       decision: {
         type: "question",
-        label: "Questions",
+        label: "Other questions",
         decidedBy: "lead",
         what: 'Picked "Disk" on "Which store?"',
         why: "The spec names disk.",
@@ -58,7 +58,7 @@ test("decision entries go to a phone from version 13 and are left out for older 
   ]);
   expect(current[1]!.decision).toEqual({
     decision_type: "question",
-    label: "Questions",
+    label: "Other questions",
     decided_by: "lead",
     what: 'Picked "Disk" on "Which store?"',
     why: "The spec names disk.",
