@@ -4,10 +4,12 @@ title: Provider limit reset resumes or notifies the threads it stopped
 status: To Do
 assignee: []
 created_date: '2026-12-27T00:02:47Z'
+updated_date: '2026-12-27T00:03:47Z'
 labels:
   - lifecycle
   - orchestration
-dependencies: []
+dependencies:
+  - TASK-502.1
 parent_task_id: TASK-502
 priority: high
 type: feature
