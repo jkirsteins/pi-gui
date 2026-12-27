@@ -3,10 +3,10 @@ id: TASK-473.12
 title: >-
   Message ids end to end, created in the shared core and acknowledged by id
   (desktop and phone)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
-updated_date: '2026-12-27T17:49:20Z'
+updated_date: '2026-12-27T21:58:01Z'
 labels:
   - desktop
   - remote
@@ -39,3 +39,9 @@ Scope: the composer (desktop) and the phone core create a client id per message;
 
 OpenSpec change: client-message-ids
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+PR #287 merged. Every message sent from the desktop or the phone carries one id made by the shared core (m- plus 32 hex characters). The id travels through IPC, remote protocol version 16 and the driver onto pi's saved message, and is kept out of model requests. Queue removal and the transcript match by id, not text, so a queued message whose text pi changes leaves the queue (TASK-349's root cause). A repeated id reaches pi once and gets the accepted answer; a failed send frees its id. Older phones work as before.
+<!-- SECTION:FINAL_SUMMARY:END -->
