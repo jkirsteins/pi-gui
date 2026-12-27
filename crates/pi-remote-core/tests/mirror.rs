@@ -1128,6 +1128,32 @@ fn a_snapshot_without_the_open_page_keeps_rows_refreshing_and_asks_again() {
     let open = shell.view().thread.unwrap();
     assert!(!open.refreshing);
     assert_eq!(open.entries.len(), 6);
+
+    // In the same session, a change with a gap makes the phone resync, and the answer leaves the page out.
+    shell.deliver(&mut desktop, &Message::StateChange(change(9, 8)));
+    assert_eq!(
+        desktop.read(&shell),
+        vec![Message::Subscribe {
+            thread: Some("t".into())
+        }]
+    );
+    shell.deliver(
+        &mut desktop,
+        &snapshot(10, vec![project("p", "P")], threads(), None),
+    );
+    let open = shell.view().thread.unwrap();
+    assert_eq!(open.entries.len(), 6, "the rows stay");
+    assert!(
+        open.refreshing,
+        "a page-less resync marks the rows refreshing"
+    );
+    shell.advance(2000);
+    assert_eq!(
+        desktop.read(&shell),
+        vec![Message::Subscribe {
+            thread: Some("t".into())
+        }]
+    );
 }
 
 #[test]

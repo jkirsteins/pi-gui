@@ -159,6 +159,9 @@ impl Mirror {
             && self
                 .open()
                 .is_some_and(|open| snapshot.threads.iter().any(|t| t.id == open));
+        if self.page_missing {
+            self.transcript.unconfirm();
+        }
         self.projects = snapshot.projects;
         self.threads = snapshot.threads;
         self.seq = snapshot.seq;
