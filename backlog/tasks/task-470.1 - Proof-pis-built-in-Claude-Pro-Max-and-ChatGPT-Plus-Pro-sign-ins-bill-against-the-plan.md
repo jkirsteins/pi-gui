@@ -3,10 +3,10 @@ id: TASK-470.1
 title: >-
   Proof: pi's built-in Claude Pro/Max and ChatGPT Plus/Pro sign-ins bill against
   the plan
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-24T07:12:51Z'
-updated_date: '2026-12-24T14:17:28Z'
+updated_date: '2026-12-27T06:11:56Z'
 labels:
   - providers
   - billing
@@ -38,3 +38,9 @@ Epic context: the user wants to think in terms of "I want Anthropic models" or "
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: prove-plan-sign-in-billing. Spike 2026-12-24 on pi 1.8.0: both plan sign-ins (anthropic claude-haiku-4-5, openai-codex gpt-6-luna) returned HTTP 200 with plan signal headers. Go.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #276: https://github.com/jkirsteins/pi-gui/pull/276
+<!-- SECTION:FINAL_SUMMARY:END -->
