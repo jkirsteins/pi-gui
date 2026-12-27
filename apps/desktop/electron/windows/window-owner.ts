@@ -414,10 +414,10 @@ export class WindowOwner {
   }
 
   /**
-   * Runs a thread selection outside the action queue and applies the window's view from its answer.
-   * Selections of one window run one at a time in click order, and a selection never changes which
-   * window counts as running an action. It waits while another window's action runs, because the
-   * store's selection is shared by all windows.
+   * Runs a thread selection and applies the window's view from its answer. Selections of one window
+   * run one at a time in click order. While the window's own action holds the queue, the selection
+   * runs outside it and never changes which window counts as running an action; otherwise it takes
+   * the queue, because the store's selection is shared by all windows.
    */
   async runSelectionAction(
     window: BrowserWindow | null | undefined,
@@ -443,12 +443,10 @@ export class WindowOwner {
     window: BrowserWindow,
     action: () => Promise<DesktopAppState>,
   ): Promise<DesktopAppState> {
-    const id = window.webContents.id;
-    if (this.activeActionWebContentsId !== undefined && this.activeActionWebContentsId !== id) {
+    // Out of the queue only while the window's own action holds it (a slow slash command);
+    // otherwise through the queue, so no other window's action runs during the selection.
+    if (this.activeActionWebContentsId !== window.webContents.id) {
       return this.runStateAction(window, action);
-    }
-    if (this.activeActionWebContentsId === undefined) {
-      this.applyViewToStateOwner(id);
     }
     const state = await action();
     if (window.isDestroyed() || !canPublishToWindow(window)) {

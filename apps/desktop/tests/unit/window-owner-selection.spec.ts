@@ -153,3 +153,30 @@ test("a selection waits while another window's action runs", async () => {
   await Promise.all([action, selection]);
   expect(starts).toEqual(["action", "selection"]);
 });
+
+test("another window's queued action waits for a selection with no action running", async () => {
+  const r = rig();
+  const first = r.makeWindow(1);
+  const second = r.makeWindow(2);
+  const selectionGate = gate();
+  const starts: string[] = [];
+
+  const selection = r.owner.runSelectionAction(first, async () => {
+    starts.push("selection");
+    await selectionGate.opened;
+    starts.push("selection ends");
+    r.setThread("Bravo");
+    return stateFor("Bravo");
+  });
+  await tick();
+  const action = r.owner.runStateAction(second, async () => {
+    starts.push("action");
+    return stateFor("X");
+  });
+  await tick();
+  expect(starts).toEqual(["selection"]);
+  selectionGate.open();
+  await Promise.all([selection, action]);
+  expect(starts).toEqual(["selection", "selection ends", "action"]);
+  expect(r.owner.viewForWindow(second).selectedSessionId).not.toBe("Bravo");
+});
