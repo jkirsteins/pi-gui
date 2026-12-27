@@ -4,10 +4,12 @@ title: 'Merge stage reacts to PR facts: wake on failure, conflict, behind and re
 status: To Do
 assignee: []
 created_date: '2026-12-27T00:02:33Z'
+updated_date: '2026-12-27T00:03:14Z'
 labels:
   - lifecycle
   - orchestration
-dependencies: []
+dependencies:
+  - TASK-502.2
 parent_task_id: TASK-502
 priority: high
 type: feature
