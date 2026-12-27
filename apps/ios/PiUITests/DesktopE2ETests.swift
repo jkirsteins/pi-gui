@@ -82,14 +82,7 @@ final class DesktopE2ETests: XCTestCase {
             return
         }
         let app = XCUIApplication()
-        app.launchEnvironment["PI_TEST_SEAMS"] = "1"
-        app.launch()
-        waitForLabel(app.staticTexts["banner-title"], equals: "Not paired", timeout: 30)
-        let field = app.textFields["Pairing code"]
-        field.tap()
-        field.typeText(payload)
-        app.buttons["Pair"].tap()
-        XCTAssertTrue(alphaRow(app).waitForExistence(timeout: 180), "the thread Alpha shows after Allow")
+        pairWithSeams(app, payload: payload)
         app.waitForStatus("Online", timeout: 180)
         XCTAssertTrue(app.navigationBars["Threads"].staticTexts["Online"].exists, "the subtitle says Online")
         XCTAssertFalse(app.otherElements["banner"].exists, "an online list shows no banner")
@@ -97,8 +90,11 @@ final class DesktopE2ETests: XCTestCase {
         let bar = app.tabBars.firstMatch
         let backlog = bar.buttons["Backlog"]
         let settings = bar.buttons["Settings"]
-        XCTAssertTrue(bar.buttons["Threads"].exists && backlog.exists && settings.exists, "the three tabs show")
-        XCTAssertTrue(app.buttons["new-thread"].exists, "the New thread button shows")
+        XCTAssertTrue(backlog.waitForExistence(timeout: 30), "the Backlog tab shows")
+        XCTAssertTrue(bar.buttons["Threads"].exists && settings.exists, "the Threads and Settings tabs show")
+        XCTAssertTrue(
+            app.buttons["new-thread"].waitForExistence(timeout: 30),
+            "the New thread button shows\n\(bar.debugDescription)")
 
         backlog.tap()
         XCTAssertTrue(app.searchFields["Search tasks"].waitForExistence(timeout: 30), "the backlog search shows")
@@ -130,6 +126,17 @@ final class DesktopE2ETests: XCTestCase {
         waitForLabel(app.staticTexts["settings-connection"], equals: "Online", timeout: 10)
         let protocolText = app.staticTexts["settings-protocol"].label
         XCTAssertTrue(protocolText.contains(", session "), "protocol: \(protocolText)")
+    }
+
+    private func pairWithSeams(_ app: XCUIApplication, payload: String) {
+        app.launchEnvironment["PI_TEST_SEAMS"] = "1"
+        app.launch()
+        waitForLabel(app.staticTexts["banner-title"], equals: "Not paired", timeout: 30)
+        let field = app.textFields["Pairing code"]
+        field.tap()
+        field.typeText(payload)
+        app.buttons["Pair"].tap()
+        XCTAssertTrue(alphaRow(app).waitForExistence(timeout: 180), "the thread Alpha shows after Allow")
     }
 
     // The transcript reaches under the banner and the composer, and with the keyboard open its first item

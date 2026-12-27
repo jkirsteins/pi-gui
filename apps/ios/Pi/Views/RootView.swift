@@ -105,19 +105,24 @@ struct RootView: View {
         TabView(selection: tabSelection) {
             Tab("Threads", systemImage: "bubble.left.and.bubble.right", value: RootTab.threads) { threads }
                 .accessibilityIdentifier("tab-threads")
+            // A tab that comes and goes keeps its identifier only when its label carries it too.
             if backlogShown {
-                Tab("Backlog", systemImage: "checklist", value: RootTab.backlog) { BacklogTab(core: core) }
-                    .accessibilityIdentifier("tab-backlog")
+                Tab(value: RootTab.backlog) {
+                    BacklogTab(core: core)
+                } label: {
+                    Label("Backlog", systemImage: "checklist").accessibilityIdentifier("tab-backlog")
+                }
+                .accessibilityIdentifier("tab-backlog")
             }
             Tab("Settings", systemImage: "gear", value: RootTab.settings) {
                 SettingsView(core: core, banner: shownBanner)
             }
             .accessibilityIdentifier("tab-settings")
             if core.view.newThread.available {
-                Tab(
-                    "New thread", systemImage: Theme.Icon.newThread, value: RootTab.newThread, role: .search
-                ) {
+                Tab(value: RootTab.newThread, role: .search) {
                     Color.clear
+                } label: {
+                    Label("New thread", systemImage: Theme.Icon.newThread).accessibilityIdentifier("new-thread")
                 }
                 .accessibilityIdentifier("new-thread")
             }
