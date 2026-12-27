@@ -129,7 +129,7 @@ Review of PR #275 at 10ad8bdd8. Six BLOCKING findings, all accepted. The contrac
 - [x] R2.5 Finding 6, accepted (rule 2: a page-less snapshot after a same-session resync leaves `confirmed` set, so the rows show as current and the retry exits early). Fix in `Mirror::apply_snapshot`: right after `page_missing` is computed, `if self.page_missing { self.transcript.unconfirm(); }`.
   - Spike (scratch copy): the extended test fails on 10ad8bdd8 at "a page-less resync marks the rows refreshing" and passes with the fix; all 13 mirror tests pass.
   - Test: extend `a_snapshot_without_the_open_page_keeps_rows_refreshing_and_asks_again` in `crates/pi-remote-core/tests/mirror.rs`: deliver `Message::StateChange(change(9, 8))`, expect one `subscribe` for T, deliver `snapshot(10, ..., None)`, expect the rows, `refreshing`, and after `shell.advance(2000)` one more `subscribe` for T.
-- [ ] R2.6 Run every `Verified by` command of the change, `pnpm check`, `pnpm check:rust` and the desktop unit lane, and fix what fails.
+- [x] R2.6 Run every `Verified by` command of the change, `pnpm check`, `pnpm check:rust` and the desktop unit lane, and fix what fails.
 
 Contract changes in this round:
 
