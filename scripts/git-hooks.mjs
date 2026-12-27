@@ -241,6 +241,7 @@ function prePush(remoteName) {
         "--check",
         "--ignore-unknown",
         "--no-error-on-unmatched-pattern",
+        "--",
         ...prettierFiles,
       ],
     ]);

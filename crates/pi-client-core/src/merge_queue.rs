@@ -28,10 +28,10 @@ pub struct Lane {
 /// A pull request that merged while it was in the queue.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Merged {
-    /// When the task joined the queue.
-    pub joined_ms: i64,
-    /// When the queue saw it merged.
-    pub merged_ms: i64,
+    /// When the task joined the queue; None when the stored time is not a date.
+    pub joined_ms: Option<i64>,
+    /// When the queue saw it merged; None when the stored time is not a date.
+    pub merged_ms: Option<i64>,
     /// The sidebar lists the thread of the task, so the row can open it.
     pub listed: bool,
 }
@@ -257,7 +257,7 @@ impl MergeQueueRow {
     /// What the row shows for these lanes and recent merges (newest first).
     #[must_use]
     pub fn view(&self, lanes: &[Lane], merged: &[Merged]) -> RowView {
-        let summary = summary(lanes, merged.first().map(|m| m.merged_ms), self.now_ms);
+        let summary = summary(lanes, merged.first().and_then(|m| m.merged_ms), self.now_ms);
         let indices: Vec<usize> = (0..lanes.len()).collect();
         if !self.open {
             return RowView {
@@ -273,7 +273,10 @@ impl MergeQueueRow {
             .enumerate()
             .map(|(index, record)| MergedRow {
                 index,
-                queued_for: queued_for_text(record.joined_ms, record.merged_ms),
+                queued_for: match (record.joined_ms, record.merged_ms) {
+                    (Some(joined), Some(merged)) => queued_for_text(joined, merged),
+                    _ => "unknown".to_owned(),
+                },
                 kind: if record.listed {
                     MergedRowKind::Open
                 } else {

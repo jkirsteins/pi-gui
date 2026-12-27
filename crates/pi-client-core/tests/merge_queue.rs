@@ -19,8 +19,8 @@ fn lane(paused: bool, entries: Vec<Entry>) -> Lane {
 
 fn merged(listed: bool) -> Merged {
     Merged {
-        joined_ms: NOW - HOUR - 54 * MIN,
-        merged_ms: NOW - HOUR,
+        joined_ms: Some(NOW - HOUR - 54 * MIN),
+        merged_ms: Some(NOW - HOUR),
         listed,
     }
 }
@@ -162,4 +162,31 @@ fn a_tick_moves_the_clock_and_the_revision() {
     let after_tick = row.revision();
     row.toggle();
     assert!(row.revision() != after_tick);
+}
+
+#[test]
+fn a_merge_with_an_unknown_time_keeps_the_rest_of_the_view() {
+    let mut row = MergeQueueRow::default();
+    row.tick(NOW);
+    let lanes = [lane(true, vec![entry(false, false)])];
+    let unknown = Merged {
+        joined_ms: None,
+        ..merged(true)
+    };
+    let records = [merged(true), unknown];
+    let closed = row.view(&lanes, &records);
+    assert_eq!(closed.summary.text, "Lane paused, 1 waiting");
+    assert_eq!(closed.alert_lanes, vec![0]);
+    row.toggle();
+    let open = row.view(&lanes, &records);
+    assert_eq!(open.shown_lanes, vec![0]);
+    assert_eq!(open.merged_groups.len(), 1);
+    let rows = &open.merged_groups[0].rows;
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[1].queued_for, "unknown");
+    let no_time = Merged {
+        merged_ms: None,
+        ..merged(true)
+    };
+    assert_eq!(row.view(&[], &[no_time]).summary.text, "Empty");
 }

@@ -29,8 +29,8 @@ struct EntryInput {
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 struct MergedInput {
-    joined_ms: i64,
-    merged_ms: i64,
+    joined_ms: Option<i64>,
+    merged_ms: Option<i64>,
     listed: bool,
 }
 

@@ -366,7 +366,7 @@ function prePushRepo() {
   write(
     root,
     "node_modules/prettier/bin/prettier.cjs",
-    `const fs = require("node:fs");\nfs.appendFileSync(process.env.STUB_MARKER, "prettier\\n");\nprocess.exit(process.env.STUB_FAIL === "prettier" ? 1 : 0);\n`,
+    `const fs = require("node:fs");\nfs.appendFileSync(process.env.STUB_MARKER, "prettier\\n");\nif (process.env.STUB_ARGS) fs.writeFileSync(process.env.STUB_ARGS, JSON.stringify(process.argv.includes("--") ? process.argv.slice(process.argv.indexOf("--") + 1) : []));\nprocess.exit(process.env.STUB_FAIL === "prettier" ? 1 : 0);\n`,
   );
   write(root, ".gitignore", "node_modules\n");
   git(root, ["add", "-A"]);
@@ -385,7 +385,7 @@ function prePushRepo() {
   };
   const commit = (file, text) => {
     write(root, file, text);
-    git(root, ["add", file]);
+    git(root, ["add", "--", file]);
     git(root, ["commit", "-q", "--no-verify", "-m", `change ${file}`]);
   };
   const push = (branch, extra = {}) =>
@@ -462,6 +462,12 @@ test("pre-push blocks a push that breaks Prettier or the client-core ratchet", (
     ran();
     assert.equal(push("desktop").status, 0);
     assert.ok(!ran().includes("prettier"));
+
+    const args = path.join(base, "prettier-args");
+    commit("-draft.js", "const  a=1\n");
+    assert.equal(push("desktop", { STUB_ARGS: args }).status, 0);
+    assert.deepEqual(JSON.parse(fs.readFileSync(args, "utf8")), ["-draft.js"]);
+    ran();
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }
