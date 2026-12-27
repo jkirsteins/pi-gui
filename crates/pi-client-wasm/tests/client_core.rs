@@ -3,15 +3,18 @@
 use pi_client_core::client_core_suite;
 use pi_client_core::testing::{Reply, Request, RequestKind, Surface};
 use pi_client_core::viewport::JumpButton;
-use pi_client_wasm::{DesktopClient, DesktopEffect, PayloadDecision, patch_tokens};
+use pi_client_wasm::{DesktopClient, DesktopEffect, PayloadDecision, Shown, patch_tokens};
 use std::collections::HashMap;
 
 const WORKSPACE: &str = "ws";
 
 struct Window {
-    client: DesktopClient<u32>,
+    client: DesktopClient<u32, Vec<String>>,
     open: Option<String>,
     record: Vec<String>,
+    record_thread: Option<String>,
+    drafts: HashMap<String, String>,
+    nonce: u32,
     host: HashMap<String, Vec<String>>,
     requests: Vec<Request>,
     next_request: u64,
@@ -26,6 +29,9 @@ fn window() -> Window {
         client: DesktopClient::new(),
         open: None,
         record: Vec::new(),
+        record_thread: None,
+        drafts: HashMap::new(),
+        nonce: 1,
         host: HashMap::new(),
         requests: Vec::new(),
         next_request: 0,
@@ -58,7 +64,10 @@ impl Window {
         assert_eq!(decision, PayloadDecision::Apply);
         let tokens = (0..u32::try_from(rows.len()).unwrap()).collect();
         if self.client.replace_record(thread, tokens) {
+            self.client
+                .remember_transcript(Some(WORKSPACE), Some(thread), rows.clone());
             self.record = rows;
+            self.record_thread = Some(thread.to_owned());
         }
     }
 
@@ -93,6 +102,8 @@ impl Window {
                     .collect();
                 let reset = (0..count(next.len())).collect();
                 self.client.replace_record(thread, reset);
+                self.client
+                    .remember_transcript(Some(WORKSPACE), Some(thread), next.clone());
                 self.record = next;
             }
             (PayloadDecision::Resend, _) => {
@@ -100,6 +111,17 @@ impl Window {
             }
             _ => {}
         }
+    }
+
+    fn shown(&self) -> Shown<Vec<String>> {
+        let held = self.record_thread.is_some().then(|| self.record.clone());
+        self.client.shown_transcript(
+            Some(WORKSPACE),
+            self.open.as_deref(),
+            Some(WORKSPACE),
+            self.record_thread.as_deref(),
+            held,
+        )
     }
 
     fn run(&mut self, effects: &[DesktopEffect]) {
@@ -120,9 +142,27 @@ impl Window {
 impl Surface for Window {
     fn open(&mut self, thread: &str) {
         self.open = Some(thread.to_owned());
-        self.record.clear();
         self.client.open_thread(Some(thread.to_owned()));
-        self.client.draft_select(Some((WORKSPACE, thread)), "", 1);
+        self.client.draft_select(
+            Some((WORKSPACE, thread)),
+            "",
+            u32::MAX,
+            Some("pending-selection"),
+        );
+        self.request(RequestKind::Open, thread, None);
+    }
+
+    fn host_store(&mut self, thread: &str, rows: &[&str], draft: &str) {
+        self.host.insert(thread.to_owned(), strings(rows));
+        self.drafts.insert(thread.to_owned(), draft.to_owned());
+    }
+
+    fn loading(&self) -> bool {
+        self.shown().loading
+    }
+
+    fn composer_text(&self) -> String {
+        self.client.draft_text().to_owned()
     }
 
     fn host_rows(&mut self, thread: &str, rows: &[&str]) {
@@ -147,7 +187,7 @@ impl Surface for Window {
     }
 
     fn shown_rows(&self) -> Vec<String> {
-        self.record.clone()
+        self.shown().record.unwrap_or_default()
     }
 
     fn type_text(&mut self, text: &str) {
@@ -190,6 +230,20 @@ impl Surface for Window {
         match reply {
             Reply::Answer(request) if request.kind == RequestKind::FullTranscript => {
                 self.push_record(&request.thread);
+            }
+            Reply::Answer(request) if request.kind == RequestKind::Open => {
+                self.push_record(&request.thread);
+                self.nonce += 1;
+                let draft = self
+                    .drafts
+                    .get(&request.thread)
+                    .cloned()
+                    .unwrap_or_default();
+                let key = Some((WORKSPACE, request.thread.as_str()));
+                self.client
+                    .draft_select(key, &draft, self.nonce, Some("selection"));
+                self.client
+                    .draft_host_snapshot(&draft, self.nonce, Some("selection"));
             }
             Reply::Answer(request) => {
                 let send = self.sends[&request.id];
@@ -238,7 +292,7 @@ client_core_suite!(window);
 #[test]
 fn a_window_send_carries_an_id_made_from_the_random_bytes() {
     let submit = |random: [u8; 16]| {
-        let mut client = DesktopClient::<u32>::new();
+        let mut client = DesktopClient::<u32, Vec<String>>::new();
         let (_, out) =
             client.send_begin(WORKSPACE, "a", "hi", "hi", Vec::new(), false, None, random);
         out.effects

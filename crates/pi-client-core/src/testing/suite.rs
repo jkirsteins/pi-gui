@@ -10,7 +10,7 @@ use crate::viewport::JumpButton;
 
 /// A surface under test: the phone core or the window core, driven through the same moves.
 pub trait Surface {
-    /// Opens a thread.
+    /// Opens a thread, which makes a `RequestKind::Open` request; the host's reply to it brings the stored rows and draft.
     fn open(&mut self, thread: &str);
     /// The host publishes a whole transcript of `thread`.
     fn host_rows(&mut self, thread: &str, rows: &[&str]);
@@ -20,6 +20,12 @@ pub trait Surface {
     fn host_misfit_update(&mut self, thread: &str);
     /// The rows shown for the open thread.
     fn shown_rows(&self) -> Vec<String>;
+    /// Sets what the host answers the next open of `thread` with: its rows and its draft. Nothing is pushed.
+    fn host_store(&mut self, thread: &str, rows: &[&str], draft: &str);
+    /// Whether the open thread shows a loading state.
+    fn loading(&self) -> bool;
+    /// The text the composer shows.
+    fn composer_text(&self) -> String;
     /// The user types into the composer.
     fn type_text(&mut self, text: &str);
     /// The user sends the composer text.
@@ -157,6 +163,106 @@ pub fn held_full_copy_keeps_the_shown_rows_until_it_arrives(surface: &mut impl S
     assert_eq!(surface.shown_rows(), rows(&["a", "b", "c", "late"]));
 }
 
+/// Opens `thread` with the host answering `rows` and `draft` at once.
+fn open_answered(surface: &mut impl Surface, thread: &str, rows: &[&str], draft: &str) {
+    let mut host = FakeHost::new();
+    surface.host_store(thread, rows, draft);
+    surface.open(thread);
+    route_opens(surface, &mut host);
+    deliver(surface, host.advance(0));
+}
+
+/// Sends the open requests the surface made to the host and drops the others.
+fn route_opens(surface: &mut impl Surface, host: &mut FakeHost) {
+    for request in surface.take_requests() {
+        if request.kind == RequestKind::Open {
+            host.receive(request);
+        }
+    }
+}
+
+/// A viewed thread shows its cached rows and draft while the host holds the open.
+pub fn held_open_shows_the_cached_rows_and_draft(surface: &mut impl Surface) {
+    open_answered(surface, "t1", &["a", "b", "c"], "");
+    surface.type_text("draft one");
+    open_answered(surface, "t2", &["x"], "");
+    let mut host = FakeHost::new();
+    host.plan(RequestKind::Open, Plan::Hold);
+    surface.host_store("t1", &["a", "b", "c", "d"], "draft one");
+    surface.open("t1");
+    route_opens(surface, &mut host);
+    assert_eq!(surface.shown_rows(), rows(&["a", "b", "c"]));
+    assert_eq!(surface.composer_text(), "draft one");
+    assert!(!surface.loading());
+    let id = host.held()[0];
+    surface.reply(host.release(id).expect("held open"));
+    assert_eq!(surface.shown_rows(), rows(&["a", "b", "c", "d"]));
+    assert_eq!(surface.composer_text(), "draft one");
+    assert!(!surface.loading());
+}
+
+/// A cold open shows loading, takes typing, and the host's answer keeps the typed text.
+pub fn cold_open_shows_loading_and_keeps_typed_text(surface: &mut impl Surface) {
+    let mut host = FakeHost::new();
+    host.plan(RequestKind::Open, Plan::Hold);
+    surface.host_store("t3", &["p", "q"], "");
+    surface.open("t3");
+    route_opens(surface, &mut host);
+    surface.type_text("hi");
+    assert!(surface.shown_rows().is_empty());
+    assert!(surface.loading());
+    assert_eq!(surface.composer_text(), "hi");
+    let id = host.held()[0];
+    surface.reply(host.release(id).expect("held open"));
+    assert_eq!(surface.shown_rows(), rows(&["p", "q"]));
+    assert!(!surface.loading());
+    assert_eq!(surface.composer_text(), "hi");
+}
+
+/// The cache keeps the ten threads viewed before the open one.
+pub fn the_cache_keeps_the_ten_threads_viewed_before_the_open_one(surface: &mut impl Surface) {
+    for n in 1..=12 {
+        let thread = format!("t{n}");
+        open_answered(surface, &thread, &[thread.as_str()], "");
+        surface.type_text(&format!("draft {thread}"));
+    }
+    let mut host = FakeHost::new();
+    host.plan(RequestKind::Open, Plan::Hold);
+    surface.open("t1");
+    route_opens(surface, &mut host);
+    assert!(surface.shown_rows().is_empty());
+    assert!(surface.loading());
+    assert_eq!(surface.composer_text(), "");
+    surface.open("t3");
+    route_opens(surface, &mut host);
+    assert_eq!(surface.shown_rows(), rows(&["t3"]));
+    assert!(!surface.loading());
+    assert_eq!(surface.composer_text(), "draft t3");
+}
+
+/// A thread reopened while the host holds the open keeps its place among the recent threads.
+pub fn a_reopened_thread_keeps_its_place_before_the_host_answers(surface: &mut impl Surface) {
+    for n in 1..=11 {
+        let thread = format!("t{n}");
+        open_answered(surface, &thread, &[thread.as_str()], "");
+    }
+    let mut host = FakeHost::new();
+    host.plan(RequestKind::Open, Plan::Hold);
+    surface.open("t1");
+    route_opens(surface, &mut host);
+    assert_eq!(surface.shown_rows(), rows(&["t1"]));
+    assert!(!surface.loading());
+    open_answered(surface, "t12", &["t12"], "");
+    surface.open("t1");
+    route_opens(surface, &mut host);
+    assert_eq!(surface.shown_rows(), rows(&["t1"]));
+    assert!(!surface.loading());
+    surface.open("t2");
+    route_opens(surface, &mut host);
+    assert!(surface.shown_rows().is_empty());
+    assert!(surface.loading());
+}
+
 /// The button shows away from the bottom and says when new content arrived.
 pub fn jump_button_shows_away_from_the_bottom_and_says_when_new_content_arrived(
     surface: &mut impl Surface,
@@ -241,6 +347,26 @@ macro_rules! client_core_suite {
         #[test]
         fn suite_held_full_copy_keeps_the_shown_rows_until_it_arrives() {
             $crate::testing::suite::held_full_copy_keeps_the_shown_rows_until_it_arrives(
+                &mut $make(),
+            );
+        }
+        #[test]
+        fn suite_a_reopened_thread_keeps_its_place_before_the_host_answers() {
+            $crate::testing::suite::a_reopened_thread_keeps_its_place_before_the_host_answers(
+                &mut $make(),
+            );
+        }
+        #[test]
+        fn suite_held_open_shows_the_cached_rows_and_draft() {
+            $crate::testing::suite::held_open_shows_the_cached_rows_and_draft(&mut $make());
+        }
+        #[test]
+        fn suite_cold_open_shows_loading_and_keeps_typed_text() {
+            $crate::testing::suite::cold_open_shows_loading_and_keeps_typed_text(&mut $make());
+        }
+        #[test]
+        fn suite_the_cache_keeps_the_ten_threads_viewed_before_the_open_one() {
+            $crate::testing::suite::the_cache_keeps_the_ten_threads_viewed_before_the_open_one(
                 &mut $make(),
             );
         }

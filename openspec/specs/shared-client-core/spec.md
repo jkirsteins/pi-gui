@@ -91,21 +91,6 @@ The core's generic transcript store SHALL hold and merge the open thread's trans
 - **AND** a new unit test, running in Node through `contracts/client-core.ts`, applies a patch that replaces row 500 of a 1000-row record and finds that every other row of the result is the same object (`toBe`) as in the record, and that row 500 is the same object as the patch's row
 - **Verified by:** `cargo test -p pi-remote-core --test mirror --test items && pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/desktop-app-state.spec.ts apps/desktop/tests/unit/client-core-transcript.spec.ts && node scripts/check-client-core-owner.mjs --area transcript`
 
-### Requirement: Drafts per thread live in the core on both surfaces
-
-The core SHALL hold per-thread drafts on both surfaces. In the window the core makes every draft decision: adopt a host snapshot, save, acknowledge, flush, clear on submit. The window only shows the text, runs the timer and makes the calls the core asks for. On the phone the field reports each edit with a quiet event. A send clears the thread's draft, and opening or closing a thread drops the other threads' drafts. What users see SHALL not change.
-
-#### Scenario: Drafts are held in the core and behave as before
-
-- **WHEN** the window draft tests, the phone draft tests and the owner guard for the drafts area run
-- **THEN** they pass
-- **AND** the phone test finds that after `EditDraft` events for thread "t1" with "hello", the core holds "hello" for "t1" and the event caused no render
-- **AND** the phone test finds that after a send on "t1" the core holds "" for "t1", that after opening thread "t2" the core holds no draft for "t1", and that after an `EditDraft` for "t2" with "x" and closing the thread the core holds no draft for "t2"
-- **AND** the guard finds that `use-composer-draft-sync.ts` declares none of `localEditGenerationRef`, `acknowledgedLocalEditGenerationRef`, `handledComposerSyncNonceRef`, `hydratedComposerSessionKeyRef` and `pendingComposerDraftRef`; that it calls `windowCore.draftSelect`, `windowCore.draftHostSnapshot`, `windowCore.draftEdit`, `windowCore.draftTimerFired`, `windowCore.draftSaveDone`, `windowCore.draftFlush` and `windowCore.draftClearForSubmit`; and that `shouldAdoptComposerSnapshot` only returns a call to an import from `contracts/client-core.ts`
-- **AND** the guard finds that `Model` in `crates/pi-remote-core/src/app.rs` has a field of type `Drafts`, and that `crates/pi-remote-core/src` calls `.drafts.edit(`, `.drafts.clear(` and `.drafts.keep_only(`
-- **AND** the iOS source test finds, on the SwiftUI `TextField` marked `composer-field` in `apps/ios/Pi/Views/ComposerBar.swift`, an `.onChange(of: text)` whose action calls `core.send(.editDraft(thread: thread, text:` with the new value, and fails on a fixture copy of the file without it
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/composer-draft-snapshot.spec.ts && PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-draft-sync.spec.ts apps/desktop/tests/core/composer-draft-flush.spec.ts apps/desktop/tests/core/model-change-keeps-draft.spec.ts && cargo test -p pi-remote-core --test client_drafts && node --test apps/ios/scripts/composer-draft.test.mjs && node scripts/check-client-core-owner.mjs --area drafts`
-
 ### Requirement: Outgoing messages and composer state live in the core on both surfaces
 
 The core SHALL hold outgoing messages and composer state on both surfaces: which send is pending on which thread, when it ends, what text a failed send puts back, the attachments hidden while a send is in flight, and the composer error. The window still makes each call to main inside `runStateAction` in `use-session-composer.tsx`. On the phone this covers send, steer and queue. Card answers stay per surface. What users see SHALL not change.
@@ -131,16 +116,20 @@ New client logic and state SHALL be written in the shared core, never in the win
 - **AND** the root `package.json` `check` script runs `node scripts/check-client-core-owner.mjs`, and the `test:guards` script runs `scripts/check-client-core-owner.test.mjs`
 - **Verified by:** `node --test scripts/check-client-core-owner.test.mjs`
 
-### Requirement: Behaviour and the existing tests stay as they are
+### Requirement: Drafts per thread live in the core and stay for recently viewed threads
 
-This change SHALL not modify or delete any existing test file of the desktop app, the phone core or the iOS app, and those tests SHALL pass.
+The core SHALL hold per-thread drafts on both surfaces and make every draft decision; the window only shows the text, runs the timer and makes the calls the core asks for. On the phone the field reports each edit with a quiet event, and the thread view carries the open thread's draft. A send clears the thread's draft. Opening or closing a thread SHALL keep the drafts of the open thread and of the 10 threads viewed before it (see `thread-cache`).
 
-#### Scenario: Existing tests are unchanged and pass
+#### Scenario: Drafts are held in the core and kept for recently viewed threads
 
-- **WHEN** the check compares this branch with its merge base on `origin/jk`, and runs the desktop unit lane, the phone core tests and the iOS tests
-- **THEN** no file under `apps/desktop/tests`, `crates/pi-remote-core/tests` or `apps/ios/PiUITests` that exists at the merge base is modified or deleted
-- **AND** all three runs pass
-- **Verified by:** `git diff --diff-filter=MD --quiet $(git merge-base HEAD origin/jk) HEAD -- apps/desktop/tests crates/pi-remote-core/tests apps/ios/PiUITests && pnpm test:desktop-unit && cargo test -p pi-remote-core && node apps/ios/scripts/ios.mjs test`
+- **WHEN** the window draft tests, the phone draft tests and the owner guard for the drafts area run
+- **THEN** they pass
+- **AND** the phone test finds that after `EditDraft` events for thread "t1" with "hello", the core holds "hello" for "t1" and the event caused no render
+- **AND** the phone test finds that after a send on "t1" the core holds "" for "t1"; that after an `EditDraft` for "t1" with "kept", opening thread "t2" and closing it, the core still holds "kept" for "t1"; and that when the user then opens "t1" the thread view's composer draft is "kept"
+- **AND** the guard finds that `use-composer-draft-sync.ts` declares none of `localEditGenerationRef`, `acknowledgedLocalEditGenerationRef`, `handledComposerSyncNonceRef`, `hydratedComposerSessionKeyRef` and `pendingComposerDraftRef`; that it calls `windowCore.draftSelect`, `windowCore.draftHostSnapshot`, `windowCore.draftEdit`, `windowCore.draftTimerFired`, `windowCore.draftSaveDone`, `windowCore.draftFlush` and `windowCore.draftClearForSubmit`; and that `shouldAdoptComposerSnapshot` only returns a call to an import from `contracts/client-core.ts`
+- **AND** the guard finds that `Model` in `crates/pi-remote-core/src/app.rs` has a field of type `Drafts`, and that `crates/pi-remote-core/src` calls `.drafts.edit(`, `.drafts.clear(` and `.drafts.keep_recent(`
+- **AND** the iOS source test finds, on the SwiftUI `TextField` marked `composer-field` in `apps/ios/Pi/Views/ComposerBar.swift`, an `.onChange(of: text)` whose action calls `core.send(.editDraft(thread: thread, text:` with the new value, and fails on a fixture copy of the file without it
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/composer-draft-snapshot.spec.ts && PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-draft-sync.spec.ts apps/desktop/tests/core/composer-draft-flush.spec.ts apps/desktop/tests/core/model-change-keeps-draft.spec.ts && cargo test -p pi-remote-core --test client_drafts && node --test apps/ios/scripts/composer-draft.test.mjs && node scripts/check-client-core-owner.mjs --area drafts`
 
 ### Requirement: The core makes the id of each sent message
 

@@ -232,6 +232,11 @@ export class PhoneView {
     ];
   }
 
+  /** The thread the phone has open, for the test hooks. */
+  openThread(): string | undefined {
+    return this.openKey;
+  }
+
   receive(message: Message): void {
     switch (message.type) {
       case "subscribe": {

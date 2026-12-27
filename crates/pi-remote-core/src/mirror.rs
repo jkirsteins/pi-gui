@@ -10,6 +10,7 @@ use pi_remote_protocol::{
     ThreadSummary, TranscriptEntry, WorkflowBoard,
 };
 
+use pi_client_core::thread_cache::{RECENT_THREADS, ThreadCache};
 use pi_client_core::transcript::{Indexed, Transcript};
 use std::collections::HashMap;
 
@@ -41,7 +42,10 @@ pub(crate) struct SectionText {
 /// The next page to ask for: question id, section index, byte offset.
 pub(crate) type SectionAsk = (String, u32, u32);
 
-#[derive(Default)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one fact the last snapshot or session left behind"
+)]
 pub(crate) struct Mirror {
     pub projects: Vec<Project>,
     pub threads: Vec<ThreadSummary>,
@@ -50,6 +54,8 @@ pub(crate) struct Mirror {
     pub resync_sent: bool,
     /// The open thread's rows, held by the shared client core.
     pub transcript: Transcript<Row>,
+    /// The rows of the threads viewed before the open one: first index and rows.
+    cache: ThreadCache<(u32, Vec<Row>)>,
     pub replies: HashMap<u32, CachedReply>,
     pub cards: Vec<Card>,
     /// The open thread's queued messages, from its newest snapshot or change.
@@ -67,7 +73,38 @@ pub(crate) struct Mirror {
     pub approval_blocks: Vec<(String, String, Vec<BlockView>)>,
     /// A snapshot for the open thread arrived since it was opened, so changes may set its cards, intent and board.
     pub open_snapshot_seen: bool,
+    /// A snapshot dropped an older page in flight: ask for it again.
+    pub older_dropped: bool,
+    /// The newest snapshot listed the open thread but carried no page for it.
+    pub page_missing: bool,
     pub sections: HashMap<(String, u32), SectionText>,
+}
+
+impl Default for Mirror {
+    fn default() -> Self {
+        Self {
+            projects: Vec::new(),
+            threads: Vec::new(),
+            seq: 0,
+            fresh: false,
+            resync_sent: false,
+            transcript: Transcript::default(),
+            cache: ThreadCache::new(RECENT_THREADS),
+            replies: HashMap::new(),
+            cards: Vec::new(),
+            queue: Vec::new(),
+            merge_queue: Vec::new(),
+            limits: Vec::new(),
+            intent: None,
+            intent_blocks: None,
+            workflow: None,
+            approval_blocks: Vec::new(),
+            open_snapshot_seen: false,
+            older_dropped: false,
+            page_missing: false,
+            sections: HashMap::new(),
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -83,6 +120,7 @@ impl Mirror {
         self.fresh = false;
         self.resync_sent = true;
         self.transcript.cancel_older();
+        self.transcript.unconfirm();
     }
 
     pub fn end_session(&mut self) {
@@ -101,7 +139,10 @@ impl Mirror {
     }
 
     pub fn open_thread(&mut self, thread: Option<String>) {
-        self.transcript.open(thread);
+        let held = thread.as_deref().and_then(|t| self.cache.take(t));
+        if let Some((left, start, rows)) = self.transcript.switch(thread, held) {
+            self.cache.put(&left, (start, rows));
+        }
         self.cards.clear();
         self.queue.clear();
         self.intent = None;
@@ -115,12 +156,18 @@ impl Mirror {
         if thread.is_some() && thread != self.open() {
             return false;
         }
+        self.page_missing = snapshot.transcript.is_none()
+            && self
+                .open()
+                .is_some_and(|open| snapshot.threads.iter().any(|t| t.id == open));
+        if self.page_missing {
+            self.transcript.unconfirm();
+        }
         self.projects = snapshot.projects;
         self.threads = snapshot.threads;
         self.seq = snapshot.seq;
         self.fresh = true;
         self.resync_sent = false;
-        self.transcript.clear_rows();
         self.cards = snapshot.cards;
         self.queue = snapshot.queue;
         self.merge_queue = snapshot.merge_queue;
@@ -130,7 +177,7 @@ impl Mirror {
         self.open_snapshot_seen = true;
         self.sections.retain(|_, s| s.blocks.is_some());
         if let Some(page) = snapshot.transcript {
-            self.transcript.replace_from(
+            self.older_dropped = self.transcript.merge_page(
                 &page.thread,
                 page.start,
                 page.entries.into_iter().map(Row).collect(),

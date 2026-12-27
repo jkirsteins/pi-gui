@@ -21,6 +21,7 @@ struct Phone {
     requests: Vec<Request>,
     next_request: u64,
     commands: HashMap<u64, String>,
+    opening: Option<String>,
     content: u32,
     at: (u32, u32),
 }
@@ -30,15 +31,7 @@ fn phone() -> Phone {
     let mut shell = paired_online(&mut desktop);
     shell.deliver(
         &mut desktop,
-        &snapshot(
-            1,
-            vec![project("P", "P")],
-            vec![
-                thread("t1", "P", "One", ThreadStatus::Idle),
-                thread("t2", "P", "Two", ThreadStatus::Idle),
-            ],
-            None,
-        ),
+        &snapshot(1, vec![project("P", "P")], Phone::threads(), None),
     );
     Phone {
         shell,
@@ -49,6 +42,7 @@ fn phone() -> Phone {
         requests: Vec::new(),
         next_request: 0,
         commands: HashMap::new(),
+        opening: None,
         content: CONTENT,
         at: (CONTENT - HEIGHT, CONTENT),
     }
@@ -68,10 +62,16 @@ fn strings(rows: &[&str]) -> Vec<String> {
 
 impl Phone {
     fn threads() -> Vec<ThreadSummary> {
-        vec![
-            thread("t1", "P", "One", ThreadStatus::Idle),
-            thread("t2", "P", "Two", ThreadStatus::Idle),
-        ]
+        (1..=12)
+            .map(|n| {
+                thread(
+                    &format!("t{n}"),
+                    "P",
+                    &format!("Thread {n}"),
+                    ThreadStatus::Idle,
+                )
+            })
+            .collect()
     }
 
     fn request(&mut self, kind: RequestKind, thread: &str, text: Option<String>) -> u64 {
@@ -92,7 +92,12 @@ impl Phone {
                 Message::Subscribe {
                     thread: Some(thread),
                 } => {
-                    self.request(RequestKind::FullTranscript, &thread, None);
+                    let kind = if self.opening.take().as_deref() == Some(thread.as_str()) {
+                        RequestKind::Open
+                    } else {
+                        RequestKind::FullTranscript
+                    };
+                    self.request(kind, &thread, None);
                 }
                 Message::PageRequest { thread, .. } => {
                     self.request(RequestKind::OlderPage, &thread, None);
@@ -142,6 +147,7 @@ impl Phone {
 impl Surface for Phone {
     fn open(&mut self, thread: &str) {
         self.open = Some(thread.to_owned());
+        self.opening = Some(thread.to_owned());
         self.shell.send(Event::OpenThread {
             thread: thread.to_owned(),
         });
@@ -154,6 +160,22 @@ impl Surface for Phone {
     fn host_rows(&mut self, thread: &str, rows: &[&str]) {
         self.host.insert(thread.to_owned(), strings(rows));
         self.publish(thread);
+    }
+
+    fn host_store(&mut self, thread: &str, rows: &[&str], _draft: &str) {
+        self.host.insert(thread.to_owned(), strings(rows));
+    }
+
+    fn loading(&self) -> bool {
+        self.shell.view().thread.is_some_and(|t| t.loading)
+    }
+
+    fn composer_text(&self) -> String {
+        self.shell
+            .view()
+            .thread
+            .map(|t| t.composer.draft)
+            .unwrap_or_default()
     }
 
     fn host_update(&mut self, thread: &str, from: usize, rows: &[&str]) {
@@ -229,7 +251,10 @@ impl Surface for Phone {
             Reply::Answer(request) => (request, true, None),
             Reply::Failure(request, text) => (request, false, Some(text)),
         };
-        if request.kind == RequestKind::FullTranscript {
+        if matches!(
+            request.kind,
+            RequestKind::FullTranscript | RequestKind::Open
+        ) {
             self.publish(&request.thread);
             return;
         }

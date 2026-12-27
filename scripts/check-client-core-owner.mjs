@@ -387,7 +387,7 @@ const areas = {
     ]),
     ...wrapperErrors(root, DRAFT_HOOK, "shouldAdoptComposerSnapshot"),
     ...rustFieldErrors(root, `${REMOTE_SRC}/app.rs`, "Model", { types: ["Drafts"] }),
-    ...rustCallErrors(root, [".drafts.edit(", ".drafts.clear(", ".drafts.keep_only("]),
+    ...rustCallErrors(root, [".drafts.edit(", ".drafts.clear(", ".drafts.keep_recent("]),
   ],
   outgoing: (root) => [
     ...tsAbsentErrors(root, COMPOSER_HOOK, [

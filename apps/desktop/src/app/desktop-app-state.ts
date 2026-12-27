@@ -505,6 +505,7 @@ export function useDesktopAppState(): DesktopAppSession {
       apply({ type: "transcript-pull-started", attemptId });
       void api.getSelectedTranscript().then(
         (record) => {
+          windowCore.rememberTranscript(record);
           apply({ type: "transcript-pull-succeeded", attemptId, record });
         },
         (error: unknown) => {
@@ -557,6 +558,7 @@ export function useDesktopAppState(): DesktopAppSession {
       );
       const next = patch ? patched : (payload as SelectedTranscriptRecord | null);
       if (decision === "apply" && next !== undefined) {
+        windowCore.rememberTranscript(next);
         apply({ type: "transcript-pushed", record: next });
       } else if (decision === "resend") {
         api.resendSelectedTranscript();

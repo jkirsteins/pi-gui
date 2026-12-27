@@ -610,6 +610,8 @@ pub struct NewThreadModelView {
 )]
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ComposerView {
+    /// The open thread's draft held by the core, or an empty text.
+    pub draft: String,
     /// Whether the user can send.
     pub can_send: bool,
     /// Whether the user can steer.
@@ -741,6 +743,10 @@ pub struct TranscriptScrollView {
 }
 
 /// An open thread.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one fact the view shows"
+)]
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ThreadView {
     /// The id.
@@ -749,6 +755,10 @@ pub struct ThreadView {
     pub title: String,
     /// The relay status.
     pub status: ThreadStatusView,
+    /// Whether the host has not answered for the thread since it opened and no rows are cached.
+    pub loading: bool,
+    /// Whether the rows shown are not yet confirmed by a desktop page since the thread opened or the session began.
+    pub refreshing: bool,
     /// The items.
     pub items: Vec<ItemView>,
     /// The index of the first loaded transcript entry; none when no entry is loaded.

@@ -6,13 +6,12 @@
 mod client;
 mod merge_queue;
 
-pub use client::{DesktopClient, DesktopEffect, Flush, Out, PayloadDecision, patch_tokens};
+pub use client::{DesktopClient, DesktopEffect, Flush, Out, PayloadDecision, Shown, patch_tokens};
 
 use pi_client_core::merge_queue::MergeQueueRow;
 use pi_client_core::viewport::JumpButton;
 use serde::Serialize;
-use wasm_bindgen::JsError;
-use wasm_bindgen::prelude::wasm_bindgen;
+use wasm_bindgen::{JsError, JsValue, prelude::wasm_bindgen};
 
 fn json<T: Serialize>(value: &T) -> String {
     serde_json::to_string(value).unwrap_or_default()
@@ -107,7 +106,7 @@ pub fn thread_cost_rows(billing: Option<String>, subscription: bool, dollars: &s
 /// The client core of one window.
 #[wasm_bindgen]
 pub struct ClientCore {
-    client: DesktopClient<u32>,
+    client: DesktopClient<u32, JsValue>,
     merge_queue: MergeQueueRow,
 }
 
@@ -181,9 +180,13 @@ impl ClientCore {
         session_id: Option<String>,
         host_draft: &str,
         host_nonce: u32,
+        source: Option<String>,
     ) -> String {
         let selected = thread(workspace_id.as_deref(), session_id.as_deref());
-        match self.client.draft_select(selected, host_draft, host_nonce) {
+        match self
+            .client
+            .draft_select(selected, host_draft, host_nonce, source.as_deref())
+        {
             Some(out) => json(&HydratedOut {
                 hydrated: true,
                 out,
@@ -192,6 +195,62 @@ impl ClientCore {
                 hydrated: false,
                 out: Out::default(),
             }),
+        }
+    }
+
+    /// The host answered the open of a thread: resolves text typed during an open the window left.
+    #[wasm_bindgen(js_name = draftOpenAnswered)]
+    pub fn draft_open_answered(
+        &mut self,
+        workspace_id: &str,
+        session_id: &str,
+        answered_workspace_id: Option<String>,
+        answered_session_id: Option<String>,
+        host_draft: &str,
+    ) {
+        self.client.draft_open_answered(
+            workspace_id,
+            session_id,
+            answered_workspace_id.as_deref(),
+            answered_session_id.as_deref(),
+            host_draft,
+        );
+    }
+
+    /// Keeps the transcript record main pushed for a thread.
+    #[wasm_bindgen(js_name = rememberTranscript)]
+    pub fn remember_transcript(
+        &mut self,
+        workspace_id: Option<String>,
+        session_id: Option<String>,
+        record: JsValue,
+    ) {
+        self.client
+            .remember_transcript(workspace_id.as_deref(), session_id.as_deref(), record);
+    }
+
+    /// The record to show for the selected thread, and whether the window shows the loading state.
+    #[wasm_bindgen(js_name = shownTranscript)]
+    #[must_use]
+    pub fn shown_transcript(
+        &self,
+        workspace_id: Option<String>,
+        session_id: Option<String>,
+        held_workspace_id: Option<String>,
+        held_session_id: Option<String>,
+        held: JsValue,
+    ) -> ShownTranscript {
+        let held = (!held.is_null() && !held.is_undefined()).then_some(held);
+        let shown = self.client.shown_transcript(
+            workspace_id.as_deref(),
+            session_id.as_deref(),
+            held_workspace_id.as_deref(),
+            held_session_id.as_deref(),
+            held,
+        );
+        ShownTranscript {
+            record: shown.record.unwrap_or(JsValue::NULL),
+            loading: shown.loading,
         }
     }
 
@@ -222,10 +281,20 @@ impl ClientCore {
         json(&self.client.draft_timer_fired())
     }
 
-    /// A draft save ended; `host_draft` is undefined when it failed.
+    /// A draft save ended; `host_draft` is undefined when it failed. The host ids name the thread whose draft the answer holds.
     #[wasm_bindgen(js_name = draftSaveDone)]
-    pub fn draft_save_done(&mut self, write: u32, host_draft: Option<String>) {
-        self.client.draft_save_done(write, host_draft.as_deref());
+    pub fn draft_save_done(
+        &mut self,
+        write: u32,
+        host_draft: Option<String>,
+        host_workspace_id: Option<String>,
+        host_session_id: Option<String>,
+    ) {
+        self.client.draft_save_done(
+            write,
+            host_draft.as_deref(),
+            thread(host_workspace_id.as_deref(), host_session_id.as_deref()),
+        );
     }
 
     /// Saves a pending draft now.
@@ -264,6 +333,25 @@ impl ClientCore {
     #[wasm_bindgen(js_name = draftExplicitFlushDone)]
     pub fn draft_explicit_flush_done(&mut self, write: u32, failed: bool) -> String {
         json(&self.client.draft_explicit_flush_done(write, failed))
+    }
+
+    /// The thread a composer action may target, as JSON `{ workspaceId, sessionId }`, or `null` while a selection waits for main.
+    #[wasm_bindgen(js_name = actionTarget)]
+    #[must_use]
+    pub fn action_target(
+        &self,
+        workspace_id: Option<String>,
+        session_id: Option<String>,
+    ) -> String {
+        json(
+            &self
+                .client
+                .action_target(workspace_id.as_deref(), session_id.as_deref())
+                .map(|(workspace_id, session_id)| Watched {
+                    workspace_id,
+                    session_id,
+                }),
+        )
     }
 
     /// How many times the composer text changed.
@@ -431,6 +519,30 @@ impl ClientCore {
     #[wasm_bindgen(js_name = clearComposerError)]
     pub fn clear_composer_error(&mut self, workspace_id: &str, session_id: &str) -> bool {
         self.client.clear_composer_error(workspace_id, session_id)
+    }
+}
+
+/// The answer of `shownTranscript`.
+#[wasm_bindgen]
+pub struct ShownTranscript {
+    record: JsValue,
+    loading: bool,
+}
+
+#[wasm_bindgen]
+impl ShownTranscript {
+    /// The record to show, or null.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn record(&self) -> JsValue {
+        self.record.clone()
+    }
+
+    /// Whether the window shows the loading state.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn loading(&self) -> bool {
+        self.loading
     }
 }
 

@@ -3,7 +3,7 @@ use crate::backlog_view::Filters;
 use crate::connection::{NOT_SENT, PendingPairing};
 use crate::credentials::{Credentials, RelayKey};
 use crate::effects::{
-    Effect, Event, RandomOperation, SocketOperation, StoreOperation, StoreOutput,
+    Effect, Event, RandomOperation, SocketOperation, StoreOperation, StoreOutput, TimerOperation,
 };
 use crate::effects::{NotificationOutcome, ScrollPhaseView};
 use crate::header::Header;
@@ -37,6 +37,9 @@ use pi_remote_protocol::{
     StartEnvironment, StartKind, StateChange, THREAD_MODEL_SINCE_VERSION, ThreadAction,
     ThreadStatus,
 };
+
+/// How long the phone waits before it asks again for an open thread whose page the desktop left out.
+const TRANSCRIPT_RETRY_MS: u32 = 2000;
 
 const NEW_THREAD_ATTACH_UNSUPPORTED: &str = "This desktop cannot take attachments for a new thread. Update the desktop app, or remove the attachments to start.";
 
@@ -160,6 +163,8 @@ pub struct Model {
     pub(crate) push_token: Option<String>,
     /// A tapped notification's thread that came while the core was starting.
     pub(crate) tapped: Option<String>,
+    /// Raised whenever the open thread or the session changes; a retry timer that carries an older number is stale.
+    pub(crate) transcript_retry: u32,
     /// Answers chosen on notifications that the desktop has not confirmed.
     pub(crate) notification_answers: Vec<NotificationAnswer>,
     /// Outcomes reached during an event; `update` turns them into effects.
@@ -646,6 +651,44 @@ impl Model {
         self.send_command(thread, None, action)
     }
 
+    fn arm_transcript_retry(&self) -> Cmd {
+        let number = self.transcript_retry;
+        Command::request_from_shell(TimerOperation {
+            ms: TRANSCRIPT_RETRY_MS,
+        })
+        .then_send(move |()| Event::TranscriptRetryDue(number))
+    }
+
+    fn on_transcript_retry(&mut self, number: u32) -> Cmd {
+        let Some(thread) = self.mirror.open().map(str::to_owned) else {
+            return Command::done();
+        };
+        if number != self.transcript_retry
+            || self.state != ConnectionView::Online
+            || self.mirror.transcript.confirmed()
+        {
+            return Command::done();
+        }
+        self.transmit(&Message::Subscribe {
+            thread: Some(thread),
+        })
+        .unwrap_or_else(|_| Command::done())
+    }
+
+    fn load_older(&mut self) -> Cmd {
+        let can_ask = !self.stale();
+        let listed = self
+            .mirror
+            .open()
+            .is_some_and(|t| self.mirror.has_thread(t));
+        match self.mirror.transcript.older_request(can_ask, listed) {
+            Some((thread, before)) => self
+                .transmit(&Message::PageRequest { thread, before })
+                .unwrap_or_else(|_| Command::done()),
+            None => Command::done(),
+        }
+    }
+
     fn scroll_view(&self) -> TranscriptScrollView {
         TranscriptScrollView {
             button: match self.viewport.last_button() {
@@ -678,6 +721,10 @@ impl Model {
     }
 
     fn open_thread(&mut self, thread: String) -> Cmd {
+        if self.mirror.open() == Some(thread.as_str()) {
+            return Command::done();
+        }
+        self.transcript_retry += 1;
         self.thread_model_options = None;
         self.thread_model_options_asked = None;
         self.mirror.open_thread(Some(thread.clone()));
@@ -686,7 +733,7 @@ impl Model {
         self.forget_images();
         self.uploads.clear_drafts();
         self.composer.clear();
-        self.drafts.keep_only(Some(&thread));
+        self.drafts.keep_recent(Some(&thread));
         self.approval_error = None;
         let subscribe = self
             .transmit(&Message::Subscribe {
@@ -747,7 +794,19 @@ impl Model {
                 self.forget_taken_archives();
                 self.end_lost_edit();
                 let restart = self.restart_image();
+                let retry = if std::mem::take(&mut self.mirror.page_missing) {
+                    self.arm_transcript_retry()
+                } else {
+                    Command::done()
+                };
+                let older = if std::mem::take(&mut self.mirror.older_dropped) {
+                    self.load_older()
+                } else {
+                    Command::done()
+                };
                 return restart
+                    .and(older)
+                    .and(retry)
                     .and(self.auto_sections())
                     .and(self.ask_new_thread_options())
                     .and(self.ask_thread_model_options());
@@ -1343,12 +1402,13 @@ impl Model {
                 self.thread_model_options = None;
                 self.thread_model_options_asked = None;
                 self.mirror.open_thread(None);
+                self.transcript_retry += 1;
                 self.viewport.leave();
                 self.end_lost_edit();
                 self.forget_images();
                 self.uploads.clear_drafts();
                 self.composer.clear();
-                self.drafts.keep_only(None);
+                self.drafts.keep_recent(None);
                 self.approval_error = None;
                 let subscribe = self
                     .transmit(&Message::Subscribe { thread: None })
@@ -1385,19 +1445,8 @@ impl Model {
                 self.attach_to_new_thread(kind, name, bytes)
             }
             Event::RemoveNewThreadAttachment { id } => self.remove_new_thread_attachment(id),
-            Event::LoadOlder => {
-                let can_ask = !self.stale();
-                let listed = self
-                    .mirror
-                    .open()
-                    .is_some_and(|t| self.mirror.has_thread(t));
-                match self.mirror.transcript.older_request(can_ask, listed) {
-                    Some((thread, before)) => self
-                        .transmit(&Message::PageRequest { thread, before })
-                        .unwrap_or_else(|_| Command::done()),
-                    None => Command::done(),
-                }
-            }
+            Event::LoadOlder => self.load_older(),
+            Event::TranscriptRetryDue(number) => self.on_transcript_retry(number),
             Event::Send { text } if self.shown_card().is_some() => self.answer(&text),
             Event::Send { text } => self.act(ThreadAction::Send {
                 text,
@@ -1576,6 +1625,7 @@ impl App for RemoteCore {
                 | Event::StoreDone
                 | Event::PrefsDone
                 | Event::UploadTick(_)
+                | Event::TranscriptRetryDue(_)
                 | Event::EditDraft { .. }
         );
         let scrolled = matches!(
@@ -1604,7 +1654,7 @@ impl App for RemoteCore {
         let stale = model.stale();
         let [can_send, can_steer, can_queue, can_stop] = model.composer_allows();
         let thread = model.mirror.open_summary().map(|summary| {
-            let open = &summary.id;
+            let (open, transcript) = (&summary.id, &model.mirror.transcript);
             let pills = model.mirror.pills_view();
             let index = |position: Option<usize>| position.and_then(|i| u32::try_from(i).ok());
             let waiting = |p: &PillView| p.indicator == ThreadIndicatorView::Waiting;
@@ -1617,10 +1667,13 @@ impl App for RemoteCore {
                 title: summary.title.clone(),
                 status: status_view(summary.status),
                 items: crate::items::items(&model.mirror),
+                loading: !transcript.known(),
+                refreshing: transcript.known() && !transcript.confirmed(),
                 first_index: model.mirror.entries().next().map(|e| e.index),
-                has_older: model.mirror.transcript.start() > 0,
-                loading_older: model.mirror.transcript.older_in_flight().is_some(),
+                has_older: transcript.start() > 0,
+                loading_older: transcript.older_in_flight().is_some(),
                 composer: ComposerView {
+                    draft: model.drafts.text(open).unwrap_or_default().to_owned(),
                     can_send,
                     can_steer,
                     can_queue,
@@ -1654,8 +1707,7 @@ impl App for RemoteCore {
                         .unwrap_or_default(),
                     thinking_levels: model
                         .open_thread_model_options()
-                        .map(|options| options.thinking_levels.clone())
-                        .unwrap_or_default(),
+                        .map_or_else(Vec::new, |options| options.thinking_levels.clone()),
                     can_pick: model.can_pick(),
                     editing: model.open_edit().is_some(),
                     fill: model.composer.last_fill().map(|fill| ComposerFillView {

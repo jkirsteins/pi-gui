@@ -516,9 +516,8 @@ fn open_thread_streams_and_pages_older_entries() {
         }]
     );
 
-    // a late page of an older request does not end the request in flight
-    shell.send(Event::OpenThread { thread: "t".into() });
-    desktop.read(&shell);
+    // a snapshot after a gap drops the request in flight and asks again; a late page of the
+    // dropped request does not end the new one
     shell.deliver(
         &mut desktop,
         &snapshot(
@@ -528,15 +527,14 @@ fn open_thread_streams_and_pages_older_entries() {
                 thread("t", "p", "T", ThreadStatus::Idle),
                 thread("u", "p", "U", ThreadStatus::Idle),
             ],
-            Some(page("t", 60, entries(60..80))),
+            Some(page("t", 100, entries(100..120))),
         ),
     );
-    shell.send(Event::LoadOlder);
     assert_eq!(
         desktop.read(&shell),
         vec![Message::PageRequest {
             thread: "t".into(),
-            before: 60
+            before: 100
         }]
     );
     shell.deliver(
@@ -548,10 +546,10 @@ fn open_thread_streams_and_pages_older_entries() {
     assert!(desktop.read(&shell).is_empty());
     shell.deliver(
         &mut desktop,
-        &Message::TranscriptPage(page("t", 40, entries(40..60))),
+        &Message::TranscriptPage(page("t", 80, entries(80..100))),
     );
     assert!(!shell.view().thread.unwrap().loading_older);
-    assert_eq!(indexes(&shell), (40..80).collect::<Vec<_>>());
+    assert_eq!(indexes(&shell), (80..120).collect::<Vec<_>>());
 }
 
 fn allows(shell: &Shell) -> [bool; 4] {
@@ -1127,4 +1125,175 @@ fn settled_threads_follow_the_mirror_only_while_it_is_current() {
     desktop.read(&shell);
     shell.deliver(&mut desktop, &settled_snapshot(1));
     assert_eq!(shell.view().settled_threads, Some(ids(&["w:b"])));
+}
+
+#[test]
+fn snapshot_keeps_older_pages_and_replaces_rows_after_a_gap() {
+    let (mut shell, mut desktop) = online_with_thread();
+    shell.send(Event::OpenThread { thread: "t".into() });
+    desktop.read(&shell);
+    let snap = |seq: u32, page_entries: Vec<TranscriptEntry>, start: u32| {
+        snapshot(
+            seq,
+            vec![project("p", "P")],
+            vec![thread("t", "p", "T", ThreadStatus::Idle)],
+            Some(page("t", start, page_entries)),
+        )
+    };
+    shell.deliver(&mut desktop, &snap(1, entries(100..150), 100));
+    shell.send(Event::LoadOlder);
+    desktop.read(&shell);
+    shell.deliver(
+        &mut desktop,
+        &Message::TranscriptPage(page("t", 50, entries(50..100))),
+    );
+    assert_eq!(indexes(&shell), (50..150).collect::<Vec<_>>());
+
+    let mut newer = entries(110..160);
+    newer[30] = entry(140, EntryKind::Assistant, "new text", false);
+    shell.deliver(&mut desktop, &snap(2, newer, 110));
+    assert_eq!(indexes(&shell), (50..160).collect::<Vec<_>>());
+    let all = thread_entries(&shell);
+    assert_eq!(all[90].1, "new text");
+    assert!(shell.view().thread.unwrap().has_older);
+
+    shell.send(Event::LoadOlder);
+    assert_eq!(
+        desktop.read(&shell),
+        vec![Message::PageRequest {
+            thread: "t".into(),
+            before: 50
+        }]
+    );
+    shell.deliver(&mut desktop, &snap(3, entries(120..170), 120));
+    assert_eq!(
+        desktop.read(&shell),
+        vec![Message::PageRequest {
+            thread: "t".into(),
+            before: 50
+        }],
+        "a page in flight when a snapshot arrives is asked for again"
+    );
+    shell.deliver(
+        &mut desktop,
+        &Message::TranscriptPage(page("t", 0, entries(0..50))),
+    );
+    assert_eq!(indexes(&shell), (0..170).collect::<Vec<_>>());
+    assert!(!shell.view().thread.unwrap().loading_older);
+
+    shell.deliver(&mut desktop, &snap(4, entries(300..350), 300));
+    assert_eq!(indexes(&shell), (300..350).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_snapshot_without_the_open_page_keeps_rows_refreshing_and_asks_again() {
+    let (mut shell, mut desktop) = online_with_thread();
+    shell.send(Event::OpenThread { thread: "t".into() });
+    desktop.read(&shell);
+    let threads = || {
+        vec![
+            thread("t", "p", "T", ThreadStatus::Idle),
+            thread("u", "p", "U", ThreadStatus::Idle),
+        ]
+    };
+    shell.deliver(
+        &mut desktop,
+        &snapshot(
+            1,
+            vec![project("p", "P")],
+            threads(),
+            Some(page("t", 0, entries(0..5))),
+        ),
+    );
+    assert!(!shell.view().thread.unwrap().refreshing);
+
+    shell.presence(false);
+    shell.presence(true);
+    let mut desktop = desktop.restarted();
+    assert_eq!(shell.handshake(&mut desktop), Ok(false));
+    assert_eq!(
+        desktop.read(&shell),
+        vec![Message::Subscribe {
+            thread: Some("t".into())
+        }]
+    );
+    shell.deliver(
+        &mut desktop,
+        &snapshot(1, vec![project("p", "P")], threads(), None),
+    );
+    let view = shell.view();
+    assert!(!view.stale);
+    let open = view.thread.unwrap();
+    assert_eq!(drawn_rows(&open).len(), 5, "the rows stay");
+    assert!(open.refreshing && !open.loading);
+
+    shell.advance(2000);
+    assert_eq!(
+        desktop.read(&shell),
+        vec![Message::Subscribe {
+            thread: Some("t".into())
+        }]
+    );
+    shell.deliver(
+        &mut desktop,
+        &snapshot(
+            2,
+            vec![project("p", "P")],
+            threads(),
+            Some(page("t", 0, entries(0..6))),
+        ),
+    );
+    let open = shell.view().thread.unwrap();
+    assert!(!open.refreshing);
+    assert_eq!(drawn_rows(&open).len(), 6);
+
+    // In the same session, a change with a gap makes the phone resync, and the answer leaves the page out.
+    shell.deliver(&mut desktop, &Message::StateChange(change(9, 8)));
+    assert_eq!(
+        desktop.read(&shell),
+        vec![Message::Subscribe {
+            thread: Some("t".into())
+        }]
+    );
+    shell.deliver(
+        &mut desktop,
+        &snapshot(10, vec![project("p", "P")], threads(), None),
+    );
+    let open = shell.view().thread.unwrap();
+    assert_eq!(drawn_rows(&open).len(), 6, "the rows stay");
+    assert!(
+        open.refreshing,
+        "a page-less resync marks the rows refreshing"
+    );
+    shell.advance(2000);
+    assert_eq!(
+        desktop.read(&shell),
+        vec![Message::Subscribe {
+            thread: Some("t".into())
+        }]
+    );
+}
+
+#[test]
+fn opening_the_open_thread_again_keeps_its_rows() {
+    let (mut shell, mut desktop) = online_with_thread();
+    shell.send(Event::OpenThread { thread: "t".into() });
+    desktop.read(&shell);
+    shell.deliver(
+        &mut desktop,
+        &snapshot(
+            1,
+            vec![project("p", "P")],
+            vec![
+                thread("t", "p", "T", ThreadStatus::Idle),
+                thread("u", "p", "U", ThreadStatus::Idle),
+            ],
+            Some(page("t", 0, entries(0..5))),
+        ),
+    );
+    shell.send(Event::NotificationOpened { thread: "t".into() });
+    let open = shell.view().thread.unwrap();
+    assert_eq!(drawn_rows(&open).len(), 5);
+    assert!(!open.loading);
+    assert!(desktop.read(&shell).is_empty(), "no subscribe is sent");
 }

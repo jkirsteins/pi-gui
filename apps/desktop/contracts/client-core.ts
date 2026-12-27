@@ -11,6 +11,8 @@ import { bytes } from "../../../crates/pi-client-wasm/pkg/pi_client_wasm_bytes.j
 import type { SessionUsageSnapshot } from "@pi-gui/session-driver";
 import type {
   ComposerDraftSyncSource,
+  DesktopAppState,
+  WorkspaceSessionTarget,
   SelectedTranscriptPatch,
   SelectedTranscriptRecord,
 } from "./desktop-state";
@@ -78,6 +80,12 @@ export type DraftFlushStep =
     }
   | { readonly state: "done"; readonly effects: readonly DesktopEffect[] }
   | { readonly state: "again" };
+
+/** The transcript record to show for the selected thread, and whether the window shows the loading state. */
+export interface ShownTranscript {
+  readonly record: SelectedTranscriptRecord | null;
+  readonly loading: boolean;
+}
 
 export type TranscriptDecision = "apply" | "resend" | "ignore";
 
@@ -181,8 +189,44 @@ class WindowCore {
     sessionId: string | undefined,
     hostDraft: string,
     hostNonce: number,
+    source: ComposerDraftSyncSource | undefined,
   ): DraftSelectResult {
-    return parse(this.core.draftSelect(workspaceId, sessionId, hostDraft, hostNonce));
+    return parse(this.core.draftSelect(workspaceId, sessionId, hostDraft, hostNonce, source));
+  }
+
+  rememberTranscript(record: SelectedTranscriptRecord | null): void {
+    this.core.rememberTranscript(record?.workspaceId, record?.sessionId, record);
+  }
+
+  shownTranscript(
+    workspaceId: string | undefined,
+    sessionId: string | undefined,
+    held: SelectedTranscriptRecord | null,
+  ): ShownTranscript {
+    const shown = this.core.shownTranscript(
+      workspaceId,
+      sessionId,
+      held?.workspaceId,
+      held?.sessionId,
+      held,
+    );
+    const result = {
+      record: shown.record as SelectedTranscriptRecord | null,
+      loading: shown.loading,
+    };
+    shown.free();
+    return result;
+  }
+
+  /** Main answered the click on `target`: resolves text typed during an open the window left. */
+  draftOpenAnswered(target: WorkspaceSessionTarget, state: DesktopAppState): void {
+    this.core.draftOpenAnswered(
+      target.workspaceId,
+      target.sessionId,
+      state.selectedWorkspaceId,
+      state.selectedSessionId,
+      state.composerDraft,
+    );
   }
 
   draftHostSnapshot(
@@ -201,8 +245,14 @@ class WindowCore {
     return parse(this.core.draftTimerFired());
   }
 
-  draftSaveDone(write: number, hostDraft: string | undefined): void {
-    this.core.draftSaveDone(write, hostDraft);
+  /** A draft save ended; `state` is main's answer, undefined when the save failed. */
+  draftSaveDone(write: number, state: DesktopAppState | undefined): void {
+    this.core.draftSaveDone(
+      write,
+      state?.composerDraft,
+      state?.selectedWorkspaceId,
+      state?.selectedSessionId,
+    );
   }
 
   draftFlush(): CoreResult {
@@ -223,6 +273,14 @@ class WindowCore {
 
   draftExplicitFlushDone(write: number, failed: boolean): DraftFlushStep {
     return parse(this.core.draftExplicitFlushDone(write, failed));
+  }
+
+  /** The thread a composer action may target, or null while a selection waits for main. */
+  actionTarget(
+    workspaceId: string | undefined,
+    sessionId: string | undefined,
+  ): WorkspaceSessionTarget | null {
+    return parse(this.core.actionTarget(workspaceId, sessionId));
   }
 
   draftEditCount(): number {

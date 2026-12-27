@@ -704,6 +704,10 @@ pub enum Event {
     #[serde(skip)]
     #[facet(skip)]
     UploadTick(u32),
+    /// The 2 second wait after a snapshot without the open thread's page ended; carries the retry number.
+    #[serde(skip)]
+    #[facet(skip)]
+    TranscriptRetryDue(u32),
     /// A notification answer's time ran out.
     #[serde(skip)]
     #[facet(skip)]
