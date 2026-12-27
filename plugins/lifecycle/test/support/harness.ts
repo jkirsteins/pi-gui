@@ -145,6 +145,7 @@ export function harness(options: Options = {}) {
   const sessionMessages: unknown[] = [];
   const flags: Record<string, unknown> = { "pi-gui-task-kind": options.flag, ...options.flags };
   let sessionName = options.sessionName;
+  let workflowThreadNow = options.decisions?.workflowThread ?? false;
   let nameSets = 0;
   const fakePi = {
     on: (event: string, handler: Handler) =>
@@ -152,7 +153,8 @@ export function harness(options: Options = {}) {
     events: {
       emit: (channel: string, data: { reply?: (answer: Promise<unknown>) => void }) => {
         if (channel === "pi-gui:decision-policy" && options.decisions) {
-          const { all = "ask", values = {}, workflowThread = false } = options.decisions;
+          const { all = "ask", values = {} } = options.decisions;
+          const workflowThread = workflowThreadNow;
           const resolved = (type: string) => (values as Record<string, string>)[type] ?? all;
           data.reply?.(
             Promise.resolve({
@@ -422,6 +424,31 @@ export function harness(options: Options = {}) {
           )) as typeof result) ?? result;
       }
       return result;
+    },
+    /** Changes the `workflowThread` the host's decision-policy answer returns. */
+    setWorkflowThread: (value: boolean) => {
+      workflowThreadNow = value;
+    },
+    /** Runs every tool_call handler and returns the last block decision, or undefined. */
+    async toolCall(
+      toolName: string,
+      input: unknown,
+    ): Promise<{ block: boolean; reason: string } | undefined> {
+      await start();
+      let out: { block: boolean; reason: string } | undefined;
+      for (const handler of handlers.get("tool_call") ?? []) {
+        out = ((await handler({ toolName, toolCallId: "c", input }, ctx)) as typeof out) ?? out;
+      }
+      return out;
+    },
+    /** Runs every tool_result handler. */
+    async toolResult(toolName: string, input: unknown, details: unknown = {}) {
+      await start();
+      for (const handler of handlers.get("tool_result") ?? [])
+        await handler(
+          { toolName, toolCallId: "c", input, details, isError: false, content: [] },
+          ctx,
+        );
     },
     /** Returns the block decision of the edit guard for a write to `rel`, or undefined. */
     async guard(

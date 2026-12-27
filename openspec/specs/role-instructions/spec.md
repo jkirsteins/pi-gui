@@ -724,3 +724,13 @@ The PR Babysitter's instructions SHALL say to merge the base branch into the bra
 - **WHEN** `plugins/lifecycle/prompts/workflow-lead.md` is read
 - **THEN** it says "As soon as the pull request is open and not a draft and the review log has no open blocking finding, pi-gui puts the task in the merge queue" and "The queue merges it only when every check passed on a commit that holds the latest base", and does not say "has no conflicts"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "a workflow lead is told that its task joins the merge queue as soon as the pull request is open"`
+
+### Requirement: The lead confirms an epic's understanding before the workflow plan
+
+The lead's instructions SHALL say that when the work becomes an epic in discuss, the lead first gets the understanding of the whole epic confirmed with `set_stage`, `stage: "discuss"`, a `task_name` and the `understanding`, and the stage stays discuss. Only then does the lead file the parent task and its subtasks and call `propose_epic_plan`. The instructions SHALL say that `propose_epic_plan` is refused until the understanding is confirmed.
+
+#### Scenario: The lead's instructions put the confirmation before the plan
+
+- **WHEN** the lead's instructions (`plugins/lifecycle/prompts/lead.md`) are read
+- **THEN** the Discuss section has a line that names an epic, `set_stage` with `stage: "discuss"`, `understanding` and `propose_epic_plan`, and says the stage stays discuss and that `propose_epic_plan` is refused until the understanding is confirmed
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead confirms an epic's understanding before the workflow plan"`
