@@ -30,4 +30,4 @@
 
 ## 6. Close
 
-- [ ] 6.1 Run every scenario's `Verified by` command and the baseline checks from `docs/ci-baseline.md` that cover `apps/relay`, `crates/` and `apps/desktop`.
+- [x] 6.1 Run every scenario's `Verified by` command and the baseline checks from `docs/ci-baseline.md` that cover `apps/relay`, `crates/` and `apps/desktop`.
