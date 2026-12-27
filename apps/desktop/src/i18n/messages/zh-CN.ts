@@ -317,6 +317,7 @@ export const zhCN: Partial<Messages> = {
   "settings.provider.status.oauthOrApiKey": "OAuth 或 API 密钥",
   "settings.provider.status.oauthOnly": "OAuth",
   "settings.provider.status.apiKey": "API 密钥",
+  "settings.provider.status.apiKeyEnding": "API 密钥，末尾为 {last4}",
   "settings.provider.status.builtIn": "内置",
   "settings.provider.action.logout": "退出登录",
   "settings.provider.action.login": "登录",

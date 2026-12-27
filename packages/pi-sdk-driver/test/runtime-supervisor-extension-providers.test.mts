@@ -281,23 +281,23 @@ await test("disabling an extension only drops the registrations of that workspac
 });
 
 await test("setProviderApiKey persists into a later snapshot as a connected API key", async () => {
-  const previousOpenAiKey = process.env.OPENAI_API_KEY;
-  delete process.env.OPENAI_API_KEY;
+  const previousGroqKey = process.env.GROQ_API_KEY;
+  delete process.env.GROQ_API_KEY;
   try {
     const { agentDir, workspacePath } = await createAgentDir();
     const supervisor = new RuntimeSupervisor({ agentDir });
     const workspace = { workspaceId: "workspace-1", path: workspacePath };
 
-    const after = await supervisor.setProviderApiKey(workspace, "openai", "test-openai-key");
-    const openai = after.providers.find((provider) => provider.id === "openai");
-    assert.equal(openai?.hasAuth, true, "OpenAI should be connected after saving an API key");
-    assert.equal(openai?.authSource, "auth_file");
-    assert.equal(openai?.name, "OpenAI");
+    const after = await supervisor.setProviderApiKey(workspace, "groq", "test-groq-key");
+    const groq = after.providers.find((provider) => provider.id === "groq");
+    assert.equal(groq?.hasAuth, true, "Groq should be connected after saving an API key");
+    assert.equal(groq?.authSource, "auth_file");
+    assert.equal(groq?.name, "Groq");
   } finally {
-    if (previousOpenAiKey === undefined) {
-      delete process.env.OPENAI_API_KEY;
+    if (previousGroqKey === undefined) {
+      delete process.env.GROQ_API_KEY;
     } else {
-      process.env.OPENAI_API_KEY = previousOpenAiKey;
+      process.env.GROQ_API_KEY = previousGroqKey;
     }
   }
 });
