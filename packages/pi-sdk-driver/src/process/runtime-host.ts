@@ -28,6 +28,7 @@ export interface RuntimeDriverLike {
 /** The values main pushes. The driver reads them through these accessors on every session load. */
 export class RuntimeConfigState {
   private disabled = new Set<string>();
+  private apiKeys: Readonly<Record<string, string>> = {};
   private bundled: RuntimeConfigUpdate["bundledMcpServers"] = [];
   private flags: Readonly<Record<string, Readonly<Record<string, boolean | string>>>> = {};
 
@@ -42,10 +43,13 @@ export class RuntimeConfigState {
       this.lostGeneration = update.sharedMcpLostGeneration;
       for (const listener of [...this.lostListeners]) listener();
     }
+    if (update.providerApiKeys) this.apiKeys = update.providerApiKeys;
     if (update.disabledBuiltins) this.disabled = new Set(update.disabledBuiltins);
     if (update.bundledMcpServers) this.bundled = update.bundledMcpServers;
     if (update.extensionFlagValues) this.flags = { ...this.flags, ...update.extensionFlagValues };
   }
+
+  providerApiKey = (providerId: string): string | undefined => this.apiKeys[providerId];
 
   isBuiltinEnabled = (name: string): boolean => !this.disabled.has(name);
 
