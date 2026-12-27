@@ -3,9 +3,10 @@ id: TASK-470.4
 title: >-
   The model picker offers maker + model + effort + billing type, with no
   internal provider ids
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-24T07:13:00Z'
+updated_date: '2026-12-27T15:30:02Z'
 labels:
   - providers
   - billing
@@ -33,3 +34,9 @@ Epic context: the user wants to think in terms of "I want Anthropic models" or "
 - [ ] #4 A per-thread choice overrides the default and survives an app restart
 - [ ] #5 Verified on the real Electron app
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: model-picker-billing-type
+<!-- SECTION:NOTES:END -->

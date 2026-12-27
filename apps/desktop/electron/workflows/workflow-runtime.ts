@@ -423,9 +423,9 @@ export function createAnswerSubtaskQuestionTool(
     name: answerSubtaskQuestionToolName,
     label: "Answer subtask question",
     description:
-      "Answer an open card of a subtask lead of the epic workflow this thread runs that goes to you: a card of a decision type this thread decides. pi-gui sends each such card to this thread as a message with its question id. A choice takes one of its options or your own text; a confirmation takes Confirm or Decline. When you decide, give a reason, a cost and an impact. To pass on an answer the user gave you, use decided_by user. Every answer is shown in this thread and in the lead's thread, with who decided. Cards of a type the user decides wait for the user, who answers them in this thread; this tool cannot answer them. It also answers a card of a worker or helper thread under this thread that pi-gui sent as a message, when Sub-thread cards is set to Lead decides.",
+      "Answer an open card that goes to you: a card of a thread under this thread (a subtask lead of the epic workflow this thread runs, a worker or a helper) whose decision type is set to Lead decides for this thread. A card with no type of its own has the type Other questions. pi-gui sends each such card to this thread as a message with its question id. A choice takes one of its options or your own text; a confirmation takes Confirm or Decline. When you decide, give a reason, a cost and an impact. To pass on an answer the user gave you, use decided_by user. Every answer is shown in this thread and in the thread that raised the card, with who decided. Cards of a type the user decides wait for the user, who answers them in this thread; this tool cannot answer them.",
     promptSnippet:
-      "answer_subtask_question: answer a subtask lead's card, with who decided, why, the cost and the impact.",
+      "answer_subtask_question: answer a card of a thread under this thread, with who decided, why, the cost and the impact.",
     parameters: {
       type: "object",
       properties: {

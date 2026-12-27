@@ -79,7 +79,8 @@ pub const DECISIONS_SINCE_VERSION: u16 = 13;
 /// The first protocol version that has the merge queue and its actions.
 pub const MERGE_QUEUE_SINCE_VERSION: u16 = 14;
 
-/// The first protocol version that has the Sub-thread cards decision type.
+/// The first protocol version that has the Sub-thread cards decision type. A desktop now sends
+/// that type only in decision entries saved under it.
 pub const SUBTHREAD_CARDS_SINCE_VERSION: u16 = 15;
 
 /// The most bytes of one uploaded attachment.

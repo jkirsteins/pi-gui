@@ -483,6 +483,12 @@ contextBridge.exposeInMainWorld("piApp", {
       providerId,
       apiKey,
     ) as Promise<DesktopAppState>,
+  removeProviderApiKey: (workspaceId: string, providerId: string) =>
+    ipcRenderer.invoke(
+      desktopIpc.removeProviderApiKey,
+      workspaceId,
+      providerId,
+    ) as Promise<DesktopAppState>,
   listCustomProviders: () =>
     ipcRenderer.invoke(desktopIpc.listCustomProviders) as Promise<readonly CustomProviderConfig[]>,
   setCustomProvider: (workspaceId: string, config: CustomProviderConfig) =>

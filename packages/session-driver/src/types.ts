@@ -172,6 +172,8 @@ export interface CreateSessionOptions {
   readonly title?: string;
   readonly initialModel?: SessionModelSelection;
   readonly initialThinkingLevel?: string;
+  /** The thread's billing type for its initial model's provider; set by the default rule when omitted. */
+  readonly billing?: "plan" | "api";
   /** Values for flags the session's extensions registered, applied when pi loads them. */
   readonly extensionFlagValues?: ExtensionFlagValues;
 }

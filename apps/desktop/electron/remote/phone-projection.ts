@@ -508,8 +508,8 @@ function imageAttachments(attachments: SessionTranscriptMessage["attachments"]):
 /** The first protocol version that has decision entries and decision settings. */
 export const DECISIONS_SINCE_VERSION = 13;
 
-/** The first protocol version that has the Sub-thread cards decision type. */
-export const SUBTHREAD_CARDS_SINCE_VERSION = 15;
+/** The first protocol version that can read a decision entry saved under the removed Sub-thread cards type. */
+const SUBTHREAD_CARDS_SINCE_VERSION = 15;
 
 const DECISION_TEXT_MAX_CHARS = 1000;
 

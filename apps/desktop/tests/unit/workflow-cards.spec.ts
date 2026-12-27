@@ -134,6 +134,9 @@ test("a thread outside a workflow keeps its own cards and waiting mark", () => {
     ...state,
     leadDecisions: withDecisionDefault(EMPTY_LEAD_DECISION_SETTINGS, WS, "question", "lead"),
   };
-  expect(threadCards(leadDecides, ref("W")).map((card) => card.dialog.requestId)).toEqual(["l1"]);
+  expect(threadCards(leadDecides, ref("W"))).toEqual([]);
+  expect(notificationTarget(leadDecides, ref("L"), confirm("l1") as never)).toBeUndefined();
   expect(notificationTarget(leadDecides, ref("L"), ask("l2") as never)).toBeUndefined();
+  const design = { ...confirm("l3"), decisionType: "design" };
+  expect(notificationTarget(leadDecides, ref("L"), design as never)).toEqual(ref("W"));
 });

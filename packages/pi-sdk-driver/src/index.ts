@@ -80,3 +80,12 @@ export type {
 } from "./process/runtime-view-host.js";
 export type { PromptRefineQuestion, PromptRefineResult } from "./prompt-refiner.js";
 export { refinePrompt } from "./prompt-refiner.js";
+export type { BillingType, ProviderApiKeyLookup, ThreadBilling } from "./billing-credentials.js";
+export {
+  BILLING_PROVIDER_IDS,
+  SECURE_API_KEY_PROVIDER_IDS,
+  createBillingCredentials,
+  defaultBilling,
+} from "./billing-credentials.js";
+export { createPiAuthStorage, deleteAuthEntryIf } from "./pi-auth-storage.js";
+export { readStoredCredential } from "@earendil-works/pi-coding-agent";

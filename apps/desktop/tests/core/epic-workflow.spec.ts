@@ -949,7 +949,7 @@ test("a task worktree thread runs its project's epic as a workflow", async () =>
   }
 });
 
-/** Sets the project's "Questions" to Lead decides, so the workflow lead answers its leads' questions. */
+/** Sets the project's "Other questions" to Lead decides, so the workflow lead answers its leads' questions. */
 async function leadsDecideQuestions(window: Page): Promise<void> {
   const state = await getDesktopState(window);
   const workspace = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId)!;

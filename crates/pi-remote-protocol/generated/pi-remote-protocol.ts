@@ -246,7 +246,11 @@ export enum DecisionType {
 	Done = "done",
 	/** A subtask lead's questions, in an epic. */
 	SubtaskQuestion = "subtask_question",
-	/** The cards of a task's workers and helpers. Needs protocol version 15. */
+	/**
+	 * The cards of a task's workers and helpers. Needs protocol version 15. A desktop no longer
+	 * sends it in a decision row: such a card now has the type of its own row. It stays for
+	 * decision entries saved under it and for the rows of an older desktop.
+	 */
 	SubthreadCard = "subthread_card",
 }
 
