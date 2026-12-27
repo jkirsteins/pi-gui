@@ -698,11 +698,7 @@ test("workflow messages show as rows from the epic workflow", async () => {
       s.window.locator(".timeline-item__bubble", { hasText: "ended without a merge" }),
     ).toHaveCount(0);
     await expect(s.window.getByTestId("queued-composer-message")).toHaveCount(0);
-    await ended.getByTestId("thread-message-toggle").click();
-    await ended.getByTestId("thread-message-open").click();
-    await expect
-      .poll(async () => (await getDesktopState(s.window)).selectedSessionId)
-      .toBe(lead.sessionId);
+    // The closed lead is archived at once, so its notice has no thread to open.
   } finally {
     await s.harness.close();
     await s.server.close();

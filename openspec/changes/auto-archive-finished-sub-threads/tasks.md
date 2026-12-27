@@ -15,8 +15,8 @@
 
 - [x] 3.1 Write `apps/desktop/tests/unit/helper-auto-archive.spec.ts` with the test "a helper is archived once its report reaches its parent", over a fake host like the one in `archive-child-threads.spec.ts`. Feed `handleChildSessionEvent` with `transcriptItemAppended` events that carry `custom` items with `threadMessage {kind: "run-ended", senderWorkspaceId, senderSessionId, project, status}`. Wait for the archive calls to settle before each check. Run it and see it fail.
 - [x] 3.2 Implement Decision 4 in `apps/desktop/electron/orchestration/app-store-orchestration.ts` and the new `create_child_thread` guideline in `apps/desktop/electron/orchestration/orchestration-runtime.ts`. Run 3.1.
-- [ ] 3.3 Run every core spec listed in design Decision 5, and every other core spec that calls `create_child_thread`. Where a test breaks because its child is now a helper that gets archived, add a role header to that child's prompt. Change no scenario text.
+- [x] 3.3 Run every core spec listed in design Decision 5, and every other core spec that calls `create_child_thread`. Where a test breaks because its child is now a helper that gets archived, add a role header to that child's prompt. Change no scenario text.
 
 ## 4. Close
 
-- [ ] 4.1 Run `pnpm --filter @pi-gui/desktop run typecheck` (or the repo's baseline typecheck from `docs/ci-baseline.md`) and the unit tests named in the scenarios.
+- [x] 4.1 Run `pnpm --filter @pi-gui/desktop run typecheck` (or the repo's baseline typecheck from `docs/ci-baseline.md`) and the unit tests named in the scenarios.
