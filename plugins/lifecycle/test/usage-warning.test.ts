@@ -25,7 +25,7 @@ function harness() {
   const ctx = {
     hasUI: true,
     sessionManager: { getSessionId: () => sessionId },
-    model: { provider: "claude-bridge", id: "claude-opus-5-5" },
+    model: { provider: "anthropic", id: "claude-opus-5-5", name: "Claude Opus 5.5" },
     ui: {
       setStatus: (_key: string, text: string | undefined) => statuses.push(text),
       notify: (text: string, level: string) => notices.push({ text, level }),
@@ -42,7 +42,10 @@ test("a response billed to extra usage shows a lasting warning and raises no not
   const h = harness();
   h.respond(extra);
   h.respond(extra);
-  assert.match(h.statuses.at(-1) ?? "", /WARNING: extra usage is being billed/);
+  assert.match(
+    h.statuses.at(-1) ?? "",
+    /WARNING: Anthropic extra usage is being billed \(Claude Opus 5\.5\)/,
+  );
   assert.deepEqual(h.notices, []);
 });
 
