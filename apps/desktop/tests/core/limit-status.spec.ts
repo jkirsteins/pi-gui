@@ -221,7 +221,7 @@ test("entries update and clear on reset or on a served response", async () => {
     ]);
     const openAi = window
       .getByTestId("limit-status-entry")
-      .first()
+      .last()
       .locator(".limit-status__detail");
     await expect(openAi).toHaveText(/\(in 2 min\)\.$/);
 
