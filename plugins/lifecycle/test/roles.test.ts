@@ -64,7 +64,7 @@ test("only the reviewer has a fallback model, and it is Opus on the bridge", () 
   }
   assert.deepEqual(resolveRole("reviewer", table).fallback, {
     provider: "claude-bridge",
-    modelId: "claude-opus-5-5",
+    modelId: "claude-opus-5-6",
   });
 });
 
@@ -72,11 +72,11 @@ test("the designer and the lead run on Opus at medium by default", () => {
   for (const role of ["designer", "lead"] as const) {
     const r = resolveRole(role, table);
     assert.equal(r.provider, "claude-bridge", role);
-    assert.equal(r.modelId, "claude-opus-5-5", role);
+    assert.equal(r.modelId, "claude-opus-5-6", role);
     assert.equal(r.effort, "medium", role);
   }
   const high = resolveRole("designer", table, "high");
-  assert.equal(high.modelId, "claude-opus-5-5");
+  assert.equal(high.modelId, "claude-opus-5-6");
   assert.equal(high.effort, "high");
 });
 
@@ -93,14 +93,14 @@ test("the babysitter runs on Sonnet at medium and the other roles keep their mod
     const r = resolveRole(role, table);
     assert.deepEqual(
       [r.provider, r.modelId, r.effort],
-      ["claude-bridge", "claude-sonnet-5-5", "medium"],
+      ["claude-bridge", "claude-sonnet-5-6", "medium"],
       role,
     );
   }
   const gate = resolveRole("gate", table);
   assert.deepEqual(
     [gate.provider, gate.modelId, gate.effort],
-    ["claude-bridge", "claude-opus-5-5", "medium"],
+    ["claude-bridge", "claude-opus-5-6", "medium"],
   );
   const reviewer = resolveRole("reviewer", table);
   assert.deepEqual(
@@ -112,7 +112,7 @@ test("the babysitter runs on Sonnet at medium and the other roles keep their mod
 test("a brief's effort replaces the table default but never the model", () => {
   const r = resolveRole("implementer", table, "xhigh");
   assert.equal(r.effort, "xhigh");
-  assert.equal(r.modelId, "claude-sonnet-5-5");
+  assert.equal(r.modelId, "claude-sonnet-5-6");
 });
 
 test("worker threads are named by role and task", () => {
