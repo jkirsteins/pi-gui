@@ -17,6 +17,7 @@ final class GlassTests: XCTestCase {
         XCTAssertTrue(threads.isSelected, "Threads is selected")
         XCTAssertFalse(bar.buttons["Backlog"].exists, "no Backlog tab")
         XCTAssertFalse(app.buttons["new-thread"].exists, "no New thread button")
+        XCTAssertFalse(app.tabBars.buttons["New thread"].exists, "no New thread tab")
 
         settings.tap()
         XCTAssertTrue(app.element("settings-connection").waitForExistence(timeout: 10))

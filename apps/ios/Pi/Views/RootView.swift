@@ -125,6 +125,10 @@ struct RootView: View {
         .onChange(of: backlogShown) { _, shown in
             if !shown && tab == .backlog { tab = .threads }
         }
+        .onChange(of: core.view.thread?.id) { _, id in
+            // Only the Threads tab draws the open thread, for example one a notification tap opened.
+            if id != nil && tab != .threads { tabSelection.wrappedValue = .threads }
+        }
         .sheet(isPresented: $composing) {
             NewThreadSheet(core: core)
                 .environmentObject(core)

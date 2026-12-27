@@ -48,7 +48,7 @@ TabView(selection: tabSelection) {
         Tab("New thread", systemImage: Theme.Icon.newThread, value: RootTab.newThread, role: .search) {
             Color.clear
         }
-        .accessibilityIdentifier("new-thread")
+        .accessibilityIdentifier("new-thread")  // iOS 26 can drop it; tests use the label "New thread"
     }
 }
 .tabBarMinimizeBehavior(.onScrollDown)
@@ -58,6 +58,8 @@ TabView(selection: tabSelection) {
 
 - `@State tab: RootTab = .threads` and `@State composing = false` live in `RootView`.
 - `tabSelection` is a `Binding<RootTab>`. Its setter: for `.newThread` it sends `.openNewThread(project: nil)` and sets `composing = true`, and leaves `tab` unchanged. When the old tab is `.backlog` and the new one is not, it sends `.closeBacklog` when `core.view.backlog != nil`. When the new tab is `.backlog` and `core.view.backlog == nil`, it sends `.openBacklog`. Then it sets `tab`.
+- `.onChange(of: core.view.thread?.id)`: when the new id is not nil and `tab != .threads`, set `tabSelection.wrappedValue = .threads`, so leaving Backlog still sends `.closeBacklog`. A notification tap opens a thread in the core from any tab, and only the Threads tab draws it (review fix round 1).
+- iOS 26 drops the accessibility identifier of a tab that is shown more than once (implementer spike in `/tmp/nt-spike`). UI tests find the New thread tab as the tab bar button labelled "New thread", and check its absence by both the identifier and the label.
 - `backlogShown` is `core.view.backlogAvailable`. There is no debug seam for it: a paired phone whose desktop is unreachable has no backlog, and the e2e test has one. `.onChange(of: backlogShown)`: when it turns false while `tab == .backlog`, set `tab = .threads`.
 - `threads` is today's `split` or `stack` by `RootLayout`. `ThreadListView` takes `@Binding var composing: Bool` and a closure `showBacklog: () -> Void`, which sets `tab = .backlog`. It loses its toolbar (both icons), its own `composing` state, its New thread sheet and its backlog sheet. The project header "+" sets `composing = true` as before. The row task ID sends `.openBacklogTask(project:task:)` and calls `showBacklog()`; the setter is bypassed here (it sets `tab` directly), so no `.openBacklog` follows.
 - In the stack, the pushed thread destination gets `.toolbar(.hidden, for: .tabBar)`. In the split the tabs stay: on an iPad in landscape `sidebarAdaptable` draws them as cells of a tab sidebar on the left, beside the split's thread list and the detail, so they do not cover the composer (spike S2).
@@ -73,7 +75,7 @@ The spike (S1) showed that the identifiers on `Tab` reach XCUITest buttons, the 
 ### 4. Headers
 
 - Thread list (`ThreadListView`, both layouts): `.navigationTitle("Threads")`, `.navigationBarTitleDisplayMode(.large)` and `.navigationSubtitle(shownBanner.title)`.
-- The list's top inset draws `BannerBar` only when `listShowsBanner` is true: `!(shownConnection == .online && shownBanner.tone == .good)`. So a plain "Online" is only the subtitle, and "Online" with a limit (warning or error tone), "Waiting for the desktop" (neutral) and every other state show the banner as today. The DEBUG seams ("Simulate network change", `test-pairing-group`) stay in the inset in every state; only `BannerBar` is conditional. The thread screen always passes the banner as its header.
+- The list's top inset draws `BannerBar` only when `listShowsBanner` is true: `!(shownConnection == .online && shownBanner.tone == .good)`. So a plain "Online" is only the subtitle, and "Online" with a limit (warning or error tone), "Waiting for the desktop" (neutral) and every other state show the banner as today. The DEBUG seams ("Simulate network change", `test-pairing-group`) stay in the inset in every state; only `BannerBar` is conditional. The thread screen always passes the banner as its header. This list inset is the stack layout's. In the iPad split, the banner lives in the detail column in every state (above the open thread, or above the "Select a thread" placeholder), with its detail lines, so it shows once on screen; the split's sidebar has only the subtitle.
 - The rule reads `core.view.connection` and `core.view.banner` directly. There is no debug seam: the unreachable-desktop tests cover the banner that shows, and the e2e test covers the hidden one.
 - Thread screen: `.navigationTitle(thread.title)`, `.navigationBarTitleDisplayMode(.inline)` as today, and `.navigationSubtitle(label)` when the thread's row has a mark. The label comes from one new function `ThreadIndicatorView.markLabel: String?` in `ThreadRowView.swift`, which the row's `markLabel(...)` calls now use too, so the two never differ. The thread screen finds its row with `core.view.projects.lazy.flatMap(\.threads).first { $0.id == thread.id }`.
 
@@ -109,7 +111,7 @@ New `apps/ios/Pi/Views/SettingsView.swift`, in its own `NavigationStack` with th
 
 - Notification state: `UNUserNotificationCenter.current().notificationSettings()` in `.task` and in `.onChange(of: scenePhase)` when it becomes `.active`. `.authorized`, `.provisional` and `.ephemeral` give "Allowed", `.denied` "Not allowed", anything else "Not asked yet".
 - Open Settings: `if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }`.
-- Unpair: `@State confirmUnpair`. `.confirmationDialog(title, isPresented: $confirmUnpair, titleVisibility: .visible)` with the destructive button "Unpair" that sends `.unpair`, and "Cancel". Title: "Unpair this phone?".
+- Unpair: `@State confirmUnpair`. `.alert(title, isPresented: $confirmUnpair)` (not `.confirmationDialog`: on an iOS 26 iPhone it shows no Cancel button) with the destructive button "Unpair" that sends `.unpair`, and "Cancel". Title: "Unpair this phone?".
 - About values: `Bundle.main.object(forInfoDictionaryKey:)` for `CFBundleShortVersionString`, `CFBundleVersion` and `PiGitCommit` ("unknown" when missing). Protocol: "\(min) to \(max)", plus ", session \(v)" when `sessionVersion` is set.
 - Buttons get `.minTouchTarget()`.
 
@@ -154,7 +156,7 @@ A function `writeBuildInfo()` in `ios.mjs` writes `apps/ios/generated/BuildInfo.
 
 ### 10. `--ipad`
 
-`parseTestArgs` and the `simulator` command take `--ipad`. `simulatorNameFor(runtime, ipad)` gives `pi-ios-test@ipad <root>` or `pi-ios-test@ipad@<version> <root>`. `newestPhone` becomes `newestDevice(version, family)` and picks the first device type whose `productFamily` is "iPad" for `--ipad`. The prune pattern becomes `/^pi-ios-test(?:@ipad)?(?:@[0-9.]+)? (\/.*)$/`. The iPad UI test sets `XCUIDevice.shared.orientation = .landscapeLeft` so the iPad is in regular width.
+`parseTestArgs` and the `simulator` command take `--ipad`. `simulatorNameFor(runtime, ipad)` gives `pi-ios-test@ipad <root>` or `pi-ios-test@ipad@<version> <root>`. `newestPhone` becomes `newestDevice(version, family)` and picks the first device type whose `productFamily` is "iPad" for `--ipad`. The prune pattern becomes `/^pi-ios-test(?:@ipad)?(?:@[0-9.]+)? (\/.*)$/`. The iPad UI test sets `XCUIDevice.shared.orientation = .landscapeLeft` so the iPad is in regular width. `test --ipad` without `--only` runs only `PiUITests/GlassTests/testTabsAndSplitOnIPad`, because the other UI tests find tabs as tab bar buttons, which an iPad in regular width draws as sidebar cells (S2).
 
 ### 11. Testing without the demo
 

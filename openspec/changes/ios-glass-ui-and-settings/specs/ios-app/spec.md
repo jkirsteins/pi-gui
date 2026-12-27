@@ -20,7 +20,7 @@ The threads screen SHALL show a `TabView` with Threads, Backlog and Settings, an
 #### Scenario: A paired phone with no desktop shows only Threads and Settings, and they switch
 
 - **WHEN** the app starts on iPhone with `PI_TEST_SEAMS=1` and the test pairing of `PiUITests/Fixtures/sealed-notice.json` in `PI_TEST_LEGACY_PAIRING`, whose relay `wss://relay.test/` never answers
-- **THEN** the tab bar shows the buttons "Threads" and "Settings", "Threads" is selected, and no "Backlog" button and no `new-thread` button exist
+- **THEN** the tab bar shows the buttons "Threads" and "Settings", "Threads" is selected, and no "Backlog" button exists, and neither an element `new-thread` nor a tab bar button labelled "New thread" exists
 - **WHEN** the user taps "Settings"
 - **THEN** `settings-connection` shows and "Settings" is selected
 - **WHEN** the user taps "Threads"
@@ -57,10 +57,10 @@ With a paired online desktop, the app SHALL show the Backlog tab and the New thr
 
 - **WHEN** a pi-gui desktop in e2e test mode, with the scripted model and a thread "Alpha", turns phone access on with a local relay, and the app on a new simulator with `PI_TEST_SEAMS=1` pairs with it and the test clicks Allow
 - **THEN** the navigation bar "Threads" holds the static text "Online", and no `banner` exists on the thread list
-- **AND** the tab bar shows "Threads", "Backlog" and "Settings", and `new-thread` exists
+- **AND** the tab bar shows the buttons "Threads", "Backlog", "Settings" and "New thread"
 - **WHEN** the app taps "Backlog"
 - **THEN** the search field "Search tasks" shows and "Backlog" is selected
-- **WHEN** the app taps `new-thread`
+- **WHEN** the app taps the tab bar button "New thread"
 - **THEN** `new-thread-field` shows; after the sheet is swiped down, "Backlog" is still selected
 - **WHEN** the app taps "Threads", opens "Alpha" and sends "from my phone"
 - **THEN** the text "from my phone" shows in the transcript, no tab bar button "Settings" is hittable, and `banner` shows with `banner-title` "Online"
@@ -179,6 +179,20 @@ The app SHALL keep its credentials in the Keychain through the core's storage ef
 - **AND** the XCUITest run exits with code 0 and the simulator is deleted
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app pairs, follows a thread and reconnects"`
 
+### Requirement: A tapped notification opens its thread and the app keeps running
+
+When the user taps a notification for a thread, the app SHALL open that thread and SHALL keep running, both when the app was in the background and when it was not running. The app SHALL select the Threads tab whenever the core opens a thread.
+
+#### Scenario: A tap opens its thread from the background and from a cold launch
+
+- **WHEN** the desktop end-to-end harness pairs the app on an iOS 26.3 simulator with a desktop that has the thread "Alpha", the app shows Alpha and asks for notification permission, and the test allows it
+- **AND** from then on the harness sends the simulator, every 5 seconds with `xcrun simctl push`, the payload `{"aps":{"alert":{"body":"A thread needs your attention."},"sound":"default","mutable-content":1},"thread":"<Alpha's thread id>"}`
+- **AND** the test taps the tab bar button "Settings", waits for `settings-connection`, sends the app to the background and taps the next banner
+- **THEN** the app comes to the front, the tab bar button "Threads" is selected, and the thread screen titled "Alpha" shows with a hittable navigation bar, and 3 seconds later it still runs in the foreground
+- **WHEN** the test ends the app and taps the next banner
+- **THEN** the app starts, shows the thread screen titled "Alpha", and 3 seconds later it still runs in the foreground
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "a notification tap opens its thread from the background and from a cold launch"`
+
 ### Requirement: Screens do not overlap, clip or have small controls
 
 On the pairing screen, the pairing screen with its error, the scanner, and, for a paired phone whose desktop is unreachable, the thread list and Settings, no element SHALL leave the window sideways, none outside a scroll view SHALL leave it, and no two SHALL overlap. Two elements inside the same navigation bar or tab bar are drawn by the system and are not compared. Every hittable control on these screens SHALL be at least 44 x 44 points.
@@ -192,7 +206,7 @@ On the pairing screen, the pairing screen with its error, the scanner, and, for 
 
 ### Requirement: UI test runs reuse one simulator per worktree
 
-`ios.mjs test` SHALL run the UI tests on one simulator named `pi-ios-test <repository root>`, created and booted when needed. Before each run it SHALL uninstall `me.kirsteins.pi` and reset the keychain, and it SHALL NOT shut down or delete a simulator that answers. `--ipad` SHALL do the same on `pi-ios-test@ipad <repository root>`, made from an iPad device type. `prune-simulators` SHALL delete only these simulators, with any suffix, whose folder is gone.
+`ios.mjs test` SHALL run the UI tests on one simulator named `pi-ios-test <repository root>`, created and booted when needed. Before each run it SHALL uninstall `me.kirsteins.pi` and reset the keychain, and it SHALL NOT shut down or delete a simulator that answers. `--ipad` SHALL use `pi-ios-test@ipad <repository root>` (an iPad type) and, without `--only`, run only the iPad test. `prune-simulators` SHALL delete only these simulators, with any suffix, whose folder is gone.
 
 #### Scenario: A second run reuses the worktree's simulator and resets the app
 
@@ -213,6 +227,9 @@ On the pairing screen, the pairing screen with its error, the scanner, and, for 
 
 - **WHEN** `ios.mjs test --ipad --no-build --only <test>` runs with the fake `xcrun`, whose runtime lists an iPhone device type before an iPad device type, and the fake `xcodebuild`
 - **THEN** it exits 0, the fake `xcrun` got one `simctl create` with the name `pi-ios-test@ipad <repository root>` and the iPad device type, and `xcodebuild` got the destination `id=<that udid>`
+- **WHEN** `ios.mjs test --ipad --no-build` runs with the same fakes and no `--only`
+- **THEN** it exits 0, and `xcodebuild` got exactly one `-only-testing:` argument, `-only-testing:PiUITests/GlassTests/testTabsAndSplitOnIPad`, and no `-skip-testing:` argument
+- **AND** on a platform without `/usr/bin/lockf` this test is skipped, like the other tests that start a test run
 - **Verified by:** `node --test --test-name-pattern="ipad runs on the worktree ipad simulator" apps/ios/scripts/ios.test.mjs`
 
 ### Requirement: An iPad in regular width shows the thread list and the open thread side by side
