@@ -11,13 +11,13 @@ Today:
 
 ## Goals / Non-Goals
 
-**Goals:** the confirmed understanding and the acceptance criteria of TASK-473.8. A viewed thread opens at once with its rows and draft, on both surfaces. A cold open shows a loading state and takes typing. A phone resync keeps older pages. Typed text is kept. The desktop switch does not wait in the action queue. The last message is in view after open, resync, reconnect and return from the background.
+**Goals:** the confirmed understanding and the acceptance criteria of TASK-473.8. A viewed thread opens at once with its rows and draft, on both surfaces. A cold open shows a loading state and takes typing. A phone resync keeps older pages. Typed text is kept. The last message is in view after open, resync, reconnect and return from the background.
 
 **Non-Goals:**
 
 - A disk cache that survives a restart.
 - The jump-to-latest button and send scrolling (TASK-473.9).
-- Project clicks (`selectWorkspace`) leaving the queue. Not asked.
+- Thread and project clicks leaving the window's action queue. Review fix round 3: the user dropped it, so a switch still waits behind a slow queued action (decision 11).
 - Caching a thread's cards, queue, intent or workflow board. Only rows and drafts are cached; the rest arrives with the host's answer, as today.
 - A byte limit on the cache. The user chose a thread count.
 
@@ -99,11 +99,9 @@ A thread enters the cache only with the rows of a real host answer. A cold open 
 
 Every touched TypeScript file must end with a count equal to or lower than its ratchet entry. Lower entries are written with `node scripts/check-client-core-owner.mjs --write`; the diff of `scripts/client-core-ratchet.json` must show only lower numbers.
 
-### 7. The select-thread request leaves the window queue
+### 7. The select-thread request stays in the window queue
 
-- `WindowOwner.runSelectionAction(window, action)` (new, next to `runImmediateStateAction`): `beginAction(window, {})`, `await action()`, then `finishStateAction(window, state)` when the window is live, and `endAction(...)` in `finally`. It does not call `enqueueAction`.
-- `register-desktop-ipc.ts`: `pi-gui:select-session` calls `withActionErrorScope(() => windows.runSelectionAction(senderWindow(windows, event), () => owners.conversation.selectSession(target)), windows.rendererId(event.sender))`. The windows interface it uses gets the method. The extension card's `selectThread` keeps `run`, because it must check the card's thread in queue order.
-- `runImmediateStateAction` is not usable here: it never updates the window's view, so the window kept its old thread (spike 3).
+`pi-gui:select-session` keeps `run`, as on `jk`. The out-of-queue path (`runSelectionAction`, built in build and fixed in review rounds 1 and 2) is removed in review fix round 3 (decision 11). `runImmediateStateAction` was never usable for it: it does not update the window's view, so the window kept its old thread (spike 3).
 
 ### 8. Test hooks (main, app test mode only)
 
@@ -118,7 +116,7 @@ The review of PR #275 found seven defects and one note; the plans are in `tasks.
 
 - The composer takes typing during a pending switch but sends, stops and changes model or attachments only once main has the thread selected (R1.1). Main resolves those actions through the window's main-side view, so an earlier send would reach the old thread.
 - The window draft core remembers per thread whether its text is newer than main's (`Saved`, `Unsaved`, `TypedDuringOpen`) and never lets an older host draft replace newer local text. A selection answer the window already left resolves that open's typed text and saves it (R1.2).
-- Selections of one window run one at a time in click order, do not touch `activeActionWebContentsId`, and wait while another window's action runs, because the store's selection is shared by all windows (R1.3).
+- Selections of one window run one at a time in click order, do not touch `activeActionWebContentsId`, and wait while another window's action runs, because the store's selection is shared by all windows (R1.3). Removed in round 3 (decision 11).
 - A phone snapshot asks again for an older page that was in flight (R1.4). Phone rows no desktop page confirmed are marked refreshing, and a snapshot without the open thread's page makes the core ask again after 2 s (R1.5). Opening the open thread again changes nothing (R1.6).
 - The window cache ranks records by the last view, not the last write (R1.7).
 
@@ -128,8 +126,18 @@ The plans are in `tasks.md`, section "Review fix round 2". The design changes:
 
 - The core decides which thread composer actions may target (`actionTarget`): none while the window's draft core waits for main's answer to a selection. The hook's main-bound actions already stop without a target, so the round 1 key rule in TypeScript (`holdEnter`, `keepText`) goes, and Shift+Enter, paste and drop follow the normal paths (R2.1).
 - A select that is not a pending one (the rollback of a failed selection) keeps newer local text, with the same rule as a host answer (R2.2). A draft save answered for another thread counts as confirmed, because main writes the write's own thread (R2.3).
-- A selection runs outside the queue only while the window's own action holds the queue; otherwise it takes the queue, which is free when nothing runs (R2.4).
+- A selection runs outside the queue only while the window's own action holds the queue; otherwise it takes the queue, which is free when nothing runs (R2.4). Removed in round 3 (decision 11).
 - A page-less snapshot for the open thread marks its rows unconfirmed in every session state (R2.5).
+
+### 11. Review fix round 3
+
+The plans are in `tasks.md`, section "Review fix round 3". The user's decision: drop switching outside the queue, so the class of finding 3 (and of round 1 R1.3 and round 2 R2.4) goes away at its source.
+
+- `pi-gui:select-session` goes back to `run`. `runSelectionAction`, `runSelectionTurn`, `selectionLanes` and `window-owner-selection.spec.ts` go. `window-owner.ts` and the select handler match the merge base again. The requirement "A thread switch does not wait for other window actions" and its two scenarios leave the contract. Accepted cost: a switch waits behind a slow queued action (for example a 6 s slash command); its cached rows, its draft and typing still show at once, and composer actions wait until main has the thread.
+- The slash menu's main-bound actions (the immediate command's submit, and the model and thinking picks) take their target from the core's `actionTarget`, like the composer hook since R2.1 (R3.1).
+- The draft core's open-in-progress record learns about a save confirmed while the open waits (R3.2). Queueing the selection does not remove this case: the save always ends before the selection answer, and another window's clear can run between them.
+
+Spike (scratch clone at da607c621, real Electron window): with the selection held, typing "/status" and pressing Enter sent one submit and cleared the composer; with R3.1 it sent none and kept "/status". With `run` restored, the out-of-queue code removed and R3.1, the 10 tests of `instant-thread-selection.spec.ts` (the slash-command test deleted), `thread-open-last-message.spec.ts` and the slash spike pass (12 of 12), and `tsc --noEmit` passes. The reviewer's `ack-during-reopen` probe exits 101 at da607c621 and passes with R3.2 on a scratch copy; the pi-client-core and pi-client-wasm tests pass with it.
 
 ## Spikes
 
@@ -175,14 +183,14 @@ What they leave out (accepted risks):
 - Older cached phone rows can be stale after a history rewrite (tree navigation, compaction) while the phone was away: the merge keeps rows before the new page.
 - Text typed during an open whose selection failed stays in the core's memory until the thread opens again; if the app quits first, it is lost (R1.2).
 - The window call that routes a left open's answer to the core (`view-switch.ts`) has no end-to-end check; the core rule has one.
-- A selection that runs outside the queue (only while the window's own action holds it) can still overlap another window's action when that own action pauses in a slow step during the selection. No check covers it (R2.4).
-- A queued action that captured the selection before an out-of-queue click and writes it back afterwards. `refreshState` already keeps a moved selection, and the rapid-click and slash-command checks pass, but not every queued action is checked.
+- A desktop switch waits behind a slow queued action (round 3 decision); cached rows, draft and typing show at once, and composer actions wait.
+- During a pending switch, Shift+Enter with a slash suggestion open picks the suggestion, as outside a switch and on `jk`; with R3.1 an immediate command picked this way sends nothing.
 - Real-device timing. All phone checks run on the simulator.
 
 ## Risks / Trade-offs
 
 - [The cold-open draft merge adds main's draft in front of the typed text] -> The confirmed rule was "typed text wins". When the composer was empty at the click, the user never saw main's saved draft, so replacing it would lose it (P5). Merging keeps both. This is the only exception and is reported to the lead as a decision to confirm.
-- [Out-of-queue selection races with queued actions] -> `runSelectionAction` updates the window's view like a queued action, and the checks in Spikes 3 and 4 pass. The residual risk is listed in the review bar.
+- [A switch waits behind slow queued work] -> Accepted by the user in review round 3; the instant cached open and typing do not depend on main's answer.
 - [TASK-473.9 changes the same phone and desktop scroll code] -> See Coordination.
 
 ## Coordination
@@ -193,15 +201,15 @@ TASK-473.9 (change `scroll-anchoring`, In Progress in another worktree) replaces
 
 These tests encode the old behaviour and change with it:
 
-- `apps/desktop/tests/core/instant-thread-selection.spec.ts`: "a slowed thread click switches at once and loads its history" becomes the two click scenarios; "drafts stay with their own thread across a slowed switch" becomes "drafts show at once and take typing across a slowed switch"; "a click back to the open thread keeps the composer busy until main settles" is deleted; "a failed click back to the open thread restores its draft" and "rapid thread clicks end on the last one without flipping back" lose their busy-composer steps; "a thread click answers while a slow slash command runs" is new.
+- `apps/desktop/tests/core/instant-thread-selection.spec.ts`: "a slowed thread click switches at once and loads its history" becomes the two click scenarios; "drafts stay with their own thread across a slowed switch" becomes "drafts show at once and take typing across a slowed switch"; "a click back to the open thread keeps the composer busy until main settles" is deleted; "a failed click back to the open thread restores its draft" and "rapid thread clicks end on the last one without flipping back" lose their busy-composer steps; "a thread click answers while a slow slash command runs" was new and is deleted again in review fix round 3.
 - `crates/pi-remote-core/tests/client_drafts.rs`: opening "t2" keeps "t1"'s draft.
 - `crates/pi-remote-core/tests/client_core.rs` and `crates/pi-client-wasm/tests/client_core.rs`: the surfaces gain the moves of the new suite cases.
 - Phone mirror tests that expect a snapshot to clear rows, or opening a thread to show no rows, are updated to the merge rule. The implementer lists each in the commit.
 
 ## Size
 
-The change has 19 new or changed scenarios, over the limit of 12 (review fix round 2 extended four, added none). The user chose one change at 13; the 14th is the notification scenario, the only UI check of the per-thread view identity on iPhone; review fix round 1 added 5 (one per accepted defect class and the eviction note).
+The change has 17 new or changed scenarios, over the limit of 12 (review fix round 2 extended four, added none; round 3 removed two with the out-of-queue requirement). The user chose one change at 13; the 14th is the notification scenario, the only UI check of the per-thread view identity on iPhone; review fix round 1 added 5 (one per accepted defect class and the eviction note).
 
 Recommendation: keep one change. The user wants both surfaces in one merge, and the cache, the draft rule and the loading state are one behaviour on two surfaces. Splitting by surface is not allowed by the epic.
 
-Possible split, for the user to decide: move "A thread switch does not wait for other window actions" (decision 7, one scenario, desktop only, independent of the cache) into its own subtask of TASK-473. The rest stays here with 13 scenarios. The user chose to keep one change.
+The user chose to keep one change. The once-proposed split (the out-of-queue switch) no longer applies: round 3 removed it.

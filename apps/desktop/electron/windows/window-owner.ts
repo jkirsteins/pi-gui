@@ -95,7 +95,6 @@ export class WindowOwner {
   private readonly actionQueue = new SerializedActionQueue();
   private activeWindow: BrowserWindow | null = null;
   private activeActionWebContentsId: number | undefined;
-  private readonly selectionLanes = new Map<number, Promise<unknown>>();
   private deferredActivationWebContentsId: number | undefined;
   private composerDraftPersistOriginWebContentsId: number | undefined;
 
@@ -411,48 +410,6 @@ export class WindowOwner {
     });
     this.publishTranscriptSoon(window);
     return projected;
-  }
-
-  /**
-   * Runs a thread selection and applies the window's view from its answer. Selections of one window
-   * run one at a time in click order. While the window's own action holds the queue, the selection
-   * runs outside it and never changes which window counts as running an action; otherwise it takes
-   * the queue, because the store's selection is shared by all windows.
-   */
-  async runSelectionAction(
-    window: BrowserWindow | null | undefined,
-    action: () => Promise<DesktopAppState>,
-  ): Promise<DesktopAppState> {
-    if (!window || window.isDestroyed()) {
-      return action();
-    }
-    const id = window.webContents.id;
-    const previous = this.selectionLanes.get(id) ?? Promise.resolve();
-    const turn = previous.catch(() => undefined).then(() => this.runSelectionTurn(window, action));
-    this.selectionLanes.set(id, turn);
-    try {
-      return await turn;
-    } finally {
-      if (this.selectionLanes.get(id) === turn) {
-        this.selectionLanes.delete(id);
-      }
-    }
-  }
-
-  private async runSelectionTurn(
-    window: BrowserWindow,
-    action: () => Promise<DesktopAppState>,
-  ): Promise<DesktopAppState> {
-    // Out of the queue only while the window's own action holds it (a slow slash command);
-    // otherwise through the queue, so no other window's action runs during the selection.
-    if (this.activeActionWebContentsId !== window.webContents.id) {
-      return this.runStateAction(window, action);
-    }
-    const state = await action();
-    if (window.isDestroyed() || !canPublishToWindow(window)) {
-      return state;
-    }
-    return this.finishStateAction(window, state);
   }
 
   async withComposerDraftPersistOrigin<T>(

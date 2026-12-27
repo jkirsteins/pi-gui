@@ -137,3 +137,41 @@ Contract changes in this round:
 - `thread-selection`, requirement "Drafts show at once while a thread opens and stay with their own thread": reworded (new lines allowed; no attachment added by paste or drop; the core decides). Scenario "A send while a thread opens waits until main has the thread" gets the Shift+Enter and drop lines, and its last line now names "line 2"; same `Verified by`.
 - `thread-cache`, scenario "Text typed during a left open, and an edit whose save is in flight, survive main's older draft": cases (d) and (e), and two test names added to its `Verified by`.
 - `thread-cache`, requirement "Phone rows the desktop has not confirmed are marked refreshing": reworded (also after a snapshot that lists the thread without its page). Its scenario gets the same-session resync line; same `Verified by`.
+
+## Review fix round 3
+
+Review of PR #275 at da607c621, third round allowed by the user, with the user's decision: drop switching outside the window queue, remove scenario "A thread click answers while a slow slash command runs", fix finding 1 and what is left of finding 2, each with a test that fails before the fix. Three BLOCKING findings: two accepted, one resolved by that decision. The contract changes (list at the end); the lead records it with `amend_contract`. Commit the spec, design, proposal and tasks edits with the first fix.
+
+- [x] R3.0 Finding 3 (normal queue completion exposes a selection to another window's action), resolved at its source by the user's decision. Run the select-thread request through the window queue again:
+  - `electron/ipc/register-desktop-ipc.ts`: the `desktopIpc.selectSession` handler body becomes `const target = expectSessionTarget(rawTarget); return run(event, () => owners.conversation.selectSession(target));`, as on the merge base.
+  - `electron/windows/window-owner.ts`: delete the field `selectionLanes`, the doc comment and method `runSelectionAction`, and the method `runSelectionTurn`. The file then matches the merge base (`git diff $(git merge-base HEAD origin/jk) -- apps/desktop/electron/windows/window-owner.ts` is empty). Remove `runSelectionAction` from any windows interface or type that lists it.
+  - Delete `apps/desktop/tests/unit/window-owner-selection.spec.ts`: all four tests exercise only `runSelectionAction`.
+  - In `apps/desktop/tests/core/instant-thread-selection.spec.ts`, delete the test "a thread click answers while a slow slash command runs" and any helper only it uses.
+  - Check: `grep -rn "runSelectionAction\|runSelectionTurn\|selectionLanes" apps/desktop` prints nothing.
+- [ ] R3.1 Finding 1, accepted (rule 2: during a pending switch, "/status" or "/compact" plus Enter with the suggestion selected reaches `applySlashCommandSelection`, whose immediate path calls `api.submitComposer`; main resolves the old thread through `targetForSender`. Reproduced in a real Electron window on a scratch clone at da607c621: one submit, composer cleared). Fix in `apps/desktop/src/features/conversation/hooks/use-slash-menu.tsx`, reusing the core decision of R2.1:
+  - Add `import { windowCore } from "../../../../contracts/client-core";`.
+  - Immediate path: replace `if (!api || !selectedWorkspace || !selectedSession) { return; }` with `const target = windowCore.actionTarget(selectedWorkspace?.id, selectedSession?.id); if (!api || !target) { return; }`, and use `composerSendKey(target.workspaceId, target.sessionId)`.
+  - Model and thinking option paths (both copies): replace `if (!selectedWorkspace || !selectedSession || !api) { return; } const target = { workspaceId: selectedWorkspace.id, sessionId: selectedSession.id };` with `const target = windowCore.actionTarget(selectedWorkspace?.id, selectedSession?.id); if (!target || !api) { return; }`. The requirement forbids model changes during a switch.
+  - Ratchet: the file goes from 106 to 103 decisions; lower it with `--write`.
+  - The Shift+Enter part of the finding: with a slash suggestion open, Shift+Enter picks the suggestion. That is the behaviour outside a switch and on `jk` (the slash key handler is unchanged by this PR). After this fix, a pick during a pending switch sends nothing. No further change.
+  - Test: extend "a send while a thread opens waits until main has the thread" with the new "/status" line of its scenario: right after the Bravo click, `window.keyboard.type("/status")`, wait until the slash menu shows (or 300 ms), press Enter, assert `readMainIpcCalls(harness, desktopIpc.submitComposer)` is 0 and the composer has the value "/status", then `composer.fill("")` and continue with the existing steps. It fails at da607c621 (one submit, empty composer) and passes with the fix (spike: 12 of 12 in the real window).
+- [ ] R3.2 Finding 2, accepted (rule 1: the reviewer's probe `ack-during-reopen` prints `show: None, effects: [ArmTimer { ms: 350 }]` and `text "A was saved"` and exits 101 at da607c621; I ran it). It still applies with the selection queued: the save always ends before the selection answer, and another window's clear of the thread can run between them in the queue. Cause: `save_done` updates the recent entry but not the `Awaiting` copy of the open in progress. Fix in `crates/pi-client-core/src/drafts.rs`, `save_done`, right after the block that sets the recent entry to `Local::Saved`:
+  ```rust
+  let selected = done.key == self.selected_key();
+  if let Some(awaiting) = self.awaiting.as_mut().filter(|a| {
+      saved && selected && a.local == Local::Unsaved && a.shown == done.draft
+  }) {
+      awaiting.local = Local::Saved;
+  }
+  ```
+  Text typed during the open still wins (`resolve` checks `edits > awaiting.edits` first).
+  - Spike (scratch copy): the probe passes all its cases, and the pi-client-core and pi-client-wasm tests pass.
+  - Test: `a_save_confirmed_during_a_reopen_counts_as_saved` in `crates/pi-client-wasm/tests/draft_open.rs`, case (f) of the scenario, following the probe: select A (host "", nonce 1); edit "A was saved"; select B (host "B composer", nonce 2), take its save; select A with "pending-selection"; `draft_save_done` for that save with an answer for B; `draft_host_snapshot("", 3, Some("selection"))`. Assert the composer text is "" and no `ArmDraftTimer` effect. It fails at da607c621.
+- [ ] R3.3 Run every `Verified by` command of the change, `pnpm check`, `pnpm check:rust` and the desktop unit lane, and fix what fails.
+
+Contract changes in this round:
+
+- `thread-selection`: the requirement "A thread switch does not wait for other window actions" is removed from the change, with both its scenarios: "A thread click answers while a slow slash command runs" and "Overlapping selections of one window end on the last click and leave no action owner". It was a new requirement of this change, so no main-spec requirement is touched.
+- `thread-selection`, scenario "A send while a thread opens waits until main has the thread": a new line for the "/status" slash command while held; same `Verified by`.
+- `thread-cache`, scenario "Text typed during a left open, and an edit whose save is in flight, survive main's older draft": case (f), and the test `a_save_confirmed_during_a_reopen_counts_as_saved` added to its `Verified by`.
+- `proposal.md`: the switch no longer leaves the window queue; that moves to out of scope, with the accepted cost.

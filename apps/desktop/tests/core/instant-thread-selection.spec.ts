@@ -10,7 +10,6 @@ import {
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
-  writeProjectExtension,
   readMainIpcCallArgs,
   readMainIpcCalls,
   releaseMainIpc,
@@ -347,61 +346,6 @@ test("drafts show at once and take typing across a slowed switch", async () => {
     await expect(composer).toHaveValue("alpha draft");
     await releaseMainIpc(harness, SELECT_THREAD);
     await expect(composer).toHaveValue("newer alpha draft");
-  } finally {
-    await harness.close();
-  }
-});
-
-const waitExtensionSource = String.raw`
-export default function waitExtension(pi) {
-  pi.registerCommand("wait", {
-    description: "Wait six seconds",
-    handler: async (_args, ctx) => {
-      await new Promise((resolve) => setTimeout(resolve, 6000));
-      ctx.ui.notify("waited", "info");
-    },
-  });
-}
-`;
-
-test("a thread click answers while a slow slash command runs", async () => {
-  test.setTimeout(TEST_TIMEOUT_MS);
-  const userDataDir = await makeUserDataDir();
-  const workspacePath = await makeWorkspace("slow-command");
-  await writeProjectExtension(workspacePath, "wait.ts", waitExtensionSource);
-  const harness = await launchDesktop(userDataDir, {
-    initialWorkspaces: [workspacePath],
-    testMode: "background",
-  });
-  try {
-    const window = await harness.firstWindow();
-    await waitForWorkspaceByPath(window, workspacePath);
-    await createNamedThread(window, "Bravo");
-    await streamAssistantDeltas(harness, window, ["bravo reply"]);
-    await createNamedThread(window, "Alpha");
-    await expect
-      .poll(async () => {
-        const state = await getDesktopState(window);
-        const key = `${state.selectedWorkspaceId}:${state.selectedSessionId}`;
-        return state.sessionCommandsBySession[key]?.some((command) => command.name === "wait");
-      })
-      .toBe(true);
-    const composer = window.getByTestId("composer");
-    await composer.fill("/wait");
-    await composer.press("Enter");
-    await window.waitForTimeout(300);
-
-    await clickSession(window, "Bravo");
-    const clickedAt = Date.now();
-    await expect
-      .poll(async () => (await getDesktopState(window)).selectedSessionId, { timeout: 2000 })
-      .toBe((await sessionIds(window, "Bravo")).sessionId);
-    await expect(window.getByTestId("transcript")).toContainText("bravo reply");
-    expect(Date.now() - clickedAt).toBeLessThan(2500);
-
-    await window.waitForTimeout(Math.max(0, 8000 - (Date.now() - clickedAt)));
-    await expectMainThread(window, "Bravo");
-    await expect(window.locator(".chat-header__title")).toHaveText("Bravo");
   } finally {
     await harness.close();
   }

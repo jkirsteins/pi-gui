@@ -15,26 +15,6 @@ A thread click while an earlier selection waits for main SHALL show its thread a
 
 ## ADDED Requirements
 
-### Requirement: A thread switch does not wait for other window actions
-
-While the window's own action holds the action queue, main SHALL run its select-thread request outside the queue, apply the window's view from the answer, and not change which window runs an action. Otherwise main SHALL run it through the queue, so no other window's action runs during it. Selections of one window SHALL run in click order; the last click wins. A queued action ending after a later click SHALL NOT move the window back unless it selects a thread.
-
-#### Scenario: A thread click answers while a slow slash command runs
-
-- **WHEN** a project has an extension whose command "/wait" waits 6 seconds before it ends, and the threads "Alpha" and "Bravo", Bravo's transcript has the reply "bravo reply", Alpha is open, the user sends "/wait" in Alpha's composer, and 300 ms later clicks Bravo in the sidebar
-- **THEN** within 2 seconds of the click, main's thread is Bravo and the transcript contains "bravo reply", while the command still runs
-- **AND** 8 seconds after the click, after the command ended, main's thread is still Bravo and the header title is "Bravo"
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/instant-thread-selection.spec.ts -g "a thread click answers while a slow slash command runs"`
-
-#### Scenario: Overlapping selections of one window end on the last click and leave no action owner
-
-- **WHEN** unit tests drive `WindowOwner` with fake windows and a fake state owner, in the cases (a) to (d): (a) a selection of Bravo whose main-side work waits on a test gate, then a selection of Charlie, then the gate opens; (b) a selection whose work waits on a gate, then a queued action of the same window that starts while it waits, then the selection's gate opens and then the action's; (c) a queued action of a second window that waits on a gate, then a selection of the first window
-- **THEN** in (a) Charlie's work starts only after Bravo's ended, and the window's main-side thread is Charlie at the end
-- **AND** in (b), after both ended, activating the second window applies at once (the fake state owner's `handleWindowActivation` is called)
-- **AND** in (c) the selection's work starts only after the second window's action ended
-- **AND** (d) with no action running, a selection of the first window whose work waits on a gate, then a queued action of the second window: the action starts only after the selection ended, and the second window's main-side thread is not the selected one
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/window-owner-selection.spec.ts`
-
 ### Requirement: The desktop transcript shows the last message without a scroll
 
 When a thread opens, after main sends the whole transcript again, after the window is hidden and shown, and after the window reloads, the transcript SHALL show the thread's last message in view, without any scroll by the user, unless the user scrolled that thread away from the bottom before.
@@ -84,6 +64,7 @@ The open thread's draft SHALL be saved to it when another thread or project open
 - **WHEN** a project has the threads "Alpha" and "Bravo", the user opened Bravo and then Alpha in this window, the select-thread handler is held, the user clicks Bravo, types "for bravo" and presses Enter
 - **THEN** while the handler is held, the composer still shows "for bravo", and main's submit handler (`pi-gui:submit-composer`) was not called
 - **AND** while the handler is still held, after Shift+Enter and typing "line 2", the composer shows "for bravo", a new line and "line 2"
+- **AND** while the handler is still held, after the test clears the composer, types "/status" and presses Enter with the "/status" suggestion selected, the submit handler was still not called and the composer shows "/status"; the test then clears the composer and types "for bravo", Shift+Enter and "line 2" again
 - **AND** while the handler is still held, after a PNG file is dropped on the composer surface, main's add-attachments handler (`pi-gui:add-composer-attachments`) was not called and the composer shows no attachment
 - **AND** after release, when the user presses Enter again, Bravo's transcript shows "for bravo" and "line 2", the submit handler was called once, and Alpha's transcript does not contain "for bravo"
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/instant-thread-selection.spec.ts -g "a send while a thread opens waits until main has the thread"`
