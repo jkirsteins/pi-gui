@@ -141,6 +141,7 @@ fn card_and_question_records_follow_the_desktop_and_sections_load_page_by_page()
             ticked: None,
             close_label: "Dismiss".into(),
             pending: false,
+            context: None,
         })
     );
     assert_eq!(view.items.len(), 3);
@@ -584,4 +585,54 @@ fn card_for(id: &str) -> Card {
         &["Allow once"],
         CardClose::Dismiss,
     )
+}
+
+fn fifty() -> Vec<TranscriptEntry> {
+    (0..50)
+        .map(|i| entry(i, EntryKind::Assistant, "text", false))
+        .collect()
+}
+
+fn geometry(shell: &mut Shell, top: u32, bottom: u32, content: u32) {
+    shell.send(Event::TranscriptGeometry {
+        top,
+        bottom,
+        content,
+    });
+}
+
+#[test]
+fn the_card_points_at_its_record_and_show_context_leaves_the_bottom() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    open(&mut shell, &mut desktop, "w");
+    shell.deliver(&mut desktop, &snapshot_with(1, fifty(), Vec::new()));
+    geometry(&mut shell, 1200, 2000, 2000);
+
+    let c1 = card("c1", "Which database?", &["Postgres"], CardClose::Dismiss);
+    let mut update = change(2, 1);
+    update.transcript = Some(page("w", 50, vec![question(50, "c1", None, &[""])]));
+    update.cards = Some(vec![c1.clone()]);
+    shell.deliver(&mut desktop, &Message::StateChange(update));
+    assert_eq!(thread_view(&shell).card.unwrap().context, Some(50));
+
+    let before = thread_view(&shell).scroll;
+    shell.send(Event::ShowCardContext);
+    let after = thread_view(&shell).scroll;
+    assert_eq!(after.to_context, before.to_context + 1);
+    geometry(&mut shell, 1200, 2000, 2400);
+    assert_eq!(thread_view(&shell).scroll.to_bottom, before.to_bottom);
+
+    let mut bare = fifty();
+    bare.push(question(50, "c1", None, &[]));
+    shell.deliver(&mut desktop, &snapshot_with(3, bare, vec![c1.clone()]));
+    assert_eq!(thread_view(&shell).card.unwrap().context, None);
+    let held = thread_view(&shell).scroll.to_context;
+    shell.send(Event::ShowCardContext);
+    assert_eq!(thread_view(&shell).scroll.to_context, held);
+
+    let mut other = fifty();
+    other.push(question(50, "c2", None, &[""]));
+    shell.deliver(&mut desktop, &snapshot_with(4, other, vec![c1]));
+    assert_eq!(thread_view(&shell).card.unwrap().context, None);
 }
