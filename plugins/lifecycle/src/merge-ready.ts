@@ -75,6 +75,10 @@ export function isCiPending(json: string): boolean {
 export interface ChecksOutcome {
   result: "passed" | "failed" | "pending";
   failed: { name: string; runId?: string; url?: string }[];
+  /** The checks GitHub lists for the head commit. */
+  total: number;
+  /** The checks that ended, passed or not. */
+  done: number;
 }
 
 /** The state of the pull request's checks, by the same rules as `isMergeReady` and `isCiPending`. */
@@ -83,12 +87,19 @@ export function checksOf(json: string): ChecksOutcome {
   try {
     pr = JSON.parse(json) as typeof pr;
   } catch {
-    return { result: "pending", failed: [] };
+    return { result: "pending", failed: [], total: 0, done: 0 };
   }
   const checks = Array.isArray(pr?.statusCheckRollup) ? (pr.statusCheckRollup as Check[]) : [];
   const failed: ChecksOutcome["failed"] = [];
   let pending = false;
+  let done = 0;
   for (const check of checks) {
+    if (
+      typeof check.state === "string"
+        ? check.state !== "PENDING" && check.state !== "EXPECTED"
+        : check.status === "COMPLETED"
+    )
+      done++;
     if (typeof check.state === "string") {
       if (check.state === "PENDING" || check.state === "EXPECTED") pending = true;
       else if (!PASSED.has(check.state)) {
@@ -108,7 +119,12 @@ export function checksOf(json: string): ChecksOutcome {
       });
     }
   }
-  return { result: failed.length > 0 ? "failed" : pending ? "pending" : "passed", failed };
+  return {
+    result: failed.length > 0 ? "failed" : pending ? "pending" : "passed",
+    failed,
+    total: checks.length,
+    done,
+  };
 }
 
 /** Reads the pull request number from `gh pr view --json number,...` output. */

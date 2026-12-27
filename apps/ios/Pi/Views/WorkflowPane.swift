@@ -48,7 +48,7 @@ struct WorkflowPane: View {
                 } label: {
                     HStack(spacing: Theme.Space.sm) {
                         statusIcon(item.kind)
-                        (Text(verbatim: item.text).bold() + Text(verbatim: " - \(item.title)"))
+                        Text("\(Text(verbatim: item.text).bold())\(Text(verbatim: " - \(item.title)"))")
                             .font(Theme.Font.rowMeta)
                             .multilineTextAlignment(.leading)
                         Spacer(minLength: 0)

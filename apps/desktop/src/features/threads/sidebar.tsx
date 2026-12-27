@@ -87,10 +87,11 @@ import {
   type PiDesktopApi,
 } from "../../../contracts/ipc";
 import { RunMenuButton } from "../project-runs/run-menu";
+import { stageBadgeView } from "../../../contracts/client-core";
 import { MergeQueueSection } from "../merge-queue/merge-queue-section";
 import type {
   MergeQueueLaneView,
-  MergeQueueMark,
+  MergeQueuePlace,
   MergeQueueMergedRecord,
 } from "../../../contracts/merge-queue";
 import {
@@ -1008,9 +1009,7 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
                     <MergeQueueSection
                       lanes={mergeQueue.lanes}
                       merged={mergeQueue.merged}
-                      threadExists={(target) =>
-                        listedThreads.has(`${target.workspaceId}:${target.sessionId}`)
-                      }
+                      listedThreads={listedThreads}
                       api={api}
                       runStateAction={runStateAction}
                       onSelectSession={onSelectSession}
@@ -2362,14 +2361,7 @@ const ThreadSessionRow = memo(
             </span>
             {thread.isWorkflow ? <span className="session-row__workflow">Workflow</span> : null}
             {stage ? (
-              <StageBadge
-                stage={stage}
-                queue={
-                  thread.mergeStatus && thread.mergeMark
-                    ? { status: thread.mergeStatus, mark: thread.mergeMark }
-                    : undefined
-                }
-              />
+              <StageBadge stage={stage} status={thread.mergeStatus} place={thread.mergePlace} />
             ) : null}
             {mark ? <ModelMarkBadge mark={mark} className="session-row__model-mark" /> : null}
           </button>
@@ -2629,29 +2621,31 @@ function QuickAnswer({
  */
 export function StageBadge({
   stage,
-  queue,
+  status,
+  place,
 }: {
   readonly stage: ShownStage;
-  readonly queue?: { readonly status: string; readonly mark: MergeQueueMark };
+  readonly status?: string | undefined;
+  readonly place?: MergeQueuePlace | undefined;
 }) {
-  const label = queue ? `Stage: ${stage}. ${queue.status}` : `Stage: ${stage}`;
+  const badge = stageBadgeView(stage, status, place);
   return (
     <span
-      aria-label={label}
+      aria-label={badge.label}
       className={`session-row__stage session-row__stage--${stage.toLowerCase()}`}
-      title={label}
+      title={badge.label}
     >
       {stage}
-      {queue ? (
+      {badge.mark ? (
         <span
-          aria-label={queue.status}
+          aria-label={badge.mark.status}
           className="session-row__merge-mark"
-          data-attention={queue.mark.attention ? "true" : "false"}
+          data-attention={String(badge.mark.attention)}
           data-testid="merge-status"
-          title={queue.status}
+          title={badge.mark.status}
         >
           <MergeQueueIcon />
-          {queue.mark.text}
+          {badge.mark.text}
         </span>
       ) : null}
     </span>

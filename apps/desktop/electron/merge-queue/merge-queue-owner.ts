@@ -399,6 +399,29 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
     }
   }
 
+  /**
+   * The first task whose branch does not hold its base's tip. Its checks do not pass, and only the
+   * update can show whether they pass with the base as it is now.
+   */
+  async function firstBehind(
+    waiting: readonly MergeQueueEntryRecord[],
+    infos: ReadonlyMap<string, PrInfo>,
+  ): Promise<MergeQueueEntryRecord | undefined> {
+    const first = waiting[0];
+    if (!first) return undefined;
+    try {
+      const tip = await baseTipOf(first.repository, first.base);
+      for (const entry of waiting) {
+        const head = infos.get(entry.id)?.headRefOid;
+        if (head && !(await holdsTip(entry.repository, tip, head)))
+          return stillQueued(entry.id, "waiting");
+      }
+    } catch {
+      // The next pass asks again.
+    }
+    return undefined;
+  }
+
   async function runLane(laneId: string, infos: ReadonlyMap<string, PrInfo>): Promise<void> {
     const inLane = () =>
       entries.filter((entry) => mergeLaneId(entry.repository, entry.base) === laneId);
@@ -429,11 +452,11 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
       );
       // A head that is being left still holds its lane: no step for it and no other head.
       if (active && leaving.has(active.id)) return;
+      const waiting = members.filter((entry) => entry.step === "waiting" && !leaving.has(entry.id));
       const head =
         active ??
-        members.find(
-          (entry) => entry.step === "waiting" && entry.green !== false && !leaving.has(entry.id),
-        );
+        waiting.find((entry) => entry.green !== false) ??
+        (await firstBehind(waiting, infos));
       if (!head) return;
       const outcome = await stepHead(head.id, infos.get(head.id));
       // A waiting task that could not be stepped is picked again in the next pass.
@@ -522,6 +545,13 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
       }
       if (info) {
         infos.set(entry.id, info);
+        patch(entry.id, {
+          checks: {
+            total: info.outcome.total,
+            done: info.outcome.done,
+            failed: info.outcome.failed.map((check) => check.name),
+          },
+        });
         if (entry.step === "waiting" || entry.step === "fixing")
           patch(entry.id, {
             green: info.ready && (entry.fix !== "update" || info.mergeable),

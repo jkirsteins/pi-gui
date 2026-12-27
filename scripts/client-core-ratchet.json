@@ -206,7 +206,7 @@
       "state": 2
     },
     "apps/desktop/src/features/conversation/context-meter.tsx": {
-      "decisions": 41,
+      "decisions": 40,
       "state": 3
     },
     "apps/desktop/src/features/conversation/conversation-timeline.tsx": {
@@ -594,7 +594,7 @@
       "state": 1
     },
     "apps/desktop/src/features/task-summary/task-summary-model.ts": {
-      "decisions": 23,
+      "decisions": 22,
       "state": 0
     },
     "apps/desktop/src/features/task-summary/task-summary.tsx": {

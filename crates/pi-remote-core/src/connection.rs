@@ -570,6 +570,41 @@ impl Model {
         }
     }
 
+    /// The protocol versions this phone supports.
+    pub(crate) fn protocol_versions() -> crate::view::VersionView {
+        crate::view::VersionView {
+            min: SUPPORTED_VERSIONS.min.into(),
+            max: SUPPORTED_VERSIONS.max.into(),
+        }
+    }
+
+    /// The protocol version of the current session, or none when there is no session.
+    pub(crate) fn current_session_version(&self) -> Option<u32> {
+        self.session.as_ref().and(self.peer_version).map(u32::from)
+    }
+
+    /// The user unpaired the phone.
+    pub(crate) fn unpair(&mut self) -> Cmd {
+        if self.creds.is_none() {
+            return Command::done();
+        }
+        self.session_end();
+        self.give_up_start();
+        self.fresh_start = false;
+        self.one_try = false;
+        self.timer_gen += 1;
+        self.waiting = false;
+        self.notification_answers_unpaired();
+        self.creds = None;
+        self.pending = None;
+        self.peer_version = None;
+        self.pairing_error = None;
+        self.mirror = crate::mirror::Mirror::default();
+        self.state = ConnectionView::Unpaired;
+        let delete = self.write_store(StoreOperation::Delete);
+        self.close_socket().and(delete)
+    }
+
     /// The desktop or the relay will not have this phone: revoke saved credentials, or fail the pairing.
     fn refused(&mut self) -> Cmd {
         self.session_end();

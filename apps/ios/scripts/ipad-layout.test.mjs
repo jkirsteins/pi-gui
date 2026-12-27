@@ -29,6 +29,10 @@ test("device family: the app target is for iPhone and iPad in every orientation"
     for (const pkg of ["PiRemoteCore", "PiRemoteTypes"]) {
       fs.mkdirSync(path.join(temp, "generated", pkg), { recursive: true });
     }
+    fs.writeFileSync(
+      path.join(temp, "generated", "BuildInfo.xcconfig"),
+      "PI_GIT_COMMIT = 0000000\n",
+    );
     must("xcodegen", ["generate", "--quiet"], temp);
     const pbx = fs.readFileSync(path.join(temp, "Pi.xcodeproj", "project.pbxproj"), "utf8");
     const lines = pbx.split("\n").filter((line) => line.includes("TARGETED_DEVICE_FAMILY"));
@@ -114,12 +118,16 @@ test("root view: the split shows the open thread with fresh state per thread, th
     /RootLayout\(\s*horizontalSizeClass: horizontalSizeClass,\s*isPad: UIDevice\.current\.userInterfaceIdiom == \.pad\)/,
   );
   assert.match(source, /case \.split: split\s+case \.stack: stack/);
+  assert.match(source, /Tab\("Threads"[^)]*\) \{ threads \}/);
   assert.match(
     source,
-    /private var split: some View \{\s*NavigationSplitView\(columnVisibility: \$columns\) \{\s*ThreadListView\(core: core\)/,
+    /private var split: some View \{\s*NavigationSplitView\(columnVisibility: \$columns\) \{\s*ThreadListView\(core: core,/,
   );
-  assert.match(source, /\} else \{\s*ContentUnavailableView\("Select a thread"/);
-  assert.match(source, /ThreadScreen\(core: core, thread: thread\)\s*\.id\(thread\.id\)/);
+  assert.match(source, /ContentUnavailableView\("Select a thread"/);
+  assert.match(
+    source,
+    /ThreadScreen\(core: core, thread: thread, header: banner\)\s*\.id\(thread\.id\)/,
+  );
   assert.match(source, /private var stack: some View \{\s*NavigationStack \{/);
   assert.match(
     source,
@@ -133,6 +141,6 @@ test("root view: the split shows the open thread with fresh state per thread, th
   );
   assert.match(
     list,
-    /ThreadRowView\(thread: thread\) \{\s*if core\.view\.thread\?\.id != thread\.id \{ core\.send\(\.openThread\(thread: thread\.id\)\) \}\s*\}/,
+    /if core\.view\.thread\?\.id != thread\.id \{ core\.send\(\.openThread\(thread: thread\.id\)\) \}/,
   );
 });

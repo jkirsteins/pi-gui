@@ -139,13 +139,13 @@ test("the approved line names what the task is doing", () => {
   expect(rows.find((row) => row.session.id === "L")).toBeDefined();
   expect(rows.some((row) => row.session.id === "BS")).toBe(true);
 
-  const markOf = (id: string) => rows.find((row) => row.session.id === id)?.mergeMark;
-  expect(markOf("A")).toEqual({ text: "Head", attention: false });
-  expect(markOf("B")).toEqual({ text: "2", attention: false });
-  expect(markOf("D")).toEqual({ text: "4", attention: false });
-  expect(markOf("E")).toEqual({ text: "Fixing", attention: true });
-  expect(markOf("L")).toBeUndefined();
-  expect(markOf("BS")).toBeUndefined();
+  const placeOf = (id: string) => rows.find((row) => row.session.id === id)?.mergePlace;
+  expect(placeOf("A")).toMatchObject({ step: "updating", head: true });
+  expect(placeOf("B")).toMatchObject({ step: "waiting", head: false, position: 2 });
+  expect(placeOf("D")).toMatchObject({ position: 4 });
+  expect(placeOf("E")).toMatchObject({ step: "fixing" });
+  expect(placeOf("L")).toBeUndefined();
+  expect(placeOf("BS")).toBeUndefined();
 });
 
 test("a queued lead is not marked as ready for the user", () => {

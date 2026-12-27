@@ -431,9 +431,69 @@ test("a new push or a base move resets the head, and a red waiting task keeps it
     step: "waiting",
     position: 1,
     count: 2,
-    stepText: "Waiting for its checks to pass",
+    stepText: "Checks running - 0 of 1 done",
+    statusText: "Approved for merge - 1 of 2 in queue, checks running, 0 of 1 done",
   });
   expect(t.messages("B")).toEqual([]);
+});
+
+test("a task with red checks that is behind its base is updated when no green task waits", async () => {
+  const t = setUp();
+  await t.owner.initialize();
+  t.gh.tips.set(`${WIDGETS}:jk`, "b1");
+  t.gh.holdsAll = false;
+  const a = t.gh.pr(WIDGETS, 21);
+  const b = t.gh.pr(WIDGETS, 22);
+  a.head = "a1";
+  a.checks = [failedRun("pnpm check", 7), passed];
+  b.head = "b1head";
+  b.checks = [failedRun("lint", 8), failedRun("unit", 9)];
+  // B holds the base tip: an update cannot change its checks.
+  t.gh.hold("b1head", "b1");
+  await t.join("B", WIDGETS, "jk", 22);
+  await t.join("A", WIDGETS, "jk", 21);
+  await t.owner.tick();
+
+  expect(t.entry("B")).toMatchObject({
+    step: "waiting",
+    head: false,
+    stepText: "Checks failing: lint, unit",
+    statusText: "Approved for merge - 1 of 2 in queue, failing: lint, unit",
+  });
+  expect(t.messages("B")).toEqual([]);
+  expect(t.entry("A")).toMatchObject({ step: "updating", head: true });
+  expect(t.messages("A")).toHaveLength(1);
+  expect(t.messages("A")[0]).toContain("merge origin/jk into the branch");
+  expect(t.gh.reruns()).toEqual([]);
+
+  // The update is pushed and its checks pass: the task merges without a green wait first.
+  a.head = "a2";
+  a.checks = [running];
+  t.gh.hold("a2", "b1");
+  await t.owner.tick();
+  expect(t.entry("A")).toMatchObject({
+    step: "checks",
+    stepText: "Waiting for CI - 0 of 1 checks done",
+    statusText: "Approved for merge - waiting for CI, 0 of 1 checks done",
+  });
+  a.checks = [passed];
+  await t.owner.tick();
+  expect(t.entry("A")?.step).toBe("merging");
+});
+
+test("a green task goes before a red task that is behind its base", async () => {
+  const t = setUp();
+  await t.owner.initialize();
+  t.gh.tips.set(`${WIDGETS}:jk`, "b1");
+  t.gh.holdsAll = false;
+  t.gh.pr(WIDGETS, 21).checks = [failedRun("pnpm check", 7)];
+  await t.join("A", WIDGETS, "jk", 21);
+  await t.join("B", WIDGETS, "jk", 22);
+  await t.owner.tick();
+
+  expect(t.entry("B")).toMatchObject({ step: "updating", head: true });
+  expect(t.entry("A")).toMatchObject({ step: "waiting", stepText: "Checks failing: pnpm check" });
+  expect(t.messages("A")).toEqual([]);
 });
 
 test("failed checks are re-run once, then the head is ejected to fixing and the next task starts", async () => {
@@ -1136,4 +1196,25 @@ test("the queue file is not written with a record that would not load", async ()
     writeMergeQueueFile(file, { entries: [], lanes: [], merged: [bad] }),
   ).rejects.toThrow("merge-queue.json");
   expect(await readFile(file, "utf8")).toBe(before);
+});
+
+test("the last seen checks of a task survive a restart, and malformed ones do not load", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "merge-queue-checks-"));
+  const file = join(dir, "merge-queue.json");
+  const checks = { total: 4, done: 3, failed: ["pnpm check"] };
+  const entry = rec("A", WIDGETS, 21, { green: false, checks });
+  await writeMergeQueueFile(file, { entries: [entry], lanes: [] });
+  expect((await readMergeQueueFile(file)).entries[0]?.checks).toEqual(checks);
+
+  const bad = { ...entry, checks: { total: 4, done: -1, failed: [] } };
+  await expect(writeMergeQueueFile(file, { entries: [bad], lanes: [] })).rejects.toThrow(
+    "merge-queue.json",
+  );
+
+  const t = setUp({ file: { entries: [entry], lanes: [] } });
+  await t.owner.initialize();
+  expect(t.entry("A")).toMatchObject({
+    stepText: "Checks failing: pnpm check - 3 of 4 done",
+    statusText: "Approved for merge - 1 of 1 in queue, failing: pnpm check",
+  });
 });

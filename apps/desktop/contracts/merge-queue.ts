@@ -5,6 +5,15 @@ export const MERGE_QUEUE_FILE_VERSION = 1;
 export type MergeQueueStep = "waiting" | "updating" | "checks" | "merging" | "fixing";
 export type MergeQueueFix = "ci" | "update" | "merge";
 
+/** The checks of a pull request's head commit, as the last pass saw them. */
+export interface MergeQueueChecks {
+  readonly total: number;
+  /** Ended, passed or not. */
+  readonly done: number;
+  /** The names of the failed ones. */
+  readonly failed: readonly string[];
+}
+
 export interface MergeQueueEntryRecord {
   readonly id: string;
   /** The lead thread. */
@@ -26,6 +35,8 @@ export interface MergeQueueEntryRecord {
   readonly fix?: MergeQueueFix;
   /** Last seen, for waiting and fixing entries. */
   readonly green?: boolean;
+  /** Last seen. */
+  readonly checks?: MergeQueueChecks;
   /** At checks and merging. */
   readonly testedHead?: string;
   readonly testedBase?: string;
@@ -87,6 +98,7 @@ export interface MergeQueueEntryView {
   readonly fix?: MergeQueueFix;
   /** Waiting entries are green until a pass sees otherwise. */
   readonly green: boolean;
+  readonly checks?: MergeQueueChecks;
   /** At checks: the failed runs of the tested commit were re-run. */
   readonly rerun: boolean;
   readonly stepText: string;
@@ -106,19 +118,31 @@ const APPROVED = "Approved for merge - ";
 const isHeadStep = (step: MergeQueueStep) =>
   step === "updating" || step === "checks" || step === "merging";
 
+const progressOf = (checks: MergeQueueChecks | undefined): string | undefined =>
+  checks && checks.total > 0 ? `${checks.done} of ${checks.total}` : undefined;
+
 function stepTextOf(entry: {
   step: MergeQueueStep;
   fix?: MergeQueueFix;
   green: boolean;
+  checks?: MergeQueueChecks;
   rerun: boolean;
 }): string {
+  const progress = progressOf(entry.checks);
   switch (entry.step) {
-    case "waiting":
-      return entry.green ? "Waiting for its turn" : "Waiting for its checks to pass";
+    case "waiting": {
+      if (entry.green) return "Waiting for its turn";
+      if (entry.checks?.failed.length) {
+        const running = entry.checks.done < entry.checks.total ? ` - ${progress} done` : "";
+        return `Checks failing: ${entry.checks.failed.join(", ")}${running}`;
+      }
+      return progress ? `Checks running - ${progress} done` : "Waiting for its checks to pass";
+    }
     case "updating":
       return "Updating the branch";
     case "checks":
-      return entry.rerun ? "Re-running failed checks" : "Waiting for CI";
+      if (entry.rerun) return "Re-running failed checks";
+      return progress ? `Waiting for CI - ${progress} checks done` : "Waiting for CI";
     case "merging":
       return "Merging";
     case "fixing":
@@ -139,12 +163,22 @@ export function mergeStatusText(
     case "waiting": {
       const place = `${entry.position ?? 1} of ${entry.count} in queue`;
       if (lane.activity === "paused") return `${APPROVED}${place}, lane paused`;
-      return `${APPROVED}${place}${entry.green ? "" : ", checks not passing"}`;
+      if (entry.green) return `${APPROVED}${place}`;
+      const progress = progressOf(entry.checks);
+      const checks = entry.checks?.failed.length
+        ? `failing: ${entry.checks.failed.join(", ")}`
+        : progress
+          ? `checks running, ${progress} done`
+          : "checks not passing";
+      return `${APPROVED}${place}, ${checks}`;
     }
     case "updating":
       return `${APPROVED}updating with base`;
-    case "checks":
-      return `${APPROVED}${entry.rerun ? "re-running failed checks" : "waiting for CI"}`;
+    case "checks": {
+      if (entry.rerun) return `${APPROVED}re-running failed checks`;
+      const progress = progressOf(entry.checks);
+      return `${APPROVED}waiting for CI${progress ? `, ${progress} checks done` : ""}`;
+    }
     case "merging":
       return `${APPROVED}merging`;
     case "fixing":
@@ -221,6 +255,7 @@ export function mergeQueueViews(
         step: entry.step,
         ...(entry.fix ? { fix: entry.fix } : {}),
         green,
+        ...(entry.checks ? { checks: entry.checks } : {}),
         rerun,
         stepSince: entry.stepSince,
       };
@@ -249,86 +284,21 @@ export function stepElapsedText(stepSince: string, nowMs: number): string {
   return `${Math.max(0, Math.floor((nowMs - Date.parse(stepSince)) / 60000))} min`;
 }
 
-export interface MergeQueueMark {
-  readonly text: string;
-  readonly attention: boolean;
-}
+/** What the queue mark of a thread row is made from. */
+export type MergeQueuePlace = Pick<MergeQueueEntryView, "step" | "head" | "position">;
 
-/** The merge status line and the short mark of each queued lead, by `workspaceId:sessionId`. */
+/** The merge status line and the place of each queued lead, by `workspaceId:sessionId`. */
 export function mergeStatusByThread(
   lanes: readonly MergeQueueLaneView[],
-): Map<string, { readonly status: string; readonly mark: MergeQueueMark }> {
-  const result = new Map<string, { readonly status: string; readonly mark: MergeQueueMark }>();
+): Map<string, { readonly status: string; readonly place: MergeQueuePlace }> {
+  const result = new Map<string, { readonly status: string; readonly place: MergeQueuePlace }>();
   for (const lane of lanes) {
     for (const entry of lane.entries) {
       result.set(`${entry.workspaceId}:${entry.sessionId}`, {
         status: entry.statusText,
-        mark: mergeQueueMark(entry),
+        place: { step: entry.step, head: entry.head, position: entry.position },
       });
     }
   }
   return result;
-}
-
-const MINUTE_MS = 60_000;
-const HOUR_MS = 60 * MINUTE_MS;
-
-/** How long ago, as "just now", "<n> min ago", "<n> h ago" or "<n> d ago". */
-export function agoText(iso: string, nowMs: number): string {
-  const elapsed = Math.max(0, nowMs - Date.parse(iso));
-  if (elapsed < MINUTE_MS) return "just now";
-  if (elapsed < HOUR_MS) return `${Math.floor(elapsed / MINUTE_MS)} min ago`;
-  if (elapsed < 24 * HOUR_MS) return `${Math.floor(elapsed / HOUR_MS)} h ago`;
-  return `${Math.floor(elapsed / (24 * HOUR_MS))} d ago`;
-}
-
-/** How long a merged task was in the queue, as "<n> s", "<n> min" or "<n> h". */
-export function queuedForText(joinedAt: string, mergedAt: string): string {
-  const elapsed = Math.max(0, Date.parse(mergedAt) - Date.parse(joinedAt));
-  if (elapsed < MINUTE_MS) return `${Math.floor(elapsed / 1000)} s`;
-  if (elapsed < HOUR_MS) return `${Math.floor(elapsed / MINUTE_MS)} min`;
-  return `${Math.floor(elapsed / HOUR_MS)} h`;
-}
-
-export interface MergeQueueSummary {
-  readonly text: string;
-  /** A lane is paused or a task is being fixed. */
-  readonly attention: boolean;
-  /** Tasks in the queue. */
-  readonly count: number;
-}
-
-/** The one line the collapsed Merge queue row shows. */
-export function mergeQueueSummary(
-  lanes: readonly MergeQueueLaneView[],
-  merged: readonly MergeQueueMergedRecord[],
-  nowMs: number,
-): MergeQueueSummary {
-  if (lanes.length === 0) {
-    const last = merged[0];
-    return {
-      text: last ? `Empty - last merge ${agoText(last.mergedAt, nowMs)}` : "Empty",
-      attention: false,
-      count: 0,
-    };
-  }
-  const entries = lanes.flatMap((lane) => lane.entries);
-  const paused = lanes.filter((lane) => lane.activity === "paused").length;
-  const merging = entries.filter((entry) => entry.head).length;
-  const fixing = entries.filter((entry) => entry.step === "fixing").length;
-  const waiting = entries.length - merging - fixing;
-  const parts = [
-    paused === 1 ? "Lane paused" : paused > 1 ? `${paused} lanes paused` : null,
-    merging > 0 ? `${merging} merging` : null,
-    waiting > 0 ? `${waiting} waiting` : null,
-    fixing > 0 ? `${fixing} fixing` : null,
-  ].filter((part) => part !== null);
-  return { text: parts.join(", "), attention: paused > 0 || fixing > 0, count: entries.length };
-}
-
-/** The short mark on a queued thread's row: its place, "Head" or "Fixing". */
-export function mergeQueueMark(entry: MergeQueueEntryView): MergeQueueMark {
-  if (entry.step === "fixing") return { text: "Fixing", attention: true };
-  if (entry.head) return { text: "Head", attention: false };
-  return { text: String(entry.position ?? 1), attention: false };
 }

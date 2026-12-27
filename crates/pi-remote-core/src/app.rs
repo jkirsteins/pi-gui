@@ -1170,6 +1170,7 @@ impl Model {
             Event::PushToken { token } => self.on_push_token(token),
             Event::NotificationOpened { thread } => self.on_notification_opened(thread),
             Event::Pair { code, name } => self.start_pairing(&code, name),
+            Event::Unpair => self.unpair(),
             Event::PhoneKey(bytes) => match (self.pending.as_mut(), <[u8; 32]>::try_from(bytes)) {
                 (Some(pending), Ok(key)) if pending.key.is_none() => {
                     pending.key = Some(key);
@@ -1490,6 +1491,8 @@ impl App for RemoteCore {
             run: model.run_view(),
             backlog_available: model.offers_backlog(),
             backlog: model.backlog_view(),
+            protocol_versions: Model::protocol_versions(),
+            session_version: model.current_session_version(),
             merge_queue: model.merge_queue_view(),
             merge_queue_error: model.merge_error.clone(),
             decisions: model.decisions_view(),

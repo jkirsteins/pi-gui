@@ -7,6 +7,7 @@ import type {
 import type { PullRequestRecord } from "../../../contracts/pull-requests";
 import type { SessionUsageSnapshot } from "@pi-gui/session-driver";
 import type { TranscriptMessage } from "../../../contracts/timeline-types";
+import { usageCostText } from "../../../contracts/client-core";
 import { splitStageTitle, type ThreadStage } from "../../../contracts/stage-title";
 
 export interface TaskSummaryInput {
@@ -43,8 +44,7 @@ export function taskFilesLabel(files: number, complete: boolean): string {
 }
 
 function costText(usage: SessionUsageSnapshot | undefined): string {
-  if (!usage) return "Unknown";
-  return usage.subscription ? "Subscription" : `$${usage.totals.cost.toFixed(2)}`;
+  return usage ? usageCostText(usage) : "Unknown";
 }
 
 /** The selected thread or its nearest parent whose title carries a stage. */
