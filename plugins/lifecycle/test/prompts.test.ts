@@ -230,6 +230,10 @@ test("the babysitter merges the base only for the merge queue's update, with no 
   assert.match(branch, /Never rebase, never force-push/);
   assert.doesNotMatch(branch, /If there are conflicts, or the lead asks/);
   assert.doesNotMatch(branch, /run the task's checks/);
+  assert.match(
+    branch,
+    /An update the queue asked for is finished also after the task left the head/,
+  );
   assert.doesNotMatch(line("6. Ready."), /no conflicts/);
   assert.match(line("- After anything you push"), /except the merge queue's update/);
 });
@@ -245,6 +249,16 @@ test("the lead has the base merged only on the merge queue's update message, wit
     merge,
     /A conflict with the base branch is fixed only on the merge queue's update message/,
   );
+  assert.match(
+    merge,
+    /After an eject for the update with the base, have the PR Babysitter finish that update/,
+  );
+  const decisions = text.slice(text.indexOf("## Decisions you make"));
+  assert.match(
+    decisions,
+    /as soon as the pull request is open and not a draft and the review log has no open blocking finding, pi-gui puts the task in the merge queue by your decision/,
+  );
+  assert.doesNotMatch(decisions, /when the pull request is safe/);
 });
 
 test("a workflow lead is told that its task joins the merge queue as soon as the pull request is open", () => {

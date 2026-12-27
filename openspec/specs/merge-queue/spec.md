@@ -87,7 +87,7 @@ The queue SHALL eject a head that stays at updating for 30 minutes (to fixing th
 
 ### Requirement: An ejected task rejoins at the back when its pull request is ready again
 
-A fixing task SHALL stay in the queue, approved, outside the lane's order. When its pull request is green again, the queue SHALL put it at the back of its lane as a waiting task, with no message to its lead and no new approval from the user.
+A fixing task SHALL stay in the queue, approved, outside the lane's order. When its pull request is green again, the queue SHALL put it at the back of its lane as a waiting task, with no message to its lead and no new approval from the user. A task ejected because its update with the base took too long SHALL count as green again only when its checks passed and GitHub reports its branch mergeable, so it does not go back to the head while it still conflicts. Its eject message SHALL say to finish the update the queue asked for, with no local checks.
 
 #### Scenario: A fixing task rejoins at the back by itself
 
@@ -95,6 +95,15 @@ A fixing task SHALL stay in the queue, approved, outside the lane's order. When 
 - **THEN** after the first pass A is still fixing with no position
 - **AND** after the second pass A is waiting at position 3 of 3 with the step text "Waiting for its turn", after C, and A's lead got no message in either pass
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "a fixing task rejoins at the back by itself"`
+
+#### Scenario: A head ejected for its update rejoins only when its branch no longer conflicts
+
+- **WHEN** A (PR #21) of acme/widgets into jk is alone in the queue with every check passed and `mergeable` CONFLICTING, its branch does not hold the base tip "b1", and the owner runs a pass, a pass 30 minutes later, three more passes one minute apart, and then one pass after A's head becomes "a2", which holds "b1", with `mergeable` MERGEABLE
+- **THEN** after the first pass A is at updating and its update message contains "you finish this update outside the lane's order"
+- **AND** after the second pass A is fixing with the step text "Fixing the update with base", and its eject message contains "It stays approved for merge", "finish the update the queue asked for", "merge origin/jk into the branch", "Run no local checks" and "when the branch no longer conflicts with jk and its checks pass", and does not contain "fix the cause"
+- **AND** after the three further passes A is still fixing, its lead got two messages in all, and one eject notice was raised
+- **AND** after the last pass A is the head at step checks and its lead got no further message
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "a head ejected for its update rejoins only when its branch no longer conflicts"`
 
 ### Requirement: A lane pauses after 3 ejects in a row
 

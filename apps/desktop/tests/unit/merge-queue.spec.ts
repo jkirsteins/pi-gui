@@ -555,6 +555,52 @@ test("a head that passes a time limit is ejected", async () => {
   expect(t.messages("C").at(-1)).toContain("60 minutes");
 });
 
+test("a head ejected for its update rejoins only when its branch no longer conflicts", async () => {
+  const t = setUp();
+  await t.owner.initialize();
+  const widgets = "acme/widgets";
+  t.gh.holdsAll = false;
+  t.gh.tips.set(`${widgets}:jk`, "b1");
+  const a = t.gh.pr(widgets, 21);
+  a.head = "a1";
+  a.mergeable = "CONFLICTING";
+  await t.join("A", widgets, "jk", 21);
+  await t.owner.tick();
+  expect(t.entry("A")?.step).toBe("updating");
+  expect(t.messages("A")[0]).toContain("you finish this update outside the lane's order");
+  expect(t.messages("A")[0]).not.toContain("fixed outside the queue");
+
+  t.advance(30 * MIN);
+  await t.owner.tick();
+  expect(t.entry("A")).toMatchObject({ step: "fixing", stepText: "Fixing the update with base" });
+  const eject = t.messages("A").at(-1)!;
+  for (const text of [
+    "It stays approved for merge",
+    "finish the update the queue asked for",
+    "merge origin/jk into the branch",
+    "Run no local checks",
+    "when the branch no longer conflicts with jk and its checks pass",
+  ])
+    expect(eject).toContain(text);
+  expect(eject).not.toContain("fix the cause");
+
+  // Still conflicting: its old checks passed, but it does not go back to the head.
+  for (let pass = 0; pass < 3; pass++) {
+    t.advance(MIN);
+    await t.owner.tick();
+  }
+  expect(t.entry("A")?.step).toBe("fixing");
+  expect(t.messages("A")).toHaveLength(2);
+  expect(t.ejects).toHaveLength(1);
+
+  a.head = "a2";
+  a.mergeable = "MERGEABLE";
+  t.gh.hold("a2", "b1");
+  await t.owner.tick();
+  expect(t.entry("A")).toMatchObject({ step: "checks", head: true });
+  expect(t.messages("A")).toHaveLength(2);
+});
+
 test("a fixing task rejoins at the back by itself", async () => {
   const t = setUp({
     file: {
