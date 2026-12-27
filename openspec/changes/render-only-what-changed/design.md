@@ -214,3 +214,24 @@ They leave out (accepted risks):
 - Real frame timings and jank on an iPhone, and the cost of SwiftUI's own diffing. The numbers are from a Mac.
 - The desktop's React render cost. Only the patch path is measured.
 - Visible behaviour of the phone screens. No UI test streams a real thread here; `DesktopE2ETests` needs a real desktop and is not part of this change.
+
+## Results
+
+## Phone
+
+| Measure                    | Before | After  |
+| -------------------------- | ------ | ------ |
+| View bytes                 | 26369  | 17488  |
+| Core view build (ms)       | 0.0307 | 0.0341 |
+| Swift decode (ms)          | 0.5123 | 0.3762 |
+| Renders reaching the shell | 400    | 200    |
+
+## Desktop
+
+| Measure          | Value  |
+| ---------------- | ------ |
+| Patch build (ms) | 0.0070 |
+| Patch apply (ms) | 0.0141 |
+| Patch bytes      | 694    |
+| Record bytes     | 15145  |
+
