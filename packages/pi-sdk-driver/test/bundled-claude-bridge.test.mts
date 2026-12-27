@@ -10,6 +10,10 @@ import { createAgentSessionRuntimeWithNpmFallback } from "../dist/npm-package-fa
 import { PiSdkDriver } from "../dist/pi-sdk-driver.js";
 import { RuntimeSupervisor } from "../dist/runtime-supervisor.js";
 
+// A pi-gui thread exports these; they would make the bridge run the real claude and block catalog writes.
+Reflect.deleteProperty(process.env, "PI_GUI_CLAUDE_EXECUTABLE");
+Reflect.deleteProperty(process.env, "PI_GUI_PROCESS_ROLE");
+
 const bridge = bundledClaudeBridge();
 
 interface Setup {
@@ -110,10 +114,10 @@ async function standIn(dir: string, name: string): Promise<{ script: string; log
   return { script, log };
 }
 
-async function runTurn(s: Setup): Promise<void> {
+async function runTurn(s: Setup, modelId = "claude-haiku-5-5"): Promise<void> {
   const { workspace } = await s.driver.syncWorkspace(s.workspacePath);
   await s.driver.createSession(workspace, {
-    initialModel: { provider: "claude-bridge", modelId: "claude-haiku-5-5" },
+    initialModel: { provider: "claude-bridge", modelId },
   });
   const session = s.created.at(-1)!.session;
   await session.prompt("hello").catch(() => undefined);
@@ -237,4 +241,33 @@ await test("a switched-off bundled bridge is not loaded", async () => {
   const withUserCopy = await setup({ enabled: false, packages: [pkg] });
   assert.deepEqual(await modelListBridgeModels(withUserCopy), ["mine"]);
   await finish(withUserCopy);
+});
+
+await test("the bundled bridge offers Opus 5.6 and Sonnet 5.6 at the 5.5 context window", async () => {
+  const s = await setup({});
+  const { workspace } = await s.driver.syncWorkspace(s.workspacePath);
+  const snapshot = await s.runtimeSupervisor.refreshRuntime(workspace);
+  for (const providerId of ["claude-bridge", "anthropic"]) {
+    const ids = snapshot.models.filter((model) => model.providerId === providerId).map((model) => model.modelId);
+    for (const id of ["claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5"]) {
+      assert.ok(ids.includes(id), `${providerId} lists ${id}`);
+    }
+  }
+  await s.driver.createSession(workspace, {});
+  const models = s.created.at(-1)!.session.modelRuntime.getAllModels("claude-bridge");
+  const windowOf = (id: string) => models.find((model) => model.id === id)?.contextWindow;
+  assert.equal(windowOf("claude-opus-5-5"), 1_000_000);
+  assert.equal(windowOf("claude-opus-5-6"), windowOf("claude-opus-5-5"));
+  assert.equal(windowOf("claude-sonnet-5-6"), windowOf("claude-sonnet-5-5"));
+  await finish(s);
+});
+
+await test("a turn on Opus 5.6 or Sonnet 5.6 asks claude for 1M context", async () => {
+  for (const modelId of ["claude-opus-5-6", "claude-sonnet-5-6"]) {
+    const s = await setup({});
+    const { log } = await standIn(join(s.root, "bin"), "claude");
+    await withPath(join(s.root, "bin"), () => runTurn(s, modelId));
+    assert.ok((await readLog(log)).includes(`--model=${modelId}[1m]`), modelId);
+    await finish(s);
+  }
 });

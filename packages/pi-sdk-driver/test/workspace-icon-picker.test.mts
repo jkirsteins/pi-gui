@@ -190,7 +190,9 @@ await test("the request holds the project name and candidate paths only, and an 
       assert.equal(context.server.requests.length, 1);
       const request = context.server.requests[0]!;
       assert.equal(
-        request.system.replace(/\n\n<cwd>\n[\s\S]*\n<\/cwd>$/, ""),
+        request.system
+        .replace(/\n\n<model>\n[\s\S]*?\n<\/model>/, "")
+        .replace(/\n\n<cwd>\n[\s\S]*\n<\/cwd>$/, ""),
         WORKSPACE_ICON_SYSTEM_PROMPT,
       );
       assert.ok(request.user.includes(WORKSPACE_ICON_INSTRUCTION));
