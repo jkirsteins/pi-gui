@@ -55,7 +55,7 @@ fn a_thread_that_opens_shows_its_last_text_and_takes_the_host_draft_when_nothing
     else {
         panic!("leaving saves the draft: {:?}", left.effects);
     };
-    sync.save_done(write.id, Some("alpha draft"));
+    sync.save_done(write.id, Some("alpha draft"), Some("ws:A"));
     sync.host_snapshot("bravo", 4, Some("selection"));
     sync.set_selected(Some(target("A")));
     let shown = sync

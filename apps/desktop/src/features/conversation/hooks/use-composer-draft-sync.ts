@@ -68,7 +68,7 @@ export function useComposerDraftSync(params: UseComposerDraftSyncParams) {
         .then(
           (state) => {
             inFlight.delete(write.write);
-            windowCore.draftSaveDone(write.write, state.composerDraft);
+            windowCore.draftSaveDone(write.write, state);
           },
           () => {
             inFlight.delete(write.write);

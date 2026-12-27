@@ -152,8 +152,14 @@ class WindowCore {
     return parse(this.core.draftTimerFired());
   }
 
-  draftSaveDone(write: number, hostDraft: string | undefined): void {
-    this.core.draftSaveDone(write, hostDraft);
+  /** A draft save ended; `state` is main's answer, undefined when the save failed. */
+  draftSaveDone(write: number, state: DesktopAppState | undefined): void {
+    this.core.draftSaveDone(
+      write,
+      state?.composerDraft,
+      state?.selectedWorkspaceId,
+      state?.selectedSessionId,
+    );
   }
 
   draftFlush(): CoreResult {

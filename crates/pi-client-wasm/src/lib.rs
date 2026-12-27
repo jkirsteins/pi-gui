@@ -203,10 +203,20 @@ impl ClientCore {
         json(&self.client.draft_timer_fired())
     }
 
-    /// A draft save ended; `host_draft` is undefined when it failed.
+    /// A draft save ended; `host_draft` is undefined when it failed. The host ids name the thread whose draft the answer holds.
     #[wasm_bindgen(js_name = draftSaveDone)]
-    pub fn draft_save_done(&mut self, write: u32, host_draft: Option<String>) {
-        self.client.draft_save_done(write, host_draft.as_deref());
+    pub fn draft_save_done(
+        &mut self,
+        write: u32,
+        host_draft: Option<String>,
+        host_workspace_id: Option<String>,
+        host_session_id: Option<String>,
+    ) {
+        self.client.draft_save_done(
+            write,
+            host_draft.as_deref(),
+            thread(host_workspace_id.as_deref(), host_session_id.as_deref()),
+        );
     }
 
     /// Saves a pending draft now.

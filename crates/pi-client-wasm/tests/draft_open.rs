@@ -136,3 +136,45 @@ fn actions_wait_for_the_pending_selection() {
     );
     assert_eq!(client.action_target(None, Some("B")), None);
 }
+
+#[test]
+fn a_failed_selection_keeps_the_newer_text() {
+    let mut client = client();
+    select(&mut client, "A", "old A", 1, "selection");
+    client.draft_edit("unsaved A");
+    opening(&mut client, "B");
+    // The Bravo selection fails: the window shows Alpha again with main's draft.
+    let back = select(&mut client, "A", "old A", 1, "selection").expect("a switch");
+    assert_eq!(back.show.as_deref(), Some("unsaved A"));
+    assert_eq!(client.draft_text(), "unsaved A");
+}
+
+#[test]
+fn a_save_answered_for_another_thread_counts_as_saved() {
+    let mut client = client();
+    select(&mut client, "A", "", 1, "selection");
+    client.draft_edit("A was saved");
+    let leaving = select(&mut client, "B", "", MAX, "pending-selection").expect("a switch");
+    let write = leaving
+        .effects
+        .iter()
+        .find_map(|effect| match effect {
+            DesktopEffect::SaveDraft { write, .. } => Some(*write),
+            _ => None,
+        })
+        .expect("leaving saves Alpha");
+    client.draft_host_snapshot("", 2, Some("selection"));
+    // Main answers the save with the state of the window's current thread, Bravo.
+    client.draft_save_done(write, Some(""), Some((WS, "B")));
+    // Another window clears Alpha's draft; the window opens Alpha again.
+    opening(&mut client, "A");
+    let answered = client.draft_host_snapshot("", 3, Some("selection"));
+    assert_eq!(client.draft_text(), "");
+    assert!(
+        !answered
+            .effects
+            .contains(&DesktopEffect::ArmDraftTimer { ms: 350 }),
+        "no save is armed: {:?}",
+        answered.effects
+    );
+}

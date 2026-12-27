@@ -363,9 +363,16 @@ impl<R, C: Clone> DesktopClient<R, C> {
         }
     }
 
-    /// A draft save ended.
-    pub fn draft_save_done(&mut self, write: u32, host_draft: Option<&str>) {
-        self.drafts.save_done(write, host_draft);
+    /// A draft save ended. `host_thread` is the thread whose draft the host's answer holds.
+    pub fn draft_save_done(
+        &mut self,
+        write: u32,
+        host_draft: Option<&str>,
+        host_thread: Option<(&str, &str)>,
+    ) {
+        let host_key = host_thread.map(|(workspace, session)| key(workspace, session));
+        self.drafts
+            .save_done(write, host_draft, host_key.as_deref());
     }
 
     /// Saves a pending draft now.

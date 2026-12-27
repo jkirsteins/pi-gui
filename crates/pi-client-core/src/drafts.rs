@@ -315,7 +315,25 @@ impl DraftSync {
         } else {
             self.awaiting = None;
             host_draft.clone_into(&mut self.persisted);
-            host_draft.to_owned()
+            let entry = self
+                .recent
+                .as_ref()
+                .and_then(|r| r.get(&key))
+                .filter(|entry| entry.local != Local::Saved)
+                .cloned();
+            if let Some(entry) = entry {
+                // A rollback (a failed selection) must not replace newer local text with main's draft.
+                entry.text.clone_into(&mut self.text);
+                let awaiting = Awaiting {
+                    edits: self.edits,
+                    shown: entry.text,
+                    local: entry.local,
+                };
+                self.resolve(&awaiting, host_draft);
+                self.text.clone()
+            } else {
+                host_draft.to_owned()
+            }
         };
         self.text.clone_from(&shown);
         effects.extend(self.reconcile());
@@ -333,6 +351,34 @@ impl DraftSync {
             .then(|| format!("{host_draft}\n{text}"))
     }
 
+    /// Applies the host's draft to a selection that waited for it, keeping newer local text.
+    /// Returns the text to show when it changed.
+    fn resolve(&mut self, awaiting: &Awaiting, host_draft: &str) -> Option<String> {
+        let key = self.selected_key();
+        let left_typed = matches!(awaiting.local, Local::TypedDuringOpen { .. });
+        if self.edits > awaiting.edits || left_typed {
+            let shown = match &awaiting.local {
+                Local::TypedDuringOpen { shown_at_open } => shown_at_open,
+                _ => &awaiting.shown,
+            };
+            if let Some(merged) = Self::merged(shown, host_draft, &self.text) {
+                self.text = merged;
+            }
+            self.edits += 1;
+            Some(self.text.clone())
+        } else if awaiting.local == Local::Unsaved {
+            if !self.has_write(&key) {
+                self.edits += 1;
+            }
+            None
+        } else {
+            self.acknowledged = self.edits;
+            self.pending = None;
+            host_draft.clone_into(&mut self.text);
+            Some(host_draft.to_owned())
+        }
+    }
+
     /// The host's draft changed or was pushed again.
     pub fn host_snapshot(
         &mut self,
@@ -346,28 +392,7 @@ impl DraftSync {
             self.handled_nonce = nonce;
             let local_edit_pending = self.edits > self.acknowledged;
             if let Some(awaiting) = self.awaiting.take() {
-                let key = self.selected_key();
-                let left_typed = matches!(awaiting.local, Local::TypedDuringOpen { .. });
-                if self.edits > awaiting.edits || left_typed {
-                    let shown = match &awaiting.local {
-                        Local::TypedDuringOpen { shown_at_open } => shown_at_open,
-                        _ => &awaiting.shown,
-                    };
-                    if let Some(merged) = Self::merged(shown, host_draft, &self.text) {
-                        self.text = merged;
-                    }
-                    self.edits += 1;
-                    outcome.show = Some(self.text.clone());
-                } else if awaiting.local == Local::Unsaved {
-                    if !self.has_write(&key) {
-                        self.edits += 1;
-                    }
-                } else {
-                    self.acknowledged = self.edits;
-                    self.pending = None;
-                    host_draft.clone_into(&mut self.text);
-                    outcome.show = Some(host_draft.to_owned());
-                }
+                outcome.show = self.resolve(&awaiting, host_draft);
             } else if should_adopt_composer_snapshot(source, local_edit_pending) {
                 self.acknowledged = self.edits;
                 self.pending = None;
@@ -517,11 +542,17 @@ impl DraftSync {
     }
 
     /// A save ended. `host_draft` is the draft the host answered with, None when the save failed.
-    pub fn save_done(&mut self, write: u32, host_draft: Option<&str>) {
+    /// `host_key` is the thread whose draft the host's answer holds; main writes the draft of the
+    /// write's own thread, so a successful answer for another thread confirms the write.
+    pub fn save_done(&mut self, write: u32, host_draft: Option<&str>, host_key: Option<&str>) {
         let Some(at) = self.in_flight.iter().position(|w| w.id == write) else {
             return;
         };
         let done = self.in_flight.remove(at);
+        let host_draft = match host_draft {
+            Some(_) if host_key != Some(done.key.as_str()) => Some(done.draft.as_str()),
+            other => other,
+        };
         let other = self.in_flight.iter().any(|w| w.key == done.key);
         let saved = host_draft == Some(done.draft.as_str()) && !self.has_write(&done.key);
         let entry = self
