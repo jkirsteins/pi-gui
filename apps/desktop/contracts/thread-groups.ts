@@ -18,7 +18,7 @@ import { THREAD_START_TITLE, type ThreadStartRecord } from "./thread-start";
 import { scriptRunActivityAt, type ScriptRunRecord } from "./project-runs";
 import { threadCards } from "./workflow-cards";
 import { isFinishedStage, splitStageTitle } from "./stage-title";
-import { mergeStatusByThread, type MergeQueueMark } from "./merge-queue";
+import { mergeStatusByThread, type MergeQueuePlace } from "./merge-queue";
 import { workflowCounts, workflowProgressText } from "./workflow-progress";
 import { taskLeadOf, WORKER_ROLES, WORKER_ROLE_LABELS, type WorkerRole } from "./task-threads";
 
@@ -53,8 +53,8 @@ export interface ThreadListEntry {
   readonly workflowProgress?: string;
   /** "Approved for merge - <what>", set on the row of a lead in the merge queue. */
   readonly mergeStatus?: string;
-  /** The short mark of that row: the place in the queue, "Head" or "Fixing". */
-  readonly mergeMark?: MergeQueueMark;
+  /** The place of that row in the queue, for its queue mark. */
+  readonly mergePlace?: MergeQueuePlace;
   /** Set while an active scheduled task targets the thread: the earliest next run, as an ISO time. */
   readonly wakeAt?: string;
   /** Set on a child whose link names a worker role. */
@@ -426,7 +426,7 @@ export function buildThreadSidebarModel(
           ...(mergeStatusByKey.has(key) && !taskMember
             ? {
                 mergeStatus: mergeStatusByKey.get(key)!.status,
-                mergeMark: mergeStatusByKey.get(key)!.mark,
+                mergePlace: mergeStatusByKey.get(key)!.place,
               }
             : {}),
           ...(workerRole ? { workerRole } : {}),
@@ -569,8 +569,9 @@ function sameEntry(a: ThreadListEntry, b: ThreadListEntry): boolean {
     a.isWorkflow === b.isWorkflow &&
     a.workflowProgress === b.workflowProgress &&
     a.mergeStatus === b.mergeStatus &&
-    a.mergeMark?.text === b.mergeMark?.text &&
-    a.mergeMark?.attention === b.mergeMark?.attention &&
+    a.mergePlace?.step === b.mergePlace?.step &&
+    a.mergePlace?.head === b.mergePlace?.head &&
+    a.mergePlace?.position === b.mergePlace?.position &&
     a.wakeAt === b.wakeAt &&
     a.workerRole === b.workerRole &&
     a.workflowTaskId === b.workflowTaskId &&
