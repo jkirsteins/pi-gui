@@ -66,6 +66,7 @@ export function createMcpAttentionExtension(options: {
     pi.registerTool({
       name: REQUEST_MCP_SERVER_TOOL,
       label: "Request MCP server",
+      exposure: "model-only",
       description:
         "Ask the user to sign in to or reconnect an MCP server of this thread, so its tools become available. " +
         `A note of type ${MCP_ATTENTION_MESSAGE} in the conversation lists the servers that need the user, with their state and what they are for; ` +

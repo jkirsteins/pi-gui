@@ -624,3 +624,273 @@ The user decided this round (past the two-round limit). They dropped the scanner
     ```
   - Prove: run `pnpm --dir apps/desktop run test:core:mcp-thread-card` (whole spec), `pnpm --dir apps/desktop run test:core:mcp-use-hold` (the three request scenarios keep their text and tests), and the phone scenario's `Verified by` command.
 - [x] R3.5 Run `pnpm --filter @pi-gui/pi-sdk-driver test` with `PI_*` unset, `pnpm test:desktop-unit`, then `pnpm check`. Commit (with `openspec/changes/opus-5-6-default/`) and push.
+
+## Review fix round 4
+
+The user approved this round. All four findings are accepted. Two scenarios change their text and checks (see `specs/mcp-sign-in/spec.md` in this change): "The request tool is always declared and a note follows changes of the list" and "A request for a server with no open row or an unknown name answers at once". Commit the spec file with the fix.
+
+- [x] R4.1 (finding 1, rule 1) `request_mcp_server` is not declared with `codemode.mode: "only"`. pi hides every `direct` tool in that mode. Reproduced with the reviewer's `check-mcp-declarations-round3.mjs`: mode `only` declared only `codemode`. pi's own `ToolExposure` docs say `model-only` means "declared to the model while active, never callable. Use it for orchestrating or interactive tools", which fits a tool that waits on the user.
+  - Test first: in `packages/pi-sdk-driver/test/mcp-attention.test.mts` apply the test diff below. It adds `exposure` to `FakeTool`, asserts `tool.exposure === "model-only"`, and adds the reviewer's probe as the test "a pi session declares request_mcp_server to the model in codemode mode on and only": a real pi session with the codemode extension and this extension, against a local OpenAI-style endpoint, in modes `on` and `only`. Spike: without the fix, both tests fail.
+  - Fix: in `packages/pi-sdk-driver/src/mcp-attention.ts`, add `exposure: "model-only",` to the `request_mcp_server` registration (diff below).
+    ```diff
+    @@ -66,6 +66,7 @@
+         pi.registerTool({
+           name: REQUEST_MCP_SERVER_TOOL,
+           label: "Request MCP server",
+    +      exposure: "model-only",
+           description:
+             "Ask the user to sign in to or reconnect an MCP server of this thread, so its tools become available. " +
+             `A note of type ${MCP_ATTENTION_MESSAGE} in the conversation lists the servers that need the user, with their state and what they are for; ` +
+    ```
+- [x] R4.2 (finding 4, rule 3) The note test checked only the content of the "LIST B" and empty-list notes. The same test diff makes both a `deepEqual` on the whole message (`customType`, `content`, `display: false`). Spike: with the empty-list note mutated to `display: true`, the test fails.
+  - Test diff for R4.1 and R4.2:
+    ```diff
+    @@ -1,4 +1,16 @@
+     import assert from "node:assert/strict";
+    +import { createServer } from "node:http";
+    +import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+    +import type { AddressInfo } from "node:net";
+    +import { tmpdir } from "node:os";
+    +import { join } from "node:path";
+    +import {
+    +  createAgentSession,
+    +  createCodemodeExtension,
+    +  DefaultResourceLoader,
+    +  SessionManager,
+    +  SettingsManager,
+    +} from "@earendil-works/pi-coding-agent";
+     import test from "node:test";
+     import {
+       createMcpAttentionExtension,
+    @@ -12,6 +24,7 @@
+     interface FakeTool {
+       readonly name: string;
+       readonly defaultActive?: boolean;
+    +  readonly exposure?: string;
+       readonly description: string;
+       execute(
+         id: string,
+    @@ -72,6 +85,7 @@
+       });
+       const tool = rig.tools.get(REQUEST_MCP_SERVER_TOOL)!;
+       assert.equal(tool.defaultActive, undefined);
+    +  assert.equal(tool.exposure, "model-only");
+       assert.ok(tool.description.includes(MCP_ATTENTION_MESSAGE));
+       assert.equal(rig.handlers.has("tool_result"), false);
+     
+    @@ -84,9 +98,17 @@
+       });
+       assert.equal(await rig.startRun(), undefined);
+       hint = "LIST B";
+    -  assert.equal((await rig.startRun())?.content, "LIST B");
+    +  assert.deepEqual(await rig.startRun(), {
+    +    customType: MCP_ATTENTION_MESSAGE,
+    +    content: "LIST B",
+    +    display: false,
+    +  });
+       hint = undefined;
+    -  assert.equal((await rig.startRun())?.content, NO_MCP_ATTENTION_TEXT);
+    +  assert.deepEqual(await rig.startRun(), {
+    +    customType: MCP_ATTENTION_MESSAGE,
+    +    content: NO_MCP_ATTENTION_TEXT,
+    +    display: false,
+    +  });
+       assert.equal(await rig.startRun(), undefined);
+       fails = true;
+       assert.equal(await rig.startRun(), undefined);
+    @@ -116,3 +138,85 @@
+       assert.deepEqual(await call("mcp__srv__echo"), { block: true, reason: "not available" });
+       assert.deepEqual(seen, ["tool_search", "mcp__srv__echo"]);
+     });
+    +
+    +await test("a pi session declares request_mcp_server to the model in codemode mode on and only", async () => {
+    +  const requests: { tools?: { function: { name: string } }[]; messages: unknown[] }[] = [];
+    +  const server = createServer((request, response) => {
+    +    let body = "";
+    +    request.on("data", (chunk: Buffer) => (body += chunk.toString()));
+    +    request.on("end", () => {
+    +      requests.push(JSON.parse(body) as (typeof requests)[number]);
+    +      const chunk = (delta: object, finishReason: string | null) =>
+    +        `data: ${JSON.stringify({ id: "r", model: "fixture", object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason: finishReason }] })}\n\n`;
+    +      response.writeHead(200, { "Content-Type": "text/event-stream" });
+    +      response.end(chunk({ role: "assistant", content: "ok" }, null) + chunk({}, "stop") + "data: [DONE]\n\n");
+    +    });
+    +  });
+    +  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    +  const port = (server.address() as AddressInfo).port;
+    +  try {
+    +    for (const mode of ["on", "only"] as const) {
+    +      const root = await mkdtemp(join(tmpdir(), "mcp-attention-declared-"));
+    +      const cwd = join(root, "work");
+    +      const agentDir = join(root, "agent");
+    +      await mkdir(cwd);
+    +      await mkdir(agentDir);
+    +      await writeFile(join(agentDir, "auth.json"), "{}");
+    +      await writeFile(
+    +        join(agentDir, "models.json"),
+    +        JSON.stringify({
+    +          providers: {
+    +            fixture: {
+    +              api: "openai-completions",
+    +              baseUrl: `http://127.0.0.1:${port}/v1`,
+    +              apiKey: "unused",
+    +              models: [{ id: "fixture" }],
+    +            },
+    +          },
+    +        }),
+    +      );
+    +      const settingsManager = SettingsManager.inMemory({
+    +        defaultProvider: "fixture",
+    +        defaultModel: "fixture",
+    +        codemode: { mode },
+    +        defaultTools: ["+codemode"],
+    +        retry: { enabled: false },
+    +      } as never);
+    +      const attention = createMcpAttentionExtension({
+    +        workspace: { workspaceId: "w", path: cwd, displayName: "w" } as never,
+    +        host: {
+    +          hint: async () => "- oauth (needs sign-in)",
+    +          request: async () => ({ text: "unused" }),
+    +          wait: async () => ({}),
+    +        },
+    +      });
+    +      const resourceLoader = new DefaultResourceLoader({
+    +        cwd,
+    +        agentDir,
+    +        settingsManager,
+    +        extensionFactories: [createCodemodeExtension(), attention],
+    +      });
+    +      await resourceLoader.reload();
+    +      const { session } = await createAgentSession({
+    +        cwd,
+    +        agentDir,
+    +        settingsManager,
+    +        resourceLoader,
+    +        sessionManager: SessionManager.inMemory(),
+    +      });
+    +      try {
+    +        await session.bindExtensions({});
+    +        await session.prompt("hello");
+    +        const payload = requests.at(-1)!;
+    +        const tools = (payload.tools ?? []).map((tool) => tool.function.name);
+    +        assert.ok(tools.includes(REQUEST_MCP_SERVER_TOOL), `mode ${mode} declares it: ${tools.join(",")}`);
+    +        assert.ok(JSON.stringify(payload.messages).includes("oauth (needs sign-in)"), mode);
+    +      } finally {
+    +        session.dispose();
+    +      }
+    +    }
+    +  } finally {
+    +    server.closeAllConnections();
+    +    await new Promise<void>((resolve) => server.close(() => resolve()));
+    +  }
+    +});
+    ```
+- [x] R4.3 (finding 2, rule 1: a skipped server's answer lacks the current list) and (finding 3, rule 1: before the folder's first status read, a configured server was called unknown). Reproduced with the reviewer's `review-mcp-skipped-round3.spec.ts`: both cases fail on the current code.
+  - Simpler design: drop the known or unknown lookup in `holdForRequest`. `host.status()` may not be loaded yet, so it cannot prove a name is unknown. Every request without an open row now answers with one sentence plus the current list. That sentence is the skip text for a skipped row, and `MCP server "<name>" does not need sign-in or a reconnect in this thread.` otherwise.
+  - Test first: in `apps/desktop/tests/unit/mcp-thread-cards.spec.ts` apply the diff below. The existing test now expects the "does not need sign-in" sentence for the unknown name "nope". Two tests from the reviewer's probes are added: "request_mcp_server for a skipped server says it is not available and gives the current list", and "request_mcp_server gives the same answer before and after the folder's server list is read" (with the real `McpStatusOwner` and a listing that resolves later). Spike: all three fail on the current code.
+    ```diff
+    @@ -8,6 +8,7 @@
+       type McpThreadCardsHost,
+     } from "../../electron/mcp/mcp-thread-cards";
+     import { NO_MCP_ATTENTION_TEXT } from "../../electron/mcp/mcp-use";
+    +import { McpStatusOwner } from "../../electron/mcp/mcp-status-owner";
+     
+     const sessionA: SessionRef = { workspaceId: "w1", sessionId: "a" };
+     const sessionB: SessionRef = { workspaceId: "w1", sessionId: "b" };
+    @@ -620,11 +621,68 @@
+       expect(connected.text).toContain("request_mcp_server");
+     
+       const unknown = await cards.holdForRequest(sessionA, "nope", signal);
+    -  expect(unknown.text).toMatch(/^This thread has no MCP server named "nope"\.\n\n/);
+    +  expect(unknown.text).toMatch(
+    +    /^MCP server "nope" does not need sign-in or a reconnect in this thread\.\n\n/,
+    +  );
+       expect(unknown.text).toContain("- oauth (needs sign-in)");
+     
+       const noCard = await cards.holdForRequest(sessionB, "works", signal);
+       expect(noCard.text).toBe(
+         `MCP server "works" does not need sign-in or a reconnect in this thread.\n\n${NO_MCP_ATTENTION_TEXT}`,
+    +  );
+    +});
+    +
+    +test("request_mcp_server for a skipped server says it is not available and gives the current list", async () => {
+    +  const { cards } = setUp();
+    +  cards.acceptWarning(
+    +    sessionA,
+    +    warning({ name: "gone", kind: "needs-auth" }, { name: "oauth", kind: "needs-auth" }),
+    +    "start",
+    +  );
+    +  await cards.run(sessionA, "gone", "skip");
+    +  const result = await cards.holdForRequest(sessionA, "gone", new AbortController().signal);
+    +  expect(result.text).toContain('MCP server "gone" is not available in this thread');
+    +  expect(result.text).toContain("- oauth (needs sign-in)");
+    +  expect(result.text).not.toContain("- gone");
+    +});
+    +
+    +test("request_mcp_server gives the same answer before and after the folder's server list is read", async () => {
+    +  const listing = Promise.withResolvers<{ stdout: string; stderr: string; exitCode: number }>();
+    +  const owner = new McpStatusOwner(
+    +    {
+    +      runMcp: () => listing.promise,
+    +      hasEnabledServers: () => true,
+    +      oauthServers: () => [],
+    +      publish: () => undefined,
+    +      now: () => 1,
+    +    },
+    +    { staleAfterMs: 30_000 },
+       );
+    +  const cards = new McpThreadCards(
+    +    {
+    +      status: (workspaceId) => owner.get(workspaceId),
+    +      refresh: (workspaceId, mode) => owner.refresh(workspaceId, mode),
+    +      signIn: () => undefined,
+    +      cancelSignIn: () => undefined,
+    +      runCommand: async () => undefined,
+    +      publish: () => undefined,
+    +      descriptions: async () => new Map(),
+    +      now: () => "2026-01-01T00:00:00.000Z",
+    +    },
+    +    new Map(),
+    +  );
+    +  const signal = new AbortController().signal;
+    +  const expected = `MCP server "works" does not need sign-in or a reconnect in this thread.\n\n${NO_MCP_ATTENTION_TEXT}`;
+    +  expect((await cards.holdForRequest(sessionA, "works", signal)).text).toBe(expected);
+    +  listing.resolve({
+    +    stdout: JSON.stringify({
+    +      servers: [{ name: "works", scope: "project", state: "connected", enabled: true, tools: ["echo"] }],
+    +      errors: [],
+    +    }),
+    +    stderr: "",
+    +    exitCode: 0,
+    +  });
+    +  await owner.refresh(sessionA.workspaceId, "folder-shown");
+    +  expect((await cards.holdForRequest(sessionA, "works", signal)).text).toBe(expected);
+    +  owner.dispose();
+     });
+    ```
+  - Fix: in `apps/desktop/electron/mcp/mcp-thread-cards.ts`:
+    ```diff
+    @@ -244,17 +244,14 @@
+         const skipped = session?.cards
+           .flatMap((card) => card.rows)
+           .find((row) => same(row.name) && row.skipped);
+    -    if (skipped) return { text: skipText([skipped.name]) };
+         const row = session
+           ? this.openRows(session).find((candidate) => same(candidate.name))
+           : undefined;
+         if (!session || !row) {
+    -      const known = (this.host.status(sessionRef.workspaceId)?.servers ?? []).some((candidate) =>
+    -        same(candidate.name),
+    -      );
+    -      const first = known
+    -        ? `MCP server "${server}" does not need sign-in or a reconnect in this thread.`
+    -        : `This thread has no MCP server named "${server}".`;
+    +      // The folder's server list may not be read yet, so an unknown name gets the same answer.
+    +      const first = skipped
+    +        ? skipText([skipped.name])
+    +        : `MCP server "${server}" does not need sign-in or a reconnect in this thread.`;
+           return { text: `${first}\n\n${(await this.hint(sessionRef)) ?? NO_MCP_ATTENTION_TEXT}` };
+         }
+         const answer = await this.hold(session, [row.name], signal);
+    ```
+- [x] R4.4 Run the `Verified by` commands of the two changed scenarios, `pnpm --filter @pi-gui/pi-sdk-driver test` with `PI_*` unset, `pnpm --dir apps/desktop run test:core:mcp-thread-card`, `pnpm --dir apps/desktop run test:core:mcp-use-hold`, then `pnpm check`. Commit (with `openspec/changes/opus-5-6-default/`) and push.

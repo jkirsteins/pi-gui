@@ -1,4 +1,16 @@
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  createAgentSession,
+  createCodemodeExtension,
+  DefaultResourceLoader,
+  SessionManager,
+  SettingsManager,
+} from "@earendil-works/pi-coding-agent";
 import test from "node:test";
 import {
   createMcpAttentionExtension,
@@ -12,6 +24,7 @@ type Handler = (event: unknown, context: unknown) => Promise<unknown> | unknown;
 interface FakeTool {
   readonly name: string;
   readonly defaultActive?: boolean;
+  readonly exposure?: string;
   readonly description: string;
   execute(
     id: string,
@@ -72,6 +85,7 @@ await test("request_mcp_server is always declared and a note tells the agent whe
   });
   const tool = rig.tools.get(REQUEST_MCP_SERVER_TOOL)!;
   assert.equal(tool.defaultActive, undefined);
+  assert.equal(tool.exposure, "model-only");
   assert.ok(tool.description.includes(MCP_ATTENTION_MESSAGE));
   assert.equal(rig.handlers.has("tool_result"), false);
 
@@ -84,9 +98,17 @@ await test("request_mcp_server is always declared and a note tells the agent whe
   });
   assert.equal(await rig.startRun(), undefined);
   hint = "LIST B";
-  assert.equal((await rig.startRun())?.content, "LIST B");
+  assert.deepEqual(await rig.startRun(), {
+    customType: MCP_ATTENTION_MESSAGE,
+    content: "LIST B",
+    display: false,
+  });
   hint = undefined;
-  assert.equal((await rig.startRun())?.content, NO_MCP_ATTENTION_TEXT);
+  assert.deepEqual(await rig.startRun(), {
+    customType: MCP_ATTENTION_MESSAGE,
+    content: NO_MCP_ATTENTION_TEXT,
+    display: false,
+  });
   assert.equal(await rig.startRun(), undefined);
   fails = true;
   assert.equal(await rig.startRun(), undefined);
@@ -115,4 +137,91 @@ await test("a call that names no server runs, a held call gets the block text", 
   assert.equal(await call("tool_search"), undefined);
   assert.deepEqual(await call("mcp__srv__echo"), { block: true, reason: "not available" });
   assert.deepEqual(seen, ["tool_search", "mcp__srv__echo"]);
+});
+
+await test("a pi session declares request_mcp_server to the model in codemode mode on and only", async () => {
+  const requests: { tools?: { function: { name: string } }[]; messages: unknown[] }[] = [];
+  const server = createServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk: Buffer) => (body += chunk.toString()));
+    request.on("end", () => {
+      requests.push(JSON.parse(body) as (typeof requests)[number]);
+      const chunk = (delta: object, finishReason: string | null) =>
+        `data: ${JSON.stringify({ id: "r", model: "fixture", object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason: finishReason }] })}\n\n`;
+      response.writeHead(200, { "Content-Type": "text/event-stream" });
+      response.end(
+        chunk({ role: "assistant", content: "ok" }, null) + chunk({}, "stop") + "data: [DONE]\n\n",
+      );
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = (server.address() as AddressInfo).port;
+  try {
+    for (const mode of ["on", "only"] as const) {
+      const root = await mkdtemp(join(tmpdir(), "mcp-attention-declared-"));
+      const cwd = join(root, "work");
+      const agentDir = join(root, "agent");
+      await mkdir(cwd);
+      await mkdir(agentDir);
+      await writeFile(join(agentDir, "auth.json"), "{}");
+      await writeFile(
+        join(agentDir, "models.json"),
+        JSON.stringify({
+          providers: {
+            fixture: {
+              api: "openai-completions",
+              baseUrl: `http://127.0.0.1:${port}/v1`,
+              apiKey: "unused",
+              models: [{ id: "fixture" }],
+            },
+          },
+        }),
+      );
+      const settingsManager = SettingsManager.inMemory({
+        defaultProvider: "fixture",
+        defaultModel: "fixture",
+        codemode: { mode },
+        defaultTools: ["+codemode"],
+        retry: { enabled: false },
+      } as never);
+      const attention = createMcpAttentionExtension({
+        workspace: { workspaceId: "w", path: cwd, displayName: "w" } as never,
+        host: {
+          hint: async () => "- oauth (needs sign-in)",
+          request: async () => ({ text: "unused" }),
+          wait: async () => ({}),
+        },
+      });
+      const resourceLoader = new DefaultResourceLoader({
+        cwd,
+        agentDir,
+        settingsManager,
+        extensionFactories: [createCodemodeExtension(), attention],
+      });
+      await resourceLoader.reload();
+      const { session } = await createAgentSession({
+        cwd,
+        agentDir,
+        settingsManager,
+        resourceLoader,
+        sessionManager: SessionManager.inMemory(),
+      });
+      try {
+        await session.bindExtensions({});
+        await session.prompt("hello");
+        const payload = requests.at(-1)!;
+        const tools = (payload.tools ?? []).map((tool) => tool.function.name);
+        assert.ok(
+          tools.includes(REQUEST_MCP_SERVER_TOOL),
+          `mode ${mode} declares it: ${tools.join(",")}`,
+        );
+        assert.ok(JSON.stringify(payload.messages).includes("oauth (needs sign-in)"), mode);
+      } finally {
+        session.dispose();
+      }
+    }
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });

@@ -177,3 +177,19 @@ Spike in `/tmp/spike-b809e7/repo` (pi 1.12 + bridge 0.13.4, synced with the PR h
 | `pnpm test:desktop-unit` | 1176 passed, 1 skipped |
 
 Each new or changed check fails on the round 2 code. The driver test imports constants the old code lacks and expects no `defaultActive: false`. The unit test expects the list after the first sentence. The composer test expects `request_mcp_server` in the first request.
+
+## Review fix round 4
+
+All four findings are accepted. The plan and diffs are in `tasks.md` under "Review fix round 4". `request_mcp_server` gets `exposure: "model-only"`, which pi documents for interactive tools and declares even when `codemode.mode` is `only`. Every answer without an open row now has the same shape: one sentence, then the current list. A skipped row's sentence is the skip text. The known or unknown lookup is gone, because the folder's status may not be read yet. The note test compares whole messages, so a visible note fails it.
+
+Spike in `/tmp/spike-b809e7/repo`, synced with the round 3 head:
+
+| Check | Result |
+|---|---|
+| Reviewer's declaration probe (codemode modes `on` and `only`) | Fails before the fix, passes after |
+| Driver test file | 3/3 pass. Without `model-only`, 2 fail. With the empty-list note set to `display: true`, the note test fails. |
+| `mcp-thread-cards.spec.ts` | 25 passed. On the round 3 code, the 3 request tests fail. |
+| Driver suite | 344/344 pass |
+| `pnpm typecheck` | Exit 0 |
+| `test:core:mcp-thread-card` | 15 passed |
+| `mcp-use-hold.spec.ts` | 6 passed |

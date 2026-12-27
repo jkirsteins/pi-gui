@@ -244,17 +244,14 @@ export class McpThreadCards {
     const skipped = session?.cards
       .flatMap((card) => card.rows)
       .find((row) => same(row.name) && row.skipped);
-    if (skipped) return { text: skipText([skipped.name]) };
     const row = session
       ? this.openRows(session).find((candidate) => same(candidate.name))
       : undefined;
     if (!session || !row) {
-      const known = (this.host.status(sessionRef.workspaceId)?.servers ?? []).some((candidate) =>
-        same(candidate.name),
-      );
-      const first = known
-        ? `MCP server "${server}" does not need sign-in or a reconnect in this thread.`
-        : `This thread has no MCP server named "${server}".`;
+      // The folder's server list may not be read yet, so an unknown name gets the same answer.
+      const first = skipped
+        ? skipText([skipped.name])
+        : `MCP server "${server}" does not need sign-in or a reconnect in this thread.`;
       return { text: `${first}\n\n${(await this.hint(sessionRef)) ?? NO_MCP_ATTENTION_TEXT}` };
     }
     const answer = await this.hold(session, [row.name], signal);

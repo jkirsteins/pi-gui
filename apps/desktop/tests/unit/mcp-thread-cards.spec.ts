@@ -8,6 +8,7 @@ import {
   type McpThreadCardsHost,
 } from "../../electron/mcp/mcp-thread-cards";
 import { NO_MCP_ATTENTION_TEXT } from "../../electron/mcp/mcp-use";
+import { McpStatusOwner } from "../../electron/mcp/mcp-status-owner";
 
 const sessionA: SessionRef = { workspaceId: "w1", sessionId: "a" };
 const sessionB: SessionRef = { workspaceId: "w1", sessionId: "b" };
@@ -620,11 +621,70 @@ test("request_mcp_server for a server with no open row or an unknown name answer
   expect(connected.text).toContain("request_mcp_server");
 
   const unknown = await cards.holdForRequest(sessionA, "nope", signal);
-  expect(unknown.text).toMatch(/^This thread has no MCP server named "nope"\.\n\n/);
+  expect(unknown.text).toMatch(
+    /^MCP server "nope" does not need sign-in or a reconnect in this thread\.\n\n/,
+  );
   expect(unknown.text).toContain("- oauth (needs sign-in)");
 
   const noCard = await cards.holdForRequest(sessionB, "works", signal);
   expect(noCard.text).toBe(
     `MCP server "works" does not need sign-in or a reconnect in this thread.\n\n${NO_MCP_ATTENTION_TEXT}`,
   );
+});
+
+test("request_mcp_server for a skipped server says it is not available and gives the current list", async () => {
+  const { cards } = setUp();
+  cards.acceptWarning(
+    sessionA,
+    warning({ name: "gone", kind: "needs-auth" }, { name: "oauth", kind: "needs-auth" }),
+    "start",
+  );
+  await cards.run(sessionA, "gone", "skip");
+  const result = await cards.holdForRequest(sessionA, "gone", new AbortController().signal);
+  expect(result.text).toContain('MCP server "gone" is not available in this thread');
+  expect(result.text).toContain("- oauth (needs sign-in)");
+  expect(result.text).not.toContain("- gone");
+});
+
+test("request_mcp_server gives the same answer before and after the folder's server list is read", async () => {
+  const listing = Promise.withResolvers<{ stdout: string; stderr: string; exitCode: number }>();
+  const owner = new McpStatusOwner(
+    {
+      runMcp: () => listing.promise,
+      hasEnabledServers: () => true,
+      oauthServers: () => [],
+      publish: () => undefined,
+      now: () => 1,
+    },
+    { staleAfterMs: 30_000 },
+  );
+  const cards = new McpThreadCards(
+    {
+      status: (workspaceId) => owner.get(workspaceId),
+      refresh: (workspaceId, mode) => owner.refresh(workspaceId, mode),
+      signIn: () => undefined,
+      cancelSignIn: () => undefined,
+      runCommand: async () => undefined,
+      publish: () => undefined,
+      descriptions: async () => new Map(),
+      now: () => "2026-01-01T00:00:00.000Z",
+    },
+    new Map(),
+  );
+  const signal = new AbortController().signal;
+  const expected = `MCP server "works" does not need sign-in or a reconnect in this thread.\n\n${NO_MCP_ATTENTION_TEXT}`;
+  expect((await cards.holdForRequest(sessionA, "works", signal)).text).toBe(expected);
+  listing.resolve({
+    stdout: JSON.stringify({
+      servers: [
+        { name: "works", scope: "project", state: "connected", enabled: true, tools: ["echo"] },
+      ],
+      errors: [],
+    }),
+    stderr: "",
+    exitCode: 0,
+  });
+  await owner.refresh(sessionA.workspaceId, "folder-shown");
+  expect((await cards.holdForRequest(sessionA, "works", signal)).text).toBe(expected);
+  owner.dispose();
 });
