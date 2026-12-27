@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
-import type { MergeQueueEntryRecord, MergeQueueLaneView } from "../../contracts/merge-queue";
+import type {
+  MergeQueueEntryRecord,
+  MergeQueueLaneView,
+  MergeQueueMergedRecord,
+} from "../../contracts/merge-queue";
 import {
   createMergeQueueOwner,
   type MergeQueueHost,
@@ -153,6 +157,7 @@ function setUp(
   const stages = new Map<string, string>();
   const saved: MergeQueueFile[] = [];
   let published: readonly MergeQueueLaneView[] = [];
+  let publishedMerged: readonly MergeQueueMergedRecord[] = [];
   const key = (ref: SessionRef) => ref.sessionId;
   const host: MergeQueueHost = {
     load: options.load ?? (async () => options.file ?? { entries: [], lanes: [] }),
@@ -160,8 +165,9 @@ function setUp(
       await options.save?.(file);
       saved.push(file);
     },
-    publish: (lanes) => {
+    publish: (lanes, merged) => {
       published = lanes;
+      publishedMerged = merged;
     },
     threadTitle: (ref) => `Task ${ref.sessionId}`,
     workspacePath: (workspaceId) => `/wt/${workspaceId}`,
@@ -211,6 +217,7 @@ function setUp(
     unapproved,
     saved,
     published: () => published,
+    merged: () => publishedMerged,
     ref,
     join,
     lane,
@@ -987,4 +994,110 @@ test("a new owner picks up the saved queue, and a bad file turns the queue off",
   expect(off.views()).toEqual([]);
   expect(commands).toHaveLength(1);
   expect(commands[0]).toMatch(/^C: \/lifecycle-merge-queue-left off .*merge-queue\.json/);
+});
+
+test("a merged task joins the recently merged list", async () => {
+  const t = setUp();
+  await t.owner.initialize();
+  t.gh.tips.set(`${WIDGETS}:jk`, "b1");
+  await t.join("A", WIDGETS, "jk", 21);
+  await t.owner.tick();
+  expect(t.entry("A")?.head).toBe(true);
+  expect(t.merged()).toEqual([]);
+
+  t.gh.pr(WIDGETS, 21).state = "MERGED";
+  t.advance(23_000);
+  await t.owner.tick();
+
+  expect(t.published()).toEqual([]);
+  const record = {
+    workspaceId: "A",
+    sessionId: "A",
+    title: "Task A",
+    repository: WIDGETS,
+    base: "jk",
+    pr: 21,
+    url: `https://github.com/${WIDGETS}/pull/21`,
+    joinedAt: new Date(T0).toISOString(),
+    mergedAt: new Date(T0 + 23_000).toISOString(),
+  };
+  expect(t.merged()).toMatchObject([record]);
+  expect(t.saved.at(-1)!.merged).toMatchObject([record]);
+});
+
+test("a task merged by hand while it waits is listed", async () => {
+  const t = setUp();
+  await t.owner.initialize();
+  t.gh.holdsAll = false;
+  t.gh.tips.set(`${WIDGETS}:jk`, "b1");
+  await t.join("A", WIDGETS, "jk", 21);
+  await t.join("B", WIDGETS, "jk", 22);
+  await t.owner.tick();
+  expect(t.entry("B")?.step).toBe("waiting");
+
+  t.gh.pr(WIDGETS, 22).state = "MERGED";
+  await t.owner.tick();
+
+  expect(t.entry("B")).toBeUndefined();
+  expect(t.merged().map((record) => record.pr)).toEqual([22]);
+});
+
+test("the recently merged list keeps the newest 10", async () => {
+  const t = setUp();
+  await t.owner.initialize();
+  t.gh.tips.set(`${WIDGETS}:jk`, "b1");
+  for (let pr = 101; pr <= 111; pr++) {
+    await t.join(`T${pr}`, WIDGETS, "jk", pr);
+    t.gh.pr(WIDGETS, pr).state = "MERGED";
+    t.advance(MIN);
+    await t.owner.tick();
+  }
+  expect(t.merged().map((record) => record.pr)).toEqual([
+    111, 110, 109, 108, 107, 106, 105, 104, 103, 102,
+  ]);
+});
+
+test("the recently merged list survives a restart, and a file without it loads", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "merge-queue-merged-"));
+  const file = join(dir, "merge-queue.json");
+  const record: MergeQueueMergedRecord = {
+    id: "m1",
+    workspaceId: "A",
+    sessionId: "A",
+    title: "Task A",
+    backlogTask: "TASK-7",
+    repository: WIDGETS,
+    base: "jk",
+    pr: 21,
+    url: `https://github.com/${WIDGETS}/pull/21`,
+    joinedAt: new Date(T0).toISOString(),
+    mergedAt: new Date(T0 + 23_000).toISOString(),
+  };
+  await writeMergeQueueFile(file, { entries: [], lanes: [], merged: [record] });
+  expect((await readMergeQueueFile(file)).merged).toEqual([record]);
+
+  let merged: readonly MergeQueueMergedRecord[] = [];
+  const t = setUp({ load: () => readMergeQueueFile(file) });
+  await t.owner.initialize();
+  merged = t.merged();
+  expect(merged).toEqual([record]);
+
+  const old = join(dir, "old.json");
+  await writeFile(old, JSON.stringify({ version: 1, entries: [], lanes: [] }));
+  expect(await readMergeQueueFile(old)).toEqual({ entries: [], lanes: [], merged: [] });
+});
+
+test("a malformed recently merged list fails to load and the file is left alone", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "merge-queue-bad-merged-"));
+  const file = join(dir, "merge-queue.json");
+  const bytes = JSON.stringify({
+    version: 1,
+    entries: [],
+    lanes: [],
+    merged: [{ id: "m1", title: "No pull request number" }],
+  });
+  await writeFile(file, bytes);
+
+  await expect(readMergeQueueFile(file)).rejects.toThrow("merge-queue.json");
+  expect(await readFile(file, "utf8")).toBe(bytes);
 });

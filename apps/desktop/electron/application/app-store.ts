@@ -1321,8 +1321,8 @@ export class DesktopAppStore {
       {
         load: () => readMergeQueueFile(this.mergeQueueFilePath),
         save: (file) => writeMergeQueueFile(this.mergeQueueFilePath, file),
-        publish: (mergeQueue) => {
-          this.state = { ...this.state, mergeQueue };
+        publish: (mergeQueue, mergeQueueMerged) => {
+          this.state = { ...this.state, mergeQueue, mergeQueueMerged };
           this.emit();
         },
         threadTitle: (ref) => this.sessionFromState(ref)?.title ?? "",
