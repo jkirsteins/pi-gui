@@ -99,3 +99,11 @@ fn an_idle_sample_at_the_bottom_follows_again() {
     assert!(!v.geometry(geo(1000.0, 1800.0, 1800.0)));
     assert!(v.following());
 }
+
+#[test]
+fn content_that_shrinks_under_a_view_at_the_bottom_keeps_following() {
+    let mut v = following_at_bottom();
+    assert!(!v.geometry(geo(700.0, 1500.0, 1500.0)));
+    assert!(v.following());
+    assert_eq!(v.to_bottom(), 0);
+}

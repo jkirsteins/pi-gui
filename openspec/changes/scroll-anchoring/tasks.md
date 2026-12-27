@@ -27,4 +27,4 @@
 
 ## 5. Close
 
-- [ ] 5.1 Run every scenario's `Verified by` command, `pnpm check`, `pnpm check:rust` and `cargo test -p pi-remote-core`, and fix what fails.
+- [x] 5.1 Run every scenario's `Verified by` command, `pnpm check`, `pnpm check:rust` and `cargo test -p pi-remote-core`, and fix what fails.

@@ -45,6 +45,8 @@ struct ThreadScreen: View {
     @State private var expanded: Set<UInt32> = []
     @State private var unfolded: Set<UInt32> = []
     @State private var dragging = false
+    @State private var farFromBottom = false
+    @State private var scrollEpoch = 0
     @State private var showsPanel = false
     @State private var draft = ""
     private var shown: Parts {
@@ -102,6 +104,7 @@ struct ThreadScreen: View {
                 }
                 .background(Theme.Palette.main)
                 .accessibilityIdentifier("transcript")
+                .id(scrollEpoch)
                 .defaultScrollAnchor(.bottom)
                 // The core decides when to pin; this only measures and applies.
                 .onScrollGeometryChange(for: ScrollMetrics.self) { geometry in
@@ -109,6 +112,7 @@ struct ThreadScreen: View {
                         top: geometry.visibleRect.minY, bottom: geometry.visibleRect.maxY,
                         content: geometry.contentSize.height)
                 } action: { _, new in
+                    farFromBottom = new.content - new.bottom > 2 * (new.bottom - new.top)
                     // Sent after the callback returns: the core's answer changes the whole screen.
                     Task { @MainActor in
                         core.send(
@@ -123,8 +127,13 @@ struct ThreadScreen: View {
                     }
                 }
                 .onChange(of: thread.scroll.toBottom) {
-                    // To a row, not the edge: an edge scroll left the lazy stack blank with the keyboard up.
-                    // Again once the stack's height estimates have settled.
+                    // A far scroll leaves the lazy stack blank while its height estimates settle, so a far jump
+                    // starts the scroll view again at the bottom, as opening the thread does.
+                    if farFromBottom {
+                        farFromBottom = false
+                        scrollEpoch += 1
+                        return
+                    }
                     proxy.scrollTo("transcript-end", anchor: .bottom)
                     Task { @MainActor in
                         try? await Task.sleep(for: .milliseconds(150))

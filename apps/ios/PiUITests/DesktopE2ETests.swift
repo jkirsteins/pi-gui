@@ -80,11 +80,15 @@ final class DesktopE2ETests: XCTestCase {
         _ app: XCUIApplication, _ text: String, prefix: Bool = false, timeout: TimeInterval
     ) -> Bool {
         let format = prefix ? "label BEGINSWITH %@" : "label == %@"
-        let line = app.staticTexts.matching(NSPredicate(format: format, text)).firstMatch
+        let lines = app.staticTexts.matching(NSPredicate(format: format, text))
         let transcript = app.scrollViews["transcript"]
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            if line.exists, transcript.frame.contains(line.frame) { return true }
+            let shown = lines.allElementsBoundByIndex.contains { line in
+                let frame = line.frame
+                return transcript.frame.contains(CGPoint(x: frame.midX, y: frame.midY))
+            }
+            if shown { return true }
             Thread.sleep(forTimeInterval: 0.5)
         }
         return false

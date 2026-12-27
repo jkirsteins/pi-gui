@@ -139,8 +139,9 @@ impl Viewport {
         };
         let resized = (old.content - sample.content).abs() > 0.5
             || ((old.bottom - old.top) - (sample.bottom - sample.top)).abs() > 0.5;
-        let moved_up = sample.top < old.top - 0.5;
         let remaining = (sample.content - sample.bottom).max(0.0);
+        let was_remaining = (old.content - old.bottom).max(0.0);
+        let moved_up = sample.top < old.top - 0.5 && remaining > was_remaining + 0.5;
         if self.user_scrolling || moved_up {
             self.following = remaining <= AT_BOTTOM;
             return false;
