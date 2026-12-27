@@ -181,13 +181,6 @@ struct ThreadScreen<Header: View>: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationSubtitle(markLabel ?? "")
         .toolbar {
-            if thread.canDecide {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Decisions") { core.send(.openThreadDecisions) }
-                        .minTouchTarget()
-                        .accessibilityIdentifier("thread-decisions")
-                }
-            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     showsPanel = true
@@ -203,15 +196,6 @@ struct ThreadScreen<Header: View>: View {
             SidePanelSheet(core: core, isPresented: $showsPanel)
                 .environmentObject(core)
         }
-        .sheet(isPresented: decisionsShown) {
-            DecisionsSheet(core: core)
-        }
-    }
-
-    private var decisionsShown: Binding<Bool> {
-        Binding(
-            get: { core.view.decisions?.project == false },
-            set: { if !$0 && core.view.decisions != nil { core.send(.closeDecisions) } })
     }
 
     private var lastMessageKey: String? {

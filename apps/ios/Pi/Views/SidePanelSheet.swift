@@ -4,10 +4,11 @@ import SwiftUI
 enum SidePanelTab {
     case intent
     case workflow
+    case decisions
 }
 
-/// The thread's side panel: Intent first, and Workflow in a workflow thread. It reads the core's
-/// current view, so it follows live changes.
+/// The thread's side panel: Intent first, Workflow in a workflow thread, and Decisions in a thread
+/// that has them. It reads the core's current view, so it follows live changes.
 struct SidePanelSheet: View {
     @ObservedObject var core: CoreShell
     @Binding var isPresented: Bool
@@ -15,8 +16,22 @@ struct SidePanelSheet: View {
 
     private var board: WorkflowBoardView? { core.view.thread?.workflow }
 
+    private var canDecide: Bool { core.view.thread?.canDecide == true }
+
     private var shown: SidePanelTab {
-        tab == .workflow && board != nil ? .workflow : .intent
+        switch tab {
+        case .workflow where board != nil: .workflow
+        case .decisions where canDecide: .decisions
+        default: .intent
+        }
+    }
+
+    private var title: String {
+        switch shown {
+        case .intent: "Intent"
+        case .workflow: "Workflow"
+        case .decisions: "Decisions"
+        }
     }
 
     var body: some View {
@@ -27,6 +42,10 @@ struct SidePanelSheet: View {
                     VStack(alignment: .leading) {
                         if shown == .workflow, let board {
                             WorkflowPane(core: core, board: board, openLead: openLead)
+                        } else if shown == .decisions {
+                            if let sheet = core.view.decisions, !sheet.project {
+                                DecisionRows(core: core, sheet: sheet)
+                            }
                         } else if let intent = core.view.thread?.intent {
                             IntentPane(intent: intent)
                         }
@@ -36,7 +55,7 @@ struct SidePanelSheet: View {
                 }
             }
             .background(Theme.Palette.main)
-            .navigationTitle(shown == .workflow ? "Workflow" : "Intent")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -48,6 +67,17 @@ struct SidePanelSheet: View {
         .accessibilityIdentifier("side-panel-sheet")
         .onAppear {
             if tab == nil { tab = board != nil ? .workflow : .intent }
+        }
+        // The core holds the thread's decisions only while the Decisions tab shows.
+        .onChange(of: shown) { old, new in
+            if new == .decisions {
+                core.send(.openThreadDecisions)
+            } else if old == .decisions {
+                core.send(.closeDecisions)
+            }
+        }
+        .onDisappear {
+            if core.view.decisions?.project == false { core.send(.closeDecisions) }
         }
     }
 
@@ -61,6 +91,9 @@ struct SidePanelSheet: View {
             tabButton("Intent", .intent, id: "side-panel-tab-intent")
             if board != nil {
                 tabButton("Workflow", .workflow, id: "side-panel-tab-workflow")
+            }
+            if canDecide {
+                tabButton("Decisions", .decisions, id: "side-panel-tab-decisions")
             }
             Spacer()
         }

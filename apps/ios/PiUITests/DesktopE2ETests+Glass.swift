@@ -44,6 +44,7 @@ extension DesktopE2ETests {
         XCTAssertTrue(banner.waitForExistence(timeout: 10), "the thread screen shows the banner")
         waitForLabel(app.staticTexts["banner-title"], equals: "Online", timeout: 30)
         assertTranscriptUnderTheChrome(app, banner: banner)
+        assertNoDecisions(app)
         app.tapBack()
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         XCTAssertTrue(settings.isHittable, "the tab bar is back")
@@ -68,6 +69,16 @@ extension DesktopE2ETests {
         toggle.tap()
         XCTAssertEqual(toggle.value as? String, "collapsed")
         XCTAssertEqual(toggle.label, "Merge queue, Empty")
+    }
+
+    // A plain thread has no decisions: no button in the top bar and no Decisions tab in the side panel.
+    private func assertNoDecisions(_ app: XCUIApplication) {
+        XCTAssertFalse(app.element("thread-decisions").exists)
+        app.buttons["side-panel-button"].tap()
+        XCTAssertTrue(app.element("side-panel-tab-intent").waitForExistence(timeout: 10))
+        XCTAssertFalse(app.element("side-panel-tab-decisions").exists)
+        app.buttons["side-panel-done"].tap()
+        XCTAssertTrue(app.buttons["side-panel-done"].waitForNonExistence(timeout: 10))
     }
 
     private func pairWithSeams(_ app: XCUIApplication, payload: String) {
