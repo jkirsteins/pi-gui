@@ -3,10 +3,10 @@ id: TASK-473.8
 title: >-
   A thread opens instantly from a cache: never blank, draft ready, typing works
   at once (desktop and phone)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
-updated_date: '2026-12-27T00:50:54Z'
+updated_date: '2026-12-27T23:37:26Z'
 labels:
   - desktop
   - ux
@@ -44,3 +44,9 @@ Scope: keep recently viewed transcripts and drafts in the renderer, show them at
 
 2026-12-27: started as Spec task, OpenSpec change instant-thread-open-from-cache. Decisions: cache is memory only, last ~10 threads; a cold open shows a loading state and takes typing at once. If the phone blank-until-scroll bug cannot be reproduced after a serious attempt (delayed/held snapshots, tall rows, iPhone and iPad sizes, resync while shown), criterion 6 is marked could-not-reproduce with evidence, and every likely cause is still removed.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #275: https://github.com/jkirsteins/pi-gui/pull/275
+<!-- SECTION:FINAL_SUMMARY:END -->
