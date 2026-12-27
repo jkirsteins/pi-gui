@@ -42,9 +42,9 @@ Work already pushed on PR #260 (up to 9bfef7df8) stays where a task below is tic
 
 ## 6. The online e2e test (design decision 11)
 
-- [ ] 6.1 Write `DesktopE2ETests.testGlassShell` in `apps/ios/PiUITests/DesktopE2ETests.swift`, step by step as the scenario "The simulator app shows the glass shell of a paired desktop" says. Read the payload as `testPairsFollowsAndReconnects` does, launch with `PI_TEST_SEAMS=1`, pair, and use `waitForStatus("Online", timeout: 180)` before checking that `app.otherElements["banner"]` does not exist. Find the search field with `app.searchFields["Search tasks"]`. Swipe the New thread sheet down from its navigation bar. Find the transcript with `app.scrollViews["transcript"]`; the user's first message is `message-0`.
-- [ ] 6.2 Add the Playwright test "the simulator app shows the glass shell of a paired desktop" to `apps/desktop/tests/production/ios-app.spec.ts`. Copy the setup of "the simulator app pairs, follows a thread and reconnects" up to the Allow click, run `PiUITests/DesktopE2ETests/testGlassShell` with `PI_E2E_PAYLOAD`, wait up to 300 seconds for its exit, and fail with the last 4000 characters of its output unless the code is 0.
-- [ ] 6.3 Run the scenario's command and the command of "The app pairs with and follows a real desktop through a local relay". Both pass. Commit and push.
+- [x] 6.1 Write `DesktopE2ETests.testGlassShell` in `apps/ios/PiUITests/DesktopE2ETests.swift`, step by step as the scenario "The simulator app shows the glass shell of a paired desktop" says. Read the payload as `testPairsFollowsAndReconnects` does, launch with `PI_TEST_SEAMS=1`, pair, and use `waitForStatus("Online", timeout: 180)` before checking that `app.otherElements["banner"]` does not exist. Find the search field with `app.searchFields["Search tasks"]`. Swipe the New thread sheet down from its navigation bar. Find the transcript with `app.scrollViews["transcript"]`; the user's first message is `message-0`.
+- [x] 6.2 Add the Playwright test "the simulator app shows the glass shell of a paired desktop" to `apps/desktop/tests/production/ios-app.spec.ts`. Copy the setup of "the simulator app pairs, follows a thread and reconnects" up to the Allow click, run `PiUITests/DesktopE2ETests/testGlassShell` with `PI_E2E_PAYLOAD`, wait up to 300 seconds for its exit, and fail with the last 4000 characters of its output unless the code is 0.
+- [x] 6.3 Run the scenario's command and the command of "The app pairs with and follows a real desktop through a local relay". Both pass. Commit and push.
 
 ## 7. Close
 
