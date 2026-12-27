@@ -1,3 +1,5 @@
+import { splitStageTitle } from "./stage-title";
+
 export const MERGE_QUEUE_FILE_VERSION = 1;
 
 export type MergeQueueStep = "waiting" | "updating" | "checks" | "merging" | "fixing";
@@ -33,6 +35,27 @@ export interface MergeQueueEntryRecord {
   readonly rerunJobs?: readonly string[];
 }
 
+/** A pull request that merged while it was in the queue. */
+export interface MergeQueueMergedRecord {
+  readonly id: string;
+  /** The lead thread; it may be archived by now. */
+  readonly workspaceId: string;
+  readonly sessionId: string;
+  /** The task's title as its thread row shows it, at the time of the merge. */
+  readonly title: string;
+  readonly backlogTask?: string;
+  readonly repository: string;
+  readonly base: string;
+  readonly pr: number;
+  readonly url: string;
+  /** ISO times: when the task joined the queue and when the queue saw it merged. */
+  readonly joinedAt: string;
+  readonly mergedAt: string;
+}
+
+/** The queue keeps this many merges, newest first. */
+export const MERGED_HISTORY_MAX = 10;
+
 export interface MergeLaneRecord {
   readonly repository: string;
   readonly base: string;
@@ -51,7 +74,9 @@ export interface MergeQueueEntryView {
   readonly id: string;
   readonly workspaceId: string;
   readonly sessionId: string;
+  /** The thread's title without its stage tag and backlog id, as the thread row shows it. */
   readonly title: string;
+  readonly backlogTask?: string;
   readonly pr: number;
   /** 1-based place in the lane's order; none for a fixing entry. */
   readonly position?: number;
@@ -133,6 +158,12 @@ export function mergeStatusText(
   }
 }
 
+/** A thread title as the queue shows it: the same split as the thread row. */
+export function shownTitle(threadTitle: string): { title: string; backlogTask?: string } {
+  const { title, backlogTask } = splitStageTitle(threadTitle);
+  return { title, ...(backlogTask ? { backlogTask } : {}) };
+}
+
 /**
  * The lanes as the window shows them. Entries keep their order in one list: a lane's order is its
  * non-fixing entries, followed in the view by its fixing entries.
@@ -182,7 +213,7 @@ export function mergeQueueViews(
         id: entry.id,
         workspaceId: entry.workspaceId,
         sessionId: entry.sessionId,
-        title: titleOf(entry),
+        ...shownTitle(titleOf(entry)),
         pr: entry.pr,
         ...(position === undefined ? {} : { position }),
         count: ordered.length,
@@ -218,13 +249,86 @@ export function stepElapsedText(stepSince: string, nowMs: number): string {
   return `${Math.max(0, Math.floor((nowMs - Date.parse(stepSince)) / 60000))} min`;
 }
 
-/** The merge status line of each queued lead, by `workspaceId:sessionId`. */
-export function mergeStatusByThread(lanes: readonly MergeQueueLaneView[]): Map<string, string> {
-  const result = new Map<string, string>();
+export interface MergeQueueMark {
+  readonly text: string;
+  readonly attention: boolean;
+}
+
+/** The merge status line and the short mark of each queued lead, by `workspaceId:sessionId`. */
+export function mergeStatusByThread(
+  lanes: readonly MergeQueueLaneView[],
+): Map<string, { readonly status: string; readonly mark: MergeQueueMark }> {
+  const result = new Map<string, { readonly status: string; readonly mark: MergeQueueMark }>();
   for (const lane of lanes) {
     for (const entry of lane.entries) {
-      result.set(`${entry.workspaceId}:${entry.sessionId}`, entry.statusText);
+      result.set(`${entry.workspaceId}:${entry.sessionId}`, {
+        status: entry.statusText,
+        mark: mergeQueueMark(entry),
+      });
     }
   }
   return result;
+}
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+
+/** How long ago, as "just now", "<n> min ago", "<n> h ago" or "<n> d ago". */
+export function agoText(iso: string, nowMs: number): string {
+  const elapsed = Math.max(0, nowMs - Date.parse(iso));
+  if (elapsed < MINUTE_MS) return "just now";
+  if (elapsed < HOUR_MS) return `${Math.floor(elapsed / MINUTE_MS)} min ago`;
+  if (elapsed < 24 * HOUR_MS) return `${Math.floor(elapsed / HOUR_MS)} h ago`;
+  return `${Math.floor(elapsed / (24 * HOUR_MS))} d ago`;
+}
+
+/** How long a merged task was in the queue, as "<n> s", "<n> min" or "<n> h". */
+export function queuedForText(joinedAt: string, mergedAt: string): string {
+  const elapsed = Math.max(0, Date.parse(mergedAt) - Date.parse(joinedAt));
+  if (elapsed < MINUTE_MS) return `${Math.floor(elapsed / 1000)} s`;
+  if (elapsed < HOUR_MS) return `${Math.floor(elapsed / MINUTE_MS)} min`;
+  return `${Math.floor(elapsed / HOUR_MS)} h`;
+}
+
+export interface MergeQueueSummary {
+  readonly text: string;
+  /** A lane is paused or a task is being fixed. */
+  readonly attention: boolean;
+  /** Tasks in the queue. */
+  readonly count: number;
+}
+
+/** The one line the collapsed Merge queue row shows. */
+export function mergeQueueSummary(
+  lanes: readonly MergeQueueLaneView[],
+  merged: readonly MergeQueueMergedRecord[],
+  nowMs: number,
+): MergeQueueSummary {
+  if (lanes.length === 0) {
+    const last = merged[0];
+    return {
+      text: last ? `Empty - last merge ${agoText(last.mergedAt, nowMs)}` : "Empty",
+      attention: false,
+      count: 0,
+    };
+  }
+  const entries = lanes.flatMap((lane) => lane.entries);
+  const paused = lanes.filter((lane) => lane.activity === "paused").length;
+  const merging = entries.filter((entry) => entry.head).length;
+  const fixing = entries.filter((entry) => entry.step === "fixing").length;
+  const waiting = entries.length - merging - fixing;
+  const parts = [
+    paused === 1 ? "Lane paused" : paused > 1 ? `${paused} lanes paused` : null,
+    merging > 0 ? `${merging} merging` : null,
+    waiting > 0 ? `${waiting} waiting` : null,
+    fixing > 0 ? `${fixing} fixing` : null,
+  ].filter((part) => part !== null);
+  return { text: parts.join(", "), attention: paused > 0 || fixing > 0, count: entries.length };
+}
+
+/** The short mark on a queued thread's row: its place, "Head" or "Fixing". */
+export function mergeQueueMark(entry: MergeQueueEntryView): MergeQueueMark {
+  if (entry.step === "fixing") return { text: "Fixing", attention: true };
+  if (entry.head) return { text: "Head", attention: false };
+  return { text: String(entry.position ?? 1), attention: false };
 }

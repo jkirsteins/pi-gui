@@ -1,6 +1,6 @@
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { DesktopAppState, WorkspaceRecord } from "./desktop-state";
-import { workflowLeadOf } from "./workflow-cards";
+import type { WorkflowNodeView, WorkflowView } from "./workflows";
 
 export const WORKER_ROLES = ["designer", "implementer", "reviewer", "babysitter"] as const;
 export type WorkerRole = (typeof WORKER_ROLES)[number];
@@ -70,6 +70,21 @@ function linkIndexOf(links: ChildLinks): LinkIndex {
   const index = { parentByChild, childrenByParent, order };
   linkIndexes.set(links, index);
   return index;
+}
+
+const sameThread = (left: SessionRef, right: SessionRef) =>
+  left.workspaceId === right.workspaceId && left.sessionId === right.sessionId;
+
+/** The workflow and subtask a thread leads, or undefined. Any node whose lead is `ref` counts, whatever its status. */
+export function workflowLeadOf(
+  workflows: readonly WorkflowView[],
+  ref: SessionRef,
+): { readonly workflow: WorkflowView; readonly node: WorkflowNodeView } | undefined {
+  for (const workflow of workflows) {
+    const node = workflow.nodes.find((entry) => entry.lead && sameThread(entry.lead, ref));
+    if (node) return { workflow, node };
+  }
+  return undefined;
 }
 
 /** The thread at the top of `ref`'s child links: `ref` itself when it has no parent. */

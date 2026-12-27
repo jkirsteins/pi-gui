@@ -3,7 +3,8 @@ import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
 import type { DesktopAppStore } from "../application/app-store";
 import type { DesktopAppState } from "../../contracts/desktop-state";
 import { quickAnswerDialog, splitQuestionTitle } from "../../contracts/question-dialogs";
-import { notificationTarget, workflowLeadOf } from "../../contracts/workflow-cards";
+import { workflowLeadOf } from "../../contracts/task-threads";
+import { notificationTarget } from "../../contracts/workflow-cards";
 
 // An extension that throws on a frequent event repeats the same error notice; notify once per window.
 export const REPEATED_NOTICE_WINDOW_MS = 30_000;

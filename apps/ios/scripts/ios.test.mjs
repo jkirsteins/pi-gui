@@ -301,6 +301,64 @@ test("prune deletes only the simulators of removed worktrees", () => {
   });
 });
 
+test("a test run first deletes the simulators of removed worktrees", macOnly, () => {
+  withFakes((dir) => {
+    const device = (name, udid) => ({ name, udid, state: "Shutdown", isAvailable: true });
+    fs.writeFileSync(
+      path.join(dir, "devices.json"),
+      JSON.stringify({
+        devices: {
+          "fake-runtime": [
+            device("pi-ios-test /nowhere/removed-worktree", "GONE-UDID"),
+            device("pi-ios-test@26.3 /nowhere/removed-worktree", "GONE-RUNTIME-UDID"),
+            device("pi-ios-test@ipad /nowhere/removed-worktree", "GONE-IPAD-UDID"),
+            device("iPhone 17", "PHONE-UDID"),
+          ],
+        },
+      }),
+    );
+    const result = runScript(dir, ["test", "--no-build", "--only", testName]);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const all = calls(dir);
+    assert.deepEqual(
+      all.filter((line) => line.startsWith("simctl delete")),
+      [
+        "simctl delete GONE-UDID",
+        "simctl delete GONE-RUNTIME-UDID",
+        "simctl delete GONE-IPAD-UDID",
+      ],
+    );
+    const lastDelete = all.lastIndexOf("simctl delete GONE-IPAD-UDID");
+    const firstBuild = all.findIndex((line) => line.startsWith("xcodebuild "));
+    assert.ok(lastDelete < firstBuild, "the stale simulators go before the tests run");
+  });
+});
+
+test("a test run goes on when a stale simulator cannot be deleted", macOnly, () => {
+  withFakes((dir) => {
+    fs.writeFileSync(
+      path.join(dir, "devices.json"),
+      JSON.stringify({
+        devices: {
+          "fake-runtime": [
+            {
+              name: "pi-ios-test /nowhere/removed-worktree",
+              udid: "GONE-UDID",
+              state: "Shutdown",
+              isAvailable: true,
+            },
+          ],
+        },
+      }),
+    );
+    const result = runScript(dir, ["test", "--no-build", "--only", testName], "pass", {
+      FAKE_XCRUN_DELETE: "fail",
+    });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.ok(calls(dir).some((line) => line.startsWith("xcodebuild ")));
+  });
+});
+
 test("a passing run exits 0", macOnly, () => {
   assert.equal(runIos("pass").status, 0);
 });

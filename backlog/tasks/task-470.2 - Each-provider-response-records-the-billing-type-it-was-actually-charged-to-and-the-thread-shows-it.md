@@ -3,9 +3,10 @@ id: TASK-470.2
 title: >-
   Each provider response records the billing type it was actually charged to,
   and the thread shows it
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-24T07:12:54Z'
+updated_date: '2026-12-27T06:14:21Z'
 labels:
   - providers
   - billing
@@ -31,3 +32,9 @@ Epic context: the user wants to think in terms of "I want Anthropic models" or "
 - [ ] #2 The thread shows the billing type of its latest response
 - [ ] #3 Unit tests cover each classification from recorded response signals, including a response with no signal (unknown, never guessed)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: record-response-billing-type
+<!-- SECTION:NOTES:END -->

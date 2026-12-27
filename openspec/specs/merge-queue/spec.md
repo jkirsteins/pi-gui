@@ -19,7 +19,7 @@ When a lead's lifecycle plugin reports a merge approval, the queue SHALL add the
 
 ### Requirement: The head is told to update, then to merge only the tested commit
 
-The head SHALL be the first green task of a lane in join order (the lifecycle readiness rule), and only the head SHALL be updated against the base. A head that lacks the base tip SHALL go to updating, and its lead SHALL get one update message. A head that holds it SHALL go to checks for that commit. When every check passed, the head SHALL go to merging, and its lead SHALL get one message to confirm the base tip and merge with `--match-head-commit`. The queue SHALL never merge or edit code.
+The head SHALL be the first green task of a lane in join order (the lifecycle readiness rule), and only the head SHALL be updated against the base. A task whose checks passed is green also when it conflicts with its base, so it can be the head. A head that lacks the base tip SHALL go to updating, and its lead SHALL get one update message, which SHALL say to run no local checks because CI on the pushed commit is the check. A waiting task SHALL get no update message. A head that holds it SHALL go to checks for that commit. When every check passed, the head SHALL go to merging, and its lead SHALL get one message to confirm the base tip and merge with `--match-head-commit`. The queue SHALL never merge or edit code.
 
 #### Scenario: Two tasks in one lane merge one after the other, and the second updates once
 
@@ -29,6 +29,19 @@ The head SHALL be the first green task of a lane in join order (the lifecycle re
 - **AND** the commands the owner ran contain no `pr merge`, no `push` and no `git` command
 - **AND** after the last pass the queue has no lane
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "two tasks in one lane merge one after the other, and the second updates once"`
+
+#### Scenario: A head that conflicts with its base is updated at the head
+
+- **WHEN** A (PR #21) of acme/widgets into jk is alone in the queue, open, with every check passed and `mergeable` CONFLICTING, the base tip is "b1" and its branch does not hold it, and the owner runs one pass
+- **THEN** A is the head at step updating, and its lead got exactly one message, which contains "at the head of the merge queue", "merge origin/jk into the branch", "never rebase, never force-push" and "Run no local checks: CI on the pushed commit is the check."
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "a head that conflicts with its base is updated at the head"`
+
+#### Scenario: A conflicting task behind the head keeps its place and is not asked to update
+
+- **WHEN** A (PR #21) and B (PR #22) of acme/widgets into jk are in the queue in that order, B has every check passed and `mergeable` CONFLICTING, neither branch holds the base tip, and the owner runs a pass, then A's pull request is MERGED, the base tip moves and the owner runs a pass
+- **THEN** after the first pass A is the head at updating, B is waiting at position 2 of 2 with the step text "Waiting for its turn", and B's lead got no message
+- **AND** after the second pass B is the head at updating and its lead got exactly one message, which contains "merge origin/jk into the branch"
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "a conflicting task behind the head keeps its place and is not asked to update"`
 
 ### Requirement: A push or a base move at the head starts its checks again
 
@@ -74,7 +87,7 @@ The queue SHALL eject a head that stays at updating for 30 minutes (to fixing th
 
 ### Requirement: An ejected task rejoins at the back when its pull request is ready again
 
-A fixing task SHALL stay in the queue, approved, outside the lane's order. When its pull request is green again, the queue SHALL put it at the back of its lane as a waiting task, with no message to its lead and no new approval from the user.
+A fixing task SHALL stay in the queue, approved, outside the lane's order. When its pull request is green again, the queue SHALL put it at the back of its lane as a waiting task, with no message to its lead and no new approval from the user. A task ejected because its update with the base took too long SHALL count as green again only when its checks passed and GitHub reports its branch mergeable, so it does not go back to the head while it still conflicts. Its eject message SHALL say to finish the update the queue asked for, with no local checks.
 
 #### Scenario: A fixing task rejoins at the back by itself
 
@@ -82,6 +95,15 @@ A fixing task SHALL stay in the queue, approved, outside the lane's order. When 
 - **THEN** after the first pass A is still fixing with no position
 - **AND** after the second pass A is waiting at position 3 of 3 with the step text "Waiting for its turn", after C, and A's lead got no message in either pass
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "a fixing task rejoins at the back by itself"`
+
+#### Scenario: A head ejected for its update rejoins only when its branch no longer conflicts
+
+- **WHEN** A (PR #21) of acme/widgets into jk is alone in the queue with every check passed and `mergeable` CONFLICTING, its branch does not hold the base tip "b1", and the owner runs a pass, a pass 30 minutes later, three more passes one minute apart, and then one pass after A's head becomes "a2", which holds "b1", with `mergeable` MERGEABLE
+- **THEN** after the first pass A is at updating and its update message contains "you finish this update outside the lane's order"
+- **AND** after the second pass A is fixing with the step text "Fixing the update with base", and its eject message contains "It stays approved for merge", "finish the update the queue asked for", "merge origin/jk into the branch", "Run no local checks" and "when the branch no longer conflicts with jk and its checks pass", and does not contain "fix the cause"
+- **AND** after the three further passes A is still fixing, its lead got two messages in all, and one eject notice was raised
+- **AND** after the last pass A is the head at step checks and its lead got no further message
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "a head ejected for its update rejoins only when its branch no longer conflicts"`
 
 ### Requirement: A lane pauses after 3 ejects in a row
 
@@ -110,7 +132,7 @@ A task, waiting, at the head or fixing, SHALL leave the queue when the user remo
 
 ### Requirement: The queue survives a restart
 
-The queue SHALL save its lanes and tasks to `merge-queue.json` in the app's data folder after each change and load them at start. Time while the app was closed SHALL NOT count toward a time limit. A file that does not decode SHALL turn the queue off and stay unchanged, and each join SHALL then get the leave command with `off` and a reason that names the file.
+The queue SHALL save its lanes, its tasks and its last merges to `merge-queue.json` in the app's data folder after each change and load them at start. Time while the app was closed SHALL NOT count toward a time limit. The last merges are the optional key `merged`; a file without it SHALL load with an empty list, and the file version SHALL stay 1. A file that does not decode SHALL turn the queue off and stay unchanged, and each join SHALL then get the leave command with `off` and a reason that names the file.
 
 #### Scenario: A new owner picks up the saved queue, and a bad file turns the queue off
 
@@ -119,16 +141,32 @@ The queue SHALL save its lanes and tasks to `merge-queue.json` in the app's data
 - **AND** when `merge-queue.json` holds `{"version":1,"entries":"x"}` and a new owner starts and gets a join for C, the file's bytes are unchanged, the owner has no lane, and it ran `/lifecycle-merge-queue-left off <reason>` in C's lead with a reason that contains "merge-queue.json"
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "a new owner picks up the saved queue, and a bad file turns the queue off"`
 
+#### Scenario: The recently merged list survives a restart, and a file without it loads
+
+- **WHEN** `merge-queue.json` is written with one merged record and read back, a new owner loads it, and a second file holds only `version`, `entries` and `lanes`
+- **THEN** the file read back holds the same record, the new owner publishes that record at start, and the second file loads with an empty merged list
+- **AND** a file whose `merged` holds an object without a pull request number fails to load with an error that names `merge-queue.json`, and its bytes are unchanged
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "the recently merged list survives a restart, and a file without it loads|a malformed recently merged list fails to load and the file is left alone"`
+
 ### Requirement: An approved task's row and thread say it is approved for merge and what it does
 
-While a task is in the queue, its lead's thread row SHALL show a line "Approved for merge - <what>", and its thread SHALL show the same text in its queue status. The texts are in design.md, decision 6, for example "Approved for merge - 2 of 3 in queue", "Approved for merge - updating with base" and "Approved for merge - fixing CI". No other row SHALL show such a line.
+While a task is in the queue, its lead's thread row SHALL show the stage pill "Queued" in place of its title's stage, with a queue mark inside it: an icon and the task's place in its lane, "Head" at the head, or "Fixing" (marked for attention) while it is being fixed. The mark's accessible name and tooltip SHALL be the line "Approved for merge - <what>", which the row SHALL NOT show as text. The row SHALL NOT carry the ready mark, because the task waits for the queue, not for the user. Its thread SHALL show the line in its queue status. The phone SHALL get the stage `queued` for such a lead. The texts are in design.md, decision 6, for example "Approved for merge - 2 of 3 in queue", "Approved for merge - updating with base" and "Approved for merge - fixing CI". No other row SHALL show the pill or the mark.
 
 #### Scenario: The approved line names what the task is doing
 
 - **WHEN** the sidebar model is built from a state whose merge queue holds, in the lane "acme/widgets into jk": A (head, updating), B (waiting, green, position 2 of 4), C (waiting, not green, position 3 of 4), D (waiting, green, position 4 of 4), E (fixing CI), F (fixing the update with base) and G (fixing the merge); in three more lanes, one head each: H (checks), I (checks after a rerun) and J (merging); in a paused lane: K (waiting, position 1 of 1); and the state also has A's PR Babysitter thread and a lead L that is not queued
 - **THEN** the rows' merge status lines are: A "Approved for merge - updating with base", B "Approved for merge - 2 of 4 in queue", C "Approved for merge - 3 of 4 in queue, checks not passing", D "Approved for merge - 4 of 4 in queue", E "Approved for merge - fixing CI", F "Approved for merge - fixing the update with base", G "Approved for merge - fixing the merge", H "Approved for merge - waiting for CI", I "Approved for merge - re-running failed checks", J "Approved for merge - merging" and K "Approved for merge - 1 of 1 in queue, lane paused"
 - **AND** the babysitter's row and L's row have no merge status line
+- **AND** the rows' queue marks are: A "Head", B "2", D "4", E "Fixing" marked for attention, and none for L and the babysitter
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue-status.spec.ts -g "the approved line names what the task is doing"`
+
+#### Scenario: A queued lead shows the stage Queued and is not marked ready
+
+- **WHEN** the shown stage is worked out for the title stages "Ready" and "Merge" of a queued task, for "Ready" of a task that is not queued, for "Merged" of a queued task, and for a queued task with a merged pull request; the sidebar model holds a queued lead and a lead that is not queued, both titled "[Ready] ..."; and the phone projection holds the same two leads
+- **THEN** the shown stages are "Queued", "Queued", "Ready", "Merged" and "Merged"
+- **AND** the queued lead's row indicator is not "ready" and the other lead's is "ready"
+- **AND** the phone gets the stage `queued` for the queued lead, with its title without the tag, and `ready` for the other
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/stage-title.spec.ts apps/desktop/tests/unit/merge-queue-status.spec.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "a task in the merge queue shows the stage Queued until it is finished|a queued lead is not marked as ready for the user|a lead in the merge queue is projected with the stage queued"`
 
 ### Requirement: The thread shows its place in the queue
 
@@ -137,23 +175,58 @@ A thread whose task is in the queue SHALL show a status above its composer: the 
 #### Scenario: The thread and the sidebar show each task's place in the queue
 
 - **WHEN** in the desktop app with the real lifecycle plugin, a scripted model and a fake `gh` first on `PATH`, project P1 (repository acme/widgets) has task worktrees A and B and project P2 (repository acme/tools) has task worktree C, each with task state at monitor and a ready pull request into jk (A #21, B #22, C #23); A's branch does not hold the base tip, and C's branch holds it; and the user answers the merge card of A, then of B, then of C with "Merge, keep open"
-- **THEN** the sidebar has exactly one section named "Merge queue", placed above the first project folder, with two lane groups in this order: "acme/widgets into jk" with the rows of A then B, and "acme/tools into jk" with the row of C
+- **THEN** before any answer the sidebar's Merge queue row reads "Empty", is collapsed and shows no lane; after the answers and with the row opened, the sidebar has exactly one section named "Merge queue", placed above the first project folder, whose summary reads "2 merging, 1 waiting", with two lane groups in this order: "acme/widgets into jk" with the rows of A then B, and "acme/tools into jk" with the row of C
 - **AND** the widgets group's activity mark has `data-activity="active"`; in the section A's row shows "Updating the branch", B's row shows "Waiting for its turn", and C's row comes to show "Merging"
-- **AND** in the project folders A's thread row shows the merge status line "Approved for merge - updating with base", B's "Approved for merge - 2 of 2 in queue" and C's "Approved for merge - merging"
+- **AND** no section row contains a stage tag in square brackets; collapsed again, the section keeps its summary and shows no lane
+- **AND** in the project folders each of the three thread rows shows the pill "Queued" and no text "Approved for merge"; A's queue mark reads "Head" with the accessible name "Approved for merge - updating with base" and holds an icon, B's reads "2" with "Approved for merge - 2 of 2 in queue", and C's reads "Head" with "Approved for merge - merging"
 - **AND** A's thread shows a merge queue status that contains "acme/widgets into jk", "Approved for merge - updating with base", "Head", a time matching `\d+ min` and a "Leave queue" button; B's thread shows one that contains "Approved for merge - 2 of 2 in queue" and not "Head"
 - **AND** A's transcript has one message from pi-gui that contains "at the head of the merge queue", C's has one that contains "--match-head-commit", and B's has none
-- **AND** a click on B's row in the section opens B's thread, and after the user switches the sidebar grouping to time the section and the merge status lines are still shown
+- **AND** a click on B's row in the section opens B's thread, and after the user switches the sidebar grouping to time the section and the queue marks are still shown
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/merge-queue.spec.ts -g "the thread and the sidebar show each task's place in the queue"`
 
 ### Requirement: The sidebar has one Merge queue section for all projects
 
-While the queue has a lane, the sidebar SHALL show one "Merge queue" section above the project folders in every grouping. Each lane SHALL be a group named "<repository> into <base>" with an activity mark (`active` with a head, `waiting` without one, `paused`), one row per task in lane order, then its fixing tasks, each with title, step text and "Leave queue". A row click SHALL open its thread. A paused lane SHALL show its pause text and "Resume".
+The sidebar SHALL always show one "Merge queue" row above the project folders in every grouping, also when the queue is empty. The row SHALL show a one-line summary and SHALL be collapsed until the user opens it; the open state is not saved. The summary SHALL read "Empty", or "Empty - last merge <ago>" when a merge is recorded, for a queue with no lane; else the parts that are not zero, in this order and joined with ", ": "Lane paused" or "<n> lanes paused", "<n> merging" (tasks at the head), "<n> waiting" and "<n> fixing". It SHALL be marked for attention when a lane is paused or a task is being fixed. Open, the row SHALL show the lanes and then "Recently merged". Each lane SHALL be a group named "<repository> into <base>" with an activity mark (`active` with a head, `waiting` without one, `paused`), one row per task in lane order, then its fixing tasks, each with the task's title without its stage tag and backlog id, the backlog id when there is one, the step text and "Leave queue". A row click SHALL open its thread. A paused lane SHALL show its pause text and "Resume". A "Recently merged" row SHALL show the title, the backlog id when there is one, "#<pull request>", the time of the merge and "<time> in queue"; a click SHALL open its thread only while the sidebar lists that thread, which includes leads in task worktrees and their workers and excludes archived threads.
 
 #### Scenario: Leave queue and Resume work from the thread and the sidebar
 
-- **WHEN** the set-up of "The thread and the sidebar show each task's place in the queue" also starts with a saved `merge-queue.json` that holds a paused lane "acme/old into jk" with no tasks, and after the three merge card answers the user clicks "Leave queue" in B's thread status, then "Leave queue" in C's section row, then "Resume" in the "acme/old into jk" group
-- **THEN** before the clicks the old group's activity mark has `data-activity="paused"`, and the group shows "Paused after 3 ejects in a row" and a "Resume" button
+- **WHEN** the set-up of "The thread and the sidebar show each task's place in the queue" also starts with a saved `merge-queue.json` that holds a paused lane "acme/old into jk" with no tasks and one merged record (pull request #270, "Shared client core", TASK-473.17, 23 seconds in the queue, of a thread that no longer exists), and after the three merge card answers the user clicks "Leave queue" in B's thread status, then "Leave queue" in C's section row, then "Resume" in the "acme/old into jk" group
+- **THEN** at start the collapsed row's summary reads "Lane paused" and is marked for attention, and no lane shows; with the row opened, "Recently merged" has one row that contains "Shared client core", "TASK-473.17", "#270" and "23 s in queue", and a click on it changes no selection because its thread is gone
+- **AND** before the clicks the old group's activity mark has `data-activity="paused"`, and the group shows "Paused after 3 ejects in a row" and a "Resume" button
 - **AND** after the first click B's section row and B's merge status line are gone, B's thread shows no merge queue status, B's task state has no merge approval, and B's transcript has one `merge-queue-left` message that contains "removed"
 - **AND** after the second click the "acme/tools into jk" group is gone, and after the Resume click the "acme/old into jk" group is gone
 - **AND** the section still shows the "acme/widgets into jk" group with A's row
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/merge-queue.spec.ts -g "leave queue and resume work from the thread and the sidebar"`
+
+#### Scenario: The summary names what is merging, waiting, fixing and paused
+
+- **WHEN** the summary is worked out for: no lane and no merged record; no lane and a record merged 4 hours ago; one lane with a head at checks and two waiting tasks; one lane with only a task fixing CI; one paused lane with two waiting tasks and one fixing; and two paused lanes with one waiting task each
+- **THEN** the texts are "Empty", "Empty - last merge 4 h ago", "1 merging, 2 waiting", "1 fixing", "Lane paused, 2 waiting, 1 fixing" and "2 lanes paused, 2 waiting"
+- **AND** the summary is marked for attention only in the three cases with a fixing task or a paused lane
+- **AND** times read "just now" under a minute, then "<n> min ago", "<n> h ago" and "<n> d ago", and a queued time reads "<n> s", "<n> min" or "<n> h"
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue-summary.spec.ts`
+
+### Requirement: The queue keeps its last 10 merges
+
+Whenever the queue drops a task because its pull request is merged, also one that was merged by hand while it waited, it SHALL record the merge: the lead thread, the task's title as its thread row shows it, the backlog id when there is one, the repository, the base, the pull request, when it joined and when the queue saw it merged. It SHALL keep the newest 10, newest first, and publish them with the lanes. A record whose thread is gone SHALL get the title "PR #<number>", and the queue file SHALL NOT be written with a record that would not load.
+
+#### Scenario: A merged task joins the recently merged list
+
+- **WHEN** A (PR #21 of acme/widgets into jk) joins at T0 and is the head, the fake `gh` reports it MERGED, and the owner runs a pass 23 seconds after T0
+- **THEN** the owner publishes no lane and one merged record with the pull request 21, the title "Task A", `joinedAt` T0 and `mergedAt` T0 plus 23 seconds, and the saved file holds the same record
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "a merged task joins the recently merged list"`
+
+#### Scenario: A task merged by hand while it waits is listed, and the list keeps the newest 10
+
+- **WHEN** B waits behind a head and the fake `gh` reports B MERGED; and, in another run, 11 tasks (pull requests 101 to 111) join and merge one after the other
+- **THEN** after the pass B is gone from the queue and the list holds pull request 22
+- **AND** in the other run the list holds the pull requests 111 down to 102, in that order
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "a task merged by hand while it waits is listed|the recently merged list keeps the newest 10"`
+
+#### Scenario: A merged task whose thread is gone is recorded under its pull request number
+
+- **WHEN** A (PR #21) joins a queue whose host returns an empty thread title, the fake `gh` reports it MERGED and the owner runs a pass, with the real file store; then B joins; and, separately, the file store is asked to write a merged record with an empty title
+- **THEN** the merged record's title is "PR #21", the saved file loads again with that record, and B's join is saved
+- **AND** the write of the record with the empty title is refused with an error that names `merge-queue.json`, and the file's bytes are unchanged
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "a merged task whose thread is gone is recorded under its pull request number|the queue file is not written with a record that would not load"`
+

@@ -51,8 +51,10 @@ test("a thread follows the project default until the user pins a type", () => {
     "waive_checks",
     "merge",
     "done",
+    "subthread_card",
   ]);
   expect(Object.values(DECISION_DEFAULTS)).toEqual(types.map(() => "ask"));
+  expect(DECISION_DEFAULTS.subthread_card).toBe("ask");
   expect(toDecisionValues({ subtask_question: "lead", merge: "lead" })).toEqual({ merge: "lead" });
 
   let settings = EMPTY_LEAD_DECISION_SETTINGS;

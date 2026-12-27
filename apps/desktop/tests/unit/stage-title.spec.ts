@@ -114,3 +114,19 @@ test("a merged pull request shows the merged stage", () => {
   }
   expect(shownStage(undefined, [pr("merged")])).toBeUndefined();
 });
+
+test("a task in the merge queue shows the stage Queued until it is finished", () => {
+  expect(shownStage("Ready", [], true)).toBe("Queued");
+  expect(shownStage("Merge", undefined, true)).toBe("Queued");
+  expect(shownStage("Ready", [], false)).toBe("Ready");
+  expect(shownStage("Ready", [])).toBe("Ready");
+  expect(shownStage("Merged", [], true)).toBe("Merged");
+  expect(shownStage(undefined, [], true)).toBeUndefined();
+  expect(
+    shownStage(
+      "Ready",
+      [{ url: "https://github.com/a/b/pull/1", repository: "a/b", number: 1, state: "merged" }],
+      true,
+    ),
+  ).toBe("Merged");
+});

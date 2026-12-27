@@ -2,12 +2,15 @@ import { randomUUID } from "node:crypto";
 import type { SessionRef } from "@pi-gui/session-driver";
 import {
   EJECTS_TO_PAUSE,
+  MERGED_HISTORY_MAX,
   mergeLaneId,
   mergeLaneLabel,
   mergeQueueViews,
+  shownTitle,
   type MergeLaneRecord,
   type MergeQueueEntryRecord,
   type MergeQueueFix,
+  type MergeQueueMergedRecord,
   type MergeQueueStep,
   type MergeQueueLaneView,
 } from "../../contracts/merge-queue";
@@ -22,8 +25,8 @@ export interface MergeQueueHost {
   /** The saved queue; rejects when the file does not decode. */
   load(): Promise<MergeQueueFile>;
   save(file: MergeQueueFile): Promise<void>;
-  /** Publishes the lanes as the window shows them. */
-  publish(lanes: readonly MergeQueueLaneView[]): void;
+  /** Publishes the lanes as the window shows them, and the last merges, newest first. */
+  publish(lanes: readonly MergeQueueLaneView[], merged: readonly MergeQueueMergedRecord[]): void;
   threadTitle(ref: SessionRef): string;
   /** The thread's worktree, for the task state. */
   workspacePath(workspaceId: string): string | undefined;
@@ -64,6 +67,8 @@ interface PrInfo {
   readonly headRefOid?: string;
   readonly count: number;
   readonly ready: boolean;
+  /** GitHub says the branch merges into its base without conflicts. */
+  readonly mergeable: boolean;
   readonly outcome: ReturnType<typeof checksOf>;
 }
 
@@ -71,6 +76,7 @@ function parsePr(json: string): PrInfo | undefined {
   try {
     const pr = JSON.parse(json) as {
       state?: unknown;
+      mergeable?: unknown;
       baseRefName?: unknown;
       headRefOid?: unknown;
       statusCheckRollup?: unknown;
@@ -82,6 +88,7 @@ function parsePr(json: string): PrInfo | undefined {
       ...(typeof pr.headRefOid === "string" && pr.headRefOid ? { headRefOid: pr.headRefOid } : {}),
       count: Array.isArray(pr.statusCheckRollup) ? pr.statusCheckRollup.length : 0,
       ready: isMergeReady(json),
+      mergeable: pr.mergeable === "MERGEABLE",
       outcome: checksOf(json),
     };
   } catch {
@@ -95,7 +102,7 @@ const refOf = (entry: MergeQueueEntryRecord): SessionRef => ({
 });
 
 export function updateMessage(entry: MergeQueueEntryRecord): string {
-  return `PR #${entry.pr} is at the head of the merge queue for ${entry.repository} into ${entry.base}. Bring it up to date now: have the PR Babysitter merge origin/${entry.base} into the branch (never rebase, never force-push), resolve any conflicts and push. A behaviour fix goes to the implementer. Tell the user in this thread which conflicts were fixed. Do not merge yet: pi-gui tells you when CI passed. Time limit: 30 minutes, then the task leaves the head and is fixed outside the queue.`;
+  return `PR #${entry.pr} is at the head of the merge queue for ${entry.repository} into ${entry.base}. Bring it up to date now: have the PR Babysitter merge origin/${entry.base} into the branch (never rebase, never force-push), resolve any conflicts and push. Run no local checks: CI on the pushed commit is the check. A behaviour fix goes to the implementer. Tell the user in this thread which conflicts were fixed. Do not merge yet: pi-gui tells you when CI passed. Time limit: 30 minutes, then the task leaves the head and you finish this update outside the lane's order.`;
 }
 
 export function mergeMessage(entry: MergeQueueEntryRecord, head: string, baseTip: string): string {
@@ -108,8 +115,16 @@ export function mergeMessage(entry: MergeQueueEntryRecord, head: string, baseTip
 Time limit: 30 minutes, then the task leaves the head and is fixed outside the queue.`;
 }
 
-export function ejectMessage(entry: MergeQueueEntryRecord, reason: string): string {
-  return `PR #${entry.pr} left the head of the merge queue for ${entry.repository} into ${entry.base}: ${reason}. It stays approved for merge. Do not merge. Have the PR Babysitter fix the cause (a behaviour fix goes to the implementer). Do not ask the user to approve again: when the pull request is ready again, pi-gui puts it back at the end of the queue by itself.`;
+export function ejectMessage(
+  entry: MergeQueueEntryRecord,
+  reason: string,
+  fix: MergeQueueFix,
+): string {
+  const start = `PR #${entry.pr} left the head of the merge queue for ${entry.repository} into ${entry.base}: ${reason}. It stays approved for merge. Do not merge.`;
+  // The update is the queue's own request, so it is finished, not fixed some other way.
+  if (fix === "update")
+    return `${start} Have the PR Babysitter finish the update the queue asked for: merge origin/${entry.base} into the branch (never rebase, never force-push), resolve the conflicts and push. Run no local checks. Do not ask the user to approve again: when the branch no longer conflicts with ${entry.base} and its checks pass, pi-gui puts it back at the end of the queue by itself.`;
+  return `${start} Have the PR Babysitter fix the cause (a behaviour fix goes to the implementer). Do not ask the user to approve again: when the pull request is ready again, pi-gui puts it back at the end of the queue by itself.`;
 }
 
 export type LeaveResult = { readonly ok: true } | { readonly ok: false; readonly reason: string };
@@ -119,6 +134,7 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
   const iso = () => new Date(now()).toISOString();
   let entries: readonly MergeQueueEntryRecord[] = [];
   let lanes: readonly MergeLaneRecord[] = [];
+  let merged: readonly MergeQueueMergedRecord[] = [];
   let offReason: string | undefined;
   let chain: Promise<void> = Promise.resolve();
   /** Entries whose leave command is running: no head and no step until it ends. */
@@ -140,9 +156,9 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
         lane.pausedAt !== undefined ||
         entries.some((entry) => entry.repository === lane.repository && entry.base === lane.base),
     );
-    host.publish(views());
+    host.publish(views(), merged);
     try {
-      await host.save({ entries, lanes });
+      await host.save({ entries, lanes, merged });
       return true;
     } catch (error) {
       console.error("[merge-queue] could not save the queue", error);
@@ -204,7 +220,14 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
     } = entry;
     entries = entries.map((candidate) =>
       candidate.id === entry.id
-        ? { ...rest, step: "fixing", fix, stepSince: iso(), green }
+        ? // A task that could not finish its update waits until a pass sees it without conflicts.
+          {
+            ...rest,
+            step: "fixing",
+            fix,
+            stepSince: iso(),
+            green: fix === "update" ? false : green,
+          }
         : candidate,
     );
     const lane = laneOf(entry.repository, entry.base);
@@ -214,7 +237,7 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
       ...(ejects >= EJECTS_TO_PAUSE ? { pausedAt: iso() } : {}),
     });
     host.notifyEject(refOf(entry), reason);
-    await send(entry, ejectMessage(entry, reason));
+    await send(entry, ejectMessage(entry, reason, fix));
   }
 
   const baseTipOf = async (repository: string, base: string): Promise<string> =>
@@ -446,6 +469,22 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
       if (info?.state === "MERGED") {
         if (["updating", "checks", "merging"].includes(entry.step))
           setLane(entry.repository, entry.base, { ejectsInRow: 0 });
+        merged = [
+          {
+            id: entry.id,
+            workspaceId: entry.workspaceId,
+            sessionId: entry.sessionId,
+            // The thread may be gone by now; the record still needs a title to load again.
+            ...shownTitle(host.threadTitle(refOf(entry)) || `PR #${entry.pr}`),
+            repository: entry.repository,
+            base: entry.base,
+            pr: entry.pr,
+            url: entry.url,
+            joinedAt: entry.joinedAt,
+            mergedAt: iso(),
+          },
+          ...merged,
+        ].slice(0, MERGED_HISTORY_MAX);
         drop(entry.id);
         continue;
       }
@@ -484,7 +523,9 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
       if (info) {
         infos.set(entry.id, info);
         if (entry.step === "waiting" || entry.step === "fixing")
-          patch(entry.id, { green: info.ready });
+          patch(entry.id, {
+            green: info.ready && (entry.fix !== "update" || info.mergeable),
+          });
       }
     }
     const laneIds = new Set<string>();
@@ -526,7 +567,7 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
         ),
         lane,
       ];
-      host.publish(views());
+      host.publish(views(), merged);
       return {
         ok: false,
         reason: "The merge queue could not save merge-queue.json; the lane stays paused.",
@@ -584,7 +625,7 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
         lanes = lanes.filter(
           (lane) => !(lane.repository === parsed.repository && lane.base === input.base),
         );
-      host.publish(views());
+      host.publish(views(), merged);
       await reject("The merge queue could not save merge-queue.json in the app's data folder.");
     }
   }
@@ -602,6 +643,7 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
             : entry,
         );
         lanes = file.lanes;
+        merged = file.merged ?? [];
         offReason = undefined;
       } catch (error) {
         console.error("[merge-queue] merge-queue.json is invalid; the merge queue is off", error);
@@ -609,7 +651,7 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
         lanes = [];
         offReason = "The merge queue is off: merge-queue.json in the app's data folder is invalid.";
       }
-      host.publish(views());
+      host.publish(views(), merged);
     },
     isOff: () => offReason !== undefined,
     /** The task joins the back of its lane; one that is in the queue keeps its place. The caller runs a pass. */
@@ -631,7 +673,7 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
         await host.runCommand(ref, "/lifecycle-merge-queue-left removed");
       } catch (error) {
         leaving.delete(entry.id);
-        host.publish(views());
+        host.publish(views(), merged);
         const message = error instanceof Error ? error.message : String(error);
         return {
           ok: false,
