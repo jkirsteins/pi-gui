@@ -57,6 +57,42 @@ pub fn should_adopt_composer_snapshot(source: Option<String>, local_edit_pending
     pi_client_core::drafts::should_adopt_composer_snapshot(source.as_deref(), local_edit_pending)
 }
 
+/// The thread's cost text, which follows its billing type.
+#[wasm_bindgen(js_name = usageCostText)]
+#[must_use]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "wasm-bindgen passes an optional string by value"
+)]
+pub fn usage_cost_text(billing: Option<String>, subscription: bool, dollars: &str) -> String {
+    pi_client_core::usage::cost_text(billing.as_deref(), subscription, dollars)
+}
+
+#[derive(Serialize)]
+struct CostRowJson<'a> {
+    label: &'a str,
+    value: String,
+}
+
+/// The usage card rows after the token rows, as JSON text.
+#[wasm_bindgen(js_name = threadCostRows)]
+#[must_use]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "wasm-bindgen passes an optional string by value"
+)]
+pub fn thread_cost_rows(billing: Option<String>, subscription: bool, dollars: &str) -> String {
+    let rows = pi_client_core::usage::thread_cost_rows(billing.as_deref(), subscription, dollars);
+    let rows: Vec<CostRowJson<'_>> = rows
+        .iter()
+        .map(|row| CostRowJson {
+            label: row.label,
+            value: row.value.clone(),
+        })
+        .collect();
+    json(&rows)
+}
+
 /// The client core of one window.
 #[wasm_bindgen]
 pub struct ClientCore {
