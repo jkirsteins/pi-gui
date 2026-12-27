@@ -1,4 +1,4 @@
-import { DISCOVERY_GLOBALS } from "@earendil-works/pi-codemode/discovery";
+import { callsDiscoveryGlobal } from "./codemode-discovery.js";
 import type {
   ExtensionAPI,
   ExtensionContext,
@@ -150,8 +150,6 @@ export function createMcpAttentionExtension(options: {
   };
 }
 
-const DISCOVERY_CALL = new RegExp(`\\b(?:${DISCOVERY_GLOBALS.join("|")})\\b`);
-
 // pi's codemode tool reports no reach since 1.12, so a searching script is found by its source.
 function searchesTools(
   tool:
@@ -161,6 +159,6 @@ function searchesTools(
 ): boolean {
   if (tool?.reachesTools?.(input) === "all") return true;
   return (
-    toolName === "codemode" && typeof input.code === "string" && DISCOVERY_CALL.test(input.code)
+    toolName === "codemode" && typeof input.code === "string" && callsDiscoveryGlobal(input.code)
   );
 }

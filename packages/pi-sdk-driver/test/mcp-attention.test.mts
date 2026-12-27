@@ -100,9 +100,15 @@ await test("the hint and the request tool appear only while a server needs atten
   await Promise.resolve(rig.handlers.get("before_agent_start")!({}, rig.context));
   assert.equal(rig.isActive(), false);
 
+  const localRead = 'return await tools.read({path:"docs/api/README.md"});';
+  assert.equal(await rig.result("codemode", { code: localRead }), undefined);
+  assert.equal(rig.isActive(), false);
+
   const searching = await rig.result("codemode", { code: "return await searchTools('x')" });
   assert.equal(searching?.content.at(-1)?.text, "\n\nHINT TEXT");
   assert.equal(rig.isActive(), true);
+  const lookup = await rig.result("codemode", { code: 'return await api({query:"echo"});' });
+  assert.equal(lookup?.content.at(-1)?.text, "\n\nHINT TEXT");
 
   assert.equal(await rig.result("codemode", { code: "return await tools.read({})" }), undefined);
   assert.equal(rig.isActive(), true);

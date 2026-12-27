@@ -109,7 +109,7 @@ async function standIn(dir: string, name: string): Promise<{ script: string; log
   await mkdir(dir, { recursive: true });
   const script = join(dir, name);
   const log = join(dir, `${name}.log`);
-  await writeFile(script, `#!/bin/sh\necho "$*" >> "${log}"\nexit 3\n`);
+  await writeFile(script, `#!/bin/sh\nprintf '%s\\000' "$@" >> "${log}"\nexit 3\n`);
   await chmod(script, 0o755);
   return { script, log };
 }
@@ -280,7 +280,7 @@ await test("a turn on Opus 5.6 or Sonnet 5.6 asks claude for 1M context", async 
     const s = await setup({});
     const { log } = await standIn(join(s.root, "bin"), "claude");
     await withPath(join(s.root, "bin"), () => runTurn(s, modelId));
-    assert.ok((await readLog(log)).split(/\s+/).includes(`--model=${modelId}[1m]`), modelId);
+    assert.ok((await readLog(log)).split("\0").includes(`--model=${modelId}[1m]`), modelId);
     await finish(s);
   }
 });
