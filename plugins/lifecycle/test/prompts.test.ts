@@ -1083,10 +1083,12 @@ test("the lead and the reviewer say the review log is local and never committed"
 
 test("the lead confirms an epic's understanding before the workflow plan", () => {
   const discuss = section(read("lead.md"), "Discuss");
-  const line = discuss.split("\n").find((l) => l.includes("epic") && l.includes("propose_epic_plan"));
+  const line = discuss
+    .split("\n")
+    .find((l) => l.includes("epic") && l.includes("propose_epic_plan"));
   assert.ok(line, "no epic line in Discuss");
   for (const part of [
-    'set_stage',
+    "set_stage",
     'stage: "discuss"',
     "understanding",
     "the stage stays discuss",
@@ -1096,6 +1098,9 @@ test("the lead confirms an epic's understanding before the workflow plan", () =>
   const confirm = line.indexOf("confirm the understanding of the whole epic first");
   const file = line.indexOf("Then file the backlog parent task");
   const plan = line.indexOf("call `propose_epic_plan`");
-  assert.ok(confirm !== -1 && file > confirm && plan > file, "order: confirm, then file, then plan");
+  assert.ok(
+    confirm !== -1 && file > confirm && plan > file,
+    "order: confirm, then file, then plan",
+  );
   assert.doesNotMatch(line.slice(0, confirm), /file|backlog|subtask/i);
 });

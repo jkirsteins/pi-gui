@@ -1396,7 +1396,10 @@ function lifecycle(
     if (event.toolName === "propose_epic_plan") {
       place ??= await locate(ctx);
       if (!place?.active) return;
-      nameLead(place, (await askPolicy(pi.events, ctx.sessionManager.getSessionId())).workflowThread);
+      nameLead(
+        place,
+        (await askPolicy(pi.events, ctx.sessionManager.getSessionId())).workflowThread,
+      );
       return;
     }
     if (event.toolName === "create_child_thread") {
@@ -2470,7 +2473,11 @@ function lifecycle(
       const verdict = lead.decide(type, leadInputs, options);
       if ("refusal" in verdict) return text(verdict.refusal);
     }
-    if ((leavingDiscuss || confirmingInDiscuss) && !ctx.hasUI && "ask" in lead.decide("understanding", leadInputs))
+    if (
+      (leavingDiscuss || confirmingInDiscuss) &&
+      !ctx.hasUI &&
+      "ask" in lead.decide("understanding", leadInputs)
+    )
       return text(
         "Leaving discuss needs the user's confirmation of the understanding in the app, and this thread has no UI. The task state is unchanged.",
       );
