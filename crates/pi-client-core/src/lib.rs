@@ -5,6 +5,7 @@ pub mod composer;
 pub mod drafts;
 pub mod outgoing;
 pub mod transcript;
+pub mod usage;
 
 #[cfg(feature = "testing")]
 pub mod testing;

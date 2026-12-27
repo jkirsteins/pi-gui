@@ -5,7 +5,7 @@ import type {
   SessionUsageSnapshot,
 } from "@pi-gui/session-driver";
 import { estimatePlanLimit, type PlanLimitEstimate } from "./plan-limit-estimate";
-import { billedToText, costText } from "./usage-billing";
+import { threadCostRows } from "../../../contracts/client-core";
 import { formatDuration } from "../../../contracts/limit-status";
 
 interface ContextMeterProps {
@@ -113,7 +113,6 @@ export function ContextMeter({ usage }: ContextMeterProps) {
           ) : null}
           <section className="context-meter__section">
             <h3 className="context-meter__heading">This thread</h3>
-            {usage.billing ? <Row label="Billed to" value={billedToText(usage.billing)} /> : null}
             <Row
               label="Input / Output"
               value={`${formatTokens(usage.totals.input)} / ${formatTokens(usage.totals.output)}`}
@@ -122,7 +121,9 @@ export function ContextMeter({ usage }: ContextMeterProps) {
               label="Cache read / write"
               value={`${formatTokens(usage.totals.cacheRead)} / ${formatTokens(usage.totals.cacheWrite)}`}
             />
-            <Row label="Cost" value={costText(usage)} />
+            {threadCostRows(usage).map((row) => (
+              <Row key={row.label} label={row.label} value={row.value} />
+            ))}
           </section>
         </div>
       ) : null}

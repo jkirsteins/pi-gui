@@ -206,7 +206,7 @@
       "state": 2
     },
     "apps/desktop/src/features/conversation/context-meter.tsx": {
-      "decisions": 41,
+      "decisions": 40,
       "state": 3
     },
     "apps/desktop/src/features/conversation/conversation-timeline.tsx": {
@@ -356,10 +356,6 @@
     "apps/desktop/src/features/conversation/turn-changes-card.tsx": {
       "decisions": 11,
       "state": 2
-    },
-    "apps/desktop/src/features/conversation/usage-billing.ts": {
-      "decisions": 3,
-      "state": 0
     },
     "apps/desktop/src/features/conversation/use-schema-skew-notice.ts": {
       "decisions": 3,
