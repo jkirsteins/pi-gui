@@ -55,6 +55,7 @@ export function PendingQuestionCard({
       key={card.dialog.requestId}
       dialog={card.dialog}
       subtask={card.subtask}
+      from={card.from}
       onRespond={(response) => onRespond(card, response)}
       ticked={ticked}
       onTick={onTick}
@@ -99,6 +100,7 @@ export function ModalPrompt({ cards, onRespond }: PendingDialogsProps) {
       key={`${card.owner.workspaceId}:${card.owner.sessionId}:${card.dialog.requestId}`}
       dialog={card.dialog}
       subtask={card.subtask}
+      from={card.from}
       onRespond={(response) => onRespond(card, response)}
     />
   ) : null;
@@ -114,6 +116,7 @@ const CONFIRM_OPTION = "Confirm";
 export function QuestionCard({
   dialog,
   subtask,
+  from,
   onRespond,
   ticked,
   onTick,
@@ -124,6 +127,7 @@ export function QuestionCard({
   readonly statuses?: readonly ActionStatus[];
   readonly dialog: SessionExtensionDialogRecord;
   readonly subtask?: ThreadCard["subtask"];
+  readonly from?: string;
   readonly onRespond: (response: HostUiResponse) => void;
 }) {
   const titleId = useId();
@@ -145,6 +149,11 @@ export function QuestionCard({
       {subtask ? (
         <div className="question-card__subtask" data-testid="question-card-subtask">
           {subtask.taskId} {subtask.title}
+        </div>
+      ) : null}
+      {from ? (
+        <div className="question-card__from" data-testid="question-card-from">
+          {from}
         </div>
       ) : null}
       <div className="question-card__title-row">

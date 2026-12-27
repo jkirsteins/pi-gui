@@ -262,7 +262,7 @@ import {
   taskKindFlag,
   workflowLeadFlag,
 } from "../orchestration/child-parent-flag";
-import { workflowLeadOf } from "../../contracts/workflow-cards";
+import { workflowLeadOf } from "../../contracts/task-threads";
 import * as orchestration from "../orchestration/app-store-orchestration";
 import { workerRoleOfBrief } from "../orchestration/worker-role";
 import {

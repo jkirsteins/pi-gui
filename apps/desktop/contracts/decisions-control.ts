@@ -1,7 +1,6 @@
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { DesktopAppState } from "./desktop-state";
-import { taskLeadOf } from "./task-threads";
-import { workflowLeadOf } from "./workflow-cards";
+import { taskLeadOf, workflowLeadOf } from "./task-threads";
 
 type DecisionsControlState = Pick<DesktopAppState, "workspaces" | "childThreadLinks" | "workflows">;
 

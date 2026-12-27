@@ -159,11 +159,13 @@ export function ExtensionDock({
 export function ExtensionDialog({
   dialog,
   subtask,
+  from,
   onRespond,
   statuses = [],
 }: {
   readonly dialog: SessionExtensionDialogRecord;
   readonly subtask?: ThreadCard["subtask"];
+  readonly from?: string;
   readonly onRespond: (response: HostUiResponse) => void;
   readonly statuses?: readonly ActionStatus[];
 }) {
@@ -232,6 +234,11 @@ export function ExtensionDialog({
           {subtask ? (
             <div className="question-card__subtask" data-testid="question-card-subtask">
               {subtask.taskId} {subtask.title}
+            </div>
+          ) : null}
+          {from ? (
+            <div className="question-card__from" data-testid="question-card-from">
+              {from}
             </div>
           ) : null}
           <div className="extension-dialog__title" id={titleId}>
