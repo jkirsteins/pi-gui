@@ -247,6 +247,25 @@ impl ClientCore {
         json(&self.client.draft_explicit_flush_done(write, failed))
     }
 
+    /// The thread a composer action may target, as JSON `{ workspaceId, sessionId }`, or `null` while a selection waits for main.
+    #[wasm_bindgen(js_name = actionTarget)]
+    #[must_use]
+    pub fn action_target(
+        &self,
+        workspace_id: Option<String>,
+        session_id: Option<String>,
+    ) -> String {
+        json(
+            &self
+                .client
+                .action_target(workspace_id.as_deref(), session_id.as_deref())
+                .map(|(workspace_id, session_id)| Watched {
+                    workspace_id,
+                    session_id,
+                }),
+        )
+    }
+
     /// How many times the composer text changed.
     #[wasm_bindgen(js_name = draftEditCount)]
     #[must_use]

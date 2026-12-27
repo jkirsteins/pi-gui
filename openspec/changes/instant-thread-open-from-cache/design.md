@@ -122,6 +122,15 @@ The review of PR #275 found seven defects and one note; the plans are in `tasks.
 - A phone snapshot asks again for an older page that was in flight (R1.4). Phone rows no desktop page confirmed are marked refreshing, and a snapshot without the open thread's page makes the core ask again after 2 s (R1.5). Opening the open thread again changes nothing (R1.6).
 - The window cache ranks records by the last view, not the last write (R1.7).
 
+### 10. Review fix round 2
+
+The plans are in `tasks.md`, section "Review fix round 2". The design changes:
+
+- The core decides which thread composer actions may target (`actionTarget`): none while the window's draft core waits for main's answer to a selection. The hook's main-bound actions already stop without a target, so the round 1 key rule in TypeScript (`holdEnter`, `keepText`) goes, and Shift+Enter, paste and drop follow the normal paths (R2.1).
+- A select that is not a pending one (the rollback of a failed selection) keeps newer local text, with the same rule as a host answer (R2.2). A draft save answered for another thread counts as confirmed, because main writes the write's own thread (R2.3).
+- A selection runs outside the queue only while the window's own action holds the queue; otherwise it takes the queue, which is free when nothing runs (R2.4).
+- A page-less snapshot for the open thread marks its rows unconfirmed in every session state (R2.5).
+
 ## Spikes
 
 Run on this machine on 2026-12-27, in throwaway folders outside the worktree (`/tmp/spike-473-8-scroll`, a SwiftUI app; `/tmp/spike-473-8-repo`, a clone of this branch).
@@ -166,6 +175,7 @@ What they leave out (accepted risks):
 - Older cached phone rows can be stale after a history rewrite (tree navigation, compaction) while the phone was away: the merge keeps rows before the new page.
 - Text typed during an open whose selection failed stays in the core's memory until the thread opens again; if the app quits first, it is lost (R1.2).
 - The window call that routes a left open's answer to the core (`view-switch.ts`) has no end-to-end check; the core rule has one.
+- A selection that runs outside the queue (only while the window's own action holds it) can still overlap another window's action when that own action pauses in a slow step during the selection. No check covers it (R2.4).
 - A queued action that captured the selection before an out-of-queue click and writes it back afterwards. `refreshState` already keeps a moved selection, and the rapid-click and slash-command checks pass, but not every queued action is checked.
 - Real-device timing. All phone checks run on the simulator.
 
@@ -190,7 +200,7 @@ These tests encode the old behaviour and change with it:
 
 ## Size
 
-The change has 19 new or changed scenarios, over the limit of 12. The user chose one change at 13; the 14th is the notification scenario, the only UI check of the per-thread view identity on iPhone; review fix round 1 added 5 (one per accepted defect class and the eviction note).
+The change has 19 new or changed scenarios, over the limit of 12 (review fix round 2 extended four, added none). The user chose one change at 13; the 14th is the notification scenario, the only UI check of the per-thread view identity on iPhone; review fix round 1 added 5 (one per accepted defect class and the eviction note).
 
 Recommendation: keep one change. The user wants both surfaces in one merge, and the cache, the draft rule and the loading state are one behaviour on two surfaces. Splitting by surface is not allowed by the epic.
 

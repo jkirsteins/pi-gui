@@ -118,3 +118,21 @@ fn a_left_open_is_resolved_by_its_own_answer() {
         "the composer still shows Alpha"
     );
 }
+
+#[test]
+fn actions_wait_for_the_pending_selection() {
+    let mut client = client();
+    select(&mut client, "A", "", 1, "selection");
+    assert_eq!(
+        client.action_target(Some(WS), Some("A")),
+        Some((WS.to_owned(), "A".to_owned()))
+    );
+    opening(&mut client, "B");
+    assert_eq!(client.action_target(Some(WS), Some("B")), None);
+    client.draft_host_snapshot("", 2, Some("selection"));
+    assert_eq!(
+        client.action_target(Some(WS), Some("B")),
+        Some((WS.to_owned(), "B".to_owned()))
+    );
+    assert_eq!(client.action_target(None, Some("B")), None);
+}

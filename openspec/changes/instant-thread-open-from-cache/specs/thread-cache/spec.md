@@ -46,11 +46,13 @@ When main's draft arrives after a window open, the core SHALL show it only if it
 
 #### Scenario: Text typed during a left open, and an edit whose save is in flight, survive main's older draft
 
-- **WHEN** core tests drive the window client: (a) the window opens Bravo with main's draft not known yet, the user types "typed", the window opens Alpha before main answers, opens Bravo again, and main answers with "saved B"; (b) main holds "old A" for Alpha, the user types "unsaved A", the window opens Bravo (which sends the save of "unsaved A"), opens Alpha again before that save ended, and main answers with "old A"; (c) as in (a) up to opening Alpha, and then main's answer to the Bravo selection arrives with "saved B"
+- **WHEN** core tests drive the window client, in the cases (a) to (e): (a) the window opens Bravo with main's draft not known yet, the user types "typed", the window opens Alpha before main answers, opens Bravo again, and main answers with "saved B"; (b) main holds "old A" for Alpha, the user types "unsaved A", the window opens Bravo (which sends the save of "unsaved A"), opens Alpha again before that save ended, and main answers with "old A"; (c) as in (a) up to opening Alpha, and then main's answer to the Bravo selection arrives with "saved B"; (d) as in (b) up to opening Bravo, and then the Bravo selection fails, so the window shows Alpha again with main's draft "old A" while the save of "unsaved A" has not ended; (e) the user types "A was saved" in Alpha, the window opens Bravo (which sends that save), main ends the save with an answer for the window's current thread Bravo, another window clears Alpha's draft, and the window opens Alpha again and main answers with an empty draft
 - **THEN** in (a) the composer shows "saved B", a new line and "typed", and the debounce timer then saves that text for Bravo
 - **AND** in (b) the composer still shows "unsaved A", and no second save of "unsaved A" is sent
 - **AND** in (c) the next call into the draft core returns a save of "saved B", a new line and "typed" for Bravo, and the composer still shows Alpha's text
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-client-wasm draft_open typing_during_a_left_open_is_kept_and_saved && node scripts/check-cargo-test.mjs pi-client-wasm draft_open a_reopen_while_a_save_is_in_flight_keeps_the_newer_text && node scripts/check-cargo-test.mjs pi-client-wasm draft_open a_left_open_is_resolved_by_its_own_answer`
+- **AND** in (d) the composer shows "unsaved A"
+- **AND** in (e) the composer shows an empty text and no save is armed
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-client-wasm draft_open typing_during_a_left_open_is_kept_and_saved && node scripts/check-cargo-test.mjs pi-client-wasm draft_open a_reopen_while_a_save_is_in_flight_keeps_the_newer_text && node scripts/check-cargo-test.mjs pi-client-wasm draft_open a_left_open_is_resolved_by_its_own_answer && node scripts/check-cargo-test.mjs pi-client-wasm draft_open a_failed_selection_keeps_the_newer_text && node scripts/check-cargo-test.mjs pi-client-wasm draft_open a_save_answered_for_another_thread_counts_as_saved`
 
 ### Requirement: A phone snapshot of the open thread merges into the rows shown
 
@@ -66,11 +68,12 @@ On the phone, a snapshot page for the open thread SHALL keep the rows held befor
 
 ### Requirement: Phone rows the desktop has not confirmed are marked refreshing
 
-The phone core SHALL mark the thread view `refreshing` while it shows rows of the open thread that no desktop page confirmed since the thread opened or since the session began. When a snapshot lists the open thread but carries no page for it, the core SHALL keep the rows, keep them marked refreshing, and send `subscribe` for the thread again after 2 seconds, until a page arrives.
+The phone core SHALL mark the thread view `refreshing` while it shows rows of the open thread that no desktop page confirmed since the thread opened, since the session began, or since a snapshot listed the thread without its page. For such a snapshot the core SHALL keep the rows, mark them refreshing, and send `subscribe` for the thread again after 2 seconds, until a page arrives.
 
 #### Scenario: A snapshot without the open thread's page keeps the rows refreshing and asks again
 
 - **WHEN** the phone shows thread T with rows from a snapshot, the socket closes, the phone reconnects, and the desktop's first snapshot of the new session lists T but carries no page for it
 - **THEN** the thread view still shows T's rows, it is refreshing, not loading, and not stale
 - **AND** after the 2 second timer, the phone sends `subscribe` for T, and after a snapshot with T's page the view is not refreshing
+- **AND** when then, in the same session, a change with a sequence gap makes the phone send `subscribe` for T and the answering snapshot lists T without its page, the view still shows T's rows, is refreshing, and after 2 seconds the phone sends `subscribe` for T again
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core mirror a_snapshot_without_the_open_page_keeps_rows_refreshing_and_asks_again`

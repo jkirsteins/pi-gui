@@ -176,6 +176,14 @@ class WindowCore {
     return parse(this.core.draftExplicitFlushDone(write, failed));
   }
 
+  /** The thread a composer action may target, or null while a selection waits for main. */
+  actionTarget(
+    workspaceId: string | undefined,
+    sessionId: string | undefined,
+  ): WorkspaceSessionTarget | null {
+    return parse(this.core.actionTarget(workspaceId, sessionId));
+  }
+
   draftEditCount(): number {
     return this.core.draftEditCount();
   }

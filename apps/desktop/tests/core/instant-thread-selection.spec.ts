@@ -426,12 +426,29 @@ test("a send while a thread opens waits until main has the thread", async () => 
     await expect(composer).toHaveValue("for bravo");
     await window.waitForTimeout(500);
     expect(await readMainIpcCalls(harness, desktopIpc.submitComposer)).toBe(0);
+    await window.keyboard.press("Shift+Enter");
+    await window.keyboard.type("line 2");
+    await expect(composer).toHaveValue("for bravo\nline 2");
+    await slowMainIpc(harness, { channels: [desktopIpc.addComposerAttachments], delayMs: 0 });
+    await window.evaluate(() => {
+      const surface = document.querySelector<HTMLElement>("[data-testid='composer-surface']");
+      if (!surface) throw new Error("no composer surface");
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([new Uint8Array(1024)], "small.png", { type: "image/png" }));
+      const event = new Event("drop", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "dataTransfer", { configurable: true, value: transfer });
+      surface.dispatchEvent(event);
+    });
+    await window.waitForTimeout(500);
+    expect(await readMainIpcCalls(harness, desktopIpc.addComposerAttachments)).toBe(0);
+    await expect(window.locator(".composer-attachment")).toHaveCount(0);
 
     await releaseMainIpc(harness, SELECT_THREAD);
     await expectMainThread(window, "Bravo");
-    await expect(composer).toHaveValue("for bravo");
+    await expect(composer).toHaveValue("for bravo\nline 2");
     await composer.press("Enter");
     await expect(transcript).toContainText("for bravo");
+    await expect(transcript).toContainText("line 2");
     expect(await readMainIpcCalls(harness, desktopIpc.submitComposer)).toBe(1);
     await openThread(window, "Alpha");
     await expect(transcript).not.toContainText("for bravo");

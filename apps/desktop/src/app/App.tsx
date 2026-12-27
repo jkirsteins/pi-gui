@@ -128,7 +128,6 @@ import { useTranscriptAnnotations } from "../features/conversation/annotations/u
 import { SidebarDrawerBackdrop, useNarrowSidebarDrawer } from "../features/threads/sidebar-drawer";
 import { WorkspaceEmptyPanel } from "../features/threads/workspace-empty-panel";
 import { windowCore } from "../../contracts/client-core";
-import { holdEnter, keepText } from "../features/conversation/switching-thread";
 
 export default function App() {
   const desktop = useDesktopAppState();
@@ -1225,7 +1224,7 @@ export default function App() {
                 modelId={resolvedSessionModelId}
                 thinkingLevel={resolvedSessionThinkingLevel}
                 onClearSlashCommand={slashMenu.resetSlashUi}
-                onComposerKeyDown={desktop.selectionPending ? holdEnter : handleComposerKeyDown}
+                onComposerKeyDown={handleComposerKeyDown}
                 onComposerPaste={handleComposerPaste}
                 onComposerDrop={handleComposerDrop}
                 onPickAttachments={handlePickAttachments}
@@ -1246,8 +1245,8 @@ export default function App() {
                 onOpenModelSettings={(section) =>
                   openSettings(selectedWorkspace?.rootWorkspaceId ?? selectedWorkspace?.id, section)
                 }
-                onSubmit={desktop.selectionPending ? keepText : submitComposerDraft}
-                onStop={desktop.selectionPending ? keepText : stopCurrentRun}
+                onSubmit={submitComposerDraft}
+                onStop={stopCurrentRun}
                 selectedSession={selectedSession}
                 lastError={
                   windowComposerError ??

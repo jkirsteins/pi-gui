@@ -210,6 +210,12 @@ impl DraftSync {
         &self.text
     }
 
+    /// Whether a selection waits for the host's answer: composer actions must not target a thread yet.
+    #[must_use]
+    pub fn awaits_host(&self) -> bool {
+        self.awaiting.is_some()
+    }
+
     /// How many times the composer text changed in this window.
     #[must_use]
     pub fn edit_count(&self) -> u64 {

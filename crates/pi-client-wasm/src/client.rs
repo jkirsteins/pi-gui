@@ -400,6 +400,19 @@ impl<R, C: Clone> DesktopClient<R, C> {
         self.drafts.explicit_flush_done(write, failed).into()
     }
 
+    /// The thread a composer action may target: none while a selection waits for main, or when an id is missing.
+    #[must_use]
+    pub fn action_target(
+        &self,
+        workspace: Option<&str>,
+        session: Option<&str>,
+    ) -> Option<(String, String)> {
+        if self.drafts.awaits_host() {
+            return None;
+        }
+        Some((workspace?.to_owned(), session?.to_owned()))
+    }
+
     /// How many times the composer text changed.
     #[must_use]
     pub fn draft_edit_count(&self) -> u32 {
