@@ -219,16 +219,45 @@ test("the lead merges only at the head of the merge queue", () => {
   assert.ok(!workflow.includes("merge-approved"));
 });
 
-test("the babysitter updates the branch only for conflicts or when the lead asks", () => {
+test("the babysitter merges the base only for the merge queue's update, with no local checks", () => {
   const text = read("babysitter.md");
-  const branch = text.split("\n").find((line) => line.startsWith("3. Branch.")) ?? "";
-  assert.match(
-    branch,
-    /If there are conflicts, or the lead asks you to bring the branch up to date: merge the base branch into this branch/,
-  );
-  assert.match(branch, /Do not do it only because the base branch moved/);
-  assert.match(branch, /the merge queue updates the branch once/);
+  const line = (start: string) => text.split("\n").find((entry) => entry.startsWith(start)) ?? "";
+  const branch = line("3. Branch.");
+  assert.match(branch, /Only when the lead passes on the merge queue's update/);
+  assert.match(branch, /merge the base branch into this branch, resolve the conflicts and push/);
+  assert.match(branch, /Run no local checks/);
+  assert.match(branch, /Never merge the base branch in at any other time, also not for conflicts/);
   assert.match(branch, /Never rebase, never force-push/);
+  assert.doesNotMatch(branch, /If there are conflicts, or the lead asks/);
+  assert.doesNotMatch(branch, /run the task's checks/);
+  assert.doesNotMatch(line("6. Ready."), /no conflicts/);
+  assert.match(line("- After anything you push"), /except the merge queue's update/);
+});
+
+test("the lead has the base merged only on the merge queue's update message, with no local checks", () => {
+  const text = read("lead.md");
+  const merge = text.slice(text.indexOf("## Merge"));
+  assert.match(
+    merge,
+    /resolve conflicts and push, with no local checks: CI on the pushed commit is the check/,
+  );
+  assert.match(
+    merge,
+    /A conflict with the base branch is fixed only on the merge queue's update message/,
+  );
+});
+
+test("a workflow lead is told that its task joins the merge queue as soon as the pull request is open", () => {
+  const workflow = read("workflow-lead.md");
+  assert.match(
+    workflow,
+    /As soon as the pull request is open and not a draft and the review log has no open blocking finding, pi-gui puts the task in the merge queue/,
+  );
+  assert.match(
+    workflow,
+    /The queue merges it only when every check passed on a commit that holds the latest base/,
+  );
+  assert.doesNotMatch(workflow, /has no conflicts/);
 });
 
 test("the implementer keeps working until its scenarios pass and stops early only to report to the lead", () => {
