@@ -362,9 +362,18 @@ test("a send while a thread opens waits until main has the thread", async () => 
     const transcript = window.getByTestId("transcript");
 
     await slowMainIpc(harness, { channels: [desktopIpc.submitComposer], delayMs: 0 });
+    await slowMainIpc(harness, { channels: [desktopIpc.setSessionThinkingLevel], delayMs: 0 });
     await slowMainIpc(harness, { channels: [SELECT_THREAD], hold: true });
     await clickSession(window, "Bravo");
     await expect(window.locator(".chat-header__title")).toHaveText("Bravo");
+    await composer.fill("/thinking");
+    const options = window.getByTestId("slash-options-menu");
+    await expect(options).toBeVisible();
+    await composer.press("Enter");
+    await window.waitForTimeout(300);
+    expect(await readMainIpcCalls(harness, desktopIpc.setSessionThinkingLevel)).toBe(0);
+    await expect(composer).toHaveValue("/thinking");
+    await expect(options).toBeVisible();
     await composer.fill("");
     await window.keyboard.type("/status");
     await expect(window.getByTestId("slash-menu"))

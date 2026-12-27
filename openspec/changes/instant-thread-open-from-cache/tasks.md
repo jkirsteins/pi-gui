@@ -175,3 +175,17 @@ Contract changes in this round:
 - `thread-selection`, scenario "A send while a thread opens waits until main has the thread": a new line for the "/status" slash command while held; same `Verified by`.
 - `thread-cache`, scenario "Text typed during a left open, and an edit whose save is in flight, survive main's older draft": case (f), and the test `a_save_confirmed_during_a_reopen_counts_as_saved` added to its `Verified by`.
 - `proposal.md`: the switch no longer leaves the window queue; that moves to out of scope, with the accepted cost.
+
+## Review fix round 4
+
+Review of PR #275 at 533386c2c, one more small round allowed by the user ("refuse the pick before clearing the composer, in the same order the immediate slash command uses, with a test that fails before the fix"). One BLOCKING finding, accepted. Change only the lines below. Commit this section and the spec line with the fix.
+
+- [x] R4.1 Finding (a refused model or thinking pick erases the draft), accepted (rule 1: reproduced in a real Electron window on a scratch clone at 533386c2c; with the select held, "/thinking" plus Enter on an option called no thinking handler but emptied the composer). The draft core is not at fault: the reviewer's probe feeds the handler's `setComposerDraft("")` into `DraftSync`, which treats it as typing, as it must. Fix in `apps/desktop/src/features/conversation/hooks/use-slash-menu.tsx`, `applySlashOptionSelection`, in both the `model` and the `thinking` branch:
+  - Move `resetSlashUi();` and `setComposerDraft("");` into the `if (onSelectModelOption)` (resp. `if (onSelectThinkingOption)`) block, before the callback call.
+  - After the `const target = windowCore.actionTarget(...); if (!target || !api) { return; }` gate, add `resetSlashUi();` and `setComposerDraft("");`, before `void runStateAction(...)`.
+  - A refused pick then changes nothing: the text and the options menu stay. The new-thread composer (the only caller passing the callbacks) behaves as before. The decision count of the file stays at 103.
+  - Spike: the new test line fails at 533386c2c (composer "") and passes with the fix (composer "/thinking", menu shown); `composer-controls.spec.ts` and `model-change-keeps-draft.spec.ts` still pass.
+  - Test: in "a send while a thread opens waits until main has the thread", after the Shift+Enter step and before the "/status" step: `composer.fill("/thinking")`, wait for `getByTestId("slash-options-menu")` to be visible, `composer.press("Enter")`, then assert `readMainIpcCalls(harness, desktopIpc.setSessionThinkingLevel)` is 0 (install `slowMainIpc(harness, { channels: [desktopIpc.setSessionThinkingLevel], delayMs: 0 })` at the start, like the submit channel), the composer has the value "/thinking", and the options menu is visible. The model branch has the same reorder; the test launch has no model options, so only the thinking branch is checked.
+- [x] R4.2 Run that scenario's `Verified by` command, `node scripts/check-client-core-owner.mjs` and `pnpm check`.
+
+Contract change in this round: one new line in the scenario "A send while a thread opens waits until main has the thread" (`thread-selection`), for the refused "/thinking" pick while held. Same `Verified by`.
