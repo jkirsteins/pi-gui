@@ -1,4 +1,4 @@
-import type { SessionRef } from "@pi-gui/session-driver";
+import { sessionKey, type SessionRef } from "@pi-gui/session-driver";
 import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type {
   ComposerAttachment,
@@ -9,6 +9,7 @@ import { archiveFamilyOf } from "../../contracts/archive-family";
 import { THINKING_OPTIONS, pickerModels } from "../../contracts/model-options";
 import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
 import { hasDecisionsControl } from "../../contracts/decisions-control";
+import { isMessageId } from "../../contracts/message-id";
 import type { LeadDecisionPick, LeadDecisionType } from "../../contracts/lead-decisions";
 import { readOnlyEntryOf } from "../../contracts/task-threads";
 import { expectPhoneCommand } from "../ipc/request-validation";
@@ -55,7 +56,11 @@ export interface PhoneCommandHost {
     text: string,
     deliverAs: "steer" | "followUp" | undefined,
     attachments: readonly ComposerAttachment[],
+    messageId?: string,
   ): Promise<unknown>;
+  /** True when the thread is sending, has queued or has saved the message. */
+  hasMessage(sessionRef: SessionRef, messageId: string): Promise<boolean>;
+  dropAttachments(command: string): void;
   queuedMessages(sessionRef: SessionRef): readonly QueuedComposerMessage[];
   steerQueued(sessionRef: SessionRef, messageId: string): Promise<unknown>;
   removeQueued(sessionRef: SessionRef, messageId: string): Promise<unknown>;
@@ -87,9 +92,13 @@ export type CardAnswerResult =
   { readonly ok: true } | { readonly ok: false; readonly error: string };
 
 /** The options a message from the phone gives the composer path. */
-export function phoneSubmitOptions(deliverAs: "steer" | "followUp" | undefined) {
+export function phoneSubmitOptions(
+  deliverAs: "steer" | "followUp" | undefined,
+  messageId?: string,
+) {
   return {
     ...(deliverAs ? { deliverAs } : {}),
+    ...(messageId ? { messageId } : {}),
     userSubmit: true,
     allowCommands: false,
     sentFrom: "phone",
@@ -127,6 +136,34 @@ function run(task: () => Promise<unknown>): void {
   }
 }
 
+/** The messages still being answered, by thread and message id, so a repeat shares the answer. */
+const answering = new Map<string, Promise<Message>>();
+
+function answerOnce(
+  ref: SessionRef,
+  messageId: string,
+  host: PhoneCommandHost,
+  act: () => Message | Promise<Message>,
+): Promise<Message> {
+  const key = `${sessionKey(ref)}\n${messageId}`;
+  const running = answering.get(key);
+  if (running) return running;
+  const answer = host
+    .hasMessage(ref, messageId)
+    .then((has) => {
+      if (!has) return act();
+      host.dropAttachments(messageId);
+      return commandResult(messageId);
+    })
+    .catch((error: unknown) => {
+      console.error("[phone] message failed", error);
+      return commandResult(messageId, "The message was not sent.");
+    })
+    .finally(() => answering.delete(key));
+  answering.set(key, answer);
+  return answer;
+}
+
 /** Checks one command from the phone like the matching window request, then hands it on. */
 export function handlePhoneCommand(
   raw: unknown,
@@ -142,6 +179,22 @@ export function handlePhoneCommand(
   } catch (error) {
     return commandResult(id, error instanceof TypeError ? error.message : "Invalid command");
   }
+  const { type } = command.action;
+  if ((type === "send" || type === "steer" || type === "queue") && isMessageId(id)) {
+    const target = findSessionByKey(host.snapshot(), command.thread);
+    if (target) {
+      return answerOnce(target.ref, id, host, () => actOnCommand(command, host, id));
+    }
+  }
+  return actOnCommand(command, host);
+}
+
+function actOnCommand(
+  command: ReturnType<typeof expectPhoneCommand>,
+  host: PhoneCommandHost,
+  messageId?: string,
+): Message | Promise<Message> {
+  const { id } = command;
   const state = host.snapshot();
   if (state.threadStarts.some((start) => start.id === command.thread)) {
     return commandResult(id, "The thread is still being set up");
@@ -281,13 +334,13 @@ export function handlePhoneCommand(
   const deliverAs =
     action.type === "steer" ? "steer" : action.type === "queue" ? "followUp" : undefined;
   if (ids.length === 0) {
-    run(() => host.submit(found.ref, text, deliverAs, []));
+    run(() => host.submit(found.ref, text, deliverAs, [], messageId));
     return commandResult(id);
   }
   return host.takeAttachments(id, command.thread, ids).then(
     (taken) => {
       if ("error" in taken) return commandResult(id, taken.error);
-      run(() => host.submit(found.ref, text, deliverAs, taken.attachments));
+      run(() => host.submit(found.ref, text, deliverAs, taken.attachments, messageId));
       return commandResult(id);
     },
     (error: unknown) => {
