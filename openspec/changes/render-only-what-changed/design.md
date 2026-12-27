@@ -217,21 +217,9 @@ They leave out (accepted risks):
 
 ## Results
 
-## Phone
-
 | Measure                    | Before | After  |
 | -------------------------- | ------ | ------ |
-| View bytes                 | 26369  | 17488  |
-| Core view build (ms)       | 0.0307 | 0.0341 |
-| Swift decode (ms)          | 0.5123 | 0.3762 |
-| Renders reaching the shell | 400    | 200    |
-
-## Desktop
-
-| Measure          | Value  |
-| ---------------- | ------ |
-| Patch build (ms) | 0.0070 |
-| Patch apply (ms) | 0.0141 |
-| Patch bytes      | 694    |
-| Record bytes     | 15145  |
-
+| View bytes | 26369 | 17488 |
+| Core view build (ms) | 0.0320 | 0.0313 |
+| Swift decode (ms) | 0.3821 | 0.3264 |
+| Renders reaching the shell | 400 | 200 |
