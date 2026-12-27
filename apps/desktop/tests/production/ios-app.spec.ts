@@ -838,11 +838,22 @@ function runXcuiTest(
   };
 }
 
-// Rejects with the XCUITest output as soon as the run ends with a failure, instead of at a timeout.
+// The XCUITest's own failure lines first, then the end of its output.
+function xcuiReport(run: ReturnType<typeof runXcuiTest> | undefined): string {
+  const output = run?.output() ?? "";
+  const causes = [
+    ...new Set(output.split("\n").filter((line) => /error:|Unable to boot|launchd/.test(line))),
+  ]
+    .map((line) => line.replace(/^.*PiUITests\//, ""))
+    .join("\n");
+  return `XCUITest failures:\n${causes || "(none printed)"}\nXCUITest output:\n${output.slice(-6000)}`;
+}
+
+// Rejects with the XCUITest report as soon as the run ends with a failure, instead of at a timeout.
 function failsEarly(run: ReturnType<typeof runXcuiTest>): Promise<never> {
   return run.exit.then((code) => {
     if (code === 0) return new Promise<never>(() => undefined);
-    throw new Error(`The XCUITest run ended with ${String(code)}:\n${run.output().slice(-8000)}`);
+    throw new Error(`The XCUITest run ended with ${String(code)}\n${xcuiReport(run)}`);
   });
 }
 
@@ -869,11 +880,10 @@ test("the simulator app opens a thread from its cache and keeps the last message
     run = runXcuiTest("testOpensFromCacheAndKeepsTheLastMessage", payload);
 
     const dialog = rig.window.getByRole("dialog", { name: "Allow this phone?" });
-    await expect(dialog)
-      .toBeVisible({ timeout: 420_000 })
-      .catch((error: unknown) => {
-        throw new Error(`${String(error)}\nXCUITest output:\n${run?.output().slice(-6000)}`);
-      });
+    await Promise.race([
+      expect(dialog).toBeVisible({ timeout: 420_000 }),
+      ...(run ? [failsEarly(run)] : []),
+    ]);
     await dialog.getByRole("button", { name: "Allow", exact: true }).click();
     await expect(dialog).toHaveCount(0, { timeout: 15_000 });
 
@@ -919,10 +929,10 @@ test("the simulator app opens a thread from its cache and keeps the last message
       new Promise<"timeout">((done) => setTimeout(() => done("timeout"), 600_000)),
     ]);
     if (code !== 0) {
-      throw new Error(`The XCUITest run ended with ${String(code)}:\n${run.output().slice(-6000)}`);
+      throw new Error(`The XCUITest run ended with ${String(code)}\n${xcuiReport(run)}`);
     }
   } catch (error) {
-    throw new Error(`${String(error)}\nXCUITest output:\n${run?.output().slice(-8000)}`);
+    throw new Error(`${String(error)}\n${xcuiReport(run)}`);
   } finally {
     run?.stop();
     await rig.close().catch(() => undefined);
@@ -979,11 +989,10 @@ test("a notification tap while another thread is open shows the tapped thread wi
     run = runXcuiTest("testNotificationTapSwitchesThreadInPlace", payload, ["--runtime", "26.3"]);
 
     const dialog = rig.window.getByRole("dialog", { name: "Allow this phone?" });
-    await expect(dialog)
-      .toBeVisible({ timeout: 420_000 })
-      .catch((error: unknown) => {
-        throw new Error(`${String(error)}\nXCUITest output:\n${run?.output().slice(-6000)}`);
-      });
+    await Promise.race([
+      expect(dialog).toBeVisible({ timeout: 420_000 }),
+      ...(run ? [failsEarly(run)] : []),
+    ]);
     await dialog.getByRole("button", { name: "Allow", exact: true }).click();
     await expect(dialog).toHaveCount(0, { timeout: 15_000 });
 
@@ -996,10 +1005,10 @@ test("a notification tap while another thread is open shows the tapped thread wi
       new Promise<"timeout">((done) => setTimeout(() => done("timeout"), 600_000)),
     ]);
     if (code !== 0) {
-      throw new Error(`The XCUITest run ended with ${String(code)}:\n${run.output().slice(-6000)}`);
+      throw new Error(`The XCUITest run ended with ${String(code)}\n${xcuiReport(run)}`);
     }
   } catch (error) {
-    throw new Error(`${String(error)}\nXCUITest output:\n${run?.output().slice(-8000)}`);
+    throw new Error(`${String(error)}\n${xcuiReport(run)}`);
   } finally {
     if (pusher) clearInterval(pusher);
     run?.stop();
