@@ -22,6 +22,8 @@ pub enum RequestKind {
     Send,
     /// A draft to save.
     SaveDraft,
+    /// The host's answer to the opening of a thread: its rows and its draft.
+    Open,
     /// The whole transcript of a thread.
     FullTranscript,
     /// An older page of a transcript.

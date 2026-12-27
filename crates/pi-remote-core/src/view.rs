@@ -622,6 +622,8 @@ pub struct EntryView {
 )]
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ComposerView {
+    /// The open thread's draft held by the core, or an empty text.
+    pub draft: String,
     /// Whether the user can send.
     pub can_send: bool,
     /// Whether the user can steer.
@@ -730,6 +732,10 @@ pub struct UploadView {
 }
 
 /// An open thread.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one fact the view shows"
+)]
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ThreadView {
     /// The id.
@@ -738,6 +744,8 @@ pub struct ThreadView {
     pub title: String,
     /// The relay status.
     pub status: ThreadStatusView,
+    /// Whether the host has not answered for the thread since it opened and no rows are cached.
+    pub loading: bool,
     /// The entries.
     pub entries: Vec<EntryView>,
     /// The items.

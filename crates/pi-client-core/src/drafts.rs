@@ -1,11 +1,13 @@
 //! Drafts: the text of each thread's composer, and the window's sync of its draft with the host.
 
+use crate::thread_cache::{RECENT_THREADS, ThreadCache};
 use std::collections::HashMap;
 
 /// The draft text of each thread the client holds.
 #[derive(Debug, Default)]
 pub struct Drafts {
     threads: HashMap<String, Held>,
+    recent: Vec<String>,
 }
 
 #[derive(Debug, Default)]
@@ -20,6 +22,9 @@ impl Drafts {
         let held = self.threads.entry(thread.to_owned()).or_default();
         text.clone_into(&mut held.text);
         held.edits += 1;
+        if !self.recent.iter().any(|t| t == thread) {
+            self.recent.push(thread.to_owned());
+        }
     }
 
     /// Empties a thread's draft, as a send does.
@@ -27,10 +32,22 @@ impl Drafts {
         self.edit(thread, "");
     }
 
-    /// Drops the drafts of every thread except `open`.
-    pub fn keep_only(&mut self, open: Option<&str>) {
-        self.threads
-            .retain(|thread, _| Some(thread.as_str()) == open);
+    /// Records `open` as the most recent thread and drops the drafts of the threads that are
+    /// neither open nor among the `RECENT_THREADS` threads viewed before it.
+    pub fn keep_recent(&mut self, open: Option<&str>) {
+        if let Some(open) = open {
+            self.recent.retain(|t| t != open);
+            self.recent.push(open.to_owned());
+        }
+        let kept = if open.is_some() {
+            RECENT_THREADS + 1
+        } else {
+            RECENT_THREADS
+        };
+        let from = self.recent.len().saturating_sub(kept);
+        self.recent.drain(..from);
+        let recent = &self.recent;
+        self.threads.retain(|thread, _| recent.contains(thread));
     }
 
     /// The draft held for a thread.
@@ -150,6 +167,15 @@ pub struct DraftSync {
     timer: Option<Write>,
     last_inputs: Option<(String, String, String)>,
     next_write: u32,
+    recent: Option<ThreadCache<String>>,
+    awaiting: Option<Awaiting>,
+}
+
+/// A selection the host has not answered yet: what the composer held when it opened.
+#[derive(Debug)]
+struct Awaiting {
+    edits_at_open: u64,
+    shown_at_open: String,
 }
 
 impl DraftSync {
@@ -180,21 +206,62 @@ impl DraftSync {
         self.selected.as_ref().map(Target::key).unwrap_or_default()
     }
 
-    /// The composer shows another thread: take the host's draft for it. None when it is the thread shown already.
-    pub fn select(&mut self, host_draft: &str, nonce: u64) -> Option<DraftOutcome> {
+    /// Keeps the composer text of the selected thread for a later selection.
+    fn remember(&mut self) {
         let key = self.selected_key();
-        host_draft.clone_into(&mut self.persisted);
+        if key.is_empty() {
+            return;
+        }
+        let text = self.text.clone();
+        self.recent
+            .get_or_insert_with(|| ThreadCache::new(RECENT_THREADS + 1))
+            .put(&key, text);
+    }
+
+    /// The composer shows another thread: take the host's draft for it, or for the source
+    /// "pending-selection" (the host's draft is not known yet) the text last shown for it.
+    /// None when it is the thread shown already.
+    pub fn select(
+        &mut self,
+        host_draft: &str,
+        nonce: u64,
+        source: Option<&str>,
+    ) -> Option<DraftOutcome> {
+        let key = self.selected_key();
+        let pending_selection = source == Some("pending-selection");
         if self.hydrated == key {
+            if !pending_selection {
+                host_draft.clone_into(&mut self.persisted);
+            }
             return None;
         }
-        self.hydrated = key;
+        self.hydrated.clone_from(&key);
         self.handled_nonce = nonce;
         self.acknowledged = self.edits;
         let mut effects = self.flush();
-        host_draft.clone_into(&mut self.text);
+        let shown = if pending_selection {
+            let shown = self
+                .recent
+                .as_ref()
+                .and_then(|r| r.get(&key))
+                .cloned()
+                .unwrap_or_default();
+            self.awaiting = Some(Awaiting {
+                edits_at_open: self.edits,
+                shown_at_open: shown.clone(),
+            });
+            shown.clone_into(&mut self.persisted);
+            shown
+        } else {
+            self.awaiting = None;
+            host_draft.clone_into(&mut self.persisted);
+            host_draft.to_owned()
+        };
+        self.text.clone_from(&shown);
         effects.extend(self.reconcile());
+        self.remember();
         Some(DraftOutcome {
-            show: Some(host_draft.to_owned()),
+            show: Some(shown),
             effects,
         })
     }
@@ -211,7 +278,21 @@ impl DraftSync {
         if nonce != self.handled_nonce {
             self.handled_nonce = nonce;
             let local_edit_pending = self.edits > self.acknowledged;
-            if should_adopt_composer_snapshot(source, local_edit_pending) {
+            if let Some(awaiting) = self.awaiting.take() {
+                if self.edits == awaiting.edits_at_open {
+                    self.acknowledged = self.edits;
+                    self.pending = None;
+                    host_draft.clone_into(&mut self.text);
+                    outcome.show = Some(host_draft.to_owned());
+                } else if awaiting.shown_at_open.is_empty()
+                    && !host_draft.is_empty()
+                    && host_draft != self.text
+                {
+                    self.text = format!("{host_draft}\n{}", self.text);
+                    self.edits += 1;
+                    outcome.show = Some(self.text.clone());
+                }
+            } else if should_adopt_composer_snapshot(source, local_edit_pending) {
                 self.acknowledged = self.edits;
                 self.pending = None;
                 host_draft.clone_into(&mut self.text);
@@ -219,6 +300,7 @@ impl DraftSync {
             }
         }
         outcome.effects = self.reconcile();
+        self.remember();
         outcome
     }
 
@@ -229,9 +311,11 @@ impl DraftSync {
         }
         text.clone_into(&mut self.text);
         self.edits += 1;
+        let effects = self.reconcile();
+        self.remember();
         DraftOutcome {
             show: Some(text.to_owned()),
-            effects: self.reconcile(),
+            effects,
         }
     }
 
@@ -342,6 +426,7 @@ impl DraftSync {
         self.edits += 1;
         self.acknowledged = self.edits;
         effects.extend(self.reconcile());
+        self.remember();
         DraftOutcome {
             show: Some(String::new()),
             effects,

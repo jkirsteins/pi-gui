@@ -1010,3 +1010,37 @@ fn settled_threads_follow_the_mirror_only_while_it_is_current() {
     shell.deliver(&mut desktop, &settled_snapshot(1));
     assert_eq!(shell.view().settled_threads, Some(ids(&["w:b"])));
 }
+
+#[test]
+fn snapshot_keeps_older_pages_and_replaces_rows_after_a_gap() {
+    let (mut shell, mut desktop) = online_with_thread();
+    shell.send(Event::OpenThread { thread: "t".into() });
+    desktop.read(&shell);
+    let snap = |seq: u32, page_entries: Vec<TranscriptEntry>, start: u32| {
+        snapshot(
+            seq,
+            vec![project("p", "P")],
+            vec![thread("t", "p", "T", ThreadStatus::Idle)],
+            Some(page("t", start, page_entries)),
+        )
+    };
+    shell.deliver(&mut desktop, &snap(1, entries(100..150), 100));
+    shell.send(Event::LoadOlder);
+    desktop.read(&shell);
+    shell.deliver(
+        &mut desktop,
+        &Message::TranscriptPage(page("t", 50, entries(50..100))),
+    );
+    assert_eq!(indexes(&shell), (50..150).collect::<Vec<_>>());
+
+    let mut newer = entries(110..160);
+    newer[30] = entry(140, EntryKind::Assistant, "new text", false);
+    shell.deliver(&mut desktop, &snap(2, newer, 110));
+    assert_eq!(indexes(&shell), (50..160).collect::<Vec<_>>());
+    let all = thread_entries(&shell);
+    assert_eq!(all[90].1, "new text");
+    assert!(shell.view().thread.unwrap().has_older);
+
+    shell.deliver(&mut desktop, &snap(3, entries(300..350), 300));
+    assert_eq!(indexes(&shell), (300..350).collect::<Vec<_>>());
+}

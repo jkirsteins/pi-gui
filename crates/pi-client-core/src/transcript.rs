@@ -22,6 +22,7 @@ pub struct Transcript<R> {
     start: u32,
     rows: Vec<R>,
     older_in_flight: Option<u32>,
+    known: bool,
 }
 
 impl<R> Default for Transcript<R> {
@@ -31,6 +32,7 @@ impl<R> Default for Transcript<R> {
             start: 0,
             rows: Vec::new(),
             older_in_flight: None,
+            known: false,
         }
     }
 }
@@ -40,6 +42,35 @@ impl<R> Transcript<R> {
     pub fn open(&mut self, thread: Option<String>) {
         self.thread = thread;
         self.clear_rows();
+    }
+
+    /// Opens `thread` with the rows `held` (first index and rows) or with none, and returns the
+    /// thread left: its first index and rows, when they came from a cache or a host answer.
+    pub fn switch(
+        &mut self,
+        thread: Option<String>,
+        held: Option<(u32, Vec<R>)>,
+    ) -> Option<(String, u32, Vec<R>)> {
+        let left = self.thread.take().filter(|_| self.known);
+        let left_start = self.start;
+        let left_rows = std::mem::take(&mut self.rows);
+        self.known = held.is_some();
+        self.thread = thread;
+        self.older_in_flight = None;
+        match held {
+            Some((start, rows)) => {
+                self.start = start;
+                self.rows = rows;
+            }
+            None => self.start = 0,
+        }
+        left.map(|t| (t, left_start, left_rows))
+    }
+
+    /// Whether the rows come from a cache entry or from a host answer since the thread opened.
+    #[must_use]
+    pub fn known(&self) -> bool {
+        self.known
     }
 
     /// The open thread.
@@ -85,6 +116,7 @@ impl<R> Transcript<R> {
         }
         self.rows = rows;
         self.start = 0;
+        self.known = true;
         true
     }
 
@@ -104,6 +136,7 @@ impl<R> Transcript<R> {
             return Splice::DoesNotFit;
         }
         self.rows.splice(start..start + delete, rows);
+        self.known = true;
         Splice::Fits
     }
 
@@ -127,6 +160,27 @@ impl<R: Indexed> Transcript<R> {
         self.rows.retain(|r| r.index() < start);
         self.rows.extend(rows);
         self.start = self.rows.first().map_or(start, Indexed::index);
+        self.known = true;
+    }
+
+    /// Merges a snapshot's page of `thread` into the rows held: the rows before `start` stay and
+    /// the page replaces the rest. A page that starts after the end of the rows held replaces all rows.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "a transcript page holds at most a few hundred rows, far below 2^32"
+    )]
+    pub fn merge_page(&mut self, thread: &str, start: u32, rows: Vec<R>) {
+        if self.thread.as_deref() != Some(thread) {
+            return;
+        }
+        if start > self.start + self.rows.len() as u32 {
+            self.rows = rows;
+            self.start = start;
+            self.older_in_flight = None;
+            self.known = true;
+        } else {
+            self.replace_from(thread, start, rows);
+        }
     }
 
     /// Joins the older page asked for in front of the rows held.

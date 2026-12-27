@@ -631,7 +631,7 @@ impl Model {
         self.forget_images();
         self.uploads.clear_drafts();
         self.composer.clear();
-        self.drafts.keep_only(Some(&thread));
+        self.drafts.keep_recent(Some(&thread));
         self.approval_error = None;
         let subscribe = self
             .transmit(&Message::Subscribe {
@@ -1198,7 +1198,7 @@ impl Model {
                 self.forget_images();
                 self.uploads.clear_drafts();
                 self.composer.clear();
-                self.drafts.keep_only(None);
+                self.drafts.keep_recent(None);
                 self.approval_error = None;
                 let subscribe = self
                     .transmit(&Message::Subscribe { thread: None })
@@ -1417,9 +1417,11 @@ impl App for RemoteCore {
                 status: status_view(summary.status),
                 entries: model.mirror.entries_view(),
                 items: crate::items::items(&model.mirror),
+                loading: !model.mirror.transcript.known(),
                 has_older: model.mirror.transcript.start() > 0,
                 loading_older: model.mirror.transcript.older_in_flight().is_some(),
                 composer: ComposerView {
+                    draft: model.drafts.text(open).unwrap_or_default().to_owned(),
                     can_send,
                     can_steer,
                     can_queue,

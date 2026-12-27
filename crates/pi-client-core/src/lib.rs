@@ -4,6 +4,7 @@
 pub mod composer;
 pub mod drafts;
 pub mod outgoing;
+pub mod thread_cache;
 pub mod transcript;
 
 #[cfg(feature = "testing")]
