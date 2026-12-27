@@ -1,5 +1,5 @@
 import { access, readFile, realpath, stat, unlink } from "node:fs/promises";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import {
   getAgentDir,
   ModelRegistry,
@@ -73,6 +73,20 @@ import type {
   QuestionRecordWrite,
 } from "@pi-gui/session-driver";
 import type { ParsedShellCommand, ThreadMessageDetails } from "@pi-gui/session-driver";
+import {
+  BILLING_PROVIDER_IDS,
+  API_KEY_NAMES,
+  PLAN_NAMES,
+  SECURE_API_KEY_PROVIDER_IDS,
+  createBillingCredentials,
+  defaultBilling,
+  hasApiKey,
+  hasPlanSignIn,
+  type BillingType,
+  type ProviderApiKeyLookup,
+  type ThreadBilling,
+} from "./billing-credentials.js";
+import { createPiAuthStorage } from "./pi-auth-storage.js";
 import { buildSessionSchemaInfo, readSessionFileSchemaVersion } from "./session-schema.js";
 import {
   gatedBuiltinExtensions,
@@ -234,6 +248,8 @@ export interface PiSdkDriverOptions {
     options?: PiCreateAgentSessionOptions,
   ) => Promise<AgentSessionRuntime>;
   readonly agentDir?: string;
+  /** The API keys the app keeps in secure storage, by provider id. */
+  readonly providerApiKey?: ProviderApiKeyLookup;
   readonly builtinExtensions?: readonly BuiltinExtension[];
   /** Asks the app about a thread's MCP card, so a call naming a server that needs the user waits. */
   readonly mcpAttention?: McpAttentionHost;
@@ -315,7 +331,28 @@ function refusedWhileArchived(
   return Boolean(input.refusesArchived && record.archivedAt && !input.extensionCommandOnly);
 }
 
+const BILLING_CUSTOM_TYPE = "pi-gui-billing";
+
+/** Read by the thread's credential view; the record swaps it when its runtime is rebuilt. */
+interface BillingHolder {
+  billing?: ThreadBilling | undefined;
+}
+
+function readBillingEntry(manager: SessionManager): ThreadBilling | undefined {
+  let found: ThreadBilling | undefined;
+  for (const entry of manager.getBranch()) {
+    if (entry.type !== "custom" || entry.customType !== BILLING_CUSTOM_TYPE) continue;
+    const data = entry.data as Partial<ThreadBilling> | undefined;
+    if (typeof data?.provider === "string" && (data.billing === "plan" || data.billing === "api")) {
+      found = { provider: data.provider, billing: data.billing };
+    }
+  }
+  return found;
+}
+
 interface ManagedSessionRecord {
+  /** The thread's billing type, shared with the runtime's credential view. */
+  billingHolder: BillingHolder;
   ref: SessionRef;
   workspace: WorkspaceRef;
   title: string;
@@ -498,6 +535,7 @@ export class SessionSupervisor {
     options?: PiCreateAgentSessionOptions,
   ) => Promise<AgentSessionRuntime>;
   private readonly agentDir: string | undefined;
+  private readonly providerApiKey: ProviderApiKeyLookup;
   private readonly builtinExtensions: readonly InlineExtension[];
   private readonly builtinExtensionList: readonly BuiltinExtension[];
   private readonly isBuiltinEnabled: BuiltinExtensionEnabled;
@@ -573,6 +611,60 @@ export class SessionSupervisor {
     this.queuedStartGate = options.queuedStartGate;
     this.turnCaptureTimeoutMs = options.turnCaptureTimeoutMs;
     this.agentDir = options.agentDir;
+    this.providerApiKey = options.providerApiKey ?? (() => undefined);
+  }
+
+  private get authPath(): string {
+    return join(this.agentDir ?? getAgentDir(), "auth.json");
+  }
+
+  /** A new runtime for each session keeps it cwd-bound; only its credential view is ours. */
+  private async sessionModelRuntime(holder: BillingHolder): Promise<ModelRuntime> {
+    const agentDir = this.agentDir ?? getAgentDir();
+    return ModelRuntime.create({
+      credentials: createBillingCredentials(
+        await createPiAuthStorage(this.authPath),
+        this.providerApiKey,
+        () => holder.billing?.billing,
+      ),
+      modelsPath: join(agentDir, "models.json"),
+    });
+  }
+
+  private storeBilling(record: ManagedSessionRecord, billing: ThreadBilling): void {
+    const manager = this.getWritableSessionManager(record);
+    manager.appendCustomEntry(BILLING_CUSTOM_TYPE, { ...billing });
+    forcePersistPiSession(manager);
+    record.billingHolder.billing = billing;
+  }
+
+  /** Sets the billing type by the default rule on a first send or a new provider, and refuses a plan thread without its sign-in. */
+  private ensureSendBilling(record: ManagedSessionRecord): void {
+    const model = this.requireSession(record).model;
+    if (!model || !BILLING_PROVIDER_IDS.has(model.provider)) return;
+    if (record.billingHolder.billing?.provider !== model.provider) {
+      this.storeBilling(record, {
+        provider: model.provider,
+        billing: defaultBilling(model.provider, this.authPath),
+      });
+    }
+    if (
+      record.billingHolder.billing?.billing === "plan" &&
+      !hasPlanSignIn(model.provider, this.authPath)
+    ) {
+      throw new Error(
+        `This thread bills to your ${PLAN_NAMES[model.provider]} plan, but you are not signed in to it. Sign in under Settings > Providers.`,
+      );
+    }
+    if (
+      record.billingHolder.billing?.billing === "api" &&
+      SECURE_API_KEY_PROVIDER_IDS.has(model.provider) &&
+      !hasApiKey(model.provider, this.authPath, this.providerApiKey)
+    ) {
+      throw new Error(
+        `This thread bills to an API key, but no ${API_KEY_NAMES[model.provider]} API key is set. Add one under Settings > Providers.`,
+      );
+    }
   }
 
   /**
@@ -992,7 +1084,12 @@ export class SessionSupervisor {
     await this.registerWorkspaceRef(workspace);
 
     const initialModel = options?.initialModel;
+    const billingHolder: BillingHolder = {};
+    if (initialModel && options?.billing) {
+      billingHolder.billing = { provider: initialModel.provider, billing: options.billing };
+    }
     const createOptions: PiCreateAgentSessionOptions = {
+      modelRuntime: await this.sessionModelRuntime(billingHolder),
       ...this.baseCreateOptions(
         workspace,
         SessionManager.create(
@@ -1026,8 +1123,12 @@ export class SessionSupervisor {
       workspace,
       runtime,
       options?.title ?? deriveWorkspaceTitle(workspace),
+      billingHolder,
     );
     session.sessionManager.appendSessionInfo(record.title);
+    if (billingHolder.billing) {
+      session.sessionManager.appendCustomEntry(BILLING_CUSTOM_TYPE, { ...billingHolder.billing });
+    }
     forcePersistPiSession(session.sessionManager);
     record.config = deriveSessionConfig(session.sessionManager);
     const sessionFile = record.sessionFile ?? session.sessionManager.getSessionFile();
@@ -1161,7 +1262,9 @@ export class SessionSupervisor {
     const forkConfig = deriveSessionConfig(branchedManager);
     const forkProvider = forkConfig?.provider;
     const forkModelId = forkConfig?.modelId;
+    const billingHolder: BillingHolder = { billing: readBillingEntry(branchedManager) };
     const createOptions: PiCreateAgentSessionOptions = {
+      modelRuntime: await this.sessionModelRuntime(billingHolder),
       ...this.baseCreateOptions(targetWorkspace, branchedManager, options.extensionFlagValues),
       ...(forkProvider && forkModelId
         ? {
@@ -1184,7 +1287,7 @@ export class SessionSupervisor {
     const session = runtime.session;
 
     const title = options.title ?? sourceRecord.title;
-    const record = this.createRecord(targetWorkspace, runtime, title);
+    const record = this.createRecord(targetWorkspace, runtime, title, billingHolder);
     forcePersistPiSession(session.sessionManager);
     record.config = deriveSessionConfig(session.sessionManager);
     const sessionFile = record.sessionFile ?? session.sessionManager.getSessionFile();
@@ -1338,6 +1441,7 @@ export class SessionSupervisor {
   /** Synchronous until the session counts as busy (promptStarting, or a command running). */
   private async sendReadyMessage(record: ManagedSessionRecord, input: SendInput): Promise<void> {
     const session = this.requireSession(record);
+    this.ensureSendBilling(record);
     const isExtensionCommand =
       !input.threadMessage &&
       !input.note &&
@@ -2398,6 +2502,7 @@ export class SessionSupervisor {
     if (!record.session) {
       throw new Error(`Session ${sessionKey(sessionRef)} is not active.`);
     }
+    this.ensureSendBilling(record);
 
     await record.session.compact(customInstructions);
     record.runningRunId = undefined;
@@ -2492,6 +2597,7 @@ export class SessionSupervisor {
   ): Promise<NavigateSessionTreeResult> {
     const record = await this.ensureRecord(sessionRef);
     const session = this.requireSession(record);
+    if (options.summarize === true) this.ensureSendBilling(record);
     const result = await session.navigateTree(targetId, options);
     if (result.cancelled || result.aborted) {
       return {
@@ -2662,14 +2768,29 @@ export class SessionSupervisor {
     const leasePath = await this.claimSessionLease(sessionFile);
 
     let runtime: AgentSessionRuntime;
+    const openedManager = SessionManager.open(sessionFile);
+    const billingHolder: BillingHolder = { billing: readBillingEntry(openedManager) };
+    // Passed so pi keeps the thread's model instead of picking a default one it has credentials for.
+    const savedConfig = deriveSessionConfig(openedManager);
+    const saved =
+      savedConfig?.provider && savedConfig.modelId
+        ? { provider: savedConfig.provider, modelId: savedConfig.modelId }
+        : undefined;
     try {
-      runtime = await this.createAgentSessionRuntimeImpl(
-        this.baseCreateOptions(
+      runtime = await this.createAgentSessionRuntimeImpl({
+        modelRuntime: await this.sessionModelRuntime(billingHolder),
+        ...(saved
+          ? {
+              resolveInitialModel: (modelRuntime: ModelRuntime) =>
+                modelRuntime.getModel(saved.provider, saved.modelId) ?? undefined,
+            }
+          : {}),
+        ...this.baseCreateOptions(
           workspace,
-          SessionManager.open(sessionFile),
+          openedManager,
           this.extensionFlagValuesForSession?.(sessionRef),
         ),
-      );
+      });
     } catch (error) {
       await this.releaseLeasePath(leasePath);
       throw error;
@@ -2679,7 +2800,9 @@ export class SessionSupervisor {
     let record: ManagedSessionRecord;
     try {
       record =
-        existing ?? this.createRecord(workspaceToRef(workspace), runtime, sessionEntry.title);
+        existing ??
+        this.createRecord(workspaceToRef(workspace), runtime, sessionEntry.title, billingHolder);
+      record.billingHolder = billingHolder;
       record.runtime = runtime;
       record.session = session;
       record.sessionFile = sessionFile;
@@ -2710,6 +2833,7 @@ export class SessionSupervisor {
     workspace: WorkspaceRef,
     runtime: AgentSessionRuntime,
     title: string,
+    billingHolder: BillingHolder,
   ): ManagedSessionRecord {
     const session = runtime.session;
     const ref = {
@@ -2718,6 +2842,7 @@ export class SessionSupervisor {
     };
 
     const record: ManagedSessionRecord = {
+      billingHolder,
       ref,
       workspace: { ...workspace },
       title,

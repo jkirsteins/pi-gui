@@ -1,3 +1,5 @@
+import { createBillingCredentials, type ProviderApiKeyLookup } from "./billing-credentials.js";
+import { createPiAuthStorage } from "./pi-auth-storage.js";
 import { join } from "node:path";
 import {
   SessionManager,
@@ -38,7 +40,7 @@ type SmallModel = NonNullable<ReturnType<ModelRuntime["getModel"]>>;
 export async function runSmallModelPrompt(
   workspace: WorkspaceRef,
   options: SmallModelPromptOptions,
-  deps: { readonly agentDir: string },
+  deps: { readonly agentDir: string; readonly providerApiKey?: ProviderApiKeyLookup },
 ): Promise<string | null> {
   if (options.signal?.aborted) {
     return null;
@@ -49,7 +51,7 @@ export async function runSmallModelPrompt(
     retry: { enabled: false },
   });
   const resourceLoader = createResourceLoader(options.systemPrompt);
-  const modelRuntime = await createSmallModelRuntime(deps.agentDir);
+  const modelRuntime = await createSmallModelRuntime(deps.agentDir, deps.providerApiKey);
 
   const titleModel = await resolveSmallModel(modelRuntime, options.model);
   if (!titleModel) {
@@ -93,9 +95,16 @@ export async function runSmallModelPrompt(
   }
 }
 
-async function createSmallModelRuntime(agentDir: string): Promise<ModelRuntime> {
+async function createSmallModelRuntime(
+  agentDir: string,
+  providerApiKey: ProviderApiKeyLookup = () => undefined,
+): Promise<ModelRuntime> {
   const modelRuntime = await ModelRuntime.create({
-    authPath: join(agentDir, "auth.json"),
+    credentials: createBillingCredentials(
+      await createPiAuthStorage(join(agentDir, "auth.json")),
+      providerApiKey,
+      () => undefined,
+    ),
     modelsPath: join(agentDir, "models.json"),
     refreshOnCreate: false,
   });
@@ -115,9 +124,9 @@ export async function completeWithFallbackModel(
     readonly userPrompt: string;
     readonly skippedLabel: string;
   },
-  deps: { readonly agentDir: string },
+  deps: { readonly agentDir: string; readonly providerApiKey?: ProviderApiKeyLookup },
 ): Promise<SmallModelCompletion> {
-  const modelRuntime = await createSmallModelRuntime(deps.agentDir);
+  const modelRuntime = await createSmallModelRuntime(deps.agentDir, deps.providerApiKey);
   const resolved = await resolveSmallModel(modelRuntime, undefined);
   if (!resolved) {
     console.warn(`${options.skippedLabel} skipped: no usable title model (selected: none).`);
