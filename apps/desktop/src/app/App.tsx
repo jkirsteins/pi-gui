@@ -129,6 +129,12 @@ import { SidebarDrawerBackdrop, useNarrowSidebarDrawer } from "../features/threa
 import { WorkspaceEmptyPanel } from "../features/threads/workspace-empty-panel";
 import { windowCore } from "../../contracts/client-core";
 
+const keepTextWhileSwitching = () => undefined;
+
+const holdEnterWhileSwitching = (event: { key: string; preventDefault(): void }) => {
+  if (event.key === "Enter") event.preventDefault();
+};
+
 export default function App() {
   const desktop = useDesktopAppState();
   const workbenchWidth = useWorkbenchWidth();
@@ -1205,6 +1211,7 @@ export default function App() {
                 key={selectedSessionKey}
                 workspaceId={selectedWorkspace.id}
                 preparingTaskDraft={extensionHostActions.preparingTaskDraft}
+                switchingThread={desktop.selectionPending}
                 activeSlashCommand={slashMenu.activeSlashFlow?.command}
                 activeSlashCommandMeta={slashMenu.activeSlashFlow?.command?.description}
                 attachments={composerAttachments}
@@ -1223,7 +1230,9 @@ export default function App() {
                 modelId={resolvedSessionModelId}
                 thinkingLevel={resolvedSessionThinkingLevel}
                 onClearSlashCommand={slashMenu.resetSlashUi}
-                onComposerKeyDown={handleComposerKeyDown}
+                onComposerKeyDown={
+                  desktop.selectionPending ? holdEnterWhileSwitching : handleComposerKeyDown
+                }
                 onComposerPaste={handleComposerPaste}
                 onComposerDrop={handleComposerDrop}
                 onPickAttachments={handlePickAttachments}
@@ -1244,8 +1253,8 @@ export default function App() {
                 onOpenModelSettings={(section) =>
                   openSettings(selectedWorkspace?.rootWorkspaceId ?? selectedWorkspace?.id, section)
                 }
-                onSubmit={submitComposerDraft}
-                onStop={stopCurrentRun}
+                onSubmit={desktop.selectionPending ? keepTextWhileSwitching : submitComposerDraft}
+                onStop={desktop.selectionPending ? keepTextWhileSwitching : stopCurrentRun}
                 selectedSession={selectedSession}
                 lastError={
                   windowComposerError ??

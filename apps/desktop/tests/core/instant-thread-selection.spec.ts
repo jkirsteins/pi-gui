@@ -407,6 +407,39 @@ test("a thread click answers while a slow slash command runs", async () => {
   }
 });
 
+test("a send while a thread opens waits until main has the thread", async () => {
+  test.setTimeout(TEST_TIMEOUT_MS);
+  const { harness, window } = await launchSingle("send-while-opening");
+  try {
+    await createNamedThread(window, "Alpha");
+    await createNamedThread(window, "Bravo");
+    await openThread(window, "Alpha");
+    const composer = window.getByTestId("composer");
+    const transcript = window.getByTestId("transcript");
+
+    await slowMainIpc(harness, { channels: [desktopIpc.submitComposer], delayMs: 0 });
+    await slowMainIpc(harness, { channels: [SELECT_THREAD], hold: true });
+    await clickSession(window, "Bravo");
+    await expect(window.locator(".chat-header__title")).toHaveText("Bravo");
+    await window.keyboard.type("for bravo");
+    await window.keyboard.press("Enter");
+    await expect(composer).toHaveValue("for bravo");
+    await window.waitForTimeout(500);
+    expect(await readMainIpcCalls(harness, desktopIpc.submitComposer)).toBe(0);
+
+    await releaseMainIpc(harness, SELECT_THREAD);
+    await expectMainThread(window, "Bravo");
+    await expect(composer).toHaveValue("for bravo");
+    await composer.press("Enter");
+    await expect(transcript).toContainText("for bravo");
+    expect(await readMainIpcCalls(harness, desktopIpc.submitComposer)).toBe(1);
+    await openThread(window, "Alpha");
+    await expect(transcript).not.toContainText("for bravo");
+  } finally {
+    await harness.close();
+  }
+});
+
 test("a failed click back to the open thread restores its draft", async () => {
   test.setTimeout(TEST_TIMEOUT_MS);
   const { harness, window } = await launchSingle("return-failure");

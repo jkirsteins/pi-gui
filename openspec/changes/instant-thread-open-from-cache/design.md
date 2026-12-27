@@ -112,6 +112,16 @@ In the `__PI_APP_TEST_HOOKS` block of `electron/main.ts`, next to `holdPhoneComm
 - `delayPhoneSubscribes(ms: number)`: while `ms > 0`, the `received` handler passes each `subscribe` message to `phoneView` after `ms` milliseconds (`setTimeout`), and every other message as today. 0 ends it.
 - `resyncPhone()`: calls `phoneView?.receive({ type: "subscribe", content: { thread: <the phone's open thread> } })`, which resets the scheduler and pushes a full snapshot. `PhoneView` gets a getter `openThread(): string | undefined` for `openKey`.
 
+### 9. Review fix round 1
+
+The review of PR #275 found seven defects and one note; the plans are in `tasks.md`, section "Review fix round 1". The design changes they make:
+
+- The composer takes typing during a pending switch but sends, stops and changes model or attachments only once main has the thread selected (R1.1). Main resolves those actions through the window's main-side view, so an earlier send would reach the old thread.
+- The window draft core remembers per thread whether its text is newer than main's (`Saved`, `Unsaved`, `TypedDuringOpen`) and never lets an older host draft replace newer local text. A selection answer the window already left resolves that open's typed text and saves it (R1.2).
+- Selections of one window run one at a time in click order, do not touch `activeActionWebContentsId`, and wait while another window's action runs, because the store's selection is shared by all windows (R1.3).
+- A phone snapshot asks again for an older page that was in flight (R1.4). Phone rows no desktop page confirmed are marked refreshing, and a snapshot without the open thread's page makes the core ask again after 2 s (R1.5). Opening the open thread again changes nothing (R1.6).
+- The window cache ranks records by the last view, not the last write (R1.7).
+
 ## Spikes
 
 Run on this machine on 2026-12-27, in throwaway folders outside the worktree (`/tmp/spike-473-8-scroll`, a SwiftUI app; `/tmp/spike-473-8-repo`, a clone of this branch).
@@ -154,6 +164,8 @@ What they leave out (accepted risks):
 - Flicker or layout jumps while the host's answer replaces cached rows. Nothing measures them.
 - Memory use of up to 11 cached desktop records. A very long transcript is kept up to 11 times as large in the renderer.
 - Older cached phone rows can be stale after a history rewrite (tree navigation, compaction) while the phone was away: the merge keeps rows before the new page.
+- Text typed during an open whose selection failed stays in the core's memory until the thread opens again; if the app quits first, it is lost (R1.2).
+- The window call that routes a left open's answer to the core (`view-switch.ts`) has no end-to-end check; the core rule has one.
 - A queued action that captured the selection before an out-of-queue click and writes it back afterwards. `refreshState` already keeps a moved selection, and the rapid-click and slash-command checks pass, but not every queued action is checked.
 - Real-device timing. All phone checks run on the simulator.
 
@@ -178,7 +190,7 @@ These tests encode the old behaviour and change with it:
 
 ## Size
 
-The change has 14 new or changed scenarios, over the limit of 12. The user chose one change at 13; the 14th is the notification scenario, the only UI check of the per-thread view identity on iPhone.
+The change has 19 new or changed scenarios, over the limit of 12. The user chose one change at 13; the 14th is the notification scenario, the only UI check of the per-thread view identity on iPhone; review fix round 1 added 5 (one per accepted defect class and the eviction note).
 
 Recommendation: keep one change. The user wants both surfaces in one merge, and the cache, the draft rule and the loading state are one behaviour on two surfaces. Splitting by surface is not allowed by the epic.
 

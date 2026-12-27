@@ -61,6 +61,8 @@ import type { ExtensionDockModel } from "../extensions/extension-session-ui";
 
 interface ComposerPanelProps {
   readonly preparingTaskDraft?: boolean;
+  /** A thread selection waits for main: typing stays live, everything that acts on the thread waits. */
+  readonly switchingThread?: boolean;
   readonly workspaceId: string;
   readonly selectedSession: SessionRecord;
   readonly lastError?: string;
@@ -143,6 +145,7 @@ const WORKFLOW_READ_ONLY_NOTICE =
 
 export function ComposerPanel({
   preparingTaskDraft = false,
+  switchingThread = false,
   workspaceId,
   selectedSession,
   lastError,
@@ -380,7 +383,7 @@ export function ComposerPanel({
             footer={
               <div className="composer__footer">
                 <div className="composer__footer-row">
-                  <div className="composer__config">
+                  <div className="composer__config" inert={switchingThread}>
                     <ModelSelector
                       runtime={runtime}
                       provider={provider}
@@ -398,7 +401,7 @@ export function ComposerPanel({
                     <ExtensionFlagsBadge values={extensionFlags} />
                     <ContextMeter usage={usage} />
                   </div>
-                  <div className="composer__actions">
+                  <div className="composer__actions" inert={switchingThread}>
                     <ActionPendingIndicator statuses={attachStatuses} />
                     <button
                       aria-label="Attach files"

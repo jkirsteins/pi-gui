@@ -17,7 +17,7 @@ A thread click while an earlier selection waits for main SHALL show its thread a
 
 ### Requirement: A thread switch does not wait for other window actions
 
-Main SHALL run the window's select-thread request outside the window's action queue, and SHALL apply that window's view from the request's answer as a queued action does. A queued action that ends after a later thread click SHALL NOT move the window back to the thread that was open when the action started, unless the action itself selects a thread.
+Main SHALL run the window's select-thread request outside the action queue and SHALL apply that window's view from the answer. Selections of one window SHALL run one at a time, in click order, so the last click wins. A selection SHALL NOT change which window main counts as running an action. While an action of another window runs, the selection SHALL wait for it. A queued action that ends after a later click SHALL NOT move the window back, unless it selects a thread itself.
 
 #### Scenario: A thread click answers while a slow slash command runs
 
@@ -25,6 +25,14 @@ Main SHALL run the window's select-thread request outside the window's action qu
 - **THEN** within 2 seconds of the click, main's thread is Bravo and the transcript contains "bravo reply", while the command still runs
 - **AND** 8 seconds after the click, after the command ended, main's thread is still Bravo and the header title is "Bravo"
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/instant-thread-selection.spec.ts -g "a thread click answers while a slow slash command runs"`
+
+#### Scenario: Overlapping selections of one window end on the last click and leave no action owner
+
+- **WHEN** unit tests drive `WindowOwner` with fake windows and a fake state owner: (a) a selection of Bravo whose main-side work waits on a test gate, then a selection of Charlie, then the gate opens; (b) a selection whose work waits on a gate, then a queued action of the same window that starts while it waits, then the selection's gate opens and then the action's; (c) a queued action of a second window that waits on a gate, then a selection of the first window
+- **THEN** in (a) Charlie's work starts only after Bravo's ended, and the window's main-side thread is Charlie at the end
+- **AND** in (b), after both ended, activating the second window applies at once (the fake state owner's `handleWindowActivation` is called)
+- **AND** in (c) the selection's work starts only after the second window's action ended
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/window-owner-selection.spec.ts`
 
 ### Requirement: The desktop transcript shows the last message without a scroll
 
@@ -59,7 +67,7 @@ When the user opens a thread from the sidebar, the command palette, the workflow
 
 ### Requirement: Drafts show at once while a thread opens and stay with their own thread
 
-The open thread's draft SHALL be saved to it when another thread or project opens. While a thread opens, the composer SHALL show the core's last draft for it, or an empty text, SHALL NOT be busy, and SHALL take typing. When main's draft arrives: with no typing since the click, it SHALL show main's draft; after typing, it SHALL keep the typed text, but put main's non-empty draft and a new line in front when it was empty at the click, caret at the end. That text SHALL be saved.
+The open thread's draft SHALL be saved to it when another thread or project opens. While a thread opens, the composer SHALL show the core's last draft for it, or an empty text, SHALL NOT be busy, and SHALL take typing, but SHALL NOT send, stop or change model or attachments until main has that thread selected. When main's draft arrives, the shared core applies the draft rule of `thread-cache`. The text kept SHALL be saved.
 
 #### Scenario: Drafts show at once and take typing across a slowed switch
 
@@ -69,6 +77,13 @@ The open thread's draft SHALL be saved to it when another thread or project open
 - **AND** after release, the composer still shows "bravo draft more", and main's draft for Draft Bravo becomes "bravo draft more"
 - **AND** when the test then sets main's draft of Draft Alpha to "newer alpha draft" through `piApp.updateComposerDraft`, holds the select-thread handler, and the user clicks Draft Alpha, the composer shows "alpha draft" while the handler is held and "newer alpha draft" after release
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/instant-thread-selection.spec.ts -g "drafts show at once and take typing across a slowed switch"`
+
+#### Scenario: A send while a thread opens waits until main has the thread
+
+- **WHEN** a project has the threads "Alpha" and "Bravo", the user opened Bravo and then Alpha in this window, the select-thread handler is held, the user clicks Bravo, types "for bravo" and presses Enter
+- **THEN** while the handler is held, the composer still shows "for bravo", and main's submit handler (`pi-gui:submit-composer`) was not called
+- **AND** after release, when the user presses Enter again, Bravo's transcript shows "for bravo", the submit handler was called once, and Alpha's transcript does not contain "for bravo"
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/instant-thread-selection.spec.ts -g "a send while a thread opens waits until main has the thread"`
 
 #### Scenario: A draft typed just before a project click stays with its thread
 
