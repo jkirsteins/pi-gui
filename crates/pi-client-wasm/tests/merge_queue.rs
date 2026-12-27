@@ -13,7 +13,9 @@ fn the_view_and_badge_json_use_the_window_names() {
     let view = core.merge_queue_view(input);
     assert!(view.contains(r#""state":"open""#), "{view}");
     assert!(
-        view.contains(r#""summary":{"text":"Lane paused, 1 fixing","attention":true}"#),
+        view.contains(
+            r#""summary":{"text":"Lane paused, 1 fixing","attention":true,"chips":[{"kind":"paused","count":1},{"kind":"fixing","count":1}],"emptyText":""}"#
+        ),
         "{view}"
     );
     assert!(view.contains(r#""shownLanes":[0]"#), "{view}");
@@ -49,6 +51,13 @@ fn a_null_time_keeps_the_rest_of_the_view() {
                   {"joinedMs":null,"mergedMs":1799999999000,"listed":true}]}"#;
     let closed = core.merge_queue_view(input);
     assert!(closed.contains("Lane paused, 1 waiting"), "{closed}");
+    let empty = core.merge_queue_view(r#"{"lanes":[],"merged":[]}"#);
+    assert!(
+        empty.contains(
+            r#""summary":{"text":"Empty","attention":false,"chips":[],"emptyText":"Empty"}"#
+        ),
+        "{empty}"
+    );
     assert!(closed.contains(r#""alertLanes":[0]"#), "{closed}");
     core.merge_queue_toggle();
     let open = core.merge_queue_view(input);

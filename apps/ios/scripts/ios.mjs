@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds, guards, lints and tests the iOS app. Usage: ios.mjs build | signing | record-app-attest | guardrails | lint | test [options] | simulator | prune-simulators | generate | testflight | testflight-status. See apps/ios/README.md.
+// Builds, guards, lints and tests the iOS app. Usage: ios.mjs build | signing | record-app-attest | guardrails | lint | test [options] | simulator | prune-simulators | generate | view-cost | testflight | testflight-status. See apps/ios/README.md.
 import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -187,6 +187,51 @@ async function generateCore() {
     cwd: path.join(repoRoot, "crates", "pi-remote-core"),
     extraEnv: { IPHONEOS_DEPLOYMENT_TARGET: "26.0" },
   });
+}
+
+// Streams a 50-entry thread through the core and prints what a view costs, in Rust and in Swift.
+async function viewCost() {
+  const out = path.join("target", "ios", "view-cost");
+  await must(
+    "cargo",
+    [
+      "test",
+      "--locked",
+      "--release",
+      "-p",
+      "pi-remote-core",
+      "--test",
+      "view_cost",
+      "--",
+      "--exact",
+      "view_cost",
+      "--nocapture",
+    ],
+    { extraEnv: { VIEW_COST_OUT: path.join(repoRoot, out, "view.bin") } },
+  );
+  await must("cargo", [
+    "run",
+    "--locked",
+    "-p",
+    "pi-remote-core",
+    "--bin",
+    "codegen",
+    "--features",
+    "facet_typegen",
+    "--",
+    out,
+  ]);
+  await must("swift", [
+    "run",
+    "-c",
+    "release",
+    "--package-path",
+    path.join("apps", "ios", "tools", "view-cost"),
+    "--scratch-path",
+    path.join(out, "build"),
+    "ViewCost",
+    path.join(out, "view.bin"),
+  ]);
 }
 
 // Makes the core, its bindings and the Xcode project (also run by Xcode Cloud after the clone).
@@ -1158,11 +1203,12 @@ async function main() {
   else if (command === "simulator") await simulator(rest);
   else if (command === "prune-simulators") await pruneSimulators();
   else if (command === "generate") await generate();
+  else if (command === "view-cost") await viewCost();
   else if (command === "testflight") await testflight();
   else if (command === "testflight-status") await testflightStatus();
   else
     fail(
-      "usage: ios.mjs build | signing | record-app-attest --device <udid> | guardrails | lint [<app folder>] | test [--no-build] [--only <Target/Class/test>] [--runtime <version>] [--ipad] [--env NAME=VALUE]... | simulator [--runtime <version>] [--ipad] | prune-simulators | generate | testflight | testflight-status",
+      "usage: ios.mjs build | signing | record-app-attest --device <udid> | guardrails | lint [<app folder>] | test [--no-build] [--only <Target/Class/test>] [--runtime <version>] [--ipad] [--env NAME=VALUE]... | simulator [--runtime <version>] [--ipad] | prune-simulators | generate | view-cost | testflight | testflight-status",
     );
 }
 

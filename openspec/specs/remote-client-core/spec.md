@@ -147,14 +147,14 @@ The view model SHALL have a `screen` and a `banner`, so a shell draws them witho
 
 ### Requirement: The thread view gives drawable items and folds runs of tool calls
 
-The open thread's view SHALL have `items` next to its raw `entries`. A user entry SHALL be a message item with markdown blocks and its image attachments. An assistant entry SHALL be a reply item with its streaming flag and blocks. An entry with a worked time SHALL get a worked item before it. A run of consecutive tool entries SHALL be one tool group, running when any row runs, summarised by its one label or "N tool calls". A tool row SHALL carry the desktop's glyph, status and meta text.
+The open thread's view SHALL carry the transcript only as `items`, plus `first_index`, the first loaded entry's index. A user entry SHALL be a message item, an assistant entry a reply item with its streaming flag, each with blocks. A worked time SHALL add a worked item before its entry. Consecutive tool entries SHALL be one tool group, running when any row runs, summarised by its one label or "N tool calls". Tool rows SHALL carry the desktop's glyph, status and meta.
 
 #### Scenario: Consecutive tool entries fold into one group
 
 - **WHEN** the open thread T gets a snapshot whose transcript holds entry 10 (user, text `**bold** see`, images `a.png`), 11 (tool `Read a.ts`, tool `read`), 12 (tool `Ran tests`, streaming, tool `bash`), 13 (assistant `# Done`, worked 125000 ms) and 14 (tool `Edit a.ts`, tool `edit`, failed); and then a change carries T's transcript from index 12 with entry 12 done and a new entry 15 (tool `Ran tests again`, no tool call)
 - **THEN** after the snapshot the items are, in order: a message for entry 10 with one paragraph of a bold span `bold` and a plain span ` see`, and one attachment named `a.png` with the key `att:T:10:0`; a running tool group with summary `2 tool calls` and rows 11 (`Read a.ts`, glyph file, done, meta `read` dot `done`) and 12 (`Ran tests`, glyph terminal, running, meta `bash` dot `running`); a worked item for entry 13 labelled `Worked for 2m 5s`; a reply for entry 13, not streaming, with one heading block of level 1 and one plain span `Done`; a tool group with summary `Edit a.ts` and row 14 (glyph diff, failed, meta `edit` dot `failed`)
 - **AND** after the change the first group is not running, and the last group has summary `2 tool calls` and rows 14 and 15, row 15 with glyph spark, done and meta `done`
-- **AND** the view's `entries` still hold entries 10 to 15 with their raw texts
+- **AND** the thread view's `first_index` is 10, and its JSON form has no key `entries`
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core items consecutive_tool_entries_fold_into_one_group`
 
 ### Requirement: Code blocks arrive as highlighted runs
@@ -1341,7 +1341,7 @@ A thread row's `can_archive` SHALL be true only online on a fresh view of a vers
 
 `ViewModel.merge_queue` SHALL follow the desktop's `merge_queue`, and each `ThreadRow.merge_status` its summary's `merge_status`, from snapshots and changes. `ThreadView.merge_queue` SHALL show the open thread's place: lane label, status text, head and step start. `LeaveMergeQueue` and `ResumeMergeLane` SHALL be offered and send their command only online on a fresh view of a desktop on version 14 or higher, with no merge queue command pending. A refusal SHALL show as `merge_queue_error`.
 
-`ViewModel.merge_queue_row` SHALL always be there. Its `summary_text` and `attention` SHALL come from the shared client core's Merge queue row (`pi_client_core::merge_queue`) over the lanes, with no merged records: a lane with activity Paused is paused, a head task is merging, a task with no position is fixing, and every other task waits. So `summary_text` is "Empty" for no lane; else the parts that are not zero, in this order, joined with ", ": "Lane paused" or "<n> lanes paused", "<n> merging", "<n> waiting", "<n> fixing". `attention` is true when a lane is paused or a task is being fixed. The row SHALL also carry the four counts that summary is built from, as the shared summary gives them: `paused` (lanes), `merging`, `waiting` and `fixing` (tasks). `open` SHALL start false, `ToggleMergeQueue` SHALL flip it, and it SHALL NOT be saved or sent. The row of a thread that is in a lane SHALL carry `queue_mark` from the shared client core's `mark`: the text "Fixing" with `attention` true, "Head", or the place.
+`ViewModel.merge_queue_row` SHALL always be there. Its `summary_text` and `attention` SHALL come from the shared client core's Merge queue row (`pi_client_core::merge_queue`) over the lanes, with no merged records: a lane with activity Paused is paused, a head task is merging, a task with no position is fixing, and every other task waits. So `summary_text` is "Empty" for no lane; else the parts that are not zero, in this order, joined with ", ": "Lane paused" or "<n> lanes paused", "<n> merging", "<n> waiting", "<n> fixing". `attention` is true when a lane is paused or a task is being fixed. The row SHALL also carry `chips`, the chip list of the shared summary as it comes: one chip per count above zero, with its kind (`Paused` for lanes, `Merging`, `Waiting` and `Fixing` for tasks) and its count, in that order. `open` SHALL start false, `ToggleMergeQueue` SHALL flip it, and it SHALL NOT be saved or sent. The row of a thread that is in a lane SHALL carry `queue_mark` from the shared client core's `mark`: the text "Fixing" with `attention` true, "Head", or the place.
 
 #### Scenario: The merge queue follows the desktop and its actions are gated
 
@@ -1358,10 +1358,10 @@ A thread row's `can_archive` SHALL be true only online on a fresh view of a vers
 #### Scenario: The Merge queue row is always there, shows the shared summary and opens on a toggle
 
 - **WHEN** a desktop is online with no lane; then a second phone gets the lanes of the scenario "The merge queue follows the desktop and its actions are gated"; then a change leaves only the widgets lane with A (position 1, head) and B (position 2); then a change leaves only two paused lanes with no task
-- **THEN** with no lane `merge_queue_row` has `summary_text` "Empty", `attention` false, every count 0 and `open` false; `ToggleMergeQueue` makes `open` true and a second one false, and both write nothing to the store and send nothing to the desktop
-- **AND** with the lanes of the first scenario `summary_text` is "Lane paused, 1 merging, 1 waiting, 1 fixing", `attention` is true and the counts `paused`, `merging`, `waiting` and `fixing` are 1, 1, 1 and 1; after `ToggleMergeQueue`, `open` is true and `merge_queue` still holds both lanes
-- **AND** after the first change `summary_text` is "1 merging, 1 waiting", `attention` is false and the counts are 0, 1, 1 and 0
-- **AND** after the second change `summary_text` is "2 lanes paused", `attention` is true and the counts are 2, 0, 0 and 0
+- **THEN** with no lane `merge_queue_row` has `summary_text` "Empty", `attention` false, no chip and `open` false; `ToggleMergeQueue` makes `open` true and a second one false, and both write nothing to the store and send nothing to the desktop
+- **AND** with the lanes of the first scenario `summary_text` is "Lane paused, 1 merging, 1 waiting, 1 fixing", `attention` is true and the chips are paused 1, merging 1, waiting 1 and fixing 1, in that order; after `ToggleMergeQueue`, `open` is true and `merge_queue` still holds both lanes
+- **AND** after the first change `summary_text` is "1 merging, 1 waiting", `attention` is false and the chips are merging 1 and waiting 1
+- **AND** after the second change `summary_text` is "2 lanes paused", `attention` is true and the one chip is paused 2
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core merge_queue the_merge_queue_row_is_always_there_with_the_desktop_summary_and_opens_on_a_toggle`
 
 #### Scenario: A queued thread's row carries the queue mark
@@ -1373,9 +1373,10 @@ A thread row's `can_archive` SHALL be true only online on a fresh view of a vers
 
 #### Scenario: The shared summary carries the counts its text is built from
 
-- **WHEN** the shared client core's `summary` runs over no lane, and then over three lanes: one active with a head task, two waiting tasks and one fixing task; one paused with a head task; and one paused with no task
-- **THEN** for no lane `paused`, `merging`, `waiting` and `fixing` are all 0
-- **AND** for the three lanes the text is "2 lanes paused, 2 merging, 2 waiting, 1 fixing" and the counts are 2, 2, 2 and 1
+- **WHEN** the shared client core's `summary` runs over no lane, and then over three lanes: one active with a head task, two waiting tasks and one fixing task; one paused with a head task; and one paused with no task; and then over one lane with one fixing and one waiting task
+- **THEN** for no lane the summary has no chip
+- **AND** for the three lanes the text is "2 lanes paused, 2 merging, 2 waiting, 1 fixing" and the chips are paused 2, merging 2, waiting 2 and fixing 1, in that order
+- **AND** for the one lane the chips are waiting 1 and fixing 1: a count of zero has no chip
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-client-core merge_queue summary_carries_the_counts_its_text_is_built_from`
 
 ### Requirement: The card and the question records show the raising thread's label
@@ -1402,3 +1403,31 @@ When the core gets `Unpair` while it has credentials, its socket is open, and th
 - **WHEN** a paired core whose socket closed with 1006 and is waiting to reconnect gets `Unpair`, and another paired core whose new socket got its `challenge` but no `presence` yet gets `Unpair`
 - **THEN** neither sends a `{"type":"unpair"}` text, and both delete the store
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core unpair_relay unpair_tells_the_relay_first_only_on_a_proven_socket`
+
+### Requirement: The card names the entry of its context and Show context scrolls to it
+
+The card view SHALL have `context`: the index of the open thread's loaded `question` entry whose id is the card's id, that has no outcome and at least one section. It SHALL be none when there is no such entry. The event `ShowCardContext` SHALL, when the card has a context, stop following the bottom, drop a pending settle, and raise `scroll.to_context` by one. With no context it SHALL change nothing.
+
+#### Scenario: The card points at its record, and Show context leaves the bottom
+
+- **WHEN** the open thread `T` has 50 loaded entries and the view is at the bottom, and a change brings card `c1` and entry 50, a waiting question `c1` with one unnamed section
+- **THEN** the card view has `context` 50
+- **WHEN** the user sends `ShowCardContext`
+- **THEN** `scroll.to_context` is one higher
+- **AND** a geometry sample with grown content (top 1200, bottom 2000, content 2400) does not raise `scroll.to_bottom`
+- **WHEN** a snapshot holds card `c1` and entry 50 as a waiting question `c1` with no section
+- **THEN** the card view has no `context`, and `ShowCardContext` leaves `scroll.to_context` as it was
+- **WHEN** a snapshot holds card `c1` and no question entry `c1`
+- **THEN** the card view has no `context`
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core cards the_card_points_at_its_record_and_show_context_leaves_the_bottom`
+
+### Requirement: The FFI object requests no render when the view did not change
+
+After each `update` and `resolve`, the FFI object SHALL encode the view when the core's effects hold a render request. It SHALL drop every render request when the encoded view equals the last view it sent, and otherwise keep exactly one. `view()` SHALL return the bytes of the last view it sent, and build them only when it has sent none.
+
+#### Scenario: An event that changes nothing visible requests no render
+
+- **WHEN** a test drives the FFI object to the connecting state with stored credentials, reads the view, sends `Event::CloseRunMenu` and `Event::CancelConfirm` while no run menu and no confirmation are open, sends the quiet `Event::EditDraft` with thread `T` and text `draft`, and then resolves the connect request with a socket closed with code 1006
+- **THEN** the three events return no render request, and `view()` returns the same bytes as before them, so it does not show the draft yet
+- **AND** the closed socket returns exactly one render request, and the view decoded from `view()` then shows the connection as reconnecting, attempt 1, and the draft `draft` for thread `T`
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core ffi an_event_that_changes_nothing_visible_requests_no_render`

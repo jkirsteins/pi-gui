@@ -109,6 +109,8 @@ pub struct Model {
     pub(crate) composer: Composer,
     /// Where the open transcript's view goes, held by the shared client core.
     pub(crate) viewport: Viewport,
+    /// Rises each time the card's context must be scrolled to.
+    pub(crate) to_context: u32,
     /// The desktop's error for the last design approval; opening a thread clears it.
     pub(crate) approval_error: Option<String>,
     /// The phone's edit of a queued message, when one is open.
@@ -639,6 +641,7 @@ impl Model {
                 JumpButton::NewActivity => JumpButtonView::NewActivity,
             },
             to_bottom: self.viewport.to_bottom(),
+            to_context: self.to_context,
         }
     }
 
@@ -916,6 +919,16 @@ impl Model {
             }
             .into(),
             pending: self.card_pending(&card.id),
+            context: self
+                .mirror
+                .entries()
+                .find(|e| {
+                    e.kind == pi_remote_protocol::EntryKind::Question
+                        && e.question.as_ref().is_some_and(|q| {
+                            q.id == card.id && q.outcome.is_none() && !q.sections.is_empty()
+                        })
+                })
+                .map(|e| e.index),
         })
     }
 
@@ -1340,6 +1353,13 @@ impl Model {
                 self.viewport.follow();
                 Command::done()
             }
+            Event::ShowCardContext => {
+                if self.card_view().is_some_and(|card| card.context.is_some()) {
+                    self.viewport.leave_bottom();
+                    self.to_context += 1;
+                }
+                Command::done()
+            }
             Event::Appearance { dark } => self.set_appearance(dark),
             Event::Steer { text } => self.act(ThreadAction::Steer {
                 text,
@@ -1503,8 +1523,8 @@ impl App for RemoteCore {
                 id: open.clone(),
                 title: summary.title.clone(),
                 status: status_view(summary.status),
-                entries: model.mirror.entries_view(),
                 items: crate::items::items(&model.mirror),
+                first_index: model.mirror.entries().next().map(|e| e.index),
                 has_older: model.mirror.transcript.start() > 0,
                 loading_older: model.mirror.transcript.older_in_flight().is_some(),
                 composer: ComposerView {

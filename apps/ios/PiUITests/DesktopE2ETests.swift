@@ -128,6 +128,42 @@ final class DesktopE2ETests: XCTestCase {
         XCTAssertEqual(app.state, .runningForeground, "the app still runs")
     }
 
+    func testShowsCardContext() throws {
+        guard let payload = ProcessInfo.processInfo.environment["PI_E2E_PAYLOAD"], !payload.isEmpty else {
+            XCTFail("PI_E2E_PAYLOAD is missing")
+            return
+        }
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_TEST_SEAMS"] = "1"
+        app.launch()
+        waitForLabel(app.staticTexts["banner-title"], equals: "Not paired", timeout: 30)
+        let field = app.textFields["Pairing code"]
+        field.tap()
+        field.typeText(payload)
+        app.buttons["Pair"].tap()
+
+        let alpha = alphaId(app, timeout: 180)
+        XCTAssertNotNil(alpha, "the thread Alpha shows after Allow")
+        guard let alpha else { return }
+        app.element("thread-\(alpha)-title").tap()
+
+        waitForLabel(app.staticTexts["card-heading"], equals: "Which database?", timeout: 120)
+        let button = app.buttons["card-context"]
+        XCTAssertTrue(button.waitForExistence(timeout: 30) && button.label == "Show context")
+        let heading = app.staticTexts.matching(
+            NSPredicate(format: "identifier BEGINSWITH 'question-heading-' AND label == 'Which database?'")
+        ).firstMatch
+        let lastLine = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Line 80'")).firstMatch
+        if !lastLine.waitForExistence(timeout: 10) {
+            app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'section-'")).firstMatch.tap()
+        }
+        XCTAssertTrue(lastLine.waitForExistence(timeout: 30), "the record's context is loaded")
+        XCTAssertFalse(heading.exists && heading.isHittable, "the record's heading is off screen")
+        button.tap()
+        let shown = expectation(for: NSPredicate(format: "exists == true AND hittable == true"), evaluatedWith: heading)
+        wait(for: [shown], timeout: 10)
+    }
+
     func testAnswersCards() throws {
         guard let payload = ProcessInfo.processInfo.environment["PI_E2E_PAYLOAD"], !payload.isEmpty else {
             XCTFail("PI_E2E_PAYLOAD is missing")
@@ -230,14 +266,14 @@ final class DesktopE2ETests: XCTestCase {
         app.buttons["Pair"].tap()
         XCTAssertTrue(alphaRow(app).waitForExistence(timeout: 180), "the thread Alpha shows after Allow")
 
-        waitForLabel(banner, equals: "Claude limit reached", timeout: 180)
+        waitForLabel(banner, equals: "Anthropic plan limit reached", timeout: 180)
         let detail = app.staticTexts["banner-detail"]
         XCTAssertTrue(detail.waitForExistence(timeout: 10))
         let namesRestoreTime = detail.label.hasPrefix("Back at") || detail.label.hasPrefix("Back on")
         XCTAssertTrue(namesRestoreTime, "the detail names the restore time: \(detail.label)")
 
         alphaRow(app).tap()
-        waitForLabel(banner, equals: "Claude limit reached", timeout: 30)
+        waitForLabel(banner, equals: "Anthropic plan limit reached", timeout: 30)
         send(app, "limit seen on phone")
 
         waitForLabel(banner, equals: "Online", timeout: 180)

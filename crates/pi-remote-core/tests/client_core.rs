@@ -191,7 +191,7 @@ impl Surface for Phone {
         self.shell
             .view()
             .thread
-            .map(|t| t.entries.into_iter().map(|e| e.text).collect())
+            .map(|t| drawn_rows(&t).into_iter().map(|r| r.1).collect())
             .unwrap_or_default()
     }
 

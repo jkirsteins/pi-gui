@@ -128,18 +128,6 @@ pub struct QueueMarkView {
     pub attention: bool,
 }
 
-/// Who wrote a transcript entry.
-#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(C)]
-pub enum EntryKindView {
-    /// A user entry.
-    User,
-    /// An assistant entry.
-    Assistant,
-    /// A tool entry.
-    Tool,
-}
-
 /// One row of the thread list.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ThreadRow {
@@ -613,19 +601,6 @@ pub struct NewThreadModelView {
     pub is_default: bool,
 }
 
-/// One transcript entry.
-#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-pub struct EntryView {
-    /// The index.
-    pub index: u32,
-    /// The kind.
-    pub kind: EntryKindView,
-    /// The text.
-    pub text: String,
-    /// Whether streaming.
-    pub streaming: bool,
-}
-
 /// What the composer of a thread can do.
 #[allow(
     clippy::struct_excessive_bools,
@@ -759,6 +734,8 @@ pub struct TranscriptScrollView {
     pub button: JumpButtonView,
     /// Rises each time the view must scroll to the bottom.
     pub to_bottom: u32,
+    /// Rises each time the view must scroll to the card's context.
+    pub to_context: u32,
 }
 
 /// An open thread.
@@ -770,10 +747,10 @@ pub struct ThreadView {
     pub title: String,
     /// The relay status.
     pub status: ThreadStatusView,
-    /// The entries.
-    pub entries: Vec<EntryView>,
     /// The items.
     pub items: Vec<ItemView>,
+    /// The index of the first loaded transcript entry; none when no entry is loaded.
+    pub first_index: Option<u32>,
     /// Whether it has older.
     pub has_older: bool,
     /// Whether loading older.
@@ -856,21 +833,38 @@ pub struct MergeLaneView {
     pub can_resume: bool,
 }
 
+/// What a chip of the Merge queue row counts.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum MergeChipKindView {
+    /// The paused lanes.
+    Paused,
+    /// The tasks that are merging: the heads of the lanes.
+    Merging,
+    /// The tasks that wait for their turn.
+    Waiting,
+    /// The tasks that are being fixed.
+    Fixing,
+}
+
+/// One chip of the Merge queue row: a count that is not zero.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct MergeChipView {
+    /// What it counts.
+    pub kind: MergeChipKindView,
+    /// The count, above zero.
+    pub count: u32,
+}
+
 /// The Merge queue row of the thread list. It always shows.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct MergeQueueRowView {
-    /// The one-line summary, "Empty" when there is no lane.
+    /// The summary as words: the accessible name of the chips, and "Empty" when there is no lane.
     pub summary_text: String,
     /// A lane is paused or a task is being fixed.
     pub attention: bool,
-    /// The paused lanes.
-    pub paused: u32,
-    /// The tasks that are merging: the heads of the lanes.
-    pub merging: u32,
-    /// The tasks that wait for their turn.
-    pub waiting: u32,
-    /// The tasks that are being fixed.
-    pub fixing: u32,
+    /// The chips to draw, in order, as the shared client core gives them.
+    pub chips: Vec<MergeChipView>,
     /// Whether the row shows its lanes. Not saved.
     pub open: bool,
 }
@@ -1135,6 +1129,8 @@ pub struct CardView {
     pub close_label: String,
     /// Whether an answer waits for the desktop.
     pub pending: bool,
+    /// The index of the loaded entry of the card's waiting record, when that record has a section.
+    pub context: Option<u32>,
 }
 
 /// One section of a question record.

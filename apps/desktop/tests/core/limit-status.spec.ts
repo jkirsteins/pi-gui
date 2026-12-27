@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import type { ProviderLimitState, SessionRef } from "@pi-gui/session-driver";
+import type { LimitBilling, ProviderLimitState, SessionRef } from "@pi-gui/session-driver";
 import { contrastRatio, themePresets, type ResolvedTheme } from "../../contracts/theme";
 import {
   desktopShortcut,
@@ -99,7 +99,12 @@ function limitEvent(
   sessionRef: SessionRef,
   provider: string,
   state: ProviderLimitState,
-  extra: { readonly model?: string; readonly resetsAt?: string } = {},
+  extra: {
+    readonly model?: string;
+    readonly modelName?: string;
+    readonly billing?: LimitBilling;
+    readonly resetsAt?: string;
+  } = {},
 ) {
   return {
     type: "providerLimit" as const,
@@ -107,6 +112,8 @@ function limitEvent(
     timestamp: new Date().toISOString(),
     provider,
     model: extra.model ?? "claude-opus-5-5",
+    modelName: extra.modelName ?? "Claude Opus 5.5",
+    ...(extra.billing ? { billing: extra.billing } : {}),
     state,
     ...(extra.resetsAt ? { resetsAt: extra.resetsAt } : {}),
   };
@@ -198,20 +205,26 @@ test("entries update and clear on reset or on a served response", async () => {
   try {
     const ref = threads[0].sessionRef;
     const resetsAt = new Date(Date.now() + 100_000).toISOString();
-    await emitTestSessionEvent(harness, limitEvent(ref, "openai-codex", "refused", { resetsAt }));
-    await emitTestSessionEvent(harness, limitEvent(ref, "anthropic", "refused"));
+    await emitTestSessionEvent(
+      harness,
+      limitEvent(ref, "openai-codex", "refused", { resetsAt, billing: "plan" }),
+    );
+    await emitTestSessionEvent(
+      harness,
+      limitEvent(ref, "anthropic", "refused", { billing: "apiKey" }),
+    );
 
     const titles = window.locator("[data-testid=limit-status-entry] .limit-status__title");
-    await expect(titles).toHaveText(["ChatGPT limit reached", "Claude limit reached"]);
-    const chatGpt = window
-      .getByTestId("limit-status-entry")
-      .first()
-      .locator(".limit-status__detail");
-    await expect(chatGpt).toHaveText(/\(in 2 min\)\.$/);
+    await expect(titles).toHaveText([
+      "Anthropic API key limit reached",
+      "OpenAI plan limit reached",
+    ]);
+    const openAi = window.getByTestId("limit-status-entry").last().locator(".limit-status__detail");
+    await expect(openAi).toHaveText(/\(in 2 min\)\.$/);
 
     await emitTestSessionEvent(harness, limitEvent(ref, "anthropic", "served"));
-    await expect(titles).toHaveText(["ChatGPT limit reached"]);
-    await expect(chatGpt).toHaveText(/\(in 1 min\)\.$/, { timeout: 45_000 });
+    await expect(titles).toHaveText(["OpenAI plan limit reached"]);
+    await expect(openAi).toHaveText(/\(in 1 min\)\.$/, { timeout: 45_000 });
     await expect(window.getByTestId("limit-status")).toHaveCount(0, {
       timeout: Math.max(1_000, Date.parse(resetsAt) - Date.now()) + 20_000,
     });
@@ -228,25 +241,30 @@ test("extra usage shows one entry and one notification and clears on the plan", 
     for (const thread of threads) {
       await emitTestSessionEvent(
         harness,
-        limitEvent(thread.sessionRef, "claude-bridge", "extraUsage"),
+        limitEvent(thread.sessionRef, "anthropic", "extraUsage", { billing: "plan" }),
       );
     }
     const entries = window.getByTestId("limit-status-entry");
     await expect(entries).toHaveCount(1);
     await expect(entries.locator(".limit-status__title")).toHaveText(
-      "Claude extra usage is billed",
+      "Anthropic extra usage is billed",
     );
     await expect(entries.locator(".limit-status__detail")).toHaveText(
-      "Model: claude-opus-5-5. Responses cost money beyond your plan.",
+      "Model: Claude Opus 5.5. Responses cost money beyond your plan.",
     );
     await expect
       .poll(async () => (await readLog(notificationLogPath)).length, { timeout: 15_000 })
       .toBeGreaterThan(0);
     await window.waitForTimeout(2_000);
     const log = await readLog(notificationLogPath);
-    expect(log.filter((entry) => entry.provider === "claude-bridge")).toHaveLength(1);
+    const extraLog = log.filter((entry) => entry.provider === "anthropic");
+    expect(extraLog).toHaveLength(1);
+    expect(extraLog[0]).toMatchObject({
+      title: "Anthropic extra usage is billed",
+      body: "Model: Claude Opus 5.5. Responses cost money beyond your plan.",
+    });
 
-    await emitTestSessionEvent(harness, limitEvent(threads[0].sessionRef, "claude-bridge", "plan"));
+    await emitTestSessionEvent(harness, limitEvent(threads[0].sessionRef, "anthropic", "plan"));
     await expect(window.getByTestId("limit-status")).toHaveCount(0);
   } finally {
     await harness.close();
@@ -364,9 +382,9 @@ test("providers that share a label keep one entry each", async () => {
     await expect(entries).toHaveCount(2);
     await emitTestSessionEvent(harness, limitEvent(ref, "openai-codex", "refused"));
     await expect(entries.locator(".limit-status__title")).toHaveText([
-      "ChatGPT limit reached",
-      "Claude limit reached",
-      "Claude limit reached",
+      "Anthropic limit reached",
+      "Anthropic limit reached",
+      "OpenAI limit reached",
     ]);
     await expect(entries).toHaveCount(3);
   } finally {

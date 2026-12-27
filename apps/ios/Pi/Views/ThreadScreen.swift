@@ -142,6 +142,11 @@ struct ThreadScreen<Header: View>: View {
                 }
                 proxy.scrollTo("transcript-end", anchor: .bottom)
             }
+            .onChange(of: thread.scroll.toContext) {
+                if let index = thread.card?.context {
+                    withAnimation { proxy.scrollTo("q\(index)", anchor: .top) }
+                }
+            }
             .overlay(alignment: .bottom) {
                 if let label = jumpLabel {
                     Button(label) { core.send(.jumpToLatest) }
@@ -213,7 +218,7 @@ struct ThreadScreen<Header: View>: View {
             Spacer()
         }
         .frame(minHeight: 24)
-        .id(thread.entries.first?.index)
+        .id(thread.firstIndex)
         .onAppear {
             if !thread.loadingOlder { core.send(.loadOlder) }
         }

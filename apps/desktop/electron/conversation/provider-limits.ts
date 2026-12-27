@@ -1,11 +1,12 @@
 import { sessionKey } from "@pi-gui/session-driver";
-import type { SessionDriverEvent } from "@pi-gui/session-driver";
+import type { LimitBilling, SessionDriverEvent } from "@pi-gui/session-driver";
 import type { ProviderLimitStatus } from "../../contracts/limit-status";
 
 interface ProviderEntry {
   kind: ProviderLimitStatus["kind"];
+  billing?: LimitBilling;
   resetsAt?: string;
-  model?: string;
+  modelName?: string;
   /** Sessions whose run failed after a refused event. */
   readonly stopped: Set<string>;
   timer?: ReturnType<typeof setTimeout>;
@@ -34,8 +35,9 @@ export class ProviderLimitTracker {
     return [...this.entries.entries()].map(([provider, entry]) => ({
       provider,
       kind: entry.kind,
+      ...(entry.billing ? { billing: entry.billing } : {}),
       ...(entry.resetsAt ? { resetsAt: entry.resetsAt } : {}),
-      ...(entry.model ? { model: entry.model } : {}),
+      ...(entry.modelName ? { modelName: entry.modelName } : {}),
       stoppedThreads: entry.kind === "refused" ? entry.stopped.size : 0,
     }));
   }
@@ -51,18 +53,21 @@ export class ProviderLimitTracker {
     switch (event.state) {
       case "refused": {
         if (entry?.kind === "refused") {
+          let changed = this.adopt(entry, event);
           if (event.resetsAt && event.resetsAt !== entry.resetsAt) {
             entry.resetsAt = event.resetsAt;
             this.armTimer(provider, entry);
-            this.publish();
+            changed = true;
           }
+          if (changed) this.publish();
           return;
         }
         this.clear(provider);
         const next: ProviderEntry = {
           kind: "refused",
+          ...(event.billing ? { billing: event.billing } : {}),
           ...(event.resetsAt ? { resetsAt: event.resetsAt } : {}),
-          ...(event.model ? { model: event.model } : {}),
+          ...(event.modelName ? { modelName: event.modelName } : {}),
           stopped: new Set(),
         };
         this.entries.set(provider, next);
@@ -73,16 +78,14 @@ export class ProviderLimitTracker {
       }
       case "extraUsage": {
         if (entry?.kind === "extraUsage") {
-          if (event.model && entry.model !== event.model) {
-            entry.model = event.model;
-            this.publish();
-          }
+          if (this.adopt(entry, event)) this.publish();
           return;
         }
         this.clear(provider);
         this.entries.set(provider, {
           kind: "extraUsage",
-          ...(event.model ? { model: event.model } : {}),
+          ...(event.billing ? { billing: event.billing } : {}),
+          ...(event.modelName ? { modelName: event.modelName } : {}),
           stopped: new Set(),
         });
         this.publish();
@@ -117,6 +120,22 @@ export class ProviderLimitTracker {
     if (entry.stopped.has(key)) return;
     entry.stopped.add(key);
     this.publish();
+  }
+
+  private adopt(
+    entry: ProviderEntry,
+    event: Extract<SessionDriverEvent, { type: "providerLimit" }>,
+  ): boolean {
+    let changed = false;
+    if (event.billing && entry.billing !== event.billing) {
+      entry.billing = event.billing;
+      changed = true;
+    }
+    if (event.modelName && entry.modelName !== event.modelName) {
+      entry.modelName = event.modelName;
+      changed = true;
+    }
+    return changed;
   }
 
   private statusOf(provider: string): ProviderLimitStatus {

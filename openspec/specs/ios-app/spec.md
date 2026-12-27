@@ -421,7 +421,7 @@ The CI mark and the sleeping mark of a row or a pill SHALL be labelled by `Quiet
 
 ### Requirement: The thread list shows the Merge queue section and approved lines, and the thread screen the thread's place
 
-The thread list SHALL always show one "Merge queue" row (`merge-queue-toggle`) above the projects, closed at first. After the title the row SHALL show one chip per count of the core's `merge_queue_row` that is not zero, in this order: `paused` (`merge-queue-chip-paused`), `merging` (`merge-queue-chip-merging`), `waiting` (`merge-queue-chip-waiting`), `fixing` (`merge-queue-chip-fixing`). A chip SHALL be a symbol and the number, with no word: paused and fixing in the warning color, merging in the accent color, waiting muted. When every count is zero the row SHALL show `summary_text` in place of the chips (`merge-queue-empty`). When the title and the chips do not fit one line, the chips SHALL go under the title. The row's accessibility label SHALL be "Merge queue, <summary_text>". A tap SHALL send `ToggleMergeQueue`. While the row is open, the section SHALL also show one group per lane (label, activity, and when paused its pause text and Resume) and one row per task (title, step text, Leave queue). A row tap SHALL open its thread. `merge_queue_error` SHALL show under the row, open or closed. A listed thread row with `merge_status` SHALL show it on a line under its title. A row with `queue_mark` SHALL show the mark's text inside its stage badge. A queued thread SHALL show its place above the composer with Leave queue.
+The thread list SHALL always show one "Merge queue" row (`merge-queue-toggle`) above the projects, closed at first. After the title the row SHALL show the chips of the core's `merge_queue_row.chips`, as they come, with no filter and no order of its own (`merge-queue-chip-paused`, `merge-queue-chip-merging`, `merge-queue-chip-waiting`, `merge-queue-chip-fixing`). A chip SHALL be a symbol and the number, with no word: paused and fixing in the warning color, merging in the accent color, waiting muted. When the list is empty the row SHALL show `summary_text` in place of the chips (`merge-queue-empty`). When the title and the chips do not fit one line, the chips SHALL go under the title. The row's accessibility label SHALL be "Merge queue, <summary_text>". A tap SHALL send `ToggleMergeQueue`. While the row is open, the section SHALL also show one group per lane (label, activity, and when paused its pause text and Resume) and one row per task (title, step text, Leave queue). A row tap SHALL open its thread. `merge_queue_error` SHALL show under the row, open or closed. A listed thread row with `merge_status` SHALL show it on a line under its title. A row with `queue_mark` SHALL show the mark's text inside its stage badge. A queued thread SHALL show its place above the composer with Leave queue.
 
 #### Scenario: The simulator app shows the merge queue from a real desktop, opens a thread from it, leaves and resumes
 
@@ -628,3 +628,41 @@ The thread screen's top bar SHALL hold the title and the side panel button, and 
 - **THEN** no `thread-decisions` exists
 - **AND** after the user taps `side-panel-button`, `side-panel-tab-intent` exists and `side-panel-tab-decisions` does not; and after the user taps `side-panel-done`, the panel is gone
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app shows the glass shell of a paired desktop"`
+
+### Requirement: The card bar's Show context button scrolls to the card's record
+
+The card bar SHALL show a "Show context" button when the card view has a `context`, and no button when it has none. A tap SHALL send `ShowCardContext`. When `scroll.to_context` rises, the transcript SHALL scroll so the top of the record at `context` is in view.
+
+#### Scenario: The simulator app scrolls from the card to its long context
+
+- **WHEN** a pi-gui desktop in e2e test mode has a thread "Alpha", a project tool that asks a choice with the heading "Which database?", the options "Postgres" and "SQLite" and a context of 80 lines "Line 1" to "Line 80", and a scripted model that calls it after "start", and the app on a new simulator pairs through a local relay
+- **AND** the window sends "start" in Alpha and the app opens Alpha
+- **THEN** the card bar shows "Which database?" and the button "Show context", and the record's heading "Which database?" is not hittable
+- **WHEN** the app taps "Show context"
+- **THEN** within 10 seconds the record's heading "Which database?" is hittable
+- **AND** the XCUITest run exits with code 0
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app scrolls from the card to its long context"`
+
+### Requirement: The shell decodes the view off the main thread and keeps the update order
+
+`ViewPublisher` (`apps/ios/Pi/Shell/ViewPublisher.swift`) SHALL give each view a rising ticket. `publish(_:origin: .resolve)` SHALL decode off the main thread and apply on the main actor. `publish(_:origin: .send)` SHALL decode and apply on the main actor at once. A result SHALL apply only when its ticket is above the last applied one.
+
+#### Scenario: Views decode off the main thread and a newer view always wins
+
+- **WHEN** a test makes a `ViewPublisher<Int>` whose decode closure records whether it runs on the main thread, sleeps a random 0 to 3 ms and returns the first byte; publishes the bytes 0 to 49 with origin `.resolve`; waits until 49 is applied; then publishes 50 and 51 with origin `.resolve` and at once 52 with origin `.send`, and waits 200 ms
+- **THEN** no decode with origin `.resolve` ran on the main thread, and the decode with origin `.send` did
+- **AND** the applied values rise strictly, the first run ends with 49, and the last applied value is 52
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/ViewPublisherTests`
+
+### Requirement: CoreShell publishes each render with the origin of its event
+
+`CoreShell` SHALL publish renders after its own `send` with origin `.send` and renders after a `resolve` with origin `.resolve`, with no compare and no other decode of the view.
+
+#### Scenario: CoreShell routes its own events and the core's answers to the right origin
+
+- **WHEN** the check reads `apps/ios/Pi/Shell/CoreShell.swift`
+- **THEN** the body of `func send` calls `handle` with `origin: .send`, and the body of `private func resolve` calls `handle` with `origin: .resolve`
+- **AND** the `.render` case of `perform` calls `publisher.publish(` with the origin it was given, and nothing else
+- **AND** `bincodeDeserialize` of `ViewModel` appears only in `init` and in the publisher's decode closure, and `publishView` does not appear
+- **AND** the check fails on fixture copies of the file where `send` uses `.resolve`, where `resolve` uses `.send`, or where `.render` calls `publishView()`
+- **Verified by:** `node --test apps/ios/scripts/core-shell-publish.test.mjs`

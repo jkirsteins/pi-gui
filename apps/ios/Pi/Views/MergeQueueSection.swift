@@ -63,32 +63,13 @@ struct MergeQueueSection: View {
     }
 }
 
-/// The summary of the Merge queue row: a symbol and a number per count that is not zero, and the
-/// core's text ("Empty") when every count is zero.
+/// The summary of the Merge queue row: the core's chips as they come, each a symbol and its count,
+/// and the core's text ("Empty") when there is no chip.
 private struct MergeQueueChips: View {
     let row: MergeQueueRowView
 
-    private struct Chip {
-        let id: String
-        let symbol: String
-        let count: UInt32
-        let color: Color
-    }
-
-    private var chips: [Chip] {
-        [
-            Chip(id: "paused", symbol: "pause.circle.fill", count: row.paused, color: Theme.Palette.warning),
-            Chip(id: "merging", symbol: "arrow.triangle.merge", count: row.merging, color: Theme.Palette.accent),
-            Chip(id: "waiting", symbol: "clock", count: row.waiting, color: Theme.Palette.muted),
-            Chip(
-                id: "fixing", symbol: "wrench.and.screwdriver.fill", count: row.fixing,
-                color: Theme.Palette.warning),
-        ]
-        .filter { $0.count > 0 }
-    }
-
     var body: some View {
-        if chips.isEmpty {
+        if row.chips.isEmpty {
             Text(verbatim: row.summaryText)
                 .font(Theme.Font.rowMeta)
                 .foregroundStyle(Theme.Palette.mutedSoft)
@@ -96,7 +77,7 @@ private struct MergeQueueChips: View {
                 .accessibilityIdentifier("merge-queue-empty")
         } else {
             HStack(spacing: Theme.Space.sm) {
-                ForEach(chips, id: \.id) { chip in
+                ForEach(row.chips.map(ChipLook.init), id: \.id) { chip in
                     HStack(spacing: Theme.Space.xxs) {
                         Image(systemName: chip.symbol)
                         Text(verbatim: "\(chip.count)")
@@ -109,6 +90,32 @@ private struct MergeQueueChips: View {
             }
             .font(Theme.Font.rowMeta)
             .fixedSize()
+        }
+    }
+}
+
+/// How a chip is drawn: the symbol and the color of its kind.
+private struct ChipLook {
+    let id: String
+    let symbol: String
+    let color: Color
+    let count: UInt32
+
+    init(_ chip: MergeChipView) {
+        count = chip.count
+        switch chip.kind {
+        case .paused:
+            (id, symbol) = ("paused", "pause.circle.fill")
+            color = Theme.Palette.warning
+        case .merging:
+            (id, symbol) = ("merging", "arrow.triangle.merge")
+            color = Theme.Palette.accent
+        case .waiting:
+            (id, symbol) = ("waiting", "clock")
+            color = Theme.Palette.muted
+        case .fixing:
+            (id, symbol) = ("fixing", "wrench.and.screwdriver.fill")
+            color = Theme.Palette.warning
         }
     }
 }
