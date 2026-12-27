@@ -1303,7 +1303,10 @@ export class DesktopAppStore {
       cardRoute: (owner, dialog) =>
         cardRoute({ ...this.state, workflows: this.workflowOwner.views() }, owner, dialog),
       appendNote: (ref, note) => this.driver.appendThreadNote(ref, note),
-      appendQuestionRecord: (ref, write) => this.driver.appendQuestionRecord(ref, write),
+      appendQuestionRecord: async (ref, write) => {
+        await this.ensureSessionReady(ref, { refreshCommands: false });
+        await this.driver.appendQuestionRecord(ref, write);
+      },
       respond: (ref, response) => this.answerDialog(ref, response),
       startLead: ({ projectWorkspaceId, title, startPoint, workflowSessionId }) => {
         const appFlags = workflowLeadFlag(

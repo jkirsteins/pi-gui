@@ -392,6 +392,101 @@ test("the simulator app answers a card, loses a race to the desktop, and follows
   }
 });
 
+const askLongChoiceExtension = () => String.raw`
+export default function askLongChoice(pi) {
+  pi.registerTool({
+    name: "ask_choice",
+    label: "Ask choice",
+    description: "Ask the user to pick an option",
+    parameters: {
+      type: "object",
+      properties: { heading: { type: "string" }, options: { type: "array", items: { type: "string" } } },
+    },
+    async execute(_id, params, signal, _onUpdate, ctx) {
+      const lines = Array.from({ length: 80 }, (_, i) => "Line " + (i + 1)).join("\n\n");
+      const choice = await ctx.ui.select(params.heading + "\n\n" + lines, params.options, { signal });
+      return { content: [{ type: "text", text: choice ? "picked " + choice : "closed" }], details: {} };
+    },
+  });
+}
+`;
+
+test("the simulator app scrolls from the card to its long context", async () => {
+  test.setTimeout(900_000);
+
+  const built = spawnSync("node", [iosScript, "build"], { cwd: repoRoot, encoding: "utf8" });
+  if (built.status !== 0) {
+    throw new Error(`ios.mjs build failed:\n${`${built.stdout}${built.stderr}`.slice(-4000)}`);
+  }
+
+  const relay = await startLocalRelay();
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeWorkspace("ios-context");
+  await writeUiState(userDataDir, { version: 19, remoteRelayUrl: relay.url });
+  await writeProjectExtension(workspacePath, "ask-choice.ts", askLongChoiceExtension());
+  const rig = await startStopWorkRig({
+    workspacePath,
+    userDataDir,
+    reply: (request) => {
+      const last = userMessages(request).at(-1);
+      if (!endsWithToolResult(request) && last === "start") {
+        return {
+          tool: "ask_choice",
+          args: { heading: "Which database?", options: ["Postgres", "SQLite"] },
+        };
+      }
+      return { text: "Done." };
+    },
+  });
+  let child: ReturnType<typeof spawn> | undefined;
+  let output = "";
+  try {
+    await createNamedThread(rig.window, "Alpha");
+    await turnOnPhoneAccess(rig.window);
+    const payload = await createRemotePairing(rig.harness);
+
+    child = spawn(
+      "node",
+      [
+        iosScript,
+        "test",
+        "--no-build",
+        "--only",
+        "PiUITests/DesktopE2ETests/testShowsCardContext",
+        "--env",
+        `PI_E2E_PAYLOAD=${payload}`,
+      ],
+      { cwd: repoRoot },
+    );
+    child.stdout?.on("data", (chunk) => (output += chunk));
+    child.stderr?.on("data", (chunk) => (output += chunk));
+    const exit = new Promise<number | null>((done) => {
+      child?.on("close", (code) => done(code));
+      child?.on("error", () => done(-1));
+    });
+
+    const dialog = rig.window.getByRole("dialog", { name: "Allow this phone?" });
+    await expect(dialog).toBeVisible({ timeout: 180_000 });
+    await dialog.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect(dialog).toHaveCount(0, { timeout: 15_000 });
+
+    await clickSession(rig.window, "Alpha");
+    await rig.window.getByTestId("composer").fill("start");
+    await rig.window.getByTestId("send").click();
+
+    const code = await Promise.race([
+      exit,
+      new Promise<"timeout">((done) => setTimeout(() => done("timeout"), 300_000)),
+    ]);
+    if (code !== 0) {
+      throw new Error(`The XCUITest run ended with ${String(code)}:\n${output.slice(-4000)}`);
+    }
+  } finally {
+    if (child && child.exitCode === null) child.kill("SIGINT");
+    await rig.close().catch(() => undefined);
+  }
+});
+
 test("the simulator app shows a provider limit in its banner and clears it", async () => {
   test.setTimeout(900_000);
 

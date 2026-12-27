@@ -30,6 +30,17 @@ struct CardBar: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if card.pending { ProgressView().accessibilityIdentifier("card-pending") }
+                if card.context != nil {
+                    Button {
+                        core.send(.showCardContext)
+                    } label: {
+                        Label("Show context", systemImage: "text.alignleft")
+                            .labelStyle(.iconOnly)
+                            .minTouchTarget()
+                    }
+                    .accessibilityLabel("Show context")
+                    .accessibilityIdentifier("card-context")
+                }
                 Button {
                     open.toggle()
                 } label: {

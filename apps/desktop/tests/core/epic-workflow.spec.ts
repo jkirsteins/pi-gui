@@ -29,6 +29,16 @@ import { readOptionalLog } from "../helpers/notification-events";
 import { setSessionVisibilityOverride } from "../helpers/session-event-test-helpers";
 import { seedScriptedModelAgentDir } from "../helpers/scripted-model";
 import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
+import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
+import {
+  allowAwaitingPhone,
+  createRemotePairing,
+  newTestPhoneIdentity,
+  startInteractivePhone,
+  startLocalRelay,
+  stopStartedRelays,
+  turnOnPhoneAccess,
+} from "../helpers/remote-bridge";
 
 const execFileAsync = promisify(execFile);
 const git = async (cwd: string, ...args: string[]) =>
@@ -157,6 +167,8 @@ async function setup(
     readonly twice?: boolean;
     /** TASK-1.2's lead opens a "Which store?" question before its first step and waits for it. */
     readonly storeTool?: boolean;
+    /** TASK-1.3's lead opens a "Which store?" question with a context before its first step. */
+    readonly laterStoreTool?: boolean;
     /** TASK-1.2's lead asks a question; the workflow agent answers it once this resolves. */
     readonly questionGate?: Promise<void>;
     readonly notificationLogPath?: string;
@@ -211,6 +223,18 @@ async function setup(
   pi.on("before_agent_start", async (event, ctx) => {
     const prompt = event.prompt ?? event.message?.content ?? "";
     if (prompt.includes("Work on backlog task TASK-1.2")) await ctx.ui.select("Which store?", ["Disk", "Memory"]);
+  });
+}
+`,
+    );
+  if (options.laterStoreTool)
+    await writeProjectExtension(
+      project,
+      "pick-store-later.ts",
+      `export default function pickStoreLater(pi) {
+  pi.on("before_agent_start", async (event, ctx) => {
+    const prompt = event.prompt ?? event.message?.content ?? "";
+    if (prompt.includes("Work on backlog task TASK-1.3")) await ctx.ui.select("Which store?\\n\\nPick where the data lives.", ["Disk", "Memory"]);
   });
 }
 `,
@@ -2297,6 +2321,85 @@ test("a helper's forced git card in an epic is answered in the workflow thread",
     await expect(record.getByTestId("question-record-from")).toHaveText(await helperTitle());
   } finally {
     await s.harness.close();
+    await s.server.close();
+  }
+});
+
+test.afterEach(stopStartedRelays);
+
+test("the phone gets the record of a subtask card raised after a restart", async () => {
+  test.skip(process.platform !== "darwin", "Phone access runs on macOS only");
+  test.setTimeout(300_000);
+  const s = await setup({ laterStoreTool: true });
+  const relay = await startLocalRelay();
+  let harness: DesktopHarness = s.harness;
+  let phone: Awaited<ReturnType<typeof startInteractivePhone>> | undefined;
+  try {
+    const workflowRef = await approveWorkflow(s.window);
+    await expect.poll(async () => leadOf(await getDesktopState(s.window), "TASK-1.2")).toBeTruthy();
+    await finishLead(s, "TASK-1.2");
+    await createNamedThread(s.window, "Other");
+    await s.harness.close();
+
+    const statePath = join(s.fixture.userDataDir, "ui-state.json");
+    const saved = JSON.parse(await readFile(statePath, "utf8")) as Record<string, unknown>;
+    await writeFile(statePath, JSON.stringify({ ...saved, remoteRelayUrl: relay.url }));
+    const relaunched = await launchBacklogFixture(s.fixture, { repositories: [s.project] });
+    harness = relaunched.harness;
+    const window = relaunched.window;
+
+    await turnOnPhoneAccess(window);
+    const payload = await createRemotePairing(harness);
+    phone = await startInteractivePhone({
+      payload,
+      identity: newTestPhoneIdentity(),
+      pair: true,
+    });
+    await allowAwaitingPhone(window);
+    phone.send({
+      type: "subscribe",
+      content: { thread: `${workflowRef.workspaceId}:${workflowRef.sessionId}` },
+    });
+    await phone.next((message) => message.type === "state_snapshot");
+
+    await expect
+      .poll(async () => {
+        await tickWorkflows(harness);
+        return leadOf(await getDesktopState(window), "TASK-1.3");
+      })
+      .toBeTruthy();
+
+    const carriesState = (message: Message) =>
+      message.type === "state_snapshot" || message.type === "state_change";
+    const hasCard = (message: Message) =>
+      carriesState(message) &&
+      JSON.stringify((message.content as { cards?: unknown }).cards ?? []).includes(
+        '"heading":"Which store?"',
+      );
+    const hasRecord = (message: Message) => {
+      if (!carriesState(message)) return false;
+      const transcript = (message.content as { transcript?: { entries?: unknown[] } }).transcript;
+      return (transcript?.entries ?? []).some((entry) => {
+        const item = entry as {
+          kind?: string;
+          text?: string;
+          question?: { outcome?: unknown; sections?: unknown[] };
+        };
+        return (
+          item.kind === "question" &&
+          item.text === "Which store?" &&
+          item.question &&
+          !item.question.outcome &&
+          item.question.sections?.length === 1
+        );
+      });
+    };
+    const received = phone.received;
+    await expect.poll(() => received.some(hasCard), { timeout: 60_000 }).toBe(true);
+    await expect.poll(() => received.some(hasRecord), { timeout: 60_000 }).toBe(true);
+  } finally {
+    await phone?.close();
+    await harness.close().catch(() => undefined);
     await s.server.close();
   }
 });
