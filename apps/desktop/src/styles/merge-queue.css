@@ -43,7 +43,10 @@
 
 /* The summary goes to a second line when the sidebar is too narrow for one. */
 .merge-queue__summary {
+  display: inline-flex;
   flex: none;
+  align-items: center;
+  gap: 8px;
   max-width: 100%;
   margin-left: auto;
   overflow: hidden;
@@ -53,8 +56,26 @@
   color: var(--muted-strong);
 }
 
-.merge-queue__summary[data-attention="true"] {
+/* A chip: an icon and a count. Its color says what it counts. */
+.merge-queue__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--muted);
+}
+
+.merge-queue__chip svg {
+  width: 13px;
+  height: 13px;
+}
+
+.merge-queue__chip[data-kind="paused"],
+.merge-queue__chip[data-kind="fixing"] {
   color: var(--warning);
+}
+
+.merge-queue__chip[data-kind="merging"] {
+  color: var(--accent);
 }
 
 .merge-queue-entry__task {

@@ -100,6 +100,21 @@ const customMessages = (window: Page, type: string): Locator =>
 const queueToggle = (window: Page) => window.getByTestId("merge-queue-toggle");
 const queueSummary = (window: Page) => window.getByTestId("merge-queue-summary");
 
+/** The row's accessible name holds the summary as words, and the row shows exactly these chips, in order, and no words. */
+async function expectSummary(
+  window: Page,
+  text: string,
+  chips: readonly (readonly [kind: string, count: string])[],
+): Promise<void> {
+  await expect(queueToggle(window)).toHaveAttribute("aria-label", `Merge queue, ${text}`);
+  const shown = queueSummary(window).locator('[data-testid^="merge-queue-chip-"]');
+  await expect(shown).toHaveText(chips.map(([, count]) => count));
+  expect(
+    await shown.evaluateAll((all) => all.map((chip) => chip.getAttribute("data-testid"))),
+  ).toEqual(chips.map(([kind]) => `merge-queue-chip-${kind}`));
+  for (const chip of await shown.all()) await expect(chip.locator("svg")).toHaveCount(1);
+}
+
 /** Opens the Merge queue row's details when they are closed. */
 async function openQueue(window: Page): Promise<void> {
   if ((await queueToggle(window).getAttribute("aria-expanded")) !== "true")
@@ -129,13 +144,24 @@ test("the thread and the sidebar show each task's place in the queue", async () 
   try {
     // An empty queue still shows its row, collapsed.
     await expect(queueSummary(window)).toHaveText("Empty");
+    await expectSummary(window, "Empty", []);
     await expect(queueSummary(window)).toHaveAttribute("data-attention", "false");
     await expect(queueToggle(window)).toHaveAttribute("aria-expanded", "false");
     await expect(window.getByTestId("merge-lane")).toHaveCount(0);
 
     const { a, b, c } = await joinAll(harness, window, worktrees);
     await chooseThreadGrouping(window, "workspace");
-    await expect(queueSummary(window)).toHaveText("2 merging, 1 waiting");
+    const chips = [
+      ["merging", "2"],
+      ["waiting", "1"],
+    ] as const;
+    await expectSummary(window, "2 merging, 1 waiting", chips);
+    await expect(queueSummary(window)).toHaveText("21");
+    const color = (kind: string) =>
+      window
+        .getByTestId(`merge-queue-chip-${kind}`)
+        .evaluate((chip) => getComputedStyle(chip).color);
+    expect(await color("merging")).not.toBe(await color("waiting"));
     for (const row of await window.getByTestId("merge-queue-row").all())
       await expect(row).not.toContainText("[");
 
@@ -143,7 +169,7 @@ test("the thread and the sidebar show each task's place in the queue", async () 
     await queueToggle(window).click();
     await expect(queueToggle(window)).toHaveAttribute("aria-expanded", "false");
     await expect(window.getByTestId("merge-lane")).toHaveCount(0);
-    await expect(queueSummary(window)).toHaveText("2 merging, 1 waiting");
+    await expectSummary(window, "2 merging, 1 waiting", chips);
     await openQueue(window);
 
     const section = window.getByRole("region", { name: "Merge queue" });
@@ -261,7 +287,7 @@ test("leave queue and resume work from the thread and the sidebar", async () => 
   try {
     // A paused lane shows on the collapsed row.
     await expect(queueToggle(window)).toHaveAttribute("aria-expanded", "false");
-    await expect(queueSummary(window)).toHaveText("Lane paused");
+    await expectSummary(window, "Lane paused", [["paused", "1"]]);
     await expect(queueSummary(window)).toHaveAttribute("data-attention", "true");
     await expect(window.getByTestId("merge-lane")).toHaveCount(0);
 

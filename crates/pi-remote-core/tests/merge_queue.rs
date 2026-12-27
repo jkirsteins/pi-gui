@@ -290,10 +290,10 @@ fn row(shell: &Shell) -> (String, bool, bool) {
     (row.summary_text, row.attention, row.open)
 }
 
-/// The paused lanes, and the merging, waiting and fixing tasks of the row.
-fn counts(shell: &Shell) -> [u32; 4] {
+/// The chips of the row: what each counts and its count.
+fn chips(shell: &Shell) -> Vec<(MergeChipKindView, u32)> {
     let row = shell.view().merge_queue_row;
-    [row.paused, row.merging, row.waiting, row.fixing]
+    row.chips.iter().map(|c| (c.kind, c.count)).collect()
 }
 
 #[test]
@@ -302,7 +302,7 @@ fn the_merge_queue_row_is_always_there_with_the_desktop_summary_and_opens_on_a_t
     let mut shell = paired_online(&mut desktop);
     assert!(shell.view().merge_queue.is_empty());
     assert_eq!(row(&shell), ("Empty".into(), false, false));
-    assert_eq!(counts(&shell), [0, 0, 0, 0]);
+    assert!(chips(&shell).is_empty());
     let saves = shell.saves();
     shell.send(Event::ToggleMergeQueue);
     assert_eq!(row(&shell), ("Empty".into(), false, true));
@@ -320,7 +320,15 @@ fn the_merge_queue_row_is_always_there_with_the_desktop_summary_and_opens_on_a_t
             false
         )
     );
-    assert_eq!(counts(&shell), [1, 1, 1, 1]);
+    assert_eq!(
+        chips(&shell),
+        [
+            (MergeChipKindView::Paused, 1),
+            (MergeChipKindView::Merging, 1),
+            (MergeChipKindView::Waiting, 1),
+            (MergeChipKindView::Fixing, 1),
+        ]
+    );
     shell.send(Event::ToggleMergeQueue);
     assert!(shell.view().merge_queue_row.open);
     assert_eq!(shell.view().merge_queue.len(), 2);
@@ -334,7 +342,13 @@ fn the_merge_queue_row_is_always_there_with_the_desktop_summary_and_opens_on_a_t
     ])]);
     shell.deliver(&mut desktop, &Message::StateChange(calm));
     assert_eq!(row(&shell), ("1 merging, 1 waiting".into(), false, false));
-    assert_eq!(counts(&shell), [0, 1, 1, 0]);
+    assert_eq!(
+        chips(&shell),
+        [
+            (MergeChipKindView::Merging, 1),
+            (MergeChipKindView::Waiting, 1)
+        ]
+    );
 
     let mut second = old_lane();
     second.id = "acme/older:jk".into();
@@ -342,7 +356,7 @@ fn the_merge_queue_row_is_always_there_with_the_desktop_summary_and_opens_on_a_t
     paused.merge_queue = Some(vec![old_lane(), second]);
     shell.deliver(&mut desktop, &Message::StateChange(paused));
     assert_eq!(row(&shell), ("2 lanes paused".into(), true, false));
-    assert_eq!(counts(&shell), [2, 0, 0, 0]);
+    assert_eq!(chips(&shell), [(MergeChipKindView::Paused, 2)]);
 }
 
 #[test]
