@@ -39,9 +39,10 @@ function roundTrip(settings: LeadDecisionSettings): LeadDecisionSettings {
 
 test("a thread follows the project default until the user pins a type", () => {
   const types = [...DECISION_TYPES];
-  expect(types).toHaveLength(11);
+  expect(types).toHaveLength(12);
   expect(DECISION_DEFAULTS.subtask_question).toBe("lead");
-  expect(types.filter((type) => DECISION_DEFAULTS[type] === "ask")).toHaveLength(10);
+  expect(DECISION_DEFAULTS.subthread_card).toBe("ask");
+  expect(types.filter((type) => DECISION_DEFAULTS[type] === "ask")).toHaveLength(11);
 
   let settings = EMPTY_LEAD_DECISION_SETTINGS;
   settings = withDecisionDefault(settings, "P", "question", "lead");

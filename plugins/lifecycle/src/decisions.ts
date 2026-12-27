@@ -11,6 +11,7 @@ export const DECISION_TYPES = [
   "merge",
   "done",
   "subtask_question",
+  "subthread_card",
 ] as const;
 
 export type DecisionType = (typeof DECISION_TYPES)[number];
@@ -28,6 +29,7 @@ export const DECISION_LABELS: Readonly<Record<DecisionType, string>> = {
   merge: "Merge",
   done: "Done",
   subtask_question: "Subtask questions",
+  subthread_card: "Sub-thread cards",
 };
 
 export const POLICY_EVENT = "pi-gui:decision-policy";

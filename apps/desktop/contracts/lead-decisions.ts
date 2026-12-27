@@ -11,6 +11,7 @@ export const DECISION_TYPES = [
   "merge",
   "done",
   "subtask_question",
+  "subthread_card",
 ] as const;
 
 export type LeadDecisionType = (typeof DECISION_TYPES)[number];
@@ -29,6 +30,7 @@ export const DECISION_LABELS: Readonly<Record<LeadDecisionType, string>> = {
   merge: "Merge",
   done: "Done",
   subtask_question: "Subtask questions",
+  subthread_card: "Sub-thread cards",
 };
 
 export const DECISION_DEFAULTS: Readonly<Record<LeadDecisionType, LeadDecisionValue>> = {
@@ -43,6 +45,7 @@ export const DECISION_DEFAULTS: Readonly<Record<LeadDecisionType, LeadDecisionVa
   merge: "ask",
   done: "ask",
   subtask_question: "lead",
+  subthread_card: "ask",
 };
 
 export type DecisionValues = Partial<Record<LeadDecisionType, LeadDecisionValue>>;
