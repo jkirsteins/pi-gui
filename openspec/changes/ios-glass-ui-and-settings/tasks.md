@@ -48,4 +48,4 @@ Work already pushed on PR #260 (up to 9bfef7df8) stays where a task below is tic
 
 ## 7. Close
 
-- [ ] 7.1 Run `node apps/ios/scripts/ios.mjs test` (the full UI suite on iPhone) and every `Verified by` command of this change once more. Review the diff for leftovers (the old toolbar code, the old banner `VStack`, demo words, unused `Theme` values) and simplify. Push.
+- [x] 7.1 Run `node apps/ios/scripts/ios.mjs test` (the full UI suite on iPhone) and every `Verified by` command of this change once more. Review the diff for leftovers (the old toolbar code, the old banner `VStack`, demo words, unused `Theme` values) and simplify. Push.
