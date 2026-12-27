@@ -129,13 +129,26 @@ extension DesktopE2ETests {
         app.element("composer-field").typeText("bravo draft")
         for _ in 1...3 { app.scrollViews["transcript"].swipeDown() }
 
-        XCUIDevice.shared.press(.home)
-        tapBanner(springboard, timeout: 90)
+        tapBannerWithRetries(springboard)
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15), "the app comes to the front")
         XCTAssertTrue(app.navigationBars["Alpha"].waitForExistence(timeout: 60), "the Alpha thread opens")
         waitForComposer(app, equals: "alpha draft", timeout: 10)
         assertInView(app, "ALPHA-END", timeout: 10)
         app.tapBack()
         XCTAssertTrue(threadRow(app, "Bravo").waitForExistence(timeout: 10), "one Back leads to the thread list")
+    }
+
+    // A banner shows for a few seconds after each push; under load a query can miss it, so go home and look again.
+    private func tapBannerWithRetries(_ springboard: XCUIApplication) {
+        let predicate = NSPredicate(format: "label CONTAINS 'needs your attention'")
+        for _ in 1...12 {
+            XCUIDevice.shared.press(.home)
+            let banner = springboard.descendants(matching: .any).matching(predicate).firstMatch
+            if banner.waitForExistence(timeout: 20) {
+                banner.tap()
+                return
+            }
+        }
+        XCTFail("no notification banner showed in 12 tries of 20 seconds")
     }
 }
