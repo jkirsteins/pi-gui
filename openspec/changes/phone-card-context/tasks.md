@@ -28,3 +28,21 @@
 ## 4. Close
 
 - [x] 4.1 Review the diff for leftovers and unused code. Run `pnpm check`.
+
+## Review fix round 1
+
+- [x] R1.1 (Rule 3: a check misses a failure the review bar covers. The bar covers the core's context rule, including "record missing".) In `crates/pi-remote-core/tests/cards.rs`, in `the_card_points_at_its_record_and_show_context_leaves_the_bottom`, replace the last snapshot step
+
+  ```rust
+  shell.deliver(&mut desktop, &snapshot_with(4, fifty(), vec![c1]));
+  ```
+
+  with a snapshot that also holds another card's waiting record with one section:
+
+  ```rust
+  let mut other = fifty();
+  other.push(question(50, "c2", None, &[""]));
+  shell.deliver(&mut desktop, &snapshot_with(4, other, vec![c1]));
+  ```
+
+  Keep the assertion `assert_eq!(thread_view(&shell).card.unwrap().context, None);` after it. Change no product code. Why it fails before the fix: with the `q.id == card.id` check removed from `card_view` in `crates/pi-remote-core/src/app.rs`, the old fixture had no question entry, so the test still passed. The new fixture gives `Some(50)` instead of `None` (the designer checked this on a scratch clone of head 14b41c808: the mutant passes the old test, fails the new one at cards.rs:637, and the real code passes the new one). Run `node scripts/check-cargo-test.mjs pi-remote-core cards the_card_points_at_its_record_and_show_context_leaves_the_bottom` and `pnpm check:rust`, then commit and push.

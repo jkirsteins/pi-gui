@@ -631,6 +631,8 @@ fn the_card_points_at_its_record_and_show_context_leaves_the_bottom() {
     shell.send(Event::ShowCardContext);
     assert_eq!(thread_view(&shell).scroll.to_context, held);
 
-    shell.deliver(&mut desktop, &snapshot_with(4, fifty(), vec![c1]));
+    let mut other = fifty();
+    other.push(question(50, "c2", None, &[""]));
+    shell.deliver(&mut desktop, &snapshot_with(4, other, vec![c1]));
     assert_eq!(thread_view(&shell).card.unwrap().context, None);
 }
