@@ -6,6 +6,7 @@ pub mod drafts;
 pub mod merge_queue;
 pub mod outgoing;
 pub mod transcript;
+pub mod usage;
 
 #[cfg(feature = "testing")]
 pub mod testing;

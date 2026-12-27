@@ -128,6 +128,7 @@ export type {
   TurnCaptureObserver,
 } from "./turn-capture.js";
 export type {
+  ResponseBilling,
   SessionContextUsage,
   SessionPlanLimit,
   SessionPlanLimits,

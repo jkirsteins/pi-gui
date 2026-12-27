@@ -3,9 +3,12 @@ import {
   initSync,
   mergeQueueStageBadge as coreMergeQueueStageBadge,
   shouldAdoptComposerSnapshot as coreShouldAdoptComposerSnapshot,
+  threadCostRows as coreThreadCostRows,
   transcriptPatchTokens,
+  usageCostText as coreUsageCostText,
 } from "../../../crates/pi-client-wasm/pkg/pi_client_wasm.js";
 import { bytes } from "../../../crates/pi-client-wasm/pkg/pi_client_wasm_bytes.js";
+import type { SessionUsageSnapshot } from "@pi-gui/session-driver";
 import type {
   ComposerDraftSyncSource,
   SelectedTranscriptPatch,
@@ -323,4 +326,22 @@ export function shouldAdoptComposerSnapshot(
   localEditPending: boolean,
 ): boolean {
   return coreShouldAdoptComposerSnapshot(source, localEditPending);
+}
+
+/** One row of the thread's usage card. */
+export interface CostRow {
+  readonly label: string;
+  readonly value: string;
+}
+
+const dollars = (usage: SessionUsageSnapshot): string => `$${usage.totals.cost.toFixed(2)}`;
+
+/** The thread's cost text; it follows the billing type. */
+export function usageCostText(usage: SessionUsageSnapshot): string {
+  return coreUsageCostText(usage.billing, usage.subscription, dollars(usage));
+}
+
+/** The usage card rows after the token rows. */
+export function threadCostRows(usage: SessionUsageSnapshot): readonly CostRow[] {
+  return parse(coreThreadCostRows(usage.billing, usage.subscription, dollars(usage)));
 }
