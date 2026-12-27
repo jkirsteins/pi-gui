@@ -314,6 +314,63 @@ test("two tasks in one lane merge one after the other, and the second updates on
   expect(t.owner.views()).toEqual([]);
 });
 
+test("a head that conflicts with its base is updated at the head", async () => {
+  const t = setUp();
+  await t.owner.initialize();
+  const widgets = "acme/widgets";
+  t.gh.holdsAll = false;
+  t.gh.tips.set(`${widgets}:jk`, "b1");
+  const a = t.gh.pr(widgets, 21);
+  a.head = "a1";
+  a.mergeable = "CONFLICTING";
+  await t.join("A", widgets, "jk", 21);
+
+  await t.owner.tick();
+
+  expect(t.entry("A")).toMatchObject({ step: "updating", head: true });
+  const forA = t.messages("A");
+  expect(forA).toHaveLength(1);
+  for (const text of [
+    "at the head of the merge queue",
+    "merge origin/jk into the branch",
+    "never rebase, never force-push",
+    "Run no local checks: CI on the pushed commit is the check.",
+  ])
+    expect(forA[0]).toContain(text);
+});
+
+test("a conflicting task behind the head keeps its place and is not asked to update", async () => {
+  const t = setUp();
+  await t.owner.initialize();
+  const widgets = "acme/widgets";
+  t.gh.holdsAll = false;
+  t.gh.tips.set(`${widgets}:jk`, "b1");
+  const a = t.gh.pr(widgets, 21);
+  const b = t.gh.pr(widgets, 22);
+  a.head = "a1";
+  b.head = "b-1";
+  b.mergeable = "CONFLICTING";
+  await t.join("A", widgets, "jk", 21);
+  await t.join("B", widgets, "jk", 22);
+
+  await t.owner.tick();
+  expect(t.entry("A")).toMatchObject({ step: "updating", head: true });
+  expect(t.entry("B")).toMatchObject({
+    step: "waiting",
+    position: 2,
+    count: 2,
+    stepText: "Waiting for its turn",
+  });
+  expect(t.messages("B")).toEqual([]);
+
+  a.state = "MERGED";
+  t.gh.tips.set(`${widgets}:jk`, "b2");
+  await t.owner.tick();
+  expect(t.entry("B")).toMatchObject({ step: "updating", head: true });
+  expect(t.messages("B")).toHaveLength(1);
+  expect(t.messages("B")[0]).toContain("merge origin/jk into the branch");
+});
+
 test("a new push or a base move resets the head, and a red waiting task keeps its place", async () => {
   const t = setUp();
   await t.owner.initialize();
@@ -496,6 +553,52 @@ test("a head that passes a time limit is ejected", async () => {
   await t.owner.tick();
   expect(view("C")).toMatchObject({ step: "fixing", stepText: "Fixing CI" });
   expect(t.messages("C").at(-1)).toContain("60 minutes");
+});
+
+test("a head ejected for its update rejoins only when its branch no longer conflicts", async () => {
+  const t = setUp();
+  await t.owner.initialize();
+  const widgets = "acme/widgets";
+  t.gh.holdsAll = false;
+  t.gh.tips.set(`${widgets}:jk`, "b1");
+  const a = t.gh.pr(widgets, 21);
+  a.head = "a1";
+  a.mergeable = "CONFLICTING";
+  await t.join("A", widgets, "jk", 21);
+  await t.owner.tick();
+  expect(t.entry("A")?.step).toBe("updating");
+  expect(t.messages("A")[0]).toContain("you finish this update outside the lane's order");
+  expect(t.messages("A")[0]).not.toContain("fixed outside the queue");
+
+  t.advance(30 * MIN);
+  await t.owner.tick();
+  expect(t.entry("A")).toMatchObject({ step: "fixing", stepText: "Fixing the update with base" });
+  const eject = t.messages("A").at(-1)!;
+  for (const text of [
+    "It stays approved for merge",
+    "finish the update the queue asked for",
+    "merge origin/jk into the branch",
+    "Run no local checks",
+    "when the branch no longer conflicts with jk and its checks pass",
+  ])
+    expect(eject).toContain(text);
+  expect(eject).not.toContain("fix the cause");
+
+  // Still conflicting: its old checks passed, but it does not go back to the head.
+  for (let pass = 0; pass < 3; pass++) {
+    t.advance(MIN);
+    await t.owner.tick();
+  }
+  expect(t.entry("A")?.step).toBe("fixing");
+  expect(t.messages("A")).toHaveLength(2);
+  expect(t.ejects).toHaveLength(1);
+
+  a.head = "a2";
+  a.mergeable = "MERGEABLE";
+  t.gh.hold("a2", "b1");
+  await t.owner.tick();
+  expect(t.entry("A")).toMatchObject({ step: "checks", head: true });
+  expect(t.messages("A")).toHaveLength(2);
 });
 
 test("a fixing task rejoins at the back by itself", async () => {

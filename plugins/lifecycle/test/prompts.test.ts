@@ -219,16 +219,59 @@ test("the lead merges only at the head of the merge queue", () => {
   assert.ok(!workflow.includes("merge-approved"));
 });
 
-test("the babysitter updates the branch only for conflicts or when the lead asks", () => {
+test("the babysitter merges the base only for the merge queue's update, with no local checks", () => {
   const text = read("babysitter.md");
-  const branch = text.split("\n").find((line) => line.startsWith("3. Branch.")) ?? "";
+  const line = (start: string) => text.split("\n").find((entry) => entry.startsWith(start)) ?? "";
+  const branch = line("3. Branch.");
+  assert.match(branch, /Only when the lead passes on the merge queue's update/);
+  assert.match(branch, /merge the base branch into this branch, resolve the conflicts and push/);
+  assert.match(branch, /Run no local checks/);
+  assert.match(branch, /Never merge the base branch in at any other time, also not for conflicts/);
+  assert.match(branch, /Never rebase, never force-push/);
+  assert.doesNotMatch(branch, /If there are conflicts, or the lead asks/);
+  assert.doesNotMatch(branch, /run the task's checks/);
   assert.match(
     branch,
-    /If there are conflicts, or the lead asks you to bring the branch up to date: merge the base branch into this branch/,
+    /An update the queue asked for is finished also after the task left the head/,
   );
-  assert.match(branch, /Do not do it only because the base branch moved/);
-  assert.match(branch, /the merge queue updates the branch once/);
-  assert.match(branch, /Never rebase, never force-push/);
+  assert.doesNotMatch(line("6. Ready."), /no conflicts/);
+  assert.match(line("- After anything you push"), /except the merge queue's update/);
+});
+
+test("the lead has the base merged only on the merge queue's update message, with no local checks", () => {
+  const text = read("lead.md");
+  const merge = text.slice(text.indexOf("## Merge"));
+  assert.match(
+    merge,
+    /resolve conflicts and push, with no local checks: CI on the pushed commit is the check/,
+  );
+  assert.match(
+    merge,
+    /A conflict with the base branch is fixed only on the merge queue's update message/,
+  );
+  assert.match(
+    merge,
+    /After an eject for the update with the base, have the PR Babysitter finish that update/,
+  );
+  const decisions = text.slice(text.indexOf("## Decisions you make"));
+  assert.match(
+    decisions,
+    /as soon as the pull request is open and not a draft and the review log has no open blocking finding, pi-gui puts the task in the merge queue by your decision/,
+  );
+  assert.doesNotMatch(decisions, /when the pull request is safe/);
+});
+
+test("a workflow lead is told that its task joins the merge queue as soon as the pull request is open", () => {
+  const workflow = read("workflow-lead.md");
+  assert.match(
+    workflow,
+    /As soon as the pull request is open and not a draft and the review log has no open blocking finding, pi-gui puts the task in the merge queue/,
+  );
+  assert.match(
+    workflow,
+    /The queue merges it only when every check passed on a commit that holds the latest base/,
+  );
+  assert.doesNotMatch(workflow, /has no conflicts/);
 });
 
 test("the implementer keeps working until its scenarios pass and stops early only to report to the lead", () => {
@@ -1079,4 +1122,28 @@ test("the lead and the reviewer say the review log is local and never committed"
       );
     assert.ok(ok, name);
   }
+});
+
+test("the lead confirms an epic's understanding before the workflow plan", () => {
+  const discuss = section(read("lead.md"), "Discuss");
+  const line = discuss
+    .split("\n")
+    .find((l) => l.includes("epic") && l.includes("propose_epic_plan"));
+  assert.ok(line, "no epic line in Discuss");
+  for (const part of [
+    "set_stage",
+    'stage: "discuss"',
+    "understanding",
+    "the stage stays discuss",
+    "refused until the understanding is confirmed",
+  ])
+    assert.ok(line.includes(part), `missing: ${part}`);
+  const confirm = line.indexOf("confirm the understanding of the whole epic first");
+  const file = line.indexOf("Then file the backlog parent task");
+  const plan = line.indexOf("call `propose_epic_plan`");
+  assert.ok(
+    confirm !== -1 && file > confirm && plan > file,
+    "order: confirm, then file, then plan",
+  );
+  assert.doesNotMatch(line.slice(0, confirm), /file|backlog|subtask/i);
 });
