@@ -187,6 +187,80 @@ test("the simulator app shows the glass shell of a paired desktop", async () => 
   }
 });
 
+test("the simulator app jumps to the latest, keeps a drag during a stream and lands a send at the bottom", async () => {
+  test.setTimeout(900_000);
+
+  const built = spawnSync("node", [iosScript, "build"], { cwd: repoRoot, encoding: "utf8" });
+  if (built.status !== 0) {
+    throw new Error(`ios.mjs build failed:\n${`${built.stdout}${built.stderr}`.slice(-4000)}`);
+  }
+
+  const relay = await startLocalRelay();
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeWorkspace("ios-scroll");
+  await writeUiState(userDataDir, { version: 19, remoteRelayUrl: relay.url });
+  const rig = await startStopWorkRig({
+    workspacePath,
+    userDataDir,
+    reply: (request) => {
+      const last = userMessages(request).at(-1);
+      if (last === "fill") {
+        return { text: Array.from({ length: 120 }, (_, i) => `Line ${i + 1}`).join("\n\n") };
+      }
+      if (last === "stream") {
+        return {
+          stream: Array.from({ length: 60 }, (_, i) => `Streamed ${i + 1}\n\n`),
+          intervalMs: 250,
+        };
+      }
+      return { text: "Scripted reply" };
+    },
+  });
+  let child: ReturnType<typeof spawn> | undefined;
+  let output = "";
+  try {
+    await createNamedThread(rig.window, "Alpha");
+    await turnOnPhoneAccess(rig.window);
+    const payload = await createRemotePairing(rig.harness);
+
+    child = spawn(
+      "node",
+      [
+        iosScript,
+        "test",
+        "--no-build",
+        "--only",
+        "PiUITests/DesktopE2ETests/testScrollAnchoring",
+        "--env",
+        `PI_E2E_PAYLOAD=${payload}`,
+      ],
+      { cwd: repoRoot },
+    );
+    child.stdout?.on("data", (chunk) => (output += chunk));
+    child.stderr?.on("data", (chunk) => (output += chunk));
+    const exit = new Promise<number | null>((done) => {
+      child?.on("close", (code) => done(code));
+      child?.on("error", () => done(-1));
+    });
+
+    const dialog = rig.window.getByRole("dialog", { name: "Allow this phone?" });
+    await expect(dialog).toBeVisible({ timeout: 180_000 });
+    await dialog.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect(dialog).toHaveCount(0, { timeout: 15_000 });
+
+    const code = await Promise.race([
+      exit,
+      new Promise<"timeout">((done) => setTimeout(() => done("timeout"), 600_000)),
+    ]);
+    if (code !== 0) {
+      throw new Error(`The XCUITest run ended with ${String(code)}:\n${output.slice(-4000)}`);
+    }
+  } finally {
+    if (child && child.exitCode === null) child.kill("SIGINT");
+    await rig.close().catch(() => undefined);
+  }
+});
+
 const askChoiceExtension = (logDir: string) => String.raw`
 import { appendFileSync } from "node:fs";
 

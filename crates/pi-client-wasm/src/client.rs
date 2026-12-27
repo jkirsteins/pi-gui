@@ -4,6 +4,7 @@ use pi_client_core::composer::Composer;
 use pi_client_core::drafts::{DraftEffect, DraftOutcome, DraftSync, FlushStep, Target, Write};
 use pi_client_core::outgoing::{Outgoing, SendFailure};
 use pi_client_core::transcript::{Splice, Transcript};
+use pi_client_core::viewport::{JumpButton, Viewport};
 use serde::Serialize;
 
 /// What the window's shell must do after a call.
@@ -58,6 +59,8 @@ pub enum DesktopEffect {
     UndoAnnotations,
     /// Ask the host for the whole transcript.
     ResendTranscript,
+    /// Bring the transcript view to the bottom.
+    JumpToLatest,
 }
 
 /// The answer to a call: the composer text to show, when it changed, and the effects to run.
@@ -180,6 +183,7 @@ pub struct DesktopClient<R> {
     drafts: DraftSync,
     outgoing: Outgoing,
     composer: Composer,
+    viewport: Viewport,
     next_send: u32,
     resend_requested: bool,
 }
@@ -199,6 +203,7 @@ impl<R> DesktopClient<R> {
             drafts: DraftSync::default(),
             outgoing: Outgoing::new(SendFailure::RestoreText),
             composer: Composer::default(),
+            viewport: Viewport::new(),
             next_send: 0,
             resend_requested: false,
         }
@@ -367,7 +372,8 @@ impl<R> DesktopClient<R> {
         let send = self.next_send;
         let id = send.to_string();
         self.outgoing.begin(&key(workspace, session), &id, previous);
-        let mut effects = Vec::new();
+        self.viewport.follow();
+        let mut effects = vec![DesktopEffect::JumpToLatest];
         if !started_running {
             self.outgoing.await_running(&id, workspace, session);
         }
@@ -387,6 +393,26 @@ impl<R> DesktopClient<R> {
                 effects,
             },
         )
+    }
+
+    /// A card answer from the composer starts: the view goes to the bottom.
+    pub fn card_answer_begin(&mut self) -> Out {
+        self.viewport.follow();
+        Out {
+            show: None,
+            effects: vec![DesktopEffect::JumpToLatest],
+        }
+    }
+
+    /// Decides the jump button for the view of `thread`.
+    pub fn viewport_button(
+        &mut self,
+        thread: &str,
+        following: bool,
+        remaining: f64,
+        content: &str,
+    ) -> JumpButton {
+        self.viewport.button(thread, following, remaining, content)
     }
 
     /// The host answered a send. `state_draft` is the draft the host's state holds, None when the send got no state back.

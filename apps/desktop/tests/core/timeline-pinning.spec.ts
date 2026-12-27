@@ -578,7 +578,7 @@ test("restores a thread's saved off-bottom scroll position after switching sessi
     await expect
       .poll(async () => (await getTimelineScrollMetrics(window)).remainingFromBottom)
       .toBeGreaterThan(300);
-    await expect(window.getByTestId("timeline-jump")).toHaveCount(0);
+    await expect(window.getByTestId("timeline-jump")).toHaveText("Jump to latest");
 
     const restoredRemaining = (await getTimelineScrollMetrics(window)).remainingFromBottom;
     await window.getByTestId("timeline-pane").hover();
@@ -794,7 +794,7 @@ test("keeps the mid-thread viewport stable when the composer grows away from the
         return Math.abs(metrics.scrollTop - beforeScrollTop);
       })
       .toBeLessThanOrEqual(12);
-    await expect(window.getByTestId("timeline-jump")).toHaveCount(0);
+    await expect(window.getByTestId("timeline-jump")).toHaveText("Jump to latest");
 
     const diffPanel = window.locator(".diff-panel");
     const beforeDiffSentinelY = (await sentinelRow.boundingBox())?.y ?? 0;
@@ -826,7 +826,7 @@ test("keeps the mid-thread viewport stable when the composer grows away from the
       }),
       contentType: "application/json",
     });
-    await expect(window.getByTestId("timeline-jump")).toHaveCount(0);
+    await expect(window.getByTestId("timeline-jump")).toHaveText("Jump to latest");
     await expect
       .poll(async () => (await getTimelineScrollMetrics(window)).remainingFromBottom)
       .toBeGreaterThan(100);
