@@ -125,6 +125,12 @@ struct ThreadScreen: View {
                     }
                 }
                 .onChange(of: thread.scroll.toBottom) {
+                    // Every request gets one settle, tied to the request it follows; the core decides the retry.
+                    let request = thread.scroll.toBottom
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(150))
+                        core.send(.transcriptSettle(request: request))
+                    }
                     // A far scroll leaves the lazy stack blank while its height estimates settle, so a far jump
                     // starts the scroll view again at the bottom, as opening the thread does.
                     if farFromBottom {
@@ -133,10 +139,6 @@ struct ThreadScreen: View {
                         return
                     }
                     proxy.scrollTo("transcript-end", anchor: .bottom)
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(150))
-                        core.send(.transcriptSettle)
-                    }
                 }
                 .overlay(alignment: .bottom) {
                     if let label = jumpLabel {

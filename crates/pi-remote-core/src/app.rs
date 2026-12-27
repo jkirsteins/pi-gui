@@ -1324,8 +1324,8 @@ impl Model {
                 });
                 Command::done()
             }
-            Event::TranscriptSettle => {
-                self.viewport.settle();
+            Event::TranscriptSettle { request } => {
+                self.viewport.settle(request);
                 Command::done()
             }
             Event::JumpToLatest => {
@@ -1457,7 +1457,7 @@ impl App for RemoteCore {
             event,
             Event::TranscriptGeometry { .. }
                 | Event::TranscriptPhase { .. }
-                | Event::TranscriptSettle
+                | Event::TranscriptSettle { .. }
         );
         let before = (model.viewport.to_bottom(), model.viewport.last_button());
         let command = model.handle(event);

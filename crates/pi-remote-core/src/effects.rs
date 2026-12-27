@@ -613,7 +613,10 @@ pub enum Event {
     /// The user tapped the jump-to-latest button.
     JumpToLatest,
     /// A short while after the transcript scrolled to the bottom on the core's request.
-    TranscriptSettle,
+    TranscriptSettle {
+        /// The `scroll.to_bottom` value the shell scrolled for.
+        request: u32,
+    },
     /// The shell's appearance changed.
     Appearance {
         /// Whether the dark theme is on.

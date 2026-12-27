@@ -115,7 +115,7 @@ fn a_settle_after_a_user_scroll_does_not_pin() {
     v.phase(ScrollPhase::Interacting);
     assert!(!v.geometry(geo(600.0, 1400.0, 2100.0)));
     v.phase(ScrollPhase::Idle);
-    assert!(!v.settle());
+    assert!(!v.settle(v.to_bottom()));
     assert_eq!(v.to_bottom(), 1);
     assert!(!v.following());
 }
@@ -125,9 +125,9 @@ fn a_settle_retries_a_short_pin_once() {
     let mut v = following_at_bottom();
     assert!(v.geometry(geo(1000.0, 1800.0, 2100.0)));
     assert!(!v.geometry(geo(1295.0, 2095.0, 2100.0)));
-    assert!(v.settle());
+    assert!(v.settle(v.to_bottom()));
     assert_eq!(v.to_bottom(), 2);
-    assert!(!v.settle());
+    assert!(!v.settle(v.to_bottom()));
 }
 
 #[test]
@@ -141,7 +141,7 @@ fn probe_upward_move_with_shrink_while_a_pin_is_pending_does_not_pin_and_a_drag_
     v.phase(ScrollPhase::Interacting);
     assert!(!v.geometry(geo(900.0, 1700.0, 2000.0)));
     v.phase(ScrollPhase::Idle);
-    assert!(!v.settle());
+    assert!(!v.settle(v.to_bottom()));
     assert!(!v.following());
     assert_eq!(v.to_bottom(), 1);
 }
@@ -155,7 +155,7 @@ fn implementer_trace_estimate_correction_after_a_send_pin_still_lands_at_the_bot
     assert!(!v.geometry(geo(3638.0, 3936.0, 4356.0)));
     assert!(!v.geometry(geo(3191.0, 3489.0, 3506.0)));
     assert!(v.following());
-    assert!(v.settle());
+    assert!(v.settle(v.to_bottom()));
     assert_eq!(v.to_bottom(), 2);
 }
 
@@ -175,5 +175,22 @@ fn after_a_user_phase_an_idle_upward_move_stops_following_even_after_a_pin() {
     assert!(!v.geometry(geo(1170.0, 1970.0, 2000.0)));
     assert!(!v.geometry(geo(1140.0, 1940.0, 2200.0)));
     assert!(!v.following());
-    assert!(!v.settle());
+    assert!(!v.settle(v.to_bottom()));
+}
+
+#[test]
+fn a_stale_settle_does_not_consume_a_newer_pin_during_a_drag() {
+    let mut v = following_at_bottom();
+    assert!(v.geometry(geo(1000.0, 1800.0, 2000.0)));
+    let a = v.to_bottom();
+    assert!(!v.geometry(geo(1200.0, 2000.0, 2000.0)));
+    assert!(v.geometry(geo(1200.0, 2000.0, 2200.0)));
+    let b = v.to_bottom();
+    assert!(!v.geometry(geo(1170.0, 1970.0, 2200.0)));
+    assert!(!v.settle(a));
+    assert_eq!(v.to_bottom(), b);
+    v.phase(ScrollPhase::Tracking);
+    v.phase(ScrollPhase::Idle);
+    assert!(!v.settle(b));
+    assert_eq!(v.to_bottom(), b);
 }

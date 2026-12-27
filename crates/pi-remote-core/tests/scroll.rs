@@ -182,7 +182,32 @@ fn a_settle_after_a_user_scroll_renders_nothing_and_does_not_jump() {
         phase: ScrollPhaseView::Idle,
     });
     let renders = shell.log.renders;
-    shell.send(Event::TranscriptSettle);
+    let request = scroll(&shell).to_bottom;
+    shell.send(Event::TranscriptSettle { request });
     assert_eq!(scroll(&shell).to_bottom, pinned, "the settle does not jump");
     assert_eq!(shell.log.renders, renders, "the settle renders nothing");
+}
+
+#[test]
+fn a_settle_for_an_older_request_is_ignored() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = opened(&mut desktop);
+    geometry(&mut shell, 1200, 2000, 2300);
+    let first = scroll(&shell).to_bottom;
+    geometry(&mut shell, 1500, 2300, 2300);
+    geometry(&mut shell, 1500, 2300, 2600);
+    let second = scroll(&shell).to_bottom;
+    assert!(second > first, "two pins");
+    geometry(&mut shell, 1470, 2270, 2600);
+    let renders = shell.log.renders;
+    shell.send(Event::TranscriptSettle { request: first });
+    assert_eq!(
+        scroll(&shell).to_bottom,
+        second,
+        "an older settle does not jump"
+    );
+    assert_eq!(
+        shell.log.renders, renders,
+        "an older settle renders nothing"
+    );
 }

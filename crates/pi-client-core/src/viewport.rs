@@ -174,10 +174,11 @@ impl Viewport {
         false
     }
 
-    /// Phone: a short while after a request to go to the bottom. True (and `to_bottom` raised) when the
-    /// view still follows, the user is not scrolling and it stopped short; each request retries at most once.
-    pub fn settle(&mut self) -> bool {
-        if !self.settle_due {
+    /// Phone: a short while after a request to go to the bottom. `request` is the `to_bottom` value the
+    /// scroll was applied for; only the newest request retries. True (and `to_bottom` raised) when the view
+    /// still follows, the user is not scrolling and it stopped short; each request retries at most once.
+    pub fn settle(&mut self, request: u32) -> bool {
+        if !self.settle_due || request != self.to_bottom {
             return false;
         }
         self.settle_due = false;
