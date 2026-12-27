@@ -249,3 +249,98 @@ final class DesktopE2ETests: XCTestCase {
         app.buttons["Send"].tap()
     }
 }
+
+extension DesktopE2ETests {
+    fileprivate func dragDuringStream(_ app: XCUIApplication) {
+        let transcript = app.scrollViews["transcript"]
+        let jump = app.buttons["jump-to-latest"]
+        send(app, "stream")
+        XCTAssertTrue(
+            lineIsHittable(app, "Streamed ", prefix: true, timeout: 60), "a streamed line shows at the bottom")
+        let streamStart = Date()
+        for _ in 0..<3 {
+            transcript.swipeDown()
+        }
+        waitForLabel(jump, equals: "New activity below", timeout: 20)
+        Thread.sleep(forTimeInterval: 3)
+        XCTAssertTrue(jump.exists, "a drag during the stream stays where it is")
+        XCTAssertEqual(jump.label, "New activity below")
+
+        let rest = 20 - Date().timeIntervalSince(streamStart)
+        if rest > 0 { Thread.sleep(forTimeInterval: rest) }
+        jump.tap()
+        XCTAssertTrue(lineIsHittable(app, "Streamed 60", timeout: 30), "the last streamed line shows after the jump")
+        XCTAssertTrue(jump.waitForNonExistence(timeout: 10), "the button goes away after the second jump")
+
+    }
+
+    func testScrollAnchoring() throws {
+        guard let payload = ProcessInfo.processInfo.environment["PI_E2E_PAYLOAD"], !payload.isEmpty else {
+            XCTFail("PI_E2E_PAYLOAD is missing")
+            return
+        }
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_TEST_SEAMS"] = "1"
+        app.launch()
+        waitForLabel(app.staticTexts["banner-title"], equals: "Not paired", timeout: 30)
+        let field = app.textFields["Pairing code"]
+        field.tap()
+        field.typeText(payload)
+        app.buttons["Pair"].tap()
+        XCTAssertTrue(alphaRow(app).waitForExistence(timeout: 180), "the thread Alpha shows after Allow")
+        alphaRow(app).tap()
+        let transcript = app.scrollViews["transcript"]
+        let jump = app.buttons["jump-to-latest"]
+        func hittable(_ text: String, timeout: TimeInterval) -> Bool {
+            lineIsHittable(app, text, timeout: timeout)
+        }
+
+        send(app, "fill")
+        XCTAssertTrue(hittable("Line 120", timeout: 120), "the last line shows at the bottom")
+        XCTAssertFalse(jump.exists, "no button at the bottom")
+
+        transcript.swipeDown()
+        transcript.swipeDown()
+        XCTAssertTrue(jump.waitForExistence(timeout: 10), "the button shows after scrolling up")
+        XCTAssertEqual(jump.label, "Jump to latest")
+        jump.tap()
+        XCTAssertTrue(jump.waitForNonExistence(timeout: 10), "the button goes away after the jump")
+        XCTAssertTrue(hittable("Line 120", timeout: 10), "the last line shows after the jump")
+
+        dragDuringStream(app)
+
+        transcript.swipeDown()
+        transcript.swipeDown()
+        XCTAssertTrue(jump.waitForExistence(timeout: 10), "the button shows again")
+        send(app, "after scroll")
+        XCTAssertTrue(hittable("after scroll", timeout: 30), "an own send lands at the bottom")
+        XCTAssertTrue(jump.waitForNonExistence(timeout: 10), "no button after the send")
+    }
+
+    fileprivate func lineIsHittable(
+        _ app: XCUIApplication, _ text: String, prefix: Bool = false, timeout: TimeInterval
+    ) -> Bool {
+        let format = prefix ? "label BEGINSWITH %@" : "label == %@"
+        let matches = NSPredicate(format: format, text)
+        let transcript = app.scrollViews["transcript"]
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            // One snapshot of the transcript: the lazy stack recycles rows, so resolving each row on its own
+            // can fail when a row goes away between the query and the frame read.
+            if let snapshot = try? transcript.snapshot(), shows(snapshot, matches, in: snapshot.frame) {
+                return true
+            }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        return false
+    }
+
+    fileprivate func shows(_ node: XCUIElementSnapshot, _ matches: NSPredicate, in frame: CGRect) -> Bool {
+        if node.elementType == .staticText, matches.evaluate(with: ["label": node.label]),
+            frame.contains(CGPoint(x: node.frame.midX, y: node.frame.midY))
+        {
+            return true
+        }
+        return node.children.contains { shows($0, matches, in: frame) }
+    }
+}

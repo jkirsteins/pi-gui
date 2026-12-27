@@ -729,6 +729,27 @@ pub struct UploadView {
     pub percent: u32,
 }
 
+/// What the jump-to-latest button shows.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum JumpButtonView {
+    /// No button.
+    Hidden,
+    /// The button reads "Jump to latest".
+    Latest,
+    /// The button reads "New activity below".
+    NewActivity,
+}
+
+/// Where the transcript view goes.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TranscriptScrollView {
+    /// The jump-to-latest button.
+    pub button: JumpButtonView,
+    /// Rises each time the view must scroll to the bottom.
+    pub to_bottom: u32,
+}
+
 /// An open thread.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ThreadView {
@@ -772,6 +793,8 @@ pub struct ThreadView {
     pub can_decide: bool,
     /// The open thread's place in the merge queue, when it is in it.
     pub merge_queue: Option<MergePlaceView>,
+    /// Where the transcript view goes.
+    pub scroll: TranscriptScrollView,
 }
 
 /// What a merge queue lane is doing.

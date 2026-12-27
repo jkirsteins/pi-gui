@@ -11,6 +11,8 @@ const required = [
   "suite_transcript_rows_for_another_thread_are_dropped",
   "suite_transcript_update_that_does_not_fit_asks_for_a_full_copy",
   "suite_held_full_copy_keeps_the_shown_rows_until_it_arrives",
+  "suite_jump_button_shows_away_from_the_bottom_and_says_when_new_content_arrived",
+  "suite_own_send_brings_the_view_to_the_bottom_and_follows_again",
 ];
 const surfaces = ["pi-remote-core", "pi-client-wasm"];
 const env = {
