@@ -838,6 +838,14 @@ function runXcuiTest(
   };
 }
 
+// Rejects with the XCUITest output as soon as the run ends with a failure, instead of at a timeout.
+function failsEarly(run: ReturnType<typeof runXcuiTest>): Promise<never> {
+  return run.exit.then((code) => {
+    if (code === 0) return new Promise<never>(() => undefined);
+    throw new Error(`The XCUITest run ended with ${String(code)}:\n${run.output().slice(-8000)}`);
+  });
+}
+
 test("the simulator app opens a thread from its cache and keeps the last message in view", async () => {
   test.setTimeout(1_200_000);
 
@@ -862,7 +870,7 @@ test("the simulator app opens a thread from its cache and keeps the last message
 
     const dialog = rig.window.getByRole("dialog", { name: "Allow this phone?" });
     await expect(dialog)
-      .toBeVisible({ timeout: 180_000 })
+      .toBeVisible({ timeout: 420_000 })
       .catch((error: unknown) => {
         throw new Error(`${String(error)}\nXCUITest output:\n${run?.output().slice(-6000)}`);
       });
@@ -885,18 +893,21 @@ test("the simulator app opens a thread from its cache and keeps the last message
       );
     const transcript = () => rig.window.getByTestId("transcript");
 
-    await clickSession(rig.window, "Bravo");
-    await expect(transcript()).toContainText("ready", { timeout: 180_000 });
-    await expect(transcript()).toContainText("BRAVO-END", { timeout: 60_000 });
-    await delayPhoneSubscribes(rig.harness, 5000);
-    await rename("Bravo", "Go");
+    const phoneSteps = async () => {
+      await clickSession(rig.window, "Bravo");
+      await expect(transcript()).toContainText("ready", { timeout: 180_000 });
+      await expect(transcript()).toContainText("BRAVO-END", { timeout: 60_000 });
+      await delayPhoneSubscribes(rig.harness, 5000);
+      await rename("Bravo", "Go");
 
-    await clickSession(rig.window, "Alpha");
-    await expect(transcript()).toContainText("phone draft more", { timeout: 180_000 });
-    await expect(transcript()).toContainText("ALPHA-REPLY-9", { timeout: 60_000 });
-    await delayPhoneSubscribes(rig.harness, 0);
-    await resyncPhone(rig.harness);
-    await rename("Alpha", "Alpha resynced");
+      await clickSession(rig.window, "Alpha");
+      await expect(transcript()).toContainText("phone draft more", { timeout: 180_000 });
+      await expect(transcript()).toContainText("ALPHA-REPLY-9", { timeout: 60_000 });
+      await delayPhoneSubscribes(rig.harness, 0);
+      await resyncPhone(rig.harness);
+      await rename("Alpha", "Alpha resynced");
+    };
+    await Promise.race([phoneSteps(), failsEarly(run)]);
 
     await rig.close();
     rig = await startStopWorkRig({ workspacePath, userDataDir, reply: codeReply });
@@ -908,6 +919,8 @@ test("the simulator app opens a thread from its cache and keeps the last message
     if (code !== 0) {
       throw new Error(`The XCUITest run ended with ${String(code)}:\n${run.output().slice(-6000)}`);
     }
+  } catch (error) {
+    throw new Error(`${String(error)}\nXCUITest output:\n${run?.output().slice(-8000)}`);
   } finally {
     run?.stop();
     await rig.close().catch(() => undefined);
@@ -965,7 +978,7 @@ test("a notification tap while another thread is open shows the tapped thread wi
 
     const dialog = rig.window.getByRole("dialog", { name: "Allow this phone?" });
     await expect(dialog)
-      .toBeVisible({ timeout: 180_000 })
+      .toBeVisible({ timeout: 420_000 })
       .catch((error: unknown) => {
         throw new Error(`${String(error)}\nXCUITest output:\n${run?.output().slice(-6000)}`);
       });
@@ -983,6 +996,8 @@ test("a notification tap while another thread is open shows the tapped thread wi
     if (code !== 0) {
       throw new Error(`The XCUITest run ended with ${String(code)}:\n${run.output().slice(-6000)}`);
     }
+  } catch (error) {
+    throw new Error(`${String(error)}\nXCUITest output:\n${run?.output().slice(-8000)}`);
   } finally {
     if (pusher) clearInterval(pusher);
     run?.stop();

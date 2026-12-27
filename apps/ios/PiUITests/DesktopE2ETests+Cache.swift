@@ -80,7 +80,8 @@ extension DesktopE2ETests {
         alphaRow(app).tap()
         assertInView(app, "ALPHA-END", timeout: 3)
         waitForComposer(app, equals: "phone draft", timeout: 3)
-        app.element("composer-field").tap()
+        // A tap right of the text puts the caret at its end.
+        app.element("composer-field").coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         app.element("composer-field").typeText(" more")
         XCTAssertEqual(composerText(app), "phone draft more")
         app.buttons["Send"].tap()
