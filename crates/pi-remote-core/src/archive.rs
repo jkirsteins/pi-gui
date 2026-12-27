@@ -6,11 +6,23 @@ use crate::view::{ConnectionView, StageToneView, ThreadRow};
 use crux_core::Command;
 use pi_remote_protocol::{ARCHIVE_SINCE_VERSION, Message, ThreadAction};
 
-/// An archive sent and not answered yet.
+/// An archive the phone sent. Its row stays out of the list until the desktop refuses it or drops the thread.
 pub(crate) struct PendingArchive {
     pub id: String,
     pub thread: String,
     pub project: String,
+    /// Whether the desktop took it.
+    pub taken: bool,
+}
+
+/// Whether a row of this stage archives without a question.
+pub(crate) fn finished(row: &ThreadRow) -> bool {
+    row.stage.as_ref().is_some_and(|stage| {
+        matches!(
+            stage.tone,
+            StageToneView::Done | StageToneView::Merged | StageToneView::Closed
+        )
+    })
 }
 
 impl Model {
@@ -36,13 +48,7 @@ impl Model {
         let Some((_, row)) = self.archivable_row(thread) else {
             return Command::done();
         };
-        let finished = row.stage.as_ref().is_some_and(|stage| {
-            matches!(
-                stage.tone,
-                StageToneView::Done | StageToneView::Merged | StageToneView::Closed
-            )
-        });
-        if finished {
+        if finished(&row) {
             return self.send_archive(thread);
         }
         self.header.confirm = Some(Confirm {
@@ -64,6 +70,7 @@ impl Model {
             id: id.clone(),
             thread: thread.to_owned(),
             project: project.clone(),
+            taken: false,
         });
         let result = self.transmit(&Message::Command {
             id: id.clone(),
@@ -84,12 +91,27 @@ impl Model {
         let Some(at) = self.archiving.iter().position(|a| a.id == id) else {
             return false;
         };
-        let pending = self.archiving.remove(at);
-        if !ok {
-            let error = error.unwrap_or_else(|| "The desktop refused the command.".to_owned());
-            self.header.errors.insert(pending.project, error);
+        if ok {
+            self.archiving[at].taken = true;
+            self.forget_archived();
+            return true;
         }
+        let pending = self.archiving.remove(at);
+        let error = error.unwrap_or_else(|| "The desktop refused the command.".to_owned());
+        self.header.errors.insert(pending.project, error);
         true
+    }
+
+    /// Forgets the taken archives whose thread the desktop dropped.
+    pub(crate) fn forget_archived(&mut self) {
+        let threads = &self.mirror.threads;
+        self.archiving
+            .retain(|a| !a.taken || threads.iter().any(|t| t.id == a.thread));
+    }
+
+    /// A fresh snapshot is the truth: a taken archive whose thread it still has shows its row again.
+    pub(crate) fn forget_taken_archives(&mut self) {
+        self.archiving.retain(|a| !a.taken);
     }
 
     /// Ends every pending archive without an error; the fresh snapshot after a reconnect shows the result.

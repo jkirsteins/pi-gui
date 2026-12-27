@@ -392,6 +392,174 @@ test("the simulator app answers a card, loses a race to the desktop, and follows
   }
 });
 
+test("the simulator app keeps the end of the transcript just above the composer", async () => {
+  test.setTimeout(900_000);
+
+  const built = spawnSync("node", [iosScript, "build"], { cwd: repoRoot, encoding: "utf8" });
+  if (built.status !== 0) {
+    throw new Error(`ios.mjs build failed:\n${`${built.stdout}${built.stderr}`.slice(-4000)}`);
+  }
+
+  const relay = await startLocalRelay();
+  const userDataDir = await makeUserDataDir();
+  const logDir = await makeUserDataDir("ios-end-log-");
+  const workspacePath = await makeWorkspace("ios-end");
+  await writeUiState(userDataDir, { version: 19, remoteRelayUrl: relay.url });
+  await writeProjectExtension(workspacePath, "ask-choice.ts", askChoiceExtension(logDir));
+  const sentence = "Same designer, implementer and reviewer, test change only. ";
+  const rig = await startStopWorkRig({
+    workspacePath,
+    userDataDir,
+    reply: (request) => {
+      if (endsWithToolResult(request)) return { text: "Done." };
+      const last = userMessages(request).at(-1);
+      if (last === "fill") {
+        return { text: Array.from({ length: 120 }, (_, i) => `Line ${i + 1}`).join("\n\n") };
+      }
+      if (last === "long") {
+        return {
+          text: Array.from({ length: 16 }, (_, i) => `Para ${i + 1}. ${sentence.repeat(6)}`).join(
+            "\n\n",
+          ),
+        };
+      }
+      if (last === "card") {
+        return {
+          tool: "ask_choice",
+          args: {
+            heading: "Which database?",
+            options: [
+              "Allow one more fix round (recommended). Same designer, implementer and reviewer.",
+              "Accept it as a known gap. The PR is marked ready and goes to the merge queue now.",
+            ],
+          },
+        };
+      }
+      return { text: "Scripted reply" };
+    },
+  });
+  let child: ReturnType<typeof spawn> | undefined;
+  let output = "";
+  try {
+    await createNamedThread(rig.window, "Alpha");
+    await turnOnPhoneAccess(rig.window);
+    const payload = await createRemotePairing(rig.harness);
+
+    child = spawn(
+      "node",
+      [
+        iosScript,
+        "test",
+        "--no-build",
+        "--only",
+        "PiUITests/DesktopE2ETests/testTranscriptEndStaysAboveComposer",
+        "--env",
+        `PI_E2E_PAYLOAD=${payload}`,
+      ],
+      { cwd: repoRoot },
+    );
+    child.stdout?.on("data", (chunk) => (output += chunk));
+    child.stderr?.on("data", (chunk) => (output += chunk));
+    const exit = new Promise<number | null>((done) => {
+      child?.on("close", (code) => done(code));
+      child?.on("error", () => done(-1));
+    });
+
+    const dialog = rig.window.getByRole("dialog", { name: "Allow this phone?" });
+    await expect(dialog).toBeVisible({ timeout: 180_000 });
+    await dialog.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect(dialog).toHaveCount(0, { timeout: 15_000 });
+
+    const code = await Promise.race([
+      exit,
+      new Promise<"timeout">((done) => setTimeout(() => done("timeout"), 600_000)),
+    ]);
+    if (code !== 0) {
+      throw new Error(`The XCUITest run ended with ${String(code)}:\n${output.slice(-4000)}`);
+    }
+  } finally {
+    if (child && child.exitCode === null) child.kill("SIGINT");
+    await rig.close().catch(() => undefined);
+  }
+});
+
+test("the simulator app takes an archived row out of the list before the desktop answers", async () => {
+  test.setTimeout(900_000);
+
+  const built = spawnSync("node", [iosScript, "build"], { cwd: repoRoot, encoding: "utf8" });
+  if (built.status !== 0) {
+    throw new Error(`ios.mjs build failed:\n${`${built.stdout}${built.stderr}`.slice(-4000)}`);
+  }
+
+  const relay = await startLocalRelay();
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeWorkspace("ios-archive");
+  await writeUiState(userDataDir, { version: 19, remoteRelayUrl: relay.url });
+  const rig = await startStopWorkRig({
+    workspacePath,
+    userDataDir,
+    reply: () => ({ text: "Scripted reply" }),
+  });
+  let child: ReturnType<typeof spawn> | undefined;
+  let output = "";
+  try {
+    await createNamedThread(rig.window, "Alpha");
+    await createNamedThread(rig.window, "Beta");
+    await turnOnPhoneAccess(rig.window);
+    const payload = await createRemotePairing(rig.harness);
+
+    child = spawn(
+      "node",
+      [
+        iosScript,
+        "test",
+        "--no-build",
+        "--only",
+        "PiUITests/DesktopE2ETests/testArchivedRowLeavesTheListAtOnce",
+        "--env",
+        `PI_E2E_PAYLOAD=${payload}`,
+      ],
+      { cwd: repoRoot },
+    );
+    child.stdout?.on("data", (chunk) => (output += chunk));
+    child.stderr?.on("data", (chunk) => (output += chunk));
+    const exit = new Promise<number | null>((done) => {
+      child?.on("close", (code) => done(code));
+      child?.on("error", () => done(-1));
+    });
+
+    const dialog = rig.window.getByRole("dialog", { name: "Allow this phone?" });
+    await expect(dialog).toBeVisible({ timeout: 180_000 });
+    await dialog.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect(dialog).toHaveCount(0, { timeout: 15_000 });
+
+    // The desktop holds the archive for 5 seconds, so only the phone's own view can take the row out.
+    await holdPhoneCommands(rig.harness);
+    await expect.poll(() => heldPhoneCommands(rig.harness), { timeout: 240_000 }).toBe(1);
+    await new Promise((done) => setTimeout(done, 5_000));
+    await releasePhoneCommands(rig.harness);
+
+    const code = await Promise.race([
+      exit,
+      new Promise<"timeout">((done) => setTimeout(() => done("timeout"), 300_000)),
+    ]);
+    if (code !== 0) {
+      throw new Error(`The XCUITest run ended with ${String(code)}:\n${output.slice(-4000)}`);
+    }
+    await expect
+      .poll(async () =>
+        (await getDesktopState(rig.window)).workspaces
+          .flatMap((workspace) => workspace.sessions)
+          .filter((session) => session.archivedAt !== undefined)
+          .map((session) => session.title),
+      )
+      .toEqual(["Beta"]);
+  } finally {
+    if (child && child.exitCode === null) child.kill("SIGINT");
+    await rig.close().catch(() => undefined);
+  }
+});
+
 const askLongChoiceExtension = () => String.raw`
 export default function askLongChoice(pi) {
   pi.registerTool({

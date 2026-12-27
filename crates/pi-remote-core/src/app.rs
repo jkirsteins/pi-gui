@@ -744,6 +744,7 @@ impl Model {
                     return Command::done();
                 }
                 self.merge_error = None;
+                self.forget_taken_archives();
                 self.end_lost_edit();
                 let restart = self.restart_image();
                 return restart
@@ -1127,6 +1128,7 @@ impl Model {
     fn on_change(&mut self, change: StateChange) -> Cmd {
         let merge_changed = change.merge_queue.is_some();
         let outcome = self.mirror.apply_change(change);
+        self.forget_archived();
         if merge_changed && outcome == ChangeOutcome::Applied {
             self.merge_error = None;
         }
