@@ -78,3 +78,24 @@ No finding is refuted. The contract does not change: no scenario text and no `Ve
   5. Run `cargo test -p pi-client-core --test viewport`, `cargo test -p pi-remote-core --test scroll`, `node scripts/check-client-core-suite.mjs`, `node apps/ios/scripts/ios.mjs build`, `pnpm check:ios`, `pnpm check`, `pnpm check:rust`, and the scenario 7 `Verified by` command 3 times in a row. Report each result. Commit, push, and add the `settle(request)` change to the PR description's deviations.
 
 No finding is refuted. The contract does not change: no scenario text and no `Verified by` command changes.
+
+## Review fix round 3
+
+- [x] R3.1 (Rules 1 and 2: the probe `review3-viewport.bz6P2b/cross_thread_probe.rs` in the task scratch folder prints `cross_thread_pin=true, requests=2` and exits 101. A settle timer from thread A still matches the request id after the user switches to thread B, so it scrolls B against a starting drag.) A pending retry belongs to the thread it was made for.
+  1. `crates/pi-client-core/src/viewport.rs`, `Viewport::show`: in the branch that switches threads (after the early return for the same thread), add `self.settle_due = false;`.
+  2. Same file: add `pub fn leave(&mut self)` with the doc "No thread is shown: a pending retry belongs to the thread that was left." Its body is `self.thread = None; self.settle_due = false;`. With `thread = None`, reopening the same thread runs the full reset in `show`.
+  3. `crates/pi-remote-core/src/app.rs`, the `Event::CloseThread` arm: add `self.viewport.leave();` next to `self.mirror.open_thread(None);`.
+  4. Tests in `crates/pi-client-core/tests/viewport.rs`:
+     - `a_settle_from_a_thread_that_was_left_does_not_pin_the_next_thread`, the reviewer's probe. `show("A")`, `geometry(geo(500,1300,5000))`, `follow()`, `let a = to_bottom()`, `show("B")`, `geometry(geo(1200,2000,2000))` is false, `geometry(geo(1170,1970,2000))` is false. Assert `!settle(a)` and `to_bottom() == a`. It fails before step 1.
+     - `a_settle_after_the_thread_closed_and_reopened_does_not_pin`. `show("A")`, `geometry(geo(500,1300,5000))`, `follow()`, `let a = to_bottom()`, `leave()`, `show("A")`, `geometry(geo(1200,2000,2100))` is false. Assert `!settle(a)` and `to_bottom() == a`. Without `leave`, `show("A")` does nothing, so `settle(a)` pins the reopened view.
+     - In `crates/pi-remote-core/tests/scroll.rs`, add `a_settle_after_close_thread_does_not_jump`: open a thread, `JumpToLatest`, read `scroll.to_bottom` as `r`, `CloseThread`, open the same thread again, send `TranscriptSettle { request: r }`, and assert `scroll.to_bottom == r`.
+  I ran steps 1, 2 and the two viewport tests on a scratch copy (`r3-thread` in the task scratch folder): all 18 viewport tests pass, including the round 1 traces and the round 2 stale-settle test. The reviewer's probe prints `cross_thread_pin=false, requests=1` and exits 0.
+  Other paths checked:
+  - Thread switch: fixed by step 1.
+  - Thread closed while a timer is pending, then reopened: fixed by steps 2 and 3.
+  - Far jump on the same thread: its request is the newest and it stays on its own thread, which round 2 covers.
+  - A settle with no open thread: after `leave`, `settle_due` is false, so it does nothing.
+  - Swift needs no change.
+  5. Run `cargo test -p pi-client-core --test viewport`, `cargo test -p pi-remote-core --test scroll`, `node scripts/check-client-core-suite.mjs`, `pnpm check`, `pnpm check:rust`, and the scenario 7 `Verified by` command 3 times in a row. Report each result. Commit and push.
+
+No finding is refuted. The contract does not change: no scenario text and no `Verified by` command changes.

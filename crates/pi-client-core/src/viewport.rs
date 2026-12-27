@@ -95,6 +95,13 @@ impl Viewport {
         self.user_scrolling = false;
         self.last = None;
         self.button = JumpButton::Hidden;
+        self.settle_due = false;
+    }
+
+    /// No thread is shown: a pending retry belongs to the thread that was left.
+    pub fn leave(&mut self) {
+        self.thread = None;
+        self.settle_due = false;
     }
 
     /// Decides the button for the surface's follow state, distance to the bottom and last content marker.

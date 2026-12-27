@@ -1230,6 +1230,7 @@ impl Model {
                 self.thread_model_options = None;
                 self.thread_model_options_asked = None;
                 self.mirror.open_thread(None);
+                self.viewport.leave();
                 self.end_lost_edit();
                 self.forget_images();
                 self.uploads.clear_drafts();

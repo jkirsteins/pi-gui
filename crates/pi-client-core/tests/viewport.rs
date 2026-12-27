@@ -194,3 +194,31 @@ fn a_stale_settle_does_not_consume_a_newer_pin_during_a_drag() {
     assert!(!v.settle(b));
     assert_eq!(v.to_bottom(), b);
 }
+
+#[test]
+fn a_settle_from_a_thread_that_was_left_does_not_pin_the_next_thread() {
+    let mut v = Viewport::new();
+    v.show("A");
+    v.geometry(geo(500.0, 1300.0, 5000.0));
+    v.follow();
+    let a = v.to_bottom();
+    v.show("B");
+    assert!(!v.geometry(geo(1200.0, 2000.0, 2000.0)));
+    assert!(!v.geometry(geo(1170.0, 1970.0, 2000.0)));
+    assert!(!v.settle(a));
+    assert_eq!(v.to_bottom(), a);
+}
+
+#[test]
+fn a_settle_after_the_thread_closed_and_reopened_does_not_pin() {
+    let mut v = Viewport::new();
+    v.show("A");
+    v.geometry(geo(500.0, 1300.0, 5000.0));
+    v.follow();
+    let a = v.to_bottom();
+    v.leave();
+    v.show("A");
+    assert!(!v.geometry(geo(1200.0, 2000.0, 2100.0)));
+    assert!(!v.settle(a));
+    assert_eq!(v.to_bottom(), a);
+}

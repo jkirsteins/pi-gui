@@ -211,3 +211,17 @@ fn a_settle_for_an_older_request_is_ignored() {
         "an older settle renders nothing"
     );
 }
+
+#[test]
+fn a_settle_after_close_thread_does_not_jump() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = opened(&mut desktop);
+    shell.send(Event::JumpToLatest);
+    let r = scroll(&shell).to_bottom;
+    shell.send(Event::CloseThread);
+    shell.send(Event::OpenThread { thread: "T".into() });
+    desktop.read(&shell);
+    geometry(&mut shell, 1200, 2000, 2100);
+    shell.send(Event::TranscriptSettle { request: r });
+    assert_eq!(scroll(&shell).to_bottom, r);
+}
