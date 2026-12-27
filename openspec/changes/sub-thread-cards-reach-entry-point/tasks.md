@@ -52,4 +52,4 @@
 
 ## 8. Close
 
-- [ ] 8.1 Run every `Verified by` command of this change, `pnpm --dir apps/desktop run typecheck`, `pnpm --dir plugins/lifecycle test` and the repository's lint. Review the diff for unused code and duplicate paths. Commit and push.
+- [x] 8.1 Run every `Verified by` command of this change, `pnpm --dir apps/desktop run typecheck`, `pnpm --dir plugins/lifecycle test` and the repository's lint. Review the diff for unused code and duplicate paths. Commit and push.
