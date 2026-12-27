@@ -166,7 +166,6 @@ export default function openReplyProvider(pi) {
 }
 `;
 
-test.describe.configure({ retries: 2 });
 test("an own send, queue, steer or card answer brings the view to the bottom", async () => {
   test.setTimeout(360_000);
   const userDataDir = await makeUserDataDir();
@@ -275,13 +274,6 @@ test("an own send, queue, steer or card answer brings the view to the bottom", a
     await composer.fill("steer one");
     await composer.press(desktopShortcut("Enter"));
     await expect.poll(() => remaining(window), { timeout: 20_000 }).toBeLessThanOrEqual(2);
-  } catch (error) {
-    const window = await harness.firstWindow().catch(() => undefined);
-    const seen = window
-      ? await getTimelineScrollMetrics(window).catch(() => "no metrics")
-      : "no window";
-    console.error("TIMELINE_JUMP_FAILED", String(error).slice(0, 1500), JSON.stringify(seen));
-    throw error;
   } finally {
     await harness.close();
   }
