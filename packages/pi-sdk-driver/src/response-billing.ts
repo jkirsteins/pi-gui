@@ -5,7 +5,11 @@ export interface BillingVerdict {
   readonly why: string;
 }
 
-export const BILLED_PROVIDERS: ReadonlySet<string> = new Set(["anthropic", "openai", "openai-codex"]);
+export const BILLED_PROVIDERS: ReadonlySet<string> = new Set([
+  "anthropic",
+  "openai",
+  "openai-codex",
+]);
 
 function normalize(rawHeaders: Readonly<Record<string, string>> | undefined): Map<string, string> {
   return new Map(
@@ -19,7 +23,9 @@ function classifyAnthropic(status: number, h: Map<string, string>): BillingVerdi
   const unified = names.some((n: string) => n.startsWith(U));
   if (
     !unified &&
-    names.some((n: string) => /^anthropic-ratelimit-(requests|tokens|input-tokens|output-tokens)-/.test(n))
+    names.some((n: string) =>
+      /^anthropic-ratelimit-(requests|tokens|input-tokens|output-tokens)-/.test(n),
+    )
   ) {
     return {
       billing: "api_key",

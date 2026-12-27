@@ -1,0 +1,174 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
+import { createAssistantMessageEventStream, type AssistantMessage } from "@earendil-works/pi-ai";
+import type { AgentSessionRuntime } from "@earendil-works/pi-coding-agent";
+import type { SessionDriverEvent, SessionRef, SessionUsageSnapshot } from "@pi-gui/session-driver";
+import { PiSdkDriver } from "../dist/pi-sdk-driver.js";
+import { createAgentSessionRuntimeWithNpmFallback } from "../dist/npm-package-fallback.js";
+
+type StreamFunction = AgentSessionRuntime["session"]["agent"]["streamFunction"];
+
+interface ScriptedResponse {
+  readonly status: number;
+  readonly headers: Record<string, string>;
+}
+
+const unified = (status: string, claim: string, overage: string) => ({
+  "anthropic-ratelimit-unified-status": status,
+  "anthropic-ratelimit-unified-representative-claim": claim,
+  "anthropic-ratelimit-unified-overage-status": overage,
+});
+const A_PLAN = unified("allowed", "seven_day", "rejected");
+const A_KEY = { "anthropic-ratelimit-requests-limit": "50" };
+const codexWindow = (used: number, credits = "True") => ({
+  "x-codex-plan-type": "prolite",
+  "x-codex-primary-window-minutes": "10080",
+  "x-codex-primary-used-percent": String(used),
+  "x-codex-secondary-window-minutes": "0",
+  "x-codex-secondary-used-percent": "0",
+  "x-codex-credits-has-credits": credits,
+  "x-codex-credits-unlimited": "False",
+});
+
+async function setup(t: TestContext, provider: string, settings: Record<string, unknown> = {}) {
+  const root = await mkdtemp(join(tmpdir(), "pi-gui-response-billing-"));
+  const agentDir = join(root, "agent");
+  const cwd = join(root, "workspace");
+  await mkdir(agentDir);
+  await mkdir(cwd);
+  const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  t.after(() => {
+    if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+  });
+  t.mock.method(globalThis, "fetch", async () => {
+    throw new Error("response billing tests must never use the network");
+  });
+  await writeFile(join(agentDir, "auth.json"), "{}");
+  await writeFile(
+    join(agentDir, "settings.json"),
+    JSON.stringify({ packages: [], cacheWarming: "off", retry: { enabled: false }, ...settings }),
+  );
+  const models = ["anthropic", "openai-codex", "usage-test"].map((id) => [
+    id,
+    {
+      baseUrl: "http://127.0.0.1:9/never-contact",
+      apiKey: "LOCAL_TEST_CANARY",
+      api: "openai-completions",
+      models: [{ id: "scripted", input: ["text"], contextWindow: 128000, maxTokens: 4096 }],
+    },
+  ]);
+  await writeFile(
+    join(agentDir, "models.json"),
+    JSON.stringify({ providers: Object.fromEntries(models) }),
+  );
+
+  const responses: ScriptedResponse[] = [];
+  const transports: unknown[] = [];
+  const stream: StreamFunction = (model, _context, options) => {
+    transports.push((options as { transport?: unknown } | undefined)?.transport);
+    const response = responses.shift();
+    const out = createAssistantMessageEventStream();
+    void (async () => {
+      if (response) await options?.onResponse?.(response, model);
+      const refused = response !== undefined && response.status >= 400;
+      const message: AssistantMessage = {
+        role: "assistant",
+        content: refused ? [] : [{ type: "text", text: "done" }],
+        api: model.api,
+        provider: model.provider,
+        model: model.id,
+        usage: {
+          input: 1,
+          output: 1,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 2,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+        stopReason: refused ? "error" : "stop",
+        ...(refused ? { errorMessage: `HTTP ${response.status}` } : {}),
+        timestamp: Date.now(),
+      };
+      out.push({ type: "start", partial: { ...message, content: [] } });
+      if (refused) out.push({ type: "error", reason: "error", error: message });
+      else out.push({ type: "done", reason: "stop", message });
+    })();
+    return out;
+  };
+
+  const driver = new PiSdkDriver({
+    agentDir,
+    catalogFilePath: join(root, "catalogs.json"),
+    createAgentSessionRuntimeImpl: async (options) => {
+      const runtime = await createAgentSessionRuntimeWithNpmFallback({ ...options, tools: [] });
+      runtime.session.agent.streamFunction = stream;
+      return runtime;
+    },
+  });
+  const opened = await driver.createSession(
+    { workspaceId: "billing-workspace", path: cwd },
+    { initialModel: { provider, modelId: "scripted" } },
+  );
+  const ref: SessionRef = opened.ref;
+  let latestUpdate: SessionUsageSnapshot | undefined = opened.usage;
+  let waiting: ((event: SessionDriverEvent) => void) | undefined;
+  const unsubscribe = driver.subscribe(ref, (event) => {
+    if (event.type === "sessionUpdated") latestUpdate = event.snapshot.usage;
+    if (event.type === "runCompleted" || event.type === "runFailed") waiting?.(event);
+  });
+  t.after(async () => {
+    unsubscribe();
+    await driver.closeSession(ref);
+  });
+
+  async function turn(response: ScriptedResponse): Promise<SessionUsageSnapshot | undefined> {
+    responses.push(response);
+    const done = new Promise<SessionDriverEvent>((resolve) => {
+      waiting = resolve;
+    });
+    await driver.sendUserMessage(ref, { text: "hello" });
+    const event = await done;
+    return event.type === "runCompleted" ? event.snapshot.usage : latestUpdate;
+  }
+  return { driver, ref, opened, agentDir, transports, turn, latest: () => latestUpdate };
+}
+
+await test("the latest response decides the billing type", async (t) => {
+  const { driver, ref, opened, turn, latest } = await setup(t, "anthropic");
+  assert.equal(opened.usage?.billing, "unknown");
+  assert.equal((await turn({ status: 200, headers: A_PLAN }))?.billing, "plan");
+  assert.equal((await turn({ status: 200, headers: A_KEY }))?.billing, "api_key");
+  assert.equal((await turn({ status: 200, headers: {} }))?.billing, "unknown");
+  await driver.setSessionModel(ref, { provider: "openai-codex", modelId: "scripted" });
+  assert.equal(latest()?.billing, "unknown");
+});
+
+await test("a refused response keeps the shown billing type", async (t) => {
+  const { turn } = await setup(t, "openai-codex");
+  assert.equal((await turn({ status: 200, headers: codexWindow(7) }))?.billing, "plan");
+  const refused = await turn({ status: 429, headers: codexWindow(100, "False") });
+  assert.equal(refused?.billing, "plan");
+});
+
+await test("other providers carry no billing type", async (t) => {
+  const { opened, turn } = await setup(t, "usage-test");
+  assert.equal(opened.usage?.billing, undefined);
+  const usage = await turn({ status: 200, headers: A_PLAN });
+  assert.ok(usage);
+  assert.equal("billing" in usage, false);
+});
+
+await test("a codex thread asks for sse without changing the user's setting", async (t) => {
+  const { agentDir, transports, turn } = await setup(t, "openai-codex", {
+    transport: "websocket",
+  });
+  await turn({ status: 200, headers: codexWindow(7) });
+  assert.deepEqual(transports, ["sse"]);
+  const settings = JSON.parse(await readFile(join(agentDir, "settings.json"), "utf8"));
+  assert.equal(settings.transport, "websocket");
+});

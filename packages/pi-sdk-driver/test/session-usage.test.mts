@@ -255,6 +255,7 @@ async function driveExtension() {
     readings,
     onPlanLimits: (limits) => published.push(limits),
     onProviderLimit: () => {},
+    onResponseBilling: () => {},
     now: () => nowMs,
   })({ on: (_event: string, handler: typeof respond) => (respond = handler) } as never);
   return {

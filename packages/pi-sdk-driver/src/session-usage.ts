@@ -1,6 +1,7 @@
 import type { AgentSession, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import type {
   ProviderLimitState,
+  ResponseBilling,
   SessionPlanLimit,
   SessionPlanLimits,
   SessionPromptCache,
@@ -10,6 +11,7 @@ import type {
   Timestamp,
   WorkspaceRef,
 } from "@pi-gui/session-driver";
+import { BILLED_PROVIDERS, classifyBilling } from "./response-billing.js";
 
 /**
  * Reads context, cache and usage from pi at a turn boundary. pi owns every
@@ -18,6 +20,7 @@ import type {
 export function readSessionUsage(
   session: AgentSession,
   planLimits: SessionPlanLimits | undefined,
+  responseBilling: { readonly provider: string; readonly billing: ResponseBilling } | undefined,
 ): SessionUsageSnapshot | undefined {
   const model = session.model;
   if (!model) return undefined;
@@ -52,6 +55,12 @@ export function readSessionUsage(
     subscription:
       model.provider === "kimi-coding" || session.modelRuntime.isUsingSubscription(model.provider),
     ...(planLimits && planLimits.provider === model.provider ? { planLimits } : {}),
+    ...(BILLED_PROVIDERS.has(model.provider)
+      ? {
+          billing:
+            responseBilling?.provider === model.provider ? responseBilling.billing : "unknown",
+        }
+      : {}),
   };
 }
 
@@ -153,6 +162,11 @@ export function createPlanLimitsExtension(options: {
     provider: string,
     report: ProviderLimitReport | undefined,
   ) => void;
+  readonly onResponseBilling: (
+    sessionRef: SessionRef,
+    provider: string,
+    billing: ResponseBilling,
+  ) => void;
   readonly now?: () => number;
 }): ExtensionFactory {
   return (pi) => {
@@ -172,6 +186,19 @@ export function createPlanLimitsExtension(options: {
         provider,
         classified ? { provider, model: context.model?.id ?? "", ...classified } : undefined,
       );
+      if (BILLED_PROVIDERS.has(provider)) {
+        const verdict = classifyBilling(provider, event.status, event.headers);
+        if (verdict.billing !== "refused") {
+          options.onResponseBilling(
+            {
+              workspaceId: options.workspace.workspaceId,
+              sessionId: context.sessionManager.getSessionId(),
+            },
+            provider,
+            verdict.billing,
+          );
+        }
+      }
       const limits = parsePlanLimitHeaders(event.headers);
       if (limits.length === 0) return;
       const reportedAt = new Date((options.now ?? Date.now)()).toISOString();
