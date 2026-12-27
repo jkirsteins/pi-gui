@@ -105,27 +105,19 @@ struct RootView: View {
         TabView(selection: tabSelection) {
             Tab("Threads", systemImage: "bubble.left.and.bubble.right", value: RootTab.threads) { threads }
                 .accessibilityIdentifier("tab-threads")
-            // A tab that comes and goes keeps its identifier only when its label carries it too.
-            if backlogShown {
-                Tab(value: RootTab.backlog) {
-                    BacklogTab(core: core)
-                } label: {
-                    Label("Backlog", systemImage: "checklist").accessibilityIdentifier("tab-backlog")
-                }
+            // Tabs that come and go are hidden rather than left out: a tab added later loses its identifier.
+            Tab("Backlog", systemImage: "checklist", value: RootTab.backlog) { BacklogTab(core: core) }
+                .hidden(!backlogShown)
                 .accessibilityIdentifier("tab-backlog")
-            }
             Tab("Settings", systemImage: "gear", value: RootTab.settings) {
                 SettingsView(core: core, banner: shownBanner)
             }
             .accessibilityIdentifier("tab-settings")
-            if core.view.newThread.available {
-                Tab(value: RootTab.newThread, role: .search) {
-                    Color.clear
-                } label: {
-                    Label("New thread", systemImage: Theme.Icon.newThread).accessibilityIdentifier("new-thread")
-                }
-                .accessibilityIdentifier("new-thread")
+            Tab("New thread", systemImage: Theme.Icon.newThread, value: RootTab.newThread, role: .search) {
+                Color.clear
             }
+            .hidden(!core.view.newThread.available)
+            .accessibilityIdentifier("new-thread")
         }
         .tabBarMinimizeBehavior(.onScrollDown)
         .tabViewStyle(.sidebarAdaptable)
