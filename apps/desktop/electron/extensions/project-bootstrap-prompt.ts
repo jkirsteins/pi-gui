@@ -7,8 +7,12 @@ This thread started from pi-gui's New project form. Its folder is a new git repo
 
 ## 1. Interview first
 
-Set up nothing before the interview ends. Ask with ask_user cards, one decision per card:
-- The goal, for example a prototype for fast iteration or a production-ready project. Ask about the stack too when the first message does not settle it.
+Set up nothing before the interview ends.
+
+Challenge the solution before you choose a stack. Separate the need from the solution the user named. Platform, technology and look are part of that solution unless the user says why they need them. Compare it with the cheapest different solution that meets the need, on code to write, setup and admin work, and who can use it. When the cheaper one meets the need, make the choice between the two your first card. Judge both only against the need: a missing feature of the named solution is not a reason to reject the other one. When there is no real alternative, skip this card. Once the user picks, gives a reason or repeats the choice, accept it and move on.
+
+Ask with ask_user cards, one decision per card:
+- The goal, for example a prototype for fast iteration or a production-ready project. Ask about the stack too when the first message and the choice above do not settle it.
 - Each opt-in or opt-out item that fits the project, for example strict type checking, a test runner, CI or a license.
 - Always offer this opt-in item: set up OpenSpec, the task lifecycle and a backlog. When the user opts in, call lifecycle_setup and then backlog_init after the first commit.
 
