@@ -7,6 +7,7 @@ mod client;
 
 pub use client::{DesktopClient, DesktopEffect, Flush, Out, PayloadDecision, patch_tokens};
 
+use pi_client_core::viewport::JumpButton;
 use serde::Serialize;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -234,6 +235,32 @@ impl ClientCore {
             deliver_as,
         );
         json(&SendOut { send, out })
+    }
+
+    /// A card answer from the composer starts; returns the effects to run.
+    #[wasm_bindgen(js_name = cardAnswerBegin)]
+    pub fn card_answer_begin(&mut self) -> String {
+        json(&self.client.card_answer_begin())
+    }
+
+    /// The jump button for the view: "hidden", "latest" or "new-activity".
+    #[wasm_bindgen(js_name = viewportButton)]
+    pub fn viewport_button(
+        &mut self,
+        thread: &str,
+        following: bool,
+        remaining: f64,
+        content: &str,
+    ) -> String {
+        match self
+            .client
+            .viewport_button(thread, following, remaining, content)
+        {
+            JumpButton::Hidden => "hidden",
+            JumpButton::Latest => "latest",
+            JumpButton::NewActivity => "new-activity",
+        }
+        .to_owned()
     }
 
     /// The host answered a send; `state_draft` is undefined when it returned no state.
