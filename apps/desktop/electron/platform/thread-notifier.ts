@@ -3,7 +3,7 @@ import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
 import type { DesktopAppStore } from "../application/app-store";
 import type { DesktopAppState } from "../../contracts/desktop-state";
 import { quickAnswerDialog, splitQuestionTitle } from "../../contracts/question-dialogs";
-import { notificationTarget } from "../../contracts/workflow-cards";
+import { notificationTarget, workflowLeadOf } from "../../contracts/workflow-cards";
 
 // An extension that throws on a frequent event repeats the same error notice; notify once per window.
 export const REPEATED_NOTICE_WINDOW_MS = 30_000;
@@ -55,21 +55,32 @@ export class ThreadNotifier {
   start(): () => void {
     return this.options.store.subscribeToSessionEvents((event, state) => {
       const pick = this.decide(event, state);
-      if (!pick) return;
-      const shown = this.options.showOnDesktop(pick);
-      try {
-        this.options.pushToPhone({
-          thread: sessionKey(pick.target),
-          title: pick.title,
-          body: pick.body,
-          ...(pick.quick ? { quick: pick.quick } : {}),
-        });
-      } catch (error) {
-        console.error("[thread-notifier] pushToPhone failed", error);
-      }
-      void shown.catch((error: unknown) => {
-        console.error("[thread-notifier] showOnDesktop failed", error);
+      if (pick) this.send(pick);
+    });
+  }
+
+  /** A merge notice shows whatever the notification settings are; the text comes from its sender. */
+  notifyMerge(target: SessionRef, body: string, state: DesktopAppState): void {
+    if (this.options.isActivelyViewed(state, target) || this.options.isMuted(target.sessionId)) {
+      return;
+    }
+    this.send({ target, title: titleForSession(state, target), body });
+  }
+
+  private send(pick: ThreadNotification): void {
+    const shown = this.options.showOnDesktop(pick);
+    try {
+      this.options.pushToPhone({
+        thread: sessionKey(pick.target),
+        title: pick.title,
+        body: pick.body,
+        ...(pick.quick ? { quick: pick.quick } : {}),
       });
+    } catch (error) {
+      console.error("[thread-notifier] pushToPhone failed", error);
+    }
+    void shown.catch((error: unknown) => {
+      console.error("[thread-notifier] showOnDesktop failed", error);
     });
   }
 
@@ -84,7 +95,9 @@ export class ThreadNotifier {
     const target =
       event.type === "hostUiRequest"
         ? notificationTarget(state, event.sessionRef, event.request)
-        : event.sessionRef;
+        : event.type === "mergeQueueEjected"
+          ? ejectTarget(state, event.sessionRef)
+          : event.sessionRef;
     if (!target) {
       return undefined;
     }
@@ -100,6 +113,14 @@ export class ThreadNotifier {
         target: event.sessionRef,
         title: titleForSession(state, event.sessionRef),
         body: event.error.message,
+      };
+    }
+
+    if (event.type === "mergeQueueEjected") {
+      return {
+        target,
+        title: titleForSession(state, target),
+        body: `Fixing before merge: ${event.reason}`,
       };
     }
 
@@ -142,18 +163,43 @@ export class ThreadNotifier {
     state: DesktopAppState,
     target: SessionRef,
   ): boolean {
-    if (event.type !== "runFailed" && event.type !== "hostUiRequest") {
+    if (
+      event.type !== "runFailed" &&
+      event.type !== "hostUiRequest" &&
+      event.type !== "mergeQueueEjected"
+    ) {
       return false;
     }
     const preferences = state.notificationPreferences;
-    if (event.type === "runFailed" && preferences && !preferences.backgroundFailure) {
+    if (
+      (event.type === "runFailed" || event.type === "mergeQueueEjected") &&
+      preferences &&
+      !preferences.backgroundFailure
+    ) {
       return false;
     }
-    if (event.type === "hostUiRequest" && preferences && !preferences.attentionNeeded) {
+    const alwaysNotify =
+      event.type === "hostUiRequest" &&
+      event.request.kind === "select" &&
+      event.request.alwaysNotify === true;
+    if (
+      event.type === "hostUiRequest" &&
+      !alwaysNotify &&
+      preferences &&
+      !preferences.attentionNeeded
+    ) {
       return false;
     }
     return !this.options.isActivelyViewed(state, target);
   }
+}
+
+/** A workflow subtask's lead is drawn in its workflow thread, so that thread is the one named. */
+function ejectTarget(state: DesktopAppState, ref: SessionRef): SessionRef {
+  const lead = workflowLeadOf(state.workflows, ref);
+  return lead
+    ? { workspaceId: lead.workflow.workspaceId, sessionId: lead.workflow.sessionId }
+    : ref;
 }
 
 function phoneQuickAnswer(

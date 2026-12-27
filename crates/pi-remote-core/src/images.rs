@@ -65,9 +65,6 @@ impl Images {
 
 impl Model {
     pub(crate) fn session_version(&self) -> Option<u16> {
-        if self.demo.is_some() {
-            return Some(2);
-        }
         self.session
             .as_ref()
             .map(pi_remote_protocol::Session::version)
@@ -95,8 +92,7 @@ impl Model {
         let index = parts.next()?.parse().ok()?;
         let entry = parts.next()?.parse().ok()?;
         let thread = parts.next()?;
-        (self.mirror.open.as_deref() == Some(thread))
-            .then_some(ImageSource::Attachment { entry, index })
+        (self.mirror.open() == Some(thread)).then_some(ImageSource::Attachment { entry, index })
     }
 
     fn next_attempt(&mut self) -> u32 {
@@ -171,7 +167,7 @@ impl Model {
             let thread = if key.starts_with(ICON_PREFIX) {
                 String::new()
             } else {
-                self.mirror.open.clone().unwrap_or_default()
+                self.mirror.open().map(str::to_owned).unwrap_or_default()
             };
             self.images.current = Some(Transfer {
                 key,
@@ -209,7 +205,7 @@ impl Model {
         let thread = current.thread.clone();
         let image = current.source.clone();
         let attempt = current.attempt;
-        self.transmit(Message::ImageRequest {
+        self.transmit(&Message::ImageRequest {
             thread,
             image,
             offset,
@@ -356,6 +352,12 @@ impl Model {
             .map(|r| &r.blocks)
             .chain(sections)
             .chain(self.mirror.intent_blocks.iter().map(|(_, blocks)| blocks))
+            .chain(
+                self.mirror
+                    .approval_blocks
+                    .iter()
+                    .map(|(_, _, blocks)| blocks),
+            )
             .flatten()
             .find_map(|block| match block {
                 BlockView::Diagram { key: k, source } if k == key => Some(source.clone()),

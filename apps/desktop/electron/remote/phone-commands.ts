@@ -5,8 +5,11 @@ import type {
   DesktopAppState,
   QueuedComposerMessage,
 } from "../../contracts/desktop-state";
+import { archiveFamilyOf } from "../../contracts/archive-family";
 import { THINKING_OPTIONS, pickerModels } from "../../contracts/model-options";
 import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
+import { hasDecisionsControl } from "../../contracts/decisions-control";
+import type { LeadDecisionPick, LeadDecisionType } from "../../contracts/lead-decisions";
 import { readOnlyEntryOf } from "../../contracts/task-threads";
 import { expectPhoneCommand } from "../ipc/request-validation";
 import { findSessionByKey } from "./phone-projection";
@@ -30,11 +33,18 @@ export function archiveRefusal(state: DesktopAppState, ref: SessionRef): string 
 export function archiveIfLive(
   store: {
     snapshot(): DesktopAppState;
+    archivingThreads(): readonly SessionRef[];
     archiveSession(ref: SessionRef): Promise<DesktopAppState>;
   },
   ref: SessionRef,
 ): Promise<DesktopAppState> {
-  const refusal = archiveRefusal(store.snapshot(), ref);
+  const state = store.snapshot();
+  const sameThread = (a: SessionRef) =>
+    a.workspaceId === ref.workspaceId && a.sessionId === ref.sessionId;
+  const archiving = store
+    .archivingThreads()
+    .some((thread) => sameThread(thread) || archiveFamilyOf(state, thread).some(sameThread));
+  const refusal = archiving ? "The thread is archived" : archiveRefusal(state, ref);
   return refusal ? Promise.reject(new Error(refusal)) : store.archiveSession(ref);
 }
 
@@ -55,11 +65,19 @@ export interface PhoneCommandHost {
   stop(sessionRef: SessionRef): Promise<unknown>;
   /** Archives a thread like the sidebar's Archive, in the window action queue, inside an action error scope. */
   archive(sessionRef: SessionRef): Promise<DesktopAppState>;
+  /** Takes the task out of the merge queue, like the desktop's Leave queue. */
+  leaveMergeQueue(sessionRef: SessionRef): Promise<unknown>;
   /** True when main's thread links make this thread a sub-thread (not top-level). */
   isSubThread(sessionRef: SessionRef): boolean;
   answerCard(sessionRef: SessionRef, answer: PhoneCardAnswer): Promise<CardAnswerResult>;
   setModel(sessionRef: SessionRef, provider: string, modelId: string): Promise<unknown>;
   setThinkingLevel(sessionRef: SessionRef, level: string): Promise<unknown>;
+  /** Pins or resets one lead decision type of a thread, like the Decisions control. */
+  setThreadDecision(
+    sessionRef: SessionRef,
+    type: LeadDecisionType,
+    pick: LeadDecisionPick,
+  ): Promise<unknown>;
 }
 
 export type PhoneCardAnswer =
@@ -142,6 +160,20 @@ export function handlePhoneCommand(
       },
     );
   }
+  if (action.type === "leave_merge_queue") {
+    const queued = state.mergeQueue.some((lane) =>
+      lane.entries.some(
+        (entry) =>
+          entry.workspaceId === found.ref.workspaceId && entry.sessionId === found.ref.sessionId,
+      ),
+    );
+    if (!queued) return commandResult(id, "This task is not in the merge queue.");
+    return host.leaveMergeQueue(found.ref).then(
+      () => commandResult(id),
+      (error: unknown) =>
+        commandResult(id, error instanceof Error ? error.message : "The change failed."),
+    );
+  }
   if (action.type === "stop") {
     if (host.isSubThread(found.ref))
       return commandResult(id, "Stop works only on a top-level thread.");
@@ -164,6 +196,18 @@ export function handlePhoneCommand(
         return commandResult(id, error instanceof Error ? error.message : "The answer failed.");
       },
     );
+  }
+  if (action.type === "set_decision") {
+    if (!hasDecisionsControl(state, found.ref))
+      return commandResult(id, "This thread has no Decisions control.");
+    const { decision_type: type, value } = action.content;
+    return host
+      .setThreadDecision(found.ref, type as LeadDecisionType, value as LeadDecisionPick)
+      .then(
+        () => commandResult(id),
+        (error: unknown) =>
+          commandResult(id, error instanceof Error ? error.message : "The change failed."),
+      );
   }
   if (readOnlyEntryOf(host.snapshot(), found.ref)) {
     return commandResult(id, "This thread is read-only.");

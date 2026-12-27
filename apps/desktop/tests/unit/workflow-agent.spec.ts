@@ -1,6 +1,11 @@
 import { expect, test } from "@playwright/test";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { WorkflowView } from "../../contracts/workflows";
+import {
+  resolvedValues,
+  withDecisionDefault,
+  EMPTY_LEAD_DECISION_SETTINGS,
+} from "../../contracts/lead-decisions";
 import { createWorkflowRuntimeExtension } from "../../electron/workflows/workflow-runtime";
 
 type Handler = (
@@ -33,6 +38,13 @@ test("the workflow agent instructions load only in workflow threads", async () =
     },
     changeWorkflow: async () => ({ saved: false, reason: "unused" }),
     answerQuestion: async () => ({ answered: false, reason: "unused" }),
+    decisionValues: () =>
+      resolvedValues(
+        withDecisionDefault(EMPTY_LEAD_DECISION_SETTINGS, "project", "design", "lead"),
+        {
+          rootWorkspaceId: "project",
+        },
+      ),
     approve: async () => true,
   })(pi as unknown as ExtensionAPI);
 
@@ -47,6 +59,8 @@ test("the workflow agent instructions load only in workflow threads", async () =
     "small pull request",
     "ask_user",
     "answer_subtask_question",
+    "Design and plan approval",
+    "cost",
   ])
     expect(first?.systemPrompt, text).toContain(text);
 

@@ -1,3 +1,4 @@
+import { defaultDecisionValues } from "../../contracts/lead-decisions";
 import { expect, test } from "@playwright/test";
 import type { HostUiResponse, SessionRef } from "@pi-gui/session-driver";
 import type { SessionExtensionDialogRecord } from "../../contracts/desktop-state";
@@ -7,7 +8,19 @@ import {
   type AnswerResult,
   type WorkflowOwnerHost,
 } from "../../electron/workflows/app-store-workflows";
-import { createAnswerSubtaskQuestionTool } from "../../electron/workflows/workflow-runtime";
+import {
+  createAnswerSubtaskQuestionTool,
+  type AnswerMessage,
+} from "../../electron/workflows/workflow-runtime";
+import type { DesktopAppState } from "../../contracts/desktop-state";
+import {
+  resolvedValues,
+  withDecisionDefault,
+  EMPTY_LEAD_DECISION_SETTINGS,
+  type LeadDecisionType,
+} from "../../contracts/lead-decisions";
+import { leadCardsForUser } from "../../contracts/workflow-cards";
+import { workflowView } from "../../contracts/workflows";
 
 const ref = (sessionId: string): SessionRef => ({ workspaceId: "ws", sessionId });
 
@@ -85,6 +98,8 @@ test("only the workflow's own lead questions are relayed and answered, once each
       delivered.push({ ref: to, text });
     },
     pendingDialogs: (of) => dialogs[of.sessionId] ?? [],
+    workflowDecisions: () => defaultDecisionValues(),
+    appendNote: async () => undefined,
     appendQuestionRecord: async () => undefined,
     respond: async (of, response) => {
       if (rejectNext) {
@@ -135,8 +150,8 @@ test("only the workflow's own lead questions are relayed and answered, once each
 });
 
 test("answer_subtask_question answers through main and records the answer, and refusals record nothing", async () => {
-  const records: string[] = [];
-  const asked: { questionId: string; answer: string }[] = [];
+  const records: AnswerMessage[] = [];
+  const asked: unknown[] = [];
   let result: AnswerResult = {
     answered: true,
     taskId: "TASK-1.2",
@@ -151,13 +166,14 @@ test("answer_subtask_question answers through main and records the answer, and r
         throw new Error("unused");
       },
       changeWorkflow: async () => ({ saved: false, reason: "unused" }),
+      decisionValues: () => resolvedValues(undefined, { rootWorkspaceId: "" }),
       answerQuestion: async (_caller, input) => {
         asked.push(input);
         return result;
       },
       approve: async () => true,
     },
-    (text) => records.push(text),
+    (message) => records.push(message),
   );
   const run = async (params: Record<string, unknown>) =>
     (await tool.execute("c", params, undefined, undefined, {} as never)).content
@@ -168,28 +184,185 @@ test("answer_subtask_question answers through main and records the answer, and r
     answer: "Postgres",
     decided_by: "workflow",
     reason: " The epic\n names Postgres. ",
+    cost: "None.",
+    impact: "TASK-1.2 uses Postgres.",
   };
 
   expect(await run({ ...good, reason: " " })).toContain("Nothing was answered");
   expect(await run({ ...good, decided_by: "me" })).toContain("Nothing was answered");
+  expect(await run({ ...good, cost: " " })).toContain("Nothing was answered");
   expect(asked).toEqual([]);
 
+  const entry = {
+    customType: "pi-gui.decision" as const,
+    content: "decision text",
+    details: { type: "subtask_question" },
+  };
+  result = { ...(result as Extract<AnswerResult, { answered: true }>), entry: entry as never };
   expect(await run(good)).toBe(
     "The answer went to the lead of TASK-1.2. It is shown in this thread.",
   );
-  expect(asked).toEqual([{ questionId: "q1", answer: "Postgres" }]);
-  expect(records).toEqual([
-    [
-      "Answered a question from TASK-1.2 (Second): Which database?",
-      "Answer: Postgres",
-      "Decided by: the workflow agent",
-      "Reason: The epic names Postgres.",
-    ].join("\n"),
+  expect(asked).toEqual([
+    {
+      questionId: "q1",
+      answer: "Postgres",
+      decision: {
+        decidedBy: "workflow",
+        reason: "The epic names Postgres.",
+        cost: "None.",
+        impact: "TASK-1.2 uses Postgres.",
+      },
+    },
   ]);
+  expect(records).toEqual([
+    {
+      customType: "pi-gui.decision",
+      content: "decision text",
+      details: { type: "subtask_question" },
+    },
+  ]);
+
+  result = { answered: true, taskId: "TASK-1.2", title: "Second", question: "Which region?" };
+  await run({ question_id: "q2", answer: "eu", decided_by: "user", reason: "The user picked eu." });
+  expect(records[1]?.customType).toBe("workflow-answer");
+  expect(records[1]?.content).toBe(
+    [
+      "Answered a question from TASK-1.2 (Second): Which region?",
+      "Answer: eu",
+      "Decided by: the user",
+      "Reason: The user picked eu.",
+    ].join("\n"),
+  );
 
   result = { answered: false, reason: "No open question." };
   expect(await run(good)).toBe("No open question.");
-  expect(records).toHaveLength(1);
+  expect(records).toHaveLength(2);
+});
+
+test("a lead's card goes to the workflow lead only when the workflow thread lets it decide", async () => {
+  let settings = [
+    ["design", "lead"],
+    ["backlog", "lead"],
+    ["subtask_question", "ask"],
+  ].reduce(
+    (current, [type, value]) =>
+      withDecisionDefault(current, "project", type as LeadDecisionType, value as "ask" | "lead"),
+    EMPTY_LEAD_DECISION_SETTINGS,
+  );
+  const records = [workflow("W1", "wf-1", [lead("TASK-1.2", 1, "L1")])];
+  const dialogs: SessionExtensionDialogRecord[] = [
+    {
+      kind: "confirm",
+      requestId: "d1",
+      title: "Approve design: A",
+      message: "Design A",
+      decisionType: "design",
+    },
+    { ...ask("q1"), decisionType: "question" },
+    { ...ask("o1"), decisionType: "backlog" },
+    {
+      kind: "select",
+      requestId: "m1",
+      title: "Mark done",
+      options: ["Mark done"],
+      decisionType: "done",
+    },
+    { kind: "confirm", requestId: "x1", title: "Approve design: B", message: "Design B" },
+  ];
+  const delivered: { ref: SessionRef; text: string }[] = [];
+  const responded: { ref: SessionRef; response: HostUiResponse }[] = [];
+  const notes: { ref: SessionRef; customType: string; text: string }[] = [];
+  const host: WorkflowOwnerHost = {
+    workflows: () => records,
+    saveWorkflows: async () => undefined,
+    workspacePath: () => undefined,
+    isArchived: () => false,
+    isArchiving: () => false,
+    isRunning: () => false,
+    archiveLead: async () => undefined,
+    publishWorkflows: () => undefined,
+    threadTitle: () => "Epic thread",
+    startLead: async () => {
+      throw new Error("not expected");
+    },
+    deliver: async (to, text) => {
+      delivered.push({ ref: to, text });
+    },
+    pendingDialogs: () =>
+      dialogs.filter((dialog) => !responded.some((r) => r.response.requestId === dialog.requestId)),
+    workflowDecisions: (of) =>
+      resolvedValues(settings, { rootWorkspaceId: "project", sessionKey: `ws:${of.sessionId}` }),
+    appendNote: async (to, note) => {
+      notes.push({ ref: to, customType: note.customType, text: note.text });
+    },
+    appendQuestionRecord: async () => undefined,
+    respond: async (of, response) => {
+      responded.push({ ref: of, response });
+    },
+  };
+  const owner = createWorkflowOwner(host);
+  const state = (): Pick<DesktopAppState, "workflows" | "sessionExtensionUiBySession"> & {
+    leadDecisions: typeof settings;
+  } => ({
+    workflows: [workflowView(records[0]!)],
+    sessionExtensionUiBySession: {
+      "ws:L1": {
+        statuses: [],
+        widgets: [],
+        notices: [],
+        pendingDialogs: host.pendingDialogs(ref("L1")),
+      },
+    },
+    leadDecisions: settings,
+  });
+  const forUser = () => leadCardsForUser(state(), ref("L1")).map((dialog) => dialog.requestId);
+
+  await owner.relayQuestions();
+  await owner.relayQuestions();
+  expect(delivered).toHaveLength(1);
+  expect(delivered[0]!.ref).toEqual(ref("wf-1"));
+  for (const text of ["d1", "Approve design: A", "Confirm", "Decline"])
+    expect(delivered[0]!.text).toContain(text);
+  for (const id of ["q1", "o1", "m1", "x1"])
+    expect(
+      delivered.some((entry) => entry.text.includes(id)),
+      id,
+    ).toBe(false);
+  expect(forUser()).toEqual(["q1", "o1", "m1", "x1"]);
+
+  for (const id of ["q1", "o1", "m1", "x1"])
+    expect((await owner.answerQuestion(ref("wf-1"), id, "Confirm")).answered, id).toBe(false);
+  const own = {
+    decidedBy: "workflow" as const,
+    reason: "It matches the epic.",
+    impact: "It starts.",
+  };
+  expect(
+    (await owner.answerQuestion(ref("wf-1"), "d1", "Confirm", { ...own, cost: " " })).answered,
+  ).toBe(false);
+  expect(responded).toEqual([]);
+
+  const answered = await owner.answerQuestion(ref("wf-1"), "d1", "Confirm", {
+    ...own,
+    cost: "None.",
+  });
+  expect(answered).toMatchObject({ answered: true, taskId: "TASK-1.2" });
+  expect(responded).toEqual([{ ref: ref("L1"), response: { requestId: "d1", confirmed: true } }]);
+  expect(notes).toHaveLength(1);
+  expect(notes[0]!.customType).toBe("pi-gui.decision");
+  expect(notes[0]!.text).toContain("Decided by the workflow lead");
+
+  settings = withDecisionDefault(settings, "project", "design", "ask");
+  dialogs.push({
+    kind: "confirm",
+    requestId: "d2",
+    title: "Approve design: C",
+    message: "Design C",
+    decisionType: "design",
+  });
+  await owner.relayQuestions();
+  expect(delivered).toHaveLength(1);
+  expect(forUser()).toContain("d2");
 });
 
 test("a lead question still pending after its outcome is not recorded again", async () => {
@@ -217,6 +390,8 @@ test("a lead question still pending after its outcome is not recorded again", as
     },
     deliver: async () => undefined,
     pendingDialogs: () => held,
+    workflowDecisions: () => defaultDecisionValues(),
+    appendNote: async () => undefined,
     appendQuestionRecord: async (to, write) => {
       writes.push([
         to.sessionId,
@@ -262,6 +437,8 @@ test("a lead question's outcome is recorded once", async () => {
     },
     deliver: async () => undefined,
     pendingDialogs: () => held,
+    workflowDecisions: () => defaultDecisionValues(),
+    appendNote: async () => undefined,
     appendQuestionRecord: async (to, write) => {
       writes.push([
         to.sessionId,

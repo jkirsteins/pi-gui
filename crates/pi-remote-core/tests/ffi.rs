@@ -19,17 +19,6 @@ fn update(core: &CoreFfi, event: &Event) -> Vec<Request<EffectFfi>> {
     requests(&core.update(&bincode::serialize(event).expect("event encodes")))
 }
 
-fn last_text(view: &ViewModel) -> String {
-    view.thread
-        .as_ref()
-        .unwrap()
-        .entries
-        .last()
-        .unwrap()
-        .text
-        .clone()
-}
-
 #[test]
 fn a_shell_drives_the_core_through_the_ffi_bridge() {
     let core = CoreFfi::new();
@@ -38,58 +27,28 @@ fn a_shell_drives_the_core_through_the_ffi_bridge() {
         .iter()
         .find(|r| matches!(r.effect, EffectFfi::Store(_)))
         .expect("a storage request");
-    let loaded = bincode::serialize(&StoreOutput::Loaded { value: None }).unwrap();
-    let _ = core.resolve(load.id.0, &loaded);
-    assert_eq!(view(&core).connection, ConnectionView::Unpaired);
-
-    let started = update(&core, &Event::StartDemo);
-    assert!(
-        started
-            .iter()
-            .any(|r| matches!(r.effect, EffectFfi::Render(_)))
+    let after_load = resolve(
+        &core,
+        load.id.0,
+        &StoreOutput::Loaded {
+            value: Some(stored_creds()),
+        },
     );
-    let timer = started
+    let connect = socket_connect(&after_load).expect("a socket connect request");
+    assert_eq!(view(&core).connection, ConnectionView::Connecting);
+
+    let opened = resolve(&core, connect, &SocketEvent::Opened);
+    let timer = opened
         .iter()
         .find(|r| matches!(r.effect, EffectFfi::Timer(_)))
         .expect("a timer request");
-    let opened = update(
-        &core,
-        &Event::OpenThread {
-            thread: "demo-1".into(),
-        },
-    );
+    let ticked = resolve(&core, timer.id.0, &());
     assert!(
-        opened
+        ticked
             .iter()
-            .any(|r| matches!(r.effect, EffectFfi::Render(_)))
+            .any(|r| matches!(r.effect, EffectFfi::Timer(_))),
+        "a new timer request"
     );
-    let before = view(&core);
-    assert_eq!(before.connection, ConnectionView::Demo);
-    assert!(
-        before
-            .thread
-            .as_ref()
-            .unwrap()
-            .entries
-            .last()
-            .unwrap()
-            .streaming
-    );
-
-    let after_tick = requests(&core.resolve(timer.id.0, &bincode::serialize(&()).unwrap()));
-    assert!(
-        after_tick
-            .iter()
-            .any(|r| matches!(r.effect, EffectFfi::Render(_)))
-    );
-    assert!(
-        after_tick
-            .iter()
-            .any(|r| matches!(r.effect, EffectFfi::Timer(_)))
-    );
-    let after = view(&core);
-    assert_eq!(after.connection, ConnectionView::Demo);
-    assert!(last_text(&after).len() > last_text(&before).len());
 
     let unchanged = core.view();
     assert!(core.update(&[0xff, 0xff, 0xff, 0xff, 0xff]).is_empty());

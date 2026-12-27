@@ -424,6 +424,7 @@ pub fn thread(id: &str, project: &str, title: &str, status: ThreadStatus) -> Thr
         workflow_archived: false,
         workflow_threads: Vec::new(),
         workflow_progress: None,
+        merge_status: None,
     }
 }
 
@@ -437,6 +438,7 @@ pub fn entry(index: u32, kind: EntryKind, text: &str, streaming: bool) -> Transc
         images: Vec::new(),
         tool: None,
         worked_ms: None,
+        decision: None,
     }
 }
 
@@ -461,8 +463,10 @@ pub fn snapshot(
         transcript,
         cards: Vec::new(),
         queue: Vec::new(),
+        merge_queue: Vec::new(),
         limits: Vec::new(),
         intent: None,
+        workflow: None,
     })
 }
 
@@ -477,8 +481,10 @@ pub fn change(seq: u32, base: u32) -> StateChange {
         transcript: None,
         cards: None,
         queue: None,
+        merge_queue: None,
         limits: None,
         intent: None,
+        workflow: None,
     }
 }
 

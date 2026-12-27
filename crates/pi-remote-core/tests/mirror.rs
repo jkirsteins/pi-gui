@@ -797,6 +797,7 @@ fn unreachable_desktop_keeps_a_stale_read_only_view() {
         let mut before = shell.view();
         before.projects.iter_mut().for_each(|p| {
             p.menu = None;
+            p.can_decide = false;
             p.threads.iter_mut().for_each(|t| t.can_archive = false);
         });
         desktop.read(&shell);
@@ -1008,10 +1009,4 @@ fn settled_threads_follow_the_mirror_only_while_it_is_current() {
     desktop.read(&shell);
     shell.deliver(&mut desktop, &settled_snapshot(1));
     assert_eq!(shell.view().settled_threads, Some(ids(&["w:b"])));
-
-    let mut fresh = Shell::new();
-    fresh.send(Event::Start);
-    fresh.send(Event::StartDemo);
-    assert_eq!(fresh.view().connection, ConnectionView::Demo);
-    assert_eq!(fresh.view().settled_threads, None);
 }

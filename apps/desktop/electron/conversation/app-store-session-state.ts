@@ -7,7 +7,7 @@ import type {
   WorkspaceRecord,
 } from "../../contracts/desktop-state";
 import { hasUnseenSessionUpdate, previewFromTranscript } from "../application/app-store-utils";
-import { NEW_THREAD_PLACEHOLDER_TITLE } from "./thread-title-constants";
+import { placeholderStageTag } from "./thread-title-constants";
 
 export function applySessionEventState(
   state: DesktopAppState,
@@ -100,7 +100,8 @@ export function updateSessionRecord(
   const snapshotTitle = options.snapshot?.title;
   // Queued session events may predate a rename; the placeholder must not replace a resolved title.
   const title =
-    snapshotTitle === NEW_THREAD_PLACEHOLDER_TITLE && session.title !== NEW_THREAD_PLACEHOLDER_TITLE
+    placeholderStageTag(snapshotTitle) !== undefined &&
+    placeholderStageTag(session.title) === undefined
       ? session.title
       : (snapshotTitle ?? session.title);
   return {

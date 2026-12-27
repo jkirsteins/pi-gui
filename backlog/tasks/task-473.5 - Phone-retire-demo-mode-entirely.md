@@ -1,10 +1,10 @@
 ---
 id: TASK-473.5
 title: 'Phone: retire demo mode entirely'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
-updated_date: '2026-12-26T03:27:49Z'
+updated_date: '2026-12-26T12:12:01Z'
 labels:
   - ios
   - remote
@@ -38,3 +38,9 @@ Known consequence: App Review then has no desktop-free path; the pull request no
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: phone-demo-delayed-replies (scope changed to demo removal by user decision).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #264: https://github.com/jkirsteins/pi-gui/pull/264
+<!-- SECTION:FINAL_SUMMARY:END -->

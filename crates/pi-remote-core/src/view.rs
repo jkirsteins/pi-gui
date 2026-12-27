@@ -46,8 +46,6 @@ pub enum ConnectionView {
     },
     /// The desktop revoked the phone.
     Revoked,
-    /// The app runs the demo.
-    Demo,
 }
 
 /// Why pairing failed.
@@ -152,6 +150,8 @@ pub struct ThreadRow {
     pub backlog_task: Option<String>,
     /// The progress text of a workflow thread; the row shows the Workflow tag when it is set.
     pub workflow_progress: Option<String>,
+    /// The "Approved for merge - ..." line of a task in the merge queue.
+    pub merge_status: Option<String>,
     /// Whether needs you.
     pub needs_you: bool,
     /// Whether the row offers Archive now.
@@ -179,6 +179,8 @@ pub struct ProjectView {
     pub pending: bool,
     /// Why the last header action failed.
     pub error: Option<String>,
+    /// Whether the header offers the Lead decisions sheet.
+    pub can_decide: bool,
 }
 
 /// What a project header's menu offers.
@@ -760,10 +762,79 @@ pub struct ThreadView {
     pub read_only: Option<ReadOnlyView>,
     /// The state of every image the shell asked for, sorted by key.
     pub images: Vec<ImageStatusView>,
-    /// The thread's intent, when the desktop sent one.
-    pub intent: Option<IntentView>,
+    /// The thread's intent; the empty intent when the desktop sent none.
+    pub intent: IntentView,
+    /// The board of the thread, when it is a workflow thread and the desktop sent one.
+    pub workflow: Option<WorkflowBoardView>,
     /// The open thread's queued messages, in queue order.
     pub queue: Vec<QueuedItemView>,
+    /// Whether the thread has a Decisions control: a task lead or a workflow thread, on a desktop that has decisions.
+    pub can_decide: bool,
+    /// The open thread's place in the merge queue, when it is in it.
+    pub merge_queue: Option<MergePlaceView>,
+}
+
+/// What a merge queue lane is doing.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum MergeActivityView {
+    /// The lane has a head.
+    Active,
+    /// The lane has tasks and no head.
+    Waiting,
+    /// The lane is paused.
+    Paused,
+}
+
+/// One task of a merge queue lane.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct MergeEntryView {
+    /// The lead thread id; open it with `Event::OpenThread`.
+    pub thread: String,
+    /// The title.
+    pub title: String,
+    /// The 1-based place in the lane's order; none for a task that is fixing.
+    pub position: Option<u32>,
+    /// Whether the task is the lane's head.
+    pub head: bool,
+    /// What the task is doing.
+    pub step_text: String,
+    /// When the step started, as an ISO 8601 time.
+    pub step_since: String,
+    /// Whether Leave queue is offered now.
+    pub can_leave: bool,
+}
+
+/// One lane of the merge queue.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct MergeLaneView {
+    /// The id.
+    pub id: String,
+    /// The label, "<repository> into <base>".
+    pub label: String,
+    /// What the lane is doing.
+    pub activity: MergeActivityView,
+    /// Why the lane is paused, when it is.
+    pub paused_text: Option<String>,
+    /// The tasks, in the lane's order and then the ones that are fixing.
+    pub entries: Vec<MergeEntryView>,
+    /// Whether Resume is offered now.
+    pub can_resume: bool,
+}
+
+/// The open thread's place in the merge queue.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct MergePlaceView {
+    /// The lane's label.
+    pub label: String,
+    /// The "Approved for merge - ..." line.
+    pub status_text: String,
+    /// Whether the task is the lane's head.
+    pub head: bool,
+    /// When the step started, as an ISO 8601 time.
+    pub step_since: String,
+    /// Whether Leave queue is offered now.
+    pub can_leave: bool,
 }
 
 /// How the open thread's intent was found.
@@ -795,6 +866,131 @@ pub struct IntentView {
 pub const INTENT_NOT_CONFIRMED: &str = "Not confirmed yet.";
 /// The line shown when a thread has no intent yet.
 pub const INTENT_EMPTY: &str = "No intent yet. It shows the first message once there is one.";
+
+/// The status of a row of the workflow board.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum BoardKindView {
+    /// The subtask is merged.
+    Done,
+    /// The subtask failed.
+    Failed,
+    /// The subtask needs the user.
+    NeedsYou,
+    /// The subtask's lead runs.
+    Running,
+    /// The subtask is ready and waits for a slot.
+    Queued,
+    /// The subtask waits on other subtasks.
+    Waiting,
+}
+
+/// A subtask of the attention list.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct BoardAttentionView {
+    /// The task id.
+    pub task_id: String,
+    /// The bold text, such as "TASK-1.3 failed".
+    pub text: String,
+    /// The subtask's title.
+    pub title: String,
+    /// `Failed` or `NeedsYou`.
+    pub kind: BoardKindView,
+    /// The lead's thread id; open it with `Event::OpenThread`.
+    pub lead: Option<String>,
+}
+
+/// A subtask row.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct BoardRowView {
+    /// The task id.
+    pub task_id: String,
+    /// The title.
+    pub title: String,
+    /// The status kind.
+    pub kind: BoardKindView,
+    /// The status text.
+    pub status: String,
+    /// The error of a failed subtask.
+    pub error: Option<String>,
+    /// The lead's thread id; open it with `Event::OpenThread`.
+    pub lead: Option<String>,
+    /// Set for a done row of a step with a fold; the shell hides it until the fold opens.
+    pub folded: bool,
+}
+
+/// A step of the board.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct BoardStepView {
+    /// The step's number, from 1.
+    pub number: u32,
+    /// The name.
+    pub name: String,
+    /// The shared blockers, such as "after TASK-1.1".
+    pub after: Option<String>,
+    /// The progress text, such as "1 of 3 done".
+    pub progress: String,
+    /// The number of done rows.
+    pub done: u32,
+    /// The number of rows.
+    pub total: u32,
+    /// Whether every row is done.
+    pub complete: bool,
+    /// The fold's text, such as "1 done", when some but not all rows are done.
+    pub fold: Option<String>,
+    /// The rows.
+    pub rows: Vec<BoardRowView>,
+}
+
+/// A design that waits for approval.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct BoardApprovalView {
+    /// The task name.
+    pub title: String,
+    /// The message as finished markdown.
+    pub blocks: Vec<BlockView>,
+}
+
+/// The designs block of the board.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct BoardDesignsView {
+    /// The heading.
+    pub heading: String,
+    /// The designs that wait.
+    pub approvals: Vec<BoardApprovalView>,
+    /// The approve button's text, when designs wait.
+    pub button: Option<String>,
+    /// Set while an approval waits for the desktop.
+    pub approving: bool,
+    /// The desktop's error for the last approval.
+    pub error: Option<String>,
+}
+
+/// The board of the open workflow thread.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct WorkflowBoardView {
+    /// The title, such as "Workflow: TASK-1".
+    pub title: String,
+    /// The done text, such as "1 of 6 done".
+    pub done: String,
+    /// The merged subtasks.
+    pub merged: u32,
+    /// All subtasks.
+    pub total: u32,
+    /// The count texts, such as "1 needs you"; zero counts are left out.
+    pub counts: Vec<String>,
+    /// The slots text, such as "1 of 1 slots in use".
+    pub slots: String,
+    /// The failed subtasks, then the ones that need the user.
+    pub attention: Vec<BoardAttentionView>,
+    /// The steps.
+    pub steps: Vec<BoardStepView>,
+    /// The designs block, when there is something to show.
+    pub designs: Option<BoardDesignsView>,
+}
+
+/// The heading of the designs block.
+pub const DESIGNS_HEADING: &str = "Designs ready for approval";
 
 /// One pill of the open task thread.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -936,6 +1132,61 @@ pub struct ViewModel {
     pub protocol_versions: VersionView,
     /// The protocol version of the current session, or none when there is no session.
     pub session_version: Option<u32>,
+    /// The lanes of the merge queue.
+    pub merge_queue: Vec<MergeLaneView>,
+    /// Why the last merge queue command was refused, when it was.
+    pub merge_queue_error: Option<String>,
+    /// The Decisions sheet of the open thread or of a project, when it is open.
+    pub decisions: Option<DecisionsView>,
+    /// The draft the core holds for each thread, sorted by thread. The field does not read them yet.
+    pub drafts: Vec<DraftView>,
+}
+
+/// The draft the core holds for a thread.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct DraftView {
+    /// The thread.
+    pub thread: String,
+    /// The text of its composer.
+    pub text: String,
+}
+
+/// The setting of a decision type.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum DecisionValueView {
+    /// The user decides.
+    Ask,
+    /// The lead decides.
+    Lead,
+}
+
+/// One decision type of a Decisions sheet.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct DecisionRowView {
+    /// The id of the decision type, such as `question`.
+    pub decision_type: String,
+    /// The label.
+    pub label: String,
+    /// The setting.
+    pub value: DecisionValueView,
+    /// Whether the thread pinned the type; never set for a project.
+    pub pinned: bool,
+}
+
+/// A Decisions sheet: a thread's or a project's.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct DecisionsView {
+    /// Whether the sheet is a project's; a thread's sheet can also reset a pinned type.
+    pub project: bool,
+    /// The rows, once the desktop answered.
+    pub rows: Vec<DecisionRowView>,
+    /// Whether the desktop has not answered yet.
+    pub loading: bool,
+    /// Whether a pick waits for the desktop.
+    pub pending: bool,
+    /// Why the last pick failed.
+    pub error: Option<String>,
 }
 
 /// The screen the shell shows.
@@ -1073,6 +1324,25 @@ pub enum ItemView {
         outcome: Option<String>,
         /// The sections.
         sections: Vec<SectionView>,
+    },
+    /// A decision a lead made itself.
+    Decision {
+        /// The index.
+        index: u32,
+        /// Who decided: "Decided by the lead" or "Decided by the workflow lead".
+        decided_by: String,
+        /// The label of the decision type.
+        label: String,
+        /// The subtask, in an epic.
+        subtask: Option<String>,
+        /// What was decided.
+        what: String,
+        /// Why.
+        why: String,
+        /// What it costs.
+        cost: String,
+        /// What it changes.
+        impact: String,
     },
     /// A group of tool calls.
     Tools {
@@ -1262,13 +1532,13 @@ pub fn banner(connection: &ConnectionView, stale: bool, limits: &[LimitLine]) ->
         ConnectionView::Starting => banner_of("Starting", None, Neutral),
         ConnectionView::Unpaired => banner_of(
             "Not paired",
-            Some("Pair with the code from pi-gui Settings on your Mac."),
+            Some("Pair with the code from the desktop app's Settings on your Mac."),
             Neutral,
         ),
         ConnectionView::Connecting => banner_of("Connecting", None, Neutral),
         ConnectionView::Online if stale => banner_of(
             "Waiting for the desktop",
-            Some("If pi-gui asks, allow this phone."),
+            Some("If the desktop app asks, allow this phone."),
             Neutral,
         ),
         ConnectionView::Online => banner_of("Online", None, Good),
@@ -1295,7 +1565,7 @@ pub fn banner(connection: &ConnectionView, stale: bool, limits: &[LimitLine]) ->
             let advice = if desktop.min > phone.max {
                 "Update this app. It speaks"
             } else {
-                "Update pi-gui on your Mac. This app speaks"
+                "Update the desktop app on your Mac. This app speaks"
             };
             banner_of(
                 "Update needed",
@@ -1311,6 +1581,5 @@ pub fn banner(connection: &ConnectionView, stale: bool, limits: &[LimitLine]) ->
             Some("The desktop removed this phone. Pair again."),
             Error,
         ),
-        ConnectionView::Demo => banner_of("Demo", Some("No desktop is connected."), Neutral),
     }
 }

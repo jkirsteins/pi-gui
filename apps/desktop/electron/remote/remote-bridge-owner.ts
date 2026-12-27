@@ -49,7 +49,7 @@ export interface RemoteBridgeOwnerOptions {
   readonly log?: (message: string, error?: unknown) => void;
   /** The phone's connection and its messages; `disconnected` also follows a stop or a crash. */
   readonly phone?: {
-    connected(): void;
+    connected(version: number | undefined): void;
     disconnected(): void;
     received(message: Message): void;
   };
@@ -234,7 +234,7 @@ export class RemoteBridgeOwner {
         this.options.setStatus(RELAY_STATUS_TO_PHONE_ACCESS[output.content.status]);
         return;
       case "phone":
-        this.setPhoneConnected(output.content.connected);
+        this.setPhoneConnected(output.content.connected, output.content.version);
         return;
       case "saved":
         this.save(child, output.content.saved);
@@ -280,10 +280,10 @@ export class RemoteBridgeOwner {
     );
   }
 
-  private setPhoneConnected(connected: boolean): void {
+  private setPhoneConnected(connected: boolean, version?: number): void {
     this.phoneConnected = connected;
     this.publishPhones();
-    if (connected) this.options.phone?.connected();
+    if (connected) this.options.phone?.connected(version);
     else this.options.phone?.disconnected();
   }
 

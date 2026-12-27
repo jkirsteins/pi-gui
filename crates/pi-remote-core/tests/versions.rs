@@ -10,7 +10,7 @@ fn a_paired_phone_shows_update_needed_both_ways_and_recovers_by_itself() {
     let (low, high) = (SUPPORTED_VERSIONS.min, SUPPORTED_VERSIONS.max);
     for (min, max, advice) in [
         (high + 1, high + 1, "Update this app."),
-        (0, low - 1, "Update pi-gui on your Mac."),
+        (0, low - 1, "Update the desktop app on your Mac."),
     ] {
         let mut desktop = FakeDesktop::new();
         let mut shell = paired_online(&mut desktop);
@@ -61,7 +61,7 @@ fn a_paired_phone_shows_update_needed_both_ways_and_recovers_by_itself() {
         let side = if advice.starts_with("Update this") {
             "Update this app."
         } else {
-            "Update pi-gui on your Mac."
+            "Update the desktop app on your Mac."
         };
         let view = shell.view();
         assert_eq!(view.banner.title, "Update needed");

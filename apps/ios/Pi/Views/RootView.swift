@@ -20,8 +20,8 @@ struct RootView: View {
             .tint(Theme.Palette.accent)
             .onAppear { core.send(.appearance(dark: colorScheme == .dark)) }
             .onChange(of: colorScheme) { _, scheme in core.send(.appearance(dark: scheme == .dark)) }
-            .task(id: PushKey(screen: core.view.screen, connection: core.view.connection)) {
-                await push.viewChanged(screen: core.view.screen, connection: core.view.connection)
+            .task(id: PushKey(screen: core.view.screen)) {
+                await push.viewChanged(screen: core.view.screen)
             }
             .task(id: SweepKey(settled: core.view.settledThreads, active: scenePhase == .active)) {
                 if scenePhase == .active, let settled = core.view.settledThreads {
@@ -30,24 +30,10 @@ struct RootView: View {
             }
     }
 
-    private var shownBanner: BannerView {
-        #if DEBUG
-            if ProcessInfo.processInfo.environment["PI_TEST_BANNER"] == "online" {
-                return BannerView(title: "Online", detail: nil, tone: .good)
-            }
-        #endif
-        return core.view.banner
-    }
-
-    private var shownConnection: ConnectionView {
-        #if DEBUG
-            if ProcessInfo.processInfo.environment["PI_TEST_BANNER"] == "online" { return .online }
-        #endif
-        return core.view.connection
-    }
+    private var shownBanner: BannerView { core.view.banner }
 
     private var listShowsBanner: Bool {
-        !(shownConnection == .online && shownBanner.tone == .good)
+        !(core.view.connection == .online && shownBanner.tone == .good)
     }
 
     private var banner: some View {
@@ -95,12 +81,7 @@ struct RootView: View {
         }
     }
 
-    private var backlogShown: Bool {
-        #if DEBUG
-            if ProcessInfo.processInfo.environment["PI_TEST_BACKLOG"] == "off" { return false }
-        #endif
-        return core.view.backlogAvailable
-    }
+    private var backlogShown: Bool { core.view.backlogAvailable }
 
     private var tabSelection: Binding<RootTab> {
         Binding(
@@ -207,10 +188,9 @@ struct RootView: View {
 
 enum RootTab: Hashable { case threads, backlog, settings, newThread }
 
-/// What the push registrar watches: the screen and the connection.
+/// What the push registrar watches: the screen.
 private struct PushKey: Equatable {
     let screen: ScreenView
-    let connection: ConnectionView
 }
 
 /// What the notification sweep watches: the settled threads and whether the app is active.

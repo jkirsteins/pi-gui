@@ -31,6 +31,7 @@ fn question(index: u32, id: &str, outcome: Option<&str>, sections: &[&str]) -> T
         images: Vec::new(),
         tool: None,
         worked_ms: None,
+        decision: None,
     }
 }
 
@@ -46,8 +47,10 @@ fn snapshot_with(seq: u32, entries: Vec<TranscriptEntry>, cards: Vec<Card>) -> M
         transcript: Some(page("w", start, entries)),
         cards,
         queue: Vec::new(),
+        merge_queue: Vec::new(),
         limits: Vec::new(),
         intent: None,
+        workflow: None,
     })
 }
 

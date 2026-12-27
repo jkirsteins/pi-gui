@@ -23,6 +23,7 @@ import {
 } from "../helpers/electron-app";
 import { makeLifecycleTaskWorktree } from "../helpers/stop-work-rig";
 
+const DISCUSS_TITLE = "[Discuss] Shape the intake";
 const BADGE_TITLE = "[Design] Default to worktree";
 const DONE_TITLE = "[Done] Ship the pill";
 const MERGED_TITLE = "[Merged] Land the pill";
@@ -155,6 +156,11 @@ async function launchWithBadges(name: string) {
     userText: "Synthetic merged thread",
     assistantText: "Merged reply",
   });
+  await seedNamedTextSessionFixture(agentDir, workspacePath, {
+    title: DISCUSS_TITLE,
+    userText: "Synthetic discuss thread",
+    assistantText: "Discuss reply",
+  });
   const harness = await launchDesktop(userDataDir, {
     agentDir,
     initialWorkspaces: [workspacePath],
@@ -163,6 +169,7 @@ async function launchWithBadges(name: string) {
   });
   const window = await harness.firstWindow();
   await waitForWorkspaceByPath(window, workspacePath);
+  await expect(window.getByRole("button", { name: /^Show (more|less)/ })).toBeVisible();
   await showAllThreads(window);
   const designRow = window
     .locator(".session-row")
@@ -176,9 +183,13 @@ async function launchWithBadges(name: string) {
   const mergedRow = window
     .locator(".session-row")
     .filter({ has: window.locator(".session-row__stage--merged") });
+  const discussRow = window
+    .locator(".session-row")
+    .filter({ has: window.locator(".session-row__stage--discuss") });
   const otherRow = window.locator(".session-row", { hasText: OTHER_TITLE });
   await expect(designRow.locator(".session-row__stage")).toHaveText("Design");
-  return { harness, window, designRow, doneRow, closedRow, mergedRow, otherRow };
+  await expect(discussRow.locator(".session-row__stage")).toHaveText("Discuss");
+  return { harness, window, designRow, doneRow, closedRow, mergedRow, discussRow, otherRow };
 }
 
 async function applyTheme(
@@ -200,10 +211,10 @@ async function applyTheme(
   await showAllThreads(window);
 }
 
-/** The sidebar lists five threads until it is expanded; the badge threads are six. */
+/** The sidebar lists five threads until it is expanded; the badge threads are seven. */
 async function showAllThreads(window: Page) {
   const showMore = window.getByRole("button", { name: /^Show more/ });
-  if (await showMore.count()) await showMore.first().click();
+  while (await showMore.count()) await showMore.first().click();
 }
 
 async function settle(window: Page) {
@@ -220,7 +231,7 @@ async function expectLegibleBadge(
   stages: readonly string[],
 ): Promise<void> {
   test.setTimeout(180_000);
-  const { harness, window, designRow, doneRow, closedRow, mergedRow, otherRow } =
+  const { harness, window, designRow, doneRow, closedRow, mergedRow, discussRow, otherRow } =
     await launchWithBadges(`stage-badge-${variant}`);
 
   try {
@@ -232,6 +243,7 @@ async function expectLegibleBadge(
         [doneRow, "done row selected"],
         [closedRow, "closed row selected"],
         [mergedRow, "merged row selected"],
+        [discussRow, "discuss row selected"],
         [otherRow, "unselected"],
       ] as const) {
         await selected.locator(".session-row__select").click();
@@ -376,6 +388,11 @@ test("closed badge is red in every theme", async () => {
 test("closed badge text is legible", async () => {
   await expectLegibleBadge("light", ["closed"]);
   await expectLegibleBadge("dark", ["closed"]);
+});
+
+test("discuss badge text is legible", async () => {
+  await expectLegibleBadge("light", ["discuss"]);
+  await expectLegibleBadge("dark", ["discuss"]);
 });
 
 test("merged badge is purple in every theme", async () => {

@@ -251,6 +251,7 @@ async function runScheduledTaskRuntimeToolForTest(
 }
 
 let stopNotifications: (() => void) | undefined;
+let threadNotifier: ThreadNotifier | undefined;
 let stopUpdateChecker: (() => void) | undefined;
 let stopPruningTerminals: (() => void) | undefined;
 let retainedTerminalWorkspacePathSignature = "";
@@ -272,10 +273,25 @@ const SUPPORTED_IMAGE_MIME_TYPES = new Set<string>(
 );
 const NEW_WINDOW_MENU_ITEM_ID = "file.new-window";
 
+async function deliverMergeNotice(target: SessionRef, body: string): Promise<void> {
+  await store.initialize();
+  const state = await store.getState();
+  threadNotifier?.notifyMerge(target, body, state);
+}
+
 function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBridge {
   return {
     muteNotifications: (ctx) => {
       silentSessionIds.add(ctx.sessionManager.getSessionId());
+    },
+    decisionPolicy: async (ctx) => {
+      await store.initialize();
+      return store.decisionPolicyOf(sessionRefFromExtensionContext(ctx));
+    },
+    mergeNotice: (ctx, body) => {
+      void deliverMergeNotice(sessionRefFromExtensionContext(ctx), body).catch((error: unknown) => {
+        console.error("[merge-notice] delivery failed", error);
+      });
     },
     archiveTaskPending: async (ctx) => {
       const sessionRef = sessionRefFromExtensionContext(ctx);
@@ -312,6 +328,10 @@ function createStoreBackedOrchestrationRuntimeBridge(): OrchestrationRuntimeBrid
         store.settleQuickAnswer(sessionRef, state.actionError);
         throw new Error(state.actionError);
       }
+    },
+    joinMergeQueue: async (ctx, input) => {
+      await store.initialize();
+      await store.joinMergeQueue(sessionRefFromExtensionContext(ctx), input);
     },
     runParentCommand: async (ctx, command) => {
       await store.initialize();
@@ -506,12 +526,12 @@ function openMcpSignInUrl(url: string): void {
     console.error(
       `Refusing to open an MCP sign-in URL${parsed ? ` on ${parsed.origin}` : " that is not http or https"}`,
     );
-    showMcpSignInUrl(url, "pi-gui opens only https links, or http links on this computer.");
+    showMcpSignInUrl(url, "The app opens only https links, or http links on this computer.");
     return;
   }
   shell.openExternal(parsed.toString()).catch((error: unknown) => {
     console.error(`Failed to open an MCP sign-in URL on ${parsed.origin}`, error);
-    showMcpSignInUrl(parsed.toString(), "pi-gui could not open your browser.");
+    showMcpSignInUrl(parsed.toString(), "The app could not open your browser.");
   });
 }
 
@@ -520,7 +540,7 @@ function showMcpSignInUrl(url: string, reason: string): void {
   const window = mainWindow && canPublishToWindow(mainWindow) ? mainWindow : undefined;
   const options: MessageBoxOptions = {
     type: "warning",
-    title: "pi-gui",
+    title: app.getName(),
     message: "Open this MCP sign-in link yourself",
     detail: `${reason} Check the link before you open it:\n\n${url}`,
     buttons: ["Copy link", "Close"],
@@ -935,7 +955,7 @@ async function runManualUpdateCheck(): Promise<void> {
       // be silently suppressed if the OS permission is denied.
       const choice = await showDialog({
         type: "info",
-        title: "pi-gui",
+        title: app.getName(),
         message: `Version ${result.latestVersion} is available.`,
         detail: `You have ${result.currentVersion}.`,
         buttons: ["Download", "Later"],
@@ -951,7 +971,7 @@ async function runManualUpdateCheck(): Promise<void> {
     if (result.status === "up-to-date") {
       await showDialog({
         type: "info",
-        title: "pi-gui",
+        title: app.getName(),
         message: `You're up to date on version ${result.currentVersion}.`,
         buttons: ["OK"],
       });
@@ -960,7 +980,7 @@ async function runManualUpdateCheck(): Promise<void> {
 
     await showDialog({
       type: "warning",
-      title: "pi-gui",
+      title: app.getName(),
       message: "Could not check for updates right now.",
       detail: result.message,
       buttons: ["OK"],
@@ -969,7 +989,7 @@ async function runManualUpdateCheck(): Promise<void> {
     console.error("pi-gui: manual update check failed:", error);
     await showDialog({
       type: "warning",
-      title: "pi-gui",
+      title: app.getName(),
       message: "Could not check for updates right now.",
       detail: error instanceof Error ? error.message : String(error),
       buttons: ["OK"],
@@ -1309,8 +1329,9 @@ app
         },
         workflowOf: (caller) => store.workflowOf(caller),
         changeWorkflow: (caller, change) => store.changeWorkflow(caller, change),
+        decisionValues: (caller) => store.decisionPolicyOf(caller).values,
         answerQuestion: (caller, input) =>
-          store.answerWorkflowQuestion(caller, input.questionId, input.answer),
+          store.answerWorkflowQuestion(caller, input.questionId, input.answer, input.decision),
         approve: (caller, workflow) => store.addWorkflow(caller, workflow),
       },
       workspaceOfCaller: (caller) =>
@@ -1494,9 +1515,10 @@ app
       pairingTtlMs: appTestMode ? testPairingTtlMs() : undefined,
       log: (message, error) => console.error(message, error),
       phone: {
-        connected: () => {
+        connected: (version) => {
           phoneView?.dispose();
           phoneView = new PhoneView({
+            ...(version === undefined ? {} : { phoneVersion: version }),
             snapshot: () => store.snapshot(),
             subscribe: (listener) => store.subscribe(listener),
             subscribeToExtensionUi: (listener) => store.subscribeToExtensionUi(listener),
@@ -1522,15 +1544,25 @@ app
               archive: (sessionRef) =>
                 withActionErrorScope(() =>
                   windowOwner.runStateAction(windowOwner.windowShowingSession(sessionRef), () =>
-                    archiveIfLive(store, sessionRef),
+                    archiveIfLive(
+                      {
+                        snapshot: () => store.snapshot(),
+                        archivingThreads: () => store.archivingThreadRefs(),
+                        archiveSession: (ref) => store.archiveSession(ref),
+                      },
+                      sessionRef,
+                    ),
                   ),
                 ),
+              leaveMergeQueue: (sessionRef) => store.leaveMergeQueue(sessionRef),
               isSubThread: (sessionRef) => store.isSubThread(sessionRef),
               answerCard: (sessionRef, answer) => store.answerCardFromPhone(sessionRef, answer),
               setModel: (sessionRef, provider, modelId) =>
                 store.setSessionModelFromPhone(sessionRef, provider, modelId),
               setThinkingLevel: (sessionRef, level) =>
                 store.setSessionThinkingLevelFromPhone(sessionRef, level),
+              setThreadDecision: (sessionRef, type, pick) =>
+                store.setThreadLeadDecision(sessionRef, type, pick),
             },
             readProjectIcon: (workspaceId) => store.readWorkspaceIcon(workspaceId),
             start: {
@@ -1538,6 +1570,10 @@ app
               startThread: (input) => store.startThreadFromPhone(input),
             },
             create: store.phoneCreateHost(),
+            mergeQueue: {
+              snapshot: () => store.snapshot(),
+              resumeLane: (laneId) => store.resumeMergeLane(laneId),
+            },
             projects: {
               snapshot: () => store.snapshot(),
               runAction: (action) =>
@@ -1548,6 +1584,8 @@ app
               removeWorkspace: (id) => store.removeWorkspace(id),
               removeWorktree: (input) => store.removeWorktree(input),
               listProjectScripts: (id) => store.listProjectScripts(id),
+              setLeadDecisionDefault: (id, type, value) =>
+                store.setLeadDecisionDefault(id, type, value),
               startScriptRun: (id, script) => store.startScriptRunFromPhone(id, script),
               stopScriptRun: (runId) => store.stopScriptRun(runId),
             },
@@ -1676,6 +1714,9 @@ app
           holdStateRefreshes: () => store.holdStateRefreshesForTest(),
           stateRefreshHeld: () => store.stateRefreshHeldForTest(),
           releaseStateRefreshes: () => store.releaseStateRefreshesForTest(),
+          holdSlowSteps: () => store.holdSlowStepsForTest(),
+          slowStepHeld: () => store.slowStepHeldForTest(),
+          releaseSlowSteps: () => store.releaseSlowStepsForTest(),
           holdSelectionHydrations: () => store.holdSelectionHydrationsForTest(),
           selectionHydrationHeld: () => store.selectionHydrationHeldForTest(),
           releaseSelectionHydrations: () => store.releaseSelectionHydrationsForTest(),
@@ -1702,6 +1743,7 @@ app
           runScheduledTaskRuntimeTool: (input: ScheduledTaskRuntimeToolTestInput) =>
             runScheduledTaskRuntimeToolForTest(scheduledTaskRuntimeBridge, input),
           tickWorkflows: () => store.tickWorkflows(),
+          tickMergeQueue: () => store.tickMergeQueue(),
           fireDueScheduledTasks: (nowIso?: string) =>
             store.fireDueScheduledTasks(nowIso ? new Date(nowIso) : undefined),
           setDeferredThreadTitleMode: () => {
@@ -1757,7 +1799,7 @@ app
     );
     const manager = notificationManager;
     const stopManager = manager.start();
-    const stopThreadNotifier = new ThreadNotifier({
+    threadNotifier = new ThreadNotifier({
       store,
       isMuted: (id) => silentSessionIds.has(id),
       isActivelyViewed: (state, target) => {
@@ -1766,7 +1808,8 @@ app
       },
       showOnDesktop: (notification) => manager.showThreadNotification(notification),
       pushToPhone: phonePushSink(() => remoteBridgeOwner),
-    }).start();
+    });
+    const stopThreadNotifier = threadNotifier.start();
     const stopPhoneBadge = watchPhoneBadge(
       store,
       phoneBadgeSink(() => remoteBridgeOwner),
@@ -1774,6 +1817,7 @@ app
     stopNotifications = () => {
       stopPhoneBadge();
       stopThreadNotifier();
+      threadNotifier = undefined;
       stopManager();
     };
     if (!isDev) {
@@ -2341,7 +2385,7 @@ async function promptForText(
     maximizable: false,
     fullscreenable: false,
     autoHideMenuBar: process.platform !== "darwin",
-    title: "pi-gui",
+    title: app.getName(),
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
 

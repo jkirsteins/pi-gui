@@ -1,0 +1,261 @@
+import { execFile } from "node:child_process";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { delimiter, join } from "node:path";
+import { promisify } from "node:util";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import {
+  chooseThreadGrouping,
+  type DesktopHarness,
+  getDesktopState,
+  launchDesktop,
+  makeGitWorkspace,
+  makeUserDataDir,
+  seedAgentDir,
+  startThreadFromSurface,
+  waitForWorkspaceByPath,
+  writeProjectExtension,
+} from "../helpers/electron-app";
+import { answerCard } from "../helpers/question-cards";
+import {
+  fakeGh,
+  makeProject,
+  makeTaskWorktree,
+  startAndMerge,
+  tickQueue,
+  type Task,
+} from "../helpers/merge-queue-rig";
+
+const run = promisify(execFile);
+
+async function launchQueue(options: { savedQueue?: string } = {}) {
+  const userDataDir = await makeUserDataDir();
+  const agentDir = join(userDataDir, "agent");
+  const widgets = await makeProject("merge-queue-widgets");
+  const tools = await makeProject("merge-queue-tools");
+  const worktrees = {
+    A: await makeTaskWorktree(widgets, "a", "Task A"),
+    B: await makeTaskWorktree(widgets, "b", "Task B"),
+    C: await makeTaskWorktree(tools, "c", "Task C"),
+  };
+  const bin = join(userDataDir, "bin");
+  await mkdir(bin, { recursive: true });
+  await writeFile(join(bin, "gh"), fakeGh(join(userDataDir, "d-flag")));
+  await chmod(join(bin, "gh"), 0o755);
+  if (options.savedQueue)
+    await writeFile(join(userDataDir, "merge-queue.json"), options.savedQueue);
+  await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
+  await writeFile(
+    join(agentDir, "settings.json"),
+    JSON.stringify({
+      defaultProvider: "merge-queue-test",
+      defaultModel: "scripted",
+      enabledModels: ["merge-queue-test/scripted"],
+      packages: [],
+      cacheWarming: "off",
+      compaction: { enabled: false },
+    }),
+  );
+  const harness = await launchDesktop(userDataDir, {
+    agentDir,
+    initialWorkspaces: [worktrees.A, worktrees.B, worktrees.C],
+    scrubProviderEnv: true,
+    testMode: "background",
+    envOverrides: { PATH: `${bin}${delimiter}${process.env.PATH ?? ""}` },
+  });
+  const window = await harness.firstWindow();
+  for (const path of Object.values(worktrees)) await waitForWorkspaceByPath(window, path);
+  return { harness, window, worktrees };
+}
+
+const threadRow = (window: Page, task: Task) =>
+  window.locator(`.session-row[data-session-id="${task.ref.sessionId}"]`);
+
+const lane = (window: Page, label: string) =>
+  window.getByTestId("merge-queue").getByRole("group", { name: label, exact: true });
+
+async function openThread(window: Page, task: Task): Promise<void> {
+  await threadRow(window, task).locator(".session-row__select").click();
+  await expect
+    .poll(async () => (await getDesktopState(window)).selectedSessionId)
+    .toBe(task.ref.sessionId);
+}
+
+/** The text of every message from pi-gui in the open thread, opened one by one. */
+async function piGuiMessages(window: Page): Promise<string[]> {
+  const rows = window.getByTestId("thread-message-row");
+  const bodies: string[] = [];
+  for (const row of await rows.all()) {
+    const toggle = row.getByTestId("thread-message-toggle");
+    if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+    bodies.push((await row.getByTestId("thread-message-body").innerText()).trim());
+  }
+  return bodies;
+}
+
+const customMessages = (window: Page, type: string): Locator =>
+  window.getByTestId("timeline-custom-message").filter({
+    has: window.locator(".timeline-item__custom-type", { hasText: type }),
+  });
+
+async function joinAll(harness: DesktopHarness, window: Page, worktrees: Record<string, string>) {
+  const a = await startAndMerge(window, worktrees.A!, "Task A", 21);
+  const b = await startAndMerge(window, worktrees.B!, "Task B", 22);
+  const c = await startAndMerge(window, worktrees.C!, "Task C", 23);
+  await expect(window.getByTestId("merge-queue-row")).toHaveCount(3, { timeout: 30_000 });
+  // The passes run on a timer; each tick here makes one step per head.
+  await expect
+    .poll(async () => {
+      await tickQueue(harness);
+      return window.getByTestId("merge-queue-row").filter({ hasText: "Merging" }).count();
+    })
+    .toBe(1);
+  return { a, b, c };
+}
+
+test("the thread and the sidebar show each task's place in the queue", async () => {
+  test.setTimeout(240_000);
+  const { harness, window, worktrees } = await launchQueue();
+  try {
+    const { a, b, c } = await joinAll(harness, window, worktrees);
+    await chooseThreadGrouping(window, "workspace");
+
+    const section = window.getByRole("region", { name: "Merge queue" });
+    await expect(section).toHaveCount(1);
+    const firstFolder = window.locator(".workspace-list .workspace-group").first();
+    const sectionBox = (await section.boundingBox())!;
+    const folderBox = (await firstFolder.boundingBox())!;
+    expect(sectionBox.y + sectionBox.height).toBeLessThanOrEqual(folderBox.y + 1);
+
+    const lanes = section.getByTestId("merge-lane");
+    await expect(lanes).toHaveCount(2);
+    await expect(lanes.nth(0)).toHaveAccessibleName("acme/widgets into jk");
+    await expect(lanes.nth(1)).toHaveAccessibleName("acme/tools into jk");
+    const widgets = lane(window, "acme/widgets into jk");
+    await expect(widgets.getByTestId("merge-queue-row")).toHaveCount(2);
+    await expect(widgets.getByTestId("merge-queue-row").nth(0)).toContainText("Task A");
+    await expect(widgets.getByTestId("merge-queue-row").nth(1)).toContainText("Task B");
+    await expect(lane(window, "acme/tools into jk").getByTestId("merge-queue-row")).toHaveCount(1);
+    await expect(widgets.getByTestId("merge-lane-activity")).toHaveAttribute(
+      "data-activity",
+      "active",
+    );
+    await expect(widgets.getByTestId("merge-queue-row").nth(0)).toContainText(
+      "Updating the branch",
+    );
+    await expect(widgets.getByTestId("merge-queue-row").nth(1)).toContainText(
+      "Waiting for its turn",
+    );
+    await expect(lane(window, "acme/tools into jk").getByTestId("merge-queue-row")).toContainText(
+      "Merging",
+    );
+
+    await expect(threadRow(window, a).getByTestId("merge-status")).toHaveText(
+      "Approved for merge - updating with base",
+    );
+    await expect(threadRow(window, b).getByTestId("merge-status")).toHaveText(
+      "Approved for merge - 2 of 2 in queue",
+    );
+    await expect(threadRow(window, c).getByTestId("merge-status")).toHaveText(
+      "Approved for merge - merging",
+    );
+
+    await openThread(window, a);
+    const aStatus = window.getByTestId("merge-queue-status");
+    await expect(aStatus).toContainText("acme/widgets into jk");
+    await expect(aStatus).toContainText("Approved for merge - updating with base");
+    await expect(aStatus).toContainText("Head");
+    await expect(aStatus).toContainText(/\d+ min/);
+    await expect(aStatus.getByRole("button", { name: "Leave queue" })).toBeVisible();
+    const aMessages = (await piGuiMessages(window)).filter((text) =>
+      text.includes("at the head of the merge queue"),
+    );
+    expect(aMessages).toHaveLength(1);
+
+    await openThread(window, b);
+    const bStatus = window.getByTestId("merge-queue-status");
+    await expect(bStatus).toContainText("Approved for merge - 2 of 2 in queue");
+    await expect(bStatus).not.toContainText("Head");
+    expect(await piGuiMessages(window)).toEqual([]);
+
+    await openThread(window, c);
+    const cMessages = (await piGuiMessages(window)).filter((text) =>
+      text.includes("--match-head-commit"),
+    );
+    expect(cMessages).toHaveLength(1);
+
+    await widgets.getByTestId("merge-queue-row").nth(1).click();
+    await expect
+      .poll(async () => (await getDesktopState(window)).selectedSessionId)
+      .toBe(b.ref.sessionId);
+
+    await chooseThreadGrouping(window, "time");
+    await expect(window.getByRole("region", { name: "Merge queue" })).toHaveCount(1);
+    await expect(threadRow(window, a).getByTestId("merge-status")).toHaveText(
+      "Approved for merge - updating with base",
+    );
+    await expect(threadRow(window, c).getByTestId("merge-status")).toHaveText(
+      "Approved for merge - merging",
+    );
+  } finally {
+    await harness.close();
+  }
+});
+
+test("leave queue and resume work from the thread and the sidebar", async () => {
+  test.setTimeout(240_000);
+  const saved = JSON.stringify({
+    version: 1,
+    entries: [],
+    lanes: [
+      {
+        repository: "acme/old",
+        base: "jk",
+        ejectsInRow: 3,
+        pausedAt: "2026-12-26T09:00:00.000Z",
+      },
+    ],
+  });
+  const { harness, window, worktrees } = await launchQueue({ savedQueue: saved });
+  try {
+    const { b, c } = await joinAll(harness, window, worktrees);
+
+    const old = lane(window, "acme/old into jk");
+    await expect(old.getByTestId("merge-lane-activity")).toHaveAttribute("data-activity", "paused");
+    await expect(old).toContainText("Paused after 3 ejects in a row");
+    await expect(old.getByRole("button", { name: "Resume" })).toBeVisible();
+
+    await openThread(window, b);
+    await window
+      .getByTestId("merge-queue-status")
+      .getByRole("button", { name: "Leave queue" })
+      .click();
+    await expect(window.getByTestId("merge-queue-status")).toHaveCount(0);
+    await expect(threadRow(window, b).getByTestId("merge-status")).toHaveCount(0);
+    await expect(lane(window, "acme/widgets into jk").getByTestId("merge-queue-row")).toHaveCount(
+      1,
+    );
+    const taskState = async (task: Task) =>
+      JSON.parse(await readFile(task.stateFile, "utf8")) as Record<string, unknown>;
+    await expect.poll(async () => (await taskState(b)).mergeApproval).toBeUndefined();
+    const left = customMessages(window, "merge-queue-left");
+    await expect(left).toHaveCount(1);
+    await expect(left).toContainText("removed");
+
+    await window
+      .getByTestId("merge-queue")
+      .getByRole("button", { name: /^Leave queue .*Task C/ })
+      .click();
+    await expect(lane(window, "acme/tools into jk")).toHaveCount(0);
+
+    await old.getByRole("button", { name: "Resume" }).click();
+    await expect(lane(window, "acme/old into jk")).toHaveCount(0);
+
+    const widgets = lane(window, "acme/widgets into jk");
+    await expect(widgets).toHaveCount(1);
+    await expect(widgets.getByTestId("merge-queue-row")).toHaveCount(1);
+    await expect(widgets.getByTestId("merge-queue-row")).toContainText("Task A");
+    await expect.poll(async () => (await taskState(c)).mergeApproval).toBeUndefined();
+  } finally {
+    await harness.close();
+  }
+});

@@ -21,6 +21,9 @@ export const threadPauseKey = (workspaceId: string, sessionId: string) =>
   `thread-pause:${workspaceId}:${sessionId}`;
 export const PAUSE_ALL_KEY = "thread-pause-all";
 export const RESUME_ALL_KEY = "thread-resume-all";
+export const mergeQueueLeaveKey = (workspaceId: string, sessionId: string) =>
+  `merge-queue-leave:${workspaceId}:${sessionId}`;
+export const mergeLaneResumeKey = (laneId: string) => `merge-lane-resume:${laneId}`;
 
 export const SIDEBAR_COLLAPSED_KEY = "sidebar-collapsed";
 export const THREAD_GROUPING_KEY = "thread-grouping";
@@ -117,6 +120,10 @@ export const SETTINGS_THEME_MODE_KEY = "settings-theme-mode";
 export const SETTINGS_THEME_PRESET_KEY = "settings-theme-preset";
 export const SETTINGS_TRANSPARENCY_KEY = "settings-transparency";
 export const SETTINGS_QUICK_ANSWERS_KEY = "settings-quick-answers";
+export const leadDecisionDefaultKey = (workspaceId: string, type: string) =>
+  `lead-decision-default:${workspaceId}:${type}`;
+export const threadLeadDecisionKey = (workspaceId: string, sessionId: string, type: string) =>
+  `thread-lead-decision:${workspaceId}:${sessionId}:${type}`;
 export const notificationPreferenceKey = (field: string) =>
   `settings-notification-preference:${field}`;
 export const NOTIFICATION_PERMISSION_REQUEST_KEY = "notification-permission-request";

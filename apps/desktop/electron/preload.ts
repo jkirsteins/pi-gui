@@ -78,6 +78,11 @@ import type {
 } from "../contracts/review";
 import type { SessionRef } from "@pi-gui/session-driver/types";
 import type {
+  LeadDecisionPick,
+  LeadDecisionType,
+  LeadDecisionValue,
+} from "../contracts/lead-decisions";
+import type {
   NavigateSessionTreeOptions,
   NavigateSessionTreeResult,
   SessionTreeSnapshot,
@@ -635,6 +640,10 @@ contextBridge.exposeInMainWorld("piApp", {
   pauseAllThreads: () => ipcRenderer.invoke(desktopIpc.pauseAllThreads) as Promise<DesktopAppState>,
   resumeAllThreads: () =>
     ipcRenderer.invoke(desktopIpc.resumeAllThreads) as Promise<DesktopAppState>,
+  leaveMergeQueue: (target: WorkspaceSessionTarget) =>
+    ipcRenderer.invoke(desktopIpc.leaveMergeQueue, target) as Promise<DesktopAppState>,
+  resumeMergeLane: (laneId: string) =>
+    ipcRenderer.invoke(desktopIpc.resumeMergeLane, laneId) as Promise<DesktopAppState>,
   quitNow: () => ipcRenderer.invoke(desktopIpc.quitNow) as Promise<void>,
   setIntegratedTerminalShell: (shellPath: string) =>
     ipcRenderer.invoke(
@@ -645,6 +654,20 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.setEnableTransparency, enabled) as Promise<DesktopAppState>,
   setQuickAnswers: (on: boolean) =>
     ipcRenderer.invoke(desktopIpc.setQuickAnswers, on) as Promise<DesktopAppState>,
+  setLeadDecisionDefault: (workspaceId: string, type: LeadDecisionType, value: LeadDecisionValue) =>
+    ipcRenderer.invoke(
+      desktopIpc.setLeadDecisionDefault,
+      workspaceId,
+      type,
+      value,
+    ) as Promise<DesktopAppState>,
+  setThreadLeadDecision: (target: SessionRef, type: LeadDecisionType, pick: LeadDecisionPick) =>
+    ipcRenderer.invoke(
+      desktopIpc.setThreadLeadDecision,
+      target,
+      type,
+      pick,
+    ) as Promise<DesktopAppState>,
   setPhoneAccessEnabled: (enabled: boolean) =>
     ipcRenderer.invoke(desktopIpc.setPhoneAccessEnabled, enabled) as Promise<DesktopAppState>,
   setRemoteRelayUrl: (url: string) =>

@@ -126,7 +126,7 @@ export class PiSdkDriver implements SessionDriver {
   /** A note shown in the thread's transcript and read by its model, starting no turn. */
   appendThreadNote(
     sessionRef: SessionRef,
-    note: { readonly customType: string; readonly text: string },
+    note: { readonly customType: string; readonly text: string; readonly details?: unknown },
   ): Promise<void> {
     return this.supervisor.appendThreadNote(sessionRef, note);
   }
@@ -152,8 +152,12 @@ export class PiSdkDriver implements SessionDriver {
     return this.supervisor.setSessionThinkingLevel(sessionRef, thinkingLevel);
   }
 
-  renameSession(sessionRef: SessionRef, title: string): Promise<void> {
-    return this.supervisor.renameSession(sessionRef, title);
+  renameSession(
+    sessionRef: SessionRef,
+    title: string,
+    options?: { readonly overPlaceholders?: readonly string[] },
+  ): Promise<void> {
+    return this.supervisor.renameSession(sessionRef, title, options);
   }
 
   compactSession(sessionRef: SessionRef, customInstructions?: string): Promise<void> {

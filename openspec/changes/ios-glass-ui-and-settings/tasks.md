@@ -2,7 +2,7 @@ Work already pushed on PR #260 (up to 9bfef7df8) stays where a task below is tic
 
 ## 0. Base
 
-- [ ] 0.1 Merge `origin/jk` into the branch (no rebase). `jk` retired the demo (88607fd07): it deletes `crates/pi-remote-core/src/demo.rs`, `ConnectionView::Demo`, `Event::StartDemo`, every `DemoTests*.swift`, `BannerLayoutTests.swift`, `launchDemo`, "Try demo" and the seams `PI_TEST_COMPOSER` and `PI_TEST_NEW_THREAD`. Resolve conflicts by taking `jk`'s deletions and keeping this branch's new code. In particular: drop the demo branch from `unpair()` (design decision 8), drop `.demo` from `SettingsView` and `RootView`, keep jk's `LayoutTests` walk and add to it in task 5.4, keep jk's `PushKey` without `connection`, and keep jk's `ThreadScreen` without the `PI_TEST_COMPOSER` seam. Run `cargo test -p pi-remote-core`, `node apps/ios/scripts/ios.mjs build` and `pnpm check:ios`. All pass. Commit the merge and push.
+- [x] 0.1 Merge `origin/jk` into the branch (no rebase). `jk` retired the demo (88607fd07): it deletes `crates/pi-remote-core/src/demo.rs`, `ConnectionView::Demo`, `Event::StartDemo`, every `DemoTests*.swift`, `BannerLayoutTests.swift`, `launchDemo`, "Try demo" and the seams `PI_TEST_COMPOSER` and `PI_TEST_NEW_THREAD`. Resolve conflicts by taking `jk`'s deletions and keeping this branch's new code. In particular: drop the demo branch from `unpair()` (design decision 8), drop `.demo` from `SettingsView` and `RootView`, keep jk's `LayoutTests` walk and add to it in task 5.4, keep jk's `PushKey` without `connection`, and keep jk's `ThreadScreen` without the `PI_TEST_COMPOSER` seam. Run `cargo test -p pi-remote-core`, `node apps/ios/scripts/ios.mjs build` and `pnpm check:ios`. All pass. Commit the merge and push.
 
 ## 1. iOS 26 (design decision 1)
 

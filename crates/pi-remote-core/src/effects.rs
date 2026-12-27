@@ -255,9 +255,7 @@ pub enum Event {
         /// The phone's display name.
         name: Option<String>,
     },
-    /// The user chose the demo.
-    StartDemo,
-    /// The user unpaired the phone or left the demo.
+    /// The user unpaired the phone.
     Unpair,
     /// The app came to the foreground.
     Foreground,
@@ -270,6 +268,13 @@ pub enum Event {
     },
     /// The user left the open thread.
     CloseThread,
+    /// The user changed the text of a thread's composer. The core keeps it; nothing is drawn.
+    EditDraft {
+        /// The thread.
+        thread: String,
+        /// The whole text of the field.
+        text: String,
+    },
     /// The user started a new thread.
     StartThread {
         /// The project id.
@@ -430,6 +435,16 @@ pub enum Event {
     },
     /// The user cancelled the edit of a queued message.
     CancelQueuedEdit,
+    /// The user tapped Leave queue on a task of the merge queue.
+    LeaveMergeQueue {
+        /// The task's lead thread id.
+        thread: String,
+    },
+    /// The user tapped Resume on a paused merge queue lane.
+    ResumeMergeLane {
+        /// The lane id.
+        lane: String,
+    },
     /// The user stopped the running thread.
     Stop,
     /// The user picked a model in the open thread's composer.
@@ -443,6 +458,29 @@ pub enum Event {
     PickThreadThinking {
         /// The thinking level.
         level: String,
+    },
+    /// The user opened the Decisions sheet of the open thread.
+    OpenThreadDecisions,
+    /// The user opened the Lead decisions sheet of a project.
+    OpenProjectDecisions {
+        /// The project id.
+        project: String,
+    },
+    /// The user closed the Decisions sheet.
+    CloseDecisions,
+    /// The user picked a setting in the open thread's Decisions sheet.
+    SetDecision {
+        /// The id of the decision type.
+        decision_type: String,
+        /// `ask`, `lead` or `default`.
+        value: String,
+    },
+    /// The user picked a setting in a project's Lead decisions sheet.
+    SetDecisionDefault {
+        /// The id of the decision type.
+        decision_type: String,
+        /// `ask` or `lead`.
+        value: String,
     },
     /// The user opened the backlog.
     OpenBacklog,
@@ -493,6 +531,8 @@ pub enum Event {
     },
     /// The user dismissed or cancelled the card.
     DismissCard,
+    /// The user approved every design the open workflow board lists.
+    ApproveDesigns,
     /// The user asked for a section of a question record.
     LoadSection {
         /// The id of the question.
@@ -619,10 +659,6 @@ pub enum Event {
     #[serde(skip)]
     #[facet(skip)]
     UploadTick(u32),
-    /// A demo timer fired.
-    #[serde(skip)]
-    #[facet(skip)]
-    DemoTick(u32),
     /// A notification answer's time ran out.
     #[serde(skip)]
     #[facet(skip)]

@@ -284,7 +284,7 @@ test("archive options emit the pending event and keep-open options do not", asyn
   }
 
   for (const [choice, pendings] of [
-    ["Merge and archive", 2],
+    ["Merge and archive", 1],
     ["Merge, keep open", 0],
   ] as const) {
     const t = await setUp({ reply: prJson("OPEN", 21), answerDone: "Done, keep open" });
@@ -302,7 +302,7 @@ test("archive options emit the pending event and keep-open options do not", asyn
       if (pendings) {
         assert.deepEqual(
           events.map((event) => event.phase),
-          ["merge-card", "set_stage"],
+          ["set_stage"],
         );
       }
     } finally {
@@ -389,7 +389,7 @@ test("a workflow lead's automatic merge approves Done and its other endings ask 
   try {
     await automatic.fire("agent_settled");
     assert.equal(automatic.sent.length, 1);
-    assert.equal(automatic.sent[0]?.message.customType, "merge-approved");
+    assert.equal(automatic.sent[0]?.message.customType, "merge-queued");
     assert.deepEqual(readState(automatic.wt)?.mergeApproval, { pr: 21, archive: false });
     automatic.setGh(prJson("MERGED", 21));
     await automatic.call({ stage: "done", summary: "Ships it." });
@@ -443,9 +443,8 @@ test("a second open merge card for an approved pull request sends nothing and ke
     await tick();
     t.selects[0]?.answer("Merge, keep open", "bump the version");
     await tick();
-    assert.equal(t.sent.filter((m) => m.message.customType === "merge-approved").length, 1);
+    assert.equal(t.sent.filter((m) => m.message.customType === "merge-queued").length, 1);
     assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: true });
-    assert.equal(readState(t.wt)?.autoMergeSent, 21);
   } finally {
     t.restore();
   }
@@ -535,6 +534,134 @@ printf '%s\n' '{"state":"CLOSED"}'
   } finally {
     writeFileSync(release, "go");
     await stale?.catch(() => undefined);
+    t.restore();
+  }
+});
+
+const mergeNotices = (t: { emitted: { channel: string; data: unknown }[] }) =>
+  t.emitted.filter((entry) => entry.channel === "pi-gui:merge-notice");
+
+test("a lead-decided merge puts its merge line in the first Done card", async () => {
+  const t = await setUp({ answerDone: undefined });
+  try {
+    writeState(t.wt, {
+      stage: "monitor",
+      taskName: "ship it",
+      mergeApproval: { pr: 21, archive: false, by: "lead" },
+    });
+    const params = { stage: "done", summary: "Ships it.\nMore detail." };
+    await t.call(params);
+    await t.call(params);
+    const other = await t.secondLead();
+    await other.call(params);
+    assert.equal(mergeNotices(t).length, 0);
+    assert.equal(t.selects.length, 3);
+    const [first, second, third] = t.selects;
+    assert.equal(
+      first?.title.split("\n")[0],
+      "PR #21 merged into main by the lead's decision. Ships it. Mark ship it done?",
+    );
+    assert.equal((first?.opts as { alwaysNotify?: boolean }).alwaysNotify, true);
+    for (const card of [second, third]) {
+      assert.equal(card?.title.split("\n")[0], "PR #21 merged. Mark ship it done?");
+      assert.equal((card?.opts as { alwaysNotify?: boolean }).alwaysNotify, undefined);
+    }
+  } finally {
+    t.restore();
+  }
+});
+
+test("a workflow merge sends one merge notice", async () => {
+  const passed = { status: "COMPLETED", conclusion: "SUCCESS" };
+  const t = await setUp({
+    flags: { "pi-gui-workflow-lead": "wf-1" },
+    reply: prJson("OPEN", 21, { statusCheckRollup: [passed] }),
+    reviewLog: "- [x] BLOCKING: fixed\n",
+  });
+  try {
+    await t.fire("agent_settled");
+    assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: false });
+    assert.equal(mergeNotices(t).length, 0);
+    t.setGh(prJson("MERGED", 21));
+    await t.call({ stage: "done", summary: "Ships it." });
+    assert.equal(t.selects.length, 0);
+    assert.deepEqual(
+      mergeNotices(t).map((entry) => entry.data),
+      [
+        {
+          sessionId: "s",
+          body: "PR #21 merged into main on the workflow's standing approval. Ships it.",
+        },
+      ],
+    );
+  } finally {
+    t.restore();
+  }
+});
+
+test("a merge the user approved is not announced", async () => {
+  const first = await setUp({ reply: prJson("OPEN", 21) });
+  try {
+    await first.fire("agent_settled");
+    first.selects[0]?.answer("Merge, keep open");
+    await tick();
+    first.setGh(prJson("MERGED", 21));
+    await first.call({ stage: "done", summary: "Ships it." });
+    assert.equal(mergeNotices(first).length, 0);
+  } finally {
+    first.restore();
+  }
+
+  const second = await setUp({ answerDone: "Done, keep open" });
+  try {
+    await second.call({ stage: "done", summary: "Ships it." });
+    assert.equal(mergeNotices(second).length, 0);
+    assert.equal(second.selects[0]?.title.split("\n")[0], "PR #21 merged. Mark ship it done?");
+    assert.equal((second.selects[0]?.opts as { alwaysNotify?: boolean }).alwaysNotify, undefined);
+  } finally {
+    second.restore();
+  }
+});
+
+test("concurrent leads announce a merge once", async () => {
+  const t = await setUp({ answerDone: undefined });
+  try {
+    writeState(t.wt, {
+      stage: "monitor",
+      taskName: "ship it",
+      mergeApproval: { pr: 21, archive: false, by: "lead" },
+    });
+    const other = await t.secondLead();
+    const params = { stage: "done", summary: "Ships it." };
+    await Promise.all([t.call(params), other.call(params)]);
+    assert.equal(t.selects.length, 2);
+    const marked = t.selects.filter(
+      (card) => (card.opts as { alwaysNotify?: boolean }).alwaysNotify === true,
+    );
+    assert.equal(marked.length, 1);
+    assert.equal(mergeNotices(t).length, 0);
+  } finally {
+    t.restore();
+  }
+});
+
+test("concurrent leads announce a merge once after Done", async () => {
+  const t = await setUp({ answerDone: "Done, keep open" });
+  try {
+    writeState(t.wt, {
+      stage: "monitor",
+      taskName: "ship it",
+      mergeApproval: { pr: 21, archive: false, by: "lead" },
+    });
+    const other = await t.secondLead();
+    const params = { stage: "done", summary: "Ships it." };
+    await Promise.all([t.call(params), other.call(params)]);
+    const marked = t.selects.filter(
+      (card) => (card.opts as { alwaysNotify?: boolean }).alwaysNotify === true,
+    );
+    assert.equal(marked.length, 1);
+    assert.equal(mergeNotices(t).length, 0);
+  } finally {
     t.restore();
   }
 });

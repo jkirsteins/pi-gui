@@ -68,7 +68,6 @@ fn shell_types_generate_swift() {
         "case retryDue",
         "case heartbeatDue",
         "case proof",
-        "case demoTick",
         "case answerDue",
     ] {
         assert!(!event.contains(internal), "the Swift Event has {internal}");

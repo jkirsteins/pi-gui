@@ -15,7 +15,7 @@ fn assert_pairing_screen(shell: &Shell) {
 }
 
 #[test]
-fn unpair_forgets_the_pairing_and_ends_the_demo() {
+fn unpair_forgets_the_pairing_and_stops_reconnecting() {
     // Paired and online.
     let mut desktop = FakeDesktop::new();
     let mut shell = paired_online(&mut desktop);
@@ -59,18 +59,6 @@ fn unpair_forgets_the_pairing_and_ends_the_demo() {
     shell.advance(600_000);
     shell.send(Event::Foreground);
     assert_eq!(shell.log.connects.len(), connects);
-
-    // The demo.
-    let mut shell = Shell::new();
-    shell.send(Event::Start);
-    shell.send(Event::StartDemo);
-    assert!(!shell.view().projects.is_empty());
-    let stores = shell.log.stores.len();
-    shell.send(Event::Unpair);
-    assert_pairing_screen(&shell);
-    assert_eq!(shell.log.stores.len(), stores, "no store operation");
-    shell.advance(5_000);
-    assert!(shell.view().projects.is_empty());
 
     // Unpaired.
     let mut shell = Shell::new();

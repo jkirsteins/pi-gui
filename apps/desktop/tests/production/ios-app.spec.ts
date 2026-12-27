@@ -1,20 +1,31 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
   clickSession,
   createNamedThread,
   emitTestSessionEvent,
   getDesktopState,
+  launchDesktop,
   makeUserDataDir,
+  seedAgentDir,
+  waitForWorkspaceByPath,
   makeWorkspace,
   writeProjectExtension,
 } from "../helpers/electron-app";
 import { answerCard } from "../helpers/question-cards";
+import {
+  fakeGh,
+  makeProject,
+  makeTaskWorktree,
+  providerSource,
+  startAndMerge,
+  tickQueue,
+} from "../helpers/merge-queue-rig";
 import {
   createRemotePairing,
   heldPhoneCommands,
@@ -368,7 +379,7 @@ test("a notification tap opens its thread from the background and from a cold la
       apns,
       JSON.stringify({
         aps: {
-          alert: { title: "pi-gui", body: "A thread needs your attention." },
+          alert: { body: "A thread needs your attention." },
           sound: "default",
           "mutable-content": 1,
         },
@@ -593,5 +604,161 @@ test("a notification action answers its card from a cold launch and a failed one
     if (pusher) clearInterval(pusher);
     if (child && child.exitCode === null) child.kill("SIGINT");
     await rig.close().catch(() => undefined);
+  }
+});
+
+test("the simulator app shows the merge queue from a real desktop, opens a thread from it, leaves and resumes", async () => {
+  test.setTimeout(900_000);
+
+  const built = spawnSync("node", [iosScript, "build"], { cwd: repoRoot, encoding: "utf8" });
+  if (built.status !== 0) {
+    throw new Error(`ios.mjs build failed:\n${`${built.stdout}${built.stderr}`.slice(-4000)}`);
+  }
+
+  const relay = await startLocalRelay();
+  const userDataDir = await makeUserDataDir();
+  const agentDir = join(userDataDir, "agent");
+  await writeUiState(userDataDir, { version: 19, remoteRelayUrl: relay.url });
+  await writeFile(
+    join(userDataDir, "merge-queue.json"),
+    JSON.stringify({
+      version: 1,
+      entries: [],
+      lanes: [
+        {
+          repository: "acme/old",
+          base: "jk",
+          ejectsInRow: 3,
+          pausedAt: "2026-12-26T09:00:00.000Z",
+        },
+      ],
+    }),
+  );
+  const widgets = await makeProject("ios-queue-widgets");
+  const tools = await makeProject("ios-queue-tools");
+  const alphaPath = await makeWorkspace("ios-queue-alpha");
+  await writeProjectExtension(alphaPath, "a-provider.ts", providerSource);
+  const worktrees = {
+    A: await makeTaskWorktree(widgets, "a", "Task A"),
+    B: await makeTaskWorktree(widgets, "b", "Task B"),
+    D: await makeTaskWorktree(tools, "d", "Task D"),
+  };
+  const flagFile = join(userDataDir, "d-flag");
+  const bin = join(userDataDir, "bin");
+  await mkdir(bin, { recursive: true });
+  await writeFile(join(bin, "gh"), fakeGh(flagFile));
+  await chmod(join(bin, "gh"), 0o755);
+  await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
+  await writeFile(
+    join(agentDir, "settings.json"),
+    JSON.stringify({
+      defaultProvider: "merge-queue-test",
+      defaultModel: "scripted",
+      enabledModels: ["merge-queue-test/scripted"],
+      packages: [],
+      cacheWarming: "off",
+      compaction: { enabled: false },
+    }),
+  );
+  const harness = await launchDesktop(userDataDir, {
+    agentDir,
+    initialWorkspaces: [alphaPath, worktrees.A, worktrees.B, worktrees.D],
+    scrubProviderEnv: true,
+    testMode: "background",
+    envOverrides: { PATH: `${bin}${delimiter}${process.env.PATH ?? ""}` },
+  });
+  const window = await harness.firstWindow();
+  let child: ReturnType<typeof spawn> | undefined;
+  let output = "";
+  try {
+    for (const path of [alphaPath, ...Object.values(worktrees)]) {
+      await waitForWorkspaceByPath(window, path);
+    }
+    const alpha = (await getDesktopState(window)).workspaces.find((w) => w.path === alphaPath)!;
+    await createNamedThread(window, "Alpha", { workspaceName: alpha.name });
+    const a = await startAndMerge(window, worktrees.A, "Task A", 21);
+    const b = await startAndMerge(window, worktrees.B, "Task B", 22);
+    await startAndMerge(window, worktrees.D, "Task D", 24);
+
+    // D's head gets a new commit with a failed lint run: its checks start again, the run is
+    // re-run once, fails again, and D is ejected to fixing CI.
+    const queue = window.getByTestId("merge-queue");
+    // The flag comes only once D is the head of its lane, so its checks are the ones that fail.
+    await expect
+      .poll(
+        async () => {
+          await tickQueue(harness);
+          return queue
+            .getByTestId("merge-queue-row")
+            .filter({ hasText: /Waiting for CI|Merging/ })
+            .count();
+        },
+        { timeout: 120_000 },
+      )
+      .toBeGreaterThan(0);
+    await writeFile(flagFile, "");
+    await expect
+      .poll(
+        async () => {
+          await tickQueue(harness);
+          return queue.getByTestId("merge-queue-row").filter({ hasText: "Fixing CI" }).count();
+        },
+        { timeout: 120_000 },
+      )
+      .toBe(1);
+
+    await turnOnPhoneAccess(window);
+    const payload = await createRemotePairing(harness);
+    child = spawn(
+      "node",
+      [
+        iosScript,
+        "test",
+        "--no-build",
+        "--only",
+        "PiUITests/DesktopE2ETests/testShowsMergeQueueLeavesAndResumes",
+        "--env",
+        `PI_E2E_PAYLOAD=${payload}`,
+      ],
+      { cwd: repoRoot },
+    );
+    child.stdout?.on("data", (chunk) => (output += chunk));
+    child.stderr?.on("data", (chunk) => (output += chunk));
+    const exit = new Promise<number | null>((done) => {
+      child?.on("close", (code) => done(code));
+      child?.on("error", () => done(-1));
+    });
+
+    const dialog = window.getByRole("dialog", { name: "Allow this phone?" });
+    await expect(dialog).toBeVisible({ timeout: 180_000 });
+    await dialog.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect(dialog).toHaveCount(0, { timeout: 15_000 });
+
+    const code = await Promise.race([
+      exit,
+      new Promise<"timeout">((done) => setTimeout(() => done("timeout"), 400_000)),
+    ]);
+    if (code !== 0) {
+      throw new Error(`The XCUITest run ended with ${String(code)}:\n${output.slice(-4000)}`);
+    }
+
+    const state = JSON.parse(await readFile(b.stateFile, "utf8")) as Record<string, unknown>;
+    expect(state.mergeApproval).toBeUndefined();
+    await window
+      .locator(`.session-row[data-session-id="${b.ref.sessionId}"] .session-row__select`)
+      .click();
+    const left = window.getByTestId("timeline-custom-message").filter({
+      has: window.locator(".timeline-item__custom-type", { hasText: "merge-queue-left" }),
+    });
+    await expect(left).toHaveCount(1);
+    await expect(left).toContainText("removed");
+    const saved = JSON.parse(await readFile(join(userDataDir, "merge-queue.json"), "utf8")) as {
+      lanes: { repository: string }[];
+    };
+    expect(saved.lanes.map((lane) => lane.repository)).not.toContain("acme/old");
+    expect(a.pr).toBe(21);
+  } finally {
+    if (child && child.exitCode === null) child.kill("SIGINT");
+    await harness.close().catch(() => undefined);
   }
 });

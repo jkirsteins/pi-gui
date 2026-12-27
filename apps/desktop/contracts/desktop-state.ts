@@ -1,4 +1,7 @@
+import { applyTranscriptPatch } from "./client-core";
+import type { MergeQueueLaneView } from "./merge-queue";
 import type { WorkflowView } from "./workflows";
+import type { LeadDecisionSettings } from "./lead-decisions";
 import type { WorkerRole } from "./task-threads";
 import type {
   ExtensionFlagValues,
@@ -457,23 +460,7 @@ export function applySelectedTranscriptPatch(
   record: SelectedTranscriptRecord | null,
   patch: SelectedTranscriptPatch,
 ): SelectedTranscriptRecord | undefined {
-  if (
-    !record ||
-    record.workspaceId !== patch.workspaceId ||
-    record.sessionId !== patch.sessionId ||
-    record.transcript.length !== patch.baseLength ||
-    patch.start + patch.deleteCount > patch.baseLength
-  ) {
-    return undefined;
-  }
-  return {
-    ...record,
-    transcript: [
-      ...record.transcript.slice(0, patch.start),
-      ...patch.rows,
-      ...record.transcript.slice(patch.start + patch.deleteCount),
-    ],
-  };
+  return applyTranscriptPatch(record, patch);
 }
 
 export interface WorktreeRecord {
@@ -703,6 +690,8 @@ export interface DesktopAppState {
   /** The starting thread the thread-start view shows; empty when none. */
   readonly selectedStartId: string;
   readonly workflows: readonly WorkflowView[];
+  /** The local merge queue, one lane per repository and base branch. */
+  readonly mergeQueue: readonly MergeQueueLaneView[];
   /** Running totals of the worktrees pi-gui made with a thread and removed after archive. */
   readonly worktreeTotals: { readonly created: number; readonly removed: number };
   readonly notificationPreferences: NotificationPreferences;
@@ -728,6 +717,8 @@ export interface DesktopAppState {
   readonly enableTransparency: boolean;
   /** Quick answers on sidebar rows and phone notifications. Experimental, off by default. */
   readonly quickAnswers: boolean;
+  /** Lead decision defaults per project and pins per thread; see `resolveDecisions`. */
+  readonly leadDecisions: LeadDecisionSettings;
   /** Set only on macOS, where Settings shows the Phone access row. */
   readonly phoneAccess?: PhoneAccessState;
   readonly startupDiagnostics: readonly StartupDiagnostic[];
@@ -790,6 +781,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     threadStarts: [],
     selectedStartId: "",
     workflows: [],
+    mergeQueue: [],
     worktreeTotals: { created: 0, removed: 0 },
     notificationPreferences: {
       backgroundFailure: true,
@@ -815,6 +807,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     collapsedWorkspaceIds: [],
     enableTransparency: false,
     quickAnswers: false,
+    leadDecisions: { defaultsByWorkspace: {}, pinsBySession: {} },
     pausedThreadCount: 0,
     pauseAllAvailable: false,
     startupDiagnostics: [],

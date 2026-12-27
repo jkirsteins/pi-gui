@@ -68,12 +68,10 @@ enum PushRouting {
         }
     }
 
-    /// True on the thread list with a connection other than `.demo`, unless PI_TEST_SEAMS is "1".
-    static func shouldAskPermission(
-        screen: ScreenView, connection: ConnectionView, environment: [String: String]
-    ) -> Bool {
+    /// True on the thread list, unless PI_TEST_SEAMS is "1".
+    static func shouldAskPermission(screen: ScreenView, environment: [String: String]) -> Bool {
         guard environment["PI_TEST_SEAMS"] != "1" else { return false }
-        return screen == .threads && connection != .demo
+        return screen == .threads
     }
 }
 
@@ -115,9 +113,9 @@ enum PushRouting {
         self.environment = environment
     }
 
-    func viewChanged(screen: ScreenView, connection: ConnectionView) async {
+    func viewChanged(screen: ScreenView) async {
         guard !asked,
-            PushRouting.shouldAskPermission(screen: screen, connection: connection, environment: environment)
+            PushRouting.shouldAskPermission(screen: screen, environment: environment)
         else { return }
         asked = true
         if await center.requestAuthorization() {

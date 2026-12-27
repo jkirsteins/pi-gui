@@ -1,3 +1,4 @@
+import { defaultDecisionValues } from "../../contracts/lead-decisions";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -71,6 +72,8 @@ export function fakeHost(
     isRunning: () => false,
     archiveLead: async () => undefined,
     pendingDialogs: () => [],
+    workflowDecisions: () => defaultDecisionValues(),
+    appendNote: async () => undefined,
     appendQuestionRecord: async () => undefined,
     respond: async () => undefined,
     threadTitle: () => "Epic thread",

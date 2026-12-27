@@ -1,0 +1,216 @@
+import { execFile } from "node:child_process";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { expect, test, type Page } from "@playwright/test";
+import {
+  getDesktopState,
+  makeGitWorkspace,
+  startThreadFromSurface,
+  waitForWorkspaceByPath,
+} from "../helpers/electron-app";
+import type { ScriptedChatRequest } from "../helpers/scripted-openai-server";
+import { selectedRef, startStopWorkRig, type StopWorkRig } from "../helpers/stop-work-rig";
+
+const ASK = "ASK STORE";
+const run = promisify(execFile);
+
+async function makeProject(name: string): Promise<string> {
+  const repo = await makeGitWorkspace(name);
+  await mkdir(join(repo, "openspec"), { recursive: true });
+  await writeFile(join(repo, "openspec", "config.yaml"), "schema: spec-driven\n");
+  await run("git", ["add", "."], { cwd: repo });
+  await run("git", ["commit", "-m", "Use OpenSpec"], { cwd: repo });
+  return repo;
+}
+
+/** The lead asks "Which store?" and passes its own decision; every other message just gets "Lead ok". */
+function reply(request: ScriptedChatRequest) {
+  const asked = request.messages.some(
+    (message) => message.role === "user" && message.content.includes(ASK),
+  );
+  if (asked) {
+    return request.messages.some((message) => message.role === "tool")
+      ? { text: "Asked." }
+      : {
+          tool: "ask_user",
+          args: {
+            question: "Which store?",
+            context: "Both work.",
+            options: ["Disk", "Memory"],
+            lead_decisions: {
+              question: {
+                choice: "Disk",
+                why: "The spec names disk.",
+                cost: "None.",
+                impact: "Data survives a restart.",
+              },
+            },
+          },
+        };
+  }
+  return { text: "Lead ok" };
+}
+
+async function openLeadDecisionsSettings(window: Page) {
+  const surface = window.getByTestId("settings-surface");
+  if (!(await surface.isVisible())) {
+    await window.getByRole("button", { name: "Settings", exact: true }).click();
+    await expect(surface).toBeVisible();
+  }
+  await window.getByRole("button", { name: "Lead decisions", exact: true }).click();
+  return surface;
+}
+
+async function closeSettings(window: Page) {
+  await window.getByRole("button", { name: "Back to app" }).click();
+  await expect(window.getByTestId("settings-surface")).toHaveCount(0);
+}
+
+async function openControl(window: Page) {
+  const panel = window.getByTestId("thread-decisions-panel");
+  if (!(await panel.isVisible())) await window.getByTestId("thread-decisions").click();
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+async function startLead(name: string): Promise<{ rig: StopWorkRig; project: string }> {
+  const project = await makeProject(name);
+  const rig = await startStopWorkRig({ workspacePath: project, reply });
+  await waitForWorkspaceByPath(rig.window, project);
+  await startThreadFromSurface(rig.window, { environment: "worktree", prompt: "Lead this task." });
+  await expect(
+    rig.window
+      .locator(".timeline-item--assistant .message__content")
+      .filter({ hasText: "Lead ok" }),
+  ).toBeVisible({ timeout: 30_000 });
+  return { rig, project };
+}
+
+test("settings set the project defaults and a thread pins and resets a type", async () => {
+  test.setTimeout(180_000);
+  const { rig, project } = await startLead("lead-decisions-settings");
+  let current = rig;
+  try {
+    const { window } = current;
+    const lead = await selectedRef(window);
+    const settingsRow = (type: string) => window.getByTestId(`lead-decision-row-${type}`);
+    const controlRow = (type: string) => window.getByTestId(`decision-row-${type}`);
+
+    // "Questions" is Lead decides in Settings; the thread follows it with no pin.
+    await openLeadDecisionsSettings(window);
+    await settingsRow("question").getByRole("button", { name: "Lead decides" }).click();
+    await expect(settingsRow("question")).toHaveAttribute("data-value", "lead");
+    await closeSettings(window);
+    await openControl(window);
+    await expect(controlRow("question")).toHaveAttribute("data-value", "lead");
+    await expect(controlRow("question")).toHaveAttribute("data-pinned", "false");
+    await expect(controlRow("done")).toHaveAttribute("data-value", "ask");
+
+    // The thread pins "Done" to Lead decides; Settings then sets "Done" to Ask me.
+    await controlRow("done").getByRole("button", { name: "Lead decides" }).click();
+    await expect(controlRow("done")).toHaveAttribute("data-value", "lead");
+    await expect(controlRow("done")).toHaveAttribute("data-pinned", "true");
+    await window.keyboard.press("Escape");
+    await openLeadDecisionsSettings(window);
+    await settingsRow("done").getByRole("button", { name: "Ask me" }).click();
+    await expect(settingsRow("done")).toHaveAttribute("data-value", "ask");
+    await closeSettings(window);
+    await openControl(window);
+    await expect(controlRow("done")).toHaveAttribute("data-value", "lead");
+    await expect(controlRow("done")).toHaveAttribute("data-pinned", "true");
+
+    // After a restart the settings and the pin are still there.
+    const userDataDir = current.userDataDir;
+    await current.close();
+    current = await startStopWorkRig({ workspacePath: project, reply, userDataDir });
+    const restarted = current.window;
+    await waitForWorkspaceByPath(restarted, project);
+    await restarted.locator(`.session-row[data-session-id="${lead.sessionId}"]`).click();
+    await expect.poll(async () => (await selectedRef(restarted)).sessionId).toBe(lead.sessionId);
+    const state = await getDesktopState(restarted);
+    expect(Object.values(state.leadDecisions.defaultsByWorkspace)).toEqual([
+      { question: "lead", done: "ask" },
+    ]);
+    await openLeadDecisionsSettings(restarted);
+    await expect(restarted.getByTestId("lead-decision-row-question")).toHaveAttribute(
+      "data-value",
+      "lead",
+    );
+    await expect(restarted.getByTestId("lead-decision-row-done")).toHaveAttribute(
+      "data-value",
+      "ask",
+    );
+    await closeSettings(restarted);
+    await openControl(restarted);
+    const doneRow = restarted.getByTestId("decision-row-done");
+    await expect(doneRow).toHaveAttribute("data-value", "lead");
+    await expect(doneRow).toHaveAttribute("data-pinned", "true");
+
+    // Reset removes the pin and "Done" follows the project default, Ask me, again.
+    await doneRow.getByTestId("decision-reset").click();
+    await expect(doneRow).toHaveAttribute("data-value", "ask");
+    await expect(doneRow).toHaveAttribute("data-pinned", "false");
+  } finally {
+    await current.close();
+  }
+});
+
+test("a lead's own decision shows as a decision entry and no card", async () => {
+  test.setTimeout(180_000);
+  const { rig } = await startLead("lead-decisions-entry");
+  try {
+    const { window } = rig;
+    const state = await getDesktopState(window);
+    const workspace = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId)!;
+    await window.evaluate(
+      (rootId) => globalThis.window.piApp.setLeadDecisionDefault(rootId, "question", "lead"),
+      workspace.rootWorkspaceId ?? workspace.id,
+    );
+    await expect
+      .poll(
+        async () =>
+          Object.keys((await getDesktopState(window)).leadDecisions.defaultsByWorkspace).length,
+      )
+      .toBe(1);
+
+    await window.getByTestId("composer").fill(ASK);
+    await window.keyboard.press("Enter");
+    const entry = window.getByTestId("timeline-decision");
+    await expect(entry).toHaveCount(1, { timeout: 60_000 });
+    await expect(window.locator("[data-question-card]")).toHaveCount(0);
+    await expect(window.getByRole("dialog")).toHaveCount(0);
+    await expect(entry).toHaveAttribute("data-decided-by", "lead");
+    for (const text of [
+      "Decided by the lead",
+      "Questions",
+      "Which store?",
+      "Disk",
+      "The spec names disk.",
+      "None.",
+      "Data survives a restart.",
+    ]) {
+      await expect(entry).toContainText(text);
+    }
+    await expect
+      .poll(() =>
+        rig.server.requests
+          .at(-1)
+          ?.messages.filter((message) => message.role === "tool")
+          .map((message) => message.content)
+          .join("\n"),
+      )
+      .toContain("Disk");
+
+    const plain = window.getByTestId("timeline-custom-message").first();
+    await expect(plain).toBeVisible();
+    await expect(
+      entry.locator("xpath=self::*[@data-testid='timeline-custom-message']"),
+    ).toHaveCount(0);
+    const background = (locator: typeof entry) =>
+      locator.evaluate((node) => getComputedStyle(node).backgroundColor);
+    expect(await background(entry)).not.toBe(await background(plain));
+  } finally {
+    await rig.close();
+  }
+});

@@ -14,12 +14,12 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Pair"].exists)
         XCTAssertTrue(app.buttons["Scan QR code"].exists)
-        XCTAssertTrue(app.buttons["Try demo"].exists)
 
         field.tap()
         field.typeText("not a code")
         app.buttons["Pair"].tap()
-        waitForLabel(app.staticTexts["pairing-error"], equals: "This is not a pi-gui pairing code.", timeout: 10)
+        waitForLabel(
+            app.staticTexts["pairing-error"], equals: "This is not a pairing code from the desktop app.", timeout: 10)
         XCTAssertTrue(app.textFields["Pairing code"].exists)
 
         app.terminate()
@@ -28,7 +28,8 @@ final class PairingTests: XCTestCase {
         waitForLabel(app.staticTexts["banner-title"], equals: "Not paired", timeout: 20)
         XCTAssertFalse(app.staticTexts["pairing-error"].exists)
         app.buttons["Scan QR code"].tap()
-        waitForLabel(app.staticTexts["pairing-error"], equals: "This is not a pi-gui pairing code.", timeout: 10)
+        waitForLabel(
+            app.staticTexts["pairing-error"], equals: "This is not a pairing code from the desktop app.", timeout: 10)
         XCTAssertTrue(app.navigationBars["Scan QR code"].waitForNonExistence(timeout: 5), "the scanner closed")
         XCTAssertTrue(app.textFields["Pairing code"].exists)
     }

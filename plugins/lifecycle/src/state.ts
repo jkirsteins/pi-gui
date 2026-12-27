@@ -28,8 +28,10 @@ export interface TaskState {
   outcome?: "closed" | "completed";
   /** Why the task ended without a merged pull request; set together with outcome. */
   reason?: string;
-  /** The user approved Done for this pull request on the merge card, or the workflow merged it on its standing approval. */
-  mergeApproval?: { pr: number; archive: boolean };
+  /** The user removed this pull request from the merge queue: neither the workflow nor Lead decides approves it again. */
+  mergeDeclined?: number;
+  /** The task is in the merge queue on the user's merge card, the workflow's standing approval or (by `lead`) the lead's own decision; it also counts as approval of Done. */
+  mergeApproval?: { pr: number; archive: boolean; by?: "user" | "lead" };
   /** The user chose to continue without a backlog task when leaving discuss; never asked again. */
   backlogOffer?: "declined";
   /** The task's pull request was ready to merge the last time the monitor stage checked. */
@@ -39,10 +41,10 @@ export interface TaskState {
   summary?: string;
   /** The summary the user confirmed on a card when leaving discuss. The designer gets it word for word. */
   understanding?: string;
-  /** PR number the workflow's standing merge approval was sent for, while that pull request stays ready. */
-  autoMergeSent?: number;
+  /** PR number whose merge was announced to the user, so the announcement comes once. */
+  mergeNoticeSent?: number;
   /** The user waived the task's local scenario checks, in `stage`, at epoch ms `at`. Lasts for the rest of the task. */
-  checksWaived?: { by: "user"; stage: Stage; at: number };
+  checksWaived?: { by: "user" | "lead"; stage: Stage; at: number };
   /** Epoch ms when the current stage started. */
   stageEnteredAt?: number;
   /** Epoch ms of each gate try in the current stage. */
@@ -109,14 +111,15 @@ export async function findCheckout(cwd: string, exec: Exec): Promise<Checkout | 
   return { root, primary, isTaskWorktree: root !== primary };
 }
 
-function isMergeApproval(value: unknown): value is { pr: number; archive: boolean } {
-  const approval = value as { pr?: unknown; archive?: unknown } | null | undefined;
+function isMergeApproval(value: unknown): value is NonNullable<TaskState["mergeApproval"]> {
+  const approval = value as { pr?: unknown; archive?: unknown; by?: unknown } | null | undefined;
   return (
     typeof approval === "object" &&
     approval !== null &&
     Number.isInteger(approval.pr) &&
     (approval.pr as number) > 0 &&
-    typeof approval.archive === "boolean"
+    typeof approval.archive === "boolean" &&
+    (approval.by === undefined || approval.by === "user" || approval.by === "lead")
   );
 }
 
@@ -125,7 +128,7 @@ function isChecksWaived(value: unknown): value is NonNullable<TaskState["checksW
   return (
     typeof waived === "object" &&
     waived !== null &&
-    waived.by === "user" &&
+    (waived.by === "user" || waived.by === "lead") &&
     isStage(waived.stage) &&
     typeof waived.at === "number" &&
     Number.isFinite(waived.at)
@@ -150,13 +153,16 @@ export function readState(root: string): TaskState | undefined {
       ...(raw.outcome === "closed" || raw.outcome === "completed" ? { outcome: raw.outcome } : {}),
       ...(typeof raw.reason === "string" ? { reason: raw.reason } : {}),
       ...(isMergeApproval(raw.mergeApproval) ? { mergeApproval: raw.mergeApproval } : {}),
+      ...(Number.isInteger(raw.mergeDeclined) && (raw.mergeDeclined as number) > 0
+        ? { mergeDeclined: raw.mergeDeclined as number }
+        : {}),
       ...(raw.backlogOffer === "declined" ? { backlogOffer: "declined" as const } : {}),
       ...(typeof raw.mergeReady === "boolean" ? { mergeReady: raw.mergeReady } : {}),
       ...(typeof raw.ciPending === "boolean" ? { ciPending: raw.ciPending } : {}),
       ...(typeof raw.summary === "string" ? { summary: raw.summary } : {}),
       ...(typeof raw.understanding === "string" ? { understanding: raw.understanding } : {}),
-      ...(Number.isInteger(raw.autoMergeSent) && (raw.autoMergeSent as number) > 0
-        ? { autoMergeSent: raw.autoMergeSent as number }
+      ...(Number.isInteger(raw.mergeNoticeSent) && (raw.mergeNoticeSent as number) > 0
+        ? { mergeNoticeSent: raw.mergeNoticeSent as number }
         : {}),
       ...(isChecksWaived(raw.checksWaived) ? { checksWaived: raw.checksWaived } : {}),
       ...(typeof raw.stageEnteredAt === "number" && Number.isFinite(raw.stageEnteredAt)

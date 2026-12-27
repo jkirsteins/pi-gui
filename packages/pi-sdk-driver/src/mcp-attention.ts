@@ -90,7 +90,7 @@ export function createMcpAttentionExtension(options: {
         } catch {
           text = abort.aborted
             ? STOPPED_TEXT
-            : "pi-gui could not ask the user about this MCP server.";
+            : "The app could not ask the user about this MCP server.";
         }
         return { content: [{ type: "text" as const, text }], details: {} };
       },

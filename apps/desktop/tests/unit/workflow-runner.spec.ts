@@ -57,7 +57,7 @@ test("a lead start cut off by a restart fails the subtask and starts no second l
   expect(starts).toBe(1);
   const saved = second.state.workflows[0]!.nodes[0]!;
   expect(saved.status).toBe("failed");
-  expect(saved.error).toContain("pi-gui stopped while starting this lead");
+  expect(saved.error).toContain("The app stopped while starting this lead");
 });
 
 test("a workflow archived during a start starts no further lead", async () => {
@@ -196,7 +196,7 @@ test("a failed subtask wakes the workflow thread once", async () => {
     "update_epic_plan",
   ])
     expect(about("TASK-1.2")).toContain(word);
-  expect(about("TASK-1.3")).toContain("pi-gui stopped while starting this lead");
+  expect(about("TASK-1.3")).toContain("The app stopped while starting this lead");
   expect(about("TASK-1.4")).toContain("no worktree");
   for (const word of ["could not start", "session closed"])
     expect(about("TASK-1.5")).toContain(word);
@@ -298,7 +298,7 @@ test("a lead cut off before it has its first message fails after a restart", asy
   await createWorkflowOwner(second.host).tick();
   const saved = second.state.workflows[0]!.nodes[0]!;
   expect(saved.status).toBe("failed");
-  expect(saved.error).toContain("pi-gui stopped while starting this lead");
+  expect(saved.error).toContain("The app stopped while starting this lead");
   expect(starts).toBe(1);
   expect(messages).toHaveLength(1);
   expect(messages[0]).toMatch(/^Subtask TASK-1\.2 /);

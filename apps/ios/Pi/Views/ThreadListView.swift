@@ -8,6 +8,16 @@ struct ThreadListView: View {
 
     var body: some View {
         List {
+            if !core.view.mergeQueue.isEmpty {
+                MergeQueueSection(core: core)
+                    .listRowInsets(
+                        EdgeInsets(
+                            top: Theme.Space.md, leading: Theme.Space.lg, bottom: Theme.Space.xs,
+                            trailing: Theme.Space.lg)
+                    )
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+            }
             ForEach(core.view.projects, id: \.id) { project in
                 ProjectHeaderView(project: project, core: core) { composing = true }
                     .listRowInsets(
@@ -55,6 +65,9 @@ struct ThreadListView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(Theme.Palette.sidebar)
+        .sheet(isPresented: decisionsShown) {
+            DecisionsSheet(core: core)
+        }
         .sheet(isPresented: runMenuShown) {
             RunMenuSheet(core: core)
         }
@@ -69,6 +82,12 @@ struct ThreadListView: View {
             }
             Button("Cancel", role: .cancel) { core.send(.cancelConfirm) }
         }
+    }
+
+    private var decisionsShown: Binding<Bool> {
+        Binding(
+            get: { core.view.decisions?.project == true },
+            set: { if !$0 && core.view.decisions != nil { core.send(.closeDecisions) } })
     }
 
     private var runMenuShown: Binding<Bool> {

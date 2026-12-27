@@ -5,6 +5,7 @@ import type {
   ExtensionFactory,
   ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
+import type { LeadDecisionType, LeadDecisionValue } from "../../contracts/lead-decisions";
 import type { PullRequestRecord } from "../../contracts/pull-requests";
 
 export const createChildThreadToolName = "create_child_thread";
@@ -155,6 +156,28 @@ export const archiveTaskEvent = "pi-gui:archive-task";
  */
 export const archiveTaskPendingEvent = "pi-gui:archive-task-pending";
 
+/**
+ * Event on the bus: the lifecycle plugin says a lead's merge approval is recorded
+ * (`{ sessionId, pr, url, base }`), so the merge queue takes the task in.
+ */
+export const mergeQueueJoinEvent = "pi-gui:merge-queue-join";
+
+/** Event on the bus: an extension announces a merge, `{ sessionId, body }`, to the user. */
+export const mergeNoticeEvent = "pi-gui:merge-notice";
+
+/**
+ * Event on pi's extension event bus: the lifecycle plugin asks for the thread's lead decision
+ * settings, `{ sessionId, reply }`. The handler calls `reply` with a promise of the answer.
+ */
+export const decisionPolicyEvent = "pi-gui:decision-policy";
+
+/** The settings the plugin decides by. */
+export interface DecisionPolicy {
+  readonly values: Readonly<Record<LeadDecisionType, LeadDecisionValue>>;
+  /** The thread runs an epic workflow. */
+  readonly workflowThread: boolean;
+}
+
 /** Event on the bus: an extension says the thread it runs in must send no notifications. */
 export const notificationsMutedEvent = "pi-gui:notifications-muted";
 
@@ -171,12 +194,21 @@ export const pullRequestsEvent = "pi-gui:pull-requests";
 
 export interface OrchestrationRuntimeBridge {
   readonly muteNotifications: (ctx: ExtensionContext) => void;
+  /** The lead decision settings of the thread `ctx` belongs to. */
+  readonly decisionPolicy: (ctx: ExtensionContext) => Promise<DecisionPolicy>;
   /** Archives the thread `ctx` belongs to, with the threads it started, like the sidebar's Archive. */
   readonly archiveTask: (ctx: ExtensionContext) => Promise<void>;
   /** Runs the extension command `command` in the parent of the thread `ctx` belongs to; a thread with no parent runs nothing. */
   readonly runParentCommand: (ctx: ExtensionContext, command: string) => Promise<void>;
+  /** The lead `ctx` belongs to has a merge approval for this pull request: the merge queue takes it in. */
+  readonly joinMergeQueue: (
+    ctx: ExtensionContext,
+    input: { readonly pr: number; readonly url: string; readonly base: string },
+  ) => Promise<void>;
   /** Marks the thread `ctx` belongs to, and the threads it started, as waiting for their archive. */
   readonly archiveTaskPending: (ctx: ExtensionContext) => Promise<void>;
+  /** Tells the user, on the Mac and the phone, that the thread `ctx` belongs to merged a pull request. */
+  readonly mergeNotice: (ctx: ExtensionContext, body: string) => void;
   /**
    * The lead `ctx` belongs to entered done: stops every thread it started, directly or further
    * down, and completes the scheduled tasks created by or targeting it or them.
@@ -583,6 +615,11 @@ export function createOrchestrationRuntimeExtension(
         ? ctx
         : undefined;
     };
+    pi.events.on(decisionPolicyEvent, (data) => {
+      const ctx = ownContext(data);
+      if (!ctx || !isRecord(data) || typeof data.reply !== "function") return;
+      (data.reply as (answer: Promise<DecisionPolicy>) => void)(bridge.decisionPolicy(ctx));
+    });
     pi.events.on(archiveTaskEvent, (data) => {
       const ctx = ownContext(data);
       if (!ctx) return;
@@ -604,6 +641,27 @@ export function createOrchestrationRuntimeExtension(
       bridge.archiveTaskPending(ctx).catch((error: unknown) => {
         console.error("[orchestration] archive pending request failed:", error);
       });
+    });
+    pi.events.on(mergeQueueJoinEvent, (data) => {
+      const ctx = ownContext(data);
+      if (
+        !ctx ||
+        !isRecord(data) ||
+        typeof data.pr !== "number" ||
+        typeof data.url !== "string" ||
+        typeof data.base !== "string"
+      )
+        return;
+      bridge
+        .joinMergeQueue(ctx, { pr: data.pr, url: data.url, base: data.base })
+        .catch((error: unknown) => {
+          console.error("[orchestration] merge queue join failed:", error);
+        });
+    });
+    pi.events.on(mergeNoticeEvent, (data) => {
+      const ctx = ownContext(data);
+      if (!ctx || !isRecord(data) || typeof data.body !== "string" || data.body === "") return;
+      bridge.mergeNotice(ctx, data.body);
     });
     pi.events.on(notificationsMutedEvent, (data) => {
       const ctx = ownContext(data);

@@ -2,7 +2,9 @@ import { basename } from "node:path";
 import { confirmTabs } from "./confirm-tabs.js";
 import {
   SENT_FROM_CUSTOM_TYPE,
+  DECISION_CUSTOM_TYPE,
   THREAD_MESSAGE_CUSTOM_TYPE,
+  readDecisionDetails,
   readThreadMessageDetails,
 } from "@pi-gui/session-driver";
 import {
@@ -694,6 +696,8 @@ export function customMessageTranscriptItem(
     message.customType === THREAD_MESSAGE_CUSTOM_TYPE
       ? readThreadMessageDetails(message.details)
       : undefined;
+  const decision =
+    message.customType === DECISION_CUSTOM_TYPE ? readDecisionDetails(message.details) : undefined;
   return {
     kind: "custom",
     id,
@@ -701,6 +705,7 @@ export function customMessageTranscriptItem(
     customType: typeof message.customType === "string" ? message.customType : "custom",
     text,
     ...(threadMessage ? { threadMessage } : {}),
+    ...(decision ? { decision } : {}),
   };
 }
 

@@ -11,6 +11,16 @@ import {
   tagOwnMethods,
   timed,
 } from "../diagnostics/lag-probe-active";
+import type { DecisionPolicy } from "../orchestration/orchestration-runtime";
+import {
+  resolvedValues,
+  withDecisionDefault,
+  withThreadDecision,
+  type LeadDecisionPick,
+  type LeadDecisionType,
+  type LeadDecisionValue,
+  type LeadDecisionSettings,
+} from "../../contracts/lead-decisions";
 import { SLOW_END_OF_RUN_STEP_MS, sessionKey } from "@pi-gui/session-driver";
 import type {
   ExtensionFlagValues,
@@ -271,16 +281,25 @@ import {
   type WorkflowRecord,
   type WorkflowView,
 } from "../../contracts/workflows";
-import { createWorkflowOwner, type AnswerResult } from "../workflows/app-store-workflows";
+import {
+  createWorkflowOwner,
+  type AnswerDecision,
+  type AnswerResult,
+} from "../workflows/app-store-workflows";
 import { ThreadPauseOwner, type ThreadPauseView } from "../thread-pause/pause-owner";
 import { isTopLevel, subThreadKeys, type PauseTopology } from "../thread-pause/pause-tree";
 import { ThreadPauseStore } from "../thread-pause/pause-store";
 import { stopTree } from "../thread-pause/tree-stop";
 import { readWorkflowsFile, writeWorkflowsFile } from "../workflows/workflow-store";
+import { runGh } from "../merge-queue/gh-runner";
+import { readState } from "../../../../plugins/lifecycle/src/state";
+import { createMergeQueueOwner, type MergeQueueOwner } from "../merge-queue/merge-queue-owner";
+import { readMergeQueueFile, writeMergeQueueFile } from "../merge-queue/merge-queue-store";
 import { cpus, loadavg } from "node:os";
 import { DiskMonitor, type DiskLevel } from "../turn-gate/disk-monitor";
 import { LoadMonitor } from "../turn-gate/load-monitor";
 import { isLowPriorityBrief, TurnGate, type TurnGateFacts } from "../turn-gate/turn-gate";
+import { outsideActionQueue } from "./slow-step";
 import { earliestScheduledWakeAt } from "../scheduled-tasks/scheduled-task-schedule";
 import {
   readScheduledTasksFile,
@@ -533,7 +552,7 @@ export class DesktopAppStore {
   private scheduledTasksWritable = false;
   private readonly workflowsFilePath: string;
   private readonly worktreeTracker: WorktreeTracker;
-  private readonly archivingThreads = new Set<string>();
+  private readonly archivingThreads = new Map<string, SessionRef>();
   /** Done and archive: threads hidden while the lead's run ends. Keyed by the lead's session key. */
   private readonly archivePending = new ArchivePendingMarks();
   private workflowRecords: readonly WorkflowRecord[] = [];
@@ -583,6 +602,9 @@ export class DesktopAppStore {
   private readonly orchestrationOwner: OrchestrationOwner;
   private readonly scheduledTaskOwner: ScheduledTaskOwner;
   private readonly workflowOwner: ReturnType<typeof createWorkflowOwner>;
+  private readonly mergeQueueOwner: MergeQueueOwner;
+  private readonly mergeQueueFilePath: string;
+  private mergeQueueTimer: NodeJS.Timeout | undefined;
   /** Which top-level trees are pausing or paused; the turn gate holds every start in them. */
   private readonly threadPauses: ThreadPauseOwner;
   /** Set while quit waits for running threads to finish their step. */
@@ -670,7 +692,7 @@ export class DesktopAppStore {
         },
         "mcpHub.server": async ([request]) => {
           const address = this.sharedMcp?.sharedMcpServer(request as SharedMcpServerRequest);
-          if (!address) throw new Error("pi-gui does not run this MCP server through its hub");
+          if (!address) throw new Error("The app does not run this MCP server through its hub");
           return address;
         },
       },
@@ -778,6 +800,7 @@ export class DesktopAppStore {
     });
     this.scheduledTasksFilePath = join(options.userDataDir, "scheduled-tasks.json");
     this.workflowsFilePath = join(options.userDataDir, "workflows.json");
+    this.mergeQueueFilePath = join(options.userDataDir, "merge-queue.json");
     this.worktreeTracker = new WorktreeTracker(
       options.userDataDir,
       (worktree) => this.removeTrackedWorktree(worktree),
@@ -1006,6 +1029,7 @@ export class DesktopAppStore {
         selectedWorkspaceId: this.state.selectedWorkspaceId,
         selectedSessionId: this.state.selectedSessionId,
         activeView: this.state.activeView,
+        selectedStartId: this.state.selectedStartId,
         workspaces: structuredClone(this.state.workspaces),
         childThreadLinks: structuredClone(this.state.childThreadLinks),
         workflows: this.state.workflows,
@@ -1050,7 +1074,9 @@ export class DesktopAppStore {
       recordWorktree: (entry) => this.worktreeTracker.record(entry),
       retireOwnedWorktree: (sessionRef) => this.worktreeTracker.retire(sessionRef),
       isInRemovedWorktree: (sessionRef) => this.inRemovedWorktree(sessionRef),
-      beginArchiving: (sessionRef) => void this.archivingThreads.add(sessionKey(sessionRef)),
+      runSlowStep: (lane, work) => this.runSlowStep(lane, work),
+      beginArchiving: (sessionRef) =>
+        void this.archivingThreads.set(sessionKey(sessionRef), sessionRef),
       endArchiving: (sessionRef) => void this.archivingThreads.delete(sessionKey(sessionRef)),
       clearArchivePending: (target) => this.clearArchivePending(target),
       withError: (error) => this.withError(error),
@@ -1102,7 +1128,7 @@ export class DesktopAppStore {
         await this.workspaceOwner.archiveIdleSession(ref);
       },
       workflowArchiveOrderOf: (ref) => workflowArchiveOrderOf(this.state, ref),
-      beginArchiving: (ref) => void this.archivingThreads.add(sessionKey(ref)),
+      beginArchiving: (ref) => void this.archivingThreads.set(sessionKey(ref), ref),
       endArchiving: (ref) => void this.archivingThreads.delete(sessionKey(ref)),
       stopThreadRunIfBusy: (ref, stopOptions) => this.stopThreadRunIfBusy(ref, stopOptions),
       appendThreadNote: (ref, text) => this.appendStopNote(ref, text),
@@ -1254,6 +1280,12 @@ export class DesktopAppStore {
       },
       pendingDialogs: (ref) =>
         this.sessionState.extensionUiBySession.get(sessionKey(ref))?.pendingDialogs ?? [],
+      workflowDecisions: (workflow) =>
+        resolvedValues(this.state.leadDecisions, {
+          rootWorkspaceId: workflow.projectWorkspaceId,
+          sessionKey: sessionKey(workflow),
+        }),
+      appendNote: (ref, note) => this.driver.appendThreadNote(ref, note),
       appendQuestionRecord: (ref, write) => this.driver.appendQuestionRecord(ref, write),
       respond: (ref, response) => this.answerDialog(ref, response),
       startLead: ({ projectWorkspaceId, title, startPoint, workflowSessionId }) => {
@@ -1284,6 +1316,45 @@ export class DesktopAppStore {
           },
         }),
     });
+
+    this.mergeQueueOwner = createMergeQueueOwner(
+      {
+        load: () => readMergeQueueFile(this.mergeQueueFilePath),
+        save: (file) => writeMergeQueueFile(this.mergeQueueFilePath, file),
+        publish: (mergeQueue) => {
+          this.state = { ...this.state, mergeQueue };
+          this.emit();
+        },
+        threadTitle: (ref) => this.sessionFromState(ref)?.title ?? "",
+        workspacePath: (workspaceId) => this.workspaceRefFromState(workspaceId)?.path,
+        isArchived: (ref) => {
+          const session = this.sessionFromState(ref);
+          return !session || Boolean(session.archivedAt);
+        },
+        isArchiving: (ref) => this.archivingThreads.has(sessionKey(ref)),
+        taskOf: (path) => {
+          const state = readState(path);
+          return { stage: state?.stage, approvedPr: state?.mergeApproval?.pr };
+        },
+        deliver: (ref, text) =>
+          this.conversationOwner
+            .deliverBackgroundInstruction(ref, text, {
+              alwaysQueue: true,
+              threadMessage: { id: randomUUID(), kind: "message", appSender: { kind: "pi-gui" } },
+            })
+            .then(() => undefined),
+        runCommand: (ref, command) => this.runExtensionCommand(ref, command).then(() => undefined),
+        notifyEject: (sessionRef, reason) => {
+          this.emitSessionEvent(
+            { type: "mergeQueueEjected", sessionRef, timestamp: new Date().toISOString(), reason },
+            this.state,
+          ).catch((error: unknown) => {
+            console.error("[app-store] eject notice failed", error);
+          });
+        },
+      },
+      { gh: runGh },
+    );
 
     this.threadPauses = new ThreadPauseOwner(
       {
@@ -2401,9 +2472,10 @@ export class DesktopAppStore {
     caller: SessionRef,
     questionId: string,
     answer: string,
+    decision?: AnswerDecision,
   ): Promise<AnswerResult> {
     await this.initialize();
-    return this.workflowOwner.answerQuestion(caller, questionId, answer);
+    return this.workflowOwner.answerQuestion(caller, questionId, answer, decision);
   }
 
   tickWorkflows(): Promise<void> {
@@ -2421,6 +2493,53 @@ export class DesktopAppStore {
     this.state = { ...this.state, workflows: this.workflowOwner.views() };
     await writeWorkflowsFile(this.workflowsFilePath, workflows);
     this.emit();
+  }
+
+  /** The lifecycle plugin reported a merge approval: the task joins the back of its lane. */
+  async joinMergeQueue(
+    ref: SessionRef,
+    input: { readonly pr: number; readonly url: string; readonly base: string },
+  ): Promise<void> {
+    await this.initialize();
+    // A Merge answer from the sidebar starts no run: the join is its outcome, so it does not wait for the queue file to be saved.
+    this.settleQuickAnswer(ref);
+    await this.mergeQueueOwner.join(ref, input);
+    this.tickMergeQueueInBackground();
+  }
+
+  /** The user removes a task from the merge queue; its lead clears the approval. */
+  async leaveMergeQueue(target: WorkspaceSessionTarget): Promise<DesktopAppState> {
+    await this.initialize();
+    const result = await this.mergeQueueOwner.leave(toSessionRef(target));
+    if (!result.ok) throw new Error(result.reason);
+    this.tickMergeQueueInBackground();
+    return this.emit();
+  }
+
+  /** The user resumes a paused lane. */
+  async resumeMergeLane(laneId: string): Promise<DesktopAppState> {
+    await this.initialize();
+    const result = await this.mergeQueueOwner.resume(laneId);
+    if (!result.ok) throw new Error(result.reason);
+    this.tickMergeQueueInBackground();
+    return this.emit();
+  }
+
+  tickMergeQueue(): Promise<void> {
+    return this.mergeQueueOwner.tick();
+  }
+
+  private tickMergeQueueInBackground(): void {
+    this.tickMergeQueue().catch((error: unknown) => {
+      console.error("[app-store] tickMergeQueue failed", error);
+    });
+  }
+
+  private startMergeQueueTimer(): void {
+    if (this.mergeQueueTimer) return;
+    this.tickMergeQueueInBackground();
+    this.mergeQueueTimer = setInterval(() => this.tickMergeQueueInBackground(), 30_000);
+    this.mergeQueueTimer.unref();
   }
 
   async fireDueScheduledTasks(now?: Date): Promise<DesktopAppState> {
@@ -2752,16 +2871,19 @@ export class DesktopAppStore {
     preferences: Partial<NotificationPreferences>,
   ): Promise<DesktopAppState> {
     await this.initialize();
+    const previous = this.state.notificationPreferences;
+    const next = { ...previous, ...preferences };
     this.state = {
       ...this.state,
-      notificationPreferences: {
-        ...this.state.notificationPreferences,
-        ...preferences,
-      },
+      notificationPreferences: next,
       lastError: undefined,
       revision: this.state.revision + 1,
     };
-    this.schedulePersistUiState();
+    await this.saveSetting(() => {
+      if (this.state.notificationPreferences === next) {
+        this.state = { ...this.state, notificationPreferences: previous };
+      }
+    });
     return this.emit();
   }
 
@@ -2855,14 +2977,19 @@ export class DesktopAppStore {
     if (problem) {
       throw new Error(problem);
     }
+    const previous = this.state.turnSlotSettings;
     this.state = {
       ...this.state,
       turnSlotSettings: settings,
       lastError: undefined,
       revision: this.state.revision + 1,
     };
+    await this.saveSetting(() => {
+      if (this.state.turnSlotSettings === settings) {
+        this.state = { ...this.state, turnSlotSettings: previous };
+      }
+    });
     this.applyTurnSlotSettings();
-    await this.persistUiState();
     return this.emit();
   }
 
@@ -2972,13 +3099,17 @@ export class DesktopAppStore {
     if (this.state.integratedTerminalShell === normalizedShell) {
       return copyStateSharingChildren(this.state);
     }
+    const previous = this.state.integratedTerminalShell;
     this.state = {
       ...this.state,
       integratedTerminalShell: normalizedShell,
       lastError: undefined,
       revision: this.state.revision + 1,
     };
-    this.schedulePersistUiState();
+    await this.saveSetting(() => {
+      if (this.state.integratedTerminalShell === normalizedShell)
+        this.state = { ...this.state, integratedTerminalShell: previous };
+    });
     return this.emit();
   }
 
@@ -3010,14 +3141,76 @@ export class DesktopAppStore {
     );
   }
 
+  // The IPC handler runs outside the window queue and applies native vibrancy after this returns, so a change must not see another change's unsaved value.
   async setEnableTransparency(enabled: boolean): Promise<DesktopAppState> {
+    const change = this.transparencyChange.then(() => this.applyEnableTransparency(enabled));
+    this.transparencyChange = change.catch(() => undefined);
+    return change;
+  }
+
+  private async applyEnableTransparency(enabled: boolean): Promise<DesktopAppState> {
     await this.initialize();
     if (this.state.enableTransparency === enabled) {
       return copyStateSharingChildren(this.state);
     }
+    const previous = this.state.enableTransparency;
     this.state = {
       ...this.state,
       enableTransparency: enabled,
+      lastError: undefined,
+      revision: this.state.revision + 1,
+    };
+    await this.saveSetting(() => {
+      if (this.state.enableTransparency === enabled)
+        this.state = { ...this.state, enableTransparency: previous };
+    });
+    return this.emit();
+  }
+
+  /** What the lifecycle plugin of a thread decides by: its resolved settings, and whether it runs a workflow. */
+  decisionPolicyOf(ref: SessionRef): DecisionPolicy {
+    return {
+      values: resolvedValues(this.state.leadDecisions, {
+        rootWorkspaceId: this.projectWorkspaceIdOf(ref.workspaceId),
+        sessionKey: sessionKey(ref),
+      }),
+      workflowThread: this.workflowOf(ref) !== null,
+    };
+  }
+
+  /** Sets a project's default for one decision type; `workspaceId` may be a worktree. */
+  async setLeadDecisionDefault(
+    workspaceId: string,
+    type: LeadDecisionType,
+    value: LeadDecisionValue,
+  ): Promise<DesktopAppState> {
+    await this.initialize();
+    return this.updateLeadDecisions(
+      withDecisionDefault(
+        this.state.leadDecisions,
+        this.projectWorkspaceIdOf(workspaceId),
+        type,
+        value,
+      ),
+    );
+  }
+
+  /** Pins one decision type of a thread, or removes the pin with "default". */
+  async setThreadLeadDecision(
+    sessionRef: SessionRef,
+    type: LeadDecisionType,
+    pick: LeadDecisionPick,
+  ): Promise<DesktopAppState> {
+    await this.initialize();
+    return this.updateLeadDecisions(
+      withThreadDecision(this.state.leadDecisions, sessionKey(sessionRef), type, pick),
+    );
+  }
+
+  private updateLeadDecisions(leadDecisions: LeadDecisionSettings): DesktopAppState {
+    this.state = {
+      ...this.state,
+      leadDecisions,
       lastError: undefined,
       revision: this.state.revision + 1,
     };
@@ -3062,12 +3255,8 @@ export class DesktopAppStore {
   /** Turns phone access on or off and saves the switch before the bridge follows it. */
   async setPhoneAccessEnabled(enabled: boolean): Promise<DesktopAppState> {
     await this.initialize();
-    const ready = this.uiStatePersistence.ready;
-    if (process.platform !== "darwin" || (ready && this.phoneAccessEffective() === enabled)) {
+    if (process.platform !== "darwin" || this.phoneAccessEffective() === enabled) {
       return copyStateSharingChildren(this.state);
-    }
-    if (!ready) {
-      return this.withError("Phone access cannot change while saved settings cannot be written.");
     }
     const previous = this.phoneAccessEnabled;
     this.phoneAccessEnabled = enabled;
@@ -3088,9 +3277,6 @@ export class DesktopAppStore {
     if (process.platform !== "darwin") return copyStateSharingChildren(this.state);
     const check = relayUrlOf(url);
     if ("error" in check) return this.withError(check.error);
-    if (!this.uiStatePersistence.ready) {
-      return this.withError("The relay URL cannot change while saved settings cannot be written.");
-    }
     const previous = this.remoteRelayUrl;
     this.remoteRelayUrl = check.url;
     try {
@@ -3119,6 +3305,20 @@ export class DesktopAppStore {
     this.emit();
   }
 
+  private transparencyChange: Promise<unknown> = Promise.resolve();
+
+  /** Saves a setting already applied; when the save fails, `restore` puts the old value back and the error is rethrown. */
+  private async saveSetting(restore: () => void): Promise<void> {
+    try {
+      await this.uiStatePersistence.flushNow({ uiStateOnly: true });
+    } catch (error) {
+      restore();
+      this.state = { ...this.state, revision: this.state.revision + 1 };
+      this.emit();
+      throw error;
+    }
+  }
+
   async setThemeMode(themeMode: ThemeMode): Promise<DesktopAppState> {
     await this.initialize();
     if (!isThemeMode(themeMode)) {
@@ -3127,13 +3327,16 @@ export class DesktopAppStore {
     if (this.state.themeMode === themeMode) {
       return copyStateSharingChildren(this.state);
     }
+    const previous = this.state.themeMode;
     this.state = {
       ...this.state,
       themeMode,
       lastError: undefined,
       revision: this.state.revision + 1,
     };
-    this.schedulePersistUiState();
+    await this.saveSetting(() => {
+      if (this.state.themeMode === themeMode) this.state = { ...this.state, themeMode: previous };
+    });
     return this.emit();
   }
 
@@ -3145,13 +3348,17 @@ export class DesktopAppStore {
     if (this.state.themePresetId === themePresetId) {
       return copyStateSharingChildren(this.state);
     }
+    const previous = this.state.themePresetId;
     this.state = {
       ...this.state,
       themePresetId,
       lastError: undefined,
       revision: this.state.revision + 1,
     };
-    this.schedulePersistUiState();
+    await this.saveSetting(() => {
+      if (this.state.themePresetId === themePresetId)
+        this.state = { ...this.state, themePresetId: previous };
+    });
     return this.emit();
   }
 
@@ -3165,13 +3372,17 @@ export class DesktopAppStore {
     if (modelSettingsScopeMode === "app-global") {
       await this.restoreGlobalModelSettings(this.state.globalModelSettings);
     }
+    const previous = this.state.modelSettingsScopeMode;
     this.state = {
       ...this.state,
       modelSettingsScopeMode,
       lastError: undefined,
       revision: this.state.revision + 1,
     };
-    this.schedulePersistUiState();
+    await this.saveSetting(() => {
+      if (this.state.modelSettingsScopeMode === modelSettingsScopeMode)
+        this.state = { ...this.state, modelSettingsScopeMode: previous };
+    });
     return this.refreshState({ clearLastError: true });
   }
 
@@ -3195,10 +3406,13 @@ export class DesktopAppStore {
     }
 
     return this.withErrorHandling(async () => {
-      const snapshot = await this.driver.runtimeSupervisor.refreshRuntime(ws);
-      this.runtimeByWorkspace.set(ws.workspaceId, snapshot);
-      const reloaded = await this.reloadOpenSessions([ws.workspaceId]);
-      await this.refreshSessionCommandsForWorkspace(ws.workspaceId);
+      const reloaded = await this.runSlowStep(ws.workspaceId, async () => {
+        const snapshot = await this.driver.runtimeSupervisor.refreshRuntime(ws);
+        this.runtimeByWorkspace.set(ws.workspaceId, snapshot);
+        const reloadedSessions = await this.reloadOpenSessions([ws.workspaceId]);
+        await this.refreshSessionCommandsForWorkspace(ws.workspaceId);
+        return reloadedSessions;
+      });
       const state = await this.refreshState({ clearLastError: true });
       return reloaded
         ? state
@@ -3511,7 +3725,7 @@ export class DesktopAppStore {
       return reloaded
         ? state
         : this.withError(
-            "Some open threads could not reload; they pick up the pi-gui tools change when reopened.",
+            "Some open threads could not reload; they pick up the built-in tools change when reopened.",
           );
     });
   }
@@ -3721,7 +3935,7 @@ export class DesktopAppStore {
 
   private requireBundledMcpServer(name: string): BundledMcpServer {
     const server = this.bundledMcpServers.find((candidate) => candidate.name === name);
-    if (!server) throw new Error(`pi-gui ships no MCP server named "${name}"`);
+    if (!server) throw new Error(`The app ships no MCP server named "${name}"`);
     return server;
   }
 
@@ -3900,27 +4114,30 @@ export class DesktopAppStore {
     }
 
     return this.withErrorHandling(async () => {
-      const snapshot = await action(ws);
-      // The action just flushed settings files that focus reconcile watches by mtime; record the
-      // new mtimes so this self-write is not mistaken for an external edit on the next focus.
-      await this.recordSettingsSelfWrite();
-      if (options?.refreshAllWorkspaces) {
-        await this.refreshRuntimeForAllWorkspaces(workspaceId, snapshot);
-      } else {
-        this.runtimeByWorkspace.set(workspaceId, snapshot);
-      }
-      const reloaded = options?.reloadSessions
-        ? await this.reloadOpenSessions(
-            options.refreshAllWorkspaces
-              ? this.state.workspaces.map((workspace) => workspace.id)
-              : [workspaceId],
-          )
-        : true;
-      if (options?.refreshAllWorkspaces) {
-        await this.refreshSessionCommandsForAllWorkspaces();
-      } else {
-        await this.refreshSessionCommandsForWorkspace(workspaceId);
-      }
+      const reloaded = await this.runSlowStep(workspaceId, async () => {
+        const snapshot = await action(ws);
+        // The action just flushed settings files that focus reconcile watches by mtime; record the
+        // new mtimes so this self-write is not mistaken for an external edit on the next focus.
+        await this.recordSettingsSelfWrite();
+        if (options?.refreshAllWorkspaces) {
+          await this.refreshRuntimeForAllWorkspaces(workspaceId, snapshot);
+        } else {
+          this.runtimeByWorkspace.set(workspaceId, snapshot);
+        }
+        const reloadedSessions = options?.reloadSessions
+          ? await this.reloadOpenSessions(
+              options.refreshAllWorkspaces
+                ? this.state.workspaces.map((workspace) => workspace.id)
+                : [workspaceId],
+            )
+          : true;
+        if (options?.refreshAllWorkspaces) {
+          await this.refreshSessionCommandsForAllWorkspaces();
+        } else {
+          await this.refreshSessionCommandsForWorkspace(workspaceId);
+        }
+        return reloadedSessions;
+      });
       const state = await this.refreshState({ clearLastError: true });
       return reloaded
         ? state
@@ -4115,6 +4332,8 @@ export class DesktopAppStore {
       );
     }
 
+    await this.mergeQueueOwner.initialize();
+
     try {
       this.workflowRecords = await readWorkflowsFile(this.workflowsFilePath);
       this.state = { ...this.state, workflows: this.workflowOwner.views() };
@@ -4244,6 +4463,7 @@ export class DesktopAppStore {
       this.workflowTimer ??= setInterval(() => this.tickWorkflowsInBackground(), 60_000);
       this.workflowTimer.unref?.();
       this.tickWorkflowsInBackground();
+      this.startMergeQueueTimer();
       void this.orchestrationOwner.reportInterruptedChildRuns().catch((error: unknown) => {
         console.error("[app-store] reporting interrupted child runs failed", error);
       });
@@ -4312,6 +4532,10 @@ export class DesktopAppStore {
       collapsedWorkspaceIds: persisted.collapsedWorkspaceIds ?? [],
       enableTransparency: persisted.enableTransparency ?? this.state.enableTransparency,
       quickAnswers: persisted.quickAnswers ?? this.state.quickAnswers,
+      leadDecisions: {
+        defaultsByWorkspace: persisted.leadDecisionDefaultsByWorkspace ?? {},
+        pinsBySession: persisted.leadDecisionPinsBySession ?? {},
+      },
       ...this.orchestrationChildrenState(persisted.orchestrationChildren ?? []),
     };
     this.applyTurnSlotSettings(false);
@@ -5552,7 +5776,7 @@ export class DesktopAppStore {
           commandName: pending.command.name,
           extensionPath: pending.command.sourceInfo.path,
           status: "supported",
-          message: "Observed working in pi-gui.",
+          message: "Observed working in the app.",
           capability: "gui-safe",
           updatedAt: timestamp,
         },
@@ -5586,7 +5810,7 @@ export class DesktopAppStore {
     const key = sessionKey(sessionRef);
     const pending = this.pendingRuntimeCommandsBySession.get(key);
     if (pending) {
-      const message = `/${pending.command.name} requires terminal-only ${formatCapabilityLabel(issue.capability)} and is not supported in pi-gui yet. Use pi in the terminal for this command.`;
+      const message = `/${pending.command.name} requires terminal-only ${formatCapabilityLabel(issue.capability)} and is not supported in the app yet. Use pi in the terminal for this command.`;
       pending.blockedMessage = message;
       recordLearnedCommandCompatibility(
         this.extensionCommandCompatibilityByWorkspace,
@@ -5815,6 +6039,19 @@ export class DesktopAppStore {
     subscriptionKey = sessionKey(event.sessionRef),
   ): Promise<void> {
     const key = sessionKey(event.sessionRef);
+    // A queued task whose run just ended may have merged or left Merge: look now, not at the next timer.
+    if (
+      event.type === "runCompleted" &&
+      this.state.mergeQueue.some((lane) =>
+        lane.entries.some(
+          (entry) =>
+            entry.workspaceId === event.sessionRef.workspaceId &&
+            entry.sessionId === event.sessionRef.sessionId,
+        ),
+      )
+    ) {
+      this.tickMergeQueueInBackground();
+    }
     if (
       event.type === "transcriptItemAppended" &&
       event.item.kind === "question" &&
@@ -6568,6 +6805,8 @@ export class DesktopAppStore {
         this.state.collapsedWorkspaceIds.length > 0 ? this.state.collapsedWorkspaceIds : undefined,
       enableTransparency: this.state.enableTransparency,
       quickAnswers: this.state.quickAnswers || undefined,
+      leadDecisionDefaultsByWorkspace: nonEmptyRecord(this.state.leadDecisions.defaultsByWorkspace),
+      leadDecisionPinsBySession: nonEmptyRecord(this.state.leadDecisions.pinsBySession),
       phoneAccessEnabled: this.phoneAccessEnabled || undefined,
       remoteRelayUrl: this.remoteRelayUrl,
     };
@@ -7028,6 +7267,7 @@ export class DesktopAppStore {
   private sessionEventHold: Promise<void> = Promise.resolve();
   private stateRefreshHold: TestHold | undefined;
   private selectionHydrationHold: TestHold | undefined;
+  private slowStepHold: TestHold | undefined;
   private readonly startingPrompts = new Map<string, Promise<void>>();
   /** How many sends waited on each thread's starting prompt; it never goes down. */
   private readonly startingPromptWaits = new Map<string, number>();
@@ -7111,6 +7351,30 @@ export class DesktopAppStore {
   releaseStateRefreshesForTest(): void {
     this.stateRefreshHold?.release();
     this.stateRefreshHold = undefined;
+  }
+
+  holdSlowStepsForTest(): void {
+    this.slowStepHold = createTestHold();
+  }
+
+  slowStepHeldForTest(): boolean {
+    return (this.slowStepHold?.waiting ?? 0) > 0;
+  }
+
+  releaseSlowStepsForTest(): void {
+    this.slowStepHold?.release();
+    this.slowStepHold = undefined;
+  }
+
+  runSlowStep<T>(lane: string, work: () => Promise<T>): Promise<T> {
+    return outsideActionQueue(lane, async () => {
+      await waitOnTestHold(this.slowStepHold);
+      return work();
+    });
+  }
+
+  archivingThreadRefs(): readonly SessionRef[] {
+    return [...this.archivingThreads.values()];
   }
 
   holdSelectionHydrationsForTest(): void {
@@ -8119,4 +8383,8 @@ function mergeOrchestrationChildren(
   return [...stored, ...(legacy ?? []).filter((child) => !storedIds.has(child.id))].sort(
     (a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id),
   );
+}
+
+function nonEmptyRecord<V>(record: Record<string, V>): Record<string, V> | undefined {
+  return Object.keys(record).length > 0 ? record : undefined;
 }

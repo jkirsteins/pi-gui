@@ -9,6 +9,9 @@ interface Check {
   status?: unknown;
   conclusion?: unknown;
   state?: unknown;
+  name?: unknown;
+  context?: unknown;
+  detailsUrl?: unknown;
 }
 
 function checkPassed(check: Check): boolean {
@@ -19,13 +22,12 @@ function checkPassed(check: Check): boolean {
     : false;
 }
 
-/** Reads `gh pr view --json number,state,isDraft,mergeable,mergeStateStatus,statusCheckRollup` output. A branch behind its base is not ready. */
+/** Reads `gh pr view --json number,state,isDraft,mergeable,mergeStateStatus,statusCheckRollup` output. `mergeStateStatus` does not matter: the merge queue updates a branch that is behind its base. */
 export function isMergeReady(json: string): boolean {
   let pr: {
     state?: unknown;
     isDraft?: unknown;
     mergeable?: unknown;
-    mergeStateStatus?: unknown;
     statusCheckRollup?: unknown;
   };
   try {
@@ -36,7 +38,6 @@ export function isMergeReady(json: string): boolean {
   if (!pr || pr.state !== "OPEN" || pr.isDraft !== false || pr.mergeable !== "MERGEABLE") {
     return false;
   }
-  if (pr.mergeStateStatus === "BEHIND") return false;
   const checks = Array.isArray(pr.statusCheckRollup) ? (pr.statusCheckRollup as Check[]) : [];
   return checks.every(checkPassed);
 }
@@ -65,6 +66,45 @@ export function isCiPending(json: string): boolean {
   return pending;
 }
 
+export interface ChecksOutcome {
+  result: "passed" | "failed" | "pending";
+  failed: { name: string; runId?: string; url?: string }[];
+}
+
+/** The state of the pull request's checks, by the same rules as `isMergeReady` and `isCiPending`. */
+export function checksOf(json: string): ChecksOutcome {
+  let pr: { statusCheckRollup?: unknown } | null;
+  try {
+    pr = JSON.parse(json) as typeof pr;
+  } catch {
+    return { result: "pending", failed: [] };
+  }
+  const checks = Array.isArray(pr?.statusCheckRollup) ? (pr.statusCheckRollup as Check[]) : [];
+  const failed: ChecksOutcome["failed"] = [];
+  let pending = false;
+  for (const check of checks) {
+    if (typeof check.state === "string") {
+      if (check.state === "PENDING" || check.state === "EXPECTED") pending = true;
+      else if (!PASSED.has(check.state)) {
+        failed.push({ name: typeof check.context === "string" ? check.context : "status" });
+      }
+    } else if (check.status !== "COMPLETED") {
+      pending = true;
+    } else if (typeof check.conclusion !== "string" || !PASSED.has(check.conclusion)) {
+      const runId =
+        typeof check.detailsUrl === "string"
+          ? /\/actions\/runs\/(\d+)(?:\/|$)/.exec(check.detailsUrl)?.[1]
+          : undefined;
+      failed.push({
+        name: typeof check.name === "string" ? check.name : "check",
+        ...(runId ? { runId } : {}),
+        ...(typeof check.detailsUrl === "string" ? { url: check.detailsUrl } : {}),
+      });
+    }
+  }
+  return { result: failed.length > 0 ? "failed" : pending ? "pending" : "passed", failed };
+}
+
 /** Reads the pull request number from `gh pr view --json number,...` output. */
 function prNumber(json: string): number | undefined {
   try {
@@ -75,6 +115,18 @@ function prNumber(json: string): number | undefined {
   }
 }
 
+function prStrings(json: string): { url?: string; base?: string } {
+  try {
+    const pr = JSON.parse(json) as { url?: unknown; baseRefName?: unknown } | null;
+    return {
+      ...(typeof pr?.url === "string" && pr.url ? { url: pr.url } : {}),
+      ...(typeof pr?.baseRefName === "string" && pr.baseRefName ? { base: pr.baseRefName } : {}),
+    };
+  } catch {
+    return {};
+  }
+}
+
 export interface MergeReadiness {
   /** The lead's name for this stage and readiness. */
   name: string;
@@ -82,6 +134,9 @@ export interface MergeReadiness {
   ready: boolean;
   /** The pull request's number, when `gh` was asked and printed one. */
   number?: number;
+  /** The pull request's web address and base branch, when `gh` printed them. */
+  url?: string;
+  base?: string;
 }
 
 /**
@@ -110,7 +165,12 @@ export async function refreshMergeReady(
   }
   const result = await exec(
     "gh",
-    ["pr", "view", "--json", "number,state,isDraft,mergeable,mergeStateStatus,statusCheckRollup"],
+    [
+      "pr",
+      "view",
+      "--json",
+      "number,state,isDraft,mergeable,mergeStateStatus,statusCheckRollup,url,baseRefName",
+    ],
     { cwd: root, timeoutMs: 30_000 },
   );
   const ready = result.code === 0 && isMergeReady(result.stdout);
@@ -146,5 +206,6 @@ export async function refreshMergeReady(
     ),
     ready,
     ...(number === undefined ? {} : { number }),
+    ...(result.code === 0 ? prStrings(result.stdout) : {}),
   };
 }

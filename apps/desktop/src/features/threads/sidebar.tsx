@@ -86,6 +86,8 @@ import {
   type PiDesktopApi,
 } from "../../../contracts/ipc";
 import { RunMenuButton } from "../project-runs/run-menu";
+import { MergeQueueSection } from "../merge-queue/merge-queue-section";
+import type { MergeQueueLaneView } from "../../../contracts/merge-queue";
 import {
   ScriptRunActionsContext,
   ScriptRunRow,
@@ -122,6 +124,7 @@ import {
   threadHistoryPreview,
   visibleThreadShortcutOrder,
   workspaceHistoryExpansionKey,
+  rolledUpWorkers,
   type RecencyThreadSection,
   type ScriptRunListEntry,
   type SidebarListRow,
@@ -182,6 +185,7 @@ interface SidebarProps {
   readonly threadGrouping: ThreadGrouping;
   readonly quickAnswers: boolean;
   readonly pausedThreadCount: number;
+  readonly mergeQueue: readonly MergeQueueLaneView[];
   readonly providerLimits: readonly ProviderLimitStatus[];
   readonly pauseAllAvailable: boolean;
   readonly collapsedWorkspaceIds: readonly string[];
@@ -358,6 +362,7 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
     threadGrouping,
     quickAnswers,
     pausedThreadCount,
+    mergeQueue,
     providerLimits,
     pauseAllAvailable,
     collapsedWorkspaceIds,
@@ -980,6 +985,12 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
               >
                 <ThreadListContext.Provider value={threadListContext}>
                   <div className="workspace-list" data-testid="workspace-list">
+                    <MergeQueueSection
+                      lanes={mergeQueue}
+                      api={api}
+                      runStateAction={runStateAction}
+                      onSelectSession={onSelectSession}
+                    />
                     <SortableContext items={rootGroupIds} strategy={verticalListSortingStrategy}>
                       {rootGroups.map((group) => (
                         <SortableWorkspaceFolder
@@ -2098,6 +2109,12 @@ const ThreadSessionRow = memo(
     ]);
     const showActionFeedback = !overlay;
     const stageTitle = splitStageTitle(thread.session.title);
+    const workers = rolledUpWorkers(thread);
+    const workersElement = workers ? (
+      <span className="session-row__running-workers" title={workers}>
+        {workers}
+      </span>
+    ) : null;
     const stage = shownStage(stageTitle.stage, thread.session.pullRequests);
     const quickAnswerShown =
       tree?.quickAnswersOn &&
@@ -2280,18 +2297,38 @@ const ThreadSessionRow = memo(
                   {stageTitle.title}
                 </span>
               </span>
-              {stageTitle.backlogTask && backlogLinked ? (
-                <span
-                  className="session-row__backlog-spacer"
-                  aria-hidden="true"
-                  style={backlogAnchorStyle}
-                >
-                  {stageTitle.backlogTask}
-                </span>
-              ) : stageTitle.backlogTask ? (
-                <span className="session-row__backlog-task">{stageTitle.backlogTask}</span>
-              ) : null}
-              {showContext ? (
+              {(() => {
+                const line = stageTitle.backlogTask ? (
+                  backlogLinked ? (
+                    <span
+                      className="session-row__backlog-spacer"
+                      aria-hidden="true"
+                      style={backlogAnchorStyle}
+                    >
+                      {stageTitle.backlogTask}
+                    </span>
+                  ) : (
+                    <span className="session-row__backlog-task">{stageTitle.backlogTask}</span>
+                  )
+                ) : showContext ? (
+                  <span className="session-row__context">{thread.contextLabel}</span>
+                ) : null;
+                const subtitleOwnsWorkers = !thread.workflowProgress;
+                if (line && subtitleOwnsWorkers) {
+                  return (
+                    <span className="session-row__subtitle">
+                      {line}
+                      {workersElement ? " - " : null}
+                      {workersElement}
+                    </span>
+                  );
+                }
+                if (line) return line;
+                return subtitleOwnsWorkers && workersElement ? (
+                  <span className="session-row__subtitle">{workersElement}</span>
+                ) : null;
+              })()}
+              {stageTitle.backlogTask && showContext ? (
                 <span className="session-row__context">{thread.contextLabel}</span>
               ) : null}
             </span>
@@ -2300,13 +2337,26 @@ const ThreadSessionRow = memo(
             {mark ? <ModelMarkBadge mark={mark} className="session-row__model-mark" /> : null}
           </button>
           {thread.workflowProgress ? (
+            <span className="session-row__subtitle session-row__workflow-line">
+              <span
+                id={`workflow-progress-${thread.session.id}`}
+                className="session-row__workflow-progress"
+                data-testid="workflow-progress"
+                title={thread.workflowProgress}
+              >
+                {thread.workflowProgress}
+              </span>
+              {workersElement ? " - " : null}
+              {workersElement}
+            </span>
+          ) : null}
+          {thread.mergeStatus ? (
             <span
-              id={`workflow-progress-${thread.session.id}`}
-              className="session-row__workflow-progress"
-              data-testid="workflow-progress"
-              title={thread.workflowProgress}
+              className="session-row__merge-status"
+              data-testid="merge-status"
+              title={thread.mergeStatus}
             >
-              {thread.workflowProgress}
+              {thread.mergeStatus}
             </span>
           ) : null}
           {stageTitle.backlogTask && backlogLinked ? (

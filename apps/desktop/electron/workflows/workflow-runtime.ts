@@ -7,7 +7,8 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { BacklogTaskList } from "../../contracts/backlog";
-import type { AnswerResult } from "./app-store-workflows";
+import type { AnswerDecision, AnswerResult } from "./app-store-workflows";
+import type { LeadDecisionType, LeadDecisionValue } from "../../contracts/lead-decisions";
 import {
   checkMilestones,
   nextMilestones,
@@ -46,10 +47,17 @@ export interface WorkflowRuntimeBridge {
     change: PlanChange,
     ctx: ExtensionContext,
   ) => Promise<PlanChangeResult>;
-  /** Answers an open ask_user question of a lead of the caller's workflow. */
+  /** The caller's lead decision settings, resolved for its thread. */
+  readonly decisionValues: (
+    caller: SessionRef,
+    ctx: ExtensionContext,
+  ) =>
+    | Readonly<Record<LeadDecisionType, LeadDecisionValue>>
+    | Promise<Readonly<Record<LeadDecisionType, LeadDecisionValue>>>;
+  /** Answers an open card of a lead of the caller's workflow that goes to the workflow lead. */
   readonly answerQuestion: (
     caller: SessionRef,
-    input: { questionId: string; answer: string },
+    input: { questionId: string; answer: string; decision?: AnswerDecision },
     ctx: ExtensionContext,
   ) => Promise<AnswerResult>;
   /** Saves the approved workflow; the caller's thread becomes its workflow thread. */
@@ -387,28 +395,34 @@ const oneLine = (text: string) => text.trim().replace(/\s+/g, " ");
 export function answerRecord(
   result: { taskId: string; title: string; question: string },
   answer: string,
-  decidedBy: "workflow" | "user",
   reason: string,
 ): string {
   return [
     `Answered a question from ${result.taskId} (${result.title}): ${result.question}`,
     `Answer: ${answer}`,
-    `Decided by: ${decidedBy === "workflow" ? "the workflow agent" : "the user"}`,
+    "Decided by: the user",
     `Reason: ${oneLine(reason)}`,
   ].join("\n");
 }
 
+/** A message the tool puts in the workflow thread's transcript. */
+export interface AnswerMessage {
+  readonly customType: string;
+  readonly content: string;
+  readonly details?: unknown;
+}
+
 export function createAnswerSubtaskQuestionTool(
   deps: WorkflowToolDeps,
-  record: (text: string) => void,
+  record: (message: AnswerMessage) => void,
 ): ToolDefinition<any, object> {
   return {
     name: answerSubtaskQuestionToolName,
     label: "Answer subtask question",
     description:
-      "Answer a question that a subtask lead of the epic workflow this thread runs asked with ask_user. pi-gui sends each such question to this thread as a message with its question id. Answer it yourself only when the epic and what you know make the answer clear. Otherwise ask the user with ask_user first and pass on their answer. Every answer is shown in this thread with your reason. Design approvals, plan approvals and other cards wait for the user, who answers them in this thread; this tool cannot answer them.",
+      "Answer an open card of a subtask lead of the epic workflow this thread runs that goes to you: an ask_user question, or another card of a decision type this thread decides. pi-gui sends each such card to this thread as a message with its question id. A choice takes one of its options or your own text; a confirmation takes Confirm or Decline. Decide yourself only when the epic and what you know make the answer clear and the type is yours to decide; give a reason, a cost and an impact. Otherwise ask the user with ask_user first and pass on their answer. Every answer is shown in this thread and in the lead's thread, with who decided. Cards of a type the user decides wait for the user, who answers them in this thread; this tool cannot answer them.",
     promptSnippet:
-      "answer_subtask_question: answer a subtask lead's ask_user question, with who decided and why.",
+      "answer_subtask_question: answer a subtask lead's card, with who decided, why, the cost and the impact.",
     parameters: {
       type: "object",
       properties: {
@@ -418,7 +432,8 @@ export function createAnswerSubtaskQuestionTool(
         },
         answer: {
           type: "string",
-          description: "The answer: one of the options, or your own text.",
+          description:
+            "The answer: one of the options, or your own text. For a confirmation, Confirm or Decline.",
         },
         decided_by: {
           type: "string",
@@ -426,6 +441,15 @@ export function createAnswerSubtaskQuestionTool(
           description: "workflow when you decided, user when you pass on the user's answer.",
         },
         reason: { type: "string", description: "Why, in one line." },
+        cost: {
+          type: "string",
+          description:
+            'What the answer costs. Say "None." when nothing. Required when workflow decided.',
+        },
+        impact: {
+          type: "string",
+          description: "What the answer changes. Required when workflow decided.",
+        },
       },
       required: ["question_id", "answer", "decided_by", "reason"],
     },
@@ -436,15 +460,43 @@ export function createAnswerSubtaskQuestionTool(
       const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
       const questionId = text(input.question_id);
       const answer = text(input.answer);
-      const reason = text(input.reason);
+      const reason = oneLine(text(input.reason));
+      const cost = oneLine(text(input.cost));
+      const impact = oneLine(text(input.impact));
       const decidedBy = input.decided_by;
       if (!questionId || !answer || !reason || (decidedBy !== "workflow" && decidedBy !== "user"))
         return reply(
           "Give the question id, the answer, decided_by (workflow or user) and a one-line reason. Nothing was answered.",
         );
-      const result = await deps.answerQuestion(caller, { questionId, answer }, ctx);
+      if (decidedBy === "workflow" && (!cost || !impact))
+        return reply(
+          "Your own decision needs a cost and an impact as well as a reason. Nothing was answered.",
+        );
+      const result = await deps.answerQuestion(
+        caller,
+        {
+          questionId,
+          answer,
+          decision: {
+            decidedBy,
+            reason,
+            ...(decidedBy === "workflow" ? { cost, impact } : {}),
+          },
+        },
+        ctx,
+      );
       if (!result.answered) return reply(result.reason);
-      record(answerRecord(result, answer, decidedBy, reason));
+      if (decidedBy === "workflow" && result.entry)
+        record({
+          customType: result.entry.customType,
+          content: result.entry.content,
+          details: result.entry.details,
+        });
+      else
+        record({
+          customType: "workflow-answer",
+          content: answerRecord(result, answer, reason),
+        });
       return reply(`The answer went to the lead of ${result.taskId}. It is shown in this thread.`);
     },
   };
@@ -455,8 +507,8 @@ export function createWorkflowRuntimeExtension(deps: WorkflowToolDeps): Extensio
     pi.registerTool(createProposeEpicPlanTool(deps));
     pi.registerTool(createUpdateEpicPlanTool(deps));
     pi.registerTool(
-      createAnswerSubtaskQuestionTool(deps, (text) =>
-        pi.sendMessage({ customType: "workflow-answer", content: text, display: true }),
+      createAnswerSubtaskQuestionTool(deps, (message) =>
+        pi.sendMessage({ ...message, display: true }),
       ),
     );
     pi.on("before_agent_start", async (event, ctx) => {
@@ -466,7 +518,7 @@ export function createWorkflowRuntimeExtension(deps: WorkflowToolDeps): Extensio
         const workflow = await deps.workflowOf(caller, ctx);
         if (!workflow) return undefined;
         return {
-          systemPrompt: `${event.systemPrompt}\n\n${workflowAgentInstructions(workflow)}`,
+          systemPrompt: `${event.systemPrompt}\n\n${workflowAgentInstructions(workflow, await deps.decisionValues(caller, ctx))}`,
         };
       } catch (error) {
         console.error("[workflows] could not look up the workflow of a thread", error);

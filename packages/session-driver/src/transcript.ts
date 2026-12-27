@@ -1,3 +1,4 @@
+import type { DecisionDetails } from "./decision.js";
 import type { ThreadMessageDetails } from "./thread-message.js";
 import type { ExtensionAction } from "./extension-actions.js";
 import type { HostUiRequest, HostUiTab } from "./types.js";
@@ -64,6 +65,8 @@ export interface SessionTranscriptCustomMessage {
   readonly text: string;
   /** Who sent it; set only for a `pi-gui.thread-message` with readable details. */
   readonly threadMessage?: ThreadMessageDetails;
+  /** Set for a `pi-gui.decision` entry with readable details: a lead's own decision. */
+  readonly decision?: DecisionDetails;
 }
 
 /** The custom entry type an extension writes with `pi.appendEntry` to show a card in pi-gui. */
