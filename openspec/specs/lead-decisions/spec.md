@@ -8,7 +8,7 @@ TBD - created by archiving change lead-autonomous-decisions. Update Purpose afte
 
 ### Requirement: Each decision type has a project default and an optional thread pin
 
-pi-gui SHALL know the eleven decision types of design.md decision 1. Each SHALL have the value "ask" (Ask me) or "lead" (Lead decides). Every default SHALL be "ask", except `subtask_question`, which SHALL be "lead". A project SHALL hold one default per type. A thread SHALL use its pin for a pinned type and its root project's default for every other type. A reset SHALL remove the pin. Defaults and pins SHALL be saved in ui-state and survive a restart.
+pi-gui SHALL know twelve decision types: the eleven of the change `lead-autonomous-decisions` and `subthread_card` ("Sub-thread cards"). Each SHALL have the value "ask" or "lead". Every default SHALL be "ask", except `subtask_question`, which SHALL be "lead". A project SHALL hold one default per type. A thread SHALL use its pin for a pinned type and its root project's default for every other type. A reset SHALL remove the pin. Defaults and pins SHALL be saved in ui-state and survive a restart.
 
 #### Scenario: A thread follows the project default until the user pins a type
 

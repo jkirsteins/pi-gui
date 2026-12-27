@@ -252,7 +252,7 @@ When a subtask lead's `ask_user` question goes to the workflow lead, pi-gui SHAL
 
 ### Requirement: The workflow agent answers only its own leads' questions
 
-pi-gui SHALL offer threads the tool `answer_subtask_question` (question id, answer, who decided, reason, and a cost and an impact for a self-made answer). It SHALL answer only an open card of a lead of the caller's workflow that goes to the workflow lead: a choice with the given text, a confirmation with "Confirm" or "Decline". It SHALL refuse every other card and answer nothing. Each such card SHALL be sent to the workflow thread once.
+pi-gui SHALL offer threads the tool `answer_subtask_question` (question id, answer, who decided, reason, and a cost and an impact for a self-made answer). It SHALL answer only an open card that goes to the caller's agent: a lead card of the caller's workflow, or a sub-thread card whose entry point is the caller. A choice takes the given text, a confirmation "Confirm" or "Decline". It SHALL refuse every other card and answer nothing. Each such card SHALL be sent once.
 
 #### Scenario: Only the workflow's own lead questions are relayed and answered, once each
 
