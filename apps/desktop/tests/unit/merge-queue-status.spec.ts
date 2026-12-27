@@ -13,7 +13,11 @@ import {
   type MergeQueueFix,
   type MergeQueueStep,
 } from "../../contracts/merge-queue";
-import { buildThreadSidebarModel, type ThreadListEntry } from "../../contracts/thread-groups";
+import {
+  buildThreadSidebarModel,
+  threadIndicator,
+  type ThreadListEntry,
+} from "../../contracts/thread-groups";
 
 const NOW = Date.parse("2026-12-26T10:00:00.000Z");
 
@@ -133,4 +137,28 @@ test("the approved line names what the task is doing", () => {
   expect(rows.find((row) => row.session.id === "BS")?.mergeStatus).toBeUndefined();
   expect(rows.find((row) => row.session.id === "L")).toBeDefined();
   expect(rows.some((row) => row.session.id === "BS")).toBe(true);
+
+  const markOf = (id: string) => rows.find((row) => row.session.id === id)?.mergeMark;
+  expect(markOf("A")).toEqual({ text: "Head", attention: false });
+  expect(markOf("B")).toEqual({ text: "2", attention: false });
+  expect(markOf("D")).toEqual({ text: "4", attention: false });
+  expect(markOf("E")).toEqual({ text: "Fixing", attention: true });
+  expect(markOf("L")).toBeUndefined();
+  expect(markOf("BS")).toBeUndefined();
+});
+
+test("a queued lead is not marked as ready for the user", () => {
+  const sessions = [session("Q", "[Ready] Queued task"), session("R", "[Ready] Waiting task")];
+  const state: DesktopAppState = {
+    ...createEmptyDesktopAppState(),
+    workspaces: [workspace("ws-Q", [sessions[0]!]), workspace("ws-R", [sessions[1]!])],
+    workspaceOrder: [],
+    mergeQueue: mergeQueueViews([entry("Q", widgets, "waiting")], [], () => "Queued task"),
+  };
+  const rows = flatten(
+    buildThreadSidebarModel(state, NOW).workspaceGroups.flatMap((group) => group.threads),
+  );
+  const row = (id: string) => rows.find((candidate) => candidate.session.id === id)!;
+  expect(threadIndicator(row("Q"))).not.toBe("ready");
+  expect(threadIndicator(row("R"))).toBe("ready");
 });

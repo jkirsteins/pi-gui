@@ -176,15 +176,19 @@ test("the thread and the sidebar show each task's place in the queue", async () 
       "Merging",
     );
 
-    await expect(threadRow(window, a).getByTestId("merge-status")).toHaveText(
-      "Approved for merge - updating with base",
-    );
-    await expect(threadRow(window, b).getByTestId("merge-status")).toHaveText(
-      "Approved for merge - 2 of 2 in queue",
-    );
-    await expect(threadRow(window, c).getByTestId("merge-status")).toHaveText(
-      "Approved for merge - merging",
-    );
+    // A queued thread's row shows the pill "Queued" with the queue mark; the full line is its label.
+    const mark = (task: Task) => threadRow(window, task).getByTestId("merge-status");
+    await expect(mark(a)).toHaveText("Head");
+    await expect(mark(a)).toHaveAttribute("aria-label", "Approved for merge - updating with base");
+    await expect(mark(a).locator("svg")).toHaveCount(1);
+    await expect(mark(b)).toHaveText("2");
+    await expect(mark(b)).toHaveAttribute("aria-label", "Approved for merge - 2 of 2 in queue");
+    await expect(mark(c)).toHaveText("Head");
+    await expect(mark(c)).toHaveAttribute("aria-label", "Approved for merge - merging");
+    for (const task of [a, b, c]) {
+      await expect(threadRow(window, task).locator(".session-row__stage")).toContainText("Queued");
+      await expect(threadRow(window, task)).not.toContainText("Approved for merge");
+    }
 
     await openThread(window, a);
     const aStatus = window.getByTestId("merge-queue-status");
@@ -217,12 +221,8 @@ test("the thread and the sidebar show each task's place in the queue", async () 
 
     await chooseThreadGrouping(window, "time");
     await expect(window.getByRole("region", { name: "Merge queue" })).toHaveCount(1);
-    await expect(threadRow(window, a).getByTestId("merge-status")).toHaveText(
-      "Approved for merge - updating with base",
-    );
-    await expect(threadRow(window, c).getByTestId("merge-status")).toHaveText(
-      "Approved for merge - merging",
-    );
+    await expect(mark(a)).toHaveAttribute("aria-label", "Approved for merge - updating with base");
+    await expect(mark(c)).toHaveAttribute("aria-label", "Approved for merge - merging");
   } finally {
     await harness.close();
   }

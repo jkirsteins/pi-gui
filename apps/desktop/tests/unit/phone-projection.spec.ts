@@ -1,3 +1,4 @@
+import { mergeQueueViews } from "../../contracts/merge-queue";
 import { expect, test } from "@playwright/test";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import { TASK_KIND_FLAG } from "../../contracts/extension-flags";
@@ -302,6 +303,36 @@ test("a lead with a merged pull request is projected as merged", () => {
   const byId = new Map(projectThreads(state).threads.map((thread) => [thread.id, thread]));
   expect(byId.get("p1:land")).toMatchObject({ stage: "merged", title: "Land it" });
   expect(byId.get("p1:keep")).toMatchObject({ stage: "merge" });
+});
+
+test("a lead in the merge queue is projected with the stage queued", () => {
+  const record = {
+    id: "q",
+    workspaceId: "p1",
+    sessionId: "queued",
+    path: "/tmp/p1",
+    repository: "acme/widgets",
+    base: "jk",
+    pr: 7,
+    url: "https://github.com/acme/widgets/pull/7",
+    joinedAt: "2026-12-26T09:00:00.000Z",
+    step: "waiting" as const,
+    stepSince: "2026-12-26T09:00:00.000Z",
+  };
+  const state = {
+    ...createEmptyDesktopAppState(),
+    workspaces: [
+      workspace("p1", "P1", [
+        session("queued", "[Ready] Queue it", 1),
+        session("ready", "[Ready] Wait for me", 2),
+      ]),
+    ],
+    workspaceOrder: ["p1"],
+    mergeQueue: mergeQueueViews([record], [], () => "[Ready] Queue it"),
+  } as DesktopAppState;
+  const byId = new Map(projectThreads(state).threads.map((thread) => [thread.id, thread]));
+  expect(byId.get("p1:queued")).toMatchObject({ stage: "queued", title: "Queue it" });
+  expect(byId.get("p1:ready")).toMatchObject({ stage: "ready" });
 });
 
 test("a thread summary carries the session's model and thinking level", () => {

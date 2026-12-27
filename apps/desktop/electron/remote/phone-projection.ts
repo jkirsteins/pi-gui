@@ -401,7 +401,11 @@ export function projectThreads(
     if (!folderIds.has(entry.folderId)) continue;
     const config = entry.session.config;
     const split = splitStageTitle(entry.session.title);
-    const stage = shownStage(split.stage, entry.session.pullRequests);
+    const stage = shownStage(
+      split.stage,
+      entry.session.pullRequests,
+      entry.mergeStatus !== undefined,
+    );
     const ref = { workspaceId: entry.workspaceId, sessionId: entry.session.id };
     const lead = taskLeadOf(state, ref);
     const isLead = lead?.workspaceId === ref.workspaceId && lead.sessionId === ref.sessionId;

@@ -249,12 +249,22 @@ export function stepElapsedText(stepSince: string, nowMs: number): string {
   return `${Math.max(0, Math.floor((nowMs - Date.parse(stepSince)) / 60000))} min`;
 }
 
-/** The merge status line of each queued lead, by `workspaceId:sessionId`. */
-export function mergeStatusByThread(lanes: readonly MergeQueueLaneView[]): Map<string, string> {
-  const result = new Map<string, string>();
+export interface MergeQueueMark {
+  readonly text: string;
+  readonly attention: boolean;
+}
+
+/** The merge status line and the short mark of each queued lead, by `workspaceId:sessionId`. */
+export function mergeStatusByThread(
+  lanes: readonly MergeQueueLaneView[],
+): Map<string, { readonly status: string; readonly mark: MergeQueueMark }> {
+  const result = new Map<string, { readonly status: string; readonly mark: MergeQueueMark }>();
   for (const lane of lanes) {
     for (const entry of lane.entries) {
-      result.set(`${entry.workspaceId}:${entry.sessionId}`, entry.statusText);
+      result.set(`${entry.workspaceId}:${entry.sessionId}`, {
+        status: entry.statusText,
+        mark: mergeQueueMark(entry),
+      });
     }
   }
   return result;
@@ -317,10 +327,7 @@ export function mergeQueueSummary(
 }
 
 /** The short mark on a queued thread's row: its place, "Head" or "Fixing". */
-export function mergeQueueMark(entry: MergeQueueEntryView): {
-  readonly text: string;
-  readonly attention: boolean;
-} {
+export function mergeQueueMark(entry: MergeQueueEntryView): MergeQueueMark {
   if (entry.step === "fixing") return { text: "Fixing", attention: true };
   if (entry.head) return { text: "Head", attention: false };
   return { text: String(entry.position ?? 1), attention: false };
