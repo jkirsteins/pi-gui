@@ -5,6 +5,7 @@ import type {
   SessionUsageSnapshot,
 } from "@pi-gui/session-driver";
 import { estimatePlanLimit, type PlanLimitEstimate } from "./plan-limit-estimate";
+import { threadCostRows } from "../../../contracts/client-core";
 import { formatDuration } from "../../../contracts/limit-status";
 
 interface ContextMeterProps {
@@ -120,10 +121,9 @@ export function ContextMeter({ usage }: ContextMeterProps) {
               label="Cache read / write"
               value={`${formatTokens(usage.totals.cacheRead)} / ${formatTokens(usage.totals.cacheWrite)}`}
             />
-            <Row
-              label="Cost"
-              value={usage.subscription ? "Subscription" : `$${usage.totals.cost.toFixed(2)}`}
-            />
+            {threadCostRows(usage).map((row) => (
+              <Row key={row.label} label={row.label} value={row.value} />
+            ))}
           </section>
         </div>
       ) : null}
