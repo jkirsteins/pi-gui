@@ -9,6 +9,8 @@ private struct Leaf {
     let container: Int?
     // Inside a scroll view that sits inside another one, such as a code block or a table: it scrolls sideways.
     let nested: Bool
+    // The nearest navigation bar or tab bar: the system lays out what is inside it.
+    let bar: Int?
 }
 
 @MainActor
@@ -17,14 +19,23 @@ private struct Collector {
         .staticText, .button, .textField, .secureTextField, .image, .activityIndicator, .switch, .link,
     ]
     static let scrollTypes: Set<XCUIElement.ElementType> = [.scrollView, .table, .collectionView]
+    static let barTypes: Set<XCUIElement.ElementType> = [.navigationBar, .tabBar]
 
     let window: CGRect
     var leaves: [Leaf] = []
     var containers = 0
+    var bars = 0
     var sidewaysContainers: [String] = []
 
-    mutating func visit(_ node: XCUIElementSnapshot, container: Int?, depth: Int = 0, clip: CGRect? = nil) {
+    mutating func visit(
+        _ node: XCUIElementSnapshot, container: Int?, bar: Int? = nil, depth: Int = 0, clip: CGRect? = nil
+    ) {
         var container = container
+        var bar = bar
+        if Self.barTypes.contains(node.elementType) {
+            bars += 1
+            bar = bars
+        }
         var depth = depth
         var clip = clip ?? window
         if Self.scrollTypes.contains(node.elementType) {
@@ -42,9 +53,11 @@ private struct Collector {
         let visible = frame.intersection(clip)
         if Self.leafTypes.contains(node.elementType), kept, named, !visible.isNull, !visible.isEmpty {
             leaves.append(
-                Leaf(label: node.label, frame: frame, visible: visible, container: container, nested: depth > 1))
+                Leaf(
+                    label: node.label, frame: frame, visible: visible, container: container, nested: depth > 1,
+                    bar: bar))
         }
-        for child in node.children { visit(child, container: container, depth: depth, clip: clip) }
+        for child in node.children { visit(child, container: container, bar: bar, depth: depth, clip: clip) }
     }
 }
 
@@ -61,6 +74,20 @@ private func overlaps(_ first: CGRect, _ second: CGRect) -> Bool {
 private func sheltered(_ frame: CGRect, top: CGFloat?, bottom: CGFloat?) -> Bool {
     if let top, frame.maxY <= top + 0.5 { return true }
     if let bottom, frame.minY >= bottom - 0.5 { return true }
+    return false
+}
+
+// Whether two overlapping leaves may overlap: inside one system bar, in two scroll views,
+// or scroll content passing under sheltered chrome.
+private func exempt(_ first: Leaf, _ second: Leaf, top: CGFloat?, bottom: CGFloat?) -> Bool {
+    if let bar = first.bar, bar == second.bar { return true }
+    let sameGroup = first.container == second.container
+    let oneChrome = first.container == nil || second.container == nil
+    guard sameGroup || oneChrome else { return true }
+    if !sameGroup {
+        let chrome = first.container == nil ? first : second
+        return sheltered(chrome.frame, top: top, bottom: bottom)
+    }
     return false
 }
 
@@ -93,13 +120,7 @@ extension XCTestCase {
         let bottomShelter = bottomChrome?.frame.minY
         for (index, first) in leaves.enumerated() {
             for second in leaves[(index + 1)...] where overlaps(first.visible, second.visible) {
-                let sameGroup = first.container == second.container
-                let oneChrome = first.container == nil || second.container == nil
-                guard sameGroup || oneChrome else { continue }
-                if !sameGroup {
-                    let chrome = first.container == nil ? first : second
-                    if sheltered(chrome.frame, top: shelter, bottom: bottomShelter) { continue }
-                }
+                if exempt(first, second, top: shelter, bottom: bottomShelter) { continue }
                 problems.append("overlap: \(describe(first)) and \(describe(second))")
             }
         }

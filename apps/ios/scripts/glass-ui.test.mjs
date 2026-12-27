@@ -75,8 +75,16 @@ const glassRules = {
     ".tabBarMinimizeBehavior(.onScrollDown)",
     ".tabViewStyle(.sidebarAdaptable)",
     /Tab\([^)]*role: \.search\s*\)/,
+    ".toolbar(.hidden, for: .tabBar)",
+    /ThreadListView\(/,
   ],
+  "ThreadListView.swift": [/\.openBacklogTask\([^)]*\)\)\s*showBacklog\(\)/],
   "ComposerBar.swift": [".glassEffect("],
+  "ThreadScreen.swift": [
+    ".safeAreaInset(edge: .top",
+    ".safeAreaInset(edge: .bottom",
+    /\.navigationSubtitle\([^)]*markLabel/,
+  ],
   "MessageView.swift": [
     "Theme.Palette.accent.opacity(",
     ".shadow(",
@@ -85,18 +93,44 @@ const glassRules = {
   "SettingsView.swift": [".buttonStyle(.glass)"],
 };
 
+function has(text, rule) {
+  return typeof rule === "string" ? text.includes(rule) : rule.test(text);
+}
+
+// The thread list uses the large title, and every list hands the task ID path to the Backlog tab.
+function rootProblems(root) {
+  const problems = [];
+  const lines = root.split("\n");
+  lines.forEach((line, i) => {
+    if (!line.includes('.navigationTitle("Threads")')) return;
+    const next = lines.slice(i + 1, i + 7).join("\n");
+    if (!next.includes(".navigationBarTitleDisplayMode(.large)")) {
+      problems.push(`RootView.swift line ${i + 1}: the Threads title is not large`);
+    }
+    if (next.includes(".navigationBarTitleDisplayMode(.inline)")) {
+      problems.push(`RootView.swift line ${i + 1}: the Threads title is inline`);
+    }
+  });
+  if (!lines.some((line) => line.includes('.navigationTitle("Threads")'))) {
+    problems.push('RootView.swift has no .navigationTitle("Threads")');
+  }
+  const calls = root.split("ThreadListView(").length - 1;
+  const handed = [...root.matchAll(/ThreadListView\([^)]*\)\s*\{\s*tab = \.backlog\s*\}/g)].length;
+  if (calls !== handed) problems.push(`RootView.swift: ${calls - handed} ThreadListView calls do not set tab = .backlog`);
+  return problems;
+}
+
 function glassProblems(sources) {
   const problems = [];
   for (const [file, rules] of Object.entries(glassRules)) {
     for (const rule of rules) {
-      const found = typeof rule === "string" ? sources[file].includes(rule) : rule.test(sources[file]);
-      if (!found) problems.push(`${file} lacks ${rule}`);
+      if (!has(sources[file], rule)) problems.push(`${file} lacks ${rule}`);
     }
   }
   if (sources["MessageView.swift"].includes("Theme.Palette.surfaceMuted")) {
     problems.push("MessageView.swift still uses Theme.Palette.surfaceMuted");
   }
-  return problems;
+  return [...problems, ...rootProblems(sources["RootView.swift"])];
 }
 
 test("glass source: the glass APIs and the tinted bubble are used", () => {
@@ -104,14 +138,16 @@ test("glass source: the glass APIs and the tinted bubble are used", () => {
   assert.deepEqual(glassProblems(sources), []);
   for (const [file, rules] of Object.entries(glassRules)) {
     for (const rule of rules) {
-      const text = typeof rule === "string" ? rule : rule.source;
-      const stripped = {
-        ...sources,
-        [file]: typeof rule === "string" ? sources[file].split(rule).join("") : "",
-      };
-      assert.ok(glassProblems(stripped).length > 0, `removing ${text} is reported`);
+      const stripped = { ...sources, [file]: sources[file].replace(rule, "") };
+      assert.ok(glassProblems(stripped).length > 0, `removing ${rule} is reported`);
     }
   }
-  const back = { ...sources, "MessageView.swift": `${sources["MessageView.swift"]} Theme.Palette.surfaceMuted` };
-  assert.ok(glassProblems(back).length > 0, "surfaceMuted in the bubble is reported");
+  const mutate = (file, from, to) => ({ ...sources, [file]: sources[file].replace(from, to) });
+  const mutations = [
+    mutate("MessageView.swift", "accent.opacity(", "surfaceMuted.opacity("),
+    mutate("RootView.swift", ".navigationBarTitleDisplayMode(.large)", ".navigationBarTitleDisplayMode(.inline)"),
+    mutate("RootView.swift", /\{\s*tab = \.backlog\s*\}/, "{ }"),
+    mutate("ThreadListView.swift", "showBacklog()", ""),
+  ];
+  for (const changed of mutations) assert.ok(glassProblems(changed).length > 0, "a mutation is reported");
 });
