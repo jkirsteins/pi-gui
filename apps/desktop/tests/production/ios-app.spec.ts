@@ -826,6 +826,9 @@ test("the simulator app shows the merge queue from a real desktop, opens a threa
     // D's head gets a new commit with a failed lint run: its checks start again, the run is
     // re-run once, fails again, and D is ejected to fixing CI.
     const queue = window.getByTestId("merge-queue");
+    // The desktop's row starts closed, and its task rows show only while it is open.
+    await window.getByTestId("merge-queue-toggle").click();
+    await expect(window.getByTestId("merge-queue-toggle")).toHaveAttribute("aria-expanded", "true");
     // The flag comes only once D is the head of its lane, so its checks are the ones that fail.
     await expect
       .poll(

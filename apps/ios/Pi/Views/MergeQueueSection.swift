@@ -1,17 +1,42 @@
 import PiRemoteTypes
 import SwiftUI
 
-/// The merge queue above the project headers: one group per lane, one row per task.
+/// The Merge queue row above the project headers. It always shows: closed, the title and the
+/// summary; open, also one group per lane with one row per task.
 struct MergeQueueSection: View {
     @ObservedObject var core: CoreShell
 
     var body: some View {
+        let row = core.view.mergeQueueRow
         VStack(alignment: .leading, spacing: Theme.Space.sm) {
-            Text(verbatim: "Merge queue")
-                .font(Theme.Font.projectName)
-                .foregroundStyle(Theme.Palette.mutedStrong)
-            ForEach(core.view.mergeQueue, id: \.id) { lane in
-                MergeLaneGroup(core: core, lane: lane)
+            Button {
+                core.send(.toggleMergeQueue)
+            } label: {
+                HStack(spacing: Theme.Space.sm) {
+                    Image(systemName: row.open ? "chevron.down" : "chevron.right")
+                        .font(Theme.Font.meta)
+                        .foregroundStyle(Theme.Palette.muted)
+                    Text(verbatim: "Merge queue")
+                        .font(Theme.Font.projectName)
+                        .foregroundStyle(Theme.Palette.mutedStrong)
+                    Text(verbatim: row.summaryText)
+                        .font(Theme.Font.rowMeta)
+                        .foregroundStyle(row.attention ? Theme.Palette.warning : Theme.Palette.mutedSoft)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, minHeight: Theme.Touch.target, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Merge queue, \(row.summaryText)")
+            .accessibilityValue(row.open ? "expanded" : "collapsed")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("merge-queue-toggle")
+            if row.open {
+                ForEach(core.view.mergeQueue, id: \.id) { lane in
+                    MergeLaneGroup(core: core, lane: lane)
+                }
             }
             if let error = core.view.mergeQueueError {
                 Text(verbatim: error)

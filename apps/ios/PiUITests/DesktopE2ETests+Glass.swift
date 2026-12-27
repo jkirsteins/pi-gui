@@ -11,6 +11,7 @@ extension DesktopE2ETests {
         app.waitForStatus("Online", timeout: 180)
         XCTAssertTrue(app.navigationBars["Threads"].staticTexts["Online"].exists, "the subtitle says Online")
         XCTAssertFalse(app.otherElements["banner"].exists, "an online list shows no banner")
+        assertEmptyMergeQueueRow(app)
 
         let bar = app.tabBars.firstMatch
         let backlog = bar.buttons["Backlog"]
@@ -51,6 +52,22 @@ extension DesktopE2ETests {
         waitForLabel(app.staticTexts["settings-connection"], equals: "Online", timeout: 10)
         let protocolText = app.staticTexts["settings-protocol"].label
         XCTAssertTrue(protocolText.contains(", session "), "protocol: \(protocolText)")
+    }
+
+    // With no lane the Merge queue row still shows, closed, above the projects, and opens to nothing.
+    private func assertEmptyMergeQueueRow(_ app: XCUIApplication) {
+        let toggle = app.element("merge-queue-toggle")
+        waitForLabel(toggle, equals: "Merge queue, Empty", timeout: 30)
+        XCTAssertEqual(toggle.value as? String, "collapsed")
+        XCTAssertLessThan(toggle.frame.maxY, alphaRow(app).frame.minY, "the row is above the projects")
+        let lanes = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'merge-lane-'"))
+        toggle.tap()
+        XCTAssertEqual(toggle.value as? String, "expanded")
+        XCTAssertEqual(lanes.count, 0)
+        toggle.tap()
+        XCTAssertEqual(toggle.value as? String, "collapsed")
+        XCTAssertEqual(toggle.label, "Merge queue, Empty")
     }
 
     private func pairWithSeams(_ app: XCUIApplication, payload: String) {
