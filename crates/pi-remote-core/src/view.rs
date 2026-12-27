@@ -128,18 +128,6 @@ pub struct QueueMarkView {
     pub attention: bool,
 }
 
-/// Who wrote a transcript entry.
-#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(C)]
-pub enum EntryKindView {
-    /// A user entry.
-    User,
-    /// An assistant entry.
-    Assistant,
-    /// A tool entry.
-    Tool,
-}
-
 /// One row of the thread list.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ThreadRow {
@@ -613,19 +601,6 @@ pub struct NewThreadModelView {
     pub is_default: bool,
 }
 
-/// One transcript entry.
-#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-pub struct EntryView {
-    /// The index.
-    pub index: u32,
-    /// The kind.
-    pub kind: EntryKindView,
-    /// The text.
-    pub text: String,
-    /// Whether streaming.
-    pub streaming: bool,
-}
-
 /// What the composer of a thread can do.
 #[allow(
     clippy::struct_excessive_bools,
@@ -772,10 +747,10 @@ pub struct ThreadView {
     pub title: String,
     /// The relay status.
     pub status: ThreadStatusView,
-    /// The entries.
-    pub entries: Vec<EntryView>,
     /// The items.
     pub items: Vec<ItemView>,
+    /// The index of the first loaded transcript entry; none when no entry is loaded.
+    pub first_index: Option<u32>,
     /// Whether it has older.
     pub has_older: bool,
     /// Whether loading older.

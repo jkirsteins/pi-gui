@@ -93,6 +93,7 @@ targets:
       - path: PiUITests
       - path: Pi/Shell/AttachmentReader.swift
       - path: Pi/Shell/PushRouting.swift
+      - path: Pi/Shell/ViewPublisher.swift
       - path: Pi/Views/QuietMarkText.swift
       - path: PiNotifications/NoticeOpener.swift
     dependencies:

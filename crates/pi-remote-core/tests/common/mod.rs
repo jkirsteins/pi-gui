@@ -514,3 +514,41 @@ pub fn is_phone_id(id: &str) -> bool {
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
+
+/// The drawn transcript of a thread as (entry index, plain text, streaming) rows.
+pub fn drawn_rows(thread: &ThreadView) -> Vec<(u32, String, bool)> {
+    fn text(blocks: &[BlockView]) -> String {
+        blocks
+            .iter()
+            .filter_map(|block| match block {
+                BlockView::Paragraph { spans } | BlockView::Heading { spans, .. } => {
+                    Some(spans.iter().map(|s| s.text.as_str()).collect::<String>())
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+    let mut out = Vec::new();
+    for item in &thread.items {
+        match item {
+            ItemView::Message { index, blocks, .. } => out.push((*index, text(blocks), false)),
+            ItemView::Reply {
+                index,
+                streaming,
+                blocks,
+            } => out.push((*index, text(blocks), *streaming)),
+            ItemView::Tools { tools, .. } => {
+                for tool in tools {
+                    out.push((
+                        tool.index,
+                        tool.label.clone(),
+                        tool.status == ToolStatusView::Running,
+                    ));
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}

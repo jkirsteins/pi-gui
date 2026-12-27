@@ -232,7 +232,7 @@ fn ending_answers_stop_retrying() {
     assert!(view.stale);
     assert_eq!(view.projects[0].threads.len(), 1);
     let thread_view = view.thread.expect("the thread stays visible");
-    assert_eq!(thread_view.entries.len(), 1);
+    assert_eq!(thread_view.items.len(), 1);
     let composer = thread_view.composer;
     assert!(!(composer.can_send || composer.can_steer || composer.can_queue || composer.can_stop));
 
