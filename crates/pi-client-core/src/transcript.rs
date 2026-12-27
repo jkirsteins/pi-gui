@@ -41,7 +41,10 @@ impl<R> Transcript<R> {
     /// Opens a thread, or closes the open one: the rows are cleared.
     pub fn open(&mut self, thread: Option<String>) {
         self.thread = thread;
-        self.clear_rows();
+        self.start = 0;
+        self.rows.clear();
+        self.older_in_flight = None;
+        self.known = false;
     }
 
     /// Opens `thread` with the rows `held` (first index and rows) or with none, and returns the
@@ -95,13 +98,6 @@ impl<R> Transcript<R> {
     #[must_use]
     pub fn older_in_flight(&self) -> Option<u32> {
         self.older_in_flight
-    }
-
-    /// Clears the rows for a snapshot: no rows, start 0, no older page in flight.
-    pub fn clear_rows(&mut self) {
-        self.start = 0;
-        self.rows.clear();
-        self.older_in_flight = None;
     }
 
     /// Forgets the older page in flight.
