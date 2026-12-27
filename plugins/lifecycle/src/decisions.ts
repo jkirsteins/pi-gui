@@ -10,7 +10,6 @@ export const DECISION_TYPES = [
   "waive_checks",
   "merge",
   "done",
-  "subtask_question",
 ] as const;
 
 export type DecisionType = (typeof DECISION_TYPES)[number];
@@ -27,7 +26,6 @@ export const DECISION_LABELS: Readonly<Record<DecisionType, string>> = {
   waive_checks: "Skip local tests",
   merge: "Merge",
   done: "Done",
-  subtask_question: "Subtask questions",
 };
 
 export const POLICY_EVENT = "pi-gui:decision-policy";
