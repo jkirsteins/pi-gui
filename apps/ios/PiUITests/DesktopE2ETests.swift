@@ -116,7 +116,9 @@ final class DesktopE2ETests: XCTestCase {
     }
 
     func assertOpensAlpha(_ app: XCUIApplication, timeout: TimeInterval) {
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15), "the app comes to the front")
+        // A cold launch waits on the simulator's process spawn, which took 25 s on a loaded host, so the
+        // foreground wait gets the same allowance as the thread screen.
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: timeout), "the app comes to the front")
         XCTAssertTrue(app.navigationBars["Alpha"].waitForExistence(timeout: timeout), "the Alpha thread opens")
         XCTAssertTrue(app.navigationBars["Alpha"].isHittable, "the Alpha thread is in front")
         // The tab bar hides on a pushed thread; when its Threads button is still reported, it is selected.
