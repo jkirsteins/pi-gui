@@ -254,12 +254,14 @@ export interface CostRow {
   readonly value: string;
 }
 
+const dollars = (usage: SessionUsageSnapshot): string => `$${usage.totals.cost.toFixed(2)}`;
+
 /** The thread's cost text; it follows the billing type. */
 export function usageCostText(usage: SessionUsageSnapshot): string {
-  return coreUsageCostText(usage.billing, usage.subscription, usage.totals.cost);
+  return coreUsageCostText(usage.billing, usage.subscription, dollars(usage));
 }
 
 /** The usage card rows after the token rows. */
 export function threadCostRows(usage: SessionUsageSnapshot): readonly CostRow[] {
-  return parse(coreThreadCostRows(usage.billing, usage.subscription, usage.totals.cost));
+  return parse(coreThreadCostRows(usage.billing, usage.subscription, dollars(usage)));
 }

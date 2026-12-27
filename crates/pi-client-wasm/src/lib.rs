@@ -64,8 +64,8 @@ pub fn should_adopt_composer_snapshot(source: Option<String>, local_edit_pending
     clippy::needless_pass_by_value,
     reason = "wasm-bindgen passes an optional string by value"
 )]
-pub fn usage_cost_text(billing: Option<String>, subscription: bool, cost: f64) -> String {
-    pi_client_core::usage::cost_text(billing.as_deref(), subscription, cost)
+pub fn usage_cost_text(billing: Option<String>, subscription: bool, dollars: &str) -> String {
+    pi_client_core::usage::cost_text(billing.as_deref(), subscription, dollars)
 }
 
 #[derive(Serialize)]
@@ -81,8 +81,8 @@ struct CostRowJson<'a> {
     clippy::needless_pass_by_value,
     reason = "wasm-bindgen passes an optional string by value"
 )]
-pub fn thread_cost_rows(billing: Option<String>, subscription: bool, cost: f64) -> String {
-    let rows = pi_client_core::usage::thread_cost_rows(billing.as_deref(), subscription, cost);
+pub fn thread_cost_rows(billing: Option<String>, subscription: bool, dollars: &str) -> String {
+    let rows = pi_client_core::usage::thread_cost_rows(billing.as_deref(), subscription, dollars);
     let rows: Vec<CostRowJson<'_>> = rows
         .iter()
         .map(|row| CostRowJson {
