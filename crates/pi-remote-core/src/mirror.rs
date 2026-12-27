@@ -6,10 +6,20 @@ use crate::view::{
 use pi_remote_protocol::{
     Card, EntryKind, IntentKind, LimitLine, MergeLane, Project, QueuedMessage, QuietKind,
     QuietMark, SectionPage, StateChange, StateSnapshot, TaskThread, ThreadIntent, ThreadStatus,
-    ThreadSummary, TranscriptEntry, TranscriptPage, WorkflowBoard,
+    ThreadSummary, TranscriptEntry, WorkflowBoard,
 };
 
+use pi_client_core::transcript::{Indexed, Transcript};
 use std::collections::HashMap;
+
+/// A row of the open thread's transcript, for the shared transcript store.
+pub(crate) struct Row(pub TranscriptEntry);
+
+impl Indexed for Row {
+    fn index(&self) -> u32 {
+        self.0.index
+    }
+}
 
 /// The parsed blocks of a user or assistant entry, with the text and flag they came from.
 pub(crate) struct CachedReply {
@@ -37,11 +47,8 @@ pub(crate) struct Mirror {
     pub seq: u32,
     pub fresh: bool,
     pub resync_sent: bool,
-    pub open: Option<String>,
-    pub start: u32,
-    pub entries: Vec<TranscriptEntry>,
-    /// The `before` value of the one older-page request in flight.
-    pub older_in_flight: Option<u32>,
+    /// The open thread's rows, held by the shared client core.
+    pub transcript: Transcript<Row>,
     pub replies: HashMap<u32, CachedReply>,
     pub cards: Vec<Card>,
     /// The open thread's queued messages, from its newest snapshot or change.
@@ -74,19 +81,26 @@ impl Mirror {
     pub fn begin_session(&mut self) {
         self.fresh = false;
         self.resync_sent = true;
-        self.older_in_flight = None;
+        self.transcript.cancel_older();
     }
 
     pub fn end_session(&mut self) {
         self.fresh = false;
-        self.older_in_flight = None;
+        self.transcript.cancel_older();
+    }
+
+    /// The open thread.
+    pub fn open(&self) -> Option<&str> {
+        self.transcript.thread()
+    }
+
+    /// The open thread's entries, oldest first.
+    pub fn entries(&self) -> impl Iterator<Item = &TranscriptEntry> {
+        self.transcript.rows().iter().map(|row| &row.0)
     }
 
     pub fn open_thread(&mut self, thread: Option<String>) {
-        self.open = thread;
-        self.start = 0;
-        self.entries.clear();
-        self.older_in_flight = None;
+        self.transcript.open(thread);
         self.cards.clear();
         self.queue.clear();
         self.intent = None;
@@ -97,7 +111,7 @@ impl Mirror {
 
     pub fn apply_snapshot(&mut self, snapshot: StateSnapshot) -> bool {
         let thread = snapshot.transcript.as_ref().map(|p| p.thread.as_str());
-        if thread.is_some() && thread != self.open.as_deref() {
+        if thread.is_some() && thread != self.open() {
             return false;
         }
         self.projects = snapshot.projects;
@@ -105,9 +119,7 @@ impl Mirror {
         self.seq = snapshot.seq;
         self.fresh = true;
         self.resync_sent = false;
-        self.older_in_flight = None;
-        self.start = 0;
-        self.entries.clear();
+        self.transcript.clear_rows();
         self.cards = snapshot.cards;
         self.queue = snapshot.queue;
         self.merge_queue = snapshot.merge_queue;
@@ -117,7 +129,11 @@ impl Mirror {
         self.open_snapshot_seen = true;
         self.sections.retain(|_, s| s.blocks.is_some());
         if let Some(page) = snapshot.transcript {
-            self.apply_transcript(page);
+            self.transcript.replace_from(
+                &page.thread,
+                page.start,
+                page.entries.into_iter().map(Row).collect(),
+            );
         }
         true
     }
@@ -171,23 +187,18 @@ impl Mirror {
             self.workflow = Some(workflow);
         }
         if let Some(page) = change.transcript {
-            self.apply_transcript(page);
+            self.transcript.replace_from(
+                &page.thread,
+                page.start,
+                page.entries.into_iter().map(Row).collect(),
+            );
         }
         ChangeOutcome::Applied
     }
 
-    fn apply_transcript(&mut self, page: TranscriptPage) {
-        if self.open.as_deref() != Some(page.thread.as_str()) {
-            return;
-        }
-        self.entries.retain(|e| e.index < page.start);
-        self.entries.extend(page.entries);
-        self.start = self.entries.first().map_or(page.start, |e| e.index);
-    }
-
     /// Parses each user or assistant entry whose text or streaming flag changed, and forgets the blocks of gone entries.
     pub fn refresh_blocks(&mut self) {
-        for entry in &self.entries {
+        for entry in self.transcript.rows().iter().map(|row| &row.0) {
             if !matches!(entry.kind, EntryKind::Assistant | EntryKind::User) {
                 continue;
             }
@@ -206,9 +217,9 @@ impl Mirror {
                 );
             }
         }
-        let entries = &self.entries;
+        let rows = self.transcript.rows();
         self.replies.retain(|index, _| {
-            entries.iter().any(|e| {
+            rows.iter().map(|row| &row.0).any(|e| {
                 e.index == *index && matches!(e.kind, EntryKind::Assistant | EntryKind::User)
             })
         });
@@ -248,7 +259,7 @@ impl Mirror {
     /// Marks the first section of each waiting record as in flight and returns the requests to send.
     pub fn auto_requests(&mut self) -> Vec<SectionAsk> {
         let mut asks = Vec::new();
-        for entry in &self.entries {
+        for entry in self.transcript.rows().iter().map(|row| &row.0) {
             let Some(question) = &entry.question else {
                 continue;
             };
@@ -266,7 +277,7 @@ impl Mirror {
 
     /// Whether to ask for section `section` of `question` now.
     pub fn request_section(&mut self, question: &str, section: u32) -> bool {
-        let known = self.entries.iter().any(|e| {
+        let known = self.entries().any(|e| {
             e.question
                 .as_ref()
                 .is_some_and(|q| q.id == question && (section as usize) < q.sections.len())
@@ -285,7 +296,7 @@ impl Mirror {
         reason = "a section text is at most a few hundred KB, far below 2^32"
     )]
     pub fn apply_section_page(&mut self, page: SectionPage) -> Option<SectionAsk> {
-        if self.open.as_deref() != Some(page.thread.as_str()) {
+        if self.open() != Some(page.thread.as_str()) {
             return None;
         }
         let key = (page.question, page.section);
@@ -308,49 +319,12 @@ impl Mirror {
         None
     }
 
-    /// The `before` index to ask for, when older entries can be requested now.
-    pub fn older_request(&mut self, can_ask: bool) -> Option<(String, u32)> {
-        let thread = self.open.clone()?;
-        if !can_ask
-            || self.start == 0
-            || self.older_in_flight.is_some()
-            || !self.has_thread(&thread)
-        {
-            return None;
-        }
-        self.older_in_flight = Some(self.start);
-        Some((thread, self.start))
-    }
-
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "a transcript page holds at most a few hundred entries, far below 2^32"
-    )]
-    pub fn apply_page(&mut self, page: TranscriptPage) {
-        let end = page.start + page.entries.len() as u32;
-        if self.open.as_deref() != Some(page.thread.as_str()) || self.older_in_flight != Some(end) {
-            return;
-        }
-        self.older_in_flight = None;
-        if page.start >= self.start || page.start + (page.entries.len() as u32) < self.start {
-            return;
-        }
-        let mut entries: Vec<_> = page
-            .entries
-            .into_iter()
-            .filter(|e| e.index < self.start)
-            .collect();
-        entries.append(&mut self.entries);
-        self.entries = entries;
-        self.start = page.start;
-    }
-
     pub fn has_thread(&self, id: &str) -> bool {
         self.threads.iter().any(|t| t.id == id)
     }
 
     pub fn open_summary(&self) -> Option<&ThreadSummary> {
-        let open = self.open.as_deref()?;
+        let open = self.open()?;
         self.threads.iter().find(|t| t.id == open)
     }
 
@@ -455,8 +429,7 @@ impl Mirror {
     }
 
     pub fn entries_view(&self) -> Vec<EntryView> {
-        self.entries
-            .iter()
+        self.entries()
             .filter_map(|e| {
                 let kind = match e.kind {
                     EntryKind::User => EntryKindView::User,

@@ -1,0 +1,246 @@
+import {
+  ClientCore,
+  initSync,
+  shouldAdoptComposerSnapshot as coreShouldAdoptComposerSnapshot,
+  transcriptPatchTokens,
+} from "../../../crates/pi-client-wasm/pkg/pi_client_wasm.js";
+import { bytes } from "../../../crates/pi-client-wasm/pkg/pi_client_wasm_bytes.js";
+import type {
+  ComposerDraftSyncSource,
+  SelectedTranscriptPatch,
+  SelectedTranscriptRecord,
+} from "./desktop-state";
+import type { TranscriptMessage } from "./timeline-types";
+
+initSync({ module: bytes });
+
+/** What the window's shell must do after a call into the core. It runs these and decides nothing. */
+export type DesktopEffect =
+  | { readonly kind: "arm-draft-timer"; readonly ms: number }
+  | { readonly kind: "cancel-draft-timer" }
+  | {
+      readonly kind: "save-draft";
+      readonly write: number;
+      readonly draft: string;
+      readonly workspaceId: string;
+      readonly sessionId: string;
+    }
+  | {
+      readonly kind: "submit";
+      readonly send: number;
+      readonly text: string;
+      readonly deliverAs?: "steer" | "followUp";
+    }
+  | { readonly kind: "release-send"; readonly send: number }
+  | { readonly kind: "hide-attachments"; readonly ids: readonly string[] }
+  | { readonly kind: "show-attachments" }
+  | { readonly kind: "undo-annotations" }
+  | { readonly kind: "resend-transcript" };
+
+/** The answer to a call: the composer text to show when it changed, and the effects to run. */
+export interface CoreResult {
+  readonly show?: string;
+  readonly effects: readonly DesktopEffect[];
+}
+
+export interface DraftSelectResult extends CoreResult {
+  /** The composer now shows another thread, and took the host's draft for it. */
+  readonly hydrated: boolean;
+}
+
+export interface SendBeginResult extends CoreResult {
+  readonly send: number;
+}
+
+/** How an explicit draft flush goes on. */
+export type DraftFlushStep =
+  | { readonly state: "stale" }
+  | {
+      readonly state: "wait";
+      readonly earlier: readonly number[];
+      readonly effects: readonly DesktopEffect[];
+    }
+  | {
+      readonly state: "write";
+      readonly write: number;
+      readonly draft: string;
+      readonly effects: readonly DesktopEffect[];
+    }
+  | { readonly state: "done"; readonly effects: readonly DesktopEffect[] }
+  | { readonly state: "again" };
+
+export type TranscriptDecision = "apply" | "resend" | "ignore";
+
+const parse = <T>(text: string): T => JSON.parse(text) as T;
+
+/** The window's side of the core: typed calls over the WebAssembly class. */
+class WindowCore {
+  private readonly core = new ClientCore();
+
+  transcriptPayload(isPatch: boolean, receivedPushed: boolean, fits: boolean): TranscriptDecision {
+    return parse<{ kind: TranscriptDecision }>(
+      this.core.transcriptPayload(isPatch, receivedPushed, fits),
+    ).kind;
+  }
+
+  draftSelect(
+    workspaceId: string | undefined,
+    sessionId: string | undefined,
+    hostDraft: string,
+    hostNonce: number,
+  ): DraftSelectResult {
+    return parse(this.core.draftSelect(workspaceId, sessionId, hostDraft, hostNonce));
+  }
+
+  draftHostSnapshot(
+    hostDraft: string,
+    nonce: number,
+    source: ComposerDraftSyncSource | undefined,
+  ): CoreResult {
+    return parse(this.core.draftHostSnapshot(hostDraft, nonce, source));
+  }
+
+  draftEdit(text: string): CoreResult {
+    return parse(this.core.draftEdit(text));
+  }
+
+  draftTimerFired(): CoreResult {
+    return parse(this.core.draftTimerFired());
+  }
+
+  draftSaveDone(write: number, hostDraft: string | undefined): void {
+    this.core.draftSaveDone(write, hostDraft);
+  }
+
+  draftFlush(): CoreResult {
+    return parse(this.core.draftFlush());
+  }
+
+  draftClearForSubmit(): CoreResult {
+    return parse(this.core.draftClearForSubmit());
+  }
+
+  draftExplicitFlushStart(workspaceId: string, sessionId: string): DraftFlushStep {
+    return parse(this.core.draftExplicitFlushStart(workspaceId, sessionId));
+  }
+
+  draftExplicitFlushWrite(workspaceId: string, sessionId: string): DraftFlushStep {
+    return parse(this.core.draftExplicitFlushWrite(workspaceId, sessionId));
+  }
+
+  draftExplicitFlushDone(write: number, failed: boolean): DraftFlushStep {
+    return parse(this.core.draftExplicitFlushDone(write, failed));
+  }
+
+  draftEditCount(): number {
+    return this.core.draftEditCount();
+  }
+
+  draftEditPending(): boolean {
+    return this.core.draftEditPending();
+  }
+
+  draftText(): string {
+    return this.core.draftText();
+  }
+
+  sendBegin(
+    workspaceId: string,
+    sessionId: string,
+    previousDraft: string,
+    text: string,
+    attachmentIds: readonly string[],
+    startedRunning: boolean,
+    deliverAs: "steer" | "followUp" | undefined,
+  ): SendBeginResult {
+    return parse(
+      this.core.sendBegin(
+        workspaceId,
+        sessionId,
+        previousDraft,
+        text,
+        [...attachmentIds],
+        startedRunning,
+        deliverAs,
+      ),
+    );
+  }
+
+  sendSettled(
+    send: number,
+    stateDraft: string | undefined,
+    text: string,
+    annotated: boolean,
+  ): CoreResult {
+    return parse(this.core.sendSettled(send, stateDraft, text, annotated));
+  }
+
+  releaseWatch(): readonly { readonly workspaceId: string; readonly sessionId: string }[] {
+    return parse(this.core.releaseWatch());
+  }
+
+  threadStatus(workspaceId: string, sessionId: string, status: string | undefined): CoreResult {
+    return parse(this.core.threadStatus(workspaceId, sessionId, status));
+  }
+
+  hiddenAttachmentIds(): readonly string[] {
+    return this.core.hiddenAttachmentIds();
+  }
+
+  /** True when an error of the window went away. */
+  composerSelect(): boolean {
+    return this.core.composerSelect();
+  }
+
+  composerError(workspaceId: string, sessionId: string): string | undefined {
+    return this.core.composerError(workspaceId, sessionId) ?? undefined;
+  }
+
+  showComposerError(workspaceId: string, sessionId: string, message: string): void {
+    this.core.showComposerError(workspaceId, sessionId, message);
+  }
+
+  /** True when there was an error to clear. */
+  clearComposerError(workspaceId: string, sessionId: string): boolean {
+    return this.core.clearComposerError(workspaceId, sessionId);
+  }
+}
+
+/** The one client core of this window. */
+export const windowCore = new WindowCore();
+
+/** Applies a patch to the record held, keeping every row object it does not replace. Undefined when it does not fit. */
+export function applyTranscriptPatch(
+  record: SelectedTranscriptRecord | null,
+  patch: SelectedTranscriptPatch,
+): SelectedTranscriptRecord | undefined {
+  const tokens = transcriptPatchTokens(
+    record ? `${record.workspaceId}:${record.sessionId}` : undefined,
+    `${patch.workspaceId}:${patch.sessionId}`,
+    record?.transcript.length ?? 0,
+    patch.baseLength,
+    patch.start,
+    patch.deleteCount,
+    patch.rows.length,
+  );
+  if (!tokens || !record) {
+    return undefined;
+  }
+  const held = record.transcript.length;
+  return {
+    ...record,
+    transcript: Array.from(
+      tokens,
+      (token) =>
+        (token < held ? record.transcript[token] : patch.rows[token - held]) as TranscriptMessage,
+    ),
+  };
+}
+
+/** Persist/state/command restore saved or submitted text. They must not overwrite a newer local edit. */
+export function shouldAdoptComposerSnapshot(
+  source: ComposerDraftSyncSource | undefined,
+  localEditPending: boolean,
+): boolean {
+  return coreShouldAdoptComposerSnapshot(source, localEditPending);
+}

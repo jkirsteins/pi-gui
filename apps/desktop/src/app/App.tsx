@@ -257,10 +257,10 @@ export default function App() {
     composerDraft,
     setComposerDraft,
     composerDraftRef,
-    readComposerEditCount,
     flushComposerDraft,
     flushComposerDraftAsync,
     clearComposerDraftForSubmit,
+    applyComposerDraftResult,
   } = useComposerDraftSync({ api, snapshot, selectedSession: workbenchTarget });
   const extensionViews = useExtensionViews({ api, target: workbenchTarget });
   const workflowKeys = useMemo(
@@ -671,9 +671,9 @@ export default function App() {
     composerDraft,
     setComposerDraft,
     composerDraftRef,
-    readComposerEditCount,
     flushComposerDraft,
     clearComposerDraftForSubmit,
+    applyComposerDraftResult,
     composerRef,
     requiresModelSelection: selectedSessionModelOnboarding.requiresModelSelection,
     openTreeModal,

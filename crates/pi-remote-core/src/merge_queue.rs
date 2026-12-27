@@ -57,7 +57,7 @@ impl Model {
 
     /// The place of the open thread in the merge queue, when it is in it.
     pub(crate) fn merge_place_view(&self) -> Option<MergePlaceView> {
-        let open = self.mirror.open.as_deref()?;
+        let open = self.mirror.open()?;
         let allowed = self.can_change_merge_queue();
         let (lane, entry) = self.mirror.merge_queue.iter().find_map(|lane| {
             lane.entries
