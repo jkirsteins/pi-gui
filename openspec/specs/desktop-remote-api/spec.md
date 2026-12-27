@@ -1019,3 +1019,14 @@ Before main writes a mirrored question record (the question or its outcome) into
 - **AND** a workflow tick starts TASK-1.3's lead
 - **THEN** within 60 seconds the phone has received a push whose `cards` hold the card "Which store?" and a push whose transcript holds a `question` entry with the text "Which store?", no outcome and one section, without a new subscribe
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "the phone gets the record of a subtask card raised after a restart"`
+
+### Requirement: The phone gets message ids in the transcript from version 16
+
+The desktop SHALL send a user entry's message id as `message_id` to a phone on protocol version 16 or higher. An entry without an id SHALL have no `message_id`. An older phone SHALL get the same entries as before.
+
+#### Scenario: Transcript entries carry the message id from version 16
+
+- **WHEN** the test projects a transcript with a user message that has the message id X, a user message with no message id and an assistant message, for version 16 and for version 15
+- **THEN** for version 16 the first entry has `message_id` X and the two others have no `message_id` key
+- **AND** for version 15 no entry has a `message_id` key, and the entries are otherwise equal
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "transcript entries carry the message id from version 16"`
