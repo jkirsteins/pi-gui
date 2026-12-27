@@ -138,6 +138,12 @@ impl Viewport {
         self.settle_due = true;
     }
 
+    /// A scroll to a given entry starts: stop following the bottom and drop a pending settle.
+    pub fn leave_bottom(&mut self) {
+        self.following = false;
+        self.settle_due = false;
+    }
+
     /// The scroll phase changed.
     pub fn phase(&mut self, phase: ScrollPhase) {
         self.user_scrolling = matches!(

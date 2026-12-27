@@ -616,6 +616,8 @@ pub enum Event {
     },
     /// The user tapped the jump-to-latest button.
     JumpToLatest,
+    /// The user tapped "Show context" on the card.
+    ShowCardContext,
     /// A short while after the transcript scrolled to the bottom on the core's request.
     TranscriptSettle {
         /// The `scroll.to_bottom` value the shell scrolled for.

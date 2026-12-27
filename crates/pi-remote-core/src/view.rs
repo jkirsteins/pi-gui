@@ -734,6 +734,8 @@ pub struct TranscriptScrollView {
     pub button: JumpButtonView,
     /// Rises each time the view must scroll to the bottom.
     pub to_bottom: u32,
+    /// Rises each time the view must scroll to the card's context.
+    pub to_context: u32,
 }
 
 /// An open thread.
@@ -1127,6 +1129,8 @@ pub struct CardView {
     pub close_label: String,
     /// Whether an answer waits for the desktop.
     pub pending: bool,
+    /// The index of the loaded entry of the card's waiting record, when that record has a section.
+    pub context: Option<u32>,
 }
 
 /// One section of a question record.
