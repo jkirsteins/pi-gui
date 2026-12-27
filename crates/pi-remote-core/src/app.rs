@@ -14,7 +14,7 @@ use crate::mirror::{ChangeOutcome, Mirror, Row, status_view};
 use crate::notification_answers::NotificationAnswer;
 use crate::queue::QueuedEdit;
 use crate::runs::{OpenRun, RunMenu};
-use crate::uploads::Uploads;
+use crate::uploads::{Draft, Uploads};
 use crate::view::{
     BaseFolderView, BoardApprovalView, BoardAttentionView, BoardDesignsView, BoardKindView,
     BoardRowView, BoardStepView, CardView, ComposerFillView, ComposerView, ConnectionView,
@@ -27,13 +27,15 @@ use crux_core::{App, Command, render::render};
 use pi_client_core::composer::Composer;
 use pi_client_core::drafts::Drafts;
 use pi_client_core::merge_queue::MergeQueueRow;
+use pi_client_core::message_id::message_id;
 use pi_client_core::outgoing::Outgoing;
 use pi_client_core::viewport::{Geometry, JumpButton, ScrollPhase, Viewport};
 use pi_remote_protocol::{
-    BaseFolder, BoardNodeKind, CardClose, FrameError, Initiator, IntentKind, Message, ModelChoice,
-    ModelRef, NEW_PROJECT_SINCE_VERSION, NEW_THREAD_OPTIONS_SINCE_VERSION,
-    NEW_THREAD_SINCE_VERSION, PairingPayload, Project, Session, StartEnvironment, StartKind,
-    StateChange, THREAD_MODEL_SINCE_VERSION, ThreadAction, ThreadStatus,
+    BaseFolder, BoardNodeKind, CardClose, FrameError, Initiator, IntentKind,
+    MESSAGE_ID_SINCE_VERSION, Message, ModelChoice, ModelRef, NEW_PROJECT_SINCE_VERSION,
+    NEW_THREAD_OPTIONS_SINCE_VERSION, NEW_THREAD_SINCE_VERSION, PairingPayload, Project, Session,
+    StartEnvironment, StartKind, StateChange, THREAD_MODEL_SINCE_VERSION, ThreadAction,
+    ThreadStatus,
 };
 
 const NEW_THREAD_ATTACH_UNSUPPORTED: &str = "This desktop cannot take attachments for a new thread. Update the desktop app, or remove the attachments to start.";
@@ -52,6 +54,14 @@ pub(crate) struct PendingStart {
     pub id: Option<String>,
     /// The `start_thread` to send. `finish_upload` fills in the upload ids; a resend sends it as it is.
     pub message: Message,
+}
+
+/// A send, steer or queue that waits for the random bytes of its message id.
+pub(crate) struct WaitingSend {
+    pub thread: String,
+    pub action: ThreadAction,
+    /// The attachments that go with it.
+    pub drafts: Vec<Draft>,
 }
 
 pub(crate) struct PendingCommand {
@@ -92,6 +102,7 @@ pub struct Model {
     pub(crate) session: Option<Session>,
     pub(crate) mirror: Mirror,
     pub(crate) commands: Vec<PendingCommand>,
+    pub(crate) waiting_send: Option<WaitingSend>,
     /// Merge queue commands sent and not answered yet.
     pub(crate) merge_pending: Vec<PendingMergeCommand>,
     /// Why the last merge queue command was refused.
@@ -588,7 +599,9 @@ impl Model {
 
     /// Whether a command or a send for `open` waits for the desktop.
     pub(crate) fn command_pending(&self, open: &str) -> bool {
-        self.commands.iter().any(|c| c.open == open) || self.outgoing.is_pending(open)
+        self.commands.iter().any(|c| c.open == open)
+            || self.outgoing.is_pending(open)
+            || self.waiting_send.as_ref().is_some_and(|w| w.thread == open)
     }
 
     /// Whether the user can pick a model or thinking level in the open thread now.
@@ -688,8 +701,9 @@ impl Model {
     /// Which of send, steer, queue and stop the open thread allows now.
     pub(crate) fn allowed(&self) -> [bool; 4] {
         let [send, steer, queue, stop] = self.thread_allows();
-        let busy =
-            self.uploads.sending_from(self.mirror.open()) || self.uploads.blocks_other_thread();
+        let busy = self.waiting_send.is_some()
+            || self.uploads.sending_from(self.mirror.open())
+            || self.uploads.blocks_other_thread();
         if busy {
             [false, false, false, stop]
         } else {
@@ -1048,20 +1062,33 @@ impl Model {
         card: Option<String>,
         action: ThreadAction,
     ) -> Cmd {
-        let Some(open) = self.mirror.open().map(str::to_owned) else {
-            return Command::done();
-        };
         let id = format!("c{}", self.command_counter + 1);
-        match self.dispatch_command(&id, open.clone(), thread, card, action, false) {
-            Ok(send) => {
-                self.command_counter += 1;
-                send
-            }
+        if self.mirror.open().is_none() {
+            return Command::done();
+        }
+        let open = self.mirror.open().map(str::to_owned).unwrap_or_default();
+        let (frame, accepted) = self.send_command_as(&id, &open, thread, card, action);
+        if accepted {
+            self.command_counter += 1;
+        }
+        frame
+    }
+
+    fn send_command_as(
+        &mut self,
+        id: &str,
+        open: &str,
+        thread: String,
+        card: Option<String>,
+        action: ThreadAction,
+    ) -> (Cmd, bool) {
+        match self.dispatch_command(id, open.to_owned(), thread, card, action, false) {
+            Ok(send) => (send, true),
             Err(error) => {
                 if error == FrameError::TooLarge {
-                    self.composer.set_error(&open, "Too long to send.");
+                    self.composer.set_error(open, "Too long to send.");
                 }
-                Command::done()
+                (Command::done(), false)
             }
         }
     }
@@ -1143,10 +1170,73 @@ impl Model {
             self.drafts.clear(&thread);
             self.viewport.follow();
         }
+        let drafts = if attaching {
+            std::mem::take(&mut self.uploads.drafts)
+        } else {
+            Vec::new()
+        };
+        if text.is_some() && self.peer_version >= Some(MESSAGE_ID_SINCE_VERSION) {
+            self.composer.clear_for(&thread);
+            self.waiting_send = Some(WaitingSend {
+                thread,
+                action,
+                drafts,
+            });
+            return Command::request_from_shell(RandomOperation { len: 16 })
+                .then_send(Event::MessageId);
+        }
         if attaching {
-            return self.start_send_upload(thread, action);
+            return self.start_send_upload(thread, action, drafts, None);
         }
         self.send_command(thread, None, action)
+    }
+
+    fn on_message_id(&mut self, bytes: &[u8]) -> Cmd {
+        let Ok(random) = <[u8; 16]>::try_from(bytes) else {
+            self.abort_waiting_send("Not sent.");
+            return Command::done();
+        };
+        let Some(WaitingSend {
+            thread,
+            action,
+            drafts,
+        }) = self.waiting_send.take()
+        else {
+            return Command::done();
+        };
+        let id = message_id(random);
+        if drafts.is_empty() {
+            // The result shows in the thread the send was made in, whatever is open now.
+            self.send_command_as(&id, &thread.clone(), thread, None, action)
+                .0
+        } else {
+            self.start_send_upload(thread, action, drafts, Some(id))
+        }
+    }
+
+    /// Gives up a send that has no id yet; its text and attachments return to the composer.
+    pub(crate) fn abort_waiting_send(&mut self, message: &str) {
+        let Some(WaitingSend {
+            thread,
+            action,
+            mut drafts,
+        }) = self.waiting_send.take()
+        else {
+            return;
+        };
+        if self.mirror.open() != Some(thread.as_str()) {
+            return;
+        }
+        self.composer.set_error(&thread, message);
+        if let ThreadAction::Send { text, .. }
+        | ThreadAction::Steer { text, .. }
+        | ThreadAction::Queue { text, .. } = action
+        {
+            self.drafts.edit(&thread, &text);
+            self.composer.fill(text);
+        }
+        drafts.append(&mut self.uploads.drafts);
+        self.uploads.drafts = drafts;
     }
 
     fn start_pairing(&mut self, code: &str, name: Option<String>) -> Cmd {
@@ -1238,6 +1328,7 @@ impl Model {
             Event::NetworkChanged => self.on_network_changed(),
             Event::Socket { conn, event } => self.on_socket(conn, event),
             Event::StartId(bytes) => self.on_start_id(&bytes),
+            Event::MessageId(bytes) => self.on_message_id(&bytes),
             Event::Seed { epoch, bytes } => self.on_seed(epoch, bytes),
             Event::Jitter { generation, bytes } => self.on_jitter(generation, bytes),
             Event::Proof { conn, output } => self.on_proof(conn, output),

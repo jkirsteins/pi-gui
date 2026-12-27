@@ -87,6 +87,7 @@ export const SESSION_METHODS = [
   "closeSession",
   "closeSessions",
   "getTranscript",
+  "hasUserMessage",
   "getSessionSchemaInfo",
   "watchSession",
   "unwatchSession",

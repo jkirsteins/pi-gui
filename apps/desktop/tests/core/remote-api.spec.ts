@@ -629,6 +629,126 @@ test("a message from the phone is marked in the desktop transcript after a resta
   }
 });
 
+/** Subscribes again and resolves with the new snapshot, which has the thread's queue and transcript. */
+async function freshSnapshot(phone: InteractivePhone, thread: string): Promise<Snapshot> {
+  const from = phone.received.length;
+  const find = () =>
+    phone.received
+      .slice(from)
+      .filter(isSnapshot)
+      .find((message) => message.content.transcript?.thread === thread);
+  phone.send({ type: "subscribe", content: { thread } });
+  await expect.poll(() => find() !== undefined).toBe(true);
+  return find()!;
+}
+
+test("queued messages keep their ids into the transcript and over a restart", async () => {
+  test.setTimeout(240_000);
+  let release!: () => void;
+  const pause = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const first = await launchPhoneApp({
+    workspaceName: "remote-api-ids",
+    reply: (request) =>
+      userMessages(request).at(-1) === "start"
+        ? { chunks: ["held", " reply"], pause }
+        : { text: "Scripted reply" },
+  });
+  const phoneId = `m-${"a".repeat(32)}`;
+  const texts = ["desk queued", "phone queued"];
+  let phone: InteractivePhone | undefined;
+  let second: Awaited<ReturnType<typeof startStopWorkRig>> | undefined;
+  try {
+    const { rig, harness, window } = first;
+    await createNamedThread(window, "Alpha");
+    const alpha = await threadContext(window, "Alpha");
+    const alphaId = `${alpha.sessionRef.workspaceId}:${alpha.sessionRef.sessionId}`;
+    await turnOnPhoneAccess(window);
+    const payload = await createRemotePairing(harness);
+    const identity = newTestPhoneIdentity();
+    phone = await startInteractivePhone({ payload, identity, pair: true });
+    await allowAwaitingPhone(window);
+    await freshSnapshot(phone, alphaId);
+
+    const composer = window.getByTestId("composer");
+    await composer.fill("start");
+    await composer.press("Enter");
+    await expect(window.getByTestId("transcript")).toContainText("held");
+    await composer.fill("desk queued");
+    await composer.press("Enter");
+    await expect(window.getByTestId("queued-composer-message")).toHaveCount(1);
+    phone.send(sendCommand(phoneId, alphaId, say("queue", "phone queued")));
+    expect((await resultOf(phone, phoneId)).content.ok).toBe(true);
+    await expect(window.getByTestId("queued-composer-message")).toHaveCount(2);
+
+    const windowQueue = (await getDesktopState(window)).queuedComposerMessages.map(
+      ({ id, text }) => ({ id, text }),
+    );
+    expect(windowQueue.map((message) => message.text)).toEqual(texts);
+    const ids = windowQueue.map((message) => message.id);
+    expect(ids[0]).toMatch(/^m-[0-9a-f]{32}$/);
+    expect(ids[1]).toBe(phoneId);
+    const phoneQueue = (await freshSnapshot(phone, alphaId)).content.queue ?? [];
+    expect(phoneQueue.map(({ id, text }) => ({ id, text }))).toEqual(windowQueue);
+
+    const windowIds = async (page: Page) =>
+      ((await getSelectedTranscript(page))?.transcript ?? []).flatMap((item) =>
+        item.kind === "message" && item.role === "user" && texts.includes(item.text)
+          ? [item.messageId]
+          : [],
+      );
+    const phoneIds = (snapshot: Snapshot) =>
+      snapshot.content
+        .transcript!.entries.filter((entry) => texts.includes(entry.text))
+        .map((entry) => entry.message_id);
+
+    release();
+    await expect
+      .poll(() => rig.server.requests.some((r) => userMessages(r).includes("phone queued")))
+      .toBe(true);
+    await expect
+      .poll(async () =>
+        (await getDesktopState(window)).workspaces
+          .flatMap((workspace) => workspace.sessions)
+          .find((session) => session.id === alpha.sessionRef.sessionId),
+      )
+      .toMatchObject({ status: "idle" });
+    expect((await getDesktopState(window)).queuedComposerMessages).toEqual([]);
+    expect(await windowIds(window)).toEqual(ids);
+    const after = await freshSnapshot(phone, alphaId);
+    expect(after.content.queue ?? []).toEqual([]);
+    expect(phoneIds(after)).toEqual(ids);
+
+    await phone.close();
+    phone = undefined;
+    await rig.close();
+    // The same profile and relay, so the phone stays paired.
+    second = await startStopWorkRig({
+      workspacePath: first.workspacePath,
+      userDataDir: first.userDataDir,
+      reply: () => ({ text: "Scripted reply" }),
+    });
+    await clickSession(second.window, "Alpha");
+    await expect(second.window.locator(".chat-header__title")).toHaveText("Alpha");
+    await expect.poll(() => windowIds(second!.window)).toEqual(ids);
+    phone = await startInteractivePhone({ payload, identity, pair: false });
+    await freshSnapshot(phone, alphaId);
+    phone.send(sendCommand(phoneId, alphaId, say("queue", "phone queued")));
+    expect((await resultOf(phone, phoneId)).content.ok).toBe(true);
+    const restarted = await freshSnapshot(phone, alphaId);
+    expect(restarted.content.queue ?? []).toEqual([]);
+    expect(phoneIds(restarted)).toEqual(ids);
+    expect(await windowIds(second.window)).toEqual(ids);
+    expect(second.server.requests).toHaveLength(0);
+  } finally {
+    release();
+    await phone?.close();
+    await second?.close();
+    await first.rig.close().catch(() => undefined);
+  }
+});
+
 test("a phone start answers while pi is held, shows its setup, then gets its reply under the same id", async () => {
   test.setTimeout(180_000);
   const userDataDir = await makeUserDataDir();

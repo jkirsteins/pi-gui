@@ -69,7 +69,7 @@ export interface PhoneViewHost {
     readonly root: string;
     readonly measure: (bytes: Buffer) => ImageSize | undefined;
   };
-  readonly commands: Omit<PhoneCommandHost, "takeAttachments">;
+  readonly commands: Omit<PhoneCommandHost, "takeAttachments" | "dropAttachments">;
   readonly start: Omit<PhoneStartHost, "takeAttachments" | "dropAttachments">;
   readonly create: PhoneCreateHost;
   readonly mergeQueue: PhoneMergeHost;
@@ -291,6 +291,7 @@ export class PhoneView {
         const result = handlePhoneCommand(message.content, {
           ...this.host.commands,
           takeAttachments: (command, thread, ids) => this.uploads.take(command, thread, ids),
+          dropAttachments: (command) => this.uploads.drop(command),
         });
         if (result instanceof Promise) {
           result

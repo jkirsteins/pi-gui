@@ -377,6 +377,23 @@ const message = (role: string, text: string, extra: Record<string, unknown> = {}
 const tool = (label: string, status: string) =>
   item("tool", { callId: "c", toolName: "read", label, status });
 
+test("transcript entries carry the message id from version 16", () => {
+  const id = `m-${"a".repeat(32)}`;
+  const transcript = [
+    message("user", "one", { messageId: id }),
+    message("user", "two"),
+    message("assistant", "three"),
+  ];
+  const project = (version: number) => projectTranscript(transcript, "idle", new Set(), version);
+  const [first, ...rest] = project(16);
+  expect(first?.message_id).toBe(id);
+  for (const entry of rest) expect(entry).not.toHaveProperty("message_id");
+  const older = project(15);
+  for (const entry of older) expect(entry).not.toHaveProperty("message_id");
+  const { message_id: _, ...plain } = first!;
+  expect(older).toEqual([plain, ...rest]);
+});
+
 test("a thread's transcript is projected, streams and pages newest first", async () => {
   const mixed = [
     message("user", "hi", { attachments: [{ kind: "image", name: "a.png" }] }),

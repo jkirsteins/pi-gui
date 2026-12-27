@@ -1552,8 +1552,9 @@ app
                 store.removeQueuedComposerMessage(sessionRef, messageId),
               editQueued: (sessionRef, messageId, text) =>
                 store.replaceQueuedMessageTextFromPhone(sessionRef, messageId, text),
-              submit: (sessionRef, text, deliverAs, attachments) =>
-                store.submitPhoneMessage(sessionRef, text, deliverAs, attachments),
+              submit: (sessionRef, text, deliverAs, attachments, messageId) =>
+                store.submitPhoneMessage(sessionRef, text, deliverAs, attachments, messageId),
+              hasMessage: (sessionRef, messageId) => store.hasPhoneMessage(sessionRef, messageId),
               stop: (sessionRef) => store.cancelCurrentRun(sessionRef),
               archive: (sessionRef) =>
                 withActionErrorScope(() =>

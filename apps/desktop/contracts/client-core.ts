@@ -35,6 +35,7 @@ export type DesktopEffect =
       readonly send: number;
       readonly text: string;
       readonly deliverAs?: "steer" | "followUp";
+      readonly messageId: string;
     }
   | { readonly kind: "release-send"; readonly send: number }
   | { readonly kind: "hide-attachments"; readonly ids: readonly string[] }
@@ -254,6 +255,7 @@ class WindowCore {
         [...attachmentIds],
         startedRunning,
         deliverAs,
+        crypto.getRandomValues(new Uint8Array(16)),
       ),
     );
   }

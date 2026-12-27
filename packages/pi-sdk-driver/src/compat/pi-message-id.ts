@@ -1,0 +1,92 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { AgentSession } from "@earendil-works/pi-coding-agent";
+
+/** The field on pi's own user message object; pi saves it in the session file. */
+const FIELD = "clientMessageId";
+
+const pending = new AsyncLocalStorage<{ id: string | undefined }>();
+const installed = new WeakSet<object>();
+/** Carries the id on the prompt options, which pi keeps when it defers a prompt. */
+const MESSAGE_ID_OPTION = Symbol("pi-gui.messageId");
+
+type PromptOptions = Parameters<AgentSession["prompt"]>[1];
+type TaggedPromptOptions = NonNullable<PromptOptions> & { [MESSAGE_ID_OPTION]?: string };
+
+type Agent = AgentSession["agent"];
+type AgentMessage = Parameters<Agent["steer"]>[0];
+
+/** Runs `run`; the first user message it hands to pi gets the id. */
+export function withMessageId<T>(id: string | undefined, run: () => Promise<T>): Promise<T> {
+  return pending.run({ id }, run);
+}
+
+export function promptWithMessageId(
+  session: AgentSession,
+  text: string,
+  options: PromptOptions,
+  id: string | undefined,
+): Promise<void> {
+  const tagged: TaggedPromptOptions | PromptOptions = id
+    ? { ...options, [MESSAGE_ID_OPTION]: id }
+    : options;
+  return session.prompt(text, tagged);
+}
+
+export function messageIdOf(message: unknown): string | undefined {
+  if (typeof message !== "object" || message === null) return undefined;
+  const id = (message as { [FIELD]?: unknown })[FIELD];
+  return typeof id === "string" ? id : undefined;
+}
+
+export function setMessageId(message: object, id: string): void {
+  (message as { [FIELD]?: string })[FIELD] = id;
+}
+
+function tag(messages: readonly AgentMessage[]): void {
+  const store = pending.getStore();
+  const user = messages.find((message) => message.role === "user");
+  if (!store?.id || !user) return;
+  setMessageId(user, store.id);
+  store.id = undefined;
+}
+
+/**
+ * Puts the sender's id on the user messages pi gets, and takes it off every model request,
+ * through public fields of `session.agent`. Installs once per session, after construction.
+ */
+export function installMessageId(session: AgentSession): void {
+  const agent = session.agent;
+  if (installed.has(agent)) return;
+  installed.add(agent);
+  const sessionPrompt = session.prompt.bind(session);
+  session.prompt = (text, options) => {
+    const id = (options as TaggedPromptOptions | undefined)?.[MESSAGE_ID_OPTION];
+    return id
+      ? pending.run({ id }, () => sessionPrompt(text, options))
+      : sessionPrompt(text, options);
+  };
+  const steer = agent.steer.bind(agent);
+  agent.steer = (message) => {
+    tag([message]);
+    steer(message);
+  };
+  const followUp = agent.followUp.bind(agent);
+  agent.followUp = (message) => {
+    tag([message]);
+    followUp(message);
+  };
+  const prompt = agent.prompt.bind(agent) as (...args: unknown[]) => Promise<void>;
+  agent.prompt = ((input: unknown, images?: unknown) => {
+    if (typeof input === "object" && input !== null) {
+      tag((Array.isArray(input) ? input : [input]) as AgentMessage[]);
+    }
+    return prompt(input, images);
+  }) as Agent["prompt"];
+  const convert = agent.convertToLlm;
+  agent.convertToLlm = async (messages) =>
+    (await convert(messages)).map((message) => {
+      if (message.role !== "user" || messageIdOf(message) === undefined) return message;
+      const { [FIELD]: _id, ...rest } = message as typeof message & { [FIELD]?: string };
+      return rest;
+    });
+}

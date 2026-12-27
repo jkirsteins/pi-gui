@@ -56,7 +56,7 @@ impl Outgoing {
 
 #[derive(Default)]
 pub(crate) struct Uploads {
-    drafts: Vec<Draft>,
+    pub(crate) drafts: Vec<Draft>,
     new_thread_drafts: Vec<Draft>,
     next_id: u32,
     outgoing: Option<Outgoing>,
@@ -254,21 +254,29 @@ impl Model {
                 message: Box::new(message),
             },
             drafts,
+            None,
         )
     }
 
     /// Starts uploading the composer's drafts; the message follows the last upload.
-    pub(crate) fn start_send_upload(&mut self, thread: String, action: ThreadAction) -> Cmd {
-        let drafts = std::mem::take(&mut self.uploads.drafts);
-        self.start_upload(Target::Thread { thread, action }, drafts)
+    pub(crate) fn start_send_upload(
+        &mut self,
+        thread: String,
+        action: ThreadAction,
+        drafts: Vec<Draft>,
+        id: Option<String>,
+    ) -> Cmd {
+        self.start_upload(Target::Thread { thread, action }, drafts, id)
     }
 
-    fn start_upload(&mut self, target: Target, drafts: Vec<Draft>) -> Cmd {
+    fn start_upload(&mut self, target: Target, drafts: Vec<Draft>, id: Option<String>) -> Cmd {
         let total_bytes = drafts.iter().map(|draft| u64::from(size_of(draft))).sum();
         let command = if let Target::Start { message } = &target
             && let Message::StartThread { id, .. } = &**message
         {
             id.clone()
+        } else if let Some(id) = id {
+            id
         } else {
             self.command_counter += 1;
             format!("c{}", self.command_counter)

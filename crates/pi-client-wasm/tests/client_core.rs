@@ -158,9 +158,16 @@ impl Surface for Window {
         let (workspace, session) = self.ask();
         let text = self.client.draft_text().to_owned();
         self.client.draft_clear_for_submit();
-        let (send, out) =
-            self.client
-                .send_begin(&workspace, &session, &text, &text, Vec::new(), false, None);
+        let (send, out) = self.client.send_begin(
+            &workspace,
+            &session,
+            &text,
+            &text,
+            Vec::new(),
+            false,
+            None,
+            [0; 16],
+        );
         self.run(&out.effects);
         for effect in out.effects {
             if let DesktopEffect::Submit { text, .. } = effect {
@@ -227,3 +234,23 @@ impl Surface for Window {
 }
 
 client_core_suite!(window);
+
+#[test]
+fn a_window_send_carries_an_id_made_from_the_random_bytes() {
+    let submit = |random: [u8; 16]| {
+        let mut client = DesktopClient::<u32>::new();
+        let (_, out) =
+            client.send_begin(WORKSPACE, "a", "hi", "hi", Vec::new(), false, None, random);
+        out.effects
+            .into_iter()
+            .find_map(|effect| match effect {
+                DesktopEffect::Submit {
+                    send, message_id, ..
+                } => Some((send, message_id)),
+                _ => None,
+            })
+            .expect("a submit")
+    };
+    assert_eq!(submit([171; 16]), (1, format!("m-{}", "ab".repeat(16))));
+    assert_eq!(submit([1; 16]), (1, format!("m-{}", "01".repeat(16))));
+}

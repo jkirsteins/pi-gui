@@ -1051,8 +1051,10 @@ public struct TranscriptEntry: Codable {
 	public let worked_ms: UInt32?
 	/// The decision, for an entry of kind `decision`. Needs protocol version 13.
 	public let decision: DecisionEntry?
+	/// The sender's id of a user entry. Needs protocol version 16.
+	public let message_id: String?
 
-	public init(index: UInt32, kind: EntryKind, text: String, streaming: Bool, question: QuestionEntry?, images: [String]?, tool: ToolCall?, worked_ms: UInt32?, decision: DecisionEntry?) {
+	public init(index: UInt32, kind: EntryKind, text: String, streaming: Bool, question: QuestionEntry?, images: [String]?, tool: ToolCall?, worked_ms: UInt32?, decision: DecisionEntry?, message_id: String?) {
 		self.index = index
 		self.kind = kind
 		self.text = text
@@ -1062,6 +1064,7 @@ public struct TranscriptEntry: Codable {
 		self.tool = tool
 		self.worked_ms = worked_ms
 		self.decision = decision
+		self.message_id = message_id
 	}
 }
 

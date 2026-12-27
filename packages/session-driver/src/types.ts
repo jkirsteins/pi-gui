@@ -164,6 +164,8 @@ export interface SessionMessageInput {
   readonly literal?: boolean;
   /** Set when the message came from the paired phone; the driver marks it in the session file. */
   readonly sentFrom?: "phone";
+  /** The sender's id for this message, saved with it and used as its queue entry's id. */
+  readonly messageId?: string;
 }
 
 export interface CreateSessionOptions {
@@ -526,6 +528,8 @@ export type SessionEventListener = (event: SessionDriverEvent) => void | Promise
 export type Unsubscribe = () => void;
 
 export interface SessionDriver {
+  /** Whether the session file holds a user message with this id, on any branch. */
+  hasUserMessage(sessionRef: SessionRef, messageId: string): Promise<boolean>;
   createSession(workspace: WorkspaceRef, options?: CreateSessionOptions): Promise<SessionSnapshot>;
   validateForkSession(sourceRef: SessionRef, options: ForkSessionOptions): Promise<void>;
   forkSession(sourceRef: SessionRef, options: ForkSessionOptions): Promise<ForkSessionResult>;

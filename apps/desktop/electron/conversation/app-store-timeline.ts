@@ -82,6 +82,7 @@ export function appendUserMessage(
   text: string,
   attachments: NonNullable<Extract<TranscriptMessage, { kind: "message" }>["attachments"]> = [],
   sentFrom?: "phone",
+  messageId?: string,
 ): string {
   const key = sessionKey(sessionRef);
   const transcript = [...(transcriptCache.get(key) ?? [])];
@@ -89,7 +90,11 @@ export function appendUserMessage(
     attachments.length > 0
       ? makeTranscriptMessageWithAttachments("user", text, attachments)
       : makeTranscriptMessage("user", text);
-  const message = sentFrom ? { ...row, sentFrom } : row;
+  const message = {
+    ...row,
+    ...(sentFrom ? { sentFrom } : {}),
+    ...(messageId ? { messageId } : {}),
+  };
   transcript.push(message);
   transcriptCache.set(key, transcript);
   return message.id;
@@ -110,6 +115,7 @@ export function appendQueuedUserMessage(
   const nextMessage = {
     kind: "message" as const,
     id: message.id,
+    messageId: message.id,
     role: "user" as const,
     text: message.text,
     createdAt: message.createdAt,
