@@ -1,7 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
+import { windowCore } from "../../../contracts/client-core";
 import {
-  mergeQueueSummary,
-  queuedForText,
   type MergeQueueLaneView,
   type MergeQueueMergedRecord,
 } from "../../../contracts/merge-queue";
@@ -19,6 +18,8 @@ const ACTIVITY_LABEL = { active: "Active", waiting: "Waiting", paused: "Paused" 
 
 const MINUTE_MS = 60_000;
 
+const CHEVRON = { open: ChevronDownIcon, closed: ChevronRightIcon } as const;
+
 interface ThreadTarget {
   readonly workspaceId: string;
   readonly sessionId: string;
@@ -28,8 +29,8 @@ interface SectionProps {
   readonly lanes: readonly MergeQueueLaneView[];
   /** The last merges that went through the queue, newest first. */
   readonly merged: readonly MergeQueueMergedRecord[];
-  /** False for a thread that is archived or gone: its merged row opens nothing. */
-  readonly threadExists: (target: ThreadTarget) => boolean;
+  /** The `workspaceId:sessionId` of every thread the sidebar lists. A merged row of another thread opens nothing. */
+  readonly listedThreads: ReadonlySet<string>;
   readonly api: Pick<PiDesktopApi, "leaveMergeQueue" | "resumeMergeLane">;
   readonly runStateAction: RunStateAction;
   readonly onSelectSession: (target: ThreadTarget) => void;
@@ -44,129 +45,143 @@ type RowProps = Pick<SectionProps, "api" | "runStateAction" | "onSelectSession">
 export function MergeQueueSection({
   lanes,
   merged,
-  threadExists,
+  listedThreads,
   api,
   runStateAction,
   onSelectSession,
 }: SectionProps) {
-  const [open, setOpen] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
+  useSyncExternalStore(windowCore.subscribeMergeQueueRow, windowCore.mergeQueueRevision);
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), MINUTE_MS);
+    const tick = () => windowCore.mergeQueueTick(Date.now());
+    tick();
+    const timer = setInterval(tick, MINUTE_MS);
     return () => clearInterval(timer);
   }, []);
+  const view = windowCore.mergeQueueRowView(lanes, merged, listedThreads);
   // A failed Resume or Leave queue stays visible when the details are closed.
+  const alertLanes = view.alertLanes.map((index) => lanes[index]!);
   const statuses = useActionStatuses([
-    ...lanes.map((lane) => mergeLaneResumeKey(lane.id)),
-    ...lanes.flatMap((lane) =>
+    ...alertLanes.map((lane) => mergeLaneResumeKey(lane.id)),
+    ...alertLanes.flatMap((lane) =>
       lane.entries.map((entry) => mergeQueueLeaveKey(entry.workspaceId, entry.sessionId)),
     ),
   ]);
-  const summary = mergeQueueSummary(lanes, merged, now);
+  const Chevron = CHEVRON[view.state];
   return (
     <section className="merge-queue" aria-label="Merge queue" data-testid="merge-queue">
       <h3 className="merge-queue__heading">
         <button
-          aria-expanded={open}
+          aria-expanded={view.state === "open"}
           className="merge-queue__toggle"
           data-testid="merge-queue-toggle"
           type="button"
-          onClick={() => setOpen((value) => !value)}
+          onClick={() => windowCore.mergeQueueToggle()}
         >
           <span className="merge-queue__chevron" aria-hidden="true">
-            {open ? <ChevronDownIcon /> : <ChevronRightIcon />}
+            <Chevron />
           </span>
           <span className="merge-queue__title">Merge queue</span>
           <span
             className="merge-queue__summary"
-            data-attention={summary.attention ? "true" : "false"}
+            data-attention={String(view.summary.attention)}
             data-testid="merge-queue-summary"
           >
-            {summary.text}
+            {view.summary.text}
           </span>
         </button>
       </h3>
-      {open ? (
-        <>
-          {lanes.map((lane) => (
-            <MergeLane
-              key={lane.id}
-              lane={lane}
-              api={api}
-              runStateAction={runStateAction}
-              onSelectSession={onSelectSession}
-            />
-          ))}
-          {merged.length > 0 ? (
-            <div
-              className="merge-lane"
-              role="group"
-              aria-label="Recently merged"
-              data-testid="merge-queue-merged"
-            >
-              <div className="merge-lane__head">
-                <span className="merge-lane__label">Recently merged</span>
-              </div>
-              {merged.map((record) => (
-                <MergedRow
-                  key={record.id}
-                  record={record}
-                  onOpen={threadExists(record) ? onSelectSession : undefined}
-                />
-              ))}
-            </div>
-          ) : null}
-        </>
-      ) : (
-        <ActionErrorAlert statuses={statuses} className="merge-lane__error" />
-      )}
+      {view.shownLanes.map((index) => (
+        <MergeLane
+          key={lanes[index]!.id}
+          lane={lanes[index]!}
+          api={api}
+          runStateAction={runStateAction}
+          onSelectSession={onSelectSession}
+        />
+      ))}
+      {view.mergedGroups.map((group) => (
+        <div
+          key="merged"
+          className="merge-lane"
+          role="group"
+          aria-label="Recently merged"
+          data-testid="merge-queue-merged"
+        >
+          <div className="merge-lane__head">
+            <span className="merge-lane__label">Recently merged</span>
+          </div>
+          {group.rows.map((row) => {
+            const Row = MERGED_ROW[row.kind];
+            const record = merged[row.index]!;
+            return (
+              <Row
+                key={record.id}
+                record={record}
+                queuedFor={row.queuedFor}
+                onOpen={onSelectSession}
+              />
+            );
+          })}
+        </div>
+      ))}
+      <ActionErrorAlert statuses={statuses} className="merge-lane__error" />
     </section>
   );
 }
 
-function MergedRow({
-  record,
-  onOpen,
-}: {
+interface MergedRowProps {
   readonly record: MergeQueueMergedRecord;
-  /** Absent when the thread is archived or gone. */
-  readonly onOpen: ((target: ThreadTarget) => void) | undefined;
-}) {
+  readonly queuedFor: string;
+  readonly onOpen: (target: ThreadTarget) => void;
+}
+
+function MergedRowContent({ record, queuedFor }: Pick<MergedRowProps, "record" | "queuedFor">) {
   const time = new Date(record.mergedAt).toLocaleTimeString([], {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
   });
-  const content = (
+  return (
     <>
       <span className="merge-queue-entry__title">
         {record.title}
-        {record.backlogTask ? (
-          <span className="merge-queue-entry__task"> {record.backlogTask}</span>
-        ) : null}
+        <TaskSuffix task={record.backlogTask} />
       </span>
       <span className="merge-queue-entry__step">
-        #{record.pr} - {time} - {queuedForText(record.joinedAt, record.mergedAt)} in queue
+        #{record.pr} - {time} - {queuedFor} in queue
       </span>
     </>
   );
-  return onOpen ? (
+}
+
+function OpenMergedRow({ record, queuedFor, onOpen }: MergedRowProps) {
+  return (
     <button
       className="merge-queue-entry__open"
       data-testid="merge-queue-merged-row"
       type="button"
       onClick={() => onOpen({ workspaceId: record.workspaceId, sessionId: record.sessionId })}
     >
-      {content}
+      <MergedRowContent record={record} queuedFor={queuedFor} />
     </button>
-  ) : (
+  );
+}
+
+function GoneMergedRow({ record, queuedFor }: MergedRowProps) {
+  return (
     <div
       className="merge-queue-entry__open merge-queue-entry__open--gone"
       data-testid="merge-queue-merged-row"
     >
-      {content}
+      <MergedRowContent record={record} queuedFor={queuedFor} />
     </div>
   );
+}
+
+const MERGED_ROW = { open: OpenMergedRow, gone: GoneMergedRow } as const;
+
+function TaskSuffix({ task }: { readonly task: string | undefined }) {
+  return task ? <span className="merge-queue-entry__task"> {task}</span> : null;
 }
 
 function MergeLane({
@@ -239,9 +254,7 @@ function MergeEntryRow({
       >
         <span className="merge-queue-entry__title">
           {entry.title}
-          {entry.backlogTask ? (
-            <span className="merge-queue-entry__task"> {entry.backlogTask}</span>
-          ) : null}
+          <TaskSuffix task={entry.backlogTask} />
         </span>
         <span className="merge-queue-entry__step">{entry.stepText}</span>
       </button>
