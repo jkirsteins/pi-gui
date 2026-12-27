@@ -65,5 +65,5 @@ test("the bootstrap instructions challenge the solution before the stack", async
     "Ask with ask_user cards, one decision per card:",
     "- The goal, for example a prototype for fast iteration or a production-ready project. Ask about the stack too when the first message and the choice above do not settle it.",
   ].join("\n");
-  expect(text).toContain(`## 1. Interview first\n\n${block}`);
+  expect(text).toContain(`## 1. Interview first\n\n${block}\n`);
 });
