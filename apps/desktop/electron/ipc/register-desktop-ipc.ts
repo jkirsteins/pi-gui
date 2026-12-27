@@ -88,6 +88,9 @@ import {
   expectThinkingLevel,
   expectWorkspaceFileListOptions,
   expectExtensionActionRequest,
+  expectDecisionPick,
+  expectDecisionType,
+  expectDecisionValue,
 } from "./request-validation";
 import { runExtensionAction, type AppOperationHost } from "../extensions/app-operations";
 
@@ -128,6 +131,8 @@ type ConversationOwner = Pick<
   | "resumeThread"
   | "pauseAllThreads"
   | "resumeAllThreads"
+  | "leaveMergeQueue"
+  | "resumeMergeLane"
   | "selectSession"
   | "renameSession"
   | "archiveSession"
@@ -214,6 +219,8 @@ type SettingsOwner = Pick<
   | "setIntegratedTerminalShell"
   | "setEnableTransparency"
   | "setQuickAnswers"
+  | "setLeadDecisionDefault"
+  | "setThreadLeadDecision"
   | "setPhoneAccessEnabled"
   | "setRemoteRelayUrl"
   | "getSkillFilePath"
@@ -962,6 +969,14 @@ export function registerDesktopIpc({
   ipcMain.handle(desktopIpc.resumeAllThreads, (event) =>
     run(event, () => owners.conversation.resumeAllThreads()),
   );
+  ipcMain.handle(desktopIpc.leaveMergeQueue, (event, rawTarget: unknown) => {
+    const target = expectSessionTarget(rawTarget);
+    return run(event, () => owners.conversation.leaveMergeQueue(target));
+  });
+  ipcMain.handle(desktopIpc.resumeMergeLane, (event, rawLane: unknown) => {
+    if (typeof rawLane !== "string" || !rawLane) throw new Error("Invalid merge lane");
+    return run(event, () => owners.conversation.resumeMergeLane(rawLane));
+  });
   ipcMain.handle(desktopIpc.setIntegratedTerminalShell, (event, rawShellPath: unknown) =>
     run(event, () =>
       owners.settings.setIntegratedTerminalShell(expectString(rawShellPath, "shellPath")),
@@ -981,6 +996,26 @@ export function registerDesktopIpc({
     const on = expectBoolean(rawOn, "on");
     return run(event, () => owners.settings.setQuickAnswers(on));
   });
+
+  ipcMain.handle(
+    desktopIpc.setLeadDecisionDefault,
+    (event, rawWorkspaceId: unknown, rawType: unknown, rawValue: unknown) => {
+      const workspaceId = expectNonEmptyString(rawWorkspaceId, "workspaceId");
+      const type = expectDecisionType(rawType);
+      const value = expectDecisionValue(rawValue);
+      return run(event, () => owners.settings.setLeadDecisionDefault(workspaceId, type, value));
+    },
+  );
+
+  ipcMain.handle(
+    desktopIpc.setThreadLeadDecision,
+    (event, rawTarget: unknown, rawType: unknown, rawPick: unknown) => {
+      const target = expectSessionTarget(rawTarget);
+      const type = expectDecisionType(rawType);
+      const pick = expectDecisionPick(rawPick);
+      return run(event, () => owners.settings.setThreadLeadDecision(target, type, pick));
+    },
+  );
 
   ipcMain.handle(desktopIpc.setPhoneAccessEnabled, (event, rawEnabled: unknown) => {
     const enabled = expectPhoneAccessEnabled(rawEnabled);

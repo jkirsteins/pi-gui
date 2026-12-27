@@ -143,7 +143,7 @@ export class RuntimeDriver {
 
   appendThreadNote(
     ref: SessionRef,
-    note: { readonly customType: string; readonly text: string },
+    note: { readonly customType: string; readonly text: string; readonly details?: unknown },
   ): Promise<void> {
     return this.forSession(ref, "appendThreadNote", ref, note);
   }
@@ -160,8 +160,12 @@ export class RuntimeDriver {
     return this.forSession(ref, "setSessionThinkingLevel", ref, thinkingLevel);
   }
 
-  renameSession(ref: SessionRef, title: string): Promise<void> {
-    return this.forSession(ref, "renameSession", ref, title);
+  renameSession(
+    ref: SessionRef,
+    title: string,
+    options?: { readonly overPlaceholders?: readonly string[] },
+  ): Promise<void> {
+    return this.forSession(ref, "renameSession", ref, title, options);
   }
 
   compactSession(ref: SessionRef, customInstructions?: string): Promise<void> {

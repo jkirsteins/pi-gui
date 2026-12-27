@@ -21,7 +21,9 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSCameraUsageDescription</key>
-	<string>Scan the pairing code that pi-gui shows on your Mac, and take photos to send to a thread.</string>
+	<string>Scan the pairing code that the desktop app shows on your Mac, and take photos to send to a thread.</string>
+	<key>PiGitCommit</key>
+	<string>$(PI_GIT_COMMIT)</string>
 	<key>PiKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)me.kirsteins.pi.shared</string>
 	<key>UIBackgroundModes</key>

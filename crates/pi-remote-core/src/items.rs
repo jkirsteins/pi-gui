@@ -2,7 +2,7 @@ use crate::mirror::Mirror;
 use crate::view::{
     AttachmentView, ItemView, SectionView, ToolGlyphView, ToolRowView, ToolStatusView,
 };
-use pi_remote_protocol::{EntryKind, TranscriptEntry};
+use pi_remote_protocol::{DecidedBy, EntryKind, TranscriptEntry};
 
 /// The desktop's "Worked for" duration: seconds under a minute, minutes and seconds under an hour.
 fn worked_label(ms: u32) -> String {
@@ -67,9 +67,26 @@ fn tool_row(entry: &TranscriptEntry) -> ToolRowView {
     }
 }
 
+fn decision_item(entry: &TranscriptEntry) -> Option<ItemView> {
+    let decision = entry.decision.as_ref()?;
+    Some(ItemView::Decision {
+        index: entry.index,
+        decided_by: match decision.decided_by {
+            DecidedBy::Lead => "Decided by the lead".into(),
+            DecidedBy::WorkflowLead => "Decided by the workflow lead".into(),
+        },
+        label: decision.label.clone(),
+        subtask: decision.subtask.clone(),
+        what: decision.what.clone(),
+        why: decision.why.clone(),
+        cost: decision.cost.clone(),
+        impact: decision.impact.clone(),
+    })
+}
+
 pub(crate) fn items(mirror: &Mirror) -> Vec<ItemView> {
     let mut items: Vec<ItemView> = Vec::new();
-    for entry in &mirror.entries {
+    for entry in mirror.entries() {
         if let Some(ms) = entry.worked_ms {
             items.push(ItemView::Worked {
                 index: entry.index,
@@ -91,7 +108,7 @@ pub(crate) fn items(mirror: &Mirror) -> Vec<ItemView> {
                     .map(|(n, name)| AttachmentView {
                         key: format!(
                             "att:{}:{}:{n}",
-                            mirror.open.as_deref().unwrap_or_default(),
+                            mirror.open().unwrap_or_default(),
                             entry.index
                         ),
                         name: name.clone(),
@@ -107,6 +124,7 @@ pub(crate) fn items(mirror: &Mirror) -> Vec<ItemView> {
                     .map(|r| r.blocks.clone())
                     .unwrap_or_default(),
             }),
+            EntryKind::Decision => items.extend(decision_item(entry)),
             EntryKind::Question => {
                 let Some(question) = &entry.question else {
                     continue;
@@ -133,6 +151,7 @@ pub(crate) fn items(mirror: &Mirror) -> Vec<ItemView> {
                     id: question.id.clone(),
                     heading: entry.text.clone(),
                     subtask: question.subtask.clone(),
+                    from: question.from.clone(),
                     outcome: question.outcome.clone(),
                     sections,
                 });

@@ -32,6 +32,7 @@ import type {
 } from "../../contracts/desktop-state";
 import { canonicalPath, primaryCheckout } from "../platform/worktrees/worktree-manager";
 import { formatThreadMessage, parseThreadMessage } from "../../contracts/thread-message";
+import { parseBrief } from "../../../../plugins/lifecycle/src/roles";
 import { latestSessionActivityAt, previewFromTranscript } from "../application/app-store-utils";
 import type { RefreshStateOptions } from "../application/refresh-state-options";
 import { buildChildCompletionNotice, type ChildRunStatus } from "./child-completion-notice";
@@ -120,8 +121,8 @@ interface OrchestrationOwnerHost {
   lastRunOutcome(sessionRef: SessionRef): SessionRunOutcome | undefined;
   /** Archives only if the driver confirms nothing is in flight; throws otherwise. */
   archiveIdleSession(sessionRef: SessionRef): Promise<void>;
-  /** workflowArchiveOrderOf(state, ref) from archive-family.ts, over the current state. */
-  workflowArchiveOrderOf(sessionRef: SessionRef): readonly SessionRef[];
+  /** archiveOrderUnder(state, ref) from archive-family.ts, over the current state. */
+  archiveOrderUnder(sessionRef: SessionRef): readonly SessionRef[];
   beginArchiving(sessionRef: SessionRef): void;
   endArchiving(sessionRef: SessionRef): void;
   /**
@@ -774,10 +775,13 @@ async function archiveChildThreadsToolResult(
   const skipped: { threadId: string; reason: string }[] = [];
   for (const threadId of new Set(threadIds)) {
     try {
-      const child = ownDirectChild(store, parentRef, threadId);
-      await archiveIdleChild(store, child);
-      updateChildSupervisionLoop(store, child.id, "stop", "Child thread archived.");
-      archived.push(child.id);
+      const target = ownTreeMember(store, parentRef, threadId);
+      const members = await archiveIdleTree(store, target);
+      for (const member of [...members, target]) {
+        const record = orchestrationChildOf(store, member);
+        if (record) updateChildSupervisionLoop(store, record.id, "stop", "Child thread archived.");
+      }
+      archived.push(orchestrationChildOf(store, target)?.id ?? sessionKey(target));
     } catch (error) {
       skipped.push({ threadId, reason: errorMessage(error) });
     }
@@ -822,18 +826,30 @@ async function stopChildThreadToolResult(
     const parentTitle = store.sessionFromState(parentRef)?.title ?? parentRef.sessionId;
     await store.appendThreadNote(ref, `Stopped by parent thread "${parentTitle}": ${input.reason}`);
     updateChildSupervisionLoop(store, child.id, "stop", `Stopped by parent: ${input.reason}`);
+    let archived = false;
+    if (isHelper(child)) {
+      try {
+        await archiveIdleTree(store, ref);
+        archived = true;
+        updateChildSupervisionLoop(store, child.id, "stop", "Helper archived after its stop.");
+      } catch {
+        // The helper stays open; the stop itself succeeded.
+      }
+    }
     store.schedulePersistUiState();
     store.emit();
     return {
       content: [
         {
           type: "text",
-          text: stopped
-            ? `Stopped child thread ${child.id}: its run ended and its queued messages were dropped. It is idle and can be archived.`
-            : `Child thread ${child.id} was already idle; its transcript now notes the stop.`,
+          text:
+            (stopped
+              ? `Stopped child thread ${child.id}: its run ended and its queued messages were dropped. It is idle and can be archived.`
+              : `Child thread ${child.id} was already idle; its transcript now notes the stop.`) +
+            (archived ? " It was archived." : ""),
         },
       ],
-      details: { ...base, threadId: child.id, stopped },
+      details: { ...base, threadId: child.id, stopped, ...(archived ? { archived } : {}) },
     };
   } catch (error) {
     const message = errorMessage(error);
@@ -864,24 +880,66 @@ function ownDirectChild(
   return child;
 }
 
-/**
- * The app checks that a child is idle whatever its last run outcome; the driver
- * guarantees nothing is in flight at the moment of the write. A child that starts a
- * turn after the check is refused by the driver.
- */
-async function archiveIdleChild(
+/** Resolves an id among the threads under the caller, never the UI selection. */
+function ownTreeMember(
   store: OrchestrationOwnerHost,
-  child: OrchestrationChildThread,
-): Promise<void> {
-  const ref = childSessionRef(child);
-  assertArchivableChild(store, ref);
+  parentRef: SessionRef,
+  threadId: string,
+): SessionRef {
+  const tree = store.archiveOrderUnder(parentRef);
+  const record = store
+    .orchestrationChildren()
+    .find(
+      (entry) =>
+        entry.id === threadId &&
+        tree.some((member) => sessionKey(member) === sessionKey(childSessionRef(entry))),
+    );
+  const member = record
+    ? childSessionRef(record)
+    : tree.find((entry) => entry.sessionId === threadId || sessionKey(entry) === threadId);
+  if (!member || sessionKey(member) === sessionKey(parentRef)) {
+    throw new Error("Only threads under this thread can be archived.");
+  }
+  return { workspaceId: member.workspaceId, sessionId: member.sessionId };
+}
+
+function orchestrationChildOf(
+  store: OrchestrationOwnerHost,
+  ref: SessionRef,
+): OrchestrationChildThread | undefined {
+  return store
+    .orchestrationChildren()
+    .find((entry) => sessionKey(childSessionRef(entry)) === sessionKey(ref));
+}
+
+function assertOpenSession(store: OrchestrationOwnerHost, ref: SessionRef): void {
+  const session = store.sessionFromState(ref);
+  if (!session) throw new Error("Child thread was not found.");
+  if (session.archivedAt) throw new Error("Child thread is already archived.");
+}
+
+/**
+ * The app checks that the thread and everything under it is idle whatever the last run
+ * outcome; the driver guarantees nothing is in flight at the moment of each write. Returns
+ * the threads archived under the target.
+ */
+async function archiveIdleTree(
+  store: OrchestrationOwnerHost,
+  ref: SessionRef,
+  stillWanted?: () => boolean,
+): Promise<readonly SessionRef[]> {
+  const unwanted = () => {
+    if (stillWanted && !stillWanted())
+      throw new Error("A newer report is on its way; it was not archived.");
+  };
+  assertOpenSession(store, ref);
   await store.ensureSessionReady(ref);
-  // Opening a cold child awaits; the user may have restored a grandchild or archived the
-  // child meanwhile, so every check runs again once the session is ready.
-  assertArchivableChild(store, ref);
-  const busy = busyChildReason(store, child);
+  // Opening a cold thread awaits; the user may have archived it meanwhile.
+  assertOpenSession(store, ref);
+  const record = orchestrationChildOf(store, ref);
+  const busy = record ? busyChildReason(store, record) : busyThreadReason(store, ref);
   if (busy) throw new Error(`${busy}; it was not archived.`);
-  const tree = store.workflowArchiveOrderOf(ref).filter((member) => {
+  const tree = store.archiveOrderUnder(ref).filter((member) => {
     const session = store.sessionFromState(member);
     return session !== undefined && !session.archivedAt;
   });
@@ -889,13 +947,30 @@ async function archiveIdleChild(
     const reason = busyTreeMemberReason(store, member);
     if (reason) throw new Error(reason);
   }
+  unwanted();
   store.beginArchiving(ref);
   try {
-    for (const member of tree) await store.archiveIdleSession(member);
+    for (const member of tree) {
+      unwanted();
+      await store.archiveIdleSession(member);
+    }
+    unwanted();
     await store.archiveIdleSession(ref);
   } finally {
     store.endArchiving(ref);
   }
+  return tree;
+}
+
+function busyThreadReason(store: OrchestrationOwnerHost, ref: SessionRef): string | undefined {
+  if (
+    store.getQueuedComposerMessages(ref).length > 0 ||
+    store.turnStartPending(ref) ||
+    store.sessionFromState(ref)?.status === "running"
+  ) {
+    return "Child thread is running or has queued messages";
+  }
+  return undefined;
 }
 
 function busyTreeMemberReason(
@@ -908,24 +983,9 @@ function busyTreeMemberReason(
     store.turnStartPending(member) ||
     session?.status === "running"
   ) {
-    return `Subtask thread "${session?.title ?? member.sessionId}" is running or has queued messages; nothing in the workflow was archived.`;
+    return `Thread "${session?.title ?? member.sessionId}" under it is running or has queued messages; nothing was archived.`;
   }
   return undefined;
-}
-
-function assertArchivableChild(store: OrchestrationOwnerHost, ref: SessionRef): void {
-  const session = store.sessionFromState(ref);
-  if (!session) throw new Error("Child thread was not found.");
-  if (session.archivedAt) throw new Error("Child thread is already archived.");
-  const openDescendant = store
-    .orchestrationChildren()
-    .some(
-      (entry) =>
-        entry.parentWorkspaceId === ref.workspaceId &&
-        entry.parentSessionId === ref.sessionId &&
-        !store.sessionFromState(childSessionRef(entry))?.archivedAt,
-    );
-  if (openDescendant) throw new Error("This child has its own unarchived child threads.");
 }
 
 /** Busy means running, with queued messages, or not yet started; any last run outcome is idle. */
@@ -1498,7 +1558,87 @@ function sendFailedNoticeIfOwed(
   );
 }
 
+/** A helper is a child whose prompt has no Role: header. */
+const isHelper = (child: OrchestrationChildThread) => parseBrief(child.goal) === undefined;
+
+/** Archives a helper, with everything under it, once it is idle and owes its parent nothing. */
+function helperArchiveBlocked(
+  store: OrchestrationOwnerHost,
+  childId: string,
+  landedNoticeId: string,
+): boolean {
+  const child = store.orchestrationChildren().find((entry) => entry.id === childId);
+  if (!child || child.noticeDue) return true;
+  const newest = newestNoticeIds.get(child.id);
+  if (newest !== undefined && newest !== landedNoticeId) return true;
+  return store
+    .getQueuedComposerMessages(parentSessionRef(child))
+    .some(
+      (queued) =>
+        queued.threadMessage?.kind === "run-ended" &&
+        queued.threadMessage.senderWorkspaceId === child.childWorkspaceId &&
+        queued.threadMessage.senderSessionId === child.childSessionId &&
+        queued.threadMessage.id !== landedNoticeId,
+    );
+}
+
+async function archiveHelper(
+  store: OrchestrationOwnerHost,
+  helper: OrchestrationChildThread,
+  landedNoticeId: string,
+): Promise<void> {
+  try {
+    if (helperArchiveBlocked(store, helper.id, landedNoticeId)) return;
+    const child = store.orchestrationChildren().find((entry) => entry.id === helper.id)!;
+    const ref = childSessionRef(child);
+    const session = store.sessionFromState(ref);
+    if (
+      !session ||
+      session.archivedAt ||
+      session.status === "running" ||
+      store.getQueuedComposerMessages(ref).length > 0 ||
+      store.turnStartPending(ref)
+    ) {
+      return;
+    }
+    const members = await archiveIdleTree(
+      store,
+      ref,
+      () => !helperArchiveBlocked(store, child.id, landedNoticeId),
+    );
+    newestNoticeIds.delete(child.id);
+    for (const member of [...members, ref]) {
+      const record = orchestrationChildOf(store, member);
+      if (record)
+        updateChildSupervisionLoop(store, record.id, "stop", "Helper archived after its report.");
+    }
+    store.schedulePersistUiState();
+    store.emit();
+  } catch (error) {
+    console.warn("[orchestration] could not archive a helper", error);
+  }
+}
+
 function handleChildSessionEvent(store: OrchestrationOwnerHost, event: SessionDriverEvent): void {
+  if (
+    event.type === "transcriptItemAppended" &&
+    event.item.kind === "custom" &&
+    event.item.threadMessage?.kind === "run-ended"
+  ) {
+    const sender = event.item.threadMessage;
+    const helper = store
+      .orchestrationChildren()
+      .find(
+        (entry) =>
+          entry.parentWorkspaceId === event.sessionRef.workspaceId &&
+          entry.parentSessionId === event.sessionRef.sessionId &&
+          entry.childWorkspaceId === sender.senderWorkspaceId &&
+          entry.childSessionId === sender.senderSessionId &&
+          isHelper(entry),
+      );
+    if (helper) archiveHelper(store, helper, sender.id).catch(() => undefined);
+    return;
+  }
   if (
     event.type !== "sessionUpdated" &&
     event.type !== "runCompleted" &&
@@ -1590,6 +1730,9 @@ function newestReply(
 /** Every notice delivery the app has begun and not finished. */
 const noticeDeliveries = new Set<Promise<void>>();
 
+/** The thread message id of the newest run-ended notice the app started to deliver, by child record id. In memory only. */
+const newestNoticeIds = new Map<string, string>();
+
 function sendChildNotice(
   store: OrchestrationOwnerHost,
   childThreadId: string,
@@ -1625,6 +1768,8 @@ async function deliverChildNotice(
     if (!child?.noticeDue || !owed(child.noticeDue)) return;
     const requestedAt = Date.parse(child.noticeDue.requestedAt);
     setNoticeDue(store, child.id, undefined);
+    const threadMessageId = randomUUID();
+    newestNoticeIds.set(child.id, threadMessageId);
     await store.persistUiState();
     const reply = newestReply(store, child);
     const childRef = childSessionRef(child);
@@ -1645,7 +1790,7 @@ async function deliverChildNotice(
     await store.deliverBackgroundInstruction(parentSessionRef(child), text, {
       rollbackOnError: true,
       threadMessage: {
-        id: randomUUID(),
+        id: threadMessageId,
         kind: "run-ended",
         status,
         senderWorkspaceId: childRef.workspaceId,

@@ -58,6 +58,7 @@ test("the lifecycle loads its assets from the folder it is given", async () => {
       "ask_user",
       "backlog_init",
       "check_gate",
+      "join_merge_queue",
       "lifecycle_setup",
       "set_stage",
       "switch_task_kind",

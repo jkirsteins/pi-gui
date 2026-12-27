@@ -22,7 +22,7 @@ final class DesktopE2ETests: XCTestCase {
         return nil
     }
 
-    private func send(_ app: XCUIApplication, _ text: String) {
+    func send(_ app: XCUIApplication, _ text: String) {
         XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 30), "Send shows")
         let field = app.element("composer-field")
         field.tap()
@@ -46,7 +46,7 @@ final class DesktopE2ETests: XCTestCase {
         field.typeText(payload)
         app.buttons["Pair"].tap()
         XCTAssertTrue(alphaRow(app).waitForExistence(timeout: 180), "the thread Alpha shows after Allow")
-        waitForLabel(banner, equals: "Online", timeout: 30)
+        app.waitForStatus("Online", timeout: 30)
 
         alphaRow(app).tap()
         send(app, "from my phone")
@@ -59,7 +59,7 @@ final class DesktopE2ETests: XCTestCase {
         app.terminate()
         app.launchEnvironment["PI_TEST_SEAMS"] = "1"
         app.launch()
-        waitForLabel(banner, equals: "Online", timeout: 60)
+        app.waitForStatus("Online", timeout: 60)
         XCTAssertFalse(app.textFields["Pairing code"].exists, "no pairing after relaunch")
         XCTAssertTrue(alphaRow(app).waitForExistence(timeout: 10))
         alphaRow(app).tap()
@@ -94,6 +94,8 @@ final class DesktopE2ETests: XCTestCase {
         let allow = springboard.buttons["Allow"]
         XCTAssertTrue(allow.waitForExistence(timeout: 30), "the permission alert shows")
         allow.tap()
+        app.tabBars.buttons["Settings"].tap()
+        XCTAssertTrue(app.element("settings-connection").waitForExistence(timeout: 10))
 
         XCUIDevice.shared.press(.home)
         tapBanner(springboard, timeout: 60)
@@ -114,8 +116,14 @@ final class DesktopE2ETests: XCTestCase {
     }
 
     func assertOpensAlpha(_ app: XCUIApplication, timeout: TimeInterval) {
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15), "the app comes to the front")
+        // A cold launch waits on the simulator's process spawn, which took 25 s on a loaded host, so the
+        // foreground wait gets the same allowance as the thread screen.
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: timeout), "the app comes to the front")
         XCTAssertTrue(app.navigationBars["Alpha"].waitForExistence(timeout: timeout), "the Alpha thread opens")
+        XCTAssertTrue(app.navigationBars["Alpha"].isHittable, "the Alpha thread is in front")
+        // The tab bar hides on a pushed thread; when its Threads button is still reported, it is selected.
+        let threads = app.tabBars.buttons["Threads"]
+        if threads.exists { XCTAssertTrue(threads.isSelected, "the Threads tab is selected") }
         Thread.sleep(forTimeInterval: 3)
         XCTAssertEqual(app.state, .runningForeground, "the app still runs")
     }
@@ -162,6 +170,47 @@ final class DesktopE2ETests: XCTestCase {
         XCTAssertTrue(app.element("thread-\(alpha)-title").waitForExistence(timeout: 10))
         XCTAssertTrue(
             app.element("thread-\(alpha)-mark").waitForNonExistence(timeout: 60), "Alpha no longer needs you")
+    }
+
+    func testAnswersWorkerCard() throws {
+        guard let payload = ProcessInfo.processInfo.environment["PI_E2E_PAYLOAD"], !payload.isEmpty else {
+            XCTFail("PI_E2E_PAYLOAD is missing")
+            return
+        }
+        let app = XCUIApplication()
+        app.launchEnvironment["PI_TEST_SEAMS"] = "1"
+        app.launch()
+        waitForLabel(app.staticTexts["banner-title"], equals: "Not paired", timeout: 30)
+        let field = app.textFields["Pairing code"]
+        field.tap()
+        field.typeText(payload)
+        app.buttons["Pair"].tap()
+
+        let deadline = Date().addingTimeInterval(180)
+        var lead: String?
+        while lead == nil, Date() < deadline {
+            lead = app.threadId(titled: "Lead")
+            if lead == nil { Thread.sleep(forTimeInterval: 0.5) }
+        }
+        XCTAssertNotNil(lead, "the thread Lead shows after Allow")
+        guard let lead else { return }
+        app.element("thread-\(lead)-title").tap()
+
+        waitForLabel(app.staticTexts["card-heading"], equals: "Which store?", timeout: 120)
+        XCTAssertEqual(app.staticTexts["card-from"].label, "Reviewer")
+        XCTAssertEqual(app.buttons["card-option-0"].label, "Disk")
+        XCTAssertEqual(app.buttons["card-option-1"].label, "Memory")
+        let from = app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH 'question-from-'"))
+        XCTAssertTrue(from.firstMatch.waitForExistence(timeout: 30))
+        XCTAssertEqual(from.firstMatch.label, "Reviewer")
+
+        app.buttons["card-option-0"].tap()
+        app.buttons["Send"].tap()
+        let outcome = app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH 'question-outcome-'"))
+        XCTAssertTrue(
+            outcome.matching(NSPredicate(format: "label == 'Disk'")).firstMatch.waitForExistence(timeout: 60))
+        XCTAssertTrue(app.staticTexts["card-heading"].waitForNonExistence(timeout: 60), "the card closes")
+        XCTAssertEqual(from.firstMatch.label, "Reviewer")
     }
 
     func testShowsProviderLimit() throws {

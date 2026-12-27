@@ -7,6 +7,7 @@ struct QuestionView: View {
     let id: String
     let heading: String
     let subtask: String?
+    let from: String?
     let outcome: String?
     let sections: [SectionView]
     @Binding var unfolded: Set<UInt32>
@@ -35,6 +36,12 @@ struct QuestionView: View {
                     .font(.caption)
                     .foregroundStyle(Theme.Palette.muted)
                     .accessibilityIdentifier("question-subtask-\(index)")
+            }
+            if let from {
+                Text(verbatim: from)
+                    .font(.caption)
+                    .foregroundStyle(Theme.Palette.muted)
+                    .accessibilityIdentifier("question-from-\(index)")
             }
             Text(verbatim: heading)
                 .font(.headline)

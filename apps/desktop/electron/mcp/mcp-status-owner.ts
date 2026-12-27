@@ -305,7 +305,7 @@ export class McpStatusOwner {
   }
 
   private requireBundled(): BundledMcpHost {
-    if (!this.host.bundled) throw new Error("pi-gui ships no MCP servers");
+    if (!this.host.bundled) throw new Error("The app ships no MCP servers");
     return this.host.bundled;
   }
 

@@ -111,6 +111,9 @@ test("a lead archive that fails or finds the lead busy is tried again later", as
     deliver: async () => undefined,
     publishWorkflows: () => undefined,
     pendingDialogs: () => [],
+    openDialogThreads: () => [],
+    cardRoute: () => undefined,
+    appendNote: async () => undefined,
     appendQuestionRecord: async () => undefined,
     respond: async () => undefined,
   });
@@ -213,6 +216,7 @@ test("a lead whose start resolves while the workflow archive is in progress is a
     initialize: async () => undefined,
     workspaceState: state,
     withErrorHandling: (fn: () => Promise<unknown>) => fn(),
+    runSlowStep: <T>(_lane: string, work: () => Promise<T>) => work(),
     beginArchiving: (target: SessionRef) => archiving.add(key(target)),
     endArchiving: (target: SessionRef) => archiving.delete(key(target)),
     clearArchivePending: () => undefined,

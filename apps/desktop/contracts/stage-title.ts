@@ -17,7 +17,9 @@ export type ThreadStage = (typeof STAGES)[number];
 
 const LEGACY: Record<string, ThreadStage> = { Monitor: "Merge" };
 
-const TAGGED = new RegExp(`^\\[(${[...STAGES, ...Object.keys(LEGACY), "CI"].join("|")})\\] (.+)$`);
+export const STAGE_TAG_NAMES = [...STAGES, ...Object.keys(LEGACY), "CI"];
+
+const TAGGED = new RegExp(`^\\[(${STAGE_TAG_NAMES.join("|")})\\] (.+)$`);
 const BACKLOG_TASK = /^(?:([^:]+): )?([A-Z][A-Z0-9]*-\d+(?:\.\d+)*): (.+)$/;
 
 /**
@@ -50,10 +52,19 @@ export function isFinishedStage(stage: ThreadStage | undefined): boolean {
   return stage === "Done" || stage === "Merged" || stage === "Closed";
 }
 
+/** A stage as a row shows it: a title tag, or "Queued" while the task is in the merge queue. */
+export type ShownStage = ThreadStage | "Queued";
+
+/**
+ * The stage a thread's row shows. A merged pull request shows "Merged"; a task in the merge queue
+ * shows "Queued", because "Ready" would say that it waits for the user.
+ */
 export function shownStage(
   stage: ThreadStage | undefined,
   pullRequests: readonly PullRequestRecord[] | undefined,
-): ThreadStage | undefined {
+  queued = false,
+): ShownStage | undefined {
   if (!stage || isFinishedStage(stage)) return stage;
-  return pullRequests?.some((pullRequest) => pullRequest.state === "merged") ? "Merged" : stage;
+  if (pullRequests?.some((pullRequest) => pullRequest.state === "merged")) return "Merged";
+  return queued ? "Queued" : stage;
 }

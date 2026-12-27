@@ -10,7 +10,12 @@ import {
 } from "@pi-gui/session-driver";
 import type { SessionExtensionDialogRecord } from "../../contracts/desktop-state";
 import { isQuestionDialog, splitQuestionTitle } from "../../contracts/question-dialogs";
-import { isWorkflowQuestion } from "../../contracts/workflow-cards";
+import {
+  decisionEntryMessage,
+  type DecisionEntryMessage,
+  type LeadDecisionType,
+} from "../../contracts/lead-decisions";
+import { cardDecisionType, type CardRoute } from "../../contracts/workflow-cards";
 import { nextMilestones, planShape } from "../../contracts/workflow-order";
 import {
   changePlan,
@@ -62,20 +67,64 @@ export interface WorkflowOwnerHost {
   publishWorkflows(): void;
   /** A thread's open cards, oldest first. */
   pendingDialogs(ref: SessionRef): readonly SessionExtensionDialogRecord[];
+  /** Every thread with at least one open card. */
+  openDialogThreads(): readonly SessionRef[];
+  /** Where an open card of `owner` goes besides its own thread, or undefined when it stays there. */
+  cardRoute(owner: SessionRef, dialog: SessionExtensionDialogRecord): CardRoute | undefined;
+  /** Adds a note to a thread's transcript that the model reads on its next turn; it starts no turn. */
+  appendNote(
+    ref: SessionRef,
+    note: { readonly customType: string; readonly text: string; readonly details?: unknown },
+  ): Promise<void>;
   /** Writes one half of a question's record into a thread's session. */
   appendQuestionRecord(ref: SessionRef, write: QuestionRecordWrite): Promise<void>;
   /** Answers a thread's open card, as the user's click does. */
   respond(ref: SessionRef, response: HostUiResponse): Promise<void>;
 }
 
+/** Who decided an answer, and why. A self-made answer needs a cost and an impact too. */
+export interface AnswerDecision {
+  readonly decidedBy: "workflow" | "user";
+  readonly reason: string;
+  readonly cost?: string;
+  readonly impact?: string;
+}
+
 export type AnswerResult =
   | {
       readonly answered: true;
-      readonly taskId: string;
-      readonly title: string;
+      /** Absent in a plain task. */
+      readonly taskId?: string;
+      readonly title?: string;
+      /** The raising thread's label, for a sub-thread card. */
+      readonly from?: string;
       readonly question: string;
+      /** The decision entry for the workflow thread, when the workflow lead decided. */
+      readonly entry?: DecisionEntryMessage;
     }
   | { readonly answered: false; readonly reason: string };
+
+type RelayedCard = Extract<SessionExtensionDialogRecord, { kind: "select" | "confirm" }>;
+
+/** The message that sends a lead's confirmation card to the workflow thread. */
+export function cardNotice(
+  workflow: WorkflowRecord,
+  node: WorkflowNode,
+  dialog: Extract<SessionExtensionDialogRecord, { kind: "confirm" }>,
+): string {
+  const { heading } = splitQuestionTitle(dialog.title);
+  const message = dialog.message.trim();
+  return [
+    `Card: ${heading}`,
+    `Subtask ${node.taskId} (${node.title}) of the epic workflow for ${workflow.parentTask} shows this confirmation card. Its lead waits for the answer.`,
+    ...(message
+      ? ["Context:", message.length > 1500 ? `${message.slice(0, 1500)} ...` : message]
+      : []),
+    "Answers: Confirm | Decline",
+    `Question id: ${dialog.requestId}`,
+    "Answer it with answer_subtask_question, decided_by workflow, with a reason, a cost and an impact. The answer is Confirm or Decline.",
+  ].join("\n");
+}
 
 /** The message that sends a lead's ask_user question to the workflow thread. */
 export function questionNotice(
@@ -90,7 +139,32 @@ export function questionNotice(
     ...(context ? ["Context:", context] : []),
     `Options: ${dialog.options.join(" | ")}`,
     `Question id: ${dialog.requestId}`,
-    "Answer it with answer_subtask_question when the epic and what you know make the answer clear. Otherwise ask the user with ask_user first, then pass on their answer with answer_subtask_question. The answer can be one of the options or your own text.",
+    "Answer it with answer_subtask_question, decided_by workflow, with a reason, a cost and an impact. The answer can be one of the options or your own text.",
+  ].join("\n");
+}
+
+/** The message that sends a worker's or helper's card to its entry point. */
+export function subThreadCardNotice(
+  route: CardRoute,
+  dialog: RelayedCard,
+  parentTask?: string,
+): string {
+  const split = splitQuestionTitle(dialog.title);
+  const context = dialog.kind === "select" ? split.context : dialog.message.trim();
+  const where = route.subtask
+    ? `subtask ${route.subtask.taskId} (${route.subtask.title}) of the epic workflow for ${parentTask}`
+    : "this task";
+  return [
+    `Card: ${split.heading}`,
+    `The ${route.from} thread of ${where} shows this card. It waits for the answer.`,
+    ...(context
+      ? ["Context:", context.length > 1500 ? `${context.slice(0, 1500)} ...` : context]
+      : []),
+    dialog.kind === "select"
+      ? `Options: ${dialog.options.join(" | ")}`
+      : "Answers: Confirm | Decline",
+    `Question id: ${dialog.requestId}`,
+    "Answer it with answer_subtask_question. Decide yourself only when what you know makes the answer clear: decided_by workflow, with a reason, a cost and an impact. Otherwise ask the user with ask_user first, then pass on their answer with decided_by user.",
   ].join("\n");
 }
 
@@ -187,30 +261,46 @@ export function createWorkflowOwner(
     sessionId: workflow.sessionId,
   });
 
-  /** Sends each open ask_user question of a lead to its workflow thread, once. */
+  /** Sends each open card that goes to an entry point's agent to that entry point, once. */
   async function relayQuestions(): Promise<void> {
-    for (const saved of host.workflows()) {
-      const workflow = withStarting(saved);
-      for (const node of workflow.nodes) {
-        const lead = leadRef(node);
-        if (!lead) continue;
-        for (const dialog of host.pendingDialogs(lead)) {
-          if (!isWorkflowQuestion(dialog) || dialog.kind !== "select") continue;
-          if (relayed.has(dialog.requestId)) continue;
-          relayed.add(dialog.requestId);
-          try {
-            await send(threadOf(workflow), questionNotice(workflow, node, dialog), {
-              appSender: {
-                kind: "workflow",
-                parentTask: workflow.parentTask,
-                subtask: node.taskId,
-              },
-              thread: lead,
-            });
-          } catch (error) {
-            relayed.delete(dialog.requestId);
-            console.error("[workflows] could not relay a lead's question", error);
-          }
+    for (const owner of host.openDialogThreads()) {
+      for (const dialog of host.pendingDialogs(owner)) {
+        if (dialog.kind !== "select" && dialog.kind !== "confirm") continue;
+        if (relayed.has(dialog.requestId)) continue;
+        const route = host.cardRoute(owner, dialog);
+        if (!route?.toAgent) continue;
+        const saved = host
+          .workflows()
+          .find(
+            (entry) =>
+              entry.workspaceId === route.entry.workspaceId &&
+              entry.sessionId === route.entry.sessionId,
+          );
+        const workflow = saved && withStarting(saved);
+        const node = route.subtask
+          ? workflow?.nodes.find((entry) => entry.taskId === route.subtask?.taskId)
+          : undefined;
+        if (route.subtask && !(workflow && node)) continue;
+        relayed.add(dialog.requestId);
+        try {
+          const text = route.from
+            ? subThreadCardNotice(route, dialog, workflow?.parentTask)
+            : workflow && node
+              ? dialog.kind === "select"
+                ? questionNotice(workflow, node, dialog)
+                : cardNotice(workflow, node, dialog)
+              : undefined;
+          if (text === undefined) continue;
+          await send(route.entry, text, {
+            appSender:
+              workflow && node
+                ? { kind: "workflow", parentTask: workflow.parentTask, subtask: node.taskId }
+                : { kind: "pi-gui" },
+            thread: owner,
+          });
+        } catch (error) {
+          relayed.delete(dialog.requestId);
+          console.error("[workflows] could not relay a card", error);
         }
       }
     }
@@ -226,39 +316,35 @@ export function createWorkflowOwner(
     return next;
   }
 
-  /** Records each open lead question meant for the user in its workflow thread, once. */
-  async function mirrorLeadQuestions(): Promise<void> {
+  /** Records each open choice or confirmation meant for the user in its entry point, once. */
+  async function mirrorQuestions(): Promise<void> {
     const writes: Promise<void>[] = [];
-    for (const saved of host.workflows()) {
-      const workflow = withStarting(saved);
-      for (const node of workflow.nodes) {
-        const lead = leadRef(node);
-        if (!lead) continue;
-        for (const dialog of host.pendingDialogs(lead)) {
-          if (!isQuestionDialog(dialog) || isWorkflowQuestion(dialog)) continue;
-          if (mirrored.has(dialog.requestId)) continue;
-          const question = questionOf(dialog);
-          if (!question) continue;
-          const thread = threadOf(workflow);
-          mirrored.set(dialog.requestId, thread);
-          writes.push(
-            mirror(thread, {
-              requestId: dialog.requestId,
-              question,
-              subtask: { taskId: node.taskId, title: node.title },
-            }).catch((error: unknown) => {
-              mirrored.delete(dialog.requestId);
-              console.error("[workflows] could not record a lead's question", error);
-            }),
-          );
-        }
+    for (const owner of host.openDialogThreads()) {
+      for (const dialog of host.pendingDialogs(owner)) {
+        if (!isQuestionDialog(dialog) || mirrored.has(dialog.requestId)) continue;
+        const route = host.cardRoute(owner, dialog);
+        if (!route || route.toAgent) continue;
+        const question = questionOf(dialog);
+        if (!question) continue;
+        mirrored.set(dialog.requestId, route.entry);
+        writes.push(
+          mirror(route.entry, {
+            requestId: dialog.requestId,
+            question,
+            ...(route.subtask ? { subtask: route.subtask } : {}),
+            ...(route.from ? { from: route.from } : {}),
+          }).catch((error: unknown) => {
+            mirrored.delete(dialog.requestId);
+            console.error("[workflows] could not record a card", error);
+          }),
+        );
       }
     }
     await Promise.all(writes);
   }
 
-  /** Records how a mirrored lead question ended in the workflow thread. */
-  function mirrorLeadOutcome(requestId: string, outcome: QuestionRecordOutcome): Promise<void> {
+  /** Records how a mirrored question ended in its entry point. */
+  function mirrorOutcome(requestId: string, outcome: QuestionRecordOutcome): Promise<void> {
     const thread = mirrored.get(requestId);
     if (!thread || outcomeMirrored.has(requestId)) return Promise.resolve();
     outcomeMirrored.add(requestId);
@@ -269,51 +355,119 @@ export function createWorkflowOwner(
     caller: SessionRef,
     questionId: string,
     answer: string,
+    decision?: AnswerDecision,
   ): Promise<AnswerResult> {
-    const saved = host
-      .workflows()
-      .find(
-        (entry) => entry.workspaceId === caller.workspaceId && entry.sessionId === caller.sessionId,
-      );
-    if (!saved) return { answered: false, reason: "This thread runs no workflow." };
-    for (const node of withStarting(saved).nodes) {
-      const lead = leadRef(node);
-      if (!lead) continue;
-      const dialog = host.pendingDialogs(lead).find((entry) => entry.requestId === questionId);
-      if (!dialog) continue;
-      if (!isWorkflowQuestion(dialog))
-        return {
-          answered: false,
-          reason:
-            "This card waits for the user, not for you. The user answers it in this thread. Nothing was answered.",
-        };
-      if (answering.has(questionId))
-        return {
-          answered: false,
-          reason:
-            "This question already has an answer on its way to the lead. Nothing was answered.",
-        };
-      answering.add(questionId);
-      try {
-        await host.respond(lead, { requestId: questionId, value: answer });
-      } catch (error) {
-        answering.delete(questionId);
-        const message = error instanceof Error ? error.message : String(error);
-        return {
-          answered: false,
-          reason: `The lead did not take the answer: ${message}. Nothing was answered. Try again.`,
-        };
+    let found:
+      { owner: SessionRef; dialog: SessionExtensionDialogRecord; route: CardRoute } | undefined;
+    for (const owner of host.openDialogThreads()) {
+      const dialog = host.pendingDialogs(owner).find((entry) => entry.requestId === questionId);
+      const route = dialog && host.cardRoute(owner, dialog);
+      if (
+        dialog &&
+        route &&
+        route.entry.workspaceId === caller.workspaceId &&
+        route.entry.sessionId === caller.sessionId
+      ) {
+        found = { owner, dialog, route };
+        break;
       }
+    }
+    if (!found)
       return {
-        answered: true,
-        taskId: node.taskId,
-        title: node.title,
-        question: splitQuestionTitle(dialog.title).heading,
+        answered: false,
+        reason: `No open card sent to this thread has the id ${questionId}. Use the question id from the message. Nothing was answered.`,
+      };
+    const { owner, dialog, route } = found;
+    if (!route.toAgent || (dialog.kind !== "select" && dialog.kind !== "confirm"))
+      return {
+        answered: false,
+        reason:
+          "This card waits for the user, not for you. The user answers it in this thread. Nothing was answered.",
+      };
+    const card: RelayedCard = dialog;
+    if (card.kind === "confirm" && answer !== "Confirm" && answer !== "Decline")
+      return {
+        answered: false,
+        reason:
+          'This is a confirmation card. The answer is "Confirm" or "Decline". Nothing was answered.',
+      };
+    if (decision?.decidedBy === "workflow") {
+      const missing = (["reason", "cost", "impact"] as const).filter(
+        (field) => !decision[field]?.trim(),
+      );
+      if (missing.length > 0)
+        return {
+          answered: false,
+          reason: `Your own decision needs a reason, a cost and an impact. Missing: ${missing.join(", ")}. Nothing was answered.`,
+        };
+    }
+    if (answering.has(questionId))
+      return {
+        answered: false,
+        reason: "This question already has an answer on its way to the lead. Nothing was answered.",
+      };
+    answering.add(questionId);
+    try {
+      await host.respond(
+        owner,
+        card.kind === "select"
+          ? { requestId: questionId, value: answer }
+          : { requestId: questionId, confirmed: answer === "Confirm" },
+      );
+    } catch (error) {
+      answering.delete(questionId);
+      const message = error instanceof Error ? error.message : String(error);
+      return {
+        answered: false,
+        reason: `The lead did not take the answer: ${message}. Nothing was answered. Try again.`,
       };
     }
+    const heading = splitQuestionTitle(card.title).heading;
+    // A subtask lead's relayed card always has a type: a card without one never goes to the workflow lead.
+    const type: LeadDecisionType = route.from ? "subthread_card" : cardDecisionType(card)!;
+    const runsWorkflow = host
+      .workflows()
+      .some(
+        (entry) => entry.workspaceId === caller.workspaceId && entry.sessionId === caller.sessionId,
+      );
+    let entry: DecisionEntryMessage | undefined;
+    if (decision?.decidedBy === "workflow") {
+      const base =
+        card.kind === "select"
+          ? `Picked "${answer}" on "${heading}"`
+          : `${answer === "Confirm" ? "Approved" : "Declined"}: ${heading}`;
+      entry = decisionEntryMessage(
+        type,
+        runsWorkflow ? "workflow-lead" : "lead",
+        route.from ? `${base} from the ${route.from} thread` : base,
+        {
+          why: decision.reason.trim(),
+          cost: decision.cost!.trim(),
+          impact: decision.impact!.trim(),
+        },
+        route.subtask,
+      );
+      await host
+        .appendNote(owner, {
+          customType: entry.customType,
+          text: entry.content,
+          details: entry.details,
+        })
+        .catch((error: unknown) => console.error("[workflows] could not note a decision", error));
+    } else if (decision) {
+      await host
+        .appendNote(owner, {
+          customType: "workflow-answer",
+          text: `Decided by the user, passed on by the ${runsWorkflow ? "workflow thread" : "task lead"}: ${answer}`,
+        })
+        .catch((error: unknown) => console.error("[workflows] could not note an answer", error));
+    }
     return {
-      answered: false,
-      reason: `No open question of a lead of this workflow has the id ${questionId}. Use the question id from the workflow's message.`,
+      answered: true,
+      ...(route.subtask ? { taskId: route.subtask.taskId, title: route.subtask.title } : {}),
+      ...(route.from ? { from: route.from } : {}),
+      question: heading,
+      ...(entry ? { entry } : {}),
     };
   }
 
@@ -345,7 +499,7 @@ export function createWorkflowOwner(
     for (const node of find(id)?.nodes ?? []) {
       if (node.status === "running" && !node.lead) {
         // Ticks are serial, so a running node with no lead was cut off by a restart.
-        const error = `pi-gui stopped while starting this lead. A worktree for ${node.taskId} may be left in the project. Remove it, or start the task by hand.`;
+        const error = `The app stopped while starting this lead. A worktree for ${node.taskId} may be left in the project. Remove it, or start the task by hand.`;
         await patch(id, node.taskId, { status: "failed", error });
         await tell(id, node.taskId, { kind: "not-started", reason: error });
         continue;
@@ -362,12 +516,13 @@ export function createWorkflowOwner(
     }
   }
 
-  /** Archives the lead of a subtask that ended merged or completed, with its workers, once it is idle. */
+  /** Archives the lead of a subtask whose task is done, whatever the outcome, with its workers, once it is idle. */
   async function archiveFinishedLeads(id: string): Promise<void> {
     for (const node of find(id)?.nodes ?? []) {
-      if (node.status !== "merged" || !node.lead || node.leadArchived) continue;
+      if ((node.status !== "merged" && node.status !== "failed") || !node.lead || node.leadArchived)
+        continue;
       const state = readState(node.lead.path);
-      if (state?.stage !== "done" || state.outcome === "closed") continue;
+      if (state?.stage !== "done") continue;
       const lead = leadRef(node)!;
       if (host.isRunning(lead) || host.isArchiving(lead)) continue;
       try {
@@ -454,7 +609,7 @@ export function createWorkflowOwner(
       await startLeads(id);
     }
     await relayQuestions();
-    await mirrorLeadQuestions();
+    await mirrorQuestions();
   }
 
   const hasWorkflow = (ref: SessionRef) =>
@@ -479,8 +634,8 @@ export function createWorkflowOwner(
     },
     hasWorkflow,
     relayQuestions,
-    mirrorLeadQuestions,
-    mirrorLeadOutcome,
+    mirrorQuestions,
+    mirrorOutcome,
     answerQuestion,
     /** Checks and saves the change in one synchronous step, against the workflow as it is now. */
     changeWorkflow(ref: SessionRef, change: PlanChange): Promise<PlanChangeResult> {

@@ -18,6 +18,12 @@ import {
   type PhoneProjectHost,
 } from "./phone-projects";
 import { PhoneBacklog, type PhoneBacklogHost } from "./phone-backlog";
+import {
+  handlePhoneResumeMergeLane,
+  projectMergeQueue,
+  type PhoneMergeHost,
+} from "./phone-merge-queue";
+import { projectDecisionsMessage, threadDecisionsMessage } from "./phone-decisions";
 import { PhoneRunWatch, type PhoneRunHost } from "./phone-run-watch";
 import {
   handlePhoneStart,
@@ -39,9 +45,11 @@ import {
   projectQuestionSections,
   projectThreads,
   projectQueue,
+  DECISIONS_SINCE_VERSION,
   projectTranscript,
   sectionMessage,
   projectIntent,
+  projectWorkflow,
   snapshotMessages,
   threadStartTranscript,
   type PhoneChange,
@@ -64,6 +72,9 @@ export interface PhoneViewHost {
   readonly commands: Omit<PhoneCommandHost, "takeAttachments">;
   readonly start: Omit<PhoneStartHost, "takeAttachments" | "dropAttachments">;
   readonly create: PhoneCreateHost;
+  readonly mergeQueue: PhoneMergeHost;
+  /** The protocol version of the phone's session; the newest when it is not known. */
+  readonly phoneVersion?: number;
   readonly projects: PhoneProjectHost;
   readonly runs: PhoneRunHost;
   readonly backlog: PhoneBacklogHost;
@@ -87,6 +98,9 @@ export function diffProjection(
   if (next.transcript !== undefined && previous.transcript?.thread !== next.transcript.thread) {
     return RESEND_SNAPSHOT;
   }
+  // A change cannot clear a field, so a board that went away (it stopped fitting, or the
+  // transcript read failed) goes out as a snapshot without one.
+  if (previous.workflow && !next.workflow) return RESEND_SNAPSHOT;
   const change: {
     -readonly [K in keyof PhoneChange]: PhoneChange[K];
   } = {};
@@ -107,11 +121,17 @@ export function diffProjection(
   if (!sameJson(previous.queue, next.queue)) {
     change.queue = [...next.queue];
   }
+  if (!sameJson(previous.mergeQueue ?? [], next.mergeQueue ?? [])) {
+    change.merge_queue = [...(next.mergeQueue ?? [])];
+  }
   if (!sameJson(previous.limits, next.limits)) {
     change.limits = [...next.limits];
   }
   if (next.intent && !sameJson(previous.intent, next.intent)) {
     change.intent = next.intent;
+  }
+  if (next.workflow && !sameJson(previous.workflow, next.workflow)) {
+    change.workflow = next.workflow;
   }
   const nextIds = next.threads.map((thread) => thread.id);
   const nextSet = new Set(nextIds);
@@ -317,6 +337,9 @@ export class PhoneView {
         }
         return;
       }
+      case "resume_merge_lane":
+        this.answer(handlePhoneResumeMergeLane(message.content, this.host.mergeQueue));
+        return;
       case "project_command":
         this.answer(handlePhoneProjectCommand(message.content, this.host.projects));
         return;
@@ -338,6 +361,24 @@ export class PhoneView {
           .task(message.content)
           .catch((error: unknown) => console.error("[phone] backlog failed", error));
         return;
+      case "thread_decisions_request": {
+        const answer = threadDecisionsMessage(
+          this.host.snapshot(),
+          message.content,
+          this.host.phoneVersion ?? DECISIONS_SINCE_VERSION,
+        );
+        if (answer) this.host.send(answer);
+        return;
+      }
+      case "project_decisions_request": {
+        const answer = projectDecisionsMessage(
+          this.host.snapshot(),
+          message.content,
+          this.host.phoneVersion ?? DECISIONS_SINCE_VERSION,
+        );
+        if (answer) this.host.send(answer);
+        return;
+      }
       case "scripts_request":
         this.answer(handlePhoneScriptsRequest(message.content, this.host.projects));
         return;
@@ -398,7 +439,7 @@ export class PhoneView {
     if (!this.subscribed || this.disposed) return;
     const id = ++this.refreshId;
     const state = this.host.snapshot();
-    const list = projectThreads(state);
+    const list = { ...projectThreads(state), mergeQueue: projectMergeQueue(state) };
     const limits = projectLimits(state, this.wallNow());
     this.keepLimitsCurrent(limits.length > 0);
     const thread = this.openKey;
@@ -433,6 +474,8 @@ export class PhoneView {
     const cards = projectCards(state, open);
     const queue = projectQueue(this.host.commands.queuedMessages(open));
     const openIds = openQuestionIds(state, open);
+    const workflow = projectWorkflow(state, open, new Set(list.threads.map((entry) => entry.id)));
+    const version = this.host.phoneVersion ?? DECISIONS_SINCE_VERSION;
     const intent = this.host.threadIntent(open).then(
       (value) => projectIntent(value),
       (error: unknown) => {
@@ -449,16 +492,19 @@ export class PhoneView {
           queue,
           limits,
           ...(projectedIntent ? { intent: projectedIntent } : {}),
+          ...(workflow ? { workflow } : {}),
           transcript: {
             thread,
-            entries: projectTranscript(transcript ?? [], session.status, openIds),
-            questions: projectQuestionSections(transcript ?? [], openIds),
-            attachments: projectAttachments(transcript ?? [], openIds),
+            entries: projectTranscript(transcript ?? [], session.status, openIds, version),
+            questions: projectQuestionSections(transcript ?? [], openIds, version),
+            attachments: projectAttachments(transcript ?? [], openIds, version),
           },
         });
       })
       .catch((error: unknown) => {
         console.error("[phone] transcript failed", error);
+        // No board without its thread's transcript: the phone takes a snapshot's board only
+        // together with the transcript of the thread it has open.
         if (id === this.refreshId && !this.disposed) this.push({ ...list, cards, queue, limits });
       });
   }

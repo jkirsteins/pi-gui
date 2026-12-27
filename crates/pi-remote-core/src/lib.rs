@@ -13,7 +13,7 @@ mod backlog;
 mod backlog_view;
 mod connection;
 mod credentials;
-mod demo;
+mod decisions;
 /// Mermaid diagrams drawn to PNG.
 pub mod diagram;
 mod effect;
@@ -25,6 +25,7 @@ mod images;
 mod items;
 /// Markdown parsing and code highlighting for assistant replies.
 pub mod markdown;
+mod merge_queue;
 mod mirror;
 mod notification_answers;
 mod queue;

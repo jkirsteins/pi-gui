@@ -225,7 +225,7 @@ test("a choice open when the app is killed is asked again after launch", async (
     const transcript = window.getByTestId("transcript");
     const noticeRow = transcript.getByTestId("thread-message-row");
     await expect(noticeRow).toHaveCount(1);
-    await expect(noticeRow.getByTestId("message-project-origin")).toHaveText("From pi-gui");
+    await expect(noticeRow.getByTestId("message-project-origin")).toHaveText("From the app");
     await noticeRow.getByTestId("thread-message-toggle").click();
     await expect(noticeRow.getByTestId("thread-message-open")).toHaveCount(0);
     await expect(

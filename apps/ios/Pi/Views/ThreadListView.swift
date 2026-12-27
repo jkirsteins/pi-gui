@@ -3,10 +3,21 @@ import SwiftUI
 
 struct ThreadListView: View {
     @ObservedObject var core: CoreShell
-    @State private var composing = false
+    @Binding var composing: Bool
+    let showBacklog: () -> Void
 
     var body: some View {
         List {
+            if !core.view.mergeQueue.isEmpty {
+                MergeQueueSection(core: core)
+                    .listRowInsets(
+                        EdgeInsets(
+                            top: Theme.Space.md, leading: Theme.Space.lg, bottom: Theme.Space.xs,
+                            trailing: Theme.Space.lg)
+                    )
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+            }
             ForEach(core.view.projects, id: \.id) { project in
                 ProjectHeaderView(project: project, core: core) { composing = true }
                     .listRowInsets(
@@ -20,7 +31,10 @@ struct ThreadListView: View {
                     ThreadRowView(
                         thread: thread,
                         openTask: core.view.backlogAvailable
-                            ? { task in core.send(.openBacklogTask(project: project.id, task: task)) } : nil
+                            ? { task in
+                                core.send(.openBacklogTask(project: project.id, task: task))
+                                showBacklog()
+                            } : nil
                     ) {
                         if core.view.thread?.id != thread.id { core.send(.openThread(thread: thread.id)) }
                     }
@@ -51,39 +65,8 @@ struct ThreadListView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(Theme.Palette.sidebar)
-        .toolbar {
-            if core.view.backlogAvailable {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        core.send(.openBacklog)
-                    } label: {
-                        Image(systemName: "checklist")
-                    }
-                    .minTouchTarget()
-                    .accessibilityLabel("Backlog")
-                    .accessibilityIdentifier("backlog-open")
-                }
-            }
-            if core.view.newThread.available {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        core.send(.openNewThread(project: nil))
-                        composing = true
-                    } label: {
-                        Image(systemName: Theme.Icon.newThread)
-                    }
-                    .minTouchTarget()
-                    .accessibilityLabel("New thread")
-                    .accessibilityIdentifier("new-thread")
-                }
-            }
-        }
-        .sheet(isPresented: $composing) {
-            NewThreadSheet(core: core)
-                .environmentObject(core)
-        }
-        .sheet(isPresented: backlogShown) {
-            BacklogSheet(core: core)
+        .sheet(isPresented: decisionsShown) {
+            DecisionsSheet(core: core)
         }
         .sheet(isPresented: runMenuShown) {
             RunMenuSheet(core: core)
@@ -101,10 +84,10 @@ struct ThreadListView: View {
         }
     }
 
-    private var backlogShown: Binding<Bool> {
+    private var decisionsShown: Binding<Bool> {
         Binding(
-            get: { core.view.backlog != nil },
-            set: { if !$0 && core.view.backlog != nil { core.send(.closeBacklog) } })
+            get: { core.view.decisions?.project == true },
+            set: { if !$0 && core.view.decisions != nil { core.send(.closeDecisions) } })
     }
 
     private var runMenuShown: Binding<Bool> {

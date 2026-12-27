@@ -9,6 +9,7 @@ import {
   makeUserDataDir,
   makeWorkspace,
   type DesktopHarness,
+  type PiAppWindow,
 } from "../helpers/electron-app";
 import {
   DEFAULT_RELAY_URL,
@@ -321,7 +322,7 @@ test("phone access stays off while saved settings cannot be written", async () =
     await expectStatus(window, "Off", 5_000);
     expect(await bridgeProcesses(harness)).toEqual([]);
     await toggle.click();
-    const message = "Phone access cannot change while saved settings cannot be written.";
+    const message = "Settings cannot change while saved settings cannot be written.";
     const alert = row.locator("xpath=following-sibling::*[1]");
     await expect(alert).toHaveAttribute("role", "alert", { timeout: 5_000 });
     await expect(alert.locator(".action-error__message")).toHaveText(message);
@@ -329,13 +330,19 @@ test("phone access stays off while saved settings cannot be written", async () =
     await expect(toggle).not.toBeChecked();
     await expectStatus(window, "Off", 5_000);
     expect(await bridgeProcesses(harness)).toEqual([]);
+    const relayResult = await window.evaluate(() =>
+      (globalThis.window as PiAppWindow).piApp!.setRemoteRelayUrl("ws://127.0.0.1:10"),
+    );
+    expect(relayResult.actionError).toBe(message);
   } finally {
     await harness.close();
   }
   const saved = JSON.parse(await readFile(join(userDataDir, "ui-state.json"), "utf8")) as {
     phoneAccessEnabled?: boolean;
+    remoteRelayUrl?: string;
   };
   expect(saved.phoneAccessEnabled).toBe(true);
+  expect(saved.remoteRelayUrl).toBe("ws://127.0.0.1:9");
 });
 
 test("a relay a test did not stop is stopped after the test", async () => {

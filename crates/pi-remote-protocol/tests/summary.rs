@@ -21,6 +21,7 @@ fn summary() -> ThreadSummary {
         workflow_archived: false,
         workflow_threads: Vec::new(),
         workflow_progress: None,
+        merge_status: None,
     }
 }
 

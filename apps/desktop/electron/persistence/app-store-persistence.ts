@@ -24,6 +24,7 @@ import {
 import type { ExtensionFlagValues } from "@pi-gui/session-driver";
 import type { ModelSettingsSnapshot } from "@pi-gui/session-driver/runtime-types";
 import { readJsonWithBackup } from "./atomic-file-write";
+import { toDecisionValues, type DecisionValues } from "../../contracts/lead-decisions";
 import { decodeAttachments } from "./attachment-store";
 import { decodeTaskWorkbenchTemplate, type TaskWorkbenchTemplate } from "../../contracts/workbench";
 
@@ -44,6 +45,10 @@ export interface PersistedUiState {
   readonly extensionFlagsByWorkspace?: Record<string, ExtensionFlagValues>;
   /** Flag values each thread's pi session started with, by session key. */
   readonly extensionFlagsBySession?: Record<string, ExtensionFlagValues>;
+  /** Lead decision defaults by root workspace id. */
+  readonly leadDecisionDefaultsByWorkspace?: Record<string, DecisionValues>;
+  /** Lead decision pins by session key. */
+  readonly leadDecisionPinsBySession?: Record<string, DecisionValues>;
   readonly notificationPreferences?: Partial<NotificationPreferences>;
   readonly turnSlots?: TurnSlotSettings;
   /** Names of pi-gui built-in extensions the user switched off. */
@@ -100,6 +105,16 @@ export async function readPersistedUiState(
   return result.value === undefined ? {} : decodePersistedUiState(result.value);
 }
 
+function toDecisionRecords(value: unknown): Record<string, DecisionValues> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const result: Record<string, DecisionValues> = {};
+  for (const [id, raw] of Object.entries(value)) {
+    const values = toDecisionValues(raw);
+    if (id && Object.keys(values).length > 0) result[id] = values;
+  }
+  return result;
+}
+
 export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState {
   const candidate = validateUiState(parsed);
 
@@ -119,6 +134,8 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
     ),
     extensionFlagsByWorkspace: toExtensionFlagRecords(candidate.extensionFlagsByWorkspace, true),
     extensionFlagsBySession: toExtensionFlagRecords(candidate.extensionFlagsBySession),
+    leadDecisionDefaultsByWorkspace: toDecisionRecords(candidate.leadDecisionDefaultsByWorkspace),
+    leadDecisionPinsBySession: toDecisionRecords(candidate.leadDecisionPinsBySession),
     notificationPreferences: toNotificationPreferences(candidate.notificationPreferences),
     turnSlots: toTurnSlotSettings(candidate.turnSlots),
     disabledBuiltinExtensions: toStringArray(candidate.disabledBuiltinExtensions),
@@ -211,6 +228,8 @@ function validateUiState(value: unknown): Record<string, unknown> {
       "extensionCommandCompatibilityByWorkspace",
       "extensionFlagsByWorkspace",
       "extensionFlagsBySession",
+      "leadDecisionDefaultsByWorkspace",
+      "leadDecisionPinsBySession",
       "notificationPreferences",
       "turnSlots",
       "disabledBuiltinExtensions",
@@ -367,6 +386,13 @@ function validateUiState(value: unknown): Record<string, unknown> {
       strings,
       "appGlobalModelSettings.enabledModelPatterns",
     );
+  }
+  for (const key of ["leadDecisionDefaultsByWorkspace", "leadDecisionPinsBySession"]) {
+    if (root[key] === undefined) continue;
+    const records = objectRecord(root[key]) ?? fail(key);
+    for (const [id, values] of Object.entries(records)) {
+      if (!id || !objectRecord(values)) fail(`${key}.${id}`);
+    }
   }
   for (const key of ["extensionFlagsByWorkspace", "extensionFlagsBySession"]) {
     if (root[key] === undefined) continue;

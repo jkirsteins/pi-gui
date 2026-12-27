@@ -385,6 +385,8 @@ export type HostUiRequest =
       readonly message: string;
       /** Shown in place of the message by hosts that can draw tabs. */
       readonly tabs?: readonly HostUiTab[];
+      /** The lead decision type this card covers, set by the lifecycle plugin. */
+      readonly decisionType?: string;
       readonly defaultValue?: boolean;
       readonly timeoutMs?: number;
     }
@@ -404,12 +406,16 @@ export type HostUiRequest =
       readonly allowMultiple?: boolean;
       /** The sender marked the card safe to answer from the thread's sidebar row. */
       readonly quickAnswer?: boolean;
+      /** The card notifies whatever the user's notification settings are. */
+      readonly alwaysNotify?: boolean;
       /** The sender takes the text typed with the answer (`onNote`). */
       readonly takesNote?: boolean;
       /** Progress text per option, shown in the sidebar row until that answer's outcome lands. */
       readonly quickAnswerProgress?: Readonly<Record<string, string>>;
       /** The lifecycle's ask_user question. */
       readonly askUser?: boolean;
+      /** The lead decision type this card covers, set by the lifecycle plugin. */
+      readonly decisionType?: string;
       readonly timeoutMs?: number;
     }
   | {
@@ -483,6 +489,12 @@ export interface ProviderLimitEvent extends SessionEventBase {
   readonly resetsAt?: Timestamp;
 }
 
+/** The merge queue took the task's head place away: it stays approved and is fixed outside the queue. */
+export interface MergeQueueEjectedEvent extends SessionEventBase {
+  readonly type: "mergeQueueEjected";
+  readonly reason: string;
+}
+
 export type SessionDriverEvent =
   | SessionOpenedEvent
   | SessionUpdatedEvent
@@ -499,6 +511,7 @@ export type SessionDriverEvent =
   | HostUiRequestEvent
   | ExtensionCompatibilityIssueEvent
   | ProviderLimitEvent
+  | MergeQueueEjectedEvent
   | SessionClosedEvent;
 
 export type SessionEventListener = (event: SessionDriverEvent) => void | Promise<void>;
@@ -530,7 +543,15 @@ export interface SessionDriver {
   ): Promise<void>;
   setSessionModel(sessionRef: SessionRef, selection: SessionModelSelection): Promise<void>;
   setSessionThinkingLevel(sessionRef: SessionRef, thinkingLevel: string): Promise<void>;
-  renameSession(sessionRef: SessionRef, title: string): Promise<void>;
+  /**
+   * With `overPlaceholders`, the title applies only while the session's live name is one of these
+   * titles, and keeps the text in front of "New thread".
+   */
+  renameSession(
+    sessionRef: SessionRef,
+    title: string,
+    options?: { readonly overPlaceholders?: readonly string[] },
+  ): Promise<void>;
   compactSession(sessionRef: SessionRef, customInstructions?: string): Promise<void>;
   reloadSession(sessionRef: SessionRef): Promise<void>;
   getSessionTree(sessionRef: SessionRef): Promise<SessionTreeSnapshot>;

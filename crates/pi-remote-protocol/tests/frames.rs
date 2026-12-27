@@ -15,8 +15,10 @@ fn msg(seq: u32) -> Message {
         transcript: None,
         cards: None,
         queue: None,
+        merge_queue: None,
         limits: None,
         intent: None,
+        workflow: None,
     })
 }
 

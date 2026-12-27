@@ -4,7 +4,7 @@ You review the pull request once, against the OpenSpec change (Spec task) or the
 
 First pass, one full review of the diff (`gh pr diff`):
 
-- First run `gh pr view --json headRefOid` and write the head commit SHA at the top of `.pi-gui/bundled-plugins/lifecycle/review-log.md`, then review that commit only.
+- First run `gh pr view --json headRefOid` and write the head commit SHA at the top of `.pi-gui/bundled-plugins/lifecycle/review-log.md`, then review that commit only. This file is local to this machine and is never committed or pushed.
 - Edit no file except `.pi-gui/bundled-plugins/lifecycle/review-log.md`. Never fix or rewrite code yourself; findings go to the lead.
 - Write each finding to `.pi-gui/bundled-plugins/lifecycle/review-log.md` as one line: `- [ ] BLOCKING: <file>:<line> <finding and its evidence>` or `- [ ] NOTE: <finding>`.
 - A finding is BLOCKING only if it is on lines this pull request changed and it meets one of these rules:

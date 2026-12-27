@@ -71,3 +71,27 @@ At startup, pi-gui SHALL tie each saved workspace entry to its project when all 
 - **AND** the entry under `no-such-repo` and the user-added folder are unchanged: kind `primary`, with their threads
 - **AND** the saved catalog still has all five entries and all three archived threads
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/worktree-cleanup.spec.ts -g "saved entries of worktrees removed before this change move under their project"`
+
+### Requirement: A task's scratch folder goes with its worktree
+
+A worktree pi-gui made at `<data>/worktrees/<project>/<name>` SHALL have the scratch folder `<data>/scratch/<project>/<name>`; any other checkout has none. The lifecycle's Task state SHALL name the scratch folder of such a worktree and say that pi-gui deletes it with the worktree. The shared lifecycle rules SHALL tell every role to put spikes, clones, review checkouts and other scratch files there, never under `/tmp` or `/private/tmp`, and, when Task state names no scratch folder, to use a new folder under the system temp folder and delete it when done. `removeAppWorktree` SHALL delete the worktree's scratch folder after the worktree is gone, and no other folder. A scratch folder that cannot be deleted SHALL NOT fail the removal.
+
+#### Scenario: Removing an app worktree deletes its scratch folder and no other
+
+- **WHEN** a worktree is created at `<root>/worktrees/repo/done-1`, the folders `<root>/scratch/repo/done-1/spike` (with a file) and `<root>/scratch/repo/still-open` exist, and the worktree is removed
+- **THEN** the worktree folder and `<root>/scratch/repo/done-1` are gone, and `<root>/scratch/repo/still-open` still exists
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/worktree-manager.spec.ts -g "removing an app worktree deletes its scratch folder and no other"`
+
+#### Scenario: Only an app worktree has a scratch folder, and Task state names it
+
+- **WHEN** the scratch folder is worked out for `/Users/me/Library/Application Support/pi/worktrees/pi-gui/fix-it-12ab34`, for `/Users/me/Projects/pi-gui` and for `/Users/me/worktrees/pi-gui`
+- **THEN** the first gives `/Users/me/Library/Application Support/pi/scratch/pi-gui/fix-it-12ab34` and the other two give none
+- **AND** the Task state line for `/data/pi/worktrees/pi-gui/fix-it` is "- Scratch folder: /data/pi/scratch/pi-gui/fix-it (for spikes, clones and temporary files; pi-gui deletes it with the worktree)", and `/Users/me/Projects/pi-gui` has no such line
+- **Verified by:** `node plugins/lifecycle/bin/test.mjs plugins/lifecycle/test/scratch.test.ts`
+
+#### Scenario: The shared rules send scratch files to the scratch folder
+
+- **WHEN** `plugins/lifecycle/prompts/always.md` is read
+- **THEN** its rule 12 says that scratch files "go in the scratch folder named under Task state", that "pi-gui deletes it when the task's worktree is removed", "Never put them under `/tmp` or `/private/tmp`", and what to do "When Task state names no scratch folder", ending with "delete it when you are done"
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "scratch files go in the task's scratch folder, never under /tmp"`
+

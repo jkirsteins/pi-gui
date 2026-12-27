@@ -140,16 +140,6 @@ fn attachments_are_added_shown_removed_and_refused() {
     attach(&mut old, AttachKind::File, "a.txt", vec![1]);
     assert!(composer(&old).attachments.is_empty());
 
-    let mut demo = Shell::new();
-    demo.send(Event::Start);
-    demo.send(Event::StartDemo);
-    demo.send(Event::OpenThread {
-        thread: "demo-3".into(),
-    });
-    assert!(!composer(&demo).can_attach);
-    attach(&mut demo, AttachKind::File, "a.txt", vec![1]);
-    assert!(composer(&demo).attachments.is_empty());
-
     let (mut stale, _desktop) = online(None, ThreadStatus::Idle);
     stale.presence(false);
     let can = stale.view().thread.is_some_and(|t| t.composer.can_attach);

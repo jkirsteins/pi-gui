@@ -322,7 +322,7 @@ test("quit during a start leaves no process", async () => {
       quit,
       new Promise((_, reject) => setTimeout(() => reject(new Error("quit hung")), 2000)),
     ]);
-    expect(await outcome).toBe("pi-gui is quitting");
+    expect(await outcome).toBe("The app is quitting");
     expect(commands.map((command) => command[0])).not.toContain("node");
     expect(owner.list()).toEqual([]);
   } finally {

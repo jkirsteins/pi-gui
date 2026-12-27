@@ -1,6 +1,12 @@
 import { expect, test } from "@playwright/test";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { WorkflowView } from "../../contracts/workflows";
+import {
+  resolvedValues,
+  withDecisionDefault,
+  EMPTY_LEAD_DECISION_SETTINGS,
+} from "../../contracts/lead-decisions";
+import { workflowAgentInstructions } from "../../electron/workflows/workflow-agent-prompt";
 import { createWorkflowRuntimeExtension } from "../../electron/workflows/workflow-runtime";
 
 type Handler = (
@@ -33,6 +39,13 @@ test("the workflow agent instructions load only in workflow threads", async () =
     },
     changeWorkflow: async () => ({ saved: false, reason: "unused" }),
     answerQuestion: async () => ({ answered: false, reason: "unused" }),
+    decisionValues: () =>
+      resolvedValues(
+        withDecisionDefault(EMPTY_LEAD_DECISION_SETTINGS, "project", "design", "lead"),
+        {
+          rootWorkspaceId: "project",
+        },
+      ),
     approve: async () => true,
   })(pi as unknown as ExtensionAPI);
 
@@ -47,9 +60,54 @@ test("the workflow agent instructions load only in workflow threads", async () =
     "small pull request",
     "ask_user",
     "answer_subtask_question",
+    "Design and plan approval",
+    "cost",
   ])
     expect(first?.systemPrompt, text).toContain(text);
 
   const second = await handler({ systemPrompt: "BASE" }, {} as ExtensionContext);
   expect(second).toBeUndefined();
+});
+
+test("the workflow agent is told that the user decides every type, or which types it decides", () => {
+  const epic = { parentTask: "TASK-1", parentTitle: "Epic" };
+  const values = (settings = EMPTY_LEAD_DECISION_SETTINGS) =>
+    resolvedValues(settings, { rootWorkspaceId: "project" });
+
+  const defaults = workflowAgentInstructions(epic, values());
+  expect(defaults).toContain(
+    "The user decides every type. Every card of a lead shows to the user in this thread.",
+  );
+  expect(defaults).not.toContain("except subtask questions");
+
+  const questions = workflowAgentInstructions(
+    epic,
+    values(withDecisionDefault(EMPTY_LEAD_DECISION_SETTINGS, "project", "question", "lead")),
+  );
+  expect(questions).toContain("to Lead decides for this thread: Questions.");
+  expect(questions).not.toContain("The user decides every type.");
+});
+
+test("the workflow agent is told to ask the user only while Questions is Ask me", () => {
+  const epic = { parentTask: "TASK-1", parentTitle: "Epic" };
+  const asks = workflowAgentInstructions(
+    epic,
+    resolvedValues(EMPTY_LEAD_DECISION_SETTINGS, { rootWorkspaceId: "project" }),
+  );
+  expect(asks).toContain("Ask the user with ask_user instead of answering when");
+  expect(asks).toContain("pick the narrower one, or ask the user.");
+
+  const decides = workflowAgentInstructions(
+    epic,
+    resolvedValues(
+      withDecisionDefault(EMPTY_LEAD_DECISION_SETTINGS, "project", "question", "lead"),
+      { rootWorkspaceId: "project" },
+    ),
+  );
+  expect(decides).not.toContain("Ask the user with ask_user");
+  expect(decides).not.toContain("or ask the user");
+  expect(decides).toContain(
+    "Questions are yours to decide in this thread, so you cannot ask the user: ask_user shows no card and takes your own decision.",
+  );
+  expect(decides).toContain("pick the narrower option that can be undone");
 });

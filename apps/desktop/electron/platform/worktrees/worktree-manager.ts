@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, readdir, realpath, stat } from "node:fs/promises";
+import { mkdir, readdir, realpath, rm, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import type {
@@ -8,6 +8,7 @@ import type {
   WorktreeCatalogSnapshot,
 } from "@pi-gui/catalogs";
 import type { WorkspaceRef } from "@pi-gui/session-driver";
+import { scratchDirOf } from "../../../../../plugins/lifecycle/src/scratch";
 
 const execFileAsync = promisify(execFile);
 
@@ -211,7 +212,7 @@ export class GitWorktreeManager {
       throw new Error("The primary workspace cannot be removed as a git worktree.");
     }
     if (this.options.isAppWorktreePath && !(await this.isRemovableAppWorktree(targetPath))) {
-      throw new Error("Only worktrees created by pi-gui can be removed here.");
+      throw new Error("Only worktrees created by this app can be removed here.");
     }
 
     await this.removeAppWorktree({
@@ -247,7 +248,7 @@ export class GitWorktreeManager {
   async removeAppWorktree(input: RemoveAppWorktreeInput): Promise<void> {
     const targetPath = await canonicalPath(input.path);
     if (this.options.isAppWorktreePath && !(await this.options.isAppWorktreePath(targetPath))) {
-      throw new Error("Only worktrees created by pi-gui can be removed here.");
+      throw new Error("Only worktrees created by this app can be removed here.");
     }
     const piBranch = input.branchName?.startsWith("pi/") ? input.branchName : undefined;
     if (input.force && !piBranch) {
@@ -278,6 +279,14 @@ export class GitWorktreeManager {
     }
     if (!(await confirmPathMissing(targetPath))) {
       throw new Error(`Worktree folder ${targetPath} still exists.`);
+    }
+    // The task's spikes and clones live outside the worktree; they go with it. Only for a path the
+    // app's own check accepted above: the scratch path is worked out from the worktree path alone.
+    const scratch = this.options.isAppWorktreePath ? scratchDirOf(targetPath) : undefined;
+    if (scratch) {
+      await rm(scratch, { recursive: true, force: true }).catch((error: unknown) =>
+        console.warn(`pi-gui: kept the scratch folder ${scratch}:`, error),
+      );
     }
     await this.tieRemovedWorktreeEntry(targetPath, input.projectPath);
     if (input.force && piBranch && !(await confirmBranchMissing(repoRoot, piBranch))) {

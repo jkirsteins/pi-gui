@@ -13,8 +13,10 @@ import {
   seedAgentDir,
   seedNamedTextSessionFixture,
   selectSession,
+  waitForSelectedSessionReady,
 } from "../helpers/electron-app";
 import { answerCard } from "../helpers/question-cards";
+import { createBacklogFixture, launchBacklogFixture } from "../helpers/backlog-fixtures";
 
 type Harness = Awaited<ReturnType<typeof launchDesktop>>;
 
@@ -124,6 +126,17 @@ async function setChildStatus(
       ? { type: "sessionUpdated", sessionRef: scene.childRef, timestamp, runId, snapshot }
       : { type: "runCompleted", sessionRef: scene.childRef, timestamp, runId, snapshot };
   await emitTestSessionEvent(scene.harness, event);
+}
+
+// An injected run survives a state refresh only for a session main listens to, so open the child once.
+async function listenToChild(scene: Scene): Promise<void> {
+  await row(scene, scene.childRef.sessionId).locator(".session-row__select").click();
+  await waitForSelectedSessionReady(scene.window, scene.childRef);
+  await row(scene, scene.parentId).locator(".session-row__select").click();
+  await waitForSelectedSessionReady(scene.window, {
+    sessionId: scene.parentId,
+    workspaceId: scene.workspacePath,
+  });
 }
 
 async function collapseParent(scene: Scene): Promise<void> {
@@ -409,5 +422,275 @@ test("a lead waiting on CI shows the CI mark", async () => {
     await expect(parent).toHaveAttribute("data-sidebar-indicator", "ci");
   } finally {
     await scene.harness.close();
+  }
+});
+
+async function setRun(
+  harness: Harness,
+  workspacePath: string,
+  sessionId: string,
+  title: string,
+  status: "running" | "idle",
+  runId: string,
+): Promise<void> {
+  const ref: SessionRef = { workspaceId: workspacePath, sessionId };
+  const timestamp = new Date().toISOString();
+  const snapshot = {
+    ref,
+    workspace: { workspaceId: workspacePath, path: workspacePath, displayName: "workspace" },
+    title,
+    status,
+    updatedAt: timestamp,
+    preview: status === "running" ? "Working" : "Done",
+    ...(status === "running" ? { runningRunId: runId } : {}),
+  };
+  await emitTestSessionEvent(
+    harness,
+    status === "running"
+      ? { type: "sessionUpdated", sessionRef: ref, timestamp, runId, snapshot }
+      : { type: "runCompleted", sessionRef: ref, timestamp, runId, snapshot },
+  );
+}
+
+async function box(locator: ReturnType<Page["locator"]>) {
+  await expect(locator).toBeVisible();
+  const rect = await locator.boundingBox();
+  if (!rect) throw new Error("element has no box");
+  return rect;
+}
+
+test("a parent names its running workers on its backlog line", async () => {
+  test.setTimeout(60_000);
+  const fixture = await createBacklogFixture();
+  const workspacePath = fixture.alpha;
+  const parentTitle = "[Build] TASK-77: Lead task";
+  const seed = (title: string) =>
+    seedNamedTextSessionFixture(fixture.agentDir, workspacePath, {
+      title,
+      userText: "Go",
+      assistantText: "Ok",
+    });
+  const parent = await seed(parentTitle);
+  const implementer = await seed("Implementer thread");
+  const helper = await seed("Helper thread");
+  const grandchild = await seed("Grandchild thread");
+  const now = new Date().toISOString();
+  const link = (
+    id: string,
+    from: string,
+    to: { sessionId: string; title: string },
+    goal: string,
+  ): OrchestrationChildThread => ({
+    id,
+    parentWorkspaceId: workspacePath,
+    parentSessionId: from,
+    childWorkspaceId: workspacePath,
+    childSessionId: to.sessionId,
+    title: to.title,
+    goal,
+    status: "complete",
+    latestTranscript: "fixture",
+    transcript: [],
+    evidence: [],
+    createdAt: now,
+    updatedAt: now,
+  });
+  await writeFile(
+    join(fixture.userDataDir, "ui-state.json"),
+    JSON.stringify({
+      version: 19,
+      selectedWorkspaceId: workspacePath,
+      selectedSessionId: parent.sessionId,
+      orchestrationChildren: [
+        link(
+          "l1",
+          parent.sessionId,
+          implementer,
+          "Role: implementer | Effort: medium | Task: Lead task",
+        ),
+        link("l2", parent.sessionId, helper, "Help"),
+        link("l3", helper.sessionId, grandchild, "Help more"),
+      ],
+    }),
+  );
+  const { harness, window } = await launchBacklogFixture(fixture, {
+    repositories: [workspacePath],
+  });
+  try {
+    const parentRow = row({ window } as Scene, parent.sessionId);
+    await expect(parentRow).toBeVisible();
+    await expect(parentRow.locator(".session-row__running-workers")).toHaveCount(0);
+    const before = (await box(parentRow)).height;
+    const run = (id: string, title: string, status: "running" | "idle", runId: string) =>
+      setRun(harness, workspacePath, id, title, status, runId);
+    await run(implementer.sessionId, implementer.title, "running", "r-i");
+    await run(helper.sessionId, helper.title, "running", "r-h");
+    await run(grandchild.sessionId, grandchild.title, "running", "r-g");
+    const workers = parentRow.locator(".session-row__running-workers");
+    await expect(workers).toHaveText("Implementer, 2 helpers");
+    await expect(parentRow.locator(".session-row__subtitle")).toHaveText(
+      "TASK-77 - Implementer, 2 helpers",
+    );
+    const button = parentRow.getByRole("button", { name: "Open TASK-77 in Backlog" });
+    const workersBox = await box(workers);
+    const buttonBox = await box(button);
+    const selectBox = await box(parentRow.locator(".session-row__select"));
+    expect(Math.abs(workersBox.y - buttonBox.y)).toBeLessThanOrEqual(1);
+    expect(workersBox.x).toBeGreaterThanOrEqual(buttonBox.x + buttonBox.width - 0.5);
+    expect(workersBox.x + workersBox.width).toBeLessThanOrEqual(
+      selectBox.x + selectBox.width + 0.5,
+    );
+    expect(Math.abs((await box(parentRow)).height - before)).toBeLessThanOrEqual(0.5);
+
+    await run(parent.sessionId, parentTitle, "running", "r-p");
+    await expect(parentRow).toHaveAttribute("data-running-source", "own");
+    await expect(parentRow.locator(".session-row__running-workers")).toHaveCount(0);
+
+    await run(parent.sessionId, parentTitle, "idle", "r-p");
+    await run(implementer.sessionId, implementer.title, "idle", "r-i");
+    await run(helper.sessionId, helper.title, "idle", "r-h");
+    await run(grandchild.sessionId, grandchild.title, "idle", "r-g");
+    await expect(parentRow).toHaveAttribute("data-sidebar-indicator", "none");
+    await expect(parentRow.locator(".session-row__running-workers")).toHaveCount(0);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a row with no subtitle line gets the text as its own line", async () => {
+  test.setTimeout(60_000);
+  const scene = await openScene("own-line");
+  try {
+    await listenToChild(scene);
+    await scene.window.getByRole("button", { name: "Customize Sidebar" }).click();
+    await scene.window.getByRole("menuitem", { name: "Grouping" }).click();
+    await scene.window.getByRole("menuitemradio", { name: "Workspace", exact: true }).click();
+    await expect(scene.window.locator(".recency-thread-group")).toHaveCount(0);
+    // The change is saved in main before the control comes back; a state it publishes would reset the fake run.
+    await expect(scene.window.getByRole("button", { name: "Customize Sidebar" })).toBeEnabled();
+    await collapseParent(scene);
+    const parent = row(scene, scene.parentId);
+    await expect(parent.locator(".session-row__subtitle")).toHaveCount(0);
+    const before = (await box(parent)).height;
+    const subtitle = parent.locator(".session-row__subtitle");
+    await setChildStatus(scene, "running", "child-run");
+    await expect(subtitle).toHaveCount(1);
+    await expect(subtitle).toHaveText("1 helper");
+    await expect(parent.locator(".session-row__running-workers")).toHaveText("1 helper");
+    const titleBox = await box(parent.locator(".session-row__title"));
+    expect((await box(subtitle)).y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height - 0.5);
+    expect((await box(parent)).height).toBeGreaterThan(before);
+    await setChildStatus(scene, "idle", "child-run");
+    await expect(parent.locator(".session-row__subtitle")).toHaveCount(0);
+    await expect(parent.locator(".session-row__running-workers")).toHaveCount(0);
+    expect(Math.abs((await box(parent)).height - before)).toBeLessThanOrEqual(0.5);
+  } finally {
+    await scene.harness.close();
+  }
+});
+
+test("a pinned parent names its running workers on its project label line", async () => {
+  test.setTimeout(60_000);
+  const scene = await openScene("pinned");
+  try {
+    await listenToChild(scene);
+    await collapseParent(scene);
+    const parentRow = row(scene, scene.parentId);
+    await parentRow.hover();
+    await parentRow.getByRole("button", { name: /^Pin Lead task/ }).click();
+    const pinned = scene.window
+      .getByRole("region", { name: "Pinned threads" })
+      .locator(`.session-row[data-session-id="${scene.parentId}"][data-session-pinned="true"]`);
+    await expect(pinned).toHaveCount(1);
+    await expect(pinned.getByRole("button", { name: /^Unpin Lead task/ })).toBeEnabled();
+    const context = pinned.locator(".session-row__context");
+    const label = (await context.textContent()) ?? "";
+    expect(label).not.toBe("");
+    const before = (await box(pinned)).height;
+    const workers = pinned.locator(".session-row__running-workers");
+    await setChildStatus(scene, "running", "child-run");
+    await expect(workers).toHaveText("1 helper");
+    await expect(pinned.locator(".session-row__subtitle")).toHaveText(`${label} - 1 helper`);
+    expect(Math.abs((await box(workers)).y - (await box(context)).y)).toBeLessThanOrEqual(1);
+    expect(Math.abs((await box(pinned)).height - before)).toBeLessThanOrEqual(0.5);
+    await setChildStatus(scene, "idle", "child-run");
+    await expect(pinned.locator(".session-row__running-workers")).toHaveCount(0);
+    await expect(pinned.locator(".session-row__subtitle")).toHaveText(label);
+  } finally {
+    await scene.harness.close();
+  }
+});
+
+test("a workflow row names its running subtasks on its progress line", async () => {
+  test.setTimeout(120_000);
+  const userDataDir = await makeUserDataDir("pi-child-activity-workflow-");
+  const agentDir = join(userDataDir, "agent");
+  const workspacePath = await makeWorkspace("child-activity-workflow");
+  await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
+  const seed = (title: string) =>
+    seedNamedTextSessionFixture(agentDir, workspacePath, {
+      title,
+      userText: "Go",
+      assistantText: "Ok",
+    });
+  const workflowThread = await seed("Epic workflow");
+  const lead12 = await seed("Lead twelve");
+  const lead14 = await seed("Lead fourteen");
+  const node = (taskId: string, ordinal: number, lead: { sessionId: string }) => ({
+    taskId,
+    title: taskId,
+    ordinal,
+    waitsOn: [],
+    status: "running",
+    lead: { workspaceId: workspacePath, sessionId: lead.sessionId, path: workspacePath },
+  });
+  await writeFile(
+    join(userDataDir, "workflows.json"),
+    JSON.stringify({
+      version: 1,
+      workflows: [
+        {
+          id: "wf",
+          workspaceId: workspacePath,
+          sessionId: workflowThread.sessionId,
+          projectWorkspaceId: workspacePath,
+          parentTask: "TASK-1",
+          parentTitle: "Epic",
+          concurrency: 2,
+          nodes: [node("TASK-14", 2, lead14), node("TASK-12", 1, lead12)],
+        },
+      ],
+    }),
+  );
+  const harness = await launchDesktop(userDataDir, {
+    agentDir,
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+    scrubProviderEnv: true,
+  });
+  const window = await harness.firstWindow();
+  const run = (
+    lead: { sessionId: string; title: string },
+    status: "running" | "idle",
+    id: string,
+  ) => setRun(harness, workspacePath, lead.sessionId, lead.title, status, id);
+  try {
+    const workflowRow = row({ window } as Scene, workflowThread.sessionId);
+    await expect(workflowRow).toBeVisible();
+    await run(lead12, "running", "r12");
+    await run(lead14, "running", "r14");
+    const workers = workflowRow.locator(".session-row__running-workers");
+    await expect(workers).toHaveText("TASK-12, TASK-14");
+    const progress = workflowRow.getByTestId("workflow-progress");
+    await expect(progress).toHaveText("0 of 2 merged - 2 running");
+    expect(Math.abs((await box(workers)).y - (await box(progress)).y)).toBeLessThanOrEqual(1);
+    await run(lead12, "idle", "r12");
+    await expect(workers).toHaveText("TASK-14");
+    await run(lead14, "idle", "r14");
+    await expect(workflowRow.locator(".session-row__running-workers")).toHaveCount(0);
+  } finally {
+    await run(lead12, "idle", "r12").catch(() => undefined);
+    await run(lead14, "idle", "r14").catch(() => undefined);
+    await harness.close();
   }
 });

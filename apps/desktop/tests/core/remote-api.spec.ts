@@ -472,6 +472,65 @@ test("a phone archives a thread with the thread it started and is refused an unk
   }
 });
 
+test("a phone archive of a thread that is still archiving is refused at once", async () => {
+  test.setTimeout(180_000);
+  const { rig, harness, window } = await launchPhoneApp({
+    workspaceName: "remote-api-archiving",
+    reply: () => ({ text: "ok" }),
+  });
+  const hook = (name: string): Promise<boolean> =>
+    harness.electronApp.evaluate((_electron, hookName: string) => {
+      const hooks = (
+        globalThis as unknown as { __PI_APP_TEST_HOOKS: Record<string, () => unknown> }
+      ).__PI_APP_TEST_HOOKS;
+      return hooks[hookName]!() as never;
+    }, name) as Promise<boolean>;
+  let phone: InteractivePhone | undefined;
+  try {
+    await createNamedThread(window, "Archiving thread");
+    const thread = await selectedRef(window);
+    const id = `${thread.workspaceId}:${thread.sessionId}`;
+    phone = await pairInteractive(harness, window);
+    phone.send({ type: "subscribe", content: {} });
+    await phone.next(isSnapshot);
+
+    await hook("holdSlowSteps");
+    await window.evaluate((target) => {
+      (globalThis as unknown as { archiving: Promise<unknown> }).archiving =
+        globalThis.window.piApp.archiveSession(target);
+    }, thread);
+    await expect.poll(() => hook("slowStepHeld")).toBe(true);
+
+    phone.send(sendCommand("c1", id, { type: "archive" }));
+    const result = await Promise.race([
+      resultOf(phone, "c1"),
+      new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), 2000)),
+    ]);
+    expect(result).not.toBe("timeout");
+    if (result === "timeout") return;
+    expect(result.content.ok).toBe(false);
+    expect(result.content.error).toContain("The thread is archived");
+    expect(await hook("slowStepHeld")).toBe(true);
+
+    await hook("releaseSlowSteps");
+    await window.evaluate(
+      () => (globalThis as unknown as { archiving: Promise<unknown> }).archiving,
+    );
+    await expect
+      .poll(
+        async () =>
+          (await getDesktopState(window)).workspaces
+            .flatMap((workspace) => workspace.sessions)
+            .find((session) => session.id === thread.sessionId)?.archivedAt,
+      )
+      .toBeTruthy();
+  } finally {
+    await hook("releaseSlowSteps").catch(() => undefined);
+    await phone?.close();
+    await rig.close();
+  }
+});
+
 test("a phone message is sent while the thread's MCP card has an open row", async () => {
   test.setTimeout(180_000);
   const oauth = await startOAuthMcpServer();

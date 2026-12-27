@@ -259,13 +259,18 @@ impl Model {
         }
         self.handshake = None;
         self.mirror.end_session();
-        if let Some(open) = self.mirror.open.clone()
-            && self.commands.iter().any(|c| c.open == open)
+        if let Some(open) = self.mirror.open().map(str::to_owned)
+            && self.command_pending(&open)
         {
-            self.composer_error = Some(NOT_CONFIRMED.into());
+            self.composer.set_error(&open, NOT_CONFIRMED);
         }
         self.commands.clear();
+        self.outgoing.clear();
+        if let Some(sheet) = self.decisions.as_mut() {
+            sheet.pending = None;
+        }
         self.end_project_commands();
+        self.end_merge_commands();
         self.end_notification_answers();
         self.end_archives();
     }
@@ -509,13 +514,13 @@ impl Model {
                     self.creds = Some(creds);
                 }
                 if let Some(token) = self.push_token.clone()
-                    && let Ok(send) = self.transmit(Message::PushRegistration { token })
+                    && let Ok(send) = self.transmit(&Message::PushRegistration { token })
                 {
                     cmds.push(send);
                 }
                 cmds.push(self.send_notification_answers());
-                let thread = self.mirror.open.clone();
-                if let Ok(send) = self.transmit(Message::Subscribe { thread }) {
+                let thread = self.mirror.open().map(str::to_owned);
+                if let Ok(send) = self.transmit(&Message::Subscribe { thread }) {
                     cmds.push(send);
                 }
                 cmds.extend(self.rewatch_run());
@@ -563,6 +568,41 @@ impl Model {
             Err(InitiatorError::Refused) => self.refused(),
             Err(InitiatorError::Handshake) => self.drop_socket(),
         }
+    }
+
+    /// The protocol versions this phone supports.
+    pub(crate) fn protocol_versions() -> crate::view::VersionView {
+        crate::view::VersionView {
+            min: SUPPORTED_VERSIONS.min.into(),
+            max: SUPPORTED_VERSIONS.max.into(),
+        }
+    }
+
+    /// The protocol version of the current session, or none when there is no session.
+    pub(crate) fn current_session_version(&self) -> Option<u32> {
+        self.session.as_ref().and(self.peer_version).map(u32::from)
+    }
+
+    /// The user unpaired the phone.
+    pub(crate) fn unpair(&mut self) -> Cmd {
+        if self.creds.is_none() {
+            return Command::done();
+        }
+        self.session_end();
+        self.give_up_start();
+        self.fresh_start = false;
+        self.one_try = false;
+        self.timer_gen += 1;
+        self.waiting = false;
+        self.notification_answers_unpaired();
+        self.creds = None;
+        self.pending = None;
+        self.peer_version = None;
+        self.pairing_error = None;
+        self.mirror = crate::mirror::Mirror::default();
+        self.state = ConnectionView::Unpaired;
+        let delete = self.write_store(StoreOperation::Delete);
+        self.close_socket().and(delete)
     }
 
     /// The desktop or the relay will not have this phone: revoke saved credentials, or fail the pairing.

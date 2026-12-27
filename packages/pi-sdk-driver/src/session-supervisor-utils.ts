@@ -2,7 +2,9 @@ import { basename } from "node:path";
 import { confirmTabs } from "./confirm-tabs.js";
 import {
   SENT_FROM_CUSTOM_TYPE,
+  DECISION_CUSTOM_TYPE,
   THREAD_MESSAGE_CUSTOM_TYPE,
+  readDecisionDetails,
   readThreadMessageDetails,
 } from "@pi-gui/session-driver";
 import {
@@ -557,6 +559,7 @@ function transcriptFromSources(
         if (!question) continue;
         const outcome = parseQuestionRecordOutcome(data.outcome);
         const subtask = parseQuestionRecordSubtask(data.subtask);
+        const from = typeof data.from === "string" && data.from ? data.from : undefined;
         questionIndexByRequestId.set(data.requestId, transcript.length);
         const item: SessionTranscriptQuestion = {
           kind: "question",
@@ -565,6 +568,7 @@ function transcriptFromSources(
           createdAt: entry.timestamp || fallbackTimestamp,
           question,
           ...(subtask ? { subtask } : {}),
+          ...(from ? { from } : {}),
           ...(outcome ? { outcome } : {}),
         };
         transcript.push(item);
@@ -694,6 +698,8 @@ export function customMessageTranscriptItem(
     message.customType === THREAD_MESSAGE_CUSTOM_TYPE
       ? readThreadMessageDetails(message.details)
       : undefined;
+  const decision =
+    message.customType === DECISION_CUSTOM_TYPE ? readDecisionDetails(message.details) : undefined;
   return {
     kind: "custom",
     id,
@@ -701,6 +707,7 @@ export function customMessageTranscriptItem(
     customType: typeof message.customType === "string" ? message.customType : "custom",
     text,
     ...(threadMessage ? { threadMessage } : {}),
+    ...(decision ? { decision } : {}),
   };
 }
 

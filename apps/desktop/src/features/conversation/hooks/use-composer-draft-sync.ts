@@ -1,5 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type SetStateAction } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import type { SessionRef } from "@pi-gui/session-driver/types";
+import {
+  shouldAdoptComposerSnapshot as shouldAdoptInCore,
+  windowCore,
+  type CoreResult,
+  type DesktopEffect,
+} from "../../../../contracts/client-core";
 import type { ComposerDraftSyncSource, DesktopAppState } from "../../../../contracts/desktop-state";
 import type { PiDesktopApi } from "../../../../contracts/ipc";
 
@@ -8,10 +14,7 @@ export function shouldAdoptComposerSnapshot(
   source: ComposerDraftSyncSource | undefined,
   localEditPending: boolean,
 ): boolean {
-  if (!localEditPending) {
-    return true;
-  }
-  return source !== "persist" && source !== "state" && source !== "command";
+  return shouldAdoptInCore(source, localEditPending);
 }
 
 interface UseComposerDraftSyncParams {
@@ -21,17 +24,12 @@ interface UseComposerDraftSyncParams {
   readonly selectedSession: SessionRef | null;
 }
 
-interface PendingComposerDraftWrite {
-  readonly draft: string;
-  readonly generation: number;
-  readonly sessionKey: string;
-  readonly target: SessionRef;
-}
+const STALE_TASK_MESSAGE = "The task changed before its draft could be saved.";
 
 /**
- * Owns the session composer draft: local state mirrored into a ref, hydration from the
- * persisted snapshot (respecting the sync nonce/source), a debounced write-back, and a
- * flush so a pending write lands before the active session changes.
+ * The window side of the session composer draft. The shared core decides: it holds the text, adopts
+ * the host's draft, debounces and orders the saves. This hook shows the text the core gives, runs the
+ * timer and makes the calls to main that the core asks for.
  */
 export function useComposerDraftSync(params: UseComposerDraftSyncParams) {
   const { api, snapshot, selectedSession } = params;
@@ -39,66 +37,99 @@ export function useComposerDraftSync(params: UseComposerDraftSyncParams) {
     ? `${selectedSession.workspaceId}:${selectedSession.sessionId}`
     : "";
   const [composerDraft, setComposerDraftState] = useState("");
-  const composerDraftRef = useRef("");
-  const hydratedComposerSessionKeyRef = useRef("");
-  const handledComposerSyncNonceRef = useRef(0);
-  const localEditGenerationRef = useRef(0);
-  const acknowledgedLocalEditGenerationRef = useRef(0);
-  const inFlightComposerDraftWritesRef = useRef(
-    new Map<PendingComposerDraftWrite, Promise<void>>(),
-  );
-  const pendingComposerDraftRef = useRef<PendingComposerDraftWrite | null>(null);
-  const composerDraftWriteTimerRef = useRef<number | null>(null);
-  const flushComposerDraftRef = useRef<() => void>(() => {});
-  const currentSessionKeyRef = useRef(selectedSessionKey);
-  currentSessionKeyRef.current = selectedSessionKey;
+  const apiRef = useRef(api);
+  apiRef.current = api;
   const selectedSessionRef = useRef(selectedSession);
   selectedSessionRef.current = selectedSession;
-  const flushComposerDraftAsyncRef = useRef<(target: SessionRef) => Promise<void>>(async () => {});
+  const timerRef = useRef<number | null>(null);
+  const inFlightWritesRef = useRef(new Map<number, Promise<void>>());
+  const composerDraftRef = useMemo(
+    () => ({
+      get current() {
+        return windowCore.draftText();
+      },
+    }),
+    [],
+  );
 
-  composerDraftRef.current = composerDraft;
-  const persistedComposerDraft = snapshot?.composerDraft ?? "";
-  const setComposerDraft = useCallback((nextDraft: SetStateAction<string>) => {
-    const currentDraft = composerDraftRef.current;
-    const resolvedDraft = typeof nextDraft === "function" ? nextDraft(currentDraft) : nextDraft;
-    if (resolvedDraft === currentDraft) {
-      return;
-    }
-    composerDraftRef.current = resolvedDraft;
-    localEditGenerationRef.current += 1;
-    setComposerDraftState(resolvedDraft);
-  }, []);
+  const persistComposerDraft = useCallback(
+    (write: Extract<DesktopEffect, { kind: "save-draft" }>) => {
+      const host = apiRef.current;
+      if (!host) {
+        windowCore.draftSaveDone(write.write, undefined);
+        return;
+      }
+      const inFlight = inFlightWritesRef.current;
+      const completion = host
+        .updateComposerDraft(write.draft, {
+          workspaceId: write.workspaceId,
+          sessionId: write.sessionId,
+        })
+        .then(
+          (state) => {
+            inFlight.delete(write.write);
+            windowCore.draftSaveDone(write.write, state.composerDraft);
+          },
+          () => {
+            inFlight.delete(write.write);
+            windowCore.draftSaveDone(write.write, undefined);
+          },
+        );
+      inFlight.set(write.write, completion);
+    },
+    [],
+  );
+
+  const applyComposerDraftResult = useCallback(
+    (result: CoreResult) => {
+      if (result.show !== undefined) {
+        setComposerDraftState(result.show);
+      }
+      for (const effect of result.effects) {
+        if (effect.kind === "cancel-draft-timer" && timerRef.current !== null) {
+          window.clearTimeout(timerRef.current);
+          timerRef.current = null;
+        } else if (effect.kind === "arm-draft-timer") {
+          timerRef.current = window.setTimeout(() => {
+            timerRef.current = null;
+            applyComposerDraftResult(windowCore.draftTimerFired());
+          }, effect.ms);
+        } else if (effect.kind === "save-draft") {
+          persistComposerDraft(effect);
+        }
+      }
+    },
+    [persistComposerDraft],
+  );
+
+  const setComposerDraft = useCallback(
+    (nextDraft: SetStateAction<string>) => {
+      const resolved =
+        typeof nextDraft === "function" ? nextDraft(windowCore.draftText()) : nextDraft;
+      applyComposerDraftResult(windowCore.draftEdit(resolved));
+    },
+    [applyComposerDraftResult],
+  );
 
   useEffect(() => {
     if (!snapshot) {
       return;
     }
-
-    if (hydratedComposerSessionKeyRef.current !== selectedSessionKey) {
-      hydratedComposerSessionKeyRef.current = selectedSessionKey;
-      handledComposerSyncNonceRef.current = snapshot.composerDraftSyncNonce;
-      acknowledgedLocalEditGenerationRef.current = localEditGenerationRef.current;
-      flushComposerDraftRef.current();
-      composerDraftRef.current = snapshot.composerDraft;
-      setComposerDraftState(snapshot.composerDraft);
-      return;
-    }
-
-    if (snapshot.composerDraftSyncNonce === handledComposerSyncNonceRef.current) {
-      return;
-    }
-
-    handledComposerSyncNonceRef.current = snapshot.composerDraftSyncNonce;
-    const localEditPending =
-      localEditGenerationRef.current > acknowledgedLocalEditGenerationRef.current;
-    if (!shouldAdoptComposerSnapshot(snapshot.composerDraftSyncSource, localEditPending)) {
-      return;
-    }
-
-    acknowledgedLocalEditGenerationRef.current = localEditGenerationRef.current;
-    pendingComposerDraftRef.current = null;
-    composerDraftRef.current = snapshot.composerDraft;
-    setComposerDraftState(snapshot.composerDraft);
+    const selected = windowCore.draftSelect(
+      selectedSession?.workspaceId,
+      selectedSession?.sessionId,
+      snapshot.composerDraft,
+      snapshot.composerDraftSyncNonce,
+    );
+    applyComposerDraftResult(
+      selected.hydrated
+        ? selected
+        : windowCore.draftHostSnapshot(
+            snapshot.composerDraft,
+            snapshot.composerDraftSyncNonce,
+            snapshot.composerDraftSyncSource,
+          ),
+    );
   }, [
     selectedSessionKey,
     snapshot?.composerDraft,
@@ -106,197 +137,71 @@ export function useComposerDraftSync(params: UseComposerDraftSyncParams) {
     snapshot?.composerDraftSyncSource,
   ]);
 
-  const persistComposerDraft = (write: PendingComposerDraftWrite) => {
-    if (!api) {
-      return;
-    }
-    const completion = api.updateComposerDraft(write.draft, write.target).then(
-      (state) => {
-        inFlightComposerDraftWritesRef.current.delete(write);
-        const hasOtherWriteForSession = [...inFlightComposerDraftWritesRef.current.keys()].some(
-          (candidate) => candidate.sessionKey === write.sessionKey,
-        );
-        if (
-          write.sessionKey === currentSessionKeyRef.current &&
-          write.generation === localEditGenerationRef.current &&
-          state.composerDraft === write.draft &&
-          !hasOtherWriteForSession
-        ) {
-          acknowledgedLocalEditGenerationRef.current = write.generation;
+  const flushComposerDraft = useCallback(() => {
+    applyComposerDraftResult(windowCore.draftFlush());
+  }, [applyComposerDraftResult]);
+
+  useEffect(() => () => flushComposerDraft(), [flushComposerDraft]);
+
+  const flushComposerDraftAsync = useCallback(
+    async (target: SessionRef): Promise<void> => {
+      if (!api) throw new Error("The desktop connection is unavailable.");
+      const inFlight = inFlightWritesRef.current;
+      // A task-creating host action must not overtake an older debounced write or lose an
+      // edit made while saving. Every explicit write stays bound to the original task.
+      for (;;) {
+        const start = windowCore.draftExplicitFlushStart(target.workspaceId, target.sessionId);
+        if (start.state !== "wait") throw new Error(STALE_TASK_MESSAGE);
+        applyComposerDraftResult(start);
+        await Promise.allSettled(start.earlier.map((write) => inFlight.get(write)));
+        const next = windowCore.draftExplicitFlushWrite(target.workspaceId, target.sessionId);
+        if (next.state !== "write") throw new Error(STALE_TASK_MESSAGE);
+        applyComposerDraftResult(next);
+        const completion = api.persistComposerDraft({ target, draft: next.draft });
+        inFlight.set(next.write, completion);
+        try {
+          await completion;
+        } catch (error) {
+          windowCore.draftExplicitFlushDone(next.write, true);
+          throw error;
+        } finally {
+          inFlight.delete(next.write);
         }
-      },
-      () => {
-        inFlightComposerDraftWritesRef.current.delete(write);
-      },
-    );
-    inFlightComposerDraftWritesRef.current.set(write, completion);
-  };
-
-  useEffect(() => {
-    const generation = localEditGenerationRef.current;
-    if (generation <= acknowledgedLocalEditGenerationRef.current) {
-      pendingComposerDraftRef.current = null;
-      return undefined;
-    }
-    if (!api || !selectedSession) {
-      return undefined;
-    }
-
-    const inFlightWritesForSession = [...inFlightComposerDraftWritesRef.current.keys()].filter(
-      (write) => write.sessionKey === selectedSessionKey,
-    );
-    if (composerDraft === persistedComposerDraft && inFlightWritesForSession.length === 0) {
-      acknowledgedLocalEditGenerationRef.current = generation;
-      pendingComposerDraftRef.current = null;
-      return undefined;
-    }
-    if (
-      inFlightWritesForSession.some(
-        (write) => write.generation === generation && write.draft === composerDraft,
-      )
-    ) {
-      pendingComposerDraftRef.current = null;
-      return undefined;
-    }
-
-    const pendingWrite = {
-      draft: composerDraft,
-      generation,
-      sessionKey: selectedSessionKey,
-      target: selectedSession,
-    } satisfies PendingComposerDraftWrite;
-    pendingComposerDraftRef.current = pendingWrite;
-    const timeout = window.setTimeout(() => {
-      composerDraftWriteTimerRef.current = null;
-      if (pendingComposerDraftRef.current === pendingWrite) {
-        pendingComposerDraftRef.current = null;
+        const done = windowCore.draftExplicitFlushDone(next.write, false);
+        if (done.state === "stale") throw new Error(STALE_TASK_MESSAGE);
+        if (done.state === "done") {
+          applyComposerDraftResult(done);
+          return;
+        }
       }
-      persistComposerDraft(pendingWrite);
-    }, 350);
-    composerDraftWriteTimerRef.current = timeout;
-
-    // Only the timer is cancelled here (each keystroke reschedules it); the pending value stays in
-    // pendingComposerDraftRef so a session switch can flush it before the active session changes.
-    return () => {
-      window.clearTimeout(timeout);
-      composerDraftWriteTimerRef.current = null;
-    };
-  }, [api, composerDraft, persistedComposerDraft, selectedSession, selectedSessionKey]);
-
-  useEffect(() => () => flushComposerDraftRef.current(), []);
-
-  const flushComposerDraft = () => {
-    if (composerDraftWriteTimerRef.current !== null) {
-      window.clearTimeout(composerDraftWriteTimerRef.current);
-      composerDraftWriteTimerRef.current = null;
-    }
-    const pending = pendingComposerDraftRef.current;
-    pendingComposerDraftRef.current = null;
-    if (pending !== null) {
-      persistComposerDraft(pending);
-    }
-  };
-  flushComposerDraftRef.current = flushComposerDraft;
+    },
+    [api, applyComposerDraftResult],
+  );
 
   // Main asks before the window closes or the app quits, then waits (bounded) for the
   // returned promise, so the debounced draft lands before the store's final flush.
   useEffect(
     () =>
       api?.onPendingComposerDraftFlush(async () => {
-        flushComposerDraftRef.current();
+        flushComposerDraft();
         // An edit React has not committed yet has no pending write, so also save the latest
         // text for the open task, after that task's earlier writes.
         const target = selectedSessionRef.current;
-        if (target && localEditGenerationRef.current > acknowledgedLocalEditGenerationRef.current) {
-          await flushComposerDraftAsyncRef.current(target).catch((error: unknown) => {
+        if (target && windowCore.draftEditPending()) {
+          await flushComposerDraftAsync(target).catch((error: unknown) => {
             console.error("[renderer] saving the draft before shutdown failed", error);
           });
         }
-        await Promise.allSettled(inFlightComposerDraftWritesRef.current.values());
+        await Promise.allSettled(inFlightWritesRef.current.values());
       }),
-    [api],
+    [api, flushComposerDraft, flushComposerDraftAsync],
   );
-
-  const flushComposerDraftAsync = useCallback(
-    async (target: SessionRef): Promise<void> => {
-      if (!api) throw new Error("The desktop connection is unavailable.");
-      const sessionKey = `${target.workspaceId}:${target.sessionId}`;
-      const requireCurrentSession = () => {
-        if (
-          currentSessionKeyRef.current !== sessionKey ||
-          hydratedComposerSessionKeyRef.current !== sessionKey
-        )
-          throw new Error("The task changed before its draft could be saved.");
-      };
-      const cancelPendingWrite = () => {
-        if (composerDraftWriteTimerRef.current !== null) {
-          window.clearTimeout(composerDraftWriteTimerRef.current);
-          composerDraftWriteTimerRef.current = null;
-        }
-        pendingComposerDraftRef.current = null;
-      };
-      // A task-creating host action must not overtake an older debounced write or lose an
-      // edit made while saving. Every explicit write stays bound to the original task.
-      for (;;) {
-        requireCurrentSession();
-        cancelPendingWrite();
-        // Keep the latest edit flushable if ordinary task navigation happens while an
-        // older write is still completing. Its existing pre-navigation flush owns that case.
-        pendingComposerDraftRef.current = {
-          draft: composerDraftRef.current,
-          generation: localEditGenerationRef.current,
-          sessionKey,
-          target,
-        };
-        const earlierWrites = [...inFlightComposerDraftWritesRef.current.entries()]
-          .filter(([write]) => write.sessionKey === sessionKey)
-          .map(([, completion]) => completion);
-        await Promise.allSettled(earlierWrites);
-        requireCurrentSession();
-        cancelPendingWrite();
-        const generation = localEditGenerationRef.current;
-        const draft = composerDraftRef.current;
-        const pendingWrite = { draft, generation, sessionKey, target };
-        pendingComposerDraftRef.current = pendingWrite;
-        const completion = api.persistComposerDraft({ target, draft });
-        inFlightComposerDraftWritesRef.current.set(pendingWrite, completion);
-        try {
-          await completion;
-        } finally {
-          inFlightComposerDraftWritesRef.current.delete(pendingWrite);
-        }
-        requireCurrentSession();
-        if (
-          generation === localEditGenerationRef.current &&
-          draft === composerDraftRef.current &&
-          ![...inFlightComposerDraftWritesRef.current.keys()].some(
-            (write) => write.sessionKey === sessionKey,
-          )
-        ) {
-          cancelPendingWrite();
-          acknowledgedLocalEditGenerationRef.current = generation;
-          return;
-        }
-      }
-    },
-    [api],
-  );
-
-  flushComposerDraftAsyncRef.current = flushComposerDraftAsync;
 
   const clearComposerDraftForSubmit = useCallback(() => {
-    if (composerDraftWriteTimerRef.current !== null) {
-      window.clearTimeout(composerDraftWriteTimerRef.current);
-      composerDraftWriteTimerRef.current = null;
-    }
-    pendingComposerDraftRef.current = null;
-    composerDraftRef.current = "";
-    localEditGenerationRef.current += 1;
-    acknowledgedLocalEditGenerationRef.current = localEditGenerationRef.current;
-    setComposerDraftState("");
-  }, []);
+    applyComposerDraftResult(windowCore.draftClearForSubmit());
+  }, [applyComposerDraftResult]);
 
-  const readComposerEditCount = useCallback(() => localEditGenerationRef.current, []);
+  const readComposerEditCount = useCallback(() => windowCore.draftEditCount(), []);
 
   return {
     composerDraft,
@@ -306,5 +211,6 @@ export function useComposerDraftSync(params: UseComposerDraftSyncParams) {
     flushComposerDraft,
     flushComposerDraftAsync,
     clearComposerDraftForSubmit,
+    applyComposerDraftResult,
   };
 }

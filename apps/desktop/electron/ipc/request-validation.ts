@@ -1,5 +1,13 @@
 import { isAbsolute } from "node:path";
 import {
+  isDecisionPick,
+  isDecisionType,
+  isDecisionValue,
+  type LeadDecisionPick,
+  type LeadDecisionType,
+  type LeadDecisionValue,
+} from "../../contracts/lead-decisions";
+import {
   parseExtensionAction,
   type ExtensionFlagValues,
   type HostUiResponse,
@@ -690,7 +698,7 @@ export function expectUpdateScheduledTaskInput(value: unknown): UpdateScheduledT
 export function expectExtensionActionRequest(raw: unknown): ExtensionActionRequest {
   const input = expectRecord(raw, "extension action request");
   const action = parseExtensionAction(input.action);
-  if (!action) throw new Error("pi-gui does not support this button's action");
+  if (!action) throw new Error("The app does not support this button's action");
   return { target: expectSessionTarget(input.target), action };
 }
 
@@ -708,6 +716,15 @@ function expectPhoneAttachmentIds(value: unknown): string[] {
     ids.add(id);
   }
   return [...ids];
+}
+
+export type PhoneResumeLaneInput = Extract<Message, { type: "resume_merge_lane" }>["content"];
+
+export function expectPhoneResumeMergeLane(value: unknown): PhoneResumeLaneInput {
+  const record = expectRecord(value, "resume_merge_lane");
+  const id = expectString(record.id, "resume_merge_lane.id");
+  if (id === "") throw new TypeError("resume_merge_lane.id must not be empty");
+  return { id, lane: expectNonEmptyString(record.lane, "resume_merge_lane.lane") };
 }
 
 export type PhoneStartInput = Extract<Message, { type: "start_thread" }>["content"];
@@ -792,6 +809,8 @@ export function expectPhoneCommand(value: unknown): PhoneCommandInput {
       return { ...base, action: { type: "stop" } };
     case "archive":
       return { ...base, action: { type: "archive" } };
+    case "leave_merge_queue":
+      return { ...base, action: { type: "leave_merge_queue" } };
     case "answer": {
       const content = expectRecord(action.content, "command.action.content");
       const card = expectNonEmptyString(content.card, "card");
@@ -859,6 +878,19 @@ export function expectPhoneCommand(value: unknown): PhoneCommandInput {
         },
       };
     }
+    case "set_decision": {
+      const content = expectRecord(action.content, "command.action.content");
+      return {
+        ...base,
+        action: {
+          type: "set_decision",
+          content: {
+            decision_type: expectDecisionType(content.decision_type) as never,
+            value: expectDecisionPick(content.value) as never,
+          },
+        },
+      };
+    }
     case "set_thinking_level": {
       const content = expectRecord(action.content, "command.action.content");
       return {
@@ -907,7 +939,33 @@ export function expectPhoneProjectCommand(value: unknown): PhoneProjectCommandIn
         ...base,
         action: { type: "stop_run", content: { run: expectNonEmptyString(content().run, "run") } },
       };
+    case "set_decision_default":
+      return {
+        ...base,
+        action: {
+          type: "set_decision_default",
+          content: {
+            decision_type: expectDecisionType(content().decision_type) as never,
+            value: expectDecisionValue(content().value) as never,
+          },
+        },
+      };
     default:
       throw new TypeError("Unknown action");
   }
+}
+
+export function expectDecisionType(value: unknown): LeadDecisionType {
+  if (!isDecisionType(value)) throw new TypeError("Unknown decision type");
+  return value;
+}
+
+export function expectDecisionValue(value: unknown): LeadDecisionValue {
+  if (!isDecisionValue(value)) throw new TypeError("Unknown decision value");
+  return value;
+}
+
+export function expectDecisionPick(value: unknown): LeadDecisionPick {
+  if (!isDecisionPick(value)) throw new TypeError("Unknown decision value");
+  return value;
 }

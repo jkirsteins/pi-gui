@@ -55,8 +55,10 @@ fn queue_and_queue_actions_have_the_documented_json() {
             can_steer: true,
             can_edit: false,
         }],
+        merge_queue: vec![],
         limits: vec![],
         intent: None,
+        workflow: None,
     });
     let json = serde_json::to_string(&snapshot).unwrap();
     assert!(
@@ -75,8 +77,10 @@ fn queue_and_queue_actions_have_the_documented_json() {
         transcript: None,
         cards: None,
         queue: Some(vec![]),
+        merge_queue: None,
         limits: None,
         intent: None,
+        workflow: None,
     });
     let json = serde_json::to_string(&change).unwrap();
     assert!(json.contains(r#""queue":[]"#), "{json}");

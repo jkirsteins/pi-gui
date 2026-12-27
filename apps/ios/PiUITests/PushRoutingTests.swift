@@ -51,7 +51,9 @@ final class PushRoutingTests: XCTestCase {
     func testTokenAndTapBecomeCoreEventsInOrderAfterAttach() {
         let token = PushRouting.tokenEvent(Data([0x00, 0xAB, 0xFF, 0x10]))
         XCTAssertEqual(token, Event.pushToken(token: "00abff10"))
-        let tap = PushRouting.tapEvent(userInfo: ["aps": ["alert": ["title": "pi-gui"]], "thread": "w1:s1"])
+        let tap = PushRouting.tapEvent(userInfo: [
+            "aps": ["alert": ["body": "A thread needs your attention."]], "thread": "w1:s1",
+        ])
         XCTAssertEqual(tap, Event.notificationOpened(thread: "w1:s1"))
         XCTAssertNil(PushRouting.tapEvent(userInfo: ["aps": [:] as [String: Any]]))
         XCTAssertNil(PushRouting.tapEvent(userInfo: ["thread": 5]))
@@ -70,22 +72,21 @@ final class PushRoutingTests: XCTestCase {
     func testPermissionIsAskedOnceWhenPairedAndRegistrationFollowsOnlyAYes() async {
         let granting = RecordingCenter(grants: true)
         let registrar = PushRegistrar(center: granting, environment: [:])
-        await registrar.viewChanged(screen: .pairing(busy: false), connection: .unpaired)
-        await registrar.viewChanged(screen: .threads, connection: .demo)
+        await registrar.viewChanged(screen: .pairing(busy: false))
         XCTAssertEqual(granting.calls, [])
-        await registrar.viewChanged(screen: .threads, connection: .online)
+        await registrar.viewChanged(screen: .threads)
         XCTAssertEqual(granting.calls, ["request", "register"])
-        await registrar.viewChanged(screen: .threads, connection: .online)
+        await registrar.viewChanged(screen: .threads)
         XCTAssertEqual(granting.calls, ["request", "register"])
 
         let refusing = RecordingCenter(grants: false)
         await PushRegistrar(center: refusing, environment: [:])
-            .viewChanged(screen: .threads, connection: .online)
+            .viewChanged(screen: .threads)
         XCTAssertEqual(refusing.calls, ["request"])
 
         let seams = RecordingCenter(grants: true)
         await PushRegistrar(center: seams, environment: ["PI_TEST_SEAMS": "1"])
-            .viewChanged(screen: .threads, connection: .online)
+            .viewChanged(screen: .threads)
         XCTAssertEqual(seams.calls, [])
     }
 
@@ -154,6 +155,12 @@ final class PushRoutingTests: XCTestCase {
         XCTAssertNil(answer("pi.option.1", tampered, pairing, true))
         let both = content(options: forgedOptions, info: tampered.userInfo.merging(["quick": forged]) { $1 })
         XCTAssertNil(answer("pi.option.1", both, pairing, true))
+    }
+
+    func testOnlyANotificationTapOpensTheThreadsTab() throws {
+        XCTAssertTrue(PushRouting.opensThread(try XCTUnwrap(PushRouting.tapEvent(userInfo: ["thread": "w1:s1"]))))
+        XCTAssertFalse(PushRouting.opensThread(PushRouting.tokenEvent(Data([0, 1]))))
+        XCTAssertFalse(PushRouting.opensThread(.foreground))
     }
 
     func testPermissionIncludesTheBadgeAndAForegroundPushOnlySetsTheBadge() {

@@ -9,6 +9,7 @@ export interface ArchiveSelection {
 export interface ArchiveFamilyState {
   readonly selectedWorkspaceId?: string;
   readonly selectedSessionId?: string;
+  readonly selectedStartId?: string;
   readonly activeView?: DesktopAppState["activeView"];
   readonly workspaces: DesktopAppState["workspaces"];
   readonly childThreadLinks?: DesktopAppState["childThreadLinks"];
@@ -86,15 +87,40 @@ export function workflowTreeOf(
   return workflowGroups(state, target).flatMap((group) => [group.lead, ...group.workers]);
 }
 
-/** The same threads in archive order: each lead's workers (last started first), then the lead. */
-export function workflowArchiveOrderOf(
+/** Every thread under `target`, each after the threads under it; `target` itself is left out. */
+export function archiveOrderUnder(
   state: WorkflowTreeState,
   target: WorkspaceSessionTarget,
 ): WorkspaceSessionTarget[] {
-  return workflowGroups(state, target).flatMap((group) => [
-    ...[...group.workers].reverse(),
-    group.lead,
-  ]);
+  const links = state.childThreadLinks ?? [];
+  const workflows = state.workflows ?? [];
+  const seen = new Set([key(target)]);
+  const ordered: WorkspaceSessionTarget[] = [];
+  const visit = (parent: WorkspaceSessionTarget) => {
+    const linked = links
+      .filter(
+        (link) =>
+          link.parentWorkspaceId === parent.workspaceId &&
+          link.parentSessionId === parent.sessionId,
+      )
+      .map((link) => ({ workspaceId: link.childWorkspaceId, sessionId: link.childSessionId }))
+      .reverse();
+    const leads = workflows
+      .filter(
+        (workflow) =>
+          workflow.workspaceId === parent.workspaceId && workflow.sessionId === parent.sessionId,
+      )
+      .flatMap((workflow) => workflow.nodes.flatMap((node) => (node.lead ? [node.lead] : [])))
+      .map((lead) => ({ workspaceId: lead.workspaceId, sessionId: lead.sessionId }));
+    for (const child of [...linked, ...leads]) {
+      if (seen.has(key(child))) continue;
+      seen.add(key(child));
+      visit(child);
+      ordered.push(child);
+    }
+  };
+  visit(target);
+  return ordered;
 }
 
 /**
@@ -190,6 +216,27 @@ export function archiveFamilyOf(
     ...descendantThreads(state.childThreadLinks ?? [], target),
     ...workflowTreeOf(state, target),
   ].filter(isOpen);
+}
+
+/** Like selectionAfterArchive, but undefined when the window moved while the archive was held. */
+export function selectionAfterHeldArchive(
+  before: Omit<ArchiveSelection, "activeView"> & {
+    readonly activeView?: AppView;
+    readonly selectedStartId?: string;
+  },
+  state: ArchiveFamilyState,
+  target: WorkspaceSessionTarget,
+  family: readonly WorkspaceSessionTarget[],
+): ArchiveSelection | undefined {
+  if (
+    (state.selectedWorkspaceId ?? "") !== before.selectedWorkspaceId ||
+    (state.selectedSessionId ?? "") !== before.selectedSessionId ||
+    state.activeView !== before.activeView ||
+    (state.selectedStartId ?? "") !== (before.selectedStartId ?? "")
+  ) {
+    return undefined;
+  }
+  return selectionAfterArchive(state, target, family);
 }
 
 /** Where the window goes when `target` and `family` are archived. */

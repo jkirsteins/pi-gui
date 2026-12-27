@@ -76,6 +76,18 @@ struct ProjectHeaderView: View {
             .accessibilityLabel("Run")
             .accessibilityIdentifier("project-run-\(project.id)")
         }
+        if project.canDecide {
+            Button {
+                core.send(.openProjectDecisions(project: project.id))
+            } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .foregroundStyle(Theme.Palette.accent)
+            }
+            .buttonStyle(.plain)
+            .minTouchTarget()
+            .accessibilityLabel("Lead decisions")
+            .accessibilityIdentifier("project-decisions-\(project.id)")
+        }
         if core.view.newThread.available {
             Button {
                 core.send(.openNewThread(project: project.id))
@@ -146,7 +158,7 @@ struct ThreadRowView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if !typeSize.isAccessibilitySize, thread.stage != nil {
+            if !typeSize.isAccessibilitySize, thread.stage != nil || thread.workflowProgress != nil {
                 badge.frame(minHeight: Theme.Touch.target)
             }
             taskControl
@@ -155,12 +167,29 @@ struct ThreadRowView: View {
         .accessibilityIdentifier("thread-\(thread.id)")
     }
 
+    // The title, and a workflow thread's progress line under it.
     private var title: some View {
-        Text(verbatim: thread.title)
-            .font(Theme.Font.rowTitle)
-            .foregroundStyle(Theme.Palette.textStrong)
-            .lineLimit(2)
-            .accessibilityIdentifier("thread-\(thread.id)-title")
+        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+            Text(verbatim: thread.title)
+                .font(Theme.Font.rowTitle)
+                .foregroundStyle(Theme.Palette.textStrong)
+                .lineLimit(2)
+                .accessibilityIdentifier("thread-\(thread.id)-title")
+            if let status = thread.mergeStatus {
+                Text(verbatim: status)
+                    .font(Theme.Font.rowMeta)
+                    .foregroundStyle(Theme.Palette.mutedSoft)
+                    .lineLimit(2)
+                    .accessibilityIdentifier("thread-\(thread.id)-merge-status")
+            }
+            if let progress = thread.workflowProgress {
+                Text(verbatim: progress)
+                    .font(Theme.Font.rowMeta)
+                    .foregroundStyle(Theme.Palette.mutedSoft)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("thread-\(thread.id)-progress")
+            }
+        }
     }
 
     @ViewBuilder
@@ -186,13 +215,6 @@ struct ThreadRowView: View {
                     .lineLimit(1)
                     .frame(minHeight: Theme.Touch.target)
                     .accessibilityIdentifier("thread-\(thread.id)-task")
-            }
-            if let progress = thread.workflowProgress {
-                Text(verbatim: progress)
-                    .font(Theme.Font.rowMeta)
-                    .foregroundStyle(Theme.Palette.mutedSoft)
-                    .lineLimit(1)
-                    .accessibilityIdentifier("thread-\(thread.id)-progress")
             }
         }
     }
@@ -224,10 +246,6 @@ struct ThreadRowView: View {
         }
     }
 
-    private var quietLabel: String {
-        QuietMarkText.label(thread.indicator, wakesAt: thread.wakesAt) ?? ""
-    }
-
     @ViewBuilder
     private var mark: some View {
         switch thread.indicator {
@@ -238,33 +256,49 @@ struct ThreadRowView: View {
                 Circle().fill(Theme.Palette.warning.opacity(0.28)).frame(width: 14, height: 14)
                 Circle().fill(Theme.Palette.warning).frame(width: 8, height: 8)
             }
-            .markLabel("Needs you", id: thread.id)
+            .markLabel(thread.markLabel ?? "", id: thread.id)
         case .running:
             RunningSpinner()
-                .markLabel("Running", id: thread.id)
+                .markLabel(thread.markLabel ?? "", id: thread.id)
         case .runningRolledUp:
             RunningSpinner(color: Theme.Palette.mutedStrong)
-                .markLabel("Running in subthreads", id: thread.id)
+                .markLabel(thread.markLabel ?? "", id: thread.id)
         case .ciWaiting:
             CiWaitingRing()
-                .markLabel(quietLabel, id: thread.id)
+                .markLabel(thread.markLabel ?? "", id: thread.id)
         case .ciWaitingRolledUp:
             CiWaitingRing(color: Theme.Palette.mutedStrong)
-                .markLabel(quietLabel, id: thread.id)
+                .markLabel(thread.markLabel ?? "", id: thread.id)
         case .sleeping:
             SleepingMoon()
-                .markLabel(quietLabel, id: thread.id)
+                .markLabel(thread.markLabel ?? "", id: thread.id)
         case .sleepingRolledUp:
             SleepingMoon(color: Theme.Palette.muted)
-                .markLabel(quietLabel, id: thread.id)
+                .markLabel(thread.markLabel ?? "", id: thread.id)
         case .ready:
             Image(systemName: Theme.Icon.ready)
                 .font(Theme.Font.badge)
                 .foregroundStyle(Theme.Palette.mutedStrong)
-                .markLabel("Ready", id: thread.id)
+                .markLabel(thread.markLabel ?? "", id: thread.id)
         case .failed:
             Circle().fill(Theme.Palette.error).frame(width: 8, height: 8)
-                .markLabel("Failed", id: thread.id)
+                .markLabel(thread.markLabel ?? "", id: thread.id)
+        }
+    }
+}
+
+extension ThreadRow {
+    /// The words for the status mark, or nil when the row has none.
+    var markLabel: String? {
+        switch indicator {
+        case .none: nil
+        case .waiting: "Needs you"
+        case .running: "Running"
+        case .runningRolledUp: "Running in subthreads"
+        case .ciWaiting, .ciWaitingRolledUp, .sleeping, .sleepingRolledUp:
+            QuietMarkText.label(indicator, wakesAt: wakesAt) ?? ""
+        case .ready: "Ready"
+        case .failed: "Failed"
         }
     }
 }

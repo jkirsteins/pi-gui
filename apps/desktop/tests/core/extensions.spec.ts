@@ -674,7 +674,7 @@ test("switches pi-gui tools off app-wide and keeps them off after a restart", as
     if (!(await list.isVisible())) {
       await openExtensionsViaPalette(window);
     }
-    await expect(list.getByRole("heading", { name: /pi-gui tools/ })).toBeVisible();
+    await expect(list.getByRole("heading", { name: /Built-in tools/ })).toBeVisible();
     return list.getByRole("switch", { name: "Enable Thread orchestration" });
   };
 
@@ -732,7 +732,7 @@ test("lists pi's add-ons as Built into pi and switches them in pi's extensions s
       has: window.getByRole("heading", { name: /Built into pi/ }),
     });
     const piGuiTools = list.locator("section", {
-      has: window.getByRole("heading", { name: /pi-gui tools/ }),
+      has: window.getByRole("heading", { name: /Built-in tools/ }),
     });
     for (const name of ["MCP servers", "Code mode", "Tool search"]) {
       await expect(addons.getByRole("switch", { name: `Enable ${name}` })).toBeChecked();
@@ -815,7 +815,7 @@ test("the bundled lifecycle is listed once under pi-gui tools", async () => {
     const window = await harness.firstWindow();
     const list = await openExtensionsList(window);
     const piGuiTools = list.locator("section", {
-      has: window.getByRole("heading", { name: /pi-gui tools/ }),
+      has: window.getByRole("heading", { name: /Built-in tools/ }),
     });
     await expect(piGuiTools.getByRole("switch", { name: "Enable Task lifecycle" })).toHaveCount(1);
     await expect(piGuiTools.getByRole("switch", { name: "Enable Task lifecycle" })).toBeChecked();
@@ -907,7 +907,7 @@ test("switching the bundled lifecycle off removes all of it and survives a resta
     await window.getByRole("tab", { name: /Skills/ }).click();
     const skills = window.getByTestId("skills-list");
     const section = skills.locator("section", {
-      has: window.getByRole("heading", { name: /pi-gui skills/ }),
+      has: window.getByRole("heading", { name: /Built-in skills/ }),
     });
     await expect(section).toBeVisible();
     const more = section.getByRole("button", { name: /Show \d+ more/ });

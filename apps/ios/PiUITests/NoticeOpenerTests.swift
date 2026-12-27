@@ -32,7 +32,6 @@ final class NoticeOpenerTests: XCTestCase {
 
     private func generic(thread: String, sealed: String?) -> UNNotificationContent {
         let content = UNMutableNotificationContent()
-        content.title = "pi-gui"
         content.body = "A thread needs your attention."
         var info: [AnyHashable: Any] = ["thread": thread]
         if let sealed { info["sealed"] = sealed }
@@ -79,7 +78,7 @@ final class NoticeOpenerTests: XCTestCase {
             let prepared = NoticeOpener.prepare(item.content, pairing: item.pairing)
             XCTAssertNil(prepared.category, item.name)
             let result = prepared.content
-            XCTAssertEqual(result.title, "pi-gui", item.name)
+            XCTAssertEqual(result.title, "", item.name)
             XCTAssertEqual(result.body, "A thread needs your attention.", item.name)
             XCTAssertEqual(
                 result.userInfo["thread"] as? String, item.content.userInfo["thread"] as? String, item.name)

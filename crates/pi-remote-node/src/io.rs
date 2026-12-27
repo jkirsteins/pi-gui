@@ -201,6 +201,9 @@ pub enum BridgeOutput {
     Phone {
         /// Whether connected.
         connected: bool,
+        /// The protocol version of the phone's session; set only while connected.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        version: Option<u16>,
     },
     /// The JSON of the decrypted `pi_remote_protocol::Message`.
     Received {

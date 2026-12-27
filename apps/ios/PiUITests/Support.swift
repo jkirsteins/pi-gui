@@ -16,6 +16,38 @@ extension XCTestCase {
     }
 }
 
+extension XCTestCase {
+    /// Launches `app` paired with the test pairing of `sealed-notice.json`, whose relay never answers,
+    /// and waits until the threads screen shows "Connecting" or "Reconnecting". The test's teardown forgets
+    /// the pairing again, so later tests in the same run start unpaired.
+    @MainActor
+    func launchUnreachable(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) throws {
+        let url = try XCTUnwrap(
+            Bundle(for: LayoutTests.self).url(forResource: "sealed-notice", withExtension: "json"))
+        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        app.launchEnvironment["PI_TEST_SEAMS"] = "1"
+        app.launchEnvironment["PI_TEST_LEGACY_PAIRING"] = try XCTUnwrap(fixture["pairing"] as? String)
+        addTeardownBlock { @MainActor in
+            let clean = XCUIApplication()
+            clean.terminate()
+            clean.launchEnvironment["PI_TEST_SEAMS"] = "1"
+            clean.launchEnvironment["PI_TEST_LEGACY_PAIRING"] = ""
+            clean.launch()
+            _ = clean.textFields["Pairing code"].waitForExistence(timeout: 20)
+            clean.terminate()
+        }
+        app.launch()
+        let banner = app.staticTexts["banner-title"]
+        let deadline = Date().addingTimeInterval(20)
+        while Date() < deadline {
+            if banner.exists, banner.label.hasPrefix("Connecting") || banner.label.hasPrefix("Reconnecting") { return }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        let last = banner.exists ? banner.label : "(missing)"
+        XCTFail("Expected Connecting or Reconnecting, last was \"\(last)\"", file: file, line: line)
+    }
+}
+
 extension XCUIElement {
     func waitForSelected(timeout: TimeInterval) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
@@ -24,6 +56,25 @@ extension XCUIElement {
             Thread.sleep(forTimeInterval: 0.25)
         }
         return false
+    }
+}
+
+extension XCUIApplication {
+    /// Waits until the status shows in the banner or, on the thread list, in the large title's subtitle.
+    @MainActor
+    func waitForStatus(
+        _ expected: String, timeout: TimeInterval, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let banner = staticTexts["banner-title"]
+        let subtitle = navigationBars["Threads"].staticTexts[expected]
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if banner.exists, banner.label == expected { return }
+            if subtitle.exists { return }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        let last = banner.exists ? banner.label : "(missing)"
+        XCTFail("Expected the status \"\(expected)\", the last banner was \"\(last)\"", file: file, line: line)
     }
 }
 

@@ -50,19 +50,19 @@ struct ComposerBar: View {
                 .onChange(of: composer.fill?.id) { _, _ in
                     if let fill = composer.fill { text = fill.text }
                 }
+                .onChange(of: text) { _, new in
+                    core.send(.editDraft(thread: thread, text: new))
+                }
                 bottomRow(composer, hasInput: hasInput)
             }
             .padding(Theme.Space.sm)
-            .background(Theme.Palette.surface)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.xl))
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.xl).stroke(Theme.Palette.line, lineWidth: 1))
+            .glassEffect(.regular, in: .rect(cornerRadius: Theme.Radius.xl))
             .opacity(composer.stale ? 0.6 : 1)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("composer")
         }
         .padding(.horizontal, Theme.Space.md)
         .padding(.bottom, Theme.Space.sm)
-        .background(Theme.Palette.main)
     }
 
     private func bottomRow(_ composer: ComposerView, hasInput: Bool) -> some View {

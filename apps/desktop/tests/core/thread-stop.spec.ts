@@ -185,7 +185,9 @@ async function childOf(rig: Rig, parent: SessionRef, brief: string): Promise<Ses
   const state = await getDesktopState(rig.window);
   // The window's state carries the links (with titles), not the children's goals.
   const child = state.childThreadLinks.find(
-    (entry) => entry.parentSessionId === parent.sessionId && entry.title.startsWith(brief),
+    (entry) =>
+      entry.parentSessionId === parent.sessionId &&
+      entry.title.startsWith(brief.replace("\n", " ")),
   );
   if (!child) throw new Error(`No child with the brief ${brief}`);
   return { workspaceId: child.childWorkspaceId, sessionId: child.childSessionId };
@@ -214,8 +216,8 @@ async function expectNoQueuedRows(rig: Rig, ref: SessionRef): Promise<void> {
 }
 
 const A_ASK = "Ask A";
-const C_BRIEF = "CHILD: C stop work";
-const G_BRIEF = "CHILD: G stop work";
+const C_BRIEF = "Role: implementer | Task: t\nCHILD: C stop work";
+const G_BRIEF = "Role: implementer | Task: t\nCHILD: G stop work";
 
 /** A, its child C and C's child G, all running with a held reply. `cStep` is C's step after G exists. */
 async function startTree(cStep: (hold: Promise<void>) => ScriptedReply, hold: Promise<void>) {

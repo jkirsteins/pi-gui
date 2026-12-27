@@ -42,7 +42,7 @@ test("a cut-off question is asked again only when no user message follows it", (
   expect(cutOffQuestions(transcript, [])).toEqual([]);
   expect(cutOffQuestionsNotice([q1, q2])).toBe(
     [
-      "pi-gui stopped while this thread waited for an answer, so it closed these questions (quoted as the cards showed them):",
+      "The app stopped while this thread waited for an answer, so it closed these questions (quoted as the cards showed them):",
       '- "Old?" (options: "A", "B")',
       '- "Approve design: X"',
       "The user did not answer them and did not close them. Nothing was approved or chosen. If a tool result said the user closed, declined or did not approve one of them, that result was wrong.",
