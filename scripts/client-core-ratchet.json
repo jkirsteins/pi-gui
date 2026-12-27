@@ -242,7 +242,7 @@
       "state": 1
     },
     "apps/desktop/src/features/conversation/hooks/use-session-composer.tsx": {
-      "decisions": 116,
+      "decisions": 114,
       "state": 4
     },
     "apps/desktop/src/features/conversation/hooks/use-slash-menu.tsx": {
@@ -258,7 +258,7 @@
       "state": 0
     },
     "apps/desktop/src/features/conversation/hooks/use-timeline-viewport.ts": {
-      "decisions": 104,
+      "decisions": 101,
       "state": 7
     },
     "apps/desktop/src/features/conversation/hooks/use-tree-fork-modals.tsx": {

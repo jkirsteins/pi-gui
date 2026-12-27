@@ -685,6 +685,7 @@ export default function App() {
     annotations: transcriptAnnotations,
     openQuestion,
     answerCard: appActions.answerCard,
+    onJumpToLatest: viewport.jumpToLatest,
   });
 
   useEffect(() => {
