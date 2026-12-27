@@ -59,6 +59,7 @@ import {
   FolderIcon,
   PinIcon,
   FolderPlusIcon,
+  MergeQueueIcon,
   PlusIcon,
   RestoreIcon,
   SettingsIcon,
@@ -78,7 +79,7 @@ import {
   isFinishedStage,
   shownStage,
   splitStageTitle,
-  type ThreadStage,
+  type ShownStage,
 } from "../../../contracts/stage-title";
 import {
   getDesktopShortcutLabel,
@@ -87,7 +88,11 @@ import {
 } from "../../../contracts/ipc";
 import { RunMenuButton } from "../project-runs/run-menu";
 import { MergeQueueSection } from "../merge-queue/merge-queue-section";
-import type { MergeQueueLaneView } from "../../../contracts/merge-queue";
+import type {
+  MergeQueueLaneView,
+  MergeQueueMark,
+  MergeQueueMergedRecord,
+} from "../../../contracts/merge-queue";
 import {
   ScriptRunActionsContext,
   ScriptRunRow,
@@ -185,7 +190,11 @@ interface SidebarProps {
   readonly threadGrouping: ThreadGrouping;
   readonly quickAnswers: boolean;
   readonly pausedThreadCount: number;
-  readonly mergeQueue: readonly MergeQueueLaneView[];
+  /** The merge queue's lanes and its last merges, newest first. */
+  readonly mergeQueue: {
+    readonly lanes: readonly MergeQueueLaneView[];
+    readonly merged: readonly MergeQueueMergedRecord[];
+  };
   readonly providerLimits: readonly ProviderLimitStatus[];
   readonly pauseAllAvailable: boolean;
   readonly collapsedWorkspaceIds: readonly string[];
@@ -986,7 +995,17 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
                 <ThreadListContext.Provider value={threadListContext}>
                   <div className="workspace-list" data-testid="workspace-list">
                     <MergeQueueSection
-                      lanes={mergeQueue}
+                      lanes={mergeQueue.lanes}
+                      merged={mergeQueue.merged}
+                      threadExists={(target) =>
+                        visibleWorkspaces.some(
+                          (workspace) =>
+                            workspace.id === target.workspaceId &&
+                            workspace.sessions.some(
+                              (session) => session.id === target.sessionId && !session.archivedAt,
+                            ),
+                        )
+                      }
                       api={api}
                       runStateAction={runStateAction}
                       onSelectSession={onSelectSession}
@@ -2115,7 +2134,11 @@ const ThreadSessionRow = memo(
         {workers}
       </span>
     ) : null;
-    const stage = shownStage(stageTitle.stage, thread.session.pullRequests);
+    const stage = shownStage(
+      stageTitle.stage,
+      thread.session.pullRequests,
+      thread.mergeStatus !== undefined,
+    );
     const quickAnswerShown =
       tree?.quickAnswersOn &&
       !overlay &&
@@ -2333,7 +2356,16 @@ const ThreadSessionRow = memo(
               ) : null}
             </span>
             {thread.isWorkflow ? <span className="session-row__workflow">Workflow</span> : null}
-            {stage ? <StageBadge stage={stage} /> : null}
+            {stage ? (
+              <StageBadge
+                stage={stage}
+                queue={
+                  thread.mergeStatus && thread.mergeMark
+                    ? { status: thread.mergeStatus, mark: thread.mergeMark }
+                    : undefined
+                }
+              />
+            ) : null}
             {mark ? <ModelMarkBadge mark={mark} className="session-row__model-mark" /> : null}
           </button>
           {thread.workflowProgress ? (
@@ -2348,15 +2380,6 @@ const ThreadSessionRow = memo(
               </span>
               {workersElement ? " - " : null}
               {workersElement}
-            </span>
-          ) : null}
-          {thread.mergeStatus ? (
-            <span
-              className="session-row__merge-status"
-              data-testid="merge-status"
-              title={thread.mergeStatus}
-            >
-              {thread.mergeStatus}
             </span>
           ) : null}
           {stageTitle.backlogTask && backlogLinked ? (
@@ -2595,9 +2618,18 @@ function QuickAnswer({
   );
 }
 
-/** A lead thread's `[Stage]` tag drawn as a badge. */
-export function StageBadge({ stage }: { readonly stage: ThreadStage }) {
-  const label = `Stage: ${stage}`;
+/**
+ * A lead thread's stage drawn as a badge. For a task in the merge queue it also carries the queue
+ * mark: an icon with the place, "Head" or "Fixing".
+ */
+export function StageBadge({
+  stage,
+  queue,
+}: {
+  readonly stage: ShownStage;
+  readonly queue?: { readonly status: string; readonly mark: MergeQueueMark };
+}) {
+  const label = queue ? `Stage: ${stage}. ${queue.status}` : `Stage: ${stage}`;
   return (
     <span
       aria-label={label}
@@ -2605,6 +2637,18 @@ export function StageBadge({ stage }: { readonly stage: ThreadStage }) {
       title={label}
     >
       {stage}
+      {queue ? (
+        <span
+          aria-label={queue.status}
+          className="session-row__merge-mark"
+          data-attention={queue.mark.attention ? "true" : "false"}
+          data-testid="merge-status"
+          title={queue.status}
+        >
+          <MergeQueueIcon />
+          {queue.mark.text}
+        </span>
+      ) : null}
     </span>
   );
 }

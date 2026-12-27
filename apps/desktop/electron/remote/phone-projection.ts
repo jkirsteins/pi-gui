@@ -211,7 +211,7 @@ export function projectWorkflow(
     (entry) => entry.workspaceId === ref.workspaceId && entry.sessionId === ref.sessionId,
   );
   if (!workflow) return undefined;
-  const model = workflowBoard(workflow, state.sessionExtensionUiBySession);
+  const model = workflowBoard(workflow, state.sessionExtensionUiBySession, state.leadDecisions);
   const leadOf = (lead: SessionRef | undefined) => {
     const key = lead ? sessionKey(lead) : undefined;
     return key !== undefined && listed.has(key) ? { lead: key } : {};
@@ -401,7 +401,11 @@ export function projectThreads(
     if (!folderIds.has(entry.folderId)) continue;
     const config = entry.session.config;
     const split = splitStageTitle(entry.session.title);
-    const stage = shownStage(split.stage, entry.session.pullRequests);
+    const stage = shownStage(
+      split.stage,
+      entry.session.pullRequests,
+      entry.mergeStatus !== undefined,
+    );
     const ref = { workspaceId: entry.workspaceId, sessionId: entry.session.id };
     const lead = taskLeadOf(state, ref);
     const isLead = lead?.workspaceId === ref.workspaceId && lead.sessionId === ref.sessionId;
@@ -504,6 +508,9 @@ function imageAttachments(attachments: SessionTranscriptMessage["attachments"]):
 /** The first protocol version that has decision entries and decision settings. */
 export const DECISIONS_SINCE_VERSION = 13;
 
+/** The first protocol version that has the Sub-thread cards decision type. */
+export const SUBTHREAD_CARDS_SINCE_VERSION = 15;
+
 const DECISION_TEXT_MAX_CHARS = 1000;
 
 function decisionEntry(
@@ -576,6 +583,8 @@ function keepTranscript(
       });
     } else if (item.kind === "custom" && item.decision) {
       if (version < DECISIONS_SINCE_VERSION) return;
+      if (item.decision.type === "subthread_card" && version < SUBTHREAD_CARDS_SINCE_VERSION)
+        return;
       const decision = decisionEntry(item.decision);
       keep({
         kind: EntryKind.Decision,
@@ -595,6 +604,7 @@ function keepTranscript(
         question: {
           id: item.requestId,
           ...(content.subtask ? { subtask: content.subtask } : {}),
+          ...(content.from ? { from: content.from } : {}),
           ...(!open && item.outcome
             ? { outcome: cutChars(questionOutcomeLabel(item.outcome), LABEL_MAX_CHARS) }
             : {}),

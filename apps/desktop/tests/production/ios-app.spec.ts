@@ -1,4 +1,5 @@
-import { spawn, spawnSync } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
+import { promisify } from "node:util";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
@@ -11,8 +12,10 @@ import {
   emitTestSessionEvent,
   getDesktopState,
   launchDesktop,
+  makeGitWorkspace,
   makeUserDataDir,
   seedAgentDir,
+  startThreadFromSurface,
   waitForWorkspaceByPath,
   makeWorkspace,
   writeProjectExtension,
@@ -36,7 +39,13 @@ import {
   turnOnPhoneAccess,
   writeUiState,
 } from "../helpers/remote-bridge";
-import { endsWithToolResult, startStopWorkRig, userMessages } from "../helpers/stop-work-rig";
+import {
+  createChild,
+  endsWithToolResult,
+  selectedRef,
+  startStopWorkRig,
+  userMessages,
+} from "../helpers/stop-work-rig";
 
 const repoRoot = resolve(__dirname, "..", "..", "..", "..");
 const iosScript = resolve(repoRoot, "apps", "ios", "scripts", "ios.mjs");
@@ -820,5 +829,118 @@ test("the simulator app shows the merge queue from a real desktop, opens a threa
   } finally {
     if (child && child.exitCode === null) child.kill("SIGINT");
     await harness.close().catch(() => undefined);
+  }
+});
+
+const askStoreExtension = (logDir: string) => String.raw`
+import { appendFileSync } from "node:fs";
+
+export default function askStore(pi) {
+  pi.registerTool({
+    name: "ask_store",
+    label: "Ask store",
+    description: "Ask the user which store to use",
+    parameters: { type: "object", properties: {} },
+    async execute(_id, _params, signal, _onUpdate, ctx) {
+      const choice = await ctx.ui.select("Which store?", ["Disk", "Memory"], { signal });
+      appendFileSync(${JSON.stringify(join(logDir, "answers.jsonl"))}, JSON.stringify(choice ?? null) + "\n");
+      return { content: [{ type: "text", text: choice ? "picked " + choice : "closed" }], details: {} };
+    },
+  });
+}
+`;
+
+test("the simulator app answers a worker's card in its lead and shows the worker's label", async () => {
+  test.setTimeout(900_000);
+
+  const built = spawnSync("node", [iosScript, "build"], { cwd: repoRoot, encoding: "utf8" });
+  if (built.status !== 0) {
+    throw new Error(`ios.mjs build failed:\n${`${built.stdout}${built.stderr}`.slice(-4000)}`);
+  }
+
+  const run = promisify(execFile);
+  const relay = await startLocalRelay();
+  const userDataDir = await makeUserDataDir();
+  const logDir = await makeUserDataDir("ios-worker-card-log-");
+  const workspacePath = await makeGitWorkspace("ios-worker-card");
+  await mkdir(join(workspacePath, "openspec"), { recursive: true });
+  await writeFile(join(workspacePath, "openspec", "config.yaml"), "schema: spec-driven\n");
+  await writeProjectExtension(workspacePath, "ask-store.ts", askStoreExtension(logDir));
+  await run("git", ["add", "-A"], { cwd: workspacePath });
+  await run("git", ["commit", "-m", "Use OpenSpec"], { cwd: workspacePath });
+  await writeUiState(userDataDir, { version: 19, remoteRelayUrl: relay.url });
+  const rig = await startStopWorkRig({
+    workspacePath,
+    userDataDir,
+    reply: (request) => {
+      if (!(userMessages(request)[0] ?? "").startsWith("Role: reviewer")) return { text: "Done." };
+      return endsWithToolResult(request) ? { text: "Done." } : { tool: "ask_store", args: {} };
+    },
+  });
+  const answers = async (): Promise<string[]> => {
+    try {
+      return (await readFile(join(logDir, "answers.jsonl"), "utf8"))
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as string);
+    } catch {
+      return [];
+    }
+  };
+  let child: ReturnType<typeof spawn> | undefined;
+  let output = "";
+  try {
+    await waitForWorkspaceByPath(rig.window, workspacePath);
+    await startThreadFromSurface(rig.window, { environment: "worktree", prompt: "Ship it" });
+    await expect(rig.window.locator(".timeline-item--assistant")).toHaveCount(1, {
+      timeout: 60_000,
+    });
+    const lead = await selectedRef(rig.window);
+    await rig.window.evaluate(
+      (target) => globalThis.window.piApp.renameSession(target, "Lead"),
+      lead,
+    );
+    await turnOnPhoneAccess(rig.window);
+    const payload = await createRemotePairing(rig.harness);
+
+    child = spawn(
+      "node",
+      [
+        iosScript,
+        "test",
+        "--no-build",
+        "--only",
+        "PiUITests/DesktopE2ETests/testAnswersWorkerCard",
+        "--env",
+        `PI_E2E_PAYLOAD=${payload}`,
+      ],
+      { cwd: repoRoot },
+    );
+    child.stdout?.on("data", (chunk) => (output += chunk));
+    child.stderr?.on("data", (chunk) => (output += chunk));
+    const exit = new Promise<number | null>((done) => {
+      child?.on("close", (code) => done(code));
+      child?.on("error", () => done(-1));
+    });
+
+    const dialog = rig.window.getByRole("dialog", { name: "Allow this phone?" });
+    await expect(dialog).toBeVisible({ timeout: 180_000 });
+    await dialog.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect(dialog).toHaveCount(0, { timeout: 15_000 });
+
+    await createChild(rig.harness, lead, "Role: reviewer | Effort: low | Task: Review");
+    await expect.poll(answers, { timeout: 240_000 }).toEqual(["Disk"]);
+
+    const code = await Promise.race([
+      exit,
+      new Promise<"timeout">((done) => setTimeout(() => done("timeout"), 300_000)),
+    ]);
+    if (code !== 0) {
+      throw new Error(`The XCUITest run ended with ${String(code)}:\n${output.slice(-4000)}`);
+    }
+    expect(await answers()).toEqual(["Disk"]);
+  } finally {
+    if (child && child.exitCode === null) child.kill("SIGINT");
+    await rig.close().catch(() => undefined);
   }
 });

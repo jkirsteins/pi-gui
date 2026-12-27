@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { DesktopAppState } from "../../../contracts/desktop-state";
+import type { LeadDecisionSettings } from "../../../contracts/lead-decisions";
 import type { WorkflowView } from "../../../contracts/workflows";
 import { relatedTasks } from "../../../contracts/workflow-order";
 import {
@@ -148,15 +149,17 @@ function ProgressBar({
 function WorkflowBoard({
   workflow,
   sessionExtensionUiBySession,
+  leadDecisions,
   onOpenLead,
   onApproveDesigns,
 }: {
   readonly workflow: WorkflowView;
   readonly sessionExtensionUiBySession: UiBySession;
+  readonly leadDecisions: LeadDecisionSettings | undefined;
   readonly onOpenLead: (lead: LeadRef) => void;
   readonly onApproveDesigns: (approvals: readonly DesignApproval[]) => void;
 }) {
-  const board = workflowBoard(workflow, sessionExtensionUiBySession);
+  const board = workflowBoard(workflow, sessionExtensionUiBySession, leadDecisions);
   const { approvals } = board;
   const approvalKey = (a: DesignApproval) =>
     hostUiResponseKey(a.lead.workspaceId, a.lead.sessionId, a.requestId);
@@ -402,6 +405,7 @@ export function WorkflowPane({
       key={workflow.id}
       workflow={workflow}
       sessionExtensionUiBySession={snapshot.sessionExtensionUiBySession}
+      leadDecisions={snapshot.leadDecisions}
       onOpenLead={onOpen}
       onApproveDesigns={(approvals) => {
         if (!api) return;

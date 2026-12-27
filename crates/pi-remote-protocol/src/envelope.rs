@@ -376,6 +376,8 @@ pub enum DecisionType {
     Done,
     /// A subtask lead's questions, in an epic.
     SubtaskQuestion,
+    /// The cards of a task's workers and helpers. Needs protocol version 15.
+    SubthreadCard,
 }
 
 /// Who made a decision. Needs protocol version 13.
@@ -460,6 +462,9 @@ pub struct QuestionEntry {
     /// The subtask the question belongs to, in a workflow thread.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subtask: Option<String>,
+    /// The label of the worker or helper thread that raised the card, when it is not the thread itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
     /// How the question closed; none while it is open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<String>,
@@ -490,6 +495,9 @@ pub struct Card {
     /// The subtask the card belongs to, in a workflow thread.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subtask: Option<String>,
+    /// The label of the worker or helper thread that raised the card, when it is not the thread itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
     /// The heading of the question.
     pub heading: String,
     /// The options, in order; a confirmation has one, "Confirm".

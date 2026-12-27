@@ -428,7 +428,9 @@ async function childOf(rig: Rig, parent: SessionRef, brief: string): Promise<Ses
   const state = await getDesktopState(rig.window);
   // The window's state carries the links (with titles), not the children's goals.
   const child = state.childThreadLinks.find(
-    (entry) => entry.parentSessionId === parent.sessionId && entry.title.startsWith(brief),
+    (entry) =>
+      entry.parentSessionId === parent.sessionId &&
+      entry.title.startsWith(brief.replace("\n", " ")),
   );
   if (!child) throw new Error(`No child with the brief ${brief}`);
   return { workspaceId: child.childWorkspaceId, sessionId: child.childSessionId };
@@ -585,8 +587,8 @@ test("a parent and its child pause together and resume together", async () => {
   }
 });
 
-const C2_BRIEF = "CHILD: C2 work";
-const G2_BRIEF = "CHILD: G2 work";
+const C2_BRIEF = "Role: implementer | Task: t\nCHILD: C2 work";
+const G2_BRIEF = "Role: implementer | Task: t\nCHILD: G2 work";
 
 test("messages to a paused tree wait out of sight or as queued, and arrive once on Resume", async () => {
   test.setTimeout(180_000);
@@ -967,7 +969,7 @@ const pauseWriteHeld = (rig: Rig, kind: PauseWrite) =>
     kind,
   );
 
-const C4_BRIEF = "CHILD: C4 work";
+const C4_BRIEF = "Role: implementer | Task: t\nCHILD: C4 work";
 const C5_BRIEF = "CHILD: C5 work";
 
 test("pause and quit waits for the step, and the tree comes back paused with its queue", async () => {

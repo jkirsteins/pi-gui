@@ -1,7 +1,11 @@
 import { useId } from "react";
 import type { HostUiResponse } from "@pi-gui/session-driver";
 import type { SessionExtensionDialogRecord } from "../../../contracts/desktop-state";
-import { isQuestionDialog, splitQuestionTitle } from "../../../contracts/question-dialogs";
+import {
+  isQuestionDialog,
+  questionLabelLines,
+  splitQuestionTitle,
+} from "../../../contracts/question-dialogs";
 import type { ThreadCard } from "../../../contracts/workflow-cards";
 import { ExtensionDialog } from "./extension-session-ui";
 import { hostUiResponseKey } from "../../app/actions/action-keys";
@@ -55,6 +59,7 @@ export function PendingQuestionCard({
       key={card.dialog.requestId}
       dialog={card.dialog}
       subtask={card.subtask}
+      from={card.from}
       onRespond={(response) => onRespond(card, response)}
       ticked={ticked}
       onTick={onTick}
@@ -99,6 +104,7 @@ export function ModalPrompt({ cards, onRespond }: PendingDialogsProps) {
       key={`${card.owner.workspaceId}:${card.owner.sessionId}:${card.dialog.requestId}`}
       dialog={card.dialog}
       subtask={card.subtask}
+      from={card.from}
       onRespond={(response) => onRespond(card, response)}
     />
   ) : null;
@@ -114,6 +120,7 @@ const CONFIRM_OPTION = "Confirm";
 export function QuestionCard({
   dialog,
   subtask,
+  from,
   onRespond,
   ticked,
   onTick,
@@ -124,6 +131,7 @@ export function QuestionCard({
   readonly statuses?: readonly ActionStatus[];
   readonly dialog: SessionExtensionDialogRecord;
   readonly subtask?: ThreadCard["subtask"];
+  readonly from?: string;
   readonly onRespond: (response: HostUiResponse) => void;
 }) {
   const titleId = useId();
@@ -142,11 +150,15 @@ export function QuestionCard({
       data-testid="extension-dialog"
       data-question-card={dialog.kind}
     >
-      {subtask ? (
-        <div className="question-card__subtask" data-testid="question-card-subtask">
-          {subtask.taskId} {subtask.title}
+      {questionLabelLines(subtask, from).map((line) => (
+        <div
+          key={line.kind}
+          className={`question-card__${line.kind}`}
+          data-testid={`question-card-${line.kind}`}
+        >
+          {line.text}
         </div>
-      ) : null}
+      ))}
       <div className="question-card__title-row">
         <div className="question-card__title" id={titleId}>
           {heading}

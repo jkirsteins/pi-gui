@@ -122,7 +122,7 @@ On the pairing screen, the pairing screen with its error, the scanner, and, for 
 
 ### Requirement: UI test runs reuse one simulator per worktree
 
-`ios.mjs test` SHALL run the UI tests on one simulator named `pi-ios-test <repository root>`, created and booted when needed. Before each run it SHALL uninstall `me.kirsteins.pi` and reset the keychain, and it SHALL NOT shut down or delete a simulator that answers. `--ipad` SHALL use `pi-ios-test@ipad <repository root>` (an iPad type) and, without `--only`, run only the iPad test. `prune-simulators` SHALL delete only these simulators, with any suffix, whose folder is gone.
+`ios.mjs test` SHALL run the UI tests on one simulator named `pi-ios-test <repository root>`. It SHALL create that simulator when none is available, and boot it when it is not booted. Before each run it SHALL uninstall the app `me.kirsteins.pi` and reset the simulator's keychain. It SHALL NOT shut down or delete a simulator that answers. `ios.mjs prune-simulators` SHALL delete every `pi-ios-test /...` and `pi-ios-test@<variant> /...` simulator whose folder no longer exists, and nothing else. Every `ios.mjs test` run SHALL do the same before it builds or tests, so the simulators of a removed worktree go with the next test run of any worktree; a simulator it cannot delete SHALL NOT fail the run. `--ipad` SHALL use `pi-ios-test@ipad <repository root>` (an iPad type) and, without `--only`, run only the iPad test.
 
 #### Scenario: A second run reuses the worktree's simulator and resets the app
 
@@ -147,6 +147,13 @@ On the pairing screen, the pairing screen with its error, the scanner, and, for 
 - **THEN** it exits 0, and `xcodebuild` got exactly one `-only-testing:` argument, `-only-testing:PiUITests/GlassTests/testTabsAndSplitOnIPad`, and no `-skip-testing:` argument
 - **AND** on a platform without `/usr/bin/lockf` this test is skipped, like the other tests that start a test run
 - **Verified by:** `node --test --test-name-pattern="ipad runs on the worktree ipad simulator" apps/ios/scripts/ios.test.mjs`
+
+#### Scenario: A test run first deletes the simulators of removed worktrees
+
+- **WHEN** the fake `xcrun` lists `pi-ios-test <missing folder>`, `pi-ios-test@26.3 <missing folder>`, `pi-ios-test@ipad <missing folder>` and `iPhone 17`, and `ios.mjs test --no-build --only <one test>` runs
+- **THEN** it exits 0, the fake `xcrun` got `simctl delete` for exactly the three simulators of the missing folder, and the last of them came before the first `xcodebuild` call
+- **AND** when the fake `xcrun` fails every `simctl delete`, the run still exits 0 and runs `xcodebuild`
+- **Verified by:** `node --test --test-name-pattern="a test run first deletes the simulators of removed worktrees|a test run goes on when a stale simulator cannot be deleted" apps/ios/scripts/ios.test.mjs`
 
 ### Requirement: Picked photos and files become attachments of the types the desktop accepts
 
@@ -573,3 +580,16 @@ The view model SHALL hold `protocol_versions`, the phone's supported range from 
 - **WHEN** the socket closes with 1006
 - **THEN** `session_version` is none
 - **Verified by:** `cargo test -p pi-remote-core --test settings protocol`
+
+### Requirement: The app shows the raising thread's label on a card and its question
+
+The card bar SHALL show the card view's `from` under the subtask line, with the accessibility identifier `card-from`. A question record SHALL show its item's `from` the same way, with the identifier `question-from-<index>`. Neither SHALL show when `from` is none.
+
+#### Scenario: The simulator app answers a worker's card in its lead and shows the worker's label
+
+- **WHEN** a pi-gui desktop in e2e test mode with phone access on a local relay has a task lead thread "Lead" in a task worktree, with a reviewer R (a child thread whose brief starts "Role: reviewer"), a project tool that asks the choice "Which store?" (Disk, Memory) and logs each answer, and a scripted model that makes R call that tool; and the app on a new simulator pairs with it and opens "Lead"
+- **THEN** within 120 seconds the card bar in "Lead" shows `card-heading` "Which store?", `card-from` "Reviewer", "Disk" and "Memory", and the question record of "Which store?" shows `question-from-<its index>` "Reviewer"
+- **WHEN** the app taps "Disk" and taps Send
+- **THEN** the tool's log holds exactly "Disk", the card bar no longer shows, and the question record of "Which store?" shows the outcome "Disk" and still shows "Reviewer"
+- **AND** the XCUITest run exits with code 0
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app answers a worker's card in its lead and shows the worker's label"`
