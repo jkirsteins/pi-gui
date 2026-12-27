@@ -187,19 +187,27 @@ await test("an API thread never sends with the plan sign-in", async () => {
     billing: "api",
   });
 
-  const first = await sendRecording(env, thread.ref).catch((error: unknown) => error);
+  const apiMessage = new Error(
+    "This thread bills to an API key, but no Anthropic API key is set. Add one under Settings > Providers.",
+  );
+  await assert.rejects(send(env, thread.ref), apiMessage);
   assert.equal(env.requests.length, 0, "no request goes out without an API key");
-  assert.ok(first instanceof Error || Array.isArray(first));
 
-  process.env.ANTHROPIC_API_KEY = ENV_ANTHROPIC;
+  process.env.ANTHROPIC_OAUTH_TOKEN = "sk-ant-oat01-ENVPLAN";
   try {
+    await assert.rejects(send(env, thread.ref), apiMessage);
+    assert.equal(env.requests.length, 0, "an environment plan token is not an API key");
+    process.env.ANTHROPIC_API_KEY = ENV_ANTHROPIC;
     const [second] = await sendRecording(env, thread.ref);
     assert.equal(second?.xApiKey, ENV_ANTHROPIC);
+    assert.equal(second?.authorization, undefined);
   } finally {
     delete process.env.ANTHROPIC_API_KEY;
+    delete process.env.ANTHROPIC_OAUTH_TOKEN;
   }
   for (const request of env.requests) {
     assert.ok(!request.authorization?.includes(PLAN_ANTHROPIC), "the plan token was sent");
+    assert.ok(!request.authorization?.includes("ENVPLAN"), "the env plan token was sent");
     assert.notEqual(request.xApiKey, PLAN_ANTHROPIC);
   }
   await finish(env);
@@ -221,9 +229,32 @@ await test("a plan thread without a plan sign-in sends nothing, even with an API
       ),
     );
     assert.equal(env.requests.length, 0);
+    await assert.rejects(
+      env.driver.compactSession(thread.ref),
+      new Error(
+        "This thread bills to your Claude Pro/Max plan, but you are not signed in to it. Sign in under Settings > Providers.",
+      ),
+    );
+    assert.equal(env.requests.length, 0);
   } finally {
     delete process.env.ANTHROPIC_API_KEY;
   }
+
+  // A reopened plan thread keeps its model and still refuses once the sign-in is gone.
+  await env.writeAuth({ anthropic: oauth(PLAN_ANTHROPIC) });
+  const reopened = await env.driver.createSession(env.workspace, {
+    initialModel: MODELS.anthropic,
+    billing: "plan",
+  });
+  const [planReq] = await sendRecording(env, reopened.ref);
+  assert.equal(planReq?.authorization, `Bearer ${PLAN_ANTHROPIC}`);
+  await env.driver.closeSession(reopened.ref);
+  await env.writeAuth({});
+  const requestsBefore = env.requests.length;
+  const snapshot = await env.driver.openSession(reopened.ref);
+  assert.equal(snapshot.config?.provider, "anthropic");
+  await assert.rejects(send(env, reopened.ref), /you are not signed in to it/);
+  assert.equal(env.requests.length, requestsBefore, "no request after the sign-in is gone");
   await finish(env);
 });
 

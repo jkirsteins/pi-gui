@@ -74,9 +74,12 @@ import type {
 import type { ParsedShellCommand, ThreadMessageDetails } from "@pi-gui/session-driver";
 import {
   BILLING_PROVIDER_IDS,
+  API_KEY_NAMES,
   PLAN_NAMES,
+  SECURE_API_KEY_PROVIDER_IDS,
   createBillingCredentials,
   defaultBilling,
+  hasApiKey,
   hasPlanSignIn,
   type BillingType,
   type ProviderApiKeyLookup,
@@ -647,6 +650,15 @@ export class SessionSupervisor {
     ) {
       throw new Error(
         `This thread bills to your ${PLAN_NAMES[model.provider]} plan, but you are not signed in to it. Sign in under Settings > Providers.`,
+      );
+    }
+    if (
+      record.billingHolder.billing?.billing === "api" &&
+      SECURE_API_KEY_PROVIDER_IDS.has(model.provider) &&
+      !hasApiKey(model.provider, this.authPath, this.providerApiKey)
+    ) {
+      throw new Error(
+        `This thread bills to an API key, but no ${API_KEY_NAMES[model.provider]} API key is set. Add one under Settings > Providers.`,
       );
     }
   }
@@ -1241,7 +1253,8 @@ export class SessionSupervisor {
     const forkConfig = deriveSessionConfig(branchedManager);
     const forkProvider = forkConfig?.provider;
     const forkModelId = forkConfig?.modelId;
-    const billingHolder: BillingHolder = { billing: readBillingEntry(branchedManager) };
+    // Empty while pi restores the model, so the default view accepts a plan sign-in or a key.
+    const billingHolder: BillingHolder = { billing: undefined };
     const createOptions: PiCreateAgentSessionOptions = {
       modelRuntime: await this.sessionModelRuntime(billingHolder),
       ...this.baseCreateOptions(targetWorkspace, branchedManager, options.extensionFlagValues),
@@ -1263,6 +1276,7 @@ export class SessionSupervisor {
     };
 
     const runtime = await this.createAgentSessionRuntimeImpl(createOptions);
+    billingHolder.billing = readBillingEntry(branchedManager);
     const session = runtime.session;
 
     const title = options.title ?? sourceRecord.title;
@@ -2478,6 +2492,7 @@ export class SessionSupervisor {
     if (!record.session) {
       throw new Error(`Session ${sessionKey(sessionRef)} is not active.`);
     }
+    this.ensureSendBilling(record);
 
     await record.session.compact(customInstructions);
     record.runningRunId = undefined;
@@ -2572,6 +2587,7 @@ export class SessionSupervisor {
   ): Promise<NavigateSessionTreeResult> {
     const record = await this.ensureRecord(sessionRef);
     const session = this.requireSession(record);
+    if (options.summarize === true) this.ensureSendBilling(record);
     const result = await session.navigateTree(targetId, options);
     if (result.cancelled || result.aborted) {
       return {
@@ -2743,7 +2759,8 @@ export class SessionSupervisor {
 
     let runtime: AgentSessionRuntime;
     const openedManager = SessionManager.open(sessionFile);
-    const billingHolder: BillingHolder = { billing: readBillingEntry(openedManager) };
+    // Empty while pi restores the model, so the default view accepts a plan sign-in or a key.
+    const billingHolder: BillingHolder = { billing: undefined };
     try {
       runtime = await this.createAgentSessionRuntimeImpl({
         modelRuntime: await this.sessionModelRuntime(billingHolder),
@@ -2753,6 +2770,7 @@ export class SessionSupervisor {
           this.extensionFlagValuesForSession?.(sessionRef),
         ),
       });
+      billingHolder.billing = readBillingEntry(openedManager);
     } catch (error) {
       await this.releaseLeasePath(leasePath);
       throw error;

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { safeStorage } from "electron";
 import {
   SECURE_API_KEY_PROVIDER_IDS,
-  createPiAuthStorage,
+  deleteAuthEntryIf,
   readStoredCredential,
 } from "@pi-gui/pi-sdk-driver";
 import { writeFileAtomic } from "@pi-gui/catalogs/node/atomic-write";
@@ -74,17 +74,22 @@ export class ProviderApiKeyStore {
       );
     }
     if (!key) return Promise.reject(new Error("API key is required."));
-    return this.write({ ...this.keys, [providerId]: key });
+    return this.write((keys) => ({ ...keys, [providerId]: key }));
   }
 
   delete(providerId: string): Promise<void> {
-    const { [providerId]: _removed, ...rest } = this.keys;
-    return this.write(rest);
+    return this.write((keys) => {
+      const { [providerId]: _removed, ...rest } = keys;
+      return rest;
+    });
   }
 
-  private write(next: Record<string, string>): Promise<void> {
+  private write(
+    change: (current: Readonly<Record<string, string>>) => Record<string, string>,
+  ): Promise<void> {
     const run = this.writes.then(async () => {
       if (!this.canEncrypt()) throw new Error(UNAVAILABLE_MESSAGE);
+      const next = change(this.keys);
       const encrypted = this.box.encryptString(JSON.stringify({ version: 1, keys: next }));
       await writeFileAtomic(providerApiKeysPath(this.userDataDir), encrypted);
       this.keys = next;
@@ -120,6 +125,14 @@ export async function moveAuthFileApiKeys(
       console.warn(`[provider-api-keys] ${providerId} key stays in auth.json: ${String(error)}`);
       continue;
     }
-    await (await createPiAuthStorage(authPath)).delete(providerId);
+    await deleteAuthEntryIf(
+      authPath,
+      providerId,
+      (current) =>
+        typeof current === "object" &&
+        current !== null &&
+        (current as { type?: unknown }).type === "api_key" &&
+        (current as { key?: unknown }).key === key,
+    );
   }
 }

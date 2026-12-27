@@ -40,7 +40,7 @@ The Settings page Providers SHALL let the user add, replace and remove the API k
 - **WHEN** the app runs with no provider env vars, `models.json` pointing `anthropic` at a local fake server, and `auth.json` holding no `anthropic` entry, and the user saves the Anthropic key `sk-ant-api03-LIVEKEY-aaaa` in Settings and sends a message in a new thread on `anthropic/claude-haiku-4-5`, then replaces the key with `sk-ant-api03-LIVEKEY-bbbb` and sends again in the same thread, then removes the key in Settings and sends a third time
 - **THEN** the fake server's first request carries `x-api-key: sk-ant-api03-LIVEKEY-aaaa`
 - **AND** its second request carries `x-api-key: sk-ant-api03-LIVEKEY-bbbb`
-- **AND** the third send shows an error in the thread, and the fake server receives no request for it
+- **AND** after the remove the composer shows `No models available` and does not send the third message, and the fake server receives no request for it
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/provider-api-keys.spec.ts -g "a key changed in Settings is what API threads send with, without a restart"`
 
 ### Requirement: The plan sign-in and the API key of a provider are kept side by side

@@ -26,6 +26,20 @@ export const PLAN_NAMES: Readonly<Record<string, string>> = {
   "openai-codex": "ChatGPT Plus/Pro",
 };
 
+export const API_KEY_ENV: Readonly<Record<string, string>> = {
+  anthropic: "ANTHROPIC_API_KEY",
+  openai: "OPENAI_API_KEY",
+};
+export const API_KEY_NAMES: Readonly<Record<string, string>> = {
+  anthropic: "Anthropic",
+  openai: "OpenAI",
+};
+
+function envApiKey(providerId: string): string | undefined {
+  const name = API_KEY_ENV[providerId];
+  return (name && process.env[name]) || undefined;
+}
+
 export type ProviderApiKeyLookup = (providerId: string) => string | undefined;
 
 /** A view over pi's auth.json that gives each billing type only its own credential. */
@@ -45,7 +59,10 @@ export function createBillingCredentials(
     if (mode === undefined && stored?.type === "oauth") return stored;
     const key = SECURE_API_KEY_PROVIDER_IDS.has(providerId) ? apiKeyOf(providerId) : undefined;
     if (key) return { type: "api_key", key };
-    return stored?.type === "api_key" ? stored : undefined;
+    if (stored?.type === "api_key" && stored.key) return stored;
+    // pi's own env lookup would try ANTHROPIC_OAUTH_TOKEN first, which is a plan token.
+    const envKey = envApiKey(providerId);
+    return envKey ? { type: "api_key", key: envKey } : undefined;
   };
   return {
     read,
@@ -75,4 +92,16 @@ export function defaultBilling(providerId: string, authPath: string): BillingTyp
 
 export function hasPlanSignIn(providerId: string, authPath: string): boolean {
   return readStoredCredential(providerId, authPath)?.type === "oauth";
+}
+
+/** Whether an API thread on this provider has a key: saved, in auth.json, or in the environment. */
+export function hasApiKey(
+  providerId: string,
+  authPath: string,
+  apiKeyOf: ProviderApiKeyLookup,
+): boolean {
+  const stored = readStoredCredential(providerId, authPath);
+  return Boolean(
+    apiKeyOf(providerId) || (stored?.type === "api_key" && stored.key) || envApiKey(providerId),
+  );
 }
