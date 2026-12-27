@@ -1324,6 +1324,10 @@ impl Model {
                 });
                 Command::done()
             }
+            Event::TranscriptSettle => {
+                self.viewport.settle();
+                Command::done()
+            }
             Event::JumpToLatest => {
                 self.viewport.follow();
                 Command::done()
@@ -1451,7 +1455,9 @@ impl App for RemoteCore {
         );
         let scrolled = matches!(
             event,
-            Event::TranscriptGeometry { .. } | Event::TranscriptPhase { .. }
+            Event::TranscriptGeometry { .. }
+                | Event::TranscriptPhase { .. }
+                | Event::TranscriptSettle
         );
         let before = (model.viewport.to_bottom(), model.viewport.last_button());
         let command = model.handle(event);

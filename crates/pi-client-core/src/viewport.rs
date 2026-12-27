@@ -44,6 +44,10 @@ pub struct Geometry {
 }
 
 /// The viewport state of the open transcript.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent facts of the view: new activity, following, user scrolling, settle due"
+)]
 pub struct Viewport {
     thread: Option<String>,
     content: Option<String>,
@@ -52,6 +56,7 @@ pub struct Viewport {
     user_scrolling: bool,
     last: Option<Geometry>,
     to_bottom: u32,
+    settle_due: bool,
     button: JumpButton,
 }
 
@@ -73,6 +78,7 @@ impl Viewport {
             user_scrolling: false,
             last: None,
             to_bottom: 0,
+            settle_due: false,
             button: JumpButton::Hidden,
         }
     }
@@ -122,6 +128,7 @@ impl Viewport {
         self.new_activity = false;
         self.button = JumpButton::Hidden;
         self.to_bottom += 1;
+        self.settle_due = true;
     }
 
     /// The scroll phase changed.
@@ -148,12 +155,30 @@ impl Viewport {
         if resized && self.following {
             if remaining > AT_BOTTOM {
                 self.to_bottom += 1;
+                self.settle_due = true;
                 return true;
             }
             return false;
         }
         if remaining <= AT_BOTTOM {
             self.following = true;
+        }
+        false
+    }
+
+    /// Phone: a short while after a request to go to the bottom. True (and `to_bottom` raised) when the
+    /// view still follows, the user is not scrolling and it stopped short; each request retries at most once.
+    pub fn settle(&mut self) -> bool {
+        if !self.settle_due {
+            return false;
+        }
+        self.settle_due = false;
+        let short = self
+            .last
+            .is_some_and(|g| (g.content - g.bottom).max(0.0) > AT_BOTTOM);
+        if self.following && !self.user_scrolling && short {
+            self.to_bottom += 1;
+            return true;
         }
         false
     }

@@ -167,3 +167,22 @@ fn the_core_jumps_on_its_own_sends_only_and_renders_scroll_events_only_on_change
         "unchanged scroll events render nothing"
     );
 }
+
+#[test]
+fn a_settle_after_a_user_scroll_renders_nothing_and_does_not_jump() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = opened(&mut desktop);
+    geometry(&mut shell, 1200, 2000, 2300);
+    let pinned = scroll(&shell).to_bottom;
+    shell.send(Event::TranscriptPhase {
+        phase: ScrollPhaseView::Interacting,
+    });
+    geometry(&mut shell, 800, 1600, 2300);
+    shell.send(Event::TranscriptPhase {
+        phase: ScrollPhaseView::Idle,
+    });
+    let renders = shell.log.renders;
+    shell.send(Event::TranscriptSettle);
+    assert_eq!(scroll(&shell).to_bottom, pinned, "the settle does not jump");
+    assert_eq!(shell.log.renders, renders, "the settle renders nothing");
+}

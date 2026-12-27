@@ -44,7 +44,6 @@ struct ThreadScreen: View {
     let thread: ThreadView
     @State private var expanded: Set<UInt32> = []
     @State private var unfolded: Set<UInt32> = []
-    @State private var dragging = false
     @State private var farFromBottom = false
     @State private var scrollEpoch = 0
     @State private var showsPanel = false
@@ -121,7 +120,6 @@ struct ThreadScreen: View {
                     }
                 }
                 .onScrollPhaseChange { _, new in
-                    dragging = new == .tracking || new == .interacting || new == .decelerating
                     Task { @MainActor in
                         core.send(.transcriptPhase(phase: phaseView(new)))
                     }
@@ -137,7 +135,7 @@ struct ThreadScreen: View {
                     proxy.scrollTo("transcript-end", anchor: .bottom)
                     Task { @MainActor in
                         try? await Task.sleep(for: .milliseconds(150))
-                        if !dragging { proxy.scrollTo("transcript-end", anchor: .bottom) }
+                        core.send(.transcriptSettle)
                     }
                 }
                 .overlay(alignment: .bottom) {

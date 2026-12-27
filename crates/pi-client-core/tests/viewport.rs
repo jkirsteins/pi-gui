@@ -116,3 +116,25 @@ fn growth_then_an_upward_move_with_shrinking_content_never_pins() {
     assert!(!v.following());
     assert_eq!(v.to_bottom(), 1);
 }
+
+#[test]
+fn a_settle_after_a_user_scroll_does_not_pin() {
+    let mut v = following_at_bottom();
+    assert!(v.geometry(geo(1000.0, 1800.0, 2100.0)));
+    v.phase(ScrollPhase::Interacting);
+    assert!(!v.geometry(geo(600.0, 1400.0, 2100.0)));
+    v.phase(ScrollPhase::Idle);
+    assert!(!v.settle());
+    assert_eq!(v.to_bottom(), 1);
+    assert!(!v.following());
+}
+
+#[test]
+fn a_settle_retries_a_short_pin_once() {
+    let mut v = following_at_bottom();
+    assert!(v.geometry(geo(1000.0, 1800.0, 2100.0)));
+    assert!(!v.geometry(geo(1295.0, 2095.0, 2100.0)));
+    assert!(v.settle());
+    assert_eq!(v.to_bottom(), 2);
+    assert!(!v.settle());
+}
