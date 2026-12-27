@@ -45,8 +45,8 @@
 
 ## 7. Phone core and iOS (design decision 9)
 
-- [ ] 7.1 In `crates/pi-remote-core/tests/cards.rs`, write `a_sub_thread_card_and_its_record_show_the_raising_threads_label`. Run it and see it fail.
-- [ ] 7.2 Add `from` to `CardView` and the `Question` item, and copy it in `app.rs` and `items.rs`. Regenerate the Swift shell types. Update the core tests that build these views, and the core's `pairing` test whose incompatible desktop range is 15 (it becomes 16). Run the scenario command, `node scripts/check-cargo-test.mjs pi-remote-core typegen shell_types_generate_swift` and `cargo test -p pi-remote-core`. Commit and push.
+- [x] 7.1 In `crates/pi-remote-core/tests/cards.rs`, write `a_sub_thread_card_and_its_record_show_the_raising_threads_label`. Run it and see it fail.
+- [x] 7.2 Add `from` to `CardView` and the `Question` item, and copy it in `app.rs` and `items.rs`. Regenerate the Swift shell types. Update the core tests that build these views, and the core's `pairing` test whose incompatible desktop range is 15 (it becomes 16). Run the scenario command, `node scripts/check-cargo-test.mjs pi-remote-core typegen shell_types_generate_swift` and `cargo test -p pi-remote-core`. Commit and push.
 - [ ] 7.3 In `apps/desktop/tests/production/ios-app.spec.ts`, write "the simulator app answers a worker's card in its lead and shows the worker's label", following "the simulator app answers a card, loses a race to the desktop, and follows the needs-you mark". Run it and see it fail.
 - [ ] 7.4 Draw `from` in `CardBar.swift` and `QuestionView.swift`, and pass it in `ThreadScreen.swift`. Run the scenario command and `node apps/ios/scripts/ios.mjs build`. Commit and push.
 

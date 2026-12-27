@@ -1070,6 +1070,8 @@ pub struct CardView {
     pub id: String,
     /// The subtask the card belongs to, when there is one.
     pub subtask: Option<String>,
+    /// The label of the worker or helper thread that raised the card, when it is not the open thread.
+    pub from: Option<String>,
     /// The heading.
     pub heading: String,
     /// The options.
@@ -1316,6 +1318,8 @@ pub enum ItemView {
         heading: String,
         /// The subtask, when there is one.
         subtask: Option<String>,
+        /// The label of the worker or helper thread that raised the question, when there is one.
+        from: Option<String>,
         /// The outcome; none while it waits.
         outcome: Option<String>,
         /// The sections.
