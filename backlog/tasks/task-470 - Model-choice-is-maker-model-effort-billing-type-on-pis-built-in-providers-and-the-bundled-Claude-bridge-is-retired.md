@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-24T07:12:47Z'
+updated_date: '2026-12-27T05:26:31Z'
 labels:
   - providers
   - billing
@@ -34,3 +35,18 @@ Related tasks: TASK-180 (first-run setup wizard; its provider sign-in part build
 <!-- AC:BEGIN -->
 - [ ] #1 Every subtask is Done, or dropped with the user's agreement
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Plan billing proof (TASK-470.1), run 2026-12-27 on pi 1.8.0: GO. Command: `pnpm proof:plan-billing`. Live run: anthropic (claude-haiku-4-5) reported plan; openai-codex (gpt-6-luna) reported plan. API key part skipped (no ANTHROPIC_API_KEY / OPENAI_API_KEY on the machine).
+
+Billing signals per maker (rules in scripts/plan-billing.mjs):
+
+| Maker | Plan | Extra usage | API key | Refused |
+| --- | --- | --- | --- | --- |
+| Anthropic | anthropic-ratelimit-unified-* present, unified-status allowed or allowed_warning, anthropic-ratelimit-unified-representative-claim a plan window (five_hour, seven_day*) | representative-claim starts with overage, or unified-status rejected with overage-status allowed* | per-key anthropic-ratelimit-requests-*, -tokens-*, -input-tokens-*, -output-tokens-* and no unified headers | HTTP 429 or unified-status rejected without overage |
+| OpenAI | x-codex-* present (x-codex-plan-type, window x-codex-*-used-percent below 100) | no per-response flag; inferred: a window at >= 100 percent and x-codex-credits-has-credits true | x-ratelimit-* from api.openai.com, no x-codex-* | HTTP 429 (body usage_limit_reached or usage_not_included) |
+
+Plan requests need transport sse so pi-ai calls onResponse for Codex (WebSocket never does).
+<!-- SECTION:NOTES:END -->
