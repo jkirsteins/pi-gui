@@ -234,13 +234,22 @@ struct ThreadRowView: View {
                 }
                 if let stage = thread.stage {
                     let tone = StageTone(stage.tone)
-                    Text(verbatim: stage.label)
-                        .font(Theme.Font.badge)
-                        .foregroundStyle(tone.text)
-                        .lineLimit(1)
-                        .padding(.horizontal, Theme.Space.sm - 2)
-                        .overlay(Capsule().stroke(tone.border, lineWidth: 1))
-                        .accessibilityIdentifier("thread-\(thread.id)-stage")
+                    HStack(spacing: Theme.Space.xs) {
+                        Text(verbatim: stage.label)
+                            .accessibilityIdentifier("thread-\(thread.id)-stage")
+                        if let mark = thread.queueMark {
+                            Image(systemName: "arrow.triangle.merge")
+                                .accessibilityHidden(true)
+                            Text(verbatim: mark.text)
+                                .foregroundStyle(mark.attention ? Theme.Palette.warning : tone.text)
+                                .accessibilityIdentifier("thread-\(thread.id)-queue-mark")
+                        }
+                    }
+                    .font(Theme.Font.badge)
+                    .foregroundStyle(tone.text)
+                    .lineLimit(1)
+                    .padding(.horizontal, Theme.Space.sm - 2)
+                    .overlay(Capsule().stroke(tone.border, lineWidth: 1))
                 }
             }
         }

@@ -926,18 +926,18 @@ When the open thread is a workflow thread, the phone SHALL get its board, comput
 
 ### Requirement: The phone gets decision entries from version 13
 
-The desktop SHALL send every `pi-gui.decision` entry of an opened thread to a phone whose session version is 13 or more as a transcript entry of kind `decision`, with the type, the type's label, who decided, the subtask when there is one, and the what, why, cost and impact texts. An entry of type `subthread_card` SHALL need version 15. For a phone at an older version it SHALL leave those entries out and send every other entry as before.
+The desktop SHALL send every `pi-gui.decision` entry of an opened thread to a phone whose session version is 13 or more as a transcript entry of kind `decision`, with the type and the label saved in the entry, who decided, the subtask when there is one, and the what, why, cost and impact texts. An entry saved under the removed type `subthread_card` SHALL need version 15. For a phone at an older version it SHALL leave those entries out and send every other entry as before.
 
 #### Scenario: Decision entries go to a phone from version 13 and are left out for older phones
 
 - **WHEN** a transcript holds a user message, a `pi-gui.decision` entry decided by the lead for `question`, a `pi-gui.decision` entry decided by the workflow lead for `design` with the subtask "TASK-1.2 Second", and an assistant reply, and it is projected once for a phone at version 13 and once for a phone at version 12
-- **THEN** at version 13 the entries are, in order, user, decision, decision and assistant; the first decision entry has the label "Questions", `decided_by` `lead` and the four texts; the second has the label "Design and plan approval", `decided_by` `workflow_lead`, the subtask "TASK-1.2 Second" and the four texts
+- **THEN** at version 13 the entries are, in order, user, decision, decision and assistant; the first decision entry has the label "Other questions", `decided_by` `lead` and the four texts; the second has the label "Design and plan approval", `decided_by` `workflow_lead`, the subtask "TASK-1.2 Second" and the four texts
 - **AND** at version 12 the entries are user and assistant, with the same index order and texts as before this change
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-decisions.spec.ts -g "decision entries go to a phone from version 13 and are left out for older phones"`
 
 ### Requirement: The phone reads and sets decision settings through the desktop's paths
 
-The desktop SHALL answer `thread_decisions_request` for a thread with a Decisions control, and `project_decisions_request`, with one row per decision type, in the order of the `lead-decisions` capability, the row `subthread_card` only from version 15: label, value and, for a thread, whether it is pinned. `set_decision` and `set_decision_default` SHALL call the store functions of the Decisions control and the Settings page. A command with a bad type, value, thread or project SHALL be refused.
+The desktop SHALL answer `thread_decisions_request` for a thread with a Decisions control, and `project_decisions_request`, with one row per decision type, in the order of the `lead-decisions` capability, the same rows for every phone version: label, value and, for a thread, whether it is pinned. `set_decision` and `set_decision_default` SHALL call the store functions of the Decisions control and the Settings page. A command with a bad type, value, thread or project SHALL be refused.
 
 #### Scenario: The phone reads and sets decision settings through the desktop's paths
 
@@ -994,16 +994,16 @@ The phone view SHALL send the desktop's merge queue lanes, in the sidebar's orde
 - **AND** the third answer is "This task is not in the merge queue.", the fourth is "This lane is not paused.", and neither changed the queue
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-merge-queue.spec.ts -g "phone merge queue commands take the desktop's paths"`
 
-### Requirement: A phone from version 15 gets the Sub-thread cards type and the raising thread's label
+### Requirement: No phone gets a Sub-thread cards row, and every phone gets the raising thread's label
 
-For a phone whose session version is 15 or more, the desktop SHALL send the `subthread_card` row in `thread_decisions` and `project_decisions`, SHALL take `set_decision` and `set_decision_default` for it, and SHALL send its `pi-gui.decision` entries. For an older phone it SHALL leave that row and those entries out and send every other row and entry as before. Every phone SHALL get the raising thread's label as `from` on a sub-thread card and on its question record.
+The desktop SHALL send no `subthread_card` row in `thread_decisions` and `project_decisions`, to a phone of any version, and SHALL refuse `set_decision` and `set_decision_default` for `subthread_card`. The row of `question` SHALL carry the label "Other questions". A `pi-gui.decision` entry saved under `subthread_card` SHALL still go to a phone whose session version is 15 or more, unchanged; for an older phone the desktop SHALL leave it out and send every other entry as before. Every phone SHALL get the raising thread's label as `from` on a sub-thread card and on its question record.
 
-#### Scenario: A phone from version 15 gets the Sub-thread cards type, and an older phone does not
+#### Scenario: No phone gets a Sub-thread cards row, and every phone gets the raising thread's label
 
-- **WHEN** a phone view host has a project P and a task lead thread T in a worktree of P, with every type at its default; T's reviewer R (link role `reviewer`) has an open `select` card r1 "Allow a forced git command?"; T's transcript holds a `pi-gui.decision` entry for `subtask_question`, one for `subthread_card` decided by the lead, and a question record of r1 with the label "Reviewer"; and a phone at version 15 asks for T's decisions and P's decisions, sends `set_decision` for T with `subthread_card` "lead", and opens T
-- **THEN** T's answer and P's answer each have eleven rows, with the row `subthread_card` "Sub-thread cards" "ask" after `done`
-- **AND** the command calls the store's thread decision function once with (T, `subthread_card`, "lead") and answers `command_result` ok
-- **AND** T's transcript for the phone has two entries of kind `decision`, with the types `subtask_question` and `subthread_card`, and a question entry for r1 whose `from` is "Reviewer"; and T's cards are one card r1 whose `thread` is R and whose `from` is "Reviewer"
+- **WHEN** a phone view host has a project P and a task lead thread T in a worktree of P, with every type at its default; T's reviewer R (link role `reviewer`) has an open `select` card r1 "Allow a forced git command?"; T's transcript holds a `pi-gui.decision` entry for `subtask_question`, one for `subthread_card` with the label "Sub-thread cards" decided by the lead, and a question record of r1 with the label "Reviewer"; and a phone at version 15 asks for T's decisions and P's decisions, sends `set_decision` for T with `subthread_card` "lead", and opens T
+- **THEN** T's answer and P's answer each have ten rows, the first row is `question` "Other questions" "ask", and no row is `subthread_card`
+- **AND** the command calls no store function and answers `command_result` not ok
+- **AND** T's transcript for the phone has two entries of kind `decision`, with the types `subtask_question` and `subthread_card`, the second with the label "Sub-thread cards" and `decided_by` `lead`, and a question entry for r1 whose `from` is "Reviewer"; and T's cards are one card r1 whose `thread` is R and whose `from` is "Reviewer"
 - **WHEN** the same is done for a phone at version 14
-- **THEN** each answer has ten rows and no row `subthread_card`; T's transcript for the phone has exactly one entry of kind `decision`, of type `subtask_question`, and every other entry the same as at version 15; and the card r1 and its question entry still carry `from` "Reviewer"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-decisions.spec.ts -g "a phone from version 15 gets the sub-thread cards type, and an older phone does not"`
+- **THEN** the rows and the command result are the same; T's transcript for the phone has exactly one entry of kind `decision`, of type `subtask_question`, and every other entry the same as at version 15; and the card r1 and its question entry still carry `from` "Reviewer"
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-decisions.spec.ts -g "no phone gets a sub-thread cards row, and every phone gets the raising thread's label"`

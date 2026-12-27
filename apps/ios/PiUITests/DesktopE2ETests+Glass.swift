@@ -11,6 +11,7 @@ extension DesktopE2ETests {
         app.waitForStatus("Online", timeout: 180)
         XCTAssertTrue(app.navigationBars["Threads"].staticTexts["Online"].exists, "the subtitle says Online")
         XCTAssertFalse(app.otherElements["banner"].exists, "an online list shows no banner")
+        assertEmptyMergeQueueRow(app)
 
         let bar = app.tabBars.firstMatch
         let backlog = bar.buttons["Backlog"]
@@ -43,6 +44,7 @@ extension DesktopE2ETests {
         XCTAssertTrue(banner.waitForExistence(timeout: 10), "the thread screen shows the banner")
         waitForLabel(app.staticTexts["banner-title"], equals: "Online", timeout: 30)
         assertTranscriptUnderTheChrome(app, banner: banner)
+        assertNoDecisions(app)
         app.tapBack()
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         XCTAssertTrue(settings.isHittable, "the tab bar is back")
@@ -51,6 +53,36 @@ extension DesktopE2ETests {
         waitForLabel(app.staticTexts["settings-connection"], equals: "Online", timeout: 10)
         let protocolText = app.staticTexts["settings-protocol"].label
         XCTAssertTrue(protocolText.contains(", session "), "protocol: \(protocolText)")
+    }
+
+    // With no lane the Merge queue row still shows, closed, above the projects, and opens to nothing.
+    private func assertEmptyMergeQueueRow(_ app: XCUIApplication) {
+        let toggle = app.element("merge-queue-toggle")
+        waitForLabel(toggle, equals: "Merge queue, Empty", timeout: 30)
+        XCTAssertEqual(toggle.value as? String, "collapsed")
+        // The row's button takes the identifiers of its parts too, so each part is found by its type.
+        XCTAssertEqual(app.staticTexts["merge-queue-empty"].label, "Empty")
+        let chips = app.otherElements.matching(NSPredicate(format: "identifier BEGINSWITH 'merge-queue-chip-'"))
+        XCTAssertEqual(chips.count, 0)
+        XCTAssertLessThan(toggle.frame.maxY, alphaRow(app).frame.minY, "the row is above the projects")
+        let lanes = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'merge-lane-'"))
+        toggle.tap()
+        XCTAssertEqual(toggle.value as? String, "expanded")
+        XCTAssertEqual(lanes.count, 0)
+        toggle.tap()
+        XCTAssertEqual(toggle.value as? String, "collapsed")
+        XCTAssertEqual(toggle.label, "Merge queue, Empty")
+    }
+
+    // A plain thread has no decisions: no button in the top bar and no Decisions tab in the side panel.
+    private func assertNoDecisions(_ app: XCUIApplication) {
+        XCTAssertFalse(app.element("thread-decisions").exists)
+        app.buttons["side-panel-button"].tap()
+        XCTAssertTrue(app.element("side-panel-tab-intent").waitForExistence(timeout: 10))
+        XCTAssertFalse(app.element("side-panel-tab-decisions").exists)
+        app.buttons["side-panel-done"].tap()
+        XCTAssertTrue(app.buttons["side-panel-done"].waitForNonExistence(timeout: 10))
     }
 
     private func pairWithSeams(_ app: XCUIApplication, payload: String) {

@@ -54,6 +54,14 @@ pub struct Summary {
     pub text: String,
     /// A lane is paused or a task is being fixed.
     pub attention: bool,
+    /// The paused lanes.
+    pub paused: u32,
+    /// The tasks at a head step.
+    pub merging: u32,
+    /// The tasks that wait for their turn.
+    pub waiting: u32,
+    /// The tasks that are being fixed.
+    pub fixing: u32,
 }
 
 /// The short mark on a queued thread's row.
@@ -174,7 +182,7 @@ pub fn summary(lanes: &[Lane], last_merged_ms: Option<i64>, now_ms: i64) -> Summ
         };
         return Summary {
             text,
-            attention: false,
+            ..Summary::default()
         };
     }
     let entries = lanes.iter().flat_map(|lane| lane.entries.iter());
@@ -197,9 +205,14 @@ pub fn summary(lanes: &[Lane], last_merged_ms: Option<i64>, now_ms: i64) -> Summ
     .into_iter()
     .flatten()
     .collect();
+    let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
     Summary {
         text: parts.join(", "),
         attention: paused > 0 || fixing > 0,
+        paused: count(paused),
+        merging: count(merging),
+        waiting: count(waiting),
+        fixing: count(fixing),
     }
 }
 
