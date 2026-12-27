@@ -1032,9 +1032,7 @@ test("the lead narrows the request, checks simpler options and cuts it to an MVP
     'one "why"',
     "Split a request",
     "Read the code before you ask",
-    "simpler path",
     "an existing feature",
-    "as your own call",
     "smallest end-to-end slice",
     "has this actually happened?",
     "the trigger that would bring it back",
@@ -1052,6 +1050,28 @@ test("the lead narrows the request, checks simpler options and cuts it to an MVP
   ])
     assert.ok(discuss.includes(phrase), phrase);
   assert.ok(!discuss.includes("Find out what the user wants and why"));
+  assert.ok(!discuss.includes("simpler path"));
+});
+
+test("the lead challenges the named solution before any detail question", () => {
+  const discuss = section(read("lead.md"), "Discuss");
+  for (const phrase of [
+    "Platform, technology and look are part of that solution unless the user says why they need them",
+    "before any detail question",
+    "the cheapest different solution that meets the need",
+    "code to write, setup and admin work, and who can use it",
+    "your first `ask_user` question",
+    "ask nothing extra",
+    "Judge an alternative only against the need",
+    "an existing scaffold or an earlier plan",
+    "when the user raises an alternative later",
+    "accept it and move on",
+  ])
+    assert.ok(discuss.includes(phrase), phrase);
+  const challenge = discuss.indexOf("Challenge the named solution");
+  assert.notEqual(challenge, -1);
+  for (const later of ["Cut scope to the smallest", "Ask about 5 questions at most"])
+    assert.ok(challenge < discuss.indexOf(later), later);
 });
 
 test("the lead writes an understanding summary and the user confirms it on a card", () => {
