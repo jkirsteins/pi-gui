@@ -839,6 +839,11 @@ async function sendComposerSubmit(
   let optimisticSteerMessage: SessionQueuedMessage | undefined;
   let sentAsPrompt = false;
   let draftCleared = false;
+  let taken = false;
+  const markTaken = () => {
+    taken = true;
+    attempt?.taken();
+  };
   try {
     if (resolvedRuntimeSlashCommand) {
       const learnedCompatibility = store.getLearnedRuntimeCommandCompatibility(
@@ -930,6 +935,7 @@ async function sendComposerSubmit(
         await store.driver.replaceQueuedMessages(sessionRef, nextSessionQueuedMessages, {
           restoresArchived,
         });
+        markTaken();
       });
       if (closesQuestions) {
         // The reply is queued already, so a failure here must not hand the draft back.
@@ -953,6 +959,7 @@ async function sendComposerSubmit(
       // typed text is used up.
       store.setComposerDraftForSession(sessionRef, "", "command");
       await sendExtensionCommand(store, sessionRef, text);
+      markTaken();
     } else {
       try {
         sentAsPrompt = true;
@@ -966,6 +973,7 @@ async function sendComposerSubmit(
           ...(sentFrom ? { sentFrom } : {}),
           ...(options.messageId ? { messageId: options.messageId } : {}),
         });
+        markTaken();
       } catch (error) {
         // The app showed the thread idle while pi still runs its turn: queue like a running thread.
         if (
@@ -1029,7 +1037,7 @@ async function sendComposerSubmit(
       removeOptimisticQueuedUserMessage(store, sessionRef, optimisticSteerMessage.id);
     }
     if (cardText) throw error;
-    attempt?.failed();
+    if (!taken) attempt?.failed();
     return store.withSessionError(sessionRef, error);
   }
 }

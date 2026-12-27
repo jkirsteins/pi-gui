@@ -5,7 +5,7 @@ import {
   type SessionQueuedMessage,
   type SessionRef,
 } from "@pi-gui/session-driver";
-import type { QueuedComposerMessage } from "../../contracts/desktop-state";
+import type { ComposerAttachment, QueuedComposerMessage } from "../../contracts/desktop-state";
 import { mergeQueuedComposerMessages } from "../../electron/application/app-store-utils";
 import { createConversationOwner } from "../../electron/conversation/app-store-composer";
 
@@ -19,7 +19,7 @@ interface Held {
   reject(error: Error): void;
 }
 
-function conversation() {
+function conversation(faults: { failClear?: boolean; failRefresh?: boolean } = {}) {
   let status: "idle" | "running" = "idle";
   let queue: QueuedComposerMessage[] = [];
   const sends: Held[] = [];
@@ -58,7 +58,9 @@ function conversation() {
     getQueuedComposerEditState: () => undefined,
     setQueuedComposerEditState: () => undefined,
     setComposerDraftForSession: () => undefined,
-    persistComposerAttachments: async () => undefined,
+    persistComposerAttachments: async (_key: string, attachments: readonly unknown[]) => {
+      if (faults.failClear && attachments.length === 0) throw new Error("attachment clear failed");
+    },
     publishSelectedTranscriptFor: () => undefined,
     recordUserMessageRecency: () => undefined,
     noteQueuedTurn: () => undefined,
@@ -66,7 +68,13 @@ function conversation() {
     applyLocalSessionUpdate: () => undefined,
     schedulePersistUiState: () => undefined,
     finishRuntimeCommandExecution: () => undefined,
-    refreshState: async () => ({}) as never,
+    refreshState: async () => {
+      if (faults.failRefresh) {
+        faults.failRefresh = false;
+        throw new Error("refresh failed");
+      }
+      return {} as never;
+    },
     withSessionError: async (_ref: SessionRef, error: unknown) => {
       errors.set("ws:thread", { message: String(error) });
       return {} as never;
@@ -75,8 +83,8 @@ function conversation() {
   };
   const owner = createConversationOwner(host as never);
   return {
-    submit: (text: string, messageId: string) =>
-      owner.submitComposerToSession(ref, text, [], { userSubmit: true, messageId }),
+    submit: (text: string, messageId: string, attachments: readonly ComposerAttachment[] = []) =>
+      owner.submitComposerToSession(ref, text, attachments, { userSubmit: true, messageId }),
     setStatus: (next: typeof status) => {
       status = next;
     },
@@ -138,4 +146,28 @@ test("a repeated id is sent once, and a failed send frees its id", async () => {
   expect([call.input.text, call.input.messageId]).toEqual(["hello", id("f")]);
   call.resolve();
   await again;
+});
+
+test("an id stays used when a step after the driver took the message fails", async () => {
+  const running = conversation({ failClear: true });
+  running.setStatus("running");
+  const file: ComposerAttachment = {
+    kind: "file",
+    id: "note",
+    name: "note.txt",
+    mimeType: "text/plain",
+    fsPath: "/tmp/note.txt",
+  };
+  await running.submit("queued", id("g"), [file]);
+  expect(running.errors.get("ws:thread")?.message).toContain("attachment clear failed");
+  await running.submit("queued", id("g"), [file]);
+  expect(running.queuedIds()).toEqual([id("g")]);
+
+  const idle = conversation({ failRefresh: true });
+  const first = idle.submit("direct", id("h"));
+  (await sent(idle.sends, 1)).resolve();
+  await expect(first).rejects.toThrow("refresh failed");
+  const repeat = idle.submit("direct", id("h"));
+  await Promise.race([repeat, sent(idle.sends, 2).then((call) => call.resolve())]);
+  expect(idle.sends.map(({ input }) => input.messageId)).toEqual([id("h")]);
 });

@@ -5,6 +5,8 @@ const MAX_ACCEPTED = 100;
 export interface SendAttempt {
   /** The message was not taken, so a repeat of its id sends it again. */
   failed(): void;
+  /** The driver has the message, so a rejection after this does not free its id. */
+  taken(): void;
 }
 
 /** The message ids being sent or already accepted, so a repeated id is sent once. */
@@ -33,9 +35,13 @@ export class SentMessages {
     if (this.accepted.has(key)) return Promise.resolve(current());
 
     let failed = false;
+    let taken = false;
     const result = send({
       failed: () => {
         failed = true;
+      },
+      taken: () => {
+        taken = true;
       },
     }).then(
       (value) => {
@@ -45,6 +51,7 @@ export class SentMessages {
       },
       (error: unknown) => {
         this.inProgress.delete(key);
+        if (taken && !failed) this.accept(key);
         throw error;
       },
     );

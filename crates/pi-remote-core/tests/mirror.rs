@@ -586,6 +586,7 @@ fn composer_sends_steers_queues_and_stops() {
         sends_steers_queues_and_stops(version);
     }
     errors_belong_to_their_thread();
+    a_waiting_send_keeps_its_result_with_its_thread();
 }
 
 #[allow(clippy::too_many_lines, reason = "one scenario, read top to bottom")]
@@ -692,9 +693,7 @@ fn sends_steers_queues_and_stops(version: u16) {
     assert_eq!(asked, if ids { 3 } else { 0 });
     if ids {
         assert!(hi != use_x && use_x != then_y && hi != then_y);
-        shell.send(Event::Steer { text: "x".into() });
-        desktop.read(&shell);
-        double_tap_sends_once(&mut shell, &mut desktop);
+        double_tap_sends_once();
     }
 }
 
@@ -712,17 +711,53 @@ fn sent_id(shell: &Shell, start: usize, nth: usize, counted: &str, ids: bool) ->
 }
 
 /// A second send while the core waits for its random bytes goes nowhere.
-fn double_tap_sends_once(shell: &mut Shell, desktop: &mut FakeDesktop) {
+fn double_tap_sends_once() {
+    let (mut shell, mut desktop) = online_with_thread();
+    shell.send(Event::OpenThread { thread: "t".into() });
+    desktop.read(&shell);
     shell.defer_random = true;
-    for _ in 0..2 {
-        shell.send(Event::Queue {
-            text: "Once".into(),
-        });
-    }
-    assert!(desktop.read(shell).is_empty(), "no frame before the bytes");
+    shell.send(Event::Send {
+        text: "First".into(),
+    });
+    shell.send(Event::Send {
+        text: "Second".into(),
+    });
+    assert!(desktop.read(&shell).is_empty(), "no frame before the bytes");
     assert!(shell.view().thread.unwrap().composer.pending);
+    assert_eq!(shell.held_random_count(), 1);
     shell.release_random();
-    assert_eq!(desktop.read(shell).len(), 1);
+    let frames = desktop.read(&shell);
+    assert_eq!(frames.len(), 1);
+    let Message::Command {
+        action: ThreadAction::Send { text, .. },
+        ..
+    } = &frames[0]
+    else {
+        panic!("expected a send command");
+    };
+    assert_eq!(text, "First");
+}
+
+fn a_waiting_send_keeps_its_result_with_its_thread() {
+    let (mut shell, mut desktop) = online_with_thread();
+    shell.send(Event::OpenThread { thread: "t".into() });
+    desktop.read(&shell);
+    shell.defer_random = true;
+    shell.send(Event::Send {
+        text: "to T".into(),
+    });
+    shell.send(Event::OpenThread { thread: "u".into() });
+    desktop.read(&shell);
+    shell.release_random();
+    let frames = desktop.read(&shell);
+    let Message::Command { id, thread, .. } = &frames[0] else {
+        panic!("expected a command");
+    };
+    assert_eq!(thread, "t");
+    shell.deliver(&mut desktop, &result(id, false, Some("T is busy")));
+    let composer = shell.view().thread.unwrap().composer;
+    assert_eq!(composer.error, None);
+    assert!(!composer.pending);
 }
 
 fn errors_belong_to_their_thread() {

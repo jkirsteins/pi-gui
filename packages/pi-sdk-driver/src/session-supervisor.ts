@@ -172,6 +172,7 @@ import { timeEndOfRunHandlers } from "./compat/pi-end-of-run-timing.js";
 import {
   installMessageId,
   messageIdOf,
+  promptWithMessageId,
   setMessageId,
   withMessageId,
 } from "./compat/pi-message-id.js";
@@ -1861,12 +1862,15 @@ export class SessionSupervisor {
             });
           } else {
             record.nextUserSentFrom = input.sentFrom;
-            await withMessageId(input.messageId, () =>
-              session.prompt(promptText, {
+            await promptWithMessageId(
+              session,
+              promptText,
+              {
                 ...(images && images.length > 0 ? { images } : {}),
                 ...(input.literal ? { expandPromptTemplates: false } : {}),
                 source: "interactive",
-              }),
+              },
+              input.messageId,
             );
           }
         } finally {
@@ -3570,12 +3574,17 @@ export class SessionSupervisor {
     if (message.literal && !session.isStreaming) return;
     await withMessageId(message.id, async () => {
       if (message.literal) {
-        await session.prompt(text, {
-          expandPromptTemplates: false,
-          streamingBehavior: message.mode,
-          source: "interactive",
-          ...(images ? { images: [...images] } : {}),
-        });
+        await promptWithMessageId(
+          session,
+          text,
+          {
+            expandPromptTemplates: false,
+            streamingBehavior: message.mode,
+            source: "interactive",
+            ...(images ? { images: [...images] } : {}),
+          },
+          message.id,
+        );
       } else if (message.mode === "steer") {
         await session.steer(text, images ? [...images] : undefined);
       } else {

@@ -184,6 +184,10 @@ impl Shell {
         self.handshake(desktop)
     }
 
+    pub fn held_random_count(&self) -> usize {
+        self.held_random.len()
+    }
+
     /// Answers the held random requests.
     pub fn release_random(&mut self) {
         self.defer_random = false;

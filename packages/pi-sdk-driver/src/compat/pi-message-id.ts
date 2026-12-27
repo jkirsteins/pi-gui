@@ -6,6 +6,11 @@ const FIELD = "clientMessageId";
 
 const pending = new AsyncLocalStorage<{ id: string | undefined }>();
 const installed = new WeakSet<object>();
+/** Carries the id on the prompt options, which pi keeps when it defers a prompt. */
+const MESSAGE_ID_OPTION = Symbol("pi-gui.messageId");
+
+type PromptOptions = Parameters<AgentSession["prompt"]>[1];
+type TaggedPromptOptions = NonNullable<PromptOptions> & { [MESSAGE_ID_OPTION]?: string };
 
 type Agent = AgentSession["agent"];
 type AgentMessage = Parameters<Agent["steer"]>[0];
@@ -13,6 +18,18 @@ type AgentMessage = Parameters<Agent["steer"]>[0];
 /** Runs `run`; the first user message it hands to pi gets the id. */
 export function withMessageId<T>(id: string | undefined, run: () => Promise<T>): Promise<T> {
   return pending.run({ id }, run);
+}
+
+export function promptWithMessageId(
+  session: AgentSession,
+  text: string,
+  options: PromptOptions,
+  id: string | undefined,
+): Promise<void> {
+  const tagged: TaggedPromptOptions | PromptOptions = id
+    ? { ...options, [MESSAGE_ID_OPTION]: id }
+    : options;
+  return session.prompt(text, tagged);
 }
 
 export function messageIdOf(message: unknown): string | undefined {
@@ -41,6 +58,13 @@ export function installMessageId(session: AgentSession): void {
   const agent = session.agent;
   if (installed.has(agent)) return;
   installed.add(agent);
+  const sessionPrompt = session.prompt.bind(session);
+  session.prompt = (text, options) => {
+    const id = (options as TaggedPromptOptions | undefined)?.[MESSAGE_ID_OPTION];
+    return id
+      ? pending.run({ id }, () => sessionPrompt(text, options))
+      : sessionPrompt(text, options);
+  };
   const steer = agent.steer.bind(agent);
   agent.steer = (message) => {
     tag([message]);

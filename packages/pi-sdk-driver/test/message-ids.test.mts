@@ -17,6 +17,7 @@ type Session = AgentSessionRuntime["session"];
 type StreamFunction = Session["agent"]["streamFunction"];
 
 const EXTENSION = `export default function (pi) {
+  pi.on("agent_settled", () => globalThis.__holdIdsSettle?.());
   pi.on("input", (event) =>
     event.text === "hook me" ? { action: "transform", text: "hooked text" } : undefined,
   );
@@ -227,6 +228,52 @@ await test("queued messages leave the queue by id when pi changes their text", a
   );
   assert.equal(users[3]!.text, "same");
   await driver.closeSession(ref);
+});
+
+await test("a send that pi defers during agent_settled keeps its id", async (t) => {
+  const { workspace, makeDriver } = await setup(t);
+  const stream: StreamFunction = (model) => reply(model, "ok");
+  const driver = makeDriver(stream);
+  const ref = await create(driver, workspace);
+  let entered!: () => void;
+  const atSettle = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  Reflect.set(globalThis, "__holdIdsSettle", () => {
+    Reflect.deleteProperty(globalThis, "__holdIdsSettle");
+    entered();
+    return hold;
+  });
+  t.after(() => Reflect.deleteProperty(globalThis, "__holdIdsSettle"));
+  let runs = 0;
+  driver.subscribe(ref, (event) => {
+    if (event.type === "runCompleted") runs += 1;
+  });
+  const first = driver.sendUserMessage(ref, { text: "first", messageId: "id-first" });
+  try {
+    await atSettle;
+    await driver.sendUserMessage(ref, { text: "second", messageId: "id-second" });
+  } finally {
+    release();
+  }
+  await first;
+  await waitFor(() => runs === 2);
+
+  const marks = async (target: PiSdkDriver) =>
+    userMessages(await target.getTranscript(ref)).map((item) => [item.text, item.messageId]);
+  const expected = [
+    ["first", "id-first"],
+    ["second", "id-second"],
+  ];
+  assert.deepEqual(await marks(driver), expected);
+  await driver.closeSession(ref);
+  const reopened = makeDriver(stream);
+  assert.deepEqual(await marks(reopened), expected);
+  await reopened.closeSession(ref);
 });
 
 await test("the id is saved with the message and never reaches the model", async (t) => {

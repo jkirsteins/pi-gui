@@ -1066,7 +1066,8 @@ impl Model {
         if self.mirror.open().is_none() {
             return Command::done();
         }
-        let (frame, accepted) = self.send_command_as(&id, thread, card, action);
+        let open = self.mirror.open().map(str::to_owned).unwrap_or_default();
+        let (frame, accepted) = self.send_command_as(&id, &open, thread, card, action);
         if accepted {
             self.command_counter += 1;
         }
@@ -1076,17 +1077,16 @@ impl Model {
     fn send_command_as(
         &mut self,
         id: &str,
+        open: &str,
         thread: String,
         card: Option<String>,
         action: ThreadAction,
     ) -> (Cmd, bool) {
-        // A send that waited for its id may find no thread open; its result then shows in its own.
-        let open = self.mirror.open().unwrap_or(&thread).to_owned();
-        match self.dispatch_command(id, open.clone(), thread, card, action, false) {
+        match self.dispatch_command(id, open.to_owned(), thread, card, action, false) {
             Ok(send) => (send, true),
             Err(error) => {
                 if error == FrameError::TooLarge {
-                    self.composer.set_error(&open, "Too long to send.");
+                    self.composer.set_error(open, "Too long to send.");
                 }
                 (Command::done(), false)
             }
@@ -1206,7 +1206,9 @@ impl Model {
         };
         let id = message_id(random);
         if drafts.is_empty() {
-            self.send_command_as(&id, thread, None, action).0
+            // The result shows in the thread the send was made in, whatever is open now.
+            self.send_command_as(&id, &thread.clone(), thread, None, action)
+                .0
         } else {
             self.start_send_upload(thread, action, drafts, Some(id))
         }
