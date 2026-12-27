@@ -1,10 +1,10 @@
 ---
 id: TASK-506
 title: Opus 5.6 support and default for Opus roles
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-27T04:40:56Z'
-updated_date: '2026-12-27T04:41:20Z'
+updated_date: '2026-12-27T12:31:21Z'
 labels: []
 dependencies: []
 priority: medium
@@ -38,3 +38,9 @@ Related tasks: TASK-470.9, TASK-423
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: opus-5-6-default
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #277: https://github.com/jkirsteins/pi-gui/pull/277
+<!-- SECTION:FINAL_SUMMARY:END -->
