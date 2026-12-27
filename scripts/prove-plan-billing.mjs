@@ -28,7 +28,11 @@ async function send({ provider, model: modelId, apiKey }) {
   let last;
   const message = await runtime.complete(
     model,
-    { messages: [{ role: "user", content: "Reply with the single word: ok", timestamp: Date.now() }] },
+    {
+      messages: [
+        { role: "user", content: "Reply with the single word: ok", timestamp: Date.now() },
+      ],
+    },
     {
       ...(apiKey ? { apiKey } : {}),
       maxTokens: provider === "anthropic" ? 16 : 64,

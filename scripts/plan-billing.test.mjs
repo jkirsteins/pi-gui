@@ -16,7 +16,11 @@ const A_PLAN = {
   "anthropic-ratelimit-unified-7d-utilization": "0.23",
 };
 const A_EXTRA = unified("allowed", "overage", "allowed");
-const A_KEY = { "anthropic-ratelimit-requests-limit": "50", "anthropic-ratelimit-tokens-remaining": "1000", "anthropic-organization-id": "secret-org" };
+const A_KEY = {
+  "anthropic-ratelimit-requests-limit": "50",
+  "anthropic-ratelimit-tokens-remaining": "1000",
+  "anthropic-organization-id": "secret-org",
+};
 
 const codexWindow = (used, credits = "True") => ({
   "x-codex-plan-type": "prolite",
@@ -27,7 +31,12 @@ const codexWindow = (used, credits = "True") => ({
   "x-codex-credits-has-credits": credits,
   "x-codex-credits-unlimited": "False",
 });
-const O_PLAN = { ...codexWindow(7), "x-codex-turn-state": "secret-turn-state", "x-oai-request-id": "secret-request-id", "set-cookie": "secret-cookie" };
+const O_PLAN = {
+  ...codexWindow(7),
+  "x-codex-turn-state": "secret-turn-state",
+  "x-oai-request-id": "secret-request-id",
+  "set-cookie": "secret-cookie",
+};
 const O_KEY = { "x-ratelimit-limit-requests": "500", "x-ratelimit-remaining-tokens": "1" };
 
 test("anthropic responses get the right billing type", () => {
@@ -89,7 +98,13 @@ test("a missing api key is skipped without failing", async () => {
     { anthropic: ok(A_PLAN), "openai-codex": ok(O_PLAN) },
   );
   assert.equal(calls.length, 2);
-  assert.deepEqual(calls.map((c) => [c.provider, c.apiKey]), [["anthropic", undefined], ["openai-codex", undefined]]);
+  assert.deepEqual(
+    calls.map((c) => [c.provider, c.apiKey]),
+    [
+      ["anthropic", undefined],
+      ["openai-codex", undefined],
+    ],
+  );
   assert.ok(lines.some((l) => l.startsWith("skipped:") && l.includes("anthropic")));
   assert.ok(lines.some((l) => l.startsWith("skipped:") && l.includes("openai")));
   assert.equal(code, 0);
