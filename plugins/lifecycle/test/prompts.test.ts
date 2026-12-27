@@ -1093,4 +1093,9 @@ test("the lead confirms an epic's understanding before the workflow plan", () =>
     "refused until the understanding is confirmed",
   ])
     assert.ok(line.includes(part), `missing: ${part}`);
+  const confirm = line.indexOf("confirm the understanding of the whole epic first");
+  const file = line.indexOf("Then file the backlog parent task");
+  const plan = line.indexOf("call `propose_epic_plan`");
+  assert.ok(confirm !== -1 && file > confirm && plan > file, "order: confirm, then file, then plan");
+  assert.doesNotMatch(line.slice(0, confirm), /file|backlog|subtask/i);
 });

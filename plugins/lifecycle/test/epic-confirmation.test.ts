@@ -63,11 +63,15 @@ test("a running workflow thread that confirms is named by its task without a sta
     await h.beforeAgentStart();
     const before = h.name();
     await h.call("set_stage", EPIC);
-    return { before, after: h.name(), state: h.state() };
+    const after = h.name();
+    h.rename("Renamed by hand");
+    await h.beforeAgentStart();
+    return { before, after, nextRun: h.name(), state: h.state() };
   };
   const workflow = await run(true);
   assert.equal(workflow.before, "[Discuss] Session Boundary Error Resume");
   assert.equal(workflow.after, "TASK-470: Epic X");
+  assert.equal(workflow.nextRun, "TASK-470: Epic X");
   assert.equal(workflow.state?.understanding, EPIC.understanding);
   assert.equal((await run(false)).after, "[Discuss] TASK-470: Epic X");
 });

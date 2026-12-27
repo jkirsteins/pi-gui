@@ -22,3 +22,19 @@
 
 - [ ] 5.1 Write the test "the lead confirms an epic's understanding before the workflow plan" in `plugins/lifecycle/test/prompts.test.ts`.
 - [ ] 5.2 In `plugins/lifecycle/prompts/lead.md`, add to the Discuss section, after the line about the understanding card: "- When the work becomes an epic, confirm the understanding of the whole epic first: call `set_stage` with `stage: "discuss"`, a short `task_name` and the summary as `understanding`. The user confirms it on the same card, and the stage stays discuss. Then file the backlog parent task with the slices as subtasks and call `propose_epic_plan`. `propose_epic_plan` is refused until the understanding is confirmed." Run the test, commit, push.
+
+## Review fix round 1
+
+Both findings are accepted under rule 3 (a check misses a failure inside the review bar). Only tests change. No scenario text and no `Verified by` command changes, so the contract is unchanged.
+
+- [x] R1.1 (rule 3, finding 1: run-start naming of a workflow thread is not checked). In `plugins/lifecycle/test/epic-confirmation.test.ts`, test "a running workflow thread that confirms is named by its task without a stage tag": in the `run` helper, after `await h.call("set_stage", EPIC);`, store `const after = h.name();`, then call `h.rename("Renamed by hand");` and `await h.beforeAgentStart();`, and return `{ before, after, nextRun: h.name(), state: h.state() }`. Add `assert.equal(workflow.nextRun, "TASK-470: Epic X");` after the `workflow.after` assertion. Why it fails before the fix: with `nameLead(place, false)` in `before_agent_start`, the next run renames the thread to "[Discuss] TASK-470: Epic X". The designer ran this in a scratch copy: exit 1 with the mutation, exit 0 on the real code. No product code changes.
+- [x] R1.2 (rule 3, finding 2: the prompt check does not check the order). In `plugins/lifecycle/test/prompts.test.ts`, test "the lead confirms an epic's understanding before the workflow plan": after the `for` loop, add:
+  ```ts
+  const confirm = line.indexOf("confirm the understanding of the whole epic first");
+  const file = line.indexOf("Then file the backlog parent task");
+  const plan = line.indexOf("call `propose_epic_plan`");
+  assert.ok(confirm !== -1 && file > confirm && plan > file, "order: confirm, then file, then plan");
+  assert.doesNotMatch(line.slice(0, confirm), /file|backlog|subtask/i);
+  ```
+  Why it fails before the fix: a line that tells the lead to file the parent and subtasks before the confirmation puts "file" before the confirm phrase, or drops the "Then file" sentence. The designer ran both mutations in a scratch copy: exit 1 for each, exit 0 on the real `lead.md`. `lead.md` does not change.
+- [x] R1.3 Run both commands from the scenarios, then commit and push.
