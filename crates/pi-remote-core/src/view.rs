@@ -155,6 +155,8 @@ pub struct ThreadRow {
     pub needs_you: bool,
     /// Whether the row offers Archive now.
     pub can_archive: bool,
+    /// Whether Archive asks first, because the thread is not done.
+    pub archive_asks: bool,
 }
 
 /// A project and its threads.

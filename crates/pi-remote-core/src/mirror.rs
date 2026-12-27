@@ -364,6 +364,7 @@ impl Mirror {
                         queue_mark: queue_mark(&self.merge_queue, &t.id),
                         needs_you: t.needs_you,
                         can_archive: false,
+                        archive_asks: false,
                     })
                     .collect(),
             })
