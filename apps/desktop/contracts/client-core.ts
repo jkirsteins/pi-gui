@@ -7,6 +7,8 @@ import {
 import { bytes } from "../../../crates/pi-client-wasm/pkg/pi_client_wasm_bytes.js";
 import type {
   ComposerDraftSyncSource,
+  DesktopAppState,
+  WorkspaceSessionTarget,
   SelectedTranscriptPatch,
   SelectedTranscriptRecord,
 } from "./desktop-state";
@@ -121,6 +123,17 @@ class WindowCore {
     };
     shown.free();
     return result;
+  }
+
+  /** Main answered the click on `target`: resolves text typed during an open the window left. */
+  draftOpenAnswered(target: WorkspaceSessionTarget, state: DesktopAppState): void {
+    this.core.draftOpenAnswered(
+      target.workspaceId,
+      target.sessionId,
+      state.selectedWorkspaceId,
+      state.selectedSessionId,
+      state.composerDraft,
+    );
   }
 
   draftHostSnapshot(

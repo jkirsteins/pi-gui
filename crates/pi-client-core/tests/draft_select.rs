@@ -44,7 +44,18 @@ fn a_thread_that_opens_shows_its_last_text_and_takes_the_host_draft_when_nothing
     opening(&mut sync, "A", 1);
     sync.host_snapshot("", 2, Some("selection"));
     sync.edit("alpha draft");
-    opening(&mut sync, "B", 3);
+    sync.set_selected(Some(target("B")));
+    let left = sync
+        .select("", 3, Some("pending-selection"))
+        .expect("a switch");
+    let Some(DraftEffect::Save(write)) = left
+        .effects
+        .iter()
+        .find(|effect| matches!(effect, DraftEffect::Save(_)))
+    else {
+        panic!("leaving saves the draft: {:?}", left.effects);
+    };
+    sync.save_done(write.id, Some("alpha draft"));
     sync.host_snapshot("bravo", 4, Some("selection"));
     sync.set_selected(Some(target("A")));
     let shown = sync

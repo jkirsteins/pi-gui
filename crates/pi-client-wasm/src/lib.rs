@@ -120,6 +120,25 @@ impl ClientCore {
         }
     }
 
+    /// The host answered the open of a thread: resolves text typed during an open the window left.
+    #[wasm_bindgen(js_name = draftOpenAnswered)]
+    pub fn draft_open_answered(
+        &mut self,
+        workspace_id: &str,
+        session_id: &str,
+        answered_workspace_id: Option<String>,
+        answered_session_id: Option<String>,
+        host_draft: &str,
+    ) {
+        self.client.draft_open_answered(
+            workspace_id,
+            session_id,
+            answered_workspace_id.as_deref(),
+            answered_session_id.as_deref(),
+            host_draft,
+        );
+    }
+
     /// Keeps the transcript record main pushed for a thread.
     #[wasm_bindgen(js_name = rememberTranscript)]
     pub fn remember_transcript(

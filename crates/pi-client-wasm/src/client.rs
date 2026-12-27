@@ -319,6 +319,22 @@ impl<R, C: Clone> DesktopClient<R, C> {
             .map(Out::from)
     }
 
+    /// The host answered the open of a thread. When the window left that open with text typed during it, the core merges the host's draft in and returns the save with its next call.
+    pub fn draft_open_answered(
+        &mut self,
+        workspace: &str,
+        session: &str,
+        answered_workspace: Option<&str>,
+        answered_session: Option<&str>,
+        host_draft: &str,
+    ) {
+        let answered = answered_workspace
+            .zip(answered_session)
+            .map(|(workspace, session)| target(workspace, session));
+        self.drafts
+            .open_answered(&target(workspace, session), answered.as_ref(), host_draft);
+    }
+
     /// The host's draft changed or was pushed again.
     pub fn draft_host_snapshot(
         &mut self,

@@ -1,0 +1,120 @@
+//! The window core's draft across selections main answers late, never or out of order.
+
+use pi_client_wasm::{DesktopClient, DesktopEffect, Out};
+
+type Client = DesktopClient<u32, ()>;
+
+const WS: &str = "ws";
+const MAX: u32 = u32::MAX;
+
+fn client() -> Client {
+    DesktopClient::new()
+}
+
+fn select(
+    client: &mut Client,
+    session: &str,
+    draft: &str,
+    nonce: u32,
+    source: &str,
+) -> Option<Out> {
+    client.draft_select(Some((WS, session)), draft, nonce, Some(source))
+}
+
+fn opening(client: &mut Client, session: &str) {
+    select(client, session, "", MAX, "pending-selection");
+}
+
+fn saves(out: &Out) -> Vec<(String, String)> {
+    out.effects
+        .iter()
+        .filter_map(|effect| match effect {
+            DesktopEffect::SaveDraft {
+                draft, session_id, ..
+            } => Some((session_id.clone(), draft.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+fn timer_saves(client: &mut Client) -> Vec<(String, String)> {
+    saves(&client.draft_timer_fired())
+}
+
+#[test]
+fn typing_during_a_left_open_is_kept_and_saved() {
+    let mut client = client();
+    select(&mut client, "A", "old A", 1, "selection");
+    opening(&mut client, "B");
+    client.draft_edit("typed");
+    opening(&mut client, "A");
+    opening(&mut client, "B");
+    assert_eq!(client.draft_text(), "typed");
+
+    let answered = client.draft_host_snapshot("saved B", 2, Some("selection"));
+    assert_eq!(answered.show.as_deref(), Some("saved B\ntyped"));
+    assert!(
+        answered
+            .effects
+            .contains(&DesktopEffect::ArmDraftTimer { ms: 350 }),
+        "the merged text is saved: {:?}",
+        answered.effects
+    );
+    assert_eq!(
+        timer_saves(&mut client),
+        vec![("B".to_owned(), "saved B\ntyped".to_owned())]
+    );
+}
+
+#[test]
+fn a_reopen_while_a_save_is_in_flight_keeps_the_newer_text() {
+    let mut client = client();
+    select(&mut client, "A", "old A", 1, "selection");
+    client.draft_edit("unsaved A");
+    let leaving = select(&mut client, "B", "", MAX, "pending-selection").expect("a switch");
+    assert_eq!(
+        saves(&leaving),
+        vec![("A".to_owned(), "unsaved A".to_owned())],
+        "leaving sends the save"
+    );
+    opening(&mut client, "A");
+    assert_eq!(client.draft_text(), "unsaved A");
+
+    let answered = client.draft_host_snapshot("old A", 2, Some("selection"));
+    assert_eq!(answered.show, None, "the text stays");
+    assert_eq!(client.draft_text(), "unsaved A");
+    assert!(
+        saves(&answered).is_empty(),
+        "no second save: {:?}",
+        answered.effects
+    );
+    assert!(
+        !answered
+            .effects
+            .contains(&DesktopEffect::ArmDraftTimer { ms: 350 }),
+        "no timer for a second save: {:?}",
+        answered.effects
+    );
+}
+
+#[test]
+fn a_left_open_is_resolved_by_its_own_answer() {
+    let mut client = client();
+    select(&mut client, "A", "old A", 1, "selection");
+    opening(&mut client, "B");
+    client.draft_edit("typed");
+    opening(&mut client, "A");
+    assert_eq!(client.draft_text(), "old A");
+
+    client.draft_open_answered(WS, "B", Some(WS), Some("B"), "saved B");
+    let next = client.draft_flush();
+    assert_eq!(
+        saves(&next),
+        vec![("B".to_owned(), "saved B\ntyped".to_owned())]
+    );
+    assert_eq!(
+        client.draft_text(),
+        "old A",
+        "the composer still shows Alpha"
+    );
+}

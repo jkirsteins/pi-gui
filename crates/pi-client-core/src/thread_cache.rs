@@ -36,6 +36,14 @@ impl<T> ThreadCache<T> {
         self.entries.iter().find(|(k, _)| k == key).map(|(_, v)| v)
     }
 
+    /// The value held for `key`, to change in place.
+    pub fn get_mut(&mut self, key: &str) -> Option<&mut T> {
+        self.entries
+            .iter_mut()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v)
+    }
+
     /// Removes and returns the value held for `key`.
     pub fn take(&mut self, key: &str) -> Option<T> {
         let at = self.entries.iter().position(|(k, _)| k == key)?;
