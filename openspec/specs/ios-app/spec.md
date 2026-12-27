@@ -122,7 +122,7 @@ On the pairing screen, the pairing screen with its error and the scanner, no ele
 
 ### Requirement: UI test runs reuse one simulator per worktree
 
-`ios.mjs test` SHALL run the UI tests on one simulator named `pi-ios-test <repository root>`. It SHALL create that simulator when none is available, and boot it when it is not booted. Before each run it SHALL uninstall the app `me.kirsteins.pi` and reset the simulator's keychain. It SHALL NOT shut down or delete a simulator that answers. `ios.mjs prune-simulators` SHALL delete every `pi-ios-test /...` simulator whose folder no longer exists, and nothing else.
+`ios.mjs test` SHALL run the UI tests on one simulator named `pi-ios-test <repository root>`. It SHALL create that simulator when none is available, and boot it when it is not booted. Before each run it SHALL uninstall the app `me.kirsteins.pi` and reset the simulator's keychain. It SHALL NOT shut down or delete a simulator that answers. `ios.mjs prune-simulators` SHALL delete every `pi-ios-test /...` and `pi-ios-test@<variant> /...` simulator whose folder no longer exists, and nothing else. Every `ios.mjs test` run SHALL do the same before it builds or tests, so the simulators of a removed worktree go with the next test run of any worktree; a simulator it cannot delete SHALL NOT fail the run.
 
 #### Scenario: A second run reuses the worktree's simulator and resets the app
 
@@ -138,6 +138,13 @@ On the pairing screen, the pairing screen with its error and the scanner, no ele
 - **WHEN** the fake `xcrun` lists `pi-ios-test <existing folder>`, `pi-ios-test <missing folder>` and `iPhone 17`, and `ios.mjs prune-simulators` runs
 - **THEN** it exits 0, and the fake `xcrun` got `simctl delete` only for the simulator of the missing folder
 - **Verified by:** `node --test --test-name-pattern="prune deletes only the simulators of removed worktrees" apps/ios/scripts/ios.test.mjs`
+
+#### Scenario: A test run first deletes the simulators of removed worktrees
+
+- **WHEN** the fake `xcrun` lists `pi-ios-test <missing folder>`, `pi-ios-test@26.3 <missing folder>`, `pi-ios-test@ipad <missing folder>` and `iPhone 17`, and `ios.mjs test --no-build --only <one test>` runs
+- **THEN** it exits 0, the fake `xcrun` got `simctl delete` for exactly the three simulators of the missing folder, and the last of them came before the first `xcodebuild` call
+- **AND** when the fake `xcrun` fails every `simctl delete`, the run still exits 0 and runs `xcodebuild`
+- **Verified by:** `node --test --test-name-pattern="a test run first deletes the simulators of removed worktrees|a test run goes on when a stale simulator cannot be deleted" apps/ios/scripts/ios.test.mjs`
 
 ### Requirement: Picked photos and files become attachments of the types the desktop accepts
 
