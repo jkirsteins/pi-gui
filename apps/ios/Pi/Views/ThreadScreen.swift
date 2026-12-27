@@ -45,8 +45,6 @@ struct ThreadScreen<Header: View>: View {
     let header: Header
     @State private var expanded: Set<UInt32> = []
     @State private var unfolded: Set<UInt32> = []
-    @State private var farFromBottom = false
-    @State private var scrollEpoch = 0
     @State private var showsPanel = false
     @State private var draft = ""
     private var shown: Parts {
@@ -65,7 +63,10 @@ struct ThreadScreen<Header: View>: View {
         let (composer, card, readOnly) = (shown.composer, shown.card, shown.readOnly)
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: Theme.Space.md) {
+                // Not a lazy stack: a lazy stack guesses the height of rows it has not drawn, and the bottom
+                // anchor then rests on the guess. That showed as an empty screen or as empty space under the
+                // last row.
+                VStack(alignment: .leading, spacing: Theme.Space.md) {
                     if thread.hasOlder {
                         olderRow
                     }
@@ -98,22 +99,24 @@ struct ThreadScreen<Header: View>: View {
                         CardBar(core: core, card: card, stale: composer.stale)
                             .id(card.id)
                     }
-                    Color.clear.frame(height: 1).id("transcript-end")
+                    // The end row holds the bottom padding, so a scroll to it reaches the real end.
+                    Color.clear.frame(height: 1).padding(.bottom).id("transcript-end")
                 }
                 .animation(.spring(duration: 0.35), value: lastMessageKey)
-                .padding()
+                .padding([.horizontal, .top])
             }
             .background(Theme.Palette.main)
             .accessibilityIdentifier("transcript")
-            .id(scrollEpoch)
             .defaultScrollAnchor(.bottom)
             // The core decides when to pin; this only measures and applies.
             .onScrollGeometryChange(for: ScrollMetrics.self) { geometry in
+                // The visible rect is the whole scroll view, also its parts under the header, the composer and
+                // the keyboard. The insets take those parts off.
                 ScrollMetrics(
-                    top: geometry.visibleRect.minY, bottom: geometry.visibleRect.maxY,
+                    top: geometry.visibleRect.minY + geometry.contentInsets.top,
+                    bottom: geometry.visibleRect.maxY - geometry.contentInsets.bottom,
                     content: geometry.contentSize.height)
             } action: { _, new in
-                farFromBottom = new.content - new.bottom > 2 * (new.bottom - new.top)
                 // Sent after the callback returns: the core's answer changes the whole screen.
                 Task { @MainActor in
                     core.send(
@@ -132,13 +135,6 @@ struct ThreadScreen<Header: View>: View {
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(150))
                     core.send(.transcriptSettle(request: request))
-                }
-                // A far scroll leaves the lazy stack blank while its height estimates settle, so a far jump
-                // starts the scroll view again at the bottom, as opening the thread does.
-                if farFromBottom {
-                    farFromBottom = false
-                    scrollEpoch += 1
-                    return
                 }
                 proxy.scrollTo("transcript-end", anchor: .bottom)
             }
@@ -219,8 +215,8 @@ struct ThreadScreen<Header: View>: View {
         }
         .frame(minHeight: 24)
         .id(thread.firstIndex)
-        .onAppear {
-            if !thread.loadingOlder { core.send(.loadOlder) }
+        .onScrollVisibilityChange { visible in
+            if visible && !thread.loadingOlder { core.send(.loadOlder) }
         }
     }
 }
