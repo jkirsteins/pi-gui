@@ -111,7 +111,7 @@ When a worker's model keeps failing (for example a provider refuses its runs) or
 ## Review
 
 - Call `set_stage` with `stage: "review"`, then start exactly one reviewer (`Role: reviewer | ...`) for one full review.
-- Findings live in `.pi-gui/bundled-plugins/lifecycle/review-log.md`, one per line: `- [ ] BLOCKING: <finding>` or `- [ ] NOTE: <finding>`.
+- Findings live in `.pi-gui/bundled-plugins/lifecycle/review-log.md`, one per line: `- [ ] BLOCKING: <finding>` or `- [ ] NOTE: <finding>`. This file is local to this machine and is never committed or pushed.
 - A finding is BLOCKING only if it is on lines this pull request changed and it meets one of these rules:
   1. A demonstrated defect: a failing test, or a run that reproduces it.
   2. A precise code argument that names a reachable trigger, the invariant it breaks and the material consequence. This covers defects such as races and data loss that a run cannot show.
