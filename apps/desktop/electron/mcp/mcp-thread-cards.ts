@@ -14,7 +14,7 @@ import type {
 } from "../../contracts/timeline-types";
 import type { McpAttentionHost, McpServerRequestAnswer, McpUseAnswer } from "@pi-gui/pi-sdk-driver";
 import { mcpNamespace } from "./bundled-mcp-servers";
-import { callNamesServer, mcpAttentionHint } from "./mcp-use";
+import { callNamesServer, mcpAttentionHint, NO_MCP_ATTENTION_TEXT } from "./mcp-use";
 import type { McpSignInResult } from "./mcp-status-owner";
 import type { McpAttentionWarning } from "./mcp-attention-warning";
 
@@ -241,33 +241,31 @@ export class McpThreadCards {
     const session = this.sessions.get(sessionKey(sessionRef));
     const same = (name: string) =>
       mcpNamespace(name).toLowerCase() === mcpNamespace(server).toLowerCase();
-    const more = () => (session ? this.openRows(session).length > 0 : false);
-    if (!session) {
-      return {
-        text: `MCP server "${server}" does not need sign-in or a reconnect in this thread.`,
-        more: false,
-      };
-    }
-    const skipped = session.cards
+    const skipped = session?.cards
       .flatMap((card) => card.rows)
       .find((row) => same(row.name) && row.skipped);
-    if (skipped) return { text: skipText([skipped.name]), more: more() };
-    const row = this.openRows(session).find((candidate) => same(candidate.name));
-    if (!row) {
-      return {
-        text: `MCP server "${server}" does not need sign-in or a reconnect in this thread.`,
-        more: more(),
-      };
+    if (skipped) return { text: skipText([skipped.name]) };
+    const row = session
+      ? this.openRows(session).find((candidate) => same(candidate.name))
+      : undefined;
+    if (!session || !row) {
+      const known = (this.host.status(sessionRef.workspaceId)?.servers ?? []).some((candidate) =>
+        same(candidate.name),
+      );
+      const first = known
+        ? `MCP server "${server}" does not need sign-in or a reconnect in this thread.`
+        : `This thread has no MCP server named "${server}".`;
+      return { text: `${first}\n\n${(await this.hint(sessionRef)) ?? NO_MCP_ATTENTION_TEXT}` };
     }
     const answer = await this.hold(session, [row.name], signal);
     const text = signal.aborted
       ? "The run was stopped."
       : (answer.block ??
         `MCP server "${row.name}" is connected now. Search for its tools again with tool_search.`);
-    return { text, more: more() };
+    return { text };
   }
 
-  /** What a search result tells the agent about the thread's open rows. */
+  /** What the agent's note says about the thread's open rows. */
   async hint(sessionRef: SessionRef): Promise<string | undefined> {
     const session = this.sessions.get(sessionKey(sessionRef));
     if (!session) return undefined;

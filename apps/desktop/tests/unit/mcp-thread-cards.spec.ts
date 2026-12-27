@@ -7,6 +7,7 @@ import {
   type McpSessionCards,
   type McpThreadCardsHost,
 } from "../../electron/mcp/mcp-thread-cards";
+import { NO_MCP_ATTENTION_TEXT } from "../../electron/mcp/mcp-use";
 
 const sessionA: SessionRef = { workspaceId: "w1", sessionId: "a" };
 const sessionB: SessionRef = { workspaceId: "w1", sessionId: "b" };
@@ -597,4 +598,33 @@ test("a server switched off in Settings resolves its row", () => {
   expect(resolvedOf(cards, sessionA) ?? true).toBe(true);
   const [card] = cardsIn(cards.placeInto(sessionA, [], true));
   expect(card?.resolved).toBe(true);
+});
+
+test("request_mcp_server for a server with no open row or an unknown name answers at once with the current list", async () => {
+  const { cards } = setUp({
+    w1: {
+      servers: [
+        { name: "oauth", scope: "project", state: "needs-auth", toolCount: 0, usesOAuth: true },
+        { name: "works", scope: "project", state: "connected", toolCount: 2, usesOAuth: false },
+      ],
+    },
+  });
+  cards.acceptWarning(sessionA, warning({ name: "oauth", kind: "needs-auth" }), "start");
+  const signal = new AbortController().signal;
+
+  const connected = await cards.holdForRequest(sessionA, "works", signal);
+  expect(connected.text).toMatch(
+    /^MCP server "works" does not need sign-in or a reconnect in this thread\.\n\n/,
+  );
+  expect(connected.text).toContain("- oauth (needs sign-in)");
+  expect(connected.text).toContain("request_mcp_server");
+
+  const unknown = await cards.holdForRequest(sessionA, "nope", signal);
+  expect(unknown.text).toMatch(/^This thread has no MCP server named "nope"\.\n\n/);
+  expect(unknown.text).toContain("- oauth (needs sign-in)");
+
+  const noCard = await cards.holdForRequest(sessionB, "works", signal);
+  expect(noCard.text).toBe(
+    `MCP server "works" does not need sign-in or a reconnect in this thread.\n\n${NO_MCP_ATTENTION_TEXT}`,
+  );
 });

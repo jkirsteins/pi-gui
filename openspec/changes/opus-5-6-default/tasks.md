@@ -192,3 +192,435 @@
 - [x] R2.3 Run `pnpm --filter @pi-gui/pi-sdk-driver test` with `PI_*` unset, then `pnpm check`. Commit and push.
 
 No scenario changes in this round.
+
+## Review fix round 3
+
+The user decided this round (past the two-round limit). They dropped the scanner of round 2: "Provide information about available servers and provide a tool that always can request mcp sign in and that's it. Let the model decide when to call it." The open finding (the `/` heuristic of `codemode-discovery.ts` misreads division and regex literals) goes away with the scanner. The contract changes: see `specs/mcp-sign-in/spec.md` in this change. Commit that spec file with the fix.
+
+- [x] R3.1 Remove the search detection.
+  - Delete `packages/pi-sdk-driver/src/codemode-discovery.ts` and `packages/pi-sdk-driver/test/codemode-discovery.test.mts`.
+  - Remove `"@earendil-works/pi-codemode": "1.12.0"` from `dependencies` in `packages/pi-sdk-driver/package.json` and run `pnpm install`. Nothing else imports it.
+- [x] R3.2 Driver: always declare `request_mcp_server` and add the note (requirement "The agent is told which servers need attention").
+  - Test first: replace `packages/pi-sdk-driver/test/mcp-attention.test.mts` with this content. The test "request_mcp_server is always declared and a note tells the agent when the servers that need the user change" fails on the current code: the constants it imports do not exist and the tool has `defaultActive: false`.
+    ```ts
+    import assert from "node:assert/strict";
+    import test from "node:test";
+    import {
+      createMcpAttentionExtension,
+      MCP_ATTENTION_MESSAGE,
+      NO_MCP_ATTENTION_TEXT,
+      REQUEST_MCP_SERVER_TOOL,
+      type McpAttentionHost,
+    } from "../dist/mcp-attention.js";
+
+    type Handler = (event: unknown, context: unknown) => Promise<unknown> | unknown;
+    interface FakeTool {
+      readonly name: string;
+      readonly defaultActive?: boolean;
+      readonly description: string;
+      execute(
+        id: string,
+        params: unknown,
+        signal: AbortSignal,
+        onUpdate: unknown,
+        context: unknown,
+      ): Promise<{ content: { text: string }[] }>;
+    }
+
+    async function setUp(host: Partial<McpAttentionHost> = {}) {
+      const handlers = new Map<string, Handler>();
+      const tools = new Map<string, FakeTool>();
+      const known = [{ name: "tool_search", reachesTools: () => "all" }, { name: "bash" }];
+      const branch: { type: string; customType?: string; content?: unknown }[] = [];
+      const pi = {
+        on: (name: string, handler: Handler) => handlers.set(name, handler),
+        registerTool: (tool: FakeTool) => tools.set(tool.name, tool),
+        getAllTools: () => known,
+      };
+      const fullHost: McpAttentionHost = {
+        wait: async () => ({}),
+        hint: async () => undefined,
+        request: async () => ({ text: "ok" }),
+        ...host,
+      };
+      await createMcpAttentionExtension({
+        workspace: { workspaceId: "w", path: "/w", displayName: "w" } as never,
+        host: fullHost,
+      })(pi as never);
+      const context = {
+        sessionManager: { getSessionId: () => "s", getBranch: () => branch },
+        signal: new AbortController().signal,
+      };
+      return {
+        handlers,
+        tools,
+        context,
+        /** Starts a run and keeps the note it adds on the branch, as pi does. */
+        startRun: async () => {
+          const result = (await handlers.get("before_agent_start")!({}, context)) as
+            | { message: { customType: string; content: string; display: boolean } }
+            | undefined;
+          if (result) branch.push({ type: "custom_message", ...result.message });
+          return result?.message;
+        },
+      };
+    }
+
+    await test("request_mcp_server is always declared and a note tells the agent when the servers that need the user change", async () => {
+      let hint: string | undefined;
+      let fails = false;
+      const rig = await setUp({
+        hint: async () => {
+          if (fails) throw new Error("main is gone");
+          return hint;
+        },
+        request: async ({ server }) => ({ text: `answer for ${server}` }),
+      });
+      const tool = rig.tools.get(REQUEST_MCP_SERVER_TOOL)!;
+      assert.equal(tool.defaultActive, undefined);
+      assert.ok(tool.description.includes(MCP_ATTENTION_MESSAGE));
+      assert.equal(rig.handlers.has("tool_result"), false);
+
+      assert.equal(await rig.startRun(), undefined);
+      hint = "LIST A";
+      assert.deepEqual(await rig.startRun(), {
+        customType: MCP_ATTENTION_MESSAGE,
+        content: "LIST A",
+        display: false,
+      });
+      assert.equal(await rig.startRun(), undefined);
+      hint = "LIST B";
+      assert.equal((await rig.startRun())?.content, "LIST B");
+      hint = undefined;
+      assert.equal((await rig.startRun())?.content, NO_MCP_ATTENTION_TEXT);
+      assert.equal(await rig.startRun(), undefined);
+      fails = true;
+      assert.equal(await rig.startRun(), undefined);
+
+      const answer = await tool.execute("id", { server: "srv" }, new AbortController().signal, undefined, rig.context);
+      assert.equal(answer.content[0]!.text, "answer for srv");
+    });
+
+    await test("a call that names no server runs, a held call gets the block text", async () => {
+      const seen: string[] = [];
+      const rig = await setUp({
+        wait: async (request) => {
+          seen.push(request.toolName);
+          return request.toolName === "mcp__srv__echo" ? { block: "not available" } : {};
+        },
+      });
+      const call = (toolName: string) =>
+        Promise.resolve(rig.handlers.get("tool_call")!({ toolName, input: {} }, rig.context));
+      assert.equal(await call("bash"), undefined);
+      assert.equal(await call("tool_search"), undefined);
+      assert.deepEqual(await call("mcp__srv__echo"), { block: true, reason: "not available" });
+      assert.deepEqual(seen, ["tool_search", "mcp__srv__echo"]);
+    });
+    ```
+  - Fix: replace `packages/pi-sdk-driver/src/mcp-attention.ts` with this content. It drops `setRequestTool`, `defaultActive: false`, the `tool_result` handler and `searchesTools`, drops `more` from `McpServerRequestAnswer`, and adds the note in `before_agent_start`. The `tool_call` hold is unchanged. Do not add the new constants to `packages/pi-sdk-driver/src/index.ts`: nothing outside the driver uses them.
+    ```ts
+    import type {
+      ExtensionAPI,
+      ExtensionContext,
+      ExtensionFactory,
+    } from "@earendil-works/pi-coding-agent";
+    import type { SessionRef, WorkspaceRef } from "@pi-gui/session-driver";
+
+    export const REQUEST_MCP_SERVER_TOOL = "request_mcp_server";
+    /** The custom message type of the note that tells the agent which MCP servers need the user. */
+    export const MCP_ATTENTION_MESSAGE = "pi-gui.mcp-attention";
+    export const NO_MCP_ATTENTION_TEXT = "No MCP server in this thread needs the user now.";
+
+    export interface McpUseRequest {
+      readonly sessionRef: SessionRef;
+      readonly toolName: string;
+      readonly input: unknown;
+    }
+
+    /** `block` is the tool result the agent gets instead of running the call. */
+    export interface McpUseAnswer {
+      readonly block?: string;
+    }
+
+    /** `text` is the request tool's result. */
+    export interface McpServerRequestAnswer {
+      readonly text: string;
+    }
+
+    /** What the extension asks the app about the thread's MCP card. */
+    export interface McpAttentionHost {
+      wait(request: McpUseRequest, signal: AbortSignal): Promise<McpUseAnswer>;
+      hint(sessionRef: SessionRef): Promise<string | undefined>;
+      request(
+        request: { readonly sessionRef: SessionRef; readonly server: string },
+        signal: AbortSignal,
+      ): Promise<McpServerRequestAnswer>;
+    }
+
+    const STOPPED_TEXT = "The run was stopped.";
+
+    function textOf(content: unknown): string {
+      if (typeof content === "string") return content;
+      if (!Array.isArray(content)) return "";
+      return content
+        .flatMap((part: { type?: unknown; text?: unknown }) =>
+          part.type === "text" && typeof part.text === "string" ? [part.text] : [],
+        )
+        .join("");
+    }
+
+    /**
+     * Holds a tool call that names an MCP server needing the user until the thread's card settles it,
+     * tells the agent in a note which servers need the user, and offers `request_mcp_server`.
+     */
+    export function createMcpAttentionExtension(options: {
+      readonly workspace: WorkspaceRef;
+      readonly host: McpAttentionHost;
+    }): ExtensionFactory {
+      const { workspace, host } = options;
+      return (pi: ExtensionAPI) => {
+        const refOf = (context: { sessionManager: { getSessionId(): string } }): SessionRef => ({
+          workspaceId: workspace.workspaceId,
+          sessionId: context.sessionManager.getSessionId(),
+        });
+
+        pi.registerTool({
+          name: REQUEST_MCP_SERVER_TOOL,
+          label: "Request MCP server",
+          description:
+            "Ask the user to sign in to or reconnect an MCP server of this thread, so its tools become available. " +
+            `A note of type ${MCP_ATTENTION_MESSAGE} in the conversation lists the servers that need the user, with their state and what they are for; ` +
+            "the latest note is current. Call this tool when you need a tool of a listed server. " +
+            "The call waits until the user signs in, reconnects or skips the server, then says which. " +
+            "For a server that is not listed it returns at once with the current list.",
+          parameters: {
+            type: "object",
+            properties: {
+              server: { type: "string", description: "The MCP server's name, as the note gives it." },
+            },
+            required: ["server"],
+            additionalProperties: false,
+          } as never,
+          async execute(
+            _toolCallId: string,
+            params: unknown,
+            signal: AbortSignal | undefined,
+            _onUpdate: unknown,
+            context: ExtensionContext,
+          ) {
+            const server = String((params as { server?: unknown }).server ?? "");
+            const abort = signal ?? new AbortController().signal;
+            let text: string;
+            try {
+              text = (await host.request({ sessionRef: refOf(context), server }, abort)).text;
+            } catch {
+              text = abort.aborted
+                ? STOPPED_TEXT
+                : "The app could not ask the user about this MCP server.";
+            }
+            return { content: [{ type: "text" as const, text }], details: {} };
+          },
+        } as never);
+
+        // A note at the start of a run, only when the list changed since the last note on this branch:
+        // it joins the conversation, so the cached system prompt and tool list stay the same.
+        pi.on("before_agent_start", async (_event, context) => {
+          let current: string | undefined;
+          try {
+            current = await host.hint(refOf(context));
+          } catch {
+            return undefined;
+          }
+          let lastText: string | undefined;
+          for (const entry of context.sessionManager.getBranch()) {
+            if (entry.type === "custom_message" && entry.customType === MCP_ATTENTION_MESSAGE) {
+              lastText = textOf(entry.content);
+            }
+          }
+          if (current === undefined && (lastText === undefined || lastText === NO_MCP_ATTENTION_TEXT)) {
+            return undefined;
+          }
+          const text = current ?? NO_MCP_ATTENTION_TEXT;
+          if (text === lastText) return undefined;
+          return { message: { customType: MCP_ATTENTION_MESSAGE, content: text, display: false } };
+        });
+
+        pi.on("tool_call", async (event, context) => {
+          const tool = pi.getAllTools().find((candidate) => candidate.name === event.toolName);
+          if (!event.toolName.startsWith("mcp__") && !tool?.reachesTools) return undefined;
+          const signal = context.signal ?? new AbortController().signal;
+          let answer: McpUseAnswer;
+          try {
+            answer = await host.wait(
+              { sessionRef: refOf(context), toolName: event.toolName, input: event.input },
+              signal,
+            );
+          } catch {
+            return signal.aborted ? { block: true, reason: STOPPED_TEXT } : undefined;
+          }
+          return answer.block ? { block: true, reason: answer.block } : undefined;
+        });
+      };
+    }
+    ```
+  - Prove: run the `Verified by` command of "The request tool is always declared and a note follows changes of the list".
+- [x] R3.3 Main: answer at once for a server with no open row or an unknown name (requirement "The agent can ask for a server that needs attention").
+  - Test first: in `apps/desktop/tests/unit/mcp-thread-cards.spec.ts` apply this diff. It fails on the current code, which returns the first sentence without the list.
+    ```diff
+    @@ -7,6 +7,7 @@
+       type McpSessionCards,
+       type McpThreadCardsHost,
+     } from "../../electron/mcp/mcp-thread-cards";
+    +import { NO_MCP_ATTENTION_TEXT } from "../../electron/mcp/mcp-use";
+     
+     const sessionA: SessionRef = { workspaceId: "w1", sessionId: "a" };
+     const sessionB: SessionRef = { workspaceId: "w1", sessionId: "b" };
+    @@ -597,4 +598,33 @@
+       expect(resolvedOf(cards, sessionA) ?? true).toBe(true);
+       const [card] = cardsIn(cards.placeInto(sessionA, [], true));
+       expect(card?.resolved).toBe(true);
+    +});
+    +
+    +test("request_mcp_server for a server with no open row or an unknown name answers at once with the current list", async () => {
+    +  const { cards } = setUp({
+    +    w1: {
+    +      servers: [
+    +        { name: "oauth", scope: "project", state: "needs-auth", toolCount: 0, usesOAuth: true },
+    +        { name: "works", scope: "project", state: "connected", toolCount: 2, usesOAuth: false },
+    +      ],
+    +    },
+    +  });
+    +  cards.acceptWarning(sessionA, warning({ name: "oauth", kind: "needs-auth" }), "start");
+    +  const signal = new AbortController().signal;
+    +
+    +  const connected = await cards.holdForRequest(sessionA, "works", signal);
+    +  expect(connected.text).toMatch(
+    +    /^MCP server "works" does not need sign-in or a reconnect in this thread\.\n\n/,
+    +  );
+    +  expect(connected.text).toContain("- oauth (needs sign-in)");
+    +  expect(connected.text).toContain("request_mcp_server");
+    +
+    +  const unknown = await cards.holdForRequest(sessionA, "nope", signal);
+    +  expect(unknown.text).toMatch(/^This thread has no MCP server named "nope"\.\n\n/);
+    +  expect(unknown.text).toContain("- oauth (needs sign-in)");
+    +
+    +  const noCard = await cards.holdForRequest(sessionB, "works", signal);
+    +  expect(noCard.text).toBe(
+    +    `MCP server "works" does not need sign-in or a reconnect in this thread.\n\n${NO_MCP_ATTENTION_TEXT}`,
+    +  );
+     });
+    ```
+  - Fix: apply these diffs to `apps/desktop/electron/mcp/mcp-use.ts` and `apps/desktop/electron/mcp/mcp-thread-cards.ts`. Main keeps its own copy of the empty-list sentence, because the desktop unit runner cannot load the driver package from main code (spike: `ReferenceError: exports is not defined in ES module scope`).
+    ```diff
+    @@ -21,7 +21,10 @@
+         : line;
+     }
+     
+    -/** What a search result tells the agent about the servers that need the user. */
+    +/** Matches the driver's note for an empty list, so the agent reads one wording. */
+    +export const NO_MCP_ATTENTION_TEXT = "No MCP server in this thread needs the user now.";
+    +
+    +/** What the agent's note says about the servers that need the user. */
+     export function mcpAttentionHint(
+       servers: readonly {
+         readonly name: string;
+    ```
+    ```diff
+    @@ -14,7 +14,7 @@
+     } from "../../contracts/timeline-types";
+     import type { McpAttentionHost, McpServerRequestAnswer, McpUseAnswer } from "@pi-gui/pi-sdk-driver";
+     import { mcpNamespace } from "./bundled-mcp-servers";
+    -import { callNamesServer, mcpAttentionHint } from "./mcp-use";
+    +import { callNamesServer, mcpAttentionHint, NO_MCP_ATTENTION_TEXT } from "./mcp-use";
+     import type { McpSignInResult } from "./mcp-status-owner";
+     import type { McpAttentionWarning } from "./mcp-attention-warning";
+     
+    @@ -241,33 +241,29 @@
+         const session = this.sessions.get(sessionKey(sessionRef));
+         const same = (name: string) =>
+           mcpNamespace(name).toLowerCase() === mcpNamespace(server).toLowerCase();
+    -    const more = () => (session ? this.openRows(session).length > 0 : false);
+    -    if (!session) {
+    -      return {
+    -        text: `MCP server "${server}" does not need sign-in or a reconnect in this thread.`,
+    -        more: false,
+    -      };
+    -    }
+    -    const skipped = session.cards
+    +    const skipped = session?.cards
+           .flatMap((card) => card.rows)
+           .find((row) => same(row.name) && row.skipped);
+    -    if (skipped) return { text: skipText([skipped.name]), more: more() };
+    -    const row = this.openRows(session).find((candidate) => same(candidate.name));
+    -    if (!row) {
+    -      return {
+    -        text: `MCP server "${server}" does not need sign-in or a reconnect in this thread.`,
+    -        more: more(),
+    -      };
+    +    if (skipped) return { text: skipText([skipped.name]) };
+    +    const row = session ? this.openRows(session).find((candidate) => same(candidate.name)) : undefined;
+    +    if (!session || !row) {
+    +      const known = (this.host.status(sessionRef.workspaceId)?.servers ?? []).some((candidate) =>
+    +        same(candidate.name),
+    +      );
+    +      const first = known
+    +        ? `MCP server "${server}" does not need sign-in or a reconnect in this thread.`
+    +        : `This thread has no MCP server named "${server}".`;
+    +      return { text: `${first}\n\n${(await this.hint(sessionRef)) ?? NO_MCP_ATTENTION_TEXT}` };
+         }
+         const answer = await this.hold(session, [row.name], signal);
+         const text = signal.aborted
+           ? "The run was stopped."
+           : (answer.block ??
+             `MCP server "${row.name}" is connected now. Search for its tools again with tool_search.`);
+    -    return { text, more: more() };
+    +    return { text };
+       }
+     
+    -  /** What a search result tells the agent about the thread's open rows. */
+    +  /** What the agent's note says about the thread's open rows. */
+       async hint(sessionRef: SessionRef): Promise<string | undefined> {
+         const session = this.sessions.get(sessionKey(sessionRef));
+         if (!session) return undefined;
+    ```
+  - Prove: run the `Verified by` command of "A request for a server with no open row or an unknown name answers at once", and the one of "The list names only the thread's open rows".
+- [x] R3.4 Desktop: the composer scenario. In `apps/desktop/tests/core/mcp-thread-card.spec.ts` apply this diff (the test is renamed to "the composer sends while the card has an open row and the model gets the server list"). It fails on the current code: the first request does not declare `request_mcp_server`.
+    ```diff
+    @@ -366,7 +366,7 @@
+       }
+     });
+     
+    -test("the composer sends while the card has an open row and a topic search gets the hint", async () => {
+    +test("the composer sends while the card has an open row and the model gets the server list", async () => {
+       test.setTimeout(120_000);
+       const oauth = await startOAuthMcpServer();
+       const deadPort = await reserveFreePort();
+    @@ -407,12 +407,20 @@
+           request.messages.some((message) => message.content === typed),
+         );
+         expect(asking[0]?.toolNames).toContain("tool_search");
+    -    expect(asking[0]?.toolNames).not.toContain("request_mcp_server");
+    -    const searchResult = asking[1]?.messages.at(-1)?.content ?? "";
+    -    expect(searchResult).toContain("oauth (needs sign-in): OAuth test server.");
+    -    expect(searchResult).toContain("down (failed to connect)");
+    -    expect(searchResult).toContain("request_mcp_server");
+    +    expect(asking[0]?.toolNames).toContain("request_mcp_server");
+    +    const messages = asking[0]?.messages ?? [];
+    +    const typedAt = messages.findIndex((message) => message.content === typed);
+    +    const noteAt = messages.findIndex((message) =>
+    +      message.content.includes("oauth (needs sign-in): OAuth test server."),
+    +    );
+    +    expect(noteAt).toBeGreaterThan(typedAt);
+    +    expect(messages[noteAt]?.content).toContain("down (failed to connect)");
+    +    expect(messages[noteAt]?.content).toContain("request_mcp_server");
+    +    const searchResult = asking[1]?.messages.at(-1)?.content ?? "";
+    +    expect(asking[1]?.messages.at(-1)?.role).toBe("tool");
+    +    expect(searchResult).not.toContain("needs sign-in");
+         expect(asking[1]?.toolNames).toContain("request_mcp_server");
+    +    await expect(transcript).not.toContainText("request_mcp_server");
+     
+         await expect(card(window)).toHaveAttribute("data-holding", "false");
+         await expect(card(window).getByTestId("mcp-card-status")).toHaveText("Not needed yet");
+    ```
+  - Prove: run `pnpm --dir apps/desktop run test:core:mcp-thread-card` (whole spec), `pnpm --dir apps/desktop run test:core:mcp-use-hold` (the three request scenarios keep their text and tests), and the phone scenario's `Verified by` command.
+- [x] R3.5 Run `pnpm --filter @pi-gui/pi-sdk-driver test` with `PI_*` unset, `pnpm test:desktop-unit`, then `pnpm check`. Commit (with `openspec/changes/opus-5-6-default/`) and push.

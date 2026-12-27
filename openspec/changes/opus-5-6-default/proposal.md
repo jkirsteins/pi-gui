@@ -20,6 +20,7 @@ None.
 
 - `bundled-claude-bridge`: the bundled bridge offers Opus 5.6 and Sonnet 5.6 with the same 1M context as 5.5, and the composer can select them.
 - `role-models`: the role table defaults and the reviewer fallback move from the 5.5 models to the 5.6 models.
+- `mcp-sign-in`: pi 1.12 broke the search hint (its `codemode` tool no longer reports which tools a script reaches). On the user's decision (review round 3), `request_mcp_server` is always declared, and a hidden note at the start of a run tells the agent which MCP servers need the user when that list changes.
 
 ## Impact
 

@@ -136,16 +136,18 @@ The checks prove:
 - A turn on each 5.6 model launches `claude` with its `[1m]` model id.
 - The desktop composer lists and selects `claude-bridge/claude-opus-5-6`.
 - The role table resolves every role to its 5.6 model, the reviewer falls back to Opus 5.6, and a lead gets Opus 5.6.
+- `request_mcp_server` is always declared, the hidden MCP note is added only when the list changes and reaches the model after the user's message, and a request for a server with no open row answers at once with the list.
 
 They leave out, as accepted risk:
 
 - A real Claude reply on a 5.6 model. It needs a real sign-in; only the opt-in `live` lane or a manual run can show it.
 - That Anthropic really serves 1M on the `[1m]` ids. The bridge upstream measured it (`MEASURED_ONE_M`, issue #334).
 - The packaged app. The opt-in `test:prod:packaged-claude-bridge` lane covers it.
+- Whether a real model calls `request_mcp_server` at the right time. Only the note text and the tool description guide it.
 
 ## Size
 
-The change has 16 scenarios. 13 are role-models scenarios copied from the main spec. They keep their tests and `Verified by` commands; only the model id changes in their text. The exception is the reviewer fallback requirement: it is removed and added again as "The reviewer falls back to Opus 5.6 when its model cannot be used", because OpenSpec cannot drop a scenario from a MODIFIED block, and its two scenarios for an unknown and a refused reviewer model are merged into one. Keep one change: the pi upgrade, the bridge bump and the new defaults must land together. Defaults on 5.6 without the upgrade fail to set the model, and the upgrade alone delivers nothing the user asked for.
+The change has 24 scenarios: 13 role-models, 3 bundled-claude-bridge and 8 mcp-sign-in (review round 3, of which 4 are copied unchanged). 13 are role-models scenarios copied from the main spec. They keep their tests and `Verified by` commands; only the model id changes in their text. The exception is the reviewer fallback requirement: it is removed and added again as "The reviewer falls back to Opus 5.6 when its model cannot be used", because OpenSpec cannot drop a scenario from a MODIFIED block, and its two scenarios for an unknown and a refused reviewer model are merged into one. Keep one change: the pi upgrade, the bridge bump and the new defaults must land together. Defaults on 5.6 without the upgrade fail to set the model, and the upgrade alone delivers nothing the user asked for.
 
 ## Review fix round 1
 
@@ -154,3 +156,24 @@ The reviewer's three blocking findings are accepted. The fix plan is in `tasks.m
 ## Review fix round 2
 
 Both new blocking findings are accepted. The fix plan is in `tasks.md` under "Review fix round 2". Finding 1: the round 1 regex also matched discovery names inside strings, comments, regex literals and property calls. pi records no discovery calls in the codemode result and exports no tokenizer, so `packages/pi-sdk-driver/src/codemode-discovery.ts` scans the script, skips strings, template text, comments and regex literals, and matches only a call `name(` that is not a property access, for a name in pi's `DISCOVERY_GLOBALS`. Spike in `/tmp/spike-b809e7` (pi 1.12): a table of 24 scripts passes, both reviewer probes exit 0, and the extended MCP attention test fails on the round 1 code and passes with the scanner. Finding 2: the stand-in `claude` logs each argument NUL-terminated, and the test compares whole arguments. Spike: the reviewer's one-argument mutation now fails the test, and the other tests still pass. No scenario changes.
+
+## Review fix round 3
+
+The user decided this round: no search detection. `request_mcp_server` is always declared with a fixed description. A hidden note (custom message `pi-gui.mcp-attention`, `display: false`) lists the servers that need the user. The fix plan, with the full files, is in `tasks.md` under "Review fix round 3". The contract change is `specs/mcp-sign-in/spec.md` in this change.
+
+Placement, with prompt caching in mind: the note is returned from `before_agent_start`. pi 1.12 puts handler messages after the run's first message and saves them in the session (`_prepareRun` in pi's `agent-session.js`), and sends a custom message to the model as a user message. So the system prompt and the tool list stay the same. The cached prefix grows only by appended messages. A note is added only when the list differs from the last note on the branch, read from `getBranch()`, so a restart or fork does not repeat it. With no server needing the user there is no note; once a listed server is fixed, one note says `No MCP server in this thread needs the user now.`. A change during a run reaches the agent at the next run. Until then, a call that names the server still waits on the card. `request_mcp_server` for a server with no open row, or an unknown name, answers at once with that fact and the current list.
+
+Spike in `/tmp/spike-b809e7/repo` (pi 1.12 + bridge 0.13.4, synced with the PR head):
+
+| Check | Result |
+|---|---|
+| New driver test, `mcp-attention.test.mts` | 2/2 pass |
+| Driver suite | 343/343 pass |
+| `mcp-thread-cards.spec.ts` with the new unit test | 23 passed |
+| `test:core:mcp-thread-card` with the changed composer test | 15 passed |
+| `mcp-use-hold.spec.ts` (request scenarios unchanged) | 6 passed |
+| Phone scenario in `remote-api.spec.ts` | 1 passed |
+| `pnpm typecheck` | exit 0 |
+| `pnpm test:desktop-unit` | 1176 passed, 1 skipped |
+
+Each new or changed check fails on the round 2 code. The driver test imports constants the old code lacks and expects no `defaultActive: false`. The unit test expects the list after the first sentence. The composer test expects `request_mcp_server` in the first request.
