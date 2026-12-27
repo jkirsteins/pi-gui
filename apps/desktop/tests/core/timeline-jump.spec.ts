@@ -254,10 +254,15 @@ test("an own send, queue, steer or card answer brings the view to the bottom", a
     const row = window.getByTestId("transcript").getByText("own send", { exact: true });
     await expect(row).toBeVisible();
     const rowBox = await row.boundingBox();
+    const paneBox = await window.getByTestId("timeline-pane").boundingBox();
     const composerBox = await window.locator("footer.composer").boundingBox();
-    expect(rowBox && composerBox).toBeTruthy();
-    if (rowBox && composerBox)
-      expect(rowBox.y + rowBox.height).toBeLessThanOrEqual(composerBox.y + 1);
+    expect(rowBox && paneBox && composerBox).toBeTruthy();
+    if (rowBox && paneBox && composerBox) {
+      expect(rowBox.y).toBeGreaterThanOrEqual(paneBox.y - 1);
+      expect(rowBox.y + rowBox.height).toBeLessThanOrEqual(
+        Math.min(paneBox.y + paneBox.height, composerBox.y) + 1,
+      );
+    }
     await expect(jump).toHaveCount(0);
 
     // Queue while the reply runs.
@@ -272,6 +277,12 @@ test("an own send, queue, steer or card answer brings the view to the bottom", a
     // Steer while the reply runs.
     await scrollUp(window);
     await composer.fill("steer one");
+    await expect
+      .poll(async () =>
+        (await getDesktopState(window)).queuedComposerMessages.map((message) => message.text),
+      )
+      .toEqual(["queued one"]);
+    await expect(window.getByTestId("send")).not.toHaveAttribute("aria-busy", "true");
     await composer.press(desktopShortcut("Enter"));
     await expect.poll(() => remaining(window)).toBeLessThanOrEqual(2);
   } finally {
