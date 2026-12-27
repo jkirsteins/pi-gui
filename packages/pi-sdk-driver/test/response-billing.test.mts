@@ -9,6 +9,9 @@ import type { SessionDriverEvent, SessionRef, SessionUsageSnapshot } from "@pi-g
 import { PiSdkDriver } from "../dist/pi-sdk-driver.js";
 import { createAgentSessionRuntimeWithNpmFallback } from "../dist/npm-package-fallback.js";
 
+delete process.env.PI_GUI_PROCESS_ROLE;
+delete process.env.PI_GUI_RUNTIME_CONFIG;
+
 type StreamFunction = AgentSessionRuntime["session"]["agent"]["streamFunction"];
 
 interface ScriptedResponse {
