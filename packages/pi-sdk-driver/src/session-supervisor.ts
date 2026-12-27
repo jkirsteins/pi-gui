@@ -343,7 +343,7 @@ interface ManagedSessionRecord {
    */
   stoppedReplyId: string | undefined;
   /** Billing type of the latest billed response; in memory only. */
-  responseBilling?: { provider: string; billing: ResponseBilling } | undefined;
+  responseBilling?: { sessionId: string; provider: string; billing: ResponseBilling } | undefined;
   /** The provider whose last response in the current run was refused. */
   limitRefusedBy?: string | undefined;
   /**
@@ -618,7 +618,8 @@ export class SessionSupervisor {
               },
               onResponseBilling: (sessionRef, provider, billing) => {
                 const record = this.records.get(sessionKey(sessionRef));
-                if (record) record.responseBilling = { provider, billing };
+                if (record)
+                  record.responseBilling = { sessionId: sessionRef.sessionId, provider, billing };
               },
             }),
           },

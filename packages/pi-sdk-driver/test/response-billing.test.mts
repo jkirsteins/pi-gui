@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { createAssistantMessageEventStream, type AssistantMessage } from "@earendil-works/pi-ai";
-import type { AgentSessionRuntime } from "@earendil-works/pi-coding-agent";
+import type { AgentSessionRuntime, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import type { SessionDriverEvent, SessionRef, SessionUsageSnapshot } from "@pi-gui/session-driver";
 import { PiSdkDriver } from "../dist/pi-sdk-driver.js";
 import { createAgentSessionRuntimeWithNpmFallback } from "../dist/npm-package-fallback.js";
@@ -36,7 +36,12 @@ const codexWindow = (used: number, credits = "True") => ({
   "x-codex-credits-unlimited": "False",
 });
 
-async function setup(t: TestContext, provider: string, settings: Record<string, unknown> = {}) {
+async function setup(
+  t: TestContext,
+  provider: string,
+  settings: Record<string, unknown> = {},
+  extensionFactories: ExtensionFactory[] = [],
+) {
   const root = await mkdtemp(join(tmpdir(), "pi-gui-response-billing-"));
   const agentDir = join(root, "agent");
   const cwd = join(root, "workspace");
@@ -105,7 +110,17 @@ async function setup(t: TestContext, provider: string, settings: Record<string, 
     agentDir,
     catalogFilePath: join(root, "catalogs.json"),
     createAgentSessionRuntimeImpl: async (options) => {
-      const runtime = await createAgentSessionRuntimeWithNpmFallback({ ...options, tools: [] });
+      const runtime = await createAgentSessionRuntimeWithNpmFallback({
+        ...options,
+        tools: [],
+        resourceLoaderOptions: {
+          ...options.resourceLoaderOptions,
+          extensionFactories: [
+            ...(options.resourceLoaderOptions?.extensionFactories ?? []),
+            ...extensionFactories,
+          ],
+        },
+      });
       runtime.session.agent.streamFunction = stream;
       return runtime;
     },
@@ -142,8 +157,8 @@ await test("the latest response decides the billing type", async (t) => {
   const { driver, ref, opened, turn, latest } = await setup(t, "anthropic");
   assert.equal(opened.usage?.billing, "unknown");
   assert.equal((await turn({ status: 200, headers: A_PLAN }))?.billing, "plan");
-  assert.equal((await turn({ status: 200, headers: A_KEY }))?.billing, "api_key");
   assert.equal((await turn({ status: 200, headers: {} }))?.billing, "unknown");
+  assert.equal((await turn({ status: 200, headers: A_KEY }))?.billing, "api_key");
   await driver.setSessionModel(ref, { provider: "openai-codex", modelId: "scripted" });
   assert.equal(latest()?.billing, "unknown");
 });
@@ -173,4 +188,31 @@ await test("a codex thread asks for sse without changing the user's setting", as
     transport?: string;
   };
   assert.equal(settings.transport, "websocket");
+});
+
+await test("a new session started from a thread does not inherit its billing", async (t) => {
+  const started: string[] = [];
+  const freshThread: ExtensionFactory = (pi) => {
+    pi.on("session_start", (_event, ctx) => {
+      started.push(ctx.sessionManager.getSessionId());
+    });
+    pi.registerCommand("fresh-thread", {
+      description: "Start a new session",
+      handler: async (_args, ctx) => {
+        await ctx.newSession();
+      },
+    });
+  };
+  const { driver, ref, turn } = await setup(t, "anthropic", {}, [freshThread]);
+  assert.equal((await turn({ status: 200, headers: A_PLAN }))?.billing, "plan");
+  await driver.sendUserMessage(ref, { text: "/fresh-thread" });
+  const freshId = started.at(-1);
+  assert.ok(freshId);
+  assert.notEqual(freshId, ref.sessionId);
+  const freshRef = { workspaceId: ref.workspaceId, sessionId: freshId };
+  t.after(async () => {
+    await driver.closeSession(freshRef);
+  });
+  const fresh = await driver.openSession(freshRef);
+  assert.equal(fresh.usage?.billing, "unknown");
 });

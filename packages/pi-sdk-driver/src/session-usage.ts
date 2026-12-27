@@ -20,7 +20,13 @@ import { BILLED_PROVIDERS, classifyBilling } from "./response-billing.js";
 export function readSessionUsage(
   session: AgentSession,
   planLimits: SessionPlanLimits | undefined,
-  responseBilling: { readonly provider: string; readonly billing: ResponseBilling } | undefined,
+  responseBilling:
+    | {
+        readonly sessionId: string;
+        readonly provider: string;
+        readonly billing: ResponseBilling;
+      }
+    | undefined,
 ): SessionUsageSnapshot | undefined {
   const model = session.model;
   if (!model) return undefined;
@@ -58,7 +64,10 @@ export function readSessionUsage(
     ...(BILLED_PROVIDERS.has(model.provider)
       ? {
           billing:
-            responseBilling?.provider === model.provider ? responseBilling.billing : "unknown",
+            responseBilling?.sessionId === session.sessionManager.getSessionId() &&
+            responseBilling.provider === model.provider
+              ? responseBilling.billing
+              : "unknown",
         }
       : {}),
   };
@@ -150,8 +159,8 @@ function latestCacheTouchMs(
 
 /**
  * Captures plan-limit headers from provider responses. pi fires
- * `after_provider_response` only on HTTP transports; Codex over WebSocket
- * (pi's default) never reports them.
+ * `after_provider_response` only on HTTP transports, and pi-gui sessions use SSE
+ * (`compat/pi-sse-transport.ts`), so Codex reports them too.
  */
 export function createPlanLimitsExtension(options: {
   readonly workspace: WorkspaceRef;

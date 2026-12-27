@@ -156,3 +156,10 @@ They leave out, as accepted risk:
 - SSE for Codex is slower to start each turn and sends the full context. Accepted by the user; backlog suggestion to measure it.
 - If a later pi version reads `transport` in another API, pi-gui forces SSE there too. Mitigation: `compat/pi-sse-transport.ts` is in the compat folder that tracks pi changes.
 - The script now depends on Node type stripping. Node 22.18 and later strip types by default; CI resolves `node-version: 22` to the latest 22.x.
+
+## Review fix round 1
+
+- Decision 2 changes: the stored billing also keeps its session id. `readSessionUsage` uses it only when the session id and the provider both match the current session, so a session started from a thread with `ctx.newSession()` shows unknown until it gets a reply.
+- Decision 4 changes: the billing and cost text moves to the shared Rust core (`crates/pi-client-core/src/usage.rs`, through `pi-client-wasm` and `apps/desktop/contracts/client-core.ts`). `apps/desktop/AGENTS.md` keeps client logic out of the window's TypeScript. `usage-billing.ts` is deleted. The table is unchanged.
+- Codex now feeds the app-wide limit strip and the plan limit readings, because its responses report headers over SSE. Neither one's rules change. `provider-limit-status` already specifies Codex entries.
+- The plan is in `tasks.md`, section "Review fix round 1".

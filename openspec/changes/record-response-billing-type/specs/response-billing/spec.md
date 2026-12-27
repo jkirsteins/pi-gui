@@ -10,10 +10,10 @@ For a thread on `anthropic`, `openai` or `openai-codex`, the usage snapshot SHAL
 - **THEN** its usage snapshot has `billing: "unknown"`
 - **WHEN** a turn's response is HTTP 200 with `anthropic-ratelimit-unified-status: allowed`, `anthropic-ratelimit-unified-representative-claim: seven_day` and `anthropic-ratelimit-unified-overage-status: rejected`
 - **THEN** the snapshot at the end of that turn has `billing: "plan"`
-- **WHEN** the next turn's response is HTTP 200 with `anthropic-ratelimit-requests-limit: 50` and no unified headers
-- **THEN** the snapshot has `billing: "api_key"`
 - **WHEN** the next turn's response is HTTP 200 with no rate-limit headers
 - **THEN** the snapshot has `billing: "unknown"`
+- **WHEN** the next turn's response is HTTP 200 with `anthropic-ratelimit-requests-limit: 50` and no unified headers
+- **THEN** the snapshot has `billing: "api_key"`
 - **WHEN** the thread then switches to a model on provider `openai-codex` and has no reply on it yet
 - **THEN** the snapshot has `billing: "unknown"`
 - **Verified by:** `pnpm build:shared && node --test --test-name-pattern "the latest response decides the billing type" packages/pi-sdk-driver/test/response-billing.test.mts`
