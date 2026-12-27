@@ -40,6 +40,8 @@ export interface StopChildThreadToolDetails {
   readonly reason: string;
   /** Whether the child had a run or queued messages to stop. */
   readonly stopped?: boolean;
+  /** Set when the child was a helper and was archived after the stop. */
+  readonly archived?: boolean;
   readonly error?: string;
 }
 
@@ -270,6 +272,7 @@ function createCreateChildThreadTool(
     promptGuidelines: [
       "Use create_child_thread when the user asks you to spin up, delegate to, or run a separate child thread.",
       "Keep the child prompt concrete and self-contained so the user can inspect the resulting thread.",
+      "A child whose prompt has no Role: header is archived once its report reaches you. For more work, start a new child thread.",
     ],
     parameters: {
       type: "object",

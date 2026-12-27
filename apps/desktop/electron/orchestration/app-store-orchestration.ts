@@ -32,6 +32,7 @@ import type {
 } from "../../contracts/desktop-state";
 import { canonicalPath, primaryCheckout } from "../platform/worktrees/worktree-manager";
 import { formatThreadMessage, parseThreadMessage } from "../../contracts/thread-message";
+import { parseBrief } from "../../../../plugins/lifecycle/src/roles";
 import { latestSessionActivityAt, previewFromTranscript } from "../application/app-store-utils";
 import type { RefreshStateOptions } from "../application/refresh-state-options";
 import { buildChildCompletionNotice, type ChildRunStatus } from "./child-completion-notice";
@@ -825,18 +826,30 @@ async function stopChildThreadToolResult(
     const parentTitle = store.sessionFromState(parentRef)?.title ?? parentRef.sessionId;
     await store.appendThreadNote(ref, `Stopped by parent thread "${parentTitle}": ${input.reason}`);
     updateChildSupervisionLoop(store, child.id, "stop", `Stopped by parent: ${input.reason}`);
+    let archived = false;
+    if (isHelper(child)) {
+      try {
+        await archiveIdleTree(store, ref);
+        archived = true;
+        updateChildSupervisionLoop(store, child.id, "stop", "Helper archived after its stop.");
+      } catch {
+        // The helper stays open; the stop itself succeeded.
+      }
+    }
     store.schedulePersistUiState();
     store.emit();
     return {
       content: [
         {
           type: "text",
-          text: stopped
-            ? `Stopped child thread ${child.id}: its run ended and its queued messages were dropped. It is idle and can be archived.`
-            : `Child thread ${child.id} was already idle; its transcript now notes the stop.`,
+          text:
+            (stopped
+              ? `Stopped child thread ${child.id}: its run ended and its queued messages were dropped. It is idle and can be archived.`
+              : `Child thread ${child.id} was already idle; its transcript now notes the stop.`) +
+            (archived ? " It was archived." : ""),
         },
       ],
-      details: { ...base, threadId: child.id, stopped },
+      details: { ...base, threadId: child.id, stopped, ...(archived ? { archived } : {}) },
     };
   } catch (error) {
     const message = errorMessage(error);
@@ -1535,7 +1548,61 @@ function sendFailedNoticeIfOwed(
   );
 }
 
+/** A helper is a child whose prompt has no Role: header. */
+const isHelper = (child: OrchestrationChildThread) => parseBrief(child.goal) === undefined;
+
+/** Archives a helper, with everything under it, once it is idle and owes its parent nothing. */
+async function archiveHelper(
+  store: OrchestrationOwnerHost,
+  helper: OrchestrationChildThread,
+): Promise<void> {
+  try {
+    const child = store.orchestrationChildren().find((entry) => entry.id === helper.id);
+    if (!child || child.noticeDue) return;
+    const ref = childSessionRef(child);
+    const session = store.sessionFromState(ref);
+    if (
+      !session ||
+      session.archivedAt ||
+      session.status === "running" ||
+      store.getQueuedComposerMessages(ref).length > 0 ||
+      store.turnStartPending(ref)
+    ) {
+      return;
+    }
+    const members = await archiveIdleTree(store, ref);
+    for (const member of [...members, ref]) {
+      const record = orchestrationChildOf(store, member);
+      if (record)
+        updateChildSupervisionLoop(store, record.id, "stop", "Helper archived after its report.");
+    }
+    store.schedulePersistUiState();
+    store.emit();
+  } catch (error) {
+    console.warn("[orchestration] could not archive a helper", error);
+  }
+}
+
 function handleChildSessionEvent(store: OrchestrationOwnerHost, event: SessionDriverEvent): void {
+  if (
+    event.type === "transcriptItemAppended" &&
+    event.item.kind === "custom" &&
+    event.item.threadMessage?.kind === "run-ended"
+  ) {
+    const sender = event.item.threadMessage;
+    const helper = store
+      .orchestrationChildren()
+      .find(
+        (entry) =>
+          entry.parentWorkspaceId === event.sessionRef.workspaceId &&
+          entry.parentSessionId === event.sessionRef.sessionId &&
+          entry.childWorkspaceId === sender.senderWorkspaceId &&
+          entry.childSessionId === sender.senderSessionId &&
+          isHelper(entry),
+      );
+    if (helper) void archiveHelper(store, helper);
+    return;
+  }
   if (
     event.type !== "sessionUpdated" &&
     event.type !== "runCompleted" &&
