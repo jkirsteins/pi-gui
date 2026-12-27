@@ -4,10 +4,12 @@ title: 'PR merged or closed outside the app: wake the lead and update the workfl
 status: To Do
 assignee: []
 created_date: '2026-12-27T00:02:36Z'
+updated_date: '2026-12-27T00:03:23Z'
 labels:
   - lifecycle
   - orchestration
-dependencies: []
+dependencies:
+  - TASK-502.2
 parent_task_id: TASK-502
 priority: high
 type: feature
