@@ -128,12 +128,10 @@ import { useTranscriptAnnotations } from "../features/conversation/annotations/u
 import { SidebarDrawerBackdrop, useNarrowSidebarDrawer } from "../features/threads/sidebar-drawer";
 import { WorkspaceEmptyPanel } from "../features/threads/workspace-empty-panel";
 import { windowCore } from "../../contracts/client-core";
-
-const keepTextWhileSwitching = () => undefined;
-
-const holdEnterWhileSwitching = (event: { key: string; preventDefault(): void }) => {
-  if (event.key === "Enter") event.preventDefault();
-};
+import {
+  holdEnterWhileSwitching,
+  keepTextWhileSwitching,
+} from "../features/conversation/switching-thread";
 
 export default function App() {
   const desktop = useDesktopAppState();
