@@ -80,10 +80,24 @@ export type DraftFlushStep =
 
 export type TranscriptDecision = "apply" | "resend" | "ignore";
 
+/** One count of the Merge queue summary that is not zero. */
+export interface MergeQueueChip {
+  readonly kind: "paused" | "merging" | "waiting" | "fixing";
+  readonly count: number;
+}
+
 /** What the Merge queue row shows, as the core decides it. */
 export interface MergeQueueRowView {
   readonly state: "open" | "closed";
-  readonly summary: { readonly text: string; readonly attention: boolean };
+  readonly summary: {
+    /** The summary as words: the accessible name of the chips. */
+    readonly text: string;
+    readonly attention: boolean;
+    /** The chips to draw, in order. */
+    readonly chips: readonly MergeQueueChip[];
+    /** The text to show in place of the chips; empty when there are chips. */
+    readonly emptyText: string;
+  };
   /** Indices of the lanes to show in full. */
   readonly shownLanes: readonly number[];
   /** Indices of the lanes whose errors show on the closed row. */

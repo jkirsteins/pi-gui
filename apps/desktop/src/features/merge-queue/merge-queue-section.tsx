@@ -12,13 +12,27 @@ import {
   useActionStatuses,
   type RunStateAction,
 } from "../../app/actions/use-desktop-actions";
-import { ChevronDownIcon, ChevronRightIcon } from "../../ui/icons";
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  ClockIcon,
+  MergeQueueIcon,
+  PauseIcon,
+  WrenchIcon,
+} from "../../ui/icons";
 
 const ACTIVITY_LABEL = { active: "Active", waiting: "Waiting", paused: "Paused" } as const;
 
 const MINUTE_MS = 60_000;
 
 const CHEVRON = { open: ChevronDownIcon, closed: ChevronRightIcon } as const;
+
+const CHIP_ICON = {
+  paused: PauseIcon,
+  merging: MergeQueueIcon,
+  waiting: ClockIcon,
+  fixing: WrenchIcon,
+} as const;
 
 interface ThreadTarget {
   readonly workspaceId: string;
@@ -72,6 +86,7 @@ export function MergeQueueSection({
       <h3 className="merge-queue__heading">
         <button
           aria-expanded={view.state === "open"}
+          aria-label={`Merge queue, ${view.summary.text}`}
           className="merge-queue__toggle"
           data-testid="merge-queue-toggle"
           type="button"
@@ -86,7 +101,21 @@ export function MergeQueueSection({
             data-attention={String(view.summary.attention)}
             data-testid="merge-queue-summary"
           >
-            {view.summary.text}
+            {view.summary.chips.map((chip) => {
+              const ChipIcon = CHIP_ICON[chip.kind];
+              return (
+                <span
+                  key={chip.kind}
+                  className="merge-queue__chip"
+                  data-kind={chip.kind}
+                  data-testid={`merge-queue-chip-${chip.kind}`}
+                >
+                  <ChipIcon />
+                  {chip.count}
+                </span>
+              );
+            })}
+            {view.summary.emptyText}
           </span>
         </button>
       </h3>
