@@ -58,16 +58,17 @@ A new exported function in `session-usage.ts`:
 ```ts
 export function limitBilling(
   provider: string,
-  status: number,
-  headers: Readonly<Record<string, string>> | undefined,
+  verdict: BillingVerdict | undefined,
   planSignIn: boolean,
 ): LimitBilling | undefined
 ```
 
+The caller passes the `classifyBilling` verdict, or `undefined` when the provider is not in `BILLED_PROVIDERS`.
+
 Rules, in order:
 1. `claude-bridge` -> `"plan"`. The bridge only runs on a Claude plan.
 2. A provider not in `BILLED_PROVIDERS` (`anthropic`, `openai`, `openai-codex`) -> `undefined`.
-3. `classifyBilling(provider, status, headers)`: `plan` or `extra_usage` -> `"plan"`; `api_key` -> `"apiKey"`.
+3. The verdict: `plan` or `extra_usage` -> `"plan"`; `api_key` -> `"apiKey"`.
 4. Otherwise (`refused` or `unknown`, so the response does not say) -> `planSignIn ? "plan" : "apiKey"`.
 
 The extension passes `planSignIn = context.model ? context.modelRegistry.isUsingOAuth(context.model) : false`. For `anthropic`, `openai` and `openai-codex`, pi's OAuth sign-ins are all subscriptions (`isSubscription: true` in pi-ai's `auth/oauth/anthropic.js`, `openai-chatgpt.js` and `openai-codex.js`). So OAuth here means plan. `ModelRegistry` has no `isUsingSubscription`, and the extension context has no `modelRuntime`. See Spikes.

@@ -406,7 +406,7 @@ await test("a built-in anthropic plan thread reports limits and readings", async
 await test("limit reports take the billing type from the response, else from the sign-in", async () => {
   const driver = await driveExtension();
   const cases: [string, Record<string, string>, boolean][] = [
-    ["openai", { "x-ratelimit-limit-requests": "100" }, false],
+    ["openai", { "x-ratelimit-limit-requests": "100" }, true],
     ["anthropic", {}, false],
     ["anthropic", {}, true],
     ["openai-codex", {}, true],

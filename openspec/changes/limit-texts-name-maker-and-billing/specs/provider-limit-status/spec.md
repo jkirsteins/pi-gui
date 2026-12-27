@@ -13,7 +13,7 @@ Each `providerLimit` event SHALL carry the model's display name, or its id when 
 
 #### Scenario: The billing type comes from the response, else from the sign-in
 
-- **WHEN** the plan-limits extension gets a 429, one at a time, for: `openai` with `x-ratelimit-limit-requests` headers on an API key sign-in; `anthropic` with no headers on an API key sign-in; `anthropic` with no headers on an OAuth sign-in; `openai-codex` with no headers on an OAuth sign-in; `claude-bridge` with no headers and no OAuth sign-in; and `my-provider` with no headers; each model has an empty name and the id `m1`
+- **WHEN** the plan-limits extension gets a 429, one at a time, for: `openai` with `x-ratelimit-limit-requests` headers on an OAuth sign-in; `anthropic` with no headers on an API key sign-in; `anthropic` with no headers on an OAuth sign-in; `openai-codex` with no headers on an OAuth sign-in; `claude-bridge` with no headers and no OAuth sign-in; and `my-provider` with no headers; each model has an empty name and the id `m1`
 - **THEN** the billing types are, in order: `apiKey`, `apiKey`, `plan`, `plan`, `plan`, and none
 - **AND** every report has the model name `m1`
 - **Verified by:** `pnpm build:shared && node --test --test-name-pattern "limit reports take the billing type from the response, else from the sign-in" packages/pi-sdk-driver/test/session-usage.test.mts`

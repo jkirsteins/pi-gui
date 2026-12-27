@@ -42,9 +42,9 @@ test("a response billed to extra usage shows a lasting warning and raises no not
   const h = harness();
   h.respond(extra);
   h.respond(extra);
-  assert.match(
-    h.statuses.at(-1) ?? "",
-    /WARNING: Anthropic extra usage is being billed \(Claude Opus 5\.5\)/,
+  assert.equal(
+    h.statuses.at(-1),
+    "WARNING: Anthropic extra usage is being billed (Claude Opus 5.5)",
   );
   assert.deepEqual(h.notices, []);
 });
