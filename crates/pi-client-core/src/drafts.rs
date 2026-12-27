@@ -563,6 +563,16 @@ impl DraftSync {
         if let Some(entry) = entry {
             entry.local = Local::Saved;
         }
+        // An open of this thread in progress copied the entry before the save ended: confirm it too,
+        // so an older host draft that arrives with the selection answer is taken as current.
+        let selected = done.key == self.selected_key();
+        if let Some(awaiting) = self
+            .awaiting
+            .as_mut()
+            .filter(|a| saved && selected && a.local == Local::Unsaved && a.shown == done.draft)
+        {
+            awaiting.local = Local::Saved;
+        }
         if host_draft == Some(done.draft.as_str())
             && done.key == self.selected_key()
             && done.generation == self.edits

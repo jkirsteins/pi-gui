@@ -178,3 +178,32 @@ fn a_save_answered_for_another_thread_counts_as_saved() {
         answered.effects
     );
 }
+
+#[test]
+fn a_save_confirmed_during_a_reopen_counts_as_saved() {
+    let mut client = client();
+    select(&mut client, "A", "", 1, "selection");
+    client.draft_edit("A was saved");
+    let leaving = select(&mut client, "B", "B composer", 2, "selection").expect("a switch");
+    let write = leaving
+        .effects
+        .iter()
+        .find_map(|effect| match effect {
+            DesktopEffect::SaveDraft { write, .. } => Some(*write),
+            _ => None,
+        })
+        .expect("leaving saves Alpha");
+    opening(&mut client, "A");
+    // The save ends while Alpha opens; main's answer holds Bravo's state.
+    client.draft_save_done(write, Some("B composer"), Some((WS, "B")));
+    // Another window cleared Alpha's draft before main answers the Alpha selection.
+    let answered = client.draft_host_snapshot("", 3, Some("selection"));
+    assert_eq!(client.draft_text(), "");
+    assert!(
+        !answered
+            .effects
+            .contains(&DesktopEffect::ArmDraftTimer { ms: 350 }),
+        "no save is armed: {:?}",
+        answered.effects
+    );
+}
