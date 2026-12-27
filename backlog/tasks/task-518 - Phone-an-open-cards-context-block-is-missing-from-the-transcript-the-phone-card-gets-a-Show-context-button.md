@@ -3,9 +3,10 @@ id: TASK-518
 title: >-
   Phone: an open card's context block is missing from the transcript; the phone
   card gets a Show context button
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-27T13:48:08Z'
+updated_date: '2026-12-27T13:48:33Z'
 labels: []
 dependencies: []
 priority: high
@@ -37,3 +38,9 @@ Related tasks: TASK-417 (inline question content), TASK-360.9 (cards to the phon
 - [ ] #1 An open card's context record is drawn on the phone above the card, also for a card relayed from a subtask lead in an epic workflow thread
 - [ ] #2 The phone card has a Show context button that scrolls the transcript to that record
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: phone-card-context
+<!-- SECTION:NOTES:END -->
