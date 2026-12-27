@@ -41,8 +41,12 @@ test("pull request readiness", () => {
   assert.equal(isMergeReady(pr({ isDraft: true })), false);
   assert.equal(isMergeReady(pr({ state: "CLOSED" })), false);
   assert.equal(isMergeReady(pr({ state: "MERGED" })), false);
-  assert.equal(isMergeReady(pr({ mergeable: "CONFLICTING" })), false);
-  assert.equal(isMergeReady(pr({ mergeable: "UNKNOWN" })), false);
+  // A conflict with the base is the merge queue's to fix, at the head.
+  assert.equal(isMergeReady(pr({ mergeable: "CONFLICTING" }, [run("SUCCESS")])), true);
+  assert.equal(isMergeReady(pr({ mergeable: "UNKNOWN" }, [run("SUCCESS")])), true);
+  assert.equal(isMergeReady(pr({ mergeable: undefined }, [run("SUCCESS")])), true);
+  assert.equal(isMergeReady(pr({ mergeable: "CONFLICTING" }, [run("FAILURE")])), false);
+  assert.equal(isMergeReady(pr({ mergeable: "CONFLICTING", isDraft: true })), false);
   assert.equal(isMergeReady(pr({}, [run("FAILURE")])), false);
   assert.equal(isMergeReady(pr({}, [run("", "IN_PROGRESS")])), false);
   assert.equal(isMergeReady(pr({}, [{ __typename: "StatusContext", state: "PENDING" }])), false);
@@ -122,6 +126,7 @@ test("merge readiness is refreshed only in monitor", async () => {
   assert.deepEqual(await refreshMergeReady(root, "ship it", "monitor", ready.exec), {
     name: "[Ready] ship it",
     ready: true,
+    open: true,
   });
   assert.equal(readState(root)?.mergeReady, true);
   assert.deepEqual(ready.calls[0].slice(0, 3), ["gh", "pr", "view"]);
@@ -187,7 +192,7 @@ test("the readiness check drops its result when the task left monitor", async ()
     };
     const result = await refreshMergeReady(root, "ship it", "monitor", exec);
     assert.equal(calls, 1);
-    assert.deepEqual(result, { name: c.name, ready: false });
+    assert.deepEqual(result, { name: c.name, ready: false, open: false });
     assert.deepEqual(readState(root), c.saved);
   }
 });

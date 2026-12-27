@@ -270,7 +270,7 @@ pi-gui SHALL offer threads the tool `answer_subtask_question` (question id, answ
 
 #### Scenario: Only the workflow's own lead questions are relayed and answered, once each
 
-- **WHEN** the workflow owner runs over a fake host where workflow W1 has leads L1 and L2 and workflow W2 has lead L3; L1 has an open `select` card marked `askUser` (id q1) and an open confirm card "Approve design: A" (id d1); L2 has an open `select` card "PR #7 is ready. Merge it?" without the mark (id m1); L3 has an open `select` card marked `askUser` (id q3); and a thread in no workflow has an open `select` card marked `askUser` (id q9); and the relay runs twice
+- **WHEN** the workflow owner runs over a fake host where every workflow thread's `question` setting is "lead", workflow W1 has leads L1 and L2 and workflow W2 has lead L3; L1 has an open `select` card marked `askUser` (id q1) and an open confirm card "Approve design: A" (id d1); L2 has an open `select` card "PR #7 is ready. Merge it?" without the mark (id m1); L3 has an open `select` card marked `askUser` (id q3); and a thread in no workflow has an open `select` card marked `askUser` (id q9); and the relay runs twice
 - **THEN** W1's thread got exactly one message, and it contains q1; W2's thread got exactly one message, and it contains q3; no message contains d1, m1 or q9
 - **AND** answering from W1's thread with the ids d1, m1, q3 and q9 each returns a refusal and answers no card, and answering q1 with "Postgres" answers exactly L1's card q1 with the value "Postgres"
 - **AND** when L1's runtime rejects the answer, answering q1 returns a refusal that contains the runtime's error, and q1 stays open
@@ -279,7 +279,7 @@ pi-gui SHALL offer threads the tool `answer_subtask_question` (question id, answ
 
 ### Requirement: The workflow thread gets the workflow agent's instructions
 
-pi-gui SHALL add a "workflow agent" section to the system prompt of every run of a thread that runs a workflow, and to no other thread. It SHALL cover scope discipline, the smallest change that meets the acceptance criteria, one small mergeable pull request per subtask, when to ask the user, that every answer is recorded, and the decision types the thread decides now, which the agent answers with a reason, a cost and an impact.
+pi-gui SHALL add a "workflow agent" section to the system prompt of every run of a thread that runs a workflow, and to no other thread. It SHALL cover scope discipline, the smallest change that meets the acceptance criteria, one small mergeable pull request per subtask, when to ask the user (only while the thread's `question` setting is "ask"; on "lead" the agent decides and cannot ask), that every answer is recorded, and the decision types the thread decides now, which the agent answers with a reason, a cost and an impact.
 
 #### Scenario: The workflow agent instructions load only in workflow threads
 
@@ -294,6 +294,13 @@ pi-gui SHALL add a "workflow agent" section to the system prompt of every run of
 - **THEN** the first contain "The user decides every type. Every card of a lead shows to the user in this thread." and do not contain "except subtask questions"
 - **AND** the second contain "to Lead decides for this thread: Questions." and do not contain "The user decides every type."
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-agent.spec.ts -g "the workflow agent is told that the user decides every type, or which types it decides"`
+
+#### Scenario: The workflow agent is told to ask the user only while Questions is Ask me
+
+- **WHEN** the workflow agent's instructions are built for the workflow of TASK-1, once with every type at "ask" and once with `question` at "lead"
+- **THEN** the first contain "Ask the user with ask_user instead of answering when" and "pick the narrower one, or ask the user."
+- **AND** the second contain neither "Ask the user with ask_user" nor "or ask the user", and contain "Questions are yours to decide in this thread, so you cannot ask the user: ask_user shows no card and takes your own decision." and "pick the narrower option that can be undone"
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-agent.spec.ts -g "the workflow agent is told to ask the user only while Questions is Ask me"`
 
 ### Requirement: The workflow thread shows its leads' cards to the user
 
@@ -326,7 +333,8 @@ A workflow lead's thread SHALL show no card and SHALL NOT have the waiting mark.
 
 - **WHEN** an app state has a thread T that is in no workflow, with an open `select` card marked `askUser` and an open confirm card, and a workflow thread W whose lead L of TASK-1.2 has an open confirm card and an open `select` card marked `askUser`
 - **THEN** the cards shown in T are exactly T's two cards, each owned by T and with no subtask label, T's sidebar entry is waiting, and the notification target of each of T's cards is T
-- **AND** the cards shown in L are none and L's sidebar entry is not waiting; the cards shown in W are exactly L's confirm card, owned by L and labelled TASK-1.2, and W's sidebar entry is waiting; the notification target of L's confirm card is W, and L's `askUser` card has no notification target
+- **AND** with the default settings the cards shown in L are none and L's sidebar entry is not waiting; the cards shown in W are exactly L's confirm card and L's `askUser` card, each owned by L and labelled TASK-1.2, and W's sidebar entry is waiting; the notification target of each of L's two cards is W
+- **AND** with the project's default for `question` at "lead", the cards shown in W are exactly L's confirm card, and L's `askUser` card has no notification target
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-cards.spec.ts -g "a thread outside a workflow keeps its own cards and waiting mark"`
 
 ### Requirement: A workflow lead follows the workflow's rules
@@ -585,13 +593,13 @@ pi-gui SHALL send a subtask lead's open card to the workflow lead, as one messag
 
 #### Scenario: A lead's card goes to the workflow lead only when the workflow thread lets it decide
 
-- **WHEN** the workflow owner runs over a fake host where workflow W1 has the settings `design` "lead", `backlog` "lead" and `question` "ask", its lead L1 has an open confirm card "Approve design: A" with `decisionType` `design` (id d1), an open `select` card marked `askUser` with `decisionType` `question` (id q1), an open `select` card marked `askUser` with `decisionType` `backlog` (id o1), an open `select` card "Mark done" with `decisionType` `done` (id m1) an open confirm card "Approve design: B" with no `decisionType` (id x1) and an open `select` card marked `askUser` with no `decisionType` (id n1), and the relay runs twice
+- **WHEN** the workflow owner runs over a fake host where workflow W1 has the settings `design` "lead", `backlog` "lead" and `question` "ask", its lead L1 has an open confirm card "Approve design: A" with `decisionType` `design` (id d1), an open `select` card marked `askUser` with `decisionType` `question` (id q1), an open `select` card marked `askUser` with `decisionType` `backlog` (id o1), an open `select` card "Mark done" with `decisionType` `done` (id m1), an open confirm card "Approve design: B" with no `decisionType` (id x1) and an open `select` card marked `askUser` with no `decisionType` (id n1), and the relay runs twice
 - **THEN** W1's thread got exactly two messages: one contains d1, "Approve design: A", "Confirm" and "Decline", the other is the question with the id o1, and no message has the question id q1, m1, x1 or n1
 - **AND** the cards for the user of L1 are exactly q1, m1, x1 and n1
 - **AND** answering q1, m1, x1 or n1 from W1's thread returns a refusal and answers no card, and answering d1 with `decided_by` "workflow" and an empty cost returns a refusal and answers no card
 - **AND** answering d1 with "Confirm", `decided_by` "workflow", a reason, a cost and an impact answers L1's card d1 with confirmed true
 - **AND** after W1's `design` setting changes to "ask", a new confirm card of L1 with `decisionType` `design` is not relayed and is among the cards for the user
-- **AND** after W1's `question` setting changes to "lead" and the relay runs twice, q1 and n1 were each sent to W1's thread exactly once; the message for q1 ends with "Answer it with answer_subtask_question, decided_by workflow, with a reason, a cost and an impact. The answer can be one of the options or your own text."; the cards for the user are then exactly m1, x1 and the new design card
+- **AND** after W1's `question` setting changes to "lead" and the relay runs twice, q1 and n1 were each sent to W1's thread exactly once; the message for q1 contains "Answer it with answer_subtask_question, decided_by workflow, with a reason, a cost and an impact. The answer can be one of the options or your own text."; the cards for the user are then exactly m1, x1 and the new design card
 - **AND** answering q1 with "Postgres", `decided_by` "workflow", a reason, a cost and an impact answers L1's card q1 with the value "Postgres" and returns a decision entry of type `question` with the label "Questions", and a second answer to q1 is refused
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-questions.spec.ts -g "a lead's card goes to the workflow lead only when the workflow thread lets it decide"`
 
