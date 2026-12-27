@@ -39,9 +39,9 @@
 
 ## 6. Desktop side of the phone (design decision 9)
 
-- [ ] 6.1 In `apps/desktop/tests/unit/phone-decisions.spec.ts`, write "a phone from version 15 gets the sub-thread cards type, and an older phone does not". Run it and see it fail.
-- [ ] 6.2 Add the version gate and the `version` parameters in `phone-projection.ts`, `phone-decisions.ts` and `phone-view.ts`, and `from` in `phone-questions.ts`.
-- [ ] 6.3 Run the three scenario commands of `specs/desktop-remote-api/spec.md` and the whole `apps/desktop/tests/unit/phone-view.spec.ts` and `phone-projection.spec.ts`. Commit and push.
+- [x] 6.1 In `apps/desktop/tests/unit/phone-decisions.spec.ts`, write "a phone from version 15 gets the sub-thread cards type, and an older phone does not". Run it and see it fail.
+- [x] 6.2 Add the version gate and the `version` parameters in `phone-projection.ts`, `phone-decisions.ts` and `phone-view.ts`, and `from` in `phone-questions.ts`.
+- [x] 6.3 Run the three scenario commands of `specs/desktop-remote-api/spec.md` and the whole `apps/desktop/tests/unit/phone-view.spec.ts` and `phone-projection.spec.ts`. Commit and push.
 
 ## 7. Phone core and iOS (design decision 9)
 
