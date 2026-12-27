@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import { mkdtemp, mkdir, writeFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { SessionRef } from "@pi-gui/session-driver";
 import { PiSdkDriver } from "../dist/pi-sdk-driver.js";
 
@@ -205,6 +205,18 @@ await test("an API thread never sends with the plan sign-in", async () => {
     delete process.env.ANTHROPIC_API_KEY;
     delete process.env.ANTHROPIC_OAUTH_TOKEN;
   }
+
+  // (c) A key in auth.json that is an unset $VAR must not let pi fall back to the plan token.
+  delete process.env.PI_TEST_UNSET_KEY;
+  await env.writeAuth({ anthropic: { type: "api_key", key: "$PI_TEST_UNSET_KEY" } });
+  process.env.ANTHROPIC_OAUTH_TOKEN = "sk-ant-oat01-ENVPLAN";
+  try {
+    const before = env.requests.length;
+    await send(env, thread.ref).catch(() => undefined);
+    assert.equal(env.requests.length, before, "an unresolved key reference sends nothing");
+  } finally {
+    delete process.env.ANTHROPIC_OAUTH_TOKEN;
+  }
   for (const request of env.requests) {
     assert.ok(!request.authorization?.includes(PLAN_ANTHROPIC), "the plan token was sent");
     assert.ok(!request.authorization?.includes("ENVPLAN"), "the env plan token was sent");
@@ -255,6 +267,40 @@ await test("a plan thread without a plan sign-in sends nothing, even with an API
   assert.equal(snapshot.config?.provider, "anthropic");
   await assert.rejects(send(env, reopened.ref), /you are not signed in to it/);
   assert.equal(env.requests.length, requestsBefore, "no request after the sign-in is gone");
+
+  // With another default model and only an OpenAI key, a reopened plan thread keeps its model.
+  const openaiModel = (
+    await env.driver.runtimeSupervisor.getRuntimeSnapshot(env.workspace)
+  ).models.find((model) => model.providerId === "openai");
+  assert.ok(openaiModel, "the runtime lists an openai model");
+  await writeFile(
+    join(dirname(env.authPath), "settings.json"),
+    JSON.stringify({
+      packages: [],
+      retry: { enabled: false },
+      transport: "sse",
+      defaultProvider: "openai",
+      defaultModel: openaiModel.modelId,
+      enabledModels: [`openai/${openaiModel.modelId}`],
+    }),
+  );
+  env.keys.delete("anthropic");
+  env.keys.set("openai", KEY_OPENAI);
+  await env.writeAuth({ anthropic: oauth(PLAN_ANTHROPIC) });
+  const third = await env.driver.createSession(env.workspace, {
+    initialModel: MODELS.anthropic,
+    billing: "plan",
+  });
+  const [thirdReq] = await sendRecording(env, third.ref);
+  assert.equal(thirdReq?.authorization, `Bearer ${PLAN_ANTHROPIC}`);
+  await env.driver.closeSession(third.ref);
+  await env.writeAuth({});
+  const thirdBefore = env.requests.length;
+  const thirdSnapshot = await env.driver.openSession(third.ref);
+  assert.equal(thirdSnapshot.config?.provider, "anthropic");
+  await assert.rejects(send(env, third.ref), /you are not signed in to it/);
+  assert.equal(env.requests.length, thirdBefore);
+  assert.ok(!env.requests.some((request) => request.path === "/v1/responses"));
   await finish(env);
 });
 

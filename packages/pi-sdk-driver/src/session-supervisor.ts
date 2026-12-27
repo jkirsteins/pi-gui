@@ -1253,8 +1253,7 @@ export class SessionSupervisor {
     const forkConfig = deriveSessionConfig(branchedManager);
     const forkProvider = forkConfig?.provider;
     const forkModelId = forkConfig?.modelId;
-    // Empty while pi restores the model, so the default view accepts a plan sign-in or a key.
-    const billingHolder: BillingHolder = { billing: undefined };
+    const billingHolder: BillingHolder = { billing: readBillingEntry(branchedManager) };
     const createOptions: PiCreateAgentSessionOptions = {
       modelRuntime: await this.sessionModelRuntime(billingHolder),
       ...this.baseCreateOptions(targetWorkspace, branchedManager, options.extensionFlagValues),
@@ -1276,7 +1275,6 @@ export class SessionSupervisor {
     };
 
     const runtime = await this.createAgentSessionRuntimeImpl(createOptions);
-    billingHolder.billing = readBillingEntry(branchedManager);
     const session = runtime.session;
 
     const title = options.title ?? sourceRecord.title;
@@ -2759,18 +2757,28 @@ export class SessionSupervisor {
 
     let runtime: AgentSessionRuntime;
     const openedManager = SessionManager.open(sessionFile);
-    // Empty while pi restores the model, so the default view accepts a plan sign-in or a key.
-    const billingHolder: BillingHolder = { billing: undefined };
+    const billingHolder: BillingHolder = { billing: readBillingEntry(openedManager) };
+    // Passed so pi keeps the thread's model instead of picking a default one it has credentials for.
+    const savedConfig = deriveSessionConfig(openedManager);
+    const saved =
+      savedConfig?.provider && savedConfig.modelId
+        ? { provider: savedConfig.provider, modelId: savedConfig.modelId }
+        : undefined;
     try {
       runtime = await this.createAgentSessionRuntimeImpl({
         modelRuntime: await this.sessionModelRuntime(billingHolder),
+        ...(saved
+          ? {
+              resolveInitialModel: (modelRuntime: ModelRuntime) =>
+                modelRuntime.getModel(saved.provider, saved.modelId) ?? undefined,
+            }
+          : {}),
         ...this.baseCreateOptions(
           workspace,
           openedManager,
           this.extensionFlagValuesForSession?.(sessionRef),
         ),
       });
-      billingHolder.billing = readBillingEntry(openedManager);
     } catch (error) {
       await this.releaseLeasePath(leasePath);
       throw error;

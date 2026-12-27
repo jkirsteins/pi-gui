@@ -166,7 +166,7 @@ Assumptions kept from the brief:
 ## Risks / Trade-offs
 
 - [The deep import breaks when pi moves `core/auth-storage.js`] -> the unit test of task 1.2 fails on the pi upgrade, before release.
-- [A plan thread whose sign-in is removed while a run is going may send that run's next requests with an environment key] -> the check runs at each send, not at each request. The window is one run, only with an environment key set, and only after the user signs out during that run. Accepted.
+- [A plan thread whose sign-in is removed while a run is going could send that run's next requests with an environment key] -> closed by the view: a `plan` thread never resolves an environment key, so its requests fail with `Provider is not configured` instead.
 - [A `plan` thread stays blocked after its sign-in is removed] -> the message says to sign in again. TASK-470.4 adds the picker.
 - [The default e2e seed puts an `openai` API key in `auth.json`] -> the move puts it in secure storage at start, and the `undefined` view still finds it, so existing tests keep their models.
 - [`provider-settings.spec.ts` saves an OpenAI key and expects `API key` in the row] -> the new row text `API key ending in ...` still contains it.
@@ -186,5 +186,4 @@ They leave out, as accepted risk:
 - OAuth refresh through the view (it calls pi's own store unchanged);
 - the real macOS Keychain, Windows DPAPI and Linux keyrings: tests run against the mock keychain on macOS and the basic store on Linux;
 - the Linux `basic_text` refusal outside test mode;
-- the mid-run race in Risks;
 - the packaged app.

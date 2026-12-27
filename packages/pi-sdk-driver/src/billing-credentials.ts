@@ -42,27 +42,41 @@ function envApiKey(providerId: string): string | undefined {
 
 export type ProviderApiKeyLookup = (providerId: string) => string | undefined;
 
+// pi resolves only oauth and api_key, and skips its env lookup when another type is stored.
+const NO_CREDENTIAL = { type: "pi-gui-no-credential" } as unknown as Credential;
+
 /** A view over pi's auth.json that gives each billing type only its own credential. */
 export function createBillingCredentials(
   file: CredentialStore,
   apiKeyOf: ProviderApiKeyLookup,
   billing: () => BillingType | undefined,
 ): CredentialStore {
+  const savedKey = (providerId: string): Credential | undefined => {
+    const key = SECURE_API_KEY_PROVIDER_IDS.has(providerId) ? apiKeyOf(providerId) : undefined;
+    return key ? { type: "api_key", key } : undefined;
+  };
+  // What is stored: the file's sign-in or key and the saved key, never the environment.
+  const stored = async (
+    providerId: string,
+    options?: AuthOperationOptions,
+  ): Promise<Credential | undefined> => {
+    const entry = await file.read(providerId, options);
+    const mode = billing();
+    if (mode === "plan") return entry?.type === "oauth" ? entry : undefined;
+    if (mode === undefined && entry?.type === "oauth") return entry;
+    const key = savedKey(providerId);
+    if (key) return key;
+    return entry?.type === "api_key" && entry.key ? entry : undefined;
+  };
   const read = async (
     providerId: string,
     options?: AuthOperationOptions,
   ): Promise<Credential | undefined> => {
     if (!BILLING_PROVIDER_IDS.has(providerId)) return file.read(providerId, options);
-    const stored = await file.read(providerId, options);
-    const mode = billing();
-    if (mode === "plan") return stored?.type === "oauth" ? stored : undefined;
-    if (mode === undefined && stored?.type === "oauth") return stored;
-    const key = SECURE_API_KEY_PROVIDER_IDS.has(providerId) ? apiKeyOf(providerId) : undefined;
-    if (key) return { type: "api_key", key };
-    if (stored?.type === "api_key" && stored.key) return stored;
-    // pi's own env lookup would try ANTHROPIC_OAUTH_TOKEN first, which is a plan token.
-    const envKey = envApiKey(providerId);
-    return envKey ? { type: "api_key", key: envKey } : undefined;
+    const found = await stored(providerId, options);
+    if (found || billing() === undefined) return found;
+    const envKey = billing() === "api" ? envApiKey(providerId) : undefined;
+    return envKey ? { type: "api_key", key: envKey } : NO_CREDENTIAL;
   };
   return {
     read,
@@ -72,7 +86,7 @@ export function createBillingCredentials(
       );
       const result: CredentialInfo[] = [...entries];
       for (const providerId of BILLING_PROVIDER_IDS) {
-        const credential = await read(providerId, options);
+        const credential = await stored(providerId, options);
         if (credential) result.push({ providerId, type: credential.type });
       }
       return result;
