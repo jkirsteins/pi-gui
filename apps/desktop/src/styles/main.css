@@ -3156,7 +3156,8 @@
   flex-shrink: 0;
 }
 
-.question-card__subtask {
+.question-card__subtask,
+.question-card__from {
   color: var(--muted);
   font-size: 12px;
 }

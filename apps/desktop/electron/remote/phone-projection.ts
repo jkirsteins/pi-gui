@@ -504,6 +504,9 @@ function imageAttachments(attachments: SessionTranscriptMessage["attachments"]):
 /** The first protocol version that has decision entries and decision settings. */
 export const DECISIONS_SINCE_VERSION = 13;
 
+/** The first protocol version that has the Sub-thread cards decision type. */
+export const SUBTHREAD_CARDS_SINCE_VERSION = 15;
+
 const DECISION_TEXT_MAX_CHARS = 1000;
 
 function decisionEntry(
@@ -576,6 +579,8 @@ function keepTranscript(
       });
     } else if (item.kind === "custom" && item.decision) {
       if (version < DECISIONS_SINCE_VERSION) return;
+      if (item.decision.type === "subthread_card" && version < SUBTHREAD_CARDS_SINCE_VERSION)
+        return;
       const decision = decisionEntry(item.decision);
       keep({
         kind: EntryKind.Decision,
@@ -595,6 +600,7 @@ function keepTranscript(
         question: {
           id: item.requestId,
           ...(content.subtask ? { subtask: content.subtask } : {}),
+          ...(content.from ? { from: content.from } : {}),
           ...(!open && item.outcome
             ? { outcome: cutChars(questionOutcomeLabel(item.outcome), LABEL_MAX_CHARS) }
             : {}),

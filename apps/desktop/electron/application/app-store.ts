@@ -262,7 +262,8 @@ import {
   taskKindFlag,
   workflowLeadFlag,
 } from "../orchestration/child-parent-flag";
-import { workflowLeadOf } from "../../contracts/workflow-cards";
+import { workflowLeadOf } from "../../contracts/task-threads";
+import { cardRoute } from "../../contracts/workflow-cards";
 import * as orchestration from "../orchestration/app-store-orchestration";
 import { workerRoleOfBrief } from "../orchestration/worker-role";
 import {
@@ -1280,11 +1281,18 @@ export class DesktopAppStore {
       },
       pendingDialogs: (ref) =>
         this.sessionState.extensionUiBySession.get(sessionKey(ref))?.pendingDialogs ?? [],
-      workflowDecisions: (workflow) =>
-        resolvedValues(this.state.leadDecisions, {
-          rootWorkspaceId: workflow.projectWorkspaceId,
-          sessionKey: sessionKey(workflow),
-        }),
+      openDialogThreads: () =>
+        this.state.workspaces.flatMap((workspace) =>
+          workspace.sessions
+            .map((session) => ({ workspaceId: workspace.id, sessionId: session.id }))
+            .filter(
+              (ref) =>
+                (this.sessionState.extensionUiBySession.get(sessionKey(ref))?.pendingDialogs
+                  .length ?? 0) > 0,
+            ),
+        ),
+      cardRoute: (owner, dialog) =>
+        cardRoute({ ...this.state, workflows: this.workflowOwner.views() }, owner, dialog),
       appendNote: (ref, note) => this.driver.appendThreadNote(ref, note),
       appendQuestionRecord: (ref, write) => this.driver.appendQuestionRecord(ref, write),
       respond: (ref, response) => this.answerDialog(ref, response),
@@ -5933,8 +5941,8 @@ export class DesktopAppStore {
           this.workflowOwner.relayQuestions().catch((error: unknown) => {
             console.error("[app-store] relayQuestions failed", error);
           });
-          this.workflowOwner.mirrorLeadQuestions().catch((error: unknown) => {
-            console.error("[app-store] mirrorLeadQuestions failed", error);
+          this.workflowOwner.mirrorQuestions().catch((error: unknown) => {
+            console.error("[app-store] mirrorQuestions failed", error);
           });
         }
         break;
@@ -6058,9 +6066,9 @@ export class DesktopAppStore {
       event.item.outcome
     ) {
       this.workflowOwner
-        .mirrorLeadOutcome(event.item.requestId, event.item.outcome)
+        .mirrorOutcome(event.item.requestId, event.item.outcome)
         .catch((error: unknown) => {
-          console.error("[app-store] mirrorLeadOutcome failed", error);
+          console.error("[app-store] mirrorOutcome failed", error);
         });
     }
     if (subscriptionKey !== key) {

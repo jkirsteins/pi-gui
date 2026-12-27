@@ -88,3 +88,19 @@ export function composerDelivery(input: {
   }
   return { deliverAs: input.requested ?? "followUp", closesQuestions: false };
 }
+
+export interface QuestionLabelLine {
+  readonly kind: "subtask" | "from";
+  readonly text: string;
+}
+
+/** The label lines over a card or a question record: the subtask, then the raising thread. */
+export function questionLabelLines(
+  subtask: { readonly taskId: string; readonly title: string } | undefined,
+  from: string | undefined,
+): QuestionLabelLine[] {
+  const lines: QuestionLabelLine[] = [];
+  if (subtask) lines.push({ kind: "subtask", text: `${subtask.taskId} ${subtask.title}` });
+  if (from) lines.push({ kind: "from", text: from });
+  return lines;
+}

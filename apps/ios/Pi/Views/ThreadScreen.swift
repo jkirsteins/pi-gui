@@ -7,7 +7,7 @@ extension ItemView {
         case .message(let index, _, _): "m\(index)"
         case .worked(let index, _): "w\(index)"
         case .reply(let index, _, _): "m\(index)"
-        case .question(let index, _, _, _, _, _): "q\(index)"
+        case .question(let index, _, _, _, _, _, _): "q\(index)"
         case .decision(let index, _, _, _, _, _, _, _): "d\(index)"
         case .tools(_, _, let tools): "t\(tools.first?.index ?? 0)"
         }
@@ -55,9 +55,11 @@ struct ThreadScreen: View {
                         case .reply(let index, let streaming, let blocks):
                             ReplyView(index: index, blocks: blocks)
                             if streaming { StreamingMark(index: index) }
-                        case .question(let index, let id, let heading, let subtask, let outcome, let sections):
+                        case .question(
+                            let index, let id, let heading, let subtask, let from, let outcome, let sections
+                        ):
                             QuestionView(
-                                core: core, index: index, id: id, heading: heading, subtask: subtask,
+                                core: core, index: index, id: id, heading: heading, subtask: subtask, from: from,
                                 outcome: outcome, sections: sections, unfolded: $unfolded)
                         case .decision(
                             let index, let decidedBy, let label, let subtask, let what, let why, let cost, let impact

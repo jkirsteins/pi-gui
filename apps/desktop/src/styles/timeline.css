@@ -1434,7 +1434,8 @@
   font-size: 12px;
 }
 
-.question-record__subtask {
+.question-record__subtask,
+.question-record__from {
   padding: 10px 14px 0;
   color: var(--muted);
   font-size: 12px;
