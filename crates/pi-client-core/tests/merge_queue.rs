@@ -1,7 +1,7 @@
 //! The Merge queue row: its summary, times, marks and views.
 
 use pi_client_core::merge_queue::{
-    Entry, Lane, MergeQueueRow, Merged, MergedRowKind, Place, RowState, ago_text, mark,
+    ChipKind, Entry, Lane, MergeQueueRow, Merged, MergedRowKind, Place, RowState, ago_text, mark,
     queued_for_text, stage_badge, summary,
 };
 
@@ -67,11 +67,18 @@ fn a_paused_lane_leads_the_summary() {
 
 #[test]
 fn summary_carries_the_counts_its_text_is_built_from() {
-    let counts = |lanes: &[Lane]| {
-        let line = summary(lanes, None, NOW);
-        (line.paused, line.merging, line.waiting, line.fixing)
+    let chips = |lanes: &[Lane]| -> Vec<(ChipKind, u32)> {
+        summary(lanes, None, NOW)
+            .chips
+            .iter()
+            .map(|chip| (chip.kind, chip.count))
+            .collect()
     };
-    assert_eq!(counts(&[]), (0, 0, 0, 0));
+    assert!(chips(&[]).is_empty());
+    let empty = summary(&[], Some(NOW - 4 * HOUR), NOW);
+    assert!(empty.chips.is_empty());
+    assert_eq!(empty.plain_text(), "Empty - last merge 4 h ago");
+
     let lanes = [
         lane(
             false,
@@ -85,11 +92,23 @@ fn summary_carries_the_counts_its_text_is_built_from() {
         lane(true, vec![entry(true, false)]),
         lane(true, vec![]),
     ];
+    let line = summary(&lanes, None, NOW);
+    assert_eq!(line.text, "2 lanes paused, 2 merging, 2 waiting, 1 fixing");
+    assert_eq!(line.plain_text(), "");
     assert_eq!(
-        summary(&lanes, None, NOW).text,
-        "2 lanes paused, 2 merging, 2 waiting, 1 fixing"
+        chips(&lanes),
+        [
+            (ChipKind::Paused, 2),
+            (ChipKind::Merging, 2),
+            (ChipKind::Waiting, 2),
+            (ChipKind::Fixing, 1),
+        ]
     );
-    assert_eq!(counts(&lanes), (2, 2, 2, 1));
+    let some = [lane(false, vec![entry(false, true), entry(false, false)])];
+    assert_eq!(
+        chips(&some),
+        [(ChipKind::Waiting, 1), (ChipKind::Fixing, 1)]
+    );
 }
 
 #[test]

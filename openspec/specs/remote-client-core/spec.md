@@ -1341,7 +1341,7 @@ A thread row's `can_archive` SHALL be true only online on a fresh view of a vers
 
 `ViewModel.merge_queue` SHALL follow the desktop's `merge_queue`, and each `ThreadRow.merge_status` its summary's `merge_status`, from snapshots and changes. `ThreadView.merge_queue` SHALL show the open thread's place: lane label, status text, head and step start. `LeaveMergeQueue` and `ResumeMergeLane` SHALL be offered and send their command only online on a fresh view of a desktop on version 14 or higher, with no merge queue command pending. A refusal SHALL show as `merge_queue_error`.
 
-`ViewModel.merge_queue_row` SHALL always be there. Its `summary_text` and `attention` SHALL come from the shared client core's Merge queue row (`pi_client_core::merge_queue`) over the lanes, with no merged records: a lane with activity Paused is paused, a head task is merging, a task with no position is fixing, and every other task waits. So `summary_text` is "Empty" for no lane; else the parts that are not zero, in this order, joined with ", ": "Lane paused" or "<n> lanes paused", "<n> merging", "<n> waiting", "<n> fixing". `attention` is true when a lane is paused or a task is being fixed. The row SHALL also carry the four counts that summary is built from, as the shared summary gives them: `paused` (lanes), `merging`, `waiting` and `fixing` (tasks). `open` SHALL start false, `ToggleMergeQueue` SHALL flip it, and it SHALL NOT be saved or sent. The row of a thread that is in a lane SHALL carry `queue_mark` from the shared client core's `mark`: the text "Fixing" with `attention` true, "Head", or the place.
+`ViewModel.merge_queue_row` SHALL always be there. Its `summary_text` and `attention` SHALL come from the shared client core's Merge queue row (`pi_client_core::merge_queue`) over the lanes, with no merged records: a lane with activity Paused is paused, a head task is merging, a task with no position is fixing, and every other task waits. So `summary_text` is "Empty" for no lane; else the parts that are not zero, in this order, joined with ", ": "Lane paused" or "<n> lanes paused", "<n> merging", "<n> waiting", "<n> fixing". `attention` is true when a lane is paused or a task is being fixed. The row SHALL also carry `chips`, the chip list of the shared summary as it comes: one chip per count above zero, with its kind (`Paused` for lanes, `Merging`, `Waiting` and `Fixing` for tasks) and its count, in that order. `open` SHALL start false, `ToggleMergeQueue` SHALL flip it, and it SHALL NOT be saved or sent. The row of a thread that is in a lane SHALL carry `queue_mark` from the shared client core's `mark`: the text "Fixing" with `attention` true, "Head", or the place.
 
 #### Scenario: The merge queue follows the desktop and its actions are gated
 
@@ -1358,10 +1358,10 @@ A thread row's `can_archive` SHALL be true only online on a fresh view of a vers
 #### Scenario: The Merge queue row is always there, shows the shared summary and opens on a toggle
 
 - **WHEN** a desktop is online with no lane; then a second phone gets the lanes of the scenario "The merge queue follows the desktop and its actions are gated"; then a change leaves only the widgets lane with A (position 1, head) and B (position 2); then a change leaves only two paused lanes with no task
-- **THEN** with no lane `merge_queue_row` has `summary_text` "Empty", `attention` false, every count 0 and `open` false; `ToggleMergeQueue` makes `open` true and a second one false, and both write nothing to the store and send nothing to the desktop
-- **AND** with the lanes of the first scenario `summary_text` is "Lane paused, 1 merging, 1 waiting, 1 fixing", `attention` is true and the counts `paused`, `merging`, `waiting` and `fixing` are 1, 1, 1 and 1; after `ToggleMergeQueue`, `open` is true and `merge_queue` still holds both lanes
-- **AND** after the first change `summary_text` is "1 merging, 1 waiting", `attention` is false and the counts are 0, 1, 1 and 0
-- **AND** after the second change `summary_text` is "2 lanes paused", `attention` is true and the counts are 2, 0, 0 and 0
+- **THEN** with no lane `merge_queue_row` has `summary_text` "Empty", `attention` false, no chip and `open` false; `ToggleMergeQueue` makes `open` true and a second one false, and both write nothing to the store and send nothing to the desktop
+- **AND** with the lanes of the first scenario `summary_text` is "Lane paused, 1 merging, 1 waiting, 1 fixing", `attention` is true and the chips are paused 1, merging 1, waiting 1 and fixing 1, in that order; after `ToggleMergeQueue`, `open` is true and `merge_queue` still holds both lanes
+- **AND** after the first change `summary_text` is "1 merging, 1 waiting", `attention` is false and the chips are merging 1 and waiting 1
+- **AND** after the second change `summary_text` is "2 lanes paused", `attention` is true and the one chip is paused 2
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core merge_queue the_merge_queue_row_is_always_there_with_the_desktop_summary_and_opens_on_a_toggle`
 
 #### Scenario: A queued thread's row carries the queue mark
@@ -1373,9 +1373,10 @@ A thread row's `can_archive` SHALL be true only online on a fresh view of a vers
 
 #### Scenario: The shared summary carries the counts its text is built from
 
-- **WHEN** the shared client core's `summary` runs over no lane, and then over three lanes: one active with a head task, two waiting tasks and one fixing task; one paused with a head task; and one paused with no task
-- **THEN** for no lane `paused`, `merging`, `waiting` and `fixing` are all 0
-- **AND** for the three lanes the text is "2 lanes paused, 2 merging, 2 waiting, 1 fixing" and the counts are 2, 2, 2 and 1
+- **WHEN** the shared client core's `summary` runs over no lane, and then over three lanes: one active with a head task, two waiting tasks and one fixing task; one paused with a head task; and one paused with no task; and then over one lane with one fixing and one waiting task
+- **THEN** for no lane the summary has no chip
+- **AND** for the three lanes the text is "2 lanes paused, 2 merging, 2 waiting, 1 fixing" and the chips are paused 2, merging 2, waiting 2 and fixing 1, in that order
+- **AND** for the one lane the chips are waiting 1 and fixing 1: a count of zero has no chip
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-client-core merge_queue summary_carries_the_counts_its_text_is_built_from`
 
 ### Requirement: The card and the question records show the raising thread's label
