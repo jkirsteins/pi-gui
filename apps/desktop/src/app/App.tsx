@@ -968,7 +968,6 @@ export default function App() {
       </>
     );
   }
-
   const shellClassName = `shell${snapshot.sidebarCollapsed ? " shell--sidebar-collapsed" : ""}`;
 
   return (
