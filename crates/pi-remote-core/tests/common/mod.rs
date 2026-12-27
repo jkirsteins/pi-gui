@@ -444,6 +444,7 @@ pub fn entry(index: u32, kind: EntryKind, text: &str, streaming: bool) -> Transc
         tool: None,
         worked_ms: None,
         decision: None,
+        message_id: None,
     }
 }
 

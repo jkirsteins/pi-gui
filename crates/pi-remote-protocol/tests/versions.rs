@@ -27,7 +27,7 @@ fn overlapping_ranges_agree_on_the_highest_common_version() {
     assert_eq!(phone_session.version(), 3);
     assert_eq!(accepted.session.version(), 3);
 
-    assert_eq!(SUPPORTED_VERSIONS, range(1, 15));
+    assert_eq!(SUPPORTED_VERSIONS, range(1, 16));
     assert_eq!(ARCHIVE_SINCE_VERSION, 9);
     assert_eq!(BACKLOG_SINCE_VERSION, 10);
     assert_eq!(NEW_PROJECT_SINCE_VERSION, 11);

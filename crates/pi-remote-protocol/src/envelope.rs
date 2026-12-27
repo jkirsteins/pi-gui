@@ -553,6 +553,9 @@ pub struct TranscriptEntry {
     /// The decision, for an entry of kind `decision`. Needs protocol version 13.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decision: Option<DecisionEntry>,
+    /// The sender's id of a user entry. Needs protocol version 16.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_id: Option<String>,
 }
 
 /// The tool call of a transcript entry of kind `tool`.

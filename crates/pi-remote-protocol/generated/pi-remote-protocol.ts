@@ -693,6 +693,8 @@ export interface TranscriptEntry {
 	worked_ms?: number;
 	/** The decision, for an entry of kind `decision`. Needs protocol version 13. */
 	decision?: DecisionEntry;
+	/** The sender's id of a user entry. Needs protocol version 16. */
+	message_id?: string;
 }
 
 /** A run of transcript entries; `entries[i].index == start + i`. */
