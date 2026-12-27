@@ -1,5 +1,6 @@
 import type { AgentSession, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import type {
+  LimitBilling,
   ProviderLimitState,
   ResponseBilling,
   SessionPlanLimit,
@@ -11,7 +12,7 @@ import type {
   Timestamp,
   WorkspaceRef,
 } from "@pi-gui/session-driver";
-import { BILLED_PROVIDERS, classifyBilling } from "./response-billing.js";
+import { BILLED_PROVIDERS, classifyBilling, type BillingVerdict } from "./response-billing.js";
 
 /**
  * Reads context, cache and usage from pi at a turn boundary. pi owns every
@@ -187,16 +188,31 @@ export function createPlanLimitsExtension(options: {
         event.headers,
         (options.now ?? Date.now)(),
       );
+      const verdict = BILLED_PROVIDERS.has(provider)
+        ? classifyBilling(provider, event.status, event.headers)
+        : undefined;
+      const billing = limitBilling(
+        provider,
+        verdict,
+        context.model ? context.modelRegistry.isUsingOAuth(context.model) : false,
+      );
       options.onProviderLimit(
         {
           workspaceId: options.workspace.workspaceId,
           sessionId: context.sessionManager.getSessionId(),
         },
         provider,
-        classified ? { provider, model: context.model?.id ?? "", ...classified } : undefined,
+        classified
+          ? {
+              provider,
+              model: context.model?.id ?? "",
+              modelName: context.model?.name || context.model?.id || "",
+              ...(billing ? { billing } : {}),
+              ...classified,
+            }
+          : undefined,
       );
-      if (BILLED_PROVIDERS.has(provider)) {
-        const verdict = classifyBilling(provider, event.status, event.headers);
+      if (verdict) {
         if (verdict.billing !== "refused") {
           options.onResponseBilling(
             {
@@ -230,6 +246,21 @@ export interface ProviderResponseClass {
 export interface ProviderLimitReport extends ProviderResponseClass {
   readonly provider: string;
   readonly model: string;
+  readonly modelName: string;
+  readonly billing?: LimitBilling;
+}
+
+/** The response decides the billing type; when it does not say, the sign-in does. */
+export function limitBilling(
+  provider: string,
+  verdict: BillingVerdict | undefined,
+  planSignIn: boolean,
+): LimitBilling | undefined {
+  if (provider === "claude-bridge") return "plan";
+  if (!verdict) return undefined;
+  if (verdict.billing === "plan" || verdict.billing === "extra_usage") return "plan";
+  if (verdict.billing === "api_key") return "apiKey";
+  return planSignIn ? "plan" : "apiKey";
 }
 
 /** Same extra-usage rules as the lifecycle plugin's `readUsage`; the plugin stays independent of the driver. */
