@@ -405,3 +405,23 @@ desktop got no phone
 push reached APNs
 RELAY_SMOKE_OK
 ```
+
+Update, 2026-12-26 (merge with jk): version 14 (`48f9876b-90ac-4839-88b7-073556b0b7d8`, the title-less push above) was deployed from `jk` after version 13, so it ran without `known`, `unpair` and the idle expiry. This update deploys the merge of both: the title-less push and the known-phone code. This was a script update through the Cloudflare API (Cloudflare MCP tools) with the bundle that `pnpm relay:deploy --dry-run --outdir <folder>` builds, never `wrangler login` or `wrangler deploy`. SHA-256 of that `worker.js`: `9c550c5c6493f9b524834f1fa3dfc3bc104bce6ada923ce3ed2f7a965eb197e2`. The upload had the one `ROOM` binding, no vars, no migration and `keep_bindings: ["secret_text"]`. Read back after the upload: the three APNs secrets and `ROOM` are the bindings, `workers.dev` and preview URLs are off, and the custom domain `pi-relay.kirsteins.me` was not touched. The new version is `870b9c45-1722-4bdb-9006-f39f0769a9f2` (number 15). Rollback: a deployment of version 14, `48f9876b-90ac-4839-88b7-073556b0b7d8`, at 100%, with the same call as for version 12 above.
+
+Smoke run (after the update):
+
+```sh
+node apps/relay/scripts/smoke.mjs wss://pi-relay.kirsteins.me --idle 20 --push
+```
+
+```text
+desktop ready
+idle 20 s
+unproven phone refused
+bypass refused
+test attestation refused
+unpaired phone refused
+desktop got no phone
+push reached APNs
+RELAY_SMOKE_OK
+```
