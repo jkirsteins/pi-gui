@@ -3,10 +3,10 @@ id: TASK-515
 title: >-
   jk is red: move the Merge queue row's logic into the client core and block
   direct pushes that break the ratchet or Prettier
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-27T09:58:40Z'
-updated_date: '2026-12-27T09:59:14Z'
+updated_date: '2026-12-27T11:54:53Z'
 labels: []
 dependencies: []
 priority: high
@@ -36,3 +36,9 @@ Related tasks: TASK-473.17, TASK-143
 <!-- SECTION:NOTES:BEGIN -->
 Plan task (lifecycle), worktree jk-fails-the-clien-c9ec1e.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #282: https://github.com/jkirsteins/pi-gui/pull/282
+<!-- SECTION:FINAL_SUMMARY:END -->
