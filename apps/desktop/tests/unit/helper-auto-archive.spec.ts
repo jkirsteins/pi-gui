@@ -45,6 +45,7 @@ const parentRef = ref("P");
 
 interface SetupOptions {
   readonly deliver?: (id: string) => Promise<void>;
+  readonly ensureReady?: () => Promise<void>;
 }
 
 function setup(options: SetupOptions = {}) {
@@ -99,7 +100,7 @@ function setup(options: SetupOptions = {}) {
       updatedAt: timestamp,
       ...(archivedAt.has(target.sessionId) ? { archivedAt: timestamp } : {}),
     }),
-    ensureSessionReady: async () => undefined,
+    ensureSessionReady: async () => options.ensureReady?.(),
     lastRunOutcome: () => "completed" as const,
     archiveIdleSession: async (target: SessionRef) => {
       writes.push(target.sessionId);
@@ -136,7 +137,14 @@ function setup(options: SetupOptions = {}) {
   const owner = createOrchestrationOwner(
     host as unknown as Parameters<typeof createOrchestrationOwner>[0],
   );
-  return { owner, writes, deliveredIds };
+  const markNoticeDue = (id: string) => {
+    children = children.map((entry) =>
+      entry.id === id
+        ? { ...entry, noticeDue: { id: `due-${id}`, requestedAt: timestamp, runSeen: true } }
+        : entry,
+    );
+  };
+  return { owner, writes, deliveredIds, markNoticeDue };
 }
 
 const reportFrom = (
@@ -220,4 +228,33 @@ test("a helper whose newer report is still on its way is not archived by the old
   f.owner.handleChildSessionEvent(reportFrom("H6", "completed", f.deliveredIds[0]));
   await settle();
   expect(f.writes).toEqual(["H6"]);
+});
+
+test("a newer report that starts while the helper opens stops the archive", async () => {
+  let release: () => void = () => undefined;
+  const opening = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let hold = false;
+  const f = setup({ ensureReady: () => (hold ? opening : Promise.resolve()) });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
+  hold = true;
+  f.owner.handleChildSessionEvent(reportFrom("H", "completed", "tm-old-H"));
+  await settle();
+  f.markNoticeDue("H");
+  f.owner.handleChildSessionEvent({
+    type: "sessionUpdated",
+    sessionRef: ref("H"),
+    timestamp,
+  } as unknown as SessionDriverEvent);
+  await expect.poll(() => f.deliveredIds.length).toBe(1);
+  release();
+  await settle();
+  expect(f.writes).toEqual([]);
+
+  hold = false;
+  await f.owner.childNoticesSettled();
+  f.owner.handleChildSessionEvent(reportFrom("H", "completed", f.deliveredIds[0]));
+  await settle();
+  expect(f.writes).toEqual(["G", "H"]);
 });

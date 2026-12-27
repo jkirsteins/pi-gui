@@ -926,7 +926,12 @@ function assertOpenSession(store: OrchestrationOwnerHost, ref: SessionRef): void
 async function archiveIdleTree(
   store: OrchestrationOwnerHost,
   ref: SessionRef,
+  stillWanted?: () => boolean,
 ): Promise<readonly SessionRef[]> {
+  const unwanted = () => {
+    if (stillWanted && !stillWanted())
+      throw new Error("A newer report is on its way; it was not archived.");
+  };
   assertOpenSession(store, ref);
   await store.ensureSessionReady(ref);
   // Opening a cold thread awaits; the user may have archived it meanwhile.
@@ -942,9 +947,14 @@ async function archiveIdleTree(
     const reason = busyTreeMemberReason(store, member);
     if (reason) throw new Error(reason);
   }
+  unwanted();
   store.beginArchiving(ref);
   try {
-    for (const member of tree) await store.archiveIdleSession(member);
+    for (const member of tree) {
+      unwanted();
+      await store.archiveIdleSession(member);
+    }
+    unwanted();
     await store.archiveIdleSession(ref);
   } finally {
     store.endArchiving(ref);
@@ -1552,26 +1562,34 @@ function sendFailedNoticeIfOwed(
 const isHelper = (child: OrchestrationChildThread) => parseBrief(child.goal) === undefined;
 
 /** Archives a helper, with everything under it, once it is idle and owes its parent nothing. */
+function helperArchiveBlocked(
+  store: OrchestrationOwnerHost,
+  childId: string,
+  landedNoticeId: string,
+): boolean {
+  const child = store.orchestrationChildren().find((entry) => entry.id === childId);
+  if (!child || child.noticeDue) return true;
+  const newest = newestNoticeIds.get(child.id);
+  if (newest !== undefined && newest !== landedNoticeId) return true;
+  return store
+    .getQueuedComposerMessages(parentSessionRef(child))
+    .some(
+      (queued) =>
+        queued.threadMessage?.kind === "run-ended" &&
+        queued.threadMessage.senderWorkspaceId === child.childWorkspaceId &&
+        queued.threadMessage.senderSessionId === child.childSessionId &&
+        queued.threadMessage.id !== landedNoticeId,
+    );
+}
+
 async function archiveHelper(
   store: OrchestrationOwnerHost,
   helper: OrchestrationChildThread,
   landedNoticeId: string,
 ): Promise<void> {
   try {
-    const child = store.orchestrationChildren().find((entry) => entry.id === helper.id);
-    if (!child || child.noticeDue) return;
-    const newest = newestNoticeIds.get(child.id);
-    if (newest !== undefined && newest !== landedNoticeId) return;
-    const newerQueued = store
-      .getQueuedComposerMessages(parentSessionRef(child))
-      .some(
-        (queued) =>
-          queued.threadMessage?.kind === "run-ended" &&
-          queued.threadMessage.senderWorkspaceId === child.childWorkspaceId &&
-          queued.threadMessage.senderSessionId === child.childSessionId &&
-          queued.threadMessage.id !== landedNoticeId,
-      );
-    if (newerQueued) return;
+    if (helperArchiveBlocked(store, helper.id, landedNoticeId)) return;
+    const child = store.orchestrationChildren().find((entry) => entry.id === helper.id)!;
     const ref = childSessionRef(child);
     const session = store.sessionFromState(ref);
     if (
@@ -1583,7 +1601,11 @@ async function archiveHelper(
     ) {
       return;
     }
-    const members = await archiveIdleTree(store, ref);
+    const members = await archiveIdleTree(
+      store,
+      ref,
+      () => !helperArchiveBlocked(store, child.id, landedNoticeId),
+    );
     newestNoticeIds.delete(child.id);
     for (const member of [...members, ref]) {
       const record = orchestrationChildOf(store, member);
