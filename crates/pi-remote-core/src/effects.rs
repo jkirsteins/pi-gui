@@ -461,6 +461,8 @@ pub enum Event {
         /// The lane id.
         lane: String,
     },
+    /// The user tapped the Merge queue row: it opens when closed and closes when open.
+    ToggleMergeQueue,
     /// The user stopped the running thread.
     Stop,
     /// The user picked a model in the open thread's composer.

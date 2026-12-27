@@ -26,6 +26,7 @@ use crate::view::{
 use crux_core::{App, Command, render::render};
 use pi_client_core::composer::Composer;
 use pi_client_core::drafts::Drafts;
+use pi_client_core::merge_queue::MergeQueueRow;
 use pi_client_core::outgoing::Outgoing;
 use pi_client_core::viewport::{Geometry, JumpButton, ScrollPhase, Viewport};
 use pi_remote_protocol::{
@@ -95,6 +96,8 @@ pub struct Model {
     pub(crate) merge_pending: Vec<PendingMergeCommand>,
     /// Why the last merge queue command was refused.
     pub(crate) merge_error: Option<String>,
+    /// Whether the Merge queue row is open, held by the shared client core.
+    pub(crate) merge_row: MergeQueueRow,
     /// The ticked option of a card: the card id and the option.
     pub(crate) ticked: Option<(String, u32)>,
     pub(crate) command_counter: u32,
@@ -1349,6 +1352,10 @@ impl Model {
             }),
             Event::LeaveMergeQueue { thread } => self.leave_merge_queue(thread),
             Event::ResumeMergeLane { lane } => self.resume_merge_lane(lane),
+            Event::ToggleMergeQueue => {
+                self.merge_row.toggle();
+                Command::done()
+            }
             Event::SteerQueued { message } => self.steer_queued(message),
             Event::RemoveQueued { message } => self.remove_queued(message),
             Event::EditQueued { message, draft } => self.edit_queued(message, draft),
@@ -1573,6 +1580,7 @@ impl App for RemoteCore {
             backlog: model.backlog_view(),
             protocol_versions: Model::protocol_versions(),
             session_version: model.current_session_version(),
+            merge_queue_row: model.merge_queue_row_view(),
             merge_queue: model.merge_queue_view(),
             merge_queue_error: model.merge_error.clone(),
             decisions: model.decisions_view(),

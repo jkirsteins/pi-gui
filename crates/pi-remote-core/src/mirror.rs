@@ -1,4 +1,5 @@
 use crate::markdown;
+use crate::merge_queue::queue_mark;
 use crate::view::{
     BlockView, EntryKindView, EntryView, ModelMarkView, PillView, ProjectView, StageBadgeView,
     StageToneView, ThreadIndicatorView, ThreadRow, ThreadStatusView,
@@ -360,6 +361,7 @@ impl Mirror {
                         backlog_task: t.backlog_task.clone(),
                         workflow_progress: t.workflow_progress.clone(),
                         merge_status: t.merge_status.clone(),
+                        queue_mark: queue_mark(&self.merge_queue, &t.id),
                         needs_you: t.needs_you,
                         can_archive: false,
                     })

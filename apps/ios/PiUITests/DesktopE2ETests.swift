@@ -211,6 +211,7 @@ final class DesktopE2ETests: XCTestCase {
             outcome.matching(NSPredicate(format: "label == 'Disk'")).firstMatch.waitForExistence(timeout: 60))
         XCTAssertTrue(app.staticTexts["card-heading"].waitForNonExistence(timeout: 60), "the card closes")
         XCTAssertEqual(from.firstMatch.label, "Reviewer")
+        checkDecisionsTab(app)
     }
 
     func testShowsProviderLimit() throws {

@@ -119,6 +119,15 @@ pub struct StageBadgeView {
     pub tone: StageToneView,
 }
 
+/// The queue mark inside the stage badge of a thread in the merge queue.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct QueueMarkView {
+    /// The place in the lane, "Head" or "Fixing".
+    pub text: String,
+    /// The task is being fixed.
+    pub attention: bool,
+}
+
 /// Who wrote a transcript entry.
 #[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
@@ -152,6 +161,8 @@ pub struct ThreadRow {
     pub workflow_progress: Option<String>,
     /// The "Approved for merge - ..." line of a task in the merge queue.
     pub merge_status: Option<String>,
+    /// The queue mark of a task in the merge queue.
+    pub queue_mark: Option<QueueMarkView>,
     /// Whether needs you.
     pub needs_you: bool,
     /// Whether the row offers Archive now.
@@ -845,6 +856,17 @@ pub struct MergeLaneView {
     pub can_resume: bool,
 }
 
+/// The Merge queue row of the thread list. It always shows.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct MergeQueueRowView {
+    /// The one-line summary, "Empty" when there is no lane.
+    pub summary_text: String,
+    /// A lane is paused or a task is being fixed.
+    pub attention: bool,
+    /// Whether the row shows its lanes. Not saved.
+    pub open: bool,
+}
+
 /// The open thread's place in the merge queue.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct MergePlaceView {
@@ -1157,6 +1179,8 @@ pub struct ViewModel {
     pub protocol_versions: VersionView,
     /// The protocol version of the current session, or none when there is no session.
     pub session_version: Option<u32>,
+    /// The Merge queue row.
+    pub merge_queue_row: MergeQueueRowView,
     /// The lanes of the merge queue.
     pub merge_queue: Vec<MergeLaneView>,
     /// Why the last merge queue command was refused, when it was.
