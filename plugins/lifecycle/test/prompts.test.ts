@@ -1067,3 +1067,16 @@ test("the lead starts designers at medium and raises them to high only with a re
   ]);
   assert.doesNotMatch(lead, /Choose the effort from the difficulty of the design/);
 });
+
+test("the lead and the reviewer say the review log is local and never committed", () => {
+  for (const name of ["lead.md", "reviewer.md"]) {
+    const ok = read(name)
+      .split("\n")
+      .some(
+        (line) =>
+          line.includes(".pi-gui/bundled-plugins/lifecycle/review-log.md") &&
+          line.includes("This file is local to this machine and is never committed or pushed."),
+      );
+    assert.ok(ok, name);
+  }
+});

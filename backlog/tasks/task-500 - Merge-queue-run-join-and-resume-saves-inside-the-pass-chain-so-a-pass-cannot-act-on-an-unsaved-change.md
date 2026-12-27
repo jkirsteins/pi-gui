@@ -3,9 +3,10 @@ id: TASK-500
 title: >-
   Merge queue: run join and resume saves inside the pass chain so a pass cannot
   act on an unsaved change
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-26T15:26:37Z'
+updated_date: '2026-12-26T16:29:18Z'
 labels:
   - merge-queue
 dependencies: []
@@ -26,3 +27,9 @@ Related tasks: TASK-143
 <!-- AC:BEGIN -->
 - [ ] #1 A pass never acts on a join or resume whose save has not completed
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Fixed in PR #261 (review fix round 2, R2.3): join and resume now run on the pass chain via serialize(), so a pass cannot act on an unsaved change. Test: "a pass does not act on a join or a resume before its save ends".
+<!-- SECTION:FINAL_SUMMARY:END -->

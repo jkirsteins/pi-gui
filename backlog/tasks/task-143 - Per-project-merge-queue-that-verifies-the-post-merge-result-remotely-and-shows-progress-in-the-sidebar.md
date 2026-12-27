@@ -3,10 +3,10 @@ id: TASK-143
 title: >-
   Per-project merge queue that verifies the post-merge result remotely and shows
   progress in the sidebar
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-06T19:50:13Z'
-updated_date: '2026-12-26T07:31:42Z'
+updated_date: '2026-12-26T16:29:22Z'
 labels:
   - lifecycle
   - merge-queue
@@ -103,3 +103,9 @@ AC #4 (remote verification on GitHub Actions) moved to TASK-488.
 
 TASK-488 archived as not needed: Verified-by steps will be removed from specs; the queue must rely only on the PR's existing CI checks.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Local merge queue merged in PR #261: Merge approvals (card, typed, workflow, lead-decided) enqueue per repository + base branch lane; lanes run in parallel; only the head updates once and merges the tested commit after a base check. Failing heads re-run once then go to fixing and keep approval; lanes pause after 3 ejects; Leave queue clears approval. Cross-workspace Merge queue sidebar section, "Approved for merge" line, phone parity (protocol v14). Remote OpenSpec verification dropped (TASK-488 archived).
+<!-- SECTION:FINAL_SUMMARY:END -->
