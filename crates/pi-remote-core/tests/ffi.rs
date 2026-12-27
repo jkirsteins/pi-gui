@@ -200,7 +200,11 @@ fn an_event_that_changes_nothing_visible_requests_no_render() {
     let (core, connect) = connecting();
     let before = core.view();
     assert_eq!(view(&core).connection, ConnectionView::Connecting);
-    for event in [Event::CloseRunMenu, Event::CancelConfirm] {
+    let edit = Event::EditDraft {
+        thread: "T".into(),
+        text: "draft".into(),
+    };
+    for event in [Event::CloseRunMenu, Event::CancelConfirm, edit] {
         let effects = update(&core, &event);
         assert_eq!(renders(&effects), 0, "{event:?} requests no render");
         assert_eq!(core.view(), before, "{event:?} leaves the view bytes");
@@ -210,5 +214,12 @@ fn an_event_that_changes_nothing_visible_requests_no_render() {
     assert_eq!(
         view(&core).connection,
         ConnectionView::Reconnecting { attempt: 1 }
+    );
+    assert_eq!(
+        view(&core).drafts,
+        vec![DraftView {
+            thread: "T".into(),
+            text: "draft".into()
+        }]
     );
 }

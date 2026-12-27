@@ -44,6 +44,17 @@ fn fixture_entries(last_text: &str) -> Vec<TranscriptEntry> {
     entries
 }
 
+fn paragraph_text(blocks: &[BlockView]) -> String {
+    blocks
+        .iter()
+        .map(|block| match block {
+            BlockView::Paragraph { spans } => spans.iter().map(|s| s.text.as_str()).collect(),
+            other => panic!("only paragraphs expected: {other:?}"),
+        })
+        .collect::<Vec<String>>()
+        .join("\n\n")
+}
+
 fn encode(view: &ViewModel) -> Vec<u8> {
     bincode::serialize(view).expect("the view encodes")
 }
@@ -67,6 +78,7 @@ fn view_cost() {
     let mut last_bytes = encode(&shell.view());
     let renders_before = shell.log.renders;
     let mut changed = 0;
+    let mut last_reply_len = "Start".len();
     let mut total_ms = 0.0;
     for f in 0..FRAMES {
         text.push_str(if f % 20 == 19 { "\n\nword" } else { " word" });
@@ -83,14 +95,13 @@ fn view_cost() {
         total_ms += started.elapsed().as_secs_f64() * 1000.0;
         let thread = view.thread.as_ref().expect("an open thread");
         assert_eq!(thread.items.len(), 50, "frame {f}: 50 items");
-        let grown = match thread.items.last() {
-            Some(ItemView::Reply { blocks, .. }) => format!("{blocks:?}"),
+        let reply = match thread.items.last() {
+            Some(ItemView::Reply { blocks, .. }) => paragraph_text(blocks),
             other => panic!("a reply item expected: {other:?}"),
         };
-        assert!(
-            grown.contains(text.split_whitespace().last().unwrap()),
-            "frame {f}: the reply grew"
-        );
+        assert_eq!(reply, text, "frame {f}: the reply shows the streamed text");
+        assert!(reply.len() > last_reply_len, "frame {f}: the reply grew");
+        last_reply_len = reply.len();
         assert_ne!(
             bytes, last_bytes,
             "frame {f}: the stream frame changes the view"
