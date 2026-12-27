@@ -858,13 +858,38 @@ pub struct MergeLaneView {
     pub can_resume: bool,
 }
 
+/// What a chip of the Merge queue row counts.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum MergeChipKindView {
+    /// The paused lanes.
+    Paused,
+    /// The tasks that are merging: the heads of the lanes.
+    Merging,
+    /// The tasks that wait for their turn.
+    Waiting,
+    /// The tasks that are being fixed.
+    Fixing,
+}
+
+/// One chip of the Merge queue row: a count that is not zero.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct MergeChipView {
+    /// What it counts.
+    pub kind: MergeChipKindView,
+    /// The count, above zero.
+    pub count: u32,
+}
+
 /// The Merge queue row of the thread list. It always shows.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct MergeQueueRowView {
-    /// The one-line summary, "Empty" when there is no lane.
+    /// The summary as words: the accessible name of the chips, and "Empty" when there is no lane.
     pub summary_text: String,
     /// A lane is paused or a task is being fixed.
     pub attention: bool,
+    /// The chips to draw, in order, as the shared client core gives them.
+    pub chips: Vec<MergeChipView>,
     /// Whether the row shows its lanes. Not saved.
     pub open: bool,
 }

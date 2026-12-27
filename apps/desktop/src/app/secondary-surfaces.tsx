@@ -250,7 +250,7 @@ export function SecondarySurfaces({
       ? runStateAction({
           key: providerApiKeyKey(providerId),
           label: "Removing API key...",
-          run: () => api.logoutProvider(settingsWorkspace.id, providerId),
+          run: () => api.removeProviderApiKey(settingsWorkspace.id, providerId),
         })
       : noWorkspaceOutcome();
 

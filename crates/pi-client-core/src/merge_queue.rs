@@ -47,13 +47,49 @@ pub struct Place {
     pub position: Option<u32>,
 }
 
-/// The one line of the row, and whether it needs attention.
+/// What a chip of the summary counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChipKind {
+    /// The paused lanes.
+    Paused,
+    /// The tasks at a head step.
+    Merging,
+    /// The tasks that wait for their turn.
+    Waiting,
+    /// The tasks that are being fixed.
+    Fixing,
+}
+
+/// One count of the summary that is not zero.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Chip {
+    /// What it counts.
+    pub kind: ChipKind,
+    /// The count, above zero.
+    pub count: u32,
+}
+
+/// The summary of the row: its chips, its text, and whether it needs attention.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Summary {
-    /// The text.
+    /// The text: the accessible name of the chips, and what an empty queue shows.
     pub text: String,
     /// A lane is paused or a task is being fixed.
     pub attention: bool,
+    /// The counts that are not zero, in the order paused, merging, waiting, fixing.
+    pub chips: Vec<Chip>,
+}
+
+impl Summary {
+    /// The text the row shows in place of the chips: the text when there is no chip, else nothing.
+    #[must_use]
+    pub fn plain_text(&self) -> &str {
+        if self.chips.is_empty() {
+            &self.text
+        } else {
+            ""
+        }
+    }
 }
 
 /// The short mark on a queued thread's row.
@@ -174,7 +210,7 @@ pub fn summary(lanes: &[Lane], last_merged_ms: Option<i64>, now_ms: i64) -> Summ
         };
         return Summary {
             text,
-            attention: false,
+            ..Summary::default()
         };
     }
     let entries = lanes.iter().flat_map(|lane| lane.entries.iter());
@@ -197,9 +233,23 @@ pub fn summary(lanes: &[Lane], last_merged_ms: Option<i64>, now_ms: i64) -> Summ
     .into_iter()
     .flatten()
     .collect();
+    let chips = [
+        (ChipKind::Paused, paused),
+        (ChipKind::Merging, merging),
+        (ChipKind::Waiting, waiting),
+        (ChipKind::Fixing, fixing),
+    ]
+    .into_iter()
+    .filter(|(_, count)| *count > 0)
+    .map(|(kind, count)| Chip {
+        kind,
+        count: u32::try_from(count).unwrap_or(u32::MAX),
+    })
+    .collect();
     Summary {
         text: parts.join(", "),
         attention: paused > 0 || fixing > 0,
+        chips,
     }
 }
 

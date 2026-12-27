@@ -1,7 +1,7 @@
 //! The JSON mapping of the Merge queue row: what the window sends in and what it gets back.
 
 use pi_client_core::merge_queue::{
-    self, Entry, Lane, MergeQueueRow, Merged, MergedRowKind, Place, RowState,
+    self, ChipKind, Entry, Lane, MergeQueueRow, Merged, MergedRowKind, Place, RowState,
 };
 use serde::{Deserialize, Serialize};
 
@@ -52,9 +52,27 @@ struct PlaceInput {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+enum ChipKindOut {
+    Paused,
+    Merging,
+    Waiting,
+    Fixing,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ChipOut {
+    kind: ChipKindOut,
+    count: u32,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct SummaryOut {
     text: String,
     attention: bool,
+    chips: Vec<ChipOut>,
+    empty_text: String,
 }
 
 #[derive(Serialize)]
@@ -153,6 +171,21 @@ pub fn view_json(row: &MergeQueueRow, input: &str) -> String {
             RowState::Closed => StateOut::Closed,
         },
         summary: SummaryOut {
+            empty_text: view.summary.plain_text().to_owned(),
+            chips: view
+                .summary
+                .chips
+                .iter()
+                .map(|chip| ChipOut {
+                    kind: match chip.kind {
+                        ChipKind::Paused => ChipKindOut::Paused,
+                        ChipKind::Merging => ChipKindOut::Merging,
+                        ChipKind::Waiting => ChipKindOut::Waiting,
+                        ChipKind::Fixing => ChipKindOut::Fixing,
+                    },
+                    count: chip.count,
+                })
+                .collect(),
             text: view.summary.text,
             attention: view.summary.attention,
         },

@@ -547,9 +547,10 @@ test("the simulator app shows a provider limit in its banner and clears it", asy
       timestamp: new Date().toISOString(),
       provider: "anthropic",
       model: "claude-opus-5-5",
+      modelName: "Claude Opus 5.5",
       state,
       ...(state === "refused"
-        ? { resetsAt: new Date(Date.now() + 3 * 3_600_000).toISOString() }
+        ? { billing: "plan" as const, resetsAt: new Date(Date.now() + 3 * 3_600_000).toISOString() }
         : {}),
     });
     await emitTestSessionEvent(rig.harness, limitEvent("refused"));

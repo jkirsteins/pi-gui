@@ -470,6 +470,7 @@ export const en = {
   "settings.provider.status.oauthOrApiKey": "OAuth or API key",
   "settings.provider.status.oauthOnly": "OAuth",
   "settings.provider.status.apiKey": "API key",
+  "settings.provider.status.apiKeyEnding": "API key ending in {last4}",
   "settings.provider.status.builtIn": "Built in",
   "settings.provider.action.logout": "Logout",
   "settings.provider.action.login": "Login",

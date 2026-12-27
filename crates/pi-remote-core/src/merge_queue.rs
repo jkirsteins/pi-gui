@@ -3,11 +3,11 @@
 use crate::app::{Cmd, Model};
 use crate::connection::NOT_CONFIRMED;
 use crate::view::{
-    ConnectionView, MergeActivityView, MergeEntryView, MergeLaneView, MergePlaceView,
-    MergeQueueRowView, QueueMarkView,
+    ConnectionView, MergeActivityView, MergeChipKindView, MergeChipView, MergeEntryView,
+    MergeLaneView, MergePlaceView, MergeQueueRowView, QueueMarkView,
 };
 use crux_core::Command;
-use pi_client_core::merge_queue::{Entry, Lane, Place, RowState, mark};
+use pi_client_core::merge_queue::{ChipKind, Entry, Lane, Place, RowState, mark};
 use pi_remote_protocol::{
     MERGE_QUEUE_SINCE_VERSION, MergeActivity, MergeEntry, MergeLane, Message, ThreadAction,
 };
@@ -64,6 +64,20 @@ impl Model {
         MergeQueueRowView {
             summary_text: row.summary.text,
             attention: row.summary.attention,
+            chips: row
+                .summary
+                .chips
+                .iter()
+                .map(|chip| MergeChipView {
+                    kind: match chip.kind {
+                        ChipKind::Paused => MergeChipKindView::Paused,
+                        ChipKind::Merging => MergeChipKindView::Merging,
+                        ChipKind::Waiting => MergeChipKindView::Waiting,
+                        ChipKind::Fixing => MergeChipKindView::Fixing,
+                    },
+                    count: chip.count,
+                })
+                .collect(),
             open: row.state == RowState::Open,
         }
     }

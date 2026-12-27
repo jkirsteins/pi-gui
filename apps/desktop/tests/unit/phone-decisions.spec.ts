@@ -21,7 +21,7 @@ test("decision entries go to a phone from version 13 and are left out for older 
       text: "decision text",
       decision: {
         type: "question",
-        label: "Questions",
+        label: "Other questions",
         decidedBy: "lead",
         what: 'Picked "Disk" on "Which store?"',
         why: "The spec names disk.",
@@ -58,7 +58,7 @@ test("decision entries go to a phone from version 13 and are left out for older 
   ]);
   expect(current[1]!.decision).toEqual({
     decision_type: "question",
-    label: "Questions",
+    label: "Other questions",
     decided_by: "lead",
     what: 'Picked "Disk" on "Which store?"',
     why: "The spec names disk.",
@@ -271,7 +271,7 @@ test("the phone reads and sets decision settings through the desktop's paths", a
   expect(fake.decisions.defaults).toHaveLength(1);
 });
 
-test("a phone from version 15 gets the sub-thread cards type, and an older phone does not", async () => {
+test("no phone gets a sub-thread cards row, and every phone gets the raising thread's label", async () => {
   const decisionRow = (id: string, type: string, label: string, decidedBy: string) =>
     row({
       kind: "custom",
@@ -392,23 +392,30 @@ test("a phone from version 15 gets the sub-thread cards type, and an older phone
   };
 
   const current = await run(15);
-  for (const rows of [current.thread.content.rows, current.project.content.rows]) {
-    expect(rows).toHaveLength(11);
-    expect(rows[9]!.decision_type).toBe("done");
-    expect(rows[10]).toMatchObject({
-      decision_type: "subthread_card",
-      label: "Sub-thread cards",
-      value: "ask",
+  const older = await run(14);
+  for (const answers of [current, older]) {
+    for (const rows of [answers.thread.content.rows, answers.project.content.rows]) {
+      expect(rows).toHaveLength(10);
+      expect(rows[0]).toMatchObject({
+        decision_type: "question",
+        label: "Other questions",
+        value: "ask",
+      });
+      expect(rows.some((entry) => entry.decision_type === "subthread_card")).toBe(false);
+    }
+    expect(answers.fake.decisions.thread).toEqual([]);
+    expect(answers.result).toMatchObject({
+      type: "command_result",
+      content: { id: "c1", ok: false },
     });
   }
-  expect(current.fake.decisions.thread).toEqual([
-    { ref: { workspaceId: "W", sessionId: "T" }, type: "subthread_card", pick: "lead" },
-  ]);
-  expect(current.result).toMatchObject({ type: "command_result", content: { id: "c1", ok: true } });
   const entries = current.snapshot.content.transcript!.entries;
   expect(
     entries.filter((entry) => entry.kind === "decision").map((e) => e.decision?.decision_type),
   ).toEqual(["subtask_question", "subthread_card"]);
+  expect(entries.find((entry) => entry.decision?.decision_type === "subthread_card")).toMatchObject(
+    { decision: { label: "Sub-thread cards", decided_by: "lead" } },
+  );
   const asked = entries.find((entry) => entry.kind === "question");
   expect(asked?.question?.from).toBe("Reviewer");
   expect(current.snapshot.content.cards).toHaveLength(1);
@@ -418,11 +425,6 @@ test("a phone from version 15 gets the sub-thread cards type, and an older phone
     from: "Reviewer",
   });
 
-  const older = await run(14);
-  for (const rows of [older.thread.content.rows, older.project.content.rows]) {
-    expect(rows).toHaveLength(10);
-    expect(rows.some((entry) => entry.decision_type === ("subthread_card" as never))).toBe(false);
-  }
   const olderEntries = older.snapshot.content.transcript!.entries;
   expect(
     olderEntries.filter((entry) => entry.kind === "decision").map((e) => e.decision?.decision_type),

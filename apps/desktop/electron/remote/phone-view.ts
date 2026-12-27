@@ -362,20 +362,12 @@ export class PhoneView {
           .catch((error: unknown) => console.error("[phone] backlog failed", error));
         return;
       case "thread_decisions_request": {
-        const answer = threadDecisionsMessage(
-          this.host.snapshot(),
-          message.content,
-          this.host.phoneVersion ?? DECISIONS_SINCE_VERSION,
-        );
+        const answer = threadDecisionsMessage(this.host.snapshot(), message.content);
         if (answer) this.host.send(answer);
         return;
       }
       case "project_decisions_request": {
-        const answer = projectDecisionsMessage(
-          this.host.snapshot(),
-          message.content,
-          this.host.phoneVersion ?? DECISIONS_SINCE_VERSION,
-        );
+        const answer = projectDecisionsMessage(this.host.snapshot(), message.content);
         if (answer) this.host.send(answer);
         return;
       }

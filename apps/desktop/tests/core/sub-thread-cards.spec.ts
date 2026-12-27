@@ -249,7 +249,7 @@ test("on lead decides the task lead answers a worker's forced git card", async (
       (entry) => entry.id === leadRef.workspaceId,
     )!;
     await window.evaluate(
-      (rootId) => globalThis.window.piApp.setLeadDecisionDefault(rootId, "subthread_card", "lead"),
+      (rootId) => globalThis.window.piApp.setLeadDecisionDefault(rootId, "question", "lead"),
       workspace.rootWorkspaceId ?? workspace.id,
     );
     await expect
@@ -278,7 +278,7 @@ test("on lead decides the task lead answers a worker's forced git card", async (
     await expect(decision).toHaveAttribute("data-decided-by", "lead");
     for (const part of [
       "Decided by the lead",
-      "Sub-thread cards",
+      "Other questions",
       CARD,
       "Allow once",
       "Reviewer",

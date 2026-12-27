@@ -1,4 +1,5 @@
 //! Tests for the Sub-thread cards decision type and the raising thread's label of protocol version 15.
+//! A desktop no longer sends the type in a row; the phone must still read it from an older desktop.
 
 use pi_remote_protocol::{
     Card, CardClose, DecisionRow, DecisionType, DecisionValue, QuestionEntry,

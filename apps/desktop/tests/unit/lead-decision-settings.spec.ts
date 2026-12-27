@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import {
   DECISION_DEFAULTS,
+  DECISION_LABELS,
   DECISION_TYPES,
   EMPTY_LEAD_DECISION_SETTINGS,
   resolveDecisions,
@@ -51,11 +52,24 @@ test("a thread follows the project default until the user pins a type", () => {
     "waive_checks",
     "merge",
     "done",
-    "subthread_card",
   ]);
   expect(Object.values(DECISION_DEFAULTS)).toEqual(types.map(() => "ask"));
-  expect(DECISION_DEFAULTS.subthread_card).toBe("ask");
-  expect(toDecisionValues({ subtask_question: "lead", merge: "lead" })).toEqual({ merge: "lead" });
+  expect(DECISION_LABELS.question).toBe("Other questions");
+  expect(
+    toDecisionValues({ subtask_question: "lead", subthread_card: "lead", merge: "lead" }),
+  ).toEqual({ merge: "lead" });
+  const old = decodePersistedUiState({
+    version: 19,
+    leadDecisionDefaultsByWorkspace: { P: { subthread_card: "lead", done: "lead" } },
+    leadDecisionPinsBySession: { "W:T": { subthread_card: "lead" } },
+  });
+  const saved: LeadDecisionSettings = {
+    defaultsByWorkspace: old.leadDecisionDefaultsByWorkspace ?? {},
+    pinsBySession: old.leadDecisionPinsBySession ?? {},
+  };
+  expect(saved.defaultsByWorkspace).toEqual({ P: { done: "lead" } });
+  expect(view(saved, T).values).toEqual({ ...DECISION_DEFAULTS, done: "lead" });
+  expect(view(saved, T).pinned).toEqual([]);
 
   let settings = EMPTY_LEAD_DECISION_SETTINGS;
   settings = withDecisionDefault(settings, "P", "question", "lead");

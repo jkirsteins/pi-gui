@@ -49,27 +49,30 @@ export interface CardRoute {
   readonly subtask?: { readonly taskId: string; readonly title: string };
   /** The raising thread's label. Set for a sub-thread card, not for a subtask lead's card. */
   readonly from?: string;
+  /** The entry point's own ask_user still shows a card: its `question` value is "ask". */
+  readonly entryAsksUser: boolean;
 }
 
-/** The decision type of a card: its own type, `question` for an ask_user card that carries none, else none. */
+/** The decision type of a card, whatever thread raised it: its own type, else `question`. */
 export function cardDecisionType(
   dialog: SessionExtensionDialogRecord | HostUiRequest,
-): LeadDecisionType | undefined {
+): LeadDecisionType {
   const type = (dialog as { readonly decisionType?: unknown }).decisionType;
-  if (isDecisionType(type)) return type;
-  return dialog.kind === "select" && dialog.askUser === true ? "question" : undefined;
+  return isDecisionType(type) ? type : "question";
 }
 
 /**
- * Whether a subtask lead's open card goes to the workflow lead, not to the user: only when the
- * card's type is "lead" in the workflow thread's settings. A card with no type never does.
+ * Whether the entry point's agent answers an open card, not the user: a choice or a confirmation
+ * whose type is "lead" in the entry point's settings. A text prompt always waits for the user.
  */
-export function goesToWorkflowLead(
+function goesToEntryAgent(
   dialog: SessionExtensionDialogRecord | HostUiRequest,
-  workflowValues: Readonly<Record<LeadDecisionType, LeadDecisionValue>>,
+  entryValues: Readonly<Record<LeadDecisionType, LeadDecisionValue>>,
 ): boolean {
-  const type = cardDecisionType(dialog);
-  return type !== undefined && workflowValues[type] === "lead";
+  return (
+    (dialog.kind === "select" || dialog.kind === "confirm") &&
+    entryValues[cardDecisionType(dialog)] === "lead"
+  );
 }
 
 /** The workflow thread's resolved settings. */
@@ -102,7 +105,7 @@ export function leadCardsForUser(
 ): SessionExtensionDialogRecord[] {
   const workflow = workflowLeadOf(state.workflows, lead)?.workflow;
   const values = workflow ? workflowDecisionValues(state, workflow) : undefined;
-  return dialogsOf(state, lead).filter((dialog) => !values || !goesToWorkflowLead(dialog, values));
+  return dialogsOf(state, lead).filter((dialog) => !values || !goesToEntryAgent(dialog, values));
 }
 
 const threadKey = (ref: ThreadRef) => `${ref.workspaceId}:${ref.sessionId}`;
@@ -131,10 +134,12 @@ export function cardRoute(
 ): CardRoute | undefined {
   const lead = workflowLeadOf(state.workflows, owner);
   if (lead) {
+    const values = workflowDecisionValues(state, lead.workflow);
     return {
       entry: { workspaceId: lead.workflow.workspaceId, sessionId: lead.workflow.sessionId },
-      toAgent: goesToWorkflowLead(dialog, workflowDecisionValues(state, lead.workflow)),
+      toAgent: goesToEntryAgent(dialog, values),
       subtask: { taskId: lead.node.taskId, title: lead.node.title },
+      entryAsksUser: values.question === "ask",
     };
   }
   const entry = readOnlyEntryOf(state, owner);
@@ -154,10 +159,10 @@ export function cardRoute(
       });
   return {
     entry: entry.thread,
-    toAgent:
-      (dialog.kind === "select" || dialog.kind === "confirm") && values.subthread_card === "lead",
+    toAgent: goesToEntryAgent(dialog, values),
     ...(workflow && node ? { subtask: { taskId: node.taskId, title: node.title } } : {}),
     from: threadLabel(state, owner),
+    entryAsksUser: values.question === "ask",
   };
 }
 
@@ -207,6 +212,6 @@ export function notificationTarget(
 ): ThreadRef | undefined {
   const lead = workflowLeadOf(state.workflows, ref);
   if (!lead) return ref;
-  if (goesToWorkflowLead(request, workflowDecisionValues(state, lead.workflow))) return undefined;
+  if (goesToEntryAgent(request, workflowDecisionValues(state, lead.workflow))) return undefined;
   return { workspaceId: lead.workflow.workspaceId, sessionId: lead.workflow.sessionId };
 }

@@ -24,6 +24,7 @@ import type {
   Unsubscribe,
   WorkspaceRef,
 } from "@pi-gui/session-driver";
+import type { ProviderApiKeyLookup } from "./billing-credentials.js";
 import {
   SessionSupervisor,
   type PiSdkDriverOptions,
@@ -39,6 +40,7 @@ export interface PiSdkDriverConfig extends PiSdkDriverOptions, RuntimeSupervisor
 export class PiSdkDriver implements SessionDriver {
   private readonly supervisor: SessionSupervisor;
   private readonly agentDir: string;
+  private readonly keyDeps: { readonly providerApiKey?: ProviderApiKeyLookup };
   private readonly generateThreadTitleOverride:
     | ((
         workspace: WorkspaceRef,
@@ -56,6 +58,7 @@ export class PiSdkDriver implements SessionDriver {
   constructor(options: PiSdkDriverConfig = {}) {
     const deps = createRuntimeDependencies(options);
     this.agentDir = deps.agentDir;
+    this.keyDeps = options.providerApiKey ? { providerApiKey: options.providerApiKey } : {};
     this.generateThreadTitleOverride = options.generateThreadTitleOverride;
     this.pickWorkspaceIconOverride = options.pickWorkspaceIconOverride;
 
@@ -249,11 +252,13 @@ export class PiSdkDriver implements SessionDriver {
             ? override
             : generateThreadTitle(workspace, options, {
                 agentDir: this.agentDir,
+                ...this.keyDeps,
               }),
       );
     }
     return generateThreadTitle(workspace, options, {
       agentDir: this.agentDir,
+      ...this.keyDeps,
     });
   }
 
@@ -265,7 +270,7 @@ export class PiSdkDriver implements SessionDriver {
     if (override !== undefined) {
       return override;
     }
-    return pickWorkspaceIcon(workspace, options, { agentDir: this.agentDir });
+    return pickWorkspaceIcon(workspace, options, { agentDir: this.agentDir, ...this.keyDeps });
   }
 }
 

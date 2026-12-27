@@ -10,11 +10,7 @@ import {
 } from "@pi-gui/session-driver";
 import type { SessionExtensionDialogRecord } from "../../contracts/desktop-state";
 import { isQuestionDialog, splitQuestionTitle } from "../../contracts/question-dialogs";
-import {
-  decisionEntryMessage,
-  type DecisionEntryMessage,
-  type LeadDecisionType,
-} from "../../contracts/lead-decisions";
+import { decisionEntryMessage, type DecisionEntryMessage } from "../../contracts/lead-decisions";
 import { cardDecisionType, type CardRoute } from "../../contracts/workflow-cards";
 import { nextMilestones, planShape } from "../../contracts/workflow-order";
 import {
@@ -126,7 +122,7 @@ export function cardNotice(
   ].join("\n");
 }
 
-/** The message that sends a lead's ask_user question to the workflow thread. */
+/** The message that sends a lead's choice card to the workflow thread. */
 export function questionNotice(
   workflow: WorkflowRecord,
   node: WorkflowNode,
@@ -135,7 +131,7 @@ export function questionNotice(
   const { heading, context } = splitQuestionTitle(dialog.title);
   return [
     `Question: ${heading}`,
-    `Subtask ${node.taskId} (${node.title}) of the epic workflow for ${workflow.parentTask} asks this with ask_user. Its lead waits for the answer.`,
+    `Subtask ${node.taskId} (${node.title}) of the epic workflow for ${workflow.parentTask} ${dialog.askUser === true ? "asks this with ask_user" : "shows this card"}. Its lead waits for the answer.`,
     ...(context ? ["Context:", context] : []),
     `Options: ${dialog.options.join(" | ")}`,
     `Question id: ${dialog.requestId}`,
@@ -164,7 +160,9 @@ export function subThreadCardNotice(
       ? `Options: ${dialog.options.join(" | ")}`
       : "Answers: Confirm | Decline",
     `Question id: ${dialog.requestId}`,
-    "Answer it with answer_subtask_question. Decide yourself only when what you know makes the answer clear: decided_by workflow, with a reason, a cost and an impact. Otherwise ask the user with ask_user first, then pass on their answer with decided_by user.",
+    route.entryAsksUser
+      ? "Answer it with answer_subtask_question. Decide yourself only when what you know makes the answer clear: decided_by workflow, with a reason, a cost and an impact. Otherwise ask the user with ask_user first, then pass on their answer with decided_by user."
+      : "Answer it with answer_subtask_question, decided_by workflow, with a reason, a cost and an impact. You cannot ask the user: Other questions is set to Lead decides for this thread. When what you know does not make the answer clear, pick the answer that can be undone.",
   ].join("\n");
 }
 
@@ -423,8 +421,7 @@ export function createWorkflowOwner(
       };
     }
     const heading = splitQuestionTitle(card.title).heading;
-    // A subtask lead's relayed card always has a type: a card without one never goes to the workflow lead.
-    const type: LeadDecisionType = route.from ? "subthread_card" : cardDecisionType(card)!;
+    const type = cardDecisionType(card);
     const runsWorkflow = host
       .workflows()
       .some(
