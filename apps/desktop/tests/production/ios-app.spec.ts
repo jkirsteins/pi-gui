@@ -911,6 +911,8 @@ test("the simulator app opens a thread from its cache and keeps the last message
 
     await rig.close();
     rig = await startStopWorkRig({ workspacePath, userDataDir, reply: codeReply });
+    await waitForWorkspaceByPath(rig.window, workspacePath);
+    await rename("Alpha resynced", "Alpha back");
 
     const code = await Promise.race([
       run.exit,

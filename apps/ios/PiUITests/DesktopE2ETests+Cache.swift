@@ -89,8 +89,9 @@ extension DesktopE2ETests {
         XCTAssertTrue(app.navigationBars["Alpha resynced"].waitForExistence(timeout: 180), "the rename shows")
         assertInView(app, "ALPHA-REPLY-9", timeout: 60)
 
-        waitForLabel(banner, equals: "Desktop offline", timeout: 180)
-        waitForLabel(banner, equals: "Online", timeout: 180)
+        // The desktop quits and starts again, then renames Alpha: the title proves the phone resynced.
+        XCTAssertTrue(app.navigationBars["Alpha back"].waitForExistence(timeout: 300), "the desktop came back")
+        waitForLabel(banner, equals: "Online", timeout: 60)
         assertInView(app, "ALPHA-REPLY-9", timeout: 60)
 
         XCUIDevice.shared.press(.home)
