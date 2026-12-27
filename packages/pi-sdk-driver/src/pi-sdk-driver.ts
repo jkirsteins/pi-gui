@@ -233,6 +233,10 @@ export class PiSdkDriver implements SessionDriver {
     this.runtimeSupervisor.removeWorkspace(workspaceId);
   }
 
+  hasUserMessage(sessionRef: SessionRef, messageId: string) {
+    return this.supervisor.hasUserMessage(sessionRef, messageId);
+  }
+
   getTranscript(sessionRef: SessionRef) {
     return this.supervisor.getTranscript(sessionRef);
   }

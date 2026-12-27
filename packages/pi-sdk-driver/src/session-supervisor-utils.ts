@@ -1,4 +1,5 @@
 import { basename } from "node:path";
+import { messageIdOf } from "./compat/pi-message-id.js";
 import { confirmTabs } from "./confirm-tabs.js";
 import {
   SENT_FROM_CUSTOM_TYPE,
@@ -637,6 +638,7 @@ function transcriptFromSources(
 
     const text = messageText(message);
     const attachments = messageAttachments(message);
+    const messageId = messageIdOf(message);
     if (text || attachments.length > 0) {
       transcript.push({
         kind: "message",
@@ -644,6 +646,7 @@ function transcriptFromSources(
         ...(typeof message.id === "string" ? { sourceMessageId: message.id } : {}),
         role,
         text,
+        ...(role === "user" && messageId !== undefined ? { messageId } : {}),
         ...(attachments.length > 0 ? { attachments } : {}),
         createdAt,
       });

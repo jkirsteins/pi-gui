@@ -169,6 +169,12 @@ import {
 } from "./session-supervisor-utils.js";
 import { forcePersistPiSession } from "./compat/pi-session-persistence.js";
 import { timeEndOfRunHandlers } from "./compat/pi-end-of-run-timing.js";
+import {
+  installMessageId,
+  messageIdOf,
+  setMessageId,
+  withMessageId,
+} from "./compat/pi-message-id.js";
 import { installStepEnd } from "./compat/pi-step-end.js";
 import { useSseTransport } from "./compat/pi-sse-transport.js";
 import { confirmTabs } from "./confirm-tabs.js";
@@ -413,6 +419,8 @@ interface ManagedSessionRecord {
   nextUserSentFrom: "phone" | undefined;
   /** The phone mark for the user message pi is persisting now. */
   userSentFrom: "phone" | undefined;
+  /** The id of the user message pi is on, written back before pi saves it. */
+  userMessageId: string | undefined;
   queuedStartScheduled: boolean;
   /** The latest rebuild of pi's queue from queuedMessages (see changeQueue). */
   piQueueSync: Promise<void>;
@@ -965,6 +973,25 @@ export class SessionSupervisor {
         this.records.delete(key);
       }
     });
+  }
+
+  async hasUserMessage(sessionRef: SessionRef, messageId: string): Promise<boolean> {
+    const record = this.records.get(sessionKey(sessionRef));
+    let sessionManager = record?.closed ? undefined : record?.session?.sessionManager;
+    if (!sessionManager) {
+      const sessionEntry = await this.catalogs.sessions.getSession(sessionRef);
+      const sessionFile = await this.resolveSessionFilePath(sessionRef, sessionEntry);
+      if (!sessionFile) return false;
+      sessionManager = SessionManager.open(sessionFile);
+    }
+    return sessionManager
+      .getEntries()
+      .some(
+        (entry) =>
+          entry.type === "message" &&
+          entry.message.role === "user" &&
+          messageIdOf(entry.message) === messageId,
+      );
   }
 
   async getTranscript(sessionRef: SessionRef): Promise<SessionTranscriptItem[]> {
@@ -1834,11 +1861,13 @@ export class SessionSupervisor {
             });
           } else {
             record.nextUserSentFrom = input.sentFrom;
-            await session.prompt(promptText, {
-              ...(images && images.length > 0 ? { images } : {}),
-              ...(input.literal ? { expandPromptTemplates: false } : {}),
-              source: "interactive",
-            });
+            await withMessageId(input.messageId, () =>
+              session.prompt(promptText, {
+                ...(images && images.length > 0 ? { images } : {}),
+                ...(input.literal ? { expandPromptTemplates: false } : {}),
+                source: "interactive",
+              }),
+            );
           }
         } finally {
           record.nextUserSentFrom = undefined;
@@ -2131,6 +2160,7 @@ export class SessionSupervisor {
           session.clearQueue();
           sent = this.sendReadyMessage(record, {
             text: starting.text,
+            messageId: starting.id,
             ...(starting.attachments ? { attachments: starting.attachments } : {}),
             ...(starting.threadMessage ? { threadMessage: starting.threadMessage } : {}),
             ...(starting.literal ? { literal: true } : {}),
@@ -2871,6 +2901,7 @@ export class SessionSupervisor {
       startingQueuedMessage: undefined,
       nextUserSentFrom: undefined,
       userSentFrom: undefined,
+      userMessageId: undefined,
       queuedStartScheduled: false,
       piQueueSync: Promise.resolve(),
       queuedStartRecheck: false,
@@ -3107,6 +3138,7 @@ export class SessionSupervisor {
 
     record.session = session;
     useSseTransport(session);
+    installMessageId(session);
     installStepEnd(session, (turn) => {
       if (!record.pauseRequested) return false;
       record.pauseEndedStep = turn.toolResults.length > 0;
@@ -3535,21 +3567,21 @@ export class SessionSupervisor {
           : [],
     );
     const text = injectFileAttachmentPreamble(message.text, message.attachments);
-    if (message.literal) {
-      if (!session.isStreaming) return;
-      await session.prompt(text, {
-        expandPromptTemplates: false,
-        streamingBehavior: message.mode,
-        source: "interactive",
-        ...(images ? { images: [...images] } : {}),
-      });
-      return;
-    }
-    if (message.mode === "steer") {
-      await session.steer(text, images ? [...images] : undefined);
-      return;
-    }
-    await session.followUp(text, images ? [...images] : undefined);
+    if (message.literal && !session.isStreaming) return;
+    await withMessageId(message.id, async () => {
+      if (message.literal) {
+        await session.prompt(text, {
+          expandPromptTemplates: false,
+          streamingBehavior: message.mode,
+          source: "interactive",
+          ...(images ? { images: [...images] } : {}),
+        });
+      } else if (message.mode === "steer") {
+        await session.steer(text, images ? [...images] : undefined);
+      } else {
+        await session.followUp(text, images ? [...images] : undefined);
+      }
+    });
   }
 
   private applySessionThinkingLevel(session: AgentSession, thinkingLevel: string): void {
@@ -4008,6 +4040,7 @@ export class SessionSupervisor {
             reconcileQueuedMessagesForStartedUserMessage(record, event.message, timestamp);
           record.userSentFrom = queuedMessage?.sentFrom ?? record.nextUserSentFrom;
           record.nextUserSentFrom = undefined;
+          record.userMessageId = messageIdOf(event.message);
           if (queuedMessage) {
             record.startedQueuedMessageIds.add(queuedMessage.id);
             this.updatePreviewFromMessage(record, event.message);
@@ -4048,6 +4081,9 @@ export class SessionSupervisor {
         // Pi persists the user message right after this listener, with no await in between, so
         // the mark becomes that message's parent entry.
         if (event.type === "message_end" && event.message.role === "user") {
+          // An extension's message_end hook can replace the message, which drops the field.
+          if (record.userMessageId) setMessageId(event.message, record.userMessageId);
+          record.userMessageId = undefined;
           if (record.userSentFrom === "phone") {
             record.session?.sessionManager.appendCustomEntry(SENT_FROM_CUSTOM_TYPE, {
               device: "phone",
@@ -5125,7 +5161,7 @@ function queuedMessageFromInput(
   timestamp: string,
 ): SessionQueuedMessage {
   return {
-    id: crypto.randomUUID(),
+    id: input.messageId ?? crypto.randomUUID(),
     mode: input.deliverAs!,
     text: input.text,
     ...(input.attachments
@@ -5261,34 +5297,13 @@ function reconcileQueuedMessagesForStartedUserMessage(
   message: unknown,
   timestamp: string,
 ): SessionQueuedMessage | undefined {
-  if (typeof message !== "object" || message === null) {
-    return undefined;
-  }
-
-  const text = messageText(message as Record<string, unknown>);
-  if (!text) {
-    return undefined;
-  }
-
-  const steeringIndex = record.queuedMessages.findIndex(
-    (item) => item.mode === "steer" && item.text === text,
-  );
-  if (steeringIndex !== -1) {
-    const [started] = record.queuedMessages.splice(steeringIndex, 1);
-    record.updatedAt = timestamp;
-    return started;
-  }
-
-  const followUpIndex = record.queuedMessages.findIndex(
-    (item) => item.mode === "followUp" && item.text === text,
-  );
-  if (followUpIndex !== -1) {
-    const [started] = record.queuedMessages.splice(followUpIndex, 1);
-    record.updatedAt = timestamp;
-    return started;
-  }
-
-  return undefined;
+  const id = messageIdOf(message);
+  if (id === undefined) return undefined;
+  const index = record.queuedMessages.findIndex((item) => item.id === id);
+  if (index === -1) return undefined;
+  const [started] = record.queuedMessages.splice(index, 1);
+  record.updatedAt = timestamp;
+  return started;
 }
 
 /**
