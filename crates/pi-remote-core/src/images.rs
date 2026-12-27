@@ -92,8 +92,7 @@ impl Model {
         let index = parts.next()?.parse().ok()?;
         let entry = parts.next()?.parse().ok()?;
         let thread = parts.next()?;
-        (self.mirror.open.as_deref() == Some(thread))
-            .then_some(ImageSource::Attachment { entry, index })
+        (self.mirror.open() == Some(thread)).then_some(ImageSource::Attachment { entry, index })
     }
 
     fn next_attempt(&mut self) -> u32 {
@@ -168,7 +167,7 @@ impl Model {
             let thread = if key.starts_with(ICON_PREFIX) {
                 String::new()
             } else {
-                self.mirror.open.clone().unwrap_or_default()
+                self.mirror.open().map(str::to_owned).unwrap_or_default()
             };
             self.images.current = Some(Transfer {
                 key,

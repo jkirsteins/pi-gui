@@ -86,7 +86,7 @@ fn decision_item(entry: &TranscriptEntry) -> Option<ItemView> {
 
 pub(crate) fn items(mirror: &Mirror) -> Vec<ItemView> {
     let mut items: Vec<ItemView> = Vec::new();
-    for entry in &mirror.entries {
+    for entry in mirror.entries() {
         if let Some(ms) = entry.worked_ms {
             items.push(ItemView::Worked {
                 index: entry.index,
@@ -108,7 +108,7 @@ pub(crate) fn items(mirror: &Mirror) -> Vec<ItemView> {
                     .map(|(n, name)| AttachmentView {
                         key: format!(
                             "att:{}:{}:{n}",
-                            mirror.open.as_deref().unwrap_or_default(),
+                            mirror.open().unwrap_or_default(),
                             entry.index
                         ),
                         name: name.clone(),
