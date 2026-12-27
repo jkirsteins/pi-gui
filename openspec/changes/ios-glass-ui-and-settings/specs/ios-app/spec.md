@@ -15,75 +15,77 @@ The targets `Pi`, `PiNotifications` and `PiUITests` SHALL have the deployment ta
 
 ### Requirement: A glass tab bar holds Threads, Backlog and Settings, and a New thread button
 
-The threads screen SHALL show a `TabView` with Threads, Backlog and Settings, and a separate New thread button as the search-role tab. Backlog SHALL show only while the core offers the backlog. New thread SHALL open its sheet and keep the selected tab. The bar SHALL minimize on scroll down and hide while a thread is pushed. On iPad it SHALL use the sidebar-adaptable style and keep the split. Pairing has no tab bar. Details are in design.md, decision 2.
+The threads screen SHALL show a `TabView` with Threads, Backlog and Settings, and a New thread button as the search-role tab. Backlog SHALL show only while the core offers it, New thread only while a start is possible. New thread SHALL keep the selected tab. The bar SHALL minimize on scroll and hide on a pushed thread. On iPad it SHALL be sidebar-adaptable and keep the split. Details are in design.md, decision 2.
 
-#### Scenario: The tabs switch on iPhone, New thread opens its sheet, and a thread hides the bar
+#### Scenario: A paired phone with no desktop shows only Threads and Settings, and they switch
 
-- **WHEN** the user taps "Try demo" on an iPhone simulator
-- **THEN** the tab bar shows the buttons "Threads", "Backlog" and "Settings", and "Threads" is selected, and the button `new-thread` lies right of "Settings"
+- **WHEN** the app starts on iPhone with `PI_TEST_SEAMS=1` and the test pairing of `PiUITests/Fixtures/sealed-notice.json` in `PI_TEST_LEGACY_PAIRING`, whose relay `wss://relay.test/` never answers
+- **THEN** the tab bar shows the buttons "Threads" and "Settings", "Threads" is selected, and no "Backlog" button and no `new-thread` button exist
 - **WHEN** the user taps "Settings"
 - **THEN** `settings-connection` shows and "Settings" is selected
-- **WHEN** the user taps "Backlog"
-- **THEN** the navigation title is "pi-gui" and the row `backlog-row-TASK-12` shows
-- **WHEN** the user taps `new-thread`
-- **THEN** `new-thread-field` shows; after the sheet is swiped down, "Backlog" is still selected
-- **WHEN** the user taps "Threads" and opens "Fix the contact form"
-- **THEN** no tab bar button "Settings" is hittable
-- **WHEN** the user taps Back
-- **THEN** the tab bar button "Settings" is hittable again
-- **WHEN** the app is launched again with `PI_TEST_BACKLOG=off`, which makes the shell treat the backlog as not offered, and the user taps "Try demo"
-- **THEN** the tab bar shows "Threads" and "Settings" and no "Backlog" button
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/GlassTests/testTabsSwitchAndHideInAThread`
+- **WHEN** the user taps "Threads"
+- **THEN** the navigation bar "Threads" shows and "Threads" is selected
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/GlassTests/testTabsWhileTheDesktopIsUnreachable`
 
-#### Scenario: On iPad the tabs and the side-by-side threads both work
+#### Scenario: On iPad the tabs and the split both work
 
-- **WHEN** the UI test runs on an iPad simulator in landscape and the user taps "Try demo"
+- **WHEN** the same app starts on an iPad simulator in landscape
 - **THEN** the test fails unless the device idiom is iPad
-- **AND** the tab items `tab-threads`, `tab-backlog`, `tab-settings` and `new-thread` exist (on iPad they draw as sidebar cells), `tab-threads` is selected, and the placeholder "Select a thread" shows next to the row "Fix the contact form"
-- **WHEN** the user taps the row "Fix the contact form"
-- **THEN** the thread's `composer-field` shows and the row "Add an offline banner" still shows
+- **AND** the tab items `tab-threads` and `tab-settings` exist (on iPad they draw as sidebar cells), `tab-threads` is selected, and the placeholder "Select a thread" shows
 - **WHEN** the user taps `tab-settings`
 - **THEN** `settings-connection` shows
 - **WHEN** the user taps `tab-threads`
-- **THEN** `composer-field` shows again
+- **THEN** "Select a thread" shows again
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --ipad --only PiUITests/GlassTests/testTabsAndSplitOnIPad`
 
 ### Requirement: The thread list and the thread screen have modern headers
 
-The thread list SHALL have a large navigation title "Threads" with the banner's title as its subtitle. The title SHALL collapse when the list scrolls. The list SHALL hide the banner block only for a good-tone `Online`, which then shows only in the subtitle. The thread screen SHALL always show its banner, and SHALL have the row's status mark label as its subtitle when the row has a mark. Details are in design.md, decision 4.
+The thread list SHALL have a large navigation title "Threads" with the banner's title as its subtitle. The list SHALL hide the banner block only for a good-tone `Online`, which then shows only in the subtitle. The thread screen SHALL always show its banner, and SHALL have the row's status mark label as its subtitle when the row has a mark. Details are in design.md, decision 4.
 
-#### Scenario: The large title collapses and the thread header names the status
+#### Scenario: While the desktop is unreachable the list shows its banner and the same title in the subtitle
 
-- **WHEN** the user taps "Try demo"
-- **THEN** the navigation bar "Threads" holds the static text "Threads" and the static text "Demo"
-- **WHEN** the user swipes the thread list up twice
-- **THEN** the navigation bar "Threads" is at least 20 points shorter than before
-- **WHEN** the user swipes the list down until it is at the top and opens "Add an offline banner"
-- **THEN** the navigation bar "Add an offline banner" holds the static text "Running"
-- **WHEN** the user taps Back and opens "Approve the dark mode design"
-- **THEN** the navigation bar "Approve the dark mode design" holds the static text "Needs you"
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/GlassTests/testHeadersShowTheStatus`
+- **WHEN** the app starts on iPhone with `PI_TEST_SEAMS=1` and the test pairing of `sealed-notice.json`
+- **THEN** within 20 seconds `banner` shows, and `banner-title` starts with "Connecting" or "Reconnecting"
+- **AND** the navigation bar "Threads" holds the static text "Threads" and a static text whose label equals the label of `banner-title`
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/GlassTests/testHeaderWhileTheDesktopIsUnreachable`
 
-#### Scenario: Online hides the list banner and other states show it
+### Requirement: With a paired online desktop the shell shows its online parts
 
-- **WHEN** the user taps "Try demo"
-- **THEN** the thread list shows `banner` with `banner-title` "Demo"
-- **WHEN** the app is launched again with the debug seam `PI_TEST_BANNER=online`, which makes the shell draw the connection as `Online` with the banner "Online" of good tone, and the user taps "Try demo"
-- **THEN** the row "Fix the contact form" shows, no `banner` exists, and the navigation bar "Threads" holds the static text "Online"
-- **AND** the button "Simulate network change" is not affected by the rule: with `PI_TEST_SEAMS=1` also set, it still shows on the list
-- **WHEN** the user opens "Fix the contact form"
-- **THEN** `banner` shows with `banner-title` "Online"
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/GlassTests/testListBannerShowsOnlyWhenNotOnline`
+With a paired online desktop, the app SHALL show the Backlog tab and the New thread button, hide the list banner, hide the tab bar on a pushed thread, draw the transcript under the banner and the composer, keep the first item below the banner when scrolled to the top, and show "Online" with the session's protocol version on Settings.
+
+#### Scenario: The simulator app shows the glass shell of a paired desktop
+
+- **WHEN** a pi-gui desktop in e2e test mode, with the scripted model and a thread "Alpha", turns phone access on with a local relay, and the app on a new simulator with `PI_TEST_SEAMS=1` pairs with it and the test clicks Allow
+- **THEN** the navigation bar "Threads" holds the static text "Online", and no `banner` exists on the thread list
+- **AND** the tab bar shows "Threads", "Backlog" and "Settings", and `new-thread` exists
+- **WHEN** the app taps "Backlog"
+- **THEN** the search field "Search tasks" shows and "Backlog" is selected
+- **WHEN** the app taps `new-thread`
+- **THEN** `new-thread-field` shows; after the sheet is swiped down, "Backlog" is still selected
+- **WHEN** the app taps "Threads", opens "Alpha" and sends "from my phone"
+- **THEN** the text "from my phone" shows in the transcript, no tab bar button "Settings" is hittable, and `banner` shows with `banner-title` "Online"
+- **AND** the transcript's top edge is above the banner's top edge and its bottom edge is below the top edge of `composer-field`
+- **WHEN** the app taps `composer-field` so the keyboard opens, and swipes down on the transcript up to 6 times
+- **THEN** while the keyboard is open, the top edge of `message-0` is at or below the bottom edge of `banner`, within 0.5 points, and `message-0` is hittable
+- **WHEN** the app closes the keyboard and taps Back
+- **THEN** the tab bar button "Settings" is hittable
+- **WHEN** the app taps "Settings"
+- **THEN** `settings-connection` reads "Online" and `settings-protocol` contains ", session "
+- **AND** the XCUITest run exits with code 0
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app shows the glass shell of a paired desktop"`
 
 ### Requirement: The glass look and the user bubble come from the iOS 26 APIs
 
-The composer box SHALL draw with `glassEffect`. The root `TabView` SHALL use `tabBarMinimizeBehavior(.onScrollDown)` and `tabViewStyle(.sidebarAdaptable)`. A user message bubble SHALL fill with the accent colour at reduced opacity, have a soft shadow, and enter with a move-from-bottom transition joined with opacity. Settings buttons SHALL use the glass button styles.
+The source SHALL use: `glassEffect` on the composer; the minimize and sidebar-adaptable styles on the root `TabView`; the large title mode on the thread list; a task ID path that opens the task and selects the Backlog tab; an accent-tinted user bubble with a shadow and a slide-in transition; the thread screen's safe-area insets and mark subtitle; and glass buttons in Settings. Details are in design.md, decisions 2 to 7.
 
-#### Scenario: The source uses the glass APIs and the tinted bubble
+#### Scenario: The source uses the glass APIs, the insets, the subtitle and the tinted bubble
 
 - **WHEN** the check reads `RootView.swift`, `ComposerBar.swift`, `ThreadScreen.swift`, `MessageView.swift` and `SettingsView.swift` under `apps/ios/Pi/Views`, with comments removed
-- **THEN** `RootView.swift` holds `.tabBarMinimizeBehavior(.onScrollDown)`, `.tabViewStyle(.sidebarAdaptable)` and a `Tab(` with `role: .search`
+- **THEN** `RootView.swift` holds `.tabBarMinimizeBehavior(.onScrollDown)`, `.tabViewStyle(.sidebarAdaptable)`, a `Tab(` with `role: .search`, and `.toolbar(.hidden, for: .tabBar)`
+- **AND** `RootView.swift` holds `.navigationBarTitleDisplayMode(.large)` and no `.navigationBarTitleDisplayMode(.inline)` within the 6 lines after each `.navigationTitle("Threads")`, and every `ThreadListView(` call passes a trailing closure that sets `tab = .backlog`
+- **AND** `ThreadListView.swift` holds `.openBacklogTask(` followed, within the same closure, by `showBacklog()`
 - **AND** `ComposerBar.swift` holds `.glassEffect(`
+- **AND** `ThreadScreen.swift` holds `.safeAreaInset(edge: .top`, `.safeAreaInset(edge: .bottom` and `.navigationSubtitle(` next to `markLabel`
 - **AND** `MessageView.swift` holds `Theme.Palette.accent.opacity(`, `.shadow(` and `.transition(.move(edge: .bottom).combined(with: .opacity))`, and no longer holds `Theme.Palette.surfaceMuted`
 - **AND** `SettingsView.swift` holds `.buttonStyle(.glass)`
 - **AND** the check fails when any of these is removed
@@ -91,32 +93,34 @@ The composer box SHALL draw with `glassEffect`. The root `TabView` SHALL use `ta
 
 ### Requirement: The Settings tab shows the connection, notifications, unpair and About
 
-The Settings tab SHALL be laid out like the Wordlike settings page: each row a title over a grey caption on the left and its value or control on the right, with dividers between groups. The groups SHALL be Connection (the banner title with a tone dot), Notifications (the authorization state and an Open Settings button), Unpair (or Leave the demo, asked in a dialog, sending `Unpair`), and an About footer with Version, Build, Git and Protocol. Details are in design.md, decision 7.
+The Settings tab SHALL be laid out like the Wordlike settings page: each row a title over a grey caption on the left and its value or control on the right, with dividers between groups. The groups SHALL be Connection (the banner title with a tone dot), Notifications (the authorization state and an Open Settings button), Unpair this phone (asked in a dialog, sending `Unpair`), and an About footer with Version, Build, Git and Protocol. Details are in design.md, decision 7.
 
-#### Scenario: The Settings rows show the demo's state and Open Settings opens the Settings app
+#### Scenario: The Settings rows show the state and Open Settings opens the Settings app
 
-- **WHEN** the user taps "Try demo" on a new simulator and taps the tab "Settings"
-- **THEN** `settings-connection` reads "Demo", `settings-notifications` reads "Not asked yet", `settings-version` reads "1.0", `settings-build` reads "1", `settings-git` reads 7 lowercase hex digits, and `settings-protocol` starts with "1 to "
+- **WHEN** the app starts on a new simulator with `PI_TEST_SEAMS=1` and the test pairing of `sealed-notice.json`, and the user taps the tab "Settings"
+- **THEN** `settings-connection` starts with "Connecting" or "Reconnecting", `settings-notifications` reads "Not asked yet", `settings-version` reads "1.0", `settings-build` reads "1", `settings-git` reads 7 lowercase hex digits, and `settings-protocol` starts with "1 to " and does not contain "session"
 - **AND** each of `settings-connection-row`, `settings-notifications-row` and `settings-unpair-row` holds a title and a caption, and its control or value lies right of its title
 - **WHEN** the user taps `settings-open-ios-settings`
 - **THEN** the app `com.apple.Preferences` runs in the foreground within 15 seconds
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/SettingsTests/testSettingsShowTheState`
 
-#### Scenario: Leave the demo asks first and returns to the pairing screen
+#### Scenario: Unpair asks first, forgets the pairing and shows the pairing screen
 
-- **WHEN** the user taps "Try demo", the tab "Settings" and `settings-unpair`
-- **THEN** a dialog shows the button "Leave" and "Cancel"
+- **WHEN** the app starts with `PI_TEST_SEAMS=1` and the test pairing of `sealed-notice.json`, and the user taps the tab "Settings" and `settings-unpair`
+- **THEN** a dialog shows the buttons "Unpair" and "Cancel"
 - **WHEN** the user taps "Cancel"
 - **THEN** `settings-connection` still shows
-- **WHEN** the user taps `settings-unpair` and then "Leave"
-- **THEN** within 10 seconds the "Pairing code" field and the "Try demo" button show, the banner reads "Not paired", and no tab bar exists
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/SettingsTests/testLeaveTheDemoAsksAndShowsPairing`
+- **WHEN** the user taps `settings-unpair` and then "Unpair"
+- **THEN** within 10 seconds the "Pairing code" field shows, `banner-title` reads "Not paired", and no tab bar exists
+- **WHEN** the app is terminated and launched again without `PI_TEST_LEGACY_PAIRING`
+- **THEN** `banner-title` reads "Not paired" and the "Pairing code" field shows, because the Keychain no longer holds the pairing
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/SettingsTests/testUnpairAsksAndShowsPairing`
 
 ### Requirement: The core's Unpair event forgets the pairing
 
-The core SHALL have the event `Unpair`. When paired, in any connection state, it SHALL end the session, close the socket, forget the credentials and the mirrored threads, send the store effect `Delete`, stop reconnecting and show the pairing screen as `Unpaired`. In the demo it SHALL end the demo with no store effect. Otherwise it SHALL do nothing. Details are in design.md, decision 8.
+The core SHALL have the event `Unpair`. When paired, in any connection state, it SHALL end the session, close the socket, forget the credentials and the mirrored threads, send the store effect `Delete`, stop reconnecting and show the pairing screen as `Unpaired`. Otherwise it SHALL do nothing. Details are in design.md, decision 8.
 
-#### Scenario: Unpair deletes the credentials, stops reconnecting and ends the demo
+#### Scenario: Unpair deletes the credentials and stops reconnecting
 
 - **WHEN** a core paired online with the fake desktop gets `Unpair`
 - **THEN** the connection is `Unpaired`, the screen is `Pairing { busy: false }`, the pairing error is none, the projects are empty and no thread is open
@@ -124,8 +128,6 @@ The core SHALL have the event `Unpair`. When paired, in any connection state, it
 - **AND** after the clock moves 10 minutes and the app comes to the foreground, the core asked for no new socket
 - **WHEN** a core that was paired and is reconnecting gets `Unpair`
 - **THEN** the connection is `Unpaired` and the store holds nothing
-- **WHEN** a core in the demo gets `Unpair`
-- **THEN** the connection is `Unpaired`, the screen is `Pairing { busy: false }`, no store operation was sent, and after the clock moves 5 seconds the projects are still empty
 - **WHEN** an unpaired core gets `Unpair`
 - **THEN** it sends no effect
 - **Verified by:** `cargo test -p pi-remote-core --test settings unpair`
@@ -145,6 +147,17 @@ The view model SHALL hold `protocol_versions`, the phone's supported range from 
 - **Verified by:** `cargo test -p pi-remote-core --test settings protocol`
 
 ## MODIFIED Requirements
+
+### Requirement: The app and its Rust core build and test from the command line
+
+The repository SHALL have a SwiftUI app in `apps/ios` with bundle id `me.kirsteins.pi` that holds no business logic. `ios.mjs build` SHALL build the core, its Swift bindings, the app and its UI tests for the simulator. `ios.mjs test` SHALL run the UI tests and fail when a test fails. The app's `Info.plist` SHALL carry the 7-character git commit as `PiGitCommit` (design.md, decision 9).
+
+#### Scenario: One command builds the app with the core and its bindings
+
+- **WHEN** `node apps/ios/scripts/ios.mjs build` runs
+- **THEN** it deletes and regenerates `apps/ios/generated`, regenerates `apps/ios/Pi.xcodeproj`, and builds the app and the UI test bundle for the iOS simulator
+- **AND** it exits non-zero unless the built app's `Info.plist` has the bundle id `me.kirsteins.pi`, a non-empty `NSCameraUsageDescription`, and `PiGitCommit` equal to the first 7 characters of `git rev-parse HEAD`
+- **Verified by:** `node apps/ios/scripts/ios.mjs build`
 
 ### Requirement: The app pairs with and follows a real desktop through a local relay
 
@@ -166,31 +179,20 @@ The app SHALL keep its credentials in the Keychain through the core's storage ef
 - **AND** the XCUITest run exits with code 0 and the simulator is deleted
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app pairs, follows a thread and reconnects"`
 
-### Requirement: The app and its Rust core build and test from the command line
-
-The repository SHALL have a SwiftUI app in `apps/ios` with bundle id `me.kirsteins.pi` that holds no business logic. `ios.mjs build` SHALL build the core, its Swift bindings, the app and its UI tests for the simulator. `ios.mjs test` SHALL run the UI tests and fail when a test fails. The app's `Info.plist` SHALL carry the 7-character git commit as `PiGitCommit` (design.md, decision 9).
-
-#### Scenario: One command builds the app with the core and its bindings
-
-- **WHEN** `node apps/ios/scripts/ios.mjs build` runs
-- **THEN** it deletes and regenerates `apps/ios/generated`, regenerates `apps/ios/Pi.xcodeproj`, and builds the app and the UI test bundle for the iOS simulator
-- **AND** it exits non-zero unless the built app's `Info.plist` has the bundle id `me.kirsteins.pi`, a non-empty `NSCameraUsageDescription`, and `PiGitCommit` equal to the first 7 characters of `git rev-parse HEAD`
-- **Verified by:** `node apps/ios/scripts/ios.mjs build`
-
 ### Requirement: Screens do not overlap, clip or have small controls
 
-On pairing, the thread list, a thread screen and Settings, no element SHALL leave the window sideways, none outside a scroll view SHALL leave it, and no two SHALL overlap. Scroll content MAY pass under the bars, the banner and the composer. Every hittable control on pairing and Settings, every thread row, every tab bar button, and every button in a thread's navigation bar or composer box SHALL be at least 44 x 44 points.
+On the pairing screen, the pairing screen with its error, the scanner, and, for a paired phone whose desktop is unreachable, the thread list and Settings, no element SHALL leave the window sideways, none outside a scroll view SHALL leave it, and no two SHALL overlap. Two elements inside the same navigation bar or tab bar are drawn by the system and are not compared. Every hittable control on these screens SHALL be at least 44 x 44 points.
 
 #### Scenario: The layout and touch checks pass on every screen
 
-- **WHEN** the UI tests walk pairing, the thread list, the thread "Approve the dark mode design" with its card row, the running thread "Add an offline banner", and the Settings tab
+- **WHEN** the UI tests walk the pairing screen, the pairing screen with the error for an empty code, and the scanner, and then, launched with `PI_TEST_SEAMS=1` and the test pairing of `sealed-notice.json`, the thread list and the Settings tab
 - **THEN** on each screen no element leaves the window or overlaps another, by the probe's rules
-- **AND** every control named in the requirement is at least 44 points wide and 44 points high, including the chevron, the x, the card's options, the `+` button, the primary button, the tab bar buttons, `new-thread`, `settings-open-ios-settings` and `settings-unpair`
+- **AND** every control named in the requirement is at least 44 points wide and 44 points high, including the tab bar buttons, `settings-open-ios-settings` and `settings-unpair`
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/LayoutTests/testScreensDoNotOverlapOrClip && node apps/ios/scripts/ios.mjs test --no-build --only PiUITests/LayoutTests/testControlsAreBigEnoughToTap`
 
 ### Requirement: UI test runs reuse one simulator per worktree
 
-`ios.mjs test` SHALL run the UI tests on one simulator named `pi-ios-test <repository root>`, created and booted when needed. Before each run it SHALL uninstall `me.kirsteins.pi` and reset the keychain, and it SHALL NOT shut down or delete the simulator. `--ipad` SHALL do the same on `pi-ios-test@ipad <repository root>`, made from an iPad device type. `prune-simulators` SHALL delete only these simulators, with any suffix, whose folder is gone.
+`ios.mjs test` SHALL run the UI tests on one simulator named `pi-ios-test <repository root>`, created and booted when needed. Before each run it SHALL uninstall `me.kirsteins.pi` and reset the keychain, and it SHALL NOT shut down or delete a simulator that answers. `--ipad` SHALL do the same on `pi-ios-test@ipad <repository root>`, made from an iPad device type. `prune-simulators` SHALL delete only these simulators, with any suffix, whose folder is gone.
 
 #### Scenario: A second run reuses the worktree's simulator and resets the app
 
@@ -213,48 +215,6 @@ On pairing, the thread list, a thread screen and Settings, no element SHALL leav
 - **THEN** it exits 0, the fake `xcrun` got one `simctl create` with the name `pi-ios-test@ipad <repository root>` and the iPad device type, and `xcodebuild` got the destination `id=<that udid>`
 - **Verified by:** `node --test --test-name-pattern="ipad runs on the worktree ipad simulator" apps/ios/scripts/ios.test.mjs`
 
-### Requirement: The phone has a New thread sheet and shows project icons
-
-The tab bar SHALL have the New thread button `new-thread` when a start is possible. Its sheet SHALL show a project picker, only the choices the project offers, a message field and Send, disabled for blank text. It SHALL show the desktop's error and close when the new thread opens. Picker rows and thread list project headers SHALL show the project icon, or a folder symbol when there is none or it failed.
-
-#### Scenario: The New thread sheet offers only the project's choices, shows errors and opens the new thread
-
-- **WHEN** the app runs the demo
-- **THEN** the thread list's header icon `list-icon-demo-pi-gui` has the accessibility value "image" and `list-icon-demo-website` has "folder"
-- **WHEN** the user taps `new-thread`
-- **THEN** the sheet shows `picker-icon-demo-pi-gui` with the value "image" and `picker-icon-demo-website` with "folder"
-- **WHEN** the user picks "website"
-- **THEN** neither `new-thread-environment` nor `new-thread-kind` exists
-- **WHEN** the user picks "pi-gui"
-- **THEN** `new-thread-environment` shows Worktree selected and `new-thread-kind` shows Spec selected; after tapping Local, `new-thread-kind` does not exist; after tapping Worktree it exists again
-- **AND** `new-thread-send` is disabled while `new-thread-field` is empty
-- **WHEN** the user types "fail" and taps Send
-- **THEN** `new-thread-error` reads "The demo refused this start." and the sheet stays open
-- **WHEN** the user replaces the text with "Build it", taps Plan and taps Send
-- **THEN** the sheet closes and the thread screen opens with the navigation title "Build it" and `composer-field`
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testNewThreadSheetAndProjectIcons`
-
-### Requirement: The banner takes its own space above the transcript
-
-On a thread screen the banner SHALL sit under the navigation bar in the transcript's top inset. The transcript SHALL reach under the header and the composer, so its content scrolls under both. Scrolled to its top, its first item SHALL start at or below the banner and be hittable, with the keyboard closed or open. A drag from the top of the transcript SHALL scroll it.
-
-#### Scenario: The first item sits below the banner with the keyboard closed
-
-- **WHEN** the user taps "Try demo", opens "Approve the dark mode design" and scrolls the transcript to its top
-- **THEN** the transcript's top edge is above the banner's (`banner`) top edge and its bottom edge is below the top edge of `composer-field`
-- **AND** the top edge of the first item (`message-0`) is at or below the bottom edge of the banner, within 0.5 points
-- **AND** the first item is hittable
-- **AND** after a drag that starts 2 percent below the banner's bottom edge and moves 80 points up, the first item is gone or is more than 30 points higher than before
-- **Verified by:** `pnpm check:ios && node apps/ios/scripts/ios.mjs test --only PiUITests/BannerLayoutTests/testFirstItemBelowBanner`
-
-#### Scenario: The first item sits below the banner with the keyboard open
-
-- **WHEN** the user taps "Try demo", opens "Approve the dark mode design", scrolls the transcript to its top, and then taps the composer field so the keyboard opens
-- **THEN** while the keyboard is open, the transcript's top edge is above the banner's top edge, and the top edge of the first item (`message-0`) is at or below the bottom edge of the banner, within 0.5 points
-- **AND** the first item is hittable
-- **AND** the keyboard is still open when a drag starts 2 percent below the banner's bottom edge and moves 80 points up, and after the drag the first item is gone or is more than 30 points higher than before
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/BannerLayoutTests/testFirstItemBelowBannerWithKeyboard`
-
 ### Requirement: An iPad in regular width shows the thread list and the open thread side by side
 
 The Threads tab SHALL use a split layout only on an iPad in regular horizontal size class, and today's push navigation everywhere else. The layout SHALL follow the size class. In the split, the sidebar SHALL show the thread list and the detail SHALL show the open thread, with fresh state per thread, or a placeholder. A row tap SHALL send open-thread, except on the open thread's row, which keeps its unsent input. In the push layout, Back SHALL still send close-thread.
@@ -274,57 +234,3 @@ The Threads tab SHALL use a split layout only on an iPad in regular horizontal s
 - **AND** commented-out code does not count for any of these checks
 - **AND** the app builds for the simulator under the Swift 6 guardrails, and SwiftLint and swift-format find nothing
 - **Verified by:** `node --test --test-name-pattern "root view" apps/ios/scripts/ipad-layout.test.mjs && node apps/ios/scripts/ios.mjs build && pnpm check:ios`
-
-### Requirement: The backlog sheet lists a project's tasks with the desktop's controls
-
-When the core offers the backlog, the Backlog tab SHALL show it, sending `OpenBacklog` when selected and `CloseBacklog` when left. It SHALL draw the core's backlog view: project picker, search, sort with "show done", grouping, a filter menu, a chip per active filter with "Clear all", group headers and task rows. Each control SHALL send its event to the core. The demo backlog and the details are those of the earlier backlog change.
-
-#### Scenario: The backlog controls change the demo's list
-
-- **WHEN** the app runs the demo and the user taps the tab bar button "Backlog"
-- **THEN** the title is "pi-gui", the headers `backlog-group-To Do` and `backlog-group-In Progress` show, and the rows `backlog-row-<id>` are, from top to bottom, TASK-15, TASK-40, TASK-40.1 and TASK-12
-- **WHEN** the user opens `backlog-project`
-- **THEN** it offers "pi-gui"
-- **WHEN** the user picks "ID" in `backlog-sort` and "No grouping" in `backlog-group`
-- **THEN** no `backlog-group-` header shows, and the rows are TASK-12, TASK-15, TASK-40 and TASK-40.1
-- **WHEN** the user picks "Show done tasks" in `backlog-sort`
-- **THEN** the rows are TASK-11, TASK-12, TASK-15, TASK-40 and TASK-40.1
-- **WHEN** the user picks "Priority" in `backlog-group`
-- **THEN** the headers `backlog-group-High`, `backlog-group-Medium`, `backlog-group-Low` and `backlog-group-No priority` show, and the rows are TASK-12, TASK-11, TASK-15, TASK-40 and TASK-40.1
-- **WHEN** the user picks "Feature" in `backlog-filter`
-- **THEN** the rows are TASK-12 and TASK-11, and the chip `backlog-chip-Type:feature` reads "Type: Feature"
-- **WHEN** the user picks "Medium" in `backlog-filter`
-- **THEN** the only row is TASK-11
-- **WHEN** the user taps `backlog-chips-clear`
-- **THEN** no `backlog-chip-` chip shows, and the rows are TASK-12, TASK-11, TASK-15, TASK-40 and TASK-40.1
-- **WHEN** the user picks "Epic" in `backlog-filter`
-- **THEN** the only row is TASK-40
-- **WHEN** the user taps `backlog-chip-type-flag:epic`
-- **THEN** no `backlog-chip-` chip shows, and the five rows show again
-- **WHEN** the user picks "v1" in `backlog-filter`
-- **THEN** the rows are TASK-12, TASK-11 and TASK-15
-- **WHEN** the user picks "v1" again and then "ios" in `backlog-filter`
-- **THEN** the rows are TASK-12 and TASK-11
-- **WHEN** the user picks "ios" again and then "Blocked" in `backlog-filter`
-- **THEN** the only row is TASK-15, and `backlog-row-TASK-15-blocked` shows
-- **WHEN** the user picks "Blocked" again and types "docs" in the search field
-- **THEN** the rows are TASK-40 and TASK-40.1
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testBacklogListControls`
-
-### Requirement: A thread row's task ID opens the task's detail
-
-When the core offers the backlog, a thread row's backlog task ID SHALL be its own button. A tap on it SHALL select the Backlog tab on that task's detail, and SHALL NOT open the thread. The detail SHALL show every property and section the core gives, and a link SHALL open the linked task. Details are in the earlier backlog change's design, decisions 8 and 10.
-
-#### Scenario: The task ID of a demo thread opens its detail with every section
-
-- **WHEN** the app runs the demo and the user taps `thread-demo-1-task`
-- **THEN** the tab bar button "Backlog" is selected
-- **AND** `backlog-detail-id` reads "TASK-12", `backlog-detail-title` "Add an offline banner", `backlog-detail-status` "In Progress", `backlog-detail-priority` "High", `backlog-detail-type` "Feature" and `backlog-detail-milestone` "v1"
-- **AND** `backlog-label-ios`, `backlog-label-ui` and `backlog-link-TASK-11` show
-- **AND** `backlog-section-description` holds the text "Show it at the top", `backlog-section-criteria` holds `backlog-criterion-0` with the value "checked" and `backlog-criterion-1` with the value "unchecked", `backlog-section-plan`, `backlog-section-notes` and `backlog-section-summary` show, `backlog-section-comments` holds the text "Looks good on iPad too.", and `backlog-section-references` holds the text "apps/ios/Pi/Views/BannerBar.swift"
-- **AND** `composer-field` does not show
-- **WHEN** the user taps `backlog-link-TASK-11`
-- **THEN** `backlog-detail-id` reads "TASK-11", and `backlog-section-description` holds the text "A demo task."
-- **WHEN** the user goes back
-- **THEN** the row `backlog-row-TASK-12` shows
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/DemoTests/testThreadTaskOpensItsDetail`
