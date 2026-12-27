@@ -4,6 +4,8 @@ import { defineConfig } from "@playwright/test";
 export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   testDir: resolve(__dirname, "tests"),
+  // Tests leave their temp folders behind; the run's own temp folder is deleted at the end.
+  globalSetup: resolve(__dirname, "tests", "global-setup.mjs"),
   // Demo specs record marketing videos on demand; keep them out of default/CI discovery.
   testIgnore: "**/demo/**",
   // The generated core binding is an ES module; Playwright must not turn it into CommonJS.
