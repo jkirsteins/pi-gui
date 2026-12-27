@@ -25,7 +25,10 @@ async function realCodemodeTool(): Promise<{ name: string }> {
   const registered: { name: string }[] = [];
   const pi = new Proxy(
     { registerTool: (tool: { name: string }) => registered.push(tool) },
-    { get: (target, key) => (key in target ? Reflect.get(target, key) : () => undefined) },
+    {
+      get: (target, key) =>
+        key in target ? (Reflect.get(target, key) as unknown) : () => undefined,
+    },
   );
   await createCodemodeExtension()(pi as never);
   return registered.find((tool) => tool.name === "codemode")!;
