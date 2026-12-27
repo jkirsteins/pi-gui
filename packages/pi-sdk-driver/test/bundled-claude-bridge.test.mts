@@ -248,14 +248,22 @@ await test("the bundled bridge offers Opus 5.6 and Sonnet 5.6 at the 5.5 context
   const { workspace } = await s.driver.syncWorkspace(s.workspacePath);
   const snapshot = await s.runtimeSupervisor.refreshRuntime(workspace);
   for (const providerId of ["claude-bridge", "anthropic"]) {
-    const ids = snapshot.models.filter((model) => model.providerId === providerId).map((model) => model.modelId);
-    for (const id of ["claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5"]) {
+    const ids = snapshot.models
+      .filter((model) => model.providerId === providerId)
+      .map((model) => model.modelId);
+    for (const id of [
+      "claude-opus-5-6",
+      "claude-sonnet-5-6",
+      "claude-opus-5-5",
+      "claude-sonnet-5-5",
+    ]) {
       assert.ok(ids.includes(id), `${providerId} lists ${id}`);
     }
   }
   await s.driver.createSession(workspace, {});
   const models = s.created.at(-1)!.session.modelRuntime.getAllModels("claude-bridge");
-  const windowOf = (id: string) => models.find((model) => model.id === id)?.contextWindow;
+  const windowOf = (id: string) =>
+    models.find((model) => model.id === id)?.contextWindow as number | undefined;
   assert.equal(windowOf("claude-opus-5-5"), 1_000_000);
   assert.equal(windowOf("claude-opus-5-6"), windowOf("claude-opus-5-5"));
   assert.equal(windowOf("claude-sonnet-5-6"), windowOf("claude-sonnet-5-5"));

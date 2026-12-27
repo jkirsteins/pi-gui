@@ -45,7 +45,9 @@ test("the composer offers Opus 5.6 and Sonnet 5.6 on the Claude bridge", async (
     await expect(dropdown).toContainText("Claude Opus 5.6");
     await expect(dropdown).toContainText("Claude Sonnet 5.6");
     await dropdown.getByRole("button", { name: /Claude Opus 5\.6/ }).click();
-    await expect(window.getByRole("button", { name: "claude-bridge:claude-opus-5-6" }).first()).toBeVisible();
+    await expect(
+      window.getByRole("button", { name: "claude-bridge:claude-opus-5-6" }).first(),
+    ).toBeVisible();
   } finally {
     await harness.close();
   }
