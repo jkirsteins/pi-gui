@@ -2264,6 +2264,7 @@ export class SessionSupervisor {
     if ("question" in write) {
       this.recordQuestion(record, manager, write.requestId, write.question, nowIso(), undefined, {
         ...(write.subtask ? { subtask: write.subtask } : {}),
+        ...(write.from ? { from: write.from } : {}),
         markOpen: false,
       });
       return;
@@ -2280,6 +2281,7 @@ export class SessionSupervisor {
     const data = asked.data as {
       question: QuestionRecordQuestion;
       subtask?: QuestionRecordSubtask;
+      from?: string;
     };
     this.recordQuestion(
       record,
@@ -2290,6 +2292,7 @@ export class SessionSupervisor {
       write.outcome,
       {
         ...(data.subtask ? { subtask: data.subtask } : {}),
+        ...(data.from ? { from: data.from } : {}),
         markOpen: false,
       },
     );
@@ -3493,13 +3496,19 @@ export class SessionSupervisor {
     question: QuestionRecordQuestion,
     askedAt: string,
     outcome: QuestionRecordOutcome | undefined,
-    options: { readonly subtask?: QuestionRecordSubtask; readonly markOpen: boolean },
+    options: {
+      readonly subtask?: QuestionRecordSubtask;
+      readonly from?: string;
+      readonly markOpen: boolean;
+    },
   ): string | undefined {
     if (record.closed) return undefined;
-    const { subtask, markOpen } = options;
+    const { subtask, from, markOpen } = options;
     const entryId = manager.appendCustomEntry(
       QUESTION_RECORD_CUSTOM_TYPE,
-      outcome ? { requestId, outcome } : { requestId, question, ...(subtask ? { subtask } : {}) },
+      outcome
+        ? { requestId, outcome }
+        : { requestId, question, ...(subtask ? { subtask } : {}), ...(from ? { from } : {}) },
     );
     if (markOpen) {
       void this.catalogs.sessions
@@ -3522,6 +3531,7 @@ export class SessionSupervisor {
           createdAt,
           question,
           ...(subtask ? { subtask } : {}),
+          ...(from ? { from } : {}),
           ...(outcome ? { outcome } : {}),
         },
         ...(record.runningRunId ? { runId: record.runningRunId } : {}),

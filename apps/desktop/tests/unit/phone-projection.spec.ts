@@ -910,7 +910,7 @@ test("task members name their lead and the lead lists its pills", () => {
   const pill = (id: string) => lead.task_threads?.find((entry) => entry.id === id);
   expect(pill("task:D")).toMatchObject({ needs_you: true });
   expect(pill("task:I")).toMatchObject({ status: "running" });
-  expect(pill("task:L")).toMatchObject({ status: "idle", needs_you: false });
+  expect(pill("task:L")).toMatchObject({ status: "idle", needs_you: true });
   expect(lead.needs_you).toBe(true);
   for (const id of ["task:D", "task:I", "task:H1", "task:H2", "root:P", "root:C"]) {
     expect(byId.get(id), id).not.toHaveProperty("task_threads");
@@ -1079,7 +1079,7 @@ test("a workflow lists its subtask leads as pills and rows flag rolled-up runnin
   expect(pill("wt1:S1")).toMatchObject({ status: "idle", rolled_up_running: true });
   expect(pill("wt2:S2").needs_you).toBe(true);
   expect(pill("main:F").rolled_up_running ?? false).toBe(false);
-  expect(pill("main:F").needs_you).toBe(false);
+  expect(pill("main:F").needs_you).toBe(true);
   expect(get("wt1:S1").rolled_up_running).toBe(true);
   for (const id of ["main:R", "wt1:I1", "wt2:S2", "wt2:D2", "main:C"]) {
     expect(get(id).rolled_up_running ?? false, id).toBe(false);

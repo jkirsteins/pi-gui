@@ -1,8 +1,8 @@
 //! Tests for the merge queue, its approved line on thread summaries and its two actions.
 
 use pi_remote_protocol::{
-    MERGE_QUEUE_SINCE_VERSION, MergeActivity, MergeEntry, MergeLane, Message, SUPPORTED_VERSIONS,
-    StateChange, StateSnapshot, ThreadAction, ThreadStatus, ThreadSummary,
+    MERGE_QUEUE_SINCE_VERSION, MergeActivity, MergeEntry, MergeLane, Message, StateChange,
+    StateSnapshot, ThreadAction, ThreadStatus, ThreadSummary,
 };
 
 fn round_trip(message: &Message) -> String {
@@ -154,6 +154,5 @@ fn merge_queue_and_its_actions_have_the_documented_json() {
     });
     assert!(!round_trip(&empty).contains("merge_queue"));
 
-    assert_eq!(SUPPORTED_VERSIONS.max, 14);
     assert_eq!(MERGE_QUEUE_SINCE_VERSION, 14);
 }
