@@ -167,7 +167,7 @@ Review of PR #275 at da607c621, third round allowed by the user, with the user's
   Text typed during the open still wins (`resolve` checks `edits > awaiting.edits` first).
   - Spike (scratch copy): the probe passes all its cases, and the pi-client-core and pi-client-wasm tests pass.
   - Test: `a_save_confirmed_during_a_reopen_counts_as_saved` in `crates/pi-client-wasm/tests/draft_open.rs`, case (f) of the scenario, following the probe: select A (host "", nonce 1); edit "A was saved"; select B (host "B composer", nonce 2), take its save; select A with "pending-selection"; `draft_save_done` for that save with an answer for B; `draft_host_snapshot("", 3, Some("selection"))`. Assert the composer text is "" and no `ArmDraftTimer` effect. It fails at da607c621.
-- [ ] R3.3 Run every `Verified by` command of the change, `pnpm check`, `pnpm check:rust` and the desktop unit lane, and fix what fails.
+- [x] R3.3 Run every `Verified by` command of the change, `pnpm check`, `pnpm check:rust` and the desktop unit lane, and fix what fails.
 
 Contract changes in this round:
 
