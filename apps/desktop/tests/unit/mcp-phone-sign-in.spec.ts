@@ -10,6 +10,7 @@ import {
   type McpSignInResult,
   type McpStatusHost,
 } from "../../electron/mcp/mcp-status-owner";
+import { phoneSignInLink } from "../../electron/mcp/phone-sign-in";
 import { startOAuthMcpServer } from "../helpers/oauth-mcp-server";
 import { createStubBrowser } from "../helpers/stub-browser";
 
@@ -315,4 +316,13 @@ test("a cancelled phone sign-in takes no redirect", async () => {
     owner.dispose();
     await target.close();
   }
+});
+
+test("the phone gets the redirect in its normal form", () => {
+  expect(phoneSignInLink(link("http://LOCALHOST:8080/callback"))?.redirect).toBe(
+    "http://localhost:8080/callback",
+  );
+  expect(phoneSignInLink(link("http://[0:0:0:0:0:0:0:1]:5/cb"))?.redirect).toBe(
+    "http://[::1]:5/cb",
+  );
 });

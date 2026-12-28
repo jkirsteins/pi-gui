@@ -27,7 +27,7 @@ export function phoneSignInLink(url: string): PhoneSignInLink | undefined {
   if (target?.protocol !== "http:" || !LOOPBACK_HOSTS.has(target.hostname) || !target.port) {
     return undefined;
   }
-  return { redirect, state: link.searchParams.get("state") };
+  return { redirect: target.href, state: link.searchParams.get("state") };
 }
 
 /**
