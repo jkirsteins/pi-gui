@@ -527,6 +527,11 @@ export type SessionDriverEvent =
 export type SessionEventListener = (event: SessionDriverEvent) => void | Promise<void>;
 export type Unsubscribe = () => void;
 
+export interface SendMessageOptions {
+  /** Called once pi took the message. With it, a message pi would defer is refused as busy. */
+  readonly onAccepted?: () => void;
+}
+
 export interface SessionDriver {
   /** Whether the session file holds a user message with this id, on any branch. */
   hasUserMessage(sessionRef: SessionRef, messageId: string): Promise<boolean>;
@@ -536,7 +541,11 @@ export interface SessionDriver {
   openSession(sessionRef: SessionRef): Promise<SessionSnapshot>;
   archiveSession(sessionRef: SessionRef): Promise<void>;
   unarchiveSession(sessionRef: SessionRef): Promise<void>;
-  sendUserMessage(sessionRef: SessionRef, input: SessionMessageInput): Promise<void>;
+  sendUserMessage(
+    sessionRef: SessionRef,
+    input: SessionMessageInput,
+    options?: SendMessageOptions,
+  ): Promise<void>;
   replaceQueuedMessages(
     sessionRef: SessionRef,
     messages: readonly SessionQueuedMessage[],

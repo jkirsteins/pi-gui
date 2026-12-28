@@ -21,6 +21,7 @@ import type {
   NavigateSessionTreeOptions,
   NavigateSessionTreeResult,
   SessionMessageDeliveryMode,
+  SendMessageOptions,
   SessionMessageInput,
   SessionQueuedMessage,
   SessionTreeNodeSnapshot,
@@ -322,6 +323,7 @@ type SendInput = SessionMessageInput & {
   readonly refusesArchived?: boolean;
   /** A saved, shown note that starts the run (Resume), instead of a user prompt. */
   readonly note?: { readonly customType: string };
+  readonly onAccepted?: (() => void) | undefined;
 };
 
 const ARCHIVED_THREAD_ERROR = "The target thread is archived.";
@@ -1445,7 +1447,11 @@ export class SessionSupervisor {
     await this.updateArchivedState(sessionRef, undefined);
   }
 
-  async sendUserMessage(sessionRef: SessionRef, input: SessionMessageInput): Promise<void> {
+  async sendUserMessage(
+    sessionRef: SessionRef,
+    input: SessionMessageInput,
+    options?: SendMessageOptions,
+  ): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
     // Counted until the send marks the session busy, so an idle-only archive cannot
     // slip in while it waits for reloads to settle.
@@ -1459,6 +1465,7 @@ export class SessionSupervisor {
         ...input,
         revivesArchived: input.restoresArchived === true,
         refusesArchived: input.restoresArchived !== true,
+        onAccepted: options?.onAccepted,
       });
     } finally {
       record.sendsSettling -= 1;
@@ -1488,7 +1495,9 @@ export class SessionSupervisor {
         ? undefined
         : parseShellCommand(input.text);
     if (shell && !session.isStreaming) return this.sendShellCommand(record, session, input, shell);
-    if (session.isStreaming && !isExtensionCommand && !input.deliverAs) {
+    // A caller waiting for the accept must not have the message deferred by a settling run.
+    const settling = input.onAccepted !== undefined && record.runAwaitingSettle;
+    if (!isExtensionCommand && (settling || (session.isStreaming && !input.deliverAs))) {
       throw Object.assign(
         new Error(
           "Session is already streaming. Specify deliverAs ('steer' or 'followUp') to queue the message.",
@@ -1788,6 +1797,10 @@ export class SessionSupervisor {
             : [],
       );
       const promptText = injectFileAttachmentPreamble(input.text, input.attachments);
+      // Over the runtime process the callback returns a promise, which rejects when main is gone.
+      const preflightResult = (): void => {
+        Promise.resolve(input.onAccepted?.()).catch(() => undefined);
+      };
       if (isQueuedMessage) {
         // The queued-vs-prompt decision was made before the persistSnapshot/emit
         // awaits above; the agent may have finished its turn in that window. A
@@ -1848,6 +1861,7 @@ export class SessionSupervisor {
         await session.prompt(promptText, {
           ...(images && images.length > 0 ? { images } : {}),
           source: "interactive",
+          preflightResult,
         });
       } else {
         try {
@@ -1869,6 +1883,7 @@ export class SessionSupervisor {
                 ...(images && images.length > 0 ? { images } : {}),
                 ...(input.literal ? { expandPromptTemplates: false } : {}),
                 source: "interactive",
+                preflightResult,
               },
               input.messageId,
             );

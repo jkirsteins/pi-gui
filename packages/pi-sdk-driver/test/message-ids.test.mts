@@ -5,7 +5,12 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { createAssistantMessageEventStream, type AssistantMessage } from "@earendil-works/pi-ai";
 import type { AgentSessionRuntime } from "@earendil-works/pi-coding-agent";
-import type { SessionDriverEvent, SessionRef, SessionTranscriptItem } from "@pi-gui/session-driver";
+import {
+  SESSION_BUSY_ERROR_CODE,
+  type SessionDriverEvent,
+  type SessionRef,
+  type SessionTranscriptItem,
+} from "@pi-gui/session-driver";
 import { PiSdkDriver } from "../dist/pi-sdk-driver.js";
 import { createAgentSessionRuntimeWithNpmFallback } from "../dist/npm-package-fallback.js";
 
@@ -18,9 +23,10 @@ type StreamFunction = Session["agent"]["streamFunction"];
 
 const EXTENSION = `export default function (pi) {
   pi.on("agent_settled", () => globalThis.__holdIdsSettle?.());
-  pi.on("input", (event) =>
-    event.text === "hook me" ? { action: "transform", text: "hooked text" } : undefined,
-  );
+  pi.on("input", async (event) => {
+    if (event.text === "hold in hook") await globalThis.__holdIdsInput?.();
+    return event.text === "hook me" ? { action: "transform", text: "hooked text" } : undefined;
+  });
   pi.on("message_end", (event) => {
     const message = event.message;
     if (message.role !== "user" || !JSON.stringify(message.content).includes("replace me")) return;
@@ -324,4 +330,109 @@ await test("the id is saved with the message and never reaches the model", async
     assert.ok(!context.includes("clientMessageId"), "the id reached the model");
   }
   await reopened.closeSession(ref);
+});
+
+function gate() {
+  let open!: () => void;
+  const promise = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { promise, open };
+}
+
+await test("the driver reports when pi took a message", async (t) => {
+  const { workspace, sessions, makeDriver } = await setup(t);
+  const modelStarted = gate();
+  const replyHeld = gate();
+  let calls = 0;
+  const driver = makeDriver((model) => {
+    calls += 1;
+    if (calls !== 1) return reply(model, "ok");
+    const out = createAssistantMessageEventStream();
+    modelStarted.open();
+    void replyHeld.promise.then(async () => {
+      for await (const event of reply(model, "ok")) out.push(event);
+    });
+    return out;
+  });
+  const ref = await create(driver, workspace);
+  let accepted = 0;
+  const options = {
+    onAccepted: () => {
+      accepted += 1;
+    },
+  };
+
+  let open = true;
+  const held = driver.sendUserMessage(ref, { text: "held reply" }, options).then(() => {
+    open = false;
+  });
+  try {
+    await modelStarted.promise;
+    await waitFor(() => accepted === 1);
+    assert.equal(open, true);
+  } finally {
+    replyHeld.open();
+  }
+  await held;
+  assert.equal(accepted, 1);
+
+  accepted = 0;
+  const inHook = gate();
+  const hookHeld = gate();
+  Reflect.set(globalThis, "__holdIdsInput", () => {
+    inHook.open();
+    return hookHeld.promise;
+  });
+  t.after(() => Reflect.deleteProperty(globalThis, "__holdIdsInput"));
+  const hooked = driver.sendUserMessage(ref, { text: "hold in hook" }, options);
+  try {
+    await inHook.promise;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.equal(accepted, 0);
+  } finally {
+    hookHeld.open();
+  }
+  await hooked;
+  assert.equal(accepted, 1);
+
+  accepted = 0;
+  const runtime = sessions[0]!.modelRuntime;
+  const { hasConfiguredAuth, checkAuth } = runtime;
+  runtime.hasConfiguredAuth = () => false;
+  runtime.checkAuth = async () => undefined;
+  try {
+    await assert.rejects(
+      driver.sendUserMessage(ref, { text: "no key" }, options),
+      /No API key found/,
+    );
+  } finally {
+    runtime.hasConfiguredAuth = hasConfiguredAuth;
+    runtime.checkAuth = checkAuth;
+  }
+  assert.equal(accepted, 0);
+
+  const atSettle = gate();
+  const settleHeld = gate();
+  Reflect.set(globalThis, "__holdIdsSettle", () => {
+    Reflect.deleteProperty(globalThis, "__holdIdsSettle");
+    atSettle.open();
+    return settleHeld.promise;
+  });
+  t.after(() => Reflect.deleteProperty(globalThis, "__holdIdsSettle"));
+  const first = driver.sendUserMessage(ref, { text: "before settle" });
+  try {
+    await atSettle.promise;
+    await assert.rejects(
+      driver.sendUserMessage(ref, { text: "too early", messageId: "id-early" }, options),
+      { code: SESSION_BUSY_ERROR_CODE },
+    );
+  } finally {
+    settleHeld.open();
+  }
+  await first;
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(accepted, 0);
+  assert.equal(await driver.hasUserMessage(ref, "id-early"), false);
+  await driver.closeSession(ref);
 });
