@@ -14,7 +14,7 @@
 
 - [x] 2.1 In `apps/desktop/tests/unit/thread-notifier.spec.ts`, write "a run that starts to wait for an MCP server notifies once and names it". See it fail. Add `McpWaitStartedEvent` to `packages/session-driver/src/types.ts` and handle it in `thread-notifier.ts`. Emit it from the host's `waitStarted`, like `notifyEject`.
 - [x] 2.2 In `apps/desktop/tests/core/quiet-notifications.spec.ts`, write "a signed-out or failed MCP server that nobody waits for sends nothing". See it fail. Make `applyHostUiRequest` return whether the MCP card took the notice, and do not emit the event then.
-- [ ] 2.3 Run both scenario commands, every scenario of the two modified `desktop-notifications` requirements, and `epic-workflow.spec.ts -g "a lead thread shows no card and no waiting mark"`.
+- [x] 2.3 Run both scenario commands, every scenario of the two modified `desktop-notifications` requirements, and `epic-workflow.spec.ts -g "a lead thread shows no card and no waiting mark"`.
 
 ## 3. Phone sign-in on the Mac (design decision 4)
 
@@ -46,9 +46,9 @@
 - [x] 7.1 Write `apps/ios/PiUITests/SignInPageTests.swift` with its two tests. The test serves the page with an `NWListener`. The system asks before the page opens: tap "Continue" in `com.apple.springboard`. See them fail.
 - [x] 7.2 Add `RedirectListener.swift`, `SignInPage.swift` and the debug seam in `RootView.swift`, and handle the effect in `CoreShell.perform`.
 - [x] 7.3 In `apps/desktop/tests/production/ios-app.spec.ts`, write "the simulator app continues a helper's run without an MCP server". See it fail. Add `McpCardBar.swift` and show it in `ThreadScreen.swift`.
-- [ ] 7.4 Run the three scenario commands and `node apps/ios/scripts/ios.mjs lint`.
+- [x] 7.4 Run the three scenario commands and `node apps/ios/scripts/ios.mjs lint`.
 
 ## 8. Close
 
-- [ ] 8.1 Run every `Verified by` command of this change, `pnpm --dir apps/desktop run typecheck` and the repository's lint. Review the diff for unused code and for any place that could log a redirect URL.
-- [ ] 8.2 Say in the pull request that the sign-in page was tested only in a simulator, and that one sign-in on a real iPhone must be done by hand before release.
+- [x] 8.1 Run every `Verified by` command of this change, `pnpm --dir apps/desktop run typecheck` and the repository's lint. Review the diff for unused code and for any place that could log a redirect URL.
+- [x] 8.2 Say in the pull request that the sign-in page was tested only in a simulator, and that one sign-in on a real iPhone must be done by hand before release.
