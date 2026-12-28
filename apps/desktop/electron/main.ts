@@ -1333,6 +1333,7 @@ app
         workflowOf: (caller) => store.workflowOf(caller),
         changeWorkflow: (caller, change) => store.changeWorkflow(caller, change),
         decisionValues: (caller) => store.decisionPolicyOf(caller).values,
+        decidesPlanChanges: (caller) => store.decidesPlanChanges(caller),
         answerQuestion: (caller, input) =>
           store.answerWorkflowQuestion(caller, input.questionId, input.answer, input.decision),
         approve: (caller, workflow) => store.addWorkflow(caller, workflow),

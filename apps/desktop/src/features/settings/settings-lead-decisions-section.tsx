@@ -38,6 +38,7 @@ export function SettingsLeadDecisionsSection({
         >
           <div className="settings-row__label">
             <div className="settings-row__title">{row.label}</div>
+            <div className="settings-row__description">{row.description}</div>
           </div>
           <div className="settings-row__control">
             <SettingsSegmented
