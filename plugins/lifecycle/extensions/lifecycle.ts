@@ -788,7 +788,7 @@ function lifecycle(
     },
   });
   const leadMergeSafe = (number: number) =>
-    `PR #${number} is open, not a draft and has no open blocking finding. The merge queue merges it only when every check passed on a commit that holds the latest base.`;
+    `PR #${number} is open, not a draft and has no open blocking finding. The merge queue merges it only when every required check passed on a commit that holds the latest base.`;
 
   async function settleMonitor(ctx: ExtensionContext): Promise<void> {
     place ??= await locate(ctx);

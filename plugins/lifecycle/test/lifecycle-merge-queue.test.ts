@@ -7,6 +7,7 @@ import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 import type { Stage } from "../src/stages.ts";
 import { readState, writeState } from "../src/state.ts";
+import { answerScript, writeReplies } from "./support/checks.ts";
 
 type Handler = (event: unknown, ctx: unknown) => unknown;
 type CommandHandler = (args: string, ctx: unknown) => Promise<void> | void;
@@ -53,12 +54,12 @@ async function setUp(
   );
 
   const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-queue-gh-")));
-  writeFileSync(join(bin, "reply.json"), reply);
+  if (reply !== "none") writeReplies(bin, reply);
   writeFileSync(
     join(bin, "gh"),
     reply === "none"
       ? `#!/bin/sh\necho 'no pull requests found' >&2\nexit 1\n`
-      : `#!/bin/sh\ncat "${join(bin, "reply.json")}"\n`,
+      : `#!/bin/sh\n${answerScript(bin)}`,
   );
   chmodSync(join(bin, "gh"), 0o755);
 
@@ -149,7 +150,7 @@ async function setUp(
       await handler(args, ctx(idle));
       await tick();
     },
-    setReply: (json: string) => writeFileSync(join(bin, "reply.json"), json),
+    setReply: (json: string) => writeReplies(bin, json),
     restore: () => {
       process.env.PATH = oldPath;
     },
