@@ -5,6 +5,7 @@ import {
   noBrowserPath,
   phoneSignInLink,
   redirectToDeliver,
+  withoutValues,
 } from "./phone-sign-in";
 import type {
   McpConnectionState,
@@ -105,6 +106,8 @@ interface RunningSignIn {
   readonly onPhone: boolean;
   /** Settles once pi's own sign-in has ended. */
   ended?: Promise<void>;
+  /** The authorization codes the phone gave this sign-in; no error of it shows them. */
+  readonly submitted: string[];
 }
 
 interface WorkspaceEntry {
@@ -205,6 +208,7 @@ export class McpStatusOwner {
         phase: "starting",
         cancelled: false,
         onPhone: options.onPhone === true,
+        submitted: [],
       };
       this.signIns.set(key, signIn);
       this.publishAffected(signIn);
@@ -232,6 +236,7 @@ export class McpStatusOwner {
     if (!link) throw new Error(NOT_RUNNING);
     const target = redirectToDeliver(link, redirected);
     if (!target) throw new Error(UNEXPECTED_REDIRECT);
+    signIn.submitted.push(...target.searchParams.getAll("code"));
     try {
       await deliverRedirect(target, DELIVER_TIMEOUT_MS);
     } catch {
@@ -365,13 +370,19 @@ export class McpStatusOwner {
       if (!signIn.cancelled && result.exitCode !== 0) {
         this.entry(signIn.workspaceId).actionErrors.set(
           signIn.name,
-          lastLine(result.stderr) ?? `Sign-in failed (${result.exitCode})`,
+          this.signInError(
+            signIn,
+            lastLine(result.stderr) ?? `Sign-in failed (${result.exitCode})`,
+          ),
         );
       }
     } catch (error) {
       this.entry(signIn.workspaceId).actionErrors.set(
         signIn.name,
-        redactUrlsInText(error instanceof Error ? error.message : String(error)),
+        this.signInError(
+          signIn,
+          redactUrlsInText(error instanceof Error ? error.message : String(error)),
+        ),
       );
     }
   }
@@ -386,9 +397,16 @@ export class McpStatusOwner {
       });
     } catch (error) {
       if (!signIn.cancelled) {
-        this.entry(signIn.workspaceId).actionErrors.set(signIn.name, errorText(error));
+        this.entry(signIn.workspaceId).actionErrors.set(
+          signIn.name,
+          this.signInError(signIn, errorText(error)),
+        );
       }
     }
+  }
+
+  private signInError(signIn: RunningSignIn, text: string): string {
+    return withoutValues(text, signIn.submitted);
   }
 
   private requireBundled(): BundledMcpHost {

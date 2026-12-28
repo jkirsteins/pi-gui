@@ -79,6 +79,14 @@ export function deliverRedirect(target: URL, timeoutMs: number): Promise<void> {
   });
 }
 
+/** `text` with every non-empty value replaced by `[redacted]`, the longest value first. */
+export function withoutValues(text: string, values: readonly string[]): string {
+  return [...values]
+    .filter((value) => value !== "")
+    .sort((a, b) => b.length - a.length)
+    .reduce((result, value) => result.split(value).join("[redacted]"), text);
+}
+
 let noBrowserFolder: Promise<string> | undefined;
 
 /** A `PATH` on which `open` does nothing, so pi's sign-in opens no browser on the Mac. */

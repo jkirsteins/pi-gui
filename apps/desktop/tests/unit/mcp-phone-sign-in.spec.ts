@@ -360,3 +360,52 @@ test("delivering a redirect prints no code with every debug output on", async ()
     await server.close();
   }
 });
+
+test("a sign-in error never shows the submitted code", async () => {
+  const refused = "OAuthError Server refused code [redacted]";
+  const target = await recordingServer();
+  const own = `http://localhost:${target.port}/cb/x`;
+  try {
+    const { owner, runs } = await ownerWithServer();
+    owner.signIn("w", "global", "srv", { onPhone: true });
+    await expect.poll(() => runs.length).toBe(1);
+    const login = runs[0]!;
+    login.options.onStdout?.(signInOutput(link(own)));
+    await owner.finishSignIn("w", "global", "srv", `${own}?code=fixture-code-42&state=s1`);
+    login.finish({ exitCode: 1, stderr: "OAuthError Server refused code fixture-code-42\n" });
+    await expect.poll(() => runs.length).toBe(2);
+    runs[1]!.finish({ stdout: NEEDS_SIGN_IN });
+    await expect.poll(() => owner.get("w").servers?.[0]?.error).toBe(refused);
+    expect(JSON.stringify(owner.get("w"))).not.toContain("fixture-code-42");
+    owner.dispose();
+
+    let fail: (error: Error) => void = () => undefined;
+    const { host } = fakeHost({
+      hasEnabledServers: () => false,
+      bundled: {
+        servers: () => [{ name: "srv", enabled: true }],
+        configuredNames: () => [],
+        read: () =>
+          Promise.resolve([{ name: "srv", state: "needs-auth", toolCount: 0, usesOAuth: true }]),
+        signIn: (_workspaceId, _name, options) => {
+          options.onUrl(link(own));
+          return new Promise<void>((_resolve, reject) => {
+            fail = reject;
+          });
+        },
+        signOut: () => Promise.resolve(),
+      },
+    });
+    const bundled = new McpStatusOwner(host, { staleAfterMs: 30_000 });
+    await bundled.refresh("w", "folder-shown");
+    bundled.signIn("w", "global", "srv", { onPhone: true });
+    await expect.poll(() => bundled.get("w").signIns[0]?.url).toBeTruthy();
+    await bundled.finishSignIn("w", "global", "srv", `${own}?code=fixture-code-42&state=s1`);
+    fail(new Error("OAuthError Server refused code fixture-code-42"));
+    await expect.poll(() => bundled.get("w").servers?.[0]?.error).toBe(refused);
+    expect(JSON.stringify(bundled.get("w"))).not.toContain("fixture-code-42");
+    bundled.dispose();
+  } finally {
+    await target.close();
+  }
+});
