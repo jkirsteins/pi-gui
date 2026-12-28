@@ -295,3 +295,24 @@ test("only the running phone sign-in's own redirect is delivered", async () => {
   }
   expect(output.map((args) => args.map(String).join(" ")).join("\n")).not.toContain("c0de-secret");
 });
+
+test("a cancelled phone sign-in takes no redirect", async () => {
+  const target = await recordingServer();
+  const own = `http://localhost:${target.port}/cb/x`;
+  const { owner, runs } = await ownerWithServer();
+  try {
+    owner.signIn("w", "global", "srv", { onPhone: true });
+    await expect.poll(() => runs.length).toBe(1);
+    runs[0]!.options.onStdout?.(signInOutput(link(own)));
+    await expect.poll(() => owner.get("w").signIns[0]?.url).toBeTruthy();
+    owner.cancelSignIn("w", "srv");
+    // pi has not exited yet: the run is not finished.
+    await expect(
+      owner.finishSignIn("w", "global", "srv", `${own}?code=c1&state=s1`),
+    ).rejects.toThrow(NOT_RUNNING);
+    expect(target.requests).toEqual([]);
+  } finally {
+    owner.dispose();
+    await target.close();
+  }
+});
