@@ -287,20 +287,20 @@ impl Model {
 
     pub(crate) fn session_end(&mut self) {
         self.session = None;
-        self.abort_upload(NOT_SENT);
+        // The unanswered sends wait first: they are older than the upload's message.
+        self.end_waiting_session();
+        self.end_upload_session();
         if self.peer_version < Some(START_RETRY_SINCE_VERSION) {
             self.give_up_start();
         }
         self.handshake = None;
         self.mirror.end_session();
         if let Some(open) = self.mirror.open().map(str::to_owned)
-            && self.command_pending(&open)
+            && self.commands.iter().any(|c| c.open == open)
         {
             self.composer.set_error(&open, NOT_CONFIRMED);
         }
-        self.abort_waiting_send(NOT_SENT);
         self.commands.clear();
-        self.outgoing.clear();
         if let Some(sheet) = self.decisions.as_mut() {
             sheet.pending = None;
         }
@@ -721,6 +721,7 @@ impl Model {
             (self.live && self.relay_proven).then(|| self.send_text(r#"{"type":"unpair"}"#.into()));
         self.session_end();
         self.outgoing.clear_failed();
+        self.clear_waiting();
         self.give_up_start();
         self.fresh_start = false;
         self.one_try = false;
@@ -745,6 +746,7 @@ impl Model {
     fn refused(&mut self) -> Cmd {
         self.session_end();
         self.outgoing.clear_failed();
+        self.clear_waiting();
         self.give_up_start();
         self.fresh_start = false;
         self.one_try = false;

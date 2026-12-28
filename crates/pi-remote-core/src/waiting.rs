@@ -1,0 +1,260 @@
+//! Sending the messages that wait for a connection. The shared client core holds the list; this
+//! module decides when each one goes and keeps the attachments by message id.
+
+use crate::app::{Cmd, Model};
+use crate::connection::NOT_CONFIRMED;
+use crate::effects::{Event, TimerOperation};
+use crate::uploads::Draft;
+use crate::view::WaitingMessageView;
+use crux_core::Command;
+use pi_client_core::outgoing::{Waiting, WaitingAction};
+use pi_remote_protocol::{FrameError, MESSAGE_ID_SINCE_VERSION, Message, ThreadAction};
+
+const OPEN_QUESTION: &str = "Not sent: the thread has an open question.";
+/// How long after a snapshot a thread it did not list may still arrive in a later change.
+const UNLISTED_GRACE_MS: u32 = 5000;
+
+/// The wait for threads the snapshot of this session did not list.
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Grace {
+    #[default]
+    NotStarted,
+    Running,
+    Over,
+}
+
+fn action_of(action: WaitingAction, text: String, attachments: Vec<String>) -> ThreadAction {
+    match action {
+        WaitingAction::Send => ThreadAction::Send { text, attachments },
+        WaitingAction::Steer => ThreadAction::Steer { text, attachments },
+        WaitingAction::Queue => ThreadAction::Queue { text, attachments },
+    }
+}
+
+impl Model {
+    /// Whether a new message for `thread` has to wait instead of going out now.
+    pub(crate) fn must_wait(&self, thread: &str) -> bool {
+        self.stale() || self.check.is_some() || self.has_waiting(thread)
+    }
+
+    fn has_waiting(&self, thread: &str) -> bool {
+        self.outgoing.waiting().iter().any(|w| w.thread == thread)
+    }
+
+    pub(crate) fn add_waiting(
+        &mut self,
+        id: &str,
+        thread: &str,
+        action: ThreadAction,
+        drafts: Vec<Draft>,
+    ) {
+        let (text, mut wanted) = match action {
+            ThreadAction::Send { text, .. } => (text, WaitingAction::Send),
+            ThreadAction::Steer { text, .. } => (text, WaitingAction::Steer),
+            ThreadAction::Queue { text, .. } => (text, WaitingAction::Queue),
+            _ => return,
+        };
+        // Only a message sent during a check keeps its action: the thread did not change under it.
+        if self.stale() || self.has_waiting(thread) {
+            wanted = WaitingAction::Send;
+        }
+        if !drafts.is_empty() {
+            self.attached.insert(id.to_owned(), drafts);
+        }
+        self.outgoing.wait(id, thread, &text, wanted);
+    }
+
+    /// Sends what may go now.
+    pub(crate) fn pump_waiting(&mut self) -> Cmd {
+        let mut command = Command::done();
+        if self.session.is_none() || self.stale() || self.check.is_some() {
+            return command;
+        }
+        loop {
+            let before = self.outgoing.waiting().len();
+            for id in self.outgoing.next_waiting() {
+                command = command.and(self.send_waiting(&id));
+            }
+            // A message that failed lets the next one of its thread go.
+            if self.outgoing.waiting().len() == before {
+                return command;
+            }
+        }
+    }
+
+    fn has_open_question(&self, thread: &str) -> bool {
+        if self.mirror.open() == Some(thread) && self.mirror.open_snapshot_seen {
+            !self.mirror.cards.is_empty()
+        } else {
+            self.mirror
+                .threads
+                .iter()
+                .any(|t| t.id == thread && t.needs_you)
+        }
+    }
+
+    fn send_waiting(&mut self, id: &str) -> Cmd {
+        let Some(waiting) = self.outgoing.waiting_message(id).cloned() else {
+            return Command::done();
+        };
+        if self.has_open_question(&waiting.thread) {
+            self.fail_waiting_message(id, OPEN_QUESTION);
+            return Command::done();
+        }
+        let listed = self.mirror.threads.iter().any(|t| t.id == waiting.thread);
+        if !listed && self.grace != Grace::Over {
+            return self.start_grace();
+        }
+        if let Some(drafts) = self.attached.get(id) {
+            if self.uploads.running() {
+                return Command::done();
+            }
+            let drafts = drafts.clone();
+            self.outgoing.start_waiting(id, false);
+            return self.start_waiting_upload(waiting, drafts);
+        }
+        self.transmit_waiting(&waiting, Vec::new())
+    }
+
+    /// Sends the command of a waiting message, with the ids of its uploads.
+    pub(crate) fn transmit_waiting(&mut self, waiting: &Waiting, uploads: Vec<String>) -> Cmd {
+        if self.has_open_question(&waiting.thread) {
+            self.fail_waiting_message(&waiting.id, OPEN_QUESTION);
+            return Command::done();
+        }
+        let message = Message::Command {
+            id: waiting.id.clone(),
+            thread: waiting.thread.clone(),
+            action: action_of(waiting.action, waiting.text.clone(), uploads),
+        };
+        match self.transmit(&message) {
+            Ok(send) => {
+                self.outgoing.start_waiting(&waiting.id, true);
+                send
+            }
+            Err(FrameError::TooLarge) => {
+                self.fail_waiting_message(&waiting.id, "Too long to send.");
+                Command::done()
+            }
+            Err(_) => Command::done(),
+        }
+    }
+
+    fn start_grace(&mut self) -> Cmd {
+        if self.grace != Grace::NotStarted {
+            return Command::done();
+        }
+        self.grace = Grace::Running;
+        self.grace_gen += 1;
+        let generation = self.grace_gen;
+        Command::request_from_shell(TimerOperation {
+            ms: UNLISTED_GRACE_MS,
+        })
+        .then_send(move |()| Event::GraceDue(generation))
+    }
+
+    pub(crate) fn on_grace_due(&mut self, generation: u32) -> Cmd {
+        if generation == self.grace_gen && self.grace == Grace::Running {
+            self.grace = Grace::Over;
+        }
+        Command::done()
+    }
+
+    /// Ends a waiting message the thread cannot take; its text and attachments are kept.
+    pub(crate) fn fail_waiting_message(&mut self, id: &str, reason: &str) {
+        let Some(waiting) = self.outgoing.take_waiting(id) else {
+            return;
+        };
+        let drafts = self.attached.remove(id);
+        self.outgoing.fail_waiting(&waiting, reason);
+        if self.mirror.open() != Some(waiting.thread.as_str()) {
+            return;
+        }
+        if let Some(mut drafts) = drafts {
+            self.composer.set_error(&waiting.thread, reason);
+            drafts.append(&mut self.uploads.drafts);
+            self.uploads.drafts = drafts;
+        }
+        self.put_back_failed();
+    }
+
+    /// Takes the desktop's answer to a waiting message. False when `id` is not one on its way.
+    pub(crate) fn on_waiting_result(&mut self, id: &str, ok: bool, error: Option<&str>) -> bool {
+        if !self.outgoing.waiting_message(id).is_some_and(|w| w.sending) {
+            return false;
+        }
+        if ok {
+            self.outgoing.take_waiting(id);
+            self.attached.remove(id);
+        } else {
+            self.fail_waiting_message(id, error.unwrap_or("The desktop refused the command."));
+        }
+        true
+    }
+
+    /// Makes what the ended session left unanswered wait again, or fail on an older desktop.
+    pub(crate) fn end_waiting_session(&mut self) {
+        let repeatable = self.peer_version >= Some(MESSAGE_ID_SINCE_VERSION);
+        let open = self.mirror.open().map(str::to_owned);
+        let failed_here = open
+            .as_deref()
+            .is_some_and(|open| !repeatable && self.outgoing.is_pending(open));
+        for id in self.outgoing.end_session(repeatable, NOT_CONFIRMED) {
+            self.attached.remove(&id);
+        }
+        self.grace = Grace::NotStarted;
+        if let Some(open) = open
+            && failed_here
+        {
+            self.composer.set_error(&open, NOT_CONFIRMED);
+        }
+        self.put_back_failed();
+    }
+
+    pub(crate) fn cancel_waiting(&mut self, id: &str) -> Cmd {
+        if self.outgoing.cancel_waiting(id) {
+            self.attached.remove(id);
+        }
+        Command::done()
+    }
+
+    pub(crate) fn clear_waiting(&mut self) {
+        self.outgoing.clear_waiting();
+        self.attached.clear();
+        self.waiting_send = None;
+    }
+
+    /// The waiting messages of `thread` that the desktop does not show yet.
+    pub(crate) fn waiting_view(&self, thread: &str) -> Vec<WaitingMessageView> {
+        self.outgoing
+            .waiting()
+            .iter()
+            .filter(|w| w.thread == thread)
+            .filter(|w| {
+                !self
+                    .mirror
+                    .entries()
+                    .any(|e| e.message_id.as_deref() == Some(w.id.as_str()))
+                    && !self.mirror.queue.iter().any(|q| q.id == w.id)
+            })
+            .map(|w| WaitingMessageView {
+                id: w.id.clone(),
+                text: w.text.clone(),
+                attachments: self
+                    .attached
+                    .get(&w.id)
+                    .map(|drafts| drafts.iter().map(|d| d.name().to_owned()).collect())
+                    .unwrap_or_default(),
+                label: if w.sending {
+                    "Sending"
+                } else if w.left {
+                    "Not confirmed. Checks when connected"
+                } else {
+                    "Sends when connected"
+                }
+                .to_owned(),
+                can_cancel: !w.left && !w.sending,
+            })
+            .collect()
+    }
+}

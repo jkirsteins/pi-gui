@@ -24,6 +24,7 @@ use crate::view::{
     ScreenView, ThreadIndicatorView, ThreadView, TranscriptScrollView, ViewModel,
     WorkflowBoardView, banner,
 };
+use crate::waiting::Grace;
 use crux_core::{App, Command, render::render};
 use pi_client_core::composer::Composer;
 use pi_client_core::drafts::Drafts;
@@ -38,6 +39,7 @@ use pi_remote_protocol::{
     StartEnvironment, StartKind, StateChange, THREAD_MODEL_SINCE_VERSION, ThreadAction,
     ThreadStatus,
 };
+use std::collections::HashMap;
 
 /// How long the phone waits before it asks again for an open thread whose page the desktop left out.
 const TRANSCRIPT_RETRY_MS: u32 = 2000;
@@ -132,6 +134,10 @@ pub struct Model {
     pub(crate) drafts: Drafts,
     /// The sends the desktop has not answered yet, held by the shared client core.
     pub(crate) outgoing: Outgoing,
+    /// The attachments of messages the desktop has not taken, by message id.
+    pub(crate) attached: HashMap<String, Vec<Draft>>,
+    pub(crate) grace: Grace,
+    pub(crate) grace_gen: u32,
     /// The open thread's composer error and the text the shell puts into the field, held by the shared client core.
     pub(crate) composer: Composer,
     /// Where the open transcript's view goes, held by the shared client core.
@@ -246,6 +252,54 @@ impl Model {
             &self.mirror.limits,
             self.check.is_some(),
         )
+    }
+
+    fn composer_view(&self, summary: &pi_remote_protocol::ThreadSummary) -> ComposerView {
+        let (open, stale) = (&summary.id, self.stale());
+        let [can_send, can_steer, can_queue, can_stop] = self.composer_allows();
+        ComposerView {
+            draft: self.drafts.text(open).unwrap_or_default().to_owned(),
+            can_send,
+            can_steer,
+            can_queue,
+            can_stop,
+            pending: self.command_pending(open) || self.uploads.sending_from(Some(open)),
+            error: self.composer.error(open).map(str::to_owned),
+            model: summary.model.clone(),
+            thinking_level: summary.thinking_level.clone(),
+            running: summary.status == ThreadStatus::Running && !stale,
+            stale,
+            can_attach: self.can_attach(),
+            attachments: self.uploads.view(),
+            upload: self
+                .uploads
+                .sending_from(Some(open))
+                .then(|| self.uploads.upload_view())
+                .flatten(),
+            models: self
+                .open_thread_model_options()
+                .map(|options| {
+                    options
+                        .models
+                        .iter()
+                        .map(|m| ModelOptionView {
+                            provider: m.provider.clone(),
+                            model: m.model.clone(),
+                            label: m.label.clone(),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+            thinking_levels: self
+                .open_thread_model_options()
+                .map_or_else(Vec::new, |options| options.thinking_levels.clone()),
+            can_pick: self.can_pick(),
+            editing: self.open_edit().is_some(),
+            fill: self.composer.last_fill().map(|fill| ComposerFillView {
+                id: fill.id,
+                text: fill.text.clone(),
+            }),
+        }
     }
 
     fn screen(&self) -> ScreenView {
@@ -744,7 +798,7 @@ impl Model {
 
     /// Interim until TASK-473.7 shows failed messages: the open thread's newest one becomes its
     /// draft again, unless that would replace newer text.
-    fn put_back_failed(&mut self) {
+    pub(crate) fn put_back_failed(&mut self) {
         let Some(open) = self.mirror.open().map(str::to_owned) else {
             return;
         };
@@ -810,12 +864,13 @@ impl Model {
             {
                 [false; 4]
             }
-            Some(thread) if !self.stale() => match thread.status {
+            Some(_) if self.stale() => [self.mirror.cards.is_empty(), false, false, false],
+            Some(thread) => match thread.status {
                 ThreadStatus::Running if self.mirror.cards.is_empty() => [false, true, true, true],
                 ThreadStatus::Running => [!self.shown_card_pending(), false, false, true],
                 _ => [!self.shown_card_pending(), false, false, false],
             },
-            _ => [false; 4],
+            None => [false; 4],
         }
     }
 
@@ -959,7 +1014,11 @@ impl Model {
                 if let Some(cmd) = self.on_decision_result(&id, ok, error.clone()) {
                     return cmd;
                 }
+                if self.on_waiting_result(&id, ok, error.as_deref()) {
+                    return Command::done();
+                }
                 if let Some(settled) = self.outgoing.settle(&id, ok, error.clone()) {
+                    self.attached.remove(&settled.message_id);
                     if self.mirror.open() == Some(settled.thread.as_str()) {
                         let error = (!ok).then(|| {
                             error.unwrap_or_else(|| "The desktop refused the command.".to_owned())
@@ -1266,7 +1325,7 @@ impl Model {
         let Some(thread) = self.mirror.open().map(str::to_owned) else {
             return Command::done();
         };
-        if !allowed || blank || (attaching && !self.can_attach()) {
+        if !allowed || blank || (attaching && !self.stale() && !self.can_attach()) {
             return Command::done();
         }
         if text.is_some() {
@@ -1278,7 +1337,9 @@ impl Model {
         } else {
             Vec::new()
         };
-        if text.is_some() && self.peer_version >= Some(MESSAGE_ID_SINCE_VERSION) {
+        if text.is_some()
+            && (self.peer_version >= Some(MESSAGE_ID_SINCE_VERSION) || self.must_wait(&thread))
+        {
             self.composer.clear_for(&thread);
             self.waiting_send = Some(WaitingSend {
                 thread,
@@ -1308,6 +1369,10 @@ impl Model {
             return Command::done();
         };
         let id = message_id(random);
+        if self.must_wait(&thread) {
+            self.add_waiting(&id, &thread, action, drafts);
+            return Command::done();
+        }
         if drafts.is_empty() {
             // The result shows in the thread the send was made in, whatever is open now.
             self.send_command_as(&id, &thread.clone(), thread, None, action)
@@ -1441,6 +1506,8 @@ impl Model {
             Event::HoldDue(generation) => self.on_hold_due(generation),
             Event::CheckDue { conn, check } => self.on_check_due(conn, check),
             Event::OpenThread { thread } => self.open_thread(thread),
+            Event::GraceDue(generation) => self.on_grace_due(generation),
+            Event::CancelWaiting { id } => self.cancel_waiting(&id),
             Event::EditDraft { thread, text } => {
                 self.drafts.edit(&thread, &text);
                 Command::done()
@@ -1683,6 +1750,7 @@ impl App for RemoteCore {
         );
         let before = (model.viewport.to_bottom(), model.viewport.last_button());
         let command = model.handle(event);
+        let command = command.and(model.pump_waiting());
         let command = command.and(model.drain_notification_outcomes());
         model.refresh_jump_button();
         let quiet = quiet
@@ -1699,7 +1767,6 @@ impl App for RemoteCore {
 
     fn view(&self, model: &Model) -> ViewModel {
         let stale = model.stale();
-        let [can_send, can_steer, can_queue, can_stop] = model.composer_allows();
         let thread = model.mirror.open_summary().map(|summary| {
             let (open, transcript) = (&summary.id, &model.mirror.transcript);
             let pills = model.mirror.pills_view();
@@ -1719,50 +1786,9 @@ impl App for RemoteCore {
                 first_index: model.mirror.entries().next().map(|e| e.index),
                 has_older: transcript.start() > 0,
                 loading_older: transcript.older_in_flight().is_some(),
-                composer: ComposerView {
-                    draft: model.drafts.text(open).unwrap_or_default().to_owned(),
-                    can_send,
-                    can_steer,
-                    can_queue,
-                    can_stop,
-                    pending: model.command_pending(open) || model.uploads.sending_from(Some(open)),
-                    error: model.composer.error(open).map(str::to_owned),
-                    model: summary.model.clone(),
-                    thinking_level: summary.thinking_level.clone(),
-                    running: summary.status == ThreadStatus::Running && !stale,
-                    stale,
-                    can_attach: model.can_attach(),
-                    attachments: model.uploads.view(),
-                    upload: model
-                        .uploads
-                        .sending_from(Some(open))
-                        .then(|| model.uploads.upload_view())
-                        .flatten(),
-                    models: model
-                        .open_thread_model_options()
-                        .map(|options| {
-                            options
-                                .models
-                                .iter()
-                                .map(|m| ModelOptionView {
-                                    provider: m.provider.clone(),
-                                    model: m.model.clone(),
-                                    label: m.label.clone(),
-                                })
-                                .collect()
-                        })
-                        .unwrap_or_default(),
-                    thinking_levels: model
-                        .open_thread_model_options()
-                        .map_or_else(Vec::new, |options| options.thinking_levels.clone()),
-                    can_pick: model.can_pick(),
-                    editing: model.open_edit().is_some(),
-                    fill: model.composer.last_fill().map(|fill| ComposerFillView {
-                        id: fill.id,
-                        text: fill.text.clone(),
-                    }),
-                },
+                composer: model.composer_view(summary),
                 queue: model.queue_view(),
+                waiting: model.waiting_view(open),
                 can_decide: model.thread_can_decide(),
                 merge_queue: model.merge_place_view(),
                 scroll: model.scroll_view(),

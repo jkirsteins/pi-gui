@@ -708,6 +708,15 @@ pub enum Event {
     #[serde(skip)]
     #[facet(skip)]
     HoldDue(u32),
+    /// Drops a waiting message that never left the phone.
+    CancelWaiting {
+        /// The message id.
+        id: String,
+    },
+    /// Internal: the time for unlisted threads to arrive passed.
+    #[serde(skip)]
+    #[facet(skip)]
+    GraceDue(u32),
     /// Internal: the time for an answer to a link check passed.
     #[serde(skip)]
     #[facet(skip)]

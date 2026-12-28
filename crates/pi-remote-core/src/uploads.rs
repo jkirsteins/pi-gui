@@ -5,19 +5,29 @@ use crate::connection::NOT_SENT;
 use crate::effects::{AttachKind, Event, ImageOperation, TimerOperation};
 use crate::view::{ComposerAttachmentView, UploadView};
 use crux_core::Command;
+use pi_client_core::outgoing::Waiting;
 use pi_remote_protocol::{
-    MAX_UPLOAD_BYTES, Message, ThreadAction, UPLOAD_CHUNK_BYTES, UPLOADS_SINCE_VERSION, UploadKind,
+    MAX_UPLOAD_BYTES, MESSAGE_ID_SINCE_VERSION, Message, ThreadAction, UPLOAD_CHUNK_BYTES,
+    UPLOADS_SINCE_VERSION, UploadKind,
 };
+use std::sync::Arc;
 
 const UPLOAD_TICK_MS: u32 = 50;
 const UPLOAD_WINDOW_BYTES: u32 = 32 * UPLOAD_CHUNK_BYTES;
 
-/// An attachment the user added and has not sent.
+/// An attachment the user added and the desktop has not taken.
+#[derive(Clone)]
 pub(crate) struct Draft {
     id: u32,
     kind: AttachKind,
     name: String,
-    bytes: Vec<u8>,
+    bytes: Arc<Vec<u8>>,
+}
+
+impl Draft {
+    pub(crate) fn name(&self) -> &str {
+        &self.name
+    }
 }
 
 /// What a running upload sends once the last attachment is there.
@@ -28,6 +38,8 @@ pub(crate) enum Target {
     },
     /// The `start_thread` message, without the upload ids.
     Start { message: Box<Message> },
+    /// A waiting message; its upload does not block the composer.
+    Waiting { message: Box<Waiting> },
 }
 
 /// A send that uploads its attachments before it sends the message.
@@ -80,7 +92,7 @@ impl Uploads {
     pub fn start_upload_view(&self) -> Option<UploadView> {
         match self.outgoing.as_ref()?.target {
             Target::Start { .. } => self.upload_view(),
-            Target::Thread { .. } => None,
+            Target::Thread { .. } | Target::Waiting { .. } => None,
         }
     }
 
@@ -91,7 +103,7 @@ impl Uploads {
     pub fn sending_from(&self, thread: Option<&str>) -> bool {
         self.outgoing.as_ref().is_some_and(|out| match &out.target {
             Target::Thread { thread: from, .. } => thread == Some(from.as_str()),
-            Target::Start { .. } => false,
+            Target::Start { .. } | Target::Waiting { .. } => false,
         })
     }
 
@@ -189,7 +201,7 @@ impl Model {
             id,
             kind,
             name,
-            bytes,
+            bytes: Arc::new(bytes),
         });
         match image {
             Some(bytes) => Command::notify_shell(ImageOperation {
@@ -227,7 +239,7 @@ impl Model {
             id,
             kind,
             name,
-            bytes,
+            bytes: Arc::new(bytes),
         });
         match image {
             Some(bytes) => Command::notify_shell(ImageOperation {
@@ -266,7 +278,18 @@ impl Model {
         drafts: Vec<Draft>,
         id: Option<String>,
     ) -> Cmd {
+        if let Some(id) = &id
+            && self.session_version() >= Some(MESSAGE_ID_SINCE_VERSION)
+        {
+            self.attached.insert(id.clone(), drafts.clone());
+        }
         self.start_upload(Target::Thread { thread, action }, drafts, id)
+    }
+
+    pub(crate) fn start_waiting_upload(&mut self, waiting: Waiting, drafts: Vec<Draft>) -> Cmd {
+        let id = waiting.id.clone();
+        let message = Box::new(waiting);
+        self.start_upload(Target::Waiting { message }, drafts, Some(id))
     }
 
     fn start_upload(&mut self, target: Target, drafts: Vec<Draft>, id: Option<String>) -> Cmd {
@@ -281,7 +304,9 @@ impl Model {
             self.command_counter += 1;
             format!("c{}", self.command_counter)
         };
-        self.composer.clear();
+        if !matches!(target, Target::Waiting { .. }) {
+            self.composer.clear();
+        }
         self.uploads.outgoing = Some(Outgoing {
             target,
             command,
@@ -329,6 +354,7 @@ impl Model {
                 thread: match &out.target {
                     Target::Thread { thread, .. } => Some(thread.clone()),
                     Target::Start { .. } => None,
+                    Target::Waiting { message } => Some(message.thread.clone()),
                 },
                 kind: match draft.kind {
                     AttachKind::Image => UploadKind::Image,
@@ -430,6 +456,11 @@ impl Model {
                 }
                 self.transmit(&message)
             }
+            Target::Waiting { message } => {
+                let message = message.clone();
+                let send = self.transmit_waiting(&message, ids);
+                return send.and(self.resume_images());
+            }
         };
         match outcome {
             Ok(send) => send.and(self.resume_images()),
@@ -460,6 +491,9 @@ impl Model {
                     self.uploads.drafts = drafts;
                 }
             }
+            Target::Waiting { message: waiting } => {
+                self.fail_waiting_message(&waiting.id, message);
+            }
             Target::Start { .. } => {
                 self.start_error = Some(message.to_owned());
                 self.starting = None;
@@ -467,6 +501,30 @@ impl Model {
                 drafts.append(&mut self.uploads.new_thread_drafts);
                 self.uploads.new_thread_drafts = drafts;
             }
+        }
+    }
+
+    /// Ends the running upload with the session. A message the desktop can tell apart by its id
+    /// waits and uploads again.
+    pub(crate) fn end_upload_session(&mut self) {
+        let Some(out) = self.uploads.outgoing.as_ref() else {
+            return;
+        };
+        let again = match &out.target {
+            Target::Waiting { .. } => true,
+            Target::Thread { .. } => self.attached.contains_key(&out.command),
+            Target::Start { .. } => false,
+        };
+        if !again {
+            self.abort_upload(NOT_SENT);
+            return;
+        }
+        let Some(out) = self.uploads.outgoing.take() else {
+            return;
+        };
+        self.uploads.generation += 1;
+        if let Target::Thread { thread, action } = out.target {
+            self.add_waiting(&out.command, &thread, action, out.drafts);
         }
     }
 

@@ -190,7 +190,7 @@ fn lost_silent_or_refused_socket_retries_with_backoff_and_jitter() {
     let thread_view = view.thread.expect("the thread stays visible");
     assert_eq!(thread_view.items.len(), 1);
     let c = thread_view.composer;
-    assert!(!(c.can_send || c.can_steer || c.can_queue || c.can_stop));
+    assert!(c.can_send && !(c.can_steer || c.can_queue || c.can_stop));
     assert_eq!(new_wait(&shell, before), 1000);
     let connects = shell.log.connects.len();
     shell.advance(1000);
