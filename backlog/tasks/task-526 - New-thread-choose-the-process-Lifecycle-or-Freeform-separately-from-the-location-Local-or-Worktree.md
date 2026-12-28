@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-28T15:51:25Z'
-updated_date: '2026-12-28T16:16:39Z'
+updated_date: '2026-12-28T23:26:05Z'
 labels:
   - lifecycle
   - new-thread
@@ -50,4 +50,6 @@ Open questions for the design:
 
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: freeform-threads. Scope confirmed by the user: Lifecycle or Freeform, Spec/Plan removed (Lifecycle = today's Spec). TASK-525 is an exact duplicate, to close when this merges.
+
+Closed as duplicates: TASK-525
 <!-- SECTION:NOTES:END -->
