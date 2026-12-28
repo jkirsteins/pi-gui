@@ -116,8 +116,8 @@ impl Model {
             ThreadAction::Queue { text, .. } => (text, WaitingAction::Queue),
             _ => return,
         };
-        // Only a message sent during a check keeps its action: the thread did not change under it.
-        if self.stale() || self.has_waiting(thread) {
+        // A message sent from a stale view must not steer a run the user could not see.
+        if self.stale() {
             wanted = WaitingAction::Send;
         }
         if !drafts.is_empty() {

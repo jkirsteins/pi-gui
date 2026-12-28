@@ -161,10 +161,15 @@ fn messages_sent_while_reconnecting_go_out_in_order_once_each() {
     assert_eq!(second.len(), 1, "{second:?}");
     assert_eq!(second[0].2, "two");
     answer(&mut shell, &mut desktop, &second[0].0, true, None);
-    let third = sends(&shell, &mut desktop);
-    assert_eq!(third.len(), 1, "{third:?}");
-    assert_eq!(third[0].2, "five");
-    answer(&mut shell, &mut desktop, &third[0].0, true, None);
+    let third = desktop.read(&shell);
+    let [Message::Command { id, action, .. }] = third.as_slice() else {
+        panic!("expected one command, got {third:?}");
+    };
+    assert!(
+        matches!(action, ThreadAction::Queue { text, .. } if text == "five"),
+        "{action:?}"
+    );
+    answer(&mut shell, &mut desktop, id, true, None);
 
     assert!(waiting(&shell).is_empty());
     open(&mut shell, &mut desktop, "u");

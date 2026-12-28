@@ -407,6 +407,10 @@ fn pings(shell: &Shell) -> usize {
     shell.log.texts.iter().filter(|t| *t == "ping").count()
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "one end-to-end scenario, read top to bottom"
+)]
 #[test]
 fn a_dead_link_is_found_in_two_seconds_and_a_live_one_stays() {
     // dead: one ping, "Checking", and after 2000 ms a new socket with no timer between
@@ -443,10 +447,31 @@ fn a_dead_link_is_found_in_two_seconds_and_a_live_one_stays() {
     shell.advance(1);
     steer(&mut shell);
     assert!(said(&shell, &mut desktop).is_empty());
+    shell.send(Event::Steer {
+        text: "Use Y".into(),
+    });
     shell.advance(499);
     shell.text("pong");
     assert_eq!(shell.view().banner.title, "Online");
-    assert_eq!(said(&shell, &mut desktop), [("Use X".into(), "steer")]);
+    let first = desktop.read(&shell);
+    let [Message::Command { id, action, .. }] = first.as_slice() else {
+        panic!("expected one command, got {first:?}");
+    };
+    assert!(
+        matches!(action, ThreadAction::Steer { text, .. } if text == "Use X"),
+        "{action:?}"
+    );
+    shell.deliver(
+        &mut desktop,
+        &Message::CommandResult {
+            id: id.clone(),
+            ok: true,
+            error: None,
+            thread: None,
+            run: None,
+        },
+    );
+    assert_eq!(said(&shell, &mut desktop), [("Use Y".into(), "steer")]);
     shell.advance(5000);
     assert_eq!(shell.log.closes.len(), closes);
 
