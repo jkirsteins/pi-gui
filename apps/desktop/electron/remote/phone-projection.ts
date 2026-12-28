@@ -39,7 +39,7 @@ import { diskSpaceLine } from "../../contracts/disk-space";
 import { summarizeFailure } from "../../contracts/failure-summary";
 import { limitStatusLines } from "../../contracts/limit-status";
 import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
-import { showsTaskKindChoice } from "../../contracts/new-thread";
+import { showsProcessChoice } from "../../contracts/new-thread";
 import { linkedWorktreeOf } from "../../contracts/workspace-roots";
 import { iconVersionFromUrl } from "../../contracts/workspace-icon";
 import { isQuestionDialog, questionOutcomeLabel } from "../../contracts/question-dialogs";
@@ -346,7 +346,7 @@ export function projectThreads(
   const threads: ThreadSummary[] = [];
   const allProjects = model.folders.map((folder): Project => {
     const icon = folder.iconUrl ? iconVersionFromUrl(folder.iconUrl) : undefined;
-    const offersTaskKind = showsTaskKindChoice({
+    const offersProcess = showsProcessChoice({
       environment: "worktree",
       usesOpenSpec: folder.usesOpenSpec,
       runtime: getEffectiveModelRuntime(state, folder),
@@ -355,7 +355,7 @@ export function projectThreads(
       id: folder.id,
       name: cutTitle(folder.name),
       ...(folder.isGitRepository ? { offers_worktree: true } : {}),
-      ...(offersTaskKind ? { offers_task_kind: true } : {}),
+      ...(offersProcess ? { offers_process: true } : {}),
       ...(icon ? { icon } : {}),
       ...(folder.kind === "primary" ? { offers_run: true } : {}),
       ...(linkedWorktreeOf(state, folder.id) ? { offers_remove_worktree: true } : {}),

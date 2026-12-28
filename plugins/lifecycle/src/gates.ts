@@ -4,7 +4,7 @@ import { join, relative } from "node:path";
 import { killGroup, type Exec, type ExecResult } from "./exec.ts";
 import { codeState, passedOnSameCode, recordRun } from "./ledger.ts";
 import { parseChange, reviewBar, specFiles, type Scenario } from "./spec.ts";
-import { TASK_FOLDER, planPath, taskDir } from "./state.ts";
+import { TASK_FOLDER, taskDir } from "./state.ts";
 
 export interface GateResult {
   ok: boolean;
@@ -123,16 +123,6 @@ export async function designToBuild(
       );
   }
   return result(failures);
-}
-
-/** A Plan task needs a plan file with something in it. Nothing else about it is checked. */
-export function planToBuild(root: string): GateResult {
-  const path = planPath(root);
-  const name = relative(root, path);
-  if (!existsSync(path)) return result([`There is no plan file at ${name}.`]);
-  if (readFileSync(path, "utf8").trim() === "")
-    return result([`The plan file ${name} is blank. Write the plan in it.`]);
-  return result([]);
 }
 
 /** Work never sits only on this machine: clean tree, branch on the remote, pull request open. */

@@ -1,7 +1,7 @@
 import { mergeQueueViews } from "../../contracts/merge-queue";
 import { expect, test } from "@playwright/test";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
-import { TASK_KIND_FLAG } from "../../contracts/extension-flags";
+import { STARTED_BY_FLAG } from "../../contracts/extension-flags";
 import { workspaceIconUrl } from "../../contracts/workspace-icon";
 import {
   createEmptyDesktopAppState,
@@ -182,8 +182,8 @@ function fixtureState(): DesktopAppState {
             path: "/lifecycle.ts",
             displayName: "lifecycle",
             enabled: true,
-            flags: [TASK_KIND_FLAG],
-            flagDetails: [{ name: TASK_KIND_FLAG, type: "string" }],
+            flags: [STARTED_BY_FLAG],
+            flagDetails: [{ name: STARTED_BY_FLAG, type: "string" }],
           },
         ],
       } as unknown as RuntimeSnapshot,
@@ -210,7 +210,7 @@ test("the projection lists projects and threads with the mvp fields", () => {
       id: "p1",
       name: "P1",
       offers_worktree: true,
-      offers_task_kind: true,
+      offers_process: true,
       icon: "aaa-bbb",
       offers_run: true,
     },

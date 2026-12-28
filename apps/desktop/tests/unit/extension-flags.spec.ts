@@ -68,11 +68,11 @@ test("app-owned flags reach pi but are never remembered as workspace defaults", 
   const owned = runtimeWith({
     enabled: true,
     flags: [
-      { name: "pi-gui-task-kind", type: "string" },
+      { name: "pi-gui-started-by", type: "string" },
       { name: "env", type: "string" },
     ],
   });
-  const resolved = resolveExtensionFlags({ "pi-gui-task-kind": "plan", env: "staging" }, owned);
-  expect(resolved.applied).toEqual({ "pi-gui-task-kind": "plan", env: "staging" });
+  const resolved = resolveExtensionFlags({ "pi-gui-started-by": "w:s", env: "staging" }, owned);
+  expect(resolved.applied).toEqual({ "pi-gui-started-by": "w:s", env: "staging" });
   expect(resolved.chosen).toEqual({ env: "staging" });
 });

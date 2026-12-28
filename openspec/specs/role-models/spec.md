@@ -190,7 +190,7 @@ A thread that pi-gui started for a parent thread (its `pi-gui-parent-session` fl
 
 ### Requirement: A helper stays a helper and cannot change the task
 
-A helper SHALL stay a helper for the life of the thread, also after a restart and whatever later messages say. A helper SHALL be refused `set_stage`, `amend_contract` and `switch_task_kind`, and the task state SHALL NOT change.
+A helper SHALL stay a helper for the life of the thread, also after a restart and whatever later messages say. A helper SHALL be refused `set_stage` and `amend_contract`, and the task state SHALL NOT change.
 
 #### Scenario: A helper stays a helper
 
@@ -200,9 +200,9 @@ A helper SHALL stay a helper for the life of the thread, also after a restart an
 
 #### Scenario: A helper cannot change the task
 
-- **WHEN** a helper thread in a task worktree at stage build calls `set_stage` with stage pr, `amend_contract` with a reason, and `switch_task_kind` with kind plan
+- **WHEN** a helper thread in a task worktree at stage build calls `set_stage` with stage pr and `amend_contract` with a reason
 - **THEN** each result contains "Only the task lead", and the task state file is byte for byte the same as before the calls
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-helpers.test.ts "a helper thread cannot change the stage, amend the contract or switch the task kind"`
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-helpers.test.ts "a helper thread cannot change the stage or amend the contract"`
 
 ### Requirement: Role models and default efforts
 

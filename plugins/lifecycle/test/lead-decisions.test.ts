@@ -14,12 +14,11 @@ import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 import { DECISION_LABELS, DECISION_TYPES, type DecisionType } from "../src/decisions.ts";
-import { approvedPlanPath } from "../src/amend.ts";
 import { approvedCopyDir } from "../src/design-changes.ts";
 import { folderFingerprint } from "../src/gates.ts";
 import { readPendingSwitch } from "../src/model-switch.ts";
 import { readState, writeState, type TaskState } from "../src/state.ts";
-import { goodPlan, harness, type Options } from "./support/harness.ts";
+import { harness, type Options } from "./support/harness.ts";
 import { nodeExec, type Exec } from "../src/exec.ts";
 import { answerScript, writeReplies } from "./support/checks.ts";
 
@@ -230,7 +229,7 @@ const recipes: Recipe[] = [
     },
   },
   {
-    name: "set_stage to build in a Spec task",
+    name: "set_stage to build",
     types: ["design"],
     cards: [{ title: "Approve design: Greeting", decisionType: "design" }],
     what: ["Approved: Approve design: Greeting"],
@@ -246,28 +245,6 @@ const recipes: Recipe[] = [
       assert.equal(o.h.state()?.stage, "build");
       assert.ok(o.h.state()?.approvedSpec);
       assert.ok(existsSync(join(o.h.root, ".pi-gui", "bundled-plugins", "lifecycle", "approved")));
-    },
-  },
-  {
-    name: "set_stage to build in a Plan task",
-    types: ["design"],
-    cards: [{ title: "Execute this plan: Fix flaky tests?", decisionType: "design" }],
-    what: ["Approved: Execute this plan: Fix flaky tests?"],
-    async run(mode) {
-      const h = harness({
-        state: { stage: "design", taskName: "Fix flaky tests", kind: "plan" },
-        plan: goodPlan(),
-        decisions: hostOf(mode),
-      });
-      return outcome(
-        h,
-        0,
-        h.call("set_stage", { stage: "build", lead_decisions: ld(mode, { design: entry() }) }),
-      );
-    },
-    effect(o) {
-      assert.equal(o.h.state()?.stage, "build");
-      assert.equal(readFileSync(approvedPlanPath(o.h.root), "utf8"), goodPlan());
     },
   },
   {
@@ -338,27 +315,6 @@ const recipes: Recipe[] = [
     },
     effect(o) {
       assert.equal(readPendingSwitch(o.h.root, "designer-session")?.model, "p/other");
-    },
-  },
-  {
-    name: "switch_task_kind",
-    types: ["task_kind"],
-    cards: [{ title: "Switch this task to a Plan?", decisionType: "task_kind" }],
-    what: ["Approved: Switch this task to a Plan?"],
-    async run(mode) {
-      const h = harness({ state: { stage: "discuss", taskName: "T" }, decisions: hostOf(mode) });
-      return outcome(
-        h,
-        0,
-        h.call("switch_task_kind", {
-          kind: "plan",
-          reason: "Only test fixes",
-          lead_decisions: ld(mode, { task_kind: entry() }),
-        }),
-      );
-    },
-    effect(o) {
-      assert.equal(o.h.state()?.kind, "plan");
     },
   },
   {
