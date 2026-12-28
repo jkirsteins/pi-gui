@@ -3,6 +3,7 @@ import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test, type Page } from "@playwright/test";
+import { graphqlAnswer } from "../../../../plugins/lifecycle/test/support/checks";
 import {
   getDesktopState,
   launchDesktop,
@@ -127,7 +128,9 @@ async function launchMonitorTask(options: { summary?: string } = {}) {
     [
       "#!/bin/sh",
       'case "$*" in',
+      `  "api repos/"*) exit 1 ;;`,
       `  "pr list"*) echo '${JSON.stringify(list)}' ;;`,
+      `  "api graphql"*) echo '${graphqlAnswer(JSON.stringify({ ...pr, statusCheckRollup: [] }))}' ;;`,
       `  *) echo '${JSON.stringify({ ...pr, statusCheckRollup: [] })}' ;;`,
       "esac",
       "",
