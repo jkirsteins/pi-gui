@@ -16,7 +16,7 @@
 - [x] 2.3 Write and pass `an_unanswered_message_goes_out_again_with_its_id`.
 - [x] 2.4 Write and pass `a_waiting_message_is_kept_with_its_reason_when_the_thread_cannot_take_it`.
 - [x] 2.5 Add the steer, send and queue steps to the test of 1.1 and pass it.
-- [ ] 2.6 In `tests/uploads.rs`, write and pass `a_message_with_attachments_waits_and_uploads_again_after_a_loss`.
+- [x] 2.6 In `tests/uploads.rs`, write and pass `a_message_with_attachments_waits_and_uploads_again_after_a_loss`.
 
 ## 3. Saving and the banner line (Decisions 6 and 9)
 

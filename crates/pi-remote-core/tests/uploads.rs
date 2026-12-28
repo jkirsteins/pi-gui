@@ -711,3 +711,160 @@ fn a_refused_or_interrupted_upload_sends_nothing_and_gives_the_attachments_back(
             .all(|m| !matches!(m, Message::Command { .. }))
     );
 }
+
+fn two_threads() -> Message {
+    snapshot(
+        1,
+        vec![project("p", "P")],
+        vec![
+            thread("t", "p", "T", ThreadStatus::Idle),
+            thread("u", "p", "U", ThreadStatus::Idle),
+        ],
+        None,
+    )
+}
+
+fn waiting_in_t(shell: &Shell) -> Vec<(String, Vec<String>)> {
+    shell
+        .view()
+        .thread
+        .expect("a thread is open")
+        .waiting
+        .into_iter()
+        .map(|w| (w.text, w.attachments))
+        .collect()
+}
+
+/// The frames of the upload of "a.png" for message `id`, run to their end.
+fn upload_of_a_png(shell: &mut Shell, desktop: &mut FakeDesktop, id: &str, bytes: &[u8]) {
+    let mut frames = desktop.read(shell);
+    frames.retain(is_upload);
+    for _ in 0..5 {
+        shell.advance(50);
+        frames.extend(desktop.read(shell).into_iter().filter(is_upload));
+    }
+    let mut sent = Vec::new();
+    for frame in frames {
+        match frame {
+            Message::UploadStart { upload, name, .. } => {
+                assert_eq!((upload, name), (format!("{id}-0"), "a.png".into()));
+            }
+            Message::UploadChunk { data, .. } => sent.extend(decode(&data)),
+            _ => unreachable!(),
+        }
+    }
+    assert_eq!(sent, bytes, "all bytes go from the start");
+}
+
+fn reconnect(shell: &mut Shell, desktop: &mut FakeDesktop) {
+    shell.advance(500);
+    shell.connect_and_handshake(desktop).expect("reconnects");
+    desktop.read(shell);
+    shell.deliver(desktop, &two_threads());
+}
+
+#[test]
+fn a_message_with_attachments_waits_and_uploads_again_after_a_loss() {
+    let (mut shell, mut desktop) = online(None, ThreadStatus::Idle);
+    let png = pattern(100);
+    attach(&mut shell, AttachKind::Image, "a.png", png.clone());
+    shell.send(Event::Send {
+        text: "look".into(),
+    });
+    let mut first = desktop.read(&shell);
+    for _ in 0..5 {
+        if !first.is_empty() {
+            break;
+        }
+        shell.advance(50);
+        first = desktop.read(&shell);
+    }
+    let Some(Message::UploadStart { upload, .. }) = first.first() else {
+        panic!("{first:?}");
+    };
+    let id = upload
+        .strip_suffix("-0")
+        .expect("the message id")
+        .to_owned();
+    let stores = shell.log.stores.len();
+    shell.closed(1006);
+
+    assert_eq!(
+        waiting_in_t(&shell),
+        [("look".to_owned(), vec!["a.png".to_owned()])]
+    );
+    let view = composer(&shell);
+    assert!(view.error.is_none() && view.attachments.is_empty() && view.upload.is_none());
+    assert_eq!(shell.log.stores.len(), stores, "nothing is stored");
+
+    shell.send(Event::OpenThread { thread: "u".into() });
+    reconnect(&mut shell, &mut desktop);
+    upload_of_a_png(&mut shell, &mut desktop, &id, &png);
+    let command = Message::Command {
+        id: id.clone(),
+        thread: "t".into(),
+        action: ThreadAction::Send {
+            text: "look".into(),
+            attachments: vec![format!("{id}-0")],
+        },
+    };
+    let uploaded = result(&format!("{id}-0"), true, None);
+    shell.deliver(&mut desktop, &uploaded);
+    assert_eq!(desktop.read(&shell), std::slice::from_ref(&command));
+
+    shell.closed(1006);
+    reconnect(&mut shell, &mut desktop);
+    upload_of_a_png(&mut shell, &mut desktop, &id, &png);
+    shell.deliver(&mut desktop, &uploaded);
+    assert_eq!(desktop.read(&shell), [command]);
+    shell.deliver(
+        &mut desktop,
+        &Message::CommandResult {
+            id,
+            ok: true,
+            error: None,
+            thread: None,
+            run: None,
+        },
+    );
+    shell.send(Event::OpenThread { thread: "t".into() });
+    assert!(waiting_in_t(&shell).is_empty());
+
+    // attached before the loss, sent while without a connection
+    let (mut shell, mut desktop) = online(None, ThreadStatus::Idle);
+    attach(&mut shell, AttachKind::Image, "a.png", png.clone());
+    shell.closed(1006);
+    shell.send(Event::Send {
+        text: "later".into(),
+    });
+    assert_eq!(
+        waiting_in_t(&shell),
+        [("later".to_owned(), vec!["a.png".to_owned()])]
+    );
+    assert!(composer(&shell).attachments.is_empty());
+    shell.advance(500);
+    shell
+        .connect_and_handshake(&mut desktop)
+        .expect("reconnects");
+    desktop.read(&shell);
+    shell.deliver(&mut desktop, &two_threads());
+    let mut frames = desktop.read(&shell);
+    for _ in 0..5 {
+        shell.advance(50);
+        frames.extend(desktop.read(&shell));
+    }
+    let Some(Message::UploadStart { upload, .. }) = frames.first() else {
+        panic!("{frames:?}");
+    };
+    let upload = upload.clone();
+    shell.deliver(&mut desktop, &result(&upload, true, None));
+    let sent = desktop.read(&shell);
+    assert!(
+        matches!(
+            sent.as_slice(),
+            [Message::Command { action: ThreadAction::Send { text, attachments }, .. }]
+                if text == "later" && *attachments == [upload.clone()]
+        ),
+        "{sent:?}"
+    );
+}
