@@ -13,8 +13,8 @@
 
 - [x] 2.1 In a new `crates/pi-remote-core/tests/waiting.rs`, write `messages_sent_while_reconnecting_go_out_in_order_once_each`. See it fail.
 - [x] 2.2 Add the waiting list to `outgoing.rs`, the rows and `CancelWaiting` to the view and events, and sending for any thread. Allow send while stale. Update the tests of the modified scenarios, and rename the one in `tests/mirror.rs` to `unreachable_desktop_keeps_a_stale_view_that_allows_only_send`.
-- [ ] 2.3 Write and pass `an_unanswered_message_goes_out_again_with_its_id`.
-- [ ] 2.4 Write and pass `a_waiting_message_is_kept_with_its_reason_when_the_thread_cannot_take_it`.
+- [x] 2.3 Write and pass `an_unanswered_message_goes_out_again_with_its_id`.
+- [x] 2.4 Write and pass `a_waiting_message_is_kept_with_its_reason_when_the_thread_cannot_take_it`.
 - [ ] 2.5 Add the steer, send and queue steps to the test of 1.1 and pass it.
 - [ ] 2.6 In `tests/uploads.rs`, write and pass `a_message_with_attachments_waits_and_uploads_again_after_a_loss`.
 

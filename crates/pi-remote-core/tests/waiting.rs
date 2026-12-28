@@ -168,3 +168,186 @@ fn messages_sent_while_reconnecting_go_out_in_order_once_each() {
     shell.deliver(&mut desktop, &snap(threads(ThreadStatus::Idle)));
     assert!(sends(&shell, &mut desktop).is_empty());
 }
+
+const NOT_CONFIRMED: &str = "Not confirmed: the connection was lost.";
+
+fn with_message_id(id: &str, in_queue: bool) -> Message {
+    let mut said = entry(0, EntryKind::User, "one", false);
+    said.message_id = Some(id.into());
+    let entries = if in_queue { Vec::new() } else { vec![said] };
+    let Message::StateSnapshot(mut snapshot) = snapshot(
+        0,
+        vec![project("p", "P")],
+        threads(ThreadStatus::Idle),
+        Some(page("t", 0, entries)),
+    ) else {
+        unreachable!()
+    };
+    if in_queue {
+        snapshot.queue = vec![QueuedMessage {
+            id: id.into(),
+            text: "one".into(),
+            attachments: 0,
+            can_steer: false,
+            can_edit: false,
+        }];
+    }
+    Message::StateSnapshot(snapshot)
+}
+
+#[test]
+fn an_unanswered_message_goes_out_again_with_its_id() {
+    for in_queue in [false, true] {
+        let (mut shell, mut desktop) = online();
+        send(&mut shell, "one");
+        let a = sends(&shell, &mut desktop)[0].0.clone();
+        shell.closed(1006);
+        assert_eq!(
+            waiting(&shell),
+            [row("one", "Not confirmed. Checks when connected", false)]
+        );
+        let c = composer(&shell);
+        assert_eq!((c.draft.as_str(), c.error, c.pending), ("", None, false));
+
+        send(&mut shell, "two");
+        reconnect(&mut shell, &mut desktop);
+        shell.deliver(&mut desktop, &with_message_id(&a, in_queue));
+        assert_eq!(waiting(&shell), [waits("two")]);
+        let again = sends(&shell, &mut desktop);
+        assert_eq!(again, [(a.clone(), "t".into(), "one".into())]);
+        answer(&mut shell, &mut desktop, &a, true, None);
+        let next = sends(&shell, &mut desktop);
+        assert_eq!(next.len(), 1);
+        assert_eq!(next[0].2, "two");
+    }
+
+    let (mut shell, mut desktop) = online_version(15);
+    send(&mut shell, "one");
+    assert_eq!(sends(&shell, &mut desktop).len(), 1);
+    shell.closed(1006);
+    assert!(waiting(&shell).is_empty());
+    let c = composer(&shell);
+    assert_eq!(c.draft, "one");
+    assert_eq!(c.error.as_deref(), Some(NOT_CONFIRMED));
+    reconnect(&mut shell, &mut desktop);
+    shell.deliver(&mut desktop, &snap(threads(ThreadStatus::Idle)));
+    assert!(sends(&shell, &mut desktop).is_empty());
+}
+
+const OPEN_QUESTION: &str = "Not sent: the thread has an open question.";
+
+fn asking(needs_u: bool, card_in_t: bool, t_listed: bool) -> Message {
+    let mut list = threads(ThreadStatus::Idle);
+    list[1].needs_you = needs_u;
+    if !t_listed {
+        list.remove(0);
+    }
+    let Message::StateSnapshot(mut snapshot) = snapshot(0, vec![project("p", "P")], list, None)
+    else {
+        unreachable!()
+    };
+    if card_in_t {
+        snapshot.cards = vec![Card {
+            id: "card".into(),
+            thread: "t".into(),
+            subtask: None,
+            from: None,
+            heading: "Which?".into(),
+            options: vec!["A".into()],
+            close: CardClose::Dismiss,
+        }];
+    }
+    Message::StateSnapshot(snapshot)
+}
+
+/// "one" waits in T, "two" in U and "three" in V; T is open, and the phone has reconnected.
+fn three_waiting() -> (Shell, FakeDesktop) {
+    let (mut shell, mut desktop) = online();
+    shell.closed(1006);
+    for (thread, text) in [("v", "three"), ("u", "two"), ("t", "one")] {
+        open(&mut shell, &mut desktop, thread);
+        send(&mut shell, text);
+    }
+    reconnect(&mut shell, &mut desktop);
+    desktop.read(&shell);
+    (shell, desktop)
+}
+
+#[test]
+fn a_waiting_message_is_kept_with_its_reason_when_the_thread_cannot_take_it() {
+    let (mut shell, mut desktop) = three_waiting();
+    shell.deliver(&mut desktop, &asking(true, true, true));
+    let sent = sends(&shell, &mut desktop);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!((sent[0].1.as_str(), sent[0].2.as_str()), ("v", "three"));
+    let c = composer(&shell);
+    assert_eq!(
+        (c.draft.as_str(), c.error.as_deref()),
+        ("one", Some(OPEN_QUESTION))
+    );
+    assert!(shell.view().thread.unwrap().card.is_some());
+    answer(
+        &mut shell,
+        &mut desktop,
+        &sent[0].0,
+        false,
+        Some("This thread is read-only."),
+    );
+    for (thread, text, error) in [
+        ("u", "two", OPEN_QUESTION),
+        ("v", "three", "This thread is read-only."),
+    ] {
+        open(&mut shell, &mut desktop, thread);
+        let c = composer(&shell);
+        assert_eq!((c.draft.as_str(), c.error.as_deref()), (text, Some(error)));
+        assert!(waiting(&shell).is_empty());
+    }
+    open(&mut shell, &mut desktop, "t");
+    assert!(waiting(&shell).is_empty());
+
+    for listed_after in [None, Some(2000)] {
+        let (mut shell, mut desktop) = online();
+        shell.closed(1006);
+        send(&mut shell, "one");
+        reconnect(&mut shell, &mut desktop);
+        desktop.read(&shell);
+        shell.deliver(&mut desktop, &asking(false, false, false));
+        assert!(sends(&shell, &mut desktop).is_empty());
+        if let Some(ms) = listed_after {
+            shell.advance(ms);
+            assert!(sends(&shell, &mut desktop).is_empty());
+            let mut listed = change(1, 0);
+            listed.threads = vec![thread("t", "p", "T", ThreadStatus::Idle)];
+            shell.deliver(&mut desktop, &Message::StateChange(listed));
+        } else {
+            shell.advance(4999);
+            assert!(sends(&shell, &mut desktop).is_empty());
+            shell.advance(1);
+        }
+        let sent = sends(&shell, &mut desktop);
+        assert_eq!(sent.len(), 1, "{listed_after:?}");
+        assert_eq!(sent[0].2, "one");
+        shell.advance(10_000);
+        assert!(sends(&shell, &mut desktop).is_empty());
+    }
+
+    let (mut shell, mut desktop) = online();
+    shell.deliver(&mut desktop, &asking(false, true, true));
+    shell.closed(1006);
+    assert!(!composer(&shell).can_send);
+    shell.send(Event::EditDraft {
+        thread: "t".into(),
+        text: "text".into(),
+    });
+    send(&mut shell, "text");
+    assert_eq!(composer(&shell).draft, "text");
+    assert!(waiting(&shell).is_empty());
+    reconnect(&mut shell, &mut desktop);
+    desktop.read(&shell);
+    shell.deliver(&mut desktop, &asking(false, true, true));
+    let after = desktop.read(&shell);
+    assert!(
+        after.iter().all(|m| !matches!(m, Message::Command { .. })),
+        "{after:?}"
+    );
+}
