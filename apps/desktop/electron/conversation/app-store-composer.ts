@@ -595,6 +595,14 @@ function editOfMessage(
 ): QueuedComposerEditState | undefined {
   const open = store.getQueuedComposerEditState(sessionRef);
   if (open?.messageId === messageId) return open;
+  return endedEditOf(store, sessionRef, messageId);
+}
+
+function endedEditOf(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  messageId: string,
+): QueuedComposerEditState | undefined {
   const ended = store.conversationState.endedComposerEditsBySession.get(sessionKey(sessionRef));
   return ended?.messageId === messageId ? ended : undefined;
 }
@@ -917,17 +925,19 @@ async function sendComposerSubmit(
   if (options.userSubmit === true && store.sessionFromState(sessionRef)) {
     await store.ensureSessionReady(sessionRef, { refreshCommands: text.startsWith("/") });
   }
-  const handLateEditBack = async (): Promise<DesktopAppState | undefined> => {
-    if (options.editedMessageId === undefined) return undefined;
-    const edit = store.conversationState.endedComposerEditsBySession.get(key);
-    if (edit?.messageId !== options.editedMessageId) return undefined;
+  // Read with no await before the act it guards: a delivery can land in any of them.
+  const lateEdit = (): QueuedComposerEditState | undefined =>
+    options.editedMessageId === undefined
+      ? undefined
+      : endedEditOf(store, sessionRef, options.editedMessageId);
+  const handBack = async (edit: QueuedComposerEditState): Promise<DesktopAppState> => {
     await keepLateEdit(store, sessionRef, edit, textInput, attachments);
     attempt.failed();
     return store.refreshState({ clearLastError: true, markSelectedSessionViewed: false });
   };
   // Before any command: a late Enter runs none.
-  const late = await handLateEditBack();
-  if (late) return late;
+  const late = lateEdit();
+  if (late) return handBack(late);
   const runtime = store.runtimeForWorkspace(sessionRef.workspaceId);
   const sessionCommands =
     store.conversationState.sessionCommandsBySession.get(sessionKey(sessionRef)) ?? [];
@@ -950,7 +960,20 @@ async function sendComposerSubmit(
     : undefined;
 
   if (allowCommands && text.startsWith("/") && !runtimeSlashCommand) {
-    const handled = await runComposerCommand(store, sessionRef, text, textInput, attempt);
+    const handled = await runComposerCommand(
+      store,
+      sessionRef,
+      text,
+      textInput,
+      attempt,
+      options.editedMessageId,
+    ).catch(async (error: unknown) => {
+      const lateDuringCommand = lateEdit();
+      if (lateDuringCommand) {
+        await keepLateEdit(store, sessionRef, lateDuringCommand, textInput, attachments);
+      }
+      throw error;
+    });
     if (handled) {
       return handled;
     }
@@ -990,10 +1013,10 @@ async function sendComposerSubmit(
     }
   }
   // The delivery can land during the waits above, so look again.
-  const lateAfterWaits = await handLateEditBack();
+  const lateAfterWaits = lateEdit();
   if (lateAfterWaits) {
     if (passedTurnGate) store.releaseTurn(sessionRef);
-    return lateAfterWaits;
+    return handBack(lateAfterWaits);
   }
   const editingState = keepsComposer ? undefined : store.getQueuedComposerEditState(sessionRef);
   let optimisticSteerMessage: SessionQueuedMessage | undefined;
@@ -1188,9 +1211,7 @@ async function sendComposerSubmit(
     const interrupted = sentAsPrompt && store.consumeInterruptedRun(sessionRef);
     if (interrupted && (taken || shell) && !cardText) return store.emit();
     if (editingState && error instanceof Error && error.message === QUEUED_MESSAGE_GONE_ERROR) {
-      await keepLateEdit(store, sessionRef, editingState, textInput, attachments);
-      attempt.failed();
-      return store.refreshState({ clearLastError: true, markSelectedSessionViewed: false });
+      return handBack(editingState);
     }
     if (keepsComposer) {
       // The composer was never touched, so there is nothing to hand back.
@@ -1660,7 +1681,10 @@ async function cancelCurrentRun(
     const cancelled = store.driver.cancelCurrentRun(sessionRef);
     await Promise.all([cancelled, store.closeQuestionsForStop(sessionRef)]);
     // Stop cleared the queue, so no start will follow: the edit's text is the user's to send.
-    store.conversationState.endedComposerEditsBySession.delete(sessionKey(sessionRef));
+    const key = sessionKey(sessionRef);
+    if (!store.conversationState.endedComposerEditsBySession.get(key)?.overtaken) {
+      store.conversationState.endedComposerEditsBySession.delete(key);
+    }
     // The queued message-end event owns this clear, so a delayed host event queue
     // can still associate the partial live row with its persisted Pi entry.
     store.conversationState.sessionErrorsBySession.delete(sessionKey(sessionRef));
@@ -1957,6 +1981,7 @@ async function runComposerCommand(
   commandText: string,
   draftText: string,
   attempt: SendAttempt,
+  editedMessageId: string | undefined,
 ): Promise<DesktopAppState | undefined> {
   const parsed = parseComposerCommand(commandText);
   if (!parsed) {
@@ -1982,6 +2007,7 @@ async function runComposerCommand(
       store,
       sessionRef,
       key,
+      editedMessageId,
       `Model set to ${parsed.provider}:${parsed.modelId}`,
     );
   }
@@ -1989,7 +2015,13 @@ async function runComposerCommand(
   if (parsed.type === "thinking") {
     await store.driver.setSessionThinkingLevel(sessionRef, parsed.thinkingLevel);
     syncSessionConfig(store, key, { thinkingLevel: parsed.thinkingLevel });
-    return finishComposerCommand(store, sessionRef, key, `Thinking set to ${parsed.thinkingLevel}`);
+    return finishComposerCommand(
+      store,
+      sessionRef,
+      key,
+      editedMessageId,
+      `Thinking set to ${parsed.thinkingLevel}`,
+    );
   }
 
   if (parsed.type === "status") {
@@ -1997,6 +2029,7 @@ async function runComposerCommand(
       store,
       sessionRef,
       key,
+      editedMessageId,
       formatSessionConfigStatus(store.conversationState.sessionConfigBySession.get(key)),
     );
   }
@@ -2009,28 +2042,47 @@ async function runComposerCommand(
       session ? `Workspace ${session.workspaceName}` : undefined,
       session ? `Status ${session.status}` : undefined,
     ].filter(Boolean);
-    return finishComposerCommand(store, sessionRef, key, parts.join(" · "));
+    return finishComposerCommand(store, sessionRef, key, editedMessageId, parts.join(" · "));
   }
 
   if (parsed.type === "name") {
     store.clearPendingAutoTitle(sessionRef);
     await store.driver.renameSession(sessionRef, parsed.title);
-    return finishComposerCommand(store, sessionRef, key, `Session renamed to ${parsed.title}`, {
-      sessionTitle: parsed.title,
-    });
+    return finishComposerCommand(
+      store,
+      sessionRef,
+      key,
+      editedMessageId,
+      `Session renamed to ${parsed.title}`,
+      {
+        sessionTitle: parsed.title,
+      },
+    );
   }
 
   if (parsed.type === "compact") {
     await store.driver.compactSession(sessionRef, parsed.customInstructions);
     await store.reloadTranscriptFromDriver(sessionRef);
-    return finishComposerCommand(store, sessionRef, key, "Compacted session context");
+    return finishComposerCommand(
+      store,
+      sessionRef,
+      key,
+      editedMessageId,
+      "Compacted session context",
+    );
   }
 
   if (parsed.type === "reload") {
     store.clearExtensionUiForSession(sessionRef);
     await store.driver.reloadSession(sessionRef);
     await store.refreshSessionCommandsFor(sessionRef);
-    return finishComposerCommand(store, sessionRef, key, "Reloaded session resources");
+    return finishComposerCommand(
+      store,
+      sessionRef,
+      key,
+      editedMessageId,
+      "Reloaded session resources",
+    );
   }
 
   store.setComposerDraftForSession(sessionRef, draftText, "command");
@@ -2054,10 +2106,18 @@ function finishComposerCommand(
   store: ComposerStore,
   sessionRef: SessionRef,
   key: string,
+  editedMessageId: string | undefined,
   label: string,
   options: { readonly sessionTitle?: string } = {},
 ): DesktopAppState {
-  store.setComposerDraftForSession(sessionRef, "", "command");
+  // The edited message was delivered while the command ran: only the draft from before it is left.
+  const ended =
+    editedMessageId === undefined ? undefined : endedEditOf(store, sessionRef, editedMessageId);
+  store.setComposerDraftForSession(
+    sessionRef,
+    ended?.overtaken ? ended.restoreDraft : "",
+    "command",
+  );
   return finishSessionChange(store, sessionRef, key, label, options);
 }
 

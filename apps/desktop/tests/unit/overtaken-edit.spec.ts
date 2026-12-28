@@ -64,6 +64,7 @@ async function conversation() {
   const errors: unknown[] = [];
   let refuse = false;
   let whileReadying: (() => Promise<void>) | undefined;
+  let whileRenaming: (() => Promise<void>) | undefined;
   const renames: string[] = [];
   const store = Object.assign(Object.create(DesktopAppStore.prototype) as Store, {
     sessionState: state,
@@ -95,6 +96,7 @@ async function conversation() {
     driver: {
       renameSession: async (_ref: SessionRef, title: string) => {
         renames.push(title);
+        await whileRenaming?.();
       },
       cancelCurrentRun: async () => store.updateQueuedComposerMessages(ref, []),
       replaceQueuedMessages: async (_ref: SessionRef, messages: SessionQueuedMessage[]) => {
@@ -154,6 +156,9 @@ async function conversation() {
     renames,
     whileReadying: (run: () => Promise<void>) => {
       whileReadying = run;
+    },
+    whileRenaming: (run: () => Promise<void>) => {
+      whileRenaming = run;
     },
     deliverShell: () =>
       store.handleSessionEvent({
@@ -233,6 +238,38 @@ test("an overtaken edit gives the drafts and attachments back", async () => {
   expect(command.renames).toEqual([]);
   expect(command.draft()).toBe("/name New Title\n\nearlier");
 
+  // The delivery lands at any step around the check: the command runs before it, or not at all.
+  for (let steps = 0; steps <= 8; steps += 1) {
+    const racing = await conversation();
+    let delivery: Promise<void> | undefined;
+    racing.whileReadying(async () => {
+      delivery = (async () => {
+        for (let step = 0; step < steps; step += 1) await Promise.resolve();
+        await racing.deliver();
+      })();
+    });
+    await racing.owner.submitComposer(ref, "/name New Title", { editedMessageId: id });
+    await delivery;
+    expect([racing.renames, racing.draft()], `${steps} steps`).toEqual(
+      racing.renames.length === 0 ? [[], "/name New Title\n\nearlier"] : [["New Title"], "earlier"],
+    );
+  }
+
+  const during = await conversation();
+  during.whileRenaming(during.deliver);
+  await during.owner.submitComposer(ref, "/name New Title", { editedMessageId: id });
+  expect([during.renames, during.draft()]).toEqual([["New Title"], "earlier"]);
+
+  const failed = await conversation();
+  failed.whileRenaming(async () => {
+    await failed.deliver();
+    throw new Error("rename failed");
+  });
+  await failed.owner
+    .submitComposer(ref, "/name New Title", { editedMessageId: id })
+    .catch(() => undefined);
+  expect(failed.draft()).toBe("/name New Title\n\nearlier");
+
   const shell = await conversation();
   await shell.deliverShell();
   expect(shell.draft()).toBe("earlier");
@@ -246,4 +283,13 @@ test("after Stop, Enter sends the text of the open edit", async () => {
   stopped.setStatus("idle");
   await stopped.owner.submitComposer(ref, "changed", { editedMessageId: id });
   expect(stopped.sent).toEqual(["changed"]);
+});
+
+test("after a delivery and Stop, a late Enter sends nothing", async () => {
+  const stopped = await conversation();
+  await stopped.deliver();
+  await stopped.owner.cancelCurrentRun(ref);
+  stopped.setStatus("idle");
+  await stopped.owner.submitComposer(ref, "changed", { editedMessageId: id });
+  expect(stopped.sent).toEqual([]);
 });
