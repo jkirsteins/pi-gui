@@ -64,8 +64,8 @@ export function filterModels(
   if (!normalized) {
     return rows;
   }
-  return rows.filter(({ record, title, description = "" }) =>
-    [record.providerId, record.providerName, record.modelId, record.label, title, description].some(
+  return rows.filter(({ record, title, detail }) =>
+    [record.providerId, record.providerName, record.modelId, record.label, title, detail].some(
       (value) => value.toLowerCase().includes(normalized),
     ),
   );

@@ -6,7 +6,12 @@ import {
   MODEL_OPTIONS_EMPTY_TITLE,
   type ComposerModelOption,
 } from "./composer-commands";
-import { THINKING_OPTIONS, defaultBillingOf, modelLabel } from "../../../contracts/model-options";
+import {
+  THINKING_OPTIONS,
+  isSelectedLine,
+  modelLabel,
+  shownBilling,
+} from "../../../contracts/model-options";
 
 interface ModelSelectorProps {
   readonly runtime: RuntimeSnapshot | undefined;
@@ -65,7 +70,11 @@ export function ModelSelector({
   }, [modelOptions, modelFilter]);
 
   const groupedModels = useMemo(() => groupOptions(filteredModels), [filteredModels]);
-  const selectedBilling = billing ?? (provider ? defaultBillingOf(runtime, provider) : undefined);
+  const selection = {
+    provider,
+    modelId,
+    billing: shownBilling(runtime, { provider, billing }),
+  };
   const hasAvailableModelOptions = modelOptions.length > 0;
   const hasModelControl = Boolean(provider && modelId) || hasAvailableModelOptions;
   const shouldRenderModelControl = hasModelControl || showEmptyModelControl;
@@ -139,10 +148,7 @@ export function ModelSelector({
                 <div key={group.title}>
                   <div className="model-selector__group-title">{group.title}</div>
                   {group.items.map((option) => {
-                    const isActive =
-                      option.providerId === provider &&
-                      option.modelId === modelId &&
-                      option.billing === selectedBilling;
+                    const isActive = isSelectedLine(option, selection);
                     return (
                       <button
                         className={`model-selector__item${isActive ? " model-selector__item--active" : ""}`}

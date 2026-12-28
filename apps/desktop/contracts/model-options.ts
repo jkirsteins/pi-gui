@@ -68,9 +68,9 @@ function providerRankForId(
 }
 
 export interface ModelSelection {
-  readonly provider?: string;
-  readonly modelId?: string;
-  readonly billing?: BillingType;
+  readonly provider?: string | undefined;
+  readonly modelId?: string | undefined;
+  readonly billing?: BillingType | undefined;
 }
 
 /** One line of the model pickers: a model and, for Anthropic and OpenAI, how it is billed. */
@@ -91,8 +91,10 @@ export interface ModelChoice {
 export interface SettingsModelRow {
   readonly record: RuntimeModelRecord;
   readonly title: string;
-  /** Which billing types it is listed under. Set for Anthropic and OpenAI models only. */
-  readonly description?: string;
+  /** The title, with the billing types for Anthropic and OpenAI models. */
+  readonly name: string;
+  /** The line under the title: the billing types, or the provider and model id. */
+  readonly detail: string;
   readonly enabled: boolean;
   /** Another entry than its own enables it, so removing its own cannot turn it off. */
   readonly matched: boolean;
@@ -318,18 +320,17 @@ export function settingsModelRows(runtime: RuntimeSnapshot | undefined): {
       ...(billingReady(runtime, model.providerId, "api") ? [BILLING_LABELS.api] : []),
     ];
     const records = bridge ? [model, bridge] : [model];
+    const title = maker ? shortModelName(model.label) : model.label;
+    const listed = connected
+      ? `${maker} - ${types.join(", ")}`
+      : model.providerId === "openai-codex"
+        ? `${maker} - ${BILLING_LABELS.plan}`
+        : maker;
     return {
       record: model,
-      title: maker ? shortModelName(model.label) : model.label,
-      ...(maker
-        ? {
-            description: connected
-              ? `${maker} - ${types.join(", ")}`
-              : model.providerId === "openai-codex"
-                ? `${maker} - ${BILLING_LABELS.plan}`
-                : maker,
-          }
-        : {}),
+      title,
+      name: maker ? `${title} (${listed})` : title,
+      detail: maker ? listed! : `${model.providerName} \u00b7 ${model.providerId}/${model.modelId}`,
       enabled: records.some(enabled),
       matched: records.some((entry) => entry.scope === "matched"),
       patterns: records.map((entry) => `${entry.providerId}/${entry.modelId}`),
@@ -345,4 +346,62 @@ export function settingsModelRows(runtime: RuntimeSnapshot | undefined): {
       .filter((model) => !model.available && model.providerId !== BRIDGE)
       .map((model) => row(model, false)),
   };
+}
+
+/** The model lines as the composer's `/model` menu and buttons take them. */
+export function modelOptionLines(runtime: RuntimeSnapshot | undefined, current?: ModelSelection) {
+  return modelChoices(runtime, current).map((choice) => ({
+    value: choice.billing ? `${choice.modelId}:${choice.billing}` : choice.modelId,
+    label: choice.label,
+    description: choice.billing ? "" : choice.modelId,
+    providerId: choice.providerId,
+    modelId: choice.modelId,
+    group: choice.group,
+    billing: choice.billing,
+  }));
+}
+
+/** What a picked option writes after its command: the model id of a model line. */
+export function slashArgument(option: {
+  readonly value: string;
+  readonly modelId?: string;
+}): string {
+  return option.modelId ?? option.value;
+}
+
+/** The billing type a selection shows: the stored one, else the one the first send will store. */
+export function shownBilling(
+  runtime: RuntimeSnapshot | undefined,
+  selection: ModelSelection,
+): BillingType | undefined {
+  if (!selection.provider) return selection.billing;
+  return selection.billing ?? defaultBillingOf(runtime, selection.provider);
+}
+
+export function isSelectedLine(
+  line: {
+    readonly providerId: string;
+    readonly modelId: string;
+    readonly billing?: BillingType | undefined;
+  },
+  selection: ModelSelection,
+): boolean {
+  return (
+    line.providerId === selection.provider &&
+    line.modelId === selection.modelId &&
+    line.billing === selection.billing
+  );
+}
+
+export function offersSelection(runtime: RuntimeSnapshot, selection: ModelSelection): boolean {
+  return modelChoices(runtime, selection).some(
+    (choice) => choice.providerId === selection.provider && choice.modelId === selection.modelId,
+  );
+}
+
+/** Providers with a credential that works; an Anthropic or OpenAI one needs a ready billing type. */
+export function connectedProviderCount(runtime: RuntimeSnapshot): number {
+  return runtime.providers.filter((provider) =>
+    provider.billing ? provider.billing.plan || provider.billing.api : provider.hasAuth,
+  ).length;
 }

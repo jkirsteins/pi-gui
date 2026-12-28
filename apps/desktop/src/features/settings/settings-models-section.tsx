@@ -189,7 +189,6 @@ export function SettingsModelsSection({
             </div>
           ) : (
             visibleAvailable.map((row) => {
-              const name = row.description ? `${row.title} (${row.description})` : row.title;
               return (
                 <ModelRow
                   isDefault={
@@ -204,7 +203,7 @@ export function SettingsModelsSection({
                     disabled={
                       patternsBusy || (row.enabled && (without(row).length === 0 || row.matched))
                     }
-                    label={t("ui.enableValue5", { model: name })}
+                    label={t("ui.enableValue5", { model: row.name })}
                     onChange={(next) => setEnabled(row, next)}
                   />
                 </ModelRow>
@@ -259,7 +258,7 @@ function ModelRow({
   readonly children?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const { record, title, description } = row;
+  const { record, title, detail } = row;
 
   return (
     <div className="settings-row model-row">
@@ -269,7 +268,7 @@ function ModelRow({
           {isDefault ? <span className="model-row__badge">{t("ui.default")}</span> : null}
         </div>
         <div className="settings-row__description">
-          {description ?? `${record.providerName} · ${modelPattern(record)}`}
+          {detail}
           {record.reasoning ? <span className="model-row__tag">{t("ui.reasoning")}</span> : null}
           {record.supportsImages ? <span className="model-row__tag">{t("ui.images")}</span> : null}
         </div>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { defaultBillingOf } from "../../contracts/model-options";
+import { shownBilling } from "../../contracts/model-options";
 import { useStableCallback } from "../lib/use-stable-callback";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import {
@@ -918,11 +918,10 @@ export default function App() {
                 options: selectedModelOptions,
                 currentProvider: resolvedSessionProvider,
                 currentModelId: resolvedSessionModelId,
-                currentBilling:
-                  selectedSession?.config?.billing ??
-                  (resolvedSessionProvider
-                    ? defaultBillingOf(selectedModelRuntime, resolvedSessionProvider)
-                    : undefined),
+                currentBilling: shownBilling(selectedModelRuntime, {
+                  provider: resolvedSessionProvider,
+                  billing: selectedSession?.config?.billing,
+                }),
               }
             : undefined
         }

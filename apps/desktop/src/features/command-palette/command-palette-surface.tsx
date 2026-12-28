@@ -5,6 +5,7 @@ import type { PiDesktopApi } from "../../../contracts/ipc";
 import { sessionLastInteractedAt } from "../../../contracts/thread-recency";
 import { formatRelativeTime } from "../../lib/string-utils";
 import { ChatIcon, FileIcon, FolderIcon, ModelIcon } from "../../ui/icons";
+import { isSelectedLine } from "../../../contracts/model-options";
 import type { ComposerModelOption } from "../conversation/composer-commands";
 import type { ThreadListEntry } from "../../../contracts/thread-groups";
 import { CommandPalette, type PaletteSection } from "./command-palette";
@@ -200,12 +201,13 @@ export function CommandPaletteSurface({
         id: `model:${option.providerId}/${option.value}`,
         title: option.label,
         icon: <ModelIcon />,
-        hint:
-          option.providerId === modelScope?.currentProvider &&
-          option.modelId === modelScope.currentModelId &&
-          option.billing === modelScope.currentBilling
-            ? "Current"
-            : undefined,
+        hint: isSelectedLine(option, {
+          provider: modelScope?.currentProvider,
+          modelId: modelScope?.currentModelId,
+          billing: modelScope?.currentBilling,
+        })
+          ? "Current"
+          : undefined,
         run: () => {
           onClose();
           onSelectModel(option.providerId, option.modelId, option.billing);

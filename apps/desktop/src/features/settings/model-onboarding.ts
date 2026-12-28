@@ -1,6 +1,12 @@
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import type { BillingType } from "@pi-gui/session-driver/billing";
-import { missingBilling, modelChoices, modelLabel } from "../../../contracts/model-options";
+import {
+  connectedProviderCount,
+  missingBilling,
+  modelChoices,
+  modelLabel,
+  offersSelection,
+} from "../../../contracts/model-options";
 
 export type ModelOnboardingSettingsSection = "models" | "providers";
 
@@ -43,17 +49,15 @@ export function deriveModelOnboardingState(
     };
   }
   const hasSelectableModels = modelChoices(runtime, currentSelection).length > 0;
-  const connectedProviderCount = runtime.providers.filter((provider) =>
-    provider.billing ? provider.billing.plan || provider.billing.api : provider.hasAuth,
-  ).length;
+  const connected = connectedProviderCount(runtime);
   const settingsDefault = {
     provider: runtime.settings.defaultProvider,
     modelId: runtime.settings.defaultModelId,
   };
   const hasDefaultModel = Boolean(settingsDefault.provider && settingsDefault.modelId);
-  const defaultModelUsable = isUsableSelection(runtime, settingsDefault);
+  const defaultModelUsable = offersSelection(runtime, settingsDefault);
   const hasCurrentSelection = Boolean(currentSelection.provider && currentSelection.modelId);
-  const currentSelectionUsable = isUsableSelection(runtime, currentSelection);
+  const currentSelectionUsable = offersSelection(runtime, currentSelection);
 
   if (!hasSelectableModels) {
     return {
@@ -63,11 +67,11 @@ export function deriveModelOnboardingState(
       unselectedModelLabel: "No models available",
       emptyModelTitle: "No models available",
       emptyModelDescription:
-        connectedProviderCount > 0
+        connected > 0
           ? "Open Settings > Models to enable models."
           : "Open Settings > Providers to connect a provider and make models available.",
       notice:
-        connectedProviderCount > 0
+        connected > 0
           ? {
               title: "No models available",
               description:
@@ -172,15 +176,4 @@ export function deriveModelOnboardingState(
     emptyModelTitle: "No models available",
     emptyModelDescription: "Pick a model.",
   };
-}
-
-function isUsableSelection(runtime: RuntimeSnapshot, selection: ModelSelectionInput): boolean {
-  const { provider, modelId } = selection;
-  return Boolean(
-    provider &&
-    modelId &&
-    modelChoices(runtime, selection).some(
-      (choice) => choice.providerId === provider && choice.modelId === modelId,
-    ),
-  );
 }

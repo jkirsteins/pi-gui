@@ -31,6 +31,7 @@ import {
   type ComposerSlashOptionEmptyState,
   type ComposerSlashOption,
 } from "../composer-commands";
+import { slashArgument } from "../../../../contracts/model-options";
 import { windowCore } from "../../../../contracts/client-core";
 import type { PiDesktopApi } from "../../../../contracts/ipc";
 import { deriveModelOnboardingState } from "../../settings/model-onboarding";
@@ -364,8 +365,7 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
 
     if (!activeSlashQuery?.isPrimary) {
       closeSlashOptionMenu();
-      const argument = (option as Partial<ComposerModelOption>).modelId ?? option.value;
-      fillComposerFromSlash(`${activeSlashOptionCommand.command} ${argument}`, {
+      fillComposerFromSlash(`${activeSlashOptionCommand.command} ${slashArgument(option)}`, {
         suppressMenu: true,
       });
       return;
@@ -373,13 +373,13 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
 
     if (activeSlashOptionCommand.kind === "model") {
       const { providerId, modelId, billing } = option as Partial<ComposerModelOption>;
-      if (!providerId || !modelId) {
+      if (!providerId) {
         return;
       }
       if (onSelectModelOption) {
         resetSlashUi();
         setComposerDraft("");
-        onSelectModelOption(providerId, modelId, billing);
+        onSelectModelOption(providerId, modelId!, billing);
         return;
       }
       // Refuse before clearing, as the immediate command does: a refused pick changes nothing.
@@ -400,7 +400,7 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
             target.workspaceId,
             target.sessionId,
             providerId,
-            modelId,
+            modelId!,
             billing,
           );
         },

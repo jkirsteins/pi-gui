@@ -9,7 +9,7 @@ import type {
 import type { ExtensionCommandCompatibilityRecord } from "../../../contracts/desktop-state";
 import {
   THINKING_OPTIONS,
-  modelChoices,
+  modelOptionLines,
   providerRank,
   type ModelSelection,
 } from "../../../contracts/model-options";
@@ -288,15 +288,7 @@ export function buildModelOptions(
   runtime: RuntimeSnapshot | undefined,
   current?: ModelSelection,
 ): readonly ComposerModelOption[] {
-  return modelChoices(runtime, current).map((choice) => ({
-    value: choice.billing ? `${choice.modelId}:${choice.billing}` : choice.modelId,
-    label: choice.label,
-    description: choice.billing ? "" : choice.modelId,
-    providerId: choice.providerId,
-    modelId: choice.modelId,
-    group: choice.group,
-    billing: choice.billing,
-  }));
+  return modelOptionLines(runtime, current);
 }
 
 export function slashOptionsForCommand(
