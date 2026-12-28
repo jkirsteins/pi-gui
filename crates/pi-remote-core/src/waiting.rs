@@ -1,0 +1,464 @@
+//! Sending the messages that wait for a connection. The shared client core holds the list; this
+//! module decides when each one goes and keeps the attachments by message id.
+
+use crate::app::{Cmd, Model};
+use crate::connection::NOT_CONFIRMED;
+use crate::effects::{Event, TimerOperation, WaitingStoreOperation, WaitingStoreOutput};
+use crate::uploads::Draft;
+use crate::view::WaitingMessageView;
+use crux_core::Command;
+use pi_client_core::outgoing::{Waiting, WaitingAction};
+use pi_remote_protocol::{FrameError, MESSAGE_ID_SINCE_VERSION, Message, ThreadAction};
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+
+/// Where the read of the saved messages stands. Nothing is written before it worked.
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum Read {
+    #[default]
+    NotAsked,
+    Running,
+    Failed,
+    Done,
+}
+
+/// What was last asked to be stored.
+#[derive(Default, PartialEq, Eq)]
+enum Stored {
+    #[default]
+    Unknown,
+    Nothing,
+    Value(Vec<u8>),
+}
+
+impl From<Option<Vec<u8>>> for Stored {
+    fn from(value: Option<Vec<u8>>) -> Self {
+        value.map_or(Self::Nothing, Self::Value)
+    }
+}
+
+/// The store of the waiting messages. It has its own flags, so it never delays or replaces a write
+/// of the credentials.
+#[derive(Default)]
+pub(crate) struct WaitingSaved {
+    read: Read,
+    busy: bool,
+    asked: Stored,
+    write_failed: bool,
+    /// The ids of all waiting messages at the last write.
+    asked_for: Vec<String>,
+    /// The ids read back from storage. Such a message may have left before the restart.
+    restored: HashSet<String>,
+    /// The pairing ended while the read ran, so its value is dropped.
+    discard: bool,
+}
+
+/// The saved value. The owner is the phone id of the pairing, so another pairing never sends it.
+#[derive(Serialize, Deserialize)]
+struct SavedList {
+    owner: String,
+    messages: Vec<Saved>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Saved {
+    id: String,
+    thread: String,
+    text: String,
+    left: bool,
+}
+
+const UNLISTED: &str = "Not sent: the desktop does not list the thread.";
+const OPEN_QUESTION: &str = "Not sent: the thread has an open question.";
+/// How long after a snapshot a thread it did not list may still arrive in a later change.
+const UNLISTED_GRACE_MS: u32 = 5000;
+
+/// The wait for threads the snapshot of this session did not list.
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Grace {
+    #[default]
+    NotStarted,
+    Running,
+    Over,
+}
+
+fn action_of(action: WaitingAction, text: String, attachments: Vec<String>) -> ThreadAction {
+    match action {
+        WaitingAction::Send => ThreadAction::Send { text, attachments },
+        WaitingAction::Steer => ThreadAction::Steer { text, attachments },
+        WaitingAction::Queue => ThreadAction::Queue { text, attachments },
+    }
+}
+
+impl Model {
+    /// Whether a new message for `thread` has to wait instead of going out now.
+    pub(crate) fn must_wait(&self, thread: &str) -> bool {
+        self.stale() || self.check.is_some() || self.has_waiting(thread)
+    }
+
+    fn has_waiting(&self, thread: &str) -> bool {
+        self.outgoing.waiting().iter().any(|w| w.thread == thread)
+    }
+
+    pub(crate) fn add_waiting(
+        &mut self,
+        id: &str,
+        thread: &str,
+        action: ThreadAction,
+        drafts: Vec<Draft>,
+    ) {
+        let (text, mut wanted) = match action {
+            ThreadAction::Send { text, .. } => (text, WaitingAction::Send),
+            ThreadAction::Steer { text, .. } => (text, WaitingAction::Steer),
+            ThreadAction::Queue { text, .. } => (text, WaitingAction::Queue),
+            _ => return,
+        };
+        // A message sent from a stale view must not steer a run the user could not see.
+        if self.stale() {
+            wanted = WaitingAction::Send;
+        }
+        if !drafts.is_empty() {
+            self.attached.insert(id.to_owned(), drafts);
+        }
+        self.outgoing.wait(id, thread, &text, wanted);
+    }
+
+    /// Sends what may go now.
+    pub(crate) fn pump_waiting(&mut self) -> Cmd {
+        let mut command = Command::done();
+        if self.session.is_none() || self.stale() || self.check.is_some() {
+            return command;
+        }
+        loop {
+            let before = self.outgoing.waiting().len();
+            for id in self.outgoing.next_waiting() {
+                command = command.and(self.send_waiting(&id));
+            }
+            // A message that failed lets the next one of its thread go.
+            if self.outgoing.waiting().len() == before {
+                return command;
+            }
+        }
+    }
+
+    fn ask_waiting_store(&mut self, operation: WaitingStoreOperation) -> Cmd {
+        self.saved.busy = true;
+        Command::request_from_shell(operation).then_send(Event::WaitingStored)
+    }
+
+    pub(crate) fn load_waiting(&mut self) -> Cmd {
+        if self.saved.busy || self.saved.read == Read::Done {
+            return Command::done();
+        }
+        self.saved.read = Read::Running;
+        self.ask_waiting_store(WaitingStoreOperation::Load)
+    }
+
+    /// Writes the list when it differs from what was asked to be stored last. A message with
+    /// attachments is not saved.
+    pub(crate) fn save_waiting(&mut self) -> Cmd {
+        if self.saved.busy || self.saved.read != Read::Done {
+            return Command::done();
+        }
+        let list: Vec<Saved> = self
+            .outgoing
+            .waiting()
+            .iter()
+            .filter(|w| !self.attached.contains_key(&w.id))
+            .map(|w| Saved {
+                id: w.id.clone(),
+                thread: w.thread.clone(),
+                text: w.text.clone(),
+                left: w.left,
+            })
+            .collect();
+        let ids: Vec<String> = self
+            .outgoing
+            .waiting()
+            .iter()
+            .map(|w| w.id.clone())
+            .collect();
+        let owner = self
+            .creds
+            .as_ref()
+            .map(|c| c.phone_id.clone())
+            .unwrap_or_default();
+        let saved = SavedList {
+            owner,
+            messages: list,
+        };
+        let value = (!saved.messages.is_empty())
+            .then(|| serde_json::to_vec(&saved).expect("waiting messages always serialize"));
+        let wanted = Stored::from(value.clone());
+        // The bytes leave out messages with attachments, but such a change retries a failed write.
+        let retry = self.saved.write_failed && self.saved.asked_for != ids;
+        if self.saved.asked == wanted && !retry {
+            return Command::done();
+        }
+        self.saved.asked = wanted;
+        self.saved.asked_for = ids;
+        self.ask_waiting_store(match value {
+            Some(value) => WaitingStoreOperation::Save { value },
+            None => WaitingStoreOperation::Delete,
+        })
+    }
+
+    pub(crate) fn on_waiting_stored(&mut self, output: WaitingStoreOutput) -> Cmd {
+        self.saved.busy = false;
+        if self.saved.read != Read::Running {
+            self.saved.write_failed = output == WaitingStoreOutput::Failed;
+            return Command::done();
+        }
+        if std::mem::take(&mut self.saved.discard) {
+            self.saved.read = Read::NotAsked;
+            self.discard_saved();
+            return Command::done();
+        }
+        let WaitingStoreOutput::Loaded { value } = output else {
+            self.saved.read = Read::Failed;
+            return Command::done();
+        };
+        self.saved.read = Read::Done;
+        self.saved.asked = value.clone().into();
+        let owner = self.creds.as_ref().map(|c| c.phone_id.as_str());
+        let list = value
+            .and_then(|value| serde_json::from_slice::<SavedList>(&value).ok())
+            .filter(|saved| Some(saved.owner.as_str()) == owner)
+            .map(|saved| saved.messages)
+            .unwrap_or_default();
+        self.saved
+            .restored
+            .extend(list.iter().map(|s| s.id.clone()));
+        self.outgoing.restore_waiting(
+            list.into_iter()
+                .map(|s| (s.id, s.thread, s.text, s.left))
+                .collect(),
+        );
+        Command::done()
+    }
+
+    /// A foreground report reads or writes again what did not work.
+    pub(crate) fn retry_waiting_store(&mut self) -> Cmd {
+        if std::mem::take(&mut self.saved.write_failed) {
+            self.saved.asked = Stored::Unknown;
+        }
+        if self.saved.read == Read::Failed {
+            return self.load_waiting();
+        }
+        Command::done()
+    }
+
+    /// Deletes the saved messages, also ones that were never read, as the end of a pairing and a
+    /// first pairing do.
+    pub(crate) fn discard_saved(&mut self) {
+        if self.saved.read == Read::Running && self.saved.busy {
+            self.saved.discard = true;
+            return;
+        }
+        self.saved.read = Read::Done;
+        self.saved.asked = Stored::Unknown;
+    }
+
+    fn has_open_question(&self, thread: &str) -> bool {
+        if self.mirror.open() == Some(thread) && self.mirror.open_snapshot_seen {
+            !self.mirror.cards.is_empty()
+        } else {
+            self.mirror
+                .threads
+                .iter()
+                .any(|t| t.id == thread && t.needs_you)
+        }
+    }
+
+    fn listed(&self, thread: &str) -> bool {
+        self.mirror.threads.iter().any(|t| t.id == thread)
+    }
+
+    fn send_waiting(&mut self, id: &str) -> Cmd {
+        let Some(waiting) = self.outgoing.waiting_message(id).cloned() else {
+            return Command::done();
+        };
+        if self.has_open_question(&waiting.thread) {
+            self.fail_waiting_message(id, OPEN_QUESTION);
+            return Command::done();
+        }
+        // It may have left before, also before a restart, and the desktop cannot tell a repeat apart.
+        if self.peer_version < Some(MESSAGE_ID_SINCE_VERSION)
+            && (waiting.left || self.saved.restored.contains(id))
+        {
+            self.fail_waiting_message(id, NOT_CONFIRMED);
+            return Command::done();
+        }
+        if !self.listed(&waiting.thread) {
+            if self.grace == Grace::Over {
+                self.fail_waiting_message(id, UNLISTED);
+                return Command::done();
+            }
+            return self.start_grace();
+        }
+        if let Some(drafts) = self.attached.get(id) {
+            if self.uploads.running() {
+                return Command::done();
+            }
+            let drafts = drafts.clone();
+            self.outgoing.start_waiting(id, false);
+            return self.start_waiting_upload(waiting, drafts);
+        }
+        self.transmit_waiting(&waiting, Vec::new())
+    }
+
+    /// Sends the command of a waiting message, with the ids of its uploads.
+    pub(crate) fn transmit_waiting(&mut self, waiting: &Waiting, uploads: Vec<String>) -> Cmd {
+        // Its row is what shows an open question, so without one nothing may go to it.
+        if !self.listed(&waiting.thread) {
+            self.fail_waiting_message(&waiting.id, UNLISTED);
+            return Command::done();
+        }
+        if self.has_open_question(&waiting.thread) {
+            self.fail_waiting_message(&waiting.id, OPEN_QUESTION);
+            return Command::done();
+        }
+        let message = Message::Command {
+            id: waiting.id.clone(),
+            thread: waiting.thread.clone(),
+            action: action_of(waiting.action, waiting.text.clone(), uploads),
+        };
+        match self.transmit(&message) {
+            Ok(send) => {
+                self.outgoing.start_waiting(&waiting.id, true);
+                send
+            }
+            Err(FrameError::TooLarge) => {
+                self.fail_waiting_message(&waiting.id, "Too long to send.");
+                Command::done()
+            }
+            Err(_) => Command::done(),
+        }
+    }
+
+    fn start_grace(&mut self) -> Cmd {
+        if self.grace != Grace::NotStarted {
+            return Command::done();
+        }
+        self.grace = Grace::Running;
+        self.grace_gen += 1;
+        let generation = self.grace_gen;
+        Command::request_from_shell(TimerOperation {
+            ms: UNLISTED_GRACE_MS,
+        })
+        .then_send(move |()| Event::GraceDue(generation))
+    }
+
+    pub(crate) fn on_grace_due(&mut self, generation: u32) -> Cmd {
+        if generation == self.grace_gen && self.grace == Grace::Running {
+            self.grace = Grace::Over;
+        }
+        Command::done()
+    }
+
+    /// Ends a waiting message the thread cannot take; its text and attachments are kept.
+    pub(crate) fn fail_waiting_message(&mut self, id: &str, reason: &str) {
+        let Some(waiting) = self.outgoing.take_waiting(id) else {
+            return;
+        };
+        // The desktop may have it, so "not sent" would be a guess.
+        let reason = if waiting.left && [OPEN_QUESTION, UNLISTED].contains(&reason) {
+            NOT_CONFIRMED
+        } else {
+            reason
+        };
+        let drafts = self.attached.remove(id);
+        self.outgoing.fail_waiting(&waiting, reason);
+        if self.mirror.open() != Some(waiting.thread.as_str()) {
+            return;
+        }
+        if let Some(mut drafts) = drafts {
+            self.composer.set_error(&waiting.thread, reason);
+            drafts.append(&mut self.uploads.drafts);
+            self.uploads.drafts = drafts;
+        }
+        self.put_back_failed();
+    }
+
+    /// Takes the desktop's answer to a waiting message. False when `id` is not one on its way.
+    pub(crate) fn on_waiting_result(&mut self, id: &str, ok: bool, error: Option<&str>) -> bool {
+        if !self.outgoing.waiting_message(id).is_some_and(|w| w.sending) {
+            return false;
+        }
+        if ok {
+            self.outgoing.take_waiting(id);
+        } else {
+            self.fail_waiting_message(id, error.unwrap_or("The desktop refused the command."));
+        }
+        true
+    }
+
+    /// Makes what the ended session left unanswered wait again, or fail on an older desktop.
+    pub(crate) fn end_waiting_session(&mut self) {
+        let repeatable = self.peer_version >= Some(MESSAGE_ID_SINCE_VERSION);
+        let open = self.mirror.open().map(str::to_owned);
+        let failed_here = open
+            .as_deref()
+            .is_some_and(|open| !repeatable && self.outgoing.is_pending(open));
+        self.outgoing.end_session(repeatable, NOT_CONFIRMED);
+        self.grace = Grace::NotStarted;
+        if let Some(open) = open
+            && failed_here
+        {
+            self.composer.set_error(&open, NOT_CONFIRMED);
+        }
+        self.put_back_failed();
+    }
+
+    pub(crate) fn cancel_waiting(&mut self, id: &str) -> Cmd {
+        self.outgoing.cancel_waiting(id);
+        Command::done()
+    }
+
+    /// Keeps a copy of attachments only while its message waits, uploads or has no answer yet.
+    pub(crate) fn drop_ended_attachments(&mut self) {
+        let (outgoing, uploads) = (&self.outgoing, &self.uploads);
+        self.attached
+            .retain(|id, _| outgoing.holds(id) || uploads.is_for(id));
+    }
+
+    pub(crate) fn clear_waiting(&mut self) {
+        self.outgoing.clear_waiting();
+        self.waiting_send = None;
+        self.discard_saved();
+    }
+
+    /// The waiting messages of `thread` that the desktop does not show yet.
+    pub(crate) fn waiting_view(&self, thread: &str) -> Vec<WaitingMessageView> {
+        self.outgoing
+            .waiting()
+            .iter()
+            .filter(|w| w.thread == thread)
+            .filter(|w| {
+                !self
+                    .mirror
+                    .entries()
+                    .any(|e| e.message_id.as_deref() == Some(w.id.as_str()))
+                    && !self.mirror.queue.iter().any(|q| q.id == w.id)
+            })
+            .map(|w| WaitingMessageView {
+                id: w.id.clone(),
+                text: w.text.clone(),
+                attachments: self
+                    .attached
+                    .get(&w.id)
+                    .map(|drafts| drafts.iter().map(|d| d.name().to_owned()).collect())
+                    .unwrap_or_default(),
+                label: if w.sending {
+                    "Sending"
+                } else if w.left {
+                    "Not confirmed. Checks when connected"
+                } else {
+                    "Sends when connected"
+                }
+                .to_owned(),
+                can_cancel: !w.left && !w.sending,
+            })
+            .collect()
+    }
+}

@@ -39,6 +39,8 @@ fn shell_types_generate_swift() {
         "SocketEvent",
         "StoreOperation",
         "StoreOutput",
+        "WaitingStoreOperation",
+        "WaitingStoreOutput",
         "PrefsOperation",
         "PrefsOutput",
         "RandomOperation",
@@ -58,6 +60,8 @@ fn shell_types_generate_swift() {
     for internal in [
         "case loaded",
         "case storeDone",
+        "case waitingStored",
+        "case graceDue",
         "case prefsLoaded",
         "case prefsDone",
         "case phoneKey",

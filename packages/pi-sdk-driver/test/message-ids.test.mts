@@ -27,6 +27,7 @@ type StreamFunction = Session["agent"]["streamFunction"];
 const EXTENSION = `export default function (pi) {
   globalThis.__idsPi = pi;
   pi.on("agent_settled", () => globalThis.__holdIdsSettle?.());
+  pi.on("turn_start", () => globalThis.__holdIdsTurn?.());
   pi.on("input", async (event) => {
     if (event.text === "hold in hook") await globalThis.__holdIdsInput?.();
     return event.text === "hook me" ? { action: "transform", text: "hooked text" } : undefined;
@@ -334,6 +335,95 @@ await test("the id is saved with the message and never reaches the model", async
     assert.ok(!context.includes("clientMessageId"), "the id reached the model");
   }
   await reopened.closeSession(ref);
+});
+
+await test("a queue change after pi took the message does not send it again", async (t) => {
+  const { workspace, makeDriver } = await setup(t);
+  t.after(() => Reflect.deleteProperty(globalThis, "__holdIdsTurn"));
+  const run = async (options: { editedMessageId?: string }, added: readonly string[]) => {
+    const contexts: string[] = [];
+    const lastUser: string[] = [];
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let modelStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      modelStarted = resolve;
+    });
+    let pumping: Promise<void> | undefined;
+    const driver = makeDriver((model, context) => {
+      contexts.push(JSON.stringify(context));
+      const last = context.messages.filter((message) => message.role === "user").at(-1);
+      lastUser.push(JSON.stringify(last?.content));
+      if (contexts.length !== 1) return reply(model, "ok");
+      const out = createAssistantMessageEventStream();
+      modelStarted();
+      pumping = held.then(async () => {
+        for await (const event of reply(model, "held")) out.push(event);
+      });
+      return out;
+    });
+    const ref = await create(driver, workspace);
+    const events: SessionDriverEvent[] = [];
+    driver.subscribe(ref, (event) => events.push(event));
+    const finished = completed(driver, ref);
+    const hold = driver.sendUserMessage(ref, { text: "hold" });
+    await started;
+    await driver.sendUserMessage(ref, {
+      text: "original",
+      deliverAs: "followUp",
+      messageId: "id-queued",
+    });
+    let change: Promise<unknown> | undefined;
+    Reflect.set(globalThis, "__holdIdsTurn", () => {
+      Reflect.deleteProperty(globalThis, "__holdIdsTurn");
+      const at = new Date().toISOString();
+      const queued = (id: string, text: string) => ({
+        id,
+        text,
+        mode: "followUp" as const,
+        createdAt: at,
+        updatedAt: at,
+      });
+      change = driver
+        .replaceQueuedMessages(
+          ref,
+          [queued("id-queued", "EDITED"), ...added.map((text) => queued(`id-${text}`, text))],
+          options,
+        )
+        .then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+      return change;
+    });
+    release();
+    await hold;
+    await finished;
+    await pumping;
+    const error = await change;
+    await driver.closeSession(ref);
+    return { contexts, lastUser, events, error };
+  };
+
+  const startsOf = (events: readonly SessionDriverEvent[]) =>
+    events.filter(
+      (event) => event.type === "queuedMessageStarted" && event.message.id === "id-queued",
+    ).length;
+
+  const unnamed = await run({}, []);
+  assert.equal(unnamed.error, undefined);
+  assert.equal(unnamed.contexts.length, 2);
+  assert.ok(unnamed.lastUser[1]!.includes("original"));
+  assert.ok(!unnamed.contexts.some((context) => context.includes("EDITED")));
+  assert.equal(startsOf(unnamed.events), 1);
+
+  const named = await run({ editedMessageId: "id-queued" }, ["extra"]);
+  assert.equal((named.error as Error | undefined)?.message, "The queued message is gone.");
+  assert.equal(named.contexts.length, 2);
+  assert.ok(named.lastUser[1]!.includes("original"));
+  assert.ok(!named.contexts.some((context) => context.includes("extra")));
 });
 
 function gate() {
@@ -684,4 +774,95 @@ await test("a failed queue write is not handed back to pi during a pause", async
   replyHeld.open();
   await running;
   await driver.closeSession(ref);
+});
+
+await test("a message pi took but did not start is sent once", async (t) => {
+  const { workspace, sessions, makeDriver } = await setup(t);
+  const run = async (...changes: ("keeps" | "removes" | "refused")[]) => {
+    const userTexts: string[] = [];
+    const contexts: string[] = [];
+    const modelStarted = gate();
+    const replyHeld = gate();
+    const driver = makeDriver((model, context) => {
+      contexts.push(JSON.stringify(context));
+      const last = context.messages.filter((message) => message.role === "user").at(-1);
+      userTexts.push(JSON.stringify(last?.content));
+      if (contexts.length !== 1) return reply(model, "ok");
+      const out = createAssistantMessageEventStream();
+      modelStarted.open();
+      void replyHeld.promise
+        .then(async () => {
+          for await (const event of reply(model, "held")) out.push(event);
+        })
+        .catch(console.error);
+      return out;
+    });
+    const ref = await create(driver, workspace);
+    const events: SessionDriverEvent[] = [];
+    driver.subscribe(ref, (event) => events.push(event));
+    const hold = driver.sendUserMessage(ref, { text: "hold" }).catch(() => undefined);
+    await modelStarted.promise;
+    await driver.sendUserMessage(ref, {
+      text: "waiting",
+      deliverAs: "followUp",
+      messageId: "id-waiting",
+    });
+    const agent = sessions.at(-1)!.agent;
+    const prepare = agent.prepareNextTurnWithContext;
+    let failed = false;
+    agent.prepareNextTurnWithContext = async (...args) => {
+      if (failed) return prepare?.(...args);
+      failed = true;
+      for (const change of changes) {
+        const at = new Date().toISOString();
+        const waiting = {
+          id: "id-waiting",
+          text: "waiting",
+          mode: "followUp" as const,
+          createdAt: at,
+          updatedAt: at,
+        };
+        if (change === "refused") {
+          const command = { ...waiting, id: "id-command", text: "/ext-steer" };
+          await assert.rejects(driver.replaceQueuedMessages(ref, [command]), /extension command/i);
+        } else {
+          await driver.replaceQueuedMessages(ref, change === "keeps" ? [waiting] : []);
+        }
+      }
+      throw new Error("preparation failed");
+    };
+    const started = () =>
+      events.filter(
+        (event) => event.type === "queuedMessageStarted" && event.message.id === "id-waiting",
+      ).length;
+    replyHeld.open();
+    await hold;
+    await waitFor(() => events.some((event) => event.type === "runFailed"));
+    if (changes.at(-1) === "removes") await new Promise((resolve) => setTimeout(resolve, 500));
+    else await waitFor(() => events.some((event) => event.type === "runCompleted"));
+    await driver.closeSession(ref);
+    return {
+      failed: events.some((event) => event.type === "runFailed"),
+      waiting: userTexts.filter((text) => text.includes("waiting")).length,
+      sent: contexts.some((context) => context.includes("waiting")),
+      started: started(),
+    };
+  };
+
+  for (const changes of [[], ["keeps"], ["refused"]] as const) {
+    const result = await run(...changes);
+    assert.deepEqual(
+      { failed: result.failed, waiting: result.waiting, started: result.started },
+      { failed: true, waiting: 1, started: 1 },
+      `queue changes: ${changes.join(", ") || "none"}`,
+    );
+  }
+  for (const changes of [["removes"], ["keeps", "removes"]] as const) {
+    const removed = await run(...changes);
+    assert.deepEqual(
+      { failed: removed.failed, sent: removed.sent },
+      { failed: true, sent: false },
+      `queue changes: ${changes.join(", ")}`,
+    );
+  }
 });

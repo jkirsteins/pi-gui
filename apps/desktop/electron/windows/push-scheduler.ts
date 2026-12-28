@@ -89,7 +89,7 @@ export class PushScheduler<S, C> {
     }
   }
 
-  private flush(): void {
+  protected flush(): void {
     const pending = this.pending;
     if (!pending) {
       return;

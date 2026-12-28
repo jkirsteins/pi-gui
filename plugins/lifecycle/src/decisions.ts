@@ -18,7 +18,7 @@ export type DecisionValue = "ask" | "lead";
 export const DECISION_LABELS: Readonly<Record<DecisionType, string>> = {
   question: "Other questions",
   backlog: "Backlog and out-of-scope findings",
-  understanding: "Understanding",
+  understanding: "Intent and scope",
   design: "Design and plan approval",
   amendment: "Contract changes",
   worker_model: "Worker model switch",
@@ -28,6 +28,16 @@ export const DECISION_LABELS: Readonly<Record<DecisionType, string>> = {
   done: "Done",
 };
 
+/** A question in discuss shapes the summary the user confirms, so it follows that row. */
+export function askDecisionType(
+  topic: unknown,
+  stage: string | undefined,
+  runsWorkflow: boolean,
+): DecisionType {
+  if (topic === "out-of-scope") return "backlog";
+  return stage === "discuss" && !runsWorkflow ? "understanding" : "question";
+}
+
 export const POLICY_EVENT = "pi-gui:decision-policy";
 export const DECISION_MESSAGE_TYPE = "pi-gui.decision";
 
@@ -35,11 +45,14 @@ export interface Policy {
   values: Record<DecisionType, DecisionValue>;
   /** pi-gui says this thread runs an epic workflow. */
   workflowThread: boolean;
+  /** pi-gui says a message waits in the thread's queue. */
+  queued: boolean;
 }
 
 export const ASK_POLICY: Policy = {
   values: Object.fromEntries(DECISION_TYPES.map((type) => [type, "ask"])) as Policy["values"],
   workflowThread: false,
+  queued: false,
 };
 
 interface Bus {
@@ -57,12 +70,16 @@ export async function askPolicy(events: Bus, sessionId: string): Promise<Policy>
   });
   if (!answer) return ASK_POLICY;
   try {
-    const raw = (await answer) as { values?: Record<string, unknown>; workflowThread?: unknown };
+    const raw = (await answer) as {
+      values?: Record<string, unknown>;
+      workflowThread?: unknown;
+      queued?: unknown;
+    };
     const values = { ...ASK_POLICY.values };
     for (const type of DECISION_TYPES) {
       if (raw?.values?.[type] === "lead") values[type] = "lead";
     }
-    return { values, workflowThread: raw?.workflowThread === true };
+    return { values, workflowThread: raw?.workflowThread === true, queued: raw?.queued === true };
   } catch {
     return ASK_POLICY;
   }

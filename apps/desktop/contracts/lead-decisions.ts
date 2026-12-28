@@ -19,7 +19,7 @@ export type LeadDecisionPick = LeadDecisionValue | "default";
 export const DECISION_LABELS: Readonly<Record<LeadDecisionType, string>> = {
   question: "Other questions",
   backlog: "Backlog and out-of-scope findings",
-  understanding: "Understanding",
+  understanding: "Intent and scope",
   design: "Design and plan approval",
   amendment: "Contract changes",
   worker_model: "Worker model switch",
@@ -34,7 +34,7 @@ export const DECISION_DESCRIPTIONS: Readonly<Record<LeadDecisionType, string>> =
   question: "Every question that fits no other row here.",
   backlog: "Whether to file a backlog task, and what to do with findings outside the task.",
   understanding:
-    "Whether the lead's summary matches what you want, before a design or a workflow plan.",
+    "What you want: the lead's questions before a design, and whether its summary matches.",
   design:
     "Approving a design or a plan before the build, and changes to a running workflow's plan.",
   amendment: "Changes to an approved design or plan during review.",

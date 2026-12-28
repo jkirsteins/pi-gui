@@ -99,6 +99,7 @@ function clearedThreadFields(state: DesktopAppState): DesktopAppState {
     composerAttachments: [],
     queuedComposerMessages: [],
     editingQueuedMessageId: undefined,
+    overtakenQueuedEdit: undefined,
     lastError: undefined,
   };
 }

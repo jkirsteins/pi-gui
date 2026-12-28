@@ -47,19 +47,13 @@ fn online_with_t(attested_key: bool) -> (Shell, FakeDesktop) {
     (shell, desktop)
 }
 
-/// Advances fake time in 100 ms steps until `done` holds; panics when it does not hold after `limit_ms`.
-fn advance_until(shell: &mut Shell, limit_ms: u64, done: impl Fn(&Shell) -> bool) {
-    let mut spent = 0;
-    while !done(shell) {
-        assert!(spent < limit_ms, "not done after {limit_ms} ms");
-        shell.advance(100);
-        spent += 100;
-    }
-}
-
-fn closed_current(shell: &Shell) -> bool {
+/// Advances 2000 ms, within which the silent socket must be closed and replaced.
+fn replaced_within_two_seconds(shell: &mut Shell) {
     let conn = shell.log.connects.last().expect("a connect").0;
-    shell.log.closes.contains(&conn)
+    let connects = shell.log.connects.len();
+    shell.advance(2000);
+    assert!(shell.log.closes.contains(&conn));
+    assert_eq!(shell.log.connects.len(), connects + 1);
 }
 
 /// Runs the handshake after `online` presence and checks the scenario's "back online".
@@ -154,10 +148,14 @@ fn after_a_network_switch_the_phone_reconnects() {
     let (mut shell, desktop) = online_with_t(false);
     let saves = shell.saves();
     let connects = shell.log.connects.len();
+    let pings = shell.log.texts.iter().filter(|t| *t == "ping").count();
     shell.send(Event::NetworkChanged);
     assert_eq!(shell.log.connects.len(), connects);
-    advance_until(&mut shell, 20_000, closed_current);
-    advance_until(&mut shell, 1000, |s| s.log.connects.len() == connects + 1);
+    assert_eq!(
+        shell.log.texts.iter().filter(|t| *t == "ping").count(),
+        pings + 1
+    );
+    replaced_within_two_seconds(&mut shell);
     shell.socket(SocketEvent::Opened);
     shell.presence(true);
     back_online(&mut shell, &mut desktop.restarted(), saves, "after switch");
@@ -182,8 +180,8 @@ fn after_a_long_time_in_the_background_the_phone_reconnects() {
     let connects = shell.log.connects.len();
     shell.suspend(3_600_000);
     assert_eq!(shell.log.connects.len(), connects);
-    advance_until(&mut shell, 20_000, closed_current);
-    advance_until(&mut shell, 1000, |s| s.log.connects.len() == connects + 1);
+    shell.send(Event::Foreground);
+    replaced_within_two_seconds(&mut shell);
     shell.socket(SocketEvent::Opened);
     shell.presence(true);
     back_online(&mut shell, &mut desktop.restarted(), saves, "after a while");

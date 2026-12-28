@@ -811,7 +811,7 @@ test("the designer writes a minimum viable contract in simplified technical Engl
 
 test("the designer cuts scope to the MVP, reports every cut and writes a size note above the size threshold", () => {
   hasLines(read("designer.md"), [
-    "- Cut scope to the MVP. Binding scope is the user's explicit words in your brief plus the backlog task's acceptance criteria. A backlog task's description is context, not requirements. Leave out everything else without asking: polish, extension points or hooks for later, redundant ways to do the same thing, cases nobody asked for, guards nobody asked for, and your own ideas. If a binding item looks non-MVP, keep it and flag it in your report.",
+    "- Cut scope to the MVP. Binding scope is the user's confirmed understanding plus the user's explicit words in your brief. A backlog task's description and acceptance criteria are context, not requirements: the lead challenged them in discuss, and what holds is in the understanding. Leave out everything else without asking: polish, extension points or hooks for later, redundant ways to do the same thing, cases nobody asked for, guards nobody asked for, and your own ideas. If a binding item looks non-MVP, keep it and flag it in your report.",
     `- If the change has more than ${SIZE_NOTE_THRESHOLD} scenarios, add a \`## Size\` section to \`design.md\`. Either justify keeping one change, or propose epic slices as backlog subtasks. Each slice ships something usable on its own, not one layer. The user decides.`,
     "- When the gate is clean, or when you are blocked, report to your parent thread: find it with `list_threads` (its title starts with a stage in square brackets), then `send_message_to_thread` with what the change contains, each scenario in one line, the spikes you ran and their results, everything you left out (one line each with the reason), and anything left open. Then stop. The lead may send you gate failures or the user's rejections later; fix them in the same way and report again.",
   ]);
@@ -1126,7 +1126,7 @@ test("the lead challenges the named solution before any detail question", () => 
   const bullets = [
     '- Find the real problem first: the need, which is the situation and the pain today. Everything else in the request is the solution the user named. Platform, technology and look are part of that solution unless the user says why they need them. When the need is not plain, ask one "why". Split a request that holds several unrelated problems, and keep one problem per task.',
     "- Challenge the named solution before any detail question. Read the code before you ask. Then find the cheapest different solution that meets the need: another kind of solution, not a smaller version of the same one. It can be an existing feature, a config change, no code at all, or another platform or technology. Compare the two on code to write, setup and admin work, and who can use it.",
-    "- When the cheaper one meets the need, make the choice between the two your first `ask_user` question, with your recommendation. It is a question of scope, not of how to build it. Never skip this question or make the choice only in the summary. When Other questions are yours to decide, call `ask_user` the same way and pass your decision. When you or the workflow lead made this choice, the summary says so, because the user has not seen the question. When there is no real alternative, or the request is so small that the other choice saves little work, such as a small bug fix or one new option, ask nothing extra: say it in the summary.",
+    "- When the cheaper one meets the need, make the choice between the two your first `ask_user` question, with your recommendation. It is a question of scope, not of how to build it. Never skip this question or make the choice only in the summary. A question you ask in discuss follows the Intent and scope setting. When Intent and scope is yours to decide, call `ask_user` the same way and pass your decision in `lead_decisions.understanding`. When you or the workflow lead made this choice, the summary says so, because the user has not seen the question. When there is no real alternative, or the request is so small that the other choice saves little work, such as a small bug fix or one new option, ask nothing extra: say it in the summary.",
     "- Judge an alternative only against the need. Never reject it because the user asked for the named solution, because it lacks a feature of that solution, or because of an existing scaffold or an earlier plan. This also holds when the user raises an alternative later: compare it again, do not defend the plan. Once the user picks on a card, gives a reason or repeats the choice, accept it and move on.",
   ].join("\n");
   const expected = `## Discuss\n\n${bullets}\n`;
@@ -1258,4 +1258,34 @@ test("the lead confirms an epic's understanding before the workflow plan", () =>
     "order: confirm, then file, then plan",
   );
   assert.doesNotMatch(line.slice(0, confirm), /file|backlog|subtask/i);
+});
+
+test("a ticket gives the lead the problem, not the solution", () => {
+  hasLines(section(read("lead.md"), "Discuss"), [
+    "- A backlog task, an epic's subtask and a brief from another thread give you the problem, not the solution. An agent wrote them. Only the problem in them and the user's own words they quote are binding. Their solution, their acceptance criteria and their scope are a named solution: challenge them once, when the task starts, against the code as it is now. Do not reopen which slices an epic has after the user confirmed the epic's understanding.",
+  ]);
+  hasLines(read("backlog.md"), [
+    "- A task's description states the problem first and quotes the user's own words where they set the scope. Only those bind the lead that picks the task up: the solution and the acceptance criteria in a task are a proposal.",
+  ]);
+  hasLines(read("lead-backlog.md"), [
+    "- When discuss drops or changes an acceptance criterion of the source task, change the task with `task_edit` to match the confirmed understanding, and add a note that says what was dropped and why. A dropped piece becomes its own task only if the user agrees.",
+  ]);
+});
+
+test("a task whose result is judged by eye is a Plan with no check of the result", () => {
+  hasLines(section(read("lead.md"), "Task kind"), [
+    '- A task whose result is an asset, a text or a config value, such as an icon, a picture, copy or a document, is a Plan. The user judges such a result by looking at it, and no command can. When such a task is a Spec, call `switch_task_kind` with `kind: "plan"` in discuss. Before the merge, show the user the result itself in the thread: a screenshot, the picture as a markdown image with its absolute path, or the text. Have no script or test written that checks the result.',
+  ]);
+  hasLines(read("designer.md"), [
+    "- In a Plan task whose result is an asset, a text or a config value, Verification is a look: name the picture or the text that the lead shows the user. Plan no script or test that checks the result.",
+  ]);
+});
+
+test("a side remark of the user gets no requirement, scenario or check", () => {
+  hasLines(section(read("lead.md"), "Discuss"), [
+    '- A side remark from the user, such as "keep the drafts in the codebase", is done the cheapest way that does what they said. Give it one line under MVP scope. It gets no requirement, no scenario and no check of its own unless the user asks to protect it. Say so in the designer\'s brief.',
+  ]);
+  hasLines(read("designer.md"), [
+    "- A side remark of the user that your brief names as one becomes a task in `tasks.md` (in a Plan task, a line in the plan). It gets no requirement, no scenario and no check.",
+  ]);
 });
