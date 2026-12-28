@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-27T21:05:48Z'
-updated_date: '2026-12-28T08:03:27Z'
+updated_date: '2026-12-28T08:49:03Z'
 labels:
   - desktop
   - testing
@@ -35,4 +35,6 @@ Scope: make the test's seeded model match one the app offers (or seed it so the 
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-28 from TASK-473.3: the cause is the shared desktop test helper, which seeds gpt-5 while the app comes up on openai:gpt-6.2-sol and treats it as unavailable, so Send stays off. It breaks five failed-send tests (all pass with the model changed) and probably model-change-keeps-draft (looks for a gpt-5 button). Fix it in the shared helper, not only in composer-responsive-actions.spec.ts, and run every desktop test that uses the helper.
+
+2026-12-28 from TASK-349 (PR #289): with the seeded model changed to gpt-6.2-sol in apps/desktop/tests/helpers/electron-app.ts, these five pass: composer-draft-sync (2), composer-draft-flush "extension card button...", model-change-keeps-draft, extension-draft-actions. model-change-keeps-draft also needs its own names changed (the gpt-5 buttons and the /GPT-5/ menu entry). For AC #2: the helper already deletes PI_MODEL and PI_PROVIDER (INHERITED_APP_ENV_VARS), so they do not reach the test app. The edit was local and is not committed.
 <!-- SECTION:NOTES:END -->
