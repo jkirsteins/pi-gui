@@ -1,11 +1,13 @@
 import { execFile } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test, type Page } from "@playwright/test";
 import { taskDir } from "../../../../plugins/lifecycle/src/state";
 import {
   getDesktopState,
+  getSelectedTranscript,
   launchDesktop,
   makeGitWorkspace,
   makeUserDataDir,
@@ -23,10 +25,10 @@ const providerSource = String.raw`
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 
 export default function scriptedProvider(pi) {
-  pi.registerProvider("task-kind-test", {
+  pi.registerProvider("process-test", {
     baseUrl: "http://127.0.0.1:9/never-contact",
     apiKey: "LOCAL_TEST_CANARY",
-    api: "task-kind-test",
+    api: "process-test",
     models: [{
       id: "scripted",
       name: "Scripted",
@@ -36,11 +38,17 @@ export default function scriptedProvider(pi) {
       contextWindow: 128000,
       maxTokens: 4096,
     }],
-    streamSimple(model) {
+    streamSimple(model, context) {
+      const lastUser = context.messages.findLastIndex((message) => message.role === "user");
+      const writes =
+        JSON.stringify(context.messages[lastUser]).includes("Write the note") &&
+        !context.messages.slice(lastUser + 1).some((message) => message.role === "toolResult");
       const text = "Done.";
       const message = {
         role: "assistant",
-        content: [{ type: "text", text }],
+        content: writes
+          ? [{ type: "toolCall", id: "note", name: "write", arguments: { path: "note.txt", content: "hi" } }]
+          : [{ type: "text", text }],
         api: model.api,
         provider: model.provider,
         model: model.id,
@@ -48,13 +56,13 @@ export default function scriptedProvider(pi) {
           input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2,
           cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
         },
-        stopReason: "stop",
+        stopReason: writes ? "toolUse" : "stop",
         timestamp: Date.now(),
       };
       const stream = createAssistantMessageEventStream();
       stream.push({ type: "start", partial: { ...message, content: [] } });
-      stream.push({ type: "text_delta", contentIndex: 0, delta: text, partial: message });
-      stream.push({ type: "done", reason: "stop", message });
+      if (!writes) stream.push({ type: "text_delta", contentIndex: 0, delta: text, partial: message });
+      stream.push({ type: "done", reason: message.stopReason, message });
       return stream;
     },
   });
@@ -88,9 +96,9 @@ async function launch(projects: string[]) {
   await writeFile(
     join(agentDir, "settings.json"),
     JSON.stringify({
-      defaultProvider: "task-kind-test",
+      defaultProvider: "process-test",
       defaultModel: "scripted",
-      enabledModels: ["task-kind-test/scripted"],
+      enabledModels: ["process-test/scripted"],
       packages: [],
       cacheWarming: "off",
       compaction: { enabled: false },
@@ -110,8 +118,16 @@ async function launch(projects: string[]) {
 const worktreeButton = (window: Page) =>
   window.getByRole("button", { name: "Worktree", exact: true });
 const localButton = (window: Page) => window.getByRole("button", { name: "Local", exact: true });
-const kindButton = (window: Page, kind: "Spec" | "Plan") =>
-  window.getByTestId("task-kind-choice").getByRole("button", { name: kind, exact: true });
+const processButton = (window: Page, process: "Lifecycle" | "Freeform") =>
+  window.getByTestId("process-choice").getByRole("button", { name: process, exact: true });
+const isMarked = async (worktree: string) => {
+  const { stdout } = await run("git", ["rev-parse", "--absolute-git-dir"], { cwd: worktree });
+  return existsSync(join(stdout.trim(), "pi-gui-freeform"));
+};
+const selectedWorkspace = async (window: Page) => {
+  const state = await getDesktopState(window);
+  return state.workspaces.find((w) => w.id === state.selectedWorkspaceId)!;
+};
 
 async function pickProject(window: Page, project: string) {
   await window.getByTestId("new-thread-project-picker").click();
@@ -132,51 +148,57 @@ async function startWorktreeThread(window: Page, prompt: string) {
 const lifecycleMessage = (window: Page, text: string) =>
   window.getByTestId("timeline-custom-message").filter({ hasText: text });
 
-test("the Spec and Plan choice shows only for worktree threads in OpenSpec projects", async () => {
-  test.setTimeout(120_000);
-  const spec = await makeProject("task-kind-spec", { openspec: true });
-  const plain = await makeProject("task-kind-plain", { openspec: false });
+test("a Freeform worktree thread changes files with no lifecycle and the next new thread starts on Lifecycle", async () => {
+  test.setTimeout(180_000);
+  const spec = await makeProject("process-spec", { openspec: true });
+  const plain = await makeProject("process-plain", { openspec: false });
   const { harness, window } = await launch([spec, plain]);
   try {
+    const choice = window.getByTestId("process-choice");
     await openNewThread(window);
     await pickProject(window, spec);
     await worktreeButton(window).click();
-    await expect(kindButton(window, "Spec")).toHaveAttribute("aria-pressed", "true");
-    await expect(kindButton(window, "Plan")).toHaveAttribute("aria-pressed", "false");
+    await expect(processButton(window, "Lifecycle")).toHaveAttribute("aria-pressed", "true");
+    await expect(processButton(window, "Freeform")).toHaveAttribute("aria-pressed", "false");
+    const composer = window.getByTestId("new-thread-composer");
+    for (const name of ["Spec", "Plan"])
+      await expect(composer.getByRole("button", { name, exact: true })).toHaveCount(0);
 
     await localButton(window).click();
-    await expect(window.getByTestId("task-kind-choice")).toHaveCount(0);
+    await expect(choice).toHaveCount(0);
+    await worktreeButton(window).click();
 
     await pickProject(window, plain);
-    await worktreeButton(window).click();
     await expect(worktreeButton(window)).toHaveClass(/new-thread__environment--active/);
-    await expect(window.getByTestId("task-kind-choice")).toHaveCount(0);
-  } finally {
-    await harness.close();
-  }
-});
+    await expect(choice).toHaveCount(0);
 
-test("a thread started as Plan is a Plan task and the next new thread starts on Spec", async () => {
-  test.setTimeout(180_000);
-  const spec = await makeProject("task-kind-plan", { openspec: true });
-  const { harness, window } = await launch([spec]);
-  try {
-    await openNewThread(window);
-    await worktreeButton(window).click();
-    await kindButton(window, "Plan").click();
-    await expect(kindButton(window, "Plan")).toHaveAttribute("aria-pressed", "true");
-    await startWorktreeThread(window, "Speed up the unit tests");
-    await expect(lifecycleMessage(window, "kind Plan")).toHaveCount(1, { timeout: 60_000 });
+    await pickProject(window, spec);
+    await processButton(window, "Freeform").click();
+    await startWorktreeThread(window, "Write the note");
+    await expect(
+      window.locator(".timeline-item--assistant .message__content").filter({ hasText: "Done." }),
+    ).toBeVisible({ timeout: 60_000 });
+    const free = await selectedWorkspace(window);
+    expect(free.kind).toBe("worktree");
+    expect(await isMarked(free.path)).toBe(true);
+    expect(await readFile(join(free.path, "note.txt"), "utf8")).toBe("hi");
+    const transcript = (await getSelectedTranscript(window))!.transcript;
+    expect(
+      transcript.flatMap((item) => (item.kind === "tool" ? [[item.toolName, item.status]] : [])),
+    ).toEqual([["write", "success"]]);
+    await expect(window.getByTestId("timeline-custom-message")).toHaveCount(0);
+    await expect(window.locator(".session-row--active .session-row__stage")).toHaveCount(0);
 
     await window
       .locator(".sidebar")
       .getByRole("button", { name: "New thread", exact: true })
       .click();
-    await expect(window.getByTestId("new-thread-composer")).toBeVisible({ timeout: 15_000 });
-    await expect(kindButton(window, "Spec")).toHaveAttribute("aria-pressed", "true");
-    await expect(kindButton(window, "Plan")).toHaveAttribute("aria-pressed", "false");
+    await expect(processButton(window, "Lifecycle")).toHaveAttribute("aria-pressed", "true");
     await startWorktreeThread(window, "Add a greeting");
-    await expect(lifecycleMessage(window, "kind Spec")).toHaveCount(1, { timeout: 60_000 });
+    await expect(lifecycleMessage(window, "role Lead")).toHaveCount(1, { timeout: 60_000 });
+    const lifecycle = await selectedWorkspace(window);
+    expect(lifecycle.id).not.toBe(free.id);
+    expect(await isMarked(lifecycle.path)).toBe(false);
   } finally {
     await harness.close();
   }
@@ -189,7 +211,7 @@ test("app-owned lifecycle flags are not shown in the Flags menu or the thread ba
   try {
     await openNewThread(window);
     await worktreeButton(window).click();
-    await kindButton(window, "Plan").click();
+    await processButton(window, "Freeform").click();
     const badge = window.getByTestId("extension-flags-badge");
     await expect(badge).toHaveText("Flags");
     await badge.click();
@@ -199,14 +221,16 @@ test("app-owned lifecycle flags are not shown in the Flags menu or the thread ba
     await badge.click();
 
     await startWorktreeThread(window, "Speed up the unit tests");
-    await expect(lifecycleMessage(window, "kind Plan")).toHaveCount(1, { timeout: 60_000 });
+    await expect(
+      window.locator(".timeline-item--assistant .message__content").filter({ hasText: "Done." }),
+    ).toBeVisible({ timeout: 60_000 });
     await expect(window.getByTestId("extension-flags-session-badge")).toHaveCount(0);
   } finally {
     await harness.close();
   }
 });
 
-test("New thread starts on Spec again when the app returns to it after archiving a finished task", async () => {
+test("New thread starts on Lifecycle again when the app returns to it after archiving a finished task", async () => {
   test.setTimeout(180_000);
   const spec = await makeProject("task-kind-reset", { openspec: true });
   const { harness, window } = await launch([spec]);
@@ -214,7 +238,7 @@ test("New thread starts on Spec again when the app returns to it after archiving
     await openNewThread(window);
     await worktreeButton(window).click();
     await startWorktreeThread(window, "Initial discussion");
-    await expect(lifecycleMessage(window, "kind Spec")).toHaveCount(1, { timeout: 60_000 });
+    await expect(lifecycleMessage(window, "role Lead")).toHaveCount(1, { timeout: 60_000 });
     const state = await getDesktopState(window);
     await runOrchestrationRuntimeTool(harness, {
       sessionRef: { workspaceId: state.selectedWorkspaceId, sessionId: state.selectedSessionId },
@@ -235,8 +259,8 @@ test("New thread starts on Spec again when the app returns to it after archiving
       .locator(".sidebar")
       .getByRole("button", { name: "New thread", exact: true })
       .click();
-    await kindButton(window, "Plan").click();
-    await expect(kindButton(window, "Plan")).toHaveAttribute("aria-pressed", "true");
+    await processButton(window, "Freeform").click();
+    await expect(processButton(window, "Freeform")).toHaveAttribute("aria-pressed", "true");
     await window.locator(`.session-row[data-session-id="${sessionId}"]`).click();
     await window.getByTestId("composer").click();
     await window.keyboard.type("The task is done now.");
@@ -245,7 +269,7 @@ test("New thread starts on Spec again when the app returns to it after archiving
     await expect(archive).toBeVisible({ timeout: 30_000 });
     await archive.click();
     await expect(window.getByTestId("new-thread-composer")).toBeVisible();
-    await expect(kindButton(window, "Spec")).toHaveAttribute("aria-pressed", "true");
+    await expect(processButton(window, "Lifecycle")).toHaveAttribute("aria-pressed", "true");
   } finally {
     await harness.close();
   }

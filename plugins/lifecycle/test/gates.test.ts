@@ -17,7 +17,7 @@ import { nodeExec, type Exec, type ExecResult } from "../src/exec.ts";
 import { readLedger } from "../src/ledger.ts";
 import { parseChange } from "../src/spec.ts";
 import { approvedCopyDir, saveApprovedCopy } from "../src/design-changes.ts";
-import { keepOutOfGit, planPath } from "../src/state.ts";
+import { keepOutOfGit } from "../src/state.ts";
 import {
   buildToPr,
   changeDir,
@@ -25,7 +25,6 @@ import {
   SIZE_NOTE_THRESHOLD,
   merged,
   monitorEntry,
-  planToBuild,
   pushedState,
   reviewClear,
   reviewEntry,
@@ -366,29 +365,6 @@ test("an unreadable draft state fails the review and monitor gates", async () =>
   assert.equal((await monitorEntry(clearReviewRoot(), fake(answers))).ok, false);
   const text = { ...pushed, ...prJson(',"isDraft":"false"') };
   assert.equal((await reviewEntry("/r", fake(text))).ok, false);
-});
-
-test("the plan gate fails when the plan file is missing or blank", () => {
-  const root = worktree();
-  const missing = planToBuild(root);
-  assert.equal(missing.ok, false);
-  assert.equal(missing.failures.length, 1);
-  assert.ok(missing.failures[0]?.includes(relative(root, planPath(root))));
-  mkdirSync(join(planPath(root), ".."), { recursive: true });
-  writeFileSync(planPath(root), "   \n\n  \n");
-  const blank = planToBuild(root);
-  assert.equal(blank.ok, false);
-  assert.equal(blank.failures.length, 1);
-  assert.ok(blank.failures[0]?.includes(relative(root, planPath(root))));
-});
-
-test("any written plan passes the plan gate", () => {
-  const root = worktree();
-  mkdirSync(join(root, "openspec/changes/greeting"), { recursive: true });
-  writeFileSync(join(root, "openspec/changes/greeting/proposal.md"), "draft\n");
-  mkdirSync(join(planPath(root), ".."), { recursive: true });
-  writeFileSync(planPath(root), "Delete the flaky retry helper.\n");
-  assert.deepEqual(planToBuild(root), { ok: true, failures: [] });
 });
 
 function manyScenarios(n: number): string {

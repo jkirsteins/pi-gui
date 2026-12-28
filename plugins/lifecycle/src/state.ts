@@ -22,8 +22,6 @@ export interface TaskState {
   approvedSpec?: string;
   /** Why the lead reopened the approved spec. Shown on the next approval card, cleared when the user approves. */
   reworkReason?: string;
-  /** Only "plan" is written; anything else is a Spec task. */
-  kind?: "plan";
   /** Set at done when the task ended without a merged pull request. */
   outcome?: "closed" | "completed";
   /** Why the task ended without a merged pull request; set together with outcome. */
@@ -96,10 +94,6 @@ export function checksPath(root: string): string {
   return join(taskDir(root), "checks.json");
 }
 
-export function planPath(root: string): string {
-  return join(taskDir(root), "plan.md");
-}
-
 export async function findCheckout(cwd: string, exec: Exec): Promise<Checkout | undefined> {
   const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd });
   const common = await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], {
@@ -149,7 +143,6 @@ export function readState(root: string): TaskState | undefined {
       ...(typeof raw.change === "string" ? { change: raw.change } : {}),
       ...(typeof raw.approvedSpec === "string" ? { approvedSpec: raw.approvedSpec } : {}),
       ...(typeof raw.reworkReason === "string" ? { reworkReason: raw.reworkReason } : {}),
-      ...(raw.kind === "plan" ? { kind: "plan" as const } : {}),
       ...(raw.outcome === "closed" || raw.outcome === "completed" ? { outcome: raw.outcome } : {}),
       ...(typeof raw.reason === "string" ? { reason: raw.reason } : {}),
       ...(isMergeApproval(raw.mergeApproval) ? { mergeApproval: raw.mergeApproval } : {}),
