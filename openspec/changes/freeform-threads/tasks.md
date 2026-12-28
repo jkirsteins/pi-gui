@@ -40,5 +40,5 @@
 
 ## 7. Finish
 
-- [ ] 7.1 Run every scenario command of this change, `pnpm --dir apps/desktop run typecheck`, `cargo test -p pi-remote-protocol -p pi-remote-core` and `pnpm check`.
-- [ ] 7.2 Search the repository for `pi-gui-task-kind`, `switch_task_kind`, `task_kind`, `offers_task_kind`, `StartKind::Plan`, `Plan task` and `passive`. Leave only the intended hits: the protocol's `DecisionType::TaskKind`, the saved-flag drop, and the "no such row" checks.
+- [x] 7.1 Run every scenario command of this change, `pnpm --dir apps/desktop run typecheck`, `cargo test -p pi-remote-protocol -p pi-remote-core` and `pnpm check`.
+- [x] 7.2 Search the repository for `pi-gui-task-kind`, `switch_task_kind`, `task_kind`, `offers_task_kind`, `StartKind::Plan`, `Plan task` and `passive`. Leave only the intended hits: the protocol's `DecisionType::TaskKind`, the saved-flag drop, and the "no such row" checks.
