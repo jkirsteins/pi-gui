@@ -1,5 +1,21 @@
-//! Outgoing messages: the sends waiting for the host, what a failed send puts back, and the
-//! attachments hidden while a send is in flight.
+//! Outgoing messages: the sends waiting for the host, the messages the host did not take, what a
+//! failed send puts back, and the attachments hidden while a send is in flight.
+
+const MAX_FAILED: usize = 50;
+const NOT_SENT: &str = "The message was not sent.";
+
+/// A message the host did not take.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failed {
+    /// The message id of the send.
+    pub id: String,
+    /// The thread it was sent for.
+    pub thread: String,
+    /// The text sent.
+    pub text: String,
+    /// Why it was not taken.
+    pub reason: String,
+}
 
 /// What a failed send does on this surface.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -20,12 +36,15 @@ pub struct Pending {
     pub thread: String,
     /// The text sent.
     pub text: String,
+    message_id: String,
     watch: Option<(String, String)>,
 }
 
 /// A send the host answered.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settled {
+    /// The message id of the send.
+    pub message_id: String,
     /// The thread the send was for.
     pub thread: String,
     /// The text sent.
@@ -49,6 +68,7 @@ struct Rollback {
 pub struct Outgoing {
     failure: SendFailure,
     pending: Vec<Pending>,
+    failed: Vec<Failed>,
     rollback: Option<Rollback>,
     hidden: Option<(String, Vec<String>)>,
 }
@@ -60,17 +80,19 @@ impl Outgoing {
         Self {
             failure,
             pending: Vec::new(),
+            failed: Vec::new(),
             rollback: None,
             hidden: None,
         }
     }
 
-    /// Records a send of `text` for `thread` under `id`.
-    pub fn begin(&mut self, thread: &str, id: &str, text: &str) {
+    /// Records a send of `text` for `thread` under `id`; the message carries `message_id`.
+    pub fn begin(&mut self, thread: &str, id: &str, message_id: &str, text: &str) {
         self.pending.push(Pending {
             id: id.to_owned(),
             thread: thread.to_owned(),
             text: text.to_owned(),
+            message_id: message_id.to_owned(),
             watch: None,
         });
     }
@@ -86,12 +108,40 @@ impl Outgoing {
         let pending = self.pending.remove(at);
         let shows = !ok && self.failure == SendFailure::ShowError;
         let restores = !ok && self.failure == SendFailure::RestoreText;
+        if !ok && !pending.text.trim().is_empty() {
+            self.failed.push(Failed {
+                id: pending.message_id.clone(),
+                thread: pending.thread.clone(),
+                text: pending.text.clone(),
+                reason: error.clone().unwrap_or_else(|| NOT_SENT.to_owned()),
+            });
+            if self.failed.len() > MAX_FAILED {
+                self.failed.remove(0);
+            }
+        }
         Some(Settled {
+            message_id: pending.message_id,
             thread: pending.thread,
             restore: restores.then(|| pending.text.clone()),
             text: pending.text,
             error: if shows { error } else { None },
         })
+    }
+
+    /// The failed messages of `thread`, oldest first.
+    #[must_use]
+    pub fn failed(&self, thread: &str) -> Vec<&Failed> {
+        self.failed.iter().filter(|f| f.thread == thread).collect()
+    }
+
+    /// Forgets the failed message `id`.
+    pub fn drop_failed(&mut self, id: &str) {
+        self.failed.retain(|f| f.id != id);
+    }
+
+    /// Forgets every failed message, as the end of a pairing does.
+    pub fn clear_failed(&mut self) {
+        self.failed.clear();
     }
 
     /// Whether a send for `thread` waits for the host.
@@ -100,7 +150,7 @@ impl Outgoing {
         self.pending.iter().any(|p| p.thread == thread)
     }
 
-    /// Forgets every send, as a lost connection does.
+    /// Forgets every waiting send, as a lost connection does.
     pub fn clear(&mut self) {
         self.pending.clear();
     }

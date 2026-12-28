@@ -561,3 +561,15 @@ test("changes keep the revision guard and pending optimistic changes", () => {
   expect(titleOfA(shown)).toBe("Pending");
   expect(shown?.workspaces[2]).toBe(wcAfterFull);
 });
+
+test("an answer's send reason is never kept, with or without an action error", () => {
+  const state = stateHarness(snapshot(1));
+  applySnapshotIfNewer(state.setState, snapshot(2, { sendError: "needs a terminal" }));
+  expect(state.read()).not.toHaveProperty("sendError");
+
+  const settled = reduceAll([
+    { type: "state-pull-started" },
+    { type: "action-settled", id: 1, state: snapshot(3, { sendError: "needs a terminal" }) },
+  ]);
+  expect(settled.liveSnapshot).not.toHaveProperty("sendError");
+});

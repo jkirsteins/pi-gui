@@ -444,14 +444,17 @@ impl ClientCore {
         &mut self,
         send: u32,
         state_draft: Option<String>,
+        send_error: Option<String>,
         text: &str,
         annotated: bool,
     ) -> String {
-        json(
-            &self
-                .client
-                .send_settled(send, state_draft.as_deref(), text, annotated),
-        )
+        json(&self.client.send_settled(
+            send,
+            state_draft.as_deref(),
+            send_error.as_deref(),
+            text,
+            annotated,
+        ))
     }
 
     /// The threads whose sends wait for the thread to run, as JSON.

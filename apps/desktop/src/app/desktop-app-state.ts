@@ -165,11 +165,14 @@ function mergeLiveSnapshot(
   return current && incoming.revision < current.revision ? current : incoming;
 }
 
-function withoutActionError(state: DesktopAppState): DesktopAppState {
-  if (state.actionError === undefined) {
+// Fields that answer one request and are never kept as state.
+const REQUEST_ONLY = ["actionError", "sendError"] as const;
+
+function withoutRequestFields(state: DesktopAppState): DesktopAppState {
+  if (REQUEST_ONLY.every((field) => state[field] === undefined)) {
     return state;
   }
-  const { actionError: _dropped, ...rest } = state;
+  const { actionError: _dropped, sendError: _unsent, ...rest } = state;
   return rest;
 }
 
@@ -324,7 +327,7 @@ export function reduceDesktopHydration(
       if (!event.state) {
         return { ...current, optimistic };
       }
-      const answer = withoutActionError(event.state);
+      const answer = withoutRequestFields(event.state);
       return {
         ...withLiveSnapshot(current, mergeLiveSnapshot(current.liveSnapshot, answer)),
         optimistic,
@@ -664,6 +667,6 @@ export function applySnapshotIfNewer(
   setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>,
   incoming: DesktopAppState,
 ): void {
-  const answer = withoutActionError(incoming);
+  const answer = withoutRequestFields(incoming);
   setSnapshot((current) => (current && answer.revision < current.revision ? current : answer));
 }

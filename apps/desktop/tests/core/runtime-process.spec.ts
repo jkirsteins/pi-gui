@@ -24,6 +24,7 @@ import { answerCard } from "../helpers/question-cards";
 import { startOAuthMcpServer } from "../helpers/oauth-mcp-server";
 import { createStubBrowser } from "../helpers/stub-browser";
 import { installRuntimeFixtureExtension } from "../helpers/runtime-process-fixture";
+import { installSendGateExtension } from "../helpers/send-gate-extension";
 import { seedScriptedModelAgentDir } from "../helpers/scripted-model";
 import {
   startScriptedOpenAiServer,
@@ -656,6 +657,25 @@ test("a runtime crash stops the family until its next use and the running turn e
     await expect(reply(rig.window, "said: after crash")).toBeVisible();
     await expect(status(rig.window)).toHaveCount(0);
     expect(await familyPid(rig, "Crash A")).not.toBe(before);
+  } finally {
+    await tearDown(rig);
+  }
+});
+
+test("a send cut off before pi took it gives the text back and shows the error", async () => {
+  test.setTimeout(150_000);
+  const rig = await setUp();
+  try {
+    await installSendGateExtension(rig.workspacePath, rig.file("send-gate"));
+    await withDraft(rig, "Cut off");
+    await send(rig.window, "crash me");
+    await expect(rig.window.getByTestId("composer")).toHaveValue("crash me");
+    await expect(
+      rig.window.getByRole("alert").filter({ hasText: "The pi runtime process exited" }),
+    ).toBeVisible();
+    await expect(rig.window.locator(".timeline-item--user", { hasText: "crash me" })).toHaveCount(
+      0,
+    );
   } finally {
     await tearDown(rig);
   }
