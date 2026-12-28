@@ -233,7 +233,7 @@ export class McpStatusOwner {
     const signIn = this.signIns.get(signInKey(workspaceId, scope, name));
     const link =
       signIn?.onPhone && !signIn.cancelled && signIn.url ? phoneSignInLink(signIn.url) : undefined;
-    if (!link) throw new Error(NOT_RUNNING);
+    if (!signIn || !link) throw new Error(NOT_RUNNING);
     const target = redirectToDeliver(link, redirected);
     if (!target) throw new Error(UNEXPECTED_REDIRECT);
     signIn.submitted.push(...target.searchParams.getAll("code"));
