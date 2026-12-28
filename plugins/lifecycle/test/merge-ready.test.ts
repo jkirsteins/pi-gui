@@ -163,6 +163,39 @@ test("the checks outcome names the failed checks and their runs", () => {
   assert.equal(checksOf("not json").result, "pending");
 });
 
+test("required checks that cannot be read in full never pass", () => {
+  const withBase = (checks: unknown[], required: string[], baseRef: object) => {
+    const pages = JSON.parse(answer(checks, required)) as {
+      data: { repository: { pullRequest: { baseRef: object } } };
+    }[];
+    Object.assign(pages[0]!.data.repository.pullRequest.baseRef, baseRef);
+    return JSON.stringify(pages);
+  };
+
+  const truncated = withBase([{ ...run("SUCCESS"), name: "build" }], ["build"], {
+    rules: { pageInfo: { hasNextPage: true }, nodes: [] },
+  });
+  assert.equal(isMergeReady(truncated), false);
+  assert.equal(checksOf(truncated).result, "pending");
+
+  const noParameters = withBase([], [], {
+    refUpdateRule: null,
+    rules: { nodes: [{ type: "REQUIRED_STATUS_CHECKS", parameters: null }] },
+  });
+  assert.equal(isMergeReady(noParameters), false);
+});
+
+test("checks from pages of different head commits never pass", () => {
+  const page = (checks: unknown[], headRefOid: string) =>
+    (JSON.parse(answer(checks, ["build"], { headRefOid })) as unknown[])[0];
+  const pages = JSON.stringify([
+    page([], "a1"),
+    page([{ ...run("SUCCESS"), name: "build" }], "a2"),
+  ]);
+  assert.equal(isMergeReady(pages), false);
+  assert.equal(checksOf(pages).result, "pending");
+});
+
 test("checks pending rule", () => {
   const inProgress = run("", "IN_PROGRESS");
   assert.equal(isCiPending(pr({}, [inProgress])), true);

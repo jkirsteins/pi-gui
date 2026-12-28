@@ -15,7 +15,7 @@ const CHECKS_QUERY = `query($owner:String!,$name:String!,$number:Int!,$endCursor
     baseRef{
       branchProtectionRule{requiredStatusCheckContexts}
       refUpdateRule{requiredStatusCheckContexts}
-      rules(first:100){nodes{type parameters{... on RequiredStatusChecksParameters{requiredStatusChecks{context}}}}}
+      rules(first:100){pageInfo{hasNextPage} nodes{type parameters{... on RequiredStatusChecksParameters{requiredStatusChecks{context}}}}}
     }
     statusCheckRollup{contexts(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{
       __typename
@@ -129,6 +129,7 @@ interface BaseRef {
   branchProtectionRule?: { requiredStatusCheckContexts?: unknown } | null;
   refUpdateRule?: { requiredStatusCheckContexts?: unknown } | null;
   rules?: {
+    pageInfo?: { hasNextPage?: unknown };
     nodes?: {
       type?: unknown;
       parameters?: { requiredStatusChecks?: { context?: unknown }[] } | null;
@@ -136,13 +137,15 @@ interface BaseRef {
   };
 }
 
-function requiredNames(base: BaseRef): string[] {
+/** Undefined when the rules cannot be read in full. */
+function requiredNames(base: BaseRef): string[] | undefined {
+  if (base.rules?.pageInfo?.hasNextPage === true) return undefined;
+  const rules = (base.rules?.nodes ?? []).filter((rule) => rule.type === "REQUIRED_STATUS_CHECKS");
+  if (rules.some((rule) => !Array.isArray(rule.parameters?.requiredStatusChecks))) return undefined;
   const names = [
     base.branchProtectionRule?.requiredStatusCheckContexts,
     base.refUpdateRule?.requiredStatusCheckContexts,
-    ...(base.rules?.nodes ?? [])
-      .filter((rule) => rule.type === "REQUIRED_STATUS_CHECKS")
-      .map((rule) => rule.parameters?.requiredStatusChecks?.map((check) => check.context)),
+    ...rules.map((rule) => rule.parameters?.requiredStatusChecks?.map((check) => check.context)),
   ];
   return [
     ...new Set(
@@ -182,6 +185,8 @@ export function readPr(json: string): PrChecks | undefined {
     const base =
       typeof first.baseRefName === "string" && first.baseRefName ? first.baseRefName : undefined;
     const checks = pulls.flatMap((pull) => pull?.statusCheckRollup?.contexts?.nodes ?? []);
+    const names = first.baseRef ? requiredNames(first.baseRef) : undefined;
+    const oneHead = pulls.every((pull) => pull?.headRefOid === first.headRefOid);
     return {
       state: first.state,
       isDraft: first.isDraft !== false,
@@ -190,8 +195,7 @@ export function readPr(json: string): PrChecks | undefined {
       ...(typeof first.headRefOid === "string" && first.headRefOid
         ? { head: first.headRefOid }
         : {}),
-      outcome:
-        base && first.baseRef ? outcomeOf(checks, requiredNames(first.baseRef)) : unknownChecks(),
+      outcome: base && names && oneHead ? outcomeOf(checks, names) : unknownChecks(),
     };
   } catch {
     return undefined;

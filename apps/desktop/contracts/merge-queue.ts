@@ -48,7 +48,7 @@ export interface MergeQueueEntryRecord {
   readonly pendingHead?: string;
   readonly pendingSince?: string;
   /** The entry's eject to fixing CI is in its lane's count. */
-  readonly ejectCounted?: boolean;
+  readonly ejectCounted?: string;
   /** While fixing CI: the failed checks, when every one of them waits for a new run. */
   readonly retrying?: readonly string[];
 }

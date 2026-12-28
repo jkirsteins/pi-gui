@@ -59,7 +59,7 @@ function decodeEntry(value: unknown): MergeQueueEntryRecord {
     !optionalText(value.rerunHead) ||
     !optionalText(value.pendingHead) ||
     !optionalText(value.pendingSince) ||
-    (value.ejectCounted !== undefined && typeof value.ejectCounted !== "boolean") ||
+    (value.ejectCounted !== undefined && typeof value.ejectCounted !== "string") ||
     (value.retrying !== undefined &&
       (!Array.isArray(value.retrying) || !value.retrying.every(text))) ||
     (value.rerunJobs !== undefined &&

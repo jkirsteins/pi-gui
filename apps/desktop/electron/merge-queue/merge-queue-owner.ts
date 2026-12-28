@@ -159,7 +159,7 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
   /** A merge or a Resume empties the count, so no eject before it is taken off a later one. */
   const forgetCounted = (repository: string, base: string) => {
     entries = entries.map((entry) =>
-      entry.repository === repository && entry.base === base && entry.ejectCounted
+      entry.repository === repository && entry.base === base && entry.ejectCounted !== undefined
         ? { ...entry, ejectCounted: undefined }
         : entry,
     );
@@ -168,11 +168,14 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
     entries = entries.filter((entry) => entry.id !== id);
   };
 
-  async function send(entry: MergeQueueEntryRecord, text: string): Promise<void> {
+  /** True when the lead got the message. */
+  async function send(entry: MergeQueueEntryRecord, text: string): Promise<boolean> {
     try {
       await host.deliver(refOf(entry), text);
+      return true;
     } catch (error) {
       console.error("[merge-queue] could not message a lead", error);
+      return false;
     }
   }
 
@@ -199,7 +202,7 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
   function applyRetries(entry: MergeQueueEntryRecord, info: PrChecks): void {
     const retrying = retryingOf(entry, info);
     patch(entry.id, { retrying });
-    if (!retrying || !entry.ejectCounted) return;
+    if (!retrying || entry.ejectCounted === undefined || entry.ejectCounted !== info.head) return;
     patch(entry.id, { ejectCounted: undefined });
     const lane = laneOf(entry.repository, entry.base);
     if (!lane) return;
@@ -218,8 +221,8 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
       patch(entry.id, { pendingHead: info.head, pendingSince: iso() });
   }
 
-  const timedOut = (info: PrChecks | undefined) => {
-    const names = info?.outcome.unfinished ?? [];
+  const timedOut = (info: PrChecks | undefined, stale: readonly string[] = []) => {
+    const names = [...new Set([...(info?.outcome.unfinished ?? []), ...stale])];
     return `CI did not finish within 60 minutes${names.length ? `: ${names.join(", ")}` : ""}`;
   };
 
@@ -254,6 +257,7 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
         ? `CI failed on ${info.head.slice(0, 7)}: ${failed.join(", ")}`
         : timedOut(info);
       const retrying = retryingOf(entry, info);
+      const before = entry;
       patch(entry.id, {
         step: "fixing",
         fix: "ci",
@@ -264,8 +268,11 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
         ejectCounted: undefined,
         retrying,
       });
+      if (!(await send(entry, ejectMessage(entry, reason, "ci", "line")))) {
+        entries = entries.map((e) => (e.id === entry.id && e.step === "fixing" ? before : e));
+        continue;
+      }
       host.notifyEject(refOf(entry), reason);
-      await send(entry, ejectMessage(entry, reason, "ci", "line"));
     }
   }
 
@@ -295,7 +302,7 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
             fix,
             stepSince: iso(),
             green: fix === "update" ? false : green,
-            ...(retrying ? { retrying } : fix === "ci" ? { ejectCounted: true } : {}),
+            ...(retrying ? { retrying } : fix === "ci" ? { ejectCounted: info?.head ?? "" } : {}),
           }
         : candidate,
     );
@@ -421,7 +428,14 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
             failed.every((check) => check.url && entry.rerunJobs?.includes(check.url));
           if (stale) {
             // GitHub still lists the jobs the re-run replaced: they count as pending.
-            return elapsed >= CHECKS_LIMIT ? ejectAt("ci", timedOut(info)) : "stayed";
+            if (elapsed < CHECKS_LIMIT) return "stayed";
+            return ejectAt(
+              "ci",
+              timedOut(
+                info,
+                failed.map((check) => check.name),
+              ),
+            );
           }
           if (entry.rerunHead !== head && failed.every((check) => check.runId)) {
             const runs = [...new Set(failed.map((check) => check.runId!))];

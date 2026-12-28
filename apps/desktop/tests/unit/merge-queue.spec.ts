@@ -158,6 +158,7 @@ function setUp(
     save?: (file: MergeQueueFile) => Promise<void>;
     runCommand?: (ref: SessionRef, command: string) => Promise<void>;
     threadTitle?: (ref: SessionRef) => string;
+    deliver?: (ref: SessionRef, text: string) => Promise<void>;
   } = {},
 ) {
   const prOfPath = new Map<string, number>(
@@ -209,6 +210,7 @@ function setUp(
       approvedPr: unapproved.has(path) ? undefined : prOfPath.get(path),
     }),
     deliver: async (ref, text) => {
+      await options.deliver?.(ref, text);
       sent.push({ to: key(ref), text });
     },
     runCommand: async (ref, command) => {
@@ -1444,7 +1446,7 @@ test("a queue file from an older version loads", async () => {
   for (const wrong of [
     { pendingHead: 5 },
     { pendingSince: 5 },
-    { ejectCounted: "yes" },
+    { ejectCounted: 7 },
     { retrying: "Vercel" },
   ]) {
     const bytes = JSON.stringify({
@@ -1495,4 +1497,75 @@ test("ejects that need only a later re-run do not pause the lane", async () => {
     await t.owner.tick();
     expect(count()).toBe(mode === "resumed" ? 0 : 1);
   }
+});
+
+test("a retry record of a later commit does not take a code failure's eject off the count", async () => {
+  const t = setUp();
+  await t.owner.initialize();
+  await t.join("A", WIDGETS, "jk", 21);
+  await t.owner.tick();
+  expect(t.entry("A")?.step).toBe("checks");
+
+  const pr = t.gh.pr(WIDGETS, 21);
+  pr.checks = [failedStatus("test")];
+  await t.owner.tick();
+  expect(t.entry("A")?.step).toBe("fixing");
+  expect(t.saved.at(-1)!.lanes[0]!.ejectsInRow).toBe(1);
+
+  pr.head = "a2";
+  pr.checks = [vercel()];
+  t.writeRetries("A", { Vercel: record("a2") });
+  await t.owner.tick();
+  expect(t.saved.at(-1)!.lanes[0]!.ejectsInRow).toBe(1);
+  expect(t.entry("A")?.stepText).toBe("Waiting to retry Vercel");
+});
+
+test("a waiting task whose lead message fails stays waiting and is sent to fixing on the next pass", async () => {
+  let rejected = false;
+  const t = setUp({
+    file: { entries: [rec("B", WIDGETS, 22)], lanes: [] },
+    deliver: async (ref) => {
+      if (ref.sessionId !== "B" || rejected) return;
+      rejected = true;
+      throw new Error("driver down");
+    },
+  });
+  t.gh.pr(WIDGETS, 22).checks = [failedStatus("unit")];
+  await t.owner.initialize();
+
+  await t.owner.tick();
+  expect(t.entry("B")?.step).toBe("waiting");
+  expect(t.ejects).toHaveLength(0);
+  expect(t.messages("B")).toHaveLength(0);
+
+  await t.owner.tick();
+  expect(t.entry("B")?.step).toBe("fixing");
+  expect(t.ejects).toHaveLength(1);
+  expect(t.messages("B")).toHaveLength(1);
+  expect(t.messages("B")[0]).toContain("left the line of the merge queue");
+  expect(t.messages("B")[0]).toContain("unit");
+});
+
+test("a head whose re-run never replaces the failed job is ejected with its name", async () => {
+  const t = setUp({
+    file: {
+      entries: [rec("A", WIDGETS, 21, { step: "checks", testedHead: "a2", testedBase: "tip0" })],
+      lanes: [],
+    },
+  });
+  const pr = t.gh.pr(WIDGETS, 21);
+  pr.head = "a2";
+  pr.checks = [failedJob("lint", 555, 1)];
+  await t.owner.initialize();
+
+  await t.owner.tick();
+  expect(t.gh.reruns()).toHaveLength(1);
+  t.advance(59 * MIN);
+  await t.owner.tick();
+  expect(t.entry("A")?.step).toBe("checks");
+  t.advance(MIN);
+  await t.owner.tick();
+  expect(t.entry("A")?.step).toBe("fixing");
+  expect(t.messages("A").at(-1)).toContain("60 minutes");
+  expect(t.messages("A").at(-1)).toContain("lint");
 });
