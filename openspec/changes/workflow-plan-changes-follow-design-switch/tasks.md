@@ -15,10 +15,10 @@
 
 ## 4. Subtitles (design decision 4)
 
-- [ ] 4.1 Write "each decision type shows the same subtitle in Settings and in the Decisions control" in `apps/desktop/tests/core/lead-decisions.spec.ts` and see it fail.
-- [ ] 4.2 Add `DECISION_DESCRIPTIONS`, the row's `description`, and draw it on both surfaces.
+- [x] 4.1 Write "each decision type shows the same subtitle in Settings and in the Decisions control" in `apps/desktop/tests/core/lead-decisions.spec.ts` and see it fail.
+- [x] 4.2 Add `DECISION_DESCRIPTIONS`, the row's `description`, and draw it on both surfaces.
 
 ## 5. In the app
 
-- [ ] 5.1 Write "on Lead decides a plan change shows a decision entry and no card in the app" in `apps/desktop/tests/core/epic-workflow.spec.ts`. The scripted model must pass `lead_decisions.design`.
-- [ ] 5.2 Run every scenario command of this change, `pnpm --dir apps/desktop run typecheck` and `pnpm check`.
+- [x] 5.1 Write "on Lead decides a plan change shows a decision entry and no card in the app" in `apps/desktop/tests/core/epic-workflow.spec.ts`. The scripted model must pass `lead_decisions.design`.
+- [x] 5.2 Run every scenario command of this change, `pnpm --dir apps/desktop run typecheck` and `pnpm check`.

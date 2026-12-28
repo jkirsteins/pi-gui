@@ -35,7 +35,8 @@ export const DECISION_DESCRIPTIONS: Readonly<Record<LeadDecisionType, string>> =
   backlog: "Whether to file a backlog task, and what to do with findings outside the task.",
   understanding:
     "Whether the lead's summary matches what you want, before a design or a workflow plan.",
-  design: "Approving a design or a plan before the build, and changes to a running workflow's plan.",
+  design:
+    "Approving a design or a plan before the build, and changes to a running workflow's plan.",
   amendment: "Changes to an approved design or plan during review.",
   worker_model: "Moving a worker, such as the implementer or the reviewer, to another model.",
   task_kind: "Switching a task between a Spec and a Plan before the build.",
