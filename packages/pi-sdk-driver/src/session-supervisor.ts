@@ -2482,6 +2482,49 @@ export class SessionSupervisor {
     );
   }
 
+  /** Note ids already sent to a live session, which may still hold them until its turn ends. */
+  private readonly sentNoteIds = new WeakMap<object, Set<string>>();
+
+  /**
+   * Adds a note once per id and says whether the session has its entry yet. A caller keeps
+   * the note until true: one held during a run is lost when the runtime exits.
+   */
+  async appendThreadNoteOnce(
+    sessionRef: SessionRef,
+    id: string,
+    note: { readonly customType: string; readonly text: string; readonly details?: unknown },
+  ): Promise<boolean> {
+    const record = await this.ensureRecord(sessionRef);
+    const session = this.requireSession(record);
+    const saved = () =>
+      session.sessionManager
+        .getEntries()
+        .some(
+          (entry) =>
+            entry.type === "custom_message" &&
+            (entry.details as { readonly noteId?: unknown } | undefined)?.noteId === id,
+        );
+    if (saved()) return true;
+    const sent = this.sentNoteIds.get(session) ?? new Set<string>();
+    this.sentNoteIds.set(session, sent);
+    // pi writes every held note before it goes idle, so one still missing then was lost.
+    if (!sent.has(id) || !session.isStreaming) {
+      // No await between the check and the send, so overlapping calls add one note.
+      const adding = session.sendCustomMessage(
+        {
+          customType: note.customType,
+          content: note.text,
+          display: true,
+          details: { ...(note.details as object | undefined), noteId: id },
+        },
+        { triggerTurn: false },
+      );
+      sent.add(id);
+      await adding;
+    }
+    return saved();
+  }
+
   /**
    * Writes one half of a question's record into a thread that did not ask it. It never marks
    * the question open, so the thread is not told to ask it again after a restart.

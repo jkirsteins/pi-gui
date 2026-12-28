@@ -1,3 +1,5 @@
+import type { DecisionEntryMessage } from "./lead-decisions";
+
 export const WORKFLOWS_FILE_VERSION = 1;
 
 export type WorkflowNodeStatus = "waiting" | "running" | "merged" | "failed";
@@ -35,9 +37,16 @@ export interface WorkflowRecord {
   /** Index i names step i + 1; absent in workflows stored before milestones. */
   readonly milestones?: readonly string[];
   readonly nodes: readonly WorkflowNode[];
+  /** Decision entries saved with their plan that the thread's session does not have yet. */
+  readonly unpostedDecisions?: readonly UnpostedDecision[];
 }
 
-export interface WorkflowView extends Omit<WorkflowRecord, "nodes"> {
+export interface UnpostedDecision {
+  readonly id: string;
+  readonly entry: DecisionEntryMessage;
+}
+
+export interface WorkflowView extends Omit<WorkflowRecord, "nodes" | "unpostedDecisions"> {
   readonly nodes: readonly WorkflowNodeView[];
 }
 
@@ -52,7 +61,7 @@ export function blockingDependencies(
 
 /** What the window gets: no worktree paths. */
 export function workflowView(record: WorkflowRecord): WorkflowView {
-  const { nodes, ...rest } = record;
+  const { nodes, unpostedDecisions: _unposted, ...rest } = record;
   return {
     ...rest,
     nodes: nodes.map(({ lead, ...node }) => ({
@@ -97,6 +106,8 @@ export interface PlanChange {
   readonly shown: string;
   /** Each subtask's status as the card showed it. */
   readonly seen: Readonly<Record<string, WorkflowNodeStatus>>;
+  /** Set when the thread decided the change itself: the entry to show once it is saved. */
+  readonly decision?: DecisionEntryMessage;
 }
 
 export type PlanChangeResult =

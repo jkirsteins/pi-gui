@@ -46,6 +46,7 @@ test("the workflow agent instructions load only in workflow threads", async () =
           rootWorkspaceId: "project",
         },
       ),
+    decidesPlanChanges: () => false,
     approve: async () => true,
   })(pi as unknown as ExtensionAPI);
 
@@ -74,7 +75,7 @@ test("the workflow agent is told that the user decides every type, or which type
   const values = (settings = EMPTY_LEAD_DECISION_SETTINGS) =>
     resolvedValues(settings, { rootWorkspaceId: "project" });
 
-  const defaults = workflowAgentInstructions(epic, values());
+  const defaults = workflowAgentInstructions(epic, values(), false);
   expect(defaults).toContain(
     "The user decides every type. Every card of a lead shows to the user in this thread.",
   );
@@ -83,6 +84,7 @@ test("the workflow agent is told that the user decides every type, or which type
   const questions = workflowAgentInstructions(
     epic,
     values(withDecisionDefault(EMPTY_LEAD_DECISION_SETTINGS, "project", "question", "lead")),
+    false,
   );
   expect(questions).toContain("to Lead decides for this thread: Other questions.");
   expect(questions).toContain(
@@ -97,6 +99,7 @@ test("the workflow agent is told to ask the user only while Other questions is A
   const asks = workflowAgentInstructions(
     epic,
     resolvedValues(EMPTY_LEAD_DECISION_SETTINGS, { rootWorkspaceId: "project" }),
+    false,
   );
   expect(asks).toContain("Ask the user with ask_user instead of answering when");
   expect(asks).toContain("pick the narrower one, or ask the user.");
@@ -107,6 +110,7 @@ test("the workflow agent is told to ask the user only while Other questions is A
       withDecisionDefault(EMPTY_LEAD_DECISION_SETTINGS, "project", "question", "lead"),
       { rootWorkspaceId: "project" },
     ),
+    false,
   );
   expect(decides).not.toContain("Ask the user with ask_user");
   expect(decides).not.toContain("or ask the user");
@@ -114,4 +118,22 @@ test("the workflow agent is told to ask the user only while Other questions is A
     "Other questions are yours to decide in this thread, so you cannot ask the user: ask_user shows no card and takes your own decision.",
   );
   expect(decides).toContain("pick the narrower option that can be undone");
+});
+
+test("the workflow agent is told who decides plan changes", () => {
+  const epic = { parentTask: "TASK-1", parentTitle: "Epic" };
+  const values = resolvedValues(EMPTY_LEAD_DECISION_SETTINGS, { rootWorkspaceId: "project" });
+  const decides = workflowAgentInstructions(epic, values, true);
+  for (const text of [
+    "It joins the running workflow only when you add it with update_epic_plan.",
+    "Changes to this workflow's plan are yours to decide.",
+    "lead_decisions.design",
+  ])
+    expect(decides).toContain(text);
+  expect(decides).not.toContain("only when the user agrees");
+  const asks = workflowAgentInstructions(epic, values, false);
+  expect(asks).toContain(
+    "It joins the running workflow only when the user agrees and you add it with update_epic_plan.",
+  );
+  expect(asks).not.toContain("Changes to this workflow's plan are yours to decide.");
 });
