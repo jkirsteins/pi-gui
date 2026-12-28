@@ -39,7 +39,7 @@ extension DesktopE2ETests {
         return element
     }
 
-    // The Merge queue section is the first row of the list. In a scrolled list it lies under the
+    // The Merge queue rows are the first rows of the list. In a scrolled list they lie under the
     // test seam button, which then takes the tap.
     private func scrollToTop(_ app: XCUIApplication) {
         for _ in 0..<3 { app.swipeDown() }
@@ -79,7 +79,7 @@ extension DesktopE2ETests {
             NSPredicate(format: "identifier BEGINSWITH 'project-fold-'")
         ).firstMatch
         if firstHeader.exists { XCTAssertLessThan(section.frame.minY, firstHeader.frame.minY) }
-        XCTAssertEqual(app.element("merge-lane-acme/widgets:jk-activity").label, "Active")
+        XCTAssertEqual(app.element("merge-lane-acme/widgets:jk").value as? String, "Active")
         XCTAssertTrue(app.element("merge-lane-acme/old:jk").staticTexts["Paused after 3 ejects in a row"].exists)
         XCTAssertTrue(app.buttons["merge-lane-acme/old:jk-resume"].exists)
 

@@ -1360,7 +1360,7 @@ A thread row's `can_archive` SHALL be true only online on a fresh view of a vers
 
 `ViewModel.merge_queue` SHALL follow the desktop's `merge_queue`, and each `ThreadRow.merge_status` its summary's `merge_status`, from snapshots and changes. `ThreadView.merge_queue` SHALL show the open thread's place: lane label, status text, head and step start. `LeaveMergeQueue` and `ResumeMergeLane` SHALL be offered and send their command only online on a fresh view of a desktop on version 14 or higher, with no merge queue command pending. A refusal SHALL show as `merge_queue_error`.
 
-`ViewModel.merge_queue_row` SHALL always be there. Its `summary_text` and `attention` SHALL come from the shared client core's Merge queue row (`pi_client_core::merge_queue`) over the lanes, with no merged records: a lane with activity Paused is paused, a head task is merging, a task with no position is fixing, and every other task waits. So `summary_text` is "Empty" for no lane; else the parts that are not zero, in this order, joined with ", ": "Lane paused" or "<n> lanes paused", "<n> merging", "<n> waiting", "<n> fixing". `attention` is true when a lane is paused or a task is being fixed. The row SHALL also carry `chips`, the chip list of the shared summary as it comes: one chip per count above zero, with its kind (`Paused` for lanes, `Merging`, `Waiting` and `Fixing` for tasks) and its count, in that order. `open` SHALL start false, `ToggleMergeQueue` SHALL flip it, and it SHALL NOT be saved or sent. The row of a thread that is in a lane SHALL carry `queue_mark` from the shared client core's `mark`: the text "Fixing" with `attention` true, "Head", or the place.
+`ViewModel.merge_queue_row` SHALL always be there. Its `summary_text` and `attention` SHALL come from the shared client core's Merge queue row (`pi_client_core::merge_queue`) over the lanes, with no merged records: a lane with activity Paused is paused, a head task is merging, a task with no position is fixing, and every other task waits. So `summary_text` is "Empty" for no lane; else the parts that are not zero, in this order, joined with ", ": "Lane paused" or "<n> lanes paused", "<n> merging", "<n> waiting", "<n> fixing". `attention` is true when a lane is paused or a task is being fixed. The row SHALL also carry `chips`, the chip list of the shared summary as it comes: one chip per count above zero, with its kind (`Paused` for lanes, `Merging`, `Waiting` and `Fixing` for tasks) and its count, in that order. Each entry of `merge_queue` SHALL carry `kind`, the chip that counts the task, from the same rule of the shared client core (`Entry::chip_kind`) that counts the chips: `Fixing` for a task with no position, else `Merging` for a head task, else `Waiting`, and never `Paused`. So the number of entries of a kind is the count of the chip of that kind. `open` SHALL start false, `ToggleMergeQueue` SHALL flip it, and it SHALL NOT be saved or sent. The row of a thread that is in a lane SHALL carry `queue_mark` from the shared client core's `mark`: the text "Fixing" with `attention` true, "Head", or the place.
 
 #### Scenario: The merge queue follows the desktop and its actions are gated
 
@@ -1382,6 +1382,13 @@ A thread row's `can_archive` SHALL be true only online on a fresh view of a vers
 - **AND** after the first change `summary_text` is "1 merging, 1 waiting", `attention` is false and the chips are merging 1 and waiting 1
 - **AND** after the second change `summary_text` is "2 lanes paused", `attention` is true and the one chip is paused 2
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core merge_queue the_merge_queue_row_is_always_there_with_the_desktop_summary_and_opens_on_a_toggle`
+
+#### Scenario: Each task has the kind its chip counts
+
+- **WHEN** the phone has the lanes and threads of the scenario "The merge queue follows the desktop and its actions are gated"
+- **THEN** the entries of `merge_queue` have the `kind` values `Merging` for A, `Waiting` for B and `Fixing` for E
+- **AND** for each of `Merging`, `Waiting` and `Fixing` the number of entries of that kind equals the count of the chip of that kind in `merge_queue_row.chips`
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core merge_queue each_task_has_the_kind_its_chip_counts`
 
 #### Scenario: A queued thread's row carries the queue mark
 
