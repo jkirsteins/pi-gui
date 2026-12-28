@@ -128,7 +128,11 @@ impl Overtaken {
     /// The composer text after the delivery: what was typed, above the draft from before the edit.
     /// The delivered text itself is not kept when nothing was typed into it.
     fn joined(&self, text: &str) -> String {
-        let typed = if text == self.queued_text { "" } else { text };
+        let typed = if text.trim() == self.queued_text.trim() {
+            ""
+        } else {
+            text
+        };
         [typed, &self.earlier_draft]
             .into_iter()
             .filter(|part| !part.trim().is_empty())
@@ -205,6 +209,8 @@ pub struct DraftSync {
     queued: Vec<DraftEffect>,
     /// The queued message the composer text is an edit of.
     edited: Option<QueuedEdit>,
+    /// Whether the host's last state has a queued message open for edit.
+    host_edits: bool,
     /// The edit a send that is starting takes with it.
     sending: Option<QueuedEdit>,
     /// An overtaken edit that the next host snapshot joins into unsaved text.
@@ -250,9 +256,7 @@ impl DraftSync {
         editing: Option<&str>,
         overtaken: Option<Overtaken>,
     ) {
-        if self.edited.as_ref().is_some_and(|e| e.thread != thread) {
-            self.edited = None;
-        }
+        self.host_edits = editing.is_some();
         if let Some(id) = editing {
             self.edited = Some(QueuedEdit {
                 thread: thread.to_owned(),
@@ -473,6 +477,10 @@ impl DraftSync {
         let mut outcome = DraftOutcome::default();
         if nonce != self.handled_nonce {
             self.handled_nonce = nonce;
+            if source == Some("queued-message-edit") && !self.host_edits {
+                // The user cancelled the edit.
+                self.edited = None;
+            }
             let local_edit_pending = self.edits > self.acknowledged;
             if let Some(awaiting) = self.awaiting.take() {
                 outcome.show = self.resolve(&awaiting, host_draft);
@@ -557,7 +565,11 @@ impl DraftSync {
             generation: self.edits,
             key: target.key(),
             target: target.clone(),
-            edited_message_id: None,
+            edited_message_id: self
+                .edited
+                .as_ref()
+                .filter(|e| e.thread == target.key())
+                .map(|e| e.message_id.clone()),
         }
     }
 
@@ -614,12 +626,7 @@ impl DraftSync {
         effects
     }
 
-    fn save(&mut self, mut write: Write) -> DraftEffect {
-        write.edited_message_id = self
-            .edited
-            .as_ref()
-            .filter(|e| e.thread == write.key)
-            .map(|e| e.message_id.clone());
+    fn save(&mut self, write: Write) -> DraftEffect {
         self.in_flight.push(write.clone());
         DraftEffect::Save(write)
     }
@@ -847,8 +854,8 @@ mod tests {
     #[test]
     fn unchanged_text_gives_back_the_earlier_draft_alone() {
         let mut sync = editing();
-        sync.edit("queued ");
-        sync.edit("queued");
+        sync.edit("  queued\n");
+        assert!(sync.edit_pending());
         deliver(&mut sync, "one");
         assert_eq!(sync.text(), "earlier");
     }
@@ -856,21 +863,33 @@ mod tests {
     #[test]
     fn with_nothing_unsaved_the_host_draft_is_taken() {
         let mut sync = editing();
-        deliver(&mut sync, "one");
-        assert_eq!(sync.text(), "earlier");
-        assert!(!sync.edit_pending());
+        sync.follow_queued_edit(KEY, None, Some(overtaken("one")));
+        // Another window changed the draft: it stands, because nothing here is unsaved.
+        sync.host_snapshot("from another window", 2, Some("queued-message-edit"));
+        assert_eq!(sync.text(), "from another window");
     }
 
     #[test]
-    fn another_thread_forgets_the_edit() {
+    fn a_thread_switch_saves_the_edit_and_the_next_thread_has_none() {
         let mut sync = editing();
-        sync.set_selected(Some(thread("b")));
+        sync.edit("queued more");
         sync.follow_queued_edit("ws:b", None, None);
-        sync.select("", 2, None);
+        sync.set_selected(Some(thread("b")));
+        let change = sync.select("", 2, None).unwrap();
+        assert_eq!(saved_edit(change.effects), Some("one".into()));
         sync.edit("other");
         assert_eq!(saved_edit(sync.timer_fired()), None);
         sync.clear_for_submit();
         assert_eq!(sync.take_sending_edit("ws:b"), None);
+    }
+
+    #[test]
+    fn a_cancelled_edit_is_not_on_the_next_send() {
+        let mut sync = editing();
+        sync.follow_queued_edit(KEY, None, None);
+        sync.host_snapshot("earlier", 2, Some("queued-message-edit"));
+        sync.clear_for_submit();
+        assert_eq!(sync.take_sending_edit(KEY), None);
     }
 
     #[test]
