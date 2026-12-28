@@ -22,6 +22,7 @@ function fixture() {
     queueStepsPending: 0,
     piQueueSync: Promise.resolve() as Promise<unknown>,
     startedQueuedMessageIds: new Set<string>(),
+    taken: [],
     unhandedLiteralIds: new Set<string>(),
     acceptedQueuedMessageIds: new Set<string>(),
     reloadInFlight: undefined as Promise<void> | undefined,

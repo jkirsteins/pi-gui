@@ -168,8 +168,8 @@ The message goes back to the front of the queue and starts the next turn by itse
 
 - `compat/pi-message-id.ts` remembers, for each agent, the ids that reached `agent.steer` and `agent.followUp`. Export `givenToPi(session, id)`. A message that an extension took itself never gets there, so it is still dropped and not sent again.
 - `forgetDeliveredQueuedMessages` also keeps a message when no run is active (`!record.runAwaitingSettle`) and it was given to pi.
-- An entry of `record.taken` is `{ message, removed }`. `removed` is true when the queue change that found the message taken does not hold it: the user deleted it. Only messages given to pi go to `taken`.
-- At `agent_settled`, a new function `returnUnannounced(record)` puts the entries that are not removed at the front of `record.queuedMessages`, deletes their ids from `startedQueuedMessageIds` and empties `taken`.
+- (Replaced in round 2.) An entry of `record.taken` is `{ message, removed }`. `removed` is true when the queue change that found the message taken does not hold it: the user deleted it. Only messages given to pi go to `taken`.
+- (Replaced in round 2.) At `agent_settled`, a new function `returnUnannounced(record)` puts the entries that are not removed at the front of `record.queuedMessages`, deletes their ids from `startedQueuedMessageIds` and empties `taken`.
 - `takeUnstartedThreadMessages`, which empties the queue for Stop, empties `taken` too.
 
 Accepted: if another message was queued in the same moment, pi can send that one first. Nothing is lost or sent twice. After a refused edit the original is sent, and the changed text stays in the composer.
@@ -206,3 +206,73 @@ Each corrected test was run with its code removed, and failed:
 
 - `message-ids`: one new sentence in the requirement, and the new scenario "A message pi took but did not start is sent once".
 - `composer-send`: the requirement names shell commands, spaces at the ends, and commands in a late Enter. Its first scenario gets three more cases. The command that verifies it is the same.
+
+## Review fix round 2
+
+Review of PR #289 at `d0bb27f39`. All three blocking findings are accepted. Each was reproduced and the fixes were prototyped together in a clone in the scratch folder. No requirement or scenario changes.
+
+### Findings 2 and 3: one rule for a message pi took. Accepted
+
+This replaces the `removed` flag, `returnUnannounced` and the `wanted` parameter of round 1.
+
+**Rule: a message pi took stays in `record.queuedMessages` until pi announces it or a successful queue change leaves it out.** The queue itself says if the message is still wanted. A refused change does not change the queue, so it changes nothing.
+
+- `record.taken` is a plain list of messages: "pi has it, do not hand it over again". It never says if the message is wanted.
+- `forgetDeliveredQueuedMessages` adds a message given to pi to `taken` and keeps it in the queue. It no longer puts its id in `startedQueuedMessageIds`. A message that an extension took is still dropped.
+- `replaceQueuedMessages` skips taken messages when it hands the queue to pi. A taken message keeps its original text; only its mode can change. A named edit of it is refused with `QUEUED_MESSAGE_GONE_ERROR`.
+- At `agent_settled`, `taken` is emptied. What is still in the queue is then a plain queued message and starts by itself.
+- The start event removes the message from both lists. Stop empties both, as now.
+
+**How the driver tells a removal from an old copy.** The driver's list now keeps the message, so main's copy, which follows the driver's events, keeps it too. Main runs its queue writes one at a time. So a write without the id is a removal. Before, the first write made the message vanish from main's copy, and the next write looked like a removal.
+
+The message leaves the queue on its start event, so it is not in the queue and the transcript at once.
+
+One queue change or more between "pi took A" and its announcement:
+
+| Order | Preparation fails | Preparation succeeds |
+| --- | --- | --- |
+| None, or keep | A sent once | A sent once |
+| Remove | A not sent | A sent once: too late to remove, as on `jk` |
+| Keep, then remove | A not sent | A sent once: too late |
+| Refused keep, or refused remove | A sent once | A sent once |
+| Remove, then refused change | A not sent | A sent once: too late |
+| Edit (refused) | original sent once, edit stays in the composer | the same |
+| Change to steer | A sent once | A sent once |
+| Add or send B | B, then A, each once | A, then B, each once |
+| Stop | A not sent | A at most once: pi may have started it |
+
+### Finding 1: a check that yields. Accepted, and wider
+
+The check for a late edit is now a plain function, and only the hand-back is awaited. So nothing runs between a check that finds nothing and the command.
+
+A second fault was next to it. A delivery that lands **while** the command runs brings the earlier draft back, and the end of the command then clears it. The delivery was moved over 31 steps around the check: the built code was wrong at 8 of them, the prototype at none.
+
+- `sendComposerSubmit`: `lateEdit()` reads, `handBack(edit)` acts. Both present places use them.
+- `runComposerCommand` gets `editedMessageId`. `finishComposerCommand` sets the draft from before the edit, instead of an empty one, when the edit was overtaken.
+- If the command fails and the edit was overtaken meanwhile, `keepLateEdit` keeps the typed command and the earlier draft.
+
+The reviewer's repro still ends with a rename after the fix, and this is correct. It counts steps, and with the extra step gone its delivery lands after the command started. The result is then the new title and the draft "earlier". The new test accepts both orders and checks the draft in each.
+
+### The other checks of this change
+
+| Check | Result |
+| --- | --- |
+| Late edit after the waits, before the send | Fixed with finding 1 |
+| Named edit in the driver | Runs in one queue step, with no wait before the change |
+| Edit in `queueForRunningTurn` | The driver checks again and refuses |
+| Stop | Forgot an edit that was already overtaken, so a late Enter was sent as a new message. `cancelCurrentRun` now keeps an overtaken edit |
+| Done card | Asks again after the gates. A message queued after that waits behind the card: accepted, as before |
+| Phone queue | Read after the waits, in the same step as the push |
+
+### Open
+
+If a send fails for another reason in the same moment as the delivery (for example, the edit is an extension command, which pi refuses), the typed text stays but the earlier draft is lost. This needs both within milliseconds. It is not fixed, because it needs another way to track an accepted edit. TASK-473.23 owns this case, because it rebuilds queue edits in the shared core.
+
+### What was checked
+
+- Reviewer's driver repros: 2 of 5 fail on the built code, all 5 pass on the prototype.
+- Orders of ten kinds of queue change (keep, remove, add, remove another, refused keep, refused remove, edit, steer, send, Stop), with preparation failing and succeeding: every order of up to two changes (202 runs) and a sample of the orders of three (324 runs). None lost, doubled or sent a removed message against the table, or showed one in the queue after its start.
+- All 367 driver tests, the desktop typecheck, and lint on the changed files' folders.
+- All desktop unit tests ran on an earlier version of the prototype. Two existing tests failed: `message-ids` found a mistake in the prototype, now fixed, and `phone-uploads` passes when run again. After the last edits only the six nearest spec files ran, and all passed.
+- Real app: `queued-messages.spec.ts` and the image scenario of `remote-api.spec.ts`. Two queue edit tests hit their 60 s limit on the busy machine; one of them did on the built code too. With a longer limit both pass.
+- Not run on the prototype: the Done card scenarios and the other core specs. Task 8.6 runs them.

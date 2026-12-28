@@ -778,7 +778,7 @@ await test("a failed queue write is not handed back to pi during a pause", async
 
 await test("a message pi took but did not start is sent once", async (t) => {
   const { workspace, sessions, makeDriver } = await setup(t);
-  const run = async (change?: "keeps" | "removes") => {
+  const run = async (...changes: ("keeps" | "removes" | "refused")[]) => {
     const userTexts: string[] = [];
     const contexts: string[] = [];
     const modelStarted = gate();
@@ -813,7 +813,7 @@ await test("a message pi took but did not start is sent once", async (t) => {
     agent.prepareNextTurnWithContext = async (...args) => {
       if (failed) return prepare?.(...args);
       failed = true;
-      if (change) {
+      for (const change of changes) {
         const at = new Date().toISOString();
         const waiting = {
           id: "id-waiting",
@@ -822,7 +822,12 @@ await test("a message pi took but did not start is sent once", async (t) => {
           createdAt: at,
           updatedAt: at,
         };
-        await driver.replaceQueuedMessages(ref, change === "keeps" ? [waiting] : []);
+        if (change === "refused") {
+          const command = { ...waiting, id: "id-command", text: "/ext-steer" };
+          await assert.rejects(driver.replaceQueuedMessages(ref, [command]), /extension command/i);
+        } else {
+          await driver.replaceQueuedMessages(ref, change === "keeps" ? [waiting] : []);
+        }
       }
       throw new Error("preparation failed");
     };
@@ -833,7 +838,7 @@ await test("a message pi took but did not start is sent once", async (t) => {
     replyHeld.open();
     await hold;
     await waitFor(() => events.some((event) => event.type === "runFailed"));
-    if (change === "removes") await new Promise((resolve) => setTimeout(resolve, 500));
+    if (changes.at(-1) === "removes") await new Promise((resolve) => setTimeout(resolve, 500));
     else await waitFor(() => events.some((event) => event.type === "runCompleted"));
     await driver.closeSession(ref);
     return {
@@ -844,15 +849,20 @@ await test("a message pi took but did not start is sent once", async (t) => {
     };
   };
 
-  for (const change of [undefined, "keeps"] as const) {
-    const result = await run(change);
+  for (const changes of [[], ["keeps"], ["refused"]] as const) {
+    const result = await run(...changes);
     assert.deepEqual(
       { failed: result.failed, waiting: result.waiting, started: result.started },
       { failed: true, waiting: 1, started: 1 },
-      `queue change: ${change ?? "none"}`,
+      `queue changes: ${changes.join(", ") || "none"}`,
     );
   }
-  const removed = await run("removes");
-  assert.equal(removed.failed, true);
-  assert.equal(removed.sent, false);
+  for (const changes of [["removes"], ["keeps", "removes"]] as const) {
+    const removed = await run(...changes);
+    assert.deepEqual(
+      { failed: removed.failed, sent: removed.sent },
+      { failed: true, sent: false },
+      `queue changes: ${changes.join(", ")}`,
+    );
+  }
 });

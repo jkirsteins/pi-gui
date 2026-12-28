@@ -451,7 +451,7 @@ interface ManagedSessionRecord {
    */
   startedQueuedMessageIds: Set<string>;
   /** Messages pi took from its queue in this run and has not announced yet. */
-  taken: { readonly message: SessionQueuedMessage; readonly removed: boolean }[];
+  taken: SessionQueuedMessage[];
   /** Literal messages queued while pi was idle: pi's queue has no copy, so they are not delivered yet. */
   unhandedLiteralIds: Set<string>;
   /** Every queued message id this record accepted, so a late edit is not taken for a send. */
@@ -2011,19 +2011,25 @@ export class SessionSupervisor {
       (session) => {
         ran = true;
         // The app's list can still hold messages pi has delivered; they must not go back to pi.
-        forgetDeliveredQueuedMessages(record, session, messages);
+        forgetDeliveredQueuedMessages(record, session);
         const { editedMessageId } = options;
         if (
           editedMessageId !== undefined &&
-          !record.queuedMessages.some((message) => message.id === editedMessageId)
+          (!record.queuedMessages.some((message) => message.id === editedMessageId) ||
+            record.taken.some((message) => message.id === editedMessageId))
         ) {
           throw new Error(QUEUED_MESSAGE_GONE_ERROR);
         }
-        const next = messages.filter(
-          (message) =>
-            !record.startedQueuedMessageIds.has(message.id) &&
-            !takenThreadMessage(record, session, message),
-        );
+        const next = messages
+          .filter(
+            (message) =>
+              !record.startedQueuedMessageIds.has(message.id) &&
+              !takenThreadMessage(record, session, message),
+          )
+          .map((message) => {
+            const taken = record.taken.find((item) => item.id === message.id);
+            return taken ? { ...taken, mode: message.mode } : message;
+          });
         // An archived thread takes only what its queue already holds (an edit or removal), or a
         // message the user sends now. A copy of something Stop cleared would restart it.
         if (record.archivedAt) {
@@ -2178,6 +2184,7 @@ export class SessionSupervisor {
     // A shell command never goes to pi's queue, and neither does anything behind it: pi would
     // run those in the turn, ahead of the command.
     for (const message of heldByPi(messages)) {
+      if (record.taken.some((item) => item.id === message.id)) continue;
       if (refuse?.(message)) continue;
       if (message.literal && !session.isStreaming) {
         record.unhandedLiteralIds.add(message.id);
@@ -4367,7 +4374,8 @@ export class SessionSupervisor {
         return [sessionUpdatedEvent(record)];
       }
       case "agent_settled": {
-        returnUnannounced(record);
+        // pi announced none of these: they are plain queued messages again.
+        record.taken = [];
         const outcome = record.cancellationRequested
           ? { status: "cancelled" as const }
           : record.pendingRunOutcome;
@@ -5356,7 +5364,6 @@ function takenThreadMessage(
 function forgetDeliveredQueuedMessages(
   record: ManagedSessionRecord,
   session: AgentSession,
-  wanted?: readonly SessionQueuedMessage[],
 ): SessionQueuedMessage[] {
   // Nothing reaches pi while the queue is held, so nothing was delivered.
   if (record.queueHeldFromPi) return record.queuedMessages;
@@ -5372,16 +5379,16 @@ function forgetDeliveredQueuedMessages(
       : record.unhandedLiteralIds.has(message.id) ||
         held.has(message.id) ||
         (!record.runAwaitingSettle && givenToPi(session, message.id));
-  for (const message of inPi) {
-    if (keeps(message)) continue;
-    record.startedQueuedMessageIds.add(message.id);
-    if (givenToPi(session, message.id))
-      record.taken.push({
-        message,
-        removed: wanted !== undefined && !wanted.some((e) => e.id === message.id),
-      });
-  }
-  record.queuedMessages = [...inPi.filter(keeps), ...waiting];
+  const listed = inPi.filter((message) => {
+    if (keeps(message)) return true;
+    if (!givenToPi(session, message.id)) {
+      record.startedQueuedMessageIds.add(message.id);
+      return false;
+    }
+    if (!record.taken.some((item) => item.id === message.id)) record.taken.push(message);
+    return true;
+  });
+  record.queuedMessages = [...listed, ...waiting];
   return record.queuedMessages;
 }
 
@@ -5436,14 +5443,6 @@ function takeStartedThreadMessage(
   return queued;
 }
 
-/** A turn can end before pi announced a message it took; unless removed, it goes back. */
-function returnUnannounced(record: ManagedSessionRecord): void {
-  const back = record.taken.flatMap((entry) => (entry.removed ? [] : [entry.message]));
-  record.taken = [];
-  for (const message of back) record.startedQueuedMessageIds.delete(message.id);
-  record.queuedMessages = [...back, ...record.queuedMessages];
-}
-
 /** The queued thread messages the run has not taken; the queue is emptied in the same step. */
 function takeUnstartedThreadMessages(record: ManagedSessionRecord): SessionQueuedMessage[] {
   const taken = record.queuedMessages.filter(
@@ -5467,10 +5466,10 @@ function reconcileQueuedMessagesForStartedUserMessage(
   if (id === undefined) return undefined;
   const started =
     record.queuedMessages.find((item) => item.id === id) ??
-    record.taken.find((item) => item.message.id === id)?.message;
+    record.taken.find((item) => item.id === id);
   if (!started) return undefined;
   record.queuedMessages = record.queuedMessages.filter((item) => item !== started);
-  record.taken = record.taken.filter((item) => item.message !== started);
+  record.taken = record.taken.filter((item) => item.id !== id);
   record.updatedAt = timestamp;
   return started;
 }

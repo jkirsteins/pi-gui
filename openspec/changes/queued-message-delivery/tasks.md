@@ -55,3 +55,14 @@ Write each test first and see it fail.
 - [x] 7.6 In `crates/pi-client-core/src/drafts.rs`, write `a_cancelled_edit_is_not_on_the_next_send` and correct the three tests named in `design.md`. The cancel test, the switch test and the unchanged-text test fail today. Then fix finding 2, the cancel note and finding 5.
 - [x] 7.7 On a scratch copy, remove the code behind each of the three corrected tests, one at a time, and see its test fail. Write the result in the pull request.
 - [x] 7.8 Run the core's tests, all driver tests, all desktop unit tests, the typecheck, the lint command and every `Verified by` command of this change.
+
+## 8. Review fix round 2
+
+Write each test first and see it fail.
+
+- [x] 8.1 In `packages/pi-sdk-driver/test/message-ids.test.mts`, let the sessions of "a message pi took but did not start is sent once" make more than one queue change. Add a refused change without the message (sent once) and a change that keeps it, then one that removes it (not sent). Both fail today.
+- [x] 8.2 Change `session-supervisor.ts` to the rule in `design.md`: `taken` is a list of messages, the queue keeps them, and `returnUnannounced` and `wanted` go away. Add `taken: []` to the fake records of `archive-session-if-idle` and `archived-send-guard`.
+- [ ] 8.3 In `apps/desktop/tests/unit/overtaken-edit.spec.ts`, after the sixth conversation of "an overtaken edit gives the drafts and attachments back", move the delivery over steps 0 to 8 around a late `/name New Title`. Expect no rename and "/name New Title", a blank line and "earlier", or the rename and "earlier". Add a delivery during the rename that succeeds, and one that fails. All fail today.
+- [ ] 8.4 In the same file, write "after a delivery and Stop, a late Enter sends nothing". It fails today because "changed" is sent.
+- [ ] 8.5 Change `app-store-composer.ts`: `lateEdit` and `handBack`, `editedMessageId` in `runComposerCommand` and `finishComposerCommand`, the failed command, and `cancelCurrentRun`.
+- [ ] 8.6 Run all driver tests, all desktop unit tests, the typecheck, the lint command and every `Verified by` command of this change.
