@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { mkdtemp, readlink, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -11,7 +12,7 @@ import {
   type McpSignInResult,
   type McpStatusHost,
 } from "../../electron/mcp/mcp-status-owner";
-import { phoneSignInLink } from "../../electron/mcp/phone-sign-in";
+import { deliverRedirect, phoneSignInLink } from "../../electron/mcp/phone-sign-in";
 import { startOAuthMcpServer } from "../helpers/oauth-mcp-server";
 import { createStubBrowser } from "../helpers/stub-browser";
 
@@ -330,4 +331,32 @@ test("the phone gets the redirect in its normal form", () => {
   expect(phoneSignInLink(link("http://[0:0:0:0:0:0:0:1]:5/cb"))?.redirect).toBe(
     "http://[::1]:5/cb",
   );
+});
+
+test("delivering a redirect prints no code with every debug output on", async () => {
+  const server = await recordingServer();
+  const script = `
+    const jiti = require(${JSON.stringify(require.resolve("jiti"))}).createJiti(${JSON.stringify(__filename)});
+    jiti
+      .import(${JSON.stringify(join(__dirname, "../../electron/mcp/phone-sign-in.ts"))})
+      .then((m) => m.deliverRedirect(new URL("http://127.0.0.1:${server.port}/cb/x?code=c0de-secret&state=s1"), 10_000))
+      .then(() => console.log("delivered"));
+  `;
+  try {
+    const child = spawn(process.execPath, ["-e", script], {
+      env: { ...process.env, NODE_DEBUG: "*", NODE_OPTIONS: "" },
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
+    child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
+    const code = await new Promise<number | null>((resolve) => child.on("close", resolve));
+    expect(code, stderr).toBe(0);
+    expect(stdout).toContain("delivered");
+    expect(server.requests).toEqual(["GET /cb/x?code=c0de-secret&state=s1"]);
+    expect(stdout).not.toContain("c0de-secret");
+    expect(stderr).not.toContain("c0de-secret");
+  } finally {
+    await server.close();
+  }
 });

@@ -1,4 +1,5 @@
 import { access, mkdtemp, symlink } from "node:fs/promises";
+import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
@@ -54,6 +55,28 @@ export function redirectToDeliver(link: PhoneSignInLink, redirected: string): UR
   if (target.hostname === "localhost") target.hostname = "127.0.0.1";
   target.search = caught.search;
   return target;
+}
+
+/**
+ * Calls the sign-in's own redirect address. It holds the authorization code, so it goes only into
+ * plain request options, which `node:http` debug output does not print, and into no error.
+ */
+export function deliverRedirect(target: URL, timeoutMs: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const outgoing = request({
+      host: target.hostname.replace(/^\[|\]$/g, ""),
+      port: Number(target.port),
+      path: target.pathname + target.search,
+      method: "GET",
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    outgoing.on("response", (response) => {
+      response.resume();
+      resolve();
+    });
+    outgoing.on("error", () => reject(new Error("delivery failed")));
+    outgoing.end();
+  });
 }
 
 let noBrowserFolder: Promise<string> | undefined;

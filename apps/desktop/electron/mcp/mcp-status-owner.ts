@@ -1,6 +1,11 @@
 import { redactUrlsInText } from "@pi-gui/pi-sdk-driver/mcp-redact";
 import { mcpNamespace } from "./bundled-mcp-servers";
-import { noBrowserPath, phoneSignInLink, redirectToDeliver } from "./phone-sign-in";
+import {
+  deliverRedirect,
+  noBrowserPath,
+  phoneSignInLink,
+  redirectToDeliver,
+} from "./phone-sign-in";
 import type {
   McpConnectionState,
   McpRefreshMode,
@@ -228,11 +233,7 @@ export class McpStatusOwner {
     const target = redirectToDeliver(link, redirected);
     if (!target) throw new Error(UNEXPECTED_REDIRECT);
     try {
-      const response = await fetch(target, {
-        redirect: "manual",
-        signal: AbortSignal.timeout(DELIVER_TIMEOUT_MS),
-      });
-      await response.body?.cancel();
+      await deliverRedirect(target, DELIVER_TIMEOUT_MS);
     } catch {
       // The cause can hold the URL, so it is not kept.
       throw new Error(NOT_FINISHED);
