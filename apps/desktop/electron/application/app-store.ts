@@ -5955,17 +5955,20 @@ export class DesktopAppStore {
     return created;
   }
 
-  private applyHostUiRequest(event: Extract<SessionDriverEvent, { type: "hostUiRequest" }>): void {
+  /** True when the thread's MCP card took the request; such a notice notifies nobody. */
+  private applyHostUiRequest(
+    event: Extract<SessionDriverEvent, { type: "hostUiRequest" }>,
+  ): boolean {
     const key = sessionKey(event.sessionRef);
     if (event.request.kind === "reset") {
       this.clearExtensionDialogTimeoutsForSession(event.sessionRef);
       this.sessionState.extensionUiBySession.delete(key);
-      return;
+      return false;
     }
     if (event.request.kind === "dismiss") {
       this.clearExtensionDialogTimeout(event.sessionRef, event.request.requestId);
       this.removePendingExtensionDialog(event.sessionRef, event.request.requestId);
-      return;
+      return false;
     }
 
     const uiState = this.getOrCreateExtensionUiState(event.sessionRef);
@@ -5983,7 +5986,7 @@ export class DesktopAppStore {
         // The app's own reconnect is answered on its card row, and pi's one-time MCP warning is
         // the card itself. A warning that does not read as pi's stays a toast.
         if (this.mcpCards.captureNotify(event.sessionRef, event.request)) {
-          break;
+          return true;
         }
         const mcpWarning =
           event.request.level === "warning"
@@ -5995,7 +5998,7 @@ export class DesktopAppStore {
             mcpWarning,
             this.mcpCardAnchor(event.sessionRef),
           );
-          break;
+          return true;
         }
         this.addExtensionNotice(
           event.sessionRef,
@@ -6021,6 +6024,7 @@ export class DesktopAppStore {
         }
         break;
     }
+    return false;
   }
 
   private extensionDialogTimeoutKey(sessionRef: SessionRef, requestId: string): string {
@@ -6156,6 +6160,7 @@ export class DesktopAppStore {
     // sessionUpdated ticks must not publish a full app snapshot per token.
     // First running tick for a new runningRunId still emits immediately.
     const deferPublish = this.streamingUiPublisher.shouldDefer(event);
+    let takenByMcpCard = false;
     try {
       const knownSession = this.sessionFromState(event.sessionRef);
       const shouldFollowSessionMutation =
@@ -6265,7 +6270,7 @@ export class DesktopAppStore {
         case "toolFinished":
           break;
         case "hostUiRequest":
-          this.applyHostUiRequest(event);
+          takenByMcpCard = this.applyHostUiRequest(event);
           break;
         default:
           break;
@@ -6325,7 +6330,7 @@ export class DesktopAppStore {
     } finally {
       if (deferPublish) {
         this.streamingUiPublisher.schedule(event.sessionRef);
-        await this.emitSessionEvent(event, this.state);
+        if (!takenByMcpCard) await this.emitSessionEvent(event, this.state);
       } else {
         this.streamingUiPublisher.cancel(event.sessionRef);
         const snapshot = this.emit();
@@ -6341,7 +6346,7 @@ export class DesktopAppStore {
           }
         }
         this.publishSelectedTranscriptFor(event.sessionRef);
-        await this.emitSessionEvent(event, snapshot);
+        if (!takenByMcpCard) await this.emitSessionEvent(event, snapshot);
       }
       this.streamingUiPublisher.observe(event);
     }
