@@ -1,3 +1,4 @@
+import type { BillingType } from "@pi-gui/session-driver/billing";
 import { resolveRuntimeCommands } from "../../../contracts/composer-commands";
 import type {
   RuntimeCommandRecord,
@@ -6,7 +7,12 @@ import type {
   RuntimeSnapshot,
 } from "@pi-gui/session-driver/runtime-types";
 import type { ExtensionCommandCompatibilityRecord } from "../../../contracts/desktop-state";
-import { THINKING_OPTIONS, pickerModels, providerRank } from "../../../contracts/model-options";
+import {
+  THINKING_OPTIONS,
+  modelChoices,
+  providerRank,
+  type ModelSelection,
+} from "../../../contracts/model-options";
 import { titleCase } from "../../lib/string-utils";
 
 export type ComposerSlashCommandKind =
@@ -58,6 +64,8 @@ export interface ComposerSlashOptionEmptyState {
 export interface ComposerModelOption extends ComposerSlashOption {
   readonly providerId: string;
   readonly modelId: string;
+  readonly group: string;
+  readonly billing: BillingType | undefined;
 }
 
 export interface ComposerProviderOption extends ComposerSlashOption {
@@ -278,13 +286,16 @@ export function buildProviderOptions(
 
 export function buildModelOptions(
   runtime: RuntimeSnapshot | undefined,
+  current?: ModelSelection,
 ): readonly ComposerModelOption[] {
-  return pickerModels(runtime).map((model) => ({
-    value: model.modelId,
-    label: model.label,
-    description: model.modelId,
-    providerId: model.providerId,
-    modelId: model.modelId,
+  return modelChoices(runtime, current).map((choice) => ({
+    value: choice.billing ? `${choice.modelId}:${choice.billing}` : choice.modelId,
+    label: choice.label,
+    description: choice.billing ? "" : choice.modelId,
+    providerId: choice.providerId,
+    modelId: choice.modelId,
+    group: choice.group,
+    billing: choice.billing,
   }));
 }
 

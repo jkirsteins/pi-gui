@@ -1,5 +1,6 @@
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
-import { buildModelOptions } from "../conversation/composer-commands";
+import type { BillingType } from "@pi-gui/session-driver/billing";
+import { missingBilling, modelChoices, modelLabel } from "../../../contracts/model-options";
 
 export type ModelOnboardingSettingsSection = "models" | "providers";
 
@@ -24,6 +25,7 @@ export interface ModelOnboardingState {
 interface ModelSelectionInput {
   readonly provider: string | undefined;
   readonly modelId: string | undefined;
+  readonly billing?: BillingType | undefined;
 }
 
 export function deriveModelOnboardingState(
@@ -40,21 +42,18 @@ export function deriveModelOnboardingState(
       emptyModelDescription: "",
     };
   }
-  const selectableModels = buildModelOptions(runtime);
-  const selectableSet = new Set(
-    selectableModels.map((model) => `${model.providerId}:${model.modelId}`),
-  );
-  const hasSelectableModels = selectableModels.length > 0;
-  const connectedProviderCount =
-    runtime?.providers.filter((provider) => provider.hasAuth).length ?? 0;
+  const hasSelectableModels = modelChoices(runtime, currentSelection).length > 0;
+  const connectedProviderCount = runtime.providers.filter((provider) =>
+    provider.billing ? provider.billing.plan || provider.billing.api : provider.hasAuth,
+  ).length;
   const settingsDefault = {
-    provider: runtime?.settings.defaultProvider,
-    modelId: runtime?.settings.defaultModelId,
+    provider: runtime.settings.defaultProvider,
+    modelId: runtime.settings.defaultModelId,
   };
   const hasDefaultModel = Boolean(settingsDefault.provider && settingsDefault.modelId);
-  const defaultModelUsable = isUsableSelection(settingsDefault, selectableSet);
+  const defaultModelUsable = isUsableSelection(runtime, settingsDefault);
   const hasCurrentSelection = Boolean(currentSelection.provider && currentSelection.modelId);
-  const currentSelectionUsable = isUsableSelection(currentSelection, selectableSet);
+  const currentSelectionUsable = isUsableSelection(runtime, currentSelection);
 
   if (!hasSelectableModels) {
     return {
@@ -83,6 +82,24 @@ export function deriveModelOnboardingState(
               actionLabel: "Open Settings > Providers",
               actionSection: "providers",
             },
+    };
+  }
+
+  const missing = missingBilling(runtime, currentSelection);
+  if (missing) {
+    return {
+      waitingForPi: false,
+      hasSelectableModels: true,
+      requiresModelSelection: false,
+      unselectedModelLabel: "Pick a model",
+      emptyModelTitle: "No models available",
+      emptyModelDescription: "Pick a model.",
+      notice: {
+        title: "Billing not available",
+        description: missing,
+        actionLabel: "Open Settings > Providers",
+        actionSection: "providers",
+      },
     };
   }
 
@@ -125,7 +142,10 @@ export function deriveModelOnboardingState(
   }
 
   if (!defaultModelUsable) {
-    const defaultLabel = `${settingsDefault.provider}:${settingsDefault.modelId}`;
+    const defaultLabel = modelLabel(runtime, {
+      provider: settingsDefault.provider!,
+      modelId: settingsDefault.modelId!,
+    });
     return {
       waitingForPi: false,
       hasSelectableModels: true,
@@ -154,13 +174,13 @@ export function deriveModelOnboardingState(
   };
 }
 
-function isUsableSelection(
-  selection: ModelSelectionInput,
-  selectableSet: ReadonlySet<string>,
-): boolean {
+function isUsableSelection(runtime: RuntimeSnapshot, selection: ModelSelectionInput): boolean {
+  const { provider, modelId } = selection;
   return Boolean(
-    selection.provider &&
-    selection.modelId &&
-    selectableSet.has(`${selection.provider}:${selection.modelId}`),
+    provider &&
+    modelId &&
+    modelChoices(runtime, selection).some(
+      (choice) => choice.providerId === provider && choice.modelId === modelId,
+    ),
   );
 }

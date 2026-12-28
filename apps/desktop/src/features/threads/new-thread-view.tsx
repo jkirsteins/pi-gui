@@ -1,3 +1,4 @@
+import type { BillingType } from "@pi-gui/session-driver/billing";
 import {
   useEffect,
   useRef,
@@ -63,6 +64,7 @@ interface NewThreadViewProps {
   readonly promptRefine: PromptRefineControls;
   readonly provider: string | undefined;
   readonly modelId: string | undefined;
+  readonly billing: BillingType | undefined;
   readonly thinkingLevel: string | undefined;
   readonly modelOnboarding: ModelOnboardingState;
   readonly composerRef: RefObject<HTMLTextAreaElement | null>;
@@ -84,7 +86,7 @@ interface NewThreadViewProps {
   readonly onSelectWorkspace: (workspaceId: string) => void;
   readonly onAddFolder: () => void;
   readonly onNewProject: () => void;
-  readonly onSetModel: (provider: string, modelId: string) => void;
+  readonly onSetModel: (provider: string, modelId: string, billing?: BillingType) => void;
   readonly onSetThinking: (level: string) => void;
   readonly extensionFlags: ExtensionFlagValues;
   readonly onSetExtensionFlag: (name: string, value: boolean | string) => void;
@@ -120,6 +122,7 @@ export function NewThreadView({
   promptRefine,
   provider,
   modelId,
+  billing,
   thinkingLevel,
   modelOnboarding,
   composerRef,
@@ -287,6 +290,7 @@ export function NewThreadView({
                   canUseWorktree={canUseWorktree}
                   provider={provider}
                   modelId={modelId}
+                  billing={billing}
                   thinkingLevel={thinkingLevel}
                   modelOnboarding={modelOnboarding}
                   hasContent={Boolean(prompt.trim() || attachments.length > 0)}
@@ -353,6 +357,7 @@ interface NewThreadComposerFooterProps {
   readonly canUseWorktree: boolean;
   readonly provider: string | undefined;
   readonly modelId: string | undefined;
+  readonly billing: BillingType | undefined;
   readonly thinkingLevel: string | undefined;
   readonly modelOnboarding: ModelOnboardingState;
   readonly hasContent: boolean;
@@ -360,7 +365,7 @@ interface NewThreadComposerFooterProps {
   readonly canRefine: boolean;
   readonly fileInputRef: RefObject<HTMLInputElement | null>;
   readonly onSelectEnvironment: (environment: NewThreadEnvironment) => void;
-  readonly onSetModel: (provider: string, modelId: string) => void;
+  readonly onSetModel: (provider: string, modelId: string, billing?: BillingType) => void;
   readonly onSetThinking: (level: string) => void;
   readonly extensionFlags: ExtensionFlagValues;
   readonly onSetExtensionFlag: (name: string, value: boolean | string) => void;
@@ -379,6 +384,7 @@ function NewThreadComposerFooter({
   canUseWorktree,
   provider,
   modelId,
+  billing,
   thinkingLevel,
   modelOnboarding,
   hasContent,
@@ -425,6 +431,7 @@ function NewThreadComposerFooter({
               runtime={runtime}
               provider={provider}
               modelId={modelId}
+              billing={billing}
               thinkingLevel={thinkingLevel}
               dropdownPlacement="below"
               showEmptyModelControl

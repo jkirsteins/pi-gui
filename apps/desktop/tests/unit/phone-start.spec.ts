@@ -59,7 +59,11 @@ const model = (providerId: string, modelId: string, label: string, extra = {}) =
 function stateOf(extraModels: unknown[] = []): DesktopAppState {
   const runtime = {
     extensions: [lifecycle],
-    providers: [],
+    providers: ["anthropic", "openai"].map((id) => ({
+      id,
+      hasAuth: true,
+      billing: { plan: false, api: true },
+    })),
     models: [
       model("anthropic", "claude-x", "Claude X"),
       model("anthropic", "claude-b", "Claude B"),

@@ -1471,6 +1471,10 @@ app
             window.webContents.send(desktopIpc.claudeCodeStatusChanged, status);
           }
         }
+        // "off" may be the user's own bridge, and "failed" found nothing out.
+        void store
+          .setClaudeCodeReady(status.state !== "missing" && status.state !== "logged-out")
+          .catch(reportClaudeCodeCheckFailure);
       },
     });
     claudeCodeCheck.check().catch(reportClaudeCodeCheckFailure);

@@ -122,14 +122,14 @@ export const zhCN: Partial<Messages> = {
   "ui.reasoning": "推理",
   "ui.defaultReasoningEffortForNewThreads": "新会话默认使用的推理强度。",
   "ui.yourDefaultModelValueValueIsTurnedOffOrItsProviderIs":
-    "默认模型（{defaultProvider}/{defaultModelId}）已禁用或提供方尚未连接，请选择新的默认模型。",
+    "默认模型（{model}）已禁用或提供方尚未连接，请选择新的默认模型。",
   "ui.enabledModels": "已启用的模型",
   "ui.searchModels": "搜索模型",
   "ui.onlyEnabledModelsAppearInModelPickers": "模型选择器中只显示已启用的模型。",
   "ui.noConnectedModelsAvailableYetConnectAProviderToAddModels":
     "暂无已连接的模型，请先连接提供方以添加模型。",
   "ui.noConnectedModelsMatchValue": "没有与“{value}”匹配的已连接模型。",
-  "ui.enableValue5": "启用 {pattern}",
+  "ui.enableValue5": "启用 {model}",
   "ui.notConnected": "未连接",
   "ui.connectAProvider": "连接提供方",
   "ui.modelsFromProvidersYouHaveNotSignedInTo": "来自尚未登录的提供方的模型。",

@@ -302,7 +302,8 @@ function actOnCommand(
     let change: (() => Promise<unknown>) | undefined;
     if (action.type === "set_model") {
       const { provider, model } = action.content;
-      const offered = pickerModels(getEffectiveModelRuntime(state, workspace)).some(
+      const runtime = getEffectiveModelRuntime(state, workspace);
+      const offered = pickerModels(runtime, found.session.config).some(
         (entry) => entry.providerId === provider && entry.modelId === model,
       );
       if (offered) change = () => host.setModel(found.ref, provider, model);

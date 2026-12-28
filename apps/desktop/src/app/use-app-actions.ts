@@ -1,3 +1,4 @@
+import type { BillingType } from "@pi-gui/session-driver/billing";
 import { useCallback, type Dispatch, type SetStateAction } from "react";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import type {
@@ -54,14 +55,14 @@ export function useAppActions(params: UseAppActionsParams) {
   const sessionId = selectedSession?.id;
 
   const setSessionModel = useCallback(
-    (provider: string, modelId: string) => {
+    (provider: string, modelId: string, billing?: BillingType) => {
       if (!api || !workspaceId || !sessionId) {
         return;
       }
       void runStateAction({
         key: sessionModelKey(workspaceId, sessionId),
         label: "Changing model...",
-        run: () => api.setSessionModel(workspaceId, sessionId, provider, modelId),
+        run: () => api.setSessionModel(workspaceId, sessionId, provider, modelId, billing),
       }).catch(logUnexpectedActionError);
     },
     [api, runStateAction, workspaceId, sessionId],

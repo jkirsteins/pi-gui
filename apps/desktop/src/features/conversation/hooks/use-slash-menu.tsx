@@ -1,3 +1,4 @@
+import type { BillingType } from "@pi-gui/session-driver/billing";
 import { useStableCallback } from "../../../lib/use-stable-callback";
 import { useEffect, useState, type Dispatch, type KeyboardEvent, type SetStateAction } from "react";
 import {
@@ -24,6 +25,7 @@ import {
   flattenSlashSections,
   slashOptionEmptyState,
   slashOptionsForCommand,
+  type ComposerModelOption,
   type ComposerSlashCommand,
   type ComposerSlashCommandSection,
   type ComposerSlashOptionEmptyState,
@@ -88,7 +90,7 @@ interface UseSlashMenuParams {
   readonly allowTreeCommand?: boolean;
   readonly immediateCommandMode?: "submit" | "prefill";
   readonly onRunTreeCommand?: () => void;
-  readonly onSelectModelOption?: (provider: string, modelId: string) => void;
+  readonly onSelectModelOption?: (provider: string, modelId: string, billing?: BillingType) => void;
   readonly onSelectThinkingOption?: (level: string) => void;
   readonly onSelectLoginProvider?: (providerId: string) => void;
   readonly onSelectLogoutProvider?: (providerId: string) => void;
@@ -190,7 +192,7 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
     : undefined;
   const slashOptions =
     activeSlashOptionCommand?.kind === "model"
-      ? buildModelOptions(selectedModelRuntime)
+      ? buildModelOptions(selectedModelRuntime, selectedSession?.config)
       : slashOptionsForCommand(activeSlashOptionCommand, selectedRuntime);
   const activeSlashOptionEmptyState = slashOptionEmptyState(
     activeSlashOptionCommand,
@@ -362,24 +364,22 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
 
     if (!activeSlashQuery?.isPrimary) {
       closeSlashOptionMenu();
-      fillComposerFromSlash(`${activeSlashOptionCommand.command} ${option.value}`, {
+      const argument = (option as Partial<ComposerModelOption>).modelId ?? option.value;
+      fillComposerFromSlash(`${activeSlashOptionCommand.command} ${argument}`, {
         suppressMenu: true,
       });
       return;
     }
 
     if (activeSlashOptionCommand.kind === "model") {
-      const modelOption = option as Extract<ComposerSlashOption, { value: string }> & {
-        providerId?: string;
-      };
-      const providerId = modelOption.providerId;
-      if (!providerId) {
+      const { providerId, modelId, billing } = option as Partial<ComposerModelOption>;
+      if (!providerId || !modelId) {
         return;
       }
       if (onSelectModelOption) {
         resetSlashUi();
         setComposerDraft("");
-        onSelectModelOption(providerId, option.value);
+        onSelectModelOption(providerId, modelId, billing);
         return;
       }
       // Refuse before clearing, as the immediate command does: a refused pick changes nothing.
@@ -400,7 +400,8 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
             target.workspaceId,
             target.sessionId,
             providerId,
-            option.value,
+            modelId,
+            billing,
           );
         },
       }).catch(logUnexpectedActionError);

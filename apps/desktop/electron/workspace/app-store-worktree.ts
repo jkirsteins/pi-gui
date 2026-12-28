@@ -1,3 +1,4 @@
+import type { SessionModelSelection } from "@pi-gui/session-driver";
 import { randomUUID } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -156,7 +157,7 @@ async function createThreadSession(
   }
 
   let session: Awaited<ReturnType<typeof store.driver.createSession>>;
-  let initialModel: { provider: string; modelId: string } | undefined;
+  let initialModel: SessionModelSelection | undefined;
   let initialThinkingLevel: string | undefined;
   await step("session", async () => {
     try {
@@ -164,7 +165,11 @@ async function createThreadSession(
         (await store.buildCreateSessionOptions(targetWorkspace.workspaceId)) ?? {};
       initialModel =
         input.provider && input.modelId
-          ? { provider: input.provider, modelId: input.modelId }
+          ? {
+              provider: input.provider,
+              modelId: input.modelId,
+              ...(input.billing ? { billing: input.billing } : {}),
+            }
           : createOptions.initialModel;
       initialThinkingLevel = input.thinkingLevel ?? createOptions.initialThinkingLevel;
       session = await store.driver.createSession(targetWorkspace, {

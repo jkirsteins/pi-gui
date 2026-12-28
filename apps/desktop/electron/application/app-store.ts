@@ -1,3 +1,4 @@
+import type { BillingType } from "@pi-gui/session-driver/billing";
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
 import type { ProviderApiKeyStore } from "../providers/provider-api-keys";
 import type { ThreadStartRecord } from "../../contracts/thread-start";
@@ -538,6 +539,8 @@ export class DesktopAppStore {
   >();
   private readonly runtimeRouter: RuntimeRouter;
   private readonly providerApiKeys: ProviderApiKeyStore;
+  /** False while the last Claude Code check found the bundled bridge cannot sign in. */
+  private claudeCodeReady = true;
   private readonly builtinNames: readonly { name: string; extensionPath?: string }[];
   private projectedRuntimeStatus = false;
   private parentIndex:
@@ -702,6 +705,7 @@ export class DesktopAppStore {
       runtimeConfig: () => ({
         disabledBuiltins: [...this.disabledBuiltinExtensions],
         providerApiKeys: this.providerApiKeys.all(),
+        claudeCodeReady: this.claudeCodeReady,
         bundledMcpServers: this.bundledMcpServers
           .filter((server) => this.isBundledMcpServerEnabled(server.name))
           .map(({ name, config, scope }) => ({ name, config, ...(scope ? { scope } : {}) })),
@@ -3439,6 +3443,22 @@ export class DesktopAppStore {
     this.emit();
   }
 
+  /** Offers or withdraws the Claude bridge's models in every loaded runtime. */
+  async setClaudeCodeReady(ready: boolean): Promise<void> {
+    if (ready === this.claudeCodeReady) return;
+    this.claudeCodeReady = ready;
+    await this.initialize();
+    this.runtimeRouter.configChanged();
+    this.runtimeGeneration += 1;
+    await Promise.allSettled(
+      [...this.runtimeByWorkspace.values()].map(async ({ workspace }) => {
+        const snapshot = await this.driver.runtimeSupervisor.refreshRuntime(workspace);
+        this.runtimeByWorkspace.set(workspace.workspaceId, snapshot);
+      }),
+    );
+    await this.refreshState();
+  }
+
   async refreshRuntime(workspaceId?: string): Promise<DesktopAppState> {
     await this.initialize();
     const resolvedWorkspaceId = workspaceId || this.state.selectedWorkspaceId;
@@ -3468,8 +3488,9 @@ export class DesktopAppStore {
     target: WorkspaceSessionTarget,
     provider: string,
     modelId: string,
+    billing?: BillingType,
   ): Promise<DesktopAppState> {
-    return this.conversationOwner.setSessionModel(target, provider, modelId);
+    return this.conversationOwner.setSessionModel(target, provider, modelId, billing);
   }
 
   async setDefaultModel(

@@ -54,6 +54,7 @@ import {
   showsTaskKindChoice,
   type TaskKind,
 } from "../../../../contracts/new-thread";
+import type { ModelSelection } from "../../../../contracts/model-options";
 
 interface UseNewThreadControllerParams {
   readonly api: PiDesktopApi | undefined;
@@ -89,8 +90,9 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
   const [environmentChoice, setEnvironment] = useState<NewThreadEnvironment>("worktree");
   const [prompt, setPrompt] = useState("");
   const [attachments, setAttachments] = useState<readonly ComposerAttachment[]>([]);
-  const [provider, setProvider] = useState<string | undefined>();
-  const [modelId, setModelId] = useState<string | undefined>();
+  // The user's pick: provider, model and billing type change together.
+  const [picked, setPicked] = useState<ModelSelection>({});
+  const { provider, modelId, billing } = picked;
   const [thinkingLevel, setThinkingLevel] = useState<string | undefined>();
   // Flag edits on this surface, laid over the workspace's remembered defaults.
   const [extensionFlagEdits, setExtensionFlagEdits] = useState<ExtensionFlagValues>({});
@@ -139,6 +141,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
   const modelOnboarding = deriveModelOnboardingState(runtime, {
     provider: resolvedProvider,
     modelId: resolvedModelId,
+    billing,
   });
 
   const focusComposer = useCallback(() => {
@@ -220,8 +223,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       setEnvironment("worktree");
       setPrompt("");
       setAttachments([]);
-      setProvider(undefined);
-      setModelId(undefined);
+      setPicked({});
       setThinkingLevel(undefined);
       setExtensionFlagEdits({});
       setTaskKind("spec");
@@ -248,8 +250,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     setRootWorkspaceId(workspaceId);
     setEnvironment("worktree");
     setAttachments([]);
-    setProvider(undefined);
-    setModelId(undefined);
+    setPicked({});
     setThinkingLevel(undefined);
     setExtensionFlagEdits({});
     setTaskKind("spec");
@@ -274,9 +275,8 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     openSettings,
     allowTreeCommand: false,
     immediateCommandMode: "prefill",
-    onSelectModelOption: (nextProvider, nextModelId) => {
-      setProvider(nextProvider);
-      setModelId(nextModelId);
+    onSelectModelOption: (nextProvider, nextModelId, nextBilling) => {
+      setPicked({ provider: nextProvider, modelId: nextModelId, billing: nextBilling });
     },
     onSelectThinkingOption: setThinkingLevel,
     onSelectLoginProvider: (providerId) => {
@@ -360,6 +360,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       attachments,
       provider: resolvedProvider,
       modelId: resolvedModelId,
+      billing,
       thinkingLevel: resolvedThinkingLevel,
       flags: { ...extensionFlags, ...pickerFlags({ modelId, thinkingLevel }) },
       plan: taskKindChoiceShown && taskKind === "plan",
@@ -378,8 +379,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
         if (surfaceGenerationRef.current !== generation) return;
         setPrompt("");
         setAttachments([]);
-        setProvider(undefined);
-        setModelId(undefined);
+        setPicked({});
         setThinkingLevel(undefined);
         setExtensionFlagEdits({});
         setTaskKind("spec");
@@ -390,6 +390,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
   }, [
     api,
     attachments,
+    billing,
     environment,
     extensionFlags,
     modelId,
@@ -543,8 +544,8 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       mentionMenu,
       setPrompt,
       setEnvironment,
-      setProvider,
-      setModelId,
+      billing,
+      setPicked,
       setThinkingLevel,
       setPendingWorkspaceId,
       selectWorkspace,

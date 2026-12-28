@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { defaultBillingOf } from "../../contracts/model-options";
 import { useStableCallback } from "../lib/use-stable-callback";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import {
@@ -222,7 +223,7 @@ export default function App() {
   const selectedWorktree = selectedWorkspace
     ? linkedWorktreeByWorkspaceId.get(selectedWorkspace.id)
     : undefined;
-  const selectedModelOptions = buildModelOptions(selectedModelRuntime);
+  const selectedModelOptions = buildModelOptions(selectedModelRuntime, selectedSession?.config);
   const selectedDefaultEnabled = selectedModelOptions.some(
     (m) =>
       m.providerId === selectedModelRuntime?.settings.defaultProvider &&
@@ -239,6 +240,7 @@ export default function App() {
   const selectedSessionModelOnboarding = deriveModelOnboardingState(selectedModelRuntime, {
     provider: resolvedSessionProvider,
     modelId: resolvedSessionModelId,
+    billing: selectedSession?.config?.billing,
   });
   const queuedComposerMessages = snapshot?.queuedComposerMessages ?? [];
   const editingQueuedMessageId = snapshot?.editingQueuedMessageId;
@@ -916,6 +918,11 @@ export default function App() {
                 options: selectedModelOptions,
                 currentProvider: resolvedSessionProvider,
                 currentModelId: resolvedSessionModelId,
+                currentBilling:
+                  selectedSession?.config?.billing ??
+                  (resolvedSessionProvider
+                    ? defaultBillingOf(selectedModelRuntime, resolvedSessionProvider)
+                    : undefined),
               }
             : undefined
         }
@@ -1110,6 +1117,7 @@ export default function App() {
                 promptRefine={newThread.promptRefine}
                 provider={newThread.resolvedProvider}
                 modelId={newThread.resolvedModelId}
+                billing={newThread.billing}
                 thinkingLevel={newThread.resolvedThinkingLevel}
                 modelOnboarding={newThread.modelOnboarding}
                 composerRef={newThread.composerRef}
@@ -1134,9 +1142,8 @@ export default function App() {
                 onSelectWorkspace={newThread.selectWorkspace}
                 onAddFolder={commands.addFolder}
                 onNewProject={commands.newProject}
-                onSetModel={(provider, modelId) => {
-                  newThread.setProvider(provider);
-                  newThread.setModelId(modelId);
+                onSetModel={(provider, modelId, billing) => {
+                  newThread.setPicked({ provider, modelId, billing });
                 }}
                 onSetThinking={newThread.setThinkingLevel}
                 {...newThread.flagControls}
@@ -1222,6 +1229,7 @@ export default function App() {
                 extensionFlags={snapshot.extensionFlagsBySession[selectedSessionKey]}
                 provider={resolvedSessionProvider}
                 modelId={resolvedSessionModelId}
+                billing={selectedSession?.config?.billing}
                 thinkingLevel={resolvedSessionThinkingLevel}
                 onClearSlashCommand={slashMenu.resetSlashUi}
                 onComposerKeyDown={handleComposerKeyDown}

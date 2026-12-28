@@ -29,7 +29,11 @@ const model = (providerId: string, modelId: string, label: string, extra = {}) =
 function stateOf(extraModels: unknown[] = []): DesktopAppState {
   const runtime = {
     extensions: [],
-    providers: [],
+    providers: ["anthropic", "openai"].map((id) => ({
+      id,
+      hasAuth: true,
+      billing: { plan: false, api: true },
+    })),
     models: [
       model("anthropic", "claude-x", "Claude X"),
       model("anthropic", "claude-b", "Claude B"),
@@ -45,7 +49,11 @@ function stateOf(extraModels: unknown[] = []): DesktopAppState {
   } as unknown as RuntimeSnapshot;
   const otherRuntime = {
     extensions: [],
-    providers: [],
+    providers: ["anthropic", "openai"].map((id) => ({
+      id,
+      hasAuth: true,
+      billing: { plan: false, api: true },
+    })),
     models: [model("openai", "other", "Other")],
     settings: { defaultProvider: "openai", defaultModelId: "other", enabledModelPatterns: [] },
   } as unknown as RuntimeSnapshot;
