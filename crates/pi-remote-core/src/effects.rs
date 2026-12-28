@@ -96,6 +96,40 @@ impl Operation for StoreOperation {
     type Output = StoreOutput;
 }
 
+/// A request to the secure store of the waiting messages, apart from the credentials.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum WaitingStoreOperation {
+    /// Read the saved messages.
+    Load,
+    /// Replace the saved messages in one step.
+    Save {
+        /// The value.
+        value: Vec<u8>,
+    },
+    /// Delete the saved messages.
+    Delete,
+}
+
+/// The waiting message store's answer.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum WaitingStoreOutput {
+    /// The saved messages; no value only when none were saved.
+    Loaded {
+        /// The value, when there is one.
+        value: Option<Vec<u8>>,
+    },
+    /// The save or delete finished.
+    Done,
+    /// The read or write did not work.
+    Failed,
+}
+
+impl Operation for WaitingStoreOperation {
+    type Output = WaitingStoreOutput;
+}
+
 /// A request to the phone's local preference store, which is not the secure store.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[repr(C)]
@@ -636,6 +670,10 @@ pub enum Event {
     #[serde(skip)]
     #[facet(skip)]
     StoreDone,
+    /// Internal: the store of the waiting messages answered.
+    #[serde(skip)]
+    #[facet(skip)]
+    WaitingStored(WaitingStoreOutput),
     /// The preference store returned its value.
     #[serde(skip)]
     #[facet(skip)]
@@ -700,6 +738,32 @@ pub enum Event {
     #[serde(skip)]
     #[facet(skip)]
     HeartbeatDue(u32),
+    /// Internal: the time for a socket to open passed, with its connection number.
+    #[serde(skip)]
+    #[facet(skip)]
+    AttemptDue(u32),
+    /// Internal: the hold after a network change ended, with its number.
+    #[serde(skip)]
+    #[facet(skip)]
+    HoldDue(u32),
+    /// Drops a waiting message that never left the phone.
+    CancelWaiting {
+        /// The message id.
+        id: String,
+    },
+    /// Internal: the time for unlisted threads to arrive passed.
+    #[serde(skip)]
+    #[facet(skip)]
+    GraceDue(u32),
+    /// Internal: the time for an answer to a link check passed.
+    #[serde(skip)]
+    #[facet(skip)]
+    CheckDue {
+        /// The connection number.
+        conn: u32,
+        /// The check number.
+        check: u32,
+    },
     /// An upload timer fired; its value is the generation the tick is for.
     #[serde(skip)]
     #[facet(skip)]

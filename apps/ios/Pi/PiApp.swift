@@ -15,6 +15,13 @@ struct PiApp: App {
                     Keychain.delete()
                 }
             }
+            if let text = ProcessInfo.processInfo.environment["PI_TEST_WAITING_MESSAGES"] {
+                if text.isEmpty {
+                    _ = WaitingKeychain.perform(.delete)
+                } else {
+                    _ = WaitingKeychain.perform(.save(value: [UInt8](text.utf8)))
+                }
+            }
         #endif
         let shell = CoreShell.shared
         _core = StateObject(wrappedValue: shell)

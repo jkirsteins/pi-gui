@@ -16,13 +16,15 @@ use crate::queue::QueuedEdit;
 use crate::runs::{OpenRun, RunMenu};
 use crate::uploads::{Draft, Uploads};
 use crate::view::{
-    BaseFolderView, BoardApprovalView, BoardAttentionView, BoardDesignsView, BoardKindView,
-    BoardRowView, BoardStepView, CardView, ComposerFillView, ComposerView, ConnectionView,
-    DESIGNS_HEADING, DraftView, INTENT_EMPTY, INTENT_NOT_CONFIRMED, IntentKindView, IntentView,
-    JumpButtonView, ModelOptionView, NewProjectView, NewThreadModelView, NewThreadProjectView,
-    NewThreadView, PairingError, PillView, ReadOnlyButton, ReadOnlyView, ScreenView,
-    ThreadIndicatorView, ThreadView, TranscriptScrollView, ViewModel, WorkflowBoardView, banner,
+    BannerView, BaseFolderView, BoardApprovalView, BoardAttentionView, BoardDesignsView,
+    BoardKindView, BoardRowView, BoardStepView, CardView, ComposerFillView, ComposerView,
+    ConnectionView, DESIGNS_HEADING, DraftView, INTENT_EMPTY, INTENT_NOT_CONFIRMED, IntentKindView,
+    IntentView, JumpButtonView, ModelOptionView, NewProjectView, NewThreadModelView,
+    NewThreadProjectView, NewThreadView, PairingError, PillView, ReadOnlyButton, ReadOnlyView,
+    ScreenView, ThreadIndicatorView, ThreadView, TranscriptScrollView, ViewModel,
+    WorkflowBoardView, banner, with_waiting,
 };
+use crate::waiting::{Grace, WaitingSaved};
 use crux_core::{App, Command, render::render};
 use pi_client_core::composer::Composer;
 use pi_client_core::drafts::Drafts;
@@ -38,6 +40,7 @@ use pi_remote_protocol::{
     StartEnvironment, StartKind, StateChange, THREAD_MODEL_SINCE_VERSION, ThreadAction,
     ThreadStatus,
 };
+use std::collections::HashMap;
 
 /// How long the phone waits before it asks again for an open thread whose page the desktop left out.
 const TRANSCRIPT_RETRY_MS: u32 = 2000;
@@ -91,7 +94,7 @@ pub(crate) struct PendingCommand {
 /// The state of the app. Only the core changes it.
 #[allow(
     clippy::struct_excessive_bools,
-    reason = "the flags are independent facts of the connection: live, fresh_start, waiting, one_try, store_busy"
+    reason = "the flags are independent facts of the connection: live, fresh_start, waiting, one_try, opened, store_busy"
 )]
 #[derive(Default)]
 pub struct Model {
@@ -110,6 +113,18 @@ pub struct Model {
     pub(crate) timer_gen: u32,
     pub(crate) one_try: bool,
     pub(crate) hb_pings: u32,
+    /// Whether the current socket opened or sent a frame.
+    pub(crate) opened: bool,
+    /// A foreground report that came while the attempt had not opened.
+    pub(crate) foreground_kept: bool,
+    /// The number of the running link check.
+    pub(crate) check: Option<u32>,
+    pub(crate) check_gen: u32,
+    /// The number of the running hold after a connect caused by a network change.
+    pub(crate) hold: Option<u32>,
+    pub(crate) hold_gen: u32,
+    /// A network change that came during the hold.
+    pub(crate) change_noted: bool,
     /// A new key sent in an `attest` on this connection that the relay has not accepted yet.
     pub(crate) sent_key: Option<RelayKey>,
     pub(crate) handshake: Option<Initiator>,
@@ -132,6 +147,13 @@ pub struct Model {
     pub(crate) drafts: Drafts,
     /// The sends the desktop has not answered yet, held by the shared client core.
     pub(crate) outgoing: Outgoing,
+    /// The attachments of messages the desktop has not taken, by message id.
+    pub(crate) attached: HashMap<String, Vec<Draft>>,
+    pub(crate) saved: WaitingSaved,
+    /// Whether a snapshot came since the app started.
+    pub(crate) had_snapshot: bool,
+    pub(crate) grace: Grace,
+    pub(crate) grace_gen: u32,
     /// The open thread's composer error and the text the shell puts into the field, held by the shared client core.
     pub(crate) composer: Composer,
     /// Where the open transcript's view goes, held by the shared client core.
@@ -237,6 +259,71 @@ impl Model {
             ids.sort();
             ids
         })
+    }
+
+    fn banner_view(&self) -> BannerView {
+        let banner = banner(
+            &self.state,
+            self.stale(),
+            &self.mirror.limits,
+            self.check.is_some(),
+        );
+        if self.had_snapshot {
+            return banner;
+        }
+        with_waiting(banner, &self.state, self.outgoing.waiting().len())
+    }
+
+    fn composer_view(&self, summary: &pi_remote_protocol::ThreadSummary) -> ComposerView {
+        let (open, stale) = (&summary.id, self.stale());
+        let [can_send, can_steer, can_queue, can_stop] = self.composer_allows();
+        ComposerView {
+            draft: self.drafts.text(open).unwrap_or_default().to_owned(),
+            can_send,
+            can_steer,
+            can_queue,
+            can_stop,
+            pending: self.command_pending(open) || self.uploads.sending_from(Some(open)),
+            error: self.composer.error(open).map(str::to_owned),
+            model: self.picked_or(open, PickKind::Model, summary.model.as_ref()),
+            thinking_level: self.picked_or(
+                open,
+                PickKind::Thinking,
+                summary.thinking_level.as_ref(),
+            ),
+            running: summary.status == ThreadStatus::Running && !stale,
+            stale,
+            can_attach: self.can_attach(),
+            attachments: self.uploads.view(),
+            upload: self
+                .uploads
+                .sending_from(Some(open))
+                .then(|| self.uploads.upload_view())
+                .flatten(),
+            models: self
+                .open_thread_model_options()
+                .map(|options| {
+                    options
+                        .models
+                        .iter()
+                        .map(|m| ModelOptionView {
+                            provider: m.provider.clone(),
+                            model: m.model.clone(),
+                            label: m.label.clone(),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+            thinking_levels: self
+                .open_thread_model_options()
+                .map_or_else(Vec::new, |options| options.thinking_levels.clone()),
+            can_pick: self.can_pick(),
+            editing: self.open_edit().is_some(),
+            fill: self.composer.last_fill().map(|fill| ComposerFillView {
+                id: fill.id,
+                text: fill.text.clone(),
+            }),
+        }
     }
 
     fn screen(&self) -> ScreenView {
@@ -809,7 +896,7 @@ impl Model {
 
     /// Interim until TASK-473.7 shows failed messages: the open thread's newest one becomes its
     /// draft again, unless that would replace newer text.
-    fn put_back_failed(&mut self) {
+    pub(crate) fn put_back_failed(&mut self) {
         let Some(open) = self.mirror.open().map(str::to_owned) else {
             return;
         };
@@ -875,12 +962,13 @@ impl Model {
             {
                 [false; 4]
             }
-            Some(thread) if !self.stale() => match thread.status {
+            Some(_) if self.stale() => [self.mirror.cards.is_empty(), false, false, false],
+            Some(thread) => match thread.status {
                 ThreadStatus::Running if self.mirror.cards.is_empty() => [false, true, true, true],
                 ThreadStatus::Running => [!self.shown_card_pending(), false, false, true],
                 _ => [!self.shown_card_pending(), false, false, false],
             },
-            _ => [false; 4],
+            None => [false; 4],
         }
     }
 
@@ -896,6 +984,7 @@ impl Model {
         match message {
             Message::StateSnapshot(snapshot) => {
                 let picked = self.picked_summaries();
+                self.had_snapshot = true;
                 if !self.mirror.apply_snapshot(snapshot) {
                     return Command::done();
                 }
@@ -1028,6 +1117,9 @@ impl Model {
                 }
                 if let Some(cmd) = self.on_pick_result(&id, ok, error.clone()) {
                     return cmd;
+                }
+                if self.on_waiting_result(&id, ok, error.as_deref()) {
+                    return Command::done();
                 }
                 if let Some(settled) = self.outgoing.settle(&id, ok, error.clone()) {
                     if self.mirror.open() == Some(settled.thread.as_str()) {
@@ -1338,7 +1430,7 @@ impl Model {
         let Some(thread) = self.mirror.open().map(str::to_owned) else {
             return Command::done();
         };
-        if !allowed || blank || (attaching && !self.can_attach()) {
+        if !allowed || blank || (attaching && !self.stale() && !self.can_attach()) {
             return Command::done();
         }
         if text.is_some() {
@@ -1350,7 +1442,9 @@ impl Model {
         } else {
             Vec::new()
         };
-        if text.is_some() && self.peer_version >= Some(MESSAGE_ID_SINCE_VERSION) {
+        if text.is_some()
+            && (self.peer_version >= Some(MESSAGE_ID_SINCE_VERSION) || self.must_wait(&thread))
+        {
             self.composer.clear_for(&thread);
             self.waiting_send = Some(WaitingSend {
                 thread,
@@ -1380,6 +1474,10 @@ impl Model {
             return Command::done();
         };
         let id = message_id(random);
+        if self.must_wait(&thread) {
+            self.add_waiting(&id, &thread, action, drafts);
+            return Command::done();
+        }
         if drafts.is_empty() {
             // The result shows in the thread the send was made in, whatever is open now.
             self.send_command_as(&id, &thread.clone(), thread, None, action)
@@ -1470,7 +1568,8 @@ impl Model {
                     }
                     self.state = ConnectionView::Connecting;
                     self.fresh_start = true;
-                    self.connect()
+                    let load = self.load_waiting();
+                    load.and(self.connect())
                 } else {
                     self.tapped = None;
                     self.state = ConnectionView::Unpaired;
@@ -1499,7 +1598,11 @@ impl Model {
                 }
                 _ => self.pairing_failed(),
             },
-            Event::Foreground => self.on_foreground(),
+            Event::Foreground => {
+                let retry = self.retry_waiting_store();
+                retry.and(self.on_foreground())
+            }
+            Event::WaitingStored(output) => self.on_waiting_stored(output),
             Event::NetworkChanged => self.on_network_changed(),
             Event::Socket { conn, event } => self.on_socket(conn, event),
             Event::StartId(bytes) => self.on_start_id(&bytes),
@@ -1509,7 +1612,12 @@ impl Model {
             Event::Proof { conn, output } => self.on_proof(conn, output),
             Event::RetryDue(generation) => self.on_retry_due(generation),
             Event::HeartbeatDue(conn) => self.on_heartbeat(conn),
+            Event::AttemptDue(conn) => self.on_attempt_due(conn),
+            Event::HoldDue(generation) => self.on_hold_due(generation),
+            Event::CheckDue { conn, check } => self.on_check_due(conn, check),
             Event::OpenThread { thread } => self.open_thread(thread),
+            Event::GraceDue(generation) => self.on_grace_due(generation),
+            Event::CancelWaiting { id } => self.cancel_waiting(&id),
             Event::EditDraft { thread, text } => {
                 self.drafts.edit(&thread, &text);
                 Command::done()
@@ -1756,6 +1864,10 @@ impl App for RemoteCore {
         );
         let before = (model.viewport.to_bottom(), model.viewport.last_button());
         let command = model.handle(event);
+        let command = command.and(model.pump_waiting());
+        model.drop_ended_attachments();
+        // Saved first, so a message is stored as sent before its frame goes out.
+        let command = model.save_waiting().and(command);
         let command = command.and(model.drain_notification_outcomes());
         model.refresh_jump_button();
         let quiet = quiet
@@ -1770,13 +1882,8 @@ impl App for RemoteCore {
         }
     }
 
-    #[allow(
-        clippy::too_many_lines,
-        reason = "one field for each part of the screen"
-    )]
     fn view(&self, model: &Model) -> ViewModel {
         let stale = model.stale();
-        let [can_send, can_steer, can_queue, can_stop] = model.composer_allows();
         let thread = model.mirror.open_summary().map(|summary| {
             let (open, transcript) = (&summary.id, &model.mirror.transcript);
             let pills = model.mirror.pills_view();
@@ -1796,54 +1903,9 @@ impl App for RemoteCore {
                 first_index: model.mirror.entries().next().map(|e| e.index),
                 has_older: transcript.start() > 0,
                 loading_older: transcript.older_in_flight().is_some(),
-                composer: ComposerView {
-                    draft: model.drafts.text(open).unwrap_or_default().to_owned(),
-                    can_send,
-                    can_steer,
-                    can_queue,
-                    can_stop,
-                    pending: model.command_pending(open) || model.uploads.sending_from(Some(open)),
-                    error: model.composer.error(open).map(str::to_owned),
-                    model: model.picked_or(open, PickKind::Model, summary.model.as_ref()),
-                    thinking_level: model.picked_or(
-                        open,
-                        PickKind::Thinking,
-                        summary.thinking_level.as_ref(),
-                    ),
-                    running: summary.status == ThreadStatus::Running && !stale,
-                    stale,
-                    can_attach: model.can_attach(),
-                    attachments: model.uploads.view(),
-                    upload: model
-                        .uploads
-                        .sending_from(Some(open))
-                        .then(|| model.uploads.upload_view())
-                        .flatten(),
-                    models: model
-                        .open_thread_model_options()
-                        .map(|options| {
-                            options
-                                .models
-                                .iter()
-                                .map(|m| ModelOptionView {
-                                    provider: m.provider.clone(),
-                                    model: m.model.clone(),
-                                    label: m.label.clone(),
-                                })
-                                .collect()
-                        })
-                        .unwrap_or_default(),
-                    thinking_levels: model
-                        .open_thread_model_options()
-                        .map_or_else(Vec::new, |options| options.thinking_levels.clone()),
-                    can_pick: model.can_pick(),
-                    editing: model.open_edit().is_some(),
-                    fill: model.composer.last_fill().map(|fill| ComposerFillView {
-                        id: fill.id,
-                        text: fill.text.clone(),
-                    }),
-                },
+                composer: model.composer_view(summary),
                 queue: model.queue_view(),
+                waiting: model.waiting_view(open),
                 can_decide: model.thread_can_decide(),
                 merge_queue: model.merge_place_view(),
                 scroll: model.scroll_view(),
@@ -1859,7 +1921,7 @@ impl App for RemoteCore {
             pairing_error: model.pairing_error,
             stale,
             screen: model.screen(),
-            banner: banner(&model.state, stale, &model.mirror.limits),
+            banner: model.banner_view(),
             projects: model.project_views(),
             new_thread: model.new_thread_view(),
             new_project: model.new_project_view(),

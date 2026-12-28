@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect, type Page } from "@playwright/test";
+import { graphqlAnswer } from "../../../../plugins/lifecycle/test/support/checks";
 import {
   type DesktopHarness,
   getDesktopState,
@@ -60,16 +61,75 @@ export default function scriptedProvider(pi) {
 }
 `;
 
+const passed = [{ __typename: "CheckRun", name: "ci", status: "COMPLETED", conclusion: "SUCCESS" }];
+
+const prJson = (number: number, repository: string, head: string, checks: unknown[] = passed) =>
+  JSON.stringify({
+    number,
+    state: "OPEN",
+    isDraft: false,
+    mergeable: "MERGEABLE",
+    headRefOid: head,
+    url: `https://github.com/acme/${repository}/pull/${number}`,
+    baseRefName: "jk",
+    statusCheckRollup: checks,
+  });
+
+const lintFailed = (job: number) => [
+  {
+    __typename: "CheckRun",
+    name: "lint",
+    status: "COMPLETED",
+    conclusion: "FAILURE",
+    detailsUrl: `https://github.com/acme/tools/actions/runs/555/job/${job}`,
+  },
+];
+
 // A fake `gh` that knows #21 and #22 of acme/widgets and #23 and #24 of acme/tools, all into jk,
 // each ready with one passed check. The commits of #23 and #24 hold the base tip; those of #21 and
-// #22 do not. With the flag file, #24 gets a new head with a failed "lint" run.
-export const fakeGh = (flagFile: string) => String.raw`#!/bin/sh
+// #22 do not. With the flag file, #24 gets a new head with a failed "lint" run. With the
+// `.vercel` flag file, #21 holds the base tip and its commit status "Vercel" failed.
+export const fakeGh = (flagFile: string) => {
+  const replies = (number: number, repository: string, head: string) => {
+    const reply = prJson(number, repository, head);
+    return { view: `echo '${reply}'`, graphql: `echo '${graphqlAnswer(reply)}'` };
+  };
+  const vercel = prJson(21, "widgets", "a-head", [
+    { __typename: "StatusContext", context: "Vercel", state: "FAILURE" },
+  ]);
+  const a = replies(21, "widgets", "a-head");
+  const flagged = (view: "view" | "graphql") => {
+    const failed = view === "view" ? vercel : graphqlAnswer(vercel);
+    return `if [ -f '${flagFile}.vercel' ]; then echo '${failed}'; else ${a[view]}; fi`;
+  };
+  const red = [1, 2].map((job) => prJson(24, "tools", "c-head2", lintFailed(job)));
+  const d = replies(24, "tools", "c-head");
+  const rerun = (view: "view" | "graphql") => {
+    const [first, second] = red.map((reply) => (view === "view" ? reply : graphqlAnswer(reply)));
+    return `if [ ! -f '${flagFile}' ]; then ${d[view]}; elif [ -f '${flagFile}.rerun' ]; then echo '${second}'; else echo '${first}'; fi`;
+  };
+  const b = replies(22, "widgets", "b-head");
+  const c = replies(23, "tools", "c-head");
+  return `#!/bin/sh
 number=""
 case "$*" in
   "pr list"*) echo '[]'; exit 0 ;;
+  "api graphql"*)
+    case "$*" in
+      *"number=21"*) ${flagged("graphql")} ;;
+      *"number=22"*) ${b.graphql} ;;
+      *"number=23"*) ${c.graphql} ;;
+      *"number=24"*) ${rerun("graphql")} ;;
+      *) exit 1 ;;
+    esac
+    exit 0 ;;
   "api repos/"*"/branches/"*) echo tip1; exit 0 ;;
   "api repos/"*"/compare/"*)
-    case "$*" in *"...c-head"*) echo 0 ;; *) echo 5 ;; esac
+    case "$*" in
+      *"...c-head"*) echo 0 ;;
+      *"...a-head"*) if [ -f '${flagFile}.vercel' ]; then echo 0; else echo 5; fi ;;
+      *) echo 5 ;;
+    esac
     exit 0 ;;
   "pr view 21"*) number=21 ;;
   "pr view 22"*) number=22 ;;
@@ -79,22 +139,15 @@ case "$*" in
   "pr view"*)
     case "$PWD" in *-a) number=21 ;; *-b) number=22 ;; *-c) number=23 ;; *-d) number=24 ;; esac ;;
 esac
-check='[{"__typename":"CheckRun","name":"ci","status":"COMPLETED","conclusion":"SUCCESS"}]'
 case "$number" in
-  21) echo '{"number":21,"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","headRefOid":"a-head","url":"https://github.com/acme/widgets/pull/21","baseRefName":"jk","statusCheckRollup":'"$check"'}' ;;
-  22) echo '{"number":22,"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","headRefOid":"b-head","url":"https://github.com/acme/widgets/pull/22","baseRefName":"jk","statusCheckRollup":'"$check"'}' ;;
-  23) echo '{"number":23,"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","headRefOid":"c-head","url":"https://github.com/acme/tools/pull/23","baseRefName":"jk","statusCheckRollup":'"$check"'}' ;;
-  24)
-    job=1
-    [ -f '${flagFile}.rerun' ] && job=2
-    if [ -f '${flagFile}' ]; then
-      echo '{"number":24,"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","headRefOid":"c-head2","url":"https://github.com/acme/tools/pull/24","baseRefName":"jk","statusCheckRollup":[{"__typename":"CheckRun","name":"lint","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/acme/tools/actions/runs/555/job/'"$job"'"}]}'
-    else
-      echo '{"number":24,"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","headRefOid":"c-head","url":"https://github.com/acme/tools/pull/24","baseRefName":"jk","statusCheckRollup":'"$check"'}'
-    fi ;;
+  21) ${flagged("view")} ;;
+  22) ${b.view} ;;
+  23) ${c.view} ;;
+  24) ${rerun("view")} ;;
   *) exit 1 ;;
 esac
 `;
+};
 
 export interface Task {
   readonly name: string;
@@ -136,6 +189,7 @@ export async function startAndMerge(
   worktreePath: string,
   name: string,
   pr: number,
+  beforeAnswer?: () => Promise<void>,
 ): Promise<Task> {
   const state = await getDesktopState(window);
   const workspace = state.workspaces.find((entry) => entry.path === worktreePath)!;
@@ -153,6 +207,7 @@ export async function startAndMerge(
     ref: { workspaceId: selected.selectedWorkspaceId, sessionId: selected.selectedSessionId },
     stateFile: join(worktreePath, ".pi-gui", "bundled-plugins", "lifecycle", "state.json"),
   };
+  await beforeAnswer?.();
   await answerCard(window, "Merge, keep open", undefined, card);
   return task;
 }

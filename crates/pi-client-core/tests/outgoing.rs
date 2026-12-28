@@ -8,6 +8,7 @@ fn failed(id: &str, thread: &str, text: &str, reason: &str) -> Failed {
         thread: thread.to_owned(),
         text: text.to_owned(),
         reason: reason.to_owned(),
+        waited: false,
     }
 }
 

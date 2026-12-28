@@ -21,6 +21,7 @@ import { readPendingSwitch } from "../src/model-switch.ts";
 import { readState, writeState, type TaskState } from "../src/state.ts";
 import { goodPlan, harness, type Options } from "./support/harness.ts";
 import { nodeExec, type Exec } from "../src/exec.ts";
+import { answerScript, writeReplies } from "./support/checks.ts";
 
 type Host = Options["decisions"];
 type Mode = "today" | "none" | "ask" | "lead";
@@ -638,6 +639,60 @@ test("a question a task lead asks in discuss follows Intent and scope", async ()
   assert.equal(decisionsOf(intent)[0]?.details.label, "Intent and scope");
 });
 
+test("ask_user with ask_reason shows the card on Lead decides, with the reason on it", async () => {
+  const ask = { question: "Which art style?", context: "Four samples.", options: ["1", "2"] };
+  const REASON = "The look is the user's taste.";
+  const design = { stage: "design", taskName: "T" } as const;
+  for (const decisions of [{ all: "lead" }, { all: "lead", workflowThread: true }] as const) {
+    const h = harness({ state: design, decisions, select: () => "2" });
+    const reply = await h.call("ask_user", {
+      ...ask,
+      ask_reason: `  ${REASON}\n`,
+      lead_decisions: { question: entry({ choice: "1" }) },
+    });
+    assert.equal(h.selected.length, 1, "the card shows");
+    assert.equal(
+      h.selected[0]!.title,
+      `Which art style?\n\n**Why you are asked:** ${REASON} (Other questions is set to Lead decides.)\n\nFour samples.`,
+    );
+    assert.equal((h.selected[0]!.opts as { decisionType?: unknown }).decisionType, "question");
+    assert.match(reply, /^The user answered "Which art style\?" with: 2\./);
+    assert.deepEqual(decisionsOf(h), [], "no decision entry");
+  }
+
+  // With no reason the lead decides as before, and the refusal names the way to ask.
+  const refused = harness({ state: design, decisions: { all: "lead" } });
+  const refusal = await refused.call("ask_user", ask);
+  assert.deepEqual(refused.selected, []);
+  assert.match(refusal, /^Other questions is set to Lead decides, so you decide it/);
+  assert.match(
+    refusal,
+    /Nothing changed\. Only when the answer is the user's own to give, call ask_user again with ask_reason\.$/,
+  );
+  const blank = harness({ state: design, decisions: { all: "lead" } });
+  await blank.call("ask_user", { ...ask, ask_reason: "  " });
+  assert.deepEqual(blank.selected, [], "an empty reason asks nobody");
+
+  // The reason is for a question that goes against the setting: it shows nowhere else.
+  for (const options of [
+    { state: design, decisions: { all: "ask" } },
+    { state: design, decisions: { all: "lead" }, flags: { "pi-gui-workflow-lead": "wf-1" } },
+  ] as Options[]) {
+    const h = harness({ select: () => "1", ...options });
+    await h.call("ask_user", { ...ask, ask_reason: REASON });
+    assert.equal(h.selected[0]!.title, "Which art style?\n\nFour samples.");
+  }
+
+  // The reason follows the answer to the user's reply, which the card shows first.
+  const replied = harness({ state: design, decisions: { all: "lead" }, select: () => "1" });
+  await replied.call("ask_user", { ...ask, ask_reason: REASON });
+  await replied.call("ask_user", { ...ask, ask_reason: REASON, answer_to_reply: "Noted." });
+  assert.equal(
+    replied.selected[1]!.title,
+    `Which art style?\n\n### Answer to your reply\n\nNoted.\n\n---\n\n**Why you are asked:** ${REASON} (Other questions is set to Lead decides.)\n\nFour samples.`,
+  );
+});
+
 // The monitor settle: a ready pull request, a fake `gh`, and a lead whose host answers the policy.
 type Sent = {
   message: { customType?: string; content?: string };
@@ -681,12 +736,9 @@ async function monitor(options: {
       statusCheckRollup: [check],
       ...over,
     });
-  writeFileSync(join(bin, "reply.json"), pr("OPEN"));
+  writeReplies(bin, pr("OPEN"));
   const ghLog = join(bin, "calls.log");
-  writeFileSync(
-    join(bin, "gh"),
-    `#!/bin/sh\necho "$@" >> "${ghLog}"\ncat "${join(bin, "reply.json")}"\n`,
-  );
+  writeFileSync(join(bin, "gh"), `#!/bin/sh\necho "$1 $2" >> "${ghLog}"\n${answerScript(bin)}`);
   chmodSync(join(bin, "gh"), 0o755);
 
   type Handler = (event: unknown, ctx: unknown) => unknown;
@@ -785,21 +837,17 @@ async function monitor(options: {
     emitted,
     settle: () => fire("agent_settled"),
     merged: (number = 21) =>
-      writeFileSync(
-        join(bin, "reply.json"),
-        pr("MERGED", { status: "COMPLETED", conclusion: "SUCCESS" }, number),
-      ),
-    ready: () => writeFileSync(join(bin, "reply.json"), pr("OPEN")),
-    draft: () =>
-      writeFileSync(join(bin, "reply.json"), pr("OPEN", undefined, 21, { isDraft: true })),
+      writeReplies(bin, pr("MERGED", { status: "COMPLETED", conclusion: "SUCCESS" }, number)),
+    ready: () => writeReplies(bin, pr("OPEN")),
+    draft: () => writeReplies(bin, pr("OPEN", undefined, 21, { isDraft: true })),
     /** Open, not a draft, one check still running, and a conflict with the base. */
     conflictingPending: () =>
-      writeFileSync(
-        join(bin, "reply.json"),
+      writeReplies(
+        bin,
         pr("OPEN", { status: "IN_PROGRESS", conclusion: "" }, 21, { mergeable: "CONFLICTING" }),
       ),
     checks: (status: string, conclusion: string) =>
-      writeFileSync(join(bin, "reply.json"), pr("OPEN", { status, conclusion })),
+      writeReplies(bin, pr("OPEN", { status, conclusion })),
     reviewLog: (text: string) =>
       writeFileSync(join(wt, ".pi-gui", "bundled-plugins", "lifecycle", "review-log.md"), text),
     release: () => release(),
@@ -857,7 +905,7 @@ test("on Lead decides for merge an open pull request joins the merge queue befor
     );
     assert.match(
       String(entries[0]?.message.details.why),
-      /PR #21 is open, not a draft and has no open blocking finding\. The merge queue merges it only when every check passed on a commit that holds the latest base\./,
+      /PR #21 is open, not a draft and has no open blocking finding\. The merge queue merges it only when every required check passed on a commit that holds the latest base\./,
     );
     assert.equal(approvals(t.sent).length, 1);
     assert.equal(joinsOf(t).length, 1);

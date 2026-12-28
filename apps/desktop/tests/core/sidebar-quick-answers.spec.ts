@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import { desktopIpc } from "../../contracts/ipc";
+import { graphqlAnswer } from "../../../../plugins/lifecycle/test/support/checks";
 import {
   chooseThreadGrouping,
   type DesktopHarness,
@@ -141,9 +142,12 @@ async function launchLead(stage: "monitor", options: { quickAnswers: boolean }) 
     baseRefName: "jk",
   };
   const prJson = (state: string) => JSON.stringify({ ...pr, state, statusCheckRollup: [] });
+  const reply = (state: string) =>
+    // The queue cannot read the base branch, so it leaves the approved task where it is.
+    `case "$*" in "api repos/"*) exit 1 ;; esac; if [ "$1" = api ]; then echo '${graphqlAnswer(prJson(state))}'; else echo '${prJson(state)}'; fi`;
   await writeFile(
     join(bin, "gh"),
-    `#!/bin/sh\nif [ -f '${mergedPath}' ]; then echo '${prJson("MERGED")}'; else echo '${prJson("OPEN")}'; fi\n`,
+    `#!/bin/sh\nif [ -f '${mergedPath}' ]; then ${reply("MERGED")}; else ${reply("OPEN")}; fi\n`,
   );
   await chmod(join(bin, "gh"), 0o755);
 

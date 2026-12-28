@@ -1,23 +1,23 @@
 ---
-id: TASK-487.1
+id: TASK-487.2
 title: >-
   Desktop diffs show word-level changes and collapse unchanged lines into
   expandable rows
 status: To Do
 assignee: []
-created_date: '2026-12-27T15:05:39Z'
+created_date: '2026-12-28T20:33:00Z'
 labels: []
 dependencies: []
 parent_task_id: TASK-487
 priority: high
 type: feature
-ordinal: 728000
+ordinal: 741000
 ---
 
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-The desktop timeline (an edit or write step expanded) and the Changes panel both render diffs with one component. Whole-line colors make small edits hard to read, and the timeline shows raw @@ headers and all context lines. Decisions are in the parent TASK-487.
+The desktop timeline (an edit or write step expanded) and the Changes panel render diffs with whole-line colors, so small edits are hard to read; the timeline also shows raw @@ headers and all context lines. TASK-305.13 already does word-level changes in the approval card and may be reused. Decisions are in the parent TASK-487 (word-level highlights, at most 2 unchanged lines around a change, longer stretches as expandable 'N unmodified lines' rows, no raw @@ headers, phone matches desktop).
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria

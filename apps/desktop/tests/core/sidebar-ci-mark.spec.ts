@@ -3,6 +3,7 @@ import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test, type Page } from "@playwright/test";
+import { graphqlAnswer } from "../../../../plugins/lifecycle/test/support/checks";
 import {
   launchDesktop,
   makeGitWorkspace,
@@ -99,6 +100,7 @@ test("the lifecycle plugin drives the CI mark", async () => {
     [
       "#!/bin/sh",
       'case "$*" in',
+      `  "api graphql"*) cat "${reply}.graphql" ;;`,
       `  "pr list"*) echo '${JSON.stringify(list)}' ;;`,
       `  *) cat "${reply}" ;;`,
       "esac",
@@ -106,17 +108,17 @@ test("the lifecycle plugin drives the CI mark", async () => {
     ].join("\n"),
   );
   await chmod(join(bin, "gh"), 0o755);
-  const setChecks = (check: Record<string, unknown>) =>
-    writeFile(
-      reply,
-      JSON.stringify({
-        number: 21,
-        state: "OPEN",
-        isDraft: false,
-        mergeable: "MERGEABLE",
-        statusCheckRollup: [{ __typename: "CheckRun", ...check }],
-      }),
-    );
+  const setChecks = (check: Record<string, unknown>) => {
+    const pr = JSON.stringify({
+      number: 21,
+      url: PR_URL,
+      state: "OPEN",
+      isDraft: false,
+      mergeable: "MERGEABLE",
+      statusCheckRollup: [{ __typename: "CheckRun", ...check }],
+    });
+    return Promise.all([writeFile(reply, pr), writeFile(`${reply}.graphql`, graphqlAnswer(pr))]);
+  };
   await setChecks({ status: "IN_PROGRESS", conclusion: "" });
 
   await writeProjectExtension(worktree, "a-provider.ts", providerSource);
