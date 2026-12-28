@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-28T20:54:55Z'
+updated_date: '2026-12-28T20:56:57Z'
 labels:
   - providers
   - billing
@@ -32,3 +33,15 @@ Related tasks: TASK-470.1, TASK-470.4, TASK-470.5.
 - [ ] #1 The plan billing proof records whether a "Sign in with ChatGPT" request on the openai provider reports plan billing
 - [ ] #2 If it does, OpenAI - Plan uses that sign-in when there is no ChatGPT Plus/Pro sign-in, proven by a test
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-28T20:56:57Z
+
+---
+
+Duplicate of TASK-470.14 (created twice after a backlog timeout).
+
+---
+<!-- COMMENTS:END -->
