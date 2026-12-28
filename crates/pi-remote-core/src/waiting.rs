@@ -45,6 +45,8 @@ pub(crate) struct WaitingSaved {
     busy: bool,
     asked: Stored,
     write_failed: bool,
+    /// The ids of all waiting messages at the last write.
+    asked_for: Vec<String>,
     /// The ids the write now running, and the stored value, hold as never sent.
     asked_unsent: Vec<String>,
     held_unsent: Vec<String>,
@@ -177,6 +179,12 @@ impl Model {
             .filter(|s| !s.left)
             .map(|s| s.id.clone())
             .collect();
+        let ids: Vec<String> = self
+            .outgoing
+            .waiting()
+            .iter()
+            .map(|w| w.id.clone())
+            .collect();
         let owner = self
             .creds
             .as_ref()
@@ -189,10 +197,13 @@ impl Model {
         let value = (!saved.messages.is_empty())
             .then(|| serde_json::to_vec(&saved).expect("waiting messages always serialize"));
         let wanted = Stored::from(value.clone());
-        if self.saved.asked == wanted {
+        // The bytes leave out messages with attachments, but such a change retries a failed write.
+        let retry = self.saved.write_failed && self.saved.asked_for != ids;
+        if self.saved.asked == wanted && !retry {
             return Command::done();
         }
         self.saved.asked = wanted;
+        self.saved.asked_for = ids;
         self.saved.asked_unsent = unsent;
         self.ask_waiting_store(match value {
             Some(value) => WaitingStoreOperation::Save { value },

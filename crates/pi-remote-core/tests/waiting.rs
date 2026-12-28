@@ -584,6 +584,23 @@ fn a_failed_or_slow_store_of_waiting_messages_loses_nothing() {
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].2, "one");
 
+    // also with a change that is not saved
+    let (mut shell, mut desktop) = online();
+    send(&mut shell, "one");
+    desktop.read(&shell);
+    shell.send(Event::Attach {
+        thread: "t".into(),
+        kind: AttachKind::File,
+        name: "f.txt".into(),
+        bytes: vec![1; 10],
+    });
+    shell.fail_waiting_writes = true;
+    shell.closed(1006);
+    assert_eq!(saved(&shell), None);
+    shell.fail_waiting_writes = false;
+    send(&mut shell, "two");
+    assert_eq!(saved(&shell), Some(texts(&["one"])));
+
     // a failed read: nothing is written over the value, and it is read again
     let (first, desktop) = offline_with(&["one"]);
     let mut desktop = desktop.restarted();
