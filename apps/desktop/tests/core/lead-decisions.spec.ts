@@ -39,7 +39,7 @@ function reply(request: ScriptedChatRequest) {
             context: "Both work.",
             options: ["Disk", "Memory"],
             lead_decisions: {
-              question: {
+              understanding: {
                 choice: "Disk",
                 why: "The spec names disk.",
                 cost: "None.",
@@ -165,7 +165,7 @@ const SUBTITLES = {
   question: "Every question that fits no other row here.",
   backlog: "Whether to file a backlog task, and what to do with findings outside the task.",
   understanding:
-    "Whether the lead's summary matches what you want, before a design or a workflow plan.",
+    "What you want: the lead's questions before a design, and whether its summary matches.",
   design:
     "Approving a design or a plan before the build, and changes to a running workflow's plan.",
   amendment: "Changes to an approved design or plan during review.",
@@ -206,7 +206,8 @@ test("a lead's own decision shows as a decision entry and no card", async () => 
     const state = await getDesktopState(window);
     const workspace = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId)!;
     await window.evaluate(
-      (rootId) => globalThis.window.piApp.setLeadDecisionDefault(rootId, "question", "lead"),
+      // The lead asks in discuss, so its question follows "Intent and scope".
+      (rootId) => globalThis.window.piApp.setLeadDecisionDefault(rootId, "understanding", "lead"),
       workspace.rootWorkspaceId ?? workspace.id,
     );
     await expect
@@ -225,7 +226,7 @@ test("a lead's own decision shows as a decision entry and no card", async () => 
     await expect(entry).toHaveAttribute("data-decided-by", "lead");
     for (const text of [
       "Decided by the lead",
-      "Other questions",
+      "Intent and scope",
       "Which store?",
       "Disk",
       "The spec names disk.",
