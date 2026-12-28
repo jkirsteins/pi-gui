@@ -284,10 +284,7 @@ test("the phone gets one named entry per model", async () => {
       ?.filter((entry) => entry.provider === "anthropic")
       .map((entry) => entry.label);
   };
-  expect(labelsOf("new_thread_options")).toEqual([
-    "Anthropic - B - Plan",
-    "Anthropic - X - Plan",
-  ]);
+  expect(labelsOf("new_thread_options")).toEqual(["Anthropic - B - Plan", "Anthropic - X - Plan"]);
   expect(labelsOf("thread_model_options")).toEqual([
     "Anthropic - B - API key",
     "Anthropic - X - API key",
