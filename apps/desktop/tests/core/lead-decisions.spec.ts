@@ -224,15 +224,12 @@ test("a lead's own decision shows as a decision entry and no card", async () => 
     await expect(window.locator("[data-question-card]")).toHaveCount(0);
     await expect(window.getByRole("dialog")).toHaveCount(0);
     await expect(entry).toHaveAttribute("data-decided-by", "lead");
-    for (const text of [
-      "Decided by the lead",
-      "Intent and scope",
-      "Which store?",
-      "Disk",
-      "The spec names disk.",
-      "None.",
-      "Data survives a restart.",
-    ]) {
+    for (const text of ["Decided by the lead", "Intent and scope", "Which store?", "Disk"]) {
+      await expect(entry).toContainText(text);
+    }
+    await expect(entry).not.toContainText("The spec names disk.");
+    await entry.getByTestId("event-box-toggle").click();
+    for (const text of ["The spec names disk.", "None.", "Data survives a restart."]) {
       await expect(entry).toContainText(text);
     }
     await expect

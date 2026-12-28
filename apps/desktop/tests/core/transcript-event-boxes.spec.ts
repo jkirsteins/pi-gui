@@ -200,7 +200,7 @@ test("every event is a collapsed box of its kind", async () => {
       })),
     );
     expect(found.map(({ kind, label }) => [kind, label])).toEqual([
-      ["thread", expect.stringContaining("Sender")],
+      ["thread", "From thread Parser"],
       ["decision", "Decided by the lead"],
       ["decision", "Workflow answer"],
       ["question", "Question"],

@@ -545,6 +545,7 @@ test("on Lead decides a plan change shows a decision entry and no card in the ap
     const entry = s.window.getByTestId("timeline-decision");
     await expect(entry).toHaveCount(1, { timeout: 30_000 });
     await expect(entry).toHaveAttribute("data-decided-by", "workflow-lead");
+    await entry.getByTestId("event-box-toggle").click();
     for (const text of [
       "Decided by the workflow lead",
       "Design and plan approval",
@@ -1163,6 +1164,7 @@ test("a lead's question is answered through the workflow thread", async () => {
     const decisionEntry = s.window.getByTestId("timeline-decision");
     await expect(decisionEntry).toHaveCount(1, { timeout: 60_000 });
     await expect(decisionEntry).toHaveAttribute("data-decided-by", "workflow-lead");
+    await decisionEntry.getByTestId("event-box-toggle").click();
     for (const text of [
       "Decided by the workflow lead",
       "TASK-1.2",
@@ -1184,11 +1186,17 @@ test("a lead's question is answered through the workflow thread", async () => {
     for (const text of ["TASK-1.2", "Which region?", "eu", "the user"])
       expect(record.text).toContain(text);
     await expect(decisionEntry).toHaveCount(1);
-    const customMessages = s.window.getByTestId("timeline-custom-message");
+    const answers = s.window
+      .getByTestId("timeline-custom-message")
+      .filter({ has: s.window.locator(".event-box__label", { hasText: "Workflow answer" }) });
+    await expect(answers).toHaveCount(1);
+    await answers.getByTestId("event-box-toggle").click();
+    for (const text of ["TASK-1.2", "Which region?", "eu", "the user", "The user picked eu."])
+      await expect(answers).toContainText(text);
+    await expect(answers.locator("xpath=self::*[@data-testid='timeline-decision']")).toHaveCount(0);
+    await expect(transcript.locator('[data-event-kind="decision"]')).toHaveCount(2);
     await expect(
-      customMessages
-        .filter({ hasText: "Which region?" })
-        .locator("xpath=self::*[@data-testid='timeline-decision']"),
+      transcript.locator(".timeline-tool", { hasText: "answer_subtask_question" }),
     ).toHaveCount(0);
 
     // The lead's own thread says who decided each answer.
@@ -1201,9 +1209,12 @@ test("a lead's question is answered through the workflow thread", async () => {
     await expect(leadDecision).toHaveAttribute("data-decided-by", "workflow-lead");
     await expect(leadDecision).toContainText("Decided by the workflow lead");
     await expect(leadDecision).toContainText("Postgres");
-    await expect(
-      s.window.getByTestId("timeline-custom-message").filter({ hasText: "Decided by the user" }),
-    ).toContainText("eu");
+    const leadAnswer = s.window.getByTestId("timeline-custom-message").filter({
+      has: s.window.locator(".event-box__label", { hasText: "Workflow answer" }),
+    });
+    await leadAnswer.getByTestId("event-box-toggle").click();
+    await expect(leadAnswer).toContainText("Decided by the user");
+    await expect(leadAnswer).toContainText("eu");
 
     await expect
       .poll(() =>
