@@ -22,7 +22,7 @@ use crate::view::{
     IntentView, JumpButtonView, ModelOptionView, NewProjectView, NewThreadModelView,
     NewThreadProjectView, NewThreadView, PairingError, PillView, ReadOnlyButton, ReadOnlyView,
     ScreenView, ThreadIndicatorView, ThreadView, TranscriptScrollView, ViewModel,
-    WorkflowBoardView, banner,
+    WorkflowBoardView, banner, with_waiting,
 };
 use crate::waiting::{Grace, WaitingSaved};
 use crux_core::{App, Command, render::render};
@@ -137,6 +137,8 @@ pub struct Model {
     /// The attachments of messages the desktop has not taken, by message id.
     pub(crate) attached: HashMap<String, Vec<Draft>>,
     pub(crate) saved: WaitingSaved,
+    /// Whether a snapshot came since the app started.
+    pub(crate) had_snapshot: bool,
     pub(crate) grace: Grace,
     pub(crate) grace_gen: u32,
     /// The open thread's composer error and the text the shell puts into the field, held by the shared client core.
@@ -247,12 +249,16 @@ impl Model {
     }
 
     fn banner_view(&self) -> BannerView {
-        banner(
+        let banner = banner(
             &self.state,
             self.stale(),
             &self.mirror.limits,
             self.check.is_some(),
-        )
+        );
+        if self.had_snapshot {
+            return banner;
+        }
+        with_waiting(banner, &self.state, self.outgoing.waiting().len())
     }
 
     fn composer_view(&self, summary: &pi_remote_protocol::ThreadSummary) -> ComposerView {
@@ -886,6 +892,7 @@ impl Model {
     pub(crate) fn handle_message(&mut self, message: Message) -> Cmd {
         match message {
             Message::StateSnapshot(snapshot) => {
+                self.had_snapshot = true;
                 if !self.mirror.apply_snapshot(snapshot) {
                     return Command::done();
                 }

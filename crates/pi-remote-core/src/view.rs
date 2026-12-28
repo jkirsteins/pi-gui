@@ -1585,7 +1585,7 @@ pub enum BlockView {
     },
 }
 
-const READ_ONLY: &str = "Showing the last view. It is read-only.";
+const LAST_VIEW: &str = "Showing the last view. Messages send when connected.";
 
 fn banner_of(title: &str, detail: Option<&str>, tone: BannerTone) -> BannerView {
     BannerView {
@@ -1593,6 +1593,45 @@ fn banner_of(title: &str, detail: Option<&str>, tone: BannerTone) -> BannerView 
         detail: detail.map(str::to_owned),
         tone,
     }
+}
+
+/// Adds to `banner` how many messages wait, for a phone that has had no snapshot since the app
+/// started and so cannot show them in their threads.
+#[must_use]
+pub(crate) fn with_waiting(
+    mut banner: BannerView,
+    connection: &ConnectionView,
+    waiting: usize,
+) -> BannerView {
+    use ConnectionView::{Connecting, DesktopOffline, InUseElsewhere, Incompatible, Online};
+    let line = match (connection, waiting) {
+        (_, 0) => return banner,
+        (
+            Connecting
+            | DesktopOffline
+            | Online
+            | InUseElsewhere { .. }
+            | Incompatible { .. }
+            | ConnectionView::Reconnecting { .. },
+            1,
+        ) => "1 message sends when connected.".to_owned(),
+        (
+            Connecting
+            | DesktopOffline
+            | Online
+            | InUseElsewhere { .. }
+            | Incompatible { .. }
+            | ConnectionView::Reconnecting { .. },
+            n,
+        ) => format!("{n} messages send when connected."),
+        _ => return banner,
+    };
+    // "Showing the last view" is not true yet, so the line takes its place.
+    banner.detail = Some(match banner.detail {
+        Some(detail) if detail != LAST_VIEW => format!("{detail} {line}"),
+        _ => line,
+    });
+    banner
 }
 
 /// Returns the banner for a connection state. While the phone is online and not stale, limit
@@ -1632,13 +1671,13 @@ pub fn banner(
         ),
         ConnectionView::Online if checking => banner_of("Checking", None, Good),
         ConnectionView::Online => banner_of("Online", None, Good),
-        ConnectionView::DesktopOffline => banner_of("Desktop offline", Some(READ_ONLY), Warning),
+        ConnectionView::DesktopOffline => banner_of("Desktop offline", Some(LAST_VIEW), Warning),
         ConnectionView::Reconnecting { attempt: 0 } => {
-            banner_of("Reconnecting", Some(READ_ONLY), Warning)
+            banner_of("Reconnecting", Some(LAST_VIEW), Warning)
         }
         ConnectionView::Reconnecting { attempt } => banner_of(
             &format!("Reconnecting (attempt {attempt})"),
-            Some(READ_ONLY),
+            Some(LAST_VIEW),
             Warning,
         ),
         ConnectionView::InUseElsewhere { retrying: true } => banner_of(
