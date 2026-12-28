@@ -3,10 +3,10 @@ id: TASK-473.13
 title: >-
   A dead link is found fast, and you can type and send while it reconnects
   (desktop and phone)
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
-updated_date: '2026-12-26T03:40:50Z'
+updated_date: '2026-12-28T09:15:56Z'
 labels:
   - ios
   - remote
@@ -35,4 +35,6 @@ Scope: on foreground or network change, ping at once with a short timeout (about
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-26 reshape: Covers the desktop and the phone with the same code in the shared client core (TASK-473.17), as the user decided on 2026-12-26. No subtask merges with only one surface done. Absorbs TASK-382's resolver fix only if it is not merged first.
+
+2026-12-28: OpenSpec change `send-while-reconnecting`. Workflow lead decisions: messages sent while reconnecting wait in the shared core's outgoing messages by id, show in the transcript as "Sends when connected" with Cancel, and are saved on the phone until delivered, cancelled or failed. Drafts and messages with attachments stay in memory only. The desktop window's behaviour does not change: it has no connection that can die. TASK-382 is already merged.
 <!-- SECTION:NOTES:END -->

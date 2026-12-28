@@ -109,6 +109,8 @@ export function createRuntimeWorkflowBridge(callMain: CallMain): WorkflowRuntime
       callMain("workflows.answerQuestion", [callerThreadOf(ctx), input]) as never,
     decisionValues: (_caller, ctx) =>
       callMain("workflows.decisionValues", [callerThreadOf(ctx)]) as never,
+    decidesPlanChanges: (_caller, ctx) =>
+      callMain("workflows.decidesPlanChanges", [callerThreadOf(ctx)]) as never,
     approve: (_caller, workflow, ctx) =>
       callMain("workflows.approve", [callerThreadOf(ctx), workflow]) as never,
   };
@@ -217,6 +219,7 @@ export function createWorkflowHostHandlers(
       return bridge.answerQuestion(ref, input as never, ctx);
     },
     "workflows.decisionValues": ([caller]) => bridge.decisionValues(...resolve(caller)),
+    "workflows.decidesPlanChanges": ([caller]) => bridge.decidesPlanChanges(...resolve(caller)),
     "workflows.approve": ([caller, workflow]) => {
       const [ref, ctx] = resolve(caller);
       return bridge.approve(ref, workflow as never, ctx);

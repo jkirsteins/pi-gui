@@ -106,7 +106,7 @@ export class PiSdkDriver implements SessionDriver {
   replaceQueuedMessages(
     sessionRef: SessionRef,
     messages: readonly SessionQueuedMessage[],
-    options?: { readonly restoresArchived?: boolean },
+    options?: { readonly restoresArchived?: boolean; readonly editedMessageId?: string },
   ): Promise<void> {
     return this.supervisor.replaceQueuedMessages(sessionRef, messages, options);
   }
@@ -137,6 +137,15 @@ export class PiSdkDriver implements SessionDriver {
     note: { readonly customType: string; readonly text: string; readonly details?: unknown },
   ): Promise<void> {
     return this.supervisor.appendThreadNote(sessionRef, note);
+  }
+
+  /** `appendThreadNote` once per id; true when the thread's session has the note. */
+  appendThreadNoteOnce(
+    sessionRef: SessionRef,
+    id: string,
+    note: { readonly customType: string; readonly text: string; readonly details?: unknown },
+  ): Promise<boolean> {
+    return this.supervisor.appendThreadNoteOnce(sessionRef, id, note);
   }
 
   /** One half of a question's record written into a thread that did not ask it. */

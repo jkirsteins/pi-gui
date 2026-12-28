@@ -19,7 +19,7 @@ export type LeadDecisionPick = LeadDecisionValue | "default";
 export const DECISION_LABELS: Readonly<Record<LeadDecisionType, string>> = {
   question: "Other questions",
   backlog: "Backlog and out-of-scope findings",
-  understanding: "Understanding",
+  understanding: "Intent and scope",
   design: "Design and plan approval",
   amendment: "Contract changes",
   worker_model: "Worker model switch",
@@ -27,6 +27,22 @@ export const DECISION_LABELS: Readonly<Record<LeadDecisionType, string>> = {
   waive_checks: "Skip local tests",
   merge: "Merge",
   done: "Done",
+};
+
+/** What each type covers, shown under its label. */
+export const DECISION_DESCRIPTIONS: Readonly<Record<LeadDecisionType, string>> = {
+  question: "Every question that fits no other row here.",
+  backlog: "Whether to file a backlog task, and what to do with findings outside the task.",
+  understanding:
+    "What you want: the lead's questions before a design, and whether its summary matches.",
+  design:
+    "Approving a design or a plan before the build, and changes to a running workflow's plan.",
+  amendment: "Changes to an approved design or plan during review.",
+  worker_model: "Moving a worker, such as the implementer or the reviewer, to another model.",
+  task_kind: "Switching a task between a Spec and a Plan before the build.",
+  waive_checks: "Running no more tests on this computer for a task. GitHub CI still runs them.",
+  merge: "Approving a task's pull request for the merge queue.",
+  done: "Marking a task done, or ending it without a merge.",
 };
 
 export const DECISION_DEFAULTS: Readonly<Record<LeadDecisionType, LeadDecisionValue>> = {
@@ -59,6 +75,7 @@ export const EMPTY_LEAD_DECISION_SETTINGS: LeadDecisionSettings = {
 export interface ResolvedDecision {
   readonly type: LeadDecisionType;
   readonly label: string;
+  readonly description: string;
   readonly value: LeadDecisionValue;
   readonly pinned: boolean;
 }
@@ -93,6 +110,7 @@ export function resolveDecisions(
     return {
       type,
       label: DECISION_LABELS[type],
+      description: DECISION_DESCRIPTIONS[type],
       value: pin ?? defaults?.[type] ?? DECISION_DEFAULTS[type],
       pinned: pin !== undefined,
     };

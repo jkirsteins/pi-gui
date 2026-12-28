@@ -3,10 +3,10 @@ id: TASK-473.3
 title: >-
   Every send reports its real outcome: accepted, then delivered or failed
   (desktop and phone)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
-updated_date: '2026-12-28T05:31:12Z'
+updated_date: '2026-12-28T09:13:02Z'
 labels:
   - remote
   - desktop
@@ -40,3 +40,9 @@ Scope: answer the command only once the submit was accepted (queued or turn star
 
 OpenSpec change: true-send-result. Decision 2026-12-28: one true answer (ok only when pi has the message or it is queued, failed with the reason otherwise); delivered is read from the message id; no protocol version bump. Queued messages already show on the phone since protocol version 12.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #288: https://github.com/jkirsteins/pi-gui/pull/288
+<!-- SECTION:FINAL_SUMMARY:END -->

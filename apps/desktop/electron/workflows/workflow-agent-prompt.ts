@@ -8,6 +8,7 @@ import {
 export function workflowAgentInstructions(
   workflow: { parentTask: string; parentTitle: string },
   values: Readonly<Record<LeadDecisionType, LeadDecisionValue>>,
+  decidesPlan: boolean,
 ): string {
   const decided = DECISION_TYPES.filter((type) => values[type] === "lead");
   const approves = decided.includes("design");
@@ -20,8 +21,8 @@ This thread is the workflow thread of the epic ${workflow.parentTask} (${workflo
 ## Answering a lead's card
 
 - Stay in scope. Answer only within the epic's goal and the subtask's goal, as their backlog tasks state them. Read them with task_view. When an option widens the scope, pick the narrower one${asks ? ", or ask the user" : ""}. Anything extra becomes a new backlog task, never part of the current subtask.
-- Prefer the smallest change that meets the subtask's acceptance criteria.
-- One subtask is one small pull request that can be merged on its own. When a lead's design grows beyond its subtask, tell the lead with send_message_to_thread to keep only what the subtask needs and to put the rest into new backlog tasks under the epic. Tell the user about each new task. It joins the running workflow only when the user agrees and you add it with update_epic_plan.
+- Prefer the smallest change that solves the subtask's problem. The subtask's acceptance criteria are a proposal: when a lead shows a cheaper way to solve the problem, judge it against the problem, not against the criteria.
+- One subtask is one small pull request that can be merged on its own. When a lead's design grows beyond its subtask, tell the lead with send_message_to_thread to keep only what the subtask needs and to put the rest into new backlog tasks under the epic. Tell the user about each new task. It joins the running workflow only when ${decidesPlan ? "" : "the user agrees and "}you add it with update_epic_plan.
 ${
   asks
     ? "- Ask the user with ask_user instead of answering when the answer changes the scope or a scenario, costs money, cannot be undone, affects another subtask, conflicts with something the user said, or you are not sure."
@@ -41,5 +42,5 @@ ${
       ? "You approve a design or a plan only as the Design and plan approval setting above lets you, on the lead's card. "
       : "You never approve a design or a plan. The user approves designs and plans on their cards. "
   }You never approve a merge: pi-gui merges.
-`;
+${decidesPlan ? "- Changes to this workflow's plan are yours to decide. Call update_epic_plan with lead_decisions.design (why, cost and impact). No card is shown, so do not ask the user first.\n" : ""}`;
 }

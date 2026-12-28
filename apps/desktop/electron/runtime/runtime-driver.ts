@@ -126,7 +126,7 @@ export class RuntimeDriver {
   replaceQueuedMessages(
     ref: SessionRef,
     messages: readonly SessionQueuedMessage[],
-    options?: { readonly restoresArchived?: boolean },
+    options?: { readonly restoresArchived?: boolean; readonly editedMessageId?: string },
   ): Promise<void> {
     return this.forSession(ref, "replaceQueuedMessages", ref, messages, options);
   }
@@ -151,6 +151,14 @@ export class RuntimeDriver {
     note: { readonly customType: string; readonly text: string; readonly details?: unknown },
   ): Promise<void> {
     return this.forSession(ref, "appendThreadNote", ref, note);
+  }
+
+  appendThreadNoteOnce(
+    ref: SessionRef,
+    id: string,
+    note: { readonly customType: string; readonly text: string; readonly details?: unknown },
+  ): Promise<boolean> {
+    return this.forSession(ref, "appendThreadNoteOnce", ref, id, note);
   }
 
   appendQuestionRecord(ref: SessionRef, write: QuestionRecordWrite): Promise<void> {

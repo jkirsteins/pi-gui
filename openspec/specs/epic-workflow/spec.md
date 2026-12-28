@@ -195,7 +195,7 @@ While the pointer is over a row or a row has keyboard focus, every shown row SHA
 
 ### Requirement: The workflow thread is told when a subtask ends without a merge
 
-When the runner saves a subtask as failed, or as merged because its lead ended with outcome completed, it SHALL send the workflow thread one message. It names the subtask, how it ended, the reason or error, and the subtasks waiting on it. For a failed subtask it says they stay blocked, to ask the user with `ask_user` first, and names `update_epic_plan`. Each ending SHALL send one message, also across restarts. Messages to one thread SHALL go one at a time, none waiting for a run to end.
+When the runner saves a subtask as failed, or as merged because its lead ended with outcome completed, it SHALL send the workflow thread one message: the subtask, how it ended, why, and the subtasks waiting on it. For a failed subtask it says they stay blocked, names `update_epic_plan`, and says to ask the user with `ask_user` first or, when the thread decides its plan changes, to decide. Messages SHALL go once, also across restarts, one at a time, none waiting for a run to end.
 
 #### Scenario: A failed subtask wakes the workflow thread once
 
@@ -205,6 +205,12 @@ When the runner saves a subtask as failed, or as merged because its lead ended w
 - **AND** each of the four was sent with the app sender epic workflow "TASK-1" and its own subtask; the ones about TASK-1.2 and TASK-1.5 name that subtask's lead thread as the thread behind them, and the ones about TASK-1.3 and TASK-1.4 name no thread
 - **AND** the first message to TASK-1.5's lead was sent with the app sender epic workflow "TASK-1" and no subtask, and names the workflow thread as the thread behind it
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-runner.spec.ts -g "a failed subtask wakes the workflow thread once"`
+
+#### Scenario: A failed subtask's message tells a thread that decides its plan changes to decide
+
+- **WHEN** a workflow has TASK-1.2 running, whose lead's task state is at done with outcome closed and reason "fixed elsewhere", and TASK-1.6 waiting on TASK-1.2; the fake host says that the workflow thread decides its plan changes; and the runner runs once
+- **THEN** the workflow thread got exactly one message; it contains "closed", "fixed elsewhere", "TASK-1.6", "update_epic_plan" and "lead_decisions.design", and does not contain "ask_user"
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-runner.spec.ts -g "a failed subtask's message tells a thread that decides its plan changes to decide"`
 
 ### Requirement: The runner does not wait for a lead's first run
 
@@ -224,14 +230,14 @@ The runner SHALL put each message to a lead or the workflow thread on that threa
 - **AND** the new runner saves TASK-1.2 failed with an error that contains "The app stopped while starting this lead", the lead was started exactly once, and the workflow thread got exactly one message, about TASK-1.2
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-runner.spec.ts -g "a lead cut off before it has its first message fails after a restart"`
 
-### Requirement: The workflow thread changes its plan after the user approves
+### Requirement: The workflow thread changes its plan as Design and plan approval lets it
 
-pi-gui SHALL offer the tool `update_epic_plan`. Its description SHALL say to ask the user with `ask_user` first. After the user confirms one card, it SHALL change the calling thread's workflow: count failed subtasks as done, drop waiting ones, and replace the edges of subtasks not started. Merged and running subtasks SHALL keep their state. A refused or declined change, or one where a subtask's status changed while the card was open, SHALL change nothing.
+pi-gui SHALL offer the tool `update_epic_plan`. It SHALL change the calling thread's workflow: count failed subtasks as done, drop waiting ones, and replace the edges of subtasks not started. Unless the thread decides its plan changes, the user SHALL confirm one card first. Merged and running subtasks SHALL keep their state. A refused or declined change, or one where a subtask's status changed before the save, SHALL change nothing. The description SHALL say when to ask the user first.
 
 #### Scenario: An approved plan change is saved
 
 - **WHEN** a workflow of TASK-1 has TASK-1.1 merged, TASK-1.2 failed with a lead and an error, TASK-1.3 failed with an error, TASK-1.4 waiting on TASK-1.2, TASK-1.5 waiting on TASK-1.4, TASK-1.6 waiting, and TASK-1.7 running; and `update_epic_plan` is called in its thread with `satisfied` TASK-1.2, `drop` TASK-1.6 and the edges "TASK-1.4 waits on TASK-1.2" and "TASK-1.5 waits on TASK-1.3", and the user confirms the card
-- **THEN** the tool's description contains "ask_user", the card is titled "Change the TASK-1 workflow?" and contains "Count as done: TASK-1.2" and "Drop: TASK-1.6", and the reply says the user approved the change
+- **THEN** the tool's description contains "ask_user" and "lead_decisions.design", the card is titled "Change the TASK-1 workflow?" and contains "Count as done: TASK-1.2" and "Drop: TASK-1.6", and the reply says the user approved the change
 - **AND** the saved workflow has TASK-1.2 merged with its lead kept and no error, no TASK-1.6, TASK-1.4 waiting on TASK-1.2 only, TASK-1.5 waiting on TASK-1.3 only, and TASK-1.1, TASK-1.3 and TASK-1.7 unchanged
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-plan.spec.ts -g "an approved plan change is saved"`
 
@@ -248,7 +254,7 @@ A subtask lead's `ask_user` question SHALL show to the user as a card in the wor
 
 #### Scenario: A lead's question is answered through the workflow thread
 
-- **WHEN** in the desktop app the project's default for `question` is "lead", the workflow of TASK-1 runs, the scripted model of TASK-1.2's lead calls `ask_user` with the question "Which database?", the context "Both work." and the options "Postgres" and "SQLite", and the scripted model of the workflow thread, once the test lets it, answers the message it got by calling `answer_subtask_question` with the question id from that message, the answer "Postgres", `decided_by` "workflow", the reason "The epic names Postgres.", the cost "None." and the impact "TASK-1.2 uses Postgres."; then the lead calls `ask_user` with the question "Which region?" and the options "eu" and "us", and the workflow thread's model answers it with "eu", `decided_by` "user" and the reason "The user picked eu."
+- **WHEN** in the desktop app the project's default for `understanding` ("Intent and scope") is "lead", the workflow of TASK-1 runs, the scripted model of TASK-1.2's lead, in the discuss stage, calls `ask_user` with the question "Which database?", the context "Both work." and the options "Postgres" and "SQLite", and the scripted model of the workflow thread, once the test lets it, answers the message it got by calling `answer_subtask_question` with the question id from that message, the answer "Postgres", `decided_by` "workflow", the reason "The epic names Postgres.", the cost "None." and the impact "TASK-1.2 uses Postgres."; then the lead calls `ask_user` with the question "Which region?" and the options "eu" and "us", and the workflow thread's model answers it with "eu", `decided_by` "user" and the reason "The user picked eu."
 - **THEN** while the first question is open, the TASK-1.2 lead thread, when selected, shows no `[data-question-card]` and no dialog, its sidebar row does not have `data-sidebar-indicator` "waiting", and the board row of TASK-1.2 reads "Running"
 - **AND** the workflow thread's transcript has exactly one `thread-message-row` element for the first question, its `message-project-origin` element reads "From epic workflow TASK-1, subtask TASK-1.2", its `thread-message-preview` element reads "Question: Which database?", no `.timeline-item__bubble` element contains "Which database?", the view has no `queued-composer-message` row, and the transcript item's text contains "TASK-1.2", "Second", "Which database?", "Both work.", "Postgres", "SQLite", "Question id:" and "answer_subtask_question"
 - **AND** after the user expands that row and clicks its `thread-message-open` button, the selected thread is TASK-1.2's lead thread
@@ -342,9 +348,9 @@ pi-gui SHALL treat a thread as a workflow lead, for its cards, its notifications
 - **THEN** only the flags for opening the named lead with the lifecycle on hold `pi-gui-workflow-lead`, with the value "wf-1"
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-lead-flag.spec.ts -g "only a real workflow lead gets the workflow lead flag"`
 
-### Requirement: The workflow thread adds subtasks of the parent after the user approves
+### Requirement: The workflow thread adds subtasks of the parent like any plan change
 
-`update_epic_plan` SHALL take `add`, a list of subtask IDs. Each SHALL be a subtask of the workflow's parent task in the backlog and not yet in the workflow. An added subtask SHALL get its title and ordinal from the backlog. It SHALL be merged when its backlog status is the final status, and waiting otherwise. It SHALL count as not started for `edges`. The change SHALL wait for the same card as other plan changes. The runner SHALL start an added subtask like any other subtask.
+`update_epic_plan` SHALL take `add`, a list of subtask IDs. Each SHALL be a subtask of the workflow's parent task in the backlog and not yet in the workflow. An added subtask SHALL get its title and ordinal from the backlog. It SHALL be merged when its backlog status is the final status, and waiting otherwise. It SHALL count as not started for `edges`. The change SHALL need the same approval as other plan changes. The runner SHALL start an added subtask like any other subtask.
 
 #### Scenario: An approved add of subtasks is saved
 
@@ -627,12 +633,12 @@ Where the task lifecycle is active, the lifecycle plugin SHALL block `propose_ep
 
 ### Requirement: A workflow thread's system prompt has the workflow agent's instructions
 
-pi-gui SHALL add a "workflow agent" section to the system prompt of every run of a thread that runs a workflow, and to no other thread. It SHALL cover scope discipline, the smallest change that meets the acceptance criteria, one small mergeable pull request per subtask, when to ask the user (only while the thread's `question` setting is "ask"; on "lead" the agent decides and cannot ask), that every answer is recorded, and the decision types the thread decides now, which the agent answers with a reason, a cost and an impact. It SHALL say that a card of such a type goes to the agent whether a lead, a worker or a helper raised it, and that a card with no type of its own has the type "Other questions".
+pi-gui SHALL add a "workflow agent" section to the system prompt of every run of a thread that runs a workflow, and to no other thread. It SHALL cover scope discipline, the smallest change that solves the subtask's problem, with the subtask's acceptance criteria as a proposal, one small mergeable pull request per subtask, when to ask the user (only while the thread's `question` setting is "ask"; on "lead" the agent decides and cannot ask), that every answer is recorded, and the decision types the thread decides now, which the agent answers with a reason, a cost and an impact. It SHALL say that a card of such a type goes to the agent whether a lead, a worker or a helper raised it, and that a card with no type of its own has the type "Other questions".
 
 #### Scenario: The workflow agent instructions load only in workflow threads
 
 - **WHEN** the workflow runtime extension's `before_agent_start` handler runs once for a thread whose `workflowOf` returns the workflow of TASK-1 and whose `design` setting is "lead", and once for a thread whose `workflowOf` returns null
-- **THEN** the first returns a system prompt that keeps the original prompt and adds the heading "You run an epic workflow" with the texts "TASK-1", "backlog task", "acceptance criteria", "small pull request", "ask_user", "answer_subtask_question", "Design and plan approval" and "cost"
+- **THEN** the first returns a system prompt that keeps the original prompt and adds the heading "You run an epic workflow" with the texts "TASK-1", "backlog task", "smallest change that solves the subtask's problem", "acceptance criteria are a proposal", "small pull request", "ask_user", "answer_subtask_question", "Design and plan approval" and "cost"
 - **AND** the second returns no change to the system prompt
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-agent.spec.ts -g "the workflow agent instructions load only in workflow threads"`
 
@@ -649,3 +655,75 @@ pi-gui SHALL add a "workflow agent" section to the system prompt of every run of
 - **THEN** the first contain "Ask the user with ask_user instead of answering when" and "pick the narrower one, or ask the user."
 - **AND** the second contain neither "Ask the user with ask_user" nor "or ask the user", and contain "Other questions are yours to decide in this thread, so you cannot ask the user: ask_user shows no card and takes your own decision." and "pick the narrower option that can be undone"
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-agent.spec.ts -g "the workflow agent is told to ask the user only while Other questions is Ask me"`
+
+### Requirement: Only a workflow thread that is no subtask lead decides its plan changes
+
+A thread SHALL decide its plan changes only when its `design` value is "lead" and it is not a workflow subtask lead, also when that lead runs a workflow of its own. For every other thread the card SHALL show and `lead_decisions` SHALL be ignored. A change saved with no card SHALL be checked against this rule again in the step that saves it. `propose_epic_plan` SHALL always show its card.
+
+#### Scenario: Only a workflow thread that is no subtask lead decides its plan changes
+
+- **WHEN** an app state has a workflow thread W whose subtask TASK-1.2 has the lead L, and L runs a workflow of its own; and the shared rule is asked for W and for L, first with every type at "ask", then with W and L each pinning `design` to "lead", then with no pins and the project default of `design` at "lead"
+- **THEN** W decides in the second and the third case only, and L decides in none
+- **AND** with L calling `update_epic_plan` for a valid change with a complete `lead_decisions.design` in the third case, the card "Change the TASK-1.2 workflow?" is shown, its options carry the `decisionType` `design`, and after the user confirms no decision entry is posted and the reply says the user approved the change
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-plan.spec.ts -g "only a workflow thread that is no subtask lead decides its plan changes"`
+
+#### Scenario: A switch to Ask me before the save stops a change with no card
+
+- **WHEN** the thread decides its plan changes, `update_epic_plan` is called with `drop` TASK-1.6 and a complete `lead_decisions.design`, and the thread stops deciding after the tool read the rule and before the save
+- **THEN** the reply says that the user must approve the change on a card and that nothing was changed, no card is shown, no entry is posted, and the saved workflow is exactly as before the call
+- **AND** the same call made again shows the card "Change the TASK-1 workflow?"
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-plan.spec.ts -g "a switch to Ask me before the save stops a change with no card"`
+
+### Requirement: A saved plan decision always reaches the thread
+
+The decision entry SHALL be saved in one write with the plan it belongs to. It SHALL stay saved until the thread's session file has it. Until then pi-gui SHALL try again on each pass of the runner, also after a restart of the app or of the thread's runtime. The thread SHALL get each entry once.
+
+#### Scenario: A decision entry that was lost after the save is posted later, once
+
+- **WHEN** the thread decides its plan changes; `update_epic_plan` is called with `drop` TASK-1.6 and a complete `lead_decisions.design`, and posting the entry fails with "The pi runtime process exited"; then a new workflow owner over the saved records runs three passes, where the thread answers "not in the session file yet" to the first and "in the session file" to the second
+- **THEN** after the call the saved workflow has no TASK-1.6 and holds the one entry, and the workflow the window gets does not have it
+- **AND** the first two passes post that entry with the same id, the saved workflow holds no entry after the second, and the third pass posts nothing
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-plan.spec.ts -g "a decision entry that was lost after the save is posted later, once"`
+
+#### Scenario: A note posted by id is in the thread once and is reported only when it is saved
+
+- **WHEN** a real pi session with a scripted model is in a run, and the driver is asked twice to add the note "n1"; the run ends and it is asked again; and the session is closed and opened and it is asked once more
+- **THEN** both calls during the run answer false, and the transcript does not have the note yet; both later calls answer true; and the transcript has the note exactly once
+- **Verified by:** `pnpm build:shared && node --test --test-name-pattern "a note posted by id is in the thread once" packages/pi-sdk-driver/test/custom-message-transcript.test.mts`
+
+### Requirement: A plan change the workflow lead decides shows no card and posts a decision entry
+
+A thread that decides its plan changes SHALL pass `lead_decisions.design` with why, cost and impact to `update_epic_plan`. A missing or empty field SHALL be refused with nothing changed. After the change is saved, and only then, one `pi-gui.decision` entry of type `design`, decided by the workflow lead, SHALL say what changed. No card SHALL show.
+
+#### Scenario: On Lead decides a plan change is saved with no card and one decision entry
+
+- **WHEN** the workflow of TASK-1 is as in the scenario "An approved plan change is saved", the backlog also has TASK-1.8, the thread decides its plan changes, and `update_epic_plan` is called with `satisfied` TASK-1.2, `drop` TASK-1.6, `add` TASK-1.8, the edges "TASK-1.4 waits on TASK-1.2" and "TASK-1.5 waits on TASK-1.3", and `lead_decisions.design` with the why "A.", the cost "None." and the impact "B."
+- **THEN** no card is shown, and the saved workflow has TASK-1.2 merged, no TASK-1.6, TASK-1.8 waiting on nothing, TASK-1.4 waiting on TASK-1.2 only and TASK-1.5 waiting on TASK-1.3 only
+- **AND** exactly one `pi-gui.decision` entry is posted, with type `design`, `decidedBy` "workflow-lead", the why "A.", the cost "None.", the impact "B." and the what "Changed the TASK-1 workflow. Count as done: TASK-1.2. Drop: TASK-1.6. Add: TASK-1.8. TASK-1.5 waits on TASK-1.3. TASK-1.8 waits on nothing."
+- **AND** the reply says "You changed the plan" and does not say that the user approved
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-plan.spec.ts -g "on Lead decides a plan change is saved with no card and one decision entry"`
+
+#### Scenario: On Lead decides a refused or out of date plan change saves nothing and posts no entry
+
+- **WHEN** the thread decides its plan changes, and `update_epic_plan` is called, once each, with: a valid change and no `lead_decisions`; the same change with a `lead_decisions.design` whose cost is " "; `drop` naming a running subtask with a complete `lead_decisions.design`; and `drop` TASK-1.6 with a complete `lead_decisions.design`, where TASK-1.4 starts running after the tool read the workflow and before the save
+- **THEN** the first two replies name `lead_decisions.design` and the missing fields: "why", "cost" and "impact" in the first, only "cost" in the second; the third says that only a waiting subtask can be dropped; the fourth says that nothing was changed and to decide again
+- **AND** no call shows a card or posts an entry, and the saved workflow is as before the first call, apart from TASK-1.4 being running
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-plan.spec.ts -g "on Lead decides a refused or out of date plan change saves nothing and posts no entry"`
+
+#### Scenario: On Lead decides a plan change shows a decision entry and no card in the app
+
+- **WHEN** the Electron app runs a workflow of TASK-1 that the user approved on the plan card, the user sets "Design and plan approval" to "Lead decides" in the thread's Decisions control, TASK-1.4 "Late" is then filed under TASK-1 in the backlog, and the workflow thread calls `update_epic_plan` with `add` TASK-1.4, the edges "TASK-1.3 waits on TASK-1.2" and "TASK-1.4 waits on TASK-1.2", and `lead_decisions.design` with the why "TASK-1.4 is in the epic.", the cost "One more lead." and the impact "TASK-1.4 joins the epic."
+- **THEN** the transcript has one `[data-testid="timeline-decision"]` element with `data-decided-by` "workflow-lead" that contains "Decided by the workflow lead", "Design and plan approval", "Add: TASK-1.4.", and the why, the cost and the impact
+- **AND** the thread shows no `[data-question-card]`, the board shows a row for TASK-1.4, and the saved workflow has TASK-1.4 waiting on TASK-1.2
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "on Lead decides a plan change shows a decision entry and no card in the app"`
+
+### Requirement: The workflow agent's instructions say who decides plan changes
+
+When the thread decides its plan changes, the workflow agent's instructions SHALL say so and name `lead_decisions.design`. Otherwise they SHALL say that a new task joins the running workflow only when the user agrees.
+
+#### Scenario: The workflow agent is told who decides plan changes
+
+- **WHEN** the workflow agent's instructions are built for the workflow of TASK-1, once for a thread that decides its plan changes and once for a thread that does not
+- **THEN** the first contain "It joins the running workflow only when you add it with update_epic_plan." and "Changes to this workflow's plan are yours to decide.", name `lead_decisions.design`, and do not contain "only when the user agrees"
+- **AND** the second contain "It joins the running workflow only when the user agrees and you add it with update_epic_plan." and do not contain "Changes to this workflow's plan are yours to decide."
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-agent.spec.ts -g "the workflow agent is told who decides plan changes"`

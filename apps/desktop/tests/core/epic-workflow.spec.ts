@@ -351,6 +351,13 @@ async function setup(
             { task: "TASK-1.4", waits_on: "TASK-1.2" },
           ],
           milestones,
+          lead_decisions: {
+            design: {
+              why: "TASK-1.4 is in the epic.",
+              cost: "One more lead.",
+              impact: "TASK-1.4 joins the epic.",
+            },
+          },
         },
       };
     if (last?.role === "user" && last.content.includes("as a workflow") && options.twice) {
@@ -512,6 +519,50 @@ test("the add card is shown and approved in the app", async () => {
         ),
       )
       .toMatchObject({ title: "Late", status: "waiting", waitsOn: ["TASK-1.2"] });
+  } finally {
+    await s.harness.close();
+    await s.server.close();
+  }
+});
+
+test("on Lead decides a plan change shows a decision entry and no card in the app", async () => {
+  test.setTimeout(120_000);
+  const s = await setup();
+  try {
+    await approveWorkflow(s.window);
+    await s.window.getByTestId("thread-decisions").click();
+    const decisionRow = s.window.getByTestId("decision-row-design");
+    await decisionRow.getByRole("button", { name: "Lead decides" }).click();
+    await expect(decisionRow).toHaveAttribute("data-value", "lead");
+    await s.window.keyboard.press("Escape");
+    const listPath = join(s.project, "backlog", "fixture", "list.json");
+    const list = JSON.parse(await readFile(listPath, "utf8")) as { tasks: unknown[] };
+    list.tasks.push(backlogTask("TASK-1.4", "Late", "To Do", "TASK-1", 5));
+    await writeFile(listPath, JSON.stringify(list));
+    const composer = s.window.getByTestId("composer");
+    await composer.fill("Add TASK-1.4");
+    await composer.press("Enter");
+    const entry = s.window.getByTestId("timeline-decision");
+    await expect(entry).toHaveCount(1, { timeout: 30_000 });
+    await expect(entry).toHaveAttribute("data-decided-by", "workflow-lead");
+    for (const text of [
+      "Decided by the workflow lead",
+      "Design and plan approval",
+      "Add: TASK-1.4.",
+      "TASK-1.4 is in the epic.",
+      "One more lead.",
+      "TASK-1.4 joins the epic.",
+    ])
+      await expect(entry).toContainText(text);
+    await expect(s.window.locator("[data-question-card]")).toHaveCount(0);
+    await expect(row(s.window, "TASK-1.4")).toBeVisible();
+    await expect
+      .poll(async () =>
+        (await getDesktopState(s.window)).workflows[0]?.nodes.find(
+          (node) => node.taskId === "TASK-1.4",
+        ),
+      )
+      .toMatchObject({ waitsOn: ["TASK-1.2"] });
   } finally {
     await s.harness.close();
     await s.server.close();
@@ -973,19 +1024,19 @@ test("a task worktree thread runs its project's epic as a workflow", async () =>
   }
 });
 
-/** Sets the project's "Other questions" to Lead decides, so the workflow lead answers its leads' questions. */
+/** Sets the project's "Intent and scope" to Lead decides, so the workflow lead answers the questions its leads ask in discuss. */
 async function leadsDecideQuestions(window: Page): Promise<void> {
   const state = await getDesktopState(window);
   const workspace = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId)!;
   const rootId = workspace.rootWorkspaceId ?? workspace.id;
   await window.evaluate(
-    (id) => globalThis.window.piApp.setLeadDecisionDefault(id, "question", "lead"),
+    (id) => globalThis.window.piApp.setLeadDecisionDefault(id, "understanding", "lead"),
     rootId,
   );
   await expect
     .poll(
       async () =>
-        (await getDesktopState(window)).leadDecisions.defaultsByWorkspace[rootId]?.question,
+        (await getDesktopState(window)).leadDecisions.defaultsByWorkspace[rootId]?.understanding,
     )
     .toBe("lead");
 }

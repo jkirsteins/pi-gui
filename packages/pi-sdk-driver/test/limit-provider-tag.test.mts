@@ -21,6 +21,7 @@ function setup() {
     runningRunId: "run",
     cancellationRequested: false,
     queuedMessages: [],
+    taken: [],
   };
   const supervisor = new SessionSupervisor() as unknown as {
     mapAgentEvent(input: typeof record, event: unknown): SessionDriverEvent[];

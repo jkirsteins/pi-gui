@@ -356,6 +356,7 @@ test("sub-thread cards are relayed once and answered only from their entry point
       ],
       settings: () => settings,
     }),
+    appendNoteOnce: async () => true,
     appendNote: async (to, note) => {
       notes.push({ ref: to, customType: note.customType, text: note.text });
     },

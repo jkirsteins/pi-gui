@@ -98,6 +98,9 @@ export function DecisionsControl({
                 value={row.value}
                 onChange={(value) => pick(row.type, value)}
               />
+              <div className="settings-row__description decisions-control__description">
+                {row.description}
+              </div>
               {row.pinned ? (
                 <button
                   className="decisions-control__reset"

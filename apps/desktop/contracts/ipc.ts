@@ -1184,7 +1184,12 @@ export interface PiDesktopApi {
     readonly draft: string;
   }): Promise<void>;
   /** Saves the draft typed in `target`, even if another task is selected by the time it lands. */
-  updateComposerDraft(composerDraft: string, target: SessionRef): Promise<DesktopAppState>;
+  /** `editedMessageId` is the queued message the draft was typed as an edit of. */
+  updateComposerDraft(
+    composerDraft: string,
+    target: SessionRef,
+    editedMessageId?: string,
+  ): Promise<DesktopAppState>;
   /** Clears a thread's draft after its text was sent as a card answer, only while main still holds that text. */
   clearAnsweredComposerDraft(target: SessionRef, sentDraft: string): Promise<DesktopAppState>;
   /**
@@ -1194,7 +1199,11 @@ export interface PiDesktopApi {
   onPendingComposerDraftFlush(handler: () => Promise<void>): () => void;
   submitComposer(
     text: string,
-    options?: { readonly deliverAs?: "steer" | "followUp"; readonly messageId?: string },
+    options?: {
+      readonly deliverAs?: "steer" | "followUp";
+      readonly messageId?: string;
+      readonly editedMessageId?: string;
+    },
   ): Promise<DesktopAppState>;
   getSessionTree(target: WorkspaceSessionTarget): Promise<SessionTreeSnapshot>;
   navigateSessionTree(

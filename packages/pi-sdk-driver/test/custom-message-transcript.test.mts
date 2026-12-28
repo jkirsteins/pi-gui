@@ -45,6 +45,11 @@ async function fixture(t: TestContext, streamFunction: StreamFunction) {
   await mkdir(cwd);
   const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
   process.env.PI_CODING_AGENT_DIR = agentDir;
+  // Run from inside the app, the process inherits its runtime role, which forbids catalog writes.
+  const inherited = ["PI_GUI_PROCESS_ROLE", "PI_GUI_RUNTIME_CONFIG"].map(
+    (key) => [key, process.env[key]] as const,
+  );
+  for (const [key] of inherited) delete process.env[key];
   t.after(() => {
     if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
     else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
@@ -69,6 +74,7 @@ async function fixture(t: TestContext, streamFunction: StreamFunction) {
   );
 
   let pi!: ExtensionAPI;
+  let session!: AgentSessionRuntime["session"];
   let mode: string | undefined;
   const events: SessionDriverEvent[] = [];
   const driver = new PiSdkDriver({
@@ -90,7 +96,8 @@ async function fixture(t: TestContext, streamFunction: StreamFunction) {
           ],
         },
       });
-      runtime.session.agent.streamFunction = streamFunction;
+      session = runtime.session;
+      session.agent.streamFunction = streamFunction;
       return runtime;
     },
   });
@@ -104,6 +111,8 @@ async function fixture(t: TestContext, streamFunction: StreamFunction) {
   t.after(async () => {
     unsubscribe();
     await driver.closeSession(ref);
+    // Restored last: closing still writes the catalog.
+    for (const [key, value] of inherited) if (value !== undefined) process.env[key] = value;
   });
 
   const settled = async () => {
@@ -119,6 +128,7 @@ async function fixture(t: TestContext, streamFunction: StreamFunction) {
     ref,
     events,
     pi: () => pi,
+    session: () => session,
     mode: () => mode,
     settled,
     appended: () =>
@@ -230,4 +240,72 @@ await test("custom messages sent during a run keep their persisted entry ids", a
   );
   const run = h.events.find((event) => event.type === "transcriptItemAppended");
   assert.ok(run?.runId, "live rows carry the run they arrived in");
+});
+
+await test("a note posted by id is in the thread once and is reported only when it is saved", async (t) => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let started!: () => void;
+  const running = new Promise<void>((resolve) => (started = resolve));
+  const h = await fixture(t, async (model) => {
+    started();
+    await held;
+    return reply(model, "done");
+  });
+  const post = () =>
+    h.driver.appendThreadNoteOnce(h.ref, "n1", { customType: "note", text: "Decided" });
+  const notes = async () =>
+    customRows(await h.driver.getTranscript(h.ref)).filter((item) => item.text === "Decided");
+
+  const run = h.driver.sendUserMessage(h.ref, { text: "Start" });
+  await running;
+  assert.deepEqual([await post(), await post()], [false, false]);
+  assert.equal((await notes()).length, 0);
+  release();
+  await run;
+  await h.settled();
+  assert.equal(await post(), true);
+  await h.driver.closeSession(h.ref);
+  await h.driver.openSession(h.ref);
+  assert.equal(await post(), true);
+  assert.equal((await notes()).length, 1);
+});
+
+await test("a note whose write failed at the end of a turn is posted again once the thread is idle", async (t) => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let started!: () => void;
+  const running = new Promise<void>((resolve) => (started = resolve));
+  const h = await fixture(t, async (model) => {
+    started();
+    await held;
+    return reply(model, "done");
+  });
+  const post = () =>
+    h.driver.appendThreadNoteOnce(h.ref, "n1", { customType: "note", text: "Decided" });
+  const run = h.driver.sendUserMessage(h.ref, { text: "Start" });
+  await running;
+  assert.equal(await post(), false);
+  const manager = h.session().sessionManager;
+  const append = manager.appendCustomMessageEntry.bind(manager);
+  let failures = 0;
+  manager.appendCustomMessageEntry = () => {
+    failures += 1;
+    manager.appendCustomMessageEntry = append;
+    throw new Error("ENOSPC");
+  };
+  release();
+  await run.catch(() => undefined);
+  for (let i = 0; i < 300 && h.session().isStreaming; i += 1)
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(h.session().isStreaming, false);
+  assert.equal(failures, 1);
+
+  // The post after the save and a runner pass can overlap.
+  assert.deepEqual(await Promise.all([post(), post()]), [true, true]);
+  await h.driver.closeSession(h.ref);
+  await h.driver.openSession(h.ref);
+  assert.equal(await post(), true);
+  const notes = customRows(await h.driver.getTranscript(h.ref));
+  assert.equal(notes.filter((item) => item.text === "Decided").length, 1);
 });

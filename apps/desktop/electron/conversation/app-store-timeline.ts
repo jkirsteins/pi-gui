@@ -1,4 +1,4 @@
-import { isCardEntryItem, sessionKey } from "@pi-gui/session-driver";
+import { isCardEntryItem, isShellMessage, sessionKey } from "@pi-gui/session-driver";
 import type {
   SessionTranscriptItem,
   SessionTranscriptPin,
@@ -233,6 +233,8 @@ export function applyTimelineEvent(
       }
       break;
     case "queuedMessageStarted":
+      // A shell command shows as its own item, not as a user message.
+      if (isShellMessage(event.message)) return;
       state.pendingAssistantMessageBySession.delete(key);
       clearActiveAssistantMessage(state.activeAssistantMessageBySession, event.sessionRef);
       appendQueuedUserMessage(transcriptCache, event.sessionRef, event.message);
