@@ -33,13 +33,13 @@ import {
   cardInput,
   compareTaskIds,
   copyOfLinks,
+  folderFacts,
   linkFacts,
   localDayStarts,
   ranksOf,
   threadListCounters,
   WORKER_ROLES,
   workflowFacts,
-  workspaceFacts,
   type Ref,
 } from "./thread-list-facts";
 
@@ -398,30 +398,36 @@ function listFacts(state: DesktopAppState, nowMs: number): string {
   const cards = cardInput(state.sessionExtensionUiBySession, state.leadDecisions);
   return JSON.stringify({
     workspaces: state.workspaces.map((workspace) => ({
-      ...workspaceFacts(workspace),
+      ...folderFacts(workspace),
       primary: workspace.kind === "primary",
       worktree: workspace.kind === "worktree",
       removed: workspace.worktreeRemoved === true,
       linked: (state.worktreesByWorkspace[workspace.id] ?? []).map(
         (worktree) => worktree.linkedWorkspaceId ?? null,
       ),
+      // A flag that is off is left out: the facts of 1,000 threads stay small.
       sessions: workspace.sessions.map((session) => {
         const at = sessionLastInteractedAt(session);
         return {
           id: session.id,
-          title: session.title,
-          archived: Boolean(session.archivedAt),
+          archived: session.archivedAt ? true : undefined,
           at: times(at),
           titleRank: titles(session.title),
           atMs: Date.parse(at),
           pinnedAt: session.pinnedAt ? pinTimes(session.pinnedAt) : undefined,
-          archivePending: Boolean(session.archivePending),
-          ciPending: Boolean(splitStageTitle(session.title).ciPending),
+          archivePending: session.archivePending ? true : undefined,
+          ciPending: splitStageTitle(session.title).ciPending ? true : undefined,
         };
       }),
     })),
-    links: linkFacts(copyOfLinks(state.childThreadLinks), WORKER_ROLES),
-    workflows: workflowFacts(state.workflows),
+    // The list build names no thread by its title.
+    links: linkFacts(copyOfLinks(state.childThreadLinks), WORKER_ROLES).map(
+      ({ parent, child, role }) => ({ parent, child, role }),
+    ),
+    workflows: workflowFacts(state.workflows).map(({ nodes, ...workflow }) => ({
+      ...workflow,
+      nodes: nodes.map(({ title: _title, ...node }) => node),
+    })),
     dialogs: cards.dialogs,
     settings: state.leadDecisions ?? {},
     workspaceOrder: state.workspaceOrder,

@@ -111,11 +111,17 @@ export function isTaskWorkspace(
   return workspace.kind === "worktree" && workspace.usesOpenSpec === true;
 }
 
-export function workspaceFacts(workspace: WorkspaceRecord) {
+export function folderFacts(workspace: WorkspaceRecord) {
   return {
     id: workspace.id,
     task: isTaskWorkspace(workspace),
     root: workspace.rootWorkspaceId,
+  };
+}
+
+export function workspaceFacts(workspace: WorkspaceRecord) {
+  return {
+    ...folderFacts(workspace),
     sessions: workspace.sessions.map((session) => ({
       id: session.id,
       title: session.title,
