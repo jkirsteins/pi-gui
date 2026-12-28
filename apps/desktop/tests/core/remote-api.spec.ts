@@ -35,6 +35,7 @@ import {
 import { applyDesktopStateDelta } from "../../contracts/desktop-state-delta";
 import type { PiDesktopStatePush } from "../../contracts/ipc";
 import { startOAuthMcpServer } from "../helpers/oauth-mcp-server";
+import { installSendGateExtension } from "../helpers/send-gate-extension";
 import { type ScriptedChatRequest, type ScriptedReply } from "../helpers/scripted-openai-server";
 import {
   archiveFromSidebar,
@@ -270,6 +271,63 @@ const resultOf = async (phone: InteractivePhone, id: string) =>
   (await phone.next(
     (message) => message.type === "command_result" && message.content.id === id,
   )) as Extract<Message, { type: "command_result" }>;
+
+test("the app answers the phone when pi takes the message, and a crash before that fails it", async () => {
+  test.setTimeout(180_000);
+  let release!: () => void;
+  const pause = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const gate = join(await makeUserDataDir("pi-gui-send-gate-"), "gate");
+  const { rig, harness, window } = await launchPhoneApp({
+    workspaceName: "remote-api-outcome",
+    reply: (request) =>
+      userMessages(request).at(-1) === "hold me"
+        ? { chunks: ["part one", " part two"], pause }
+        : { text: "Scripted reply" },
+    seed: (_agentDir, workspacePath) => installSendGateExtension(workspacePath, gate),
+  });
+  let phone: InteractivePhone | undefined;
+  try {
+    await createNamedThread(window, "Alpha");
+    const alpha = await threadContext(window, "Alpha");
+    const alphaId = `${alpha.sessionRef.workspaceId}:${alpha.sessionRef.sessionId}`;
+    const alphaStatus = async () =>
+      (await getDesktopState(window)).workspaces
+        .flatMap((workspace) => workspace.sessions)
+        .find((session) => session.id === alpha.sessionRef.sessionId)?.status;
+    phone = await pairInteractive(harness, window);
+    phone.send({ type: "subscribe", content: {} });
+    await phone.next(isSnapshot);
+    const results = (id: string) =>
+      phone!.received.filter(
+        (message) => message.type === "command_result" && message.content.id === id,
+      );
+
+    const heldId = `m-${"a".repeat(32)}`;
+    phone.send(sendCommand(heldId, alphaId, say("send", "hold me")));
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    expect(results(heldId)).toEqual([]);
+    await writeFile(gate, "");
+    expect((await resultOf(phone, heldId)).content).toEqual({ id: heldId, ok: true });
+    await expect(window.getByTestId("transcript")).toContainText("part one");
+    expect(await alphaStatus()).toBe("running");
+
+    release();
+    await expect.poll(alphaStatus).toBe("idle");
+    const crashId = `m-${"b".repeat(32)}`;
+    phone.send(sendCommand(crashId, alphaId, say("send", "crash me")));
+    const failed = (await resultOf(phone, crashId)).content;
+    expect(failed.ok).toBe(false);
+    expect(failed.error).toMatch(/\S/);
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    expect(results(crashId)).toHaveLength(1);
+  } finally {
+    release();
+    await phone?.close();
+    await rig.close();
+  }
+});
 
 test("phone commands drive a thread and invalid ones change nothing", async () => {
   test.setTimeout(240_000);

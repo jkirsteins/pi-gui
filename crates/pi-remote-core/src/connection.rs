@@ -597,6 +597,7 @@ impl Model {
         let tell_relay =
             (self.live && self.relay_proven).then(|| self.send_text(r#"{"type":"unpair"}"#.into()));
         self.session_end();
+        self.outgoing.clear_failed();
         self.give_up_start();
         self.fresh_start = false;
         self.one_try = false;
@@ -620,6 +621,7 @@ impl Model {
     /// The desktop or the relay will not have this phone: revoke saved credentials, or fail the pairing.
     fn refused(&mut self) -> Cmd {
         self.session_end();
+        self.outgoing.clear_failed();
         self.give_up_start();
         self.fresh_start = false;
         self.one_try = false;

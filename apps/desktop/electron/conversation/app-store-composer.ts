@@ -28,7 +28,10 @@ import { toSessionRef } from "../application/app-store-utils";
 import { assertComposerAttachmentsAccepted } from "../../contracts/composer-attachments";
 import { composerDelivery, isQuestionDialog } from "../../contracts/question-dialogs";
 import type { CardAnswerResult, PhoneCardAnswer } from "../remote/phone-commands";
-import { SentMessages, type SendAttempt } from "./sent-messages";
+import { recordSendError } from "../application/action-error-scope";
+import { describeStoreError } from "../application/describe-store-error";
+import { phoneSubmitOptions } from "../remote/phone-commands";
+import { SentMessages, type SendAttempt, type SendOutcomeListener } from "./sent-messages";
 import { CardClaims, lostMessage, type CardAnswerer, type CardClaim } from "./card-claims";
 import {
   formatSessionConfigStatus,
@@ -271,6 +274,13 @@ export interface ConversationOwner {
    * extension command. Throws on failure so the caller shows one kind of error.
    */
   runExtensionCommand(sessionRef: SessionRef, command: string): Promise<DesktopAppState>;
+  submitPhoneMessage(
+    sessionRef: SessionRef,
+    text: string,
+    deliverAs: "steer" | "followUp" | undefined,
+    attachments: readonly ComposerAttachment[],
+    messageId?: string,
+  ): Promise<void>;
   submitComposerToSession(
     sessionRef: SessionRef,
     textInput: string,
@@ -361,6 +371,8 @@ export function createConversationOwner(store: ConversationOwnerHost): Conversat
             store.conversationState.sessionCommandsBySession.get(sessionKey(sessionRef)),
           )
         : text.trimStart().startsWith("/"),
+    submitPhoneMessage: (sessionRef, text, deliverAs, attachments, messageId) =>
+      submitPhoneMessage(store, sessionRef, text, deliverAs, attachments, messageId),
     submitComposerToSession: (sessionRef, text, attachments, options) =>
       submitComposerToSession(store, sessionRef, text, attachments, options),
     setSessionModel: (target, provider, modelId) =>
@@ -747,7 +759,9 @@ async function submitComposer(
     return store.emit();
   }
   if (!sessionRef || !store.sessionFromState(sessionRef)) {
-    return store.withError("Create or select a session before sending a message.");
+    const error = "Create or select a session before sending a message.";
+    recordSendError(error);
+    return store.withError(error);
   }
   const ended = store.conversationState.endedComposerEditsBySession?.get(sessionKey(sessionRef));
   if (ended?.overtaken && ended.messageId === options.editedMessageId) {
@@ -758,13 +772,20 @@ async function submitComposer(
   // so it never holds the window queue; the text stays for the user to send again.
   if (text.startsWith("/") && !store.runtimeAcceptsCommands(sessionRef)) {
     store.conversationState.composerDraftsBySession.set(sessionKey(sessionRef), textInput);
+    recordSendError(SLASH_COMMAND_BEFORE_READY_ERROR);
     return store.withSessionError(sessionRef, SLASH_COMMAND_BEFORE_READY_ERROR);
   }
 
-  return submitComposerToSession(store, sessionRef, textInput, attachments, {
+  let sendError: string | undefined;
+  const state = await submitComposerToSession(store, sessionRef, textInput, attachments, {
     ...options,
     userSubmit: true,
+    onOutcome: (error) => {
+      sendError = error;
+    },
   });
+  if (sendError !== undefined) recordSendError(sendError);
+  return state;
 }
 
 const queueWrites = new WeakMap<ComposerStore, Map<string, Promise<unknown>>>();
@@ -837,6 +858,27 @@ interface SubmitOptions {
   readonly sentFrom?: "phone";
   readonly messageId?: string;
   readonly editedMessageId?: string;
+  /** Told once whether the message was taken, without waiting for the reply to end. */
+  readonly onOutcome?: SendOutcomeListener;
+}
+
+/** Resolves once the phone's message is taken, and rejects with the reason when it is not. */
+function submitPhoneMessage(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  text: string,
+  deliverAs: "steer" | "followUp" | undefined,
+  attachments: readonly ComposerAttachment[],
+  messageId?: string,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    submitComposerToSession(store, sessionRef, text, attachments, {
+      ...phoneSubmitOptions(deliverAs, messageId),
+      onOutcome: (error) => (error === undefined ? resolve() : reject(new Error(error))),
+    }).catch((error: unknown) => {
+      console.error("[main] phone message failed", error);
+    });
+  });
 }
 
 function submitComposerToSession(
@@ -846,11 +888,13 @@ function submitComposerToSession(
   attachments: readonly ComposerAttachment[],
   options: SubmitOptions = {},
 ): Promise<DesktopAppState> {
-  const send = (attempt?: SendAttempt) =>
-    sendComposerSubmit(store, sessionRef, textInput, attachments, options, attempt);
-  return options.messageId
-    ? sentMessagesOf(store).once(sessionRef, options.messageId, send, () => store.emit())
-    : send();
+  return sentMessagesOf(store).once(
+    sessionRef,
+    options.messageId,
+    (attempt) => sendComposerSubmit(store, sessionRef, textInput, attachments, options, attempt),
+    () => store.emit(),
+    options.onOutcome,
+  );
 }
 
 /** Every path that leaves the message unsent calls `attempt.failed()` or throws. */
@@ -860,7 +904,7 @@ async function sendComposerSubmit(
   textInput: string,
   attachments: readonly ComposerAttachment[],
   options: SubmitOptions,
-  attempt: SendAttempt | undefined,
+  attempt: SendAttempt,
 ): Promise<DesktopAppState> {
   const text = textInput.trim();
   const cardText = options.cardText;
@@ -884,7 +928,7 @@ async function sendComposerSubmit(
     if (options.userSubmit !== true) throw new Error(SHELL_FROM_AGENT_ERROR);
     // Nothing to run: nothing is sent and the draft stays.
     if (!shell) {
-      attempt?.failed();
+      attempt.failed();
       return store.emit();
     }
   }
@@ -927,7 +971,7 @@ async function sendComposerSubmit(
       isRunning = store.sessionFromState(sessionRef)?.status === "running";
     } catch (error) {
       if (isTurnStartWithdrawn(error)) {
-        attempt?.failed();
+        attempt.failed();
         return store.emit();
       }
       if (!isTurnStartPaused(error)) throw error;
@@ -952,7 +996,7 @@ async function sendComposerSubmit(
   let taken = false;
   const markTaken = () => {
     taken = true;
-    attempt?.taken();
+    attempt.taken();
   };
   try {
     if (resolvedRuntimeSlashCommand) {
@@ -970,7 +1014,7 @@ async function sendComposerSubmit(
         }
         store.setComposerDraftForSession(sessionRef, textInput, "command");
         store.publishComposerAttachments(sessionRef, attachments);
-        attempt?.failed();
+        attempt.failed(learnedCompatibility.message);
         return store.withSessionError(sessionRef, learnedCompatibility.message);
       }
 
@@ -1082,7 +1126,6 @@ async function sendComposerSubmit(
       // typed text is used up.
       store.setComposerDraftForSession(sessionRef, "", "command");
       await sendExtensionCommand(store, sessionRef, text);
-      markTaken();
     } else {
       try {
         sentAsPrompt = true;
@@ -1095,6 +1138,7 @@ async function sendComposerSubmit(
           literal: cardText !== undefined,
           ...(sentFrom ? { sentFrom } : {}),
           ...(options.messageId ? { messageId: options.messageId } : {}),
+          onAccepted: markTaken,
         });
         markTaken();
       } catch (error) {
@@ -1114,7 +1158,12 @@ async function sendComposerSubmit(
       ? store.finishRuntimeCommandExecution(sessionRef)
       : undefined;
     // The command turned out to need a terminal, so it did not run.
-    if (runtimeCommandOutcome?.blockedMessage) attempt?.failed();
+    if (runtimeCommandOutcome?.blockedMessage) {
+      attempt.failed(runtimeCommandOutcome.blockedMessage);
+    } else {
+      // Only now is an extension command known to have run; a failure past here is not a failed send.
+      markTaken();
+    }
     if (runtimeSlashCommand) {
       await store.refreshSessionCommandsFor(sessionRef);
     }
@@ -1129,11 +1178,12 @@ async function sendComposerSubmit(
     }
     // The message was taken and its run was cut off with the process. The crash handler already
     // moved the queue into the composer, so handing the sent text back would replace that draft.
-    // Card text still throws, so its card stays open.
-    if (sentAsPrompt && store.consumeInterruptedRun(sessionRef) && !cardText) return store.emit();
+    // A shell command reports no accept. Card text still throws, so its card stays open.
+    const interrupted = sentAsPrompt && store.consumeInterruptedRun(sessionRef);
+    if (interrupted && (taken || shell) && !cardText) return store.emit();
     if (editingState && error instanceof Error && error.message === QUEUED_MESSAGE_GONE_ERROR) {
       await keepLateEdit(store, sessionRef, editingState, textInput, attachments);
-      attempt?.failed();
+      attempt.failed();
       return store.refreshState({ clearLastError: true, markSelectedSessionViewed: false });
     }
     if (keepsComposer) {
@@ -1165,7 +1215,7 @@ async function sendComposerSubmit(
       removeOptimisticQueuedUserMessage(store, sessionRef, optimisticSteerMessage.id);
     }
     if (cardText) throw error;
-    if (!taken) attempt?.failed();
+    if (!taken) attempt.failed(describeStoreError(error));
     return store.withSessionError(sessionRef, error);
   }
 }
@@ -1764,6 +1814,8 @@ async function sendMessageToSession(
     readonly messageId?: string;
     /** Called once the message is handed to the driver, before the driver's answer. */
     readonly onDispatched?: () => void;
+    /** Called once pi took the message. */
+    readonly onAccepted?: () => void;
   } = {},
 ): Promise<void> {
   const key = sessionKey(sessionRef);
@@ -1812,14 +1864,18 @@ async function sendMessageToSession(
     await store.persistComposerAttachments(key, attachments);
   }
   try {
-    const sending = store.driver.sendUserMessage(sessionRef, {
-      text,
-      attachments: shell ? [] : toSessionAttachments(attachments),
-      ...(options.restoresArchived === true ? { restoresArchived: true } : {}),
-      ...(options.literal === true ? { literal: true } : {}),
-      ...(options.sentFrom ? { sentFrom: options.sentFrom } : {}),
-      ...(options.messageId && !shell ? { messageId: options.messageId } : {}),
-    });
+    const sending = store.driver.sendUserMessage(
+      sessionRef,
+      {
+        text,
+        attachments: shell ? [] : toSessionAttachments(attachments),
+        ...(options.restoresArchived === true ? { restoresArchived: true } : {}),
+        ...(options.literal === true ? { literal: true } : {}),
+        ...(options.sentFrom ? { sentFrom: options.sentFrom } : {}),
+        ...(options.messageId && !shell ? { messageId: options.messageId } : {}),
+      },
+      options.onAccepted ? { onAccepted: options.onAccepted } : undefined,
+    );
     options.onDispatched?.();
     await sending;
   } catch (error) {
@@ -1892,7 +1948,7 @@ async function runComposerCommand(
   sessionRef: SessionRef,
   commandText: string,
   draftText: string,
-  attempt: SendAttempt | undefined,
+  attempt: SendAttempt,
 ): Promise<DesktopAppState | undefined> {
   const parsed = parseComposerCommand(commandText);
   if (!parsed) {
@@ -1900,7 +1956,7 @@ async function runComposerCommand(
     if (message) {
       // A refused command hands its text back, like any failed send.
       store.setComposerDraftForSession(sessionRef, draftText, "command");
-      attempt?.failed();
+      attempt.failed(message);
       return store.withSessionError(sessionRef, message);
     }
     return undefined;
@@ -1970,8 +2026,9 @@ async function runComposerCommand(
   }
 
   store.setComposerDraftForSession(sessionRef, draftText, "command");
-  attempt?.failed();
-  return store.withSessionError(sessionRef, `Unsupported slash command: ${commandText}`);
+  const unsupported = `Unsupported slash command: ${commandText}`;
+  attempt.failed(unsupported);
+  return store.withSessionError(sessionRef, unsupported);
 }
 
 function appendLocalActivity(store: ComposerStore, sessionRef: SessionRef, label: string): void {

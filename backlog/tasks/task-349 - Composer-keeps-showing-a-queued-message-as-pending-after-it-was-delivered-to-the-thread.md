@@ -3,17 +3,16 @@ id: TASK-349
 title: >-
   Composer keeps showing a queued message as pending after it was delivered to
   the thread
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-12T11:39:13Z'
-updated_date: '2026-12-13T17:20:51Z'
+updated_date: '2026-12-28T05:31:31Z'
 labels:
   - desktop
   - bug
   - session
   - composer
 dependencies: []
-parent_task_id: TASK-473
 references:
   - apps/desktop/src/features/conversation/queued-composer-messages.tsx
   - apps/desktop/src/features/conversation/hooks/use-session-composer.tsx
@@ -24,6 +23,7 @@ references:
   - >-
     backlog/tasks/task-345 -
     Thread-keeps-showing-Working...-after-the-models-final-reply-although-the-turn-is-over.md
+parent_task_id: TASK-473
 priority: high
 type: bug
 ordinal: 393000
@@ -72,4 +72,6 @@ Fix direction: queue changes that add without replacing entries the other writer
 Acceptance criteria of TASK-299:
 - [ ] #1 A message queued in the background while the user removes another queued message in the same thread is neither lost nor sent twice
 - [ ] #2 A test reproduces the overlapping edit with the real composer and fails before the fix
+
+OpenSpec change: queued-message-delivery
 <!-- SECTION:NOTES:END -->

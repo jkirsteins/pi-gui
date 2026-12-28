@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T17:42:17Z'
-updated_date: '2026-12-16T09:18:48Z'
+updated_date: '2026-12-28T08:03:32Z'
 labels:
   - desktop
   - testing
@@ -105,4 +105,6 @@ Found 2026-12-11 in the review of PR #95 (TASK-204.4, instant thread and workspa
 
 ### TASK-358: Core e2e: fake backlog CLI cannot serve "mcp start", so an MCP card blocks sending
 Found by the implementer of TASK-300 (PR #117, https://github.com/jkirsteins/pi-gui/pull/117) on 2026-12-12. In the core Electron e2e lane (PI_APP_TEST_LANE=core), the lifecycle plugin registers a "backlog" MCP server. The tests use a fake backlog CLI from apps/desktop/tests/helpers/backlog-fixtures.ts. That fake does not support `mcp start`, so the server fails with "fake backlog: unsupported arguments: mcp start". The app then shows an MCP card that blocks sending a message until the user clicks Skip. The problem also happens on a clean origin/jk checkout: "the plan card makes the thread a workflow thread" in apps/desktop/tests/core/epic-workflow.spec.ts fails because of it. PR #117 worked around it with a `skipMcpCard` helper in epic-workflow.spec.ts. The helper clicks Skip if the card is shown, and the PR calls it in `approveWorkflow` and in that test. "a lead thread shows no card and no waiting mark" in the same file still fails, probably for the same reason. Fix it properly, either by making the fake backlog CLI serve `mcp start` or by having the core tests not register that MCP server. Then remove the `skipMcpCard` workaround.
+
+2026-12-28 from TASK-473.3 (all fail on jk without its change): composer-draft-flush "keeps a draft when an extension card button opens another thread" does not find the extension card button (cause unknown); remote-api.spec.ts "A phone archives a thread with the thread it started..." fails (cause unknown); runtime-process.spec.ts "a refused follow-up and the moved queue both stay in the composer after Restart pi" fails sometimes (2 of 30 runs on jk); runtime-process.spec.ts "a background process a shell command left behind ends when its family crashes" fails sometimes. The model-seed failures are tracked in TASK-473.33.
 <!-- SECTION:NOTES:END -->

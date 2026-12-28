@@ -26,6 +26,7 @@ import type {
   QuestionRecordWrite,
   SessionEventListener,
   SessionModelSelection,
+  SendMessageOptions,
   SessionMessageInput,
   SessionQueuedMessage,
   SessionRef,
@@ -114,8 +115,12 @@ export class RuntimeDriver {
     return this.forSession(ref, "unarchiveSession", ref);
   }
 
-  sendUserMessage(ref: SessionRef, input: SessionMessageInput): Promise<void> {
-    return this.forSession(ref, "sendUserMessage", ref, input);
+  sendUserMessage(
+    ref: SessionRef,
+    input: SessionMessageInput,
+    options?: SendMessageOptions,
+  ): Promise<void> {
+    return this.forSession(ref, "sendUserMessage", ref, input, options);
   }
 
   replaceQueuedMessages(

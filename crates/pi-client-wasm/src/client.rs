@@ -5,7 +5,7 @@ use pi_client_core::drafts::{
     DraftEffect, DraftOutcome, DraftSync, FlushStep, Overtaken, Target, Write,
 };
 use pi_client_core::message_id::message_id;
-use pi_client_core::outgoing::{Outgoing, SendFailure};
+use pi_client_core::outgoing::{Failed, Outgoing, SendFailure};
 use pi_client_core::thread_cache::{RECENT_THREADS, ThreadCache};
 use pi_client_core::transcript::{Splice, Transcript};
 use pi_client_core::viewport::{JumpButton, Viewport};
@@ -530,7 +530,9 @@ impl<R, C: Clone> DesktopClient<R, C> {
         self.next_send += 1;
         let send = self.next_send;
         let id = send.to_string();
-        self.outgoing.begin(&key(workspace, session), &id, previous);
+        let message_id = message_id(random);
+        self.outgoing
+            .begin(&key(workspace, session), &id, &message_id, previous);
         self.viewport.follow();
         let mut effects = vec![DesktopEffect::JumpToLatest];
         if !started_running {
@@ -544,7 +546,7 @@ impl<R, C: Clone> DesktopClient<R, C> {
             send,
             text: payload.to_owned(),
             deliver_as: started_running.then(|| deliver_as.unwrap_or_else(|| "followUp".into())),
-            message_id: message_id(random),
+            message_id,
             edited_message_id: self.drafts.take_sending_edit(&key(workspace, session)),
         });
         (
@@ -576,16 +578,19 @@ impl<R, C: Clone> DesktopClient<R, C> {
         self.viewport.button(thread, following, remaining, content)
     }
 
-    /// The host answered a send. `state_draft` is the draft the host's state holds, None when the send got no state back.
+    /// The host answered a send. `state_draft` is the draft the host's state holds, None when the send got no state back; `send_error` is why the host did not take the message.
     pub fn send_settled(
         &mut self,
         send: u32,
         state_draft: Option<&str>,
+        send_error: Option<&str>,
         payload: &str,
         annotated: bool,
     ) -> Out {
         let id = send.to_string();
-        let Some(settled) = self.outgoing.settle(&id, state_draft.is_some(), None) else {
+        let ok = state_draft.is_some() && send_error.is_none();
+        let reason = send_error.map(str::to_owned);
+        let Some(settled) = self.outgoing.settle(&id, ok, reason) else {
             return Out::default();
         };
         let mut out = Out::default();
@@ -607,10 +612,21 @@ impl<R, C: Clone> DesktopClient<R, C> {
             out.show = restored.show;
             out.effects.extend(restored.effects);
         }
+        // A failed message whose text is back in its thread's composer needs no copy.
+        if !ok && self.drafts.selected_key() == settled.thread && self.drafts.text() == settled.text
+        {
+            self.outgoing.drop_failed(&settled.message_id);
+        }
         if self.outgoing.unhide(&id) {
             out.effects.push(DesktopEffect::ShowAttachments);
         }
         out
+    }
+
+    /// The messages of a thread the host did not take, oldest first.
+    #[must_use]
+    pub fn failed(&self, workspace: &str, session: &str) -> Vec<&Failed> {
+        self.outgoing.failed(&key(workspace, session))
     }
 
     fn restore(&mut self, thread: &str, seq: u32, text: &str) -> Out {

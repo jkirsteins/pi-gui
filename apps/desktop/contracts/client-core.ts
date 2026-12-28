@@ -334,10 +334,11 @@ class WindowCore {
   sendSettled(
     send: number,
     stateDraft: string | undefined,
+    sendError: string | undefined,
     text: string,
     annotated: boolean,
   ): CoreResult {
-    return parse(this.core.sendSettled(send, stateDraft, text, annotated));
+    return parse(this.core.sendSettled(send, stateDraft, sendError, text, annotated));
   }
 
   cardAnswerBegin(): CoreResult {

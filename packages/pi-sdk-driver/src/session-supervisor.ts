@@ -21,6 +21,7 @@ import type {
   NavigateSessionTreeOptions,
   NavigateSessionTreeResult,
   SessionMessageDeliveryMode,
+  SendMessageOptions,
   SessionMessageInput,
   SessionQueuedMessage,
   SessionTreeNodeSnapshot,
@@ -201,6 +202,15 @@ import {
 
 type RuntimeModel = NonNullable<ReturnType<ModelRuntime["getModel"]>>;
 
+function sessionBusyError(): Error {
+  return Object.assign(
+    new Error(
+      "Session is already streaming. Specify deliverAs ('steer' or 'followUp') to queue the message.",
+    ),
+    { code: SESSION_BUSY_ERROR_CODE },
+  );
+}
+
 function quickAnswerProgressOf(
   opts: unknown,
 ): { readonly quickAnswerProgress: Readonly<Record<string, string>> } | Record<string, never> {
@@ -324,6 +334,7 @@ type SendInput = SessionMessageInput & {
   readonly refusesArchived?: boolean;
   /** A saved, shown note that starts the run (Resume), instead of a user prompt. */
   readonly note?: { readonly customType: string };
+  readonly onAccepted?: (() => void) | undefined;
 };
 
 const ARCHIVED_THREAD_ERROR = "The target thread is archived.";
@@ -1449,7 +1460,11 @@ export class SessionSupervisor {
     await this.updateArchivedState(sessionRef, undefined);
   }
 
-  async sendUserMessage(sessionRef: SessionRef, input: SessionMessageInput): Promise<void> {
+  async sendUserMessage(
+    sessionRef: SessionRef,
+    input: SessionMessageInput,
+    options?: SendMessageOptions,
+  ): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
     // Counted until the send marks the session busy, so an idle-only archive cannot
     // slip in while it waits for reloads to settle.
@@ -1463,6 +1478,7 @@ export class SessionSupervisor {
         ...input,
         revivesArchived: input.restoresArchived === true,
         refusesArchived: input.restoresArchived !== true,
+        onAccepted: options?.onAccepted,
       });
     } finally {
       record.sendsSettling -= 1;
@@ -1492,13 +1508,10 @@ export class SessionSupervisor {
         ? undefined
         : parseShellCommand(input.text);
     if (shell && !session.isStreaming) return this.sendShellCommand(record, session, input, shell);
-    if (session.isStreaming && !isExtensionCommand && !input.deliverAs) {
-      throw Object.assign(
-        new Error(
-          "Session is already streaming. Specify deliverAs ('steer' or 'followUp') to queue the message.",
-        ),
-        { code: SESSION_BUSY_ERROR_CODE },
-      );
+    // A caller waiting for the accept must not have the message deferred by a settling run.
+    const settling = input.onAccepted !== undefined && record.runAwaitingSettle;
+    if (!isExtensionCommand && (settling || (session.isStreaming && !input.deliverAs))) {
+      throw sessionBusyError();
     }
 
     // A command can wait on the person (a sign-in dialog), so a reload waits for it. Counted
@@ -1743,10 +1756,12 @@ export class SessionSupervisor {
     // what this send changed: a Stop or another change that came meanwhile is left alone.
     // The check is synchronous: nothing may await between it and handing the message to pi.
     const mustRefuse = (): boolean => refusedWhileArchived(record, input);
-    const undoRefusedSend = async (): Promise<Error> => {
+    const undoRefusedSend = async (reason = new Error(ARCHIVED_THREAD_ERROR)): Promise<Error> => {
       if (runId !== undefined) {
         record.promptStarting = false;
-        if (record.runningRunId === runId) {
+        // A run that started meanwhile (an extension's) has taken over this run id.
+        const adopted = record.runAwaitingSettle || session.isStreaming;
+        if (record.runningRunId === runId && !adopted) {
           record.runningRunId = undefined;
           record.status = before.status;
         }
@@ -1758,7 +1773,7 @@ export class SessionSupervisor {
       await this.persistSnapshot(record).catch(() => undefined);
       await this.emit(record, sessionUpdatedEvent(record)).catch(() => undefined);
       this.whenIdle(record);
-      return new Error(ARCHIVED_THREAD_ERROR);
+      return reason;
     };
     try {
       await this.persistSnapshot(record);
@@ -1776,6 +1791,15 @@ export class SessionSupervisor {
     // An archive can land during the awaits above. This check comes after the last await before
     // the prompt, and a queued message is checked again inside its queue step.
     if (mustRefuse()) throw await undoRefusedSend();
+    // Another run can start during those awaits too, and pi would defer or refuse this prompt.
+    if (
+      input.onAccepted !== undefined &&
+      !isQueuedMessage &&
+      !isExtensionCommand &&
+      (record.runAwaitingSettle || session.isStreaming)
+    ) {
+      throw await undoRefusedSend(sessionBusyError());
+    }
     let refused: Error | undefined;
 
     try {
@@ -1792,6 +1816,10 @@ export class SessionSupervisor {
             : [],
       );
       const promptText = injectFileAttachmentPreamble(input.text, input.attachments);
+      // Over the runtime process the callback returns a promise, which rejects when main is gone.
+      const preflightResult = (): void => {
+        Promise.resolve(input.onAccepted?.()).catch(() => undefined);
+      };
       if (isQueuedMessage) {
         // The queued-vs-prompt decision was made before the persistSnapshot/emit
         // awaits above; the agent may have finished its turn in that window. A
@@ -1839,19 +1867,12 @@ export class SessionSupervisor {
         if (!queued) throw finished();
         record.updatedAt = nowIso();
         // The message is queued now, so a failure to save or announce it is not a failed send.
-        try {
-          await this.persistSnapshot(record);
-          await this.emit(record, sessionUpdatedEvent(record));
-        } catch (error) {
-          console.warn(
-            `[pi-sdk-driver] could not save a queued message for ${sessionKey(record.ref)}:`,
-            error,
-          );
-        }
+        await this.saveQueueChange(record);
       } else if (isExtensionCommand) {
         await session.prompt(promptText, {
           ...(images && images.length > 0 ? { images } : {}),
           source: "interactive",
+          preflightResult,
         });
       } else {
         try {
@@ -1873,6 +1894,7 @@ export class SessionSupervisor {
                 ...(images && images.length > 0 ? { images } : {}),
                 ...(input.literal ? { expandPromptTemplates: false } : {}),
                 source: "interactive",
+                preflightResult,
               },
               input.messageId,
             );
@@ -1971,9 +1993,13 @@ export class SessionSupervisor {
     // awaited before it reaches pi, because earlier messages are handed over first.
     const refusable = new Set<string>();
     let refusedAfterArchive = false;
-    await this.changeQueue(
+    let ran = false;
+    // Puts the queue back as it was, for a write pi rejects: a failed write queues nothing.
+    let restore: () => void = () => undefined;
+    const written = this.changeQueue(
       record,
       (session) => {
+        ran = true;
         // The app's list can still hold messages pi has delivered; they must not go back to pi.
         forgetDeliveredQueuedMessages(record, session);
         const { editedMessageId } = options;
@@ -2003,6 +2029,20 @@ export class SessionSupervisor {
             throw new Error(ARCHIVED_THREAD_ERROR);
           }
         }
+        const previous = record.queuedMessages;
+        const acceptedBefore = new Set(record.acceptedQueuedMessageIds);
+        const archivedAt = record.archivedAt;
+        restore = () => {
+          record.queuedMessages = previous.filter(
+            (message) =>
+              !record.startedQueuedMessageIds.has(message.id) &&
+              !takenThreadMessage(record, session, message),
+          );
+          for (const id of record.acceptedQueuedMessageIds) {
+            if (!acceptedBefore.has(id)) record.acceptedQueuedMessageIds.delete(id);
+          }
+          record.archivedAt ??= archivedAt;
+        };
         record.queuedMessages = threadMessagesBeforeShell(
           next.map((message) => cloneQueuedMessage(message)),
         );
@@ -2026,26 +2066,48 @@ export class SessionSupervisor {
         refusedAfterArchive = true;
         return true;
       },
+      () => restore(),
     );
+    try {
+      await written;
+    } catch (error) {
+      await this.saveQueueChange(record);
+      throw error;
+    }
+    // The step is skipped when the session closed while it waited.
+    if (!ran) {
+      throw new Error("The thread's session closed before the queue could change. Try again.");
+    }
     if (refusedAfterArchive) throw new Error(ARCHIVED_THREAD_ERROR);
 
     if (record.queuedMessages.length === 0) this.abortQueuedStartWait(record);
     record.updatedAt = nowIso();
-    await this.persistSnapshot(record);
-    await this.emit(record, sessionUpdatedEvent(record));
+    // The queue has changed now, so a failure to save or announce it is not a failed write.
+    await this.saveQueueChange(record);
     // The app queues while it believes a turn is running, but pi may have settled already.
     this.startQueuedMessageWhenIdle(record);
+  }
+
+  private async saveQueueChange(record: ManagedSessionRecord): Promise<void> {
+    try {
+      await this.persistSnapshot(record);
+    } catch (error) {
+      console.warn(`[pi-sdk-driver] could not save the queue of ${sessionKey(record.ref)}:`, error);
+    }
+    await this.emit(record, sessionUpdatedEvent(record));
   }
 
   /**
    * Every change to the queue is one step, run one at a time: `update` changes queuedMessages
    * while pi's queue still matches the list as the last step left it, then pi's queue is rebuilt
    * from the new list. An older rebuild can then never add back what a newer list dropped.
+   * When the rebuild fails, `restore` puts the list back and pi's queue is rebuilt from that.
    */
   private changeQueue(
     record: ManagedSessionRecord,
     update: (session: AgentSession) => boolean | void = () => undefined,
     refuse?: (message: SessionQueuedMessage) => boolean,
+    restore?: () => void,
   ): Promise<void> {
     return this.queueStep(record, async (session) => {
       // An update that changed nothing returns false, and pi's queue is left as it is.
@@ -2053,7 +2115,26 @@ export class SessionSupervisor {
       session.clearQueue();
       // A pause keeps pi's queue empty: pi would continue the run to deliver from it.
       if (record.queueHeldFromPi) return;
-      await this.queueWithPi(record, session, record.queuedMessages, refuse);
+      try {
+        await this.queueWithPi(record, session, record.queuedMessages, refuse);
+      } catch (error) {
+        if (restore) {
+          restore();
+          session.clearQueue();
+          // A pause can have been asked for while the rebuild ran.
+          if (!record.queueHeldFromPi) {
+            await this.queueWithPi(record, session, record.queuedMessages, refuse).catch(
+              (cause: unknown) => {
+                console.warn(
+                  `[pi-sdk-driver] could not restore the queue of ${sessionKey(record.ref)}:`,
+                  cause,
+                );
+              },
+            );
+          }
+        }
+        throw error;
+      }
     });
   }
 

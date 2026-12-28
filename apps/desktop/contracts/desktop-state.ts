@@ -751,6 +751,8 @@ export interface DesktopAppState {
   readonly lastErrorShownInline?: boolean;
   /** Set only on the answer to the request whose own work failed; never stored or pushed. */
   readonly actionError?: string;
+  /** Set only on the answer to a composer send whose message was not taken; never stored or pushed. */
+  readonly sendError?: string;
 }
 
 export interface CreateSessionInput {

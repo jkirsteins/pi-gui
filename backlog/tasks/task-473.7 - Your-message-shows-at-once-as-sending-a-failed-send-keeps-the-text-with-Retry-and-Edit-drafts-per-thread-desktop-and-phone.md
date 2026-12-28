@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
-updated_date: '2026-12-26T03:34:53Z'
+updated_date: '2026-12-28T05:51:55Z'
 labels:
   - desktop
   - ux
@@ -32,10 +32,20 @@ Scope: on Enter the renderer adds an optimistic user row keyed by the client id,
 - [ ] #2 When the confirmed copy arrives it replaces the optimistic item with no duplicate
 - [ ] #3 A refused, failed or unconfirmed send leaves a Failed item with Retry and Edit and the text is not lost
 - [ ] #4 A draft typed in one thread does not show in another
+- [ ] #5 A sent, steered or queued message moves into the transcript at once, on desktop and phone; a queued one is marked as queued
+- [ ] #6 A failed send stays in the transcript with a red "Failed to send" caption and Retry, like iMessage, and its text is not lost
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-26 reshape: absorbs TASK-473.4 (phone optimistic bubble, per-thread drafts, text kept on failure). Covers the desktop and the phone with the same code in the shared client core (TASK-473.17), as the user decided on 2026-12-26. No subtask merges with only one surface done. TASK-473.4's audit notes still apply: ComposerBar clears text whatever the outcome, iPhone ThreadScreen lacks .id(thread.id), the core adds no local item.
+
+2026-12-28 user requirement, given in the TASK-349 thread, in the user's words: "The phone must assume optimistic delivery" and "Message delivery must use sms conventions. Move the message immediately into the transcript. If send fails, show a red message failed to send caption like iMessage does, with retries". The workflow lead decided that it is built here (sends) and in TASK-473.23 (queue changes), once for desktop and phone, not in TASK-349. To settle in discuss: whether a message queued for the next turn also goes into the transcript at once, which would replace the separate queued list.
+
+2026-12-27 user rule (via TASK-349): "Message delivery must use sms conventions. Move the message immediately into the transcript. If send fails, show a red message failed to send caption like iMessage does, with retries". Workflow decision on the open point: a message queued for the next turn also goes into the transcript at once, marked as queued (with its queue actions), instead of only a separate queued list. A failed send stays in the transcript with a red "Failed to send" caption and Retry; the text is not put back into the composer. This replaces any interim "text back in the composer" behaviour from TASK-473.3.
+
+2026-12-28 from TASK-473.3: the phone core clears the draft before it finds a message too long to send (crates/pi-remote-core/src/app.rs: act clears the draft, then send_command_as sets "Too long to send." and restores nothing), so the text is lost. This path must also end as a Failed item with its text kept (criteria #3 and #6), with a test.
+
+2026-12-28 from TASK-473.3: pi saves an accepted message a moment after it takes it; if the thread's process crashes in that moment, the message is lost after the desktop already answered ok (reproduced by the TASK-473.3 designer in a test copy). The desktop window has the same gap today. Since the sent message stays in the transcript by its client id, a message whose id never reaches the transcript (after the thread's process ended or restarted) must turn into the Failed item with Retry, not vanish.
 <!-- SECTION:NOTES:END -->

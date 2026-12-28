@@ -49,7 +49,6 @@ import {
   generateThreadTitle,
   pickWorkspaceIcon,
   refinePrompt,
-  SessionLeasedError,
   SECURE_API_KEY_PROVIDER_IDS,
   type McpUseRequest,
   type SharedMcpServer,
@@ -59,6 +58,7 @@ import {
 import { createCatalogHostHandlers, type HostHandler } from "@pi-gui/pi-sdk-driver/process";
 import { builtinIdentities } from "../runtime/builtin-identities";
 import { RuntimeDriver } from "../runtime/runtime-driver";
+import { describeStoreError } from "./describe-store-error";
 import {
   RuntimeRouter,
   type RuntimeProcessInfo,
@@ -252,11 +252,7 @@ import {
   type ConversationOwner,
 } from "../conversation/app-store-composer";
 import { CardClaims } from "../conversation/card-claims";
-import {
-  phoneSubmitOptions,
-  type CardAnswerResult,
-  type PhoneCardAnswer,
-} from "../remote/phone-commands";
+import { type CardAnswerResult, type PhoneCardAnswer } from "../remote/phone-commands";
 import { createPhoneCreateHost, type PhoneCreateHost } from "../remote/phone-start";
 import {
   flagsForOpening,
@@ -2108,12 +2104,13 @@ export class DesktopAppStore {
     deliverAs: "steer" | "followUp" | undefined,
     attachments: readonly ComposerAttachment[],
     messageId?: string,
-  ): Promise<DesktopAppState> {
-    return this.conversationOwner.submitComposerToSession(
+  ): Promise<void> {
+    return this.conversationOwner.submitPhoneMessage(
       sessionRef,
       text,
+      deliverAs,
       attachments,
-      phoneSubmitOptions(deliverAs, messageId),
+      messageId,
     );
   }
 
@@ -8307,34 +8304,6 @@ function applyModelSettingsSnapshot(
       enabledModelPatterns: [...settings.enabledModelPatterns],
     },
   };
-}
-
-/**
- * Convert an error into the message shown in `lastError`. A SessionLeasedError
- * means another live pi surface holds the session file, so binding a runtime is
- * refused to avoid forking the conversation — turn its raw internal string into
- * a user-readable explanation of who holds it and what to do.
- */
-function describeStoreError(error: unknown): string {
-  if (isSessionLeasedError(error)) {
-    const { holder } = error;
-    const where = holder.surface === "pi-cli" ? "the pi CLI" : "another pi instance";
-    // A holder on this machine keeps its lease while it runs; one elsewhere
-    // may have crashed, and its lease then expires after a few minutes.
-    const next =
-      holder.hostname === hostname() ? "Close it there" : "Close it there or wait a few minutes";
-    return `This session is currently open in ${where} (pid ${holder.pid} on host ${holder.hostname}). ${next} to continue here.`;
-  }
-  return error instanceof Error ? error.message : String(error);
-}
-
-function isSessionLeasedError(error: unknown): error is SessionLeasedError {
-  return (
-    error instanceof SessionLeasedError ||
-    (typeof error === "object" &&
-      error !== null &&
-      (error as { code?: unknown }).code === "SESSION_LEASED")
-  );
 }
 
 /**
