@@ -236,7 +236,7 @@ test("every event is a collapsed box of its kind", async () => {
 
     for (const mode of ["light", "dark"] as const) {
       await window.evaluate((value) => globalThis.window.piApp?.setThemeMode(value), mode);
-      await expect(window.locator("html")).toHaveAttribute("data-theme", mode);
+      await expect(window.locator("html.dark")).toHaveCount(mode === "dark" ? 1 : 0);
       const colors = await Promise.all(
         ["thread", "decision", "question", "system"].map((kind) => headerBackground(window, kind)),
       );
