@@ -164,7 +164,10 @@ export function TimelineItem({
           {...event}
           expanded={expanded}
           onToggle={toggle}
-          attributes={{ "data-testid": "timeline-custom-message" }}
+          attributes={{
+            "data-testid": "timeline-custom-message",
+            "data-custom-type": item.customType,
+          }}
         >
           <div className="event-box__body">
             <MessageMarkdown text={item.text} />

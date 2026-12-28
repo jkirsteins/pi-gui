@@ -209,9 +209,7 @@ test("a ready monitor lead is offered the merge card, and a Merge option with a 
 
     await answerCard(window, "Merge, keep open", "bump the version", card);
 
-    const approval = window.getByTestId("timeline-custom-message").filter({
-      has: window.locator(".timeline-item__custom-type", { hasText: "merge-queued" }),
-    });
+    const approval = window.locator('[data-custom-type="merge-queued"]');
     await expect(approval).toHaveCount(1);
     await expect(approval).toContainText(APPROVAL);
     await expect(assistantReplies(window)).toHaveText(["Reply 1.", "Reply 2."]);
@@ -233,11 +231,7 @@ test("text alone on the merge card closes it and reaches the lead as a reply", a
 
     await expect(assistantReplies(window)).toHaveText(["Reply 1.", "Reply 2."]);
     expect((await modelInputs()).at(1)).toEqual({ role: "user", text: "wait for QA" });
-    await expect(
-      window.getByTestId("timeline-custom-message").filter({
-        has: window.locator(".timeline-item__custom-type", { hasText: "merge-queued" }),
-      }),
-    ).toHaveCount(0);
+    await expect(window.locator('[data-custom-type="merge-queued"]')).toHaveCount(0);
     await expect(card).toHaveCount(1);
     await expect.poll(() => pendingQuestionCount(window)).toBe(1);
   } finally {

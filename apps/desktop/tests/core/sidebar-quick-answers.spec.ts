@@ -499,9 +499,7 @@ async function sendFinish(window: Page): Promise<void> {
 }
 
 const mergeMessages = (window: Page, type: string) =>
-  window.getByTestId("timeline-custom-message").filter({
-    has: window.locator(".timeline-item__custom-type", { hasText: type }),
-  });
+  window.locator(`[data-custom-type="${type}"]`);
 
 test("merge from the sidebar joins the merge queue and closes the card", async () => {
   test.setTimeout(120_000);

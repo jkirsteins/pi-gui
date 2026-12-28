@@ -1164,9 +1164,7 @@ test("the simulator app shows the merge queue from a real desktop, opens a threa
     await window
       .locator(`.session-row[data-session-id="${b.ref.sessionId}"] .session-row__select`)
       .click();
-    const left = window.getByTestId("timeline-custom-message").filter({
-      has: window.locator(".timeline-item__custom-type", { hasText: "merge-queue-left" }),
-    });
+    const left = window.locator('[data-custom-type="merge-queue-left"]');
     await expect(left).toHaveCount(1);
     await expect(left).toContainText("removed");
     const saved = JSON.parse(await readFile(join(userDataDir, "merge-queue.json"), "utf8")) as {
