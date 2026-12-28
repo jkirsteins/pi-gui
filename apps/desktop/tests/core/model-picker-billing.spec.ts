@@ -283,7 +283,7 @@ test("the same model name shows on every desktop surface", async () => {
   test.setTimeout(150_000);
   const app = await setup("billing-names", [
     "anthropic/claude-haiku-4-5",
-    "anthropic/claude-sonnet-4-5",
+    "anthropic/claude-sonnet-4-6",
   ]);
   const noInternalIds = async (text: Locator) => {
     await expect(text).not.toContainText(/anthropic:|anthropic\/|claude-haiku/);
