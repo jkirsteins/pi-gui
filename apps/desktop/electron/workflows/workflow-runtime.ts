@@ -3,12 +3,18 @@ import type {
   ExtensionAPI,
   ExtensionContext,
   ExtensionFactory,
+  ExtensionUIDialogOptions,
   ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { BacklogTaskList } from "../../contracts/backlog";
 import type { AnswerDecision, AnswerResult } from "./app-store-workflows";
-import type { LeadDecisionType, LeadDecisionValue } from "../../contracts/lead-decisions";
+import {
+  decisionEntryMessage,
+  type DecisionTexts,
+  type LeadDecisionType,
+  type LeadDecisionValue,
+} from "../../contracts/lead-decisions";
 import {
   checkMilestones,
   nextMilestones,
@@ -54,6 +60,11 @@ export interface WorkflowRuntimeBridge {
   ) =>
     | Readonly<Record<LeadDecisionType, LeadDecisionValue>>
     | Promise<Readonly<Record<LeadDecisionType, LeadDecisionValue>>>;
+  /** Whether the caller changes its own workflow plan with no card. */
+  readonly decidesPlanChanges: (
+    caller: SessionRef,
+    ctx: ExtensionContext,
+  ) => boolean | Promise<boolean>;
   /** Answers an open card of a lead of the caller's workflow that goes to the workflow lead. */
   readonly answerQuestion: (
     caller: SessionRef,
@@ -246,14 +257,50 @@ function parseIds(value: unknown, name: string): string[] | string {
   return (value as string[]).map((entry) => entry.trim());
 }
 
+const PLAN_DECISION_FIELDS = ["why", "cost", "impact"] as const;
+
+/** The caller's `lead_decisions.design`, or the refusal that says what is missing. */
+function planDecision(input: unknown): DecisionTexts | string {
+  const entry = (input as { design?: Record<string, unknown> } | undefined)?.design;
+  const text = (field: (typeof PLAN_DECISION_FIELDS)[number]) => {
+    const value = entry?.[field];
+    return typeof value === "string" ? oneLine(value) : "";
+  };
+  const missing = PLAN_DECISION_FIELDS.filter((field) => !text(field));
+  if (missing.length > 0)
+    return `Design and plan approval is set to Lead decides, so you decide this change and no card is shown. Pass lead_decisions.design with why, cost and impact, each a short text. Missing: ${missing.join(", ")}. Nothing was changed.`;
+  return { why: text("why"), cost: text("cost"), impact: text("impact") };
+}
+
+/** What a saved plan change did, in one line. */
+function planChangeText(
+  parentTask: string,
+  before: readonly Pick<WorkflowNode, "taskId" | "waitsOn">[],
+  after: readonly Pick<WorkflowNode, "taskId" | "waitsOn">[],
+  change: { satisfied: readonly string[]; drop: readonly string[]; add: readonly string[] },
+  milestones: readonly string[] | undefined,
+): string {
+  const edgesOf = (node: Pick<WorkflowNode, "waitsOn">) => [...node.waitsOn].sort().join();
+  const old = new Map(before.map((node) => [node.taskId, edgesOf(node)]));
+  const moved = after.filter((node) => old.get(node.taskId) !== edgesOf(node));
+  return [
+    `Changed the ${parentTask} workflow.`,
+    ...(change.satisfied.length ? [`Count as done: ${change.satisfied.join(", ")}.`] : []),
+    ...(change.drop.length ? [`Drop: ${change.drop.join(", ")}.`] : []),
+    ...(change.add.length ? [`Add: ${change.add.join(", ")}.`] : []),
+    ...moved.map((node) => `${node.taskId} waits on ${node.waitsOn.join(", ") || "nothing"}.`),
+    ...(milestones ? [`Milestones: ${milestones.map(oneLine).join(", ")}.`] : []),
+  ].join(" ");
+}
+
 export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition<any, object> {
   return {
     name: updateEpicPlanToolName,
     label: "Update epic plan",
     description:
-      "Change the epic workflow this thread runs: count failed subtasks as done, drop waiting subtasks, add subtasks filed under the parent after the plan was approved, or change the dependencies of subtasks that have not started. Use it after a subtask ended without a merge or when the user asks to change the plan. Always ask the user with ask_user first and do what they chose; never call it on your own. The user approves the change on one card. Merged and running subtasks keep their state. milestones renames the steps; a change that moves subtasks between steps must give milestones again, named by outcome.",
+      "Change the epic workflow this thread runs: count failed subtasks as done, drop waiting subtasks, add subtasks filed under the parent after the plan was approved, or change the dependencies of subtasks that have not started. Use it after a subtask ended without a merge or when the user asks to change the plan. When Design and plan approval is Ask me for this thread, always ask the user with ask_user first and do what they chose; never call it on your own, and the user approves the change on one card. When it is Lead decides, decide yourself and pass lead_decisions.design with why, cost and impact; no card is shown. Merged and running subtasks keep their state. milestones renames the steps; a change that moves subtasks between steps must give milestones again, named by outcome.",
     promptSnippet:
-      "update_epic_plan: change this thread's epic workflow after the user decided how.",
+      "update_epic_plan: change this thread's epic workflow, as the Design and plan approval setting lets you.",
     parameters: {
       type: "object",
       properties: {
@@ -293,6 +340,30 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
           items: { type: "string" },
           description:
             "The full new list of milestone names, one per step in step order, named by outcome, not by a step number or task IDs. Required when the change moves subtasks between steps.",
+        },
+        lead_decisions: {
+          type: "object",
+          description:
+            "Your own decision, when Design and plan approval is Lead decides for this thread. Ignored when the user decides.",
+          properties: {
+            design: {
+              type: "object",
+              properties: {
+                why: {
+                  type: "string",
+                  description: "Why you decide this way. One or two short sentences.",
+                },
+                cost: {
+                  type: "string",
+                  description: 'What this change costs. Say "None." when it costs nothing.',
+                },
+                impact: {
+                  type: "string",
+                  description: "What this change does for the user and the epic.",
+                },
+              },
+            },
+          },
         },
       },
     },
@@ -362,6 +433,27 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
           : {}),
         shown: planShape(nodes, next.milestones),
       };
+      if (await deps.decidesPlanChanges(caller, ctx)) {
+        const decision = planDecision(input.lead_decisions);
+        if (typeof decision === "string") return reply(decision);
+        const what = planChangeText(
+          workflow.parentTask,
+          workflow.nodes,
+          nodes,
+          { satisfied, drop, add },
+          change.milestones,
+        );
+        const result = await deps.changeWorkflow(
+          caller,
+          { ...change, decision: decisionEntryMessage("design", "workflow-lead", what, decision) },
+          ctx,
+        );
+        if (!result.saved)
+          return reply(`${result.reason} Nothing was changed. Look at the board and decide again.`);
+        return reply(
+          "You changed the plan. The decision is shown in this thread. pi-gui starts the subtasks that may start now. Tell the user and end your turn.",
+        );
+      }
       const list = (ids: readonly string[]) => ids.join(", ") || "-";
       const approved = await ctx.ui.confirm(
         `Change the ${workflow.parentTask} workflow?`,
@@ -372,7 +464,7 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
           `Drop: ${list(drop)}.`,
           `Add: ${list(add)}.`,
         ].join("\n"),
-        { signal },
+        { signal, decisionType: "design" } as ExtensionUIDialogOptions,
       );
       if (!approved)
         return reply(
@@ -511,22 +603,22 @@ export function createAnswerSubtaskQuestionTool(
 
 export function createWorkflowRuntimeExtension(deps: WorkflowToolDeps): ExtensionFactory {
   return (pi: ExtensionAPI) => {
+    const record = (message: AnswerMessage) => pi.sendMessage({ ...message, display: true });
     pi.registerTool(createProposeEpicPlanTool(deps));
     pi.registerTool(createUpdateEpicPlanTool(deps));
-    pi.registerTool(
-      createAnswerSubtaskQuestionTool(deps, (message) =>
-        pi.sendMessage({ ...message, display: true }),
-      ),
-    );
+    pi.registerTool(createAnswerSubtaskQuestionTool(deps, record));
     pi.on("before_agent_start", async (event, ctx) => {
       const caller = deps.callerOf(ctx);
       if (!caller) return undefined;
       try {
         const workflow = await deps.workflowOf(caller, ctx);
         if (!workflow) return undefined;
-        return {
-          systemPrompt: `${event.systemPrompt}\n\n${workflowAgentInstructions(workflow, await deps.decisionValues(caller, ctx))}`,
-        };
+        const instructions = workflowAgentInstructions(
+          workflow,
+          await deps.decisionValues(caller, ctx),
+          await deps.decidesPlanChanges(caller, ctx),
+        );
+        return { systemPrompt: `${event.systemPrompt}\n\n${instructions}` };
       } catch (error) {
         console.error("[workflows] could not look up the workflow of a thread", error);
         return undefined;

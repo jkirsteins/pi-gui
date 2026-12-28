@@ -161,6 +161,43 @@ test("settings set the project defaults and a thread pins and resets a type", as
   }
 });
 
+const SUBTITLES = {
+  question: "Every question that fits no other row here.",
+  backlog: "Whether to file a backlog task, and what to do with findings outside the task.",
+  understanding:
+    "Whether the lead's summary matches what you want, before a design or a workflow plan.",
+  design:
+    "Approving a design or a plan before the build, and changes to a running workflow's plan.",
+  amendment: "Changes to an approved design or plan during review.",
+  worker_model: "Moving a worker, such as the implementer or the reviewer, to another model.",
+  task_kind: "Switching a task between a Spec and a Plan before the build.",
+  waive_checks: "Running no more tests on this computer for a task. GitHub CI still runs them.",
+  merge: "Approving a task's pull request for the merge queue.",
+  done: "Marking a task done, or ending it without a merge.",
+};
+
+test("each decision type shows the same subtitle in Settings and in the Decisions control", async () => {
+  test.setTimeout(180_000);
+  const { rig } = await startLead("lead-decisions-subtitles");
+  try {
+    const { window } = rig;
+    const expectSubtitles = async (prefix: string) => {
+      await expect(window.locator(`[data-testid^="${prefix}-"]`)).toHaveCount(10);
+      for (const [type, subtitle] of Object.entries(SUBTITLES))
+        await expect(
+          window.getByTestId(`${prefix}-${type}`).locator(".settings-row__description"),
+        ).toHaveText(subtitle);
+    };
+    await openLeadDecisionsSettings(window);
+    await expectSubtitles("lead-decision-row");
+    await closeSettings(window);
+    await openControl(window);
+    await expectSubtitles("decision-row");
+  } finally {
+    await rig.close();
+  }
+});
+
 test("a lead's own decision shows as a decision entry and no card", async () => {
   test.setTimeout(180_000);
   const { rig } = await startLead("lead-decisions-entry");
