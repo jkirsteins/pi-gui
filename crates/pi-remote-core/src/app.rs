@@ -1165,7 +1165,7 @@ impl Model {
         frame
     }
 
-    fn send_command_as(
+    pub(crate) fn send_command_as(
         &mut self,
         id: &str,
         open: &str,

@@ -439,3 +439,38 @@ fn a_page_closed_while_offline_cancels_after_another_thread_opens() {
         )]
     );
 }
+
+#[test]
+fn a_page_closed_while_offline_cancels_from_the_thread_list() {
+    let mut phone = Phone::with_open_page();
+    phone.shell.closed(1006);
+    phone.shell.page_ended(SignInPageOutput::Closed);
+    phone.shell.send(Event::CloseThread);
+    phone.reconnect();
+    let Message::StateSnapshot(mut snapshot) = helper_snapshot(1, Vec::new(), Vec::new()) else {
+        unreachable!()
+    };
+    snapshot.transcript = None;
+    phone
+        .shell
+        .deliver(&mut phone.desktop, &Message::StateSnapshot(snapshot));
+    let commands: Vec<_> = phone
+        .desktop
+        .read(&phone.shell)
+        .into_iter()
+        .filter_map(|message| match message {
+            Message::Command { thread, action, .. } => Some((thread, action)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        commands,
+        vec![(
+            "h".to_owned(),
+            ThreadAction::Mcp {
+                wait: "m1".into(),
+                action: McpWaitAction::CancelSignIn,
+            },
+        )]
+    );
+}

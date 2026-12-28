@@ -210,18 +210,17 @@ impl Model {
         if self.stale() {
             return Command::done();
         }
-        let Some(open) = self.mirror.open().map(str::to_owned) else {
+        // The core does not mirror another thread, and none on the thread list, so a cancel there
+        // gets no link check: the desktop refuses it when the wait is gone.
+        let open = self.mirror.open().map(str::to_owned);
+        if let Some(held) = self.mcp.held.take_if(|h| {
+            matches!(h.answer, PageAnswer::Cancel) && open.as_deref() != Some(h.thread.as_str())
+        }) {
+            return self.send_mcp_to(&held.thread, held.wait, McpWaitAction::CancelSignIn);
+        }
+        let Some(open) = open else {
             return Command::done();
         };
-        // The core does not mirror another thread, so a cancel there gets no link check: the
-        // desktop refuses it when the wait is gone.
-        if let Some(held) = self
-            .mcp
-            .held
-            .take_if(|h| matches!(h.answer, PageAnswer::Cancel) && h.thread != open)
-        {
-            return self.send_mcp_to(held.thread, held.wait, McpWaitAction::CancelSignIn);
-        }
         let Some(held) = self.mcp.held.take_if(|h| h.thread == open) else {
             return Command::done();
         };
@@ -379,13 +378,21 @@ impl Model {
         let Some(thread) = self.mirror.open().map(str::to_owned) else {
             return Command::done();
         };
-        self.send_mcp_to(thread, wait, action)
+        self.send_mcp_to(&thread, wait, action)
     }
 
-    fn send_mcp_to(&mut self, thread: String, wait: String, action: McpWaitAction) -> Cmd {
+    fn send_mcp_to(&mut self, thread: &str, wait: String, action: McpWaitAction) -> Cmd {
         if self.stale() {
             return Command::done();
         }
-        self.send_command(thread, None, ThreadAction::Mcp { wait, action })
+        // An MCP command's result goes only to `on_mcp_result`, so its `open` may be a thread that
+        // is not open now.
+        let id = format!("c{}", self.command_counter + 1);
+        let action = ThreadAction::Mcp { wait, action };
+        let (frame, accepted) = self.send_command_as(&id, thread, thread.to_owned(), None, action);
+        if accepted {
+            self.command_counter += 1;
+        }
+        frame
     }
 }
