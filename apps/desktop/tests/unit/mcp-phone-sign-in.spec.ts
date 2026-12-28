@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { inspect } from "node:util";
 import { expect, test } from "@playwright/test";
 import { createJiti } from "jiti";
 import {
@@ -294,7 +295,11 @@ test("only the running phone sign-in's own redirect is delivered", async () => {
     await target.close().catch(() => undefined);
     await other.close();
   }
-  expect(output.map((args) => args.map(String).join(" ")).join("\n")).not.toContain("c0de-secret");
+  const text = (arg: unknown) =>
+    typeof arg === "string"
+      ? arg
+      : inspect(arg, { depth: Infinity, showHidden: true, breakLength: Infinity });
+  expect(output.map((args) => args.map(text).join(" ")).join("\n")).not.toContain("c0de-secret");
 });
 
 test("a cancelled phone sign-in takes no redirect", async () => {
