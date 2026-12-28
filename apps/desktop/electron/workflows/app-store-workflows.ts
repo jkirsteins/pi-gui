@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import {
   questionOf,
@@ -65,6 +66,8 @@ export interface WorkflowOwnerHost {
   pendingDialogs(ref: SessionRef): readonly SessionExtensionDialogRecord[];
   /** Every thread with at least one open card. */
   openDialogThreads(): readonly SessionRef[];
+  /** Whether the thread changes its own workflow plan with no card. */
+  decidesPlanChanges(ref: SessionRef): boolean;
   /** Where an open card of `owner` goes besides its own thread, or undefined when it stays there. */
   cardRoute(owner: SessionRef, dialog: SessionExtensionDialogRecord): CardRoute | undefined;
   /** Adds a note to a thread's transcript that the model reads on its next turn; it starts no turn. */
@@ -72,6 +75,12 @@ export interface WorkflowOwnerHost {
     ref: SessionRef,
     note: { readonly customType: string; readonly text: string; readonly details?: unknown },
   ): Promise<void>;
+  /** `appendNote` once per id; true when the thread's session has the note. */
+  appendNoteOnce(
+    ref: SessionRef,
+    id: string,
+    note: { readonly customType: string; readonly text: string; readonly details?: unknown },
+  ): Promise<boolean>;
   /** Writes one half of a question's record into a thread's session. */
   appendQuestionRecord(ref: SessionRef, write: QuestionRecordWrite): Promise<void>;
   /** Answers a thread's open card, as the user's click does. */
@@ -186,7 +195,12 @@ type Ending =
   | { readonly kind: "not-started"; readonly reason: string };
 
 /** The message that tells the workflow thread a subtask ended without a merge. */
-export function endingNotice(workflow: WorkflowRecord, node: WorkflowNode, ending: Ending): string {
+export function endingNotice(
+  workflow: WorkflowRecord,
+  node: WorkflowNode,
+  ending: Ending,
+  decidesPlan: boolean,
+): string {
   const how =
     ending.kind === "completed"
       ? "its lead completed it with nothing to merge"
@@ -208,7 +222,11 @@ export function endingNotice(workflow: WorkflowRecord, node: WorkflowNode, endin
     ...(ending.kind === "completed"
       ? []
       : [
-          "Ask the user with ask_user what to do before you act. Then call update_epic_plan: satisfied counts it as done so the subtasks waiting on it may start, and drop and edges change the rest of the plan.",
+          `${
+            decidesPlan
+              ? "Design and plan approval is set to Lead decides, so decide what to do. Then call update_epic_plan with lead_decisions.design (why, cost and impact)"
+              : "Ask the user with ask_user what to do before you act. Then call update_epic_plan"
+          }: satisfied counts it as done so the subtasks waiting on it may start, and drop and edges change the rest of the plan.`,
         ]),
   ].join("\n");
 }
@@ -475,7 +493,9 @@ export function createWorkflowOwner(
     if (!workflow || !node) return;
     try {
       const lead = leadRef(node);
-      await send(threadOf(workflow), endingNotice(workflow, node, ending), {
+      const thread = threadOf(workflow);
+      const text = endingNotice(workflow, node, ending, host.decidesPlanChanges(thread));
+      await send(thread, text, {
         appSender: { kind: "workflow", parentTask: workflow.parentTask, subtask: node.taskId },
         ...(lead ? { thread: lead } : {}),
       });
@@ -599,8 +619,43 @@ export function createWorkflowOwner(
     }
   }
 
+  /** Posts each saved decision entry, and forgets it once the thread's session has it. */
+  async function postDecisions(workflowId: string): Promise<void> {
+    const workflow = find(workflowId);
+    if (!workflow) return;
+    const thread = threadOf(workflow);
+    if (host.isArchived(thread) || !workflow.unpostedDecisions?.length) return;
+    // The records can be ahead of the file: a write may be pending or may have failed.
+    await host.saveWorkflows(host.workflows());
+    for (const { id, entry } of workflow.unpostedDecisions) {
+      try {
+        const posted = await host.appendNoteOnce(thread, id, {
+          customType: entry.customType,
+          text: entry.content,
+          details: entry.details,
+        });
+        if (posted) await forgetDecision(workflowId, id);
+      } catch (error) {
+        console.error("[workflows] could not post a decision", error);
+      }
+    }
+  }
+
+  const forgetDecision = (workflowId: string, id: string) =>
+    host.saveWorkflows(
+      host.workflows().map((workflow) => {
+        if (workflow.id !== workflowId) return workflow;
+        const { unpostedDecisions = [], ...rest } = workflow;
+        const left = unpostedDecisions.filter((decision) => decision.id !== id);
+        return left.length ? { ...rest, unpostedDecisions: left } : rest;
+      }),
+    );
+
   async function tickOnce(): Promise<void> {
     for (const { id } of host.workflows()) {
+      await postDecisions(id).catch((error: unknown) =>
+        console.error("[workflows] could not save a decision", error),
+      );
       await refreshResults(id);
       await archiveFinishedLeads(id);
       await startLeads(id);
@@ -643,13 +698,20 @@ export function createWorkflowOwner(
         );
       if (!workflow)
         return Promise.resolve({ saved: false, reason: "This thread runs no workflow." });
+      // The switch may have changed since the tool read it.
+      if (change.decision && !host.decidesPlanChanges(ref))
+        return Promise.resolve({
+          saved: false,
+          reason:
+            "Design and plan approval is no longer set to Lead decides, so the user must approve this change on a card: call update_epic_plan again.",
+        });
       const unchanged =
         workflow.nodes.length === Object.keys(change.seen).length &&
         workflow.nodes.every((node) => change.seen[node.taskId] === node.status);
       if (!unchanged)
         return Promise.resolve({
           saved: false,
-          reason: "A subtask's status changed while the card was open.",
+          reason: "A subtask's status changed meanwhile.",
         });
       const nodes = changePlan(workflow.nodes, change);
       if (typeof nodes === "string") return Promise.resolve({ saved: false, reason: nodes });
@@ -658,16 +720,28 @@ export function createWorkflowOwner(
       if (planShape(nodes, next.milestones) !== change.shown)
         return Promise.resolve({
           saved: false,
-          reason: "The plan changed while the card was open.",
+          reason: "The plan changed meanwhile.",
         });
       const { milestones: _old, ...rest } = workflow;
+      const unposted = change.decision && [
+        ...(workflow.unpostedDecisions ?? []),
+        { id: randomUUID(), entry: change.decision },
+      ];
+      const changed = {
+        ...rest,
+        nodes,
+        ...next,
+        ...(unposted ? { unpostedDecisions: unposted } : {}),
+      };
       return host
-        .saveWorkflows(
-          host
-            .workflows()
-            .map((entry) => (entry === workflow ? { ...rest, nodes, ...next } : entry)),
-        )
-        .then(() => ({ saved: true as const }));
+        .saveWorkflows(host.workflows().map((entry) => (entry === workflow ? changed : entry)))
+        .then(() => {
+          if (change.decision)
+            postDecisions(workflow.id).catch((error: unknown) =>
+              console.error("[workflows] could not post a decision", error),
+            );
+          return { saved: true as const };
+        });
     },
   };
 }

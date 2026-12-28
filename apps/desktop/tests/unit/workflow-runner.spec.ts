@@ -216,6 +216,37 @@ test("a failed subtask wakes the workflow thread once", async () => {
   ]);
 });
 
+test("a failed subtask's message tells a thread that decides its plan changes to decide", async () => {
+  const { project } = makeRepo();
+  const messages: string[] = [];
+  const fake = fakeHost(
+    [
+      record([
+        started("TASK-1.2", 1, { stage: "done", outcome: "closed", reason: "fixed elsewhere" }),
+        node("TASK-1.6", 2, ["TASK-1.2"]),
+      ]),
+    ],
+    project,
+    {
+      decidesPlanChanges: () => true,
+      deliver: async (to, text) => {
+        if (to.sessionId === "wf") messages.push(text);
+      },
+    },
+  );
+  await createWorkflowOwner(fake.host).tick();
+  expect(messages).toHaveLength(1);
+  for (const word of [
+    "closed",
+    "fixed elsewhere",
+    "TASK-1.6",
+    "update_epic_plan",
+    "lead_decisions.design",
+  ])
+    expect(messages[0]).toContain(word);
+  expect(messages[0]).not.toContain("ask_user");
+});
+
 test("a completed subtask counts as merged, also in a record saved before", async () => {
   const { project } = makeRepo();
   const messages: string[] = [];

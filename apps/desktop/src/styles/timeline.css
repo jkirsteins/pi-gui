@@ -1640,6 +1640,10 @@
   font-size: 11px;
 }
 
+.decisions-control__description {
+  grid-column: 1 / -1;
+}
+
 .decisions-control__reset {
   grid-column: 1 / -1;
   justify-self: start;
