@@ -27,6 +27,7 @@ import { toSessionRef } from "../application/app-store-utils";
 import { assertComposerAttachmentsAccepted } from "../../contracts/composer-attachments";
 import { composerDelivery, isQuestionDialog } from "../../contracts/question-dialogs";
 import type { CardAnswerResult, PhoneCardAnswer } from "../remote/phone-commands";
+import { recordSendError } from "../application/action-error-scope";
 import { describeStoreError } from "../application/describe-store-error";
 import { phoneSubmitOptions } from "../remote/phone-commands";
 import { SentMessages, type SendAttempt, type SendOutcomeListener } from "./sent-messages";
@@ -666,14 +667,15 @@ async function submitComposer(
   }
   if (!sessionRef || !store.sessionFromState(sessionRef)) {
     const error = "Create or select a session before sending a message.";
-    return { ...(await store.withError(error)), sendError: error };
+    recordSendError(error);
+    return store.withError(error);
   }
   // A slash command needs the thread's commands from a ready pi. Refuse it instead of waiting,
   // so it never holds the window queue; the text stays for the user to send again.
   if (text.startsWith("/") && !store.runtimeAcceptsCommands(sessionRef)) {
     store.conversationState.composerDraftsBySession.set(sessionKey(sessionRef), textInput);
-    const state = await store.withSessionError(sessionRef, SLASH_COMMAND_BEFORE_READY_ERROR);
-    return { ...state, sendError: SLASH_COMMAND_BEFORE_READY_ERROR };
+    recordSendError(SLASH_COMMAND_BEFORE_READY_ERROR);
+    return store.withSessionError(sessionRef, SLASH_COMMAND_BEFORE_READY_ERROR);
   }
 
   let sendError: string | undefined;
@@ -684,7 +686,8 @@ async function submitComposer(
       sendError = error;
     },
   });
-  return sendError === undefined ? state : { ...state, sendError };
+  if (sendError !== undefined) recordSendError(sendError);
+  return state;
 }
 
 const queueWrites = new WeakMap<ComposerStore, Map<string, Promise<unknown>>>();
@@ -1000,7 +1003,6 @@ async function sendComposerSubmit(
       // typed text is used up.
       store.setComposerDraftForSession(sessionRef, "", "command");
       await sendExtensionCommand(store, sessionRef, text);
-      markTaken();
     } else {
       try {
         sentAsPrompt = true;
@@ -1035,6 +1037,9 @@ async function sendComposerSubmit(
     // The command turned out to need a terminal, so it did not run.
     if (runtimeCommandOutcome?.blockedMessage) {
       attempt.failed(runtimeCommandOutcome.blockedMessage);
+    } else {
+      // Only now is an extension command known to have run; a failure past here is not a failed send.
+      markTaken();
     }
     if (runtimeSlashCommand) {
       await store.refreshSessionCommandsFor(sessionRef);

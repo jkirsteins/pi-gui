@@ -19,6 +19,9 @@ delete process.env.PI_GUI_PROCESS_ROLE;
 delete process.env.PI_GUI_RUNTIME_CONFIG;
 
 type Session = AgentSessionRuntime["session"];
+interface CatalogSessions {
+  sessions: { upsertSession: (entry: unknown) => Promise<void> };
+}
 type StreamFunction = Session["agent"]["streamFunction"];
 
 const EXTENSION = `export default function (pi) {
@@ -436,5 +439,124 @@ await test("the driver reports when pi took a message", async (t) => {
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.equal(accepted, 0);
   assert.equal(await driver.hasUserMessage(ref, "id-early"), false);
+  await driver.closeSession(ref);
+});
+
+await test("a run that starts settling just before the prompt refuses the send", async (t) => {
+  const { workspace, makeDriver } = await setup(t);
+  const driver = makeDriver((model) => reply(model, "ok"));
+  const ref = await create(driver, workspace);
+  const announcing = gate();
+  const announced = gate();
+  const statuses: string[] = [];
+  let holdNext = true;
+  driver.subscribe(ref, async (event) => {
+    if (event.type !== "sessionUpdated") return;
+    statuses.push(event.snapshot.status);
+    if (!holdNext || event.snapshot.preview !== "late") return;
+    holdNext = false;
+    announcing.open();
+    await announced.promise;
+  });
+  const atSettle = gate();
+  const settleHeld = gate();
+  t.after(() => Reflect.deleteProperty(globalThis, "__holdIdsSettle"));
+
+  let accepted = 0;
+  const late = driver.sendUserMessage(
+    ref,
+    { text: "late", messageId: "id-late" },
+    {
+      onAccepted: () => {
+        accepted += 1;
+      },
+    },
+  );
+  const refused = assert.rejects(late, { code: SESSION_BUSY_ERROR_CODE });
+  await announcing.promise;
+  Reflect.set(globalThis, "__holdIdsSettle", () => {
+    Reflect.deleteProperty(globalThis, "__holdIdsSettle");
+    atSettle.open();
+    return settleHeld.promise;
+  });
+  const other = driver.sendUserMessage(ref, { text: "other" });
+  try {
+    await atSettle.promise;
+    announced.open();
+    await refused;
+  } finally {
+    announced.open();
+    settleHeld.open();
+  }
+  await other;
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(accepted, 0);
+  assert.equal(await driver.hasUserMessage(ref, "id-late"), false);
+  assert.equal(statuses.includes("failed"), false);
+  await driver.closeSession(ref);
+});
+
+await test("a queue write answers for the queue only", async (t) => {
+  const { workspace, makeDriver } = await setup(t);
+  const modelStarted = gate();
+  const replyHeld = gate();
+  let calls = 0;
+  const driver = makeDriver((model) => {
+    calls += 1;
+    if (calls !== 1) return reply(model, "ok");
+    const out = createAssistantMessageEventStream();
+    modelStarted.open();
+    void replyHeld.promise
+      .then(async () => {
+        for await (const event of reply(model, "ok")) out.push(event);
+      })
+      .catch(console.error);
+    return out;
+  });
+  const ref = await create(driver, workspace);
+  let queued: readonly string[] = [];
+  driver.subscribe(ref, (event) => {
+    if (event.type === "sessionUpdated") {
+      queued = (event.snapshot.queuedMessages ?? []).map((message) => message.text);
+    }
+  });
+  const running = driver.sendUserMessage(ref, { text: "run" });
+  await modelStarted.promise;
+  const message = (id: string, text: string) => ({
+    id,
+    text,
+    mode: "followUp" as const,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  });
+  const kept = message("id-kept", "kept");
+
+  // The save fails after the message is queued: it is queued all the same.
+  const catalogs = (driver as unknown as { supervisor: { catalogs: CatalogSessions } }).supervisor
+    .catalogs.sessions;
+  const upsert = catalogs.upsertSession;
+  catalogs.upsertSession = async () => {
+    throw new Error("disk full");
+  };
+  try {
+    await driver.replaceQueuedMessages(ref, [kept]);
+  } finally {
+    catalogs.upsertSession = upsert;
+  }
+  assert.deepEqual(queued, ["kept"]);
+
+  // pi refuses to queue an extension command: the refused message must not stay.
+  await assert.rejects(
+    driver.replaceQueuedMessages(ref, [kept, message("id-refused", "/ext-steer")]),
+    /cannot be queued/,
+  );
+  const held = (await driver.openSession(ref)).queuedMessages ?? [];
+  assert.deepEqual(
+    held.map((entry) => entry.text),
+    ["kept"],
+  );
+
+  replyHeld.open();
+  await running;
   await driver.closeSession(ref);
 });

@@ -6,6 +6,7 @@ import {
   type SessionRef,
 } from "@pi-gui/session-driver";
 import type { ComposerAttachment, QueuedComposerMessage } from "../../contracts/desktop-state";
+import { withActionErrorScope } from "../../electron/application/action-error-scope";
 import { mergeQueuedComposerMessages } from "../../electron/application/app-store-utils";
 import { createConversationOwner } from "../../electron/conversation/app-store-composer";
 import { handlePhoneCommand, type PhoneCommandHost } from "../../electron/remote/phone-commands";
@@ -29,7 +30,13 @@ interface HeldWrite {
 }
 
 function conversation(
-  faults: { failClear?: boolean; failRefresh?: boolean; holdQueue?: boolean } = {},
+  faults: {
+    failClear?: boolean;
+    failRefresh?: boolean;
+    holdQueue?: boolean;
+    /** The extension command `/handoff` turns out to need a terminal. */
+    blockedCommand?: boolean;
+  } = {},
 ) {
   let status: "idle" | "running" = "idle";
   let queue: QueuedComposerMessage[] = [];
@@ -43,7 +50,9 @@ function conversation(
       transcriptCache: new Map<string, readonly unknown[]>(),
       composerDraftsBySession: new Map<string, string>(),
       composerAttachmentsBySession: new Map(),
-      sessionCommandsBySession: new Map(),
+      sessionCommandsBySession: new Map([
+        ["ws:thread", [{ name: "handoff", source: "extension", sourceInfo: { path: "x.ts" } }]],
+      ]),
       sessionConfigBySession: new Map(),
       sessionErrorsBySession: errors,
       loadedTranscriptKeys: new Set(["ws:thread"]),
@@ -69,6 +78,7 @@ function conversation(
       },
     },
     sessionFromState: () => ({ status }),
+    runtimeAcceptsCommands: () => true,
     ensureSessionReady: async () => undefined,
     runtimeForWorkspace: () => undefined,
     waitForStartingPrompt: async () => undefined,
@@ -89,7 +99,11 @@ function conversation(
     clearPendingAutoTitle: () => undefined,
     applyLocalSessionUpdate: () => undefined,
     schedulePersistUiState: () => undefined,
-    finishRuntimeCommandExecution: () => undefined,
+    getLearnedRuntimeCommandCompatibility: () => undefined,
+    beginRuntimeCommandExecution: () => undefined,
+    finishRuntimeCommandExecution: () =>
+      faults.blockedCommand ? { blockedMessage: "needs a terminal" } : undefined,
+    refreshSessionCommandsFor: async () => undefined,
     refreshState: async () => {
       if (faults.failRefresh) {
         faults.failRefresh = false;
@@ -120,6 +134,9 @@ function conversation(
   return {
     phone,
     writes,
+    /** The window's own submit, answered as its request is. */
+    windowSubmit: (text: string, messageId: string) =>
+      withActionErrorScope(() => owner.submitComposer(ref, text, { messageId })),
     submit: (text: string, messageId: string, attachments: readonly ComposerAttachment[] = []) =>
       owner.submitComposerToSession(ref, text, attachments, { userSubmit: true, messageId }),
     setStatus: (next: typeof status) => {
@@ -273,4 +290,19 @@ test("a phone message is answered when it is taken, and a failed one says why", 
   const older = send("c1", "send", "older");
   (await sent(sends, 4)).reject(new Error("No model selected"));
   expect(await older).toEqual(refused("c1", "No model selected"));
+});
+
+test("an extension command that needs a terminal is not counted as taken", async () => {
+  const blocked = conversation({ blockedCommand: true });
+  const answer = blocked.windowSubmit("/handoff", id("a"));
+  (await sent(blocked.sends, 1)).resolve();
+  expect((await answer).sendError).toBe("needs a terminal");
+
+  // A step that fails after the command ran does not make it a failed send.
+  const ran = conversation({ failRefresh: true });
+  const outcome = expect(ran.windowSubmit("/handoff", id("b"))).rejects.toThrow("refresh failed");
+  (await sent(ran.sends, 1)).resolve();
+  await outcome;
+  await ran.submit("/handoff", id("b"));
+  expect(ran.sends).toHaveLength(1);
 });
