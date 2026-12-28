@@ -41,4 +41,4 @@
 
 ## 6. Finish
 
-- [ ] 6.1 Run `pnpm --dir apps/desktop run typecheck`, the lint command of the repository, and every `Verified by` command of this change.
+- [x] 6.1 Run `pnpm --dir apps/desktop run typecheck`, the lint command of the repository, and every `Verified by` command of this change.
