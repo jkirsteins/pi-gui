@@ -20,8 +20,8 @@ pub(crate) struct McpCard {
     page: Option<Page>,
     /// How many pages the core opened; names the open one.
     pages: u32,
-    /// A caught redirect the desktop has not got yet. Kept in memory only.
-    caught: Option<Caught>,
+    /// A page answer the desktop has not got yet. Kept in memory only.
+    held: Option<Held>,
     /// The sign-in whose redirect the desktop got.
     sent: Option<Sent>,
     /// What last went wrong on this phone: the wait and the text.
@@ -45,11 +45,17 @@ struct Page {
     link: McpSignInLink,
 }
 
-struct Caught {
+struct Held {
     thread: String,
     wait: String,
     link: McpSignInLink,
-    redirect: String,
+    answer: PageAnswer,
+}
+
+/// What the page answered: the redirect it caught, or that the sign-in is to be cancelled.
+enum PageAnswer {
+    Redirect(String),
+    Cancel,
 }
 
 struct Sent {
@@ -70,7 +76,7 @@ impl McpCard {
 
     pub(crate) fn forget(&mut self) {
         self.wanted = None;
-        self.caught = None;
+        self.held = None;
         self.sent = None;
         self.message = None;
     }
@@ -178,42 +184,51 @@ impl Model {
         let Some(page) = self.mcp.page.take_if(|p| p.number == number) else {
             return Command::done();
         };
-        let text = match output {
-            SignInPageOutput::Caught { redirect } => {
-                self.mcp.caught = Some(Caught {
-                    thread: page.thread,
-                    wait: page.wait,
-                    link: page.link,
-                    redirect,
-                });
-                return self.send_caught_redirect();
+        let answer = match output {
+            SignInPageOutput::Caught { redirect } => PageAnswer::Redirect(redirect),
+            SignInPageOutput::Closed | SignInPageOutput::Failed => {
+                let text = if matches!(output, SignInPageOutput::Closed) {
+                    PAGE_CLOSED
+                } else {
+                    PAGE_FAILED
+                };
+                self.mcp.message = Some((page.wait.clone(), text.to_owned()));
+                PageAnswer::Cancel
             }
-            SignInPageOutput::Closed => PAGE_CLOSED,
-            SignInPageOutput::Failed => PAGE_FAILED,
         };
-        self.mcp.message = Some((page.wait.clone(), text.to_owned()));
-        self.send_mcp(page.wait, McpWaitAction::CancelSignIn)
+        self.mcp.held = Some(Held {
+            thread: page.thread,
+            wait: page.wait,
+            link: page.link,
+            answer,
+        });
+        self.send_held()
     }
 
-    /// Sends the caught redirect when the desktop can get it and still waits for it.
-    pub(crate) fn send_caught_redirect(&mut self) -> Cmd {
+    /// Sends the page's held answer when the desktop can get it and still waits for it.
+    pub(crate) fn send_held(&mut self) -> Cmd {
         if self.stale() {
             return Command::done();
         }
         let open = self.mirror.open();
-        let Some(caught) = self.mcp.caught.take_if(|c| open == Some(c.thread.as_str())) else {
+        let Some(held) = self.mcp.held.take_if(|h| open == Some(h.thread.as_str())) else {
             return Command::done();
         };
-        if self.wait_of(&caught.wait).and_then(link_of) != Some(&caught.link) {
+        if self.wait_of(&held.wait).and_then(link_of) != Some(&held.link) {
             return Command::done();
         }
-        self.mcp.sent = Some(Sent {
-            command: format!("c{}", self.command_counter + 1),
-            wait: caught.wait.clone(),
-            link: caught.link,
-        });
-        let redirect = RedirectUrl(caught.redirect);
-        self.send_mcp(caught.wait, McpWaitAction::FinishSignIn { redirect })
+        match held.answer {
+            PageAnswer::Redirect(redirect) => {
+                self.mcp.sent = Some(Sent {
+                    command: format!("c{}", self.command_counter + 1),
+                    wait: held.wait.clone(),
+                    link: held.link,
+                });
+                let redirect = RedirectUrl(redirect);
+                self.send_mcp(held.wait, McpWaitAction::FinishSignIn { redirect })
+            }
+            PageAnswer::Cancel => self.send_mcp(held.wait, McpWaitAction::CancelSignIn),
+        }
     }
 
     /// Follows the waits after an event: closes a page whose sign-in ended and opens a wanted one.
@@ -337,10 +352,11 @@ impl Model {
         let Some(link) = link_of(wait) else {
             return false;
         };
-        let held = self.mcp.caught.as_ref();
+        let held = self.mcp.held.as_ref();
         let sent = self.mcp.sent.as_ref();
-        held.is_some_and(|c| c.wait == wait.id && &c.link == link)
-            || sent.is_some_and(|s| s.wait == wait.id && &s.link == link)
+        held.is_some_and(|h| {
+            matches!(h.answer, PageAnswer::Redirect(_)) && h.wait == wait.id && &h.link == link
+        }) || sent.is_some_and(|s| s.wait == wait.id && &s.link == link)
     }
 
     fn clear_message(&mut self, wait: &McpWait) {

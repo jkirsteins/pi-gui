@@ -838,7 +838,7 @@ impl Model {
                     .and(self.auto_sections())
                     .and(self.ask_new_thread_options())
                     .and(self.ask_thread_model_options())
-                    .and(self.send_caught_redirect());
+                    .and(self.send_held());
             }
             Message::StateChange(change) => {
                 let resync = self.on_change(change);

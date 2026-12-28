@@ -373,3 +373,34 @@ fn a_redirect_caught_while_offline_is_sent_after_the_reconnect() {
         }
     }
 }
+
+#[test]
+fn a_page_closed_while_offline_cancels_after_the_reconnect() {
+    use McpWaitState::SignInOpen;
+    let no_link = McpWait {
+        sign_in: None,
+        ..wait(SignInOpen, None)
+    };
+    for (waits, cancelled) in [(vec![wait(SignInOpen, None)], true), (vec![no_link], false)] {
+        let mut phone = Phone::with_open_page();
+        phone.shell.closed(1006);
+        phone.shell.page_ended(SignInPageOutput::Closed);
+        phone.reconnect();
+        phone.snapshot(waits.clone());
+        let expected = if cancelled {
+            vec![McpWaitAction::CancelSignIn]
+        } else {
+            Vec::new()
+        };
+        let actions: Vec<_> = phone.actions().into_iter().map(|(_, a)| a).collect();
+        assert_eq!(actions, expected, "{waits:?}");
+        if cancelled {
+            assert_eq!(
+                phone.card().message.as_deref(),
+                Some("You closed the sign-in page.")
+            );
+        }
+        phone.snapshot(vec![wait(SignInOpen, None)]);
+        assert_eq!(phone.actions(), vec![], "sent at most once");
+    }
+}
