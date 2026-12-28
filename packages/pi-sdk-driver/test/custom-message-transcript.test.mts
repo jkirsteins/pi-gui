@@ -45,6 +45,11 @@ async function fixture(t: TestContext, streamFunction: StreamFunction) {
   await mkdir(cwd);
   const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
   process.env.PI_CODING_AGENT_DIR = agentDir;
+  // Run from inside the app, the process inherits its runtime role, which forbids catalog writes.
+  const inherited = ["PI_GUI_PROCESS_ROLE", "PI_GUI_RUNTIME_CONFIG"].map(
+    (key) => [key, process.env[key]] as const,
+  );
+  for (const [key] of inherited) delete process.env[key];
   t.after(() => {
     if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
     else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
@@ -104,6 +109,8 @@ async function fixture(t: TestContext, streamFunction: StreamFunction) {
   t.after(async () => {
     unsubscribe();
     await driver.closeSession(ref);
+    // Restored last: closing still writes the catalog.
+    for (const [key, value] of inherited) if (value !== undefined) process.env[key] = value;
   });
 
   const settled = async () => {
