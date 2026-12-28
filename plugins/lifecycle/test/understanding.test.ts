@@ -52,14 +52,15 @@ test("leaving discuss without an understanding or without a UI is refused withou
   assert.equal(stateText(b.root), beforeB);
 });
 
-test("a confirmed understanding moves a Spec or Plan task to design and is stored", async () => {
-  const spec = harness({ state: { stage: "discuss", taskName: "T", understanding: "old" } });
-  const plan = harness({ state: { stage: "discuss", taskName: "T", kind: "plan" } });
-  for (const [app, params] of [
-    [spec, { stage: "design", change: "x", understanding: UNDERSTANDING }],
-    [plan, { stage: "design", understanding: UNDERSTANDING }],
-  ] as const) {
-    const reply = await app.call("set_stage", params);
+test("a confirmed understanding moves a task to design and is stored", async () => {
+  const old = harness({ state: { stage: "discuss", taskName: "T", understanding: "old" } });
+  const fresh = harness({ state: { stage: "discuss", taskName: "T" } });
+  for (const app of [old, fresh]) {
+    const reply = await app.call("set_stage", {
+      stage: "design",
+      change: "x",
+      understanding: UNDERSTANDING,
+    });
     assert.match(reply, /Stage is now design/);
     assert.equal(app.selected.length, 1);
     const [first, ...rest] = app.selected[0].title.split("\n");

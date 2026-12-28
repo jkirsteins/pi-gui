@@ -21,7 +21,7 @@ const BLOCKING_RULES = [
   "- A finding is BLOCKING only if it is on lines this pull request changed and it meets one of these rules:",
   "  1. A demonstrated defect: a failing test, or a run that reproduces it.",
   "  2. A precise code argument that names a reachable trigger, the invariant it breaks and the material consequence. This covers defects such as races and data loss that a run cannot show.",
-  "  3. A check that misses a failure the review bar covers, shown by running the check against that failure. A Plan task has no review bar, so this rule does not apply there.",
+  "  3. A check that misses a failure the review bar covers, shown by running the check against that failure.",
   "  4. A security problem.",
   "  5. A rule from the repository's instructions that the change breaks. Name the rule.",
   "- Everything else is a NOTE, including a mutation outside the review bar.",
@@ -178,7 +178,7 @@ test("the designer instructions cover spikes, verified-by lines, check_gate buil
   assert.match(text, /report the question to the lead/i);
   assert.match(text, /`send_message_to_thread`/);
   hasLines(text, [
-    "- In a Spec task, `design.md` has a `## Review bar` section. It says what the scenario checks prove and what they leave out, for example: logic and state only, rendering and animation not verified. What they leave out is an accepted risk. The user approves the bar with the design, and review blocks on a check gap only inside the bar.",
+    "- `design.md` has a `## Review bar` section. It says what the scenario checks prove and what they leave out, for example: logic and state only, rendering and animation not verified. What they leave out is an accepted risk. The user approves the bar with the design, and review blocks on a check gap only inside the bar.",
   ]);
 });
 
@@ -541,129 +541,44 @@ test("the shared rules say a message from another thread is not the user's appro
   assert.doesNotMatch(always, /\u2014/);
 });
 
-test("the shared rules describe the Spec and Plan contracts", () => {
+test("the prompts know one kind of task and no Plan", () => {
+  const dir = new URL("../prompts/", import.meta.url);
+  const files = readdirSync(dir);
+  assert.ok(!files.includes("passive.md"));
+  for (const file of files) {
+    const text = read(file);
+    for (const phrase of [
+      "Plan task",
+      "Spec task",
+      "plan file",
+      "plan approval card",
+      "Task kind",
+      "Kind:",
+      "its kind",
+      "switch_task_kind",
+    ]) {
+      assert.ok(!text.includes(phrase), `${file} mentions ${phrase}`);
+    }
+  }
   const rules = read("always.md")
     .split("\n")
     .filter((l) => /^\d+\. /.test(l));
-  const one = rules[0] ?? "";
-  const four = rules[3] ?? "";
-  for (const word of ["Spec task", "OpenSpec change", "Plan task", "plan file", "Task state"]) {
-    assert.ok(one.includes(word), `rule 1 lacks ${word}`);
+  for (const word of ["OpenSpec change", "`openspec/changes/<name>/`", "acceptance criteria"]) {
+    assert.ok(rules[0]?.includes(word), `rule 1 lacks ${word}`);
   }
-  assert.ok(four.includes("The designer edits only files under `openspec/`"));
-  assert.ok(four.includes("in a Plan task the plan file"));
-});
-
-test("the lead knows when Plan fits, never pushes back on it, and how to switch", () => {
-  const kind = section(read("lead.md"), "Task kind");
-  for (const phrase of [
-    "changes no product behaviour",
-    "fixing failing tests",
-    "Never push back on a Plan the user chose",
-    "`switch_task_kind`",
-    '`kind: "plan"`',
-    '`kind: "spec"`',
-    "discuss or design",
-    "do not ask again",
-  ]) {
-    assert.ok(kind.includes(phrase), `Task kind lacks ${phrase}`);
-  }
-  const line = kind
-    .split("\n")
-    .find(
-      (l) => l.includes("`change`") && l.includes("`set_stage`") && l.includes("current stage"),
-    );
-  assert.ok(line, "no line with change, set_stage and current stage");
-  assert.match(kind, /send the switch to the existing designer/);
-  assert.match(kind, /Do not start a second designer/);
-});
-
-test("the lead runs a Plan task without a change name, checks or an archive step", () => {
-  const lead = read("lead.md");
-  const kind = section(lead, "Task kind");
-  assert.ok(kind.includes("read-only") && kind.includes("approves"));
-  assert.match(section(lead, "Discuss"), /A Plan task has no change name/);
-  assert.match(section(lead, "Design"), /in a Plan task the card shows the whole plan/);
-  const pr = section(lead, "PR");
-  assert.match(pr, /in a Plan task the gate checks only that the work is pushed/);
-  assert.match(pr, /the description holds the whole plan/);
-  const line = section(lead, "Review")
-    .split("\n")
-    .find((l) => l.includes("In a Plan task there is no change to archive"));
-  assert.ok(line?.includes("`gh pr ready`"));
-});
-
-test("the designer writes the plan in a Plan task and the change after a switch to Spec", () => {
-  const text = read("designer.md");
-  for (const phrase of [
-    "In a Plan task",
-    "read-only",
-    "plan file named under Task state",
-    "planning the work",
-    "Never ask what the repository can answer",
-    "decision complete",
-    "Context",
-    "Approach",
-    "Key changes",
-    "Verification",
-    "Assumptions",
-    "approval card",
-    "do not argue for a Spec",
-    "delete the draft",
-    "openspec new change",
-  ]) {
-    assert.ok(text.includes(phrase), `designer.md lacks ${phrase}`);
-  }
-  const line = text.split("\n").find((l) => l.includes("After a switch to Spec"));
-  assert.ok(line);
-  for (const phrase of [
-    "OpenSpec change named under Task state",
-    "only as input",
-    "leave the plan file",
-  ]) {
-    assert.ok(line.includes(phrase), `line lacks ${phrase}`);
-  }
-});
-
-test("the designer's OpenSpec steps are for Spec tasks", () => {
-  const lines = read("designer.md").split("\n");
-  const line = (text: string) => lines.find((l) => l.includes(text)) ?? "";
-  assert.ok(line("openspec new change").startsWith("- In a Spec task,"));
-  assert.ok(line("gets its check as a line").startsWith("- In a Spec task,"));
-  assert.ok(line("Run spikes").includes("in a Plan task record them in the plan"));
-});
-
-test("the implementer follows the plan and puts it in the pull request", () => {
-  const text = read("implementer.md");
-  for (const phrase of ["In a Plan task", "follow the plan", "whole plan"]) {
-    assert.ok(text.includes(phrase), `implementer.md lacks ${phrase}`);
-  }
-});
-
-test("the reviewer reviews a Plan task against its plan", () => {
-  const text = read("reviewer.md");
-  const first = text.slice(text.indexOf("First pass"), text.indexOf("Second pass"));
-  assert.ok(
-    first
+  assert.ok(rules[3]?.includes("The designer edits only files under `openspec/`"));
+  const line = (file: string, ...phrases: string[]) =>
+    read(file)
       .split("\n")
-      .some((l) => l.startsWith("- In a Plan task, review the diff against the plan")),
-  );
-  assert.ok(text.includes("should have been a Spec is not a finding"));
-});
-
-test("the babysitter and the backlog instructions cover Plan tasks", () => {
-  const babysitter = read("babysitter.md");
-  assert.ok(babysitter.includes("In a Plan task"));
-  assert.ok(!babysitter.includes("the change's"));
-  const backlog = read("backlog.md");
-  assert.ok(!backlog.includes("means starting its OpenSpec change"));
-  assert.ok(backlog.includes("Plan task"));
+      .some((l) => phrases.every((phrase) => l.includes(phrase)));
+  assert.ok(line("babysitter.md", "re-run the scenarios'"));
+  assert.ok(line("backlog.md", "change name", "notes"));
 });
 
 test("the lead sends blocking findings through the designer and points the implementer at its plan", () => {
   const lead = read("lead.md");
   hasLines(section(lead, "Review"), [
-    "- Blocking findings go to the designer first, never straight to the implementer. Send every BLOCKING line word for word, with the fix round number, to the existing designer thread with `send_message_to_thread`. The designer checks each finding and writes a fix plan in a `## Review fix round <N>` section. If the designer was archived, start a new one. Its brief names the change folder (or the plan file), the review log, the BLOCKING lines and the fix round number.",
+    "- Blocking findings go to the designer first, never straight to the implementer. Send every BLOCKING line word for word, with the fix round number, to the existing designer thread with `send_message_to_thread`. The designer checks each finding and writes a fix plan in a `## Review fix round <N>` section. If the designer was archived, start a new one. Its brief names the change folder, the review log, the BLOCKING lines and the fix round number.",
     "- Send the implementer the findings the designer accepted, and point it at the `Review fix round <N>` section. Add no design choices of your own. If the designer accepted no finding, skip the implementer.",
     "- At most 2 fix rounds, and each round goes through the designer. After that, stop and give the user the remaining list. Never lower the bar to finish.",
   ]);
@@ -683,7 +598,7 @@ test("the designer checks each review finding and writes a decision-complete fix
     "- Refute a finding only with evidence: the file and line, the command you ran and its result, or the scenario or repository rule that settles it.",
     "- For each finding you accept, first look for a simpler design that removes the problem instead of patching it. Check that a fix is needed at all. Remove code nobody uses instead of hardening it.",
     '- Write a decision-complete fix plan for each accepted finding. Write it for an engineer who has never seen the code. Name the files and functions to change, the approach, the names and signatures, and the test that proves the fix: its file, its name, and why it fails before the fix. Leave no choice open: no "decide whether", no "either ... or", no "if needed".',
-    "- Write the plans in a section `## Review fix round <N>` at the end of the change's `tasks.md` (in a Plan task, at the end of the plan file). Add one checkbox task per accepted finding, then one line per refuted finding with its reason. Do not change earlier sections.",
+    "- Write the plans in a section `## Review fix round <N>` at the end of the change's `tasks.md`. Add one checkbox task per accepted finding, then one line per refuted finding with its reason. Do not change earlier sections.",
     "- Report to the lead with `send_message_to_thread`. Give each finding in one line, accepted or refuted, with the reason. Name the section to point the implementer at, and any scenario that must change. Then stop.",
   ]);
 });
@@ -693,11 +608,11 @@ test("review fixes are amended in review and re-checked at monitor", () => {
   const designer = read("designer.md");
   hasLines(section(designer, "Review findings"), [
     "- Fixing a test, adding a regression test, or changing code so a check passes is not a contract change, as long as every scenario's text and its `Verified by` command stay the same. Such fixes go only into the fix plan.",
-    '- If a fix changes what a scenario says (in a Plan task, what the approved plan does), change the contract yourself in the review stage: edit the change\'s delta specs (in a Plan task, the plan file above its `Review fix round` sections). Give every new or changed scenario a "Verified by" line, and put its test in the fix plan, with a task to commit your spec edits with the fix. Report each added, removed or reworded scenario to the lead. The task does not go back to design: the lead records the change with `amend_contract` after the fixes are pushed.',
+    '- If a fix changes what a scenario says, change the contract yourself in the review stage: edit the change\'s delta specs. Give every new or changed scenario a "Verified by" line, and put its test in the fix plan, with a task to commit your spec edits with the fix. Report each added, removed or reworded scenario to the lead. The task does not go back to design: the lead records the change with `amend_contract` after the fixes are pushed.',
   ]);
   hasLines(section(lead, "Review"), [
-    "- If the designer reports that it changed the contract (added, removed or reworded scenarios; in a Plan task, changed what the plan does), the task stays in review and does not go back to design. Send the implementer the fix round as usual. When it reports the fixes pushed, call `amend_contract` with a `reason` before the second pass. It runs an independent check of the amendment and only the checks of the added and changed scenarios, then asks the user on a card that shows only the changes since approval; in a Plan task it asks with the plan diff. If it refuses, send its output to the designer for a contract problem or a failed amendment check, or to the implementer for a failing scenario check. This stays the same fix round.",
-    '- In a Spec task, the `set_stage` call with `stage: "monitor"` runs every scenario check on the final code, and skips a check that already passed on the same code. If nothing changed since the PR gate, it runs nothing. After code changes from review fixes, every check runs once more. If a check fails, send the gate\'s full output to the implementer, and call `set_stage` with `stage: "monitor"` again when it reports.',
+    "- If the designer reports that it changed the contract (added, removed or reworded scenarios), the task stays in review and does not go back to design. Send the implementer the fix round as usual. When it reports the fixes pushed, call `amend_contract` with a `reason` before the second pass. It runs an independent check of the amendment and only the checks of the added and changed scenarios, then asks the user on a card that shows only the changes since approval. If it refuses, send its output to the designer for a contract problem or a failed amendment check, or to the implementer for a failing scenario check. This stays the same fix round.",
+    '- The `set_stage` call with `stage: "monitor"` runs every scenario check on the final code, and skips a check that already passed on the same code. If nothing changed since the PR gate, it runs nothing. After code changes from review fixes, every check runs once more. If a check fails, send the gate\'s full output to the implementer, and call `set_stage` with `stage: "monitor"` again when it reports.',
   ]);
   const pr = section(lead, "PR");
   const line = pr
@@ -729,7 +644,7 @@ test("the reviewer withdraws or keeps a refuted finding in its second pass", () 
 
 test("the implementer follows the designer's review fix plan", () => {
   hasLines(read("implementer.md"), [
-    "- Review fixes follow the designer's plan in the `Review fix round <N>` section your brief names. Fix one finding at a time, and write its test first. Do not choose another approach. If the plan does not work, report the problem to the lead. Tick each task of the section when its fix is pushed. In a Spec task, commit `tasks.md` with the fix.",
+    "- Review fixes follow the designer's plan in the `Review fix round <N>` section your brief names. Fix one finding at a time, and write its test first. Do not choose another approach. If the plan does not work, report the problem to the lead. Tick each task of the section when its fix is pushed. Commit `tasks.md` with the fix.",
   ]);
 });
 
@@ -737,7 +652,7 @@ test("the designer writes a minimum viable contract in simplified technical Engl
   const text = read("designer.md");
   hasLines(text, [
     "- Write the minimum viable contract. Use the fewest requirements and scenarios that cover the change: one scenario per behaviour, not one per sentence of a prompt. Merge scenarios that check the same behaviour. Add no scenario for behaviour that already exists and is already covered, or for a guard nobody asked for. Give each behaviour one test, not a unit test plus a thread-level test of the same rule.",
-    "- Write everything you produce in simplified technical English: the proposal, the design, the tasks, the specs and their scenarios, and in a Plan task the plan file. Use short sentences, common words, one idea per sentence and the active voice. Never use em dashes, and use only characters you can type on a standard keyboard.",
+    "- Write everything you produce in simplified technical English: the proposal, the design, the tasks, the specs and their scenarios. Use short sentences, common words, one idea per sentence and the active voice. Never use em dashes, and use only characters you can type on a standard keyboard.",
   ]);
   assert.doesNotMatch(text, /\u2014/);
 });
@@ -1086,7 +1001,6 @@ test("the lead writes an understanding summary and the user confirms it on a car
     "not a second spec",
     "no commands, file paths or scenario syntax",
     "`understanding`",
-    "Spec and Plan",
     "Does this capture what you want?",
     "Yes, that's right",
     "No, needs changes",
@@ -1119,10 +1033,6 @@ test("the lead writes an understanding summary and the user confirms it on a car
     ].join("\n"),
   );
   assert.ok(section(lead, "Design").includes("word for word"));
-  assert.ok(
-    !discuss.includes("pass only the `task_name`"),
-    "Plan leads must still pass understanding",
-  );
   const card = read("workflow-lead.md")
     .split("\n")
     .find((line) => line.includes("Does this capture what you want?"));
@@ -1205,20 +1115,11 @@ test("a ticket gives the lead the problem, not the solution", () => {
   ]);
 });
 
-test("a task whose result is judged by eye is a Plan with no check of the result", () => {
-  hasLines(section(read("lead.md"), "Task kind"), [
-    '- A task whose result is an asset, a text or a config value, such as an icon, a picture, copy or a document, is a Plan. The user judges such a result by looking at it, and no command can. When such a task is a Spec, call `switch_task_kind` with `kind: "plan"` in discuss. Before the merge, show the user the result itself in the thread: a screenshot, the picture as a markdown image with its absolute path, or the text. Have no script or test written that checks the result.',
-  ]);
-  hasLines(read("designer.md"), [
-    "- In a Plan task whose result is an asset, a text or a config value, Verification is a look: name the picture or the text that the lead shows the user. Plan no script or test that checks the result.",
-  ]);
-});
-
 test("a side remark of the user gets no requirement, scenario or check", () => {
   hasLines(section(read("lead.md"), "Discuss"), [
     '- A side remark from the user, such as "keep the drafts in the codebase", is done the cheapest way that does what they said. Give it one line under MVP scope. It gets no requirement, no scenario and no check of its own unless the user asks to protect it. Say so in the designer\'s brief.',
   ]);
   hasLines(read("designer.md"), [
-    "- A side remark of the user that your brief names as one becomes a task in `tasks.md` (in a Plan task, a line in the plan). It gets no requirement, no scenario and no check.",
+    "- A side remark of the user that your brief names as one becomes a task in `tasks.md`. It gets no requirement, no scenario and no check.",
   ]);
 });

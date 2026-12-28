@@ -15,7 +15,7 @@ import type { Exec } from "../../src/exec.ts";
 import { markFreeform } from "../../src/freeform.ts";
 import { fileURLToPath } from "node:url";
 import type { DecisionType } from "../../src/decisions.ts";
-import { planPath, readState, writeState, type TaskState } from "../../src/state.ts";
+import { readState, writeState, type TaskState } from "../../src/state.ts";
 import { writeWorkers } from "../../src/workers.ts";
 
 type Handler = (event: unknown, ctx: unknown) => unknown;
@@ -25,7 +25,6 @@ export interface Options {
   /** Runs every command the plugin runs, in place of the real one. */
   exec?: Exec;
   state?: TaskState;
-  flag?: string;
   /** The role saved in the session: lead by default; "none" saves nothing. */
   role?: "lead" | "designer" | "implementer" | "none";
   hasUI?: boolean;
@@ -38,10 +37,9 @@ export interface Options {
   pushed?: boolean;
   /** With `pushed`, the fake `gh` reports a pull request that is marked ready instead of a draft. */
   ready?: boolean;
-  plan?: string;
   /** Files written into the worktree, by relative path. */
   files?: Record<string, string>;
-  /** Flag values returned by `getFlag`, on top of the task kind. */
+  /** Flag values returned by `getFlag`. */
   flags?: Record<string, unknown>;
   /** Adds the task worktree to this repository, instead of making a new one. */
   repository?: string;
@@ -73,23 +71,6 @@ export function withoutTimes(state: TaskState | undefined): TaskState | undefine
 }
 
 export const PASS = '{"pass":true,"failures":[]}';
-
-export function goodPlan(): string {
-  return `# Speed up the suite
-
-## Context
-
-The unit suite takes too long.
-
-## Approach
-
-Parallelise the slow files.
-
-## Verification
-
-Run the unit suite.
-`;
-}
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
 
@@ -131,7 +112,6 @@ export function harness(options: Options = {}) {
     mkdirSync(dirname(join(root, rel)), { recursive: true });
     writeFileSync(join(root, rel), text);
   };
-  if (options.plan !== undefined) write(planPath(root).slice(root.length + 1), options.plan);
   if (options.state?.change)
     write(`openspec/changes/${options.state.change}/design.md`, "## Review bar\n\nLogic only.\n");
   for (const [rel, text] of Object.entries(options.files ?? {})) write(rel, text);
@@ -151,7 +131,7 @@ export function harness(options: Options = {}) {
   const messages: unknown[] = [];
   const taskStates: { content: string; display: unknown; deliverAs: unknown }[] = [];
   const sessionMessages: unknown[] = [];
-  const flags: Record<string, unknown> = { "pi-gui-task-kind": options.flag, ...options.flags };
+  const flags: Record<string, unknown> = { ...options.flags };
   let sessionName = options.sessionName;
   let workflowThreadNow = options.decisions?.workflowThread ?? false;
   let nameSets = 0;

@@ -1,16 +1,16 @@
 ## 1. The Freeform mark and the plugin (design decisions 1 and 2)
 
-- [ ] 1.1 Add `freeform?: boolean` to the harness in `plugins/lifecycle/test/support/harness.ts`; it writes `pi-gui-freeform` in the worktree's git folder. Write "a Freeform worktree and the primary checkout run with no lifecycle, also after a restart" in `plugins/lifecycle/test/freeform.test.ts` and see it fail.
-- [ ] 1.2 Add `plugins/lifecycle/src/freeform.ts` with `FREEFORM_MARK`, `isFreeform(root)` and `markFreeform(root)`. Add `&& !isFreeform(checkout.root)` to `active` in `locate`. Delete the `passive` branch and `prompts/passive.md`.
+- [x] 1.1 Add `freeform?: boolean` to the harness in `plugins/lifecycle/test/support/harness.ts`; it writes `pi-gui-freeform` in the worktree's git folder. Write "a Freeform worktree and the primary checkout run with no lifecycle, also after a restart" in `plugins/lifecycle/test/freeform.test.ts` and see it fail.
+- [x] 1.2 Add `plugins/lifecycle/src/freeform.ts` with `FREEFORM_MARK`, `isFreeform(root)` and `markFreeform(root)`. Add `&& !isFreeform(checkout.root)` to `active` in `locate`. Delete the `passive` branch and `prompts/passive.md`.
 
 ## 2. Plan out of the plugin (design decision 7)
 
-- [ ] 2.1 Update the tests of the modified scenarios in `lead-decisions.test.ts`, `guard.test.ts`, `role-guard.test.ts`, `gates.test.ts`, `lifecycle-helpers.test.ts`, `lifecycle-role-recovery.test.ts` and `understanding.test.ts` (new test names as in the deltas). Write "the prompts know one kind of task and no Plan" in `prompts.test.ts` and update its modified prompt tests. See the new and changed ones fail.
-- [ ] 2.2 Delete `lifecycle-switch-task-kind.test.ts`, `lifecycle-task-kind.test.ts`, `lifecycle-plan-approval.test.ts` and the Plan tests in `gates.test.ts`, `guard.test.ts`, `role-guard.test.ts`, `lifecycle-amend.test.ts`, `state.test.ts` and `prompts.test.ts`. Remove `flag` and `plan` from the harness.
-- [ ] 2.3 Write "a saved Plan task loads as a normal task" in `plugins/lifecycle/test/state.test.ts` and see it fail. It writes the raw `state.json` with `kind: "plan"`, reads it with `readState`, and runs a lead thread on it through the harness.
-- [ ] 2.4 Remove from the plugin: `TASK_KIND_FLAG`, `TaskState.kind`, `kindLabel`, the kind in the lifecycle message and Task state, `planPath`, `planToBuild`, the plan approval card, the plan amendment path, `editAllowed`'s `kind`, `switch_task_kind`, the `task_kind` decision type, and `progress.ts`'s Plan test.
-- [ ] 2.5 Write "the lifecycle section binds only Lifecycle tasks" in `plugins/lifecycle/test/lifecycle-setup.test.ts` and see it fail. Change `LIFECYCLE_SECTION` in `src/setup.ts` to the text in design.md, "Decisions the user made during design".
-- [ ] 2.6 Remove every Plan line from the prompts named in design decision 7. Drop "In a Spec task" qualifiers. Remove both lines of the "judged by eye" rule and the side-remark parenthesis.
+- [x] 2.1 Update the tests of the modified scenarios in `lead-decisions.test.ts`, `guard.test.ts`, `role-guard.test.ts`, `gates.test.ts`, `lifecycle-helpers.test.ts`, `lifecycle-role-recovery.test.ts` and `understanding.test.ts` (new test names as in the deltas). Write "the prompts know one kind of task and no Plan" in `prompts.test.ts` and update its modified prompt tests. See the new and changed ones fail.
+- [x] 2.2 Delete `lifecycle-switch-task-kind.test.ts`, `lifecycle-task-kind.test.ts`, `lifecycle-plan-approval.test.ts` and the Plan tests in `gates.test.ts`, `guard.test.ts`, `role-guard.test.ts`, `lifecycle-amend.test.ts`, `state.test.ts` and `prompts.test.ts`. Remove `flag` and `plan` from the harness.
+- [x] 2.3 Write "a saved Plan task loads as a normal task" in `plugins/lifecycle/test/state.test.ts` and see it fail. It writes the raw `state.json` with `kind: "plan"`, reads it with `readState`, and runs a lead thread on it through the harness.
+- [x] 2.4 Remove from the plugin: `TASK_KIND_FLAG`, `TaskState.kind`, `kindLabel`, the kind in the lifecycle message and Task state, `planPath`, `planToBuild`, the plan approval card, the plan amendment path, `editAllowed`'s `kind`, `switch_task_kind`, the `task_kind` decision type, and `progress.ts`'s Plan test.
+- [x] 2.5 Write "the lifecycle section binds only Lifecycle tasks" in `plugins/lifecycle/test/lifecycle-setup.test.ts` and see it fail. Change `LIFECYCLE_SECTION` in `src/setup.ts` to the text in design.md, "Decisions the user made during design".
+- [x] 2.6 Remove every Plan line from the prompts named in design decision 7. Drop "In a Spec task" qualifiers. Remove both lines of the "judged by eye" rule and the side-remark parenthesis.
 
 ## 3. The app rule (design decision 3)
 
