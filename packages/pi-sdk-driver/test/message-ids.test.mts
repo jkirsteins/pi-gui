@@ -775,3 +775,84 @@ await test("a failed queue write is not handed back to pi during a pause", async
   await running;
   await driver.closeSession(ref);
 });
+
+await test("a message pi took but did not start is sent once", async (t) => {
+  const { workspace, sessions, makeDriver } = await setup(t);
+  const run = async (change?: "keeps" | "removes") => {
+    const userTexts: string[] = [];
+    const contexts: string[] = [];
+    const modelStarted = gate();
+    const replyHeld = gate();
+    const driver = makeDriver((model, context) => {
+      contexts.push(JSON.stringify(context));
+      const last = context.messages.filter((message) => message.role === "user").at(-1);
+      userTexts.push(JSON.stringify(last?.content));
+      if (contexts.length !== 1) return reply(model, "ok");
+      const out = createAssistantMessageEventStream();
+      modelStarted.open();
+      void replyHeld.promise
+        .then(async () => {
+          for await (const event of reply(model, "held")) out.push(event);
+        })
+        .catch(console.error);
+      return out;
+    });
+    const ref = await create(driver, workspace);
+    const events: SessionDriverEvent[] = [];
+    driver.subscribe(ref, (event) => events.push(event));
+    const hold = driver.sendUserMessage(ref, { text: "hold" }).catch(() => undefined);
+    await modelStarted.promise;
+    await driver.sendUserMessage(ref, {
+      text: "waiting",
+      deliverAs: "followUp",
+      messageId: "id-waiting",
+    });
+    const agent = sessions.at(-1)!.agent;
+    const prepare = agent.prepareNextTurnWithContext;
+    let failed = false;
+    agent.prepareNextTurnWithContext = async (...args) => {
+      if (failed) return prepare?.(...args);
+      failed = true;
+      if (change) {
+        const at = new Date().toISOString();
+        const waiting = {
+          id: "id-waiting",
+          text: "waiting",
+          mode: "followUp" as const,
+          createdAt: at,
+          updatedAt: at,
+        };
+        await driver.replaceQueuedMessages(ref, change === "keeps" ? [waiting] : []);
+      }
+      throw new Error("preparation failed");
+    };
+    const started = () =>
+      events.filter(
+        (event) => event.type === "queuedMessageStarted" && event.message.id === "id-waiting",
+      ).length;
+    replyHeld.open();
+    await hold;
+    await waitFor(() => events.some((event) => event.type === "runFailed"));
+    if (change === "removes") await new Promise((resolve) => setTimeout(resolve, 500));
+    else await waitFor(() => events.some((event) => event.type === "runCompleted"));
+    await driver.closeSession(ref);
+    return {
+      failed: events.some((event) => event.type === "runFailed"),
+      waiting: userTexts.filter((text) => text.includes("waiting")).length,
+      sent: contexts.some((context) => context.includes("waiting")),
+      started: started(),
+    };
+  };
+
+  for (const change of [undefined, "keeps"] as const) {
+    const result = await run(change);
+    assert.deepEqual(
+      { failed: result.failed, waiting: result.waiting, started: result.started },
+      { failed: true, waiting: 1, started: 1 },
+      `queue change: ${change ?? "none"}`,
+    );
+  }
+  const removed = await run("removes");
+  assert.equal(removed.failed, true);
+  assert.equal(removed.sent, false);
+});

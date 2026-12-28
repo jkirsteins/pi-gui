@@ -2,7 +2,7 @@
 
 ### Requirement: An edit overtaken by the delivery loses no text
 
-When a queued message is delivered while the user edits it, the edit SHALL end and nothing more SHALL be sent. If the text is unchanged, the composer SHALL show the draft from before the edit. If the text is changed, the composer SHALL show the changed text, a blank line and then that draft. The composer SHALL keep the attachments added during the edit and those from before it, but not those that were delivered. An Enter that comes too late SHALL do the same and send nothing.
+When a queued message or shell command starts while the user edits it, the edit SHALL end, and a late Enter SHALL send nothing and run no command. The composer SHALL show the changed text, a blank line and the draft from before the edit, or only that draft if the text is the same apart from spaces and line breaks at its ends. It SHALL keep the attachments from before the edit and those added during it, but not the delivered ones.
 
 #### Scenario: An overtaken edit gives the drafts and attachments back
 
@@ -15,6 +15,12 @@ When a queued message is delivered while the user edits it, the edit SHALL end a
 - **THEN** the draft and the attachments are the changed text with "earlier" below it and E, the thread has no error, the transcript entry still has the text "queued", and the driver got no other message
 - **WHEN** in a fourth conversation the message was delivered, the thread is idle again, and the window sends "changed" as the edit of "queued"
 - **THEN** the draft is "changed", a blank line and "earlier", and the driver got no message
+- **WHEN** in a fifth conversation the user only put spaces in front of "queued" before the delivery
+- **THEN** the draft is "earlier"
+- **WHEN** in a sixth conversation the user sends "/name New Title" as the edit of "queued", and the message is delivered while the app waits for the session
+- **THEN** the thread is not renamed, and the draft is "/name New Title", a blank line and "earlier"
+- **WHEN** in a seventh conversation the queued message is the shell command "!echo hi", and it starts
+- **THEN** the draft is "earlier", the attachments are E, and the transcript has no user message for the command
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/overtaken-edit.spec.ts -g "an overtaken edit gives the drafts and attachments back"`
 
 #### Scenario: Text typed just before the delivery stays in the composer

@@ -13,7 +13,7 @@ Once pi starts a queued message, no update to the window or to the phone SHALL s
 
 ### Requirement: A queue change neither resends nor loses a message
 
-A queue change that still holds a message pi has taken SHALL NOT send that message again. A caller that edits one message SHALL get the error "The queued message is gone." when that message is no longer queued, and the queue SHALL stay as it was. Two queue changes of one thread at the same time SHALL both take effect.
+A queue change that still holds a message pi has taken SHALL NOT send that message again. A caller that edits one message SHALL get the error "The queued message is gone." when that message is no longer queued, and the queue SHALL stay as it was. Two queue changes of one thread at the same time SHALL both take effect. When a turn ends before pi started a message it took, the message SHALL go back to the queue and be sent once, unless the user removed it or pressed Stop.
 
 #### Scenario: A queue change after pi took the message does not send it again
 
@@ -22,6 +22,16 @@ A queue change that still holds a message pi has taken SHALL NOT send that messa
 - **WHEN** the test runs the same steps in a new session, and the queue change names the id as the edited message and also adds the message "extra"
 - **THEN** the queue change fails with "The queued message is gone.", the model gets the same two requests, and no request holds "extra"
 - **Verified by:** `pnpm build:shared && node --test --test-name-pattern "a queue change after pi took the message does not send it again" packages/pi-sdk-driver/test/message-ids.test.mts`
+
+#### Scenario: A message pi took but did not start is sent once
+
+- **WHEN** a driver session with a held scripted reply has the queued follow-up "waiting", the reply is released, and pi's preparation of the next turn fails after pi took the message and before pi announced it
+- **THEN** the run fails, the message starts the next turn without a new input, the model gets "waiting" in one user message, and `queuedMessageStarted` came once for the id
+- **WHEN** the test runs the same steps in a second session, and a queue change that still holds the message comes before the failure
+- **THEN** the result is the same
+- **WHEN** the test runs the same steps in a third session, and a queue change without the message comes before the failure
+- **THEN** the model never gets "waiting"
+- **Verified by:** `pnpm build:shared && node --test --test-name-pattern "a message pi took but did not start is sent once" packages/pi-sdk-driver/test/message-ids.test.mts`
 
 #### Scenario: Removing one message while another is queued keeps the other
 

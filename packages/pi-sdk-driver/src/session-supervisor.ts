@@ -172,6 +172,7 @@ import {
 import { forcePersistPiSession } from "./compat/pi-session-persistence.js";
 import { timeEndOfRunHandlers } from "./compat/pi-end-of-run-timing.js";
 import {
+  givenToPi,
   installMessageId,
   messageIdOf,
   promptWithMessageId,
@@ -450,7 +451,7 @@ interface ManagedSessionRecord {
    */
   startedQueuedMessageIds: Set<string>;
   /** Messages pi took from its queue in this run and has not announced yet. */
-  taken: SessionQueuedMessage[];
+  taken: { readonly message: SessionQueuedMessage; readonly removed: boolean }[];
   /** Literal messages queued while pi was idle: pi's queue has no copy, so they are not delivered yet. */
   unhandedLiteralIds: Set<string>;
   /** Every queued message id this record accepted, so a late edit is not taken for a send. */
@@ -1551,6 +1552,7 @@ export class SessionSupervisor {
     record.status = "running";
     record.updatedAt = startedAt;
     // A queued command that is running has started; it must not go back on the queue.
+    const queued = record.startingQueuedMessage;
     record.startingQueuedMessage = undefined;
     if (input.revivesArchived) record.archivedAt = undefined;
     record.config = deriveSessionConfig(session.sessionManager);
@@ -1572,6 +1574,14 @@ export class SessionSupervisor {
     const refusal = new Error(ARCHIVED_THREAD_ERROR);
     try {
       await this.persistSnapshot(record);
+      if (queued) {
+        await this.emit(record, {
+          type: "queuedMessageStarted",
+          sessionRef: record.ref,
+          timestamp: startedAt,
+          message: queued,
+        });
+      }
       await this.emit(record, sessionUpdatedEvent(record));
 
       // Extensions can take over, as in terminal pi: a returned result is recorded as it is, and
@@ -2001,7 +2011,7 @@ export class SessionSupervisor {
       (session) => {
         ran = true;
         // The app's list can still hold messages pi has delivered; they must not go back to pi.
-        forgetDeliveredQueuedMessages(record, session);
+        forgetDeliveredQueuedMessages(record, session, messages);
         const { editedMessageId } = options;
         if (
           editedMessageId !== undefined &&
@@ -4314,7 +4324,7 @@ export class SessionSupervisor {
         return [sessionUpdatedEvent(record)];
       }
       case "agent_settled": {
-        record.taken = [];
+        returnUnannounced(record);
         const outcome = record.cancellationRequested
           ? { status: "cancelled" as const }
           : record.pendingRunOutcome;
@@ -5303,6 +5313,7 @@ function takenThreadMessage(
 function forgetDeliveredQueuedMessages(
   record: ManagedSessionRecord,
   session: AgentSession,
+  wanted?: readonly SessionQueuedMessage[],
 ): SessionQueuedMessage[] {
   // Nothing reaches pi while the queue is held, so nothing was delivered.
   if (record.queueHeldFromPi) return record.queuedMessages;
@@ -5315,11 +5326,17 @@ function forgetDeliveredQueuedMessages(
   const keeps = (message: SessionQueuedMessage) =>
     message.threadMessage
       ? !record.startedQueuedMessageIds.has(message.id)
-      : record.unhandedLiteralIds.has(message.id) || held.has(message.id);
+      : record.unhandedLiteralIds.has(message.id) ||
+        held.has(message.id) ||
+        (!record.runAwaitingSettle && givenToPi(session, message.id));
   for (const message of inPi) {
     if (keeps(message)) continue;
     record.startedQueuedMessageIds.add(message.id);
-    record.taken.push(message);
+    if (givenToPi(session, message.id))
+      record.taken.push({
+        message,
+        removed: wanted !== undefined && !wanted.some((e) => e.id === message.id),
+      });
   }
   record.queuedMessages = [...inPi.filter(keeps), ...waiting];
   return record.queuedMessages;
@@ -5376,12 +5393,21 @@ function takeStartedThreadMessage(
   return queued;
 }
 
+/** A turn can end before pi announced a message it took; unless removed, it goes back. */
+function returnUnannounced(record: ManagedSessionRecord): void {
+  const back = record.taken.flatMap((entry) => (entry.removed ? [] : [entry.message]));
+  record.taken = [];
+  for (const message of back) record.startedQueuedMessageIds.delete(message.id);
+  record.queuedMessages = [...back, ...record.queuedMessages];
+}
+
 /** The queued thread messages the run has not taken; the queue is emptied in the same step. */
 function takeUnstartedThreadMessages(record: ManagedSessionRecord): SessionQueuedMessage[] {
   const taken = record.queuedMessages.filter(
     (message) => message.threadMessage && !record.startedQueuedMessageIds.has(message.id),
   );
   record.queuedMessages = [];
+  record.taken = [];
   return taken;
 }
 
@@ -5396,12 +5422,12 @@ function reconcileQueuedMessagesForStartedUserMessage(
 ): SessionQueuedMessage | undefined {
   const id = messageIdOf(message);
   if (id === undefined) return undefined;
-  const list = record.queuedMessages.some((item) => item.id === id)
-    ? record.queuedMessages
-    : record.taken;
-  const index = list.findIndex((item) => item.id === id);
-  if (index === -1) return undefined;
-  const [started] = list.splice(index, 1);
+  const started =
+    record.queuedMessages.find((item) => item.id === id) ??
+    record.taken.find((item) => item.message.id === id)?.message;
+  if (!started) return undefined;
+  record.queuedMessages = record.queuedMessages.filter((item) => item !== started);
+  record.taken = record.taken.filter((item) => item.message !== started);
   record.updatedAt = timestamp;
   return started;
 }

@@ -49,7 +49,7 @@ In `refresh()` (`remote/phone-view.ts`), replace the `queue` constant with a fun
 
 - Add `packages/pi-sdk-driver/src/compat/pi-agent-queue.ts` with `queuedMessageIds(session): ReadonlySet<string>`. It reads `session.agent.steeringQueue.messages` and `session.agent.followUpQueue.messages` with `messageIdOf`. These fields are private in pi, so this file is the only one that names them. It throws when they are missing, so a pi update fails in the tests and not silently.
 - `forgetDeliveredQueuedMessages` keeps a plain message only if its id is in that set. Thread messages and unhandled literal messages keep their rules.
-- A message it drops goes to a new list `record.taken` as well as `startedQueuedMessageIds`. `reconcileQueuedMessagesForStartedUserMessage` looks in `record.taken` when `record.queuedMessages` has no match, and removes it there. So `queuedMessageStarted` still fires once. Empty `record.taken` when the run ends.
+- A message it drops goes to a new list `record.taken` as well as `startedQueuedMessageIds`. `reconcileQueuedMessagesForStartedUserMessage` looks in `record.taken` when `record.queuedMessages` has no match, and removes it there. So `queuedMessageStarted` still fires once. When the run ends, `record.taken` goes back to the queue (see Review fix round 1, finding 1).
 - `replaceQueuedMessages` gets the option `editedMessageId?: string`. After the delivered messages are dropped, and before the list changes, it throws `QUEUED_MESSAGE_GONE_ERROR` ("The queued message is gone.") when the driver's list has no such id. Define and export the constant in `packages/session-driver/src/types.ts`. Callers compare the error's message with it, because the error comes from another process.
 - `replaceQueuedMessageText` (the phone's edit) and the composer's edit pass `editedMessageId`. `handlePhoneCommand` already turns this error into a `command_result` with `ok` false. Without `editedMessageId` the driver drops the delivered message from the change and answers without an error, so the phone gets `ok`.
 
@@ -59,7 +59,7 @@ In `refresh()` (`remote/phone-view.ts`), replace the `queue` constant with a fun
 
 - When a message starts from an idle thread, it leaves the queue in a snapshot before its start event. So `updateQueuedComposerMessages`, which drops the edit when the message leaves the queue, now moves it to the ended map. The trigger is the start event, not the empty queue.
 - `overtakeEdit(sessionRef, messageId)` looks for the edit in the open map, then in the ended map. With no match, or if it is already `overtaken`, it does nothing. Else it closes the edit, saves it as ended with `overtaken: true`, and sets draft and attachments:
-  - Draft: `restoreDraft` when the draft equals `queuedText`. Else the draft and `restoreDraft`, joined by a blank line. Empty parts are skipped.
+  - Draft: `restoreDraft` when the draft equals `queuedText`, both trimmed. Else the draft and `restoreDraft`, joined by a blank line. Empty parts are skipped.
   - Attachments: `restoreAttachments`, then the composer's attachments whose id is not in `queuedAttachmentIds`. They are saved with `persistComposerAttachments`.
   - The draft source is `queued-message-edit`.
 - A new edit deletes the thread's ended edit. So does closing or deleting the thread, where `queuedComposerEditsBySession` is deleted.
@@ -71,9 +71,9 @@ The window saves its draft 350 ms after the last key. When the message is delive
 
 This logic is in the shared Rust core (`crates/pi-client-core/src/drafts.rs`), because `apps/desktop/AGENTS.md` forbids new client logic in the window's TypeScript and a higher count in `scripts/client-core-ratchet.json`. `pi-client-wasm` only binds it. The hook passes the state in and runs the effects.
 
-- The hook gives the core `editingQueuedMessageId` and `overtakenQueuedEdit` before the draft of the same state (`draftQueuedEdit`). The core remembers the id of the open edit. It forgets it when the thread changes, when it handled `overtakenQueuedEdit` for that id, and when the user sends.
+- The hook gives the core `editingQueuedMessageId` and `overtakenQueuedEdit` before the draft of the same state (`draftQueuedEdit`). The core remembers the id of the open edit. It forgets it when the user cancels the edit, when it handled `overtakenQueuedEdit` for that id, and when the user sends.
 - The core puts this id on the save and submit effects as `editedMessageId`. The hooks send it through `preload.ts`, `register-desktop-ipc.ts` and `request-validation.ts`.
-- When a state has `overtakenQueuedEdit` for that id and a local edit is pending, the core takes the local text before it adopts the host's draft. After that it edits the draft to the local text, a blank line and `earlierDraft`. If the local text equals `queuedText`, it uses `earlierDraft` alone. With no local edit pending, it only adopts the host's draft.
+- When a state has `overtakenQueuedEdit` for that id and a local edit is pending, the core takes the local text before it adopts the host's draft. After that it edits the draft to the local text, a blank line and `earlierDraft`. If the local text equals `queuedText`, both trimmed, it uses `earlierDraft` alone. With no local edit pending, it only adopts the host's draft.
 - A save can reach main after the delivery. If the ended edit is `overtaken` and has the same id, main saves the text joined with `restoreDraft`, with the source `persist`. The answer then differs from what the window saved, so the window still sees its edit as pending and merges its own text.
 
 The phone uses the same core crate but not this window draft type, so its draft behaviour does not change.
@@ -82,7 +82,7 @@ The phone uses the same core crate but not this window draft type, so its draft 
 
 `submitComposer` gets `editedMessageId`. Two cases:
 
-- The delivery is known in main: the thread's ended edit has this id and is `overtaken`. `submitComposer` checks this first, before slash and shell commands. `sendComposerSubmit` checks it again where it reads `editingState`, because it waits before that.
+- The delivery is known in main: the thread's ended edit has this id and is `overtaken`. `submitComposer` checks this first, before slash and shell commands. `sendComposerSubmit` checks it again after each of its waits: before it runs a command, and where it reads `editingState`.
 - The delivery is not known in main yet: the driver refuses the queue change with `QUEUED_MESSAGE_GONE_ERROR`. The same applies when main's list has no such message inside `serializeQueueWrite`; throw the same error there and call no driver function.
 
 Both call one function, `keepLateEdit(store, sessionRef, edit, text, attachments)`. It sets the draft and the attachments by the rules of decision 5, with the sent text as the draft. So an unchanged text gives only `restoreDraft` back. It saves the edit as ended with `overtaken: true`, calls `attempt.failed()` and returns the state without an error. When the start event comes later, `overtakeEdit` finds the edit already done.
@@ -133,6 +133,7 @@ The checks do not prove, and these are accepted risks:
 - Every timing. The tests use fixed points: held replies, a hook and a held read.
 - Text typed in the few milliseconds between a late Enter and main's answer. It can be replaced by the text that comes back.
 - Two windows that edit the same queued message.
+- `flushDelivered` compares the queued ids on each transcript push, and the timer of the flushed state push still runs. Both are accepted as they are.
 - A late Steer or Delete has no own check. Both use the queue change that the driver scenario checks.
 
 ## Risks / Trade-offs
@@ -144,3 +145,64 @@ The checks do not prove, and these are accepted risks:
 ## Known limit
 
 The phone shows a steer that pi did not take yet in two places: in its queue and as a transcript row. The desktop window shows only the row, because its queue lists only follow-ups. This is today's behaviour (spike 7). It does not break the rule of this change, because the steer is not delivered yet. When pi takes it, it leaves the phone's queue. TASK-473.7 owns this limit, because it reworks how a waiting message is shown.
+
+## Review fix round 1
+
+Review of PR #289 at `41c056039`. All five blocking findings and both notes are accepted. The fixes were prototyped together in a clone in the scratch folder: the shared core's tests, all driver tests, all desktop unit tests, the desktop typecheck and `queued-messages.spec.ts` in the real app passed.
+
+### Finding 1: a message pi took is lost when the turn's preparation fails. Accepted, and wider
+
+A part of decision 4 was wrong: "pi's agent does not hold it" was read as "it is delivered". It is delivered only when pi announces it.
+
+The loss does not need a queue change. After the failure the driver looks for the next message to start, does not find this one in pi's agent, and drops it. Measured with a failing `prepareNextTurnWithContext`:
+
+| Before the failure | `jk` | This branch | With the fix |
+| --- | --- | --- | --- |
+| No queue change | sent once | lost | sent once |
+| Change that keeps the message | sent once | lost | sent once |
+| Edit of the message | the edit is sent | lost, edit refused | original sent once, edit refused |
+| Message removed | not sent | not sent | not sent |
+| Stop | not sent | not sent | not sent |
+
+The message goes back to the front of the queue and starts the next turn by itself, as on `jk`.
+
+- `compat/pi-message-id.ts` remembers, for each agent, the ids that reached `agent.steer` and `agent.followUp`. Export `givenToPi(session, id)`. A message that an extension took itself never gets there, so it is still dropped and not sent again.
+- `forgetDeliveredQueuedMessages` also keeps a message when no run is active (`!record.runAwaitingSettle`) and it was given to pi.
+- An entry of `record.taken` is `{ message, removed }`. `removed` is true when the queue change that found the message taken does not hold it: the user deleted it. Only messages given to pi go to `taken`.
+- At `agent_settled`, a new function `returnUnannounced(record)` puts the entries that are not removed at the front of `record.queuedMessages`, deletes their ids from `startedQueuedMessageIds` and empties `taken`.
+- `takeUnstartedThreadMessages`, which empties the queue for Stop, empties `taken` too.
+
+Accepted: if another message was queued in the same moment, pi can send that one first. Nothing is lost or sent twice. After a refused edit the original is sent, and the changed text stays in the composer.
+
+### Finding 2 and the cancel note: the window's edit id. Accepted
+
+- Finding 2: the id is put on a save when the save is sent, and by then the thread has changed. Put it on the `Write` in `write()`, when the text is typed. `save()` no longer sets it. `follow_queued_edit` no longer clears `edited` on a thread change: the thread filters in `write()` and `take_sending_edit()` already keep it from other threads.
+- Cancel: `follow_queued_edit` cannot forget the id when the state has no edit, because a message that starts from an idle thread leaves the queue just before its start event. A cancel is different: main also pushes a new draft with the source `queued-message-edit`. So the core keeps `host_edits` (the last state has an open edit), and `host_snapshot` forgets the edit when such a push arrives without one.
+
+### Finding 3: a late Enter runs `/name`. Accepted
+
+`sendComposerSubmit` gets one local function that hands a late edit back. It is called after `ensureSessionReady`, before any command, and again at the present place.
+
+### Finding 4: a queued shell command starts without a start event. Accepted
+
+One trigger stays: `queuedMessageStarted`. `sendShellCommand` emits it for `record.startingQueuedMessage`, before its first `sessionUpdated`. In `app-store-timeline.ts` the event adds no user message when `isShellMessage(event.message)`, because the command has its own item.
+
+Other ways out of the queue were checked. Messages and thread messages have the event. Remove restores the drafts itself. Two do not start anything:
+- Stop. The edit went to the ended map, so the next Enter was taken for a late one and not sent. This is a new bug of this branch. `cancelCurrentRun` in `app-store-composer.ts` deletes the thread's ended edit, so Enter sends the text, as today.
+- An extension that takes the message itself when it is queued. An edit of it closes without the earlier draft, as today. Accepted, because it is rare and nothing was delivered.
+
+### Finding 5: two rules for "unchanged". Accepted
+
+One rule in main and in the core: compare the trimmed texts. pi-gui trims a message before it queues it, so spaces at the ends are no change of the message. With the exact rule, one extra space would put the whole delivered text back in the composer, ready to be sent twice.
+
+### Note: three Rust tests that could not fail. Accepted
+
+Each corrected test was run with its code removed, and failed:
+- `unchanged_text_gives_back_the_earlier_draft_alone`: the unsaved text is "queued" with spaces around it.
+- `with_nothing_unsaved_the_host_draft_is_taken`: the host pushes a draft from another window, and that draft stands.
+- `another_thread_forgets_the_edit` becomes `a_thread_switch_saves_the_edit_and_the_next_thread_has_none`. The code it named is gone, so it now fails without the id on the save, and without either thread filter.
+
+### Contract
+
+- `message-ids`: one new sentence in the requirement, and the new scenario "A message pi took but did not start is sent once".
+- `composer-send`: the requirement names shell commands, spaces at the ends, and commands in a late Enter. Its first scenario gets three more cases. The command that verifies it is the same.
