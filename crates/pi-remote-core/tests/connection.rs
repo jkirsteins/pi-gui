@@ -371,6 +371,38 @@ fn online_with_t(status: ThreadStatus) -> (Shell, FakeDesktop) {
     (shell, desktop)
 }
 
+/// The commands among the frames read, as (text, action name).
+fn said(shell: &Shell, desktop: &mut FakeDesktop) -> Vec<(String, &'static str)> {
+    desktop
+        .read(shell)
+        .into_iter()
+        .filter_map(|m| match m {
+            Message::Command { action, .. } => Some(match action {
+                ThreadAction::Send { text, .. } => (text, "send"),
+                ThreadAction::Steer { text, .. } => (text, "steer"),
+                ThreadAction::Queue { text, .. } => (text, "queue"),
+                other => panic!("unexpected {other:?}"),
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
+fn steer(shell: &mut Shell) {
+    shell.send(Event::Steer {
+        text: "Use X".into(),
+    });
+}
+
+fn running_t() -> Message {
+    snapshot(
+        1,
+        vec![project("p", "P")],
+        vec![thread("t", "p", "T", ThreadStatus::Running)],
+        None,
+    )
+}
+
 fn pings(shell: &Shell) -> usize {
     shell.log.texts.iter().filter(|t| *t == "ping").count()
 }
@@ -389,6 +421,8 @@ fn a_dead_link_is_found_in_two_seconds_and_a_live_one_stays() {
     assert_eq!(pings(&shell), before + 1);
     assert_eq!(shell.view().banner.title, "Checking");
     assert!(!shell.view().stale);
+    steer(&mut shell);
+    assert!(said(&shell, &mut desktop).is_empty());
     shell.advance(999);
     assert_eq!(shell.log.closes.len(), closes);
     shell.advance(1);
@@ -398,17 +432,51 @@ fn a_dead_link_is_found_in_two_seconds_and_a_live_one_stays() {
     shell.socket(SocketEvent::Opened);
     shell.presence(true);
     assert_eq!(shell.handshake(&mut desktop), Ok(false));
-    desktop.read(&shell);
+    assert!(said(&shell, &mut desktop).is_empty());
+    shell.deliver(&mut desktop, &running_t());
+    assert_eq!(said(&shell, &mut desktop), [("Use X".into(), "send")]);
 
     // live: a pong after 500 ms ends the check
-    let (mut shell, _) = online_with_t(ThreadStatus::Running);
+    let (mut shell, mut desktop) = online_with_t(ThreadStatus::Running);
     let closes = shell.log.closes.len();
     shell.send(Event::Foreground);
-    shell.advance(500);
+    shell.advance(1);
+    steer(&mut shell);
+    assert!(said(&shell, &mut desktop).is_empty());
+    shell.advance(499);
     shell.text("pong");
     assert_eq!(shell.view().banner.title, "Online");
+    assert_eq!(said(&shell, &mut desktop), [("Use X".into(), "steer")]);
     shell.advance(5000);
     assert_eq!(shell.log.closes.len(), closes);
+
+    // only a network change: an encrypted frame ends the check, and the action is kept
+    for (status, event, expected) in [
+        (
+            ThreadStatus::Idle,
+            Event::Send { text: "A".into() },
+            ("A", "send"),
+        ),
+        (
+            ThreadStatus::Running,
+            Event::Queue { text: "B".into() },
+            ("B", "queue"),
+        ),
+    ] {
+        let (mut shell, mut desktop) = online_with_t(status);
+        let before = pings(&shell);
+        shell.send(Event::NetworkChanged);
+        assert_eq!(pings(&shell), before + 1);
+        shell.send(event);
+        assert!(said(&shell, &mut desktop).is_empty());
+        shell.advance(500);
+        shell.deliver(&mut desktop, &Message::StateChange(change(2, 1)));
+        assert_eq!(shell.view().banner.title, "Online");
+        assert_eq!(
+            said(&shell, &mut desktop),
+            [(expected.0.into(), expected.1)]
+        );
+    }
 
     // the desktop is offline: the banner stays, and the silent socket is replaced
     let (mut shell, _) = online_with_t(ThreadStatus::Idle);
