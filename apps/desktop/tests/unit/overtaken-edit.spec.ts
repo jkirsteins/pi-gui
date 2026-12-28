@@ -42,9 +42,11 @@ interface Store {
   handleSessionEvent(event: SessionDriverEvent): Promise<void>;
 }
 
-// jiti, because these modules load the ESM driver package.
+// jiti, because these modules load the ESM driver package. Uncached, so later specs do not get its copies.
 const load = <T>(path: string) =>
-  createJiti(__filename).import(join(__dirname, "../../electron", path)) as Promise<T>;
+  createJiti(__filename, { moduleCache: false }).import(
+    join(__dirname, "../../electron", path),
+  ) as Promise<T>;
 
 /** A running thread with the draft "earlier" and an open edit of the queued message "queued". */
 async function conversation() {
