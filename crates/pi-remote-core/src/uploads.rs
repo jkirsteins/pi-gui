@@ -112,6 +112,10 @@ impl Uploads {
         self.outgoing.is_some() && !self.drafts.is_empty()
     }
 
+    pub fn is_for(&self, id: &str) -> bool {
+        self.outgoing.as_ref().is_some_and(|out| out.command == id)
+    }
+
     pub fn running(&self) -> bool {
         self.outgoing.is_some()
     }

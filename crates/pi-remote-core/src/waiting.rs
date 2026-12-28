@@ -405,7 +405,6 @@ impl Model {
         }
         if ok {
             self.outgoing.take_waiting(id);
-            self.attached.remove(id);
         } else {
             self.fail_waiting_message(id, error.unwrap_or("The desktop refused the command."));
         }
@@ -419,9 +418,7 @@ impl Model {
         let failed_here = open
             .as_deref()
             .is_some_and(|open| !repeatable && self.outgoing.is_pending(open));
-        for id in self.outgoing.end_session(repeatable, NOT_CONFIRMED) {
-            self.attached.remove(&id);
-        }
+        self.outgoing.end_session(repeatable, NOT_CONFIRMED);
         self.saved.leaving.clear();
         self.grace = Grace::NotStarted;
         if let Some(open) = open
@@ -433,15 +430,19 @@ impl Model {
     }
 
     pub(crate) fn cancel_waiting(&mut self, id: &str) -> Cmd {
-        if self.outgoing.cancel_waiting(id) {
-            self.attached.remove(id);
-        }
+        self.outgoing.cancel_waiting(id);
         Command::done()
+    }
+
+    /// Keeps a copy of attachments only while its message waits, uploads or has no answer yet.
+    pub(crate) fn drop_ended_attachments(&mut self) {
+        let (outgoing, uploads) = (&self.outgoing, &self.uploads);
+        self.attached
+            .retain(|id, _| outgoing.holds(id) || uploads.is_for(id));
     }
 
     pub(crate) fn clear_waiting(&mut self) {
         self.outgoing.clear_waiting();
-        self.attached.clear();
         self.waiting_send = None;
         self.discard_saved();
     }

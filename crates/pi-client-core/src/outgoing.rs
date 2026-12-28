@@ -131,6 +131,12 @@ impl Outgoing {
         });
     }
 
+    /// Whether the message `id` waits, or waits for the host's answer.
+    #[must_use]
+    pub fn holds(&self, id: &str) -> bool {
+        self.waiting.iter().any(|w| w.id == id) || self.pending.iter().any(|p| p.message_id == id)
+    }
+
     /// Forgets a send that never left.
     pub fn cancel(&mut self, id: &str) {
         self.pending.retain(|p| p.id != id);
@@ -271,8 +277,8 @@ impl Outgoing {
 
     /// Ends the session. With `repeatable`, the sends the host did not answer wait again under
     /// their message ids, ahead of the newer ones. Without it, every message the host may have
-    /// fails with `reason`. Returns the ids of those that failed.
-    pub fn end_session(&mut self, repeatable: bool, reason: &str) -> Vec<String> {
+    /// fails with `reason`.
+    pub fn end_session(&mut self, repeatable: bool, reason: &str) {
         let mut unanswered: Vec<Waiting> = std::mem::take(&mut self.pending)
             .into_iter()
             .map(|p| Waiting {
@@ -285,18 +291,15 @@ impl Outgoing {
             })
             .collect();
         unanswered.append(&mut self.waiting);
-        let mut failed = Vec::new();
         for mut waiting in unanswered {
             waiting.sending = false;
             waiting.action = WaitingAction::Send;
             if waiting.left && !repeatable {
                 self.fail_waiting(&waiting, reason);
-                failed.push(waiting.id);
             } else {
                 self.waiting.push(waiting);
             }
         }
-        failed
     }
 
     /// Forgets every waiting message, as the end of a pairing does.

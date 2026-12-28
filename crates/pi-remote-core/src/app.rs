@@ -1026,7 +1026,6 @@ impl Model {
                     return Command::done();
                 }
                 if let Some(settled) = self.outgoing.settle(&id, ok, error.clone()) {
-                    self.attached.remove(&settled.message_id);
                     if self.mirror.open() == Some(settled.thread.as_str()) {
                         let error = (!ok).then(|| {
                             error.unwrap_or_else(|| "The desktop refused the command.".to_owned())
@@ -1764,6 +1763,7 @@ impl App for RemoteCore {
         let before = (model.viewport.to_bottom(), model.viewport.last_button());
         let command = model.handle(event);
         let command = command.and(model.pump_waiting());
+        model.drop_ended_attachments();
         // Saved first, so a message is stored as sent before its frame goes out.
         let command = model.save_waiting().and(command);
         let command = command.and(model.drain_notification_outcomes());

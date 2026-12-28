@@ -616,14 +616,13 @@ fn a_25_mb_upload_stays_under_the_relay_rate_limit_also_when_acknowledgements_st
 
 #[test]
 fn a_refused_or_interrupted_upload_sends_nothing_and_gives_the_attachments_back() {
-    let (mut shell, mut desktop) =
-        online(Some(VersionRange { min: 1, max: 3 }), ThreadStatus::Idle);
+    let (mut shell, mut desktop) = online(None, ThreadStatus::Idle);
     attach(&mut shell, AttachKind::Image, "a.png", pattern(100));
     attach(&mut shell, AttachKind::File, "b.txt", vec![1; 10]);
     shell.send(Event::Send {
         text: String::new(),
     });
-    let id = "c1";
+    let id = message_id_sent(&shell);
     shell.advance(100);
     desktop.read(&shell);
     shell.deliver(
@@ -644,6 +643,11 @@ fn a_refused_or_interrupted_upload_sends_nothing_and_gives_the_attachments_back(
     shell.advance(1000);
     assert!(desktop.read(&shell).is_empty());
 
+    // from version 16 an interrupted message waits, so this part needs an older desktop
+    let (mut shell, mut desktop) =
+        online(Some(VersionRange { min: 1, max: 3 }), ThreadStatus::Idle);
+    attach(&mut shell, AttachKind::Image, "a.png", pattern(100));
+    attach(&mut shell, AttachKind::File, "b.txt", vec![1; 10]);
     shell.send(Event::Send {
         text: String::new(),
     });
@@ -687,13 +691,12 @@ fn a_refused_or_interrupted_upload_sends_nothing_and_gives_the_attachments_back(
         "{after:?}"
     );
 
-    let (mut shell, mut desktop) =
-        online(Some(VersionRange { min: 1, max: 3 }), ThreadStatus::Idle);
+    let (mut shell, mut desktop) = online(None, ThreadStatus::Idle);
     attach(&mut shell, AttachKind::File, "b.txt", vec![1; 10]);
     shell.send(Event::Send {
         text: String::new(),
     });
-    let id = "c1";
+    let id = message_id_sent(&shell);
     shell.advance(100);
     shell.send(Event::OpenThread { thread: "u".into() });
     desktop.read(&shell);
