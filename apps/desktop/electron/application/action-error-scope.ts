@@ -4,6 +4,7 @@ import type { DesktopAppState } from "../../contracts/desktop-state";
 interface ActionErrorScope {
   readonly ownerRendererId?: number;
   readonly errors: string[];
+  sendError?: string;
   open: boolean;
 }
 
@@ -15,6 +16,12 @@ export function recordActionError(message: string): number | undefined {
   if (!current?.open) return undefined;
   current.errors.push(message);
   return current.ownerRendererId;
+}
+
+/** Why the request's composer send failed; it goes on the answer only, never into a push. */
+export function recordSendError(message: string): void {
+  const current = scope.getStore();
+  if (current?.open) current.sendError = message;
 }
 
 export async function withActionErrorScope(
@@ -29,5 +36,11 @@ export async function withActionErrorScope(
     current.open = false;
   }
   const actionError = current.errors.at(-1);
-  return actionError === undefined ? state : { ...state, actionError };
+  const { sendError } = current;
+  if (actionError === undefined && sendError === undefined) return state;
+  return {
+    ...state,
+    ...(actionError === undefined ? {} : { actionError }),
+    ...(sendError === undefined ? {} : { sendError }),
+  };
 }

@@ -228,7 +228,9 @@ impl DraftSync {
         self.edits > self.acknowledged
     }
 
-    fn selected_key(&self) -> String {
+    /// The key of the thread the composer shows; empty when it shows none.
+    #[must_use]
+    pub fn selected_key(&self) -> String {
         self.selected.as_ref().map(Target::key).unwrap_or_default()
     }
 

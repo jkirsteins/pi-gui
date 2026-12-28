@@ -38,6 +38,7 @@ export type {
   SessionEventListener,
   SessionId,
   SessionMessageDeliveryMode,
+  SendMessageOptions,
   SessionMessageInput,
   SessionModelSelection,
   SessionOpenedEvent,

@@ -20,6 +20,7 @@ import type {
   SessionModelSelection,
   SessionRef,
   SessionSnapshot,
+  SendMessageOptions,
   SessionMessageInput,
   Unsubscribe,
   WorkspaceRef,
@@ -94,8 +95,12 @@ export class PiSdkDriver implements SessionDriver {
     return this.supervisor.unarchiveSession(sessionRef);
   }
 
-  sendUserMessage(sessionRef: SessionRef, input: SessionMessageInput): Promise<void> {
-    return this.supervisor.sendUserMessage(sessionRef, input);
+  sendUserMessage(
+    sessionRef: SessionRef,
+    input: SessionMessageInput,
+    options?: SendMessageOptions,
+  ): Promise<void> {
+    return this.supervisor.sendUserMessage(sessionRef, input, options);
   }
 
   replaceQueuedMessages(

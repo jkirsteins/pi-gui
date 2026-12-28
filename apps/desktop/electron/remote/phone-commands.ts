@@ -333,15 +333,17 @@ function actOnCommand(
     return commandResult(id, "Commands cannot be sent from the phone");
   const deliverAs =
     action.type === "steer" ? "steer" : action.type === "queue" ? "followUp" : undefined;
-  if (ids.length === 0) {
-    run(() => host.submit(found.ref, text, deliverAs, [], messageId));
-    return commandResult(id);
-  }
+  const submit = (attachments: readonly ComposerAttachment[]) =>
+    host.submit(found.ref, text, deliverAs, attachments, messageId).then(
+      () => commandResult(id),
+      (error: unknown) =>
+        commandResult(id, error instanceof Error ? error.message : "The message was not sent."),
+    );
+  if (ids.length === 0) return submit([]);
   return host.takeAttachments(id, command.thread, ids).then(
     (taken) => {
       if ("error" in taken) return commandResult(id, taken.error);
-      run(() => host.submit(found.ref, text, deliverAs, taken.attachments, messageId));
-      return commandResult(id);
+      return submit(taken.attachments);
     },
     (error: unknown) => {
       console.error("[phone] attachments failed", error);

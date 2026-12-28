@@ -248,12 +248,12 @@ impl Surface for Window {
             Reply::Answer(request) => {
                 let send = self.sends[&request.id];
                 let text = request.text.unwrap_or_default();
-                self.client.send_settled(send, Some(""), &text, false);
+                self.client.send_settled(send, Some(""), None, &text, false);
             }
             Reply::Failure(request, _) => {
                 let send = self.sends[&request.id];
                 let text = request.text.unwrap_or_default();
-                self.client.send_settled(send, None, &text, false);
+                self.client.send_settled(send, None, None, &text, false);
             }
         }
     }
@@ -307,4 +307,51 @@ fn a_window_send_carries_an_id_made_from_the_random_bytes() {
     };
     assert_eq!(submit([171; 16]), (1, format!("m-{}", "ab".repeat(16))));
     assert_eq!(submit([1; 16]), (1, format!("m-{}", "01".repeat(16))));
+}
+
+#[test]
+fn a_failed_send_is_kept_when_its_text_cannot_go_back() {
+    let send = |typed_after: Option<&str>| {
+        let mut client = DesktopClient::<u32, Vec<String>>::new();
+        client.open_thread(Some("a".to_owned()));
+        client.draft_select(Some((WORKSPACE, "a")), "", u32::MAX, None);
+        client.draft_edit("one");
+        client.draft_clear_for_submit();
+        let (send, out) = client.send_begin(
+            WORKSPACE,
+            "a",
+            "one",
+            "one",
+            Vec::new(),
+            false,
+            None,
+            [171; 16],
+        );
+        let message = out
+            .effects
+            .into_iter()
+            .find_map(|effect| match effect {
+                DesktopEffect::Submit { message_id, .. } => Some(message_id),
+                _ => None,
+            })
+            .expect("a submit");
+        if let Some(text) = typed_after {
+            client.draft_edit(text);
+        }
+        client.send_settled(send, Some("one"), Some("No API key"), "one", false);
+        (client, message)
+    };
+
+    let (client, message) = send(Some("newer"));
+    assert_eq!(client.draft_text(), "newer");
+    let kept: Vec<(&str, &str, &str)> = client
+        .failed(WORKSPACE, "a")
+        .iter()
+        .map(|f| (f.id.as_str(), f.text.as_str(), f.reason.as_str()))
+        .collect();
+    assert_eq!(kept, [(message.as_str(), "one", "No API key")]);
+
+    let (client, _) = send(None);
+    assert_eq!(client.draft_text(), "one");
+    assert!(client.failed(WORKSPACE, "a").is_empty());
 }
