@@ -62,6 +62,16 @@ struct RootView: View {
                     Text(verbatim: Keychain.storedGroup() ?? "none")
                         .font(Theme.Font.badge)
                         .accessibilityIdentifier("test-pairing-group")
+                    Text(verbatim: Keychain.debugEntry() ?? "none")
+                        .font(Theme.Font.badge)
+                        .accessibilityIdentifier("test-pairing-entry")
+                    Text(verbatim: WaitingKeychain.debugEntry() ?? "none")
+                        .font(Theme.Font.badge)
+                        .accessibilityIdentifier("test-waiting-entry")
+                    let answers = WaitingKeychain.answers
+                    Text(verbatim: answers.isEmpty ? "none" : answers.joined(separator: ", "))
+                        .font(Theme.Font.badge)
+                        .accessibilityIdentifier("test-waiting-store")
                 }
             }
         #endif
