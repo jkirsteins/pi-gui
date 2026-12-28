@@ -63,6 +63,12 @@ struct RootView: View {
                         .font(Theme.Font.badge)
                         .accessibilityIdentifier("test-pairing-group")
                 }
+                let environment = ProcessInfo.processInfo.environment
+                if let url = environment["PI_TEST_SIGN_IN_URL"],
+                    let redirect = environment["PI_TEST_SIGN_IN_REDIRECT"]
+                {
+                    SignInSeam(url: url, redirect: redirect)
+                }
             }
         #endif
     }
@@ -191,6 +197,35 @@ struct RootView: View {
 }
 
 enum RootTab: Hashable { case threads, backlog, settings, newThread }
+
+#if DEBUG
+    /// Opens the sign-in page without a desktop and shows every result it reports.
+    private struct SignInSeam: View {
+        let url: String
+        let redirect: String
+        @State private var page: SignInPage?
+        @State private var results: [String] = []
+
+        var body: some View {
+            Button("Open sign-in page") {
+                let page = SignInPage()
+                self.page = page
+                page.open(url: url, redirect: redirect) { output in
+                    switch output {
+                    case .caught(let redirect): results.append(redirect)
+                    case .closed: results.append("closed")
+                    case .failed: results.append("failed")
+                    }
+                }
+            }
+            .minTouchTarget()
+            .accessibilityIdentifier("test-sign-in-open")
+            Text(verbatim: results.isEmpty ? "none" : results.joined(separator: " "))
+                .font(Theme.Font.badge)
+                .accessibilityIdentifier("test-sign-in-result")
+        }
+    }
+#endif
 
 /// What the push registrar watches: the screen.
 private struct PushKey: Equatable {
