@@ -299,7 +299,7 @@ Every open card of a workflow lead that does not go to the workflow lead (confir
 
 ### Requirement: A lead thread asks the user nothing
 
-A workflow lead's thread SHALL show no card and SHALL NOT have the waiting mark. The workflow thread's row SHALL have the waiting mark while a lead has a card for the user. A notification for a lead's card for the user SHALL name and open the workflow thread; a card that goes to the workflow lead SHALL send none. Other threads SHALL keep their own cards, waiting mark and notifications. Opening or leaving a lead thread SHALL NOT answer or close its cards.
+A workflow lead's thread SHALL show no question card and SHALL have the waiting mark only while its own run waits for an MCP server. The workflow thread's row SHALL have the waiting mark while a lead has a card for the user. A notification for such a card SHALL name and open the workflow thread; a card that goes to the workflow lead SHALL send none. Other threads SHALL keep their own cards, mark and notifications. Opening or leaving a lead thread SHALL NOT close its cards.
 
 #### Scenario: A lead thread shows no card and no waiting mark
 
