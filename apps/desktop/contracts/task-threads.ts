@@ -25,9 +25,11 @@ export interface TaskThreadEntry {
 type TaskThreadsInput = Pick<DesktopAppState, "workspaces" | "childThreadLinks">;
 
 export function isTaskWorkspace(
-  workspace: Pick<WorkspaceRecord, "kind" | "usesOpenSpec">,
+  workspace: Pick<WorkspaceRecord, "kind" | "usesOpenSpec" | "freeform">,
 ): boolean {
-  return workspace.kind === "worktree" && workspace.usesOpenSpec === true;
+  return (
+    workspace.kind === "worktree" && workspace.usesOpenSpec === true && workspace.freeform !== true
+  );
 }
 
 const keyOf = (workspaceId: string, sessionId: string) => `${workspaceId}:${sessionId}`;

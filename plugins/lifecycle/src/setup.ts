@@ -22,7 +22,8 @@ export const LIFECYCLE_SECTION = `${SECTION_START}
 
 ## OpenSpec
 
-- Behaviour changes start as an OpenSpec change in \`openspec/changes/\` and are built only after the change is approved. This holds for every agent and tool, inside or outside the task lifecycle.
+- These rules hold only in a pi-gui Lifecycle task. A Freeform thread changes code directly.
+- Behaviour changes start as an OpenSpec change in \`openspec/changes/\` and are built only after the change is approved.
 - The living specs are in \`openspec/specs/\`. Read the spec for an area before changing it, and keep its scenarios and their checks in step with the code.
 
 ${SECTION_END}`;

@@ -1871,12 +1871,7 @@ app
           isTaskCheckout: (checkoutId) =>
             store
               .getWorkspaceRecords()
-              .some(
-                (workspace) =>
-                  workspace.id === checkoutId &&
-                  workspace.kind === "worktree" &&
-                  workspace.usesOpenSpec,
-              ),
+              .some((workspace) => workspace.id === checkoutId && isTaskWorkspace(workspace)),
           validateTask: (target) =>
             store
               .getWorkspaceRecords()

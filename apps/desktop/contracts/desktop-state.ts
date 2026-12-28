@@ -354,7 +354,7 @@ export interface ChildThreadLink {
 export function childThreadLinksOf(
   children: readonly OrchestrationChildThread[],
   previous: readonly ChildThreadLink[],
-  roleOf: (goal: string) => WorkerRole | undefined,
+  roleOf: (child: OrchestrationChildThread) => WorkerRole | undefined,
 ): readonly ChildThreadLink[] {
   const same =
     children.length === previous.length &&
@@ -368,12 +368,12 @@ export function childThreadLinksOf(
         link.childSessionId === child.childSessionId &&
         link.title === child.title &&
         link.status === child.status &&
-        link.role === roleOf(child.goal)
+        link.role === roleOf(child)
       );
     });
   if (same) return previous;
   return children.map((child) => {
-    const role = roleOf(child.goal);
+    const role = roleOf(child);
     return {
       id: child.id,
       parentWorkspaceId: child.parentWorkspaceId,
@@ -542,6 +542,8 @@ export interface WorkspaceRecord {
   readonly isGitRepository: boolean;
   /** The folder has `openspec/config.yaml`, so its worktree threads can run under the task lifecycle. */
   readonly usesOpenSpec: boolean;
+  /** A linked worktree whose threads run no lifecycle. */
+  readonly freeform?: true;
   readonly rootWorkspaceId?: string;
   readonly branchName?: string;
   /** The worktree was removed after its owner thread was archived; its threads are read-only. */
@@ -578,6 +580,8 @@ export type StartThreadInput = {
    * the flags the workspace's extensions registered before pi sees them.
    */
   readonly extensionFlags?: ExtensionFlagValues;
+  /** Marks the new worktree Freeform, so its threads run no lifecycle. */
+  readonly freeform?: boolean;
 };
 
 export type ForkThreadPosition = "before" | "at" | "after";

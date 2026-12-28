@@ -15,6 +15,7 @@ import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 import type { Stage } from "../src/stages.ts";
 import { readState, writeState, type TaskState } from "../src/state.ts";
+import { answerScript, writeReplies } from "./support/checks.ts";
 
 const TITLE = "PR #21 is ready. Merge it?";
 
@@ -81,12 +82,9 @@ async function setUp(
     );
 
   const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-card-gh-")));
-  writeFileSync(join(bin, "reply.json"), prJson(draft, options.checks));
+  writeReplies(bin, prJson(draft, options.checks));
   const ghLog = join(bin, "calls.log");
-  writeFileSync(
-    join(bin, "gh"),
-    `#!/bin/sh\necho "$@" >> "${ghLog}"\ncat "${join(bin, "reply.json")}"\n`,
-  );
+  writeFileSync(join(bin, "gh"), `#!/bin/sh\necho "$1 $2" >> "${ghLog}"\n${answerScript(bin)}`);
   chmodSync(join(bin, "gh"), 0o755);
 
   const handlers = new Map<string, Handler[]>();
@@ -177,7 +175,7 @@ async function setUp(
     lifecycle(fakePi as never);
     await fire("session_start");
   };
-  const setReply = (json: string) => writeFileSync(join(bin, "reply.json"), json);
+  const setReply = (json: string) => writeReplies(bin, json);
   const sessionName = () => name;
   const joins = () =>
     events.filter((e) => e.channel === "pi-gui:merge-queue-join").map((e) => e.data);
@@ -383,7 +381,7 @@ test("the merge card shows the pull request link and the summary", async () => {
     const title = pushed.selects[0]?.title ?? "";
     assert.equal(title.split("\n")[0], TITLE);
     assert.equal(rest(title), "[#21](https://github.com/o/r/pull/21)\n\nShips it.");
-    assert.equal(pushed.ghCalls().length, 1);
+    assert.deepEqual(pushed.ghCalls(), ["pr view", "api graphql"]);
   } finally {
     pushed.restore();
   }

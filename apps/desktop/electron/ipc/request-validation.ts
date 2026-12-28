@@ -314,6 +314,9 @@ export function expectStartThreadInput(value: unknown): StartThreadInput {
       record.extensionFlags === undefined
         ? undefined
         : expectExtensionFlags(record.extensionFlags, "input.extensionFlags"),
+    ...(record.freeform === undefined
+      ? {}
+      : { freeform: expectBoolean(record.freeform, "input.freeform") }),
   };
 }
 
@@ -759,7 +762,9 @@ export function expectPhoneStartThread(value: unknown): PhoneStartInput {
     throw new TypeError("environment must be local or worktree");
   }
   const kind = record.kind;
-  if (kind !== "spec" && kind !== "plan") throw new TypeError("kind must be spec or plan");
+  if (kind !== "spec" && kind !== "freeform") {
+    throw new TypeError("kind must be spec or freeform");
+  }
   const model = record.model;
   let picked: PhoneStartInput["model"];
   if (model !== undefined) {

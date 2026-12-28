@@ -990,9 +990,13 @@ function toExtensionFlagRecords(
   const entries = Object.entries(objectRecord(value) ?? {}).flatMap(([id, flags]) => {
     const all = objectRecord(flags);
     const values =
-      all && dropAppOwned
-        ? Object.fromEntries(Object.entries(all).filter(([name]) => !isAppOwnedFlag(name)))
-        : all;
+      all &&
+      Object.fromEntries(
+        Object.entries(all).filter(
+          // A thread's saved Plan flag is gone with Plan; pi would report it as unregistered.
+          ([name]) => name !== "pi-gui-task-kind" && !(dropAppOwned && isAppOwnedFlag(name)),
+        ),
+      );
     return values && Object.keys(values).length > 0
       ? [[id, values as ExtensionFlagValues] as const]
       : [];

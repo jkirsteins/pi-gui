@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { newThreadDefaults } from "../../contracts/new-thread";
 import { shownBilling } from "../../contracts/model-options";
 import { useStableCallback } from "../lib/use-stable-callback";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
@@ -224,24 +225,20 @@ export default function App() {
     ? linkedWorktreeByWorkspaceId.get(selectedWorkspace.id)
     : undefined;
   const selectedModelOptions = buildModelOptions(selectedModelRuntime, selectedSession?.config);
-  const selectedDefaultEnabled = selectedModelOptions.some(
-    (m) =>
-      m.providerId === selectedModelRuntime?.settings.defaultProvider &&
-      m.modelId === selectedModelRuntime?.settings.defaultModelId,
-  );
-  const resolvedSessionProvider =
-    selectedSession?.config?.provider ??
-    (selectedDefaultEnabled ? selectedModelRuntime?.settings.defaultProvider : undefined);
-  const resolvedSessionModelId =
-    selectedSession?.config?.modelId ??
-    (selectedDefaultEnabled ? selectedModelRuntime?.settings.defaultModelId : undefined);
+  const sessionDefaults = newThreadDefaults(selectedModelRuntime);
+  const resolvedSessionProvider = selectedSession?.config?.provider ?? sessionDefaults.provider;
+  const resolvedSessionModelId = selectedSession?.config?.modelId ?? sessionDefaults.modelId;
   const resolvedSessionThinkingLevel =
-    selectedSession?.config?.thinkingLevel ?? selectedModelRuntime?.settings.defaultThinkingLevel;
-  const selectedSessionModelOnboarding = deriveModelOnboardingState(selectedModelRuntime, {
+    selectedSession?.config?.thinkingLevel ?? sessionDefaults.thinkingLevel;
+  const selectedSessionSelection = {
     provider: resolvedSessionProvider,
     modelId: resolvedSessionModelId,
     billing: selectedSession?.config?.billing,
-  });
+  };
+  const selectedSessionModelOnboarding = deriveModelOnboardingState(
+    selectedModelRuntime,
+    selectedSessionSelection,
+  );
   const queuedComposerMessages = snapshot?.queuedComposerMessages ?? [];
   const editingQueuedMessageId = snapshot?.editingQueuedMessageId;
   const runningLabel = useRunningLabel(
@@ -918,10 +915,7 @@ export default function App() {
                 options: selectedModelOptions,
                 currentProvider: resolvedSessionProvider,
                 currentModelId: resolvedSessionModelId,
-                currentBilling: shownBilling(selectedModelRuntime, {
-                  provider: resolvedSessionProvider,
-                  billing: selectedSession?.config?.billing,
-                }),
+                currentBilling: shownBilling(selectedModelRuntime, selectedSessionSelection),
               }
             : undefined
         }
@@ -1141,9 +1135,7 @@ export default function App() {
                 onSelectWorkspace={newThread.selectWorkspace}
                 onAddFolder={commands.addFolder}
                 onNewProject={commands.newProject}
-                onSetModel={(provider, modelId, billing) => {
-                  newThread.setPicked({ provider, modelId, billing });
-                }}
+                onSetModel={newThread.setModel}
                 onSetThinking={newThread.setThinkingLevel}
                 {...newThread.flagControls}
                 onOpenModelSettings={(section) => openSettings(newThread.workspace?.id, section)}

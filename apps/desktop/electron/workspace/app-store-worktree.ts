@@ -1,4 +1,5 @@
 import type { SessionModelSelection } from "@pi-gui/session-driver";
+import { markFreeform } from "../../../../plugins/lifecycle/src/freeform";
 import { randomUUID } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -149,6 +150,7 @@ async function createThreadSession(
           throw new Error("The worktree's path changed while it was created");
         }
         targetWorkspace = synced.workspace;
+        if (input.freeform) markFreeform(created.path);
       });
     } catch (error) {
       await rollbackWorktree();
@@ -213,6 +215,7 @@ export async function startWorktreeThread(
     readonly environment?: "worktree" | "local";
     readonly startPoint?: string;
     readonly appFlags?: ExtensionFlagValues;
+    readonly freeform?: boolean;
     /** Called as soon as the session exists, before the state is published. */
     readonly onCreated?: (ref: SessionRef) => void;
   },
@@ -227,6 +230,7 @@ export async function startWorktreeThread(
     prompt: input.title,
     ...(input.startPoint ? { startPoint: input.startPoint } : {}),
     sessionTitle: input.title,
+    ...(input.freeform ? { freeform: true } : {}),
     ...(input.appFlags ? { appFlags: input.appFlags } : {}),
   });
   input.onCreated?.(session.ref);

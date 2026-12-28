@@ -34,7 +34,7 @@ import { RefineQuestionCard } from "./refine-question-card";
 import type { usePromptRefine } from "./hooks/use-prompt-refine";
 import { ModelSelector } from "../conversation/model-selector";
 import { ExtensionFlagsSelector } from "./extension-flags-selector";
-import type { TaskKind } from "../../../contracts/new-thread";
+import type { ThreadProcess } from "../../../contracts/new-thread";
 import { ProjectPickerMenu } from "./project-picker-menu";
 import {
   composerAuthKey,
@@ -90,9 +90,9 @@ interface NewThreadViewProps {
   readonly onSetThinking: (level: string) => void;
   readonly extensionFlags: ExtensionFlagValues;
   readonly onSetExtensionFlag: (name: string, value: boolean | string) => void;
-  readonly showTaskKindChoice: boolean;
-  readonly taskKind: TaskKind;
-  readonly onSelectTaskKind: (kind: TaskKind) => void;
+  readonly showProcessChoice: boolean;
+  readonly threadProcess: ThreadProcess;
+  readonly onSelectProcess: (process: ThreadProcess) => void;
   readonly onOpenModelSettings: (section: ModelOnboardingSettingsSection) => void;
   readonly onComposerKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
   readonly onComposerPaste: (event: ClipboardEvent<HTMLDivElement>) => void;
@@ -148,9 +148,9 @@ export function NewThreadView({
   onSetThinking,
   extensionFlags,
   onSetExtensionFlag,
-  showTaskKindChoice,
-  taskKind,
-  onSelectTaskKind,
+  showProcessChoice,
+  threadProcess,
+  onSelectProcess,
   onOpenModelSettings,
   onComposerKeyDown,
   onComposerPaste,
@@ -302,9 +302,9 @@ export function NewThreadView({
                   onSetThinking={onSetThinking}
                   extensionFlags={extensionFlags}
                   onSetExtensionFlag={onSetExtensionFlag}
-                  showTaskKindChoice={showTaskKindChoice}
-                  taskKind={taskKind}
-                  onSelectTaskKind={onSelectTaskKind}
+                  showProcessChoice={showProcessChoice}
+                  threadProcess={threadProcess}
+                  onSelectProcess={onSelectProcess}
                   onAddAttachments={onAddAttachments}
                   onSubmit={onSubmit}
                   starting={starting}
@@ -369,9 +369,9 @@ interface NewThreadComposerFooterProps {
   readonly onSetThinking: (level: string) => void;
   readonly extensionFlags: ExtensionFlagValues;
   readonly onSetExtensionFlag: (name: string, value: boolean | string) => void;
-  readonly showTaskKindChoice: boolean;
-  readonly taskKind: TaskKind;
-  readonly onSelectTaskKind: (kind: TaskKind) => void;
+  readonly showProcessChoice: boolean;
+  readonly threadProcess: ThreadProcess;
+  readonly onSelectProcess: (process: ThreadProcess) => void;
   readonly onAddAttachments: (files: File[]) => void;
   readonly onSubmit: () => void;
   readonly starting: boolean;
@@ -396,9 +396,9 @@ function NewThreadComposerFooter({
   onSetThinking,
   extensionFlags,
   onSetExtensionFlag,
-  showTaskKindChoice,
-  taskKind,
-  onSelectTaskKind,
+  showProcessChoice,
+  threadProcess,
+  onSelectProcess,
   onAddAttachments,
   onSubmit,
   starting,
@@ -442,17 +442,17 @@ function NewThreadComposerFooter({
               onSetThinking={onSetThinking}
             />
             <ActionPendingIndicator statuses={actionStatuses} />
-            {showTaskKindChoice ? (
-              <div className="new-thread__environment-group" data-testid="task-kind-choice">
-                {(["spec", "plan"] as const).map((kind) => (
+            {showProcessChoice ? (
+              <div className="new-thread__environment-group" data-testid="process-choice">
+                {(["lifecycle", "freeform"] as const).map((process) => (
                   <button
-                    key={kind}
-                    aria-pressed={taskKind === kind}
-                    className={`new-thread__environment ${taskKind === kind ? "new-thread__environment--active" : ""}`}
+                    key={process}
+                    aria-pressed={threadProcess === process}
+                    className={`new-thread__environment ${threadProcess === process ? "new-thread__environment--active" : ""}`}
                     type="button"
-                    onClick={() => onSelectTaskKind(kind)}
+                    onClick={() => onSelectProcess(process)}
                   >
-                    <span>{kind === "spec" ? "Spec" : "Plan"}</span>
+                    <span>{process === "lifecycle" ? "Lifecycle" : "Freeform"}</span>
                   </button>
                 ))}
               </div>

@@ -44,6 +44,13 @@ export interface MergeQueueEntryRecord {
   readonly rerunHead?: string;
   /** The details URLs of the failed jobs the re-run replaced; GitHub may still list them. */
   readonly rerunJobs?: readonly string[];
+  /** While waiting: the head commit whose required checks did not end, and when they were first seen. */
+  readonly pendingHead?: string;
+  readonly pendingSince?: string;
+  /** The entry's eject to fixing CI is in its lane's count. */
+  readonly ejectCounted?: string;
+  /** While fixing CI: the failed checks, when every one of them waits for a new run. */
+  readonly retrying?: readonly string[];
 }
 
 /** A pull request that merged while it was in the queue. */
@@ -101,6 +108,7 @@ export interface MergeQueueEntryView {
   readonly checks?: MergeQueueChecks;
   /** At checks: the failed runs of the tested commit were re-run. */
   readonly rerun: boolean;
+  readonly retrying?: readonly string[];
   readonly stepText: string;
   readonly statusText: string;
   readonly stepSince: string;
@@ -127,6 +135,7 @@ function stepTextOf(entry: {
   green: boolean;
   checks?: MergeQueueChecks;
   rerun: boolean;
+  retrying?: readonly string[];
 }): string {
   const progress = progressOf(entry.checks);
   switch (entry.step) {
@@ -150,7 +159,9 @@ function stepTextOf(entry: {
         ? "Fixing the update with base"
         : entry.fix === "merge"
           ? "Fixing the merge"
-          : "Fixing CI";
+          : entry.retrying?.length
+            ? `Waiting to retry ${entry.retrying.join(", ")}`
+            : "Fixing CI";
   }
 }
 
@@ -187,7 +198,9 @@ export function mergeStatusText(
           ? "fixing the update with base"
           : entry.fix === "merge"
             ? "fixing the merge"
-            : "fixing CI"
+            : entry.retrying?.length
+              ? `waiting to retry ${entry.retrying.join(", ")}`
+              : "fixing CI"
       }`;
   }
 }
@@ -257,6 +270,7 @@ export function mergeQueueViews(
         green,
         ...(entry.checks ? { checks: entry.checks } : {}),
         rerun,
+        ...(entry.retrying ? { retrying: entry.retrying } : {}),
         stepSince: entry.stepSince,
       };
       const view: MergeQueueEntryView = {

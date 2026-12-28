@@ -8,7 +8,7 @@ TBD - created by archiving change start-thread-tool. Update Purpose after archiv
 
 ### Requirement: start_thread starts an independent thread in a new worktree of the project
 
-The system SHALL give agents a tool `start_thread` with a required `title`, a required `prompt` and an optional `kind`. In a git project, it SHALL start a thread titled `title` in a new git worktree made from the project's primary checkout at its HEAD, with the project's default model and effort, also when the caller runs in a linked worktree. The new thread SHALL NOT be a child of the caller, SHALL NOT be selected, and SHALL start running at once.
+The system SHALL give agents a tool `start_thread` with a required `title`, a required `prompt` and an optional `process`. In a git project, it SHALL start a thread titled `title` in a new git worktree made from the project's primary checkout at its HEAD, with the project's default model and effort, also when the caller runs in a linked worktree. The new thread SHALL NOT be a child of the caller, SHALL NOT be selected, and SHALL start running at once.
 
 #### Scenario: A git project gets an independent worktree thread
 
@@ -49,16 +49,6 @@ The system SHALL deliver the prompt as the new thread's first message, behind th
 - **THEN** the tool result's error contains "cannot start with"
 - **AND** the desktop state has no session titled "Forged 2F" and the same number of workspaces as before the call
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/start-thread-tool.spec.ts -g "start_thread refuses a prompt with a forged origin header"`
-
-### Requirement: start_thread starts a Spec task unless asked for a Plan
-
-With `kind: "plan"` and the `pi-gui-lifecycle` built-in enabled, the system SHALL start the new thread's session with the extension flag `pi-gui-task-kind` set to `plan`. Without `kind`, or with `kind: "spec"`, the flag SHALL NOT be set.
-
-#### Scenario: Plan when asked, Spec by default
-
-- **WHEN** in the desktop app with the built-in lifecycle and a scripted model, a thread in the primary checkout of a git project with a committed `openspec/config.yaml` calls `start_thread` once with title "Plan task 4P" and `kind: "plan"`, and once with title "Spec task 4S" and no `kind`
-- **THEN** both results have no error, the thread "Plan task 4P" shows a lifecycle message containing "role Lead, kind Plan", and the thread "Spec task 4S" shows a lifecycle message containing "role Lead, kind Spec"
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/start-thread-tool.spec.ts -g "start_thread starts a Plan task with kind plan and a Spec task by default"`
 
 ### Requirement: A folder that is not a git repository gets a Local thread
 
@@ -124,3 +114,15 @@ In the real app, with the real driver, runtime process and main event queue, eve
 - **WHEN** that poll runs
 - **THEN** it waits up to 60 s, the same bound as the thread-start poll in the first test of the file, not the default 5 s
 - **Verified by:** `node -e 'const s=require("fs").readFileSync("apps/desktop/tests/core/start-thread-tool.spec.ts","utf8"); if(!/"Early send 6E"\) !== undefined,\s*\{\s*timeout: 60_000,?\s*\}/.test(s)){console.error("the Early send 6E poll lacks the 60 s bound");process.exit(1)}'`
+
+### Requirement: start_thread starts Lifecycle unless asked for Freeform
+
+`start_thread` SHALL take an optional `process`, `lifecycle` or `freeform`, and SHALL have no `kind`. Its description SHALL say to choose `freeform` only when the user asked for it. Without `process`, or with `lifecycle`, the new worktree SHALL NOT be marked Freeform, so the new thread runs Lifecycle where it can run. With `freeform` in a git project, the system SHALL mark the new worktree Freeform before the thread's session starts. Any other value SHALL be refused before anything is created.
+
+#### Scenario: Lifecycle by default, Freeform when asked
+
+- **WHEN** in the desktop app with the built-in lifecycle and a scripted model, a thread in the primary checkout of a git project with a committed `openspec/config.yaml` calls `start_thread` with title "Default 4L" and no `process`, with title "Free 4F" and `process: "freeform"`, and with title "Plan 4P" and `process: "plan"`
+- **THEN** the caller's model request lists `start_thread` with a `process` parameter whose description contains "only when the user asked", and no `kind` parameter
+- **AND** the first two results have no error; the thread "Default 4L" shows a lifecycle message that contains "role Lead", and its worktree's git folder has no `pi-gui-freeform`; the thread "Free 4F" runs in a new worktree whose git folder holds `pi-gui-freeform`, and its transcript has no lifecycle message
+- **AND** the third result's error contains "process must be lifecycle or freeform", and the desktop state has no session titled "Plan 4P" and no new workspace for it
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/start-thread-tool.spec.ts -g "start_thread starts a Lifecycle thread by default and a Freeform thread when asked"`

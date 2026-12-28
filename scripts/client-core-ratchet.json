@@ -6,7 +6,7 @@
       "state": 0
     },
     "apps/desktop/src/app/App.tsx": {
-      "decisions": 211,
+      "decisions": 208,
       "state": 17
     },
     "apps/desktop/src/app/actions/action-feedback.tsx": {
@@ -594,7 +594,7 @@
       "state": 1
     },
     "apps/desktop/src/features/task-summary/task-summary-model.ts": {
-      "decisions": 22,
+      "decisions": 21,
       "state": 0
     },
     "apps/desktop/src/features/task-summary/task-summary.tsx": {
