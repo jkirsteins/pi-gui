@@ -264,3 +264,40 @@ test("a pick the runtime refuses answers with the runtime's reason", async () =>
     undefined,
   );
 });
+
+test("the phone gets one named entry per model", async () => {
+  const r = rig();
+  const runtime = r.state.runtimeByWorkspace.W1!;
+  const anthropic = runtime.providers.find((provider) => provider.id === "anthropic")!;
+  Object.assign(anthropic, { billing: { plan: true, api: true } });
+  Object.assign(r.state.runtimeByWorkspace, { W0: runtime });
+  const thread = r.state.workspaces[1]!.sessions[0]!;
+  Object.assign(thread, {
+    config: { provider: "anthropic", modelId: "claude-x", billing: "api" },
+  });
+
+  r.view.receive({ type: "new_thread_options_request", content: { project: "W0" } } as never);
+  r.view.receive({ type: "thread_model_options_request", content: { thread: "W1:s1" } });
+  const labelsOf = (type: string) => {
+    const message = r.fake.sent.map((entry) => entry.message).find((entry) => entry.type === type);
+    return (message as Extract<Message, { type: "thread_model_options" }>).content.models
+      ?.filter((entry) => entry.provider === "anthropic")
+      .map((entry) => entry.label);
+  };
+  expect(labelsOf("new_thread_options")).toEqual([
+    "Anthropic - B - Plan",
+    "Anthropic - X - Plan",
+  ]);
+  expect(labelsOf("thread_model_options")).toEqual([
+    "Anthropic - B - API key",
+    "Anthropic - X - API key",
+  ]);
+
+  await r.command("c1", "W1:s1", {
+    type: "set_model",
+    content: { provider: "anthropic", model: "claude-b" },
+  });
+  expect(r.fake.modelChanges).toStrictEqual([
+    { ref: { workspaceId: "W1", sessionId: "s1" }, provider: "anthropic", modelId: "claude-b" },
+  ]);
+});
