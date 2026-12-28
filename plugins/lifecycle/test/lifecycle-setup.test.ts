@@ -536,13 +536,12 @@ test("a git add that fails is reported, not claimed as undone", async () => {
 });
 
 test("the lifecycle section binds only Lifecycle tasks", () => {
-  for (const phrase of [
-    "Lifecycle task",
-    "Freeform thread",
-    "`openspec/changes/`",
-    "approved",
-    "`openspec/specs/`",
-  ]) {
+  assert.ok(
+    LIFECYCLE_SECTION.split("\n").includes(
+      "- These rules hold only in a pi-gui Lifecycle task. A Freeform thread changes code directly.",
+    ),
+  );
+  for (const phrase of ["`openspec/changes/`", "approved", "`openspec/specs/`"]) {
     assert.ok(LIFECYCLE_SECTION.includes(phrase), `the section lacks ${phrase}`);
   }
   assert.ok(!LIFECYCLE_SECTION.includes("inside or outside the task lifecycle"));
