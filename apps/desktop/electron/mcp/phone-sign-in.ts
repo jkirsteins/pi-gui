@@ -1,3 +1,7 @@
+import { access, mkdtemp, symlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
 export interface PhoneSignInLink {
@@ -24,6 +28,55 @@ export function phoneSignInLink(url: string): PhoneSignInLink | undefined {
     return undefined;
   }
   return { redirect, state: link.searchParams.get("state") };
+}
+
+/**
+ * The address the Mac calls to finish the sign-in: the link's own redirect address with the query
+ * the phone caught. Undefined when what the phone caught is not that address.
+ */
+export function redirectToDeliver(link: PhoneSignInLink, redirected: string): URL | undefined {
+  const caught = parseUrl(redirected);
+  const target = parseUrl(link.redirect);
+  if (!caught || !target) return undefined;
+  const states = caught.searchParams.getAll("state");
+  if (
+    caught.protocol !== target.protocol ||
+    caught.host !== target.host ||
+    caught.pathname !== target.pathname ||
+    caught.username !== "" ||
+    caught.password !== "" ||
+    states.length !== 1 ||
+    states[0] !== link.state
+  ) {
+    return undefined;
+  }
+  // pi serves `localhost` on 127.0.0.1 only; another process may hold the same port on ::1.
+  if (target.hostname === "localhost") target.hostname = "127.0.0.1";
+  target.search = caught.search;
+  return target;
+}
+
+let noBrowserFolder: Promise<string> | undefined;
+
+/** A `PATH` on which `open` does nothing, so pi's sign-in opens no browser on the Mac. */
+export async function noBrowserPath(): Promise<string> {
+  // The system can empty the temporary folder while the app runs.
+  const usable = await noBrowserFolder?.then(isUsable, () => false);
+  if (!usable) noBrowserFolder = makeNoBrowserFolder();
+  return [await noBrowserFolder, process.env.PATH].filter(Boolean).join(delimiter);
+}
+
+async function isUsable(folder: string): Promise<boolean> {
+  return access(join(folder, "open")).then(
+    () => true,
+    () => false,
+  );
+}
+
+async function makeNoBrowserFolder(): Promise<string> {
+  const folder = await mkdtemp(join(tmpdir(), "pi-gui-no-browser-"));
+  await symlink("/usr/bin/true", join(folder, "open"));
+  return folder;
 }
 
 function parseUrl(value: string): URL | undefined {

@@ -411,7 +411,7 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
   runMcpCli(
     workspace: WorkspaceRef,
     args: readonly string[],
-    options: Pick<RunMcpCliOptions, "signal" | "onStdout"> = {},
+    options: Pick<RunMcpCliOptions, "signal" | "onStdout" | "env"> = {},
   ): Promise<McpCliResult> {
     return runMcpCli(args, {
       ...options,

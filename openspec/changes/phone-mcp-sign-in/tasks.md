@@ -18,8 +18,8 @@
 
 ## 3. Phone sign-in on the Mac (design decision 4)
 
-- [ ] 3.1 Write `apps/desktop/tests/unit/mcp-phone-sign-in.spec.ts` with its three scenarios. Use `fakeHost` as in `mcp-status-owner.spec.ts`, and `startOAuthMcpServer` and `createStubBrowser` for the bundled one. See them fail.
-- [ ] 3.2 Add `phone-sign-in.ts` (`phoneSignInLink`, the redirect check, the `PATH` folder), `onPhone` and `finishSignIn` in `mcp-status-owner.ts`, `env` for `runMcp` in `main.ts`, and `openBrowser` in `bundled-mcp.ts`.
+- [x] 3.1 Write `apps/desktop/tests/unit/mcp-phone-sign-in.spec.ts` with its three scenarios. Use `fakeHost` as in `mcp-status-owner.spec.ts`, and `startOAuthMcpServer` and `createStubBrowser` for the bundled one. See them fail.
+- [x] 3.2 Add `phone-sign-in.ts` (`phoneSignInLink`, the redirect check, the `PATH` folder), `onPhone` and `finishSignIn` in `mcp-status-owner.ts`, `env` for `runMcp` in `main.ts`, and `openBrowser` in `bundled-mcp.ts`.
 - [ ] 3.3 Run the three scenario commands, the whole `mcp-status-owner.spec.ts` and `pnpm --dir apps/desktop run test:core:mcp-sign-in`.
 
 ## 4. Protocol version 17 (design decision 5)

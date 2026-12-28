@@ -233,7 +233,12 @@ import {
   removeExtensionNotice,
 } from "../extensions/extension-notices";
 import { parseMcpAttentionWarning } from "../mcp/mcp-attention-warning";
-import type { McpSignInResult, McpStatusOwner } from "../mcp/mcp-status-owner";
+import type {
+  BundledMcpHost,
+  McpSignInResult,
+  McpStatusHost,
+  McpStatusOwner,
+} from "../mcp/mcp-status-owner";
 import { McpThreadCards, type McpCardAnchor } from "../mcp/mcp-thread-cards";
 import { appWorktreeRootMatcher } from "../platform/worktrees/app-worktree-roots";
 import { GitWorktreeManager } from "../platform/worktrees/worktree-manager";
@@ -3897,7 +3902,7 @@ export class DesktopAppStore {
   async runMcpCli(
     workspaceId: string,
     args: readonly string[],
-    options: { readonly signal?: AbortSignal; readonly onStdout?: (chunk: string) => void },
+    options: Parameters<McpStatusHost["runMcp"]>[2],
   ): Promise<McpCliResult> {
     await this.initialize();
     const ws = this.workspaceRefFromState(workspaceId);
@@ -3981,13 +3986,14 @@ export class DesktopAppStore {
   async signInBundledMcpServer(
     workspaceId: string,
     name: string,
-    options: { readonly signal: AbortSignal; readonly onUrl: (url: string) => void },
+    options: Parameters<BundledMcpHost["signIn"]>[2],
   ): Promise<void> {
     const ws = this.requireWorkspaceRef(workspaceId);
     await signInBundledMcpServer(this.requireBundledMcpServer(name), {
       cwd: ws.path,
       signal: options.signal,
       onAuthorizationUrl: options.onUrl,
+      openBrowser: options.openBrowser,
     });
   }
 
