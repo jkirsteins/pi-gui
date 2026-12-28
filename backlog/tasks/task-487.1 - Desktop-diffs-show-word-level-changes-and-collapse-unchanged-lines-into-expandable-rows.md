@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-27T15:05:39Z'
+updated_date: '2026-12-28T20:34:29Z'
 labels: []
 dependencies: []
 parent_task_id: TASK-487
@@ -27,3 +28,15 @@ The desktop timeline (an edit or write step expanded) and the Changes panel both
 - [ ] #3 Each longer unchanged stretch is one 'N unmodified lines' row, and clicking it shows the hidden lines
 - [ ] #4 No raw @@ hunk header is shown in the timeline or the Changes panel
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-28T20:34:29Z
+
+---
+
+Duplicate of TASK-487.2 (created twice when the backlog server timed out).
+
+---
+<!-- COMMENTS:END -->
