@@ -720,6 +720,26 @@ impl Model {
         self.viewport.button(&open, following, remaining, &marker);
     }
 
+    /// Interim until TASK-473.7 shows failed messages: the open thread's newest one becomes its
+    /// draft again, unless that would replace newer text.
+    fn put_back_failed(&mut self) {
+        let Some(open) = self.mirror.open().map(str::to_owned) else {
+            return;
+        };
+        if self.drafts.text(&open).is_some_and(|text| !text.is_empty())
+            || self.open_edit().is_some()
+        {
+            return;
+        }
+        let Some(failed) = self.outgoing.failed(&open).last().map(|f| (*f).clone()) else {
+            return;
+        };
+        self.outgoing.drop_failed(&failed.id);
+        self.composer.set_error(&open, &failed.reason);
+        self.drafts.edit(&open, &failed.text);
+        self.composer.fill(failed.text);
+    }
+
     fn open_thread(&mut self, thread: String) -> Cmd {
         if self.mirror.open() == Some(thread.as_str()) {
             return Command::done();
@@ -734,6 +754,7 @@ impl Model {
         self.uploads.clear_drafts();
         self.composer.clear();
         self.drafts.keep_recent(Some(&thread));
+        self.put_back_failed();
         self.approval_error = None;
         let subscribe = self
             .transmit(&Message::Subscribe {
@@ -923,6 +944,7 @@ impl Model {
                         });
                         self.composer.set_result(&settled.thread, error);
                     }
+                    self.put_back_failed();
                     return Command::done();
                 }
                 let Some(at) = self.commands.iter().position(|c| c.id == id) else {

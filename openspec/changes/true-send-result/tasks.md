@@ -16,14 +16,14 @@
 
 ## 3. Shared core and window (Decision 4)
 
-- [ ] 3.1 Write `crates/pi-client-core/tests/outgoing.rs` and the new test in `crates/pi-client-wasm/tests/client_core.rs` from their scenarios. See them fail.
-- [ ] 3.2 Implement Decision 4: `outgoing.rs`, the wasm client, `contracts/client-core.ts`, `contracts/desktop-state.ts`, `submitComposer` in main, `desktop-app-state.ts` and `use-session-composer.tsx`. Run both scenarios and `node scripts/check-client-core-owner.mjs`. The hook must need no new decision.
-- [ ] 3.3 Run the `Verified by` commands of "Outgoing messages are held in the core and behave as before" and "Drafts are held in the core and kept for recently viewed threads" in `openspec/specs/shared-client-core/spec.md`. They must pass with no change to what the window shows.
+- [x] 3.1 Write `crates/pi-client-core/tests/outgoing.rs` and the new test in `crates/pi-client-wasm/tests/client_core.rs` from their scenarios. See them fail.
+- [x] 3.2 Implement Decision 4: `outgoing.rs`, the wasm client, `contracts/client-core.ts`, `contracts/desktop-state.ts`, `submitComposer` in main, `desktop-app-state.ts` and `use-session-composer.tsx`. Run both scenarios and `node scripts/check-client-core-owner.mjs`. The hook must need no new decision.
+- [x] 3.3 Run the `Verified by` commands of "Outgoing messages are held in the core and behave as before" and "Drafts are held in the core and kept for recently viewed threads" in `openspec/specs/shared-client-core/spec.md`. They must pass with no change to what the window shows.
 
 ## 4. Phone, interim (Decision 5)
 
-- [ ] 4.1 In `crates/pi-remote-core/tests/client_drafts.rs`, write `a_failed_messages_text_comes_back_and_newer_text_is_never_replaced`. See it fail.
-- [ ] 4.2 Implement Decision 5. Run the scenario and `cargo test -p pi-remote-core`.
+- [x] 4.1 In `crates/pi-remote-core/tests/client_drafts.rs`, write `a_failed_messages_text_comes_back_and_newer_text_is_never_replaced`. See it fail.
+- [x] 4.2 Implement Decision 5. Run the scenario and `cargo test -p pi-remote-core`.
 
 ## 5. Finish
 
