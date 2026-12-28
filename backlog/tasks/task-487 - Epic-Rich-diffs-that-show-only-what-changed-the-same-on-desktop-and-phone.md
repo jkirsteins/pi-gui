@@ -4,7 +4,7 @@ title: 'Epic: Rich diffs that show only what changed, the same on desktop and ph
 status: To Do
 assignee: []
 created_date: '2026-12-26T03:32:13Z'
-updated_date: '2026-12-28T20:35:34Z'
+updated_date: '2026-12-28T20:36:17Z'
 labels: []
 dependencies: []
 priority: high
@@ -33,4 +33,6 @@ Related tasks: TASK-305.13 (word-level changes in the approval card change view,
 
 <!-- SECTION:NOTES:BEGIN -->
 Filed from thread 'Make diff rendering better' on 2026-12-28. The user chose to keep this in the backlog only and not start work yet. Slices in order: TASK-487.2 (desktop) -> TASK-487.3 (phone transcript diffs) -> TASK-487.4 (phone Edited N files card) -> TASK-487.5 (phone Changes screen). Closed as duplicates: TASK-487.1.
+
+Lifecycle task "Rich diffs backlog" was dropped: The user chose to keep the diff work in the backlog only and not start it yet.
 <!-- SECTION:NOTES:END -->
