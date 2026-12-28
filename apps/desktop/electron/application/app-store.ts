@@ -6171,6 +6171,9 @@ export class DesktopAppStore {
       }
 
       switch (event.type) {
+        case "queuedMessageStarted":
+          this.removeDeliveredQueuedMessage(event.sessionRef, event.message.id);
+          break;
         case "assistantDelta":
           appendAssistantDelta(
             this.sessionState.transcriptCache,
@@ -8033,6 +8036,20 @@ export class DesktopAppStore {
     } else {
       this.sessionState.sessionUsageBySession.delete(key);
     }
+  }
+
+  /** A delivered message leaves the queue in the step that puts it in the transcript. */
+  private removeDeliveredQueuedMessage(sessionRef: SessionRef, messageId: string): void {
+    const key = sessionKey(sessionRef);
+    const queue = this.sessionState.queuedComposerMessagesBySession.get(key);
+    if (!queue?.some((message) => message.id === messageId)) return;
+    const next = queue.filter((message) => message.id !== messageId);
+    if (next.length > 0) {
+      this.sessionState.queuedComposerMessagesBySession.set(key, next);
+    } else {
+      this.sessionState.queuedComposerMessagesBySession.delete(key);
+    }
+    this.threadPauses.queueChanged(sessionRef);
   }
 
   updateQueuedComposerMessages(

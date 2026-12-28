@@ -298,3 +298,29 @@ test("a phone edit refuses a message that a desktop Steer changed while the edit
   const [only] = conversation.queue();
   expect([only?.mode, only?.text]).toEqual(["steer", "one"]);
 });
+
+test("a message delivered while the transcript loads is not sent to the phone as queued", async () => {
+  const time = fakeClock();
+  const fake = fakeHost(stateOf([session("A", "A")], { revision: 1 }), time.at);
+  fake.queues.set("ws:A", [queued("a1", "first")]);
+  fake.host.getThreadTranscript = async () => {
+    fake.queues.set("ws:A", []);
+    return [
+      {
+        id: "row-a1",
+        kind: "message",
+        role: "user",
+        text: "first",
+        messageId: "a1",
+        createdAt: "2026-09-21T12:00:00.000Z",
+      },
+    ];
+  };
+  const view = new PhoneView(fake.host, time.clock);
+  view.receive({ type: "subscribe", content: { thread: "ws:A" } });
+  await flush();
+  const snapshot = fake.sent[fake.sent.length - 1]!.message;
+  if (snapshot.type !== "state_snapshot") throw new Error("expected a snapshot");
+  expect(JSON.stringify(snapshot.content.transcript)).toContain("first");
+  expect(snapshot.content.queue ?? []).toEqual([]);
+});

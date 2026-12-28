@@ -1,0 +1,44 @@
+## 0. Start
+
+- [x] 0.1 Run `git fetch origin jk && git merge origin/jk`. Never rebase. Run `pnpm install` once.
+- [x] 0.2 Read `design.md`. Use its names, texts and file paths as written. Write each test first and see it fail for the reason the task gives.
+- [x] 0.3 Commit this change folder with the first scenario that passes, push, and open a draft pull request with `--base jk`. Commit and push after every scenario that passes.
+
+## 1. Driver (decision 4)
+
+- [x] 1.1 In `packages/pi-sdk-driver/test/message-ids.test.mts`, write "a queue change after pi took the message does not send it again". Use a `turn_start` extension hook that reaches the test through `globalThis`, as the other tests in the file do. It fails today because the model gets a third request with "EDITED". The second session fails without the refusal, because "extra" is queued.
+- [x] 1.2 Add `compat/pi-agent-queue.ts`, change `forgetDeliveredQueuedMessages` and `reconcileQueuedMessagesForStartedUserMessage`, and add `record.taken`.
+- [x] 1.3 Add `QUEUED_MESSAGE_GONE_ERROR` and the option `editedMessageId` to `packages/session-driver` and to every `replaceQueuedMessages` between the app and the driver (`pi-sdk-driver.ts`, `runtime-driver.ts`).
+- [x] 1.4 Run the scenario command and all driver tests.
+
+## 2. Queue and transcript change together (decisions 1, 2 and 3)
+
+- [x] 2.1 In `apps/desktop/tests/unit/phone-queue.spec.ts`, write "a message delivered while the transcript loads is not sent to the phone as queued". The fake host's transcript read removes the message from the queue and adds its row before it answers. It fails today because the snapshot has the message in both.
+- [x] 2.2 Change `refresh()` in `phone-view.ts`.
+- [x] 2.3 In `apps/desktop/tests/core/remote-api.spec.ts`, write "a queued message with an image leaves the queue when it is delivered". Use `launchPhoneApp` with a held reply, `startInteractivePhone` and `pasteTinyPng`. Wrap `webContents.send` in main to record the full pushes of state and transcript, apply each to the state before it, and check both lists after each push. Do the same with `phone.received`. It fails today in both.
+- [x] 2.4 Add the `queuedMessageStarted` case in `app-store.ts`, and `flushDelivered()`.
+- [x] 2.5 Run both scenario commands, `apps/desktop/tests/unit/phone-view.spec.ts`, `apps/desktop/tests/unit/window-owner-pushes.spec.ts` and `apps/desktop/tests/core/delta-state-pushes.spec.ts`.
+
+## 3. TASK-299
+
+- [ ] 3.1 In `apps/desktop/tests/unit/message-ids.spec.ts`, write "removing one message while another is queued keeps the other". The fake driver's `replaceQueuedMessages` answers after 5 ms. It passes on the current code. To see it fail, change `previous.then(run, run)` in `serializeQueueWrite` to `run()`, run the test, and change it back. Write the result in the pull request.
+
+## 4. The overtaken edit (decisions 5, 6 and 7)
+
+- [ ] 4.1 Write `apps/desktop/tests/unit/overtaken-edit.spec.ts` with "an overtaken edit gives the drafts and attachments back". Use a store that handles real session events, so the test emits `queuedMessageStarted`. In the third conversation send the edit with `deliverAs: "steer"`. It fails today because the earlier draft is lost.
+- [ ] 4.2 Change the edit state, the ended map, `overtakeEdit`, `updateComposerDraft`, `submitComposer`, `sendComposerSubmit` and `replaceQueuedMessageText`. Add `keepLateEdit`.
+- [ ] 4.3 In `apps/desktop/tests/core/queued-messages.spec.ts`, write "text typed just before the delivery stays in the composer".
+- [ ] 4.4 Add `overtakenQueuedEdit` to the state, `editedMessageId` to the two IPC calls and their validation, and the merge to `use-composer-draft-sync.ts`.
+- [ ] 4.5 In `apps/desktop/tests/unit/phone-queue.spec.ts`, write "a phone edit of a delivered message is refused" with `queueConversation` and `handlePhoneCommand`. The host's `editQueued` calls the real `replaceQueuedMessageText`. The fake driver throws only when `editedMessageId` names "one". It fails without the fix because `replaceQueuedMessageText` does not pass the id, the driver accepts the change and the phone gets `ok` true.
+- [ ] 4.6 Run the three scenario commands, `composer-submit-recovery.spec.ts`, `composer-draft-snapshot.spec.ts`, `message-ids.spec.ts` and the whole `queued-messages.spec.ts`.
+
+## 5. The Done card (decision 8)
+
+- [ ] 5.1 In `apps/desktop/tests/core/archive-finished-task.spec.ts`, write "a message queued before done is handled first". Reuse the repository, the fake `gh` and the state file of `doneAndArchiveWithHeldReply`; move them to a helper function in the file. It fails today because the card shows at once. Wait until the thread is running before the test queues the two messages.
+- [ ] 5.2 In `plugins/lifecycle/test/lead-decisions.test.ts`, write "a queued message holds back the lead's own Done decision". Add `queued` to the policy answer of `test/support/harness.ts`. For the second task, set it from the `exec` wrapper when `gh` runs. It fails today because the task goes to done.
+- [ ] 5.3 Add `queued` to `decisionPolicyOf`, `DecisionPolicy` and `Policy`, and the two checks to `set_stage`.
+- [ ] 5.4 Run both scenario commands, the whole `archive-finished-task.spec.ts` and the lifecycle plugin's tests.
+
+## 6. Finish
+
+- [ ] 6.1 Run `pnpm --dir apps/desktop run typecheck`, the lint command of the repository, and every `Verified by` command of this change.

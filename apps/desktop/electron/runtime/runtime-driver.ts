@@ -121,7 +121,7 @@ export class RuntimeDriver {
   replaceQueuedMessages(
     ref: SessionRef,
     messages: readonly SessionQueuedMessage[],
-    options?: { readonly restoresArchived?: boolean },
+    options?: { readonly restoresArchived?: boolean; readonly editedMessageId?: string },
   ): Promise<void> {
     return this.forSession(ref, "replaceQueuedMessages", ref, messages, options);
   }

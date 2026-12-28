@@ -1,0 +1,144 @@
+## Context
+
+A message queued during a turn passes through four places: pi's agent queue, the driver's list (`record.queuedMessages`), main's copy (`sessionState.queuedComposerMessagesBySession`), and the views (window and phone).
+
+Today, when pi starts a queued message:
+1. The driver emits `queuedMessageStarted`. Main adds the transcript row, but keeps the message in its queue copy.
+2. The driver emits `sessionUpdated`. Main then updates its queue copy.
+3. Main sends state and transcript to the window through two separate throttled publishers. The transcript can go first.
+4. The phone view reads the queue, then waits for the transcript, then sends both.
+
+So the overlap has three causes: the gap between 1 and 2, the push order in 3 and the read order in 4.
+
+TASK-473.12 already matches a delivered message by id. The older match by text is gone.
+
+## Goals / Non-Goals
+
+Goals:
+- Once a message is delivered, no update shows it as queued.
+- A late queue change never sends a delivered message again.
+- An edit overtaken by the delivery loses no text and no attachment.
+- The user can still be heard before the Done card.
+
+Non-Goals:
+- Showing a message in the transcript before delivery, "sending" and "failed" marks, Retry (TASK-473.7, TASK-473.23). Nothing here blocks them. The rule is about the state "queued", not about a place, so TASK-473.7 can extend it.
+- The merge card. iOS, Rust and protocol changes.
+- An edit that is open when the user presses Stop. Stop clears the queue as today.
+
+## Decisions
+
+### 1. Main removes the message on `queuedMessageStarted`
+
+In `handleSessionEvent` (`app-store.ts`), add a `case "queuedMessageStarted"`. It removes `event.message.id` from `queuedComposerMessagesBySession` (and deletes the key when the list is empty). This is the same step that adds the transcript row. Then it calls `overtakeEdit` (decision 5).
+
+Rejected: hide the overlap in the renderer, or filter it in the phone projection. Each view would need its own filter, and main's state would stay wrong.
+
+### 2. The window gets the state before the transcript
+
+A state push may wait up to 50 ms while the transcript push goes out. Add `flushDelivered()` to the state push scheduler (`state-push-scheduler.ts`). It sends the pending state now, if the last sent state has a queued message id that the pending state does not have. `window-owner.ts` calls it just before it sends `desktopIpc.selectedTranscriptChanged`. `flush()` in `push-scheduler.ts` becomes `protected`.
+
+The flush happens at most once for each message that leaves the queue. Streaming pushes stay throttled.
+
+### 3. The phone view reads the queue after its waits
+
+In `refresh()` (`remote/phone-view.ts`), replace the `queue` constant with a function that calls `projectQueue(this.host.commands.queuedMessages(open))`. Call it in each `push(...)`. There are two pushes: the one with the transcript and the one after a failed transcript read.
+
+### 4. The driver asks pi's agent what it still holds
+
+`forgetDeliveredQueuedMessages` (`session-supervisor.ts`) compares counts from pi's session list. That list keeps a message until its start event. But pi takes the message out of the agent queue earlier. A queue change between the two gives pi the message again, and the model gets it twice (spike 4).
+
+- Add `packages/pi-sdk-driver/src/compat/pi-agent-queue.ts` with `queuedMessageIds(session): ReadonlySet<string>`. It reads `session.agent.steeringQueue.messages` and `session.agent.followUpQueue.messages` with `messageIdOf`. These fields are private in pi, so this file is the only one that names them. It throws when they are missing, so a pi update fails in the tests and not silently.
+- `forgetDeliveredQueuedMessages` keeps a plain message only if its id is in that set. Thread messages and unhandled literal messages keep their rules.
+- A message it drops goes to a new list `record.taken` as well as `startedQueuedMessageIds`. `reconcileQueuedMessagesForStartedUserMessage` looks in `record.taken` when `record.queuedMessages` has no match, and removes it there. So `queuedMessageStarted` still fires once. Empty `record.taken` when the run ends.
+- `replaceQueuedMessages` gets the option `editedMessageId?: string`. After the delivered messages are dropped, and before the list changes, it throws `QUEUED_MESSAGE_GONE_ERROR` ("The queued message is gone.") when the driver's list has no such id. Define and export the constant in `packages/session-driver/src/types.ts`. Callers compare the error's message with it, because the error comes from another process.
+- `replaceQueuedMessageText` (the phone's edit) and the composer's edit pass `editedMessageId`. `handlePhoneCommand` already turns this error into a `command_result` with `ok` false. Without `editedMessageId` the driver drops the delivered message from the change and answers without an error, so the phone gets `ok`.
+
+### 5. Main ends an overtaken edit
+
+`QueuedComposerEditState` gets `queuedText`, `queuedAttachmentIds` and `overtaken?: true`. A new map `endedComposerEditsBySession` holds the last ended edit of each thread. Add it to `ConversationMutableState` and to the `conversationState` object in `app-store.ts` too.
+
+- When a message starts from an idle thread, it leaves the queue in a snapshot before its start event. So `updateQueuedComposerMessages`, which drops the edit when the message leaves the queue, now moves it to the ended map. The trigger is the start event, not the empty queue.
+- `overtakeEdit(sessionRef, messageId)` looks for the edit in the open map, then in the ended map. With no match, or if it is already `overtaken`, it does nothing. Else it closes the edit, saves it as ended with `overtaken: true`, and sets draft and attachments:
+  - Draft: `restoreDraft` when the draft equals `queuedText`. Else the draft and `restoreDraft`, joined by a blank line. Empty parts are skipped.
+  - Attachments: `restoreAttachments`, then the composer's attachments whose id is not in `queuedAttachmentIds`. They are saved with `persistComposerAttachments`.
+  - The draft source is `queued-message-edit`.
+- A new edit deletes the thread's ended edit. So does closing or deleting the thread, where `queuedComposerEditsBySession` is deleted.
+- The state for a view gets `overtakenQueuedEdit?: { messageId, queuedText, earlierDraft }`, next to `editingQueuedMessageId`, in the three places that set it. `clearedThreadFields` in `state-patches.ts` clears it.
+
+### 6. The window keeps the text main does not have yet
+
+The window saves its draft 350 ms after the last key. When the message is delivered, main can be behind.
+
+- The draft hook (`use-composer-draft-sync.ts`) remembers the id of the open edit (`editingQueuedMessageId`). It forgets it when the thread changes, when it handled `overtakenQueuedEdit` for that id, and when the user sends.
+- `updateComposerDraft` and `submitComposer` send this id as `editedMessageId`, through `preload.ts`, `register-desktop-ipc.ts` and `request-validation.ts`.
+- When a snapshot has `overtakenQueuedEdit` for that id and a local edit is pending, the hook takes the local text before it adopts the snapshot. After that it calls `draftEdit` with the local text, a blank line and `earlierDraft`. If the local text equals `queuedText`, it calls `draftEdit` with `earlierDraft`. With no local edit pending, it only adopts the snapshot.
+- A save can reach main after the delivery. If the ended edit is `overtaken` and has the same id, main saves the text joined with `restoreDraft`, with the source `persist`. The answer then differs from what the window saved, so the window still sees its edit as pending and merges its own text.
+
+No Rust change is needed. `draftText`, `draftEditPending` and `draftEdit` exist.
+
+### 7. A late Enter sends nothing
+
+`submitComposer` gets `editedMessageId`. Two cases:
+
+- The delivery is known in main: the thread's ended edit has this id and is `overtaken`. `submitComposer` checks this first, before slash and shell commands. `sendComposerSubmit` checks it again where it reads `editingState`, because it waits before that.
+- The delivery is not known in main yet: the driver refuses the queue change with `QUEUED_MESSAGE_GONE_ERROR`. The same applies when main's list has no such message inside `serializeQueueWrite`; throw the same error there and call no driver function.
+
+Both call one function, `keepLateEdit(store, sessionRef, edit, text, attachments)`. It sets the draft and the attachments by the rules of decision 5, with the sent text as the draft. So an unchanged text gives only `restoreDraft` back. It saves the edit as ended with `overtaken: true`, calls `attempt.failed()` and returns the state without an error. When the start event comes later, `overtakeEdit` finds the edit already done.
+
+For an edit sent as a steer, `queueForRunningTurn` adds the optimistic transcript row only after the driver took the change. Else a refused edit would change the text of the delivered row.
+
+### 8. The Done card asks the app's queue
+
+pi's own count misses messages from other threads and shell commands. So the plugin asks the app.
+
+- `decisionPolicyOf` in `app-store.ts` also returns `queued: boolean`: the thread's `queuedComposerMessagesBySession` is not empty. `DecisionPolicy` and the plugin's `Policy` get the field. `askPolicy` reads it as `raw?.queued === true`. Without a host that answers, it is `false`.
+- In `set_stage`, check it when `mayShowDoneCard` is true, before the gates. Call `askPolicy` again in the branch that shows the card, before `lead.decide("done", ...)` and before `claimMergeNotice()`. A message can be queued while the gates run.
+- The result text is: `A queued message waits for you in this thread. The Done card was not shown and stage stays <stage>. End your turn now. Handle the queued message when it comes, then call set_stage with stage "done" again.` The report of a gate that ran comes before it.
+
+If a user's merge approval already covers Done, no card shows and nothing changes here.
+
+## Spikes
+
+All ran in a clone at `6dec960a1`, with prototypes of decisions 1 to 6 and 8.
+
+1. Overlap, real app and a paired test phone, a held reply, a queued message with an image, 3 runs each.
+   - Current code: the overlap was in a push to the window and in a push to the phone, 3 of 3.
+   - Decision 1 alone: window 3 of 3, phone 0 of 3.
+   - Decisions 1 and 2: window 0 of 3, phone 0 of 3. The transcript had the message once with one image.
+2. Phone read order, unit test: a delivery during the transcript wait gave a snapshot with the message in the queue and in the transcript. With decision 3 the queue was not there, and the phone unit tests passed.
+3. TASK-299, unit test with a delayed fake driver: remove "a" and queue "b" at the same time, in both orders, left only "b" on the current code. With `serializeQueueWrite` bypassed, "a" came back. So the test can fail.
+4. Late queue change, driver test with a `turn_start` hook: on the current code the model got "original" and then "EDITED". With decision 4 it got only "original", and the start event came once.
+5. Overtaken edit, real app: the user typed " more", then the reply was released after 0, 200, 330, 345, 360 and 900 ms. Each time the window and main had "queued more", a blank line and "earlier". With no typing they had "earlier". The model got "queued" once. Enter then queued the text as one message.
+6. Window core, unit test: a `queued-message-edit` snapshot replaces text that is not saved yet. So the merge in the window (decision 6) is needed.
+
+7. Steer on the phone, real app and a paired test phone, with decisions 1 to 3: before delivery the phone had the steer in its queue and in one transcript row, and the window had only the row. After the delivery, every projection for the phone had an empty queue and one row.
+8. Late phone edit, unit test with main's real queue change: with `editedMessageId` passed, the phone got `ok` false with "The queued message is gone.". Without it, the phone got `ok` true, so the check can fail. In the driver test, the same named change was refused, and the added message "extra" did not reach the model.
+9. Done card, real app, 3 runs: with a shell command and "one more thing" queued, the first call showed no card. The agent got "one more thing" in its next turn, and the card showed for the second call. In the plugin test, a message queued during the merged gate also held back the lead's own decision.
+
+Decision 7 was read in the code and not prototyped.
+
+## Review bar
+
+The checks prove:
+- The recorded pushes to the window and to the phone never hold the message in both lists, in a real app with a scripted model.
+- The driver sends a message once, also when a queue change comes between pi taking it and pi announcing it.
+- The text and attachments after an overtaken edit, in main and in a real window.
+- A late phone edit is refused, from the phone command through main's real queue change to a fake driver. That the real driver refuses it is proven by the driver scenario. No check runs both together.
+- The Done card with a queued message and a queued shell command in a real app, and the lead's own Done decision in the plugin's test.
+
+The checks do not prove, and these are accepted risks:
+- What is painted on the screen, on the desktop or on a real iPhone. The checks read state and pushes.
+- Every timing. The tests use fixed points: held replies, a hook and a held read.
+- Text typed in the few milliseconds between a late Enter and main's answer. It can be replaced by the text that comes back.
+- Two windows that edit the same queued message.
+- A late Steer or Delete has no own check. Both use the queue change that the driver scenario checks.
+
+## Risks / Trade-offs
+
+- pi's agent queue fields are private. A pi update can rename them. One compat file reads them, and it throws when they are missing.
+- A queued shell command runs after the turn and starts no new agent turn. If only a shell command was queued before Done, the agent ends its turn and the user must ask it to go on.
+- The check of decision 8 runs before the card. It does not cover a message queued after the answer. What the archive does with such a message is a separate backlog task.
+
+## Known limit
+
+The phone shows a steer that pi did not take yet in two places: in its queue and as a transcript row. The desktop window shows only the row, because its queue lists only follow-ups. This is today's behaviour (spike 7). It does not break the rule of this change, because the steer is not delivered yet. When pi takes it, it leaves the phone's queue. TASK-473.7 owns this limit, because it reworks how a waiting message is shown.

@@ -139,3 +139,4 @@ export type {
 } from "./usage.js";
 export { SLOW_END_OF_RUN_STEP_MS } from "./end-of-run.js";
 export type { SlowEndOfRunStep } from "./end-of-run.js";
+export { QUEUED_MESSAGE_GONE_ERROR } from "./types.js";

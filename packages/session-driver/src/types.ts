@@ -527,6 +527,9 @@ export type SessionDriverEvent =
 export type SessionEventListener = (event: SessionDriverEvent) => void | Promise<void>;
 export type Unsubscribe = () => void;
 
+/** `replaceQueuedMessages` refused: the edited message is delivered or removed. */
+export const QUEUED_MESSAGE_GONE_ERROR = "The queued message is gone.";
+
 export interface SessionDriver {
   /** Whether the session file holds a user message with this id, on any branch. */
   hasUserMessage(sessionRef: SessionRef, messageId: string): Promise<boolean>;
@@ -540,7 +543,7 @@ export interface SessionDriver {
   replaceQueuedMessages(
     sessionRef: SessionRef,
     messages: readonly SessionQueuedMessage[],
-    options?: { readonly restoresArchived?: boolean },
+    options?: { readonly restoresArchived?: boolean; readonly editedMessageId?: string },
   ): Promise<void>;
   cancelCurrentRun(
     sessionRef: SessionRef,
