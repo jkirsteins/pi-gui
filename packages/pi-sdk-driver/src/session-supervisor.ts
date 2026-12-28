@@ -584,6 +584,8 @@ export class SessionSupervisor {
   private readonly reopenLocks = new Map<string, Promise<void>>();
   /** Preserve invocation order so stale touches cannot undo a later rename or removal. */
   private readonly workspaceMutationQueues = new Map<WorkspaceId, Promise<void>>();
+  /** The end of each session's chain of model and thinking picks. */
+  private readonly pickChains = new Map<string, Promise<void>>();
   private readonly leaseIdentity: LeaseIdentity = currentLeaseIdentity();
   private readonly leaseTtlMs = DEFAULT_LEASE_TTL_MS;
   private readonly isPidAlive = defaultIsPidAlive;
@@ -1466,12 +1468,14 @@ export class SessionSupervisor {
     input: SessionMessageInput,
     options?: SendMessageOptions,
   ): Promise<void> {
+    const picks = this.pickChains.get(sessionKey(sessionRef));
     const record = await this.ensureRecord(sessionRef);
     // Counted until the send marks the session busy, so an idle-only archive cannot
     // slip in while it waits for reloads to settle.
     record.sendsSettling += 1;
     let sending: Promise<void>;
     try {
+      if (picks) await picks;
       await this.settleReloadsBeforeSend(record);
       record.queuedStartFailed = false;
       this.abortQueuedStartWait(record);
@@ -2612,7 +2616,30 @@ export class SessionSupervisor {
     await this.emit(record, sessionUpdatedEvent(record));
   }
 
-  async setSessionModel(sessionRef: SessionRef, selection: SessionModelSelection): Promise<void> {
+  /** Runs a session's picks one after another, in call order. A failed one does not stop the next. */
+  private inPickOrder(sessionRef: SessionRef, pick: () => Promise<void>): Promise<void> {
+    const key = sessionKey(sessionRef);
+    const picked = (this.pickChains.get(key) ?? Promise.resolve()).then(pick);
+    const settled = picked.catch(() => undefined);
+    this.pickChains.set(key, settled);
+    void settled.then(() => {
+      if (this.pickChains.get(key) === settled) this.pickChains.delete(key);
+    });
+    return picked;
+  }
+
+  setSessionModel(sessionRef: SessionRef, selection: SessionModelSelection): Promise<void> {
+    return this.inPickOrder(sessionRef, () => this.applyModelPick(sessionRef, selection));
+  }
+
+  setSessionThinkingLevel(sessionRef: SessionRef, thinkingLevel: string): Promise<void> {
+    return this.inPickOrder(sessionRef, () => this.applyThinkingPick(sessionRef, thinkingLevel));
+  }
+
+  private async applyModelPick(
+    sessionRef: SessionRef,
+    selection: SessionModelSelection,
+  ): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
     const session = record.session;
     if (!session) {
@@ -2649,7 +2676,7 @@ export class SessionSupervisor {
     await this.emit(record, sessionUpdatedEvent(record));
   }
 
-  async setSessionThinkingLevel(sessionRef: SessionRef, thinkingLevel: string): Promise<void> {
+  private async applyThinkingPick(sessionRef: SessionRef, thinkingLevel: string): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
     const session = this.requireSession(record);
     this.applySessionThinkingLevel(session, thinkingLevel);
