@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-27T21:05:48Z'
+updated_date: '2026-12-28T08:03:27Z'
 labels:
   - desktop
   - testing
@@ -27,4 +28,11 @@ Scope: make the test's seeded model match one the app offers (or seed it so the 
 <!-- AC:BEGIN -->
 - [ ] #1 composer-responsive-actions.spec.ts passes all 14 tests on jk
 - [ ] #2 The test does not depend on agent PI_* environment variables
+- [ ] #3 The shared test helper seeds a model the app offers, and the five failed-send tests and model-change-keeps-draft pass on jk
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-28 from TASK-473.3: the cause is the shared desktop test helper, which seeds gpt-5 while the app comes up on openai:gpt-6.2-sol and treats it as unavailable, so Send stays off. It breaks five failed-send tests (all pass with the model changed) and probably model-change-keeps-draft (looks for a gpt-5 button). Fix it in the shared helper, not only in composer-responsive-actions.spec.ts, and run every desktop test that uses the helper.
+<!-- SECTION:NOTES:END -->
