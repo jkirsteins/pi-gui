@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
-updated_date: '2026-12-26T03:34:53Z'
+updated_date: '2026-12-28T05:31:24Z'
 labels:
   - desktop
   - ux
@@ -38,4 +38,6 @@ Scope: on Enter the renderer adds an optimistic user row keyed by the client id,
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-26 reshape: absorbs TASK-473.4 (phone optimistic bubble, per-thread drafts, text kept on failure). Covers the desktop and the phone with the same code in the shared client core (TASK-473.17), as the user decided on 2026-12-26. No subtask merges with only one surface done. TASK-473.4's audit notes still apply: ComposerBar clears text whatever the outcome, iPhone ThreadScreen lacks .id(thread.id), the core adds no local item.
+
+2026-12-28 user requirement, given in the TASK-349 thread, in the user's words: "The phone must assume optimistic delivery" and "Message delivery must use sms conventions. Move the message immediately into the transcript. If send fails, show a red message failed to send caption like iMessage does, with retries". The workflow lead decided that it is built here (sends) and in TASK-473.23 (queue changes), once for desktop and phone, not in TASK-349. To settle in discuss: whether a message queued for the next turn also goes into the transcript at once, which would replace the separate queued list.
 <!-- SECTION:NOTES:END -->
