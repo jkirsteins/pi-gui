@@ -165,11 +165,7 @@ async function createThreadSession(
         (await store.buildCreateSessionOptions(targetWorkspace.workspaceId)) ?? {};
       initialModel =
         input.provider && input.modelId
-          ? {
-              provider: input.provider,
-              modelId: input.modelId,
-              ...(input.billing ? { billing: input.billing } : {}),
-            }
+          ? { provider: input.provider, modelId: input.modelId }
           : createOptions.initialModel;
       initialThinkingLevel = input.thinkingLevel ?? createOptions.initialThinkingLevel;
       session = await store.driver.createSession(targetWorkspace, {
@@ -177,6 +173,7 @@ async function createThreadSession(
         ...(input.sessionId ? { sessionId: input.sessionId } : {}),
         title: input.sessionTitle ?? NEW_THREAD_PLACEHOLDER_TITLE,
         ...(initialModel ? { initialModel } : {}),
+        ...(input.provider && input.modelId && input.billing ? { billing: input.billing } : {}),
         ...(initialThinkingLevel ? { initialThinkingLevel } : {}),
         extensionFlagValues: { ...extensionFlags.applied, ...input.appFlags },
       });
