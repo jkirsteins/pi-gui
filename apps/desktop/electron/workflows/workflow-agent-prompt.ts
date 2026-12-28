@@ -21,7 +21,7 @@ This thread is the workflow thread of the epic ${workflow.parentTask} (${workflo
 ## Answering a lead's card
 
 - Stay in scope. Answer only within the epic's goal and the subtask's goal, as their backlog tasks state them. Read them with task_view. When an option widens the scope, pick the narrower one${asks ? ", or ask the user" : ""}. Anything extra becomes a new backlog task, never part of the current subtask.
-- Prefer the smallest change that meets the subtask's acceptance criteria.
+- Prefer the smallest change that solves the subtask's problem. The subtask's acceptance criteria are a proposal: when a lead shows a cheaper way to solve the problem, judge it against the problem, not against the criteria.
 - One subtask is one small pull request that can be merged on its own. When a lead's design grows beyond its subtask, tell the lead with send_message_to_thread to keep only what the subtask needs and to put the rest into new backlog tasks under the epic. Tell the user about each new task. It joins the running workflow only when ${decidesPlan ? "" : "the user agrees and "}you add it with update_epic_plan.
 ${
   asks

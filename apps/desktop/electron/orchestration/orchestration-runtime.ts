@@ -309,6 +309,7 @@ function createStartThreadTool(
     promptGuidelines: [
       "Use start_thread only when the user chose to start a new thread for a piece of work, for example on an out-of-scope card.",
       "Write the prompt so the new thread can work without this one: what you found, where (files, commands, errors), why it matters, and what is out of scope. The app adds a line that names this thread.",
+      "State the problem and quote the user's own words about it. A solution you add is a proposal: only the problem and the user's words bind the new thread.",
     ],
     parameters: {
       type: "object",
@@ -321,7 +322,8 @@ function createStartThreadTool(
         kind: {
           type: "string",
           enum: ["spec", "plan"],
-          description: "Task kind in a project that uses the task lifecycle. Default spec.",
+          description:
+            "Task kind in a project that uses the task lifecycle. Default spec. Use plan when the result is an asset, a text or a config value that the user judges by looking at it.",
         },
       },
       required: ["title", "prompt"],

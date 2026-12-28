@@ -42,6 +42,7 @@ import {
 } from "../src/design-changes.ts";
 import { PROGRESS_REFRESH_MS, progressLine, readProgressFacts } from "../src/progress.ts";
 import {
+  askDecisionType,
   askPolicy,
   decisionMessage,
   leadDecision,
@@ -1656,7 +1657,7 @@ function lifecycle(
           description:
             'What the question is about: "out-of-scope" for a finding outside the current task, otherwise "question" (the default).',
         },
-        lead_decisions: leadDecisionsSchema(["question", "backlog"]),
+        lead_decisions: leadDecisionsSchema(["question", "understanding", "backlog"]),
       },
       required: ["question", "context", "options"],
     } as never,
@@ -1686,8 +1687,12 @@ function lifecycle(
       const error = askError(question, context, options);
       if (error) return text(error);
       const labels = (options as string[]).map((option) => option.trim());
-      const decisionType: DecisionType = topic === "out-of-scope" ? "backlog" : "question";
       const decider_ = await decider(ctx);
+      const decisionType = askDecisionType(
+        topic,
+        place?.active === true && assignment.kind === "role" ? stateOf(place).stage : undefined,
+        decider_.policy.workflowThread,
+      );
       const verdict = decider_.decide(decisionType, leadInput(params), labels);
       if ("refusal" in verdict) return text(verdict.refusal);
       if ("decision" in verdict) {

@@ -120,7 +120,11 @@ const recipes: Recipe[] = [
     cards: [{ title: "Which store?", decisionType: "question" }],
     what: ['Picked "B" on "Which store?"'],
     async run(mode) {
-      const h = harness({ decisions: hostOf(mode), select: () => "B" });
+      const h = harness({
+        state: { stage: "design", taskName: "T" },
+        decisions: hostOf(mode),
+        select: () => "B",
+      });
       return outcome(
         h,
         0,
@@ -134,6 +138,32 @@ const recipes: Recipe[] = [
     },
     effect(o) {
       assert.match(o.reply, /^You decided "Which store\?" with: B\./);
+    },
+  },
+  {
+    name: "ask_user question in discuss",
+    types: ["understanding"],
+    cards: [{ title: "Which icon?", decisionType: "understanding" }],
+    what: ['Picked "Raccoon" on "Which icon?"'],
+    async run(mode) {
+      const h = harness({
+        state: { stage: "discuss" },
+        decisions: hostOf(mode),
+        select: () => "Raccoon",
+      });
+      return outcome(
+        h,
+        0,
+        h.call("ask_user", {
+          question: "Which icon?",
+          context: "Two concepts.",
+          options: ["Bag", "Raccoon"],
+          lead_decisions: ld(mode, { understanding: entry({ choice: "Raccoon" }) }),
+        }),
+      );
+    },
+    effect(o) {
+      assert.match(o.reply, /^You decided "Which icon\?" with: Raccoon\./);
     },
   },
   {
@@ -472,7 +502,7 @@ async function checkRefusals() {
     },
     {
       name: "choice not an option",
-      h: harness({ decisions: { all: "lead" } }),
+      h: harness({ state: { stage: "design", taskName: "T" }, decisions: { all: "lead" } }),
       call: (h) =>
         h.call("ask_user", {
           question: "Which store?",
@@ -501,7 +531,10 @@ test("only a task lead outside an epic or a workflow thread decides", async () =
     question: "Which store?",
     context: "Both work.",
     options: ["A", "B"],
-    lead_decisions: { question: entry({ choice: "B" }) },
+    lead_decisions: {
+      question: entry({ choice: "B" }),
+      understanding: entry({ choice: "B" }),
+    },
   };
   const all: Host = { all: "lead" };
 
@@ -551,6 +584,58 @@ test("only a task lead outside an epic or a workflow thread decides", async () =
   assert.match(helperReply, /Workers do not ask the user/);
   assert.deepEqual(helper.selected, []);
   assert.equal(decisionsOf(helper).length, 0);
+});
+
+test("a question a task lead asks in discuss follows Intent and scope", async () => {
+  assert.equal(DECISION_LABELS.understanding, "Intent and scope");
+  const ask = { question: "Which store?", context: "Both work.", options: ["A", "B"] };
+  const typeOf = async (options: Options, extra: Record<string, unknown> = {}) => {
+    const h = harness({ select: () => "A", ...options });
+    await h.call("ask_user", { ...ask, ...extra });
+    return cardsOf(h).map((card) => card.decisionType);
+  };
+  const discuss = { stage: "discuss" } as const;
+  assert.deepEqual(await typeOf({ state: discuss }), ["understanding"]);
+  assert.deepEqual(await typeOf({}), ["understanding"], "a task with no state yet is in discuss");
+  assert.deepEqual(
+    await typeOf({ state: discuss, flags: { "pi-gui-workflow-lead": "wf-1" } }),
+    ["understanding"],
+    "a subtask lead's card carries the type to the workflow thread",
+  );
+  assert.deepEqual(await typeOf({ state: discuss }, { topic: "out-of-scope" }), ["backlog"]);
+  for (const stage of ["design", "build", "pr", "review", "monitor"] as const)
+    assert.deepEqual(await typeOf({ state: { stage, taskName: "T" } }), ["question"], stage);
+  assert.deepEqual(
+    await typeOf({ state: discuss, decisions: { all: "ask", workflowThread: true } }),
+    ["question"],
+    "a thread that runs a workflow is past its own discuss",
+  );
+  assert.deepEqual(
+    await typeOf({ decisions: { all: "ask", workflowThread: true }, role: "none" }),
+    ["question"],
+  );
+
+  // Only the row of the question's type decides: "Other questions" alone no longer answers it.
+  const onlyOther = harness({
+    state: discuss,
+    decisions: { values: { question: "lead" } },
+    select: () => "A",
+  });
+  await onlyOther.call("ask_user", {
+    ...ask,
+    lead_decisions: { question: entry({ choice: "B" }) },
+  });
+  assert.equal(onlyOther.selected.length, 1, "the user is asked");
+  assert.deepEqual(decisionsOf(onlyOther), []);
+
+  const intent = harness({ state: discuss, decisions: { values: { understanding: "lead" } } });
+  const reply = await intent.call("ask_user", {
+    ...ask,
+    lead_decisions: { understanding: entry({ choice: "B" }) },
+  });
+  assert.match(reply, /^You decided "Which store\?" with: B\./);
+  assert.deepEqual(intent.selected, []);
+  assert.equal(decisionsOf(intent)[0]?.details.label, "Intent and scope");
 });
 
 // The monitor settle: a ready pull request, a fake `gh`, and a lead whose host answers the policy.
