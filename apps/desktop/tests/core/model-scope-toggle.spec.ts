@@ -175,7 +175,7 @@ async function openSettingsSection(window: Page, section: "General" | "Models"):
 }
 
 async function setEnabledModel(window: Page, pattern: string, enabled: boolean): Promise<void> {
-  const [, modelId = pattern] = pattern.split("/");
+  const [modelId = pattern] = pattern.split(" (");
   const searchInput = window.getByLabel("Search models");
   await searchInput.fill(modelId);
   const toggle = window.getByRole("switch", { name: `Enable ${pattern}`, exact: true });
