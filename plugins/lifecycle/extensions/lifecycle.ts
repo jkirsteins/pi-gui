@@ -188,6 +188,11 @@ function text(value: string) {
   return { content: [{ type: "text" as const, text: value }], details: {} };
 }
 
+/** A reply for a call that did not do its work; the transcript marks it. */
+function refused(value: string) {
+  return { ...text(value), details: { error: value } };
+}
+
 /** Longest `summary` set_stage stores, counted after trimming. */
 const SUMMARY_LIMIT = 800;
 
@@ -2053,39 +2058,43 @@ function lifecycle(
     ctx: ExtensionContext,
   ) {
     place ??= await locate(ctx);
-    if (!place?.active) return text("The task lifecycle is not active in this folder.");
+    if (!place?.active) return refused("The task lifecycle is not active in this folder.");
     if (assignment.kind !== "role" || assignment.role !== "lead")
-      return text("Only the task lead amends the contract. Report to your parent thread instead.");
+      return refused(
+        "Only the task lead amends the contract. Report to your parent thread instead.",
+      );
     const reason =
       typeof (params as { reason?: unknown }).reason === "string"
         ? (params as { reason: string }).reason.trim()
         : "";
     if (!reason)
-      return text('amend_contract needs a "reason": why the contract changes. Nothing changed.');
+      return refused('amend_contract needs a "reason": why the contract changes. Nothing changed.');
     const root = place.checkout.root;
     const state = stateOf(place);
     if (state.stage !== "review")
-      return text(
+      return refused(
         `The contract is amended only in the review stage. The stage is ${state.stage}. Nothing changed.`,
       );
     const fallback =
       'Call set_stage with stage "design" and a "reason" that tells the user why the approved contract must change, then build again.';
     const lead = await decider(ctx);
     const decided = lead.decide("amendment", leadInput(params));
-    if ("refusal" in decided) return text(decided.refusal);
+    if ("refusal" in decided) return refused(decided.refusal);
     const deciding = "decision" in decided;
     if (!deciding && !ctx.hasUI)
-      return text("The user must approve the contract change on a card, and no UI is available.");
+      return refused(
+        "The user must approve the contract change on a card, and no UI is available.",
+      );
     const taskName = state.taskName ?? "task";
 
     if (state.kind === "plan") {
       const copyPath = approvedPlanPath(root);
       if (!existsSync(copyPath))
-        return text(`There is no saved copy of the approved plan. ${fallback} Nothing changed.`);
+        return refused(`There is no saved copy of the approved plan. ${fallback} Nothing changed.`);
       const now = readFileSync(planPath(root), "utf8");
       const before = `${withoutFixRounds(readFileSync(copyPath, "utf8")).trimEnd()}\n`;
       const after = `${withoutFixRounds(now).trimEnd()}\n`;
-      if (before === after) return text("The plan matches the approved one: nothing to amend.");
+      if (before === after) return refused("The plan matches the approved one: nothing to amend.");
       const diff = await planDiff(before, after, exec);
       const planOptions: ExtensionUIDialogOptions & { tabs: unknown; decisionType: string } = {
         signal,
@@ -2097,14 +2106,14 @@ function lifecycle(
         ? true
         : await ctx.ui.confirm(planTitle, `${reason}\n\n${diff}`, planOptions);
       if (!approvedChange)
-        return text(
+        return refused(
           "The user did not approve the contract change. The stage stays review. If a reply from them follows as a message, act on it. Otherwise ask what to change.",
         );
       if (readFileSync(planPath(root), "utf8") !== now)
-        return text(
+        return refused(
           "The plan changed while the card was open. Nothing changed. Call amend_contract again.",
         );
-      if (signal?.aborted) return text("The run was stopped. Nothing changed.");
+      if (signal?.aborted) return refused("The run was stopped. Nothing changed.");
       saveApprovedPlan(root, now);
       if (deciding) lead.post("amendment", approvedWhat(planTitle), decided.decision);
       return text(
@@ -2114,23 +2123,23 @@ function lifecycle(
 
     const change = state.change;
     if (!change || state.approvedSpec === undefined)
-      return text(`The task has no approved design to amend. ${fallback} Nothing changed.`);
+      return refused(`The task has no approved design to amend. ${fallback} Nothing changed.`);
     const snapshot = snapshotChange(root, change);
     try {
       snapshotApprovedCopy(root, change, snapshot);
       if (folderFingerprint(approvedCopyDir(snapshot, change)) !== state.approvedSpec)
-        return text(
+        return refused(
           `The saved copy of the approved specs is missing or does not match what the user approved, so the changes cannot be trusted. ${fallback} Nothing changed.`,
         );
       const shownDir = changeDir(snapshot, change);
       const shown = readContractTexts(snapshot, change);
       const fingerprint = specFingerprint(snapshot, change);
       if (fingerprint === state.approvedSpec)
-        return text("The specs and the review bar match the approved ones: nothing to amend.");
+        return refused("The specs and the review bar match the approved ones: nothing to amend.");
       const report: string[] = [];
       const script = await designToBuild(snapshot, change, exec, { reviewBar: false });
       report.push(gateText("Script gate", script));
-      if (!script.ok) return text(`${report.join("\n")}\nNothing changed.`);
+      if (!script.ok) return refused(`${report.join("\n")}\nNothing changed.`);
       const amendment = amendmentChanges(snapshot, change, shownDir);
       const verdict = await gateAgent(
         ctx,
@@ -2138,16 +2147,16 @@ function lifecycle(
         amendmentFiles(snapshot, change, shownDir, amendment.gateText),
       );
       report.push(verdictText("Independent amendment check", verdict));
-      if (!verdict.pass) return text(`${report.join("\n")}\nNothing changed.`);
+      if (!verdict.pass) return refused(`${report.join("\n")}\nNothing changed.`);
       const failures = await runChecks(root, amendment.checked, exec, {
         waived: () => readState(root)?.checksWaived !== undefined,
       });
       if (readState(root)?.checksWaived) report.push(WAIVED_LINE);
       if (failures.length)
-        return text(`${report.join("\n")}\n${failures.join("\n")}\nNothing changed.`);
+        return refused(`${report.join("\n")}\n${failures.join("\n")}\nNothing changed.`);
       const changes = designChanges(snapshot, change, reason, shownDir);
       if (!changes)
-        return text(
+        return refused(
           `The saved copy of the approved specs cannot be read. ${fallback} Nothing changed.`,
         );
       const options: ExtensionUIDialogOptions & { tabs: unknown; decisionType: string } = {
@@ -2160,11 +2169,11 @@ function lifecycle(
         ? true
         : await ctx.ui.confirm(amendTitle, changes.tab.markdown, options);
       if (!approved)
-        return text(
+        return refused(
           `${report.join("\n")}\nThe user did not approve the contract change. The stage stays review. If a reply from them follows as a message, act on it. Otherwise ask what to change.`,
         );
       if (!sameTexts(readContractTexts(root, change), shown))
-        return text(
+        return refused(
           `${report.join("\n")}\nThe specs changed while the card was open. Nothing changed. Call amend_contract again.`,
         );
       const latest = stateOf(place);
@@ -2174,14 +2183,14 @@ function lifecycle(
         latest.change !== state.change ||
         latest.approvedSpec !== state.approvedSpec
       )
-        return text(
+        return refused(
           `${report.join("\n")}\nThe task changed or the run was stopped while this call was running. Nothing changed. Read Task state and call amend_contract again if it is still needed.`,
         );
       try {
         saveApprovedCopy(root, change, shown);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        return text(
+        return refused(
           `${report.join("\n")}\nThe approved copy of the specs could not be saved: ${message}. Nothing was written. The amendment is not recorded. Fix the cause and call amend_contract again.`,
         );
       }
@@ -2198,7 +2207,7 @@ function lifecycle(
             restoreError instanceof Error ? restoreError.message : String(restoreError);
           restored = `The earlier approved copy could not be put back: ${restoreMessage}.`;
         }
-        return text(
+        return refused(
           `${report.join("\n")}\nThe task state could not be written: ${message}. ${restored} The amendment is not recorded. Fix the cause and call amend_contract again.`,
         );
       }
@@ -2343,10 +2352,10 @@ function lifecycle(
     onUpdate?: ProgressUpdate,
   ) {
     place ??= await locate(ctx);
-    if (!place?.active) return text("The task lifecycle is not active in this folder.");
+    if (!place?.active) return refused("The task lifecycle is not active in this folder.");
     const onProgress = progressTo(onUpdate);
     if (assignment.kind !== "role" || assignment.role !== "lead")
-      return text("Only the task lead changes the stage. Report to your parent thread instead.");
+      return refused("Only the task lead changes the stage. Report to your parent thread instead.");
     const input = params as {
       stage?: unknown;
       task_name?: unknown;
@@ -2357,7 +2366,7 @@ function lifecycle(
       summary?: unknown;
       understanding?: unknown;
     };
-    if (!isStage(input.stage)) return text(`Unknown stage. Stages: ${STAGES.join(", ")}.`);
+    if (!isStage(input.stage)) return refused(`Unknown stage. Stages: ${STAGES.join(", ")}.`);
     const target = input.stage;
     const root = place.checkout.root;
     const current = stateOf(place);
@@ -2367,15 +2376,15 @@ function lifecycle(
       typeof input.backlog_task === "string" ? input.backlog_task.trim() : undefined;
     const backlogTask = requestedBacklogTask ? parseBacklogTask(requestedBacklogTask) : undefined;
     if (requestedBacklogTask && !backlogTask)
-      return text(
+      return refused(
         `"${requestedBacklogTask}" is not a backlog task ID. Expected <PREFIX>-<number>, for example TASK-77 or TASK-87.1. The task state is unchanged.`,
       );
     if (input.change !== undefined && current.kind === "plan")
-      return text(
+      return refused(
         'A Plan task has no OpenSpec change, so "change" is not accepted. The task state is unchanged. To use an OpenSpec change, ask the user to switch the task to a Spec with switch_task_kind.',
       );
     const locked = changeLockError(current, requestedChange);
-    if (locked) return text(locked);
+    if (locked) return refused(locked);
     const next: TaskState = {
       ...current,
       ...(typeof input.task_name === "string" && input.task_name.trim()
@@ -2384,16 +2393,16 @@ function lifecycle(
       ...(requestedChange ? { change: requestedChange } : {}),
       ...(backlogTask ? { backlogTask } : {}),
     };
-    if (!next.taskName) return text('The task has no name yet. Pass "task_name".');
+    if (!next.taskName) return refused('The task has no name yet. Pass "task_name".');
 
     const summary = typeof input.summary === "string" ? input.summary.trim() : "";
     const entering = (target === "monitor" || target === "done") && target !== current.stage;
     if (entering && !summary)
-      return text(
+      return refused(
         `Stage "${target}" needs a "summary": what was achieved, the backlog task and the backlog changes. The task state is unchanged.`,
       );
     if (summary.length > SUMMARY_LIMIT)
-      return text(
+      return refused(
         `The summary is ${summary.length} characters long; the limit is ${SUMMARY_LIMIT}. The task state is unchanged.`,
       );
     if (summary) next.summary = summary;
@@ -2402,11 +2411,11 @@ function lifecycle(
     let endingReason: string | undefined;
     if (closing) {
       if (input.outcome !== "closed" && input.outcome !== "completed")
-        return text('Unknown outcome. The outcomes are "completed" and "closed".');
+        return refused('Unknown outcome. The outcomes are "completed" and "closed".');
       if (target !== "done")
-        return text('An outcome goes only with stage "done". The task state is unchanged.');
+        return refused('An outcome goes only with stage "done". The task state is unchanged.');
       const reason = typeof input.reason === "string" ? input.reason.trim() : "";
-      if (!reason) return text('An outcome needs a "reason". The task state is unchanged.');
+      if (!reason) return refused('An outcome needs a "reason". The task state is unchanged.');
       endingReason = reason;
     }
     const skip = closing ? undefined : transitionError(current.stage, target);
@@ -2418,7 +2427,7 @@ function lifecycle(
     ) {
       const reason = typeof input.reason === "string" ? input.reason.trim() : "";
       if (!reason)
-        return text(
+        return refused(
           `The user approved this spec. Going back to ${target} needs a "reason": why the approved spec must change. The user sees it on the next approval card. The task state is unchanged.`,
         );
       next.reworkReason = reason;
@@ -2438,7 +2447,7 @@ function lifecycle(
     const confirmingInDiscuss =
       !closing && current.stage === "discuss" && target === "discuss" && understanding !== "";
     if (leavingDiscuss && !understanding)
-      return text(
+      return refused(
         'Leaving discuss needs an "understanding": the summary the user confirms on a card. The task state is unchanged.',
       );
     // Every decision this call needs is checked before any gate runs.
@@ -2474,7 +2483,7 @@ function lifecycle(
         ? `A queued message waits for you in this thread. The Done card was not shown and stage stays ${current.stage}. End your turn now. Handle the queued message when it comes, then call set_stage with stage "done" again.`
         : undefined;
     const waiting = mayShowDoneCard ? await queuedRefusal() : undefined;
-    if (waiting) return text(waiting);
+    if (waiting) return refused(waiting);
     const needed: [DecisionType, readonly string[] | undefined][] = [];
     if (mayShowBacklogCard) needed.push(["backlog", [BACKLOG_FILE_OPTION, BACKLOG_SKIP_OPTION]]);
     if (leavingDiscuss || confirmingInDiscuss)
@@ -2484,21 +2493,22 @@ function lifecycle(
     if (mayShowDoneCard) needed.push(["done", doneChoices]);
     for (const [type, options] of needed) {
       const verdict = lead.decide(type, leadInputs, options);
-      if ("refusal" in verdict) return text(verdict.refusal);
+      if ("refusal" in verdict) return refused(verdict.refusal);
     }
     if (
       (leavingDiscuss || confirmingInDiscuss) &&
       !ctx.hasUI &&
       "ask" in lead.decide("understanding", leadInputs)
     )
-      return text(
+      return refused(
         "Leaving discuss needs the user's confirmation of the understanding in the app, and this thread has no UI. The task state is unchanged.",
       );
     // The close and merged gates run only once every decision this call needs is known.
     if (closing) {
       const gate = await closable(root, exec);
-      if (!gate.ok) return text(`${gateText("Close gate", gate)}\nStage stays ${current.stage}.`);
-      if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
+      if (!gate.ok)
+        return refused(`${gateText("Close gate", gate)}\nStage stays ${current.stage}.`);
+      if (signal?.aborted) return refused(`The run was stopped. Stage stays ${current.stage}.`);
       next.outcome = input.outcome as "closed" | "completed";
       next.reason = endingReason;
     } else {
@@ -2507,14 +2517,14 @@ function lifecycle(
         target === "done" &&
         (current.stage === "review" || current.stage === "pr") &&
         (await merged(root, exec)).ok;
-      if (skip && !mergedEarly) return text(skip);
+      if (skip && !mergedEarly) return refused(skip);
       delete next.outcome;
       delete next.reason;
     }
     /** The decisions taken in this call; they are posted once the stage has changed. */
     const taken: (() => void)[] = [];
     const checkout = place;
-    const confirmUnderstanding = async (): Promise<ReturnType<typeof text> | undefined> => {
+    const confirmUnderstanding = async (): Promise<ReturnType<typeof refused> | undefined> => {
       const understandingTitle = "Does this capture what you want?";
       const decided = lead.decide("understanding", leadInputs, [
         UNDERSTANDING_YES,
@@ -2548,7 +2558,7 @@ function lifecycle(
           latest.approvedSpec === current.approvedSpec
         )
           writeState(root, { ...latest, backlogOffer: "declined" });
-        return text(
+        return refused(
           `${report.join("\n")}\n${"decision" in decided ? "You decided that the understanding needs changes." : "The user did not confirm the understanding."} Stage stays ${current.stage}. If a reply from them follows as a message, act on it. Revise the summary with what they said and call set_stage again with the new "understanding".`,
         );
       }
@@ -2561,12 +2571,12 @@ function lifecycle(
       return undefined;
     };
     if (confirmingInDiscuss) {
-      const refused = await confirmUnderstanding();
-      if (refused) return refused;
+      const unconfirmed = await confirmUnderstanding();
+      if (unconfirmed) return unconfirmed;
     }
     if (forward) {
       const gate = await scriptGate(place, target, next, { signal, onProgress });
-      if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
+      if (signal?.aborted) return refused(`The run was stopped. Stage stays ${current.stage}.`);
       try {
         const tried = stateOf(place);
         if (tried.stage === current.stage && tried.stageEnteredAt === current.stageEnteredAt)
@@ -2582,7 +2592,7 @@ function lifecycle(
           const waived = waiverNote(place, target, next).trim();
           if (waived) report.push(waived);
         }
-        if (!gate.ok) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
+        if (!gate.ok) return refused(`${report.join("\n")}\nStage stays ${current.stage}.`);
       }
       if (mayShowBacklogCard) {
         const backlogTitle = `File a backlog task for "${next.taskName}"?`;
@@ -2605,11 +2615,11 @@ function lifecycle(
           else taken.push(post);
         }
         if (answer === undefined)
-          return text(
+          return refused(
             `${report.join("\n")}\nThe user closed the backlog task card without an answer. Stage stays ${current.stage}. If a reply from them follows as a message, act on that reply. If none follows, end your turn and wait for them.`,
           );
         if (answer === BACKLOG_FILE_OPTION)
-          return text(
+          return refused(
             [
               ...report,
               `The user wants a backlog task for this work. Stage stays ${current.stage}. Nothing was written.`,
@@ -2628,8 +2638,8 @@ function lifecycle(
         );
       }
       if (leavingDiscuss) {
-        const refused = await confirmUnderstanding();
-        if (refused) return refused;
+        const unconfirmed = await confirmUnderstanding();
+        if (unconfirmed) return unconfirmed;
       }
       if (target === "build" && next.kind === "plan") {
         // The whole plan is the card's message; the card scrolls, so no tabs and no model check.
@@ -2646,7 +2656,7 @@ function lifecycle(
         if ("decision" in decided)
           taken.push(() => lead.post("design", approvedWhat(planTitle), decided.decision));
         if (!approved)
-          return text(
+          return refused(
             `${report.join("\n")}\nThe user did not approve the plan. Stage stays ${current.stage}. If a reply from them follows as a message, act on it. Otherwise ask what to change.`,
           );
         approvedPlan = shown;
@@ -2663,9 +2673,9 @@ function lifecycle(
           const shown = readContractTexts(snapshot, next.change);
           onProgress("Independent design check");
           const verdict = await gateAgent(ctx, "design", readTree(shownDir, snapshot), signal);
-          if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
+          if (signal?.aborted) return refused(`The run was stopped. Stage stays ${current.stage}.`);
           report.push(verdictText("Independent design check", verdict));
-          if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
+          if (!verdict.pass) return refused(`${report.join("\n")}\nStage stays ${current.stage}.`);
           // The signal closes the card when the run is stopped. pi passes the options through to
           // the host as they are, so pi-gui draws the tabs and the terminal shows the summary.
           const changes = designChanges(root, next.change, next.reworkReason, shownDir);
@@ -2690,11 +2700,11 @@ function lifecycle(
           if ("decision" in decided)
             taken.push(() => lead.post("design", approvedWhat(designTitle), decided.decision));
           if (!approved)
-            return text(
+            return refused(
               `${report.join("\n")}\nThe user did not approve the design. Stage stays ${current.stage}. If a reply from them follows as a message, act on it. Otherwise ask what to change.`,
             );
           if (!sameTexts(readContractTexts(root, next.change), shown))
-            return text(
+            return refused(
               `${report.join("\n")}\nThe specs changed while the design was being approved. Stage stays ${current.stage}. Call set_stage again.`,
             );
           next.approvedSpec = fingerprint;
@@ -2724,9 +2734,9 @@ function lifecycle(
         ];
         onProgress("Independent scope check");
         const verdict = await gateAgent(ctx, "scope", files, signal);
-        if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
+        if (signal?.aborted) return refused(`The run was stopped. Stage stays ${current.stage}.`);
         report.push(verdictText("Independent scope check", verdict));
-        if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
+        if (!verdict.pass) return refused(`${report.join("\n")}\nStage stays ${current.stage}.`);
       }
     }
     // Back in discuss or design the spec is open again, so the old approval no longer stands.
@@ -2794,11 +2804,11 @@ function lifecycle(
       } else {
         // A message can be queued while the gates run.
         const queuedSince = await queuedRefusal();
-        if (queuedSince) return text([...report, queuedSince].join("\n"));
+        if (queuedSince) return refused([...report, queuedSince].join("\n"));
         const task = next.taskName;
         const choices = doneChoices;
         const decided = lead.decide("done", leadInputs, choices);
-        if ("refusal" in decided) return text(decided.refusal);
+        if ("refusal" in decided) return refused(decided.refusal);
         let combined = false;
         if ("decision" in decided) emitMergeNotice();
         else combined = claimMergeNotice();
@@ -2831,7 +2841,7 @@ function lifecycle(
         if ("decision" in decided)
           taken.push(() => lead.post("done", picked(answer, heading), decided.decision));
         if (answer === undefined || !choices.includes(answer))
-          return text(
+          return refused(
             `${report.join("\n")}\nThe user did not approve moving the task to done. Stage stays ${current.stage}. Nothing was written. If a reply from them follows as a message, act on it. Otherwise end your turn and wait for them.`.trimStart(),
           );
         archiveOnSettle = answer === DONE_ARCHIVE_OPTION && !workflowLead();
@@ -2839,7 +2849,7 @@ function lifecycle(
       }
       delete next.mergeApproval;
     }
-    if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
+    if (signal?.aborted) return refused(`The run was stopped. Stage stays ${current.stage}.`);
     // Another session may have changed the task while a gate or card was open.
     const latest = stateOf(place);
     if (
@@ -2853,7 +2863,7 @@ function lifecycle(
           latest.mergeApproval?.pr !== current.mergeApproval?.pr ||
           latest.mergeApproval?.archive !== current.mergeApproval?.archive))
     )
-      return text(
+      return refused(
         `The task changed while this call was running (stage ${latest.stage}, kind ${kindLabel(latest)}). Nothing was written. Stage stays ${latest.stage}. Read Task state and call set_stage again if it is still needed.`,
       );
     if (approvedChange) {
@@ -2861,7 +2871,7 @@ function lifecycle(
         saveApprovedCopy(root, approvedChange, approvedTexts);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        return text(
+        return refused(
           `${report.join("\n")}\nThe approved copy of the specs could not be saved: ${message}. Nothing was written. Stage stays ${current.stage}. Fix the cause and call set_stage again; the user is asked again.`,
         );
       }
@@ -2871,7 +2881,7 @@ function lifecycle(
         rmSync(approvedPlanPath(root), { force: true });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        return text(
+        return refused(
           `${report.join("\n")}\nThe old approved copy of the plan could not be removed: ${message}. Nothing was written. Stage stays ${current.stage}. Fix the cause and call set_stage again; the user is asked again.`,
         );
       }
@@ -2909,7 +2919,7 @@ function lifecycle(
           restored = ` The earlier approved copy could not be put back: ${restoreMessage}.`;
         }
       }
-      return text(
+      return refused(
         `${report.join("\n")}\nThe task state could not be written: ${message}.${restored} Stage stays ${current.stage}. Fix the cause and call set_stage again; the user is asked again.`,
       );
     }

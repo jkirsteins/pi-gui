@@ -31,6 +31,9 @@ import { ShellCard } from "./shell-card";
 import { MessageMarkdown } from "./message-markdown";
 import { senderThreadId } from "../../../contracts/thread-message";
 import { ThreadMessageRow } from "./thread-message-row";
+import { EventBox } from "./event-box";
+import { ToolEventBox } from "./tool-event-box";
+import { customEvent, toolEvent } from "./timeline-events";
 import { stringifyToolValue, toolOutputImages } from "./tool-output-images";
 import { TurnChangesCard, type OpenTurnChange } from "./turn-changes-card";
 import type { WorkspaceFileLine } from "./workspace-file-line";
@@ -48,10 +51,8 @@ import { extensionToLanguage } from "../../ui/syntax-highlight";
 
 export function TimelineItem({
   item,
-  expandedToolCallIds,
-  onToggleToolCall,
-  expandedThreadMessageIds,
-  onToggleThreadMessage,
+  expandedIds,
+  onToggleExpanded,
   openableThreadIds,
   onOpenThread,
   onViewFileInDiff,
@@ -67,10 +68,8 @@ export function TimelineItem({
   onOpenAnnotation,
 }: {
   readonly item: DisplayTimelineItem;
-  readonly expandedToolCallIds?: ReadonlySet<string>;
-  readonly onToggleToolCall?: (callId: string) => void;
-  readonly expandedThreadMessageIds?: ReadonlySet<string>;
-  readonly onToggleThreadMessage?: (id: string) => void;
+  readonly expandedIds?: ReadonlySet<string>;
+  readonly onToggleExpanded?: (id: string) => void;
   readonly openableThreadIds?: ReadonlySet<string>;
   readonly onOpenThread?: (threadId: string) => void;
   readonly onViewFileInDiff?: (path: string) => void;
@@ -107,30 +106,70 @@ export function TimelineItem({
       );
     case "activity":
       return <TimelineActivityItem item={item} />;
-    case "tool":
+    case "tool": {
+      const expanded = expandedIds?.has(item.id) ?? false;
+      const event = toolEvent(item);
+      if (event) {
+        return (
+          <ToolEventBox
+            item={item}
+            event={event}
+            expanded={expanded}
+            onToggle={() => onToggleExpanded?.(item.id)}
+          />
+        );
+      }
       return (
         <TimelineToolCallItem
           item={item}
-          expanded={expandedToolCallIds?.has(item.callId) ?? false}
-          onToggle={onToggleToolCall}
+          expanded={expanded}
+          onToggle={onToggleExpanded}
           onViewFileInDiff={onViewFileInDiff}
         />
       );
+    }
     case "summary":
       return <TimelineSummaryItem item={item} />;
     case "custom": {
-      if (item.decision) return <DecisionEntry decision={item.decision} />;
+      const event = customEvent(item);
+      if (!event) return <TimelineCustomMessage item={item} />;
+      const expanded = expandedIds?.has(item.id) ?? false;
+      const toggle = () => onToggleExpanded?.(item.id);
+      if (item.decision) {
+        return (
+          <DecisionEntry
+            decision={item.decision}
+            event={event}
+            expanded={expanded}
+            onToggle={toggle}
+          />
+        );
+      }
       const sender = item.threadMessage;
-      if (!sender) return <TimelineCustomMessage item={item} />;
+      if (sender) {
+        return (
+          <ThreadMessageRow
+            details={sender}
+            event={event}
+            text={item.text}
+            expanded={expanded}
+            onToggle={toggle}
+            canOpenThread={openableThreadIds?.has(senderThreadId(sender) ?? "") ?? false}
+            onOpenThread={onOpenThread}
+          />
+        );
+      }
       return (
-        <ThreadMessageRow
-          details={sender}
-          text={item.text}
-          expanded={expandedThreadMessageIds?.has(item.id) ?? false}
-          onToggle={() => onToggleThreadMessage?.(item.id)}
-          canOpenThread={openableThreadIds?.has(senderThreadId(sender) ?? "") ?? false}
-          onOpenThread={onOpenThread}
-        />
+        <EventBox
+          {...event}
+          expanded={expanded}
+          onToggle={toggle}
+          attributes={{ "data-testid": "timeline-custom-message" }}
+        >
+          <div className="event-box__body">
+            <MessageMarkdown text={item.text} />
+          </div>
+        </EventBox>
       );
     }
     case "question":

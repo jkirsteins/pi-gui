@@ -1,14 +1,12 @@
 import type { ThreadMessageDetails } from "@pi-gui/session-driver";
-import {
-  senderThreadId,
-  summarizeThreadMessage,
-  threadMessageBody,
-} from "../../../contracts/thread-message";
-import { ChevronRightIcon } from "../../ui/icons";
+import { senderThreadId, threadMessageBody } from "../../../contracts/thread-message";
+import { EventBox } from "./event-box";
 import { MessageMarkdown } from "./message-markdown";
+import type { TimelineEvent } from "./timeline-events";
 
 export function ThreadMessageRow({
   details,
+  event,
   text,
   expanded,
   onToggle,
@@ -16,59 +14,43 @@ export function ThreadMessageRow({
   onOpenThread,
 }: {
   readonly details: ThreadMessageDetails;
+  readonly event: TimelineEvent;
   readonly text: string;
   readonly expanded: boolean;
   readonly onToggle: () => void;
   readonly canOpenThread: boolean;
   readonly onOpenThread?: (threadId: string) => void;
 }) {
-  const summary = summarizeThreadMessage(details, text);
   const threadId = senderThreadId(details);
   return (
-    <article
-      className="timeline-item timeline-item--thread-message"
-      data-testid="thread-message-row"
+    <EventBox
+      {...event}
+      expanded={expanded}
+      onToggle={onToggle}
+      toggleTestId="thread-message-toggle"
+      labelTestId="message-project-origin"
+      previewTestId="thread-message-preview"
+      attributes={{ "data-testid": "thread-message-row" }}
     >
-      <button
-        type="button"
-        className="thread-message__toggle"
-        data-testid="thread-message-toggle"
-        aria-expanded={expanded}
-        onClick={onToggle}
-      >
-        <span
-          className={`timeline-tool__chevron ${expanded ? "timeline-tool__chevron--expanded" : ""}`}
-        >
-          <ChevronRightIcon />
-        </span>
-        <span className="thread-message__sender" data-testid="message-project-origin">
-          {summary.sender}
-        </span>
-        <span className="thread-message__preview" data-testid="thread-message-preview">
-          {summary.preview}
-        </span>
-      </button>
-      {expanded ? (
-        <div className="thread-message__card" data-testid="thread-message-body">
-          <div className="thread-message__card-header">
-            {canOpenThread && onOpenThread && threadId !== undefined ? (
-              <button
-                type="button"
-                className="thread-message__open"
-                data-testid="thread-message-open"
-                onClick={() => onOpenThread(threadId)}
-              >
-                {summary.sender}
-              </button>
-            ) : (
-              <span>{summary.sender}</span>
-            )}
-          </div>
-          <div className="message">
-            <MessageMarkdown text={threadMessageBody(details, text)} />
-          </div>
+      <div className="event-box__body" data-testid="thread-message-body">
+        <div className="thread-message__card-header">
+          {canOpenThread && onOpenThread && threadId !== undefined ? (
+            <button
+              type="button"
+              className="thread-message__open"
+              data-testid="thread-message-open"
+              onClick={() => onOpenThread(threadId)}
+            >
+              {event.label}
+            </button>
+          ) : (
+            <span>{event.label}</span>
+          )}
         </div>
-      ) : null}
-    </article>
+        <div className="message">
+          <MessageMarkdown text={threadMessageBody(details, text)} />
+        </div>
+      </div>
+    </EventBox>
   );
 }
