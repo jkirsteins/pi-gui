@@ -61,10 +61,11 @@ export function useComposerDraftSync(params: UseComposerDraftSyncParams) {
       }
       const inFlight = inFlightWritesRef.current;
       const completion = host
-        .updateComposerDraft(write.draft, {
-          workspaceId: write.workspaceId,
-          sessionId: write.sessionId,
-        })
+        .updateComposerDraft(
+          write.draft,
+          { workspaceId: write.workspaceId, sessionId: write.sessionId },
+          write.editedMessageId,
+        )
         .then(
           (state) => {
             inFlight.delete(write.write);
@@ -115,6 +116,7 @@ export function useComposerDraftSync(params: UseComposerDraftSyncParams) {
     if (!snapshot) {
       return;
     }
+    windowCore.draftQueuedEdit(selectedSession, snapshot);
     const selected = windowCore.draftSelect(
       selectedSession?.workspaceId,
       selectedSession?.sessionId,
@@ -133,6 +135,8 @@ export function useComposerDraftSync(params: UseComposerDraftSyncParams) {
     );
   }, [
     selectedSessionKey,
+    snapshot?.editingQueuedMessageId,
+    snapshot?.overtakenQueuedEdit,
     snapshot?.composerDraft,
     snapshot?.composerDraftSyncNonce,
     snapshot?.composerDraftSyncSource,

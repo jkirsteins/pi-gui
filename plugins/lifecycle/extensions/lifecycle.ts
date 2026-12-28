@@ -2469,6 +2469,12 @@ function lifecycle(
         current.mergeApproval !== undefined &&
         current.mergeApproval.by !== "lead"
       );
+    const queuedRefusal = async () =>
+      (await askPolicy(pi.events, ctx.sessionManager.getSessionId())).queued
+        ? `A queued message waits for you in this thread. The Done card was not shown and stage stays ${current.stage}. End your turn now. Handle the queued message when it comes, then call set_stage with stage "done" again.`
+        : undefined;
+    const waiting = mayShowDoneCard ? await queuedRefusal() : undefined;
+    if (waiting) return text(waiting);
     const needed: [DecisionType, readonly string[] | undefined][] = [];
     if (mayShowBacklogCard) needed.push(["backlog", [BACKLOG_FILE_OPTION, BACKLOG_SKIP_OPTION]]);
     if (leavingDiscuss || confirmingInDiscuss)
@@ -2786,6 +2792,9 @@ function lifecycle(
         report.push("Done was approved on the merge card.");
         emitMergeNotice();
       } else {
+        // A message can be queued while the gates run.
+        const queuedSince = await queuedRefusal();
+        if (queuedSince) return text([...report, queuedSince].join("\n"));
         const task = next.taskName;
         const choices = doneChoices;
         const decided = lead.decide("done", leadInputs, choices);

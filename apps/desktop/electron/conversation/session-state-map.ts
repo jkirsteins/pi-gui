@@ -38,6 +38,10 @@ export interface QueuedComposerEditState {
   readonly messageId: string;
   readonly restoreDraft: string;
   readonly restoreAttachments: readonly ComposerAttachment[];
+  readonly queuedText: string;
+  readonly queuedAttachmentIds: readonly string[];
+  /** The message was delivered while this edit was open. */
+  readonly overtaken?: true;
 }
 
 /**
@@ -60,6 +64,8 @@ export class SessionStateMap {
   /** Thread messages the driver holds for a thread's next run; never shown. */
   readonly heldThreadMessagesBySession = new Map<string, SessionQueuedMessage[]>();
   readonly queuedComposerEditsBySession = new Map<string, QueuedComposerEditState>();
+  /** The last edit of each thread that ended without the user's own action. */
+  readonly endedComposerEditsBySession = new Map<string, QueuedComposerEditState>();
   readonly sessionConfigBySession = new Map<string, SessionConfig>();
   readonly lastViewedAtBySession = new Map<string, string>();
   readonly lastInteractedAtBySession = new Map<string, string>();
@@ -118,6 +124,7 @@ export class SessionStateMap {
       this.queuedComposerMessagesBySession,
       this.heldThreadMessagesBySession,
       this.queuedComposerEditsBySession,
+      this.endedComposerEditsBySession,
       this.sessionConfigBySession,
       this.lastViewedAtBySession,
       this.lastInteractedAtBySession,
@@ -190,6 +197,7 @@ export class SessionStateMap {
     this.queuedComposerMessagesBySession.delete(key);
     this.heldThreadMessagesBySession.delete(key);
     this.queuedComposerEditsBySession.delete(key);
+    this.endedComposerEditsBySession.delete(key);
     this.sessionConfigBySession.delete(key);
     this.lastViewedAtBySession.delete(key);
     this.lastInteractedAtBySession.delete(key);

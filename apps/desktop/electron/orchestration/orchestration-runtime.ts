@@ -178,6 +178,8 @@ export interface DecisionPolicy {
   readonly values: Readonly<Record<LeadDecisionType, LeadDecisionValue>>;
   /** The thread runs an epic workflow. */
   readonly workflowThread: boolean;
+  /** The thread's queue holds a message. */
+  readonly queued: boolean;
 }
 
 /** Event on the bus: an extension says the thread it runs in must send no notifications. */

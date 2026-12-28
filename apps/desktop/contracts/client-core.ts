@@ -31,6 +31,7 @@ export type DesktopEffect =
       readonly draft: string;
       readonly workspaceId: string;
       readonly sessionId: string;
+      readonly editedMessageId?: string;
     }
   | {
       readonly kind: "submit";
@@ -38,6 +39,7 @@ export type DesktopEffect =
       readonly text: string;
       readonly deliverAs?: "steer" | "followUp";
       readonly messageId: string;
+      readonly editedMessageId?: string;
     }
   | { readonly kind: "release-send"; readonly send: number }
   | { readonly kind: "hide-attachments"; readonly ids: readonly string[] }
@@ -226,6 +228,17 @@ class WindowCore {
       state.selectedWorkspaceId,
       state.selectedSessionId,
       state.composerDraft,
+    );
+  }
+
+  /** Call before the draft of the same state: the core follows which queued message it edits. */
+  draftQueuedEdit(thread: WorkspaceSessionTarget | null, state: DesktopAppState): void {
+    this.core.draftQueuedEdit(
+      JSON.stringify({
+        thread,
+        editing: state.editingQueuedMessageId,
+        overtaken: state.overtakenQueuedEdit,
+      }),
     );
   }
 

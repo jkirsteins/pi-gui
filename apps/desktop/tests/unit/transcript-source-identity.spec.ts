@@ -89,6 +89,7 @@ test("Stop preserves the live identity while already-enqueued host events are de
     conversationState: {
       activeAssistantMessageBySession: h.state.activeAssistantMessageBySession,
       sessionErrorsBySession: new Map(),
+      endedComposerEditsBySession: new Map(),
     },
     clearConversationError: () => undefined,
     schedulePersistUiState: () => undefined,
