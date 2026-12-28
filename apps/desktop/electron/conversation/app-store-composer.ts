@@ -917,6 +917,17 @@ async function sendComposerSubmit(
   if (options.userSubmit === true && store.sessionFromState(sessionRef)) {
     await store.ensureSessionReady(sessionRef, { refreshCommands: text.startsWith("/") });
   }
+  const handLateEditBack = async (): Promise<DesktopAppState | undefined> => {
+    if (options.editedMessageId === undefined) return undefined;
+    const edit = store.conversationState.endedComposerEditsBySession.get(key);
+    if (edit?.messageId !== options.editedMessageId) return undefined;
+    await keepLateEdit(store, sessionRef, edit, textInput, attachments);
+    attempt.failed();
+    return store.refreshState({ clearLastError: true, markSelectedSessionViewed: false });
+  };
+  // Before any command: a late Enter runs none.
+  const late = await handLateEditBack();
+  if (late) return late;
   const runtime = store.runtimeForWorkspace(sessionRef.workspaceId);
   const sessionCommands =
     store.conversationState.sessionCommandsBySession.get(sessionKey(sessionRef)) ?? [];
@@ -979,15 +990,10 @@ async function sendComposerSubmit(
     }
   }
   // The delivery can land during the waits above, so look again.
-  const lateEdit =
-    options.editedMessageId === undefined
-      ? undefined
-      : store.conversationState.endedComposerEditsBySession.get(key);
-  if (lateEdit && lateEdit.messageId === options.editedMessageId) {
+  const lateAfterWaits = await handLateEditBack();
+  if (lateAfterWaits) {
     if (passedTurnGate) store.releaseTurn(sessionRef);
-    await keepLateEdit(store, sessionRef, lateEdit, textInput, attachments);
-    attempt?.failed();
-    return store.refreshState({ clearLastError: true, markSelectedSessionViewed: false });
+    return lateAfterWaits;
   }
   const editingState = keepsComposer ? undefined : store.getQueuedComposerEditState(sessionRef);
   let optimisticSteerMessage: SessionQueuedMessage | undefined;
@@ -1653,6 +1659,8 @@ async function cancelCurrentRun(
     // abort goes out first, so the closed question cannot start another model request.
     const cancelled = store.driver.cancelCurrentRun(sessionRef);
     await Promise.all([cancelled, store.closeQuestionsForStop(sessionRef)]);
+    // Stop cleared the queue, so no start will follow: the edit's text is the user's to send.
+    store.conversationState.endedComposerEditsBySession.delete(sessionKey(sessionRef));
     // The queued message-end event owns this clear, so a delayed host event queue
     // can still associate the partial live row with its persisted Pi entry.
     store.conversationState.sessionErrorsBySession.delete(sessionKey(sessionRef));

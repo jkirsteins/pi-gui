@@ -40,6 +40,7 @@ interface Store {
   getQueuedComposerEditState(ref: SessionRef): unknown;
   setQueuedComposerEditState(ref: SessionRef, edit: unknown): void;
   handleSessionEvent(event: SessionDriverEvent): Promise<void>;
+  updateQueuedComposerMessages(ref: SessionRef, messages: readonly SessionQueuedMessage[]): void;
 }
 
 // jiti, because these modules load the ESM driver package. Uncached, so later specs do not get its copies.
@@ -62,6 +63,8 @@ async function conversation() {
   const sent: string[] = [];
   const errors: unknown[] = [];
   let refuse = false;
+  let whileReadying: (() => Promise<void>) | undefined;
+  const renames: string[] = [];
   const store = Object.assign(Object.create(DesktopAppStore.prototype) as Store, {
     sessionState: state,
     state: { mergeQueue: [], workspaces: [] },
@@ -90,6 +93,10 @@ async function conversation() {
     initialize: async () => undefined,
     conversationState: state,
     driver: {
+      renameSession: async (_ref: SessionRef, title: string) => {
+        renames.push(title);
+      },
+      cancelCurrentRun: async () => store.updateQueuedComposerMessages(ref, []),
       replaceQueuedMessages: async (_ref: SessionRef, messages: SessionQueuedMessage[]) => {
         if (refuse) throw new Error(QUEUED_MESSAGE_GONE_ERROR);
         driverCalls.push(messages);
@@ -99,7 +106,11 @@ async function conversation() {
       },
     },
     sessionFromState: () => ({ status }),
-    ensureSessionReady: async () => undefined,
+    ensureSessionReady: async () => whileReadying?.(),
+    getLearnedRuntimeCommandCompatibility: () => undefined,
+    clearPendingAutoTitle: () => undefined,
+    applyLocalSessionUpdate: () => undefined,
+    closeQuestionsForStop: async () => undefined,
     runtimeForWorkspace: () => undefined,
     runtimeAcceptsCommands: () => true,
     waitForStartingPrompt: async () => undefined,
@@ -140,6 +151,17 @@ async function conversation() {
     driverCalls,
     sent,
     errors,
+    renames,
+    whileReadying: (run: () => Promise<void>) => {
+      whileReadying = run;
+    },
+    deliverShell: () =>
+      store.handleSessionEvent({
+        type: "queuedMessageStarted",
+        sessionRef: ref,
+        timestamp: "2026-12-01T00:00:01.000Z",
+        message: { ...queuedMessage, text: "!echo hi", attachments: [] },
+      } as SessionDriverEvent),
     refuseQueueChanges: () => {
       refuse = true;
     },
@@ -199,4 +221,29 @@ test("an overtaken edit gives the drafts and attachments back", async () => {
   await late.owner.submitComposer(ref, "changed", { editedMessageId: id });
   expect(late.draft()).toBe("changed\n\nearlier");
   expect([late.driverCalls, late.sent]).toEqual([[], []]);
+
+  const spaced = await conversation();
+  spaced.state.composerDraftsBySession.set(key, "  queued");
+  await spaced.deliver();
+  expect(spaced.draft()).toBe("earlier");
+
+  const command = await conversation();
+  command.whileReadying(command.deliver);
+  await command.owner.submitComposer(ref, "/name New Title", { editedMessageId: id });
+  expect(command.renames).toEqual([]);
+  expect(command.draft()).toBe("/name New Title\n\nearlier");
+
+  const shell = await conversation();
+  await shell.deliverShell();
+  expect(shell.draft()).toBe("earlier");
+  expect(shell.attachments()).toEqual(["E"]);
+  expect(shell.state.transcriptCache.get(key) ?? []).toEqual([]);
+});
+
+test("after Stop, Enter sends the text of the open edit", async () => {
+  const stopped = await conversation();
+  await stopped.owner.cancelCurrentRun(ref);
+  stopped.setStatus("idle");
+  await stopped.owner.submitComposer(ref, "changed", { editedMessageId: id });
+  expect(stopped.sent).toEqual(["changed"]);
 });
