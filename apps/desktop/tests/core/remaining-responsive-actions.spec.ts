@@ -106,10 +106,10 @@ test("a held model change runs once across the picker and /model, and a failed t
     const footer = window.locator(".composer__bar");
     await hold(harness, desktopIpc.setSessionModel);
 
-    await footer.getByRole("button", { name: "openai:gpt-5" }).click();
+    await footer.getByRole("button", { name: "OpenAI - GPT-5 - API key" }).click();
     await footer.getByRole("button", { name: "GPT-4o" }).click();
     await waitForMainIpcCalls(harness, desktopIpc.setSessionModel, 1);
-    const badge = footer.getByRole("button", { name: "openai:gpt-5" });
+    const badge = footer.getByRole("button", { name: "OpenAI - GPT-5 - API key" });
     await expect(badge).toBeDisabled();
     await expect(badge).toHaveAttribute("aria-busy", "true");
     await expect(
@@ -149,7 +149,7 @@ test("a held model change runs once across the picker and /model, and a failed t
     await composer.fill("");
 
     await release(harness, desktopIpc.setSessionModel);
-    await expect(footer.getByRole("button", { name: "openai:gpt-4o" })).toBeVisible();
+    await expect(footer.getByRole("button", { name: "OpenAI - GPT-4o - API key" })).toBeVisible();
     expect(await readMainIpcCalls(harness, desktopIpc.setSessionModel)).toBe(1);
 
     const thinkingBadge = footer.locator(".model-selector__badge").nth(1);
