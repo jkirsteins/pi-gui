@@ -292,6 +292,7 @@ import { stopTree } from "../thread-pause/tree-stop";
 import { readWorkflowsFile, writeWorkflowsFile } from "../workflows/workflow-store";
 import { runGh } from "../merge-queue/gh-runner";
 import { readState } from "../../../../plugins/lifecycle/src/state";
+import { readCheckRetries } from "../../../../plugins/lifecycle/src/check-retries";
 import { createMergeQueueOwner, type MergeQueueOwner } from "../merge-queue/merge-queue-owner";
 import { readMergeQueueFile, writeMergeQueueFile } from "../merge-queue/merge-queue-store";
 import { cpus, loadavg } from "node:os";
@@ -1357,6 +1358,7 @@ export class DesktopAppStore {
           const state = readState(path);
           return { stage: state?.stage, approvedPr: state?.mergeApproval?.pr };
         },
+        retriesOf: readCheckRetries,
         deliver: (ref, text) =>
           this.conversationOwner
             .deliverBackgroundInstruction(ref, text, {

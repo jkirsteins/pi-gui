@@ -1,6 +1,7 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, join as joinPath } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type {
@@ -17,6 +18,8 @@ import {
   writeMergeQueueFile,
   type MergeQueueFile,
 } from "../../electron/merge-queue/merge-queue-store";
+import { readCheckRetries } from "../../../../plugins/lifecycle/src/check-retries";
+import { graphqlAnswer } from "../../../../plugins/lifecycle/test/support/checks";
 
 const WIDGETS = "acme/widgets";
 const MIN = 60_000;
@@ -50,6 +53,8 @@ interface FakePr {
   head: string;
   checks: unknown[];
   mergeable: string;
+  /** The names the base branch requires; by default those of the checks. */
+  required?: string[];
 }
 
 function rec(
@@ -78,6 +83,10 @@ class FakeGh {
   readonly calls: string[] = [];
   readonly prs = new Map<string, FakePr>();
   readonly tips = new Map<string, string>();
+  /** The base branch of each pull request, by `repository#number`; "jk" when not set. */
+  readonly bases = new Map<string, string>();
+  /** Pull requests whose checks `gh` fails to read. */
+  readonly unreadable = new Set<string>();
   readonly holding = new Set<string>();
   holdsAll = true;
   failing = false;
@@ -102,17 +111,24 @@ class FakeGh {
     this.calls.push(args.join(" "));
     if (this.failing) throw new Error("gh failed");
     const [command, second, third] = args;
-    if (command === "pr" && second === "view") {
-      const repository = args[args.indexOf("--repo") + 1]!;
-      const pr = this.pr(repository, Number(third));
-      return JSON.stringify({
-        state: pr.state,
-        isDraft: false,
-        mergeable: pr.mergeable,
-        ...(pr.base ? { baseRefName: pr.base } : {}),
-        headRefOid: pr.head,
-        statusCheckRollup: pr.checks,
-      });
+    if (command === "api" && second === "graphql") {
+      const field = (key: string) =>
+        args.find((arg) => arg.startsWith(`${key}=`))!.slice(key.length + 1);
+      const repository = `${field("owner")}/${field("name")}`;
+      const key = `${repository}#${field("number")}`;
+      if (this.unreadable.has(key)) throw new Error("gh: GraphQL error");
+      const pr = this.pr(repository, Number(field("number")));
+      return graphqlAnswer(
+        JSON.stringify({
+          state: pr.state,
+          isDraft: false,
+          mergeable: pr.mergeable,
+          baseRefName: pr.base ?? this.bases.get(key) ?? "jk",
+          headRefOid: pr.head,
+          statusCheckRollup: pr.checks,
+        }),
+        pr.required,
+      );
     }
     if (command === "api" && second?.includes("/branches/")) {
       const [, repository, base] = /^repos\/(.+)\/branches\/(.+)$/.exec(second)!;
@@ -147,10 +163,24 @@ function setUp(
   const prOfPath = new Map<string, number>(
     (options.file?.entries ?? []).map((entry) => [entry.path, entry.pr]),
   );
+  /** For entries a `load` brings, which `file` does not list. */
+  const approve = (path: string, pr: number) => prOfPath.set(path, pr);
   /** Paths whose task state has no merge approval any more. */
   const unapproved = new Set<string>();
   let clock = T0;
   const gh = new FakeGh();
+  for (const entry of options.file?.entries ?? [])
+    gh.bases.set(`${entry.repository}#${entry.pr}`, entry.base);
+  /** Holds the task worktrees, for the retry records. */
+  const root = mkdtempSync(joinPath(tmpdir(), "merge-queue-tasks-"));
+  const writeRetries = (name: string, content: unknown) => {
+    const dir = joinPath(root, "wt", name, ".pi-gui", "bundled-plugins", "lifecycle");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      joinPath(dir, "check-retries.json"),
+      typeof content === "string" ? content : JSON.stringify(content),
+    );
+  };
   const sent: { to: string; text: string }[] = [];
   const commands: { to: string; command: string }[] = [];
   const ejects: { to: string; reason: string }[] = [];
@@ -185,6 +215,7 @@ function setUp(
       await options.runCommand?.(ref, command);
       commands.push({ to: key(ref), command });
     },
+    retriesOf: (path) => readCheckRetries(joinPath(root, path)),
     notifyEject: (ref, reason) => {
       ejects.push({ to: key(ref), reason });
     },
@@ -193,6 +224,7 @@ function setUp(
   const ref = (name: string): SessionRef => ({ workspaceId: name, sessionId: name });
   const join = (name: string, repository: string, base: string, pr: number) => {
     prOfPath.set(`/wt/${name}`, pr);
+    gh.bases.set(`${repository}#${pr}`, base);
     return owner.join(ref(name), {
       pr,
       url: `https://github.com/${repository}/pull/${pr}`,
@@ -231,6 +263,8 @@ function setUp(
       clock = ms;
     },
     clock: () => clock,
+    writeRetries,
+    approve,
   };
 }
 
@@ -454,13 +488,9 @@ test("a task with red checks that is behind its base is updated when no green ta
   await t.join("A", WIDGETS, "jk", 21);
   await t.owner.tick();
 
-  expect(t.entry("B")).toMatchObject({
-    step: "waiting",
-    head: false,
-    stepText: "Checks failing: lint, unit",
-    statusText: "Approved for merge - 1 of 2 in queue, failing: lint, unit",
-  });
-  expect(t.messages("B")).toEqual([]);
+  expect(t.entry("B")).toMatchObject({ step: "fixing", head: false, stepText: "Fixing CI" });
+  expect(t.messages("B")).toHaveLength(1);
+  expect(t.messages("B")[0]).toContain("lint, unit");
   expect(t.entry("A")).toMatchObject({ step: "updating", head: true });
   expect(t.messages("A")).toHaveLength(1);
   expect(t.messages("A")[0]).toContain("merge origin/jk into the branch");
@@ -561,6 +591,7 @@ test("failed checks are re-run once, then the head is ejected to fixing and the 
   expect(last).toContain("a2");
   expect(last).toContain("stays approved");
   expect(last).toContain("Do not merge");
+  expect(last).toContain("fix the cause, or re-run the check when its cause is outside the code");
   expect(t.commands).toEqual([]);
   expect(t.ejects.filter((eject) => eject.to === "A")).toHaveLength(1);
   expect(t.entry("B")).toMatchObject({ head: true });
@@ -572,9 +603,9 @@ test("failed checks are re-run once, then the head is ejected to fixing and the 
 });
 
 test("a head that passes a time limit is ejected", async () => {
-  const names = ["U", "C", "M", "E"];
-  const repositories = ["acme/u", "acme/c", "acme/m", "acme/e"];
-  const steps = ["updating", "checks", "merging", "checks"] as const;
+  const names = ["U", "C", "M", "E", "F"];
+  const repositories = ["acme/u", "acme/c", "acme/m", "acme/e", "acme/f"];
+  const steps = ["updating", "checks", "merging", "checks", "checks"] as const;
   const t = setUp({
     file: {
       lanes: [],
@@ -594,20 +625,19 @@ test("a head that passes a time limit is ejected", async () => {
   }
   t.gh.pr("acme/c", 31).checks = [running];
   t.gh.pr("acme/m", 32).checks = [passed];
-  t.gh.pr("acme/e", 33).checks = [];
+  Object.assign(t.gh.pr("acme/e", 33), { checks: [], required: ["build"] });
+  t.gh.pr("acme/f", 34).checks = [];
   const start = T0;
   const view = (name: string) => t.entry(name)!;
 
   t.setClock(start + MIN);
   await t.owner.tick();
-  expect(view("E").step).toBe("checks");
-  t.setClock(start + 2 * MIN);
-  await t.owner.tick();
-  expect(view("E").step).toBe("merging");
+  expect(view("F").step).toBe("merging");
 
   t.setClock(start + 29 * MIN);
   await t.owner.tick();
   for (const name of names) expect(view(name).step).not.toBe("fixing");
+  expect(t.ejects).toEqual([]);
 
   t.setClock(start + 30 * MIN);
   await t.owner.tick();
@@ -616,11 +646,15 @@ test("a head that passes a time limit is ejected", async () => {
   expect(view("M")).toMatchObject({ step: "fixing", stepText: "Fixing the merge" });
   expect(t.messages("M").at(-1)).toContain("30 minutes");
   expect(view("C").step).toBe("checks");
+  expect(view("E").step).toBe("checks");
 
   t.setClock(start + 60 * MIN);
   await t.owner.tick();
   expect(view("C")).toMatchObject({ step: "fixing", stepText: "Fixing CI" });
   expect(t.messages("C").at(-1)).toContain("60 minutes");
+  expect(view("E")).toMatchObject({ step: "fixing", stepText: "Fixing CI" });
+  expect(t.messages("E").at(-1)).toContain("60 minutes");
+  expect(t.messages("E").at(-1)).toContain("build");
 });
 
 test("a head ejected for its update rejoins only when its branch no longer conflicts", async () => {
@@ -1018,6 +1052,7 @@ test("a new owner picks up the saved queue, and a bad file turns the queue off",
     runCommand: async (ref, command) => {
       commands.push(`${ref.sessionId}: ${command}`);
     },
+    retriesOf: () => new Map(),
     notifyEject: () => undefined,
   });
   gh.tips.set(`${WIDGETS}:jk`, "b1");
@@ -1217,4 +1252,247 @@ test("the last seen checks of a task survive a restart, and malformed ones do no
     stepText: "Checks failing: pnpm check - 3 of 4 done",
     statusText: "Approved for merge - 1 of 1 in queue, failing: pnpm check",
   });
+});
+
+const vercel = (isRequired = true) => ({
+  __typename: "StatusContext",
+  context: "Vercel",
+  state: "FAILURE",
+  description: "Deployment rate limited — retry in 24 hours.",
+  isRequired,
+});
+const record = (head: string, tries = 0) => ({
+  head,
+  retryAt: "2026-12-29T15:29:48Z",
+  tries,
+  reason: "rate limit",
+});
+
+test("PR #16 merges with a failed optional Vercel status, and not with a required one", async () => {
+  for (const required of [false, true]) {
+    const t = setUp();
+    await t.owner.initialize();
+    Object.assign(t.gh.pr(WIDGETS, 16), { head: "h16", checks: [vercel(required)] });
+    await t.join("A", WIDGETS, "main", 16);
+
+    await t.owner.tick();
+    if (required) expect(t.entry("A")?.step).not.toBe("merging");
+    else expect(t.entry("A")).toMatchObject({ step: "checks", head: true });
+    await t.owner.tick();
+    const merges = t.messages("A").filter((text) => text.includes("gh pr merge"));
+    if (required) {
+      expect(t.entry("A")?.step).not.toBe("merging");
+      expect(merges).toEqual([]);
+      continue;
+    }
+    expect(t.entry("A")?.step).toBe("merging");
+    expect(t.messages("A")).toHaveLength(1);
+    expect(merges[0]).toContain("gh pr merge 16 --merge --match-head-commit h16");
+    expect(merges[0]).toContain("the required checks passed on commit h16");
+    expect(t.gh.reruns()).toEqual([]);
+    expect(t.ejects).toEqual([]);
+  }
+});
+
+test("missing or unreadable required checks never pass", async () => {
+  const t = setUp();
+  await t.owner.initialize();
+  Object.assign(t.gh.pr("acme/a", 1), {
+    checks: [{ ...passed, name: "build" }],
+    required: ["build", "lint"],
+  });
+  t.gh.unreadable.add("acme/b#2");
+  Object.assign(t.gh.pr("acme/c", 3), { checks: [], required: ["build"] });
+  await t.join("A", "acme/a", "jk", 1);
+  await t.join("B", "acme/b", "jk", 2);
+  await t.join("C", "acme/c", "jk", 3);
+
+  for (const minutes of [0, 3, 10]) {
+    t.setClock(T0 + minutes * MIN);
+    await t.owner.tick();
+    for (const name of ["A", "B", "C"]) expect(t.entry(name)?.step).not.toBe("merging");
+    expect(t.entry("B")?.head).toBe(false);
+    expect(t.sent).toEqual([]);
+    expect(t.entry("A")?.stepText).toBe("Checks running - 1 of 2 done");
+  }
+});
+
+test("a red waiting task is sent to fixing while a green task is the head", async () => {
+  const t = setUp({
+    file: {
+      lanes: [{ repository: WIDGETS, base: "jk", ejectsInRow: 1 }],
+      entries: [
+        rec("A", WIDGETS, 21, { step: "checks", testedHead: "h21", testedBase: "tip0" }),
+        rec("B", WIDGETS, 22),
+        rec("C", WIDGETS, 23),
+        rec("D", WIDGETS, 24),
+        rec("F", WIDGETS, 25),
+      ],
+    },
+  });
+  await t.owner.initialize();
+  t.gh.pr(WIDGETS, 21).checks = [running];
+  for (const pr of [22, 23, 24]) t.gh.pr(WIDGETS, pr).checks = [failedRun("unit", pr)];
+
+  await t.owner.tick();
+  for (const name of ["B", "C", "D"]) {
+    expect(t.entry(name)).toMatchObject({ step: "fixing", fix: "ci" });
+    expect(t.messages(name)).toHaveLength(1);
+    for (const text of ["left the line of the merge queue", "unit", "stays approved"])
+      expect(t.messages(name)[0]).toContain(text);
+    expect(t.messages(name)[0]).not.toContain("no run to re-run");
+  }
+  expect(t.ejects.map((eject) => eject.to)).toEqual(["B", "C", "D"]);
+  expect(t.entry("A")).toMatchObject({ step: "checks", head: true });
+  expect(t.entry("F")).toMatchObject({ step: "waiting", position: 2, count: 2 });
+  expect(t.lane("acme/widgets into jk")?.activity).toBe("active");
+  expect(t.saved.at(-1)!.lanes[0]).toMatchObject({ ejectsInRow: 1 });
+
+  await t.owner.tick();
+  expect(t.sent).toHaveLength(3);
+  expect(t.gh.reruns()).toEqual([]);
+});
+
+test("a waiting task whose required check never ends is sent to fixing", async () => {
+  for (const moves of [false, true]) {
+    const t = setUp();
+    await t.owner.initialize();
+    const pr = t.gh.pr(WIDGETS, 21);
+    Object.assign(pr, { checks: [{ ...passed, name: "build" }], required: ["build", "lint"] });
+    await t.join("A", WIDGETS, "jk", 21);
+    await t.owner.tick();
+    if (moves) {
+      pr.head = "moved";
+      t.setClock(T0 + 30 * MIN);
+      await t.owner.tick();
+    }
+    t.setClock(T0 + 59 * MIN);
+    await t.owner.tick();
+    expect(t.entry("A")?.step).toBe("waiting");
+    t.setClock(T0 + 60 * MIN);
+    await t.owner.tick();
+    if (moves) {
+      expect(t.entry("A")?.step).toBe("waiting");
+      expect(t.sent).toEqual([]);
+      continue;
+    }
+    expect(t.entry("A")).toMatchObject({ step: "fixing", fix: "ci" });
+    expect(t.messages("A")).toHaveLength(1);
+    expect(t.messages("A")[0]).toContain("lint");
+    expect(t.messages("A")[0]).toContain("60 minutes");
+  }
+});
+
+test("only a valid retry record changes the row", async () => {
+  const t = setUp({
+    file: {
+      lanes: [],
+      entries: [rec("A", WIDGETS, 21, { step: "fixing", fix: "ci", green: false })],
+    },
+  });
+  await t.owner.initialize();
+  const pr = Object.assign(t.gh.pr(WIDGETS, 21), { head: "a2", checks: [vercel()] });
+  const stepText = async () => {
+    await t.owner.tick();
+    expect(t.entry("A")?.step).toBe("fixing");
+    return t.entry("A")?.stepText;
+  };
+
+  expect(await stepText()).toBe("Fixing CI");
+  t.writeRetries("A", { Vercel: record("a2") });
+  expect(await stepText()).toBe("Waiting to retry Vercel");
+  expect(t.entry("A")?.statusText).toBe("Approved for merge - waiting to retry Vercel");
+  for (const content of [{ Vercel: record("a1") }, { Vercel: record("a2", 3) }, "not json"]) {
+    t.writeRetries("A", content);
+    expect(await stepText()).toBe("Fixing CI");
+  }
+  t.writeRetries("A", { Vercel: record("a2") });
+  pr.checks = [vercel(), failedStatus("unit")];
+  expect(await stepText()).toBe("Fixing CI");
+  expect(t.sent).toEqual([]);
+});
+
+test("a queue file from an older version loads", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "merge-queue-old-"));
+  const file = join(dir, "merge-queue.json");
+  const entries = [
+    rec("A", WIDGETS, 21, { step: "checks", testedHead: "h21", testedBase: "tip0" }),
+    rec("B", WIDGETS, 22),
+    rec("E", WIDGETS, 25, { step: "fixing", fix: "ci", green: false }),
+  ];
+  const lanes = [{ repository: WIDGETS, base: "jk", ejectsInRow: 1 }];
+  await writeFile(file, JSON.stringify({ version: 1, entries, lanes }));
+  const t = setUp({
+    load: () => readMergeQueueFile(file),
+    save: (data) => writeMergeQueueFile(file, data),
+  });
+  for (const entry of entries) t.gh.pr(WIDGETS, entry.pr).checks = [running];
+  t.gh.pr(WIDGETS, 25).checks = [failedStatus("deploy")];
+  await t.owner.initialize();
+  for (const entry of entries) t.approve(entry.path, entry.pr);
+  await t.owner.tick();
+  const written = JSON.parse(await readFile(file, "utf8")) as { version: number };
+  expect(written.version).toBe(1);
+  const read = await readMergeQueueFile(file);
+  expect(read.entries.map((entry) => [entry.id, entry.step])).toEqual([
+    ["A", "checks"],
+    ["B", "waiting"],
+    ["E", "fixing"],
+  ]);
+  expect(read.lanes).toEqual(lanes);
+
+  for (const wrong of [
+    { pendingHead: 5 },
+    { pendingSince: 5 },
+    { ejectCounted: "yes" },
+    { retrying: "Vercel" },
+  ]) {
+    const bytes = JSON.stringify({
+      version: 1,
+      entries: [{ ...entries[1], ...wrong }],
+      lanes,
+    });
+    await writeFile(file, bytes);
+    await expect(readMergeQueueFile(file)).rejects.toThrow("merge-queue.json");
+    expect(await readFile(file, "utf8")).toBe(bytes);
+  }
+});
+
+test("ejects that need only a later re-run do not pause the lane", async () => {
+  for (const mode of ["late", "early", "resumed"] as const) {
+    const t = setUp();
+    await t.owner.initialize();
+    const names = ["A", "B", "C", "D"];
+    for (const [index, name] of names.entries()) await t.join(name, WIDGETS, "jk", 21 + index);
+    const count = () => t.saved.at(-1)!.lanes[0]!.ejectsInRow;
+    const retries = (name: string) =>
+      t.writeRetries(name, { Vercel: record(`h${21 + names.indexOf(name)}`) });
+    await t.owner.tick();
+    expect(t.entry("A")?.step).toBe("checks");
+
+    if (mode === "early") {
+      retries("A");
+      t.gh.pr(WIDGETS, 21).checks = [vercel()];
+      await t.owner.tick();
+      expect(t.entry("A")).toMatchObject({ stepText: "Waiting to retry Vercel" });
+      expect(count()).toBe(0);
+      continue;
+    }
+    for (const [index, name] of names.slice(0, 3).entries()) {
+      t.gh.pr(WIDGETS, 21 + index).checks = [vercel()];
+      await t.owner.tick();
+      expect(t.entry(name)?.step).toBe("fixing");
+    }
+    expect(t.lane("acme/widgets into jk")?.activity).toBe("paused");
+    expect(count()).toBe(3);
+    if (mode === "resumed") await t.owner.resume("acme/widgets:jk");
+    retries("A");
+    retries("B");
+    await t.owner.tick();
+    expect(t.lane("acme/widgets into jk")?.activity).not.toBe("paused");
+    expect(t.entry("D")?.head).toBe(true);
+    expect(count()).toBe(mode === "resumed" ? 0 : 1);
+    await t.owner.tick();
+    expect(count()).toBe(mode === "resumed" ? 0 : 1);
+  }
 });
