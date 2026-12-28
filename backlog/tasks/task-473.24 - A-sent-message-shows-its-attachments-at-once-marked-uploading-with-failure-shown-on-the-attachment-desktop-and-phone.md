@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-26T07:59:37Z'
+updated_date: '2026-12-28T05:46:21Z'
 labels:
   - desktop
   - ios
@@ -32,3 +33,9 @@ Scope: in the shared client core (TASK-473.17), a sent message carries its attac
 - [ ] #2 When the upload is confirmed, the attachment shows normally with no duplicate
 - [ ] #3 A failed upload shows on the attachment with Retry
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-28 from TASK-473.3: when an attachment upload fails (desktop refuses it, for example "Image is larger than 10 MB", or the connection drops), the phone core's abort_upload (crates/pi-remote-core/src/uploads.rs) puts the attachments back but not the typed text, and if the user opened another thread meanwhile the attachments and the error are lost too. This path must end as a failed message in its own thread with its text and attachments kept and Retry (with TASK-473.7's failed-send rule), with a test.
+<!-- SECTION:NOTES:END -->
