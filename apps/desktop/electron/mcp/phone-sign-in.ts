@@ -81,12 +81,25 @@ export function deliverRedirect(target: URL, timeoutMs: number): Promise<void> {
   });
 }
 
-/** `text` with every non-empty value replaced by `[redacted]`, the longest value first. */
+/**
+ * `text` with every non-empty value replaced by `[redacted]`: the value itself, URL-encoded and
+ * form-encoded, in any letter case, the longest form first.
+ */
 export function withoutValues(text: string, values: readonly string[]): string {
-  return [...values]
+  const forms = values
     .filter((value) => value !== "")
+    .flatMap((value) => [
+      value,
+      encodeURIComponent(value),
+      new URLSearchParams([["c", value]]).toString().slice(2),
+    ]);
+  return [...new Set(forms)]
     .sort((a, b) => b.length - a.length)
-    .reduce((result, value) => result.split(value).join("[redacted]"), text);
+    .reduce(
+      (result, form) =>
+        result.replace(new RegExp(form.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), "[redacted]"),
+      text,
+    );
 }
 
 let noBrowserFolder: Promise<string> | undefined;

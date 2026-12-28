@@ -464,3 +464,29 @@ test("delivering a redirect ignores a proxy from the environment", async () => {
     await proxy.close();
   }
 });
+
+test("a sign-in error never shows the submitted code in any encoding", async () => {
+  const target = await recordingServer();
+  const own = `http://localhost:${target.port}/cb/x`;
+  const { owner, runs } = await ownerWithServer();
+  try {
+    owner.signIn("w", "global", "srv", { onPhone: true });
+    await expect.poll(() => runs.length).toBe(1);
+    const login = runs[0]!;
+    login.options.onStdout?.(signInOutput(link(own)));
+    await owner.finishSignIn("w", "global", "srv", `${own}?code=fixture%2Bcode+a%2Fb&state=s1`);
+    login.finish({
+      exitCode: 1,
+      stderr:
+        "Server refused code=fixture%2Bcode+a%2Fb, fixture%2bcode%20a%2fb and fixture+code a/b\n",
+    });
+    await expect.poll(() => runs.length).toBe(2);
+    runs[1]!.finish({ stdout: NEEDS_SIGN_IN });
+    await expect
+      .poll(() => owner.get("w").servers?.[0]?.error)
+      .toBe("Server refused code=[redacted], [redacted] and [redacted]");
+  } finally {
+    owner.dispose();
+    await target.close();
+  }
+});
