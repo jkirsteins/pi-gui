@@ -1,3 +1,5 @@
+import { resolveDecisions as coreResolveDecisions } from "./client-core";
+
 /** The decision types a task lead may decide on its own, in display order. */
 export const DECISION_TYPES = [
   "question",
@@ -98,6 +100,19 @@ export interface DecisionRef {
   readonly sessionKey?: string;
 }
 
+/** A bit per type that has a saved value, and one per type saved as "lead". */
+function choiceBits(saved: DecisionValues | undefined): readonly [number, number] {
+  let set = 0;
+  let lead = 0;
+  DECISION_TYPES.forEach((type, index) => {
+    const value = saved?.[type];
+    if (value === undefined) return;
+    set |= 1 << index;
+    if (value === "lead") lead |= 1 << index;
+  });
+  return [set, lead];
+}
+
 /** The pin, else the root project's default, else the type's default. */
 export function resolveDecisions(
   settings: LeadDecisionSettings | undefined,
@@ -105,16 +120,14 @@ export function resolveDecisions(
 ): readonly ResolvedDecision[] {
   const defaults = settings?.defaultsByWorkspace[ref.rootWorkspaceId];
   const pins = ref.sessionKey ? settings?.pinsBySession[ref.sessionKey] : undefined;
-  return DECISION_TYPES.map((type) => {
-    const pin = pins?.[type];
-    return {
-      type,
-      label: DECISION_LABELS[type],
-      description: DECISION_DESCRIPTIONS[type],
-      value: pin ?? defaults?.[type] ?? DECISION_DEFAULTS[type],
-      pinned: pin !== undefined,
-    };
-  });
+  const lead = coreResolveDecisions(...choiceBits(pins), ...choiceBits(defaults));
+  return DECISION_TYPES.map((type, index) => ({
+    type,
+    label: DECISION_LABELS[type],
+    description: DECISION_DESCRIPTIONS[type],
+    value: lead & (1 << index) ? "lead" : "ask",
+    pinned: pins?.[type] !== undefined,
+  }));
 }
 
 export function resolvedValues(

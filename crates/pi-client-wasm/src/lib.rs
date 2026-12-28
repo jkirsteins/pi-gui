@@ -5,6 +5,7 @@
 
 mod client;
 mod merge_queue;
+mod thread_list;
 
 pub use client::{DesktopClient, DesktopEffect, Flush, Out, PayloadDecision, Shown, patch_tokens};
 

@@ -1,3 +1,4 @@
+import { blockingDependencies as coreBlockingDependencies } from "./client-core";
 import type { DecisionEntryMessage } from "./lead-decisions";
 
 export const WORKFLOWS_FILE_VERSION = 1;
@@ -55,8 +56,13 @@ export function blockingDependencies(
   node: Pick<WorkflowNodeView, "waitsOn">,
   nodes: readonly Pick<WorkflowNodeView, "taskId" | "status">[],
 ): string[] {
-  const status = new Map(nodes.map((entry) => [entry.taskId, entry.status]));
-  return node.waitsOn.filter((id) => status.get(id) !== "merged");
+  const places = coreBlockingDependencies(
+    JSON.stringify({
+      node: { waitsOn: node.waitsOn },
+      nodes: nodes.map(({ taskId, status }) => ({ taskId, status })),
+    }),
+  );
+  return Array.from(places, (place) => node.waitsOn[place]!);
 }
 
 /** What the window gets: no worktree paths. */

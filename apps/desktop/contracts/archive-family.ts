@@ -1,4 +1,5 @@
 import type { AppView, DesktopAppState, WorkspaceSessionTarget } from "./desktop-state";
+import { refsFrom, threadTree } from "./thread-list-facts";
 
 export interface ArchiveSelection {
   readonly selectedWorkspaceId: string;
@@ -23,8 +24,6 @@ interface ThreadLink {
   readonly childSessionId: string;
 }
 
-const key = (target: WorkspaceSessionTarget) => `${target.workspaceId}:${target.sessionId}`;
-
 /**
  * Every thread started, directly or through its children, by `target`: breadth first, each once.
  * Archiving a thread archives these with it, so finished workers do not linger as loose rows.
@@ -33,24 +32,7 @@ export function descendantThreads(
   links: readonly ThreadLink[],
   target: WorkspaceSessionTarget,
 ): WorkspaceSessionTarget[] {
-  const seen = new Set([key(target)]);
-  const found: WorkspaceSessionTarget[] = [];
-  const queue = [target];
-  for (let parent = queue.shift(); parent; parent = queue.shift()) {
-    for (const link of links) {
-      if (
-        link.parentWorkspaceId !== parent.workspaceId ||
-        link.parentSessionId !== parent.sessionId
-      )
-        continue;
-      const child = { workspaceId: link.childWorkspaceId, sessionId: link.childSessionId };
-      if (seen.has(key(child))) continue;
-      seen.add(key(child));
-      found.push(child);
-      queue.push(child);
-    }
-  }
-  return found;
+  return refsFrom(threadTree({ links }).descendants(target.workspaceId, target.sessionId));
 }
 
 type WorkflowTreeState = {
@@ -62,29 +44,21 @@ type WorkflowTreeState = {
   readonly childThreadLinks?: readonly ThreadLink[];
 };
 
-function workflowGroups(
-  state: WorkflowTreeState,
-  target: WorkspaceSessionTarget,
-): { lead: WorkspaceSessionTarget; workers: WorkspaceSessionTarget[] }[] {
-  const links = state.childThreadLinks ?? [];
-  return (state.workflows ?? [])
-    .filter(
-      (workflow) =>
-        workflow.workspaceId === target.workspaceId && workflow.sessionId === target.sessionId,
-    )
-    .flatMap((workflow) => workflow.nodes.flatMap((node) => (node.lead ? [node.lead] : [])))
-    .map((lead) => {
-      const head = { workspaceId: lead.workspaceId, sessionId: lead.sessionId };
-      return { lead: head, workers: descendantThreads(links, head) };
-    });
-}
+const NO_LINKS: readonly ThreadLink[] = [];
+const NO_WORKFLOWS: NonNullable<WorkflowTreeState["workflows"]> = [];
+
+const treeOf = (state: WorkflowTreeState) =>
+  threadTree({
+    links: state.childThreadLinks ?? NO_LINKS,
+    workflows: state.workflows ?? NO_WORKFLOWS,
+  });
 
 /** A workflow thread's subtask leads, each followed by its descendants. Empty when `target` runs no workflow. */
 export function workflowTreeOf(
   state: WorkflowTreeState,
   target: WorkspaceSessionTarget,
 ): WorkspaceSessionTarget[] {
-  return workflowGroups(state, target).flatMap((group) => [group.lead, ...group.workers]);
+  return refsFrom(treeOf(state).workflowTreeOf(target.workspaceId, target.sessionId));
 }
 
 /** Every thread under `target`, each after the threads under it; `target` itself is left out. */
@@ -92,35 +66,7 @@ export function archiveOrderUnder(
   state: WorkflowTreeState,
   target: WorkspaceSessionTarget,
 ): WorkspaceSessionTarget[] {
-  const links = state.childThreadLinks ?? [];
-  const workflows = state.workflows ?? [];
-  const seen = new Set([key(target)]);
-  const ordered: WorkspaceSessionTarget[] = [];
-  const visit = (parent: WorkspaceSessionTarget) => {
-    const linked = links
-      .filter(
-        (link) =>
-          link.parentWorkspaceId === parent.workspaceId &&
-          link.parentSessionId === parent.sessionId,
-      )
-      .map((link) => ({ workspaceId: link.childWorkspaceId, sessionId: link.childSessionId }))
-      .reverse();
-    const leads = workflows
-      .filter(
-        (workflow) =>
-          workflow.workspaceId === parent.workspaceId && workflow.sessionId === parent.sessionId,
-      )
-      .flatMap((workflow) => workflow.nodes.flatMap((node) => (node.lead ? [node.lead] : [])))
-      .map((lead) => ({ workspaceId: lead.workspaceId, sessionId: lead.sessionId }));
-    for (const child of [...linked, ...leads]) {
-      if (seen.has(key(child))) continue;
-      seen.add(key(child));
-      visit(child);
-      ordered.push(child);
-    }
-  };
-  visit(target);
-  return ordered;
+  return refsFrom(treeOf(state).archiveOrderUnder(target.workspaceId, target.sessionId));
 }
 
 /**

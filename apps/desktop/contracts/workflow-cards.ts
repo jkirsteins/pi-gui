@@ -1,5 +1,5 @@
 import type { HostUiRequest } from "@pi-gui/session-driver";
-import { descendantThreads, workflowTreeOf } from "./archive-family";
+import { leadCardsForUser as coreLeadCardsForUser } from "./client-core";
 import type { DesktopAppState, SessionExtensionDialogRecord } from "./desktop-state";
 import {
   isDecisionType,
@@ -9,13 +9,17 @@ import {
   type LeadDecisionSettings,
 } from "./lead-decisions";
 import { questionRequestIds } from "./question-dialogs";
+import { WORKER_ROLE_LABELS } from "./task-threads";
 import {
-  readOnlyEntryOf,
-  taskLeadOf,
-  topThreadOf,
-  workflowLeadOf,
-  WORKER_ROLE_LABELS,
-} from "./task-threads";
+  cardInput,
+  dialogFacts,
+  refOf,
+  refsFrom,
+  threadTree,
+  WORKER_ROLES,
+  workflowFacts,
+  type Ref,
+} from "./thread-list-facts";
 import type { WorkflowView } from "./workflows";
 
 export interface ThreadRef {
@@ -61,20 +65,6 @@ export function cardDecisionType(
   return isDecisionType(type) ? type : "question";
 }
 
-/**
- * Whether the entry point's agent answers an open card, not the user: a choice or a confirmation
- * whose type is "lead" in the entry point's settings. A text prompt always waits for the user.
- */
-function goesToEntryAgent(
-  dialog: SessionExtensionDialogRecord | HostUiRequest,
-  entryValues: Readonly<Record<LeadDecisionType, LeadDecisionValue>>,
-): boolean {
-  return (
-    (dialog.kind === "select" || dialog.kind === "confirm") &&
-    entryValues[cardDecisionType(dialog)] === "lead"
-  );
-}
-
 /** The workflow thread's resolved settings. */
 export function workflowDecisionValues(
   state: Pick<CardState, "leadDecisions">,
@@ -86,6 +76,10 @@ export function workflowDecisionValues(
   });
 }
 
+const settingsText = (settings: LeadDecisionSettings | undefined) => JSON.stringify(settings ?? {});
+
+const NO_LINKS: CardState["childThreadLinks"] = [];
+
 /**
  * Whether the thread changes its own workflow's plan by itself: "Design and plan approval" is
  * "lead" for it, and it is no subtask lead, which never decides.
@@ -94,15 +88,11 @@ export function decidesPlanChanges(
   state: Pick<CardState, "workflows" | "leadDecisions" | "workspaces">,
   ref: ThreadRef,
 ): boolean {
-  if (workflowLeadOf(state.workflows, ref)) return false;
-  const rootWorkspaceId =
-    state.workspaces.find((workspace) => workspace.id === ref.workspaceId)?.rootWorkspaceId ??
-    ref.workspaceId;
-  const values = resolvedValues(state.leadDecisions, {
-    rootWorkspaceId,
-    sessionKey: `${ref.workspaceId}:${ref.sessionId}`,
-  });
-  return values.design === "lead";
+  return threadTree({
+    workflows: state.workflows,
+    workspaces: state.workspaces,
+    links: NO_LINKS,
+  }).decidesPlanChanges(ref.workspaceId, ref.sessionId, settingsText(state.leadDecisions));
 }
 
 const sameThread = (left: ThreadRef, right: ThreadRef) =>
@@ -122,24 +112,44 @@ export function leadCardsForUser(
   state: Pick<CardState, "workflows" | "sessionExtensionUiBySession" | "leadDecisions">,
   lead: ThreadRef,
 ): SessionExtensionDialogRecord[] {
-  const workflow = workflowLeadOf(state.workflows, lead)?.workflow;
-  const values = workflow ? workflowDecisionValues(state, workflow) : undefined;
-  return dialogsOf(state, lead).filter((dialog) => !values || !goesToEntryAgent(dialog, values));
+  const dialogs = dialogsOf(state, lead);
+  if (!dialogs.length) return [];
+  const places = coreLeadCardsForUser(
+    JSON.stringify({
+      workflows: workflowFacts(state.workflows),
+      lead: refOf(lead),
+      dialogs: { [`${lead.workspaceId}:${lead.sessionId}`]: dialogs.map(dialogFacts) },
+      settings: state.leadDecisions ?? {},
+    }),
+  );
+  return Array.from(places, (place) => dialogs[place]!);
 }
 
-const threadKey = (ref: ThreadRef) => `${ref.workspaceId}:${ref.sessionId}`;
+interface Source {
+  readonly role?: number;
+  readonly title?: string;
+}
+
+interface Subtask {
+  readonly workflow: number;
+  readonly node: number;
+}
+
+const subtaskOf = (state: CardState, { workflow, node }: Subtask) => {
+  const { taskId, title } = state.workflows[workflow]!.nodes[node]!;
+  return { taskId, title };
+};
 
 /** The label of a worker or helper: its role label, else its thread's title. */
-function threadLabel(state: CardState, ref: ThreadRef): string {
-  const link = state.childThreadLinks.find(
-    (entry) => entry.childWorkspaceId === ref.workspaceId && entry.childSessionId === ref.sessionId,
-  );
-  if (link?.role) return WORKER_ROLE_LABELS[link.role];
-  const title = state.workspaces
-    .find((workspace) => workspace.id === ref.workspaceId)
-    ?.sessions.find((session) => session.id === ref.sessionId)?.title;
-  return title ?? link?.title ?? "";
-}
+const labelOf = ({ role, title }: Source): string =>
+  role === undefined ? (title ?? "") : WORKER_ROLE_LABELS[WORKER_ROLES[role]!];
+
+const cardTree = (state: CardState) =>
+  threadTree({
+    workflows: state.workflows,
+    workspaces: state.workspaces,
+    links: state.childThreadLinks,
+  });
 
 /**
  * Where an open card of `owner` goes besides its own thread, or undefined when it stays there.
@@ -151,65 +161,50 @@ export function cardRoute(
   owner: ThreadRef,
   dialog: SessionExtensionDialogRecord | HostUiRequest,
 ): CardRoute | undefined {
-  const lead = workflowLeadOf(state.workflows, owner);
-  if (lead) {
-    const values = workflowDecisionValues(state, lead.workflow);
-    return {
-      entry: { workspaceId: lead.workflow.workspaceId, sessionId: lead.workflow.sessionId },
-      toAgent: goesToEntryAgent(dialog, values),
-      subtask: { taskId: lead.node.taskId, title: lead.node.title },
-      entryAsksUser: values.question === "ask",
-    };
-  }
-  const entry = readOnlyEntryOf(state, owner);
-  if (!entry) return undefined;
-  const workflow =
-    entry.kind === "workflow"
-      ? state.workflows.find((candidate) => sameThread(candidate, entry.thread))
-      : undefined;
-  const node = workflowLeadOf(state.workflows, topThreadOf(state.childThreadLinks, owner))?.node;
-  const values = workflow
-    ? workflowDecisionValues(state, workflow)
-    : resolvedValues(state.leadDecisions, {
-        rootWorkspaceId:
-          state.workspaces.find((workspace) => workspace.id === entry.thread.workspaceId)
-            ?.rootWorkspaceId ?? entry.thread.workspaceId,
-        sessionKey: threadKey(entry.thread),
-      });
+  const found = cardTree(state).route(
+    owner.workspaceId,
+    owner.sessionId,
+    JSON.stringify(dialogFacts(dialog)),
+    settingsText(state.leadDecisions),
+  );
+  if (found === undefined) return undefined;
+  const route = JSON.parse(found) as {
+    readonly entry: Ref;
+    readonly toAgent: boolean;
+    readonly subtask: Subtask | null;
+    readonly from: Source | null;
+    readonly entryAsksUser: boolean;
+  };
   return {
-    entry: entry.thread,
-    toAgent: goesToEntryAgent(dialog, values),
-    ...(workflow && node ? { subtask: { taskId: node.taskId, title: node.title } } : {}),
-    from: threadLabel(state, owner),
-    entryAsksUser: values.question === "ask",
+    entry: { workspaceId: route.entry[0], sessionId: route.entry[1] },
+    toAgent: route.toAgent,
+    ...(route.subtask ? { subtask: subtaskOf(state, route.subtask) } : {}),
+    ...(route.from ? { from: labelOf(route.from) } : {}),
+    entryAsksUser: route.entryAsksUser,
   };
 }
 
 /** The cards drawn in a thread's view, in order. */
 export function threadCards(state: CardState, ref: ThreadRef): ThreadCard[] {
-  if (workflowLeadOf(state.workflows, ref)) return [];
-  const cards: ThreadCard[] = dialogsOf(state, ref).map((dialog) => ({ owner: ref, dialog }));
-  const runsWorkflow = state.workflows.some((entry) => sameThread(entry, ref));
-  if (!runsWorkflow) {
-    const lead = taskLeadOf(state, ref);
-    if (!lead || !sameThread(lead, ref)) return cards;
-  }
-  const others = runsWorkflow
-    ? workflowTreeOf(state, ref)
-    : descendantThreads(state.childThreadLinks, ref);
-  for (const owner of others) {
-    for (const dialog of dialogsOf(state, owner)) {
-      const route = cardRoute(state, owner, dialog);
-      if (!route || route.toAgent || !sameThread(route.entry, ref)) continue;
-      cards.push({
-        owner,
-        dialog,
-        ...(route.subtask ? { subtask: route.subtask } : {}),
-        ...(route.from ? { from: route.from } : {}),
-      });
-    }
-  }
-  return cards;
+  const input = cardInput(state.sessionExtensionUiBySession, state.leadDecisions);
+  // With no open card anywhere there is nothing to route.
+  if (Object.keys(input.dialogs).length === 0) return [];
+  const cards = JSON.parse(cardTree(state).cards(ref.workspaceId, ref.sessionId, input.text)) as {
+    readonly owner: Ref;
+    readonly dialog: number;
+    readonly subtask: Subtask | null;
+    readonly from: Source | null;
+  }[];
+  return cards.map((card) => {
+    const owner = { workspaceId: card.owner[0], sessionId: card.owner[1] };
+    const from = card.from ? labelOf(card.from) : "";
+    return {
+      owner,
+      dialog: dialogsOf(state, owner)[card.dialog]!,
+      ...(card.subtask ? { subtask: subtaskOf(state, card.subtask) } : {}),
+      ...(from ? { from } : {}),
+    };
+  });
 }
 
 /** The request ids of every open question the thread's view draws, whichever card shows first. */
@@ -229,8 +224,11 @@ export function notificationTarget(
   ref: ThreadRef,
   request: HostUiRequest,
 ): ThreadRef | undefined {
-  const lead = workflowLeadOf(state.workflows, ref);
-  if (!lead) return ref;
-  if (goesToEntryAgent(request, workflowDecisionValues(state, lead.workflow))) return undefined;
-  return { workspaceId: lead.workflow.workspaceId, sessionId: lead.workflow.sessionId };
+  const target = cardTree(state).notificationTarget(
+    ref.workspaceId,
+    ref.sessionId,
+    JSON.stringify(dialogFacts(request)),
+    settingsText(state.leadDecisions),
+  );
+  return target ? refsFrom(target)[0] : undefined;
 }

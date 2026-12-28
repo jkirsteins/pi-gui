@@ -1,3 +1,4 @@
+import { isFinishedStage as coreIsFinishedStage } from "./client-core";
 import type { PullRequestRecord } from "./pull-requests";
 
 /** Stages the lifecycle plugin puts in front of a lead thread's title, as `[Stage] title`. */
@@ -48,8 +49,17 @@ export function splitStageTitle(title: string): {
   };
 }
 
+// The stages are a handful, and rows ask on every render.
+const finished = new Map<ThreadStage, boolean>();
+
 export function isFinishedStage(stage: ThreadStage | undefined): boolean {
-  return stage === "Done" || stage === "Merged" || stage === "Closed";
+  if (!stage) return false;
+  let known = finished.get(stage);
+  if (known === undefined) {
+    known = coreIsFinishedStage(stage);
+    finished.set(stage, known);
+  }
+  return known;
 }
 
 /** A stage as a row shows it: a title tag, or "Queued" while the task is in the merge queue. */
