@@ -47,6 +47,10 @@ fn shell_types_generate_swift() {
         "AttestOutput",
         "RenderOperation",
         "NotificationOutcome",
+        "SignInPageOperation",
+        "SignInPageOutput",
+        "McpCardView",
+        "case mcpSkip",
         "case notificationAnswer",
     ] {
         assert!(swift.contains(name), "the Swift types lack {name}");
@@ -69,6 +73,7 @@ fn shell_types_generate_swift() {
         "case heartbeatDue",
         "case proof",
         "case answerDue",
+        "case signInPageDone",
     ] {
         assert!(!event.contains(internal), "the Swift Event has {internal}");
     }

@@ -25,6 +25,8 @@ pub struct Log {
     pub outcomes: Vec<NotificationOutcome>,
     /// Every socket operation, in the order the shell got it.
     pub socket_ops: Vec<SocketOperation>,
+    /// Every sign-in page operation, in the order the shell got it.
+    pub pages: Vec<SignInPageOperation>,
 }
 
 struct Timer {
@@ -37,6 +39,7 @@ pub struct Shell {
     pub core: Core<RemoteCore>,
     socket: Option<Request<SocketOperation>>,
     attest: Option<Request<AttestOperation>>,
+    page: Option<Request<SignInPageOperation>>,
     timers: Vec<Timer>,
     timer_count: usize,
     pub now: u64,
@@ -66,6 +69,7 @@ impl Shell {
             core: Core::new(),
             socket: None,
             attest: None,
+            page: None,
             timers: Vec::new(),
             timer_count: 0,
             now: 0,
@@ -120,6 +124,13 @@ impl Shell {
     /// The shell's answer to the open App Attest request.
     pub fn attested(&mut self, output: AttestOutput) {
         let mut request = self.attest.take().expect("an App Attest request is open");
+        let effects = self.core.resolve(&mut request, output).expect("resolves");
+        self.run(effects);
+    }
+
+    /// The shell's answer to the open sign-in page.
+    pub fn page_ended(&mut self, output: SignInPageOutput) {
+        let mut request = self.page.take().expect("a sign-in page is open");
         let effects = self.core.resolve(&mut request, output).expect("resolves");
         self.run(effects);
     }
@@ -276,6 +287,12 @@ impl Shell {
                 Effect::Image(request) => self.images.push(request.operation.clone()),
                 Effect::NotificationOutcome(request) => {
                     self.log.outcomes.push(request.operation.clone());
+                }
+                Effect::SignInPage(request) => {
+                    self.log.pages.push(request.operation.clone());
+                    if matches!(request.operation, SignInPageOperation::Open { .. }) {
+                        self.page = Some(request);
+                    }
                 }
                 Effect::Attest(request) => {
                     self.log.attests.push(request.operation.clone());

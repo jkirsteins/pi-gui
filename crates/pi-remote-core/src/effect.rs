@@ -7,7 +7,7 @@
 
 use crate::effects::{
     AttestOperation, ImageOperation, NotificationOutcome, PrefsOperation, RandomOperation,
-    SocketOperation, StoreOperation, TimerOperation,
+    SignInPageOperation, SocketOperation, StoreOperation, TimerOperation,
 };
 use crux_core::{macros::effect, render::RenderOperation};
 
@@ -33,4 +33,6 @@ pub enum Effect {
     Image(ImageOperation),
     /// Report whether a notification answer landed.
     NotificationOutcome(NotificationOutcome),
+    /// Open or close the sign-in page of an MCP server.
+    SignInPage(SignInPageOperation),
 }

@@ -742,6 +742,27 @@ pub struct TranscriptScrollView {
     pub to_context: u32,
 }
 
+/// The card of an MCP server that the open thread's run waits for.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct McpCardView {
+    /// The id of the wait.
+    pub wait: String,
+    /// The heading, with the server's name.
+    pub heading: String,
+    /// What is going on, when there is something to say.
+    pub status: Option<String>,
+    /// The last thing that went wrong.
+    pub message: Option<String>,
+    /// The sign-in button's label, when a sign-in is offered.
+    pub sign_in_label: Option<String>,
+    /// Whether "Check again" is offered.
+    pub can_check_again: bool,
+    /// The label of the button that lets the run go on without the server.
+    pub skip_label: String,
+    /// Whether a command of this card waits for the desktop.
+    pub pending: bool,
+}
+
 /// An open thread.
 #[allow(
     clippy::struct_excessive_bools,
@@ -771,6 +792,8 @@ pub struct ThreadView {
     pub composer: ComposerView,
     /// The first open card, when there is one.
     pub card: Option<CardView>,
+    /// The first MCP server the run waits for, when no question card shows.
+    pub mcp_card: Option<McpCardView>,
     /// The pill row; empty when the thread is not part of a task.
     pub pills: Vec<PillView>,
     /// The index in `pills` of the selected pill.
