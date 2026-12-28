@@ -74,6 +74,7 @@ async function fixture(t: TestContext, streamFunction: StreamFunction) {
   );
 
   let pi!: ExtensionAPI;
+  let session!: AgentSessionRuntime["session"];
   let mode: string | undefined;
   const events: SessionDriverEvent[] = [];
   const driver = new PiSdkDriver({
@@ -95,7 +96,8 @@ async function fixture(t: TestContext, streamFunction: StreamFunction) {
           ],
         },
       });
-      runtime.session.agent.streamFunction = streamFunction;
+      session = runtime.session;
+      session.agent.streamFunction = streamFunction;
       return runtime;
     },
   });
@@ -126,6 +128,7 @@ async function fixture(t: TestContext, streamFunction: StreamFunction) {
     ref,
     events,
     pi: () => pi,
+    session: () => session,
     mode: () => mode,
     settled,
     appended: () =>
@@ -266,4 +269,43 @@ await test("a note posted by id is in the thread once and is reported only when 
   await h.driver.openSession(h.ref);
   assert.equal(await post(), true);
   assert.equal((await notes()).length, 1);
+});
+
+await test("a note whose write failed at the end of a turn is posted again once the thread is idle", async (t) => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let started!: () => void;
+  const running = new Promise<void>((resolve) => (started = resolve));
+  const h = await fixture(t, async (model) => {
+    started();
+    await held;
+    return reply(model, "done");
+  });
+  const post = () =>
+    h.driver.appendThreadNoteOnce(h.ref, "n1", { customType: "note", text: "Decided" });
+  const run = h.driver.sendUserMessage(h.ref, { text: "Start" });
+  await running;
+  assert.equal(await post(), false);
+  const manager = h.session().sessionManager;
+  const append = manager.appendCustomMessageEntry.bind(manager);
+  let failures = 0;
+  manager.appendCustomMessageEntry = () => {
+    failures += 1;
+    manager.appendCustomMessageEntry = append;
+    throw new Error("ENOSPC");
+  };
+  release();
+  await run.catch(() => undefined);
+  for (let i = 0; i < 300 && h.session().isStreaming; i += 1)
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(h.session().isStreaming, false);
+  assert.equal(failures, 1);
+
+  // The post after the save and a runner pass can overlap.
+  assert.deepEqual(await Promise.all([post(), post()]), [true, true]);
+  await h.driver.closeSession(h.ref);
+  await h.driver.openSession(h.ref);
+  assert.equal(await post(), true);
+  const notes = customRows(await h.driver.getTranscript(h.ref));
+  assert.equal(notes.filter((item) => item.text === "Decided").length, 1);
 });

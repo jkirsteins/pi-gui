@@ -624,8 +624,10 @@ export function createWorkflowOwner(
     const workflow = find(workflowId);
     if (!workflow) return;
     const thread = threadOf(workflow);
-    if (host.isArchived(thread)) return;
-    for (const { id, entry } of workflow.unpostedDecisions ?? []) {
+    if (host.isArchived(thread) || !workflow.unpostedDecisions?.length) return;
+    // The records can be ahead of the file: a write may be pending or may have failed.
+    await host.saveWorkflows(host.workflows());
+    for (const { id, entry } of workflow.unpostedDecisions) {
       try {
         const posted = await host.appendNoteOnce(thread, id, {
           customType: entry.customType,
@@ -651,7 +653,9 @@ export function createWorkflowOwner(
 
   async function tickOnce(): Promise<void> {
     for (const { id } of host.workflows()) {
-      await postDecisions(id);
+      await postDecisions(id).catch((error: unknown) =>
+        console.error("[workflows] could not save a decision", error),
+      );
       await refreshResults(id);
       await archiveFinishedLeads(id);
       await startLeads(id);

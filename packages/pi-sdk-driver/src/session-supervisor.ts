@@ -2426,17 +2426,20 @@ export class SessionSupervisor {
     if (saved()) return true;
     const sent = this.sentNoteIds.get(session) ?? new Set<string>();
     this.sentNoteIds.set(session, sent);
-    if (!sent.has(id)) {
-      sent.add(id);
-      try {
-        await this.appendThreadNote(sessionRef, {
-          ...note,
+    // pi writes every held note before it goes idle, so one still missing then was lost.
+    if (!sent.has(id) || !session.isStreaming) {
+      // No await between the check and the send, so overlapping calls add one note.
+      const adding = session.sendCustomMessage(
+        {
+          customType: note.customType,
+          content: note.text,
+          display: true,
           details: { ...(note.details as object | undefined), noteId: id },
-        });
-      } catch (error) {
-        sent.delete(id);
-        throw error;
-      }
+        },
+        { triggerTurn: false },
+      );
+      sent.add(id);
+      await adding;
     }
     return saved();
   }

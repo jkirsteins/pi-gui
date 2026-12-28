@@ -916,3 +916,39 @@ test("a decision entry that was lost after the save is posted later, once", asyn
   await restarted.tick();
   expect(posts).toEqual([id, id]);
 });
+
+test("a decision entry is posted only after a write that has it", async () => {
+  const { state, owner, host, entries, run } = changeSetup(() => true);
+  const before = structuredClone(state.workflows);
+  let durable = before;
+  let diskFull = true;
+  let release!: () => void;
+  let disk = new Promise<void>((resolve) => (release = resolve));
+  host.saveWorkflows = (next) => {
+    state.workflows = [...next];
+    const write = disk.then(() => {
+      if (diskFull) throw new Error("ENOSPC");
+      durable = structuredClone([...next]);
+    });
+    disk = write.catch(() => undefined);
+    return write;
+  };
+
+  const call = run({ drop: ["TASK-1.6"], lead_decisions: { design } });
+  const refused = expect(call).rejects.toThrow("ENOSPC");
+  await expect.poll(() => state.workflows[0]!.unpostedDecisions?.length).toBe(1);
+  const pass = owner.tick();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(entries).toHaveLength(0);
+  release();
+  await refused;
+  await pass;
+  expect(entries).toHaveLength(0);
+  expect(durable).toEqual(before);
+
+  diskFull = false;
+  await owner.tick();
+  expect(entries).toHaveLength(1);
+  expect(durable[0]!.nodes.map((entry) => entry.taskId)).not.toContain("TASK-1.6");
+  expect(durable[0]).not.toHaveProperty("unpostedDecisions");
+});
