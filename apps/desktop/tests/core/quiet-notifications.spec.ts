@@ -4,6 +4,7 @@ import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test, type Page } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
+import { graphqlAnswer } from "../../../../plugins/lifecycle/test/support/checks";
 import {
   getDesktopState,
   getSelectedTranscript,
@@ -187,11 +188,13 @@ async function makeTask(
   if (gh) {
     bin = join(userDataDir, "bin");
     await mkdir(bin, { recursive: true });
-    const pr = { number: 21, state: "OPEN", isDraft: false, mergeable: "MERGEABLE" };
+    const url = "https://github.com/acme/widgets/pull/21";
+    const pr = { number: 21, url, state: "OPEN", isDraft: false, mergeable: "MERGEABLE" };
+    const reply = JSON.stringify({ ...pr, statusCheckRollup: [] });
     await writeFile(
       join(bin, "gh"),
       gh === "ready"
-        ? `#!/bin/sh\necho '${JSON.stringify({ ...pr, statusCheckRollup: [] })}'\n`
+        ? `#!/bin/sh\nif [ "$1" = api ]; then echo '${graphqlAnswer(reply)}'; else echo '${reply}'; fi\n`
         : "#!/bin/sh\nexit 1\n",
     );
     await chmod(join(bin, "gh"), 0o755);
