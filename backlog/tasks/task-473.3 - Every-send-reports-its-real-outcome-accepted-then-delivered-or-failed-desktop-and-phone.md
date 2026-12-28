@@ -3,10 +3,10 @@ id: TASK-473.3
 title: >-
   Every send reports its real outcome: accepted, then delivered or failed
   (desktop and phone)
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
-updated_date: '2026-12-26T03:40:46Z'
+updated_date: '2026-12-28T05:31:12Z'
 labels:
   - remote
   - desktop
@@ -37,4 +37,6 @@ Scope: answer the command only once the submit was accepted (queued or turn star
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-26 reshape: Covers the desktop and the phone with the same code in the shared client core (TASK-473.17), as the user decided on 2026-12-26. No subtask merges with only one surface done. The desktop window gets the same outcome messages as the phone.
+
+OpenSpec change: true-send-result. Decision 2026-12-28: one true answer (ok only when pi has the message or it is queued, failed with the reason otherwise); delivered is read from the message id; no protocol version bump. Queued messages already show on the phone since protocol version 12.
 <!-- SECTION:NOTES:END -->
