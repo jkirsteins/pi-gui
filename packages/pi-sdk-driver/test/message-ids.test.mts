@@ -350,9 +350,11 @@ await test("the driver reports when pi took a message", async (t) => {
     if (calls !== 1) return reply(model, "ok");
     const out = createAssistantMessageEventStream();
     modelStarted.open();
-    void replyHeld.promise.then(async () => {
-      for await (const event of reply(model, "ok")) out.push(event);
-    });
+    void replyHeld.promise
+      .then(async () => {
+        for await (const event of reply(model, "ok")) out.push(event);
+      })
+      .catch(console.error);
     return out;
   });
   const ref = await create(driver, workspace);

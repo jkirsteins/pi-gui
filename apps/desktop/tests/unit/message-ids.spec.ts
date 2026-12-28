@@ -220,7 +220,10 @@ test("a phone message is answered when it is taken, and a failed one says why", 
         thread.phone,
       ),
     );
-    void answer.then((message) => answers.push(message));
+    void answer.then(
+      (message) => answers.push(message),
+      (error: unknown) => answers.push(error),
+    );
     return answer;
   };
   const quiet = () => new Promise((resolve) => setTimeout(resolve, 100));
