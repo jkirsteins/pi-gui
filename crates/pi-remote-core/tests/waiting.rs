@@ -68,6 +68,12 @@ fn waits(text: &str) -> (String, String, bool) {
     row(text, "Sends when connected", true)
 }
 
+fn waiting_id(shell: &Shell) -> String {
+    shell.view().thread.expect("a thread is open").waiting[0]
+        .id
+        .clone()
+}
+
 /// Reconnects after a loss, up to the accepted handshake.
 fn reconnect(shell: &mut Shell, desktop: &mut FakeDesktop) {
     shell.advance(500);
@@ -350,4 +356,247 @@ fn a_waiting_message_is_kept_with_its_reason_when_the_thread_cannot_take_it() {
         after.iter().all(|m| !matches!(m, Message::Command { .. })),
         "{after:?}"
     );
+}
+
+/// The texts of the saved value.
+fn saved(shell: &Shell) -> Option<Vec<String>> {
+    let value: serde_json::Value =
+        serde_json::from_slice(shell.waiting_store.as_ref()?).expect("JSON");
+    let list = value.as_array().expect("a list");
+    Some(
+        list.iter()
+            .map(|w| w["text"].as_str().expect("a text").to_owned())
+            .collect(),
+    )
+}
+
+fn texts(list: &[&str]) -> Vec<String> {
+    list.iter().map(|t| (*t).to_owned()).collect()
+}
+
+/// An online phone without a connection that has `texts` waiting in T.
+fn offline_with(messages: &[&str]) -> (Shell, FakeDesktop) {
+    let (mut shell, desktop) = online();
+    shell.closed(1006);
+    for text in messages {
+        send(&mut shell, text);
+    }
+    (shell, desktop)
+}
+
+/// A new app process on the same stores, started but not yet connected.
+fn relaunch(old: &Shell) -> Shell {
+    let mut shell = Shell::with_store(old.store.clone());
+    shell.waiting_store.clone_from(&old.waiting_store);
+    shell.send(Event::Start);
+    shell
+}
+
+fn connect(shell: &mut Shell, desktop: &mut FakeDesktop) {
+    assert_eq!(shell.connect_and_handshake(desktop), Ok(false));
+    desktop.read(shell);
+    shell.deliver(desktop, &snap(threads(ThreadStatus::Idle)));
+}
+
+#[test]
+fn waiting_messages_survive_a_restart_and_end_with_the_pairing() {
+    let (first, desktop) = offline_with(&["one", "two"]);
+    assert_eq!(saved(&first), Some(texts(&["one", "two"])));
+    let ids: Vec<String> =
+        serde_json::from_slice::<serde_json::Value>(first.waiting_store.as_ref().unwrap())
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|w| w["id"].as_str().unwrap().to_owned())
+            .collect();
+
+    let mut desktop = desktop.restarted();
+    let mut shell = relaunch(&first);
+    connect(&mut shell, &mut desktop);
+    let one = sends(&shell, &mut desktop);
+    assert_eq!(one, [(ids[0].clone(), "t".into(), "one".into())]);
+    answer(&mut shell, &mut desktop, &ids[0], true, None);
+    assert_eq!(saved(&shell), Some(texts(&["two"])));
+    let two = sends(&shell, &mut desktop);
+    assert_eq!(two, [(ids[1].clone(), "t".into(), "two".into())]);
+    answer(&mut shell, &mut desktop, &ids[1], true, None);
+    assert_eq!(shell.waiting_store, None);
+    assert!(shell.log.stores.iter().all(|s| *s == StoreOperation::Load));
+
+    let mut desktop = desktop.restarted();
+    let mut third = relaunch(&shell);
+    connect(&mut third, &mut desktop);
+    assert!(sends(&third, &mut desktop).is_empty());
+
+    // cancel, unpair and revoke delete the value
+    let (mut shell, _) = offline_with(&["one"]);
+    let id = waiting_id(&shell);
+    let writes = shell.log.stores.len();
+    shell.send(Event::CancelWaiting { id });
+    assert_eq!(shell.waiting_store, None);
+    assert_eq!(shell.log.stores.len(), writes);
+
+    let (mut shell, _) = offline_with(&["one"]);
+    shell.send(Event::Unpair);
+    assert_eq!(shell.waiting_store, None);
+
+    let (mut shell, desktop) = offline_with(&["one"]);
+    let mut desktop = desktop.restarted();
+    desktop.registry.revoke(&desktop.device.unwrap());
+    shell.advance(500);
+    assert!(shell.connect_and_handshake(&mut desktop).is_err());
+    assert_eq!(shell.state(), ConnectionView::Revoked);
+    assert_eq!(shell.waiting_store, None);
+
+    // in use elsewhere, an incompatible desktop and missing credentials keep it
+    let (mut shell, _) = offline_with(&["one"]);
+    let writes = shell.log.stores.len();
+    shell.advance(500);
+    shell.closed(4409);
+    assert_eq!(saved(&shell), Some(texts(&["one"])));
+    assert_eq!(shell.log.stores.len(), writes);
+
+    let (mut shell, desktop) = offline_with(&["one"]);
+    let writes = shell.log.stores.len();
+    let mut desktop = desktop.restarted();
+    desktop.versions = VersionRange { min: 0, max: 0 };
+    shell.advance(500);
+    assert!(shell.connect_and_handshake(&mut desktop).is_err());
+    assert!(matches!(shell.state(), ConnectionView::Incompatible { .. }));
+    assert_eq!(saved(&shell), Some(texts(&["one"])));
+    assert_eq!(shell.log.stores.len(), writes);
+
+    let mut blank = Shell::new();
+    blank.waiting_store.clone_from(&first.waiting_store);
+    blank.send(Event::Start);
+    assert_eq!(blank.state(), ConnectionView::Unpaired);
+    assert_eq!(saved(&blank), Some(texts(&["one", "two"])));
+    let mut desktop = FakeDesktop::new();
+    let code = desktop.pairing_code(5, 61_000);
+    blank.send(Event::Pair { code, name: None });
+    assert_eq!(blank.connect_and_handshake(&mut desktop), Ok(true));
+    desktop.read(&blank);
+    assert_eq!(blank.waiting_store, None);
+    blank.deliver(&mut desktop, &snap(threads(ThreadStatus::Idle)));
+    assert!(sends(&blank, &mut desktop).is_empty());
+}
+
+fn writes(shell: &Shell) -> usize {
+    shell
+        .waiting_log
+        .iter()
+        .filter(|o| !matches!(o, WaitingStoreOperation::Load))
+        .count()
+}
+
+fn reads(shell: &Shell) -> usize {
+    shell.waiting_log.len() - writes(shell)
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "one end-to-end scenario, read top to bottom"
+)]
+#[test]
+fn a_failed_or_slow_store_of_waiting_messages_loses_nothing() {
+    // a failed write is repeated on foreground, or with the next change
+    let (mut shell, _) = online();
+    shell.closed(1006);
+    shell.fail_waiting_writes = true;
+    send(&mut shell, "one");
+    assert_eq!(waiting(&shell), [waits("one")]);
+    shell.fail_waiting_writes = false;
+    shell.send(Event::Foreground);
+    assert_eq!(saved(&shell), Some(texts(&["one"])));
+
+    let (mut shell, _) = online();
+    shell.closed(1006);
+    shell.fail_waiting_writes = true;
+    send(&mut shell, "one");
+    shell.fail_waiting_writes = false;
+    send(&mut shell, "two");
+    assert_eq!(saved(&shell), Some(texts(&["one", "two"])));
+
+    let (mut shell, mut desktop) = online();
+    shell.closed(1006);
+    shell.fail_waiting_writes = true;
+    send(&mut shell, "one");
+    reconnect(&mut shell, &mut desktop);
+    desktop.read(&shell);
+    shell.deliver(&mut desktop, &snap(threads(ThreadStatus::Idle)));
+    let sent = sends(&shell, &mut desktop);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].2, "one");
+
+    // a failed read: nothing is written over the value, and it is read again
+    let (first, desktop) = offline_with(&["one"]);
+    let mut desktop = desktop.restarted();
+    let mut shell = Shell::with_store(first.store.clone());
+    shell.waiting_store.clone_from(&first.waiting_store);
+    shell.fail_waiting_reads = true;
+    shell.send(Event::Start);
+    connect(&mut shell, &mut desktop);
+    open(&mut shell, &mut desktop, "t");
+    shell.closed(1006);
+    send(&mut shell, "two");
+    assert_eq!(writes(&shell), 0);
+    shell.fail_waiting_reads = false;
+    shell.send(Event::Foreground);
+    assert_eq!(waiting(&shell), [waits("one"), waits("two")]);
+    assert_eq!(saved(&shell), Some(texts(&["one", "two"])));
+    assert_eq!(shell.connect_and_handshake(&mut desktop), Ok(false));
+    desktop.read(&shell);
+    shell.deliver(&mut desktop, &snap(threads(ThreadStatus::Idle)));
+    let one = sends(&shell, &mut desktop);
+    assert_eq!((one.len(), one[0].2.as_str()), (1, "one"));
+    answer(&mut shell, &mut desktop, &one[0].0, true, None);
+    let two = sends(&shell, &mut desktop);
+    assert_eq!((two.len(), two[0].2.as_str()), (1, "two"));
+
+    // no value: writes go out at once and nothing is read again
+    let (first, desktop) = online();
+    let mut desktop = desktop.restarted();
+    let mut shell = relaunch(&first);
+    connect(&mut shell, &mut desktop);
+    open(&mut shell, &mut desktop, "t");
+    shell.closed(1006);
+    send(&mut shell, "two");
+    assert_eq!(saved(&shell), Some(texts(&["two"])));
+    shell.send(Event::Foreground);
+    assert_eq!(reads(&shell), 1);
+
+    // a slow write neither delays nor replaces the write of the credentials
+    let (mut shell, _) = online();
+    shell.closed(1006);
+    shell.defer_waiting = true;
+    send(&mut shell, "one");
+    assert_eq!(shell.waiting_held.len(), 1);
+    let before = writes(&shell);
+    shell.send(Event::Unpair);
+    assert_eq!(shell.log.stores.last(), Some(&StoreOperation::Delete));
+    assert_eq!(writes(&shell), before);
+    shell.finish_waiting();
+    shell.finish_waiting();
+    assert_eq!(
+        shell.waiting_log.last(),
+        Some(&WaitingStoreOperation::Delete)
+    );
+    assert_eq!(shell.waiting_store, None);
+
+    // and the other way round
+    let mut desktop = FakeDesktop::new();
+    let mut shell = Shell::new();
+    shell.defer_writes = true;
+    shell.send(Event::Start);
+    let code = desktop.pairing_code(5, 61_000);
+    shell.send(Event::Pair { code, name: None });
+    assert_eq!(shell.connect_and_handshake(&mut desktop), Ok(true));
+    desktop.read(&shell);
+    assert_eq!(shell.writes.len(), 1);
+    shell.deliver(&mut desktop, &snap(threads(ThreadStatus::Idle)));
+    open(&mut shell, &mut desktop, "t");
+    shell.closed(1006);
+    send(&mut shell, "one");
+    assert_eq!(saved(&shell), Some(texts(&["one"])));
 }

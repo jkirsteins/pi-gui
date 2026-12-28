@@ -96,6 +96,40 @@ impl Operation for StoreOperation {
     type Output = StoreOutput;
 }
 
+/// A request to the secure store of the waiting messages, apart from the credentials.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum WaitingStoreOperation {
+    /// Read the saved messages.
+    Load,
+    /// Replace the saved messages in one step.
+    Save {
+        /// The value.
+        value: Vec<u8>,
+    },
+    /// Delete the saved messages.
+    Delete,
+}
+
+/// The waiting message store's answer.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum WaitingStoreOutput {
+    /// The saved messages; no value only when none were saved.
+    Loaded {
+        /// The value, when there is one.
+        value: Option<Vec<u8>>,
+    },
+    /// The save or delete finished.
+    Done,
+    /// The read or write did not work.
+    Failed,
+}
+
+impl Operation for WaitingStoreOperation {
+    type Output = WaitingStoreOutput;
+}
+
 /// A request to the phone's local preference store, which is not the secure store.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[repr(C)]
@@ -636,6 +670,10 @@ pub enum Event {
     #[serde(skip)]
     #[facet(skip)]
     StoreDone,
+    /// Internal: the store of the waiting messages answered.
+    #[serde(skip)]
+    #[facet(skip)]
+    WaitingStored(WaitingStoreOutput),
     /// The preference store returned its value.
     #[serde(skip)]
     #[facet(skip)]

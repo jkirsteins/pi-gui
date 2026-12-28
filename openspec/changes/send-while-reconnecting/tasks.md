@@ -20,8 +20,8 @@
 
 ## 3. Saving and the banner line (Decisions 6 and 9)
 
-- [ ] 3.1 In `tests/waiting.rs`, write `waiting_messages_survive_a_restart_and_end_with_the_pairing` and `a_failed_or_slow_store_of_waiting_messages_loses_nothing`. Give the test shell in `tests/common/mod.rs` its own waiting store, with failed and held answers. See them fail.
-- [ ] 3.2 Add the `WaitingStore` effect with its own flags, and pass both. Do not change `StoreOperation`, `write_store` or `Prefs`. Add the new types to `tests/typegen.rs`.
+- [x] 3.1 In `tests/waiting.rs`, write `waiting_messages_survive_a_restart_and_end_with_the_pairing` and `a_failed_or_slow_store_of_waiting_messages_loses_nothing`. Give the test shell in `tests/common/mod.rs` its own waiting store, with failed and held answers. See them fail.
+- [x] 3.2 Add the `WaitingStore` effect with its own flags, and pass both. Do not change `StoreOperation`, `write_store` or `Prefs`. Add the new types to `tests/typegen.rs`.
 - [ ] 3.3 Add the waiting message lines to the banner test in `tests/screen.rs` and pass it.
 
 ## 4. App (Decisions 6 to 8)

@@ -184,6 +184,25 @@ impl Outgoing {
         });
     }
 
+    /// Puts the messages saved before a restart, as (id, thread, text, left), in front of the newer
+    /// ones. An id already held keeps the one in memory.
+    pub fn restore_waiting(&mut self, saved: Vec<(String, String, String, bool)>) {
+        let newer = std::mem::take(&mut self.waiting);
+        for (id, thread, text, left) in saved {
+            if !newer.iter().any(|w| w.id == id) {
+                self.waiting.push(Waiting {
+                    id,
+                    thread,
+                    text,
+                    action: WaitingAction::Send,
+                    left,
+                    sending: false,
+                });
+            }
+        }
+        self.waiting.extend(newer);
+    }
+
     /// Every waiting message, oldest first.
     #[must_use]
     pub fn waiting(&self) -> &[Waiting] {
@@ -200,14 +219,18 @@ impl Outgoing {
     /// of that thread is on its way.
     #[must_use]
     pub fn next_waiting(&self) -> Vec<String> {
-        let mut seen: Vec<&str> = self.pending.iter().map(|p| p.thread.as_str()).collect();
+        let sending = self.waiting.iter().filter(|w| w.sending);
+        let mut seen: Vec<&str> = self
+            .pending
+            .iter()
+            .map(|p| p.thread.as_str())
+            .chain(sending.map(|w| w.thread.as_str()))
+            .collect();
         let mut next = Vec::new();
         for waiting in &self.waiting {
             if !seen.contains(&waiting.thread.as_str()) {
                 seen.push(&waiting.thread);
-                if !waiting.sending {
-                    next.push(waiting.id.clone());
-                }
+                next.push(waiting.id.clone());
             }
         }
         next

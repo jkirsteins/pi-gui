@@ -3,12 +3,58 @@
 
 use crate::app::{Cmd, Model};
 use crate::connection::NOT_CONFIRMED;
-use crate::effects::{Event, TimerOperation};
+use crate::effects::{Event, TimerOperation, WaitingStoreOperation, WaitingStoreOutput};
 use crate::uploads::Draft;
 use crate::view::WaitingMessageView;
 use crux_core::Command;
 use pi_client_core::outgoing::{Waiting, WaitingAction};
 use pi_remote_protocol::{FrameError, MESSAGE_ID_SINCE_VERSION, Message, ThreadAction};
+use serde::{Deserialize, Serialize};
+
+/// Where the read of the saved messages stands. Nothing is written before it worked.
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum Read {
+    #[default]
+    NotAsked,
+    Running,
+    Failed,
+    Done,
+}
+
+/// What was last asked to be stored.
+#[derive(Default, PartialEq, Eq)]
+enum Stored {
+    #[default]
+    Unknown,
+    Nothing,
+    Value(Vec<u8>),
+}
+
+impl From<Option<Vec<u8>>> for Stored {
+    fn from(value: Option<Vec<u8>>) -> Self {
+        value.map_or(Self::Nothing, Self::Value)
+    }
+}
+
+/// The store of the waiting messages. It has its own flags, so it never delays or replaces a write
+/// of the credentials.
+#[derive(Default)]
+pub(crate) struct WaitingSaved {
+    read: Read,
+    busy: bool,
+    asked: Stored,
+    write_failed: bool,
+    /// The pairing ended while the read ran, so its value is dropped.
+    discard: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Saved {
+    id: String,
+    thread: String,
+    text: String,
+    left: bool,
+}
 
 const OPEN_QUESTION: &str = "Not sent: the thread has an open question.";
 /// How long after a snapshot a thread it did not list may still arrive in a later change.
@@ -82,6 +128,100 @@ impl Model {
         }
     }
 
+    fn ask_waiting_store(&mut self, operation: WaitingStoreOperation) -> Cmd {
+        self.saved.busy = true;
+        Command::request_from_shell(operation).then_send(Event::WaitingStored)
+    }
+
+    pub(crate) fn load_waiting(&mut self) -> Cmd {
+        if self.saved.busy || self.saved.read == Read::Done {
+            return Command::done();
+        }
+        self.saved.read = Read::Running;
+        self.ask_waiting_store(WaitingStoreOperation::Load)
+    }
+
+    /// Writes the list when it differs from what was asked to be stored last. A message with
+    /// attachments is not saved.
+    pub(crate) fn save_waiting(&mut self) -> Cmd {
+        if self.saved.busy || self.saved.read != Read::Done {
+            return Command::done();
+        }
+        let list: Vec<Saved> = self
+            .outgoing
+            .waiting()
+            .iter()
+            .filter(|w| !self.attached.contains_key(&w.id))
+            .map(|w| Saved {
+                id: w.id.clone(),
+                thread: w.thread.clone(),
+                text: w.text.clone(),
+                left: w.left,
+            })
+            .collect();
+        let value = (!list.is_empty())
+            .then(|| serde_json::to_vec(&list).expect("waiting messages always serialize"));
+        let wanted = Stored::from(value.clone());
+        if self.saved.asked == wanted {
+            return Command::done();
+        }
+        self.saved.asked = wanted;
+        self.ask_waiting_store(match value {
+            Some(value) => WaitingStoreOperation::Save { value },
+            None => WaitingStoreOperation::Delete,
+        })
+    }
+
+    pub(crate) fn on_waiting_stored(&mut self, output: WaitingStoreOutput) -> Cmd {
+        self.saved.busy = false;
+        if self.saved.read != Read::Running {
+            self.saved.write_failed = output == WaitingStoreOutput::Failed;
+            return Command::done();
+        }
+        if std::mem::take(&mut self.saved.discard) {
+            self.saved.read = Read::NotAsked;
+            self.discard_saved();
+            return Command::done();
+        }
+        let WaitingStoreOutput::Loaded { value } = output else {
+            self.saved.read = Read::Failed;
+            return Command::done();
+        };
+        self.saved.read = Read::Done;
+        self.saved.asked = value.clone().into();
+        let list: Vec<Saved> = value
+            .and_then(|value| serde_json::from_slice(&value).ok())
+            .unwrap_or_default();
+        self.outgoing.restore_waiting(
+            list.into_iter()
+                .map(|s| (s.id, s.thread, s.text, s.left))
+                .collect(),
+        );
+        Command::done()
+    }
+
+    /// A foreground report reads or writes again what did not work.
+    pub(crate) fn retry_waiting_store(&mut self) -> Cmd {
+        if std::mem::take(&mut self.saved.write_failed) {
+            self.saved.asked = Stored::Unknown;
+        }
+        if self.saved.read == Read::Failed {
+            return self.load_waiting();
+        }
+        Command::done()
+    }
+
+    /// Deletes the saved messages, also ones that were never read, as the end of a pairing and a
+    /// first pairing do.
+    pub(crate) fn discard_saved(&mut self) {
+        if self.saved.read == Read::Running && self.saved.busy {
+            self.saved.discard = true;
+            return;
+        }
+        self.saved.read = Read::Done;
+        self.saved.asked = Stored::Unknown;
+    }
+
     fn has_open_question(&self, thread: &str) -> bool {
         if self.mirror.open() == Some(thread) && self.mirror.open_snapshot_seen {
             !self.mirror.cards.is_empty()
@@ -99,6 +239,11 @@ impl Model {
         };
         if self.has_open_question(&waiting.thread) {
             self.fail_waiting_message(id, OPEN_QUESTION);
+            return Command::done();
+        }
+        // Saved before a restart, and the desktop now cannot tell a repeat apart.
+        if waiting.left && self.peer_version < Some(MESSAGE_ID_SINCE_VERSION) {
+            self.fail_waiting_message(id, NOT_CONFIRMED);
             return Command::done();
         }
         let listed = self.mirror.threads.iter().any(|t| t.id == waiting.thread);
@@ -222,6 +367,7 @@ impl Model {
         self.outgoing.clear_waiting();
         self.attached.clear();
         self.waiting_send = None;
+        self.discard_saved();
     }
 
     /// The waiting messages of `thread` that the desktop does not show yet.

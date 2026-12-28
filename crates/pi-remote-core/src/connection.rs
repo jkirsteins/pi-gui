@@ -640,6 +640,8 @@ impl Model {
                         value: creds.encode(),
                     }));
                     self.creds = Some(creds);
+                    // Messages left over from before a first pairing belong to another desktop.
+                    self.clear_waiting();
                 }
                 if let Some(token) = self.push_token.clone()
                     && let Ok(send) = self.transmit(&Message::PushRegistration { token })
@@ -746,12 +748,12 @@ impl Model {
     fn refused(&mut self) -> Cmd {
         self.session_end();
         self.outgoing.clear_failed();
-        self.clear_waiting();
         self.give_up_start();
         self.fresh_start = false;
         self.one_try = false;
         self.notification_answers_unpaired();
         if self.creds.take().is_some() {
+            self.clear_waiting();
             self.state = ConnectionView::Revoked;
             let delete = self.write_store(StoreOperation::Delete);
             self.close_socket().and(delete)

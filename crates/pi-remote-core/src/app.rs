@@ -24,7 +24,7 @@ use crate::view::{
     ScreenView, ThreadIndicatorView, ThreadView, TranscriptScrollView, ViewModel,
     WorkflowBoardView, banner,
 };
-use crate::waiting::Grace;
+use crate::waiting::{Grace, WaitingSaved};
 use crux_core::{App, Command, render::render};
 use pi_client_core::composer::Composer;
 use pi_client_core::drafts::Drafts;
@@ -136,6 +136,7 @@ pub struct Model {
     pub(crate) outgoing: Outgoing,
     /// The attachments of messages the desktop has not taken, by message id.
     pub(crate) attached: HashMap<String, Vec<Draft>>,
+    pub(crate) saved: WaitingSaved,
     pub(crate) grace: Grace,
     pub(crate) grace_gen: u32,
     /// The open thread's composer error and the text the shell puts into the field, held by the shared client core.
@@ -1463,7 +1464,8 @@ impl Model {
                     }
                     self.state = ConnectionView::Connecting;
                     self.fresh_start = true;
-                    self.connect()
+                    let load = self.load_waiting();
+                    load.and(self.connect())
                 } else {
                     self.tapped = None;
                     self.state = ConnectionView::Unpaired;
@@ -1492,7 +1494,11 @@ impl Model {
                 }
                 _ => self.pairing_failed(),
             },
-            Event::Foreground => self.on_foreground(),
+            Event::Foreground => {
+                let retry = self.retry_waiting_store();
+                retry.and(self.on_foreground())
+            }
+            Event::WaitingStored(output) => self.on_waiting_stored(output),
             Event::NetworkChanged => self.on_network_changed(),
             Event::Socket { conn, event } => self.on_socket(conn, event),
             Event::StartId(bytes) => self.on_start_id(&bytes),
@@ -1751,6 +1757,8 @@ impl App for RemoteCore {
         let before = (model.viewport.to_bottom(), model.viewport.last_button());
         let command = model.handle(event);
         let command = command.and(model.pump_waiting());
+        // Saved first, so a message is stored as sent before its frame goes out.
+        let command = model.save_waiting().and(command);
         let command = command.and(model.drain_notification_outcomes());
         model.refresh_jump_button();
         let quiet = quiet
