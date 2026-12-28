@@ -3,9 +3,10 @@ id: TASK-526
 title: >-
   New thread: choose the process (Lifecycle or Freeform) separately from the
   location (Local or Worktree)
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-28T15:51:25Z'
+updated_date: '2026-12-28T16:16:39Z'
 labels:
   - lifecycle
   - new-thread
@@ -44,3 +45,9 @@ Open questions for the design:
 - [ ] #4 A Local thread no longer gets the instruction that forbids code changes when Freeform is chosen
 - [ ] #5 Specs for the new-thread task kind and start_thread are updated to the new choice
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: freeform-threads. Scope confirmed by the user: Lifecycle or Freeform, Spec/Plan removed (Lifecycle = today's Spec). TASK-525 is an exact duplicate, to close when this merges.
+<!-- SECTION:NOTES:END -->
