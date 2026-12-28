@@ -30,7 +30,7 @@
 - [x] 4.2 In `PairingTests.swift`, write `testWaitingMessagesLeaveThePairingUnchanged`. Add the debug launch value `PI_TEST_WAITING_MESSAGES` to `PiApp.swift`, next to `PI_TEST_LEGACY_PAIRING`, and `PI_TEST_WAITING_GROUP`, and the debug labels `test-pairing-entry`, `test-waiting-entry` and `test-waiting-store` to `RootView.swift`. Let the test end by forgetting the pairing, as its neighbours do.
 - [x] 4.3 Add `WaitingKeychain.swift` and its case in `CoreShell.perform`, and pass the test. In `Keychain.swift` add only the debug read for the label. Run all of `PairingTests` and `SettingsTests`.
 - [x] 4.4 In `Sockets.swift`, add only the send function of Decision 8 to `init`, and add the file to the `PiUITests` sources in `project.yml`. In a new `SocketsTests.swift`, write `testAFailedSendReportsOneClose` with a local `NWListener` WebSocket server. See it fail because no close is reported. Then report the failed send, and pass it. Put the failure output in the pull request description.
-- [ ] 4.5 Extend `testPairsFollowsAndReconnects` in `DesktopE2ETests.swift` and the test in `apps/desktop/tests/production/ios-app.spec.ts` as the scenario says, and run it. Look at a screenshot of the waiting rows in light and dark.
+- [x] 4.5 Extend `testPairsFollowsAndReconnects` in `DesktopE2ETests.swift` and the test in `apps/desktop/tests/production/ios-app.spec.ts` as the scenario says, and run it. Look at a screenshot of the waiting rows in light and dark.
 
 ## 5. Finish
 

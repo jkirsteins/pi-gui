@@ -52,8 +52,9 @@ final class DesktopE2ETests: XCTestCase {
         send(app, "from my phone")
 
         waitForLabel(banner, equals: "Desktop offline", timeout: 180)
+        sendTwoAndCancelTheFirst(app)
         waitForLabel(banner, equals: "Online", timeout: 180)
-        send(app, "after restart")
+        XCTAssertTrue(app.staticTexts["Sends when connected"].waitForNonExistence(timeout: 30))
         Thread.sleep(forTimeInterval: 3)
 
         app.terminate()
