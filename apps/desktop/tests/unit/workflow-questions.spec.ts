@@ -247,7 +247,7 @@ test("answer_subtask_question answers through main and records the answer, and r
     {
       customType: "pi-gui.decision",
       content: "decision text",
-      details: { type: "question" },
+      details: { type: "question", toolCallId: "c" },
     },
   ]);
 
