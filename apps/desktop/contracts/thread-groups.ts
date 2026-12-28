@@ -400,7 +400,7 @@ export function buildThreadSidebarModel(
           workspaceId: entry.workspaceId,
           sessionId: entry.session.id,
         });
-        const awaiting = cards.length > 0;
+        const awaiting = cards.length > 0 || state.mcpWaitsBySession[key] !== undefined;
         // The row answers for its own thread, so another thread's card never counts as its quick answer.
         const quickAnswer = cards.every((card) => card.owner.sessionId === entry.session.id)
           ? quickAnswerDialog(cards.map((card) => card.dialog))

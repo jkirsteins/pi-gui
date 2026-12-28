@@ -30,6 +30,7 @@ import type {
 } from "@pi-gui/session-driver";
 import type { BrowserWindow } from "electron";
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { recordActionError } from "./action-error-scope";
 import { readFile, realpath, stat, statfs } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
@@ -133,6 +134,7 @@ import {
   type CreateScheduledTaskInput,
   type ScheduledTaskRecord,
   type UpdateScheduledTaskInput,
+  type McpWait,
 } from "../../contracts/desktop-state";
 import type { PromptRefineResult } from "../../contracts/prompt-refine";
 import type { PullRequestRecord } from "../../contracts/pull-requests";
@@ -889,6 +891,8 @@ export class DesktopAppStore {
         publish: (sessionRef) => this.publishSelectedTranscriptFor(sessionRef),
         descriptions: (workspaceId) => this.mcpServerDescriptions(workspaceId),
         now: () => new Date().toISOString(),
+        waitsChanged: (sessionRef, waits) => this.setMcpWaits(sessionRef, waits),
+        waitStarted: () => undefined,
       },
       this.sessionState.mcpCardsBySession,
     );
@@ -4045,6 +4049,20 @@ export class DesktopAppStore {
       throw new Error("Unknown thread");
     }
     await this.mcpCards.run(sessionRef, server, action);
+  }
+
+  private setMcpWaits(sessionRef: SessionRef, waits: readonly McpWait[]): void {
+    const key = sessionKey(sessionRef);
+    if (isDeepStrictEqual(this.state.mcpWaitsBySession[key] ?? [], waits)) return;
+    this.state = {
+      ...this.state,
+      mcpWaitsBySession: updateRecordValue(
+        this.state.mcpWaitsBySession,
+        key,
+        waits.length > 0 ? waits : undefined,
+      ),
+    };
+    this.emit();
   }
 
   /** Where a card made by a warning that arrives now follows the thread's transcript. */
