@@ -6,6 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-28T20:40:34Z'
+updated_date: '2026-12-28T20:40:49Z'
 labels: []
 dependencies: []
 priority: medium
@@ -34,3 +35,9 @@ Related tasks: TASK-417 (merged: question content inline in the transcript), TAS
 - [ ] #2 Outgoing thread messages, worker starts and lead actions show as these boxes instead of plain tool rows; an answer to a subtask shows once
 - [ ] #3 An open question and a failed outgoing call stay visible without a click
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: color-coded-transcript-events
+<!-- SECTION:NOTES:END -->
