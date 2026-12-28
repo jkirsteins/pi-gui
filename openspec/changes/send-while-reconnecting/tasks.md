@@ -35,4 +35,4 @@
 ## 5. Finish
 
 - [x] 5.1 In `docs/remote-architecture.md`, correct the line that calls the offline view read-only.
-- [ ] 5.2 Run every scenario of this change, all tests of `pi-client-core`, `pi-client-wasm` and `pi-remote-core`, and `node scripts/check-client-core-owner.mjs`.
+- [x] 5.2 Run every scenario of this change, all tests of `pi-client-core`, `pi-client-wasm` and `pi-remote-core`, and `node scripts/check-client-core-owner.mjs`.
