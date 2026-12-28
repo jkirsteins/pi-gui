@@ -45,7 +45,7 @@
 
 - [x] 7.1 Write `apps/ios/PiUITests/SignInPageTests.swift` with its two tests. The test serves the page with an `NWListener`. The system asks before the page opens: tap "Continue" in `com.apple.springboard`. See them fail.
 - [x] 7.2 Add `RedirectListener.swift`, `SignInPage.swift` and the debug seam in `RootView.swift`, and handle the effect in `CoreShell.perform`.
-- [ ] 7.3 In `apps/desktop/tests/production/ios-app.spec.ts`, write "the simulator app continues a helper's run without an MCP server". See it fail. Add `McpCardBar.swift` and show it in `ThreadScreen.swift`.
+- [x] 7.3 In `apps/desktop/tests/production/ios-app.spec.ts`, write "the simulator app continues a helper's run without an MCP server". See it fail. Add `McpCardBar.swift` and show it in `ThreadScreen.swift`.
 - [ ] 7.4 Run the three scenario commands and `node apps/ios/scripts/ios.mjs lint`.
 
 ## 8. Close
