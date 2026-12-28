@@ -262,7 +262,6 @@ export default function App() {
     flushComposerDraftAsync,
     clearComposerDraftForSubmit,
     applyComposerDraftResult,
-    takeEditedMessageId,
   } = useComposerDraftSync({ api, snapshot, selectedSession: workbenchTarget });
   const extensionViews = useExtensionViews({ api, target: workbenchTarget });
   const workflowKeys = useMemo(
@@ -671,7 +670,6 @@ export default function App() {
     setComposerDraft,
     composerDraftRef,
     flushComposerDraft,
-    takeEditedMessageId,
     clearComposerDraftForSubmit,
     applyComposerDraftResult,
     composerRef,

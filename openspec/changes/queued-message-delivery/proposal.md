@@ -23,7 +23,7 @@ Not changing:
 
 - Showing a message in the transcript before it is delivered, "sending" and "failed" marks, and Retry. TASK-473.7 and TASK-473.23 own them.
 - The merge card.
-- The iOS app, the Rust crates and the remote protocol.
+- The iOS app and the remote protocol.
 
 ## Capabilities
 
@@ -45,4 +45,5 @@ None.
 - `apps/desktop/electron/windows/`: the order of the state push and the transcript push.
 - `apps/desktop/electron/remote/phone-view.ts`: the read order.
 - `apps/desktop/contracts/ipc.ts`, `electron/preload.ts`, `electron/ipc/register-desktop-ipc.ts`, `src/features/conversation/hooks/`: the window says which queued message its text was edited from.
+- `crates/pi-client-core`, `crates/pi-client-wasm`: the window's side of an overtaken edit (client-core rule).
 - `plugins/lifecycle/extensions/lifecycle.ts`, `src/decisions.ts`, `apps/desktop/electron/orchestration/orchestration-runtime.ts`: the Done card.

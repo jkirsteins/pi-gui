@@ -63,7 +63,6 @@ interface UseSessionComposerParams {
   readonly flushComposerDraft: () => void;
   /** Empties the composer for a send without saving the empty draft; main clears it on accept. */
   readonly clearComposerDraftForSubmit: () => void;
-  readonly takeEditedMessageId: () => string | undefined;
   /** Shows the composer text a call into the core returned, and runs its draft effects. */
   readonly applyComposerDraftResult: (result: CoreResult) => void;
   readonly composerRef: MutableRefObject<HTMLTextAreaElement | null>;
@@ -95,7 +94,6 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     composerDraftRef,
     flushComposerDraft,
     clearComposerDraftForSubmit,
-    takeEditedMessageId,
     applyComposerDraftResult,
     composerRef,
     requiresModelSelection,
@@ -314,7 +312,6 @@ export function useSessionComposer(params: UseSessionComposerParams) {
         text = sentAnnotations?.taken.length
           ? formatAnnotatedPrompt(sentAnnotations.taken, previousDraft)
           : previousDraft;
-        const editedMessageId = takeEditedMessageId();
         clearComposerDraftForSubmit();
         // A shell command leaves the attachments for the next message.
         const begin = windowCore.sendBegin(
@@ -336,10 +333,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
             effect.kind === "submit",
         );
         // The effect carries the delivery mode and the message id the core made.
-        return api.submitComposer(
-          submit?.text ?? text,
-          editedMessageId ? { ...submit, editedMessageId } : submit,
-        );
+        return api.submitComposer(submit?.text ?? text, submit);
       },
     })
       .then((outcome) => {

@@ -22,7 +22,7 @@ Goals:
 
 Non-Goals:
 - Showing a message in the transcript before delivery, "sending" and "failed" marks, Retry (TASK-473.7, TASK-473.23). Nothing here blocks them. The rule is about the state "queued", not about a place, so TASK-473.7 can extend it.
-- The merge card. iOS, Rust and protocol changes.
+- The merge card. iOS and protocol changes. The only Rust change is decision 6.
 - An edit that is open when the user presses Stop. Stop clears the queue as today.
 
 ## Decisions
@@ -69,12 +69,14 @@ In `refresh()` (`remote/phone-view.ts`), replace the `queue` constant with a fun
 
 The window saves its draft 350 ms after the last key. When the message is delivered, main can be behind.
 
-- The draft hook (`use-composer-draft-sync.ts`) remembers the id of the open edit (`editingQueuedMessageId`). It forgets it when the thread changes, when it handled `overtakenQueuedEdit` for that id, and when the user sends.
-- `updateComposerDraft` and `submitComposer` send this id as `editedMessageId`, through `preload.ts`, `register-desktop-ipc.ts` and `request-validation.ts`.
-- When a snapshot has `overtakenQueuedEdit` for that id and a local edit is pending, the hook takes the local text before it adopts the snapshot. After that it calls `draftEdit` with the local text, a blank line and `earlierDraft`. If the local text equals `queuedText`, it calls `draftEdit` with `earlierDraft`. With no local edit pending, it only adopts the snapshot.
+This logic is in the shared Rust core (`crates/pi-client-core/src/drafts.rs`), because `apps/desktop/AGENTS.md` forbids new client logic in the window's TypeScript and a higher count in `scripts/client-core-ratchet.json`. `pi-client-wasm` only binds it. The hook passes the state in and runs the effects.
+
+- The hook gives the core `editingQueuedMessageId` and `overtakenQueuedEdit` before the draft of the same state (`draftQueuedEdit`). The core remembers the id of the open edit. It forgets it when the thread changes, when it handled `overtakenQueuedEdit` for that id, and when the user sends.
+- The core puts this id on the save and submit effects as `editedMessageId`. The hooks send it through `preload.ts`, `register-desktop-ipc.ts` and `request-validation.ts`.
+- When a state has `overtakenQueuedEdit` for that id and a local edit is pending, the core takes the local text before it adopts the host's draft. After that it edits the draft to the local text, a blank line and `earlierDraft`. If the local text equals `queuedText`, it uses `earlierDraft` alone. With no local edit pending, it only adopts the host's draft.
 - A save can reach main after the delivery. If the ended edit is `overtaken` and has the same id, main saves the text joined with `restoreDraft`, with the source `persist`. The answer then differs from what the window saved, so the window still sees its edit as pending and merges its own text.
 
-No Rust change is needed. `draftText`, `draftEditPending` and `draftEdit` exist.
+The phone uses the same core crate but not this window draft type, so its draft behaviour does not change.
 
 ### 7. A late Enter sends nothing
 

@@ -109,6 +109,39 @@ pub struct Write {
     pub key: String,
     /// The thread saved for.
     pub target: Target,
+    /// The queued message the text is an edit of, set when the save is sent.
+    pub edited_message_id: Option<String>,
+}
+
+/// A queued message edit that its delivery overtook, as the host holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Overtaken {
+    /// The queued message that was edited.
+    pub message_id: String,
+    /// The text the message had when the edit started.
+    pub queued_text: String,
+    /// The draft the composer held before the edit.
+    pub earlier_draft: String,
+}
+
+impl Overtaken {
+    /// The composer text after the delivery: what was typed, above the draft from before the edit.
+    /// The delivered text itself is not kept when nothing was typed into it.
+    fn joined(&self, text: &str) -> String {
+        let typed = if text == self.queued_text { "" } else { text };
+        [typed, &self.earlier_draft]
+            .into_iter()
+            .filter(|part| !part.trim().is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n")
+    }
+}
+
+/// A queued message and the thread it is queued in.
+#[derive(Debug)]
+struct QueuedEdit {
+    thread: String,
+    message_id: String,
 }
 
 /// What the shell must do after a call.
@@ -170,6 +203,12 @@ pub struct DraftSync {
     recent: Option<ThreadCache<Recent>>,
     awaiting: Option<Awaiting>,
     queued: Vec<DraftEffect>,
+    /// The queued message the composer text is an edit of.
+    edited: Option<QueuedEdit>,
+    /// The edit a send that is starting takes with it.
+    sending: Option<QueuedEdit>,
+    /// An overtaken edit that the next host snapshot joins into unsaved text.
+    overtaken: Option<Overtaken>,
 }
 
 /// A selection the host has not answered yet: what the composer held when it opened.
@@ -202,6 +241,41 @@ impl DraftSync {
     /// The thread the composer shows now.
     pub fn set_selected(&mut self, target: Option<Target>) {
         self.selected = target;
+    }
+
+    /// What the host says about queued message edits of the thread shown, before its draft is applied.
+    pub fn follow_queued_edit(
+        &mut self,
+        thread: &str,
+        editing: Option<&str>,
+        overtaken: Option<Overtaken>,
+    ) {
+        if self.edited.as_ref().is_some_and(|e| e.thread != thread) {
+            self.edited = None;
+        }
+        if let Some(id) = editing {
+            self.edited = Some(QueuedEdit {
+                thread: thread.to_owned(),
+                message_id: id.to_owned(),
+            });
+        }
+        if let Some(overtaken) = overtaken
+            && self
+                .edited
+                .as_ref()
+                .is_some_and(|e| e.message_id == overtaken.message_id)
+        {
+            self.edited = None;
+            self.overtaken = Some(overtaken);
+        }
+    }
+
+    /// The queued message a send to `thread` is an edit of, once: the send ends the edit.
+    pub fn take_sending_edit(&mut self, thread: &str) -> Option<String> {
+        self.sending
+            .take()
+            .filter(|e| e.thread == thread)
+            .map(|e| e.message_id)
     }
 
     /// The text of the composer.
@@ -291,6 +365,7 @@ impl DraftSync {
             return None;
         }
         let left = std::mem::replace(&mut self.hydrated, key.clone());
+        self.overtaken = None;
         self.handled_nonce = nonce;
         self.acknowledged = self.edits;
         let mut effects = self.flush_writes();
@@ -386,6 +461,12 @@ impl DraftSync {
         nonce: u64,
         source: Option<&str>,
     ) -> DraftOutcome {
+        // Text the host has not saved yet: read it before the host's draft replaces it.
+        let unsaved = self
+            .overtaken
+            .take()
+            .filter(|_| self.edit_pending())
+            .map(|overtaken| overtaken.joined(&self.text));
         host_draft.clone_into(&mut self.persisted);
         let mut outcome = DraftOutcome::default();
         if nonce != self.handled_nonce {
@@ -403,6 +484,11 @@ impl DraftSync {
         let effects = self.reconcile();
         outcome.effects = self.with_queued(effects);
         self.remember();
+        if let Some(joined) = unsaved {
+            let joined = self.edit(&joined);
+            outcome.show = joined.show.or(outcome.show);
+            outcome.effects.extend(joined.effects);
+        }
         outcome
     }
 
@@ -427,6 +513,7 @@ impl DraftSync {
             generation: self.edits,
             key: key.clone(),
             target: target.clone(),
+            edited_message_id: None,
         };
         self.in_flight.push(write.clone());
         self.queued.push(DraftEffect::Save(write));
@@ -468,6 +555,7 @@ impl DraftSync {
             generation: self.edits,
             key: target.key(),
             target: target.clone(),
+            edited_message_id: None,
         }
     }
 
@@ -524,7 +612,12 @@ impl DraftSync {
         effects
     }
 
-    fn save(&mut self, write: Write) -> DraftEffect {
+    fn save(&mut self, mut write: Write) -> DraftEffect {
+        write.edited_message_id = self
+            .edited
+            .as_ref()
+            .filter(|e| e.thread == write.key)
+            .map(|e| e.message_id.clone());
         self.in_flight.push(write.clone());
         DraftEffect::Save(write)
     }
@@ -606,6 +699,7 @@ impl DraftSync {
             effects.push(DraftEffect::CancelTimer);
         }
         self.pending = None;
+        self.sending = self.edited.take();
         self.text.clear();
         self.edits += 1;
         self.acknowledged = self.edits;
@@ -678,5 +772,112 @@ impl DraftSync {
             return FlushStep::Done(effects);
         }
         FlushStep::Again
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const KEY: &str = "ws:a";
+
+    fn thread(session: &str) -> Target {
+        Target {
+            workspace: "ws".into(),
+            session: session.into(),
+        }
+    }
+
+    /// A composer that shows the queued text of message "one" for edit.
+    fn editing() -> DraftSync {
+        let mut sync = DraftSync::default();
+        sync.set_selected(Some(thread("a")));
+        sync.follow_queued_edit(KEY, Some("one"), None);
+        sync.select("queued", 1, None);
+        sync
+    }
+
+    fn overtaken(id: &str) -> Overtaken {
+        Overtaken {
+            message_id: id.into(),
+            queued_text: "queued".into(),
+            earlier_draft: "earlier".into(),
+        }
+    }
+
+    /// The host delivers the message and pushes the earlier draft.
+    fn deliver(sync: &mut DraftSync, id: &str) -> DraftOutcome {
+        sync.follow_queued_edit(KEY, None, Some(overtaken(id)));
+        sync.host_snapshot("earlier", 2, Some("queued-message-edit"))
+    }
+
+    fn saved_edit(effects: Vec<DraftEffect>) -> Option<String> {
+        effects
+            .into_iter()
+            .find_map(|effect| match effect {
+                DraftEffect::Save(write) => Some(write.edited_message_id),
+                _ => None,
+            })
+            .flatten()
+    }
+
+    #[test]
+    fn a_save_and_a_send_name_the_edited_message() {
+        let mut sync = editing();
+        sync.edit("queued more");
+        assert_eq!(saved_edit(sync.timer_fired()), Some("one".into()));
+        sync.clear_for_submit();
+        assert_eq!(sync.take_sending_edit(KEY), Some("one".into()));
+        assert_eq!(sync.take_sending_edit(KEY), None);
+    }
+
+    #[test]
+    fn changed_text_that_is_not_saved_yet_stays_above_the_earlier_draft() {
+        let mut sync = editing();
+        sync.edit("queued more");
+        let outcome = deliver(&mut sync, "one");
+        assert_eq!(sync.text(), "queued more\n\nearlier");
+        assert_eq!(outcome.show.as_deref(), Some("queued more\n\nearlier"));
+        // The edit has ended, so the save of the joined text names no message.
+        assert_eq!(saved_edit(sync.timer_fired()), None);
+    }
+
+    #[test]
+    fn unchanged_text_gives_back_the_earlier_draft_alone() {
+        let mut sync = editing();
+        sync.edit("queued ");
+        sync.edit("queued");
+        deliver(&mut sync, "one");
+        assert_eq!(sync.text(), "earlier");
+    }
+
+    #[test]
+    fn with_nothing_unsaved_the_host_draft_is_taken() {
+        let mut sync = editing();
+        deliver(&mut sync, "one");
+        assert_eq!(sync.text(), "earlier");
+        assert!(!sync.edit_pending());
+    }
+
+    #[test]
+    fn another_thread_forgets_the_edit() {
+        let mut sync = editing();
+        sync.set_selected(Some(thread("b")));
+        sync.follow_queued_edit("ws:b", None, None);
+        sync.select("", 2, None);
+        sync.edit("other");
+        assert_eq!(saved_edit(sync.timer_fired()), None);
+        sync.clear_for_submit();
+        assert_eq!(sync.take_sending_edit("ws:b"), None);
+    }
+
+    #[test]
+    fn an_overtaken_edit_of_another_message_does_nothing() {
+        let mut sync = editing();
+        sync.edit("queued more");
+        sync.follow_queued_edit(KEY, None, Some(overtaken("two")));
+        sync.host_snapshot("queued", 1, None);
+        assert_eq!(sync.text(), "queued more");
+        assert_eq!(saved_edit(sync.timer_fired()), Some("one".into()));
     }
 }
