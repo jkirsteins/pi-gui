@@ -173,7 +173,7 @@ The system SHALL show the stage with the id `monitor` to the user as "Merge": in
 
 ### Requirement: Leaving discuss needs an understanding and a UI
 
-In Spec and Plan tasks, a `set_stage` call that moves a task from discuss to design SHALL need an `understanding` parameter (markdown). Without it, or in a thread with no UI, the call SHALL be refused before any card and SHALL change nothing.
+A `set_stage` call that moves a task from discuss to design SHALL need an `understanding` parameter (markdown). Without it, or in a thread with no UI, the call SHALL be refused before any card and SHALL change nothing.
 
 #### Scenario: Refused without an understanding or without a UI
 
@@ -187,9 +187,9 @@ When a move from discuss to design has an `understanding`, `set_stage` SHALL ask
 
 #### Scenario: A yes moves to design and stores the summary
 
-- **WHEN** the lead of a Spec task in discuss whose state holds an older `understanding`, and the lead of a Plan task in discuss, each call `set_stage` with `stage: "design"` and an `understanding` that contains a Mermaid block, and the user picks "Yes, that's right"
+- **WHEN** the lead of a task in discuss whose state holds an older `understanding`, and the lead of a task in discuss with no `understanding`, each call `set_stage` with `stage: "design"` and an `understanding` that contains a Mermaid block, and the user picks "Yes, that's right"
 - **THEN** each call shows one card whose title's first line is "Does this capture what you want?", whose title after that line is exactly the `understanding` text, whose options are exactly "Yes, that's right" and "No, needs changes", and whose options object has no `askUser` mark; each reply says "Stage is now design"; and each task state holds stage design and the new `understanding` text
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/understanding.test.ts "a confirmed understanding moves a Spec or Plan task to design and is stored"`
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/understanding.test.ts "a confirmed understanding moves a task to design and is stored"`
 
 #### Scenario: Anything but a yes keeps discuss
 
