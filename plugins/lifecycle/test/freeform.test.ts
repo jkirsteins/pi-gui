@@ -9,15 +9,23 @@ const FILES = { "backlog/config.yml": "project_name: x\n" };
 test("a Freeform worktree and the primary checkout run with no lifecycle, also after a restart", async () => {
   let repository = "";
   for (const options of [{ freeform: true }, { inPrimary: true }]) {
-    const thread = harness({ ...options, role: "none", files: FILES, hasUI: true });
+    const thread = harness({ ...options, role: "none", hasUI: true });
     repository ||= thread.main;
-    if (options.inPrimary) thread.writePrimary("backlog/config.yml", FILES["backlog/config.yml"]);
+    thread.writePrimary("backlog/config.yml", FILES["backlog/config.yml"]);
     for (const [index, text] of ["Fix the typo", "More"].entries()) {
       if (index === 1) thread.restart();
       await thread.input(text);
       const { systemPrompt = "", message } = await thread.beforeAgentStart(text);
+      const lines = systemPrompt.split("\n");
       for (const heading of ["# Asking the user", "# Backlog", "# Out-of-scope findings"])
-        assert.ok(systemPrompt.includes(heading), `${heading} in ${systemPrompt}`);
+        assert.ok(lines.includes(heading), `${heading} in ${systemPrompt}`);
+      for (const text of [
+        "# Backlog (not set up in this project)",
+        "`set_stage`",
+        "`backlog_task`",
+        "OpenSpec change",
+      ])
+        assert.ok(!systemPrompt.includes(text), text);
       for (const heading of [
         "# Task lifecycle",
         "# Your role",

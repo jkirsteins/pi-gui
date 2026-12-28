@@ -122,13 +122,14 @@ test("the lead is told to record the backlog task id with set_stage", () => {
   const discuss = section(read("lead.md"), "Discuss");
   assert.match(discuss, /`backlog_task`/);
   assert.match(discuss, /`set_stage`/);
-  assert.match(read("backlog.md"), /`backlog_task`/);
-  assert.match(read("backlog.md"), /`set_stage`/);
+  assert.match(read("lead-backlog.md"), /`backlog_task`/);
+  assert.match(read("lead-backlog.md"), /`set_stage`/);
+  assert.doesNotMatch(read("backlog.md"), /`backlog_task`|`set_stage`/);
 });
 
 test("the lead is told how to answer the backlog task offer", () => {
   const discuss = section(read("lead.md"), "Discuss");
-  for (const text of [discuss, read("backlog.md")]) {
+  for (const text of [discuss, read("lead-backlog.md")]) {
     for (const word of ["File a backlog task", "task_create", "dependencies", "Related tasks:"])
       assert.ok(text.includes(word), word);
   }
@@ -572,7 +573,9 @@ test("the prompts know one kind of task and no Plan", () => {
       .split("\n")
       .some((l) => phrases.every((phrase) => l.includes(phrase)));
   assert.ok(line("babysitter.md", "re-run the scenarios'"));
-  assert.ok(line("backlog.md", "change name", "notes"));
+  for (const text of ["`set_stage`", "`backlog_task`", "OpenSpec change"])
+    assert.ok(!read("backlog.md").includes(text), `backlog.md mentions ${text}`);
+  assert.ok(line("lead-backlog.md", "change name"));
 });
 
 test("the lead sends blocking findings through the designer and points the implementer at its plan", () => {

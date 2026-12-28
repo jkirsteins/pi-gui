@@ -139,14 +139,14 @@ The instructions SHALL tell the lead to do a side remark of the user the cheapes
 
 ### Requirement: The instructions know one kind of task
 
-The lifecycle's instructions SHALL describe one kind of task: its contract is an OpenSpec change whose scenarios are the acceptance criteria. No prompt file SHALL mention a Plan task, a Spec task, a plan file, a task kind or `switch_task_kind`. The babysitter SHALL re-run the scenarios' checks after a push, and the backlog instructions SHALL put the change name in the task's notes. `passive.md` SHALL NOT exist.
+The lifecycle's instructions SHALL describe one kind of task: its contract is an OpenSpec change whose scenarios are the acceptance criteria. No prompt file SHALL mention a Plan task, a Spec task, a plan file, a task kind or `switch_task_kind`. The babysitter SHALL re-run the scenarios' checks after a push. `backlog.md`, which every thread with a backlog gets, SHALL hold no lifecycle step. `passive.md` SHALL NOT exist.
 
 #### Scenario: No prompt mentions Plan or a task kind
 
 - **WHEN** every file in `plugins/lifecycle/prompts/` is read
 - **THEN** no file contains "Plan task", "Spec task", "Spec and Plan", "plan file", "plan approval card", "Task kind", "Kind:", "its kind" or "switch_task_kind", and the folder has no `passive.md`
 - **AND** rule 1 of `always.md` contains "OpenSpec change", "`openspec/changes/<name>/`" and "acceptance criteria", and rule 4 still says "The designer edits only files under `openspec/`"
-- **AND** `babysitter.md` has a line that contains "re-run the scenarios'", and `backlog.md` has a line that contains "change name" and "notes"
+- **AND** `babysitter.md` has a line that contains "re-run the scenarios'", `backlog.md` contains none of `set_stage`, `backlog_task` and "OpenSpec change", and `lead-backlog.md` has a line that contains "change name"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the prompts know one kind of task and no Plan"`
 
 ## REMOVED Requirements
