@@ -139,7 +139,7 @@ function expectOptionalBoolean(value: unknown, name: string): boolean | undefine
   return value === undefined ? undefined : expectBoolean(value, name);
 }
 
-function expectOptionalNonEmptyString(value: unknown, name: string): string | undefined {
+export function expectOptionalNonEmptyString(value: unknown, name: string): string | undefined {
   return value === undefined ? undefined : expectNonEmptyString(value, name);
 }
 
@@ -644,9 +644,13 @@ export function expectComposerAttachments(
   return assertComposerAttachmentsAccepted([], attachments);
 }
 
-export function expectOptionalDeliverOptions(
-  value: unknown,
-): { readonly deliverAs?: "steer" | "followUp"; readonly messageId?: string } | undefined {
+export function expectOptionalDeliverOptions(value: unknown):
+  | {
+      readonly deliverAs?: "steer" | "followUp";
+      readonly messageId?: string;
+      readonly editedMessageId?: string;
+    }
+  | undefined {
   if (value === undefined) {
     return undefined;
   }
@@ -658,9 +662,14 @@ export function expectOptionalDeliverOptions(
   if (messageId !== undefined && !isMessageId(messageId)) {
     throw new TypeError("options.messageId must be m- and 32 hex characters");
   }
+  const editedMessageId = expectOptionalNonEmptyString(
+    record.editedMessageId,
+    "options.editedMessageId",
+  );
   return {
     ...(deliverAs ? { deliverAs } : {}),
     ...(messageId ? { messageId } : {}),
+    ...(editedMessageId ? { editedMessageId } : {}),
   };
 }
 

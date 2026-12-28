@@ -663,6 +663,12 @@ export interface DesktopAppState {
   readonly composerAttachments: readonly ComposerAttachment[];
   readonly queuedComposerMessages: readonly QueuedComposerMessage[];
   readonly editingQueuedMessageId?: string;
+  /** The last edit of the selected thread that a delivery overtook. */
+  readonly overtakenQueuedEdit?: {
+    readonly messageId: string;
+    readonly queuedText: string;
+    readonly earlierDraft: string;
+  };
   readonly runtimeByWorkspace: Readonly<Record<string, RuntimeSnapshot>>;
   readonly sessionCommandsBySession: Readonly<Record<string, readonly RuntimeCommandRecord[]>>;
   /** Context, cache and usage for open sessions; absent until pi reports it. */

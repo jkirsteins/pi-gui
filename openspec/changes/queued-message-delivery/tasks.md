@@ -25,12 +25,12 @@
 
 ## 4. The overtaken edit (decisions 5, 6 and 7)
 
-- [ ] 4.1 Write `apps/desktop/tests/unit/overtaken-edit.spec.ts` with "an overtaken edit gives the drafts and attachments back". Use a store that handles real session events, so the test emits `queuedMessageStarted`. In the third conversation send the edit with `deliverAs: "steer"`. It fails today because the earlier draft is lost.
-- [ ] 4.2 Change the edit state, the ended map, `overtakeEdit`, `updateComposerDraft`, `submitComposer`, `sendComposerSubmit` and `replaceQueuedMessageText`. Add `keepLateEdit`.
-- [ ] 4.3 In `apps/desktop/tests/core/queued-messages.spec.ts`, write "text typed just before the delivery stays in the composer".
-- [ ] 4.4 Add `overtakenQueuedEdit` to the state, `editedMessageId` to the two IPC calls and their validation, and the merge to `use-composer-draft-sync.ts`.
-- [ ] 4.5 In `apps/desktop/tests/unit/phone-queue.spec.ts`, write "a phone edit of a delivered message is refused" with `queueConversation` and `handlePhoneCommand`. The host's `editQueued` calls the real `replaceQueuedMessageText`. The fake driver throws only when `editedMessageId` names "one". It fails without the fix because `replaceQueuedMessageText` does not pass the id, the driver accepts the change and the phone gets `ok` true.
-- [ ] 4.6 Run the three scenario commands, `composer-submit-recovery.spec.ts`, `composer-draft-snapshot.spec.ts`, `message-ids.spec.ts` and the whole `queued-messages.spec.ts`.
+- [x] 4.1 Write `apps/desktop/tests/unit/overtaken-edit.spec.ts` with "an overtaken edit gives the drafts and attachments back". Use a store that handles real session events, so the test emits `queuedMessageStarted`. In the third conversation send the edit with `deliverAs: "steer"`. It fails today because the earlier draft is lost.
+- [x] 4.2 Change the edit state, the ended map, `overtakeEdit`, `updateComposerDraft`, `submitComposer`, `sendComposerSubmit` and `replaceQueuedMessageText`. Add `keepLateEdit`.
+- [x] 4.3 In `apps/desktop/tests/core/queued-messages.spec.ts`, write "text typed just before the delivery stays in the composer".
+- [x] 4.4 Add `overtakenQueuedEdit` to the state, `editedMessageId` to the two IPC calls and their validation, and the merge to `use-composer-draft-sync.ts`.
+- [x] 4.5 In `apps/desktop/tests/unit/phone-queue.spec.ts`, write "a phone edit of a delivered message is refused" with `queueConversation` and `handlePhoneCommand`. The host's `editQueued` calls the real `replaceQueuedMessageText`. The fake driver throws only when `editedMessageId` names "one". It fails without the fix because `replaceQueuedMessageText` does not pass the id, the driver accepts the change and the phone gets `ok` true.
+- [x] 4.6 Run the three scenario commands, `composer-submit-recovery.spec.ts`, `composer-draft-snapshot.spec.ts`, `message-ids.spec.ts` and the whole `queued-messages.spec.ts`.
 
 ## 5. The Done card (decision 8)
 

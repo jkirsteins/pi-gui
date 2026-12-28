@@ -65,6 +65,7 @@ import {
   expectRemoteRelayUrl,
   expectTurnSlotSettings,
   expectOptionalDeliverOptions,
+  expectOptionalNonEmptyString,
   expectOptionalString,
   expectOptionalThinkingLevel,
   expectRemoveWorktreeInput,
@@ -1308,7 +1309,7 @@ export function registerDesktopIpc({
   const composerSendOrder = new ComposerSendOrder();
   ipcMain.handle(
     desktopIpc.updateComposerDraft,
-    (event, rawDraft: unknown, rawTarget: unknown, rawStamp: unknown) => {
+    (event, rawDraft: unknown, rawTarget: unknown, rawStamp: unknown, rawEdited: unknown) => {
       // A debounced write can arrive after the window selected another task, so it names its own.
       const target = expectSessionTarget(rawTarget);
       const stamp = expectOptionalComposerSendStamp(rawStamp);
@@ -1322,6 +1323,7 @@ export function registerDesktopIpc({
               owners.conversation.updateComposerDraft(
                 target,
                 expectString(rawDraft, "composerDraft"),
+                expectOptionalNonEmptyString(rawEdited, "editedMessageId"),
               ),
             ),
       );

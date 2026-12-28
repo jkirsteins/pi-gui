@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   isSessionBusyError,
   parseShellCommand,
+  QUEUED_MESSAGE_GONE_ERROR,
   sessionKey,
   shellDraftMode,
 } from "@pi-gui/session-driver";
@@ -57,6 +58,7 @@ type ConversationMutableState = Pick<
   | "activeAssistantMessageBySession"
   | "composerAttachmentsBySession"
   | "composerDraftsBySession"
+  | "endedComposerEditsBySession"
   | "loadedTranscriptKeys"
   | "sessionCommandsBySession"
   | "sessionConfigBySession"
@@ -192,6 +194,7 @@ export interface ConversationOwner {
   updateComposerDraft(
     sessionRef: SessionRef | undefined,
     composerDraft: string,
+    editedMessageId?: string,
   ): Promise<DesktopAppState>;
   addComposerAttachments(
     sessionRef: SessionRef | undefined,
@@ -216,6 +219,8 @@ export interface ConversationOwner {
     messageId: string,
   ): Promise<DesktopAppState>;
   /** Replaces a queued message's text in place for the phone; the composer and its edit stay as they are. */
+  /** Ends the edit of a delivered message and keeps what the user typed and attached. */
+  overtakeEdit(sessionRef: SessionRef, messageId: string): Promise<void>;
   replaceQueuedMessageText(
     sessionRef: SessionRef,
     messageId: string,
@@ -224,7 +229,11 @@ export interface ConversationOwner {
   submitComposer(
     sessionRef: SessionRef | undefined,
     textInput: string,
-    options?: { readonly deliverAs?: "steer" | "followUp"; readonly messageId?: string },
+    options?: {
+      readonly deliverAs?: "steer" | "followUp";
+      readonly messageId?: string;
+      readonly editedMessageId?: string;
+    },
   ): Promise<DesktopAppState>;
   /** True when the thread has this message: being sent, accepted, queued or in its session. */
   hasMessage(sessionRef: SessionRef, messageId: string): Promise<boolean>;
@@ -315,7 +324,8 @@ export interface ConversationOwner {
 
 export function createConversationOwner(store: ConversationOwnerHost): ConversationOwner {
   return {
-    updateComposerDraft: (sessionRef, draft) => updateComposerDraft(store, sessionRef, draft),
+    updateComposerDraft: (sessionRef, draft, editedMessageId) =>
+      updateComposerDraft(store, sessionRef, draft, editedMessageId),
     clearAnsweredComposerDraft: (sessionRef, sentDraft) =>
       clearAnsweredComposerDraft(store, sessionRef, sentDraft),
     addComposerAttachments: (sessionRef, attachments) =>
@@ -329,6 +339,7 @@ export function createConversationOwner(store: ConversationOwnerHost): Conversat
       removeQueuedComposerMessage(store, sessionRef, messageId),
     steerQueuedComposerMessage: (sessionRef, messageId) =>
       steerQueuedComposerMessage(store, sessionRef, messageId),
+    overtakeEdit: (sessionRef, messageId) => overtakeEdit(store, sessionRef, messageId),
     replaceQueuedMessageText: (sessionRef, messageId, text) =>
       replaceQueuedMessageText(store, sessionRef, messageId, text),
     submitComposer: (sessionRef, text, options) => submitComposer(store, sessionRef, text, options),
@@ -370,12 +381,22 @@ async function updateComposerDraft(
   store: ComposerStore,
   sessionRef: SessionRef | undefined,
   composerDraft: string,
+  editedMessageId?: string,
 ): Promise<DesktopAppState> {
   await store.initialize();
   if (!sessionRef || !store.sessionFromState(sessionRef)) {
     return store.emit();
   }
-  store.setComposerDraftForSession(sessionRef, composerDraft, "persist");
+  // A save of an edit that a delivery overtook must not drop the draft from before the edit.
+  const ended =
+    editedMessageId === undefined
+      ? undefined
+      : store.conversationState.endedComposerEditsBySession.get(sessionKey(sessionRef));
+  const draft =
+    ended?.overtaken && ended.messageId === editedMessageId
+      ? overtakenDraft(ended, composerDraft)
+      : composerDraft;
+  store.setComposerDraftForSession(sessionRef, draft, "persist");
   store.clearConversationError();
   store.schedulePersistUiState();
   return store.emit();
@@ -462,8 +483,11 @@ async function editQueuedComposerMessage(
     return store.emit();
   }
 
+  store.conversationState.endedComposerEditsBySession.delete(key);
   store.setQueuedComposerEditState(sessionRef, {
     messageId,
+    queuedText: message.text,
+    queuedAttachmentIds: message.attachments.map((attachment) => attachment.id),
     restoreDraft: currentDraft || store.conversationState.composerDraftsBySession.get(key) || "",
     restoreAttachments: cloneComposerAttachments(
       store.conversationState.composerAttachmentsBySession.get(key) ?? [],
@@ -513,6 +537,71 @@ async function cancelQueuedComposerEdit(
     clearLastError: true,
     markSelectedSessionViewed: false,
   });
+}
+
+/** What the composer shows after a delivery took the edited message: nothing typed is lost. */
+function overtakenDraft(edit: QueuedComposerEditState, text: string): string {
+  if (text.trim() === edit.queuedText.trim()) return edit.restoreDraft;
+  return [text, edit.restoreDraft].filter((part) => part.trim() !== "").join("\n\n");
+}
+
+async function keepLateEdit(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  edit: QueuedComposerEditState,
+  text: string,
+  attachments: readonly ComposerAttachment[],
+): Promise<void> {
+  const key = sessionKey(sessionRef);
+  // The delivered message's attachments are gone; those from before the edit come back.
+  const dropped = new Set([
+    ...edit.queuedAttachmentIds,
+    ...edit.restoreAttachments.map((attachment) => attachment.id),
+  ]);
+  const next = cloneComposerAttachments([
+    ...edit.restoreAttachments,
+    ...attachments.filter((attachment) => !dropped.has(attachment.id)),
+  ]);
+  if (store.getQueuedComposerEditState(sessionRef)?.messageId === edit.messageId) {
+    store.setQueuedComposerEditState(sessionRef, undefined);
+  }
+  store.conversationState.endedComposerEditsBySession.set(key, { ...edit, overtaken: true });
+  store.setComposerDraftForSession(sessionRef, overtakenDraft(edit, text), "queued-message-edit");
+  if (next.length > 0) {
+    store.conversationState.composerAttachmentsBySession.set(key, next);
+  } else {
+    store.conversationState.composerAttachmentsBySession.delete(key);
+  }
+  await store.persistComposerAttachments(key, next);
+}
+
+/** The open edit of a message, or the one a queue update already ended. */
+function editOfMessage(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  messageId: string,
+): QueuedComposerEditState | undefined {
+  const open = store.getQueuedComposerEditState(sessionRef);
+  if (open?.messageId === messageId) return open;
+  const ended = store.conversationState.endedComposerEditsBySession.get(sessionKey(sessionRef));
+  return ended?.messageId === messageId ? ended : undefined;
+}
+
+async function overtakeEdit(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  messageId: string,
+): Promise<void> {
+  const edit = editOfMessage(store, sessionRef, messageId);
+  if (!edit || edit.overtaken) return;
+  const key = sessionKey(sessionRef);
+  await keepLateEdit(
+    store,
+    sessionRef,
+    edit,
+    store.conversationState.composerDraftsBySession.get(key) ?? "",
+    store.conversationState.composerAttachmentsBySession.get(key) ?? [],
+  );
 }
 
 async function removeQueuedComposerMessage(
@@ -630,7 +719,9 @@ async function replaceQueuedMessageText(
       text: text.trim(),
       updatedAt: new Date().toISOString(),
     });
-    return store.driver.replaceQueuedMessages(sessionRef, toSessionQueuedMessages(next));
+    return store.driver.replaceQueuedMessages(sessionRef, toSessionQueuedMessages(next), {
+      editedMessageId: messageId,
+    });
   });
   return store.refreshState({ clearLastError: true, markSelectedSessionViewed: false });
 }
@@ -643,6 +734,8 @@ async function submitComposer(
     readonly deliverAs?: "steer" | "followUp";
     readonly allowCommands?: boolean;
     readonly messageId?: string;
+    /** The queued message the sender was editing when it pressed Enter. */
+    readonly editedMessageId?: string;
   } = {},
 ): Promise<DesktopAppState> {
   await store.initialize();
@@ -655,6 +748,11 @@ async function submitComposer(
   }
   if (!sessionRef || !store.sessionFromState(sessionRef)) {
     return store.withError("Create or select a session before sending a message.");
+  }
+  const ended = store.conversationState.endedComposerEditsBySession?.get(sessionKey(sessionRef));
+  if (ended?.overtaken && ended.messageId === options.editedMessageId) {
+    await keepLateEdit(store, sessionRef, ended, textInput, attachments);
+    return store.refreshState({ clearLastError: true, markSelectedSessionViewed: false });
   }
   // A slash command needs the thread's commands from a ready pi. Refuse it instead of waiting,
   // so it never holds the window queue; the text stays for the user to send again.
@@ -738,6 +836,7 @@ interface SubmitOptions {
    */
   readonly sentFrom?: "phone";
   readonly messageId?: string;
+  readonly editedMessageId?: string;
 }
 
 function submitComposerToSession(
@@ -835,6 +934,17 @@ async function sendComposerSubmit(
       paused = true;
     }
   }
+  // The delivery can land during the waits above, so look again.
+  const lateEdit =
+    options.editedMessageId === undefined
+      ? undefined
+      : store.conversationState.endedComposerEditsBySession.get(key);
+  if (lateEdit && lateEdit.messageId === options.editedMessageId) {
+    if (passedTurnGate) store.releaseTurn(sessionRef);
+    await keepLateEdit(store, sessionRef, lateEdit, textInput, attachments);
+    attempt?.failed();
+    return store.refreshState({ clearLastError: true, markSelectedSessionViewed: false });
+  }
   const editingState = keepsComposer ? undefined : store.getQueuedComposerEditState(sessionRef);
   let optimisticSteerMessage: SessionQueuedMessage | undefined;
   let sentAsPrompt = false;
@@ -882,6 +992,14 @@ async function sendComposerSubmit(
           ? false
           : delivery.closesQuestions;
       await serializeQueueWrite(store, sessionRef, async () => {
+        if (
+          editingState &&
+          !store
+            .getQueuedComposerMessages(sessionRef)
+            .some((message) => message.id === editingState.messageId)
+        ) {
+          throw new Error(QUEUED_MESSAGE_GONE_ERROR);
+        }
         const nextMessage = buildQueuedComposerMessage({
           existing: editingState
             ? store
@@ -917,14 +1035,17 @@ async function sendComposerSubmit(
           deliverAs === "steer"
             ? nextSessionQueuedMessages.find((message) => message.id === nextMessage.id)
             : undefined;
-        if (optimisticSteerMessage) {
+        const showSteer = () => {
+          if (!optimisticSteerMessage) return;
           appendQueuedUserMessage(
             store.conversationState.transcriptCache,
             sessionRef,
             optimisticSteerMessage,
           );
           store.publishSelectedTranscriptFor(sessionRef);
-        }
+        };
+        // An edit's row may be the delivered one, so it changes only once the driver took the edit.
+        if (!editingState) showSteer();
         store.recordUserMessageRecency(sessionRef);
         store.noteQueuedTurn(
           nextMessage.id,
@@ -934,8 +1055,10 @@ async function sendComposerSubmit(
         // the driver must see the queued send before an agent archive can (see archiveSessionIfIdle).
         await store.driver.replaceQueuedMessages(sessionRef, nextSessionQueuedMessages, {
           restoresArchived,
+          ...(editingState ? { editedMessageId: editingState.messageId } : {}),
         });
         markTaken();
+        if (editingState) showSteer();
       });
       if (closesQuestions) {
         // The reply is queued already, so a failure here must not hand the draft back.
@@ -1008,6 +1131,11 @@ async function sendComposerSubmit(
     // moved the queue into the composer, so handing the sent text back would replace that draft.
     // Card text still throws, so its card stays open.
     if (sentAsPrompt && store.consumeInterruptedRun(sessionRef) && !cardText) return store.emit();
+    if (editingState && error instanceof Error && error.message === QUEUED_MESSAGE_GONE_ERROR) {
+      await keepLateEdit(store, sessionRef, editingState, textInput, attachments);
+      attempt?.failed();
+      return store.refreshState({ clearLastError: true, markSelectedSessionViewed: false });
+    }
     if (keepsComposer) {
       // The composer was never touched, so there is nothing to hand back.
     } else if (resolvedRuntimeSlashCommand?.source === "extension") {

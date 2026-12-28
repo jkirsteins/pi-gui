@@ -43,6 +43,8 @@ export function useComposerDraftSync(params: UseComposerDraftSyncParams) {
   selectedSessionRef.current = selectedSession;
   const timerRef = useRef<number | null>(null);
   const inFlightWritesRef = useRef(new Map<number, Promise<void>>());
+  // The queued message the composer text is an edit of, until it is sent or its delivery is handled.
+  const editedRef = useRef<{ readonly sessionKey: string; readonly messageId: string }>(undefined);
   const composerDraftRef = useMemo(
     () => ({
       get current() {
@@ -60,11 +62,15 @@ export function useComposerDraftSync(params: UseComposerDraftSyncParams) {
         return;
       }
       const inFlight = inFlightWritesRef.current;
+      const edited = editedRef.current;
       const completion = host
-        .updateComposerDraft(write.draft, {
-          workspaceId: write.workspaceId,
-          sessionId: write.sessionId,
-        })
+        .updateComposerDraft(
+          write.draft,
+          { workspaceId: write.workspaceId, sessionId: write.sessionId },
+          edited?.sessionKey === `${write.workspaceId}:${write.sessionId}`
+            ? edited.messageId
+            : undefined,
+        )
         .then(
           (state) => {
             inFlight.delete(write.write);
@@ -115,6 +121,21 @@ export function useComposerDraftSync(params: UseComposerDraftSyncParams) {
     if (!snapshot) {
       return;
     }
+    if (editedRef.current && editedRef.current.sessionKey !== selectedSessionKey) {
+      editedRef.current = undefined;
+    }
+    if (snapshot.editingQueuedMessageId && selectedSessionKey) {
+      editedRef.current = {
+        sessionKey: selectedSessionKey,
+        messageId: snapshot.editingQueuedMessageId,
+      };
+    }
+    const overtaken =
+      snapshot.overtakenQueuedEdit?.messageId === editedRef.current?.messageId
+        ? snapshot.overtakenQueuedEdit
+        : undefined;
+    // Text main has not saved yet: read it before the window takes main's draft.
+    const unsaved = overtaken && windowCore.draftEditPending() ? windowCore.draftText() : undefined;
     const selected = windowCore.draftSelect(
       selectedSession?.workspaceId,
       selectedSession?.sessionId,
@@ -131,8 +152,21 @@ export function useComposerDraftSync(params: UseComposerDraftSyncParams) {
             snapshot.composerDraftSyncSource,
           ),
     );
+    if (overtaken) {
+      editedRef.current = undefined;
+      if (unsaved !== undefined) {
+        const typed = unsaved === overtaken.queuedText ? "" : unsaved;
+        applyComposerDraftResult(
+          windowCore.draftEdit(
+            [typed, overtaken.earlierDraft].filter((part) => part.trim() !== "").join("\n\n"),
+          ),
+        );
+      }
+    }
   }, [
     selectedSessionKey,
+    snapshot?.editingQueuedMessageId,
+    snapshot?.overtakenQueuedEdit?.messageId,
     snapshot?.composerDraft,
     snapshot?.composerDraftSyncNonce,
     snapshot?.composerDraftSyncSource,
@@ -202,11 +236,19 @@ export function useComposerDraftSync(params: UseComposerDraftSyncParams) {
     applyComposerDraftResult(windowCore.draftClearForSubmit());
   }, [applyComposerDraftResult]);
 
+  /** The queued message a send is an edit of. The send ends the edit, so it is asked once. */
+  const takeEditedMessageId = useCallback(() => {
+    const edited = editedRef.current;
+    editedRef.current = undefined;
+    return edited?.messageId;
+  }, []);
+
   const readComposerEditCount = useCallback(() => windowCore.draftEditCount(), []);
 
   return {
     composerDraft,
     setComposerDraft,
+    takeEditedMessageId,
     readComposerEditCount,
     composerDraftRef,
     flushComposerDraft,
