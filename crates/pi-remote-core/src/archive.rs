@@ -2,8 +2,9 @@
 
 use crate::app::{Cmd, Model};
 use crate::header::{Confirm, ConfirmKind};
-use crate::view::{ConnectionView, StageToneView, ThreadRow};
+use crate::view::{ConnectionView, ThreadRow};
 use crux_core::Command;
+use pi_client_core::thread_marks::is_finished_stage;
 use pi_remote_protocol::{ARCHIVE_SINCE_VERSION, Message, ThreadAction};
 
 /// An archive the phone sent. Its row stays out of the list until the desktop refuses it or drops the thread.
@@ -17,12 +18,9 @@ pub(crate) struct PendingArchive {
 
 /// Whether a row of this stage archives without a question.
 pub(crate) fn finished(row: &ThreadRow) -> bool {
-    row.stage.as_ref().is_some_and(|stage| {
-        matches!(
-            stage.tone,
-            StageToneView::Done | StageToneView::Merged | StageToneView::Closed
-        )
-    })
+    row.stage
+        .as_ref()
+        .is_some_and(|stage| is_finished_stage(&stage.label))
 }
 
 impl Model {

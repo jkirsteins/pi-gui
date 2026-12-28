@@ -7,6 +7,8 @@ mod client;
 mod merge_queue;
 mod thread_list;
 
+pub use thread_list::{build_thread_list, folder_activity, mark_facts, thread_mark};
+
 pub use client::{DesktopClient, DesktopEffect, Flush, Out, PayloadDecision, Shown, patch_tokens};
 
 use pi_client_core::merge_queue::MergeQueueRow;

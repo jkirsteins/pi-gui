@@ -4,6 +4,9 @@ import { homedir } from "node:os";
 import path from "node:path";
 
 const required = [
+  "suite_a_row_shows_the_first_mark_that_applies",
+  "suite_a_task_member_has_no_row_of_its_own",
+  "suite_waiting_and_running_rows_count_as_active",
   "suite_held_send_stays_pending_until_released",
   "suite_delayed_send_ends_pending_after_the_delay",
   "suite_failed_send_ends_pending_with_the_surface_outcome",
@@ -45,7 +48,7 @@ const lists = surfaces.map((surface) => {
   }
   return result.stdout
     .split("\n")
-    .filter((line) => line.endsWith(": test"))
+    .filter((line) => line.startsWith("suite_") && line.endsWith(": test"))
     .map((line) => line.slice(0, -": test".length))
     .sort();
 });

@@ -11,25 +11,25 @@
 
 ## 2. The rules in Rust
 
-- [ ] 2.1 `thread_marks.rs` in `crates/pi-client-core/src`: the mark order with its source, the top-row rule, the activity rule, the finished stages and the rolled-up workers text. Port the rule tests to `crates/pi-client-core/tests`.
-- [ ] 2.2 `thread_tree.rs`: `ThreadTree` with the lookups of Decision 4 and the archive order.
-- [ ] 2.3 `thread_cards.rs`: the settings order, cards, routes, the notification target and a lead's cards for the user.
-- [ ] 2.4 `workflow_order.rs`: steps, blockers, queued, related tasks, milestones, plan shape, node kind, counts and progress text.
-- [ ] 2.5 `thread_list.rs`: folders, rows, nesting, order, recency sections, pinned order, preview limit, shortcut order and tree flattening.
-- [ ] 2.6 `crates/pi-client-wasm/src/thread_list.rs`: the JSON types and the exports. `pi-client-core` keeps no dependencies.
+- [x] 2.1 `thread_marks.rs` in `crates/pi-client-core/src`: the mark order with its source, the top-row rule, the activity rule, the finished stages and the rolled-up workers text. Port the rule tests to `crates/pi-client-core/tests`.
+- [x] 2.2 `thread_tree.rs`: `ThreadTree` with the lookups of Decision 4 and the archive order.
+- [x] 2.3 `thread_cards.rs`: the settings order, cards, routes, the notification target and a lead's cards for the user.
+- [x] 2.4 `workflow_order.rs`: steps, blockers, queued, related tasks, milestones, plan shape, node kind, counts and progress text.
+- [x] 2.5 `thread_list.rs`: folders, rows, nesting, order, recency sections, pinned order, preview limit, shortcut order and tree flattening.
+- [x] 2.6 `crates/pi-client-wasm/src/thread_list.rs`: the JSON types and the exports. `pi-client-core` keeps no dependencies.
 
 ## 3. TypeScript calls the core
 
-- [ ] 3.1 `apps/desktop/contracts/thread-list-facts.ts`: facts, ranks, row building, the four kept trees and the counters.
-- [ ] 3.2 Marks and lookups: replace the bodies in `thread-groups.ts`, `task-threads.ts`, `archive-family.ts` and `stage-title.ts`. Run the parity test.
-- [ ] 3.3 Cards and order: replace the bodies in `workflow-cards.ts`, `lead-decisions.ts`, `workflow-order.ts`, `workflow-progress.ts` and `blockingDependencies`. Run the parity test.
-- [ ] 3.4 The list: replace `buildThreadSidebarModel` and `thread-recency.ts`. Delete the old code. Run the parity test.
-- [ ] 3.5 Write `apps/desktop/tests/unit/thread-list-cost.spec.ts`. Measure old and new side by side at 300 and 1,000 threads and put the numbers in the pull request. Stop and report if the new median is more than 1.25 times the old one.
+- [x] 3.1 `apps/desktop/contracts/thread-list-facts.ts`: facts, ranks, row building, the four kept trees and the counters.
+- [x] 3.2 Marks and lookups: replace the bodies in `thread-groups.ts`, `task-threads.ts`, `archive-family.ts` and `stage-title.ts`. Run the parity test.
+- [x] 3.3 Cards and order: replace the bodies in `workflow-cards.ts`, `lead-decisions.ts`, `workflow-order.ts`, `workflow-progress.ts` and `blockingDependencies`. Run the parity test.
+- [x] 3.4 The list: replace `buildThreadSidebarModel` and `thread-recency.ts`. Delete the old code. Run the parity test.
+- [x] 3.5 Write `apps/desktop/tests/unit/thread-list-cost.spec.ts`. Measure old and new side by side at 300 and 1,000 threads and put the numbers in the pull request. Stop and report if the new median is more than 1.25 times the old one.
 
 ## 4. The phone core
 
-- [ ] 4.1 Replace the copies in `mirror.rs`, `header.rs` and `archive.rs` as Decision 6 says.
-- [ ] 4.2 Add the three list cases to `client_core_suite!`, to both surfaces and to `scripts/check-client-core-suite.mjs`.
+- [x] 4.1 Replace the copies in `mirror.rs`, `header.rs` and `archive.rs` as Decision 6 says.
+- [x] 4.2 Add the three list cases to `client_core_suite!`, to both surfaces and to `scripts/check-client-core-suite.mjs`.
 
 ## 5. The guard
 

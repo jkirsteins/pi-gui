@@ -1,9 +1,14 @@
 //! The window surface of the shared suite: `DesktopClient` driven the way the window's facade drives it.
 
 use pi_client_core::client_core_suite;
-use pi_client_core::testing::{Reply, Request, RequestKind, Surface};
+use pi_client_core::testing::{ListRow, ListThread, Reply, Request, RequestKind, Surface};
+use pi_client_core::thread_marks::{Facts, Mark};
 use pi_client_core::viewport::JumpButton;
-use pi_client_wasm::{DesktopClient, DesktopEffect, PayloadDecision, Shown, patch_tokens};
+use pi_client_wasm::{
+    DesktopClient, DesktopEffect, PayloadDecision, Shown, build_thread_list, folder_activity,
+    mark_facts, patch_tokens, thread_mark,
+};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 
 const WORKSPACE: &str = "ws";
@@ -40,6 +45,61 @@ fn window() -> Window {
         remaining: 0.0,
         jumps: 0,
     }
+}
+
+fn facts(t: &ListThread) -> u32 {
+    Facts::default()
+        .with(Facts::QUESTION, t.needs_you)
+        .with(Facts::RUNNING, t.running)
+        .with(Facts::READY, t.ready)
+        .with(Facts::FAILED, t.failed)
+        .0
+}
+
+/// The top rows of the list the window's facade would build for these threads.
+fn list(threads: &[ListThread]) -> Vec<ListRow> {
+    let reference = |id: &str| json!([WORKSPACE, id]);
+    let input = json!({
+        "workspaces": [{
+            "id": WORKSPACE,
+            "task": true,
+            "primary": true,
+            "sessions": threads.iter().map(|t| json!({ "id": t.id })).collect::<Vec<_>>(),
+        }],
+        "links": threads
+            .iter()
+            .filter_map(|t| Some(json!({
+                "parent": reference(t.lead?),
+                "child": reference(t.id),
+            })))
+            .collect::<Vec<_>>(),
+        "workspaceOrder": [WORKSPACE],
+        "days": [0, 0, 0],
+    });
+    let answer: Value = serde_json::from_str(&build_thread_list(&input.to_string())).unwrap();
+    let place = |value: &Value| usize::try_from(value.as_u64().unwrap()).unwrap();
+    let thread_at = |entry: usize| &threads[place(&answer["entries"][entry]["session"])];
+    answer["groups"][0]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            let entry = place(&row[1]);
+            let under = answer["entries"][entry]["children"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .fold(0, |bits, child| {
+                    bits | mark_facts(facts(thread_at(place(child))))
+                });
+            let found = thread_mark(facts(thread_at(entry)), under);
+            ListRow {
+                id: thread_at(entry).id.to_owned(),
+                mark: Mark::ALL[usize::try_from(found & 255).unwrap()],
+                rolled_up: found >= 256,
+            }
+        })
+        .collect()
 }
 
 fn strings(rows: &[&str]) -> Vec<String> {
@@ -280,6 +340,18 @@ impl Surface for Window {
 
     fn to_bottom_requests(&self) -> u32 {
         self.jumps
+    }
+
+    fn list_rows(&mut self, threads: &[ListThread]) -> Vec<ListRow> {
+        list(threads)
+    }
+
+    fn list_active(&mut self, threads: &[ListThread]) -> u32 {
+        let marks: Vec<u8> = list(threads)
+            .iter()
+            .map(|row| u8::try_from(row.mark.number()).unwrap())
+            .collect();
+        folder_activity(&marks)[2]
     }
 
     fn assert_failed_send(&self, text: &str, _error: &str) {
