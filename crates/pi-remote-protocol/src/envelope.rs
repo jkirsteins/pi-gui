@@ -81,9 +81,9 @@ pub struct Project {
     /// Whether the New thread screen offers a worktree for this project.
     #[serde(default, skip_serializing_if = "is_false")]
     pub offers_worktree: bool,
-    /// Whether the New thread screen offers the Spec / Plan choice for this project.
+    /// Whether the New thread screen offers the Lifecycle / Freeform choice for this project.
     #[serde(default, skip_serializing_if = "is_false")]
-    pub offers_task_kind: bool,
+    pub offers_process: bool,
     /// The id of the project's stored icon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
@@ -106,15 +106,19 @@ pub enum StartEnvironment {
     Worktree,
 }
 
-/// The kind of task a new thread starts.
+/// The process a new thread runs.
 #[typeshare]
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum StartKind {
-    /// A Spec task.
-    Spec,
-    /// A Plan task.
-    Plan,
+    /// The task lifecycle where it can run. `spec` on the wire, as older phones and desktops send it.
+    #[serde(rename = "spec")]
+    Lifecycle,
+    /// A normal thread.
+    Freeform,
+    /// A kind this version does not know.
+    #[serde(other)]
+    Unknown,
 }
 
 /// What a quiet mark says about a thread.
@@ -1319,7 +1323,7 @@ pub enum Message {
         project: String,
         /// Where the thread runs.
         environment: StartEnvironment,
-        /// The kind of task.
+        /// The process the thread runs.
         kind: StartKind,
         /// The first message.
         text: String,

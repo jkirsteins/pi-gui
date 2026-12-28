@@ -20,23 +20,23 @@
 
 ## 4. New thread and start_thread (design decisions 4 and 5)
 
-- [ ] 4.1 Write "the Lifecycle and Freeform choice needs a worktree, an OpenSpec project and the lifecycle" in `apps/desktop/tests/unit/process-choice.spec.ts`. Write the two scenarios of `apps/desktop/tests/core/new-thread-process.spec.ts`, and move "New thread starts on Spec again when the app returns to it after archiving a finished task" there as a Lifecycle test. Write "start_thread starts a Lifecycle thread by default and a Freeform thread when asked" in `start-thread-tool.spec.ts`. Change the app-owned flags unit test to `pi-gui-started-by`. See them fail.
-- [ ] 4.2 Replace `TaskKind` and `showsTaskKindChoice` with `showsProcessChoice`, and `plan` with `freeform` in `newThreadStartInput` and `StartThreadInput`. Draw "Lifecycle" and "Freeform" in the New thread view.
-- [ ] 4.3 Call `markFreeform` in `createThreadSession` for a Freeform Worktree start, before the session. Pass `freeform` through `startWorktreeThread` and the store's `startThread`.
-- [ ] 4.4 Replace `kind` with `process` on `start_thread` (parameters, description, validation, bridge types, `startThreadToolResult`). Update "a thread that start_thread started keeps its app flags after a restart".
-- [ ] 4.5 Delete `taskKindFlag`, `TASK_KIND_FLAG`, `task-kind-chip.spec.ts` and `task-kind-choice.spec.ts`.
+- [x] 4.1 Write "the Lifecycle and Freeform choice needs a worktree, an OpenSpec project and the lifecycle" in `apps/desktop/tests/unit/process-choice.spec.ts`. Write the two scenarios of `apps/desktop/tests/core/new-thread-process.spec.ts`, and move "New thread starts on Spec again when the app returns to it after archiving a finished task" there as a Lifecycle test. Write "start_thread starts a Lifecycle thread by default and a Freeform thread when asked" in `start-thread-tool.spec.ts`. Change the app-owned flags unit test to `pi-gui-started-by`. See them fail.
+- [x] 4.2 Replace `TaskKind` and `showsTaskKindChoice` with `showsProcessChoice`, and `plan` with `freeform` in `newThreadStartInput` and `StartThreadInput`. Draw "Lifecycle" and "Freeform" in the New thread view.
+- [x] 4.3 Call `markFreeform` in `createThreadSession` for a Freeform Worktree start, before the session. Pass `freeform` through `startWorktreeThread` and the store's `startThread`.
+- [x] 4.4 Replace `kind` with `process` on `start_thread` (parameters, description, validation, bridge types, `startThreadToolResult`). Update "a thread that start_thread started keeps its app flags after a restart".
+- [x] 4.5 Delete `taskKindFlag`, `TASK_KIND_FLAG`, `task-kind-chip.spec.ts` and `task-kind-choice.spec.ts`.
 
 ## 5. Decisions and saved data (design decision 7)
 
-- [ ] 5.1 Update "a thread follows the project default until the user pins a type" in `lead-decision-settings.spec.ts`, the two `lead-decisions.spec.ts` core tests, and write "a thread's saved Plan flag is dropped on read" in `persisted-data.spec.ts`. Change the thread flag in "app-owned flags saved in workspace defaults are dropped on read, but kept for a thread" to `pi-gui-parent-session`. See them fail.
-- [ ] 5.2 Remove `task_kind` from `DECISION_TYPES`, its label, subtitle and default. Change the `design` and `amendment` subtitles. Drop `pi-gui-task-kind` from saved thread flags in `decodePersistedUiState`.
+- [x] 5.1 Update "a thread follows the project default until the user pins a type" in `lead-decision-settings.spec.ts`, the two `lead-decisions.spec.ts` core tests, and write "a thread's saved Plan flag is dropped on read" in `persisted-data.spec.ts`. Change the thread flag in "app-owned flags saved in workspace defaults are dropped on read, but kept for a thread" to `pi-gui-parent-session`. See them fail.
+- [x] 5.2 Remove `task_kind` from `DECISION_TYPES`, its label, subtitle and default. Change the `design` and `amendment` subtitles. Drop `pi-gui-task-kind` from saved thread flags in `decodePersistedUiState`.
 
 ## 6. Phone (design decision 6)
 
-- [ ] 6.1 Update `crates/pi-remote-protocol/tests/new_thread.rs` for both modified scenarios, and the `pi-remote-core` `new_thread` tests. See them fail.
-- [ ] 6.2 Change `StartKind` and `Project` in `envelope.rs`. Regenerate the types with `PI_REMOTE_UPDATE_GENERATED=1 cargo test -p pi-remote-protocol --test generated`. Change `NewThreadProjectView` and `start_thread` in `pi-remote-core`.
-- [ ] 6.3 Update the `phone-start.spec.ts`, `phone-projection.spec.ts` and `phone-decisions.spec.ts` tests and see them fail. Change `expectPhoneStartThread`, `handlePhoneStart` and `projectThreads`.
-- [ ] 6.4 Replace the Kind picker in `apps/ios/Pi/Views/NewThreadSheet.swift` with a "Process" picker: "Lifecycle" and "Freeform".
+- [x] 6.1 Update `crates/pi-remote-protocol/tests/new_thread.rs` for both modified scenarios, and the `pi-remote-core` `new_thread` tests. See them fail.
+- [x] 6.2 Change `StartKind` and `Project` in `envelope.rs`. Regenerate the types with `PI_REMOTE_UPDATE_GENERATED=1 cargo test -p pi-remote-protocol --test generated`. Change `NewThreadProjectView` and `start_thread` in `pi-remote-core`.
+- [x] 6.3 Update the `phone-start.spec.ts`, `phone-projection.spec.ts` and `phone-decisions.spec.ts` tests and see them fail. Change `expectPhoneStartThread`, `handlePhoneStart` and `projectThreads`.
+- [x] 6.4 Replace the Kind picker in `apps/ios/Pi/Views/NewThreadSheet.swift` with a "Process" picker: "Lifecycle" and "Freeform".
 
 ## 7. Finish
 

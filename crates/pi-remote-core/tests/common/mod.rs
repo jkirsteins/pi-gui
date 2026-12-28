@@ -427,7 +427,7 @@ pub fn project(id: &str, name: &str) -> Project {
         id: id.into(),
         name: name.into(),
         offers_worktree: false,
-        offers_task_kind: false,
+        offers_process: false,
         icon: None,
         offers_run: false,
         offers_remove_worktree: false,

@@ -529,8 +529,8 @@ pub struct NewThreadProjectView {
     pub name: String,
     /// Whether the project offers a worktree.
     pub worktree: bool,
-    /// Whether the project offers the Spec / Plan choice for a worktree.
-    pub task_kind: bool,
+    /// Whether the project offers the Lifecycle / Freeform choice for a worktree.
+    pub process: bool,
     /// The image key of the project's icon, when it has one.
     pub icon: Option<String>,
 }

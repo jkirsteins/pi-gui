@@ -577,6 +577,8 @@ export type StartThreadInput = {
    * the flags the workspace's extensions registered before pi sees them.
    */
   readonly extensionFlags?: ExtensionFlagValues;
+  /** Marks the new worktree Freeform, so its threads run no lifecycle. */
+  readonly freeform?: boolean;
 };
 
 export type ForkThreadPosition = "before" | "at" | "after";

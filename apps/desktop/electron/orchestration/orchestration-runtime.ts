@@ -1,3 +1,4 @@
+import type { ThreadProcess } from "../../contracts/new-thread";
 import type {
   AgentToolResult,
   ExtensionAPI,
@@ -243,7 +244,7 @@ export interface OrchestrationRuntimeBridge {
   ) => Promise<AgentToolResult<SendMessageToThreadToolDetails>>;
   readonly startThread: (
     ctx: ExtensionContext,
-    input: { readonly title: string; readonly prompt: string; readonly kind?: "spec" | "plan" },
+    input: { readonly title: string; readonly prompt: string; readonly process?: ThreadProcess },
   ) => Promise<AgentToolResult<StartThreadToolDetails>>;
   readonly stopChildThread: (
     ctx: ExtensionContext,
@@ -317,11 +318,11 @@ function createStartThreadTool(
           type: "string",
           description: "What the new thread should do, with all the context it needs.",
         },
-        kind: {
+        process: {
           type: "string",
-          enum: ["spec", "plan"],
+          enum: ["lifecycle", "freeform"],
           description:
-            "Task kind in a project that uses the task lifecycle. Default spec. Use plan when the result is an asset, a text or a config value that the user judges by looking at it.",
+            "Process in a project that uses the task lifecycle. Default lifecycle. Choose freeform only when the user asked for a Freeform thread.",
         },
       },
       required: ["title", "prompt"],
@@ -330,15 +331,15 @@ function createStartThreadTool(
       const record = isRecord(params) ? params : {};
       const title = stringParam(record, "title") ?? "";
       const prompt = stringParam(record, "prompt") ?? "";
-      const kind = record["kind"];
+      const process = record["process"];
       const fail = (error: string): AgentToolResult<StartThreadToolDetails> => ({
         content: [{ type: "text", text: error }],
         details: { action: startThreadAction, title, prompt, error },
       });
       if (!title || !prompt) return fail("start_thread requires a title and a prompt.");
-      if (kind !== undefined && kind !== "spec" && kind !== "plan")
-        return fail("kind must be spec or plan.");
-      return bridge.startThread(ctx, { title, prompt, ...(kind ? { kind } : {}) });
+      if (process !== undefined && process !== "lifecycle" && process !== "freeform")
+        return fail("process must be lifecycle or freeform.");
+      return bridge.startThread(ctx, { title, prompt, ...(process ? { process } : {}) });
     },
   };
 }

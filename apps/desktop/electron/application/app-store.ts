@@ -1,3 +1,4 @@
+import type { ThreadProcess } from "../../contracts/new-thread";
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
 import type { ProviderApiKeyStore } from "../providers/provider-api-keys";
 import type { ThreadStartRecord } from "../../contracts/thread-start";
@@ -258,7 +259,6 @@ import {
   flagsForOpening,
   LIFECYCLE_BUILTIN,
   startedByFlag,
-  taskKindFlag,
   workflowLeadFlag,
 } from "../orchestration/child-parent-flag";
 import { workflowLeadOf } from "../../contracts/task-threads";
@@ -1159,10 +1159,7 @@ export class DesktopAppStore {
       buildCreateSessionOptions: (workspaceId) => this.buildCreateSessionOptions(workspaceId),
       startThread: async (input) => {
         const enabled = (name: string) => !this.disabledBuiltinExtensions.has(name);
-        const flags = {
-          ...startedByFlag(input.startedBy, enabled),
-          ...(input.kind === "plan" ? taskKindFlag(enabled) : undefined),
-        };
+        const flags = startedByFlag(input.startedBy, enabled);
         let done!: () => void;
         const held = new Promise<void>((resolve) => (done = resolve));
         let key: string | undefined;
@@ -1177,7 +1174,8 @@ export class DesktopAppStore {
             environment: input.environment,
             title: input.title,
             ...(input.startPoint ? { startPoint: input.startPoint } : {}),
-            ...(Object.keys(flags).length > 0 ? { appFlags: flags } : {}),
+            ...(flags ? { appFlags: flags } : {}),
+            ...(input.freeform ? { freeform: true } : {}),
             onCreated: (ref) => {
               key = sessionKey(ref);
               this.startingPrompts.set(key, held);
@@ -2356,7 +2354,7 @@ export class DesktopAppStore {
 
   async startThreadToolResult(
     callerRef: SessionRef,
-    input: { readonly title: string; readonly prompt: string; readonly kind?: "spec" | "plan" },
+    input: { readonly title: string; readonly prompt: string; readonly process?: ThreadProcess },
   ) {
     await this.initialize();
     return this.orchestrationOwner.startThreadToolResult(callerRef, input);

@@ -13,7 +13,7 @@ import {
   newThreadDefaults,
   newThreadStartInput,
   pickerFlags,
-  showsTaskKindChoice,
+  showsProcessChoice,
 } from "../../contracts/new-thread";
 import { findSessionByKey } from "./phone-projection";
 import { buildThreadSidebarModel } from "../../contracts/thread-groups";
@@ -134,11 +134,11 @@ export function handlePhoneStart(
   }
   const runtime = getEffectiveModelRuntime(state, folder);
   if (
-    start.kind === "plan" &&
-    !showsTaskKindChoice({ environment, usesOpenSpec: folder.usesOpenSpec, runtime })
+    start.kind === "freeform" &&
+    !showsProcessChoice({ environment, usesOpenSpec: folder.usesOpenSpec, runtime })
   ) {
     return refuse(
-      "Plan is offered only for a worktree thread of an OpenSpec project with the lifecycle on",
+      "Freeform is offered only for a worktree thread of an OpenSpec project with the lifecycle on",
     );
   }
   const picked = start.model;
@@ -174,7 +174,7 @@ export function handlePhoneStart(
         ...(state.extensionFlagsByWorkspace[folder.id] ?? {}),
         ...pickerFlags({ modelId: picked?.model, thinkingLevel }),
       },
-      plan: start.kind === "plan",
+      freeform: start.kind === "freeform",
     });
     return host.startThread(input).then(
       (ref) => commandResult(id, undefined, { thread: sessionKey(ref) }),

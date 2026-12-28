@@ -99,7 +99,7 @@ test("settings set the project defaults and a thread pins and resets a type", as
 
     // "Other questions" is Lead decides in Settings; the thread follows it with no pin.
     await openLeadDecisionsSettings(window);
-    await expect(window.locator('[data-testid^="lead-decision-row-"]')).toHaveCount(10);
+    await expect(window.locator('[data-testid^="lead-decision-row-"]')).toHaveCount(9);
     await expect(settingsRow("question").locator(".settings-row__title")).toHaveText(
       "Other questions",
     );
@@ -166,11 +166,9 @@ const SUBTITLES = {
   backlog: "Whether to file a backlog task, and what to do with findings outside the task.",
   understanding:
     "What you want: the lead's questions before a design, and whether its summary matches.",
-  design:
-    "Approving a design or a plan before the build, and changes to a running workflow's plan.",
-  amendment: "Changes to an approved design or plan during review.",
+  design: "Approving a design before the build, and changes to a running workflow's plan.",
+  amendment: "Changes to an approved design during review.",
   worker_model: "Moving a worker, such as the implementer or the reviewer, to another model.",
-  task_kind: "Switching a task between a Spec and a Plan before the build.",
   waive_checks: "Running no more tests on this computer for a task. GitHub CI still runs them.",
   merge: "Approving a task's pull request for the merge queue.",
   done: "Marking a task done, or ending it without a merge.",
@@ -182,7 +180,7 @@ test("each decision type shows the same subtitle in Settings and in the Decision
   try {
     const { window } = rig;
     const expectSubtitles = async (prefix: string) => {
-      await expect(window.locator(`[data-testid^="${prefix}-"]`)).toHaveCount(10);
+      await expect(window.locator(`[data-testid^="${prefix}-"]`)).toHaveCount(9);
       for (const [type, subtitle] of Object.entries(SUBTITLES))
         await expect(
           window.getByTestId(`${prefix}-${type}`).locator(".settings-row__description"),
