@@ -14,9 +14,9 @@
 
 ## 3. The app rule (design decision 3)
 
-- [ ] 3.1 Write "threads of a Freeform worktree, and of every worktree while the lifecycle is off, are normal threads" in `apps/desktop/tests/unit/freeform-threads.spec.ts` and see it fail.
-- [ ] 3.2 Add `freeform?: true` to `WorkspaceRecord`, the `lifecycleOn` argument and the `isFreeform` read to `buildWorkspaceRecords`, and `freeform !== true` to `isTaskWorkspace`. Switch `isTaskCheckout` in `main.ts` and `deriveTaskSummary` to `isTaskWorkspace`.
-- [ ] 3.3 Change `childThreadLinksOf`'s `roleOf` to take the child. Pass a `roleOf` that gives a role only in a task workspace, and recompute the links when the records are rebuilt.
+- [x] 3.1 Write "threads of a Freeform worktree, and of every worktree while the lifecycle is off, are normal threads" in `apps/desktop/tests/unit/freeform-threads.spec.ts` and see it fail.
+- [x] 3.2 Add `freeform?: true` to `WorkspaceRecord`, the `lifecycleOn` argument and the `isFreeform` read to `buildWorkspaceRecords`, and `freeform !== true` to `isTaskWorkspace`. Switch `isTaskCheckout` in `main.ts` and `deriveTaskSummary` to `isTaskWorkspace`.
+- [x] 3.3 Change `childThreadLinksOf`'s `roleOf` to take the child. Pass a `roleOf` that gives a role only in a task workspace, and recompute the links when the records are rebuilt.
 
 ## 4. New thread and start_thread (design decisions 4 and 5)
 

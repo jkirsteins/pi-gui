@@ -256,6 +256,7 @@ import { type CardAnswerResult, type PhoneCardAnswer } from "../remote/phone-com
 import { createPhoneCreateHost, type PhoneCreateHost } from "../remote/phone-start";
 import {
   flagsForOpening,
+  LIFECYCLE_BUILTIN,
   startedByFlag,
   taskKindFlag,
   workflowLeadFlag,
@@ -263,7 +264,7 @@ import {
 import { workflowLeadOf } from "../../contracts/task-threads";
 import { cardRoute, decidesPlanChanges } from "../../contracts/workflow-cards";
 import * as orchestration from "../orchestration/app-store-orchestration";
-import { workerRoleOfBrief } from "../orchestration/worker-role";
+import { workerRoleOfChild } from "../orchestration/worker-role";
 import {
   createOrchestrationOwner,
   type OrchestrationOwner,
@@ -1500,13 +1501,14 @@ export class DesktopAppStore {
   /** The only way to set children: it keeps the window's slim links in step with them. */
   private orchestrationChildrenState(
     children: readonly OrchestrationChildThread[],
+    workspaces: DesktopAppState["workspaces"] = this.state.workspaces,
   ): Pick<DesktopAppState, "orchestrationChildren" | "childThreadLinks"> {
     return {
       orchestrationChildren: children,
       childThreadLinks: childThreadLinksOf(
         children,
         this.state.childThreadLinks,
-        workerRoleOfBrief,
+        workerRoleOfChild(workspaces),
       ),
     };
   }
@@ -4827,6 +4829,7 @@ export class DesktopAppStore {
         this.sessionState.pinnedAtBySession,
         (workspaceId) => this.workspaceIcons.iconUrlFor(workspaceId),
         (path) => this.pullRequests.pullRequestsFor(path),
+        this.isBuiltinExtensionEnabled(LIFECYCLE_BUILTIN),
         this.worktreeTracker.retiredWorktrees(),
       );
       this.workspaceIcons.ensureDetected(

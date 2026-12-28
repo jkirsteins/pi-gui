@@ -1336,7 +1336,7 @@ function lifecycle(
     if (!place?.active) return;
     const path = (event.input as { path?: unknown } | undefined)?.path;
     if (typeof path !== "string") return;
-    const { stage, kind } = stateOf(place);
+    const { stage } = stateOf(place);
     const target = resolve(ctx.cwd, path);
     const role =
       assignment.kind === "role"
