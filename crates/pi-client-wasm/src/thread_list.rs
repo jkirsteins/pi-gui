@@ -688,14 +688,6 @@ pub fn lead_cards_for_user(input: &str) -> Vec<u32> {
 
 // ---------------------------------------------------------------- workflow order
 
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase", default)]
-struct PlanInput {
-    node: NodeInput,
-    step: Vec<NodeInput>,
-    nodes: Vec<NodeInput>,
-}
-
 fn indices(places: Vec<usize>) -> Vec<u32> {
     places.into_iter().map(number).collect()
 }
@@ -712,49 +704,14 @@ pub fn compare_workflow_nodes(left: f64, right: f64, by_id: i32) -> i32 {
     workflow_order::compare_nodes((whole(left), ids.0), (whole(right), ids.1)) as i32
 }
 
-/// The steps of a plan: JSON lists of places in `nodes`.
-#[wasm_bindgen(js_name = workflowSteps)]
-#[must_use]
-pub fn workflow_steps(input: &str) -> String {
-    let input: PlanInput = parse(input);
-    json(&workflow_order::steps(&nodes(input.nodes)))
+/// The subtasks of one plan, parsed once. A call names its subtask as JSON.
+#[wasm_bindgen]
+pub struct Plan {
+    nodes: Vec<Node>,
 }
 
-/// The places in the subtask's `waitsOn` of the dependencies that are not merged.
-#[wasm_bindgen(js_name = blockingDependencies)]
-#[must_use]
-pub fn blocking_dependencies(input: &str) -> Vec<u32> {
-    let input: PlanInput = parse(input);
-    indices(workflow_order::blocking(
-        &input.node.waits_on,
-        &nodes(input.nodes),
-    ))
-}
-
-/// The direct blockers of a subtask, as a JSON list of IDs.
-#[wasm_bindgen(js_name = directBlockers)]
-#[must_use]
-pub fn direct_blockers(input: &str) -> String {
-    let input: PlanInput = parse(input);
-    let own = node(input.node).node;
-    json(&workflow_order::direct_blockers(&own, &nodes(input.nodes)))
-}
-
-/// Whether a subtask is ready to start.
-#[wasm_bindgen(js_name = isQueued)]
-#[must_use]
-pub fn is_queued(input: &str) -> bool {
-    let input: PlanInput = parse(input);
-    workflow_order::is_queued(&node(input.node).node, &nodes(input.nodes))
-}
-
-/// The blockers that every blocked subtask of `step` has, as a JSON list of IDs.
-#[wasm_bindgen(js_name = sharedBlockers)]
-#[must_use]
-pub fn shared_blockers(input: &str) -> String {
-    let input: PlanInput = parse(input);
-    let step = nodes(input.step);
-    json(&workflow_order::shared_blockers(&step, &nodes(input.nodes)))
+fn one(input: &str) -> Node {
+    node(parse(input)).node
 }
 
 #[derive(Serialize)]
@@ -764,16 +721,78 @@ struct RelatedOut {
     downstream: Vec<String>,
 }
 
-/// What a subtask waits on and what waits on it, as JSON.
-#[wasm_bindgen(js_name = relatedTasks)]
-#[must_use]
-pub fn related_tasks(task_id: &str, input: &str) -> String {
-    let input: PlanInput = parse(input);
-    let related = workflow_order::related_tasks(task_id, &nodes(input.nodes));
-    json(&RelatedOut {
-        upstream: related.upstream,
-        downstream: related.downstream,
-    })
+#[wasm_bindgen]
+impl Plan {
+    /// Reads the subtasks, a JSON list.
+    #[wasm_bindgen(constructor)]
+    #[must_use]
+    pub fn new(input: &str) -> Plan {
+        Plan {
+            nodes: nodes(parse(input)),
+        }
+    }
+
+    /// The steps of the plan: JSON lists of places.
+    #[must_use]
+    pub fn steps(&self) -> String {
+        json(&workflow_order::steps(&self.nodes))
+    }
+
+    /// The places in the subtask's `waitsOn` of the dependencies that are not merged.
+    #[must_use]
+    pub fn blocking(&self, subtask: &str) -> Vec<u32> {
+        indices(workflow_order::blocking(
+            &one(subtask).waits_on,
+            &self.nodes,
+        ))
+    }
+
+    /// The direct blockers of a subtask, as a JSON list of IDs.
+    #[wasm_bindgen(js_name = directBlockers)]
+    #[must_use]
+    pub fn direct_blockers(&self, subtask: &str) -> String {
+        json(&workflow_order::direct_blockers(&one(subtask), &self.nodes))
+    }
+
+    /// Whether a subtask is ready to start.
+    #[wasm_bindgen(js_name = isQueued)]
+    #[must_use]
+    pub fn is_queued(&self, subtask: &str) -> bool {
+        workflow_order::is_queued(&one(subtask), &self.nodes)
+    }
+
+    /// The blockers that every blocked subtask of `step` has, as a JSON list of IDs.
+    #[wasm_bindgen(js_name = sharedBlockers)]
+    #[must_use]
+    pub fn shared_blockers(&self, step: &str) -> String {
+        let step = nodes(parse(step));
+        json(&workflow_order::shared_blockers(&step, &self.nodes))
+    }
+
+    /// What a subtask waits on and what waits on it, as JSON.
+    #[wasm_bindgen(js_name = relatedTasks)]
+    #[must_use]
+    pub fn related_tasks(&self, task_id: &str) -> String {
+        let related = workflow_order::related_tasks(task_id, &self.nodes);
+        json(&RelatedOut {
+            upstream: related.upstream,
+            downstream: related.downstream,
+        })
+    }
+
+    /// The kind of a subtask, as its place among done, failed, needs you, running, queued,
+    /// waiting.
+    #[wasm_bindgen(js_name = nodeKind)]
+    #[must_use]
+    pub fn node_kind(&self, subtask: &str, lead_waits: bool) -> u32 {
+        let kind = workflow_order::node_kind(&one(subtask), &self.nodes, lead_waits);
+        number(
+            KINDS
+                .iter()
+                .position(|&known| known == kind)
+                .unwrap_or_default(),
+        )
+    }
 }
 
 /// The name of step `index + 1`, with the saved names as a JSON list or `null`.
@@ -851,20 +870,6 @@ const KINDS: [NodeKind; 6] = [
     NodeKind::Queued,
     NodeKind::Waiting,
 ];
-
-/// The kind of a subtask, as its place among done, failed, needs you, running, queued, waiting.
-#[wasm_bindgen(js_name = workflowNodeKind)]
-#[must_use]
-pub fn workflow_node_kind(input: &str, lead_waits: bool) -> u32 {
-    let input: PlanInput = parse(input);
-    let kind = workflow_order::node_kind(&node(input.node).node, &nodes(input.nodes), lead_waits);
-    number(
-        KINDS
-            .iter()
-            .position(|&known| known == kind)
-            .unwrap_or_default(),
-    )
-}
 
 /// The counts of subtasks of these kinds: `[total, merged, needs you, failed, running]`.
 #[wasm_bindgen(js_name = workflowCounts)]

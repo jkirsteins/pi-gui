@@ -3,7 +3,7 @@
  * local days and the app's own objects. The core returns places and marks; see design decision 1.
  */
 import type { ChildThreadLink, DesktopAppState, WorkspaceRecord } from "./desktop-state";
-import { ThreadTree } from "./client-core";
+import { ThreadTree, Plan } from "./client-core";
 import type { LeadDecisionSettings } from "./lead-decisions";
 import type { WorkflowNodeView } from "./workflows";
 
@@ -148,6 +148,18 @@ export const WORKER_ROLES = ["designer", "implementer", "reviewer", "babysitter"
 const KEPT_TREES = 4;
 const trees: { readonly source: TreeSource; readonly tree: ThreadTree }[] = [];
 
+const linkCopies = new WeakMap<readonly TreeLink[], readonly TreeLink[]>();
+
+/** A plain copy of a link list, made once, so the lookups walk each list one time. */
+export function copyOfLinks<Link extends TreeLink>(links: readonly Link[]): readonly Link[] {
+  let copy = linkCopies.get(links);
+  if (!copy) {
+    copy = [...links];
+    linkCopies.set(links, copy);
+  }
+  return copy as readonly Link[];
+}
+
 /**
  * The indexed tree for these lists. App state is replaced, never changed in place, so a list's
  * identity says whether its tree is still right. A list that a lookup does not read is left out.
@@ -164,7 +176,7 @@ export function threadTree(source: TreeSource): ThreadTree {
   const tree = new ThreadTree(
     JSON.stringify({
       workspaces: (source.workspaces ?? []).map(workspaceFacts),
-      links: linkFacts(source.links ?? [], WORKER_ROLES),
+      links: linkFacts(source.links ? copyOfLinks(source.links) : [], WORKER_ROLES),
       workflows: workflowFacts(source.workflows ?? []),
     }),
   );
@@ -214,3 +226,19 @@ export function localDayStarts(nowMs: number): readonly [number, number, number]
     new Date(now.getFullYear(), now.getMonth(), now.getDate() - back).getTime();
   return [day(0), day(7), day(30)];
 }
+
+const plans = new WeakMap<readonly NodeInput[], Plan>();
+
+/** The core's plan for a subtask list, read once: plan changes replace the list. */
+export function planOf(nodes: readonly NodeInput[]): Plan {
+  let plan = plans.get(nodes);
+  if (!plan) {
+    plan = new Plan(JSON.stringify(nodeFacts(nodes)));
+    plans.set(nodes, plan);
+  }
+  return plan;
+}
+
+/** One subtask as a plan lookup reads it. */
+export const subtaskText = ({ taskId, status, waitsOn }: Partial<NodeInput>): string =>
+  JSON.stringify({ taskId, status, waitsOn: waitsOn ?? [] });

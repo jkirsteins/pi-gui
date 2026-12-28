@@ -32,6 +32,7 @@ import { WORKER_ROLE_LABELS, type WorkerRole } from "./task-threads";
 import {
   cardInput,
   compareTaskIds,
+  copyOfLinks,
   linkFacts,
   localDayStarts,
   ranksOf,
@@ -419,7 +420,7 @@ function listFacts(state: DesktopAppState, nowMs: number): string {
         };
       }),
     })),
-    links: linkFacts(state.childThreadLinks, WORKER_ROLES),
+    links: linkFacts(copyOfLinks(state.childThreadLinks), WORKER_ROLES),
     workflows: workflowFacts(state.workflows),
     dialogs: cards.dialogs,
     settings: state.leadDecisions ?? {},

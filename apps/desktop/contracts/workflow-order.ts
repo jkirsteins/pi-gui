@@ -1,15 +1,10 @@
 import {
   checkMilestones as coreCheckMilestones,
   compareWorkflowNodes as coreCompareWorkflowNodes,
-  directBlockers as coreDirectBlockers,
-  isQueued as coreIsQueued,
   milestoneName as coreMilestoneName,
   nextMilestones as coreNextMilestones,
-  relatedTasks as coreRelatedTasks,
-  sharedBlockers as coreSharedBlockers,
-  workflowSteps as coreWorkflowSteps,
 } from "./client-core";
-import { compareTaskIds, nodeFacts } from "./thread-list-facts";
+import { compareTaskIds, nodeFacts, planOf, subtaskText } from "./thread-list-facts";
 import type { WorkflowNodeView } from "./workflows";
 
 type Nodes = readonly WorkflowNodeView[];
@@ -17,40 +12,32 @@ type Nodes = readonly WorkflowNodeView[];
 export const compareWorkflowNodes = (a: WorkflowNodeView, b: WorkflowNodeView) =>
   coreCompareWorkflowNodes(a.ordinal, b.ordinal, Math.sign(compareTaskIds(a.taskId, b.taskId)));
 
-const planText = (nodes: Nodes, extra: object = {}) =>
-  JSON.stringify({ nodes: nodeFacts(nodes), ...extra });
-
-const nodeText = (node: WorkflowNodeView, nodes: Nodes) =>
-  planText(nodes, { node: nodeFacts([node], nodes)[0] });
-
 /** Step `i + 1` is index `i`: depth 0 waits on nothing, else 1 + the deepest dependency. */
 export function workflowSteps(nodes: Nodes): WorkflowNodeView[][] {
-  const steps = JSON.parse(coreWorkflowSteps(planText(nodes))) as number[][];
+  const steps = JSON.parse(planOf(nodes).steps()) as number[][];
   return steps.map((step) => step.map((place) => nodes[place]!));
 }
 
 /** Unmerged dependencies, minus those another unmerged dependency already waits on. */
 export function directBlockers(node: WorkflowNodeView, nodes: Nodes): string[] {
-  return JSON.parse(coreDirectBlockers(nodeText(node, nodes))) as string[];
+  return JSON.parse(planOf(nodes).directBlockers(subtaskText(node))) as string[];
 }
 
 /** The scheduler's own start condition: waiting with every dependency merged. */
 export function isQueued(node: WorkflowNodeView, nodes: Nodes): boolean {
-  return coreIsQueued(nodeText(node, nodes));
+  return planOf(nodes).isQueued(subtaskText(node));
 }
 
 /** Direct blockers that every blocked row of the step has, when two or more rows are blocked. */
 export function sharedBlockers(step: Nodes, nodes: Nodes): string[] {
-  return JSON.parse(
-    coreSharedBlockers(planText(nodes, { step: nodeFacts(step, nodes) })),
-  ) as string[];
+  return JSON.parse(planOf(nodes).sharedBlockers(JSON.stringify(nodeFacts(step)))) as string[];
 }
 
 export function relatedTasks(
   taskId: string,
   nodes: Nodes,
 ): { upstream: ReadonlySet<string>; downstream: ReadonlySet<string> } {
-  const related = JSON.parse(coreRelatedTasks(taskId, planText(nodes))) as {
+  const related = JSON.parse(planOf(nodes).relatedTasks(taskId)) as {
     upstream: string[];
     downstream: string[];
   };

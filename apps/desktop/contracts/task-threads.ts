@@ -1,6 +1,12 @@
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { DesktopAppState } from "./desktop-state";
-import { isTaskWorkspace, refsFrom, threadTree, WORKER_ROLES } from "./thread-list-facts";
+import {
+  copyOfLinks,
+  isTaskWorkspace,
+  refsFrom,
+  threadTree,
+  WORKER_ROLES,
+} from "./thread-list-facts";
 import type { WorkflowNodeView, WorkflowView } from "./workflows";
 
 export { isTaskWorkspace, WORKER_ROLES };
@@ -95,7 +101,7 @@ export function taskThreadsOf(
         label: "Lead",
       };
     }
-    const link = input.childThreadLinks[place]!;
+    const link = copyOfLinks(input.childThreadLinks)[place]!;
     const thread = { workspaceId: link.childWorkspaceId, sessionId: link.childSessionId };
     const workerRole = role === undefined || role === null ? undefined : WORKER_ROLES[role];
     return workerRole

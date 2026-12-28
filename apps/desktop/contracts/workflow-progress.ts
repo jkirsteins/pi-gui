@@ -2,10 +2,9 @@ import type { SessionExtensionUiStateRecord } from "./desktop-state";
 import type { LeadDecisionSettings } from "./lead-decisions";
 import {
   workflowCounts as coreWorkflowCounts,
-  workflowNodeKind as coreWorkflowNodeKind,
   workflowProgressText as coreWorkflowProgressText,
 } from "./client-core";
-import { nodeFacts } from "./thread-list-facts";
+import { planOf, subtaskText } from "./thread-list-facts";
 import type { WorkflowNodeView, WorkflowView } from "./workflows";
 import { leadCardsForUser } from "./workflow-cards";
 
@@ -37,11 +36,7 @@ export function workflowNodeKind(
       { workflows: [workflow], sessionExtensionUiBySession: ui, leadDecisions },
       node.lead,
     ).length > 0;
-  const text = JSON.stringify({
-    node: nodeFacts([node], workflow.nodes)[0],
-    nodes: nodeFacts(workflow.nodes),
-  });
-  return KINDS[coreWorkflowNodeKind(text, leadWaits)]!;
+  return KINDS[planOf(workflow.nodes).nodeKind(subtaskText(node), leadWaits)]!;
 }
 
 export interface WorkflowCounts {
