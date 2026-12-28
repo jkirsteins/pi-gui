@@ -347,6 +347,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
           windowCore.sendSettled(
             sendId,
             outcome.state?.composerDraft,
+            outcome.state?.sendError,
             text,
             Boolean(sentAnnotations?.taken.length),
           ),

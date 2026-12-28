@@ -665,19 +665,26 @@ async function submitComposer(
     return store.emit();
   }
   if (!sessionRef || !store.sessionFromState(sessionRef)) {
-    return store.withError("Create or select a session before sending a message.");
+    const error = "Create or select a session before sending a message.";
+    return { ...(await store.withError(error)), sendError: error };
   }
   // A slash command needs the thread's commands from a ready pi. Refuse it instead of waiting,
   // so it never holds the window queue; the text stays for the user to send again.
   if (text.startsWith("/") && !store.runtimeAcceptsCommands(sessionRef)) {
     store.conversationState.composerDraftsBySession.set(sessionKey(sessionRef), textInput);
-    return store.withSessionError(sessionRef, SLASH_COMMAND_BEFORE_READY_ERROR);
+    const state = await store.withSessionError(sessionRef, SLASH_COMMAND_BEFORE_READY_ERROR);
+    return { ...state, sendError: SLASH_COMMAND_BEFORE_READY_ERROR };
   }
 
-  return submitComposerToSession(store, sessionRef, textInput, attachments, {
+  let sendError: string | undefined;
+  const state = await submitComposerToSession(store, sessionRef, textInput, attachments, {
     ...options,
     userSubmit: true,
+    onOutcome: (error) => {
+      sendError = error;
+    },
   });
+  return sendError === undefined ? state : { ...state, sendError };
 }
 
 const queueWrites = new WeakMap<ComposerStore, Map<string, Promise<unknown>>>();

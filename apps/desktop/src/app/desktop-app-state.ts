@@ -169,7 +169,7 @@ function withoutActionError(state: DesktopAppState): DesktopAppState {
   if (state.actionError === undefined) {
     return state;
   }
-  const { actionError: _dropped, ...rest } = state;
+  const { actionError: _dropped, sendError: _unsent, ...rest } = state;
   return rest;
 }
 

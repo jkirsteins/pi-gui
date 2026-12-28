@@ -1165,7 +1165,7 @@ impl Model {
         match &action {
             ThreadAction::Send { text, .. }
             | ThreadAction::Steer { text, .. }
-            | ThreadAction::Queue { text, .. } => self.outgoing.begin(&open, id, text),
+            | ThreadAction::Queue { text, .. } => self.outgoing.begin(&open, id, id, text),
             _ => self.commands.push(PendingCommand {
                 id: id.to_owned(),
                 open,
