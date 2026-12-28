@@ -18,7 +18,7 @@ export type DecisionValue = "ask" | "lead";
 export const DECISION_LABELS: Readonly<Record<DecisionType, string>> = {
   question: "Other questions",
   backlog: "Backlog and out-of-scope findings",
-  understanding: "Understanding",
+  understanding: "Intent and scope",
   design: "Design and plan approval",
   amendment: "Contract changes",
   worker_model: "Worker model switch",
@@ -27,6 +27,16 @@ export const DECISION_LABELS: Readonly<Record<DecisionType, string>> = {
   merge: "Merge",
   done: "Done",
 };
+
+/** A question in discuss shapes the summary the user confirms, so it follows that row. */
+export function askDecisionType(
+  topic: unknown,
+  stage: string | undefined,
+  runsWorkflow: boolean,
+): DecisionType {
+  if (topic === "out-of-scope") return "backlog";
+  return stage === "discuss" && !runsWorkflow ? "understanding" : "question";
+}
 
 export const POLICY_EVENT = "pi-gui:decision-policy";
 export const DECISION_MESSAGE_TYPE = "pi-gui.decision";
