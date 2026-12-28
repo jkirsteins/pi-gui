@@ -1,5 +1,9 @@
 import Foundation
 
+/// The address a sign-in page redirected to. It holds an authorization code, so its debug text
+/// does not show it.
+public typealias RedirectUrl = String
+
 /// A comment on a task. Needs protocol version 10.
 public struct BacklogComment: Codable {
 	/// The comment's markdown.
@@ -600,6 +604,57 @@ public struct LimitLine: Codable {
 	}
 }
 
+/// The sign-in page of an MCP server and the loopback address it redirects to.
+public struct McpSignInLink: Codable {
+	/// The page to open.
+	public let url: String
+	/// The address whose request the phone catches.
+	public let redirect: String
+
+	public init(url: String, redirect: String) {
+		self.url = url
+		self.redirect = redirect
+	}
+}
+
+/// Where a wait for an MCP server stands.
+public enum McpWaitState: String, Codable {
+	/// The server needs a sign-in.
+	case needsSignIn = "needs_sign_in"
+	/// A sign-in is starting.
+	case starting
+	/// A sign-in started on the phone waits for the redirect.
+	case signInOpen = "sign_in_open"
+	/// A sign-in is open on the desktop.
+	case onMac = "on_mac"
+	/// The server failed to connect.
+	case failed
+	/// The desktop is connecting to the server.
+	case checking
+}
+
+/// An MCP server that a thread's run waits for.
+public struct McpWait: Codable {
+	/// The id an action names the wait by.
+	public let id: String
+	/// The name of the server.
+	public let server: String
+	/// Where the wait stands.
+	public let state: McpWaitState
+	/// The last thing that went wrong.
+	public let error: String?
+	/// The sign-in page, while a sign-in started on the phone is open.
+	public let sign_in: McpSignInLink?
+
+	public init(id: String, server: String, state: McpWaitState, error: String?, sign_in: McpSignInLink?) {
+		self.id = id
+		self.server = server
+		self.state = state
+		self.error = error
+		self.sign_in = sign_in
+	}
+}
+
 /// One task of a merge queue lane. Needs protocol version 14.
 public struct MergeEntry: Codable {
 	/// The task's lead thread id.
@@ -1167,6 +1222,9 @@ public struct StateChange: Codable {
 	public let transcript: TranscriptPage?
 	/// The new card list of the subscribed thread, when it changed; empty once the card closed.
 	public let cards: [Card]?
+	/// The new MCP waits of the subscribed thread, when they changed; empty once none is left.
+	/// Needs protocol version 17.
+	public let mcp_waits: [McpWait]?
 	/// The new queue of the subscribed thread, when it changed; empty once it is empty.
 	public let queue: [QueuedMessage]?
 	/// The new lanes of the merge queue, when they changed; empty once there are none. Needs protocol version 14.
@@ -1178,7 +1236,7 @@ public struct StateChange: Codable {
 	/// The new board of the subscribed workflow thread, when it changed.
 	public let workflow: WorkflowBoard?
 
-	public init(seq: UInt32, base: UInt32, projects: [Project]?, threads: [ThreadSummary]?, removed_threads: [String]?, thread_order: [String]?, transcript: TranscriptPage?, cards: [Card]?, queue: [QueuedMessage]?, merge_queue: [MergeLane]?, limits: [LimitLine]?, intent: ThreadIntent?, workflow: WorkflowBoard?) {
+	public init(seq: UInt32, base: UInt32, projects: [Project]?, threads: [ThreadSummary]?, removed_threads: [String]?, thread_order: [String]?, transcript: TranscriptPage?, cards: [Card]?, mcp_waits: [McpWait]?, queue: [QueuedMessage]?, merge_queue: [MergeLane]?, limits: [LimitLine]?, intent: ThreadIntent?, workflow: WorkflowBoard?) {
 		self.seq = seq
 		self.base = base
 		self.projects = projects
@@ -1187,6 +1245,7 @@ public struct StateChange: Codable {
 		self.thread_order = thread_order
 		self.transcript = transcript
 		self.cards = cards
+		self.mcp_waits = mcp_waits
 		self.queue = queue
 		self.merge_queue = merge_queue
 		self.limits = limits
@@ -1207,6 +1266,8 @@ public struct StateSnapshot: Codable {
 	public let transcript: TranscriptPage?
 	/// The open card of the subscribed thread, if any.
 	public let cards: [Card]?
+	/// The MCP servers the subscribed thread's run waits for. Needs protocol version 17.
+	public let mcp_waits: [McpWait]?
 	/// The queued messages of the subscribed thread, in queue order.
 	public let queue: [QueuedMessage]?
 	/// The lanes of the merge queue. Needs protocol version 14.
@@ -1218,12 +1279,13 @@ public struct StateSnapshot: Codable {
 	/// The board of the subscribed workflow thread, when it is one.
 	public let workflow: WorkflowBoard?
 
-	public init(seq: UInt32, projects: [Project], threads: [ThreadSummary], transcript: TranscriptPage?, cards: [Card]?, queue: [QueuedMessage]?, merge_queue: [MergeLane]?, limits: [LimitLine]?, intent: ThreadIntent?, workflow: WorkflowBoard?) {
+	public init(seq: UInt32, projects: [Project], threads: [ThreadSummary], transcript: TranscriptPage?, cards: [Card]?, mcp_waits: [McpWait]?, queue: [QueuedMessage]?, merge_queue: [MergeLane]?, limits: [LimitLine]?, intent: ThreadIntent?, workflow: WorkflowBoard?) {
 		self.seq = seq
 		self.projects = projects
 		self.threads = threads
 		self.transcript = transcript
 		self.cards = cards
+		self.mcp_waits = mcp_waits
 		self.queue = queue
 		self.merge_queue = merge_queue
 		self.limits = limits
@@ -1314,6 +1376,85 @@ public enum HelloReply: Codable {
 			try container.encode(content, forKey: .content)
 		case .refused:
 			try container.encode(CodingKeys.refused, forKey: .type)
+		}
+	}
+}
+
+
+/// Generated type representing the anonymous struct variant `FinishSignIn` of the `McpWaitAction` Rust enum
+public struct McpWaitActionFinishSignInInner: Codable {
+	/// The address, with the authorization code.
+	public let redirect: RedirectUrl
+
+	public init(redirect: RedirectUrl) {
+		self.redirect = redirect
+	}
+}
+/// What the phone does about a wait for an MCP server.
+public enum McpWaitAction: Codable {
+	/// Start a sign-in for the phone.
+	case signIn
+	/// Stop the running sign-in.
+	case cancelSignIn
+	/// Give the desktop the address the sign-in page redirected to.
+	case finishSignIn(McpWaitActionFinishSignInInner)
+	/// Connect to the server again.
+	case checkAgain
+	/// Let the run continue without the server.
+	case skip
+
+	enum CodingKeys: String, CodingKey, Codable {
+		case signIn = "sign_in",
+			cancelSignIn = "cancel_sign_in",
+			finishSignIn = "finish_sign_in",
+			checkAgain = "check_again",
+			skip
+	}
+
+	private enum ContainerCodingKeys: String, CodingKey {
+		case type, content
+	}
+
+	public init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: ContainerCodingKeys.self)
+		if let type = try? container.decode(CodingKeys.self, forKey: .type) {
+			switch type {
+			case .signIn:
+				self = .signIn
+				return
+			case .cancelSignIn:
+				self = .cancelSignIn
+				return
+			case .finishSignIn:
+				if let content = try? container.decode(McpWaitActionFinishSignInInner.self, forKey: .content) {
+					self = .finishSignIn(content)
+					return
+				}
+			case .checkAgain:
+				self = .checkAgain
+				return
+			case .skip:
+				self = .skip
+				return
+			}
+		}
+		throw DecodingError.typeMismatch(McpWaitAction.self, DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Wrong type for McpWaitAction"))
+	}
+
+	public func encode(to encoder: Encoder) throws {
+		var container = encoder.container(keyedBy: ContainerCodingKeys.self)
+		switch self {
+		case .signIn:
+			try container.encode(CodingKeys.signIn, forKey: .type)
+		case .cancelSignIn:
+			try container.encode(CodingKeys.cancelSignIn, forKey: .type)
+		case .finishSignIn(let content):
+			try container.encode(CodingKeys.finishSignIn, forKey: .type)
+			try container.encode(content, forKey: .content)
+		case .checkAgain:
+			try container.encode(CodingKeys.checkAgain, forKey: .type)
+		case .skip:
+			try container.encode(CodingKeys.skip, forKey: .type)
 		}
 	}
 }
@@ -2502,6 +2643,19 @@ public struct ThreadActionDismissInner: Codable {
 	}
 }
 
+/// Generated type representing the anonymous struct variant `Mcp` of the `ThreadAction` Rust enum
+public struct ThreadActionMcpInner: Codable {
+	/// The id of the wait.
+	public let wait: String
+	/// What to do.
+	public let action: McpWaitAction
+
+	public init(wait: String, action: McpWaitAction) {
+		self.wait = wait
+		self.action = action
+	}
+}
+
 /// Generated type representing the anonymous struct variant `SetModel` of the `ThreadAction` Rust enum
 public struct ThreadActionSetModelInner: Codable {
 	/// The provider id.
@@ -2586,6 +2740,8 @@ public enum ThreadAction: Codable {
 	case dismiss(ThreadActionDismissInner)
 	/// Archive the thread and the threads it started, like the sidebar's Archive. Needs protocol version 9.
 	case archive
+	/// Act on an MCP server the thread's run waits for. Needs protocol version 17.
+	case mcp(ThreadActionMcpInner)
 	/// Change the thread's model. Needs protocol version 7.
 	case setModel(ThreadActionSetModelInner)
 	/// Change the thread's thinking level. Needs protocol version 7.
@@ -2609,6 +2765,7 @@ public enum ThreadAction: Codable {
 			answer,
 			dismiss,
 			archive,
+			mcp,
 			setModel = "set_model",
 			setThinkingLevel = "set_thinking_level",
 			steerQueued = "steer_queued",
@@ -2657,6 +2814,11 @@ public enum ThreadAction: Codable {
 			case .archive:
 				self = .archive
 				return
+			case .mcp:
+				if let content = try? container.decode(ThreadActionMcpInner.self, forKey: .content) {
+					self = .mcp(content)
+					return
+				}
 			case .setModel:
 				if let content = try? container.decode(ThreadActionSetModelInner.self, forKey: .content) {
 					self = .setModel(content)
@@ -2717,6 +2879,9 @@ public enum ThreadAction: Codable {
 			try container.encode(content, forKey: .content)
 		case .archive:
 			try container.encode(CodingKeys.archive, forKey: .type)
+		case .mcp(let content):
+			try container.encode(CodingKeys.mcp, forKey: .type)
+			try container.encode(content, forKey: .content)
 		case .setModel(let content):
 			try container.encode(CodingKeys.setModel, forKey: .type)
 			try container.encode(content, forKey: .content)

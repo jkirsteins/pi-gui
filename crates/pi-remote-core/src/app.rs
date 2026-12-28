@@ -1237,6 +1237,7 @@ impl Model {
             | ThreadAction::RemoveQueued { .. }
             | ThreadAction::SetDecision { .. }
             | ThreadAction::Archive
+            | ThreadAction::Mcp { .. }
             | ThreadAction::LeaveMergeQueue => (false, None),
         };
         let attaching = text.is_some() && !self.uploads.view().is_empty();

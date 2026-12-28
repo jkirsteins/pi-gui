@@ -20,14 +20,14 @@
 
 - [x] 3.1 Write `apps/desktop/tests/unit/mcp-phone-sign-in.spec.ts` with its three scenarios. Use `fakeHost` as in `mcp-status-owner.spec.ts`, and `startOAuthMcpServer` and `createStubBrowser` for the bundled one. See them fail.
 - [x] 3.2 Add `phone-sign-in.ts` (`phoneSignInLink`, the redirect check, the `PATH` folder), `onPhone` and `finishSignIn` in `mcp-status-owner.ts`, `env` for `runMcp` in `main.ts`, and `openBrowser` in `bundled-mcp.ts`.
-- [ ] 3.3 Run the three scenario commands, the whole `mcp-status-owner.spec.ts` and `pnpm --dir apps/desktop run test:core:mcp-sign-in`.
+- [x] 3.3 Run the three scenario commands, the whole `mcp-status-owner.spec.ts` and `pnpm --dir apps/desktop run test:core:mcp-sign-in`.
 
 ## 4. Protocol version 17 (design decision 5)
 
-- [ ] 4.1 Write `crates/pi-remote-protocol/tests/mcp_waits.rs` with its two tests. See them fail.
-- [ ] 4.2 Add the types, `RedirectUrl` with its own `Debug`, the version and the constant. Update the README. Update the version asserts in `tests/{versions,decisions,message_ids,subthread_cards}.rs` and the texts and ranges in `crates/pi-remote-core/tests/screen.rs`. Regenerate `generated/` with `PI_REMOTE_UPDATE_GENERATED=1 cargo test -p pi-remote-protocol --test generated`.
-- [ ] 4.3 In `docs/remote-threat-model.md`, under "Stolen phone", add the mitigation "The redirect of an MCP sign-in is not in the debug text of a message" with its test, and the residual risk that a paired phone can sign the Mac in to an MCP account of its choice. Say there that the Mac delivers a redirect only to the running sign-in's own loopback address, and that desktop unit tests check it.
-- [ ] 4.4 Run the three scenario commands of `specs/remote-protocol/spec.md` and `cargo test -p pi-remote-protocol`.
+- [x] 4.1 Write `crates/pi-remote-protocol/tests/mcp_waits.rs` with its two tests. See them fail.
+- [x] 4.2 Add the types, `RedirectUrl` with its own `Debug`, the version and the constant. Update the README. Update the version asserts in `tests/{versions,decisions,message_ids,subthread_cards}.rs` and the texts and ranges in `crates/pi-remote-core/tests/screen.rs`. Regenerate `generated/` with `PI_REMOTE_UPDATE_GENERATED=1 cargo test -p pi-remote-protocol --test generated`.
+- [x] 4.3 In `docs/remote-threat-model.md`, under "Stolen phone", add the mitigation "The redirect of an MCP sign-in is not in the debug text of a message" with its test, and the residual risk that a paired phone can sign the Mac in to an MCP account of its choice. Say there that the Mac delivers a redirect only to the running sign-in's own loopback address, and that desktop unit tests check it.
+- [x] 4.4 Run the three scenario commands of `specs/remote-protocol/spec.md` and `cargo test -p pi-remote-protocol`.
 
 ## 5. Desktop side of the phone (design decision 5)
 
