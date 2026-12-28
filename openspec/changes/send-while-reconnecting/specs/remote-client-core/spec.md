@@ -99,19 +99,25 @@ The view model SHALL have a `screen` and a `banner`, so a shell draws them witho
 
 ### Requirement: A failed upload sends no message and says why
 
-When the desktop refuses an upload, or a session older than protocol version 16 ends during a send, the core SHALL send nothing more for it. When its thread is open, the composer SHALL show the desktop's error, or "Not sent: the connection was lost.", and get the attachments back in order. When the thread is not open, the attachments SHALL be dropped without an error.
+When the desktop refuses an upload, or a session older than protocol version 16 ends during a send, the core SHALL send nothing more for it. When its thread is open, the composer SHALL show the desktop's error, or "Not sent: the connection was lost.", and get the attachments back in order. When the thread is not open, the attachments SHALL be dropped without an error. When a message with attachments has ended in any way, the core SHALL hold no copy of them outside the composer.
 
 #### Scenario: A refused or interrupted upload sends nothing and gives the attachments back
 
-- **WHEN** a paired core on a version 3 session with thread T open sends a message with the image "a.png" and the file "b.txt", and the desktop answers `upload_result` for "c1-0" with `ok` false and the error "a.png: Image is larger than 10 MB."
+- **WHEN** a paired core on a session of the newest version with thread T open sends a message with the image "a.png" and the file "b.txt" under the id A, and the desktop answers `upload_result` for "A-0" with `ok` false and the error "a.png: Image is larger than 10 MB."
 - **THEN** the composer error is "a.png: Image is larger than 10 MB.", the composer view is not pending and lists "a.png" and "b.txt" in that order
 - **AND** advancing the timer by 1 second sends no frame
-- **WHEN** the user sends again, and the socket closes during the first upload
+- **WHEN**, separately, on a version 3 session, the user sends the same, and the socket closes during the first upload
 - **THEN** the composer error is "Not sent: the connection was lost." and the composer view lists "a.png" and "b.txt"
 - **AND** after the core reconnects and gets a snapshot, it sends no upload frame and no `command` for them
-- **WHEN**, separately, the user sends, opens thread U during the upload, and the desktop then refuses it
+- **WHEN**, separately, on a session of the newest version, the user sends, opens thread U during the upload, and the desktop then refuses it
 - **THEN** U's composer has no error and lists no attachment, and the core sends no `command` for T
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core uploads a_refused_or_interrupted_upload_sends_nothing_and_gives_the_attachments_back`
+
+#### Scenario: No copy of an attachment stays after its message ended
+
+- **WHEN**, on a session of the newest version, a message with a file of 5,000,011 bytes ends in these ways: (a) the desktop refuses the upload and the user removes the file from the composer; (b) the desktop refuses it while U is open; (c) the desktop answers `ok` true to the message; (d) the desktop answers `ok` false to it while U is open; and, after a loss during the upload and with U open, (e) the user cancels it, (f) the next snapshot marks T as needing the user, (g) T is not listed for 5 seconds, (h) the user unpairs, (i) the desktop refuses the new upload
+- **THEN** after each end the test process, whose allocator counts live allocations of exactly 5,000,011 bytes, has none; before the end it had one
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core attachment_memory no_copy_of_an_attachment_stays_after_its_message_ended`
 
 ## ADDED Requirements
 
@@ -142,8 +148,8 @@ On a foreground or network change report, when the relay has sent `presence` on 
 - **WHEN** the user steers with "Use X", and no frame arrives
 - **THEN** no command goes out, and 2000 ms after the foreground report, not earlier, the core closes the socket and connects again with no timer between, and the state is reconnecting with attempt 1
 - **AND** after the next snapshot "Use X" goes out once, with the action `send`
-- **WHEN**, separately, the same happens but the text `pong` arrives after 500 ms
-- **THEN** the banner is "Online" again, "Use X" goes out once with the action `steer`, and the socket is still open 5 seconds later
+- **WHEN**, separately, the same happens, the user also steers with "Use Y", and the text `pong` arrives after 500 ms
+- **THEN** the banner is "Online" again, "Use X" and, after its answer, "Use Y" go out once each with the action `steer`, and the socket is still open 5 seconds later
 - **WHEN**, separately, only a network change is reported, the user in two runs (a) sends "A" in the idle thread T, (b) queues "B" in the running thread T, and an encrypted frame from the desktop arrives after 500 ms
 - **THEN** the core sent one `ping` on the network change, the banner is "Online" again, and only then "A" goes out once with the action `send`, and "B" once with the action `queue`
 - **WHEN**, separately, the shell reports foreground while the relay reports the desktop offline, and no frame arrives
@@ -177,7 +183,7 @@ When a socket has not opened 10 seconds after its connect, the core SHALL close 
 
 ### Requirement: A message sent without a connection waits and is sent once, in order
 
-Without a snapshot of the current session, a send SHALL wait, and its thread SHALL list it with "Sends when connected" and Cancel. After the snapshot the core SHALL send the waiting messages of every thread with the action `send`, oldest first, each after the answer to the one before in its thread. A new message in that thread SHALL wait behind them. A message on its way SHALL show "Sending" without Cancel.
+Without a snapshot of the current session, a send SHALL wait, and its thread SHALL list it with "Sends when connected" and Cancel. After the snapshot the core SHALL send these with the action `send` in every thread, oldest first, each after the answer to the one before in its thread. A new message in that thread SHALL wait behind them and keep its action. A message on its way SHALL show "Sending" without Cancel.
 
 #### Scenario: Messages sent while reconnecting go out in order, once each
 
@@ -188,13 +194,13 @@ Without a snapshot of the current session, a send SHALL wait, and its thread SHA
 - **WHEN** the snapshot shows T running
 - **THEN** the desktop gets one `send` "one" for T and one `send` "three" for U, with different message ids, and T shows "one" as "Sending", not cancellable
 - **WHEN** the user opens T and queues "five", and the desktop then answers `ok` true to each command as it comes
-- **THEN** it gets `send` "two" only after the answer to "one", and `send` "five" only after the answer to "two"
+- **THEN** it gets `send` "two" only after the answer to "one", and `queue` "five" only after the answer to "two"
 - **AND** no thread lists a waiting message, "four" was never sent, and after another reconnect and snapshot no command goes out
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core waiting messages_sent_while_reconnecting_go_out_in_order_once_each`
 
 ### Requirement: An unanswered message goes out again with its id
 
-When a session of protocol version 16 or later ends before the desktop answered a message, the message SHALL wait again with the same id, before newer ones, as "Not confirmed. Checks when connected" and without Cancel. A waiting message whose id is in the shown transcript or queue SHALL be hidden. The core SHALL NOT send a message a second time to an older desktop; it SHALL fail with "Not confirmed: the connection was lost."
+When a session of protocol version 16 or later ends before the desktop answered a message, the message SHALL wait again with the same id, before newer ones, as "Not confirmed. Checks when connected" and without Cancel. A waiting message whose id is in the shown transcript or queue SHALL be hidden. To an older desktop the core SHALL NOT send it twice, also after a restart; it SHALL fail with "Not confirmed: the connection was lost."
 
 #### Scenario: An unanswered message goes out again with its id
 
@@ -204,11 +210,15 @@ When a session of protocol version 16 or later ends before the desktop answered 
 - **THEN** in both T lists "two" but not "one", the desktop gets `send` "one" with the id A again, and after `ok` true `send` "two"
 - **WHEN**, separately, the same loss happens on a version 15 session
 - **THEN** T lists no waiting message, the composer holds "one" with the error "Not confirmed: the connection was lost.", and after a reconnect no command goes out
+- **WHEN**, separately, "one" waits and is saved as never sent, and the core reconnects on a version 15 session while every write fails
+- **THEN** no command goes out, and T lists "one" as "Sends when connected"
+- **WHEN** the shell then reports foreground, the write that marks "one" as sent works, and the text `pong` arrives
+- **THEN** `send` "one" goes out once, after that write; and a new core that starts with the same stores on a version 15 session sends no command
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core waiting an_unanswered_message_goes_out_again_with_its_id`
 
 ### Requirement: A waiting message never answers a card
 
-The core SHALL NOT send a waiting message to the open thread while it shows a card, or to another thread whose row needs the user. It SHALL fail with "Not sent: the thread has an open question." A refused one SHALL fail with the desktop's error. Both SHALL keep the text. A message for a thread that is not listed SHALL go out when it is listed, or 5 seconds after the snapshot, so the desktop gives the reason.
+A waiting message SHALL fail when its open thread shows a card, its other thread's row needs the user, its thread is not listed 5 seconds after the snapshot, or the desktop refuses it. The core SHALL never send to an unlisted thread. The reason SHALL be as in the scenario, or "Not confirmed: the connection was lost." when the core stops a message the desktop may have. The text of every one SHALL be kept, with no limit on their number.
 
 #### Scenario: A waiting message is kept with its reason when the thread cannot take it
 
@@ -217,14 +227,19 @@ The core SHALL NOT send a waiting message to the open thread while it shows a ca
 - **WHEN** the desktop answers `ok` false with "This thread is read-only." to "three", and the user opens U and then V
 - **THEN** U's composer holds "two" with the open question error, V's holds "three" with "This thread is read-only.", and no thread lists a waiting message
 - **WHEN**, separately, the snapshot does not list T
-- **THEN** no command for T goes out until 5 seconds after the snapshot, and then `send` "one" goes out once; and when the desktop lists T 2 seconds after the snapshot, it goes out then, once
+- **THEN** when the desktop lists T 2 seconds after the snapshot, `send` "one" goes out then, once
+- **AND** when it lists T only 6 seconds after the snapshot, no command goes out at any time, and T's composer holds "one" with the error "Not sent: the desktop does not list the thread."
+- **WHEN**, separately, "one" in T was sent on a version 16 session and not answered, and the next snapshot has an open card in T
+- **THEN** no command goes out, and T's composer holds "one" with the error "Not confirmed: the connection was lost."
+- **WHEN**, separately, 51 messages wait in T, the user opens U, and the next snapshot marks T as needing the user
+- **THEN** no command goes out, and opening T and emptying its composer again and again gives back all 51 texts
 - **WHEN**, separately, T shows an open card, the socket closes, and the user types "text" and sends
 - **THEN** the composer does not allow send, "text" stays the draft, nothing waits, and no `answer` goes out after the next snapshot
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core waiting a_waiting_message_is_kept_with_its_reason_when_the_thread_cannot_take_it`
 
 ### Requirement: The phone saves waiting messages until they end
 
-The core SHALL save the waiting messages without attachments as one value through a store effect of their own, apart from the credentials. It SHALL save the list after each change, delete the value when the list is empty, and send the saved messages after a restart under the same rules. The end of the pairing and a first pairing SHALL delete them. "In use elsewhere", "Update needed" and missing credentials SHALL keep them.
+The core SHALL save the waiting messages without attachments and the phone id of the pairing as one value, apart from the credentials. It SHALL save after each change, delete the value when the list is empty, and send the saved messages after a restart. It SHALL delete a value of another pairing and never send it. The end of the pairing and a first pairing SHALL delete them. "In use elsewhere", "Update needed" and missing credentials SHALL keep them.
 
 #### Scenario: Waiting messages survive a restart and end with the pairing
 
@@ -235,12 +250,14 @@ The core SHALL save the waiting messages without attachments as one value throug
 - **THEN** the saved value is deleted
 - **WHEN**, in three runs, a core with "one" waiting is closed with code 4409, or meets an incompatible desktop, or a new core starts with the saved value but gets no credentials
 - **THEN** the saved value still holds "one"; and when the core without credentials then pairs, the value is deleted and no command goes out
+- **WHEN**, separately, a core with "one" waiting is unpaired and pairs with a second desktop that also lists T, every write of the waiting messages fails, and a new core starts with the same stores while writes work again
+- **THEN** its banner counts no message, the saved value is deleted, and the second desktop gets no command, also 5 seconds after its snapshot
 - **AND** outside unpair, revoke and that pairing, the credentials store gets no write in any run
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core waiting waiting_messages_survive_a_restart_and_end_with_the_pairing`
 
 ### Requirement: A failed store of waiting messages stops neither the messages nor the pairing
 
-When a write of the waiting messages fails, the core SHALL keep them in memory, send them as usual, and write the current list again at the next change or foreground report. When a read fails, the core SHALL save nothing over the value, and SHALL read again at the next foreground report. A write of waiting messages SHALL NOT delay or replace a write of the credentials, nor the other way round.
+When a write of the waiting messages fails, the core SHALL keep them in memory, send them as usual to a desktop of version 16 or later, and write the current list again at the next change, also one that is not saved, or foreground report. When a read fails, the core SHALL save nothing over the value, and SHALL read again at the next foreground report. A write of waiting messages SHALL NOT delay or replace a write of the credentials, nor the other way round.
 
 #### Scenario: A failed or slow store of waiting messages loses nothing
 
@@ -248,6 +265,8 @@ When a write of the waiting messages fails, the core SHALL keep them in memory, 
 - **THEN** T still lists "one", and on the next foreground report the core writes a value with "one" again
 - **WHEN**, separately, that write fails, and the user sends "two" with no foreground report
 - **THEN** the core writes a value with "one" and "two"
+- **WHEN**, separately, "one" is sent and not answered, a file is in the composer, the socket closes, the write of "one" fails, and the user sends "two" with the file
+- **THEN** the core writes a value with "one"
 - **WHEN**, separately, every write fails, and the core reconnects and gets a snapshot
 - **THEN** `send` "one" goes out once
 - **WHEN**, separately, the read at the start answers failed, the core connects and gets a snapshot, loses the socket, and the user sends "two"

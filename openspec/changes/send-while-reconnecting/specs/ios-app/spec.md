@@ -42,7 +42,7 @@ The app SHALL keep the core's waiting messages in a Keychain entry of their own,
 
 - **WHEN** a debug build launches with `PI_TEST_SEAMS=1` and the pairing of `sealed-notice.json`, and the pairing is in the shared group
 - **THEN** the debug label `test-pairing-entry` shows the group, the modification date and the SHA-256 of the pairing entry, and `test-waiting-entry` reads "none"
-- **WHEN** the app launches again with `PI_TEST_WAITING_MESSAGES` set to two waiting messages, which the app saves with its real Keychain code before the core starts
+- **WHEN** the app launches again with `PI_TEST_WAITING_MESSAGES` set to two waiting messages of that pairing, which the app saves with its real Keychain code before the core starts
 - **THEN** `banner-detail` reads "2 messages send when connected.", and `test-waiting-entry` shows a group that ends with `me.kirsteins.pi` and the accessibility class "after first unlock, this device only"
 - **WHEN** the app launches again with one waiting message, and then again without the variable
 - **THEN** `banner-detail` reads "1 message sends when connected." both times, and the creation date in `test-waiting-entry` is still that of the first save, which shows that the save replaced the value and did not delete the entry

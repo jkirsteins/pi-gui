@@ -45,24 +45,24 @@ The answer goes by id and not by action, so a `queue` or `steer` may be repeated
 
 1. **Link check in `connection.rs`.** It runs only after `presence` on the current socket. Decision 11 covers a socket that has not opened. A 2 second timer carries the connection number and a check number, so a late timer does nothing. A miss closes the socket and calls `connect()` with no backoff wait. The heartbeat stays as it is.
 2. **Waiting messages in `pi-client-core/src/outgoing.rs`.** A `Waiting` entry has the message id, thread, text, action, and `left`: whether it ever left the phone. The list decides order, what goes next, cancel and failure. `pi-remote-core` keeps attachment bytes by message id. TASK-473.7 can build its rows on the same list. The window never adds an entry.
-3. **One at a time per thread, `send` as the action.** The next message of a thread goes after the answer to the one before, so order holds. Desktop `send` queues a message for a running thread and starts an idle one. Only a message sent during a check that passes keeps `steer` or `queue`, because the thread did not change under the user. A new message goes behind waiting ones.
-4. **`left` decides honesty.** It is saved before the frame is sent. With `left` false, the row says "Sends when connected" and has Cancel. With `left` true, the desktop may have the message, so there is no Cancel, and it is repeated only to a desktop of version 16 or later.
-5. **Card guard.** The desktop lets a user message close an open question (`composerDelivery`). The core checks the open thread's cards, and `needs_you` of other threads. `needs_you` is also true for a question in a nested thread, so a message to a closed lead thread can fail although the lead itself has no card. That is the safe side: the text is kept. A thread that is not listed yet waits up to 5 seconds, because a snapshot can continue in later changes.
+3. **One at a time per thread, `send` as the action after a loss.** The next message of a thread goes after the answer to the one before, so order holds. Desktop `send` queues a message for a running thread and starts an idle one. One rule for the action: a message sent from a stale view, or still waiting when a session ends, goes out as `send`. Every other message keeps `steer` or `queue`, also behind waiting ones, because the user saw the current thread.
+4. **`left` decides honesty.** It is saved before the frame is sent. With `left` false, the row says "Sends when connected" and has Cancel. With `left` true, the desktop may have the message, so there is no Cancel, and it is repeated only to a desktop of version 16 or later. An older desktop cannot tell a repeat apart. So a message that is saved as never sent goes to it only after the write that marks it as sent worked.
+5. **Card guard.** The desktop lets a user message close an open question (`composerDelivery`). The core checks the open thread's cards, and `needs_you` of other threads. `needs_you` is also true for a question in a nested thread, so a message to a closed lead thread can fail although the lead itself has no card. That is the safe side: the text is kept. A thread that is not listed yet waits up to 5 seconds, because a snapshot can continue in later changes. After that the message fails with "Not sent: the desktop does not list the thread." The core never sends to a thread it does not see, because it cannot know whether that thread has an open question. A message the desktop may already have fails with "Not confirmed: the connection was lost." at both guards, because "Not sent" could be false.
 6. **Saved in a Keychain entry of its own.**
    - Core: a new effect `WaitingStore` with `Load`, `Save { value }` and `Delete`, answered by `Loaded { value }`, `Done` or `Failed`. It is not `StoreOperation`, so it shares no type, slot or queue with the credentials. It has its own busy flag and a "changed" flag. When a write ends and the list changed, the core writes the current list. An empty list is a `Delete`. So no old write can come after a newer one.
-   - The value is a JSON list of `{ id, thread, text, left }`. A value that does not decode counts as empty. The core asks for it when the credentials are loaded. A save goes out before the frame of the message it marks as `left`.
+   - The value is `{ owner, messages: [{ id, thread, text, left }] }`. The owner is the phone id of the pairing, which is new for each pairing code. A value of another owner, or one that does not decode, counts as empty and is deleted. So a delete that failed cannot carry text to another desktop. The core asks for it when the credentials are loaded. A save goes out before the frame of the message it marks as `left`.
    - Swift: a new file `WaitingKeychain.swift`, in the app target only. Service `me.kirsteins.pi.waiting`, account `messages`, so no query of `Keychain.swift` can match it. It keeps the class `AfterFirstUnlockThisDeviceOnly`.
    - Group: the app's own group, given by name. The extension does not need the messages. Without a name the entry would go into the shared group, as the spike shows.
    - Save: `SecItemUpdate`, and `SecItemAdd` only when the entry does not exist. There is no moment without the old or the new value. In the spike an update keeps the entry's creation date, and a delete and add changes it, so the check reads that date.
    - A keychain group the app may not use gives -34018 for read, update, add and delete. The check uses this to get a real Keychain failure.
    - One entry holds the whole list. A delivered, cancelled or failed message is removed from it, and the entry is deleted with the last one.
-   - Write failed: the old value stays, the messages stay in memory and are sent, and the core writes again at the next change or foreground report. No error is shown.
+   - Write failed: the old value stays, the messages stay in memory and are sent (for an older desktop see Decision 4), and the core writes again at the next change of the waiting messages, also one with attachments, or foreground report. No error is shown.
    - Read failed: Swift answers `Loaded` without a value only for `errSecItemNotFound`, and `Failed` for every other error. After `Failed` the core saves nothing over the value and reads again at each foreground report until a read works. No text is shown, because the phone is unlocked by then.
    - A late read puts the saved messages in front of the ones in memory, because they are older. An id that is in both keeps the one in memory. Then the core writes the merged list and sends as usual. If a newer message of the thread is already on its way, the saved ones follow after its answer.
    - Unpair, revoke and a first pairing delete the entry also after a failed read. If a read is still running, the core ignores its value and then deletes.
    - Missing credentials do not delete the value. Before the first unlock after a phone restart, a push can start the app while the Keychain is locked. The pairing then reads as missing, and a delete would lose the messages. A first pairing deletes leftovers, so they cannot reach another desktop.
    - Size: no limit of our own. One message is at most 64 KB, and the spike wrote 1 MB in 23 ms.
-7. **View.** `ThreadView` gets `waiting`: rows with id, text, attachment names, label and `can_cancel`. One new event, `CancelWaiting { id }`. Swift only draws. A failed message uses the interim put-back of `true-send-result`.
+7. **View.** `ThreadView` gets `waiting`: rows with id, text, attachment names, label and `can_cancel`. One new event, `CancelWaiting { id }`. Swift only draws. A failed message uses the interim put-back of `true-send-result`. That change keeps the 50 newest failed messages; a message that waited does not count and is never dropped. The kept attachments have one end: after each event the core drops every copy whose message no longer waits, uploads or waits for its answer.
 8. **`Sockets.swift`.**
    - A send that completes with an error calls the same `emit(.closed)` as a failed `receive`, and then cancels the task. The code comes from `closeCode(of:)`: 1006, or the relay's own code if it already closed the socket, so 4409 is not lost. `emit` removes the connection, so a second report is dropped.
    - For the check, `Sockets.init` takes the send function, with the real one as default. The file is also compiled into `PiUITests`, like `ViewPublisher.swift`.
@@ -98,6 +98,9 @@ The reason for "nothing": the relay answers `ping` by itself, also before it adm
 - A frame buffered before the suspension can pass the check on a dead socket. The heartbeat then finds it in up to 20 seconds, and the message goes out again by id.
 - If the user removes a queued message on the desktop, the desktop restarts, and the phone never got the answer, the message is sent again.
 - After an offline restart the banner shows how many messages wait. Their text cannot be read or cancelled until the phone connects.
+- If the desktop lists a thread more than 5 seconds after the snapshot, its waiting message is not sent. The text returns to the composer when the user opens the thread. The same happens if the app is suspended in those 5 seconds.
+- A failed message is kept in memory only, until TASK-473.7. If iOS ends the app before the user opens its thread, the text is lost.
+- With a desktop older than version 16 and a Keychain that keeps failing, a saved message keeps waiting.
 - If the write after a Cancel fails and iOS ends the app before the next write, the message is sent after the restart.
 - iOS keeps Keychain entries when the app is deleted. After a new install the pairing comes back, as today, and so do waiting messages.
 - Known and not changed here: an open socket whose relay or desktop stays silent has no end, in the two phases marked "nothing" in the table of Decision 11. This is so today.
@@ -106,7 +109,7 @@ The reason for "nothing": the relay answers `ping` by itself, also before it adm
 
 ## Size
 
-Keep one change and one pull request. The delta has 24 scenarios because a modified requirement repeats all of its scenarios. Ten are new and one replaces the old read-only scenario. The others are existing scenarios, of which some change a few words so that no contradiction stays.
+Keep one change and one pull request. The delta has 25 scenarios because a modified requirement repeats all of its scenarios. Eleven are new and one replaces the old read-only scenario. The others are existing scenarios, of which some change a few words so that no contradiction stays.
 
 A split was considered: the link check first, waiting messages second. The check and the end of a stuck attempt are about 160 lines, but a send during the check needs the waiting list, so the first part would need a temporary rule. Saving could also be split off, but then a message marked "Sends when connected" would be lost when iOS ends the app.
 
@@ -115,6 +118,8 @@ Estimate: about 32 files. About 760 lines of Rust, 1000 lines of Rust tests, 160
 ## Review bar
 
 The checks prove, in the core with a fake desktop and clock: the 2 second check on dead and live links; the 10 second end of an attempt, its restart at a network change, the burst rule, and a return to the app during it; order, single send and cancel; the repeat by id and the old-desktop rule; the card guard and kept text; saving, restart, deletion and store failures; the banner line; attachments that wait. A Swift test runs the real Keychain code and proves that the pairing entry does not change and that an error is reported as failed. Another runs the real socket code against a local server and proves that a failed send is one close. The existing desktop tests prove that a repeated id is sent once. One simulator run proves typing, waiting, Cancel and delivery against the real desktop.
+
+Fix round 1 adds: a value of another pairing is never sent; an older desktop gets a saved message once; a thread that is not listed gets nothing; 51 stopped messages are all kept; and no copy of an attachment stays, measured with a counting allocator.
 
 The checks leave out:
 
@@ -125,3 +130,53 @@ The checks leave out:
 - The risks above.
 
 A finding outside these points is not a reason to block, unless it shows a lost or doubled message, a wrong order, an answered card, or a changed desktop window.
+
+## Review fix round 1
+
+All findings were reproduced as failing tests on `eb7003d9b` in a scratch clone, except 7, which is refuted. A prototype of the fixes passed those tests and all other tests of both crates. Only three existing tests failed: two for the wording changed here, one because its helper reads the old saved value.
+
+| # | Finding | Verdict |
+| --- | --- | --- |
+| 1 | Text of one pairing can reach another desktop | accepted |
+| 2 | A second send to a desktop older than version 16 | accepted |
+| 3 | A change with attachments does not repeat a failed write | accepted |
+| 4 | The 5 second fallback can close an open question | accepted |
+| 5 | The 51st stopped message is lost | accepted |
+| 6 | A steer behind another one becomes a send | accepted |
+| 7 | A limit line hides "Checking" | **refuted** |
+| 8 | An attachment copy stays after a refused upload | accepted, by decision of the user |
+| 9 | "Not sent" for a message the desktop may have | found in this round, same helper as 4 |
+
+**1. Owner in the saved value.** Cause: the saved list does not say whose it is, so only a successful delete protects it. Fix: Decision 6. `on_waiting_stored` compares the owner with `creds.phone_id`; a mismatch gives an empty list, and the next save is a `Delete`. No migration: no release has this entry, and a value of an earlier test build does not decode. Test: extend `waiting_messages_survive_a_restart_and_end_with_the_pairing`. Before the fix the second desktop gets "one".
+
+**2. Write before the send, for old desktops only.** Cause: the write is asked for before the frame, but its failure is ignored. Fix: the core remembers which ids the stored value holds as never sent: from a read, and from each write that worked. A failed write changes nothing there. For a session older than version 16, `send_waiting` does not send such an id. It marks the id, the save writes it with `left` true, and the pump sends it after `Done`. In memory `left` stays false until the frame goes, so the row and Cancel are right. The end of the session removes the mark. Version 16 and later do not change. Test: extend `an_unanswered_message_goes_out_again_with_its_id`. Before the fix it is sent once before and once after the restart.
+
+**3. Retry at any change.** Cause: the retry compares only the bytes, and messages with attachments are not in them. Fix: keep the ids of all waiting messages at the last write. After a failed write, different ids also cause a write. Not "retry when the last write failed": the core looks at the list after each event, also after the failure itself, so that would loop. The finding's own steps are blocked, because nothing can be attached offline. The test uses a way that works: a file added while a send has no answer, then the loss. Extend `a_failed_or_slow_store_of_waiting_messages_loses_nothing`. Before the fix nothing is saved.
+
+**4. Never send to a thread that is not listed.** Cause: the guard reads `needs_you` from a row that is not there. Fix: Decision 5; the end of the 5 seconds fails the message instead of sending it. A thread that is gone: the outcome is as before, because the desktop refused with "Unknown thread" and the text was kept in the same place. A thread listed late: the text is in its composer, and the user sends again. Waiting forever was considered: a message for an archived thread could then start a run weeks later. Test: change that step of `a_waiting_message_is_kept_with_its_reason_when_the_thread_cannot_take_it`. Before the fix the command goes out at 5 seconds.
+
+**5. No limit for messages that waited.** Cause: `add_failed` drops the oldest above 50. Fix: `Failed` gets `waited`; only messages without it count and are dropped. The limit of `true-send-result`, and its test, stay for sends that did not wait. Test: extend the same test as 4. Before the fix 50 of 51 texts come back.
+
+**6. One rule for the action.** Cause: `add_waiting` also changes the action when another message of the thread waits. Fix: remove that condition, so only a stale view changes it (Decision 3). `end_session` already sets `send` after a loss. Test: a second steer in `a_dead_link_is_found_in_two_seconds_and_a_live_one_stays`. Before the fix it goes out as `send`. The step "five" in `messages_sent_while_reconnecting_go_out_in_order_once_each` now expects `queue`.
+
+**7. Refuted.** `openspec/specs/provider-limit-status/spec.md`, "The phone banner shows the limit lines", says that while the phone is online and not stale and has limit lines, the banner SHALL show the first line. A check runs in exactly that state. Before this change the limit line also replaced "Online". The state table here has no limit lines in its rows. With "Checking" on top, an error or warning banner would leave the thread list and come back on each return, the jump Decision 10 avoids. A held message still has its waiting row. No change.
+
+**8. One place that drops attachments.** Cause: five places remove a copy and one end has none. Fix: one `retain` after the pump, for each event: keep a copy only while its message waits, uploads or has no answer yet. The removals at the answer, the cancel, the end of a session and the unpair go away. `fail_waiting_message` still takes the copy, to give it back.
+
+| End | Copy left before the fix |
+| --- | --- |
+| Upload refused, T or another thread open | **yes** |
+| Too long to send, or no session, after the upload | **yes**, by reading; same path as a refused upload |
+| Answered, `ok` or not | no |
+| Cancel, card guard, unpair, refused after a wait | no |
+| Not listed | sent instead; ends with 4 |
+
+How the test sees it: the copy is internal, so a new test target `tests/attachment_memory.rs` has a global allocator that counts live allocations of exactly 5,000,011 bytes. The file is the only allocation of that size. The target has one test, so no other test disturbs the count. It needs `#![allow(unsafe_code)]` with a reason, in that file only. Nothing is added to the core for the test.
+
+`a_refused_or_interrupted_upload_sends_nothing_and_gives_the_attachments_back` goes back to the newest version for the refusal and for the refusal with U open, as on `jk`. Only the interruption keeps version 3, because from version 16 an interrupted message waits (`a_message_with_attachments_waits_and_uploads_again_after_a_loss`).
+
+**9. Honest reason.** Cause: a message that left the phone and then meets an open question fails with "Not sent", although the desktop may have it, and its run may have asked that question. The user would send it again. Fix: `fail_waiting_message` uses "Not confirmed: the connection was lost." when `left` is true and the reason is one of the two guards. A refusal by the desktop keeps the desktop's reason. Test: a step in the same test as 4.
+
+Swift: no product change. `testWaitingMessagesLeaveThePairingUnchanged` must write the new value, with the `phone_id` of the pairing in `sealed-notice.json` (base64 JSON) as owner.
+
+Size: about 65 lines net in `outgoing.rs`, `waiting.rs`, `uploads.rs` and `app.rs`, about 300 lines of Rust tests, and about 5 lines of Swift test code.

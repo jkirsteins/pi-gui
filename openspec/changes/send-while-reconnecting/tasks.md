@@ -36,3 +36,10 @@
 
 - [x] 5.1 In `docs/remote-architecture.md`, correct the line that calls the offline view read-only.
 - [x] 5.2 Run every scenario of this change, all tests of `pi-client-core`, `pi-client-wasm` and `pi-remote-core`, and `node scripts/check-client-core-owner.mjs`.
+
+## 6. Review fix round 1 (see `design.md`)
+
+- [ ] 6.1 Write the test steps for fixes 1 to 6 and 9, and `tests/attachment_memory.rs` for 8. Run them before the fixes, see each one fail for the reason in `design.md`, and put the output in the pull request description. Return the refusal test in `tests/uploads.rs` to the newest version, except for the interruption.
+- [ ] 6.2 Implement the fixes and pass the tests. Finding 7 needs no change.
+- [ ] 6.3 Update the value in `testWaitingMessagesLeaveThePairingUnchanged` and pass it.
+- [ ] 6.4 Run every scenario of this change again, and all tests of `pi-client-core`, `pi-client-wasm` and `pi-remote-core`.
