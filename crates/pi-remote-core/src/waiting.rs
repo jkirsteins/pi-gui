@@ -48,6 +48,13 @@ pub(crate) struct WaitingSaved {
     discard: bool,
 }
 
+/// The saved value. The owner is the phone id of the pairing, so another pairing never sends it.
+#[derive(Serialize, Deserialize)]
+struct SavedList {
+    owner: String,
+    messages: Vec<Saved>,
+}
+
 #[derive(Serialize, Deserialize)]
 struct Saved {
     id: String,
@@ -159,8 +166,17 @@ impl Model {
                 left: w.left,
             })
             .collect();
-        let value = (!list.is_empty())
-            .then(|| serde_json::to_vec(&list).expect("waiting messages always serialize"));
+        let owner = self
+            .creds
+            .as_ref()
+            .map(|c| c.phone_id.clone())
+            .unwrap_or_default();
+        let saved = SavedList {
+            owner,
+            messages: list,
+        };
+        let value = (!saved.messages.is_empty())
+            .then(|| serde_json::to_vec(&saved).expect("waiting messages always serialize"));
         let wanted = Stored::from(value.clone());
         if self.saved.asked == wanted {
             return Command::done();
@@ -189,8 +205,11 @@ impl Model {
         };
         self.saved.read = Read::Done;
         self.saved.asked = value.clone().into();
-        let list: Vec<Saved> = value
-            .and_then(|value| serde_json::from_slice(&value).ok())
+        let owner = self.creds.as_ref().map(|c| c.phone_id.as_str());
+        let list = value
+            .and_then(|value| serde_json::from_slice::<SavedList>(&value).ok())
+            .filter(|saved| Some(saved.owner.as_str()) == owner)
+            .map(|saved| saved.messages)
             .unwrap_or_default();
         self.outgoing.restore_waiting(
             list.into_iter()

@@ -105,8 +105,9 @@ final class PairingTests: XCTestCase {
         let one = #"{"id":"m-1","thread":"t","text":"one","left":false}"#
         let two = #"{"id":"m-2","thread":"t","text":"two","left":false}"#
         let detail = app.staticTexts["banner-detail"]
+        let value = try savedWaiting(of: XCTUnwrap(fixture["pairing"] as? String))
 
-        relaunch(messages: "[\(one),\(two)]")
+        relaunch(messages: value("\(one),\(two)"))
         waitForLabel(detail, equals: "2 messages send when connected.", timeout: 20)
         let saved = entry.label
         let parts = saved.components(separatedBy: " | ")
@@ -114,14 +115,14 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(parts[0].hasSuffix("me.kirsteins.pi"), saved)
         XCTAssertEqual(parts[1], "after first unlock, this device only")
 
-        relaunch(messages: "[\(one)]")
+        relaunch(messages: value(one))
         waitForLabel(detail, equals: "1 message sends when connected.", timeout: 20)
         XCTAssertEqual(entry.label, saved, "the save replaced the value and kept the entry")
         relaunch(messages: nil)
         waitForLabel(detail, equals: "1 message sends when connected.", timeout: 20)
         XCTAssertEqual(entry.label, saved)
 
-        relaunch(messages: "[\(one),\(two)]", group: "me.kirsteins.pi.unentitled")
+        relaunch(messages: value("\(one),\(two)"), group: "me.kirsteins.pi.unentitled")
         let store = app.staticTexts["test-waiting-store"]
         waitForLabel(store, equals: "save failed, load failed", timeout: 20)
 
@@ -137,6 +138,14 @@ final class PairingTests: XCTestCase {
         app.launchEnvironment["PI_TEST_LEGACY_PAIRING"] = ""
         app.launch()
         waitForLabel(app.staticTexts["banner-title"], equals: "Not paired", timeout: 20)
+    }
+
+    /// Wraps saved waiting messages in the value of the pairing that owns them.
+    private func savedWaiting(of pairing: String) throws -> (String) -> String {
+        let data = try XCTUnwrap(Data(base64Encoded: pairing))
+        let credentials = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let owner = try XCTUnwrap(credentials["phone_id"] as? String)
+        return { messages in #"{"owner":"\#(owner)","messages":[\#(messages)]}"# }
     }
 
     private func waitFor(_ element: XCUIElement, until matches: (String) -> Bool) {

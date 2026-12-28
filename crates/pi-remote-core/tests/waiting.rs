@@ -362,7 +362,7 @@ fn a_waiting_message_is_kept_with_its_reason_when_the_thread_cannot_take_it() {
 fn saved(shell: &Shell) -> Option<Vec<String>> {
     let value: serde_json::Value =
         serde_json::from_slice(shell.waiting_store.as_ref()?).expect("JSON");
-    let list = value.as_array().expect("a list");
+    let list = value["messages"].as_array().expect("a list");
     Some(
         list.iter()
             .map(|w| w["text"].as_str().expect("a text").to_owned())
@@ -403,8 +403,8 @@ fn waiting_messages_survive_a_restart_and_end_with_the_pairing() {
     let (first, desktop) = offline_with(&["one", "two"]);
     assert_eq!(saved(&first), Some(texts(&["one", "two"])));
     let ids: Vec<String> =
-        serde_json::from_slice::<serde_json::Value>(first.waiting_store.as_ref().unwrap())
-            .unwrap()
+        serde_json::from_slice::<serde_json::Value>(first.waiting_store.as_ref().unwrap()).unwrap()
+            ["messages"]
             .as_array()
             .unwrap()
             .iter()
@@ -480,6 +480,26 @@ fn waiting_messages_survive_a_restart_and_end_with_the_pairing() {
     assert_eq!(blank.waiting_store, None);
     blank.deliver(&mut desktop, &snap(threads(ThreadStatus::Idle)));
     assert!(sends(&blank, &mut desktop).is_empty());
+
+    // a value that could not be deleted never reaches the desktop of another pairing
+    let (mut shell, _) = offline_with(&["one"]);
+    shell.fail_waiting_writes = true;
+    shell.send(Event::Unpair);
+    let mut other = FakeDesktop::new();
+    let code = other.pairing_code(7, 61_000);
+    shell.send(Event::Pair { code, name: None });
+    assert_eq!(shell.connect_and_handshake(&mut other), Ok(true));
+    other.read(&shell);
+    shell.deliver(&mut other, &snap(threads(ThreadStatus::Idle)));
+    assert_eq!(saved(&shell), Some(texts(&["one"])), "every write failed");
+
+    let mut other = other.restarted();
+    let mut second = relaunch(&shell);
+    assert_eq!(second.view().banner.detail, None);
+    assert_eq!(second.waiting_store, None);
+    connect(&mut second, &mut other);
+    second.advance(5000);
+    assert!(sends(&second, &mut other).is_empty());
 }
 
 fn writes(shell: &Shell) -> usize {
