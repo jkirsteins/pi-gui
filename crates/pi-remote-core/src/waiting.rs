@@ -47,11 +47,8 @@ pub(crate) struct WaitingSaved {
     write_failed: bool,
     /// The ids of all waiting messages at the last write.
     asked_for: Vec<String>,
-    /// The ids the write now running, and the stored value, hold as never sent.
-    asked_unsent: Vec<String>,
-    held_unsent: Vec<String>,
-    /// The ids to store as sent before they go to a desktop that cannot tell a repeat apart.
-    leaving: HashSet<String>,
+    /// The ids read back from storage. Such a message may have left before the restart.
+    restored: HashSet<String>,
     /// The pairing ended while the read ran, so its value is dropped.
     discard: bool,
 }
@@ -172,13 +169,8 @@ impl Model {
                 id: w.id.clone(),
                 thread: w.thread.clone(),
                 text: w.text.clone(),
-                left: w.left || self.saved.leaving.contains(&w.id),
+                left: w.left,
             })
-            .collect();
-        let unsent = list
-            .iter()
-            .filter(|s| !s.left)
-            .map(|s| s.id.clone())
             .collect();
         let ids: Vec<String> = self
             .outgoing
@@ -205,7 +197,6 @@ impl Model {
         }
         self.saved.asked = wanted;
         self.saved.asked_for = ids;
-        self.saved.asked_unsent = unsent;
         self.ask_waiting_store(match value {
             Some(value) => WaitingStoreOperation::Save { value },
             None => WaitingStoreOperation::Delete,
@@ -216,10 +207,6 @@ impl Model {
         self.saved.busy = false;
         if self.saved.read != Read::Running {
             self.saved.write_failed = output == WaitingStoreOutput::Failed;
-            let unsent = std::mem::take(&mut self.saved.asked_unsent);
-            if !self.saved.write_failed {
-                self.saved.held_unsent = unsent;
-            }
             return Command::done();
         }
         if std::mem::take(&mut self.saved.discard) {
@@ -239,11 +226,9 @@ impl Model {
             .filter(|saved| Some(saved.owner.as_str()) == owner)
             .map(|saved| saved.messages)
             .unwrap_or_default();
-        self.saved.held_unsent = list
-            .iter()
-            .filter(|s| !s.left)
-            .map(|s| s.id.clone())
-            .collect();
+        self.saved
+            .restored
+            .extend(list.iter().map(|s| s.id.clone()));
         self.outgoing.restore_waiting(
             list.into_iter()
                 .map(|s| (s.id, s.thread, s.text, s.left))
@@ -297,8 +282,10 @@ impl Model {
             self.fail_waiting_message(id, OPEN_QUESTION);
             return Command::done();
         }
-        // Saved before a restart, and the desktop now cannot tell a repeat apart.
-        if waiting.left && self.peer_version < Some(MESSAGE_ID_SINCE_VERSION) {
+        // It may have left before, also before a restart, and the desktop cannot tell a repeat apart.
+        if self.peer_version < Some(MESSAGE_ID_SINCE_VERSION)
+            && (waiting.left || self.saved.restored.contains(id))
+        {
             self.fail_waiting_message(id, NOT_CONFIRMED);
             return Command::done();
         }
@@ -308,18 +295,6 @@ impl Model {
                 return Command::done();
             }
             return self.start_grace();
-        }
-        // A restart must not find it stored as never sent once an old desktop may have it.
-        if self.peer_version < Some(MESSAGE_ID_SINCE_VERSION)
-            && self
-                .saved
-                .held_unsent
-                .iter()
-                .chain(&self.saved.asked_unsent)
-                .any(|unsent| unsent == id)
-        {
-            self.saved.leaving.insert(id.to_owned());
-            return Command::done();
         }
         if let Some(drafts) = self.attached.get(id) {
             if self.uploads.running() {
@@ -426,7 +401,6 @@ impl Model {
             .as_deref()
             .is_some_and(|open| !repeatable && self.outgoing.is_pending(open));
         self.outgoing.end_session(repeatable, NOT_CONFIRMED);
-        self.saved.leaving.clear();
         self.grace = Grace::NotStarted;
         if let Some(open) = open
             && failed_here
