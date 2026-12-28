@@ -285,6 +285,10 @@ impl Model {
         }
     }
 
+    fn listed(&self, thread: &str) -> bool {
+        self.mirror.threads.iter().any(|t| t.id == thread)
+    }
+
     fn send_waiting(&mut self, id: &str) -> Cmd {
         let Some(waiting) = self.outgoing.waiting_message(id).cloned() else {
             return Command::done();
@@ -298,9 +302,7 @@ impl Model {
             self.fail_waiting_message(id, NOT_CONFIRMED);
             return Command::done();
         }
-        let listed = self.mirror.threads.iter().any(|t| t.id == waiting.thread);
-        if !listed {
-            // Its row is what shows an open question, so without one nothing may go to it.
+        if !self.listed(&waiting.thread) {
             if self.grace == Grace::Over {
                 self.fail_waiting_message(id, UNLISTED);
                 return Command::done();
@@ -332,6 +334,11 @@ impl Model {
 
     /// Sends the command of a waiting message, with the ids of its uploads.
     pub(crate) fn transmit_waiting(&mut self, waiting: &Waiting, uploads: Vec<String>) -> Cmd {
+        // Its row is what shows an open question, so without one nothing may go to it.
+        if !self.listed(&waiting.thread) {
+            self.fail_waiting_message(&waiting.id, UNLISTED);
+            return Command::done();
+        }
         if self.has_open_question(&waiting.thread) {
             self.fail_waiting_message(&waiting.id, OPEN_QUESTION);
             return Command::done();

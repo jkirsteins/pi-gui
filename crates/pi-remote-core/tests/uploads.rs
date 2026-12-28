@@ -766,6 +766,10 @@ fn reconnect(shell: &mut Shell, desktop: &mut FakeDesktop) {
     shell.deliver(desktop, &two_threads());
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "one end-to-end scenario, read top to bottom"
+)]
 #[test]
 fn a_message_with_attachments_waits_and_uploads_again_after_a_loss() {
     let (mut shell, mut desktop) = online(None, ThreadStatus::Idle);
@@ -869,5 +873,48 @@ fn a_message_with_attachments_waits_and_uploads_again_after_a_loss() {
                 if text == "later" && *attachments == [upload.clone()]
         ),
         "{sent:?}"
+    );
+
+    // the thread is not listed when its upload ends: nothing goes to it
+    let (mut shell, mut desktop) = online(None, ThreadStatus::Idle);
+    attach(&mut shell, AttachKind::Image, "a.png", png.clone());
+    shell.closed(1006);
+    shell.send(Event::Send {
+        text: "look".into(),
+    });
+    shell.send(Event::OpenThread { thread: "u".into() });
+    reconnect(&mut shell, &mut desktop);
+    let mut frames = desktop.read(&shell);
+    for _ in 0..5 {
+        shell.advance(50);
+        frames.extend(desktop.read(&shell));
+    }
+    let Some(Message::UploadStart { upload, .. }) = frames.first() else {
+        panic!("{frames:?}");
+    };
+    let upload = upload.clone();
+    let without_t = snapshot(
+        2,
+        vec![project("p", "P")],
+        vec![thread("u", "p", "U", ThreadStatus::Idle)],
+        None,
+    );
+    shell.deliver(&mut desktop, &without_t);
+    shell.deliver(&mut desktop, &result(&upload, true, None));
+    shell.advance(10_000);
+    let after = desktop.read(&shell);
+    assert!(
+        after.iter().all(|m| !matches!(m, Message::Command { .. })),
+        "{after:?}"
+    );
+    shell.deliver(&mut desktop, &two_threads());
+    shell.send(Event::OpenThread { thread: "t".into() });
+    let view = composer(&shell);
+    assert_eq!(
+        (view.draft.as_str(), view.error.as_deref()),
+        (
+            "look",
+            Some("Not sent: the desktop does not list the thread.")
+        )
     );
 }
