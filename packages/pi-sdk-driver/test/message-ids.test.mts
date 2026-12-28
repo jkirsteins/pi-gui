@@ -558,5 +558,12 @@ await test("a queue write answers for the queue only", async (t) => {
 
   replyHeld.open();
   await running;
+
+  // The session closes before the write's turn comes: nothing is queued, so it must not say ok.
+  const skipped = assert.rejects(
+    driver.replaceQueuedMessages(ref, [message("id-closed", "too late")]),
+    /session closed/,
+  );
   await driver.closeSession(ref);
+  await skipped;
 });

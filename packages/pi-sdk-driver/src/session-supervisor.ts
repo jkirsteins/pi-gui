@@ -1987,11 +1987,13 @@ export class SessionSupervisor {
     // awaited before it reaches pi, because earlier messages are handed over first.
     const refusable = new Set<string>();
     let refusedAfterArchive = false;
+    let ran = false;
     // Puts the queue back as it was, for a write pi rejects: a failed write queues nothing.
     let restore: () => void = () => undefined;
     const written = this.changeQueue(
       record,
       (session) => {
+        ran = true;
         // The app's list can still hold messages pi has delivered; they must not go back to pi.
         forgetDeliveredQueuedMessages(record, session);
         const next = messages.filter(
@@ -2058,6 +2060,10 @@ export class SessionSupervisor {
     } catch (error) {
       await this.saveQueueChange(record);
       throw error;
+    }
+    // The step is skipped when the session closed while it waited.
+    if (!ran) {
+      throw new Error("The thread's session closed before the queue could change. Try again.");
     }
     if (refusedAfterArchive) throw new Error(ARCHIVED_THREAD_ERROR);
 
