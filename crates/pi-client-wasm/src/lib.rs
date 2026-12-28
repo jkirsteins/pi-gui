@@ -254,6 +254,13 @@ impl ClientCore {
         }
     }
 
+    /// The queued message edit of the host's state, as JSON, told before the draft of that state.
+    #[wasm_bindgen(js_name = draftQueuedEdit)]
+    pub fn draft_queued_edit(&mut self, edit: &str) {
+        self.client
+            .draft_queued_edit(serde_json::from_str(edit).unwrap_or_default());
+    }
+
     /// The host's draft changed or was pushed again.
     #[wasm_bindgen(js_name = draftHostSnapshot)]
     pub fn draft_host_snapshot(

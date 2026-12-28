@@ -27,6 +27,13 @@ import {
   writeUiState,
   type InteractivePhone,
 } from "../helpers/remote-bridge";
+import {
+  applySelectedTranscriptPatch,
+  type DesktopAppState,
+  type SelectedTranscriptRecord,
+} from "../../contracts/desktop-state";
+import { applyDesktopStateDelta } from "../../contracts/desktop-state-delta";
+import type { PiDesktopStatePush } from "../../contracts/ipc";
 import { startOAuthMcpServer } from "../helpers/oauth-mcp-server";
 import { installSendGateExtension } from "../helpers/send-gate-extension";
 import { type ScriptedChatRequest, type ScriptedReply } from "../helpers/scripted-openai-server";
@@ -879,6 +886,146 @@ test("a phone start answers while pi is held, shows its setup, then gets its rep
     await expectWindowOnAlpha();
   } finally {
     await rm(gate, { force: true });
+    await phone?.close();
+    await rig.close();
+  }
+});
+
+type RecordedPush = { readonly channel: string; readonly payload: unknown };
+interface PushRecordGlobals {
+  __piFullPushes?: RecordedPush[];
+}
+
+/** Records every state and transcript push to the only window, with its payload. */
+async function recordWindowPushes(harness: DesktopHarness): Promise<void> {
+  await harness.electronApp.evaluate(({ BrowserWindow }) => {
+    const g = globalThis as unknown as PushRecordGlobals;
+    const log: RecordedPush[] = [];
+    g.__piFullPushes = log;
+    const contents = BrowserWindow.getAllWindows()[0]!.webContents;
+    const original = contents.send.bind(contents) as (channel: string, ...args: unknown[]) => void;
+    (contents as unknown as { send: typeof original }).send = (channel, ...args) => {
+      if (channel === "pi-gui:state-changed" || channel === "pi-gui:selected-transcript-changed") {
+        log.push({ channel, payload: structuredClone(args[0]) });
+      }
+      original(channel, ...args);
+    };
+  });
+}
+
+test("a queued message with an image leaves the queue when it is delivered", async () => {
+  test.setTimeout(240_000);
+  let release!: () => void;
+  const pause = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const { rig, harness, window } = await launchPhoneApp({
+    workspaceName: "remote-api-delivery",
+    reply: (request) =>
+      userMessages(request).at(-1) === "start"
+        ? { chunks: ["held", " reply"], pause }
+        : { text: "Scripted reply" },
+  });
+  let phone: InteractivePhone | undefined;
+  const text = "look at this";
+  try {
+    await createNamedThread(window, "Alpha");
+    const alpha = await threadContext(window, "Alpha");
+    const alphaId = `${alpha.sessionRef.workspaceId}:${alpha.sessionRef.sessionId}`;
+    phone = await pairInteractive(harness, window);
+    await freshSnapshot(phone, alphaId);
+
+    const composer = window.getByTestId("composer");
+    await composer.fill("start");
+    await composer.press("Enter");
+    await expect(window.getByTestId("transcript")).toContainText("held");
+    await composer.fill(text);
+    await pasteTinyPng(window, "queued.png");
+    await expect(window.locator(".composer-attachment")).toHaveCount(1);
+    await composer.press("Enter");
+    await expect(window.getByTestId("queued-composer-message")).toHaveCount(1);
+    await expect
+      .poll(async () => (await freshSnapshot(phone!, alphaId)).content.queue?.map((q) => q.text))
+      .toEqual([text]);
+
+    let state: DesktopAppState = await getDesktopState(window);
+    let transcript: SelectedTranscriptRecord | null = await getSelectedTranscript(window);
+    await recordWindowPushes(harness);
+    const phoneFrom = phone.received.length;
+
+    release();
+    await expect
+      .poll(() => rig.server.requests.some((r) => JSON.stringify(userMessages(r)).includes(text)))
+      .toBe(true);
+    await expect
+      .poll(async () =>
+        (await getDesktopState(window)).workspaces
+          .flatMap((workspace) => workspace.sessions)
+          .find((session) => session.id === alpha.sessionRef.sessionId),
+      )
+      .toMatchObject({ status: "idle" });
+    expect((await getDesktopState(window)).queuedComposerMessages).toEqual([]);
+    const rows = ((await getSelectedTranscript(window))?.transcript ?? []).flatMap((item) =>
+      item.kind === "message" && item.role === "user" && item.text === text ? [item] : [],
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.attachments).toHaveLength(1);
+    await expect
+      .poll(async () => (await freshSnapshot(phone!, alphaId)).content.queue ?? [])
+      .toEqual([]);
+
+    const pushes = await harness.electronApp.evaluate(() => [
+      ...((globalThis as unknown as PushRecordGlobals).__piFullPushes ?? []),
+    ]);
+    expect(pushes.length).toBeGreaterThan(0);
+    const overlaps: string[] = [];
+    const inTranscript = () =>
+      transcript?.transcript.some(
+        (item) => item.kind === "message" && item.role === "user" && item.text === text,
+      ) === true;
+    for (const [index, push] of pushes.entries()) {
+      if (push.channel === "pi-gui:state-changed") {
+        const sent = push.payload as PiDesktopStatePush;
+        state = sent.kind === "full" ? sent.state : applyDesktopStateDelta(state, sent.delta);
+      } else {
+        const payload = push.payload as Parameters<typeof applySelectedTranscriptPatch>[1] &
+          SelectedTranscriptRecord;
+        if (!payload || "transcript" in payload) transcript = payload;
+        else {
+          const next = applySelectedTranscriptPatch(transcript, payload);
+          expect(next, "a transcript patch that does not fit").toBeDefined();
+          transcript = next!;
+        }
+      }
+      if (inTranscript() && state.queuedComposerMessages.some((m) => m.text === text)) {
+        overlaps.push(`window push ${index}`);
+      }
+    }
+    expect(inTranscript()).toBe(true);
+
+    let queue: readonly { text: string }[] = [];
+    let entries: { kind: string; text: string }[] = [];
+    for (const [index, message] of phone.received.entries()) {
+      if (message.type === "state_snapshot") {
+        queue = message.content.queue ?? [];
+        entries = message.content.transcript?.entries ?? [];
+      } else if (message.type === "state_change") {
+        queue = message.content.queue ?? queue;
+        const page = message.content.transcript;
+        if (page) entries = [...entries.slice(0, page.start), ...page.entries];
+      } else continue;
+      if (
+        index >= phoneFrom &&
+        entries.some((entry) => entry.kind === "user" && entry.text === text) &&
+        queue.some((queued) => queued.text === text)
+      ) {
+        overlaps.push(`phone message ${index}`);
+      }
+    }
+    expect(entries.filter((entry) => entry.text === text)).toHaveLength(1);
+    expect(overlaps).toEqual([]);
+  } finally {
+    release();
     await phone?.close();
     await rig.close();
   }

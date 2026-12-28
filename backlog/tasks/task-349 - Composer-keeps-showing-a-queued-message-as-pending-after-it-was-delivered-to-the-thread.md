@@ -3,10 +3,10 @@ id: TASK-349
 title: >-
   Composer keeps showing a queued message as pending after it was delivered to
   the thread
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-12T11:39:13Z'
-updated_date: '2026-12-28T05:31:31Z'
+updated_date: '2026-12-28T17:00:52Z'
 labels:
   - desktop
   - bug
@@ -75,3 +75,9 @@ Acceptance criteria of TASK-299:
 
 OpenSpec change: queued-message-delivery
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #289: https://github.com/jkirsteins/pi-gui/pull/289
+<!-- SECTION:FINAL_SUMMARY:END -->

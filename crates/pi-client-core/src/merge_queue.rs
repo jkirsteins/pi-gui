@@ -16,6 +16,21 @@ pub struct Entry {
     pub fixing: bool,
 }
 
+impl Entry {
+    /// The chip that counts the task: `Fixing` when it is being fixed, else `Merging` at a head
+    /// step, else `Waiting`. Never `Paused`.
+    #[must_use]
+    pub fn chip_kind(self) -> ChipKind {
+        if self.fixing {
+            ChipKind::Fixing
+        } else if self.head {
+            ChipKind::Merging
+        } else {
+            ChipKind::Waiting
+        }
+    }
+}
+
 /// One lane: a repository and base branch.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Lane {
@@ -213,12 +228,17 @@ pub fn summary(lanes: &[Lane], last_merged_ms: Option<i64>, now_ms: i64) -> Summ
             ..Summary::default()
         };
     }
-    let entries = lanes.iter().flat_map(|lane| lane.entries.iter());
-    let total = entries.clone().count();
     let paused = lanes.iter().filter(|lane| lane.paused).count();
-    let merging = entries.clone().filter(|entry| entry.head).count();
-    let fixing = entries.filter(|entry| entry.fixing).count();
-    let waiting = total.saturating_sub(merging + fixing);
+    let tasks = |kind: ChipKind| {
+        lanes
+            .iter()
+            .flat_map(|lane| lane.entries.iter())
+            .filter(|entry| entry.chip_kind() == kind)
+            .count()
+    };
+    let merging = tasks(ChipKind::Merging);
+    let waiting = tasks(ChipKind::Waiting);
+    let fixing = tasks(ChipKind::Fixing);
     let paused_text = match paused {
         0 => None,
         1 => Some("Lane paused".to_owned()),

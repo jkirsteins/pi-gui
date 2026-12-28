@@ -3,7 +3,11 @@ import type {
   Message,
   QueuedMessage,
 } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
-import type { SessionQueuedMessage, SessionRef } from "@pi-gui/session-driver";
+import {
+  QUEUED_MESSAGE_GONE_ERROR,
+  type SessionQueuedMessage,
+  type SessionRef,
+} from "@pi-gui/session-driver";
 import type { ComposerAttachment, QueuedComposerMessage } from "../../contracts/desktop-state";
 import {
   mergeQueuedComposerMessages,
@@ -297,4 +301,61 @@ test("a phone edit refuses a message that a desktop Steer changed while the edit
   });
   const [only] = conversation.queue();
   expect([only?.mode, only?.text]).toEqual(["steer", "one"]);
+});
+
+test("a message delivered while the transcript loads is not sent to the phone as queued", async () => {
+  const time = fakeClock();
+  const fake = fakeHost(stateOf([session("A", "A")], { revision: 1 }), time.at);
+  fake.queues.set("ws:A", [queued("a1", "first")]);
+  fake.host.getThreadTranscript = async () => {
+    fake.queues.set("ws:A", []);
+    return [
+      {
+        id: "row-a1",
+        kind: "message",
+        role: "user",
+        text: "first",
+        messageId: "a1",
+        createdAt: "2026-09-21T12:00:00.000Z",
+      },
+    ];
+  };
+  const view = new PhoneView(fake.host, time.clock);
+  view.receive({ type: "subscribe", content: { thread: "ws:A" } });
+  await flush();
+  const snapshot = fake.sent[fake.sent.length - 1]!.message;
+  if (snapshot.type !== "state_snapshot") throw new Error("expected a snapshot");
+  expect(JSON.stringify(snapshot.content.transcript)).toContain("first");
+  expect(snapshot.content.queue ?? []).toEqual([]);
+});
+
+test("a phone edit of a delivered message is refused", async () => {
+  const conversation = queueConversation([queued("one", "one")]);
+  conversation.host.driver.replaceQueuedMessages = async (
+    _ref: SessionRef,
+    _messages: SessionQueuedMessage[],
+    options?: { editedMessageId?: string },
+  ) => {
+    if (options?.editedMessageId === "one") throw new Error(QUEUED_MESSAGE_GONE_ERROR);
+  };
+  const phone = {
+    snapshot: () => stateOf([session("busy", "Busy", { status: "running" })]),
+    queuedMessages: () => conversation.queue(),
+    editQueued: (r: SessionRef, id: string, text: string) =>
+      conversation.owner.replaceQueuedMessageText(r, id, text),
+  } as unknown as PhoneCommandHost;
+
+  const result = await handlePhoneCommand(
+    {
+      id: "1",
+      thread: "ws:busy",
+      action: { type: "edit_queued", content: { message: "one", text: "one more" } },
+    },
+    phone,
+  );
+
+  expect(result).toEqual({
+    type: "command_result",
+    content: { id: "1", ok: false, error: "The queued message is gone." },
+  });
 });

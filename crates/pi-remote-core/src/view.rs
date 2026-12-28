@@ -826,6 +826,8 @@ pub struct MergeEntryView {
     pub step_since: String,
     /// Whether Leave queue is offered now.
     pub can_leave: bool,
+    /// How the task counts in the row's chips; never `Paused`.
+    pub kind: MergeChipKindView,
 }
 
 /// One lane of the merge queue.

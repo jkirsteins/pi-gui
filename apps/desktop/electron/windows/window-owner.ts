@@ -538,6 +538,7 @@ export class WindowOwner {
       if (patch && patch.deleteCount === 0 && patch.rows.length === 0) {
         return;
       }
+      this.schedulers.get(webContentsId)?.flushDelivered();
       window.webContents.send(desktopIpc.selectedTranscriptChanged, patch ?? payload);
     });
   }

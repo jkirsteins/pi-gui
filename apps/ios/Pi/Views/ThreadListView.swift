@@ -9,13 +9,6 @@ struct ThreadListView: View {
     var body: some View {
         List {
             MergeQueueSection(core: core)
-                .listRowInsets(
-                    EdgeInsets(
-                        top: Theme.Space.md, leading: Theme.Space.lg, bottom: Theme.Space.xs,
-                        trailing: Theme.Space.lg)
-                )
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
             ForEach(core.view.projects, id: \.id) { project in
                 ProjectHeaderView(project: project, core: core) { composing = true }
                     .listRowInsets(
@@ -66,6 +59,8 @@ struct ThreadListView: View {
             }
         }
         .listStyle(.plain)
+        // Every row sets its own height. A lane header of the merge queue is lower than the default.
+        .environment(\.defaultMinListRowHeight, 1)
         .animation(.default, value: core.view.projects.flatMap { $0.threads.map(\.id) })
         .scrollContentBackground(.hidden)
         .background(Theme.Palette.sidebar)

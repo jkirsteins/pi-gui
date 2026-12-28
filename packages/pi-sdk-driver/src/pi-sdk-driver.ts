@@ -106,7 +106,7 @@ export class PiSdkDriver implements SessionDriver {
   replaceQueuedMessages(
     sessionRef: SessionRef,
     messages: readonly SessionQueuedMessage[],
-    options?: { readonly restoresArchived?: boolean },
+    options?: { readonly restoresArchived?: boolean; readonly editedMessageId?: string },
   ): Promise<void> {
     return this.supervisor.replaceQueuedMessages(sessionRef, messages, options);
   }

@@ -1,10 +1,10 @@
 ---
 id: TASK-473.18
 title: Model, thinking and settings changes show at once (desktop and phone)
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-26T03:54:01Z'
-updated_date: '2026-12-26T03:56:48Z'
+updated_date: '2026-12-28T17:11:52Z'
 labels:
   - desktop
   - ios
@@ -33,3 +33,9 @@ Scope: one shared optimistic setting/selection mechanism in the shared client co
 - [ ] #2 With setSkillEnabled held for 2 s, the switch flips within 150 ms
 - [ ] #3 A failed change restores the old value with an inline error
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: instant-model-thinking-settings. Workflow chose one new shared pending-value mechanism in the shared Rust client core (over reusing the desktop TS optimistic patches).
+<!-- SECTION:NOTES:END -->

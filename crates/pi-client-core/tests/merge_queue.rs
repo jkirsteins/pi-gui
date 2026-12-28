@@ -50,6 +50,16 @@ fn summary_counts_merging_waiting_and_fixing() {
 }
 
 #[test]
+fn a_task_counts_in_one_chip() {
+    assert_eq!(entry(true, false).chip_kind(), ChipKind::Merging);
+    assert_eq!(entry(false, false).chip_kind(), ChipKind::Waiting);
+    assert_eq!(entry(false, true).chip_kind(), ChipKind::Fixing);
+    assert_eq!(entry(true, true).chip_kind(), ChipKind::Fixing);
+    let line = summary(&[lane(false, vec![entry(true, true)])], None, NOW);
+    assert_eq!(line.text, "1 fixing");
+}
+
+#[test]
 fn a_paused_lane_leads_the_summary() {
     let one = [lane(
         true,

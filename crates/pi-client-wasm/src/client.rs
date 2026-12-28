@@ -1,13 +1,59 @@
 //! The window's client: the shared core's parts joined, generic over the transcript row type so native tests can run it.
 
 use pi_client_core::composer::Composer;
-use pi_client_core::drafts::{DraftEffect, DraftOutcome, DraftSync, FlushStep, Target, Write};
+use pi_client_core::drafts::{
+    DraftEffect, DraftOutcome, DraftSync, FlushStep, Overtaken, Target, Write,
+};
 use pi_client_core::message_id::message_id;
 use pi_client_core::outgoing::{Failed, Outgoing, SendFailure};
 use pi_client_core::thread_cache::{RECENT_THREADS, ThreadCache};
 use pi_client_core::transcript::{Splice, Transcript};
 use pi_client_core::viewport::{JumpButton, Viewport};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+
+/// The queued message edit of the host's state. Field names are the host's.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct QueuedEditSnapshot {
+    /// The thread the state shows.
+    pub thread: Option<EditThread>,
+    /// The queued message being edited.
+    pub editing: Option<String>,
+    /// The last edit a delivery overtook.
+    pub overtaken: Option<OvertakenEdit>,
+}
+
+/// The thread of a queued message edit.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditThread {
+    /// The workspace.
+    pub workspace_id: String,
+    /// The thread.
+    pub session_id: String,
+}
+
+/// An edit a delivery overtook.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OvertakenEdit {
+    /// The queued message.
+    pub message_id: String,
+    /// Its text when the edit started.
+    pub queued_text: String,
+    /// The draft before the edit.
+    pub earlier_draft: String,
+}
+
+impl From<OvertakenEdit> for Overtaken {
+    fn from(edit: OvertakenEdit) -> Self {
+        Self {
+            message_id: edit.message_id,
+            queued_text: edit.queued_text,
+            earlier_draft: edit.earlier_draft,
+        }
+    }
+}
 
 /// What the window's shell must do after a call.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -34,6 +80,9 @@ pub enum DesktopEffect {
         workspace_id: String,
         /// The thread.
         session_id: String,
+        /// The queued message the text is an edit of.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        edited_message_id: Option<String>,
     },
     /// Send the message to the host.
     Submit {
@@ -46,6 +95,9 @@ pub enum DesktopEffect {
         deliver_as: Option<String>,
         /// The id of the message, the same in the queue and the transcript.
         message_id: String,
+        /// The queued message the sender was editing.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        edited_message_id: Option<String>,
     },
     /// End the pending state of a send: its thread shows running.
     ReleaseSend {
@@ -83,6 +135,7 @@ fn write_effect(write: Write) -> DesktopEffect {
         draft: write.draft,
         workspace_id: write.target.workspace,
         session_id: write.target.session,
+        edited_message_id: write.edited_message_id,
     }
 }
 
@@ -346,6 +399,18 @@ impl<R, C: Clone> DesktopClient<R, C> {
             .open_answered(&target(workspace, session), answered.as_ref(), host_draft);
     }
 
+    /// What the host says about queued message edits, told before the draft of the same state.
+    pub fn draft_queued_edit(&mut self, edit: QueuedEditSnapshot) {
+        let Some(thread) = edit.thread else {
+            return;
+        };
+        self.drafts.follow_queued_edit(
+            &key(&thread.workspace_id, &thread.session_id),
+            edit.editing.as_deref(),
+            edit.overtaken.map(Overtaken::from),
+        );
+    }
+
     /// The host's draft changed or was pushed again.
     pub fn draft_host_snapshot(
         &mut self,
@@ -482,6 +547,7 @@ impl<R, C: Clone> DesktopClient<R, C> {
             text: payload.to_owned(),
             deliver_as: started_running.then(|| deliver_as.unwrap_or_else(|| "followUp".into())),
             message_id,
+            edited_message_id: self.drafts.take_sending_edit(&key(workspace, session)),
         });
         (
             send,

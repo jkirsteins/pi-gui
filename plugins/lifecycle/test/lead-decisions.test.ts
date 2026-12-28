@@ -1045,3 +1045,50 @@ test("a lead-decided merge with Done on Lead decides sends one merge notice", as
     t.restore();
   }
 });
+
+test("a queued message holds back the lead's own Done decision", async () => {
+  const params = {
+    stage: "done",
+    summary: "All done.",
+    lead_decisions: { done: entry({ choice: "Done, keep open" }) },
+  };
+  const task = (decisions: { all: "lead"; queued: boolean }, onGate?: () => void) => {
+    const gates: string[] = [];
+    const h = harness({
+      state: { stage: "monitor", taskName: "T" },
+      ghState: "MERGED",
+      decisions,
+      exec: (command, args, options) => {
+        if (command === "gh" && args[0] === "pr" && args[1] === "view") {
+          gates.push(args.join(" "));
+          onGate?.();
+        }
+        return nodeExec(command, args, options);
+      },
+    });
+    return { h, gates };
+  };
+
+  const host = { all: "lead" as const, queued: true };
+  const first = task(host);
+  const before = JSON.stringify(first.h.state());
+  const refused = await first.h.call("set_stage", params);
+  assert.match(refused, /A queued message waits for you in this thread/);
+  assert.deepEqual(first.gates, [], "no gate ran");
+  assert.deepEqual(decisionsOf(first.h), []);
+  assert.equal(JSON.stringify(first.h.state()), before);
+
+  const lateHost = { all: "lead" as const, queued: false };
+  const second = task(lateHost, () => {
+    lateHost.queued = true;
+  });
+  const late = await second.h.call("set_stage", params);
+  assert.match(late, /A queued message waits for you in this thread/);
+  assert.equal(second.gates.length, 1, "the merged gate ran");
+  assert.equal(second.h.state()?.stage, "monitor");
+  assert.deepEqual(decisionsOf(second.h), []);
+
+  host.queued = false;
+  await first.h.call("set_stage", params);
+  assert.equal(first.h.state()?.stage, "done");
+});

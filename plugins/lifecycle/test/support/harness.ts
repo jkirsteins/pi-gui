@@ -56,6 +56,8 @@ export interface Options {
     all?: "ask" | "lead";
     values?: Partial<Record<DecisionType, "ask" | "lead">>;
     workflowThread?: boolean;
+    /** The app's queue of the thread holds a message. */
+    queued?: boolean;
   };
   /** The state the fake `gh` reports for the pull request; OPEN by default. */
   ghState?: "OPEN" | "MERGED";
@@ -143,11 +145,13 @@ export function harness(options: Options = {}) {
         if (channel === "pi-gui:decision-policy" && options.decisions) {
           const { all = "ask", values = {} } = options.decisions;
           const workflowThread = workflowThreadNow;
+          const queued = options.decisions.queued ?? false;
           const resolved = (type: string) => (values as Record<string, string>)[type] ?? all;
           data.reply?.(
             Promise.resolve({
               values: new Proxy({}, { get: (_t, type) => resolved(String(type)) }),
               workflowThread,
+              queued,
             }),
           );
         }

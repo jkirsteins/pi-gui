@@ -900,6 +900,7 @@ export class DesktopAppStore {
         activeAssistantMessageBySession: this.sessionState.activeAssistantMessageBySession,
         composerAttachmentsBySession: this.sessionState.composerAttachmentsBySession,
         composerDraftsBySession: this.sessionState.composerDraftsBySession,
+        endedComposerEditsBySession: this.sessionState.endedComposerEditsBySession,
         loadedTranscriptKeys: this.sessionState.loadedTranscriptKeys,
         sessionCommandsBySession: this.sessionState.sessionCommandsBySession,
         sessionConfigBySession: this.sessionState.sessionConfigBySession,
@@ -1649,6 +1650,7 @@ export class DesktopAppStore {
         selectedWorkspaceId,
         selectedSessionId,
       ),
+      overtakenQueuedEdit: this.resolveOvertakenQueuedEdit(selectedWorkspaceId, selectedSessionId),
       lastError: sessionError?.message ?? (selectedSessionId ? undefined : state.lastError),
       lastErrorShownInline:
         sessionError?.ownerRendererId !== undefined &&
@@ -2066,8 +2068,9 @@ export class DesktopAppStore {
   async updateComposerDraft(
     sessionRef: SessionRef | undefined,
     composerDraft: string,
+    editedMessageId?: string,
   ): Promise<DesktopAppState> {
-    return this.conversationOwner.updateComposerDraft(sessionRef, composerDraft);
+    return this.conversationOwner.updateComposerDraft(sessionRef, composerDraft, editedMessageId);
   }
 
   async clearAnsweredComposerDraft(
@@ -3212,6 +3215,8 @@ export class DesktopAppStore {
         sessionKey: sessionKey(ref),
       }),
       workflowThread: this.workflowOf(ref) !== null,
+      queued:
+        (this.sessionState.queuedComposerMessagesBySession.get(sessionKey(ref))?.length ?? 0) > 0,
     };
   }
 
@@ -4983,6 +4988,10 @@ export class DesktopAppStore {
           selection.workspaceId,
           selection.sessionId,
         ),
+        overtakenQueuedEdit: this.resolveOvertakenQueuedEdit(
+          selection.workspaceId,
+          selection.sessionId,
+        ),
         lastError: this.resolveSelectedSessionError(
           selection.workspaceId,
           selection.sessionId,
@@ -6178,6 +6187,14 @@ export class DesktopAppStore {
       }
 
       switch (event.type) {
+        case "queuedMessageStarted":
+          this.removeDeliveredQueuedMessage(event.sessionRef, event.message.id);
+          void this.conversationOwner
+            .overtakeEdit(event.sessionRef, event.message.id)
+            .catch((error: unknown) => {
+              console.error("[app-store] saving the attachments of an ended edit failed", error);
+            });
+          break;
         case "assistantDelta":
           appendAssistantDelta(
             this.sessionState.transcriptCache,
@@ -6241,6 +6258,7 @@ export class DesktopAppStore {
           this.sessionState.queuedComposerMessagesBySession.delete(key);
           this.sessionState.heldThreadMessagesBySession.delete(key);
           this.sessionState.queuedComposerEditsBySession.delete(key);
+          this.sessionState.endedComposerEditsBySession.delete(key);
           this.clearPendingAutoTitle(event.sessionRef);
           this.pendingRuntimeCommandsBySession.delete(key);
           this.reportedCompatibilityIssuesBySession.delete(key);
@@ -6649,6 +6667,10 @@ export class DesktopAppStore {
         state.selectedSessionId,
       ),
       editingQueuedMessageId: this.resolveEditingQueuedMessageId(
+        state.selectedWorkspaceId,
+        state.selectedSessionId,
+      ),
+      overtakenQueuedEdit: this.resolveOvertakenQueuedEdit(
         state.selectedWorkspaceId,
         state.selectedSessionId,
       ),
@@ -7524,6 +7546,7 @@ export class DesktopAppStore {
     }
     this.sessionState.queuedComposerMessagesBySession.delete(key);
     this.sessionState.queuedComposerEditsBySession.delete(key);
+    this.sessionState.endedComposerEditsBySession.delete(key);
     this.emit();
   }
 
@@ -7994,6 +8017,26 @@ export class DesktopAppStore {
     )?.messageId;
   }
 
+  private resolveOvertakenQueuedEdit(
+    selectedWorkspaceId: string,
+    selectedSessionId: string,
+  ): DesktopAppState["overtakenQueuedEdit"] {
+    if (!selectedWorkspaceId || !selectedSessionId) {
+      return undefined;
+    }
+
+    const edit = this.sessionState.endedComposerEditsBySession.get(
+      sessionKey({ workspaceId: selectedWorkspaceId, sessionId: selectedSessionId }),
+    );
+    return edit?.overtaken
+      ? {
+          messageId: edit.messageId,
+          queuedText: edit.queuedText,
+          earlierDraft: edit.restoreDraft,
+        }
+      : undefined;
+  }
+
   private resolveSelectedSessionError(
     selectedWorkspaceId: string,
     selectedSessionId: string,
@@ -8042,6 +8085,20 @@ export class DesktopAppStore {
     }
   }
 
+  /** A delivered message leaves the queue in the step that puts it in the transcript. */
+  private removeDeliveredQueuedMessage(sessionRef: SessionRef, messageId: string): void {
+    const key = sessionKey(sessionRef);
+    const queue = this.sessionState.queuedComposerMessagesBySession.get(key);
+    if (!queue?.some((message) => message.id === messageId)) return;
+    const next = queue.filter((message) => message.id !== messageId);
+    if (next.length > 0) {
+      this.sessionState.queuedComposerMessagesBySession.set(key, next);
+    } else {
+      this.sessionState.queuedComposerMessagesBySession.delete(key);
+    }
+    this.threadPauses.queueChanged(sessionRef);
+  }
+
   updateQueuedComposerMessages(
     sessionRef: SessionRef,
     queuedMessages: readonly SessionQueuedMessage[] | undefined,
@@ -8063,6 +8120,8 @@ export class DesktopAppStore {
 
     const editState = this.sessionState.queuedComposerEditsBySession.get(key);
     if (editState && !next.some((message) => message.id === editState.messageId)) {
+      // Kept: a message that starts from an idle thread leaves the queue before its start event.
+      this.sessionState.endedComposerEditsBySession.set(key, editState);
       this.sessionState.queuedComposerEditsBySession.delete(key);
     }
   }

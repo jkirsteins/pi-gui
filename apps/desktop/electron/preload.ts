@@ -797,12 +797,13 @@ contextBridge.exposeInMainWorld("piApp", {
     ) as Promise<DesktopAppState>,
   persistComposerDraft: (input: { readonly target: SessionRef; readonly draft: string }) =>
     ipcRenderer.invoke(desktopIpc.persistComposerDraft, input) as Promise<void>,
-  updateComposerDraft: (composerDraft: string, target: SessionRef) =>
+  updateComposerDraft: (composerDraft: string, target: SessionRef, editedMessageId?: string) =>
     ipcRenderer.invoke(
       desktopIpc.updateComposerDraft,
       composerDraft,
       target,
       composerSendStamp(),
+      editedMessageId,
     ) as Promise<DesktopAppState>,
   clearAnsweredComposerDraft: (target: SessionRef, sentDraft: string) =>
     ipcRenderer.invoke(
@@ -818,7 +819,11 @@ contextBridge.exposeInMainWorld("piApp", {
   },
   submitComposer: (
     text: string,
-    options?: { readonly deliverAs?: "steer" | "followUp"; readonly messageId?: string },
+    options?: {
+      readonly deliverAs?: "steer" | "followUp";
+      readonly messageId?: string;
+      readonly editedMessageId?: string;
+    },
   ) =>
     ipcRenderer.invoke(
       desktopIpc.submitComposer,

@@ -6,6 +6,7 @@ const FIELD = "clientMessageId";
 
 const pending = new AsyncLocalStorage<{ id: string | undefined }>();
 const installed = new WeakSet<object>();
+const given = new WeakMap<object, Set<string>>();
 /** Carries the id on the prompt options, which pi keeps when it defers a prompt. */
 const MESSAGE_ID_OPTION = Symbol("pi-gui.messageId");
 
@@ -42,6 +43,16 @@ export function setMessageId(message: object, id: string): void {
   (message as { [FIELD]?: string })[FIELD] = id;
 }
 
+/** Whether the message reached pi's queue; one an extension took itself never does. */
+export function givenToPi(session: AgentSession, id: string): boolean {
+  return given.get(session.agent)?.has(id) === true;
+}
+
+function remember(agent: object, message: unknown): void {
+  const id = messageIdOf(message);
+  if (id !== undefined) given.set(agent, (given.get(agent) ?? new Set()).add(id));
+}
+
 function tag(messages: readonly AgentMessage[]): void {
   const store = pending.getStore();
   const user = messages.find((message) => message.role === "user");
@@ -68,11 +79,13 @@ export function installMessageId(session: AgentSession): void {
   const steer = agent.steer.bind(agent);
   agent.steer = (message) => {
     tag([message]);
+    remember(agent, message);
     steer(message);
   };
   const followUp = agent.followUp.bind(agent);
   agent.followUp = (message) => {
     tag([message]);
+    remember(agent, message);
     followUp(message);
   };
   const prompt = agent.prompt.bind(agent) as (...args: unknown[]) => Promise<void>;

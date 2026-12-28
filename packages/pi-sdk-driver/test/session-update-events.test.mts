@@ -18,6 +18,7 @@ await test("the last session update before runCompleted carries the latest state
     updatedAt: new Date().toISOString(),
     runningRunId: "run",
     queuedMessages: [],
+    taken: [],
   };
   const supervisor = new SessionSupervisor() as unknown as {
     mapAgentEvent(input: typeof record, event: unknown): SessionDriverEvent[];
