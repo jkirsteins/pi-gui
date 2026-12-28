@@ -145,6 +145,24 @@ export function leadDecision(
   };
 }
 
+/** Tells a lead that was refused on `ask_user` how to ask the user against the setting. */
+export const ASK_REASON_HINT =
+  "Only when the answer is the user's own to give, call ask_user again with ask_reason.";
+
+/**
+ * The reason of an `ask_user` call that asks the user although the question's type is the caller's
+ * to decide, as one line. Undefined when the card shows by the setting anyway, or with no reason.
+ */
+export function askReasonOf(
+  type: DecisionType,
+  policy: Policy,
+  decides: boolean,
+  reason: unknown,
+): string | undefined {
+  if (!decides || policy.values[type] !== "lead" || typeof reason !== "string") return undefined;
+  return reason.trim().replace(/\s+/g, " ") || undefined;
+}
+
 export interface DecisionMessage {
   customType: typeof DECISION_MESSAGE_TYPE;
   content: string;

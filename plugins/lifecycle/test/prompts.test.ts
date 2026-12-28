@@ -1,10 +1,20 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 import { marked } from "marked";
 import { SIZE_NOTE_THRESHOLD } from "../src/gates.ts";
+import { readCheckRetries } from "../src/check-retries.ts";
+import { taskDir } from "../src/state.ts";
 
 const dir = new URL("../prompts/", import.meta.url);
 const read = (name: string) => readFileSync(new URL(name, dir), "utf8");
@@ -218,7 +228,10 @@ test("the lead merges only at the head of the merge queue", () => {
   assert.ok(merge > lsRemote, "the base tip is checked before the merge");
   assert.match(monitor, /does not print the base tip the message names, do not merge/);
   assert.match(monitor, /ejects the task from the head[^\n]*stays approved/);
-  assert.match(monitor, /PR Babysitter fix the cause \(a behaviour fix goes to the implementer\)/);
+  assert.match(
+    monitor,
+    /PR Babysitter fix the cause, or re-run the check when its cause is outside the code \(a behaviour fix goes to the implementer\)/,
+  );
   assert.match(monitor, /do not ask the user to approve again/);
   assert.match(monitor, /puts the task back at the end of the queue by itself/);
   assert.match(monitor, /After a `merge-queue-left` message, do not merge/);
@@ -228,6 +241,60 @@ test("the lead merges only at the head of the merge queue", () => {
   assert.match(workflow, /Merge only when the queue says so, with the Merge section's steps/);
   assert.match(workflow, /report it to the workflow thread with `send_message_to_thread`/);
   assert.ok(!workflow.includes("merge-approved"));
+});
+
+test("the babysitter recovers from a check that needs only a new run", () => {
+  const text = read("babysitter.md");
+  const start = text.indexOf("4. CI.");
+  const ci = text.slice(start, text.indexOf("5. Review feedback."));
+  for (const words of [
+    "gh pr checks --required",
+    "mergeApproval",
+    "treat it as a cause in the code",
+    "at most 3 attempts per distinct failure",
+  ])
+    assert.ok(ci.includes(words), words);
+  const from = text.indexOf("A check that needs only a new run:");
+  assert.notEqual(from, -1);
+  const retry = text.slice(from, text.indexOf("\nRules:", from));
+  for (const words of [
+    "check-retries.json",
+    "gh run rerun <run id> --failed",
+    "git commit --allow-empty",
+    "After 3 tries",
+    "Never use it for a failed test, build or lint",
+  ])
+    assert.ok(retry.includes(words), words);
+  assert.ok(text.includes("except the merge queue's update and an empty commit"));
+  assert.ok(text.includes("When nothing changed since your last report, send no message"));
+
+  // The record the instructions show is one the merge queue reads.
+  const shown = /`(\{"<check name>".*?\}\})`/.exec(retry)?.[1];
+  assert.ok(shown, "the record's example");
+  const record = shown
+    .replace("<check name>", "Vercel")
+    .replace("<full sha of the failed commit>", "abc")
+    .replace("<ISO time in UTC>", "2026-12-29T15:29:48Z")
+    .replace("<new runs you started so far>", "0")
+    .replace("<short cause>", "rate limit");
+  assert.deepEqual(Object.keys((JSON.parse(record) as { Vercel: object }).Vercel), [
+    "head",
+    "retryAt",
+    "tries",
+    "reason",
+  ]);
+  const root = mkdtempSync(join(tmpdir(), "lifecycle-retries-"));
+  mkdirSync(taskDir(root), { recursive: true });
+  writeFileSync(join(taskDir(root), "check-retries.json"), record);
+  assert.deepEqual([...readCheckRetries(root)], [["Vercel", { head: "abc" }]]);
+});
+
+test("the lead leaves re-runs of failed checks to the babysitter", () => {
+  assert.ok(
+    section(read("lead.md"), "Merge").includes(
+      "It re-runs a failed check by its own rules, with an empty commit when that is the only way. Never tell it not to re-run a check or not to push for one, also not when the check is optional or rate limited.",
+    ),
+  );
 });
 
 test("the babysitter merges the base only for the merge queue's update, with no local checks", () => {
@@ -280,7 +347,7 @@ test("a workflow lead is told that its task joins the merge queue as soon as the
   );
   assert.match(
     workflow,
-    /The queue merges it only when every check passed on a commit that holds the latest base/,
+    /The queue merges it only when every required check passed on a commit that holds the latest base/,
   );
   assert.doesNotMatch(workflow, /has no conflicts/);
 });
@@ -1124,5 +1191,11 @@ test("a side remark of the user gets no requirement, scenario or check", () => {
   ]);
   hasLines(read("designer.md"), [
     "- A side remark of the user that your brief names as one becomes a task in `tasks.md`. It gets no requirement, no scenario and no check.",
+  ]);
+});
+
+test("a lead asks the user against Lead decides only with a reason, never in its reply", () => {
+  hasLines(section(read("lead.md"), "Decisions you make"), [
+    "- Ask the user anyway only when the answer is the user's own to give: their taste, such as a look, a name or a wording, or something they said they want to decide or confirm themselves. Call `ask_user` with `ask_reason`, one sentence on why the user must answer. The card then shows with your reason on it. Never put such a question in your reply text: the user gets no card and no mark for it.",
   ]);
 });

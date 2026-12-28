@@ -13,6 +13,7 @@ import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 import { readState, writeState } from "../src/state.ts";
+import { answerScript, graphqlAnswer, writeReplies } from "./support/checks.ts";
 
 type Handler = (event: unknown, ctx: unknown) => unknown;
 type CommandHandler = (args: string, ctx: unknown) => Promise<void> | void;
@@ -57,12 +58,11 @@ async function setUp(options: {
     );
 
   const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-check-gh-")));
-  const reply = join(bin, "reply.json");
   const ghLog = join(bin, "calls.log");
-  writeFileSync(reply, options.reply);
+  writeReplies(bin, options.reply);
   writeFileSync(
     join(bin, "gh"),
-    `#!/bin/sh\necho "$@" >> "${ghLog}"\n${options.ghScript?.(wt) ?? ""}cat "${reply}"\n`,
+    `#!/bin/sh\necho "$1 $2" >> "${ghLog}"\n${options.ghScript?.(wt) ?? ""}${answerScript(bin)}`,
   );
   chmodSync(join(bin, "gh"), 0o755);
 
@@ -148,7 +148,7 @@ async function setUp(options: {
     emitted,
     selects: () => selects,
     sessionName: () => name,
-    setReply: (json: string) => writeFileSync(reply, json),
+    setReply: (json: string) => writeReplies(bin, json),
     ghCalls: () => existsSync(ghLog),
     restore: () => {
       process.env.PATH = oldPath;
@@ -243,10 +243,10 @@ test("a busy lead ignores the merge check command", async () => {
 test("a slower merge check does not overwrite a newer settle", async () => {
   const t = await setUp({
     reply: PENDING,
-    ghScript: (wt) => `if mkdir "${wt}/first-check" 2>/dev/null; then
+    ghScript: (wt) => `if [ "$1" = api ] && mkdir "${wt}/first-check" 2>/dev/null; then
       touch "${wt}/captured"
       while [ ! -f "${wt}/release" ]; do sleep 0.05; done
-      printf '%s' '${PENDING}'
+      printf '%s' '${graphqlAnswer(PENDING)}'
       exit 0
     fi
 `,

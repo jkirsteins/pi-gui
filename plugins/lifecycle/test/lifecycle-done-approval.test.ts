@@ -14,6 +14,7 @@ import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 import type { Stage } from "../src/stages.ts";
 import { readState, writeState, type TaskState } from "../src/state.ts";
+import { answerScript, writeReplies } from "./support/checks.ts";
 
 const withoutTries = (state: TaskState | undefined) => {
   const { gateTries: _tries, ...rest } = state ?? ({} as TaskState);
@@ -81,11 +82,12 @@ async function setUp(
 
   const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-done-gh-")));
   const setGh = (reply: string) => {
+    if (reply !== "none") writeReplies(bin, reply);
     writeFileSync(
       join(bin, "gh"),
       reply === "none"
         ? `#!/bin/sh\necho 'no pull requests found for branch "pi/ship"' >&2\nexit 1\n`
-        : `#!/bin/sh\necho '${reply}'\n`,
+        : `#!/bin/sh\n${answerScript(bin)}`,
     );
     chmodSync(join(bin, "gh"), 0o755);
   };

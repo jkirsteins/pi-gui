@@ -164,6 +164,9 @@ struct ThreadScreen<Header: View>: View {
                         CardBar(core: core, card: card, stale: composer.stale)
                             .id(card.id)
                     }
+                    ForEach(thread.waiting, id: \.id) { message in
+                        WaitingRow(core: core, message: message)
+                    }
                     // The end row holds the bottom padding, so a scroll to it reaches the real end.
                     Color.clear.frame(height: 1).padding(.bottom).id("transcript-end")
                 }

@@ -111,12 +111,12 @@ When a lead's merge approval is saved and the lead no longer decides merges, a r
 
 ### Requirement: On Lead decides for Merge an open pull request joins the merge queue without the merge card
 
-When the task lead's `merge` type is "lead" and the monitor settle finds the pull request open and not a draft, with no open blocking finding, and the user has not removed it from the merge queue, the plugin SHALL show no merge card, record the merge approval as made by the lead, post a decision entry, emit `pi-gui:merge-queue-join` and send one displayed `merge-queued` message that starts no turn. The join SHALL NOT wait for the checks or for a branch without conflicts: the merge queue merges only a commit that holds the latest base and passed every check. A merge approval made by the lead SHALL NOT approve Done.
+When the task lead's `merge` type is "lead" and the monitor settle finds the pull request open and not a draft, with no open blocking finding, and the user has not removed it from the merge queue, the plugin SHALL show no merge card. It SHALL record the approval as made by the lead, post a decision entry, emit `pi-gui:merge-queue-join` and send one `merge-queued` message that starts no turn, without waiting for the checks or the branch. This approval SHALL NOT approve Done.
 
 #### Scenario: On Lead decides for merge an open pull request joins the merge queue before its checks pass
 
 - **WHEN** a task lead in monitor with `merge` on "lead" and `done` on "ask" settles while its pull request #21 is open, not a draft, has one check in progress and conflicts with its base, and the review log has no open blocking finding, then settles again, and later calls `set_stage` to done after the merge
-- **THEN** no merge card is shown, the task state holds the merge approval `{ pr: 21, archive: false, by: "lead" }`, one `pi-gui.decision` entry for `merge` is decided by the lead, says "Approved PR #21 for merge by the lead's decision" and gives as its reason "PR #21 is open, not a draft and has no open blocking finding. The merge queue merges it only when every check passed on a commit that holds the latest base.", `pi-gui:merge-queue-join` was emitted once with `pr` 21, and exactly one `merge-queued` message was sent, not set to start a turn, also after the second settle; no `merge-approved` message was sent
+- **THEN** no merge card is shown, the task state holds the merge approval `{ pr: 21, archive: false, by: "lead" }`, one `pi-gui.decision` entry for `merge` is decided by the lead, says "Approved PR #21 for merge by the lead's decision" and gives as its reason "PR #21 is open, not a draft and has no open blocking finding. The merge queue merges it only when every required check passed on a commit that holds the latest base.", `pi-gui:merge-queue-join` was emitted once with `pr` 21, and exactly one `merge-queued` message was sent, not set to start a turn, also after the second settle; no `merge-approved` message was sent
 - **AND** the `set_stage` call to done shows the Done card, whose title starts with "PR #21 merged into main by the lead's decision."
 - **AND** with an open blocking finding in the review log, the settle shows no merge card, posts no entry, emits no join and sends no message
 - **AND** with the pull request a draft, the settle shows no merge card, posts no entry, emits no join and records no merge approval
@@ -168,3 +168,23 @@ The type `understanding` SHALL have the label "Intent and scope". A question a t
 - **AND** with only `question` on "lead", a task lead's `ask_user` in the discuss stage with a `lead_decisions.question` entry shows the card to the user and posts no decision entry
 - **AND** with only `understanding` on "lead", the same call with a `lead_decisions.understanding` entry shows no card, returns the lead's choice and posts one decision entry with the label "Intent and scope"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lead-decisions.test.ts "a question a task lead asks in discuss follows Intent and scope"`
+
+### Requirement: A lead asks the user against Lead decides only with a reason
+
+`ask_user` SHALL take an optional `ask_reason`. When the caller decides by its settings, the question's type is "lead" there and `ask_reason` is a text that is not empty, the tool SHALL show the card to the user as on "ask" and SHALL post no decision entry, whatever `lead_decisions` holds. The card's context SHALL then start with the line "**Why you are asked:** <reason> (<label of the type> is set to Lead decides.)", after the answer to the user's reply when the card has one. In every other case `ask_reason` SHALL change nothing: on "ask", for a subtask lead of an epic, and when it is empty. When `ask_user` refuses a call because the caller decides and its `lead_decisions` entry is missing or wrong, the refusal SHALL end with "Only when the answer is the user's own to give, call ask_user again with ask_reason."
+
+#### Scenario: The card shows with the reason, and only against the setting
+
+- **WHEN** a task lead in the design stage, and a thread that runs a workflow, each with a host that answers every type as "lead", call `ask_user` with the question "Which art style?", the context "Four samples.", an `ask_reason` of "The look is the user's taste." with blanks around it, and a `lead_decisions.question` entry, and the user picks an option
+- **THEN** each call shows one card with the `decisionType` `question` and the title "Which art style?", a blank line, "**Why you are asked:** The look is the user's taste. (Other questions is set to Lead decides.)", a blank line and "Four samples."; returns the user's answer; and posts no decision entry
+- **AND** the same call with no `ask_reason` and no `lead_decisions` shows no card, and its reply starts with "Other questions is set to Lead decides, so you decide it" and ends with "Nothing changed. Only when the answer is the user's own to give, call ask_user again with ask_reason."; and a call whose `ask_reason` is only blanks shows no card
+- **AND** with every type on "ask", and for a subtask lead of an epic whose host answers "lead", the call with the `ask_reason` shows the card with the title "Which art style?", a blank line and "Four samples."
+- **AND** a second call that also gives `answer_to_reply` "Noted." shows the answer block first, then the "Why you are asked" line, then the context
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lead-decisions.test.ts "ask_user with ask_reason shows the card on Lead decides, with the reason on it"`
+
+#### Scenario: The desktop shows the card, its reason and the question mark
+
+- **WHEN** in the desktop app a lead thread in the discuss stage, in a project whose "Intent and scope" default is "Lead decides", calls `ask_user` with the question "Which art style?", the options "Line art" and "Cartoon" and the `ask_reason` "The look is the user's taste."
+- **THEN** one question card shows with "Which art style?"; the open question in the transcript shows "Why you are asked: The look is the user's taste. (Intent and scope is set to Lead decides.)" and the context; no decision entry shows; and the thread's sidebar row has the indicator "waiting"
+- **AND** after the user ticks "Cartoon" and sends, the card closes, the model gets 'The user answered "Which art style?" with: Cartoon.' and no decision entry shows
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/lead-decisions.spec.ts -g "a lead asks the user against Lead decides, and the card shows its reason"`
