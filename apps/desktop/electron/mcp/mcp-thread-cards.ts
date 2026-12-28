@@ -25,7 +25,18 @@ export interface McpThreadCardsHost {
   /** The folder's shared MCP state; undefined before the app has an owner for it. */
   readonly status: (workspaceId: string) => McpWorkspaceStatus | undefined;
   readonly refresh: (workspaceId: string, mode: McpRefreshMode) => Promise<unknown>;
-  readonly signIn: (workspaceId: string, scope: McpServerScope, name: string) => void;
+  readonly signIn: (
+    workspaceId: string,
+    scope: McpServerScope,
+    name: string,
+    options: { readonly onPhone?: boolean },
+  ) => void;
+  readonly finishSignIn: (
+    workspaceId: string,
+    scope: McpServerScope,
+    name: string,
+    redirected: string,
+  ) => Promise<void>;
   readonly cancelSignIn: (workspaceId: string, name: string) => void;
   /** Runs an extension command in the thread without a user message. */
   readonly runCommand: (sessionRef: SessionRef, command: string) => Promise<void>;
@@ -460,7 +471,12 @@ export class McpThreadCards {
     return result;
   }
 
-  async run(sessionRef: SessionRef, name: string, action: McpCardAction): Promise<void> {
+  async run(
+    sessionRef: SessionRef,
+    name: string,
+    action: McpCardAction,
+    options: { readonly onPhone?: boolean } = {},
+  ): Promise<void> {
     const row = this.openRow(sessionRef, name);
     if (!row) return;
     switch (action) {
@@ -472,7 +488,7 @@ export class McpThreadCards {
         this.host.cancelSignIn(sessionRef.workspaceId, name);
         return;
       case "sign-in":
-        await this.startSignIn(sessionRef, row);
+        await this.startSignIn(sessionRef, row, options);
         return;
       case "check-again":
         await this.checkAgain(sessionRef, row);
@@ -512,7 +528,17 @@ export class McpThreadCards {
     }
   }
 
-  private async startSignIn(sessionRef: SessionRef, row: RowRecord): Promise<void> {
+  /** Passes on the address a phone sign-in's page redirected to; rejects with the text to show. */
+  async finishSignIn(sessionRef: SessionRef, name: string, redirected: string): Promise<void> {
+    const scope = this.serverStatus(sessionRef.workspaceId, name)?.scope ?? "project";
+    await this.host.finishSignIn(sessionRef.workspaceId, scope, name, redirected);
+  }
+
+  private async startSignIn(
+    sessionRef: SessionRef,
+    row: RowRecord,
+    options: { readonly onPhone?: boolean },
+  ): Promise<void> {
     delete row.actionError;
     try {
       let server = this.serverStatus(sessionRef.workspaceId, row.name);
@@ -521,7 +547,7 @@ export class McpThreadCards {
         server = this.serverStatus(sessionRef.workspaceId, row.name);
       }
       if (!server) throw new Error(`pi has not listed MCP server "${row.name}" yet. Try again.`);
-      this.host.signIn(sessionRef.workspaceId, server.scope, row.name);
+      this.host.signIn(sessionRef.workspaceId, server.scope, row.name, options);
     } catch (error) {
       row.actionError = error instanceof Error ? error.message : String(error);
       this.changed(sessionRef);

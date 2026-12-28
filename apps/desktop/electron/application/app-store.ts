@@ -23,6 +23,7 @@ import {
   type LeadDecisionSettings,
 } from "../../contracts/lead-decisions";
 import { SLOW_END_OF_RUN_STEP_MS, sessionKey } from "@pi-gui/session-driver";
+import type { McpWaitAction } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type {
   ExtensionFlagValues,
   SessionSchemaInfo,
@@ -577,7 +578,8 @@ export class DesktopAppStore {
   private readonly sessionState = new SessionStateMap();
   private readonly mcpCards: McpThreadCards;
   private mcpStatus:
-    Pick<McpStatusOwner, "get" | "refresh" | "signIn" | "cancelSignIn"> | undefined;
+    | Pick<McpStatusOwner, "get" | "refresh" | "signIn" | "cancelSignIn" | "finishSignIn">
+    | undefined;
   private readonly taskWorkbenchTemplatesBySession = new Map<string, TaskWorkbenchTemplate>();
   private readonly runtimeByWorkspace = new Map<string, RuntimeSnapshot>();
   /** Raised by every change to all workspaces' runtimes, so a first load in flight reloads. */
@@ -888,7 +890,10 @@ export class DesktopAppStore {
       {
         status: (workspaceId) => this.mcpStatus?.get(workspaceId),
         refresh: async (workspaceId, mode) => this.mcpStatus?.refresh(workspaceId, mode),
-        signIn: (workspaceId, scope, name) => this.mcpStatus?.signIn(workspaceId, scope, name),
+        signIn: (workspaceId, scope, name, options) =>
+          this.mcpStatus?.signIn(workspaceId, scope, name, options),
+        finishSignIn: async (workspaceId, scope, name, redirected) =>
+          this.mcpStatus?.finishSignIn(workspaceId, scope, name, redirected),
         cancelSignIn: (workspaceId, name) => this.mcpStatus?.cancelSignIn(workspaceId, name),
         runCommand: async (sessionRef, command) => {
           await this.runExtensionCommand(sessionRef, command);
@@ -4037,7 +4042,7 @@ export class DesktopAppStore {
 
   /** The MCP status owner the threads' MCP cards read from and sign in through. */
   attachMcpStatus(
-    owner: Pick<McpStatusOwner, "get" | "refresh" | "signIn" | "cancelSignIn">,
+    owner: Pick<McpStatusOwner, "get" | "refresh" | "signIn" | "cancelSignIn" | "finishSignIn">,
   ): void {
     this.mcpStatus = owner;
   }
@@ -4062,6 +4067,32 @@ export class DesktopAppStore {
       throw new Error("Unknown thread");
     }
     await this.mcpCards.run(sessionRef, server, action);
+  }
+
+  /** A button of the phone's card for a run that waits for an MCP server. */
+  async runMcpWaitAction(
+    sessionRef: SessionRef,
+    server: string,
+    action: McpWaitAction,
+  ): Promise<void> {
+    await this.initialize();
+    switch (action.type) {
+      case "sign_in":
+        await this.mcpCards.run(sessionRef, server, "sign-in", { onPhone: true });
+        return;
+      case "finish_sign_in":
+        await this.mcpCards.finishSignIn(sessionRef, server, action.content.redirect);
+        return;
+      case "cancel_sign_in":
+        await this.mcpCards.run(sessionRef, server, "cancel-sign-in");
+        return;
+      case "check_again":
+        await this.mcpCards.run(sessionRef, server, "check-again");
+        return;
+      case "skip":
+        await this.mcpCards.run(sessionRef, server, "skip");
+        return;
+    }
   }
 
   private setMcpWaits(sessionRef: SessionRef, waits: readonly McpWait[]): void {

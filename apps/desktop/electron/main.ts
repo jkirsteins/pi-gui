@@ -1573,6 +1573,8 @@ app
               leaveMergeQueue: (sessionRef) => store.leaveMergeQueue(sessionRef),
               isSubThread: (sessionRef) => store.isSubThread(sessionRef),
               answerCard: (sessionRef, answer) => store.answerCardFromPhone(sessionRef, answer),
+              mcpWait: (sessionRef, server, action) =>
+                store.runMcpWaitAction(sessionRef, server, action),
               setModel: (sessionRef, provider, modelId) =>
                 store.setSessionModelFromPhone(sessionRef, provider, modelId),
               setThinkingLevel: (sessionRef, level) =>

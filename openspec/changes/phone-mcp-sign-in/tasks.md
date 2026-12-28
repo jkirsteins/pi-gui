@@ -31,8 +31,8 @@
 
 ## 5. Desktop side of the phone (design decision 5)
 
-- [ ] 5.1 Write "a phone from version 17 gets the MCP waits, and an older phone does not" in `phone-view.spec.ts` and "each MCP action reaches the waiting server, and a closed wait refuses" in `phone-commands.spec.ts`. See them fail.
-- [ ] 5.2 Add the projection with its version gate, the change, the case in `request-validation.ts`, the command and the host function `mcpWait` in `main.ts`. Never log the action's content.
+- [x] 5.1 Write "a phone from version 17 gets the MCP waits, and an older phone does not" in `phone-view.spec.ts` and "each MCP action reaches the waiting server, and a closed wait refuses" in `phone-commands.spec.ts`. See them fail.
+- [x] 5.2 Add the projection with its version gate, the change, the case in `request-validation.ts`, the command and the host function `mcpWait` in `main.ts`. Never log the action's content.
 - [ ] 5.3 Write `apps/desktop/tests/core/phone-mcp-sign-in.spec.ts` with "a sign-in on the phone continues the waiting run". Take the MCP set-up from `mcp-use-hold.spec.ts` and the phone set-up from `phone-cards.spec.ts`. Run the three scenario commands and `mcp-use-hold.spec.ts`.
 
 ## 6. Phone core (design decision 6)

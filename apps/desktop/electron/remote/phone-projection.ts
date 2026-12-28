@@ -12,6 +12,8 @@ import {
   type QueuedMessage,
   ThreadStatus,
   type Message,
+  type McpWait,
+  McpWaitState,
   type Project,
   type QuietMark as PhoneQuietMark,
   type StateChange,
@@ -99,6 +101,8 @@ export interface PhoneProjection {
   readonly transcript?: PhoneTranscript;
   /** The open thread's card; empty when it has none. */
   readonly cards: readonly Card[];
+  /** The open thread's MCP waits; empty when it has none or the phone is too old for them. */
+  readonly mcpWaits?: readonly McpWait[];
   /** The open thread's queued messages; empty when it has none. */
   readonly queue: readonly QueuedMessage[];
   /** The lanes of the merge queue; empty when there are none. */
@@ -478,6 +482,27 @@ export function projectCards(state: DesktopAppState, ref: SessionRef): Card[] {
   return card ? [phoneCard(card)] : [];
 }
 
+const MCP_ERROR_MAX_BYTES = 1000;
+
+const MCP_WAIT_STATES = {
+  "needs-sign-in": McpWaitState.NeedsSignIn,
+  starting: McpWaitState.Starting,
+  "sign-in-open": McpWaitState.SignInOpen,
+  "on-mac": McpWaitState.OnMac,
+  failed: McpWaitState.Failed,
+  checking: McpWaitState.Checking,
+} as const;
+
+export function projectMcpWaits(state: DesktopAppState, ref: SessionRef): McpWait[] {
+  return (state.mcpWaitsBySession[sessionKey(ref)] ?? []).map((wait) => ({
+    id: wait.id,
+    server: wait.server,
+    state: MCP_WAIT_STATES[wait.state],
+    ...(wait.error ? { error: trimJsonText(wait.error, MCP_ERROR_MAX_BYTES) } : {}),
+    ...(wait.signIn ? { sign_in: { ...wait.signIn } } : {}),
+  }));
+}
+
 type KeptEntry = {
   messageId?: string;
   kind: EntryKind;
@@ -508,6 +533,7 @@ function imageAttachments(attachments: SessionTranscriptMessage["attachments"]):
 
 /** The first protocol version that has decision entries and decision settings. */
 export const DECISIONS_SINCE_VERSION = 13;
+export const MCP_WAITS_SINCE_VERSION = 17;
 
 /** The first protocol version that has the message id of a transcript entry. */
 const MESSAGE_ID_SINCE_VERSION = 16;
@@ -698,6 +724,7 @@ const rankOf = (thread: ThreadSummary) => (hidden(thread) ? 2 : urgent(thread) ?
 export function snapshotMessages(seq: number, projection: PhoneProjection): Message[] {
   const { projects, threads, transcript, cards, limits, intent, workflow } = projection;
   const queuedItems = projection.queue;
+  const mcpWaits = projection.mcpWaits ?? [];
   const lanes = projection.mergeQueue ?? [];
   const owning = new Set(threads.map((thread) => thread.project_id));
   const snapshotProjects = projects.filter((project) => owning.has(project.id));
@@ -719,6 +746,7 @@ export function snapshotMessages(seq: number, projection: PhoneProjection): Mess
     projects: snapshotProjects,
     threads: inSnapshot,
     ...(cards.length > 0 ? { cards: [...cards] } : {}),
+    ...(mcpWaits.length > 0 ? { mcp_waits: [...mcpWaits] } : {}),
     ...(queuedItems.length > 0 ? { queue: [...queuedItems] } : {}),
     ...(limits.length > 0 ? { limits: [...limits] } : {}),
   };
