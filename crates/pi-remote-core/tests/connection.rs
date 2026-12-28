@@ -282,7 +282,7 @@ fn relay_refusals_end_the_pairing_and_proof_errors_retry() {
     let mut desktop = FakeDesktop::new();
     let mut shell = paired_with_key(&mut desktop);
     shell.closed(1006);
-    shell.advance(600_000);
+    shell.advance(500);
     shell.socket(SocketEvent::Opened);
     shell.challenge(NONCE);
     assert!(is_assert(shell.log.attests.last().unwrap()));
@@ -291,7 +291,7 @@ fn relay_refusals_end_the_pairing_and_proof_errors_retry() {
     shell.closed(4443);
     assert_eq!(shell.state(), ConnectionView::Reconnecting { attempt: 2 });
     assert!(shell.log.timers.len() > before, "waits with backoff");
-    shell.advance(600_000);
+    shell.advance(1000);
     shell.socket(SocketEvent::Opened);
     shell.challenge(NONCE);
     assert!(is_assert(shell.log.attests.last().unwrap()));
@@ -303,7 +303,7 @@ fn relay_refusals_end_the_pairing_and_proof_errors_retry() {
     shell.attested(attested());
     shell.closed(4442);
     assert_eq!(shell.state(), ConnectionView::Reconnecting { attempt: 1 });
-    shell.advance(600_000);
+    shell.advance(500);
     shell.socket(SocketEvent::Opened);
     shell.challenge(NONCE);
     assert_eq!(shell.log.attests.len(), 2);
@@ -323,7 +323,7 @@ fn relay_refusals_end_the_pairing_and_proof_errors_retry() {
     assert_eq!(shell.log.closes.len(), closes + 1);
     assert_eq!(shell.state(), ConnectionView::Reconnecting { attempt: 1 });
     let connects = shell.log.connects.len();
-    shell.advance(600_000);
+    shell.advance(500);
     assert_eq!(shell.log.connects.len(), connects + 1);
 }
 
@@ -351,4 +351,237 @@ fn the_connect_command_ends_when_its_stream_is_dropped() {
     assert!(!cmd.is_done());
     drop(request);
     assert!(cmd.is_done());
+}
+
+/// A paired core, online, with the idle or running thread T open.
+fn online_with_t(status: ThreadStatus) -> (Shell, FakeDesktop) {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    shell.send(Event::OpenThread { thread: "t".into() });
+    desktop.read(&shell);
+    shell.deliver(
+        &mut desktop,
+        &snapshot(
+            1,
+            vec![project("p", "P")],
+            vec![thread("t", "p", "T", status)],
+            Some(page("t", 0, vec![entry(0, EntryKind::User, "hi", false)])),
+        ),
+    );
+    (shell, desktop)
+}
+
+fn pings(shell: &Shell) -> usize {
+    shell.log.texts.iter().filter(|t| *t == "ping").count()
+}
+
+#[test]
+fn a_dead_link_is_found_in_two_seconds_and_a_live_one_stays() {
+    // dead: one ping, "Checking", and after 2000 ms a new socket with no timer between
+    let (mut shell, mut desktop) = online_with_t(ThreadStatus::Running);
+    let before = pings(&shell);
+    let conn = shell.log.connects.last().unwrap().0;
+    let connects = shell.log.connects.len();
+    let closes = shell.log.closes.len();
+    shell.send(Event::Foreground);
+    shell.advance(1000);
+    shell.send(Event::NetworkChanged);
+    assert_eq!(pings(&shell), before + 1);
+    assert_eq!(shell.view().banner.title, "Checking");
+    assert!(!shell.view().stale);
+    shell.advance(999);
+    assert_eq!(shell.log.closes.len(), closes);
+    shell.advance(1);
+    assert_eq!(shell.log.closes[closes..], [conn]);
+    assert_eq!(shell.log.connects.len(), connects + 1);
+    assert_eq!(shell.state(), ConnectionView::Reconnecting { attempt: 1 });
+    shell.socket(SocketEvent::Opened);
+    shell.presence(true);
+    assert_eq!(shell.handshake(&mut desktop), Ok(false));
+    desktop.read(&shell);
+
+    // live: a pong after 500 ms ends the check
+    let (mut shell, _) = online_with_t(ThreadStatus::Running);
+    let closes = shell.log.closes.len();
+    shell.send(Event::Foreground);
+    shell.advance(500);
+    shell.text("pong");
+    assert_eq!(shell.view().banner.title, "Online");
+    shell.advance(5000);
+    assert_eq!(shell.log.closes.len(), closes);
+
+    // the desktop is offline: the banner stays, and the silent socket is replaced
+    let (mut shell, _) = online_with_t(ThreadStatus::Idle);
+    shell.presence(false);
+    let connects = shell.log.connects.len();
+    let closes = shell.log.closes.len();
+    shell.send(Event::Foreground);
+    assert_eq!(shell.view().banner.title, "Desktop offline");
+    shell.advance(2000);
+    assert_eq!(shell.log.closes.len(), closes + 1);
+    assert_eq!(shell.log.connects.len(), connects + 1);
+
+    // open without presence: no ping and no close
+    let (mut shell, _) = online_with_t(ThreadStatus::Idle);
+    shell.closed(1006);
+    shell.advance(500);
+    shell.socket(SocketEvent::Opened);
+    let before = pings(&shell);
+    let closes = shell.log.closes.len();
+    shell.send(Event::NetworkChanged);
+    assert_eq!(pings(&shell), before);
+    shell.advance(2000);
+    assert_eq!(shell.log.closes.len(), closes);
+}
+
+/// A paired core with jitter 0 whose socket was lost and is connecting again as attempt 1.
+fn attempt_one() -> (Shell, FakeDesktop) {
+    let (mut shell, desktop) = online_with_t(ThreadStatus::Idle);
+    shell.closed(1006);
+    shell.advance(500);
+    assert_eq!(shell.state(), ConnectionView::Reconnecting { attempt: 1 });
+    (shell, desktop)
+}
+
+fn conn_of(shell: &Shell) -> u32 {
+    shell.log.connects.last().expect("a connect").0
+}
+
+fn connects_and_closes(shell: &Shell) -> (usize, usize) {
+    (shell.log.connects.len(), shell.log.closes.len())
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "one end-to-end scenario, read top to bottom"
+)]
+#[test]
+fn a_stuck_attempt_ends_after_ten_seconds_or_at_a_network_change() {
+    // a silent attempt is closed at 10000 ms and retried with the normal wait
+    let (mut shell, _) = attempt_one();
+    let conn = conn_of(&shell);
+    let (connects, closes) = connects_and_closes(&shell);
+    shell.advance(9999);
+    assert_eq!(shell.log.closes.len(), closes);
+    shell.advance(1);
+    assert_eq!(shell.log.closes[closes..], [conn], "closed at 10000 ms");
+    assert_eq!(shell.state(), ConnectionView::Reconnecting { attempt: 2 });
+    shell.advance(999);
+    assert_eq!(shell.log.connects.len(), connects);
+    shell.advance(1);
+    assert_eq!(shell.log.connects.len(), connects + 1);
+
+    // opened in time: the attempt is not closed
+    let (mut shell, desktop) = attempt_one();
+    let closes = shell.log.closes.len();
+    shell.advance(9999);
+    shell.socket(SocketEvent::Opened);
+    shell.presence(true);
+    shell.advance(1);
+    assert_eq!(shell.log.closes.len(), closes);
+    assert_eq!(shell.handshake(&mut desktop.restarted()), Ok(false));
+    assert_eq!(shell.state(), ConnectionView::Online);
+
+    // suspended during the attempt: the report and the overdue timer in both orders
+    for foreground_first in [true, false] {
+        let (mut shell, _) = attempt_one();
+        let conn = conn_of(&shell);
+        let (connects, closes) = connects_and_closes(&shell);
+        if foreground_first {
+            shell.suspend_then(3_600_000, Event::Foreground);
+        } else {
+            shell.suspend(3_600_000);
+            shell.send(Event::Foreground);
+        }
+        assert_eq!(shell.log.closes[closes..], [conn]);
+        assert_eq!(shell.log.connects.len(), connects + 1);
+        assert_eq!(shell.state(), ConnectionView::Reconnecting { attempt: 2 });
+        shell.advance(1000);
+        assert_eq!(
+            shell.log.connects.len(),
+            connects + 1,
+            "no old timer connects"
+        );
+    }
+
+    // a foreground report during the attempt does not close it
+    let (mut shell, _) = attempt_one();
+    let (connects, closes) = connects_and_closes(&shell);
+    shell.advance(5000);
+    shell.send(Event::Foreground);
+    shell.advance(4999);
+    assert_eq!(connects_and_closes(&shell), (connects, closes));
+    shell.advance(1);
+    assert_eq!(connects_and_closes(&shell), (connects + 1, closes + 1));
+    assert_eq!(shell.state(), ConnectionView::Reconnecting { attempt: 2 });
+    let before = shell.log.timers.len();
+    shell.advance(10_000);
+    assert_eq!(shell.log.timers.last(), Some(&2000));
+    assert!(shell.log.timers.len() > before);
+
+    // the same report, then the socket closes by itself
+    let (mut shell, _) = attempt_one();
+    let connects = shell.log.connects.len();
+    shell.advance(5000);
+    shell.send(Event::Foreground);
+    shell.advance(1000);
+    shell.closed(1006);
+    assert_eq!(shell.log.connects.len(), connects + 1);
+    assert_eq!(shell.state(), ConnectionView::Reconnecting { attempt: 2 });
+
+    // a network change restarts the attempt, and the old socket is ignored
+    let (mut shell, _) = attempt_one();
+    let old = conn_of(&shell);
+    let (connects, closes) = connects_and_closes(&shell);
+    shell.advance(5000);
+    shell.send(Event::NetworkChanged);
+    assert_eq!(shell.log.closes[closes..], [old]);
+    assert_eq!(shell.log.connects.len(), connects + 1);
+    assert_eq!(shell.state(), ConnectionView::Reconnecting { attempt: 1 });
+    let texts = shell.log.texts.len();
+    let timers = shell.log.timers.len();
+    shell.late(old, SocketEvent::Opened);
+    shell.late(
+        old,
+        SocketEvent::Text {
+            text: "pong".into(),
+        },
+    );
+    shell.late(old, SocketEvent::Closed { code: 1006 });
+    shell.advance(5000);
+    assert_eq!(shell.log.texts.len(), texts);
+    assert_eq!(shell.log.timers.len(), timers);
+    assert_eq!(connects_and_closes(&shell), (connects + 1, closes + 1));
+    assert_eq!(shell.state(), ConnectionView::Reconnecting { attempt: 1 });
+    shell.advance(4999);
+    assert_eq!(shell.log.closes.len(), closes + 1);
+    shell.advance(1);
+    assert_eq!(shell.log.closes.len(), closes + 2);
+
+    // a burst of network changes restarts once at once and once after 2 seconds
+    let (mut shell, _) = attempt_one();
+    let connects = shell.log.connects.len();
+    for _ in 0..4 {
+        shell.send(Event::NetworkChanged);
+        shell.advance(300);
+    }
+    assert_eq!(shell.log.connects.len(), connects + 1);
+    shell.advance(799);
+    assert_eq!(shell.log.connects.len(), connects + 1);
+    shell.advance(1);
+    assert_eq!(shell.log.connects.len(), connects + 2);
+    shell.advance(7999);
+    assert_eq!(shell.log.connects.len(), connects + 2);
+
+    // the socket opens during the hold: the noted change is dropped
+    let (mut shell, _) = attempt_one();
+    let connects = shell.log.connects.len();
+    for _ in 0..4 {
+        shell.send(Event::NetworkChanged);
+        shell.advance(300);
+    }
+    shell.advance(300);
+    shell.socket(SocketEvent::Opened);
+    shell.advance(500);
+    assert_eq!(shell.log.connects.len(), connects + 1);
 }

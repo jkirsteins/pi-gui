@@ -1,13 +1,13 @@
 ## 0. Start
 
-- [ ] 0.1 Run `git fetch origin jk && git merge origin/jk`. Never rebase. Run `pnpm install` once. Read `design.md`. Open a draft pull request with `--base jk` at the first push. Commit and push after every scenario that passes.
+- [x] 0.1 Run `git fetch origin jk && git merge origin/jk`. Never rebase. Run `pnpm install` once. Read `design.md`. Open a draft pull request with `--base jk` at the first push. Commit and push after every scenario that passes.
 
 ## 1. Link check and stuck attempts (Decisions 1 and 11)
 
-- [ ] 1.1 In `crates/pi-remote-core/tests/connection.rs`, write `a_dead_link_is_found_in_two_seconds_and_a_live_one_stays`, without its steer, send and queue steps. See it fail.
-- [ ] 1.2 Implement Decision 1 and the "Checking" banner. Update run (b) of the network switch and background tests in `tests/reconnect.rs`, the foreground step in `tests/versions.rs`, and the banner table test in `tests/screen.rs`.
-- [ ] 1.3 In `tests/connection.rs`, write `a_stuck_attempt_ends_after_ten_seconds_or_at_a_network_change`. Let the test shell in `tests/common/mod.rs` keep the request of a replaced socket, so the test can send its late events, and let its `suspend` deliver an event before the overdue timers. Use only events that exist today, so the test compiles without the fix. Run it before the fix and see it fail because the socket is not closed at 10000 ms. Put the command and the failure output in the pull request description.
-- [ ] 1.4 Implement Decision 11 and pass the test. Each connect now also asks for a 10000 ms timer, so correct the tests that count or read timers. Do not change what they prove.
+- [x] 1.1 In `crates/pi-remote-core/tests/connection.rs`, write `a_dead_link_is_found_in_two_seconds_and_a_live_one_stays`, without its steer, send and queue steps. See it fail.
+- [x] 1.2 Implement Decision 1 and the "Checking" banner. Update run (b) of the network switch and background tests in `tests/reconnect.rs`, the foreground step in `tests/versions.rs`, and the banner table test in `tests/screen.rs`.
+- [x] 1.3 In `tests/connection.rs`, write `a_stuck_attempt_ends_after_ten_seconds_or_at_a_network_change`. Let the test shell in `tests/common/mod.rs` keep the request of a replaced socket, so the test can send its late events, and let its `suspend` deliver an event before the overdue timers. Use only events that exist today, so the test compiles without the fix. Run it before the fix and see it fail because the socket is not closed at 10000 ms. Put the command and the failure output in the pull request description.
+- [x] 1.4 Implement Decision 11 and pass the test. Each connect now also asks for a 10000 ms timer, so correct the tests that count or read timers. Do not change what they prove.
 
 ## 2. Waiting messages (Decisions 2 to 5 and 7)
 

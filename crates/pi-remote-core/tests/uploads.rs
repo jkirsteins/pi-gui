@@ -661,7 +661,7 @@ fn a_refused_or_interrupted_upload_sends_nothing_and_gives_the_attachments_back(
             .collect::<Vec<_>>(),
         ["a.png", "b.txt"]
     );
-    shell.advance(120_000);
+    shell.advance(500);
     shell
         .connect_and_handshake(&mut desktop)
         .expect("reconnects");

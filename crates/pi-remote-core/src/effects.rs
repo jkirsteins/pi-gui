@@ -700,6 +700,23 @@ pub enum Event {
     #[serde(skip)]
     #[facet(skip)]
     HeartbeatDue(u32),
+    /// Internal: the time for a socket to open passed, with its connection number.
+    #[serde(skip)]
+    #[facet(skip)]
+    AttemptDue(u32),
+    /// Internal: the hold after a network change ended, with its number.
+    #[serde(skip)]
+    #[facet(skip)]
+    HoldDue(u32),
+    /// Internal: the time for an answer to a link check passed.
+    #[serde(skip)]
+    #[facet(skip)]
+    CheckDue {
+        /// The connection number.
+        conn: u32,
+        /// The check number.
+        check: u32,
+    },
     /// An upload timer fired; its value is the generation the tick is for.
     #[serde(skip)]
     #[facet(skip)]

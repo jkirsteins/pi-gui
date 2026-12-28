@@ -16,12 +16,13 @@ use crate::queue::QueuedEdit;
 use crate::runs::{OpenRun, RunMenu};
 use crate::uploads::{Draft, Uploads};
 use crate::view::{
-    BaseFolderView, BoardApprovalView, BoardAttentionView, BoardDesignsView, BoardKindView,
-    BoardRowView, BoardStepView, CardView, ComposerFillView, ComposerView, ConnectionView,
-    DESIGNS_HEADING, DraftView, INTENT_EMPTY, INTENT_NOT_CONFIRMED, IntentKindView, IntentView,
-    JumpButtonView, ModelOptionView, NewProjectView, NewThreadModelView, NewThreadProjectView,
-    NewThreadView, PairingError, PillView, ReadOnlyButton, ReadOnlyView, ScreenView,
-    ThreadIndicatorView, ThreadView, TranscriptScrollView, ViewModel, WorkflowBoardView, banner,
+    BannerView, BaseFolderView, BoardApprovalView, BoardAttentionView, BoardDesignsView,
+    BoardKindView, BoardRowView, BoardStepView, CardView, ComposerFillView, ComposerView,
+    ConnectionView, DESIGNS_HEADING, DraftView, INTENT_EMPTY, INTENT_NOT_CONFIRMED, IntentKindView,
+    IntentView, JumpButtonView, ModelOptionView, NewProjectView, NewThreadModelView,
+    NewThreadProjectView, NewThreadView, PairingError, PillView, ReadOnlyButton, ReadOnlyView,
+    ScreenView, ThreadIndicatorView, ThreadView, TranscriptScrollView, ViewModel,
+    WorkflowBoardView, banner,
 };
 use crux_core::{App, Command, render::render};
 use pi_client_core::composer::Composer;
@@ -80,7 +81,7 @@ pub(crate) struct PendingCommand {
 /// The state of the app. Only the core changes it.
 #[allow(
     clippy::struct_excessive_bools,
-    reason = "the flags are independent facts of the connection: live, fresh_start, waiting, one_try, store_busy"
+    reason = "the flags are independent facts of the connection: live, fresh_start, waiting, one_try, opened, store_busy"
 )]
 #[derive(Default)]
 pub struct Model {
@@ -99,6 +100,18 @@ pub struct Model {
     pub(crate) timer_gen: u32,
     pub(crate) one_try: bool,
     pub(crate) hb_pings: u32,
+    /// Whether the current socket opened or sent a frame.
+    pub(crate) opened: bool,
+    /// A foreground report that came while the attempt had not opened.
+    pub(crate) foreground_kept: bool,
+    /// The number of the running link check.
+    pub(crate) check: Option<u32>,
+    pub(crate) check_gen: u32,
+    /// The number of the running hold after a connect caused by a network change.
+    pub(crate) hold: Option<u32>,
+    pub(crate) hold_gen: u32,
+    /// A network change that came during the hold.
+    pub(crate) change_noted: bool,
     /// A new key sent in an `attest` on this connection that the relay has not accepted yet.
     pub(crate) sent_key: Option<RelayKey>,
     pub(crate) handshake: Option<Initiator>,
@@ -224,6 +237,15 @@ impl Model {
             ids.sort();
             ids
         })
+    }
+
+    fn banner_view(&self) -> BannerView {
+        banner(
+            &self.state,
+            self.stale(),
+            &self.mirror.limits,
+            self.check.is_some(),
+        )
     }
 
     fn screen(&self) -> ScreenView {
@@ -1415,6 +1437,9 @@ impl Model {
             Event::Proof { conn, output } => self.on_proof(conn, output),
             Event::RetryDue(generation) => self.on_retry_due(generation),
             Event::HeartbeatDue(conn) => self.on_heartbeat(conn),
+            Event::AttemptDue(conn) => self.on_attempt_due(conn),
+            Event::HoldDue(generation) => self.on_hold_due(generation),
+            Event::CheckDue { conn, check } => self.on_check_due(conn, check),
             Event::OpenThread { thread } => self.open_thread(thread),
             Event::EditDraft { thread, text } => {
                 self.drafts.edit(&thread, &text);
@@ -1753,7 +1778,7 @@ impl App for RemoteCore {
             pairing_error: model.pairing_error,
             stale,
             screen: model.screen(),
-            banner: banner(&model.state, stale, &model.mirror.limits),
+            banner: model.banner_view(),
             projects: model.project_views(),
             new_thread: model.new_thread_view(),
             new_project: model.new_project_view(),

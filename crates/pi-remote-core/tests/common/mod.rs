@@ -36,6 +36,8 @@ struct Timer {
 pub struct Shell {
     pub core: Core<RemoteCore>,
     socket: Option<Request<SocketOperation>>,
+    /// The requests of replaced sockets, by connection number.
+    replaced: Vec<(u32, Request<SocketOperation>)>,
     attest: Option<Request<AttestOperation>>,
     timers: Vec<Timer>,
     timer_count: usize,
@@ -65,6 +67,7 @@ impl Shell {
         Self {
             core: Core::new(),
             socket: None,
+            replaced: Vec::new(),
             attest: None,
             timers: Vec::new(),
             timer_count: 0,
@@ -124,6 +127,19 @@ impl Shell {
         self.run(effects);
     }
 
+    /// An event of a socket that was replaced.
+    pub fn late(&mut self, conn: u32, event: SocketEvent) {
+        let at = self
+            .replaced
+            .iter()
+            .position(|(c, _)| *c == conn)
+            .expect("a replaced socket");
+        let (conn, mut request) = self.replaced.remove(at);
+        let effects = self.core.resolve(&mut request, event).expect("resolves");
+        self.replaced.push((conn, request));
+        self.run(effects);
+    }
+
     pub fn closed(&mut self, code: u16) {
         self.socket(SocketEvent::Closed { code });
     }
@@ -149,11 +165,22 @@ impl Shell {
 
     /// The app is suspended for `ms`: no timer fires and no event arrives. On resume every overdue timer fires at once, in deadline order.
     pub fn suspend(&mut self, ms: u64) {
+        self.sleep(ms);
+        self.advance(0);
+    }
+
+    /// Like `suspend`, but the event arrives on resume before the overdue timers fire.
+    pub fn suspend_then(&mut self, ms: u64, event: Event) {
+        self.sleep(ms);
+        self.send(event);
+        self.advance(0);
+    }
+
+    fn sleep(&mut self, ms: u64) {
         self.now += ms;
         for timer in &mut self.timers {
             timer.deadline = timer.deadline.max(self.now);
         }
-        self.advance(0);
     }
 
     /// Delivers the desktop's answer to the phone's last frame and returns what the desktop decided.
@@ -221,7 +248,11 @@ impl Shell {
                     match request.operation.clone() {
                         SocketOperation::Connect { conn, url } => {
                             self.log.connects.push((conn, url));
-                            self.socket = Some(request);
+                            if let Some(old) = self.socket.replace(request)
+                                && let SocketOperation::Connect { conn, .. } = old.operation
+                            {
+                                self.replaced.push((conn, old));
+                            }
                         }
                         SocketOperation::SendText { text, .. } => self.log.texts.push(text),
                         SocketOperation::SendBinary { bytes, .. } => self.log.binaries.push(bytes),

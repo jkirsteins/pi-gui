@@ -1581,7 +1581,12 @@ fn banner_of(title: &str, detail: Option<&str>, tone: BannerTone) -> BannerView 
 /// Returns the banner for a connection state. While the phone is online and not stale, limit
 /// lines take the place of the plain "Online" banner.
 #[must_use]
-pub fn banner(connection: &ConnectionView, stale: bool, limits: &[LimitLine]) -> BannerView {
+pub fn banner(
+    connection: &ConnectionView,
+    stale: bool,
+    limits: &[LimitLine],
+    checking: bool,
+) -> BannerView {
     use BannerTone::{Error, Good, Neutral, Warning};
     if let (ConnectionView::Online, false, Some(first)) = (connection, stale, limits.first()) {
         let detail = limits[1..]
@@ -1608,6 +1613,7 @@ pub fn banner(connection: &ConnectionView, stale: bool, limits: &[LimitLine]) ->
             Some("If the desktop app asks, allow this phone."),
             Neutral,
         ),
+        ConnectionView::Online if checking => banner_of("Checking", None, Good),
         ConnectionView::Online => banner_of("Online", None, Good),
         ConnectionView::DesktopOffline => banner_of("Desktop offline", Some(READ_ONLY), Warning),
         ConnectionView::Reconnecting { attempt: 0 } => {

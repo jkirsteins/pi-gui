@@ -66,6 +66,10 @@ fn screen_and_banner_follow_the_connection() {
     );
     shell.deliver(&mut desktop, &one_thread());
     expect(&shell, "Online", None, BannerTone::Good);
+    shell.send(Event::Foreground);
+    expect(&shell, "Checking", None, BannerTone::Good);
+    shell.text("pong");
+    expect(&shell, "Online", None, BannerTone::Good);
 
     // desktop offline, back, reconnecting
     shell.presence(false);
@@ -82,7 +86,7 @@ fn screen_and_banner_follow_the_connection() {
     let mut shell = online(&mut desktop);
     shell.closed(1006);
     for _ in 2..=5 {
-        shell.advance(15_000);
+        shell.advance(8_000);
         shell.closed(1006);
     }
     expect(
