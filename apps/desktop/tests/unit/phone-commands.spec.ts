@@ -293,9 +293,15 @@ test("phone commands are checked and an invalid one changes nothing", async () =
   const { host, calls } = fakeConversation();
   const ok = (id: string): Message => ({ type: "command_result", content: { id, ok: true } });
 
-  expect(handlePhoneCommand(command("1", "ws:idle", text("send", "hi")), host)).toEqual(ok("1"));
-  expect(handlePhoneCommand(command("2", "ws:busy", text("steer", "s")), host)).toEqual(ok("2"));
-  expect(handlePhoneCommand(command("3", "ws:busy", text("queue", "q")), host)).toEqual(ok("3"));
+  expect(await handlePhoneCommand(command("1", "ws:idle", text("send", "hi")), host)).toEqual(
+    ok("1"),
+  );
+  expect(await handlePhoneCommand(command("2", "ws:busy", text("steer", "s")), host)).toEqual(
+    ok("2"),
+  );
+  expect(await handlePhoneCommand(command("3", "ws:busy", text("queue", "q")), host)).toEqual(
+    ok("3"),
+  );
   expect(handlePhoneCommand(command("4", "ws:busy", { type: "stop" }), host)).toEqual(ok("4"));
   expect(calls).toEqual([
     { kind: "submit", ref: ref("idle"), text: "hi" },
