@@ -6,6 +6,7 @@ import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 import { readState, writeState } from "../src/state.ts";
+import { answerScript, writeReplies } from "./support/checks.ts";
 
 test("a lead turn settling in monitor renames the lead by readiness", async () => {
   const main = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-ext-")));
@@ -21,13 +22,12 @@ test("a lead turn settling in monitor renames the lead by readiness", async () =
   writeState(wt, { stage: "monitor", taskName: "ship it" });
 
   const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-gh-")));
-  const reply = join(bin, "reply.json");
   const gh = join(bin, "gh");
-  writeFileSync(gh, `#!/bin/sh\ncat "${reply}"\n`);
+  writeFileSync(gh, `#!/bin/sh\n${answerScript(bin)}`);
   chmodSync(gh, 0o755);
   const pr = (isDraft: boolean) =>
     JSON.stringify({ state: "OPEN", isDraft, mergeable: "MERGEABLE", statusCheckRollup: [] });
-  writeFileSync(reply, pr(false));
+  writeReplies(bin, pr(false));
 
   const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown[]>();
   const emit = async (event: string, payload: unknown, ctx: unknown) => {
@@ -70,7 +70,7 @@ test("a lead turn settling in monitor renames the lead by readiness", async () =
     await emit("session_start", {}, ctx);
     await emit("agent_settled", {}, ctx);
     assert.equal(name, "[Ready] ship it");
-    writeFileSync(reply, pr(true));
+    writeReplies(bin, pr(true));
     await emit("agent_settled", {}, ctx);
     assert.equal(name, "[Merge] ship it");
   } finally {
@@ -92,9 +92,8 @@ test("a lead turn settling in monitor names a lead waiting on CI", async () => {
   writeState(wt, { stage: "monitor", taskName: "ship it" });
 
   const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-gh-")));
-  const reply = join(bin, "reply.json");
   const gh = join(bin, "gh");
-  writeFileSync(gh, `#!/bin/sh\ncat "${reply}"\n`);
+  writeFileSync(gh, `#!/bin/sh\n${answerScript(bin)}`);
   chmodSync(gh, 0o755);
   const pr = (check: Record<string, unknown>) =>
     JSON.stringify({
@@ -103,7 +102,7 @@ test("a lead turn settling in monitor names a lead waiting on CI", async () => {
       mergeable: "MERGEABLE",
       statusCheckRollup: [{ __typename: "CheckRun", ...check }],
     });
-  writeFileSync(reply, pr({ status: "IN_PROGRESS", conclusion: "" }));
+  writeReplies(bin, pr({ status: "IN_PROGRESS", conclusion: "" }));
 
   const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown[]>();
   const emit = async (event: string, payload: unknown, ctx: unknown) => {
@@ -147,11 +146,11 @@ test("a lead turn settling in monitor names a lead waiting on CI", async () => {
     await emit("agent_settled", {}, ctx);
     assert.equal(name, "[CI] ship it");
     assert.equal(readState(wt)?.ciPending, true);
-    writeFileSync(reply, pr({ status: "COMPLETED", conclusion: "FAILURE" }));
+    writeReplies(bin, pr({ status: "COMPLETED", conclusion: "FAILURE" }));
     await emit("agent_settled", {}, ctx);
     assert.equal(name, "[Merge] ship it");
     assert.equal(readState(wt)?.ciPending, false);
-    writeFileSync(reply, pr({ status: "COMPLETED", conclusion: "SUCCESS" }));
+    writeReplies(bin, pr({ status: "COMPLETED", conclusion: "SUCCESS" }));
     await emit("agent_settled", {}, ctx);
     assert.equal(name, "[Ready] ship it");
   } finally {

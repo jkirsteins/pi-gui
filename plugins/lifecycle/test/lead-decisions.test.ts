@@ -21,6 +21,7 @@ import { readPendingSwitch } from "../src/model-switch.ts";
 import { readState, writeState, type TaskState } from "../src/state.ts";
 import { goodPlan, harness, type Options } from "./support/harness.ts";
 import { nodeExec, type Exec } from "../src/exec.ts";
+import { answerScript, writeReplies } from "./support/checks.ts";
 
 type Host = Options["decisions"];
 type Mode = "today" | "none" | "ask" | "lead";
@@ -596,12 +597,9 @@ async function monitor(options: {
       statusCheckRollup: [check],
       ...over,
     });
-  writeFileSync(join(bin, "reply.json"), pr("OPEN"));
+  writeReplies(bin, pr("OPEN"));
   const ghLog = join(bin, "calls.log");
-  writeFileSync(
-    join(bin, "gh"),
-    `#!/bin/sh\necho "$@" >> "${ghLog}"\ncat "${join(bin, "reply.json")}"\n`,
-  );
+  writeFileSync(join(bin, "gh"), `#!/bin/sh\necho "$1 $2" >> "${ghLog}"\n${answerScript(bin)}`);
   chmodSync(join(bin, "gh"), 0o755);
 
   type Handler = (event: unknown, ctx: unknown) => unknown;
@@ -700,21 +698,17 @@ async function monitor(options: {
     emitted,
     settle: () => fire("agent_settled"),
     merged: (number = 21) =>
-      writeFileSync(
-        join(bin, "reply.json"),
-        pr("MERGED", { status: "COMPLETED", conclusion: "SUCCESS" }, number),
-      ),
-    ready: () => writeFileSync(join(bin, "reply.json"), pr("OPEN")),
-    draft: () =>
-      writeFileSync(join(bin, "reply.json"), pr("OPEN", undefined, 21, { isDraft: true })),
+      writeReplies(bin, pr("MERGED", { status: "COMPLETED", conclusion: "SUCCESS" }, number)),
+    ready: () => writeReplies(bin, pr("OPEN")),
+    draft: () => writeReplies(bin, pr("OPEN", undefined, 21, { isDraft: true })),
     /** Open, not a draft, one check still running, and a conflict with the base. */
     conflictingPending: () =>
-      writeFileSync(
-        join(bin, "reply.json"),
+      writeReplies(
+        bin,
         pr("OPEN", { status: "IN_PROGRESS", conclusion: "" }, 21, { mergeable: "CONFLICTING" }),
       ),
     checks: (status: string, conclusion: string) =>
-      writeFileSync(join(bin, "reply.json"), pr("OPEN", { status, conclusion })),
+      writeReplies(bin, pr("OPEN", { status, conclusion })),
     reviewLog: (text: string) =>
       writeFileSync(join(wt, ".pi-gui", "bundled-plugins", "lifecycle", "review-log.md"), text),
     release: () => release(),

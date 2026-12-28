@@ -5,6 +5,45 @@ import { readState, writeState } from "./state.ts";
 
 const PASSED = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
 
+/**
+ * `gh pr view` has no field for required checks. A check blocks when GitHub marks it `isRequired`;
+ * the required names come from three sources, none of which is complete for every repository.
+ */
+const CHECKS_QUERY = `query($owner:String!,$name:String!,$number:Int!,$endCursor:String){
+  repository(owner:$owner,name:$name){pullRequest(number:$number){
+    state isDraft mergeable baseRefName headRefOid
+    baseRef{
+      branchProtectionRule{requiredStatusCheckContexts}
+      refUpdateRule{requiredStatusCheckContexts}
+      rules(first:100){nodes{type parameters{... on RequiredStatusChecksParameters{requiredStatusChecks{context}}}}}
+    }
+    statusCheckRollup{contexts(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{
+      __typename
+      ... on CheckRun{name status conclusion detailsUrl isRequired(pullRequestNumber:$number)}
+      ... on StatusContext{context state isRequired(pullRequestNumber:$number)}
+    }}}
+  }}
+}`;
+
+/** The `gh` arguments that read a pull request and its checks, all pages in one array. */
+export function checksArgs(repository: string, pr: number): string[] {
+  const [owner = "", name = ""] = repository.split("/");
+  return [
+    "api",
+    "graphql",
+    "--paginate",
+    "--slurp",
+    "-f",
+    `query=${CHECKS_QUERY}`,
+    "-f",
+    `owner=${owner}`,
+    "-f",
+    `name=${name}`,
+    "-F",
+    `number=${pr}`,
+  ];
+}
+
 interface Check {
   status?: unknown;
   conclusion?: unknown;
@@ -12,30 +51,160 @@ interface Check {
   name?: unknown;
   context?: unknown;
   detailsUrl?: unknown;
+  isRequired?: unknown;
 }
 
-function checkPassed(check: Check): boolean {
-  // A commit status carries `state`; a check run carries `status` and `conclusion`.
-  if (typeof check.state === "string") return PASSED.has(check.state);
-  return check.status === "COMPLETED" && typeof check.conclusion === "string"
-    ? PASSED.has(check.conclusion)
-    : false;
+export interface ChecksOutcome {
+  result: "passed" | "failed" | "pending";
+  failed: { name: string; runId?: string; url?: string }[];
+  /** The required checks of the head commit, with the ones GitHub has not reported. */
+  total: number;
+  /** The required checks that ended, passed or not. */
+  done: number;
+  /** Required names with no reported check. */
+  missing: string[];
+  /** The names of the required checks that did not end, the missing ones included. */
+  unfinished: string[];
+}
+
+export interface PrChecks {
+  state: string;
+  isDraft: boolean;
+  mergeable: string;
+  base?: string;
+  head?: string;
+  outcome: ChecksOutcome;
+}
+
+const nameOf = (check: Check): string => {
+  const name = typeof check.state === "string" ? check.context : check.name;
+  return typeof name === "string" ? name : "check";
+};
+
+function outcomeOf(checks: readonly Check[], required: readonly string[]): ChecksOutcome {
+  const blocking = checks.filter((check) => check.isRequired === true);
+  const reported = new Set(blocking.map(nameOf));
+  const missing = required.filter((name) => !reported.has(name));
+  const failed: ChecksOutcome["failed"] = [];
+  const unfinished: string[] = [];
+  let done = 0;
+  for (const check of blocking) {
+    // A commit status carries `state`; a check run carries `status` and `conclusion`.
+    const state = typeof check.state === "string" ? check.state : undefined;
+    const ended = state
+      ? state !== "PENDING" && state !== "EXPECTED"
+      : check.status === "COMPLETED";
+    if (!ended) {
+      unfinished.push(nameOf(check));
+      continue;
+    }
+    done++;
+    const result = state ?? check.conclusion;
+    if (typeof result === "string" && PASSED.has(result)) continue;
+    const url = typeof check.detailsUrl === "string" ? check.detailsUrl : undefined;
+    const runId = url ? /\/actions\/runs\/(\d+)(?:\/|$)/.exec(url)?.[1] : undefined;
+    failed.push({ name: nameOf(check), ...(runId ? { runId } : {}), ...(url ? { url } : {}) });
+  }
+  unfinished.push(...missing);
+  return {
+    result: failed.length > 0 ? "failed" : unfinished.length > 0 ? "pending" : "passed",
+    failed,
+    total: blocking.length + missing.length,
+    done,
+    missing,
+    unfinished,
+  };
+}
+
+const unknownChecks = (): ChecksOutcome => ({
+  result: "pending",
+  failed: [],
+  total: 0,
+  done: 0,
+  missing: [],
+  unfinished: [],
+});
+
+interface BaseRef {
+  branchProtectionRule?: { requiredStatusCheckContexts?: unknown } | null;
+  refUpdateRule?: { requiredStatusCheckContexts?: unknown } | null;
+  rules?: {
+    nodes?: {
+      type?: unknown;
+      parameters?: { requiredStatusChecks?: { context?: unknown }[] } | null;
+    }[];
+  };
+}
+
+function requiredNames(base: BaseRef): string[] {
+  const names = [
+    base.branchProtectionRule?.requiredStatusCheckContexts,
+    base.refUpdateRule?.requiredStatusCheckContexts,
+    ...(base.rules?.nodes ?? [])
+      .filter((rule) => rule.type === "REQUIRED_STATUS_CHECKS")
+      .map((rule) => rule.parameters?.requiredStatusChecks?.map((check) => check.context)),
+  ];
+  return [
+    ...new Set(
+      names.flatMap((list) =>
+        Array.isArray(list) ? list.filter((name): name is string => typeof name === "string") : [],
+      ),
+    ),
+  ];
+}
+
+interface Page {
+  data?: {
+    repository?: {
+      pullRequest?: {
+        state?: unknown;
+        isDraft?: unknown;
+        mergeable?: unknown;
+        baseRefName?: unknown;
+        headRefOid?: unknown;
+        baseRef?: BaseRef | null;
+        statusCheckRollup?: { contexts?: { nodes?: Check[] } } | null;
+      } | null;
+    } | null;
+  };
 }
 
 /**
- * Reads `gh pr view --json number,state,isDraft,statusCheckRollup` output. A branch that is behind
- * its base or conflicts with it is still ready: the merge queue updates it, at the head.
+ * Reads the output of `checksArgs`; undefined when there is no pull request in it. Without the base
+ * branch the requirements are unknown, so the checks do not pass.
+ */
+export function readPr(json: string): PrChecks | undefined {
+  try {
+    const pages = JSON.parse(json) as Page[];
+    const pulls = pages.map((page) => page.data?.repository?.pullRequest);
+    const first = pulls[0];
+    if (!first || typeof first.state !== "string" || pulls.some((pull) => !pull)) return undefined;
+    const base =
+      typeof first.baseRefName === "string" && first.baseRefName ? first.baseRefName : undefined;
+    const checks = pulls.flatMap((pull) => pull?.statusCheckRollup?.contexts?.nodes ?? []);
+    return {
+      state: first.state,
+      isDraft: first.isDraft !== false,
+      mergeable: typeof first.mergeable === "string" ? first.mergeable : "UNKNOWN",
+      ...(base ? { base } : {}),
+      ...(typeof first.headRefOid === "string" && first.headRefOid
+        ? { head: first.headRefOid }
+        : {}),
+      outcome:
+        base && first.baseRef ? outcomeOf(checks, requiredNames(first.baseRef)) : unknownChecks(),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A branch that is behind its base or conflicts with it is still ready: the merge queue updates it,
+ * at the head.
  */
 export function isMergeReady(json: string): boolean {
-  let pr: { state?: unknown; isDraft?: unknown; statusCheckRollup?: unknown };
-  try {
-    pr = JSON.parse(json) as typeof pr;
-  } catch {
-    return false;
-  }
-  if (!pr || pr.state !== "OPEN" || pr.isDraft !== false) return false;
-  const checks = Array.isArray(pr.statusCheckRollup) ? (pr.statusCheckRollup as Check[]) : [];
-  return checks.every(checkPassed);
+  const pr = readPr(json);
+  return pr?.state === "OPEN" && !pr.isDraft && pr.outcome.result === "passed";
 }
 
 /** True when the pull request is open and not a draft, whatever its checks say. */
@@ -48,83 +217,17 @@ export function isOpenForMerge(json: string): boolean {
   }
 }
 
-/** True when the pull request is open, a check is still pending and no check failed. */
+/** True when the pull request is open, a required check is still pending and none failed. */
 export function isCiPending(json: string): boolean {
-  let pr: { state?: unknown; statusCheckRollup?: unknown };
-  try {
-    pr = JSON.parse(json) as typeof pr;
-  } catch {
-    return false;
-  }
-  if (!pr || pr.state !== "OPEN") return false;
-  const checks = Array.isArray(pr.statusCheckRollup) ? (pr.statusCheckRollup as Check[]) : [];
-  let pending = false;
-  for (const check of checks) {
-    if (typeof check.state === "string") {
-      if (check.state === "PENDING" || check.state === "EXPECTED") pending = true;
-      else if (!PASSED.has(check.state)) return false;
-    } else if (check.status !== "COMPLETED") {
-      pending = true;
-    } else if (typeof check.conclusion !== "string" || !PASSED.has(check.conclusion)) {
-      return false;
-    }
-  }
-  return pending;
+  const pr = readPr(json);
+  return (
+    pr?.state === "OPEN" && pr.outcome.result === "pending" && pr.outcome.unfinished.length > 0
+  );
 }
 
-export interface ChecksOutcome {
-  result: "passed" | "failed" | "pending";
-  failed: { name: string; runId?: string; url?: string }[];
-  /** The checks GitHub lists for the head commit. */
-  total: number;
-  /** The checks that ended, passed or not. */
-  done: number;
-}
-
-/** The state of the pull request's checks, by the same rules as `isMergeReady` and `isCiPending`. */
+/** The state of the pull request's required checks. */
 export function checksOf(json: string): ChecksOutcome {
-  let pr: { statusCheckRollup?: unknown } | null;
-  try {
-    pr = JSON.parse(json) as typeof pr;
-  } catch {
-    return { result: "pending", failed: [], total: 0, done: 0 };
-  }
-  const checks = Array.isArray(pr?.statusCheckRollup) ? (pr.statusCheckRollup as Check[]) : [];
-  const failed: ChecksOutcome["failed"] = [];
-  let pending = false;
-  let done = 0;
-  for (const check of checks) {
-    if (
-      typeof check.state === "string"
-        ? check.state !== "PENDING" && check.state !== "EXPECTED"
-        : check.status === "COMPLETED"
-    )
-      done++;
-    if (typeof check.state === "string") {
-      if (check.state === "PENDING" || check.state === "EXPECTED") pending = true;
-      else if (!PASSED.has(check.state)) {
-        failed.push({ name: typeof check.context === "string" ? check.context : "status" });
-      }
-    } else if (check.status !== "COMPLETED") {
-      pending = true;
-    } else if (typeof check.conclusion !== "string" || !PASSED.has(check.conclusion)) {
-      const runId =
-        typeof check.detailsUrl === "string"
-          ? /\/actions\/runs\/(\d+)(?:\/|$)/.exec(check.detailsUrl)?.[1]
-          : undefined;
-      failed.push({
-        name: typeof check.name === "string" ? check.name : "check",
-        ...(runId ? { runId } : {}),
-        ...(typeof check.detailsUrl === "string" ? { url: check.detailsUrl } : {}),
-      });
-    }
-  }
-  return {
-    result: failed.length > 0 ? "failed" : pending ? "pending" : "passed",
-    failed,
-    total: checks.length,
-    done,
-  };
+  return readPr(json)?.outcome ?? unknownChecks();
 }
 
 /** Reads the pull request number from `gh pr view --json number,...` output. */
@@ -132,6 +235,21 @@ function prNumber(json: string): number | undefined {
   try {
     const value = (JSON.parse(json) as { number?: unknown } | null)?.number;
     return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The open pull request of `gh pr view` output, whose checks are worth reading. */
+function prOf(json: string): { repository: string; number: number } | undefined {
+  const number = prNumber(json);
+  const { url } = prStrings(json);
+  const repository = url
+    ? /^https?:\/\/[^/]+\/([^/]+\/[^/]+)\/pull\/\d+/.exec(url)?.[1]
+    : undefined;
+  try {
+    const state = (JSON.parse(json) as { state?: unknown } | null)?.state;
+    return state === "OPEN" && number && repository ? { repository, number } : undefined;
   } catch {
     return undefined;
   }
@@ -189,16 +307,21 @@ export async function refreshMergeReady(
   }
   const result = await exec(
     "gh",
-    [
-      "pr",
-      "view",
-      "--json",
-      "number,state,isDraft,mergeable,mergeStateStatus,statusCheckRollup,url,baseRefName",
-    ],
-    { cwd: root, timeoutMs: 30_000 },
+    ["pr", "view", "--json", "number,state,isDraft,url,baseRefName"],
+    {
+      cwd: root,
+      timeoutMs: 30_000,
+    },
   );
-  const ready = result.code === 0 && isMergeReady(result.stdout);
-  const ciPending = result.code === 0 && isCiPending(result.stdout);
+  const found = result.code === 0 ? prOf(result.stdout) : undefined;
+  const checks = found
+    ? await exec("gh", checksArgs(found.repository, found.number), {
+        cwd: root,
+        timeoutMs: 30_000,
+      })
+    : undefined;
+  const ready = checks?.code === 0 && isMergeReady(checks.stdout);
+  const ciPending = checks?.code === 0 && isCiPending(checks.stdout);
   // Read again: set_stage may have written the state while `gh` ran.
   const latest = readState(root) ?? state;
   // The task left monitor while `gh` ran: this result no longer applies.
