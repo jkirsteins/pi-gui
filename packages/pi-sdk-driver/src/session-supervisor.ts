@@ -1755,7 +1755,9 @@ export class SessionSupervisor {
     const undoRefusedSend = async (reason = new Error(ARCHIVED_THREAD_ERROR)): Promise<Error> => {
       if (runId !== undefined) {
         record.promptStarting = false;
-        if (record.runningRunId === runId) {
+        // A run that started meanwhile (an extension's) has taken over this run id.
+        const adopted = record.runAwaitingSettle || session.isStreaming;
+        if (record.runningRunId === runId && !adopted) {
           record.runningRunId = undefined;
           record.status = before.status;
         }
@@ -2108,14 +2110,17 @@ export class SessionSupervisor {
         if (restore) {
           restore();
           session.clearQueue();
-          await this.queueWithPi(record, session, record.queuedMessages, refuse).catch(
-            (cause: unknown) => {
-              console.warn(
-                `[pi-sdk-driver] could not restore the queue of ${sessionKey(record.ref)}:`,
-                cause,
-              );
-            },
-          );
+          // A pause can have been asked for while the rebuild ran.
+          if (!record.queueHeldFromPi) {
+            await this.queueWithPi(record, session, record.queuedMessages, refuse).catch(
+              (cause: unknown) => {
+                console.warn(
+                  `[pi-sdk-driver] could not restore the queue of ${sessionKey(record.ref)}:`,
+                  cause,
+                );
+              },
+            );
+          }
         }
         throw error;
       }

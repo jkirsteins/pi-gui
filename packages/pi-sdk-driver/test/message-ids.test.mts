@@ -25,6 +25,7 @@ interface CatalogSessions {
 type StreamFunction = Session["agent"]["streamFunction"];
 
 const EXTENSION = `export default function (pi) {
+  globalThis.__idsPi = pi;
   pi.on("agent_settled", () => globalThis.__holdIdsSettle?.());
   pi.on("input", async (event) => {
     if (event.text === "hold in hook") await globalThis.__holdIdsInput?.();
@@ -566,4 +567,121 @@ await test("a queue write answers for the queue only", async (t) => {
   );
   await driver.closeSession(ref);
   await skipped;
+});
+
+await test("a refused send leaves an extension's run shown as running", async (t) => {
+  const { workspace, makeDriver } = await setup(t);
+  const modelStarted = gate();
+  const replyHeld = gate();
+  const driver = makeDriver((model) => {
+    const out = createAssistantMessageEventStream();
+    modelStarted.open();
+    void replyHeld.promise
+      .then(async () => {
+        for await (const event of reply(model, "ok")) out.push(event);
+      })
+      .catch(console.error);
+    return out;
+  });
+  const ref = await create(driver, workspace);
+  t.after(() => Reflect.deleteProperty(globalThis, "__idsPi"));
+  const announcing = gate();
+  const announced = gate();
+  let holdNext = true;
+  let status = "";
+  driver.subscribe(ref, async (event) => {
+    if (event.type !== "sessionUpdated") return;
+    status = event.snapshot.status;
+    if (!holdNext || event.snapshot.preview !== "late") return;
+    holdNext = false;
+    announcing.open();
+    await announced.promise;
+  });
+  const done = completed(driver, ref);
+
+  const refused = assert.rejects(
+    driver.sendUserMessage(ref, { text: "late" }, { onAccepted: () => {} }),
+    { code: SESSION_BUSY_ERROR_CODE },
+  );
+  try {
+    await announcing.promise;
+    const pi = Reflect.get(globalThis, "__idsPi") as { sendUserMessage: (text: string) => void };
+    pi.sendUserMessage("from the extension");
+    await modelStarted.promise;
+    announced.open();
+    await refused;
+    const snapshot = await driver.openSession(ref);
+    assert.equal(snapshot.status, "running");
+    assert.ok(snapshot.runningRunId);
+    assert.notEqual(snapshot.preview, "late");
+    await waitFor(() => status === "running");
+  } finally {
+    announced.open();
+    replyHeld.open();
+  }
+  await done;
+  await driver.closeSession(ref);
+});
+
+await test("a failed queue write is not handed back to pi during a pause", async (t) => {
+  const { workspace, makeDriver } = await setup(t);
+  const modelStarted = gate();
+  const replyHeld = gate();
+  let calls = 0;
+  const driver = makeDriver((model) => {
+    calls += 1;
+    if (calls !== 1) return reply(model, "ok");
+    const out = createAssistantMessageEventStream();
+    modelStarted.open();
+    void replyHeld.promise
+      .then(async () => {
+        for await (const event of reply(model, "ok")) out.push(event);
+      })
+      .catch(console.error);
+    return out;
+  });
+  const ref = await create(driver, workspace);
+  const running = driver.sendUserMessage(ref, { text: "run" });
+  await modelStarted.promise;
+  const message = (id: string, text: string) => ({
+    id,
+    text,
+    mode: "followUp" as const,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  });
+  const kept = message("id-kept", "hold in hook");
+  await driver.replaceQueuedMessages(ref, [kept]);
+
+  const inHook = gate();
+  const hookHeld = gate();
+  let handed = 0;
+  Reflect.set(globalThis, "__holdIdsInput", () => {
+    handed += 1;
+    inHook.open();
+    return hookHeld.promise;
+  });
+  t.after(() => Reflect.deleteProperty(globalThis, "__holdIdsInput"));
+  const refused = assert.rejects(
+    driver.replaceQueuedMessages(ref, [kept, message("id-refused", "/ext-steer")]),
+    /cannot be queued/,
+  );
+  let paused: Promise<void> | undefined;
+  try {
+    await inHook.promise;
+    paused = driver.requestPause(ref);
+  } finally {
+    hookHeld.open();
+  }
+  await refused;
+  await paused;
+  assert.equal(handed, 1, "pi got the queue back during the pause");
+  const held = (await driver.openSession(ref)).queuedMessages ?? [];
+  assert.deepEqual(
+    held.map((entry) => entry.text),
+    ["hold in hook"],
+  );
+  replyHeld.open();
+  await running;
+  await driver.closeSession(ref);
 });
