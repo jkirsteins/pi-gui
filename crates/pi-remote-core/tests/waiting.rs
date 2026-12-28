@@ -314,6 +314,10 @@ fn three_waiting() -> (Shell, FakeDesktop) {
     (shell, desktop)
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "one end-to-end scenario, read top to bottom"
+)]
 #[test]
 fn a_waiting_message_is_kept_with_its_reason_when_the_thread_cannot_take_it() {
     let (mut shell, mut desktop) = three_waiting();
@@ -378,6 +382,33 @@ fn a_waiting_message_is_kept_with_its_reason_when_the_thread_cannot_take_it() {
             );
         }
     }
+
+    // no limit for the texts of messages that waited
+    let (mut shell, mut desktop) = online();
+    shell.closed(1006);
+    let all: Vec<String> = (0..51).map(|n| format!("text {n}")).collect();
+    for text in &all {
+        send(&mut shell, text);
+    }
+    open(&mut shell, &mut desktop, "u");
+    reconnect(&mut shell, &mut desktop);
+    desktop.read(&shell);
+    let mut list = threads(ThreadStatus::Idle);
+    list[0].needs_you = true;
+    shell.deliver(&mut desktop, &snap(list));
+    assert!(sends(&shell, &mut desktop).is_empty());
+    let mut given_back = Vec::new();
+    for _ in 0..all.len() {
+        open(&mut shell, &mut desktop, "u");
+        open(&mut shell, &mut desktop, "t");
+        given_back.push(composer(&shell).draft);
+        shell.send(Event::EditDraft {
+            thread: "t".into(),
+            text: String::new(),
+        });
+    }
+    given_back.reverse();
+    assert_eq!(given_back, all);
 
     let (mut shell, mut desktop) = online();
     shell.deliver(&mut desktop, &asking(false, true, true));

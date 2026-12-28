@@ -16,6 +16,8 @@ pub struct Failed {
     pub text: String,
     /// Why it was not taken.
     pub reason: String,
+    /// Whether it had waited for a connection; such a message is never dropped for a newer one.
+    pub waited: bool,
 }
 
 /// What a failed send does on this surface.
@@ -146,6 +148,7 @@ impl Outgoing {
                 &pending.thread,
                 &pending.text,
                 error.as_deref().unwrap_or(NOT_SENT),
+                false,
             );
         }
         Some(Settled {
@@ -157,7 +160,7 @@ impl Outgoing {
         })
     }
 
-    fn add_failed(&mut self, id: &str, thread: &str, text: &str, reason: &str) {
+    fn add_failed(&mut self, id: &str, thread: &str, text: &str, reason: &str, waited: bool) {
         if text.trim().is_empty() {
             return;
         }
@@ -166,9 +169,12 @@ impl Outgoing {
             thread: thread.to_owned(),
             text: text.to_owned(),
             reason: reason.to_owned(),
+            waited,
         });
-        if self.failed.len() > MAX_FAILED {
-            self.failed.remove(0);
+        if self.failed.iter().filter(|f| !f.waited).count() > MAX_FAILED
+            && let Some(oldest) = self.failed.iter().position(|f| !f.waited)
+        {
+            self.failed.remove(oldest);
         }
     }
 
@@ -260,7 +266,7 @@ impl Outgoing {
 
     /// Records that a message taken out of the waiting ones was not taken.
     pub fn fail_waiting(&mut self, waiting: &Waiting, reason: &str) {
-        self.add_failed(&waiting.id, &waiting.thread, &waiting.text, reason);
+        self.add_failed(&waiting.id, &waiting.thread, &waiting.text, reason, true);
     }
 
     /// Ends the session. With `repeatable`, the sends the host did not answer wait again under
