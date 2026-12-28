@@ -3209,6 +3209,8 @@ export class DesktopAppStore {
         sessionKey: sessionKey(ref),
       }),
       workflowThread: this.workflowOf(ref) !== null,
+      queued:
+        (this.sessionState.queuedComposerMessagesBySession.get(sessionKey(ref))?.length ?? 0) > 0,
     };
   }
 

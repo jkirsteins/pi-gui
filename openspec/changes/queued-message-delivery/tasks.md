@@ -34,10 +34,10 @@
 
 ## 5. The Done card (decision 8)
 
-- [ ] 5.1 In `apps/desktop/tests/core/archive-finished-task.spec.ts`, write "a message queued before done is handled first". Reuse the repository, the fake `gh` and the state file of `doneAndArchiveWithHeldReply`; move them to a helper function in the file. It fails today because the card shows at once. Wait until the thread is running before the test queues the two messages.
-- [ ] 5.2 In `plugins/lifecycle/test/lead-decisions.test.ts`, write "a queued message holds back the lead's own Done decision". Add `queued` to the policy answer of `test/support/harness.ts`. For the second task, set it from the `exec` wrapper when `gh` runs. It fails today because the task goes to done.
-- [ ] 5.3 Add `queued` to `decisionPolicyOf`, `DecisionPolicy` and `Policy`, and the two checks to `set_stage`.
-- [ ] 5.4 Run both scenario commands, the whole `archive-finished-task.spec.ts` and the lifecycle plugin's tests.
+- [x] 5.1 In `apps/desktop/tests/core/archive-finished-task.spec.ts`, write "a message queued before done is handled first". Reuse the repository, the fake `gh` and the state file of `doneAndArchiveWithHeldReply`; move them to a helper function in the file. It fails today because the card shows at once. Wait until the thread is running before the test queues the two messages.
+- [x] 5.2 In `plugins/lifecycle/test/lead-decisions.test.ts`, write "a queued message holds back the lead's own Done decision". Add `queued` to the policy answer of `test/support/harness.ts`. For the second task, set it from the `exec` wrapper when `gh` runs. It fails today because the task goes to done.
+- [x] 5.3 Add `queued` to `decisionPolicyOf`, `DecisionPolicy` and `Policy`, and the two checks to `set_stage`.
+- [x] 5.4 Run both scenario commands, the whole `archive-finished-task.spec.ts` and the lifecycle plugin's tests.
 
 ## 6. Finish
 
