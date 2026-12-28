@@ -54,4 +54,4 @@ Write each test first and see it fail.
 - [x] 7.5 In the same file, write "after Stop, Enter sends the text of the open edit". It fails today because the driver gets no message. Then delete the ended edit in `cancelCurrentRun`.
 - [x] 7.6 In `crates/pi-client-core/src/drafts.rs`, write `a_cancelled_edit_is_not_on_the_next_send` and correct the three tests named in `design.md`. The cancel test, the switch test and the unchanged-text test fail today. Then fix finding 2, the cancel note and finding 5.
 - [x] 7.7 On a scratch copy, remove the code behind each of the three corrected tests, one at a time, and see its test fail. Write the result in the pull request.
-- [ ] 7.8 Run the core's tests, all driver tests, all desktop unit tests, the typecheck, the lint command and every `Verified by` command of this change.
+- [x] 7.8 Run the core's tests, all driver tests, all desktop unit tests, the typecheck, the lint command and every `Verified by` command of this change.
