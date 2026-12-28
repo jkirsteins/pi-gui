@@ -65,4 +65,4 @@ Write each test first and see it fail.
 - [x] 8.3 In `apps/desktop/tests/unit/overtaken-edit.spec.ts`, after the sixth conversation of "an overtaken edit gives the drafts and attachments back", move the delivery over steps 0 to 8 around a late `/name New Title`. Expect no rename and "/name New Title", a blank line and "earlier", or the rename and "earlier". Add a delivery during the rename that succeeds, and one that fails. All fail today.
 - [x] 8.4 In the same file, write "after a delivery and Stop, a late Enter sends nothing". It fails today because "changed" is sent.
 - [x] 8.5 Change `app-store-composer.ts`: `lateEdit` and `handBack`, `editedMessageId` in `runComposerCommand` and `finishComposerCommand`, the failed command, and `cancelCurrentRun`.
-- [ ] 8.6 Run all driver tests, all desktop unit tests, the typecheck, the lint command and every `Verified by` command of this change.
+- [x] 8.6 Run all driver tests, all desktop unit tests, the typecheck, the lint command and every `Verified by` command of this change.
