@@ -1,6 +1,8 @@
 import {
   ClientCore,
+  eventView as coreEventView,
   initSync,
+  isEventTool,
   mergeQueueStageBadge as coreMergeQueueStageBadge,
   shouldAdoptComposerSnapshot as coreShouldAdoptComposerSnapshot,
   threadCostRows as coreThreadCostRows,
@@ -20,6 +22,26 @@ import type { MergeQueueLaneView, MergeQueueMergedRecord, MergeQueuePlace } from
 import type { TranscriptMessage } from "./timeline-types";
 
 initSync({ module: bytes });
+
+export { isEventTool };
+
+/** What the event box of a transcript item shows. */
+export interface EventView {
+  readonly kind: "thread" | "decision" | "system";
+  readonly label: string;
+  readonly preview: string;
+  /** Why the call did not do its work. */
+  readonly failure?: string;
+  /** A tool call's main text, its other inputs and its result. */
+  readonly text?: string;
+  readonly inputs?: readonly { readonly name: string; readonly value: string }[];
+  readonly result?: string;
+}
+
+export function eventView(item: object): EventView | undefined {
+  const view = coreEventView(JSON.stringify(item));
+  return view === undefined ? undefined : (JSON.parse(view) as EventView);
+}
 
 /** What the window's shell must do after a call into the core. It runs these and decides nothing. */
 export type DesktopEffect =

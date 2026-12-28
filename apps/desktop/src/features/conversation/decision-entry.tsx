@@ -1,6 +1,6 @@
 import type { DecisionDetails } from "@pi-gui/session-driver";
+import type { EventView } from "../../../contracts/client-core";
 import { EventBox } from "./event-box";
-import type { TimelineEvent } from "./timeline-events";
 
 /** A lead's own decision: who decided, which decision, and what, why, cost and impact. */
 export function DecisionEntry({
@@ -10,7 +10,7 @@ export function DecisionEntry({
   onToggle,
 }: {
   readonly decision: DecisionDetails;
-  readonly event: TimelineEvent;
+  readonly event: EventView;
   readonly expanded: boolean;
   readonly onToggle: () => void;
 }) {

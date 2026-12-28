@@ -1,8 +1,8 @@
 import type { ThreadMessageDetails } from "@pi-gui/session-driver";
 import { senderThreadId, threadMessageBody } from "../../../contracts/thread-message";
+import type { EventView } from "../../../contracts/client-core";
 import { EventBox } from "./event-box";
 import { MessageMarkdown } from "./message-markdown";
-import type { TimelineEvent } from "./timeline-events";
 
 export function ThreadMessageRow({
   details,
@@ -14,7 +14,7 @@ export function ThreadMessageRow({
   onOpenThread,
 }: {
   readonly details: ThreadMessageDetails;
-  readonly event: TimelineEvent;
+  readonly event: EventView;
   readonly text: string;
   readonly expanded: boolean;
   readonly onToggle: () => void;
