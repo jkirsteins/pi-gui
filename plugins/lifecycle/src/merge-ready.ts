@@ -185,7 +185,10 @@ export function readPr(json: string): PrChecks | undefined {
     const base =
       typeof first.baseRefName === "string" && first.baseRefName ? first.baseRefName : undefined;
     const checks = pulls.flatMap((pull) => pull?.statusCheckRollup?.contexts?.nodes ?? []);
-    const names = first.baseRef ? requiredNames(first.baseRef) : undefined;
+    const lists = pulls.map((pull) => (pull?.baseRef ? requiredNames(pull.baseRef) : undefined));
+    const names = lists.every((list) => list !== undefined)
+      ? [...new Set(lists.flat())]
+      : undefined;
     const oneHead = pulls.every((pull) => pull?.headRefOid === first.headRefOid);
     return {
       state: first.state,

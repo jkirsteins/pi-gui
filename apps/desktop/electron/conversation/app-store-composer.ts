@@ -1615,10 +1615,15 @@ async function deliverBackgroundInstruction(
         throw error;
       }
     });
-    await store.refreshState({
-      clearLastError: true,
-      markSelectedSessionViewed: false,
-    });
+    // The message is queued, so a failed refresh must not make the caller send it again.
+    try {
+      await store.refreshState({
+        clearLastError: true,
+        markSelectedSessionViewed: false,
+      });
+    } catch (error) {
+      console.error("[composer] refresh after a queued message failed", error);
+    }
     return undefined;
   }
 

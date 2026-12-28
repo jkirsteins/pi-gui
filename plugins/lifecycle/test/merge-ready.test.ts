@@ -196,6 +196,18 @@ test("checks from pages of different head commits never pass", () => {
   assert.equal(checksOf(pages).result, "pending");
 });
 
+test("a check required on any page counts", () => {
+  const page = (checks: unknown[], required: string[]) =>
+    (JSON.parse(answer(checks, required, { headRefOid: "a1" })) as unknown[])[0];
+  const pages = JSON.stringify([
+    page([{ ...run("SUCCESS"), name: "lint" }], ["lint"]),
+    page([], ["lint", "build"]),
+  ]);
+  assert.equal(isMergeReady(pages), false);
+  assert.equal(checksOf(pages).result, "pending");
+  assert.deepEqual(checksOf(pages).missing, ["build"]);
+});
+
 test("checks pending rule", () => {
   const inProgress = run("", "IN_PROGRESS");
   assert.equal(isCiPending(pr({}, [inProgress])), true);
