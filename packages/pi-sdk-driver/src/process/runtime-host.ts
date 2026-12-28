@@ -29,6 +29,7 @@ export interface RuntimeDriverLike {
 export class RuntimeConfigState {
   private disabled = new Set<string>();
   private apiKeys: Readonly<Record<string, string>> = {};
+  private claudeReady = true;
   private bundled: RuntimeConfigUpdate["bundledMcpServers"] = [];
   private flags: Readonly<Record<string, Readonly<Record<string, boolean | string>>>> = {};
 
@@ -44,12 +45,15 @@ export class RuntimeConfigState {
       for (const listener of [...this.lostListeners]) listener();
     }
     if (update.providerApiKeys) this.apiKeys = update.providerApiKeys;
+    if (update.claudeCodeReady !== undefined) this.claudeReady = update.claudeCodeReady;
     if (update.disabledBuiltins) this.disabled = new Set(update.disabledBuiltins);
     if (update.bundledMcpServers) this.bundled = update.bundledMcpServers;
     if (update.extensionFlagValues) this.flags = { ...this.flags, ...update.extensionFlagValues };
   }
 
   providerApiKey = (providerId: string): string | undefined => this.apiKeys[providerId];
+
+  claudeCodeReady = (): boolean => this.claudeReady;
 
   isBuiltinEnabled = (name: string): boolean => !this.disabled.has(name);
 

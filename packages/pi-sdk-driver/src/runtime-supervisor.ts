@@ -1,6 +1,8 @@
 import {
   SECURE_API_KEY_PROVIDER_IDS,
   createBillingCredentials,
+  hasApiKey,
+  hasPlanSignIn,
   type ProviderApiKeyLookup,
 } from "./billing-credentials.js";
 import { createPiAuthStorage } from "./pi-auth-storage.js";
@@ -142,6 +144,8 @@ export interface RuntimeSupervisorOptions {
   readonly additionalSkillPaths?: readonly string[];
   /** The API keys the app keeps in secure storage, by provider id. */
   readonly providerApiKey?: ProviderApiKeyLookup;
+  /** Whether the installed Claude Code can serve the bridge's models. Default yes. */
+  readonly claudeCodeReady?: () => boolean;
 }
 
 type ResourceScope = "user" | "project";
@@ -176,9 +180,11 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
     this.sharedMcpServer = options.sharedMcpServer;
     this.additionalSkillPaths = options.additionalSkillPaths ?? [];
     this.providerApiKey = options.providerApiKey ?? (() => undefined);
+    this.claudeCodeReady = options.claudeCodeReady ?? (() => true);
   }
 
   private readonly providerApiKey: ProviderApiKeyLookup;
+  private readonly claudeCodeReady: () => boolean;
 
   /** What each extension last registered, by its resolved path. See drainExtensionProviders. */
   private readonly lastExtensionProviders = new Map<
@@ -947,8 +953,35 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
           oauthSupported: Boolean(oauthProvider),
           apiKeySetupSupported,
           ...apiKeyLast4Of(this.providerApiKey(providerId)),
+          ...this.billingReadiness(providerId),
         };
       });
+  }
+
+  /** Which billing types a send could use. "Sign in with ChatGPT" on openai is never a plan. */
+  private billingReadiness(providerId: string): Pick<RuntimeProviderRecord, "billing"> {
+    switch (providerId) {
+      case "anthropic":
+        return {
+          billing: {
+            plan: hasPlanSignIn(providerId, this.authPath),
+            api: hasApiKey(providerId, this.authPath, this.providerApiKey),
+          },
+        };
+      case "openai":
+        return {
+          billing: {
+            plan: false,
+            api: hasApiKey(providerId, this.authPath, this.providerApiKey),
+          },
+        };
+      case "openai-codex":
+        return { billing: { plan: hasPlanSignIn(providerId, this.authPath), api: false } };
+      case "claude-bridge":
+        return { billing: { plan: this.claudeCodeReady(), api: false } };
+      default:
+        return {};
+    }
   }
 
   private async buildModelRecords(context: RuntimeContext): Promise<readonly RuntimeModelRecord[]> {

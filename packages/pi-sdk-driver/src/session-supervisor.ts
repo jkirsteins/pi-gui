@@ -1,3 +1,4 @@
+import { missingCredentialMessage } from "@pi-gui/session-driver/billing";
 import { access, readFile, realpath, stat, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import {
@@ -77,8 +78,6 @@ import type {
 import type { ParsedShellCommand, ThreadMessageDetails } from "@pi-gui/session-driver";
 import {
   BILLING_PROVIDER_IDS,
-  API_KEY_NAMES,
-  PLAN_NAMES,
   SECURE_API_KEY_PROVIDER_IDS,
   createBillingCredentials,
   defaultBilling,
@@ -371,6 +370,15 @@ function readBillingEntry(manager: SessionManager): ThreadBilling | undefined {
   return found;
 }
 
+/** pi's session config plus the thread's billing type for the current provider. */
+function sessionConfigOf(manager: SessionManager): SessionConfig | undefined {
+  const config = deriveSessionConfig(manager);
+  const stored = readBillingEntry(manager);
+  return config && stored && stored.provider === config.provider
+    ? { ...config, billing: stored.billing }
+    : config;
+}
+
 interface ManagedSessionRecord {
   /** The thread's billing type, shared with the runtime's credential view. */
   billingHolder: BillingHolder;
@@ -661,6 +669,7 @@ export class SessionSupervisor {
     manager.appendCustomEntry(BILLING_CUSTOM_TYPE, { ...billing });
     forcePersistPiSession(manager);
     record.billingHolder.billing = billing;
+    record.config = sessionConfigOf(manager);
   }
 
   /** Sets the billing type by the default rule on a first send or a new provider, and refuses a plan thread without its sign-in. */
@@ -673,22 +682,15 @@ export class SessionSupervisor {
         billing: defaultBilling(model.provider, this.authPath),
       });
     }
+    const billing = record.billingHolder.billing?.billing;
     if (
-      record.billingHolder.billing?.billing === "plan" &&
-      !hasPlanSignIn(model.provider, this.authPath)
+      (billing === "plan" &&
+        (model.provider === "openai" || !hasPlanSignIn(model.provider, this.authPath))) ||
+      (billing === "api" &&
+        SECURE_API_KEY_PROVIDER_IDS.has(model.provider) &&
+        !hasApiKey(model.provider, this.authPath, this.providerApiKey))
     ) {
-      throw new Error(
-        `This thread bills to your ${PLAN_NAMES[model.provider]} plan, but you are not signed in to it. Sign in under Settings > Providers.`,
-      );
-    }
-    if (
-      record.billingHolder.billing?.billing === "api" &&
-      SECURE_API_KEY_PROVIDER_IDS.has(model.provider) &&
-      !hasApiKey(model.provider, this.authPath, this.providerApiKey)
-    ) {
-      throw new Error(
-        `This thread bills to an API key, but no ${API_KEY_NAMES[model.provider]} API key is set. Add one under Settings > Providers.`,
-      );
+      throw new Error(missingCredentialMessage(model.provider, billing));
     }
   }
 
@@ -1174,7 +1176,7 @@ export class SessionSupervisor {
       session.sessionManager.appendCustomEntry(BILLING_CUSTOM_TYPE, { ...billingHolder.billing });
     }
     forcePersistPiSession(session.sessionManager);
-    record.config = deriveSessionConfig(session.sessionManager);
+    record.config = sessionConfigOf(session.sessionManager);
     const sessionFile = record.sessionFile ?? session.sessionManager.getSessionFile();
     if (sessionFile) {
       record.sessionFile = sessionFile;
@@ -1199,7 +1201,7 @@ export class SessionSupervisor {
         session.agent.state.model = model;
         session.sessionManager.appendModelChange(model.provider, model.id);
         forcePersistPiSession(session.sessionManager);
-        record.config = deriveSessionConfig(session.sessionManager);
+        record.config = sessionConfigOf(session.sessionManager);
       } catch (error) {
         this.records.delete(sessionKey(record.ref));
         await this.disposeRecordRuntimeSafely(record);
@@ -1303,7 +1305,7 @@ export class SessionSupervisor {
       branchedManager = forked;
     }
 
-    const forkConfig = deriveSessionConfig(branchedManager);
+    const forkConfig = sessionConfigOf(branchedManager);
     const forkProvider = forkConfig?.provider;
     const forkModelId = forkConfig?.modelId;
     const billingHolder: BillingHolder = { billing: readBillingEntry(branchedManager) };
@@ -1333,7 +1335,7 @@ export class SessionSupervisor {
     const title = options.title ?? sourceRecord.title;
     const record = this.createRecord(targetWorkspace, runtime, title, billingHolder);
     forcePersistPiSession(session.sessionManager);
-    record.config = deriveSessionConfig(session.sessionManager);
+    record.config = sessionConfigOf(session.sessionManager);
     const sessionFile = record.sessionFile ?? session.sessionManager.getSessionFile();
     if (sessionFile) {
       record.sessionFile = sessionFile;
@@ -1555,7 +1557,7 @@ export class SessionSupervisor {
     const queued = record.startingQueuedMessage;
     record.startingQueuedMessage = undefined;
     if (input.revivesArchived) record.archivedAt = undefined;
-    record.config = deriveSessionConfig(session.sessionManager);
+    record.config = sessionConfigOf(session.sessionManager);
     record.preview = truncate(input.text.trim());
 
     const liveItem: SessionTranscriptShell = {
@@ -1758,7 +1760,7 @@ export class SessionSupervisor {
     // The user's own prompt to a thread brings it back from the archive. A queued message
     // starting does not: the user may have archived the thread while it ran.
     if (input.revivesArchived && !isExtensionCommand) record.archivedAt = undefined;
-    record.config = deriveSessionConfig(session.sessionManager);
+    record.config = sessionConfigOf(session.sessionManager);
     // A card button's command is not something the user said, so it leaves the preview.
     if (!input.extensionCommandOnly && !input.note) record.preview = truncate(input.text);
     mine.preview = record.preview;
@@ -1779,7 +1781,7 @@ export class SessionSupervisor {
       if (record.updatedAt === mine.updatedAt) record.updatedAt = before.updatedAt;
       if (record.preview === mine.preview) record.preview = before.preview;
       // A config edit that came meanwhile stays: take the config from the runtime as it is now.
-      record.config = deriveSessionConfig(session.sessionManager);
+      record.config = sessionConfigOf(session.sessionManager);
       await this.persistSnapshot(record).catch(() => undefined);
       await this.emit(record, sessionUpdatedEvent(record)).catch(() => undefined);
       this.whenIdle(record);
@@ -2640,10 +2642,20 @@ export class SessionSupervisor {
 
     session.agent.state.model = model;
     session.sessionManager.appendModelChange(model.provider, model.id);
+    // A pick without a billing type, from the phone, must not leave an openai thread stopped.
+    const stored = record.billingHolder.billing;
+    const billing =
+      selection.billing ??
+      (model.provider === "openai" && stored?.provider === "openai" && stored.billing === "plan"
+        ? "api"
+        : undefined);
+    if (billing && BILLING_PROVIDER_IDS.has(model.provider)) {
+      this.storeBilling(record, { provider: model.provider, billing });
+    }
     this.applySessionThinkingLevel(session, previousThinkingLevel);
     await this.emitModelSelection(session, model, previousModel);
     forcePersistPiSession(session.sessionManager);
-    record.config = deriveSessionConfig(session.sessionManager);
+    record.config = sessionConfigOf(session.sessionManager);
     this.refreshUsage(record);
     await this.persistSnapshot(record);
     await this.emit(record, sessionUpdatedEvent(record));
@@ -2654,7 +2666,7 @@ export class SessionSupervisor {
     const session = this.requireSession(record);
     this.applySessionThinkingLevel(session, thinkingLevel);
     forcePersistPiSession(session.sessionManager);
-    record.config = deriveSessionConfig(session.sessionManager);
+    record.config = sessionConfigOf(session.sessionManager);
     await this.persistSnapshot(record);
     await this.emit(record, sessionUpdatedEvent(record));
   }
@@ -2693,7 +2705,7 @@ export class SessionSupervisor {
     await record.session.compact(customInstructions);
     record.runningRunId = undefined;
     record.status = "idle";
-    record.config = deriveSessionConfig(record.session.sessionManager);
+    record.config = sessionConfigOf(record.session.sessionManager);
     record.preview = extractPreview(record.session.messages) ?? record.preview;
     this.refreshUsage(record);
     await this.persistSnapshot(record);
@@ -2957,7 +2969,7 @@ export class SessionSupervisor {
     const openedManager = SessionManager.open(sessionFile);
     const billingHolder: BillingHolder = { billing: readBillingEntry(openedManager) };
     // Passed so pi keeps the thread's model instead of picking a default one it has credentials for.
-    const savedConfig = deriveSessionConfig(openedManager);
+    const savedConfig = sessionConfigOf(openedManager);
     const saved =
       savedConfig?.provider && savedConfig.modelId
         ? { provider: savedConfig.provider, modelId: savedConfig.modelId }
@@ -2998,7 +3010,7 @@ export class SessionSupervisor {
       record.archivedAt = sessionEntry.archivedAt;
       record.stoppedReplyId = sessionEntry.stoppedReplyId;
       record.preview = sessionEntry.previewSnippet ?? undefined;
-      record.config = deriveSessionConfig(session.sessionManager);
+      record.config = sessionConfigOf(session.sessionManager);
       record.closed = false;
       record.leasePath = leasePath;
     } catch (error) {
@@ -3039,7 +3051,7 @@ export class SessionSupervisor {
       updatedAt: nowIso(),
       archivedAt: undefined,
       preview: undefined,
-      config: deriveSessionConfig(session.sessionManager),
+      config: sessionConfigOf(session.sessionManager),
       runningRunId: undefined,
       cancellationRequested: false,
       promptStarting: false,
@@ -4071,7 +4083,7 @@ export class SessionSupervisor {
     record.runningRunId = session.isStreaming
       ? (record.runningRunId ?? crypto.randomUUID())
       : undefined;
-    record.config = deriveSessionConfig(session.sessionManager);
+    record.config = sessionConfigOf(session.sessionManager);
     const displayMessages = displayMessagesFromSession(session.sessionManager);
     record.preview = extractPreview(
       displayMessages.filter((message) => !isHiddenCustomMessage(message)).at(-1),
@@ -4157,7 +4169,7 @@ export class SessionSupervisor {
     if (!session) return;
     const name = session.sessionName?.trim();
     if (name) record.title = name;
-    record.config = deriveSessionConfig(session.sessionManager);
+    record.config = sessionConfigOf(session.sessionManager);
   }
 
   private mapAgentEvent(

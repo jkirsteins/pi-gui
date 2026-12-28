@@ -5,8 +5,9 @@ import type {
   CredentialStore,
 } from "@earendil-works/pi-ai";
 import { readStoredCredential } from "@earendil-works/pi-coding-agent";
+import type { BillingType } from "@pi-gui/session-driver/billing";
 
-export type BillingType = "plan" | "api";
+export type { BillingType };
 
 export interface ThreadBilling {
   readonly provider: string;
@@ -20,21 +21,10 @@ export const BILLING_PROVIDER_IDS: ReadonlySet<string> = new Set([
 ]);
 export const SECURE_API_KEY_PROVIDER_IDS: ReadonlySet<string> = new Set(["anthropic", "openai"]);
 
-export const PLAN_NAMES: Readonly<Record<string, string>> = {
-  anthropic: "Claude Pro/Max",
-  openai: "ChatGPT",
-  "openai-codex": "ChatGPT Plus/Pro",
-};
-
 export const API_KEY_ENV: Readonly<Record<string, string>> = {
   anthropic: "ANTHROPIC_API_KEY",
   openai: "OPENAI_API_KEY",
 };
-export const API_KEY_NAMES: Readonly<Record<string, string>> = {
-  anthropic: "Anthropic",
-  openai: "OpenAI",
-};
-
 function envApiKey(providerId: string): string | undefined {
   const name = API_KEY_ENV[providerId];
   return (name && process.env[name]) || undefined;
@@ -62,7 +52,10 @@ export function createBillingCredentials(
   ): Promise<Credential | undefined> => {
     const entry = await file.read(providerId, options);
     const mode = billing();
-    if (mode === "plan") return entry?.type === "oauth" ? entry : undefined;
+    // "Sign in with ChatGPT" on openai is never a plan: its billing is not proven.
+    if (mode === "plan") {
+      return providerId !== "openai" && entry?.type === "oauth" ? entry : undefined;
+    }
     if (mode === undefined && entry?.type === "oauth") return entry;
     const key = savedKey(providerId);
     if (key) return key;
@@ -96,10 +89,10 @@ export function createBillingCredentials(
   };
 }
 
-/** `api` for anthropic and openai without a plan sign-in, otherwise `plan`. */
+/** `api` for openai, and for anthropic without a plan sign-in, otherwise `plan`. */
 export function defaultBilling(providerId: string, authPath: string): BillingType {
-  return SECURE_API_KEY_PROVIDER_IDS.has(providerId) &&
-    readStoredCredential(providerId, authPath)?.type !== "oauth"
+  return providerId === "openai" ||
+    (providerId === "anthropic" && !hasPlanSignIn(providerId, authPath))
     ? "api"
     : "plan";
 }

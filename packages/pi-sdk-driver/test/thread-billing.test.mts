@@ -333,3 +333,37 @@ await test("a thread's billing type follows the plan sign-in at its first send a
   assert.equal(b3?.authorization, `Bearer ${PLAN_CODEX}`);
   await finish(env);
 });
+
+await test("a thread on openai defaults to the API key although a ChatGPT sign-in is stored", async () => {
+  const env = await setup({ openai: oauth(PLAN_OPENAI) });
+  env.keys.set("openai", KEY_OPENAI);
+  const thread = await env.driver.createSession(env.workspace, { initialModel: MODELS.openai });
+  const [request] = await sendRecording(env, thread.ref);
+  assert.equal(request?.authorization, `Bearer ${KEY_OPENAI}`);
+  await finish(env);
+});
+
+await test("a thread with a stored plan on openai sends nothing until a model is picked again", async () => {
+  const env = await setup({ openai: oauth(PLAN_OPENAI) });
+  env.keys.set("openai", KEY_OPENAI);
+  const create = () =>
+    env.driver.createSession(env.workspace, { initialModel: MODELS.openai, billing: "plan" });
+  const first = await create();
+  const second = await create();
+  const refusal = new Error(
+    'This thread uses "Sign in with ChatGPT", and pi-gui cannot confirm how that is billed. Pick a model again to choose the billing.',
+  );
+  for (const thread of [first, second]) {
+    await assert.rejects(send(env, thread.ref), refusal);
+    assert.equal(env.requests.length, 0);
+    assert.equal((await env.driver.openSession(thread.ref)).config?.billing, "plan");
+  }
+
+  await env.driver.setSessionModel(first.ref, { ...MODELS.openai, billing: "api" });
+  await env.driver.setSessionModel(second.ref, MODELS.openai);
+  for (const thread of [first, second]) {
+    const [request] = await sendRecording(env, thread.ref);
+    assert.equal(request?.authorization, `Bearer ${KEY_OPENAI}`);
+  }
+  await finish(env);
+});
