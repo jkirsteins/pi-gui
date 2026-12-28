@@ -43,3 +43,9 @@
 - [x] 6.2 Implement the fixes and pass the tests. Finding 7 needs no change.
 - [x] 6.3 Update the value in `testWaitingMessagesLeaveThePairingUnchanged` and pass it.
 - [x] 6.4 Run every scenario of this change again, and all tests of `pi-client-core`, `pi-client-wasm` and `pi-remote-core`.
+
+## 7. Review fix round 2 (see `design.md`)
+
+- [ ] 7.1 Write the two test steps of round 2. Run them before the fixes and see each fail for the reason in `design.md`. Put the output in the pull request description.
+- [ ] 7.2 Implement both fixes and pass the tests.
+- [ ] 7.3 Run every Rust scenario of this change again, and all tests of `pi-client-core`, `pi-client-wasm` and `pi-remote-core`.

@@ -200,7 +200,7 @@ Without a snapshot of the current session, a send SHALL wait, and its thread SHA
 
 ### Requirement: An unanswered message goes out again with its id
 
-When a session of protocol version 16 or later ends before the desktop answered a message, the message SHALL wait again with the same id, before newer ones, as "Not confirmed. Checks when connected" and without Cancel. A waiting message whose id is in the shown transcript or queue SHALL be hidden. To an older desktop the core SHALL NOT send it twice, also after a restart; it SHALL fail with "Not confirmed: the connection was lost."
+When a session of protocol version 16 or later ends before the desktop answered a message, the message SHALL wait again with the same id, before newer ones, as "Not confirmed. Checks when connected" and without Cancel. A waiting message whose id is in the shown transcript or queue SHALL be hidden. The core SHALL NOT send to an older desktop a message that may have left before, or one read back after a restart; such a message SHALL fail with "Not confirmed: the connection was lost."
 
 #### Scenario: An unanswered message goes out again with its id
 
@@ -210,10 +210,10 @@ When a session of protocol version 16 or later ends before the desktop answered 
 - **THEN** in both T lists "two" but not "one", the desktop gets `send` "one" with the id A again, and after `ok` true `send` "two"
 - **WHEN**, separately, the same loss happens on a version 15 session
 - **THEN** T lists no waiting message, the composer holds "one" with the error "Not confirmed: the connection was lost.", and after a reconnect no command goes out
-- **WHEN**, separately, "one" waits and is saved as never sent, and the core reconnects on a version 15 session while every write fails
-- **THEN** no command goes out, and T lists "one" as "Sends when connected"
-- **WHEN** the shell then reports foreground, the write that marks "one" as sent works, and the text `pong` arrives
-- **THEN** `send` "one" goes out once, after that write; and a new core that starts with the same stores on a version 15 session sends no command
+- **WHEN**, separately, in two runs, "one" waits and is saved as never sent, every write then fails, and the core reconnects on (a) a version 15 session, (b) a version 16 session
+- **THEN** in both `send` "one" goes out once
+- **WHEN** a new core starts with the same stores and connects to a desktop of version 15
+- **THEN** in both no command goes out, and T's composer holds "one" with the error "Not confirmed: the connection was lost."
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core waiting an_unanswered_message_goes_out_again_with_its_id`
 
 ### Requirement: A waiting message never answers a card
@@ -295,4 +295,6 @@ A message with attachments that is sent without a connection, or is unanswered w
 - **THEN** the core uploads "a.png" again and sends the same `send` with the id A, and after `ok` true T has no waiting message
 - **WHEN**, separately, "a.png" is in T's composer, the socket closes, and the user sends "later"
 - **THEN** "later" waits with "a.png", and both go out after the next snapshot
+- **WHEN**, separately, "look" waits in T with "a.png", U is open, the upload starts after the snapshot, and before its `upload_result` with `ok` true a new snapshot does not list T
+- **THEN** no command goes out, and after T is listed again T's composer holds "look" with the error "Not sent: the desktop does not list the thread."
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core uploads a_message_with_attachments_waits_and_uploads_again_after_a_loss`
