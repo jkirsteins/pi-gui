@@ -11,8 +11,8 @@
 
 - [x] 2.1 In `apps/desktop/tests/unit/message-ids.spec.ts`, write `a phone message is answered when it is taken, and a failed one says why`. Let the fake driver also hold queue writes and call `onAccepted`. See it fail.
 - [x] 2.2 Implement Decisions 2 and 3. In `phone-commands.spec.ts`, the test of "Phone commands are checked and an invalid one changes nothing" needs `await` on its three valid sends; change nothing else in it. Run the scenario and all of `message-ids.spec.ts`, `phone-commands.spec.ts`, `phone-queue.spec.ts` and `phone-start.spec.ts` in `apps/desktop/tests/unit`.
-- [ ] 2.3 In `apps/desktop/tests/core/remote-api.spec.ts`, write `the app answers the phone when pi takes the message, and a crash before that fails it`. `apps/desktop/tests/core/composer-draft-flush.spec.ts` shows how to add a project extension. Put the extension in a helper that the next test can use too. Run it, then the whole file.
-- [ ] 2.4 In `apps/desktop/tests/core/runtime-process.spec.ts`, write `a send cut off before pi took it gives the text back and shows the error` with the same extension helper. See it fail without the new `taken` condition of Decision 2, then pass. Run the whole file.
+- [x] 2.3 In `apps/desktop/tests/core/remote-api.spec.ts`, write `the app answers the phone when pi takes the message, and a crash before that fails it`. `apps/desktop/tests/core/composer-draft-flush.spec.ts` shows how to add a project extension. Put the extension in a helper that the next test can use too. Run it, then the whole file.
+- [x] 2.4 In `apps/desktop/tests/core/runtime-process.spec.ts`, write `a send cut off before pi took it gives the text back and shows the error` with the same extension helper. See it fail without the new `taken` condition of Decision 2, then pass. Run the whole file.
 
 ## 3. Shared core and window (Decision 4)
 
