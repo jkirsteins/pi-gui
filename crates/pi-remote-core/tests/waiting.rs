@@ -238,6 +238,41 @@ fn an_unanswered_message_goes_out_again_with_its_id() {
     reconnect(&mut shell, &mut desktop);
     shell.deliver(&mut desktop, &snap(threads(ThreadStatus::Idle)));
     assert!(sends(&shell, &mut desktop).is_empty());
+
+    // an old desktop gets it only after the write that marks it as sent worked
+    let (mut shell, mut desktop) = online_version(15);
+    shell.closed(1006);
+    send(&mut shell, "one");
+    assert_eq!(saved(&shell), Some(texts(&["one"])));
+    shell.fail_waiting_writes = true;
+    reconnect(&mut shell, &mut desktop);
+    desktop.read(&shell);
+    shell.deliver(&mut desktop, &snap(threads(ThreadStatus::Idle)));
+    assert!(sends(&shell, &mut desktop).is_empty());
+    assert_eq!(waiting(&shell), [waits("one")]);
+    shell.fail_waiting_writes = false;
+    shell.send(Event::Foreground);
+    shell.text("pong");
+    let sent = sends(&shell, &mut desktop);
+    assert_eq!((sent.len(), sent[0].2.as_str()), (1, "one"));
+    let mut desktop = desktop.restarted();
+    let mut shell = relaunch(&shell);
+    connect(&mut shell, &mut desktop);
+    assert!(sends(&shell, &mut desktop).is_empty());
+
+    // also while the write that holds it as never sent is still running
+    let (mut shell, mut desktop) = online_version(15);
+    shell.closed(1006);
+    shell.defer_waiting = true;
+    send(&mut shell, "one");
+    reconnect(&mut shell, &mut desktop);
+    desktop.read(&shell);
+    shell.deliver(&mut desktop, &snap(threads(ThreadStatus::Idle)));
+    assert!(sends(&shell, &mut desktop).is_empty());
+    shell.finish_waiting();
+    assert!(sends(&shell, &mut desktop).is_empty());
+    shell.finish_waiting();
+    assert_eq!(sends(&shell, &mut desktop).len(), 1);
 }
 
 const OPEN_QUESTION: &str = "Not sent: the thread has an open question.";

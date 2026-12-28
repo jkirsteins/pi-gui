@@ -10,6 +10,7 @@ use crux_core::Command;
 use pi_client_core::outgoing::{Waiting, WaitingAction};
 use pi_remote_protocol::{FrameError, MESSAGE_ID_SINCE_VERSION, Message, ThreadAction};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 /// Where the read of the saved messages stands. Nothing is written before it worked.
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +45,11 @@ pub(crate) struct WaitingSaved {
     busy: bool,
     asked: Stored,
     write_failed: bool,
+    /// The ids the write now running, and the stored value, hold as never sent.
+    asked_unsent: Vec<String>,
+    held_unsent: Vec<String>,
+    /// The ids to store as sent before they go to a desktop that cannot tell a repeat apart.
+    leaving: HashSet<String>,
     /// The pairing ended while the read ran, so its value is dropped.
     discard: bool,
 }
@@ -163,8 +169,13 @@ impl Model {
                 id: w.id.clone(),
                 thread: w.thread.clone(),
                 text: w.text.clone(),
-                left: w.left,
+                left: w.left || self.saved.leaving.contains(&w.id),
             })
+            .collect();
+        let unsent = list
+            .iter()
+            .filter(|s| !s.left)
+            .map(|s| s.id.clone())
             .collect();
         let owner = self
             .creds
@@ -182,6 +193,7 @@ impl Model {
             return Command::done();
         }
         self.saved.asked = wanted;
+        self.saved.asked_unsent = unsent;
         self.ask_waiting_store(match value {
             Some(value) => WaitingStoreOperation::Save { value },
             None => WaitingStoreOperation::Delete,
@@ -192,6 +204,10 @@ impl Model {
         self.saved.busy = false;
         if self.saved.read != Read::Running {
             self.saved.write_failed = output == WaitingStoreOutput::Failed;
+            let unsent = std::mem::take(&mut self.saved.asked_unsent);
+            if !self.saved.write_failed {
+                self.saved.held_unsent = unsent;
+            }
             return Command::done();
         }
         if std::mem::take(&mut self.saved.discard) {
@@ -211,6 +227,11 @@ impl Model {
             .filter(|saved| Some(saved.owner.as_str()) == owner)
             .map(|saved| saved.messages)
             .unwrap_or_default();
+        self.saved.held_unsent = list
+            .iter()
+            .filter(|s| !s.left)
+            .map(|s| s.id.clone())
+            .collect();
         self.outgoing.restore_waiting(
             list.into_iter()
                 .map(|s| (s.id, s.thread, s.text, s.left))
@@ -268,6 +289,18 @@ impl Model {
         let listed = self.mirror.threads.iter().any(|t| t.id == waiting.thread);
         if !listed && self.grace != Grace::Over {
             return self.start_grace();
+        }
+        // A restart must not find it stored as never sent once an old desktop may have it.
+        if self.peer_version < Some(MESSAGE_ID_SINCE_VERSION)
+            && self
+                .saved
+                .held_unsent
+                .iter()
+                .chain(&self.saved.asked_unsent)
+                .any(|unsent| unsent == id)
+        {
+            self.saved.leaving.insert(id.to_owned());
+            return Command::done();
         }
         if let Some(drafts) = self.attached.get(id) {
             if self.uploads.running() {
@@ -366,6 +399,7 @@ impl Model {
         for id in self.outgoing.end_session(repeatable, NOT_CONFIRMED) {
             self.attached.remove(&id);
         }
+        self.saved.leaving.clear();
         self.grace = Grace::NotStarted;
         if let Some(open) = open
             && failed_here
