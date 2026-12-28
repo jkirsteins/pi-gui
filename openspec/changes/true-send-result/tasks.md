@@ -28,4 +28,4 @@
 ## 5. Finish
 
 - [ ] 5.1 Run the `Verified by` command of "Queued messages keep their ids into the transcript and over a restart" in `openspec/specs/message-ids/spec.md` (acceptance criterion 2), every `Verified by` command of this change, and the baseline checks in `docs/ci-baseline.md`.
-- [ ] 5.2 Update the version text in `crates/pi-remote-protocol/README.md` only where it says when `command_result` is sent. Review the diff for unused code. Commit and push.
+- [x] 5.2 Update the version text in `crates/pi-remote-protocol/README.md` only where it says when `command_result` is sent. Review the diff for unused code. Commit and push.
