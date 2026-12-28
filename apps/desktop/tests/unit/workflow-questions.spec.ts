@@ -185,6 +185,7 @@ test("answer_subtask_question answers through main and records the answer, and r
         throw new Error("unused");
       },
       changeWorkflow: async () => ({ saved: false, reason: "unused" }),
+      decidesPlanChanges: () => false,
       decisionValues: () => resolvedValues(undefined, { rootWorkspaceId: "" }),
       answerQuestion: async (_caller, input) => {
         asked.push(input);

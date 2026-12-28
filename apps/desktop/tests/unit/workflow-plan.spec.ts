@@ -1,4 +1,11 @@
-import { defaultDecisionValues } from "../../contracts/lead-decisions";
+import {
+  defaultDecisionValues,
+  EMPTY_LEAD_DECISION_SETTINGS,
+  withDecisionDefault,
+  withThreadDecision,
+  type LeadDecisionSettings,
+} from "../../contracts/lead-decisions";
+import { decidesPlanChanges } from "../../contracts/workflow-cards";
 import { expect, test } from "@playwright/test";
 import { createJiti } from "jiti";
 import { createElement } from "react";
@@ -56,6 +63,7 @@ test("plans that are refused or declined store nothing", async () => {
         ? ({ nodes: [] } as unknown as WorkflowView)
         : null,
     changeWorkflow: async () => ({ saved: false, reason: "not expected" }),
+    decidesPlanChanges: () => false,
     answerQuestion: async () => ({ answered: false, reason: "not expected" }),
     approve: async (caller, workflow) => {
       saved.push({ caller, workflow: workflow as Omit<WorkflowRecord, "nodes"> });
@@ -126,6 +134,7 @@ test("milestone names that do not fit the steps are refused", async () => {
     loadBacklog: async () => backlog,
     workflowOf: () => null,
     changeWorkflow: async () => ({ saved: false, reason: "not expected" }),
+    decidesPlanChanges: () => false,
     answerQuestion: async () => ({ answered: false, reason: "not expected" }),
     approve: async (_caller, workflow) => {
       saved.push(workflow);
@@ -187,6 +196,7 @@ test("a title cannot change the card's table or list", async () => {
     }),
     workflowOf: () => null,
     changeWorkflow: async () => ({ saved: false, reason: "not expected" }),
+    decidesPlanChanges: () => false,
     answerQuestion: async () => ({ answered: false, reason: "not expected" }),
     approve: async () => true,
   });
@@ -247,7 +257,9 @@ const changeBacklog: BacklogTaskList = {
   ],
 };
 
-function changeSetup() {
+function changeSetup(decidesPlan: (caller: SessionRef) => boolean = () => false) {
+  const entries: unknown[] = [];
+  let beforeSave: (() => void) | undefined;
   const node = (
     taskId: string,
     status: WorkflowNode["status"],
@@ -287,6 +299,7 @@ function changeSetup() {
     publishWorkflows: () => undefined,
     pendingDialogs: () => [],
     openDialogThreads: () => [],
+    decidesPlanChanges: () => false,
     cardRoute: () => undefined,
     appendNote: async () => undefined,
     appendQuestionRecord: async () => undefined,
@@ -298,24 +311,33 @@ function changeSetup() {
     deliver: async () => undefined,
   });
   const cards: { title: string; message: string }[] = [];
+  const cardOptions: unknown[] = [];
   let answer: (() => boolean | Promise<boolean>) | undefined;
-  const tool = createUpdateEpicPlanTool({
-    callerOf: (ctx) => (ctx as unknown as { ref: SessionRef }).ref,
-    loadBacklog: async () => changeBacklog,
-    workflowOf: (caller) => {
-      const found = state.workflows.find((entry) => entry.sessionId === caller.sessionId);
-      return found ? workflowView(found) : null;
+  const tool = createUpdateEpicPlanTool(
+    {
+      callerOf: (ctx) => (ctx as unknown as { ref: SessionRef }).ref,
+      loadBacklog: async () => changeBacklog,
+      workflowOf: (caller) => {
+        const found = state.workflows.find((entry) => entry.sessionId === caller.sessionId);
+        return found ? workflowView(found) : null;
+      },
+      changeWorkflow: (caller, change) => {
+        beforeSave?.();
+        return owner.changeWorkflow(caller, change);
+      },
+      decidesPlanChanges: decidesPlan,
+      answerQuestion: async () => ({ answered: false, reason: "not expected" }),
+      approve: async () => true,
     },
-    changeWorkflow: (caller, change) => owner.changeWorkflow(caller, change),
-    answerQuestion: async () => ({ answered: false, reason: "not expected" }),
-    approve: async () => true,
-  });
+    (message) => entries.push(message),
+  );
   const run = async (params: unknown, sessionId = "wf") => {
     const ctx = {
       ref: { workspaceId: "ws", sessionId },
       ui: {
-        confirm: async (title: string, message: string) => {
+        confirm: async (title: string, message: string, options?: unknown) => {
           cards.push({ title, message });
+          cardOptions.push(options);
           return (await answer?.()) ?? true;
         },
       },
@@ -328,6 +350,9 @@ function changeSetup() {
     owner,
     state,
     cards,
+    cardOptions,
+    entries,
+    setBeforeSave: (next: () => void) => (beforeSave = next),
     run,
     setAnswer: (next: () => boolean | Promise<boolean>) => (answer = next),
   };
@@ -338,6 +363,7 @@ const edge = (task: string, waits_on: string) => ({ task, waits_on });
 test("an approved plan change is saved", async () => {
   const { tool, state, cards, run } = changeSetup();
   expect(tool.description).toContain("ask_user");
+  expect(tool.description).toContain("lead_decisions.design");
   const before = structuredClone(state.workflows[0]!.nodes);
   const reply = await run({
     satisfied: ["TASK-1.2"],
@@ -412,6 +438,7 @@ test("an approved add of subtasks is saved", async () => {
   const instructions = workflowAgentInstructions(
     { parentTask: "TASK-1", parentTitle: "Epic" },
     defaultDecisionValues(),
+    false,
   );
   expect(instructions).toContain(
     "joins the running workflow only when the user agrees and you add it with update_epic_plan",
@@ -633,7 +660,7 @@ test("milestone names in plan changes", async () => {
     return true;
   });
   const stale = await run({ milestones: ["One", "Two renamed"] });
-  expect(stale).toContain("The plan changed while the card was open");
+  expect(stale).toContain("The plan changed meanwhile.");
   expect(stale).toContain("Nothing was changed");
   expect(saved().milestones).toEqual(["One x", "Two x"]);
   expect(saved().nodes.find((n) => n.taskId === "TASK-1.4")?.waitsOn).toEqual([]);
@@ -686,7 +713,7 @@ test("milestone names in plan changes", async () => {
       return true;
     });
     const reply = await run({ satisfied: ["TASK-1.2"] });
-    expect(reply).toContain("The plan changed while the card was open");
+    expect(reply).toContain("The plan changed meanwhile.");
     expect(reply).toContain("Nothing was changed");
     expect(saved().nodes.find((n) => n.taskId === "TASK-1.2")?.status).toBe("failed");
     expect(saved().milestones).toEqual(names);
@@ -726,4 +753,114 @@ test.describe("card markdown", () => {
     expect(html).toContain("<li>2. *Next* &lt;b&gt;: TASK-1.3</li>");
     expect(html).not.toContain("<input");
   });
+});
+
+const design = { why: "A.", cost: "None.", impact: "B." };
+
+test("only a workflow thread that is no subtask lead decides its plan changes", async () => {
+  let settings: LeadDecisionSettings = EMPTY_LEAD_DECISION_SETTINGS;
+  const setup = changeSetup((caller) =>
+    decidesPlanChanges(
+      {
+        workflows: setup.state.workflows.map(workflowView),
+        workspaces: [],
+        leadDecisions: settings,
+      },
+      caller,
+    ),
+  );
+  const { state, cards, cardOptions, entries, run } = setup;
+  state.workflows = [
+    state.workflows[0]!,
+    {
+      ...state.workflows[0]!,
+      id: "w2",
+      sessionId: "l2",
+      parentTask: "TASK-1.2",
+      nodes: [{ taskId: "TASK-1.2.1", title: "a", ordinal: 1, waitsOn: [], status: "waiting" }],
+    },
+  ];
+  const decides = (sessionId: string) =>
+    decidesPlanChanges(
+      { workflows: state.workflows.map(workflowView), workspaces: [], leadDecisions: settings },
+      { workspaceId: "ws", sessionId },
+    );
+  expect([decides("wf"), decides("l2")]).toEqual([false, false]);
+  settings = withThreadDecision(EMPTY_LEAD_DECISION_SETTINGS, "ws:wf", "design", "lead");
+  settings = withThreadDecision(settings, "ws:l2", "design", "lead");
+  expect([decides("wf"), decides("l2")]).toEqual([true, false]);
+  settings = withDecisionDefault(EMPTY_LEAD_DECISION_SETTINGS, "ws", "design", "lead");
+  expect([decides("wf"), decides("l2")]).toEqual([true, false]);
+
+  const reply = await run({ drop: ["TASK-1.2.1"], lead_decisions: { design } }, "l2");
+  expect(cards.map((card) => card.title)).toEqual(["Change the TASK-1.2 workflow?"]);
+  expect(cardOptions[0]).toMatchObject({ decisionType: "design" });
+  expect(entries).toEqual([]);
+  expect(reply).toContain("The user approved the change");
+});
+
+const decidedChange = {
+  satisfied: ["TASK-1.2"],
+  drop: ["TASK-1.6"],
+  add: ["TASK-1.8"],
+  edges: [edge("TASK-1.4", "TASK-1.2"), edge("TASK-1.5", "TASK-1.3")],
+};
+
+test("on Lead decides a plan change is saved with no card and one decision entry", async () => {
+  const { state, cards, entries, run } = changeSetup(() => true);
+  const reply = await run({ ...decidedChange, lead_decisions: { design } });
+  expect(cards).toHaveLength(0);
+  const nodes = state.workflows[0]!.nodes;
+  const byId = (id: string) => nodes.find((entry) => entry.taskId === id);
+  expect(byId("TASK-1.2")?.status).toBe("merged");
+  expect(byId("TASK-1.6")).toBeUndefined();
+  expect(byId("TASK-1.8")?.waitsOn).toEqual([]);
+  expect(byId("TASK-1.4")?.waitsOn).toEqual(["TASK-1.2"]);
+  expect(byId("TASK-1.5")?.waitsOn).toEqual(["TASK-1.3"]);
+  expect(entries).toHaveLength(1);
+  expect(entries[0]).toMatchObject({
+    customType: "pi-gui.decision",
+    details: {
+      type: "design",
+      decidedBy: "workflow-lead",
+      ...design,
+      what: "Changed the TASK-1 workflow. Count as done: TASK-1.2. Drop: TASK-1.6. Add: TASK-1.8. TASK-1.5 waits on TASK-1.3. TASK-1.8 waits on nothing.",
+    },
+  });
+  expect(reply).toContain("You changed the plan");
+  expect(reply).not.toContain("approved");
+});
+
+test("on Lead decides a refused or out of date plan change saves nothing and posts no entry", async () => {
+  const { state, cards, entries, run, setBeforeSave } = changeSetup(() => true);
+  const before = structuredClone(state.workflows);
+  const missing = await run(decidedChange);
+  for (const word of ["lead_decisions.design", "why", "cost", "impact"])
+    expect(missing).toContain(word);
+  const noCost = await run({
+    ...decidedChange,
+    lead_decisions: { design: { ...design, cost: " " } },
+  });
+  expect(noCost).toContain("lead_decisions.design");
+  expect(noCost).toContain("Missing: cost.");
+  expect(await run({ drop: ["TASK-1.7"], lead_decisions: { design } })).toContain(
+    "only a waiting subtask can be dropped",
+  );
+  expect(state.workflows).toEqual(before);
+  setBeforeSave(() => {
+    state.workflows = state.workflows.map((workflow) => ({
+      ...workflow,
+      nodes: workflow.nodes.map((entry) =>
+        entry.taskId === "TASK-1.4" ? { ...entry, status: "running" as const } : entry,
+      ),
+    }));
+  });
+  const outdated = await run({ drop: ["TASK-1.6"], lead_decisions: { design } });
+  expect(outdated).toContain("Nothing was changed");
+  expect(outdated).toContain("decide again");
+  expect(cards).toHaveLength(0);
+  expect(entries).toHaveLength(0);
+  const expected = structuredClone(before);
+  expected[0]!.nodes[3]!.status = "running";
+  expect(state.workflows).toEqual(expected);
 });

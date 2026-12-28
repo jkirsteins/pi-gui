@@ -72,6 +72,7 @@ export function fakeHost(
     archiveLead: async () => undefined,
     pendingDialogs: () => [],
     openDialogThreads: () => [],
+    decidesPlanChanges: () => false,
     cardRoute: () => undefined,
     appendNote: async () => undefined,
     appendQuestionRecord: async () => undefined,

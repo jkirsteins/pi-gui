@@ -265,7 +265,7 @@ import {
   workflowLeadFlag,
 } from "../orchestration/child-parent-flag";
 import { workflowLeadOf } from "../../contracts/task-threads";
-import { cardRoute } from "../../contracts/workflow-cards";
+import { cardRoute, decidesPlanChanges } from "../../contracts/workflow-cards";
 import * as orchestration from "../orchestration/app-store-orchestration";
 import { workerRoleOfBrief } from "../orchestration/worker-role";
 import {
@@ -1300,6 +1300,7 @@ export class DesktopAppStore {
                   .length ?? 0) > 0,
             ),
         ),
+      decidesPlanChanges: (ref) => this.decidesPlanChanges(ref),
       cardRoute: (owner, dialog) =>
         cardRoute({ ...this.state, workflows: this.workflowOwner.views() }, owner, dialog),
       appendNote: (ref, note) => this.driver.appendThreadNote(ref, note),
@@ -3196,6 +3197,10 @@ export class DesktopAppStore {
         this.state = { ...this.state, enableTransparency: previous };
     });
     return this.emit();
+  }
+
+  decidesPlanChanges(ref: SessionRef): boolean {
+    return decidesPlanChanges({ ...this.state, workflows: this.workflowOwner.views() }, ref);
   }
 
   /** What the lifecycle plugin of a thread decides by: its resolved settings, and whether it runs a workflow. */

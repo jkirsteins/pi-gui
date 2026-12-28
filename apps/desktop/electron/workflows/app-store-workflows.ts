@@ -65,6 +65,8 @@ export interface WorkflowOwnerHost {
   pendingDialogs(ref: SessionRef): readonly SessionExtensionDialogRecord[];
   /** Every thread with at least one open card. */
   openDialogThreads(): readonly SessionRef[];
+  /** Whether the thread changes its own workflow plan with no card. */
+  decidesPlanChanges(ref: SessionRef): boolean;
   /** Where an open card of `owner` goes besides its own thread, or undefined when it stays there. */
   cardRoute(owner: SessionRef, dialog: SessionExtensionDialogRecord): CardRoute | undefined;
   /** Adds a note to a thread's transcript that the model reads on its next turn; it starts no turn. */
@@ -186,7 +188,12 @@ type Ending =
   | { readonly kind: "not-started"; readonly reason: string };
 
 /** The message that tells the workflow thread a subtask ended without a merge. */
-export function endingNotice(workflow: WorkflowRecord, node: WorkflowNode, ending: Ending): string {
+export function endingNotice(
+  workflow: WorkflowRecord,
+  node: WorkflowNode,
+  ending: Ending,
+  decidesPlan: boolean,
+): string {
   const how =
     ending.kind === "completed"
       ? "its lead completed it with nothing to merge"
@@ -208,7 +215,11 @@ export function endingNotice(workflow: WorkflowRecord, node: WorkflowNode, endin
     ...(ending.kind === "completed"
       ? []
       : [
-          "Ask the user with ask_user what to do before you act. Then call update_epic_plan: satisfied counts it as done so the subtasks waiting on it may start, and drop and edges change the rest of the plan.",
+          `${
+            decidesPlan
+              ? "Design and plan approval is set to Lead decides, so decide what to do. Then call update_epic_plan with lead_decisions.design (why, cost and impact)"
+              : "Ask the user with ask_user what to do before you act. Then call update_epic_plan"
+          }: satisfied counts it as done so the subtasks waiting on it may start, and drop and edges change the rest of the plan.`,
         ]),
   ].join("\n");
 }
@@ -475,7 +486,9 @@ export function createWorkflowOwner(
     if (!workflow || !node) return;
     try {
       const lead = leadRef(node);
-      await send(threadOf(workflow), endingNotice(workflow, node, ending), {
+      const thread = threadOf(workflow);
+      const text = endingNotice(workflow, node, ending, host.decidesPlanChanges(thread));
+      await send(thread, text, {
         appSender: { kind: "workflow", parentTask: workflow.parentTask, subtask: node.taskId },
         ...(lead ? { thread: lead } : {}),
       });
@@ -649,7 +662,7 @@ export function createWorkflowOwner(
       if (!unchanged)
         return Promise.resolve({
           saved: false,
-          reason: "A subtask's status changed while the card was open.",
+          reason: "A subtask's status changed meanwhile.",
         });
       const nodes = changePlan(workflow.nodes, change);
       if (typeof nodes === "string") return Promise.resolve({ saved: false, reason: nodes });
@@ -658,7 +671,7 @@ export function createWorkflowOwner(
       if (planShape(nodes, next.milestones) !== change.shown)
         return Promise.resolve({
           saved: false,
-          reason: "The plan changed while the card was open.",
+          reason: "The plan changed meanwhile.",
         });
       const { milestones: _old, ...rest } = workflow;
       return host

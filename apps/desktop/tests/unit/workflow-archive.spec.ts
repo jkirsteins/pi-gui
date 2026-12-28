@@ -112,6 +112,7 @@ test("a lead archive that fails or finds the lead busy is tried again later", as
     publishWorkflows: () => undefined,
     pendingDialogs: () => [],
     openDialogThreads: () => [],
+    decidesPlanChanges: () => false,
     cardRoute: () => undefined,
     appendNote: async () => undefined,
     appendQuestionRecord: async () => undefined,

@@ -86,6 +86,25 @@ export function workflowDecisionValues(
   });
 }
 
+/**
+ * Whether the thread changes its own workflow's plan by itself: "Design and plan approval" is
+ * "lead" for it, and it is no subtask lead, which never decides.
+ */
+export function decidesPlanChanges(
+  state: Pick<CardState, "workflows" | "leadDecisions" | "workspaces">,
+  ref: ThreadRef,
+): boolean {
+  if (workflowLeadOf(state.workflows, ref)) return false;
+  const rootWorkspaceId =
+    state.workspaces.find((workspace) => workspace.id === ref.workspaceId)?.rootWorkspaceId ??
+    ref.workspaceId;
+  const values = resolvedValues(state.leadDecisions, {
+    rootWorkspaceId,
+    sessionKey: `${ref.workspaceId}:${ref.sessionId}`,
+  });
+  return values.design === "lead";
+}
+
 const sameThread = (left: ThreadRef, right: ThreadRef) =>
   left.workspaceId === right.workspaceId && left.sessionId === right.sessionId;
 
