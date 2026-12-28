@@ -429,3 +429,38 @@ test("a cancel from the phone ends only a phone sign-in", async () => {
     owner.dispose();
   }
 });
+
+test("delivering a redirect ignores a proxy from the environment", async () => {
+  const target = await recordingServer();
+  const proxy = await recordingServer();
+  const proxyAddress = `http://127.0.0.1:${proxy.port}`;
+  const script = `
+    const jiti = require(${JSON.stringify(require.resolve("jiti"))}).createJiti(${JSON.stringify(__filename)});
+    jiti
+      .import(${JSON.stringify(join(__dirname, "../../electron/mcp/phone-sign-in.ts"))})
+      .then((m) => m.deliverRedirect(new URL("http://127.0.0.1:${target.port}/cb/x?code=c0de-secret&state=s1"), 10_000))
+      .then(() => console.log("delivered"));
+  `;
+  try {
+    const child = spawn(process.execPath, ["-e", script], {
+      env: {
+        ...process.env,
+        NODE_OPTIONS: "",
+        NODE_USE_ENV_PROXY: "1",
+        HTTP_PROXY: proxyAddress,
+        http_proxy: proxyAddress,
+        NO_PROXY: "",
+        no_proxy: "",
+      },
+    });
+    let stderr = "";
+    child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
+    const code = await new Promise<number | null>((resolve) => child.on("close", resolve));
+    expect(code, stderr).toBe(0);
+    expect(target.requests).toEqual(["GET /cb/x?code=c0de-secret&state=s1"]);
+    expect(proxy.requests).toEqual([]);
+  } finally {
+    await target.close();
+    await proxy.close();
+  }
+});

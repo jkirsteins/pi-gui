@@ -68,6 +68,8 @@ export function deliverRedirect(target: URL, timeoutMs: number): Promise<void> {
       port: Number(target.port),
       path: target.pathname + target.search,
       method: "GET",
+      // An agent of its own reads no proxy settings, so the code goes only to pi's listener.
+      agent: false,
       signal: AbortSignal.timeout(timeoutMs),
     });
     outgoing.on("response", (response) => {
