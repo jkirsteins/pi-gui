@@ -7,7 +7,7 @@ For each scenario: write its test first, see it fail, then implement. Run the sc
 ## 1. Order of picks and messages (Decision 4)
 
 - [x] 1.1 Scenario "Picks apply in order and a message waits for the picks before it" in the new file `packages/pi-sdk-driver/test/thread-pick-order.test.mts`. Take the scripted session setup from `message-ids.test.mts`.
-- [ ] 1.2 Use `immediate` for `setSessionModel` and `setSessionThinkingLevel` in `register-desktop-ipc.ts`. Run `apps/desktop/tests/core/slow-work-outside-queue.spec.ts` in the core lane.
+- [x] 1.2 Use `immediate` for `setSessionModel` and `setSessionThinkingLevel` in `register-desktop-ipc.ts`. Run `apps/desktop/tests/core/slow-work-outside-queue.spec.ts` in the core lane.
 
 ## 2. Shared core (Decision 1)
 
@@ -21,19 +21,19 @@ For each scenario: write its test first, see it fail, then implement. Run the sc
 
 ## 4. Window: model and thinking (Decision 2)
 
-- [ ] 4.1 Add the `ClientCore` value methods, `pending-values.ts` with `useShownValue`, and `value` and `readBack` in the action runner.
-- [ ] 4.2 Scenario "A held model change shows at once and can be replaced, and a failed thinking change goes back" in `remaining-responsive-actions.spec.ts`. It replaces the test "a held model change runs once across the picker and /model, ...". Measure the 150 ms inside the page, from the click event to the first frame with the new text.
+- [x] 4.1 Add the `ClientCore` value methods, `pending-values.ts` with `useShownValue`, and `value` and `readBack` in the action runner.
+- [x] 4.2 Scenario "A held model change shows at once and can be replaced, and a failed thinking change goes back" in `remaining-responsive-actions.spec.ts`. It replaces the test "a held model change runs once across the picker and /model, ...". Measure the 150 ms inside the page, from the click event to the first frame with the new text.
 
 ## 5. Window: settings (Decision 2)
 
-- [ ] 5.1 Rewrite the test "a skill switch shows progress on its own row and a failure shows under that row" in `responsive-settings-actions.spec.ts` to its new scenario text. Change the switch in the skill's detail view too.
-- [ ] 5.2 Rewrite the test "a model scope change shows progress, runs once and keeps the saved value on failure" to its new scenario text.
-- [ ] 5.3 Scenario "Every other setting shows its new value at once and goes back on failure".
-- [ ] 5.4 Scenario "An MCP switch does not flip back before its list is read again".
-- [ ] 5.5 Scenario "Two quick changes to the enabled models keep both".
+- [x] 5.1 Rewrite the test "a skill switch shows progress on its own row and a failure shows under that row" in `responsive-settings-actions.spec.ts` to its new scenario text. Change the switch in the skill's detail view too.
+- [x] 5.2 Rewrite the test "a model scope change shows progress, runs once and keeps the saved value on failure" to its new scenario text.
+- [x] 5.3 Scenario "Every other setting shows its new value at once and goes back on failure".
+- [x] 5.4 Scenario "An MCP switch does not flip back before its list is read again".
+- [x] 5.5 Scenario "Two quick changes to the enabled models keep both".
 
 ## 6. Finish
 
-- [ ] 6.1 Run `node scripts/check-client-core-owner.mjs`. Where a count fell, lower it with `--write`. No count may rise.
-- [ ] 6.2 Run the unit specs `settings-actions-use-helper`, `remaining-action-calls` and `action-tracker`, and the core specs `mcp-settings`, `bundled-mcp-servers`, `extensions`, `skills-settings`, `enabled-model-globs`, `model-scope-toggle`, `composer-controls` and `phone-pairing`.
-- [ ] 6.3 Run `pnpm check`.
+- [x] 6.1 Run `node scripts/check-client-core-owner.mjs`. Where a count fell, lower it with `--write`. No count may rise.
+- [x] 6.2 Run the unit specs `settings-actions-use-helper`, `remaining-action-calls` and `action-tracker`, and the core specs `mcp-settings`, `bundled-mcp-servers`, `extensions`, `skills-settings`, `enabled-model-globs`, `model-scope-toggle`, `composer-controls` and `phone-pairing`.
+- [x] 6.3 Run `pnpm check`.
