@@ -95,8 +95,7 @@ const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd,
 
 /** A task worktree of a repository with OpenSpec, a fake `pi`, and a fake `openspec` on PATH. */
 export function harness(options: Options = {}) {
-  const main =
-    options.repository ?? realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-kind-")));
+  const main = options.repository ?? realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-kind-")));
   const root = `${main}-wt${options.repository ? "2" : ""}`;
   if (!options.repository) {
     git(main, "init", "-q", "-b", "main");
