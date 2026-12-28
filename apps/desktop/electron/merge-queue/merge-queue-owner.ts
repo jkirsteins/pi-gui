@@ -14,7 +14,8 @@ import {
   type MergeQueueStep,
   type MergeQueueLaneView,
 } from "../../contracts/merge-queue";
-import { checksOf, isMergeReady } from "../../../../plugins/lifecycle/src/merge-ready";
+import type { CheckRetry } from "../../../../plugins/lifecycle/src/check-retries";
+import { checksArgs, readPr, type PrChecks } from "../../../../plugins/lifecycle/src/merge-ready";
 import { parsePullRequestUrl } from "../pull-requests/created-urls";
 import type { MergeQueueFile } from "./merge-queue-store";
 
@@ -35,6 +36,8 @@ export interface MergeQueueHost {
   isArchiving(ref: SessionRef): boolean;
   /** The stage and the merge approval's pull request in the lead's task state; none when unreadable. */
   taskOf(path: string): { readonly stage?: string; readonly approvedPr?: number };
+  /** The checks the task's PR Babysitter will start a new run for, by name. */
+  retriesOf(path: string): ReadonlyMap<string, CheckRetry>;
   /** Queues a message for the lead; an idle lead starts a run. */
   deliver(ref: SessionRef, text: string): Promise<void>;
   /** Runs an extension command in the lead, with no model turn. */
@@ -53,7 +56,6 @@ const MINUTE = 60_000;
 const UPDATE_LIMIT = 30 * MINUTE;
 const CHECKS_LIMIT = 60 * MINUTE;
 const MERGE_LIMIT = 30 * MINUTE;
-const EMPTY_CHECKS_GRACE = 2 * MINUTE;
 
 const FIX_TEXT: Record<MergeQueueFix, string> = {
   ci: "CI",
@@ -61,40 +63,8 @@ const FIX_TEXT: Record<MergeQueueFix, string> = {
   merge: "the merge",
 };
 
-interface PrInfo {
-  readonly state: string;
-  readonly base?: string;
-  readonly headRefOid?: string;
-  readonly count: number;
-  readonly ready: boolean;
-  /** GitHub says the branch merges into its base without conflicts. */
-  readonly mergeable: boolean;
-  readonly outcome: ReturnType<typeof checksOf>;
-}
-
-function parsePr(json: string): PrInfo | undefined {
-  try {
-    const pr = JSON.parse(json) as {
-      state?: unknown;
-      mergeable?: unknown;
-      baseRefName?: unknown;
-      headRefOid?: unknown;
-      statusCheckRollup?: unknown;
-    } | null;
-    if (!pr || typeof pr.state !== "string") return undefined;
-    return {
-      state: pr.state,
-      ...(typeof pr.baseRefName === "string" && pr.baseRefName ? { base: pr.baseRefName } : {}),
-      ...(typeof pr.headRefOid === "string" && pr.headRefOid ? { headRefOid: pr.headRefOid } : {}),
-      count: Array.isArray(pr.statusCheckRollup) ? pr.statusCheckRollup.length : 0,
-      ready: isMergeReady(json),
-      mergeable: pr.mergeable === "MERGEABLE",
-      outcome: checksOf(json),
-    };
-  } catch {
-    return undefined;
-  }
-}
+const isReady = (pr: PrChecks | undefined): boolean =>
+  pr?.state === "OPEN" && !pr.isDraft && pr.outcome.result === "passed";
 
 const refOf = (entry: MergeQueueEntryRecord): SessionRef => ({
   workspaceId: entry.workspaceId,
@@ -106,7 +76,7 @@ export function updateMessage(entry: MergeQueueEntryRecord): string {
 }
 
 export function mergeMessage(entry: MergeQueueEntryRecord, head: string, baseTip: string): string {
-  return `PR #${entry.pr} is at the head of the merge queue for ${entry.repository} into ${entry.base}, and CI passed on commit ${head} with ${entry.base} at ${baseTip}. Merge it now:
+  return `PR #${entry.pr} is at the head of the merge queue for ${entry.repository} into ${entry.base}, and the required checks passed on commit ${head} with ${entry.base} at ${baseTip}. Merge it now:
 1. Stop the PR Babysitter with stop_child_thread unless it is idle.
 2. Run \`gh pr view ${entry.pr} --json baseRefName --jq .baseRefName\`. If it does not print ${entry.base}, do not merge; pi-gui sends you the next step.
 3. Run \`git ls-remote origin refs/heads/${entry.base}\`. If it does not print ${baseTip}, do not merge; pi-gui sends you the next step.
@@ -119,12 +89,13 @@ export function ejectMessage(
   entry: MergeQueueEntryRecord,
   reason: string,
   fix: MergeQueueFix,
+  from: "head" | "line" = "head",
 ): string {
-  const start = `PR #${entry.pr} left the head of the merge queue for ${entry.repository} into ${entry.base}: ${reason}. It stays approved for merge. Do not merge.`;
+  const start = `PR #${entry.pr} left the ${from} of the merge queue for ${entry.repository} into ${entry.base}: ${reason}. It stays approved for merge. Do not merge.`;
   // The update is the queue's own request, so it is finished, not fixed some other way.
   if (fix === "update")
     return `${start} Have the PR Babysitter finish the update the queue asked for: merge origin/${entry.base} into the branch (never rebase, never force-push), resolve the conflicts and push. Run no local checks. Do not ask the user to approve again: when the branch no longer conflicts with ${entry.base} and its checks pass, pi-gui puts it back at the end of the queue by itself.`;
-  return `${start} Have the PR Babysitter fix the cause (a behaviour fix goes to the implementer). Do not ask the user to approve again: when the pull request is ready again, pi-gui puts it back at the end of the queue by itself.`;
+  return `${start} Have the PR Babysitter fix the cause, or re-run the check when its cause is outside the code (a behaviour fix goes to the implementer). Do not ask the user to approve again: when the pull request is ready again, pi-gui puts it back at the end of the queue by itself.`;
 }
 
 export type LeaveResult = { readonly ok: true } | { readonly ok: false; readonly reason: string };
@@ -185,15 +156,26 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
       ? lanes.map((lane) => (lane === known ? { ...lane, ...change } : lane))
       : [...lanes, { repository, base, ejectsInRow: 0, ...change }];
   };
+  /** A merge or a Resume empties the count, so no eject before it is taken off a later one. */
+  const forgetCounted = (repository: string, base: string) => {
+    entries = entries.map((entry) =>
+      entry.repository === repository && entry.base === base && entry.ejectCounted !== undefined
+        ? { ...entry, ejectCounted: undefined }
+        : entry,
+    );
+  };
   const drop = (id: string) => {
     entries = entries.filter((entry) => entry.id !== id);
   };
 
-  async function send(entry: MergeQueueEntryRecord, text: string): Promise<void> {
+  /** True when the lead got the message. */
+  async function send(entry: MergeQueueEntryRecord, text: string): Promise<boolean> {
     try {
       await host.deliver(refOf(entry), text);
+      return true;
     } catch (error) {
       console.error("[merge-queue] could not message a lead", error);
+      return false;
     }
   }
 
@@ -205,19 +187,112 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
     }
   }
 
+  /** The failed required checks, when the task's retry records cover every one of them. */
+  function retryingOf(
+    entry: MergeQueueEntryRecord,
+    info: PrChecks | undefined,
+  ): readonly string[] | undefined {
+    const failed = info?.outcome.failed.map((check) => check.name) ?? [];
+    if (!info?.head || failed.length === 0) return undefined;
+    const records = host.retriesOf(entry.path);
+    return failed.every((name) => records.get(name)?.head === info.head) ? failed : undefined;
+  }
+
+  /** Takes a counted eject off the count once its task turns out to wait for a new run only. */
+  function applyRetries(entry: MergeQueueEntryRecord, info: PrChecks): void {
+    const retrying = retryingOf(entry, info);
+    patch(entry.id, { retrying });
+    if (!retrying || entry.ejectCounted === undefined || entry.ejectCounted !== info.head) return;
+    patch(entry.id, { ejectCounted: undefined });
+    const lane = laneOf(entry.repository, entry.base);
+    if (!lane) return;
+    const ejectsInRow = Math.max(0, lane.ejectsInRow - 1);
+    setLane(entry.repository, entry.base, {
+      ejectsInRow,
+      ...(ejectsInRow < EJECTS_TO_PAUSE ? { pausedAt: undefined } : {}),
+    });
+  }
+
+  /** How long the required checks of one head commit were seen unfinished, while waiting. */
+  function trackPending(entry: MergeQueueEntryRecord, info: PrChecks): void {
+    if (entry.step !== "waiting" || !info.head || info.outcome.unfinished.length === 0)
+      patch(entry.id, { pendingHead: undefined, pendingSince: undefined });
+    else if (entry.pendingHead !== info.head || !entry.pendingSince)
+      patch(entry.id, { pendingHead: info.head, pendingSince: iso() });
+  }
+
+  const timedOut = (info: PrChecks | undefined, stale: readonly string[] = []) => {
+    const names = [...new Set([...(info?.outcome.unfinished ?? []), ...stale])];
+    return `CI did not finish within 60 minutes${names.length ? `: ${names.join(", ")}` : ""}`;
+  };
+
+  /**
+   * A waiting task that holds the base tip cannot pass by itself once a required check failed or
+   * did not end in time. It goes to fixing without the lane's head, and without a count: the count
+   * is there for heads that fail one after the other.
+   */
+  async function sendStuckToFixing(
+    members: readonly MergeQueueEntryRecord[],
+    infos: ReadonlyMap<string, PrChecks>,
+  ): Promise<void> {
+    let tip: string | undefined;
+    for (const candidate of members) {
+      if (candidate.step !== "waiting" || leaving.has(candidate.id)) continue;
+      const info = infos.get(candidate.id);
+      if (!info?.head) continue;
+      const failed = info.outcome.failed.map((check) => check.name);
+      const late =
+        candidate.pendingSince !== undefined &&
+        now() - Date.parse(candidate.pendingSince) >= CHECKS_LIMIT;
+      if (failed.length === 0 && !late) continue;
+      try {
+        tip ??= await baseTipOf(candidate.repository, candidate.base);
+        if (!(await holdsTip(candidate.repository, tip, info.head))) continue;
+      } catch {
+        continue;
+      }
+      const entry = stillQueued(candidate.id, "waiting");
+      if (!entry) continue;
+      const reason = failed.length
+        ? `CI failed on ${info.head.slice(0, 7)}: ${failed.join(", ")}`
+        : timedOut(info);
+      const retrying = retryingOf(entry, info);
+      const before = entry;
+      patch(entry.id, {
+        step: "fixing",
+        fix: "ci",
+        stepSince: iso(),
+        green: false,
+        pendingHead: undefined,
+        pendingSince: undefined,
+        ejectCounted: undefined,
+        retrying,
+      });
+      if (!(await send(entry, ejectMessage(entry, reason, "ci", "line")))) {
+        entries = entries.map((e) => (e.id === entry.id && e.step === "fixing" ? before : e));
+        continue;
+      }
+      host.notifyEject(refOf(entry), reason);
+    }
+  }
+
   async function eject(
     entry: MergeQueueEntryRecord,
     fix: MergeQueueFix,
     reason: string,
     green: boolean,
+    info: PrChecks | undefined,
   ): Promise<void> {
     const {
       testedHead: _head,
       testedBase: _base,
       rerunHead: _rerun,
       rerunJobs: _jobs,
+      ejectCounted: _counted,
+      retrying: _retrying,
       ...rest
     } = entry;
+    const retrying = fix === "ci" ? retryingOf(entry, info) : undefined;
     entries = entries.map((candidate) =>
       candidate.id === entry.id
         ? // A task that could not finish its update waits until a pass sees it without conflicts.
@@ -227,15 +302,17 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
             fix,
             stepSince: iso(),
             green: fix === "update" ? false : green,
+            ...(retrying ? { retrying } : fix === "ci" ? { ejectCounted: info?.head ?? "" } : {}),
           }
         : candidate,
     );
-    const lane = laneOf(entry.repository, entry.base);
-    const ejects = (lane?.ejectsInRow ?? 0) + 1;
-    setLane(entry.repository, entry.base, {
-      ejectsInRow: ejects,
-      ...(ejects >= EJECTS_TO_PAUSE ? { pausedAt: iso() } : {}),
-    });
+    if (!retrying) {
+      const ejects = (laneOf(entry.repository, entry.base)?.ejectsInRow ?? 0) + 1;
+      setLane(entry.repository, entry.base, {
+        ejectsInRow: ejects,
+        ...(ejects >= EJECTS_TO_PAUSE ? { pausedAt: iso() } : {}),
+      });
+    }
     host.notifyEject(refOf(entry), reason);
     await send(entry, ejectMessage(entry, reason, fix));
   }
@@ -257,19 +334,19 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
   type Outcome = "stayed" | "moved" | "ejected";
 
   /** The head makes one step. */
-  async function stepHead(id: string, info: PrInfo | undefined): Promise<Outcome> {
+  async function stepHead(id: string, info: PrChecks | undefined): Promise<Outcome> {
     let entry = find(id);
     if (!entry) return "stayed";
     const elapsed = now() - Date.parse(entry.stepSince);
     const ejectAt = (fix: MergeQueueFix, reason: string) =>
-      eject(entry!, fix, reason, info?.ready ?? false).then(() => "ejected" as const);
+      eject(entry!, fix, reason, isReady(info), info).then(() => "ejected" as const);
 
     let tip: string | undefined;
     let holds: boolean | undefined;
-    if (info?.headRefOid) {
+    if (info?.head) {
       try {
         tip = await baseTipOf(entry.repository, entry.base);
-        holds = await holdsTip(entry.repository, tip, info.headRefOid);
+        holds = await holdsTip(entry.repository, tip, info.head);
       } catch {
         tip = undefined;
         holds = undefined;
@@ -279,7 +356,7 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
       if (!live) return "stayed";
       entry = live;
     }
-    const head = info?.headRefOid;
+    const head = info?.head;
     const toChecks = () =>
       patch(id, {
         step: "checks",
@@ -328,7 +405,7 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
         if (holds === undefined || !info || !head || tip === undefined) {
           if (limitReason) return ejectAt(limitReason[0] as MergeQueueFix, limitReason[1]!);
           if (entry.step === "checks" && elapsed >= CHECKS_LIMIT)
-            return ejectAt("ci", "CI did not finish within 60 minutes");
+            return ejectAt("ci", timedOut(info));
           return "stayed";
         }
         if (!holds) {
@@ -343,9 +420,7 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
           return limitReason ? ejectAt("merge", limitReason[1]!) : "stayed";
         }
         const short = head.slice(0, 7);
-        if (info.count === 0) {
-          if (elapsed < EMPTY_CHECKS_GRACE) return "stayed";
-        } else if (info.outcome.result === "failed") {
+        if (info.outcome.result === "failed") {
           const failed = info.outcome.failed;
           const names = failed.map((check) => check.name).join(", ");
           const stale =
@@ -353,9 +428,14 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
             failed.every((check) => check.url && entry.rerunJobs?.includes(check.url));
           if (stale) {
             // GitHub still lists the jobs the re-run replaced: they count as pending.
-            return elapsed >= CHECKS_LIMIT
-              ? ejectAt("ci", "CI did not finish within 60 minutes")
-              : "stayed";
+            if (elapsed < CHECKS_LIMIT) return "stayed";
+            return ejectAt(
+              "ci",
+              timedOut(
+                info,
+                failed.map((check) => check.name),
+              ),
+            );
           }
           if (entry.rerunHead !== head && failed.every((check) => check.runId)) {
             const runs = [...new Set(failed.map((check) => check.runId!))];
@@ -386,9 +466,7 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
               : `CI failed on ${short}: ${names} (no run to re-run)`,
           );
         } else if (info.outcome.result === "pending") {
-          return elapsed >= CHECKS_LIMIT
-            ? ejectAt("ci", "CI did not finish within 60 minutes")
-            : "stayed";
+          return elapsed >= CHECKS_LIMIT ? ejectAt("ci", timedOut(info)) : "stayed";
         }
         patch(id, { step: "merging", stepSince: iso(), testedBase: tip });
         await send(entry, mergeMessage(entry, head, tip));
@@ -405,14 +483,14 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
    */
   async function firstBehind(
     waiting: readonly MergeQueueEntryRecord[],
-    infos: ReadonlyMap<string, PrInfo>,
+    infos: ReadonlyMap<string, PrChecks>,
   ): Promise<MergeQueueEntryRecord | undefined> {
     const first = waiting[0];
     if (!first) return undefined;
     try {
       const tip = await baseTipOf(first.repository, first.base);
       for (const entry of waiting) {
-        const head = infos.get(entry.id)?.headRefOid;
+        const head = infos.get(entry.id)?.head;
         if (head && !(await holdsTip(entry.repository, tip, head)))
           return stillQueued(entry.id, "waiting");
       }
@@ -422,7 +500,7 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
     return undefined;
   }
 
-  async function runLane(laneId: string, infos: ReadonlyMap<string, PrInfo>): Promise<void> {
+  async function runLane(laneId: string, infos: ReadonlyMap<string, PrChecks>): Promise<void> {
     const inLane = () =>
       entries.filter((entry) => mergeLaneId(entry.repository, entry.base) === laneId);
     // A fixing task that is green again rejoins at the back, with no message.
@@ -434,6 +512,8 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
         testedBase: _base,
         rerunHead: _rerun,
         rerunJobs: _jobs,
+        ejectCounted: _counted,
+        retrying: _retrying,
         ...rest
       } = entry;
       entries = [
@@ -441,6 +521,7 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
         { ...rest, step: "waiting", stepSince: iso(), green: true },
       ];
     }
+    await sendStuckToFixing(inLane(), infos);
     for (let guard = 0; guard < 100; guard++) {
       const members = inLane();
       const first = members[0];
@@ -466,23 +547,13 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
 
   async function runPass(): Promise<void> {
     if (offReason !== undefined) return;
-    const infos = new Map<string, PrInfo>();
+    const infos = new Map<string, PrChecks>();
     for (const seen of [...entries]) {
       let entry = find(seen.id);
       if (!entry || leaving.has(entry.id)) continue;
-      let info: PrInfo | undefined;
+      let info: PrChecks | undefined;
       try {
-        info = parsePr(
-          await options.gh([
-            "pr",
-            "view",
-            String(entry.pr),
-            "--repo",
-            entry.repository,
-            "--json",
-            "state,isDraft,mergeable,baseRefName,headRefOid,statusCheckRollup",
-          ]),
-        );
+        info = readPr(await options.gh(checksArgs(entry.repository, entry.pr)));
       } catch {
         info = undefined;
       }
@@ -490,8 +561,10 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
       if (!entry || leaving.has(entry.id)) continue;
       // A merge counts even when the task already went on to Done.
       if (info?.state === "MERGED") {
-        if (["updating", "checks", "merging"].includes(entry.step))
+        if (["updating", "checks", "merging"].includes(entry.step)) {
           setLane(entry.repository, entry.base, { ejectsInRow: 0 });
+          forgetCounted(entry.repository, entry.base);
+        }
         merged = [
           {
             id: entry.id,
@@ -534,11 +607,15 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
           testedBase: _base,
           rerunHead: _rerun,
           rerunJobs: _jobs,
+          pendingHead: _pending,
+          pendingSince: _since,
+          ejectCounted: _counted,
+          retrying: _retrying,
           ...rest
         } = entry;
         entries = [
           ...entries.filter((candidate) => candidate.id !== entry!.id),
-          { ...rest, base: info.base, step: "waiting", stepSince: iso(), green: info.ready },
+          { ...rest, base: info.base, step: "waiting", stepSince: iso(), green: isReady(info) },
         ];
         if (!laneOf(entry.repository, info.base)) setLane(entry.repository, info.base, {});
         continue;
@@ -554,8 +631,10 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
         });
         if (entry.step === "waiting" || entry.step === "fixing")
           patch(entry.id, {
-            green: info.ready && (entry.fix !== "update" || info.mergeable),
+            green: isReady(info) && (entry.fix !== "update" || info.mergeable === "MERGEABLE"),
           });
+        trackPending(entry, info);
+        if (entry.step === "fixing" && entry.fix === "ci") applyRetries(entry, info);
       }
     }
     const laneIds = new Set<string>();
@@ -588,7 +667,10 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
     lanes = lanes.map((candidate) =>
       candidate === lane ? { ...rest, ejectsInRow: 0 } : candidate,
     );
+    const before = entries;
+    forgetCounted(lane.repository, lane.base);
     if (!(await commit())) {
+      entries = before;
       // `commit` already dropped the unpaused lane, which has no tasks.
       lanes = [
         ...lanes.filter(
@@ -667,11 +749,12 @@ export function createMergeQueueOwner(host: MergeQueueHost, options: MergeQueueO
       try {
         const file = await host.load();
         const loaded = iso();
-        entries = file.entries.map((entry) =>
-          ["updating", "checks", "merging"].includes(entry.step)
-            ? { ...entry, stepSince: loaded }
-            : entry,
-        );
+        // Time while the app was closed does not count toward a limit.
+        entries = file.entries.map((entry) => ({
+          ...entry,
+          ...(["updating", "checks", "merging"].includes(entry.step) ? { stepSince: loaded } : {}),
+          ...(entry.pendingSince ? { pendingSince: loaded } : {}),
+        }));
         lanes = file.lanes;
         merged = file.merged ?? [];
         offReason = undefined;

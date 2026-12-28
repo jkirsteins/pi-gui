@@ -192,3 +192,42 @@ test("the sidebar's listed threads include leads in task worktrees and their wor
   expect(keys.has("ws-OLD:OLD")).toBe(false);
   expect(keys.has("ws-A:missing")).toBe(false);
 });
+
+test("the texts name the recorded checks", () => {
+  const checks = (total: number, done: number, failed: string[] = []) => ({ total, done, failed });
+  const red = ["lint", "unit"];
+  const viewOf = (step: MergeQueueStep, extra: Partial<MergeQueueEntryRecord>) =>
+    mergeQueueViews([entry("A", widgets, step, extra)], [], () => "Task")[0]!.entries[0]!;
+  const views = [
+    viewOf("waiting", { green: false, checks: checks(4, 4, red) }),
+    viewOf("waiting", { green: false, checks: checks(4, 3, red) }),
+    viewOf("waiting", { green: false, checks: checks(4, 1) }),
+    viewOf("waiting", { green: false }),
+    viewOf("checks", { testedHead: "h", checks: checks(4, 1) }),
+    viewOf("checks", { testedHead: "h" }),
+    viewOf("checks", { testedHead: "h", rerunHead: "h", checks: checks(4, 1) }),
+    viewOf("fixing", { fix: "ci", retrying: ["Vercel", "deploy"] }),
+  ];
+  expect(views.map((view) => view.stepText)).toEqual([
+    "Checks failing: lint, unit",
+    "Checks failing: lint, unit - 3 of 4 done",
+    "Checks running - 1 of 4 done",
+    "Waiting for its checks to pass",
+    "Waiting for CI - 1 of 4 checks done",
+    "Waiting for CI",
+    "Re-running failed checks",
+    "Waiting to retry Vercel, deploy",
+  ]);
+  expect(views.map((view) => view.statusText)).toEqual(
+    [
+      "1 of 1 in queue, failing: lint, unit",
+      "1 of 1 in queue, failing: lint, unit",
+      "1 of 1 in queue, checks running, 1 of 4 done",
+      "1 of 1 in queue, checks not passing",
+      "waiting for CI, 1 of 4 checks done",
+      "waiting for CI",
+      "re-running failed checks",
+      "waiting to retry Vercel, deploy",
+    ].map((text) => `Approved for merge - ${text}`),
+  );
+});

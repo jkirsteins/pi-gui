@@ -17,6 +17,7 @@ import lifecycle from "../extensions/lifecycle.ts";
 import { readLedger } from "../src/ledger.ts";
 import { readState, taskDir, writeState, type TaskState } from "../src/state.ts";
 import { harness, PASS, type Options } from "./support/harness.ts";
+import { answerScript, writeReplies } from "./support/checks.ts";
 
 const WAIVED_LINE = "Scenario checks were waived by the user and were not run.";
 const PROPOSAL = "## Why\n\nShip.\n\n## What Changes\n\n- Ships\n";
@@ -269,7 +270,8 @@ async function lead(state: Partial<TaskState>, pr: string) {
   writeState(wt, { stage: "monitor", taskName: "ship it", summary: "Ships it.", ...state });
   writeFileSync(join(taskDir(wt), "review-log.md"), "- [x] BLOCKING: done\n");
   const bin = realpathSync(mkdtempSync(join(tmpdir(), "waive-card-gh-")));
-  writeFileSync(join(bin, "gh"), `#!/bin/sh\necho '${pr}'\n`);
+  writeReplies(bin, pr);
+  writeFileSync(join(bin, "gh"), `#!/bin/sh\n${answerScript(bin)}`);
   chmodSync(join(bin, "gh"), 0o755);
 
   type Handler = (event: unknown, ctx: unknown) => unknown;

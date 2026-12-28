@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test, type Page } from "@playwright/test";
+import { graphqlAnswer } from "../../../../plugins/lifecycle/test/support/checks";
 import {
   getDesktopState,
   makeGitWorkspace,
@@ -62,6 +63,7 @@ async function mergedTask(name: string) {
       "#!/bin/sh",
       'case "$*" in',
       `  "pr list"*) echo '[{"number":21,"state":"MERGED"}]' ;;`,
+      `  "api graphql"*) echo '${graphqlAnswer('{"number":21,"state":"MERGED","isDraft":false,"mergeable":"UNKNOWN","statusCheckRollup":[]}')}' ;;`,
       `  *) echo '{"number":21,"state":"MERGED","isDraft":false,"mergeable":"UNKNOWN","statusCheckRollup":[]}' ;;`,
       "esac",
       "",
