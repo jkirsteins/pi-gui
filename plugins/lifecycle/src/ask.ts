@@ -24,10 +24,19 @@ export function askError(
 }
 
 /** Pi shows a dialog by its title's first line; the app draws the rest as the card's context. */
-export function questionTitle(question: string, context: string, answerToReply?: string): string {
+export function questionTitle(
+  question: string,
+  context: string,
+  answerToReply?: string,
+  /** Set when the card shows although the type's setting is Lead decides. */
+  asked?: { readonly label: string; readonly reason: string },
+): string {
   const answer = answerToReply?.trim();
-  if (!answer) return `${oneLine(question)}\n\n${context.trim()}`;
-  return `${oneLine(question)}\n\n### Answer to your reply\n\n${answer}\n\n---\n\n${context.trim()}`;
+  const body = asked
+    ? `**Why you are asked:** ${asked.reason} (${asked.label} is set to Lead decides.)\n\n${context.trim()}`
+    : context.trim();
+  if (!answer) return `${oneLine(question)}\n\n${body}`;
+  return `${oneLine(question)}\n\n### Answer to your reply\n\n${answer}\n\n---\n\n${body}`;
 }
 
 export const ANSWER_FIRST_RULE =

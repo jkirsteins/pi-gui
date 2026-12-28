@@ -1289,3 +1289,9 @@ test("a side remark of the user gets no requirement, scenario or check", () => {
     "- A side remark of the user that your brief names as one becomes a task in `tasks.md` (in a Plan task, a line in the plan). It gets no requirement, no scenario and no check.",
   ]);
 });
+
+test("a lead asks the user against Lead decides only with a reason, never in its reply", () => {
+  hasLines(section(read("lead.md"), "Decisions you make"), [
+    "- Ask the user anyway only when the answer is the user's own to give: their taste, such as a look, a name or a wording, or something they said they want to decide or confirm themselves. Call `ask_user` with `ask_reason`, one sentence on why the user must answer. The card then shows with your reason on it. Never put such a question in your reply text: the user gets no card and no mark for it.",
+  ]);
+});

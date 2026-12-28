@@ -44,6 +44,7 @@ import { PROGRESS_REFRESH_MS, progressLine, readProgressFacts } from "../src/pro
 import {
   askDecisionType,
   askPolicy,
+  askReasonOf,
   decisionMessage,
   leadDecision,
   leadDecisionsSchema,
@@ -53,6 +54,8 @@ import {
   type DecisionType,
   type Policy,
   ASK_POLICY,
+  ASK_REASON_HINT,
+  DECISION_LABELS,
 } from "../src/decisions.ts";
 import { DOCK_STATUS_KEY, dockStage, dockText, setDockStage } from "../src/dock.ts";
 import { nodeExec, withTools, type Exec, type Tools } from "../src/exec.ts";
@@ -1658,16 +1661,22 @@ function lifecycle(
             'What the question is about: "out-of-scope" for a finding outside the current task, otherwise "question" (the default).',
         },
         lead_decisions: leadDecisionsSchema(["question", "understanding", "backlog"]),
+        ask_reason: {
+          type: "string",
+          description:
+            "Only when the question's decision type is set to Lead decides for this thread and you ask the user anyway: why the user must answer it themselves, in one sentence. The card then shows, with this reason on it. Use it only when the answer is the user's own to give: their taste, or something they said they want to decide or confirm themselves. Leave it out in every other case.",
+        },
       },
       required: ["question", "context", "options"],
     } as never,
     async execute(_id, params, signal, _onUpdate, ctx) {
-      const { question, context, options, answer_to_reply, topic } = params as {
+      const { question, context, options, answer_to_reply, topic, ask_reason } = params as {
         question?: unknown;
         context?: unknown;
         options?: unknown;
         answer_to_reply?: unknown;
         topic?: unknown;
+        ask_reason?: unknown;
       };
       place ??= await locate(ctx);
       if (!mayAskUser(place?.active === true, assignment))
@@ -1693,8 +1702,11 @@ function lifecycle(
         place?.active === true && assignment.kind === "role" ? stateOf(place).stage : undefined,
         decider_.policy.workflowThread,
       );
-      const verdict = decider_.decide(decisionType, leadInput(params), labels);
-      if ("refusal" in verdict) return text(verdict.refusal);
+      const askReason = askReasonOf(decisionType, decider_.policy, decider_.decides, ask_reason);
+      const verdict: DecisionResult = askReason
+        ? { ask: true }
+        : decider_.decide(decisionType, leadInput(params), labels);
+      if ("refusal" in verdict) return text(`${verdict.refusal} ${ASK_REASON_HINT}`);
       if ("decision" in verdict) {
         decider_.post(
           decisionType,
@@ -1709,7 +1721,12 @@ function lifecycle(
         return text(
           "This thread cannot show a question card. Ask the question in your reply instead, listing the options, and end your turn.",
         );
-      const title = questionTitle(question as string, context as string, answerToReply);
+      const title = questionTitle(
+        question as string,
+        context as string,
+        answerToReply,
+        askReason ? { label: DECISION_LABELS[decisionType], reason: askReason } : undefined,
+      );
       if (!workflowLead()) {
         replyAwaited = false;
         replyRun = undefined;
