@@ -287,6 +287,38 @@ test("a hook destructured from React adds to the count", () => {
   );
 });
 
+test("thread list rules", () => {
+  const contracts = "apps/desktop/contracts";
+  const groups = `${contracts}/thread-groups.ts`;
+  const mirror = "crates/pi-remote-core/src/mirror.rs";
+  const files = [
+    ...[
+      "archive-family",
+      "lead-decisions",
+      "stage-title",
+      "task-threads",
+      "thread-groups",
+      "thread-list-facts",
+      "thread-recency",
+      "workflow-cards",
+      "workflow-order",
+      "workflow-progress",
+      "workflows",
+    ].map((name) => `${contracts}/${name}.ts`),
+    ...[...REMOTE, ...["header", "archive"].map((name) => `crates/pi-remote-core/src/${name}.rs`)],
+  ];
+  const fails = (file, edit) => assertNames(areaTree("thread-list", files, { [file]: edit }), file);
+  assert.deepEqual(areaTree("thread-list", files, {}), []);
+  fails(groups, (text) => `${text}\nexport function extra(a) {\n  if (a) return 1;\n}\n`);
+  fails(groups, (text) => {
+    const body = "return rowMark(thread).indicator;";
+    assert.ok(text.includes(body));
+    return text.replace(body, 'return "none";');
+  });
+  fails(mirror, (text) => `${text}\nfn quiet_indicator() {}\n`);
+  assert.deepEqual(checkClientCoreOwner(repo, { area: "thread-list" }), []);
+});
+
 test("the guard passes on the repository", () => {
   assert.deepEqual(checkClientCoreOwner(repo), []);
 });

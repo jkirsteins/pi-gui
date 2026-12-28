@@ -33,7 +33,7 @@
 
 ## 5. The guard
 
-- [ ] 5.1 Add the `thread-list` area, the ratchet files and the test "thread list rules" with its three fixtures. See each fixture fail first. Write the ratchet once with `--write` and check that no other count went up.
+- [x] 5.1 Add the `thread-list` area, the ratchet files and the test "thread list rules" with its three fixtures. See each fixture fail first. Write the ratchet once with `--write` and check that no other count went up.
 
 ## 6. Checks
 

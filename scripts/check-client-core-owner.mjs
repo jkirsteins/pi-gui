@@ -1,6 +1,6 @@
 // Keeps client logic in the shared Rust core: the crate graph, the items moved into the core, and
 // a ratchet that stops the window's TypeScript from growing.
-// Usage: node scripts/check-client-core-owner.mjs [--area crates|transcript|drafts|outgoing|ratchet] [--write]
+// Usage: node scripts/check-client-core-owner.mjs [--area crates|transcript|drafts|outgoing|thread-list|ratchet] [--write]
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -245,6 +245,151 @@ function listenerCallErrors(root, file, listener, method) {
       ];
 }
 
+// The functions of each file that hold a moved list, card or workflow-order rule.
+const CONTRACTS = "apps/desktop/contracts";
+const THREAD_LIST_FUNCTIONS = {
+  "thread-groups": [
+    "threadIndicator",
+    "quietMark",
+    "ciSource",
+    "runningSource",
+    "rolledUpWorkers",
+    "folderActivity",
+    "threadHistoryPreview",
+    "buildThreadSidebarModel",
+    "flattenThreadTrees",
+    "visibleThreadShortcutOrder",
+    "comparePinnedThreads",
+  ],
+  "thread-recency": ["compareByRecency", "recencyBucketId"],
+  "task-threads": [
+    "workflowLeadOf",
+    "topThreadOf",
+    "taskLeadOf",
+    "readOnlyEntryOf",
+    "taskThreadsOf",
+  ],
+  "workflow-cards": [
+    "decidesPlanChanges",
+    "leadCardsForUser",
+    "cardRoute",
+    "threadCards",
+    "notificationTarget",
+  ],
+  "workflow-order": [
+    "compareWorkflowNodes",
+    "workflowSteps",
+    "directBlockers",
+    "isQueued",
+    "sharedBlockers",
+    "relatedTasks",
+    "milestoneName",
+    "checkMilestones",
+    "nextMilestones",
+  ],
+  "workflow-progress": ["workflowNodeKind", "workflowCounts", "workflowProgressText"],
+  "archive-family": ["descendantThreads", "workflowTreeOf", "archiveOrderUnder"],
+  "lead-decisions": ["resolveDecisions", "resolvedValues"],
+  workflows: ["blockingDependencies"],
+  "stage-title": ["isFinishedStage"],
+};
+const THREAD_LIST_FACTS = `${CONTRACTS}/thread-list-facts.ts`;
+// workflows.ts is mostly main's plan editing, so it has no ratchet entry.
+const THREAD_LIST_FILES = [
+  ...Object.keys(THREAD_LIST_FUNCTIONS)
+    .filter((name) => name !== "workflows")
+    .map((name) => `${CONTRACTS}/${name}.ts`),
+  THREAD_LIST_FACTS,
+];
+
+function importedValues(source, module) {
+  const names = [];
+  for (const statement of source.statements) {
+    if (
+      ts.isImportDeclaration(statement) &&
+      ts.isStringLiteral(statement.moduleSpecifier) &&
+      statement.moduleSpecifier.text === module &&
+      !statement.importClause?.isTypeOnly &&
+      statement.importClause?.namedBindings &&
+      ts.isNamedImports(statement.importClause.namedBindings)
+    ) {
+      for (const element of statement.importClause.namedBindings.elements) {
+        if (!element.isTypeOnly) names.push(element.name.text);
+      }
+    }
+  }
+  return names;
+}
+
+function topLevelFunctions(source) {
+  const functions = new Map();
+  for (const statement of source.statements) {
+    if (ts.isFunctionDeclaration(statement) && statement.name && statement.body) {
+      functions.set(statement.name.text, statement.body);
+    } else if (ts.isVariableStatement(statement)) {
+      for (const { name, initializer } of statement.declarationList.declarations) {
+        if (ts.isIdentifier(name) && initializer && ts.isArrowFunction(initializer)) {
+          functions.set(name.text, initializer.body);
+        }
+      }
+    }
+  }
+  return functions;
+}
+
+function usesResultOf(body, backed) {
+  let found = false;
+  const visit = (node) => {
+    if (
+      (ts.isCallExpression(node) || ts.isNewExpression(node)) &&
+      ts.isIdentifier(node.expression) &&
+      backed.has(node.expression.text) &&
+      !ts.isExpressionStatement(node.parent) &&
+      !ts.isVoidExpression(node.parent)
+    ) {
+      found = true;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(body);
+  return found;
+}
+
+// The names of a file's functions whose result comes from the core, directly or through another.
+function coreBacked(source, imports) {
+  const functions = topLevelFunctions(source);
+  const backed = new Set(imports);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const [name, body] of functions) {
+      if (!backed.has(name) && usesResultOf(body, backed)) {
+        backed.add(name);
+        grew = true;
+      }
+    }
+  }
+  return backed;
+}
+
+function threadListWrapperErrors(root) {
+  if (!existsSync(path.join(root, THREAD_LIST_FACTS)))
+    return [`${THREAD_LIST_FACTS} is missing; ${REMEDY}.`];
+  const facts = parseTs(root, THREAD_LIST_FACTS);
+  const factsBacked = coreBacked(facts, importedValues(facts, "./client-core"));
+  return Object.entries(THREAD_LIST_FUNCTIONS).flatMap(([name, functions]) => {
+    const file = `${CONTRACTS}/${name}.ts`;
+    const source = parseTs(root, file);
+    const backed = coreBacked(source, [
+      ...importedValues(source, "./client-core"),
+      ...importedValues(source, "./thread-list-facts").filter((value) => factsBacked.has(value)),
+    ]);
+    return functions
+      .filter((fn) => !topLevelFunctions(source).has(fn) || !backed.has(fn))
+      .map((fn) => `${file}: ${fn} must use the result of a call to the shared core; ${REMEDY}.`);
+  });
+}
+
 // ---------------------------------------------------------------- Rust helpers
 
 // The source text without comments; string and character literals are kept.
@@ -423,6 +568,17 @@ const areas = {
   ],
 };
 
+areas["thread-list"] = (root) => [
+  ...threadListWrapperErrors(root),
+  ...rustFnErrors(root, ["quiet_indicator", "pill_indicator"]),
+  ...rustCallErrors(root, [
+    "thread_mark(",
+    "has_top_row(",
+    "folder_activity(",
+    "is_finished_stage(",
+  ]),
+];
+
 // ---------------------------------------------------------------- ratchet
 
 const DECISION_OPERATORS = new Set([
@@ -515,7 +671,9 @@ function guardedFiles(root) {
     }
   };
   if (existsSync(path.join(root, "apps/desktop/src"))) walk("apps/desktop/src");
-  if (existsSync(path.join(root, FACADE))) files.push(FACADE);
+  for (const file of [FACADE, ...THREAD_LIST_FILES]) {
+    if (existsSync(path.join(root, file))) files.push(file);
+  }
   return files.sort();
 }
 
@@ -568,6 +726,7 @@ export function checkClientCoreOwner(root, { area } = {}) {
     transcript: [APP_STATE, FACADE],
     drafts: [DRAFT_HOOK, FACADE],
     outgoing: [COMPOSER_HOOK, FACADE],
+    "thread-list": [...THREAD_LIST_FILES, FACADE],
   };
   const runs = {
     crates: crateErrors,
