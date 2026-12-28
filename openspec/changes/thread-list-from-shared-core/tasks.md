@@ -1,13 +1,13 @@
 ## 0. Start
 
-- [ ] 0.1 Merge `origin/jk` (never rebase). Read `design.md` first. Do not modify or delete any existing test file; new cases go in new files, except the suite macro, the guard test and the two suite surface files.
-- [ ] 0.2 Open a draft pull request with `--base jk` at the first push. Commit after every group below.
+- [x] 0.1 Merge `origin/jk` (never rebase). Read `design.md` first. Do not modify or delete any existing test file; new cases go in new files, except the suite macro, the guard test and the two suite surface files.
+- [x] 0.2 Open a draft pull request with `--base jk` at the first push. Commit after every group below.
 
 ## 1. The judge, before any rule moves
 
-- [ ] 1.1 Write a seeded state generator in `apps/desktop/tests/helpers/thread-list-states.ts`: messy states with missing parents, link cycles, pinned and archived threads, removed worktrees, starts, script runs, wake-ups, merge queue lanes, open cards of every kind, decision settings, workflows with dependency cycles, equal titles and unreadable times. Build times from local dates.
-- [ ] 1.2 Write `apps/desktop/tests/unit/thread-list-parity.spec.ts` as design Decision 7 says, with one digest per state for 200 states in `apps/desktop/tests/fixtures/thread-list-digests.json`. Record the digests from today's TypeScript. Run the test with two values of `TZ`. Commit before any other change.
-- [ ] 1.3 Check that the digests notice a change: swap two marks in `threadIndicator`, see the test fail, and undo it.
+- [x] 1.1 Write a seeded state generator in `apps/desktop/tests/helpers/thread-list-states.ts`: messy states with missing parents, link cycles, pinned and archived threads, removed worktrees, starts, script runs, wake-ups, merge queue lanes, open cards of every kind, decision settings, workflows with dependency cycles, equal titles and unreadable times. Build times from local dates.
+- [x] 1.2 Write `apps/desktop/tests/unit/thread-list-parity.spec.ts` as design Decision 7 says, with one digest per state for 200 states in `apps/desktop/tests/fixtures/thread-list-digests.json`. Record the digests from today's TypeScript. Run the test with two values of `TZ`. Commit before any other change.
+- [x] 1.3 Check that the digests notice a change: swap two marks in `threadIndicator`, see the test fail, and undo it.
 
 ## 2. The rules in Rust
 
