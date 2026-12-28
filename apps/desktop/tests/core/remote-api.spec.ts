@@ -847,10 +847,7 @@ async function recordWindowPushes(harness: DesktopHarness): Promise<void> {
     const contents = BrowserWindow.getAllWindows()[0]!.webContents;
     const original = contents.send.bind(contents) as (channel: string, ...args: unknown[]) => void;
     (contents as unknown as { send: typeof original }).send = (channel, ...args) => {
-      if (
-        channel === "pi-gui:state-changed" ||
-        channel === "pi-gui:selected-transcript-changed"
-      ) {
+      if (channel === "pi-gui:state-changed" || channel === "pi-gui:selected-transcript-changed") {
         log.push({ channel, payload: structuredClone(args[0]) });
       }
       original(channel, ...args);

@@ -504,7 +504,8 @@ export class PhoneView {
         console.error("[phone] transcript failed", error);
         // No board without its thread's transcript: the phone takes a snapshot's board only
         // together with the transcript of the thread it has open.
-        if (id === this.refreshId && !this.disposed) this.push({ ...list, cards, queue: queue(), limits });
+        if (id === this.refreshId && !this.disposed)
+          this.push({ ...list, cards, queue: queue(), limits });
       });
   }
 }
