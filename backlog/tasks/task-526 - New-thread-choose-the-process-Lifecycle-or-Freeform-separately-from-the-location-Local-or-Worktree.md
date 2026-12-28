@@ -3,10 +3,10 @@ id: TASK-526
 title: >-
   New thread: choose the process (Lifecycle or Freeform) separately from the
   location (Local or Worktree)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-28T15:51:25Z'
-updated_date: '2026-12-28T23:26:05Z'
+updated_date: '2026-12-28T23:27:10Z'
 labels:
   - lifecycle
   - new-thread
@@ -53,3 +53,9 @@ OpenSpec change: freeform-threads. Scope confirmed by the user: Lifecycle or Fre
 
 Closed as duplicates: TASK-525
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #293: https://github.com/jkirsteins/pi-gui/pull/293
+<!-- SECTION:FINAL_SUMMARY:END -->
