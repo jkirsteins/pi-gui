@@ -766,7 +766,7 @@ test("on Lead decides for merge an open pull request joins the merge queue befor
     );
     assert.match(
       String(entries[0]?.message.details.why),
-      /PR #21 is open, not a draft and has no open blocking finding\. The merge queue merges it only when every check passed on a commit that holds the latest base\./,
+      /PR #21 is open, not a draft and has no open blocking finding\. The merge queue merges it only when every required check passed on a commit that holds the latest base\./,
     );
     assert.equal(approvals(t.sent).length, 1);
     assert.equal(joinsOf(t).length, 1);
