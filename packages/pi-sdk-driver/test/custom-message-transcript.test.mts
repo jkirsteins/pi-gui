@@ -231,3 +231,32 @@ await test("custom messages sent during a run keep their persisted entry ids", a
   const run = h.events.find((event) => event.type === "transcriptItemAppended");
   assert.ok(run?.runId, "live rows carry the run they arrived in");
 });
+
+await test("a note posted by id is in the thread once and is reported only when it is saved", async (t) => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let started!: () => void;
+  const running = new Promise<void>((resolve) => (started = resolve));
+  const h = await fixture(t, async (model) => {
+    started();
+    await held;
+    return reply(model, "done");
+  });
+  const post = () =>
+    h.driver.appendThreadNoteOnce(h.ref, "n1", { customType: "note", text: "Decided" });
+  const notes = async () =>
+    customRows(await h.driver.getTranscript(h.ref)).filter((item) => item.text === "Decided");
+
+  const run = h.driver.sendUserMessage(h.ref, { text: "Start" });
+  await running;
+  assert.deepEqual([await post(), await post()], [false, false]);
+  assert.equal((await notes()).length, 0);
+  release();
+  await run;
+  await h.settled();
+  assert.equal(await post(), true);
+  await h.driver.closeSession(h.ref);
+  await h.driver.openSession(h.ref);
+  assert.equal(await post(), true);
+  assert.equal((await notes()).length, 1);
+});

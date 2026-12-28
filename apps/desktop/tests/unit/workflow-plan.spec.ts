@@ -20,7 +20,10 @@ import {
   type WorkflowView,
 } from "../../contracts/workflows";
 import { planShape } from "../../contracts/workflow-order";
-import { createWorkflowOwner } from "../../electron/workflows/app-store-workflows";
+import {
+  createWorkflowOwner,
+  type WorkflowOwnerHost,
+} from "../../electron/workflows/app-store-workflows";
 import { workflowAgentInstructions } from "../../electron/workflows/workflow-agent-prompt";
 import {
   createProposeEpicPlanTool,
@@ -285,7 +288,11 @@ function changeSetup(decidesPlan: (caller: SessionRef) => boolean = () => false)
     ],
   };
   const state = { workflows: [initial] as WorkflowRecord[] };
-  const owner = createWorkflowOwner({
+  let appendNoteOnce: WorkflowOwnerHost["appendNoteOnce"] = async (_ref, _id, note) => {
+    entries.push({ customType: note.customType, details: note.details });
+    return true;
+  };
+  const host: WorkflowOwnerHost = {
     workflows: () => state.workflows,
     saveWorkflows: async (next) => {
       state.workflows = [...next];
@@ -299,9 +306,10 @@ function changeSetup(decidesPlan: (caller: SessionRef) => boolean = () => false)
     publishWorkflows: () => undefined,
     pendingDialogs: () => [],
     openDialogThreads: () => [],
-    decidesPlanChanges: () => false,
+    decidesPlanChanges: decidesPlan,
     cardRoute: () => undefined,
     appendNote: async () => undefined,
+    appendNoteOnce: (ref, id, note) => appendNoteOnce(ref, id, note),
     appendQuestionRecord: async () => undefined,
     respond: async () => undefined,
     threadTitle: () => "t",
@@ -309,28 +317,26 @@ function changeSetup(decidesPlan: (caller: SessionRef) => boolean = () => false)
       throw new Error("not expected");
     },
     deliver: async () => undefined,
-  });
+  };
+  const owner = createWorkflowOwner(host);
   const cards: { title: string; message: string }[] = [];
   const cardOptions: unknown[] = [];
   let answer: (() => boolean | Promise<boolean>) | undefined;
-  const tool = createUpdateEpicPlanTool(
-    {
-      callerOf: (ctx) => (ctx as unknown as { ref: SessionRef }).ref,
-      loadBacklog: async () => changeBacklog,
-      workflowOf: (caller) => {
-        const found = state.workflows.find((entry) => entry.sessionId === caller.sessionId);
-        return found ? workflowView(found) : null;
-      },
-      changeWorkflow: (caller, change) => {
-        beforeSave?.();
-        return owner.changeWorkflow(caller, change);
-      },
-      decidesPlanChanges: decidesPlan,
-      answerQuestion: async () => ({ answered: false, reason: "not expected" }),
-      approve: async () => true,
+  const tool = createUpdateEpicPlanTool({
+    callerOf: (ctx) => (ctx as unknown as { ref: SessionRef }).ref,
+    loadBacklog: async () => changeBacklog,
+    workflowOf: (caller) => {
+      const found = state.workflows.find((entry) => entry.sessionId === caller.sessionId);
+      return found ? workflowView(found) : null;
     },
-    (message) => entries.push(message),
-  );
+    changeWorkflow: (caller, change) => {
+      beforeSave?.();
+      return owner.changeWorkflow(caller, change);
+    },
+    decidesPlanChanges: decidesPlan,
+    answerQuestion: async () => ({ answered: false, reason: "not expected" }),
+    approve: async () => true,
+  });
   const run = async (params: unknown, sessionId = "wf") => {
     const ctx = {
       ref: { workspaceId: "ws", sessionId },
@@ -352,6 +358,8 @@ function changeSetup(decidesPlan: (caller: SessionRef) => boolean = () => false)
     cards,
     cardOptions,
     entries,
+    host,
+    setAppendNoteOnce: (next: WorkflowOwnerHost["appendNoteOnce"]) => (appendNoteOnce = next),
     setBeforeSave: (next: () => void) => (beforeSave = next),
     run,
     setAnswer: (next: () => boolean | Promise<boolean>) => (answer = next),
@@ -863,4 +871,48 @@ test("on Lead decides a refused or out of date plan change saves nothing and pos
   const expected = structuredClone(before);
   expected[0]!.nodes[3]!.status = "running";
   expect(state.workflows).toEqual(expected);
+});
+
+test("a switch to Ask me before the save stops a change with no card", async () => {
+  let decides = true;
+  const { state, cards, entries, run, setBeforeSave } = changeSetup(() => decides);
+  const before = structuredClone(state.workflows);
+  setBeforeSave(() => (decides = false));
+  const call = { drop: ["TASK-1.6"], lead_decisions: { design } };
+  const reply = await run(call);
+  expect(reply).toContain("the user must approve this change on a card");
+  expect(reply).toContain("Nothing was changed");
+  expect(cards).toHaveLength(0);
+  expect(entries).toHaveLength(0);
+  expect(state.workflows).toEqual(before);
+  await run(call);
+  expect(cards.map((card) => card.title)).toEqual(["Change the TASK-1 workflow?"]);
+});
+
+test("a decision entry that was lost after the save is posted later, once", async () => {
+  const { state, owner, host, run, setAppendNoteOnce } = changeSetup(() => true);
+  const posts: string[] = [];
+  setAppendNoteOnce(async (_ref, id) => {
+    posts.push(id);
+    throw new Error("The pi runtime process exited");
+  });
+  await run({ drop: ["TASK-1.6"], lead_decisions: { design } });
+  const saved = state.workflows[0]!;
+  expect(saved.nodes.map((entry) => entry.taskId)).not.toContain("TASK-1.6");
+  expect(saved.unpostedDecisions).toHaveLength(1);
+  expect(owner.views()[0]).not.toHaveProperty("unpostedDecisions");
+  const { id } = saved.unpostedDecisions![0]!;
+
+  posts.length = 0;
+  setAppendNoteOnce(async (_ref, postedId) => {
+    posts.push(postedId);
+    return posts.length > 1;
+  });
+  const restarted = createWorkflowOwner(host);
+  await restarted.tick();
+  expect(state.workflows[0]!.unpostedDecisions).toHaveLength(1);
+  await restarted.tick();
+  expect(state.workflows[0]).not.toHaveProperty("unpostedDecisions");
+  await restarted.tick();
+  expect(posts).toEqual([id, id]);
 });

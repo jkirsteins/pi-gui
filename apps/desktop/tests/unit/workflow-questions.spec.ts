@@ -119,6 +119,7 @@ test("only the workflow's own lead questions are relayed and answered, once each
         withDecisionDefault(EMPTY_LEAD_DECISION_SETTINGS, "project", "question", "lead"),
     }),
     appendNote: async () => undefined,
+    appendNoteOnce: async () => true,
     appendQuestionRecord: async () => undefined,
     respond: async (of, response) => {
       if (rejectNext) {
@@ -338,6 +339,7 @@ test("a lead's card goes to the workflow lead only when the workflow thread lets
       ],
       settings: () => settings,
     }),
+    appendNoteOnce: async () => true,
     appendNote: async (to, note) => {
       notes.push({ ref: to, customType: note.customType, text: note.text });
     },
@@ -493,6 +495,7 @@ test("a lead question still pending after its outcome is not recorded again", as
       ],
     }),
     appendNote: async () => undefined,
+    appendNoteOnce: async () => true,
     appendQuestionRecord: async (to, write) => {
       writes.push([
         to.sessionId,
@@ -550,6 +553,7 @@ test("a lead question's outcome is recorded once", async () => {
       ],
     }),
     appendNote: async () => undefined,
+    appendNoteOnce: async () => true,
     appendQuestionRecord: async (to, write) => {
       writes.push([
         to.sessionId,

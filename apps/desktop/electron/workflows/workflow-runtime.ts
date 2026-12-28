@@ -293,10 +293,7 @@ function planChangeText(
   ].join(" ");
 }
 
-export function createUpdateEpicPlanTool(
-  deps: WorkflowToolDeps,
-  record: (message: AnswerMessage) => void,
-): ToolDefinition<any, object> {
+export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition<any, object> {
   return {
     name: updateEpicPlanToolName,
     label: "Update epic plan",
@@ -439,9 +436,6 @@ export function createUpdateEpicPlanTool(
       if (await deps.decidesPlanChanges(caller, ctx)) {
         const decision = planDecision(input.lead_decisions);
         if (typeof decision === "string") return reply(decision);
-        const result = await deps.changeWorkflow(caller, change, ctx);
-        if (!result.saved)
-          return reply(`${result.reason} Nothing was changed. Look at the board and decide again.`);
         const what = planChangeText(
           workflow.parentTask,
           workflow.nodes,
@@ -449,7 +443,13 @@ export function createUpdateEpicPlanTool(
           { satisfied, drop, add },
           change.milestones,
         );
-        record(decisionEntryMessage("design", "workflow-lead", what, decision));
+        const result = await deps.changeWorkflow(
+          caller,
+          { ...change, decision: decisionEntryMessage("design", "workflow-lead", what, decision) },
+          ctx,
+        );
+        if (!result.saved)
+          return reply(`${result.reason} Nothing was changed. Look at the board and decide again.`);
         return reply(
           "You changed the plan. The decision is shown in this thread. pi-gui starts the subtasks that may start now. Tell the user and end your turn.",
         );
@@ -605,7 +605,7 @@ export function createWorkflowRuntimeExtension(deps: WorkflowToolDeps): Extensio
   return (pi: ExtensionAPI) => {
     const record = (message: AnswerMessage) => pi.sendMessage({ ...message, display: true });
     pi.registerTool(createProposeEpicPlanTool(deps));
-    pi.registerTool(createUpdateEpicPlanTool(deps, record));
+    pi.registerTool(createUpdateEpicPlanTool(deps));
     pi.registerTool(createAnswerSubtaskQuestionTool(deps, record));
     pi.on("before_agent_start", async (event, ctx) => {
       const caller = deps.callerOf(ctx);

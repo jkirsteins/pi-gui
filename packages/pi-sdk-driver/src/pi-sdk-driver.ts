@@ -134,6 +134,15 @@ export class PiSdkDriver implements SessionDriver {
     return this.supervisor.appendThreadNote(sessionRef, note);
   }
 
+  /** `appendThreadNote` once per id; true when the thread's session has the note. */
+  appendThreadNoteOnce(
+    sessionRef: SessionRef,
+    id: string,
+    note: { readonly customType: string; readonly text: string; readonly details?: unknown },
+  ): Promise<boolean> {
+    return this.supervisor.appendThreadNoteOnce(sessionRef, id, note);
+  }
+
   /** One half of a question's record written into a thread that did not ask it. */
   appendQuestionRecord(sessionRef: SessionRef, write: QuestionRecordWrite): Promise<void> {
     return this.supervisor.appendQuestionRecord(sessionRef, write);

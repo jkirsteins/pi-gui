@@ -1304,6 +1304,10 @@ export class DesktopAppStore {
       cardRoute: (owner, dialog) =>
         cardRoute({ ...this.state, workflows: this.workflowOwner.views() }, owner, dialog),
       appendNote: (ref, note) => this.driver.appendThreadNote(ref, note),
+      appendNoteOnce: async (ref, id, note) => {
+        await this.ensureSessionReady(ref, { refreshCommands: false });
+        return this.driver.appendThreadNoteOnce(ref, id, note);
+      },
       appendQuestionRecord: async (ref, write) => {
         await this.ensureSessionReady(ref, { refreshCommands: false });
         await this.driver.appendQuestionRecord(ref, write);

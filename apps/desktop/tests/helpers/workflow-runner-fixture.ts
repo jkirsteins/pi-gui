@@ -75,6 +75,7 @@ export function fakeHost(
     decidesPlanChanges: () => false,
     cardRoute: () => undefined,
     appendNote: async () => undefined,
+    appendNoteOnce: async () => true,
     appendQuestionRecord: async () => undefined,
     respond: async () => undefined,
     threadTitle: () => "Epic thread",

@@ -115,6 +115,7 @@ test("a lead archive that fails or finds the lead busy is tried again later", as
     decidesPlanChanges: () => false,
     cardRoute: () => undefined,
     appendNote: async () => undefined,
+    appendNoteOnce: async () => true,
     appendQuestionRecord: async () => undefined,
     respond: async () => undefined,
   });

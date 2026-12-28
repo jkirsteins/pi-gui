@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import {
   questionOf,
@@ -74,6 +75,12 @@ export interface WorkflowOwnerHost {
     ref: SessionRef,
     note: { readonly customType: string; readonly text: string; readonly details?: unknown },
   ): Promise<void>;
+  /** `appendNote` once per id; true when the thread's session has the note. */
+  appendNoteOnce(
+    ref: SessionRef,
+    id: string,
+    note: { readonly customType: string; readonly text: string; readonly details?: unknown },
+  ): Promise<boolean>;
   /** Writes one half of a question's record into a thread's session. */
   appendQuestionRecord(ref: SessionRef, write: QuestionRecordWrite): Promise<void>;
   /** Answers a thread's open card, as the user's click does. */
@@ -612,8 +619,39 @@ export function createWorkflowOwner(
     }
   }
 
+  /** Posts each saved decision entry, and forgets it once the thread's session has it. */
+  async function postDecisions(workflowId: string): Promise<void> {
+    const workflow = find(workflowId);
+    if (!workflow) return;
+    const thread = threadOf(workflow);
+    if (host.isArchived(thread)) return;
+    for (const { id, entry } of workflow.unpostedDecisions ?? []) {
+      try {
+        const posted = await host.appendNoteOnce(thread, id, {
+          customType: entry.customType,
+          text: entry.content,
+          details: entry.details,
+        });
+        if (posted) await forgetDecision(workflowId, id);
+      } catch (error) {
+        console.error("[workflows] could not post a decision", error);
+      }
+    }
+  }
+
+  const forgetDecision = (workflowId: string, id: string) =>
+    host.saveWorkflows(
+      host.workflows().map((workflow) => {
+        if (workflow.id !== workflowId) return workflow;
+        const { unpostedDecisions = [], ...rest } = workflow;
+        const left = unpostedDecisions.filter((decision) => decision.id !== id);
+        return left.length ? { ...rest, unpostedDecisions: left } : rest;
+      }),
+    );
+
   async function tickOnce(): Promise<void> {
     for (const { id } of host.workflows()) {
+      await postDecisions(id);
       await refreshResults(id);
       await archiveFinishedLeads(id);
       await startLeads(id);
@@ -656,6 +694,13 @@ export function createWorkflowOwner(
         );
       if (!workflow)
         return Promise.resolve({ saved: false, reason: "This thread runs no workflow." });
+      // The switch may have changed since the tool read it.
+      if (change.decision && !host.decidesPlanChanges(ref))
+        return Promise.resolve({
+          saved: false,
+          reason:
+            "Design and plan approval is no longer set to Lead decides, so the user must approve this change on a card: call update_epic_plan again.",
+        });
       const unchanged =
         workflow.nodes.length === Object.keys(change.seen).length &&
         workflow.nodes.every((node) => change.seen[node.taskId] === node.status);
@@ -674,13 +719,25 @@ export function createWorkflowOwner(
           reason: "The plan changed meanwhile.",
         });
       const { milestones: _old, ...rest } = workflow;
+      const unposted = change.decision && [
+        ...(workflow.unpostedDecisions ?? []),
+        { id: randomUUID(), entry: change.decision },
+      ];
+      const changed = {
+        ...rest,
+        nodes,
+        ...next,
+        ...(unposted ? { unpostedDecisions: unposted } : {}),
+      };
       return host
-        .saveWorkflows(
-          host
-            .workflows()
-            .map((entry) => (entry === workflow ? { ...rest, nodes, ...next } : entry)),
-        )
-        .then(() => ({ saved: true as const }));
+        .saveWorkflows(host.workflows().map((entry) => (entry === workflow ? changed : entry)))
+        .then(() => {
+          if (change.decision)
+            postDecisions(workflow.id).catch((error: unknown) =>
+              console.error("[workflows] could not post a decision", error),
+            );
+          return { saved: true as const };
+        });
     },
   };
 }
