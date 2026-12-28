@@ -21,7 +21,7 @@
 
 ## 3. TASK-299
 
-- [ ] 3.1 In `apps/desktop/tests/unit/message-ids.spec.ts`, write "removing one message while another is queued keeps the other". The fake driver's `replaceQueuedMessages` answers after 5 ms. It passes on the current code. To see it fail, change `previous.then(run, run)` in `serializeQueueWrite` to `run()`, run the test, and change it back. Write the result in the pull request.
+- [x] 3.1 In `apps/desktop/tests/unit/message-ids.spec.ts`, write "removing one message while another is queued keeps the other". The fake driver's `replaceQueuedMessages` answers after 5 ms. It passes on the current code. To see it fail, change `previous.then(run, run)` in `serializeQueueWrite` to `run()`, run the test, and change it back. Write the result in the pull request.
 
 ## 4. The overtaken edit (decisions 5, 6 and 7)
 

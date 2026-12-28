@@ -19,7 +19,9 @@ interface Held {
   reject(error: Error): void;
 }
 
-function conversation(faults: { failClear?: boolean; failRefresh?: boolean } = {}) {
+function conversation(
+  faults: { failClear?: boolean; failRefresh?: boolean; queueWriteMs?: number } = {},
+) {
   let status: "idle" | "running" = "idle";
   let queue: QueuedComposerMessage[] = [];
   const sends: Held[] = [];
@@ -40,6 +42,9 @@ function conversation(faults: { failClear?: boolean; failRefresh?: boolean } = {
       sendUserMessage: (_ref: SessionRef, input: SessionMessageInput) =>
         new Promise<void>((resolve, reject) => sends.push({ input, resolve, reject })),
       replaceQueuedMessages: async (_ref: SessionRef, messages: SessionQueuedMessage[]) => {
+        if (faults.queueWriteMs) {
+          await new Promise((resolve) => setTimeout(resolve, faults.queueWriteMs));
+        }
         queue = mergeQueuedComposerMessages(queue, messages);
       },
       renameSession: async (_ref: SessionRef, title: string) => {
@@ -85,6 +90,7 @@ function conversation(faults: { failClear?: boolean; failRefresh?: boolean } = {
   return {
     submit: (text: string, messageId: string, attachments: readonly ComposerAttachment[] = []) =>
       owner.submitComposerToSession(ref, text, attachments, { userSubmit: true, messageId }),
+    remove: (messageId: string) => owner.removeQueuedComposerMessage(ref, messageId),
     setStatus: (next: typeof status) => {
       status = next;
     },
@@ -170,4 +176,16 @@ test("an id stays used when a step after the driver took the message fails", asy
   const repeat = idle.submit("direct", id("h"));
   await Promise.race([repeat, sent(idle.sends, 2).then((call) => call.resolve())]);
   expect(idle.sends.map(({ input }) => input.messageId)).toEqual([id("h")]);
+});
+
+test("removing one message while another is queued keeps the other", async () => {
+  for (const order of ["remove first", "queue first"]) {
+    const thread = conversation({ queueWriteMs: 5 });
+    thread.setStatus("running");
+    await thread.submit("first", id("a"));
+    const steps = [() => thread.remove(id("a")), () => thread.submit("second", id("b"))];
+    if (order === "queue first") steps.reverse();
+    await Promise.all(steps.map((step) => step()));
+    expect(thread.queuedIds(), order).toEqual([id("b")]);
+  }
 });
