@@ -2620,11 +2620,12 @@ export class SessionSupervisor {
   private inPickOrder(sessionRef: SessionRef, pick: () => Promise<void>): Promise<void> {
     const key = sessionKey(sessionRef);
     const picked = (this.pickChains.get(key) ?? Promise.resolve()).then(pick);
-    const settled = picked.catch(() => undefined);
+    const settled: Promise<void> = picked
+      .catch(() => undefined)
+      .then(() => {
+        if (this.pickChains.get(key) === settled) this.pickChains.delete(key);
+      });
     this.pickChains.set(key, settled);
-    void settled.then(() => {
-      if (this.pickChains.get(key) === settled) this.pickChains.delete(key);
-    });
     return picked;
   }
 

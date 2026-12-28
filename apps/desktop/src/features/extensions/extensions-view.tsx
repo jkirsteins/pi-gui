@@ -115,6 +115,7 @@ function ExtensionDetail({
       }
       backLabel="All extensions"
       enabled={selected.enabled}
+      toggleKey={extensionToggleKey(workspace.id, selected.path)}
       icon={<ExtensionIcon />}
       subtitle={selected.sourceInfo.source}
       title={selected.displayName}
@@ -177,7 +178,7 @@ function groupExtensions(
         title: extension.displayName,
         description: describeExtension(extension),
         enabled: extension.enabled,
-        actionKeys: [extensionToggleKey(workspaceId, extension.path)],
+        toggleKey: extensionToggleKey(workspaceId, extension.path),
         onToggle: isToggleableExtension(extension)
           ? (enabled: boolean) => onToggleExtension(extension.path, enabled)
           : undefined,

@@ -6,7 +6,7 @@
       "state": 0
     },
     "apps/desktop/src/app/App.tsx": {
-      "decisions": 211,
+      "decisions": 210,
       "state": 17
     },
     "apps/desktop/src/app/actions/action-feedback.tsx": {
@@ -22,6 +22,10 @@
       "state": 0
     },
     "apps/desktop/src/app/actions/layout-toggles.ts": {
+      "decisions": 0,
+      "state": 0
+    },
+    "apps/desktop/src/app/actions/pending-values.ts": {
       "decisions": 0,
       "state": 0
     },
@@ -246,7 +250,7 @@
       "state": 4
     },
     "apps/desktop/src/features/conversation/hooks/use-slash-menu.tsx": {
-      "decisions": 103,
+      "decisions": 93,
       "state": 4
     },
     "apps/desktop/src/features/conversation/hooks/use-thread-search.ts": {
@@ -290,7 +294,7 @@
       "state": 4
     },
     "apps/desktop/src/features/conversation/model-selector.tsx": {
-      "decisions": 40,
+      "decisions": 38,
       "state": 3
     },
     "apps/desktop/src/features/conversation/plan-limit-estimate.ts": {
@@ -410,11 +414,11 @@
       "state": 0
     },
     "apps/desktop/src/features/extensions/resource-detail.tsx": {
-      "decisions": 8,
+      "decisions": 7,
       "state": 2
     },
     "apps/desktop/src/features/extensions/resource-list.tsx": {
-      "decisions": 5,
+      "decisions": 4,
       "state": 1
     },
     "apps/desktop/src/features/extensions/skills-view.tsx": {
@@ -550,7 +554,7 @@
       "state": 11
     },
     "apps/desktop/src/features/settings/settings-models-section.tsx": {
-      "decisions": 30,
+      "decisions": 29,
       "state": 2
     },
     "apps/desktop/src/features/settings/settings-notifications-section.tsx": {

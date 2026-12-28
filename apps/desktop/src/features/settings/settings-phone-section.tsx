@@ -15,6 +15,7 @@ import {
   type ActionOutcome,
   type ValueActionOutcome,
 } from "../../app/actions/use-desktop-actions";
+import { useShownValue } from "../../app/actions/pending-values";
 import { PhonePairingCode as PairingPanel } from "./phone-pairing-code";
 import { SettingsSwitch } from "./settings-controls";
 import { SettingsGroup, SettingsRow } from "./settings-utils";
@@ -59,6 +60,7 @@ export function SettingsPhoneSection({
   const phoneAccessStatuses = useActionStatuses([SETTINGS_PHONE_ACCESS_KEY]);
   const relayStatuses = useActionStatuses([SETTINGS_REMOTE_RELAY_URL_KEY]);
   const relayBusy = isActionBusy(relayStatuses);
+  const phoneAccessEnabled = useShownValue(SETTINGS_PHONE_ACCESS_KEY, phoneAccess.enabled);
   const [relayDraft, setRelayDraft] = useState(phoneAccess.relayUrl);
 
   useEffect(() => {
@@ -75,8 +77,7 @@ export function SettingsPhoneSection({
         actionStatuses={phoneAccessStatuses}
       >
         <SettingsSwitch
-          checked={phoneAccess.enabled}
-          disabled={isActionBusy(phoneAccessStatuses)}
+          checked={phoneAccessEnabled}
           label={t("settings.general.phoneAccess.label")}
           onChange={onSetPhoneAccessEnabled}
         />

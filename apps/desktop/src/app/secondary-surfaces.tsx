@@ -164,6 +164,8 @@ export function SecondarySurfaces({
     void runStateAction({
       key: settingsDefaultModelKey(settingsWorkspace.id),
       label: "Saving default model...",
+      value: { provider, modelId },
+      replacePending: true,
       run: () => api.setDefaultModel(settingsWorkspace.id, provider, modelId),
     }).catch(logUnexpectedActionError);
   };
@@ -177,6 +179,8 @@ export function SecondarySurfaces({
     void runStateAction({
       key: settingsThinkingLevelKey(settingsWorkspace.id),
       label: "Saving reasoning level...",
+      value: thinkingLevel,
+      replacePending: true,
       run: () => api.setDefaultThinkingLevel(settingsWorkspace.id, thinkingLevel),
     }).catch(logUnexpectedActionError);
   };
@@ -188,17 +192,24 @@ export function SecondarySurfaces({
     void runStateAction({
       key: settingsSkillCommandsKey(settingsWorkspace.id),
       label: "Saving skill commands...",
+      value: enabled,
+      replacePending: true,
       run: () => api.setEnableSkillCommands(settingsWorkspace.id, enabled),
     }).catch(logUnexpectedActionError);
   };
 
-  const handleSetScopedModelPatterns = (patterns: readonly string[]) => {
+  const handleSetScopedModelPatterns = (
+    patterns: readonly string[],
+    enabled: readonly string[],
+  ) => {
     if (!settingsWorkspace) {
       return;
     }
     void runStateAction({
       key: settingsModelPatternsKey(settingsWorkspace.id),
       label: "Saving enabled models...",
+      value: { patterns, enabled },
+      replacePending: true,
       run: () => api.setScopedModelPatterns(settingsWorkspace.id, patterns),
     }).catch(logUnexpectedActionError);
   };
@@ -207,6 +218,8 @@ export function SecondarySurfaces({
     void runStateAction({
       key: SETTINGS_MODEL_SCOPE_KEY,
       label: "Saving model scope...",
+      value: mode,
+      replacePending: true,
       run: () => api.setModelSettingsScopeMode(mode),
     }).catch(logUnexpectedActionError);
   };
@@ -294,6 +307,9 @@ export function SecondarySurfaces({
         ? runStateAction({
             key: mcpToggleKey(settingsWorkspace.id, scope, name),
             label: enabled ? "Turning server on..." : "Turning server off...",
+            value: enabled,
+            readBack: true,
+            replacePending: true,
             run: () => api.setMcpServerEnabled(settingsWorkspace.id, scope, name, enabled),
           })
         : noWorkspaceOutcome(),
@@ -302,6 +318,9 @@ export function SecondarySurfaces({
         ? runStateAction({
             key: mcpToggleKey(settingsWorkspace.id, "bundled", name),
             label: enabled ? "Turning server on..." : "Turning server off...",
+            value: enabled,
+            readBack: true,
+            replacePending: true,
             run: () => api.setBundledMcpServerEnabled(settingsWorkspace.id, name, enabled),
           })
         : noWorkspaceOutcome(),
@@ -310,6 +329,9 @@ export function SecondarySurfaces({
         ? runStateAction({
             key: mcpCodemodeKey(settingsWorkspace.id),
             label: "Saving code mode...",
+            value: alwaysOn,
+            readBack: true,
+            replacePending: true,
             run: () => api.setCodemodeAlwaysOn(settingsWorkspace.id, alwaysOn),
           })
         : noWorkspaceOutcome(),
@@ -322,6 +344,8 @@ export function SecondarySurfaces({
     void runStateAction({
       key: skillToggleKey(skillsWorkspace.id, filePath),
       label: enabled ? "Turning skill on..." : "Turning skill off...",
+      value: enabled,
+      replacePending: true,
       run: () => api.setSkillEnabled(skillsWorkspace.id, filePath, enabled),
     }).catch(logUnexpectedActionError);
   };
@@ -344,6 +368,8 @@ export function SecondarySurfaces({
     void runStateAction({
       key: extensionToggleKey(extensionsWorkspace.id, filePath),
       label: enabled ? "Turning extension on..." : "Turning extension off...",
+      value: enabled,
+      replacePending: true,
       run: () => api.setExtensionEnabled(extensionsWorkspace.id, filePath, enabled),
     }).catch(logUnexpectedActionError);
   };
@@ -408,6 +434,8 @@ export function SecondarySurfaces({
     void runStateAction({
       key: SETTINGS_PHONE_ACCESS_KEY,
       label: "Saving phone access...",
+      value: enabled,
+      replacePending: true,
       run: () => api.setPhoneAccessEnabled(enabled),
     }).catch(logUnexpectedActionError);
   };

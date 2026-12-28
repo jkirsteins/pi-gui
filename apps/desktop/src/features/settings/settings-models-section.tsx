@@ -16,6 +16,7 @@ import {
   ActionPendingIndicator,
   isActionBusy,
 } from "../../app/actions/action-feedback";
+import { useShownValue } from "../../app/actions/pending-values";
 import { useActionStatuses } from "../../app/actions/use-desktop-actions";
 import { SettingsSelect, SettingsSwitch } from "./settings-controls";
 import {
@@ -33,7 +34,10 @@ interface SettingsModelsSectionProps {
   readonly onSetThinkingLevel: (
     thinkingLevel: RuntimeSettingsSnapshot["defaultThinkingLevel"],
   ) => void;
-  readonly onSetScopedModelPatterns: (patterns: readonly string[]) => void;
+  readonly onSetScopedModelPatterns: (
+    patterns: readonly string[],
+    enabled: readonly string[],
+  ) => void;
   readonly onOpenProviders: () => void;
 }
 
@@ -60,7 +64,6 @@ export function SettingsModelsSection({
   const defaultModelStatuses = useActionStatuses([settingsDefaultModelKey(workspaceId)]);
   const thinkingStatuses = useActionStatuses([settingsThinkingLevelKey(workspaceId)]);
   const patternsStatuses = useActionStatuses([settingsModelPatternsKey(workspaceId)]);
-  const patternsBusy = isActionBusy(patternsStatuses);
 
   const models = runtime?.models ?? [];
   const availableModels = models.filter((model) => model.available);
@@ -68,14 +71,27 @@ export function SettingsModelsSection({
 
   // No saved patterns means pi enables every available model.
   const savedPatterns = runtime?.settings.enabledModelPatterns ?? [];
-  const activePatterns =
-    savedPatterns.length === 0 ? availableModels.map(modelPattern) : savedPatterns;
-  const enabledModels = availableModels.filter((model) => model.scope !== "off");
+  const scoped = useShownValue(settingsModelPatternsKey(workspaceId), {
+    patterns: savedPatterns.length === 0 ? availableModels.map(modelPattern) : savedPatterns,
+    enabled: availableModels.filter((model) => model.scope !== "off").map(modelPattern),
+  });
+  const enabledModels = availableModels.filter((model) =>
+    scoped.enabled.includes(modelPattern(model)),
+  );
 
-  const defaultProvider = runtime?.settings.defaultProvider;
-  const defaultModelId = runtime?.settings.defaultModelId;
+  const { provider: defaultProvider, modelId: defaultModelId } = useShownValue(
+    settingsDefaultModelKey(workspaceId),
+    {
+      provider: runtime?.settings.defaultProvider,
+      modelId: runtime?.settings.defaultModelId,
+    },
+  );
   const defaultValue =
     defaultProvider && defaultModelId ? `${defaultProvider}:${defaultModelId}` : undefined;
+  const thinkingLevel = useShownValue(
+    settingsThinkingLevelKey(workspaceId),
+    runtime?.settings.defaultThinkingLevel,
+  );
   const defaultIsEnabled = enabledModels.some(
     (model) => model.providerId === defaultProvider && model.modelId === defaultModelId,
   );
@@ -85,10 +101,10 @@ export function SettingsModelsSection({
   const visibleUnconnected = filterModels(unconnectedModels, query);
 
   const setEnabled = (pattern: string, enabled: boolean) => {
-    const next = enabled
-      ? [...activePatterns, pattern]
-      : activePatterns.filter((entry) => entry !== pattern);
-    if (next.length > 0) onSetScopedModelPatterns(next);
+    const change = (list: readonly string[]) =>
+      enabled ? [...list, pattern] : list.filter((entry) => entry !== pattern);
+    const next = change(scoped.patterns);
+    if (next.length > 0) onSetScopedModelPatterns(next, change(scoped.enabled));
   };
 
   return (
@@ -106,7 +122,6 @@ export function SettingsModelsSection({
               label: `${model.providerName} · ${model.label}`,
             }))}
             value={defaultIsEnabled ? defaultValue : undefined}
-            disabled={isActionBusy(defaultModelStatuses)}
             onChange={(value) => {
               const [provider = "", ...modelParts] = value.split(":");
               onSetDefaultModel(provider, modelParts.join(":"));
@@ -121,8 +136,7 @@ export function SettingsModelsSection({
           <SettingsSelect
             label={t("ui.reasoning")}
             options={thinkingOptions(t)}
-            value={runtime?.settings.defaultThinkingLevel ?? undefined}
-            disabled={isActionBusy(thinkingStatuses)}
+            value={thinkingLevel ?? undefined}
             onChange={onSetThinkingLevel}
           />
         </SettingsRow>
@@ -139,7 +153,10 @@ export function SettingsModelsSection({
       </SettingsGroup>
 
       <section className="settings-section">
-        <div className="settings-section__header" aria-busy={patternsBusy || undefined}>
+        <div
+          className="settings-section__header"
+          aria-busy={isActionBusy(patternsStatuses) || undefined}
+        >
           <h3 className="settings-section__title">
             {t("ui.enabledModels")}{" "}
             <span className="resource-list__count">
@@ -178,7 +195,7 @@ export function SettingsModelsSection({
           ) : (
             visibleAvailable.map((model) => {
               const pattern = modelPattern(model);
-              const enabled = model.scope !== "off";
+              const enabled = scoped.enabled.includes(pattern);
               return (
                 <ModelRow
                   isDefault={
@@ -189,10 +206,7 @@ export function SettingsModelsSection({
                 >
                   <SettingsSwitch
                     checked={enabled}
-                    disabled={
-                      patternsBusy ||
-                      (enabled && (activePatterns.length <= 1 || model.scope === "matched"))
-                    }
+                    disabled={enabled && (scoped.patterns.length <= 1 || model.scope === "matched")}
                     label={t("ui.enableValue5", { pattern: pattern })}
                     onChange={(next) => setEnabled(pattern, next)}
                   />

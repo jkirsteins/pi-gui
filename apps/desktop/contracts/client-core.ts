@@ -379,6 +379,22 @@ class WindowCore {
     this.core.showComposerError(workspaceId, sessionId, message);
   }
 
+  valueStart(key: string, id: number, value: unknown): void {
+    this.core.valueStart(key, id, value);
+  }
+
+  valueSettle(key: string, id: number, ok: boolean, readBack: boolean): void {
+    this.core.valueSettle(key, id, ok, readBack);
+  }
+
+  valueConfirmAll(): void {
+    this.core.valueConfirmAll();
+  }
+
+  valueShown<T>(key: string, live: T): T {
+    return this.core.valueShown(key, live) as T;
+  }
+
   /** True when there was an error to clear. */
   clearComposerError(workspaceId: string, sessionId: string): boolean {
     return this.core.clearComposerError(workspaceId, sessionId);
