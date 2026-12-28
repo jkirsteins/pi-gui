@@ -36,6 +36,7 @@ struct NewThreadSheet: View {
             if projectId == nil { projectId = newThread.project ?? newThread.projects.first?.id }
         }
         .onChange(of: projectId) { _, id in
+            freeform = false
             if let id { core.send(.newThreadProject(project: id)) }
         }
         .onChange(of: core.view.thread != nil) { _, open in
