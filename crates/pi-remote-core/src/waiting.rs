@@ -379,6 +379,12 @@ impl Model {
         let Some(waiting) = self.outgoing.take_waiting(id) else {
             return;
         };
+        // The desktop may have it, so "not sent" would be a guess.
+        let reason = if waiting.left && [OPEN_QUESTION, UNLISTED].contains(&reason) {
+            NOT_CONFIRMED
+        } else {
+            reason
+        };
         let drafts = self.attached.remove(id);
         self.outgoing.fail_waiting(&waiting, reason);
         if self.mirror.open() != Some(waiting.thread.as_str()) {

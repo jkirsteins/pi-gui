@@ -388,6 +388,21 @@ fn a_waiting_message_is_kept_with_its_reason_when_the_thread_cannot_take_it() {
         }
     }
 
+    // the desktop may have it, so the reason does not say "not sent"
+    let (mut shell, mut desktop) = online();
+    send(&mut shell, "one");
+    assert_eq!(sends(&shell, &mut desktop).len(), 1);
+    shell.closed(1006);
+    reconnect(&mut shell, &mut desktop);
+    desktop.read(&shell);
+    shell.deliver(&mut desktop, &asking(false, true, true));
+    assert!(sends(&shell, &mut desktop).is_empty());
+    let c = composer(&shell);
+    assert_eq!(
+        (c.draft.as_str(), c.error.as_deref()),
+        ("one", Some(NOT_CONFIRMED))
+    );
+
     // no limit for the texts of messages that waited
     let (mut shell, mut desktop) = online();
     shell.closed(1006);
