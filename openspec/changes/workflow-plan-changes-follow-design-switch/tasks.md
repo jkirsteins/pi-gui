@@ -34,4 +34,4 @@
 
 - [x] 7.1 Write "a decision entry is posted only after a write that has it" in `workflow-plan.spec.ts` and see it fail. Write the records in `postDecisions` before the loop, and catch its rejection in `tickOnce`.
 - [x] 7.2 Write "a note whose write failed at the end of a turn is posted again once the thread is idle" in `custom-message-transcript.test.mts` and see it fail. Send again when the session is idle, with `session.sendCustomMessage` called directly.
-- [ ] 7.3 Run every scenario command of this change again, both new tests, the typecheck and `pnpm check`.
+- [x] 7.3 Run every scenario command of this change again, both new tests, the typecheck and `pnpm check`.
