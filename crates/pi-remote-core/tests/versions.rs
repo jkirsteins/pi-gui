@@ -88,7 +88,7 @@ fn a_paired_phone_shows_update_needed_both_ways_and_recovers_by_itself() {
         let c = thread.composer;
         assert_eq!(
             [c.can_send, c.can_steer, c.can_queue, c.can_stop],
-            [false; 4]
+            [true, false, false, false]
         );
 
         shell.send(Event::Foreground);
