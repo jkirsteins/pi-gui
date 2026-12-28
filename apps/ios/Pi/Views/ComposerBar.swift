@@ -45,7 +45,6 @@ struct ComposerBar: View {
                 )
                 .lineLimit(1...6)
                 .padding(.horizontal, Theme.Space.xs)
-                .disabled(composer.stale)
                 .accessibilityIdentifier("composer-field")
                 .onChange(of: composer.fill?.id) { _, _ in
                     if let fill = composer.fill { text = fill.text }
@@ -57,7 +56,6 @@ struct ComposerBar: View {
             }
             .padding(Theme.Space.sm)
             .glassEffect(.regular, in: .rect(cornerRadius: Theme.Radius.xl))
-            .opacity(composer.stale ? 0.6 : 1)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("composer")
         }

@@ -890,25 +890,78 @@ fn composer_view_follows_the_summary_the_run_state_and_the_connection() {
     assert_eq!(c.thinking_level.as_deref(), Some("high"));
 }
 
+/// T and U with T's transcript; `running` sets T's status, `queued` its queue, `cards` its cards.
+fn stale_case_snapshot(status: ThreadStatus, queued: bool, card: bool, read_only: bool) -> Message {
+    let mut t = thread("t", "p", "T", status);
+    if read_only {
+        t.workflow_archived = true;
+    }
+    let Message::StateSnapshot(mut snapshot) = snapshot(
+        1,
+        vec![project("p", "P")],
+        vec![t, thread("u", "p", "U", ThreadStatus::Idle)],
+        Some(page("t", 5, entries(5..10))),
+    ) else {
+        unreachable!()
+    };
+    if queued {
+        snapshot.queue = vec![QueuedMessage {
+            id: "q1".into(),
+            text: "queued".into(),
+            attachments: 0,
+            can_steer: false,
+            can_edit: false,
+        }];
+    }
+    if card {
+        snapshot.cards = vec![Card {
+            id: "card".into(),
+            thread: "t".into(),
+            subtask: None,
+            from: None,
+            heading: "Which?".into(),
+            options: vec!["A".into()],
+            close: CardClose::Dismiss,
+        }];
+    }
+    Message::StateSnapshot(snapshot)
+}
+
+fn stale_case(message: &Message) -> (Shell, FakeDesktop) {
+    let (mut shell, mut desktop) = online_with_thread();
+    shell.send(Event::OpenThread { thread: "t".into() });
+    desktop.read(&shell);
+    shell.deliver(&mut desktop, message);
+    (shell, desktop)
+}
+
+fn reconnect_stale(shell: &mut Shell, desktop: &mut FakeDesktop, offline: bool) -> FakeDesktop {
+    let mut desktop = desktop.restarted();
+    if offline {
+        shell.presence(true);
+    } else {
+        shell.advance(500);
+        shell.socket(SocketEvent::Opened);
+        shell.presence(true);
+    }
+    assert_eq!(shell.handshake(&mut desktop), Ok(false));
+    assert!(shell.view().stale, "still stale until the snapshot");
+    desktop.read(shell);
+    desktop
+}
+
+fn commands(shell: &Shell, desktop: &mut FakeDesktop) -> Vec<Message> {
+    let mut messages = desktop.read(shell);
+    messages.retain(|m| matches!(m, Message::Command { .. }));
+    messages
+}
+
 #[test]
-fn unreachable_desktop_keeps_a_stale_read_only_view() {
+fn unreachable_desktop_keeps_a_stale_view_that_allows_only_send() {
+    let running = stale_case_snapshot(ThreadStatus::Running, false, false, false);
     for offline in [true, false] {
-        let (mut shell, mut desktop) = online_with_thread();
-        shell.send(Event::OpenThread { thread: "t".into() });
-        desktop.read(&shell);
-        shell.deliver(
-            &mut desktop,
-            &snapshot(
-                1,
-                vec![project("p", "P")],
-                vec![
-                    thread("t", "p", "T", ThreadStatus::Idle),
-                    thread("u", "p", "U", ThreadStatus::Idle),
-                ],
-                Some(page("t", 5, entries(5..10))),
-            ),
-        );
-        shell.send(Event::Send { text: "Hi".into() });
+        let (mut shell, mut desktop) = stale_case(&running);
+        shell.send(Event::Stop);
         assert!(shell.view().thread.unwrap().composer.pending);
         let mut before = shell.view();
         before.projects.iter_mut().for_each(|p| {
@@ -930,7 +983,8 @@ fn unreachable_desktop_keeps_a_stale_read_only_view() {
         assert_eq!(thread_view.items, before.thread.unwrap().items);
         assert!(thread_view.has_older);
         let c = thread_view.composer;
-        assert!(!(c.can_send || c.can_steer || c.can_queue || c.can_stop));
+        assert!(c.can_send);
+        assert!(!(c.can_steer || c.can_queue || c.can_stop || c.can_attach));
         assert!(!c.pending);
         assert_eq!(
             c.error.as_deref(),
@@ -938,40 +992,63 @@ fn unreachable_desktop_keeps_a_stale_read_only_view() {
         );
 
         let frames = shell.log.binaries.len();
-        shell.send(Event::Send { text: "Hi".into() });
         shell.send(Event::Steer { text: "Hi".into() });
         shell.send(Event::Queue { text: "Hi".into() });
         shell.send(Event::Stop);
         shell.send(Event::LoadOlder);
         assert_eq!(shell.log.binaries.len(), frames, "nothing is sent");
+        assert!(shell.view().thread.unwrap().waiting.is_empty());
 
-        let mut desktop = desktop.restarted();
-        if offline {
-            shell.presence(true);
-        } else {
-            shell.advance(500);
-            shell.socket(SocketEvent::Opened);
-            shell.presence(true);
-        }
-        assert_eq!(shell.handshake(&mut desktop), Ok(false));
-        assert!(shell.view().stale, "still stale until the snapshot");
-        desktop.read(&shell);
-        shell.deliver(
-            &mut desktop,
-            &snapshot(
-                1,
-                vec![project("p", "P")],
-                vec![
-                    thread("t", "p", "T", ThreadStatus::Idle),
-                    thread("u", "p", "U", ThreadStatus::Idle),
-                ],
-                Some(page("t", 5, entries(5..10))),
-            ),
-        );
+        let mut desktop = reconnect_stale(&mut shell, &mut desktop, offline);
+        shell.deliver(&mut desktop, &running);
         let view = shell.view();
         assert!(!view.stale);
-        assert!(view.thread.unwrap().composer.can_send);
+        let c = view.thread.unwrap().composer;
+        assert!(c.can_steer && c.can_queue && c.can_stop);
     }
+
+    let remove = Event::RemoveQueued {
+        message: "q1".into(),
+    };
+    let carded = stale_case_snapshot(ThreadStatus::Idle, false, true, false);
+    let queued = stale_case_snapshot(ThreadStatus::Running, true, false, false);
+    for (snapshot, event) in [
+        (&carded, Event::Send { text: "yes".into() }),
+        (&queued, remove.clone()),
+    ] {
+        let (mut shell, mut desktop) = stale_case(snapshot);
+        shell.send(event.clone());
+        assert!(shell.view().thread.unwrap().composer.pending);
+        shell.closed(1006);
+        let c = shell.view().thread.unwrap().composer;
+        assert!(!c.pending);
+        assert_eq!(
+            c.error.as_deref(),
+            Some("Not confirmed: the connection was lost.")
+        );
+        let frames = shell.log.binaries.len();
+        shell.send(event);
+        shell.send(remove.clone());
+        shell.send(Event::PickThreadThinking {
+            level: "high".into(),
+        });
+        assert_eq!(shell.log.binaries.len(), frames, "nothing is sent");
+        let mut desktop = reconnect_stale(&mut shell, &mut desktop, false);
+        shell.deliver(&mut desktop, snapshot);
+        assert!(commands(&shell, &mut desktop).is_empty());
+    }
+
+    let read_only = stale_case_snapshot(ThreadStatus::Idle, false, false, true);
+    let (mut shell, mut desktop) = stale_case(&read_only);
+    shell.closed(1006);
+    assert!(!shell.view().thread.unwrap().composer.can_send);
+    shell.send(Event::Send {
+        text: "text".into(),
+    });
+    assert!(shell.view().thread.unwrap().waiting.is_empty());
+    let mut desktop = reconnect_stale(&mut shell, &mut desktop, false);
+    shell.deliver(&mut desktop, &read_only);
+    assert!(commands(&shell, &mut desktop).is_empty());
 }
 
 #[test]
