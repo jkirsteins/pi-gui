@@ -23,7 +23,7 @@ Alternative: read `decisionValues().design` in the tool. Rejected, because a sub
 The checks run first, as today. Then:
 
 - Not deciding: today's card, with `decisionType: "design"` added to its options, so a card of a subtask lead's own workflow follows the `design` row of the workflow above it (existing rule "One rule gives the decision type of every card"). `lead_decisions` is ignored.
-- Deciding: `lead_decisions.design` needs non-empty `why`, `cost` and `impact`, else the call is refused. Then `changeWorkflow` saves, with its existing check against the statuses and nodes the tool saw. Only after `saved: true` the tool posts `decisionEntryMessage("design", "workflow-lead", what, decision)` with `pi.sendMessage`, as `answer_subtask_question` does.
+- Deciding: `lead_decisions.design` needs non-empty `why`, `cost` and `impact`, else the call is refused. Then `changeWorkflow` gets the change together with `decisionEntryMessage("design", "workflow-lead", what, decision)`. It keeps its check against the statuses and nodes the tool saw. Main checks the rule again, saves the entry with the plan and posts it; the tool posts nothing. See "Review fix round 1".
 
 `what` is one line: "Changed the <parent> workflow.", then "Count as done", "Drop" and "Add" when used, then each subtask whose edges changed or that is new ("X waits on Y." or "X waits on nothing."), then "Milestones: ..." when given.
 
@@ -65,21 +65,46 @@ In a throwaway clone with a rough version of this design:
 - A workflow lead can drop or add subtasks with no question. The entry shows each change, and the user can switch back to "Ask me". A started lead costs money before the user reads the entry.
 - A thread that already has `design` on "lead" gets the new behaviour with no notice. The subtitle says it.
 
+## Review fix round 1
+
+Both blocking findings are accepted. They have one cause: the tool in the runtime process decides and records, but main saves.
+
+1. **The switch can change between the check and the save.** True. `changeWorkflow` checks statuses and the plan, not the rule.
+2. **A saved change can end with no entry.** True. Only the runtime posts the entry, after main's reply. Posting from main right after the save is not enough: during a run pi holds such a note in memory (`_pendingCustomMessages`) until the turn ends, and `update_epic_plan` always runs during a run.
+
+The fix:
+
+- **Contract** (`contracts/workflows.ts`): `PlanChange` gets an optional `decision` (a `DecisionEntryMessage`). `WorkflowRecord` gets an optional `unpostedDecisions`, a list of `{ id, entry }`. `workflowView` leaves it out. The file version stays 1, because old files have no such field.
+- **Tool** (`workflow-runtime.ts`): it sends the entry as `change.decision` and loses its `record` parameter. The first read of the rule stays; it picks the card or the no-card path.
+- **Save** (`changeWorkflow` in `app-store-workflows.ts`): with `change.decision` it first asks `host.decidesPlanChanges(ref)` and refuses when that is false. The check and the save are in one synchronous step, as the status check is today. The entry goes into `unpostedDecisions` in the same write as the plan.
+- **Post** (`postDecisions` in the same file): called after the save without waiting for it, and at the start of each runner pass, before leads start. It calls `host.appendNoteOnce(thread, id, note)` for each entry and removes the entry only on true. A failure is logged and the entry stays. An archived thread is skipped.
+- **Driver** (`appendThreadNoteOnce` in `session-supervisor.ts`, passed on by `pi-sdk-driver.ts`, `process/protocol.ts` and `runtime-driver.ts`): it puts the id into the note's details as `noteId`. It answers true when the session's entries have that id. Otherwise it sends the note once per live session, tracked in a `WeakMap`, and answers whether the entry is there now. After a runtime exit that memory is gone, so the note is sent again; when the session file has it, it is not.
+
+The entry shows at the end of the turn, as before. Clearing it from the file waits for the next pass, at most 60 seconds later.
+
+Rejected: checking the rule again but still posting from the runtime (leaves finding 2); posting before the save (an entry could show for a change that was not saved); waiting for the end of the run (a busy thread would show the entry late).
+
+Tested in the scratch clone on top of e6838134f: the refused save, the failed post with a retry under the same id, the driver against a real pi session (false during the run, true after it, one row after closing and opening), and the two Electron tests "on Lead decides a plan change shows a decision entry and no card in the app" and "the add card is shown and approved in the app". Not tested: killing the real runtime process at that moment.
+
+`answer_subtask_question` posts its entry from the runtime in the same way and has the same gap. It is existing behaviour and not part of this change.
+
 ## Review bar
 
 What the checks prove:
 
 - The unit scenarios run the real tool, the real `changeWorkflow` check and the real rule with fake threads. They prove who decides, that a refused or out of date change saves nothing and posts nothing, and the exact entry.
+- The scenarios of fix round 1 prove that the rule holds at the save, and that a lost entry is posted later, once. The driver scenario uses a real pi session, because the fix rests on when pi writes a note to the file.
 - The two Electron scenarios prove the path through the real bridge: switch in the Decisions control, tool call, saved plan, drawn entry, no card; and the ten exact subtitles on both surfaces.
 
 What they leave out:
 
 - The model is scripted, so no check proves that a real model gives good reasons or follows the new texts.
 - A subtask lead that runs its own workflow is checked with a unit test only.
+- No check kills a real runtime process between the save and the entry; the unit scenario fakes that failure.
 - No check covers how the subtitles look. Look at both surfaces once, also in a narrow window.
 
 A finding blocks when a plan changes with no card and no entry, an entry shows for a change that was not saved, a subtask lead decides, or starting a workflow shows no card.
 
 ## Size
 
-The change has 14 scenarios, more than 12, but 7 of them exist today: a modified requirement must repeat its scenarios. Seven are new. Keep it as one change: the subtitle of "Design and plan approval" is true only together with the new tool behaviour, and the subtitles are one list and two lines of drawing.
+The change has 17 scenarios, more than 12, but 7 of them exist today: a modified requirement must repeat its scenarios. Ten are new, three of them from review fix round 1. Keep it as one change: the subtitle of "Design and plan approval" is true only together with the new tool behaviour, and the subtitles are one list and two lines of drawing.

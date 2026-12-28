@@ -79,7 +79,7 @@ pi-gui SHALL offer the tool `update_epic_plan`. It SHALL change the calling thre
 
 ### Requirement: Only a workflow thread that is no subtask lead decides its plan changes
 
-A thread SHALL decide its plan changes only when its `design` value is "lead" and it is not a workflow subtask lead, also when that lead runs a workflow of its own. For every other thread the card SHALL show and `lead_decisions` SHALL be ignored. `propose_epic_plan` SHALL always show its card.
+A thread SHALL decide its plan changes only when its `design` value is "lead" and it is not a workflow subtask lead, also when that lead runs a workflow of its own. For every other thread the card SHALL show and `lead_decisions` SHALL be ignored. A change saved with no card SHALL be checked against this rule again in the step that saves it. `propose_epic_plan` SHALL always show its card.
 
 #### Scenario: Only a workflow thread that is no subtask lead decides its plan changes
 
@@ -87,6 +87,30 @@ A thread SHALL decide its plan changes only when its `design` value is "lead" an
 - **THEN** W decides in the second and the third case only, and L decides in none
 - **AND** with L calling `update_epic_plan` for a valid change with a complete `lead_decisions.design` in the third case, the card "Change the TASK-1.2 workflow?" is shown, its options carry the `decisionType` `design`, and after the user confirms no decision entry is posted and the reply says the user approved the change
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-plan.spec.ts -g "only a workflow thread that is no subtask lead decides its plan changes"`
+
+#### Scenario: A switch to Ask me before the save stops a change with no card
+
+- **WHEN** the thread decides its plan changes, `update_epic_plan` is called with `drop` TASK-1.6 and a complete `lead_decisions.design`, and the thread stops deciding after the tool read the rule and before the save
+- **THEN** the reply says that the user must approve the change on a card and that nothing was changed, no card is shown, no entry is posted, and the saved workflow is exactly as before the call
+- **AND** the same call made again shows the card "Change the TASK-1 workflow?"
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-plan.spec.ts -g "a switch to Ask me before the save stops a change with no card"`
+
+### Requirement: A saved plan decision always reaches the thread
+
+The decision entry SHALL be saved in one write with the plan it belongs to. It SHALL stay saved until the thread's session file has it. Until then pi-gui SHALL try again on each pass of the runner, also after a restart of the app or of the thread's runtime. The thread SHALL get each entry once.
+
+#### Scenario: A decision entry that was lost after the save is posted later, once
+
+- **WHEN** the thread decides its plan changes; `update_epic_plan` is called with `drop` TASK-1.6 and a complete `lead_decisions.design`, and posting the entry fails with "The pi runtime process exited"; then a new workflow owner over the saved records runs three passes, where the thread answers "not in the session file yet" to the first and "in the session file" to the second
+- **THEN** after the call the saved workflow has no TASK-1.6 and holds the one entry, and the workflow the window gets does not have it
+- **AND** the first two passes post that entry with the same id, the saved workflow holds no entry after the second, and the third pass posts nothing
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-plan.spec.ts -g "a decision entry that was lost after the save is posted later, once"`
+
+#### Scenario: A note posted by id is in the thread once and is reported only when it is saved
+
+- **WHEN** a real pi session with a scripted model is in a run, and the driver is asked twice to add the note "n1"; the run ends and it is asked again; and the session is closed and opened and it is asked once more
+- **THEN** both calls during the run answer false, and the transcript does not have the note yet; both later calls answer true; and the transcript has the note exactly once
+- **Verified by:** `pnpm build:shared && node --test --test-name-pattern "a note posted by id is in the thread once" packages/pi-sdk-driver/test/custom-message-transcript.test.mts`
 
 ### Requirement: A plan change the workflow lead decides shows no card and posts a decision entry
 

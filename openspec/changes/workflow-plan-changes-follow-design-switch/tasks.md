@@ -22,3 +22,10 @@
 
 - [x] 5.1 Write "on Lead decides a plan change shows a decision entry and no card in the app" in `apps/desktop/tests/core/epic-workflow.spec.ts`. The scripted model must pass `lead_decisions.design`.
 - [x] 5.2 Run every scenario command of this change, `pnpm --dir apps/desktop run typecheck` and `pnpm check`.
+
+## 6. Review fix round 1 (design section "Review fix round 1")
+
+- [ ] 6.1 Write "a note posted by id is in the thread once and is reported only when it is saved" in `packages/pi-sdk-driver/test/custom-message-transcript.test.mts` and see it fail. Add `appendThreadNoteOnce` to the driver, the protocol list and `runtime-driver.ts`.
+- [ ] 6.2 Write "a switch to Ask me before the save stops a change with no card" and "a decision entry that was lost after the save is posted later, once" in `workflow-plan.spec.ts` and see them fail. `changeSetup` must give the owner's host the same rule as the tool, and collect entries from `appendNoteOnce`.
+- [ ] 6.3 Add `decision`, `unpostedDecisions`, the check in `changeWorkflow`, `postDecisions` and `appendNoteOnce` on the host. Remove `record` from `createUpdateEpicPlanTool`. Add `appendNoteOnce` to the other fake hosts.
+- [ ] 6.4 Run every scenario command of this change again, the typecheck and `pnpm check`.
