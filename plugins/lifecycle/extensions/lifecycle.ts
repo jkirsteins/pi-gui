@@ -56,6 +56,7 @@ import {
 } from "../src/decisions.ts";
 import { DOCK_STATUS_KEY, dockStage, dockText, setDockStage } from "../src/dock.ts";
 import { nodeExec, withTools, type Exec, type Tools } from "../src/exec.ts";
+import { isFreeform } from "../src/freeform.ts";
 import { notificationDecision } from "../src/notifications.ts";
 import { refreshMergeReady } from "../src/merge-ready.ts";
 import { scratchLine } from "../src/scratch.ts";
@@ -166,7 +167,7 @@ const EFFORT_PICKED_FLAG = "pi-gui-effort-picked";
 
 interface Place {
   checkout: Checkout;
-  /** The lifecycle applies: a task worktree of a repository that uses OpenSpec. */
+  /** The lifecycle applies: a task worktree of a repository that uses OpenSpec, not marked Freeform. */
   active: boolean;
   /** Branch pull requests target, when it can be told. */
   base: string | undefined;
@@ -401,7 +402,8 @@ function lifecycle(
     const head = await exec("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
       cwd: checkout.primary,
     });
-    const active = checkout.isTaskWorktree && hasOpenSpec(checkout.root);
+    const active =
+      checkout.isTaskWorktree && hasOpenSpec(checkout.root) && !isFreeform(checkout.root);
     return {
       checkout,
       active,
@@ -1273,12 +1275,6 @@ function lifecycle(
       nameLead(place, taskStatePolicy.policy.workflowThread);
       if (setupFailure) showStatus(ctx, failedStatus(setupFailure.report));
       else showStage(ctx, state.stage);
-    } else if (
-      !place.checkout.isTaskWorktree &&
-      existsSync(join(place.checkout.root, "openspec", "config.yaml"))
-    ) {
-      add("passive");
-      add(backlogPrompt);
     } else {
       if (place.noOpenSpec) add("no-lifecycle");
       add(backlogPrompt);

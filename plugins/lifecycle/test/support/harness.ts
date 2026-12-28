@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import lifecycle, { createLifecycle } from "../../extensions/lifecycle.ts";
 import type { Exec } from "../../src/exec.ts";
+import { markFreeform } from "../../src/freeform.ts";
 import { fileURLToPath } from "node:url";
 import type { DecisionType } from "../../src/decisions.ts";
 import { planPath, readState, writeState, type TaskState } from "../../src/state.ts";
@@ -42,6 +43,10 @@ export interface Options {
   files?: Record<string, string>;
   /** Flag values returned by `getFlag`, on top of the task kind. */
   flags?: Record<string, unknown>;
+  /** Adds the task worktree to this repository, instead of making a new one. */
+  repository?: string;
+  /** Marks the task worktree Freeform. */
+  freeform?: boolean;
   /** Runs the thread in the primary checkout instead of the task worktree. */
   inPrimary?: boolean;
   /** Picks the answer of a `select` card; the first option by default. */
@@ -90,15 +95,19 @@ const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd,
 
 /** A task worktree of a repository with OpenSpec, a fake `pi`, and a fake `openspec` on PATH. */
 export function harness(options: Options = {}) {
-  const main = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-kind-")));
-  git(main, "init", "-q", "-b", "main");
-  mkdirSync(join(main, "openspec", "changes"), { recursive: true });
-  writeFileSync(join(main, "openspec", "config.yaml"), "schema: spec-driven\n");
-  writeFileSync(join(main, "README.md"), "x\n");
-  git(main, "add", ".");
-  git(main, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "i");
-  const root = `${main}-wt`;
-  git(main, "worktree", "add", "-q", root, "-b", "pi/kind");
+  const main =
+    options.repository ?? realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-kind-")));
+  const root = `${main}-wt${options.repository ? "2" : ""}`;
+  if (!options.repository) {
+    git(main, "init", "-q", "-b", "main");
+    mkdirSync(join(main, "openspec", "changes"), { recursive: true });
+    writeFileSync(join(main, "openspec", "config.yaml"), "schema: spec-driven\n");
+    writeFileSync(join(main, "README.md"), "x\n");
+    git(main, "add", ".");
+    git(main, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "i");
+  }
+  git(main, "worktree", "add", "-q", root, "-b", options.repository ? "pi/kind2" : "pi/kind");
+  if (options.freeform) markFreeform(root);
   if (options.pushed) {
     const remote = `${main}-origin`;
     git(main, "init", "-q", "--bare", remote);
@@ -314,6 +323,10 @@ export function harness(options: Options = {}) {
       started = undefined;
     },
     write,
+    writePrimary: (rel: string, text: string) => {
+      mkdirSync(dirname(join(main, rel)), { recursive: true });
+      writeFileSync(join(main, rel), text);
+    },
     openspecCalls: () => (existsSync(openspecLog) ? readFileSync(openspecLog, "utf8") : ""),
     state: () => withoutTimes(readState(root)),
     /** Runs the tool and returns its reply text. */
