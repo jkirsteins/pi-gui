@@ -125,6 +125,14 @@ export class ThreadNotifier {
       };
     }
 
+    if (event.type === "mcpWaitStarted") {
+      return {
+        target,
+        title: titleForSession(state, target),
+        body: mcpWaitBody(event.servers),
+      };
+    }
+
     if (event.type === "hostUiRequest" && requiresAttention(event)) {
       if (!this.claimNoticeNotification(event, state)) {
         return undefined;
@@ -167,7 +175,8 @@ export class ThreadNotifier {
     if (
       event.type !== "runFailed" &&
       event.type !== "hostUiRequest" &&
-      event.type !== "mergeQueueEjected"
+      event.type !== "mergeQueueEjected" &&
+      event.type !== "mcpWaitStarted"
     ) {
       return false;
     }
@@ -184,7 +193,7 @@ export class ThreadNotifier {
       event.request.kind === "select" &&
       event.request.alwaysNotify === true;
     if (
-      event.type === "hostUiRequest" &&
+      (event.type === "hostUiRequest" || event.type === "mcpWaitStarted") &&
       !alwaysNotify &&
       preferences &&
       !preferences.attentionNeeded
@@ -193,6 +202,14 @@ export class ThreadNotifier {
     }
     return !this.options.isActivelyViewed(state, target);
   }
+}
+
+function mcpWaitBody(servers: readonly string[]): string {
+  const names = servers.map((server) => `"${server}"`);
+  const last = names.pop();
+  return names.length > 0
+    ? `Waiting for MCP servers ${names.join(", ")} and ${last}`
+    : `Waiting for MCP server ${last}`;
 }
 
 /** A workflow subtask's lead is drawn in its workflow thread, so that thread is the one named. */

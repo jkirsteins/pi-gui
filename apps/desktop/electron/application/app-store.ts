@@ -892,7 +892,14 @@ export class DesktopAppStore {
         descriptions: (workspaceId) => this.mcpServerDescriptions(workspaceId),
         now: () => new Date().toISOString(),
         waitsChanged: (sessionRef, waits) => this.setMcpWaits(sessionRef, waits),
-        waitStarted: () => undefined,
+        waitStarted: (sessionRef, servers) => {
+          this.emitSessionEvent(
+            { type: "mcpWaitStarted", sessionRef, timestamp: new Date().toISOString(), servers },
+            this.state,
+          ).catch((error: unknown) => {
+            console.error("[app-store] MCP wait notice failed", error);
+          });
+        },
       },
       this.sessionState.mcpCardsBySession,
     );

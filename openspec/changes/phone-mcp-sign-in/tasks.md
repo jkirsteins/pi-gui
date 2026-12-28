@@ -12,7 +12,7 @@
 
 ## 2. Notifications (design decision 2)
 
-- [ ] 2.1 In `apps/desktop/tests/unit/thread-notifier.spec.ts`, write "a run that starts to wait for an MCP server notifies once and names it". See it fail. Add `McpWaitStartedEvent` to `packages/session-driver/src/types.ts` and handle it in `thread-notifier.ts`. Emit it from the host's `waitStarted`, like `notifyEject`.
+- [x] 2.1 In `apps/desktop/tests/unit/thread-notifier.spec.ts`, write "a run that starts to wait for an MCP server notifies once and names it". See it fail. Add `McpWaitStartedEvent` to `packages/session-driver/src/types.ts` and handle it in `thread-notifier.ts`. Emit it from the host's `waitStarted`, like `notifyEject`.
 - [ ] 2.2 In `apps/desktop/tests/core/quiet-notifications.spec.ts`, write "a signed-out or failed MCP server that nobody waits for sends nothing". See it fail. Make `applyHostUiRequest` return whether the MCP card took the notice, and do not emit the event then.
 - [ ] 2.3 Run both scenario commands, every scenario of the two modified `desktop-notifications` requirements, and `epic-workflow.spec.ts -g "a lead thread shows no card and no waiting mark"`.
 
