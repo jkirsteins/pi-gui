@@ -88,6 +88,52 @@ Tested in the scratch clone on top of e6838134f: the refused save, the failed po
 
 `answer_subtask_question` posts its entry from the runtime in the same way and has the same gap. It is existing behaviour and not part of this change.
 
+## Review fix round 2
+
+Both blocking findings are accepted. No scenario and no requirement changes: the spec already says that an entry shows only after the change is saved, and that it stays saved until the session file has it.
+
+1. **An entry can show for a plan that is not on disk** (rule 2). `saveWorkflows` in `app-store.ts` changes the records in memory first and then writes the file. A runner pass during the write posts the entry. A failed write is not needed: an app that stops at that moment has the same result. The review bar names it: "an entry shows for a change that was not saved".
+2. **An entry lost at the end of a turn is not sent again** (rule 2). pi empties its queue before it writes the notes. The id stays in `sentNoteIds`, so the note is skipped until the session is opened again. This needs a failed write, but the plan is then changed with no card and no entry, which the review bar also names.
+
+### Fix 1: write the records before posting
+
+In `postDecisions` (`app-store-workflows.ts`):
+
+- Return early when the thread is archived or `unpostedDecisions` is missing or empty.
+- Then `await host.saveWorkflows(host.workflows())`, before the loop. There is no await between reading the workflow and this call, so the write has every entry the loop posts. Writes of one file run in order, so it also waits for a pending write.
+- When this write fails, `postDecisions` rejects and posts nothing. The entry stays in memory and the next pass tries again. When the write works, the plan and the entry are both on disk.
+- In `tickOnce`, catch and log this rejection with "[workflows] could not save a decision", so the pass goes on as before. The call in `changeWorkflow` has its catch already.
+
+### Fix 2: send again when the session is idle
+
+In `appendThreadNoteOnce` (`session-supervisor.ts`), send when `!sent.has(id) || !session.isStreaming`. pi writes its held notes before it goes idle, so a note that is still missing then was lost.
+
+Call `session.sendCustomMessage` directly, with the same message as `appendThreadNote` and `noteId` in `details`, and `{ triggerTurn: false }`. Do not call `appendThreadNote`: it awaits before it sends, and two overlapping calls on an idle session would then add the note twice. Call `sent.add(id)` right after the send starts, before its promise is awaited. The `catch` that deletes the id goes away: an idle session sends again anyway.
+
+### Tests
+
+These are regression tests, not scenarios.
+
+- `workflow-plan.spec.ts`, "a decision entry is posted only after a write that has it": the first write is held, a pass runs, and all writes then fail. No entry is posted and the file is unchanged. When writes work again, the next pass posts one entry, and the file has the changed plan and no unposted entry. Before the fix one entry is posted while the write is held.
+- `custom-message-transcript.test.mts`, "a note whose write failed at the end of a turn is posted again once the thread is idle": a real pi session, with one injected error in `appendCustomMessageEntry` at the end of the turn. Two overlapping posts then both answer true, and the reopened session has one note. Before the fix both answer false. The fixture must also return the live session.
+
+### The whole path, checked once
+
+| Step | What can go wrong | Result |
+| --- | --- | --- |
+| Save | The write fails | The tool call fails. The plan stays changed in memory, as for a change approved on a card. The next pass writes it and then posts. No lead starts before a write works, because `startLeads` writes first. |
+| Post | The runtime exits, or the send throws | The entry stays saved. The next pass posts it. |
+| Post | Two posts overlap | The check and the send are one step, so the note is there once. |
+| Post | The write at the end of the turn fails | Fix 2. The entry comes on the first pass that finds the thread idle. |
+| Clear | The write fails, or the app stops | The file still has the entry. After a restart the session already has the id, so nothing is added and the entry is cleared. |
+
+Not covered, and accepted:
+
+- pi does not flush its session file to the disk after each line. A power loss can lose the last lines, as for every other message.
+- If pi fails in the last cleanup of a run, it stays marked as running. The thread then needs a restart of its runtime, and the entry is posted after it.
+
+Rejected: a list of written ids in memory, which has more state for the same result; undoing the records after a failed write, because other changes can already be on top; posting only while idle, because a busy thread would show the entry late.
+
 ## Review bar
 
 What the checks prove:
