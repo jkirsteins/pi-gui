@@ -633,7 +633,7 @@ Where the task lifecycle is active, the lifecycle plugin SHALL block `propose_ep
 
 ### Requirement: A workflow thread's system prompt has the workflow agent's instructions
 
-pi-gui SHALL add a "workflow agent" section to the system prompt of every run of a thread that runs a workflow, and to no other thread. It SHALL cover scope discipline, the smallest change that solves the subtask's problem, with the subtask's acceptance criteria as a proposal, one small mergeable pull request per subtask, when to ask the user (only while the thread's `question` setting is "ask"; on "lead" the agent decides and cannot ask), that every answer is recorded, and the decision types the thread decides now, which the agent answers with a reason, a cost and an impact. It SHALL say that a card of such a type goes to the agent whether a lead, a worker or a helper raised it, and that a card with no type of its own has the type "Other questions".
+pi-gui SHALL add a "workflow agent" section to the system prompt of every run of a thread that runs a workflow, and to no other thread. It SHALL cover scope discipline, the smallest change that solves the subtask's problem, with the subtask's acceptance criteria as a proposal, one small mergeable pull request per subtask, when to ask the user (while the thread's `question` setting is "ask"; on "lead" the agent decides, and asks only with `ask_reason` of `ask_user`, when the answer is the user's own to give, and never in its reply text), that every answer is recorded, and the decision types the thread decides now, which the agent answers with a reason, a cost and an impact. It SHALL say that a card of such a type goes to the agent whether a lead, a worker or a helper raised it, and that a card with no type of its own has the type "Other questions".
 
 #### Scenario: The workflow agent instructions load only in workflow threads
 
@@ -653,7 +653,7 @@ pi-gui SHALL add a "workflow agent" section to the system prompt of every run of
 
 - **WHEN** the workflow agent's instructions are built for the workflow of TASK-1, once with every type at "ask" and once with `question` at "lead"
 - **THEN** the first contain "Ask the user with ask_user instead of answering when" and "pick the narrower one, or ask the user."
-- **AND** the second contain neither "Ask the user with ask_user" nor "or ask the user", and contain "Other questions are yours to decide in this thread, so you cannot ask the user: ask_user shows no card and takes your own decision." and "pick the narrower option that can be undone"
+- **AND** the second contain neither "Ask the user with ask_user" nor "or ask the user", and contain "Other questions are yours to decide in this thread: ask_user shows no card and takes your own decision.", "pick the narrower option that can be undone", "Ask the user anyway only when the answer is the user's own to give: their taste, such as a look, a name or a wording, or something they said they want to decide or confirm themselves. Then call ask_user with ask_reason, one sentence on why the user must answer: the card shows with your reason on it." and "Never put a question to the user in your reply text"; and the first do not contain "ask_reason"
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-agent.spec.ts -g "the workflow agent is told to ask the user only while Other questions is Ask me"`
 
 ### Requirement: Only a workflow thread that is no subtask lead decides its plan changes

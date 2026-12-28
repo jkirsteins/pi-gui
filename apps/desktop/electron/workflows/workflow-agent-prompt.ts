@@ -12,7 +12,7 @@ export function workflowAgentInstructions(
 ): string {
   const decided = DECISION_TYPES.filter((type) => values[type] === "lead");
   const approves = decided.includes("design");
-  // On Lead decides for Other questions this thread's own ask_user shows no card, so it cannot ask the user.
+  // On Lead decides for Other questions this thread's own ask_user shows a card only with ask_reason.
   const asks = values.question === "ask";
   return `# You run an epic workflow
 
@@ -26,7 +26,7 @@ This thread is the workflow thread of the epic ${workflow.parentTask} (${workflo
 ${
   asks
     ? "- Ask the user with ask_user instead of answering when the answer changes the scope or a scenario, costs money, cannot be undone, affects another subtask, conflicts with something the user said, or you are not sure."
-    : "- Other questions are yours to decide in this thread, so you cannot ask the user: ask_user shows no card and takes your own decision. When an answer changes the scope or a scenario, costs money, cannot be undone, affects another subtask or conflicts with something the user said, pick the narrower option that can be undone, and say so in the cost and the impact."
+    : "- Other questions are yours to decide in this thread: ask_user shows no card and takes your own decision. When an answer changes the scope or a scenario, costs money, cannot be undone, affects another subtask or conflicts with something the user said, pick the narrower option that can be undone, and say so in the cost and the impact.\n- Ask the user anyway only when the answer is the user's own to give: their taste, such as a look, a name or a wording, or something they said they want to decide or confirm themselves. Then call ask_user with ask_reason, one sentence on why the user must answer: the card shows with your reason on it. Pass their answer on with decided_by user. Never put a question to the user in your reply text: the user gets no card and no mark for it, and the lead keeps waiting."
 }
 - Answer with answer_subtask_question. Say whether you decided or the user did, and give a one-line reason. When you decided, also give the cost and the impact of the answer. pi-gui shows each answer in this thread and in the lead's thread, so the user can review it and overrule it. When the user overrules an answer, tell that lead with send_message_to_thread what the user decided.
 

@@ -391,8 +391,12 @@ test("sub-thread cards are relayed once and answered only from their entry point
     false,
   );
   for (const entry of delivered) {
-    expect(entry.text).toContain("You cannot ask the user");
-    expect(entry.text).not.toContain("ask_user");
+    expect(entry.text).toContain(
+      "Other questions is set to Lead decides for this thread, so you decide.",
+    );
+    expect(entry.text).toContain(
+      "Only when the answer is the user's own to give, ask them first with ask_user and ask_reason, then pass on their answer with decided_by user.",
+    );
   }
 
   expect(recorded.map((entry) => [entry.ref.sessionId, entry.write.requestId])).toEqual([

@@ -171,7 +171,7 @@ export function subThreadCardNotice(
     `Question id: ${dialog.requestId}`,
     route.entryAsksUser
       ? "Answer it with answer_subtask_question. Decide yourself only when what you know makes the answer clear: decided_by workflow, with a reason, a cost and an impact. Otherwise ask the user with ask_user first, then pass on their answer with decided_by user."
-      : "Answer it with answer_subtask_question, decided_by workflow, with a reason, a cost and an impact. You cannot ask the user: Other questions is set to Lead decides for this thread. When what you know does not make the answer clear, pick the answer that can be undone.",
+      : "Answer it with answer_subtask_question, decided_by workflow, with a reason, a cost and an impact. Other questions is set to Lead decides for this thread, so you decide. When what you know does not make the answer clear, pick the answer that can be undone. Only when the answer is the user's own to give, ask them first with ask_user and ask_reason, then pass on their answer with decided_by user.",
   ].join("\n");
 }
 
