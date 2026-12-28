@@ -2,22 +2,22 @@ For each scenario: write its test first, see it fail, then implement. Run the sc
 
 ## 0. Start
 
-- [ ] 0.1 Run `git fetch origin jk && git merge origin/jk` (never rebase) and `pnpm install` once. Read `design.md`. Open a draft pull request with `--base jk` at the first push. Commit and push after every passing scenario.
+- [x] 0.1 Run `git fetch origin jk && git merge origin/jk` (never rebase) and `pnpm install` once. Read `design.md`. Open a draft pull request with `--base jk` at the first push. Commit and push after every passing scenario.
 
 ## 1. Order of picks and messages (Decision 4)
 
-- [ ] 1.1 Scenario "Picks apply in order and a message waits for the picks before it" in the new file `packages/pi-sdk-driver/test/thread-pick-order.test.mts`. Take the scripted session setup from `message-ids.test.mts`.
+- [x] 1.1 Scenario "Picks apply in order and a message waits for the picks before it" in the new file `packages/pi-sdk-driver/test/thread-pick-order.test.mts`. Take the scripted session setup from `message-ids.test.mts`.
 - [ ] 1.2 Use `immediate` for `setSessionModel` and `setSessionThinkingLevel` in `register-desktop-ipc.ts`. Run `apps/desktop/tests/core/slow-work-outside-queue.spec.ts` in the core lane.
 
 ## 2. Shared core (Decision 1)
 
-- [ ] 2.1 Add `pending_values.rs`. Add a pick request kind to the fake host, pick methods to the suite's `Surface` trait, and the scenario "A picked value shows until its answer, and the newest pick wins" to `src/testing/suite.rs`. Run it on both surfaces: this needs the phone field of 3.1 and the `DesktopClient` methods of 4.1. Run `node scripts/check-client-core-suite.mjs`.
+- [x] 2.1 Add `pending_values.rs`. Add a pick request kind to the fake host, pick methods to the suite's `Surface` trait, and the scenario "A picked value shows until its answer, and the newest pick wins" to `src/testing/suite.rs`. Run it on both surfaces: this needs the phone field of 3.1 and the `DesktopClient` methods of 4.1. Run `node scripts/check-client-core-suite.mjs`.
 
 ## 3. Phone (Decision 3)
 
-- [ ] 3.1 Scenario "A pick shows at once, and a refused pick shows the old value and the reason" in `crates/pi-remote-core/tests/thread_model.rs`. It replaces `a_pick_sends_its_command_and_waits_for_the_desktops_answer`.
-- [ ] 3.2 Scenario "The chip keeps the pick when the answer comes before the state change" in the same file.
-- [ ] 3.3 Run `cargo test -p pi-remote-core`.
+- [x] 3.1 Scenario "A pick shows at once, and a refused pick shows the old value and the reason" in `crates/pi-remote-core/tests/thread_model.rs`. It replaces `a_pick_sends_its_command_and_waits_for_the_desktops_answer`.
+- [x] 3.2 Scenario "The chip keeps the pick when the answer comes before the state change" in the same file.
+- [x] 3.3 Run `cargo test -p pi-remote-core`.
 
 ## 4. Window: model and thinking (Decision 2)
 

@@ -260,8 +260,9 @@ impl Model {
         }
         self.handshake = None;
         self.mirror.end_session();
+        let dropped = self.picks.drop_unanswered();
         if let Some(open) = self.mirror.open().map(str::to_owned)
-            && self.command_pending(&open)
+            && (self.command_pending(&open) || dropped.iter().any(|(thread, _)| *thread == open))
         {
             self.composer.set_error(&open, NOT_CONFIRMED);
         }

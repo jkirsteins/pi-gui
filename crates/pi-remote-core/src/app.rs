@@ -29,6 +29,7 @@ use pi_client_core::drafts::Drafts;
 use pi_client_core::merge_queue::MergeQueueRow;
 use pi_client_core::message_id::message_id;
 use pi_client_core::outgoing::Outgoing;
+use pi_client_core::pending_values::PendingValues;
 use pi_client_core::viewport::{Geometry, JumpButton, ScrollPhase, Viewport};
 use pi_remote_protocol::{
     BaseFolder, BoardNodeKind, CardClose, FrameError, Initiator, IntentKind,
@@ -66,6 +67,16 @@ pub(crate) struct WaitingSend {
     /// The attachments that go with it.
     pub drafts: Vec<Draft>,
 }
+
+/// Which setting of a thread a held pick is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum PickKind {
+    Model,
+    Thinking,
+}
+
+/// How long an accepted pick stays on screen without the state change that confirms it.
+const PICK_EXPIRY_MS: u32 = 2000;
 
 pub(crate) struct PendingCommand {
     pub id: String,
@@ -105,6 +116,8 @@ pub struct Model {
     pub(crate) session: Option<Session>,
     pub(crate) mirror: Mirror,
     pub(crate) commands: Vec<PendingCommand>,
+    /// Model and thinking picks shown before the desktop's state has them, per thread; the id is the command's.
+    pub(crate) picks: PendingValues<(String, PickKind), String, String>,
     pub(crate) waiting_send: Option<WaitingSend>,
     /// Merge queue commands sent and not answered yet.
     pub(crate) merge_pending: Vec<PendingMergeCommand>,
@@ -648,7 +661,81 @@ impl Model {
         let Some(thread) = self.mirror.open().map(str::to_owned) else {
             return Command::done();
         };
-        self.send_command(thread, None, action)
+        let (kind, value) = match &action {
+            ThreadAction::SetModel { provider, model } => {
+                (PickKind::Model, format!("{provider}:{model}"))
+            }
+            ThreadAction::SetThinkingLevel { level } => (PickKind::Thinking, level.clone()),
+            _ => return Command::done(),
+        };
+        let id = format!("c{}", self.command_counter + 1);
+        self.composer.clear_for(&thread);
+        self.picks.start((thread.clone(), kind), id.clone(), value);
+        if let Ok(send) = self.transmit(&Message::Command {
+            id: id.clone(),
+            thread,
+            action,
+        }) {
+            self.command_counter += 1;
+            return send;
+        }
+        self.picks.fail(&id);
+        Command::done()
+    }
+
+    fn summary_value(&self, (thread, kind): &(String, PickKind)) -> Option<String> {
+        let summary = self.mirror.summary(thread)?;
+        match kind {
+            PickKind::Model => summary.model.clone(),
+            PickKind::Thinking => summary.thinking_level.clone(),
+        }
+    }
+
+    /// The held pick of a thread's setting, else the value of its summary.
+    fn picked_or(&self, thread: &str, kind: PickKind, live: Option<&String>) -> Option<String> {
+        self.picks
+            .shown(&(thread.to_owned(), kind))
+            .or(live)
+            .cloned()
+    }
+
+    /// The summary values behind the held picks, to compare after a state update.
+    fn picked_summaries(&self) -> Vec<((String, PickKind), Option<String>)> {
+        self.picks
+            .keys()
+            .map(|key| (key.clone(), self.summary_value(key)))
+            .collect()
+    }
+
+    fn confirm_changed_picks(&mut self, before: Vec<((String, PickKind), Option<String>)>) {
+        for (key, was) in before {
+            if self.summary_value(&key) != was {
+                self.picks.confirm(&key);
+            }
+        }
+    }
+
+    /// Takes the answer of a held pick. None when the id is not one.
+    fn on_pick_result(&mut self, id: &str, ok: bool, error: Option<String>) -> Option<Cmd> {
+        let id = id.to_owned();
+        let key = self.picks.key_of(&id)?.clone();
+        if !ok {
+            self.picks.fail(&id);
+            if self.mirror.open() == Some(key.0.as_str()) {
+                let reason = error.unwrap_or_else(|| "The desktop refused the command.".to_owned());
+                self.composer.set_error(&key.0, &reason);
+            }
+            return Some(Command::done());
+        }
+        self.picks.accept(&id);
+        if self.summary_value(&key).as_ref() == self.picks.shown(&key) {
+            self.picks.confirm(&key);
+            return Some(Command::done());
+        }
+        Some(
+            Command::request_from_shell(TimerOperation { ms: PICK_EXPIRY_MS })
+                .then_send(move |()| Event::PickExpired(id)),
+        )
     }
 
     fn arm_transcript_retry(&self) -> Cmd {
@@ -808,9 +895,11 @@ impl Model {
     pub(crate) fn handle_message(&mut self, message: Message) -> Cmd {
         match message {
             Message::StateSnapshot(snapshot) => {
+                let picked = self.picked_summaries();
                 if !self.mirror.apply_snapshot(snapshot) {
                     return Command::done();
                 }
+                self.confirm_changed_picks(picked);
                 self.merge_error = None;
                 self.forget_taken_archives();
                 self.end_lost_edit();
@@ -935,6 +1024,9 @@ impl Model {
                     };
                 }
                 if let Some(cmd) = self.on_decision_result(&id, ok, error.clone()) {
+                    return cmd;
+                }
+                if let Some(cmd) = self.on_pick_result(&id, ok, error.clone()) {
                     return cmd;
                 }
                 if let Some(settled) = self.outgoing.settle(&id, ok, error.clone()) {
@@ -1208,7 +1300,9 @@ impl Model {
 
     fn on_change(&mut self, change: StateChange) -> Cmd {
         let merge_changed = change.merge_queue.is_some();
+        let picked = self.picked_summaries();
         let outcome = self.mirror.apply_change(change);
+        self.confirm_changed_picks(picked);
         self.forget_archived();
         if merge_changed && outcome == ChangeOutcome::Applied {
             self.merge_error = None;
@@ -1469,6 +1563,10 @@ impl Model {
             Event::RemoveNewThreadAttachment { id } => self.remove_new_thread_attachment(id),
             Event::LoadOlder => self.load_older(),
             Event::TranscriptRetryDue(number) => self.on_transcript_retry(number),
+            Event::PickExpired(id) => {
+                self.picks.expire(&id);
+                Command::done()
+            }
             Event::Send { text } if self.shown_card().is_some() => self.answer(&text),
             Event::Send { text } => self.act(ThreadAction::Send {
                 text,
@@ -1672,6 +1770,10 @@ impl App for RemoteCore {
         }
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one field for each part of the screen"
+    )]
     fn view(&self, model: &Model) -> ViewModel {
         let stale = model.stale();
         let [can_send, can_steer, can_queue, can_stop] = model.composer_allows();
@@ -1702,8 +1804,12 @@ impl App for RemoteCore {
                     can_stop,
                     pending: model.command_pending(open) || model.uploads.sending_from(Some(open)),
                     error: model.composer.error(open).map(str::to_owned),
-                    model: summary.model.clone(),
-                    thinking_level: summary.thinking_level.clone(),
+                    model: model.picked_or(open, PickKind::Model, summary.model.as_ref()),
+                    thinking_level: model.picked_or(
+                        open,
+                        PickKind::Thinking,
+                        summary.thinking_level.as_ref(),
+                    ),
                     running: summary.status == ThreadStatus::Running && !stale,
                     stale,
                     can_attach: model.can_attach(),

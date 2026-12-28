@@ -6,6 +6,7 @@ pub mod drafts;
 pub mod merge_queue;
 pub mod message_id;
 pub mod outgoing;
+pub mod pending_values;
 pub mod thread_cache;
 pub mod transcript;
 pub mod usage;

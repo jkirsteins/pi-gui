@@ -708,6 +708,10 @@ pub enum Event {
     #[serde(skip)]
     #[facet(skip)]
     TranscriptRetryDue(u32),
+    /// The wait for the state change after an accepted pick ended; carries the command id.
+    #[serde(skip)]
+    #[facet(skip)]
+    PickExpired(String),
     /// A notification answer's time ran out.
     #[serde(skip)]
     #[facet(skip)]
