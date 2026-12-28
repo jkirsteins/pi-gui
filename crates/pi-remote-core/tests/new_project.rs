@@ -145,7 +145,7 @@ fn a_create_sends_the_form_and_opens_the_new_thread() {
     shell.send(Event::StartThread {
         project: "P1".into(),
         worktree: false,
-        plan: false,
+        freeform: false,
         text: "Hi".into(),
         provider: None,
         model: None,

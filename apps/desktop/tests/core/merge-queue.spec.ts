@@ -39,7 +39,8 @@ async function launchQueue(options: { savedQueue?: string } = {}) {
   };
   const bin = join(userDataDir, "bin");
   await mkdir(bin, { recursive: true });
-  await writeFile(join(bin, "gh"), fakeGh(join(userDataDir, "d-flag")));
+  const flagFile = join(userDataDir, "d-flag");
+  await writeFile(join(bin, "gh"), fakeGh(flagFile));
   await chmod(join(bin, "gh"), 0o755);
   if (options.savedQueue)
     await writeFile(join(userDataDir, "merge-queue.json"), options.savedQueue);
@@ -64,7 +65,7 @@ async function launchQueue(options: { savedQueue?: string } = {}) {
   });
   const window = await harness.firstWindow();
   for (const path of Object.values(worktrees)) await waitForWorkspaceByPath(window, path);
-  return { harness, window, worktrees };
+  return { harness, window, worktrees, flagFile };
 }
 
 const threadRow = (window: Page, task: Task) =>
@@ -247,6 +248,52 @@ test("the thread and the sidebar show each task's place in the queue", async () 
     await expect(window.getByRole("region", { name: "Merge queue" })).toHaveCount(1);
     await expect(mark(a)).toHaveAttribute("aria-label", "Approved for merge - updating with base");
     await expect(mark(c)).toHaveAttribute("aria-label", "Approved for merge - merging");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a task that waits to retry a check says so in the sidebar and the thread", async () => {
+  test.setTimeout(240_000);
+  const { harness, window, worktrees, flagFile } = await launchQueue();
+  try {
+    await openQueue(window);
+    // The check fails after the pull request was ready enough for the merge card.
+    const a = await startAndMerge(window, worktrees.A, "Task A", 21, () =>
+      writeFile(`${flagFile}.vercel`, ""),
+    );
+    const row = window.getByTestId("merge-queue-row");
+    await expect
+      .poll(async () => {
+        await tickQueue(harness);
+        return row.innerText();
+      })
+      .toContain("Fixing CI");
+    await openThread(window, a);
+    const messages = (await piGuiMessages(window)).filter((text) =>
+      text.includes("left the line of the merge queue"),
+    );
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("Vercel");
+
+    const head = "a-head";
+    await writeFile(
+      join(worktrees.A, ".pi-gui", "bundled-plugins", "lifecycle", "check-retries.json"),
+      JSON.stringify({
+        Vercel: { head, retryAt: "2026-12-29T15:29:48Z", tries: 0, reason: "rate limit" },
+      }),
+    );
+    await expect
+      .poll(async () => {
+        await tickQueue(harness);
+        return row.innerText();
+      })
+      .toContain("Waiting to retry Vercel");
+    const status = window.getByTestId("merge-queue-status");
+    await expect(status).toContainText("Approved for merge - waiting to retry Vercel");
+    await expect(status).not.toContainText("fixing CI");
+    if (process.env.PI_APP_TEST_SCREENSHOT)
+      await window.screenshot({ path: process.env.PI_APP_TEST_SCREENSHOT });
   } finally {
     await harness.close();
   }

@@ -1,3 +1,4 @@
+import type { ThreadProcess } from "../../contracts/new-thread";
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
 import type { ProviderApiKeyStore } from "../providers/provider-api-keys";
 import type { ThreadStartRecord } from "../../contracts/thread-start";
@@ -256,14 +257,14 @@ import { type CardAnswerResult, type PhoneCardAnswer } from "../remote/phone-com
 import { createPhoneCreateHost, type PhoneCreateHost } from "../remote/phone-start";
 import {
   flagsForOpening,
+  LIFECYCLE_BUILTIN,
   startedByFlag,
-  taskKindFlag,
   workflowLeadFlag,
 } from "../orchestration/child-parent-flag";
 import { workflowLeadOf } from "../../contracts/task-threads";
 import { cardRoute, decidesPlanChanges } from "../../contracts/workflow-cards";
 import * as orchestration from "../orchestration/app-store-orchestration";
-import { workerRoleOfBrief } from "../orchestration/worker-role";
+import { workerRoleOfChild } from "../orchestration/worker-role";
 import {
   createOrchestrationOwner,
   type OrchestrationOwner,
@@ -292,6 +293,7 @@ import { stopTree } from "../thread-pause/tree-stop";
 import { readWorkflowsFile, writeWorkflowsFile } from "../workflows/workflow-store";
 import { runGh } from "../merge-queue/gh-runner";
 import { readState } from "../../../../plugins/lifecycle/src/state";
+import { readCheckRetries } from "../../../../plugins/lifecycle/src/check-retries";
 import { createMergeQueueOwner, type MergeQueueOwner } from "../merge-queue/merge-queue-owner";
 import { readMergeQueueFile, writeMergeQueueFile } from "../merge-queue/merge-queue-store";
 import { cpus, loadavg } from "node:os";
@@ -1159,10 +1161,7 @@ export class DesktopAppStore {
       buildCreateSessionOptions: (workspaceId) => this.buildCreateSessionOptions(workspaceId),
       startThread: async (input) => {
         const enabled = (name: string) => !this.disabledBuiltinExtensions.has(name);
-        const flags = {
-          ...startedByFlag(input.startedBy, enabled),
-          ...(input.kind === "plan" ? taskKindFlag(enabled) : undefined),
-        };
+        const flags = startedByFlag(input.startedBy, enabled);
         let done!: () => void;
         const held = new Promise<void>((resolve) => (done = resolve));
         let key: string | undefined;
@@ -1177,7 +1176,8 @@ export class DesktopAppStore {
             environment: input.environment,
             title: input.title,
             ...(input.startPoint ? { startPoint: input.startPoint } : {}),
-            ...(Object.keys(flags).length > 0 ? { appFlags: flags } : {}),
+            ...(flags ? { appFlags: flags } : {}),
+            ...(input.freeform ? { freeform: true } : {}),
             onCreated: (ref) => {
               key = sessionKey(ref);
               this.startingPrompts.set(key, held);
@@ -1358,6 +1358,7 @@ export class DesktopAppStore {
           const state = readState(path);
           return { stage: state?.stage, approvedPr: state?.mergeApproval?.pr };
         },
+        retriesOf: readCheckRetries,
         deliver: (ref, text) =>
           this.conversationOwner
             .deliverBackgroundInstruction(ref, text, {
@@ -1501,13 +1502,14 @@ export class DesktopAppStore {
   /** The only way to set children: it keeps the window's slim links in step with them. */
   private orchestrationChildrenState(
     children: readonly OrchestrationChildThread[],
+    workspaces: DesktopAppState["workspaces"] = this.state.workspaces,
   ): Pick<DesktopAppState, "orchestrationChildren" | "childThreadLinks"> {
     return {
       orchestrationChildren: children,
       childThreadLinks: childThreadLinksOf(
         children,
         this.state.childThreadLinks,
-        workerRoleOfBrief,
+        workerRoleOfChild(workspaces),
       ),
     };
   }
@@ -2357,7 +2359,7 @@ export class DesktopAppStore {
 
   async startThreadToolResult(
     callerRef: SessionRef,
-    input: { readonly title: string; readonly prompt: string; readonly kind?: "spec" | "plan" },
+    input: { readonly title: string; readonly prompt: string; readonly process?: ThreadProcess },
   ) {
     await this.initialize();
     return this.orchestrationOwner.startThreadToolResult(callerRef, input);
@@ -4832,6 +4834,7 @@ export class DesktopAppStore {
         this.sessionState.pinnedAtBySession,
         (workspaceId) => this.workspaceIcons.iconUrlFor(workspaceId),
         (path) => this.pullRequests.pullRequestsFor(path),
+        this.isBuiltinExtensionEnabled(LIFECYCLE_BUILTIN),
         this.worktreeTracker.retiredWorktrees(),
       );
       this.workspaceIcons.ensureDetected(

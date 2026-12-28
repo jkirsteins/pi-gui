@@ -55,22 +55,6 @@ The system SHALL refuse `amend_contract` from any thread but the lead, at any st
 - **AND** after each call the task state is the same as before it, no card was shown, and the gate model got no new prompt
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-amend.test.ts "an amendment is refused for another role, another stage, or a missing or edited approved copy"`
 
-### Requirement: A Plan task amends with the plan diff
-
-In a Plan task, the system SHALL save a copy of the plan when the user approves it. `amend_contract` SHALL then always ask the user on a confirm card titled "Approve plan change: <task name>?". The card SHALL show the lead's reason and a diff of the plan against the approved copy, leaving out every `## Review fix round` section of both. No model check and no checks SHALL run. Only a confirmed card SHALL replace the copy.
-
-#### Scenario: The plan diff is shown, not the whole plan
-
-- **WHEN** a Plan task's first `set_stage` with stage build is confirmed on the card but refused, because another session moved the task to build while the card was open, and the task is then set back to design
-- **AND** its plan is then approved through `set_stage` with stage build and the task is set to review
-- **AND** the designer replaces the line under "## Approach" and appends a section "## Review fix round 1" to the plan file
-- **AND** the lead calls `amend_contract` with a reason three times, and the user declines the first card and confirms the second
-- **THEN** the refused call leaves no saved copy of the plan
-- **AND** the two amendment cards have the title "Approve plan change: <task name>?", and their message contains the reason, the old line after a "-" and the new line after a "+", and contains neither the line under "## Context" nor "Review fix round"
-- **AND** the third call shows no card and says there is nothing to amend
-- **AND** the gate model got no prompt from these calls, and the stage is review after each of them
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-amend.test.ts "a Plan task amendment shows only the plan diff"`
-
 ### Requirement: An amendment can change the review bar
 
 `amend_contract` SHALL treat a change to the review bar as a change to the approved contract, also when no requirement or scenario changed. Its card SHALL show the old and the new review bar as a `diff` block under the heading "Review bar", in the message and as a group of the "Changes" tab. A confirmed card SHALL record the new fingerprint and save the new review bar in the approved copy.
@@ -86,15 +70,3 @@ In a Plan task, the system SHALL save a copy of the plan when the user approves 
 - **AND** the outline of the card's "Changes" tab has a group titled "Review bar"
 - **AND** after the confirm, the approved fingerprint, the fingerprint of the current change and the fingerprint of the saved approved copy are equal, and the stage is review
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-amend.test.ts "an amendment that changes only the review bar shows its diff and records it"`
-
-### Requirement: The plan amendment card carries the plan change as a tab
-
-In a Plan task, the `amend_contract` card SHALL have exactly one tab, "Changes". Its markdown SHALL be the card's message. Its outline SHALL have two groups without items: "Why it changes" with the reason as its text, and "Plan" with the plan's `diff` block as its text and a `change` whose `before` and `after` are the approved plan and the current plan, both without their `## Review fix round` sections. The message SHALL stay as it is.
-
-#### Scenario: The plan change as a Changes tab
-
-- **WHEN** a Plan task's plan is approved through `set_stage` with stage build, the task is set to review, the designer replaces the line under "## Approach" and appends a section "## Review fix round 1", and the lead calls `amend_contract` with the reason "Shard the files"
-- **THEN** the card has exactly one tab, labelled "Changes", whose markdown equals the card's message
-- **AND** its outline's groups are "Why it changes" with the text "Shard the files", and "Plan" with a `diff` block as its text that has the old line after "-" and the new line after "+"
-- **AND** the group "Plan" has a `change` whose `before` is the whole approved plan and whose `after` is the whole current plan without its section "## Review fix round 1", each as a text that ends with one line break
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-amend.test.ts "a Plan task amendment card carries the plan change as a Changes tab"`

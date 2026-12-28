@@ -6,6 +6,7 @@ import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
+import { graphqlAnswer } from "../../../../plugins/lifecycle/test/support/checks";
 import {
   makeGitWorkspace,
   runScheduledTaskRuntimeTool,
@@ -92,6 +93,7 @@ async function launchTask(): Promise<{ rig: StopWorkRig; lead: SessionRef }> {
       "#!/bin/sh",
       'case "$*" in',
       `  "pr list"*) echo '[{"number":7,"state":"MERGED"}]' ;;`,
+      `  "api graphql"*) echo '${graphqlAnswer('{"number":7,"state":"MERGED","isDraft":false,"mergeable":"UNKNOWN","statusCheckRollup":[]}')}' ;;`,
       `  *) echo '{"number":7,"state":"MERGED","isDraft":false,"mergeable":"UNKNOWN","statusCheckRollup":[]}' ;;`,
       "esac",
       "",

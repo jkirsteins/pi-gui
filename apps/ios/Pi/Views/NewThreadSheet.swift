@@ -1,13 +1,13 @@
 import PiRemoteTypes
 import SwiftUI
 
-/// Starts a thread on the desktop: a project, where it runs, what kind of task, and the first message.
+/// Starts a thread on the desktop: a project, where it runs, which process, and the first message.
 struct NewThreadSheet: View {
     @ObservedObject var core: CoreShell
     @Environment(\.dismiss) private var dismiss
     @State private var projectId: String?
     @State private var worktree = true
-    @State private var plan = false
+    @State private var freeform = false
     @State private var text = ""
     @State private var creatingProject = false
 
@@ -36,6 +36,7 @@ struct NewThreadSheet: View {
             if projectId == nil { projectId = newThread.project ?? newThread.projects.first?.id }
         }
         .onChange(of: projectId) { _, id in
+            freeform = false
             if let id { core.send(.newThreadProject(project: id)) }
         }
         .onChange(of: core.view.thread != nil) { _, open in
@@ -142,13 +143,13 @@ struct NewThreadSheet: View {
             }
             .pickerStyle(.segmented)
             .accessibilityIdentifier("new-thread-environment")
-            if worktree, project.taskKind {
-                Picker("Kind", selection: $plan) {
-                    Text("Spec").tag(false)
-                    Text("Plan").tag(true)
+            if worktree, project.process {
+                Picker("Process", selection: $freeform) {
+                    Text("Lifecycle").tag(false)
+                    Text("Freeform").tag(true)
                 }
                 .pickerStyle(.segmented)
-                .accessibilityIdentifier("new-thread-kind")
+                .accessibilityIdentifier("new-thread-process")
             }
         }
     }
@@ -245,7 +246,7 @@ struct NewThreadSheet: View {
         guard let project else { return }
         core.send(
             .startThread(
-                project: project.id, worktree: worktree && project.worktree, plan: plan, text: text,
+                project: project.id, worktree: worktree && project.worktree, freeform: freeform, text: text,
                 provider: newThread.pickedModel?.provider, model: newThread.pickedModel?.model,
                 thinkingLevel: newThread.pickedThinkingLevel))
     }

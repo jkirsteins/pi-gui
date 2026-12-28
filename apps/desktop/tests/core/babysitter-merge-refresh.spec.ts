@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
+import { graphqlAnswer } from "../../../../plugins/lifecycle/test/support/checks";
 import {
   fireDueScheduledTasks,
   makeGitWorkspace,
@@ -47,6 +48,7 @@ test("a babysitter wake-up makes the idle lead Ready and offers the merge card",
     [
       "#!/bin/sh",
       'case "$*" in',
+      `  "api graphql"*) cat "${reply}.graphql" ;;`,
       `  "pr list"*) echo '${JSON.stringify(list)}' ;;`,
       `  *) cat "${reply}" ;;`,
       "esac",
@@ -54,17 +56,17 @@ test("a babysitter wake-up makes the idle lead Ready and offers the merge card",
     ].join("\n"),
   );
   await chmod(join(bin, "gh"), 0o755);
-  const setChecks = (check: Record<string, unknown>) =>
-    writeFile(
-      reply,
-      JSON.stringify({
-        number: 21,
-        state: "OPEN",
-        isDraft: false,
-        mergeable: "MERGEABLE",
-        statusCheckRollup: [{ __typename: "CheckRun", ...check }],
-      }),
-    );
+  const setChecks = (check: Record<string, unknown>) => {
+    const pr = JSON.stringify({
+      number: 21,
+      url: PR_URL,
+      state: "OPEN",
+      isDraft: false,
+      mergeable: "MERGEABLE",
+      statusCheckRollup: [{ __typename: "CheckRun", ...check }],
+    });
+    return Promise.all([writeFile(reply, pr), writeFile(`${reply}.graphql`, graphqlAnswer(pr))]);
+  };
   await setChecks({ status: "IN_PROGRESS", conclusion: "" });
 
   const isLead = (request: Parameters<typeof firstUser>[0]) =>

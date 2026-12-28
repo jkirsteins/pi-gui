@@ -498,7 +498,7 @@ impl Model {
                     id: project.id.clone(),
                     name: project.name.clone(),
                     worktree: project.offers_worktree,
-                    task_kind: project.offers_task_kind,
+                    process: project.offers_process,
                     icon: self.icon_key(project),
                 })
                 .collect(),
@@ -522,7 +522,7 @@ impl Model {
         &mut self,
         project: &str,
         worktree: bool,
-        plan: bool,
+        freeform: bool,
         text: String,
         provider: Option<String>,
         model: Option<String>,
@@ -544,7 +544,7 @@ impl Model {
             return Command::done();
         };
         let worktree = worktree && project.offers_worktree;
-        let (project, offers_task_kind) = (project.id.clone(), project.offers_task_kind);
+        let (project, offers_process) = (project.id.clone(), project.offers_process);
         self.start_error = None;
         let picks = self.offers_new_thread_options();
         let message = Message::StartThread {
@@ -555,10 +555,10 @@ impl Model {
             } else {
                 StartEnvironment::Local
             },
-            kind: if plan && worktree && offers_task_kind {
-                StartKind::Plan
+            kind: if freeform && worktree && offers_process {
+                StartKind::Freeform
             } else {
-                StartKind::Spec
+                StartKind::Lifecycle
             },
             text,
             model: match (picks, provider, model) {
@@ -1544,7 +1544,7 @@ impl Model {
             Event::StartThread {
                 project,
                 worktree,
-                plan,
+                freeform,
                 text,
                 provider,
                 model,
@@ -1552,7 +1552,7 @@ impl Model {
             } => self.start_thread(
                 &project,
                 worktree,
-                plan,
+                freeform,
                 text,
                 provider,
                 model,

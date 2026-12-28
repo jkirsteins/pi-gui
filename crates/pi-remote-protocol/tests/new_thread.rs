@@ -17,13 +17,13 @@ fn new_thread_messages_have_the_documented_json_and_older_json_is_unchanged() {
             id: "c1".into(),
             project: "p".into(),
             environment: StartEnvironment::Worktree,
-            kind: StartKind::Plan,
+            kind: StartKind::Freeform,
             text: "Build it".into(),
             model: None,
             thinking_level: None,
             attachments: vec![],
         },
-        r#"{"type":"start_thread","content":{"id":"c1","project":"p","environment":"worktree","kind":"plan","text":"Build it"}}"#,
+        r#"{"type":"start_thread","content":{"id":"c1","project":"p","environment":"worktree","kind":"freeform","text":"Build it"}}"#,
     );
     round_trip(
         &Message::CommandResult {
@@ -40,12 +40,12 @@ fn new_thread_messages_have_the_documented_json_and_older_json_is_unchanged() {
             id: "p".into(),
             name: "P".into(),
             offers_worktree: true,
-            offers_task_kind: true,
+            offers_process: true,
             icon: Some("abc".into()),
             offers_run: false,
             offers_remove_worktree: false,
         },
-        r#"{"id":"p","name":"P","offers_worktree":true,"offers_task_kind":true,"icon":"abc"}"#,
+        r#"{"id":"p","name":"P","offers_worktree":true,"offers_process":true,"icon":"abc"}"#,
     );
     round_trip(
         &Message::ImageRequest {
@@ -64,7 +64,7 @@ fn new_thread_messages_have_the_documented_json_and_older_json_is_unchanged() {
             id: "p".into(),
             name: "P".into(),
             offers_worktree: false,
-            offers_task_kind: false,
+            offers_process: false,
             icon: None,
             offers_run: false,
             offers_remove_worktree: false,
@@ -81,6 +81,24 @@ fn new_thread_messages_have_the_documented_json_and_older_json_is_unchanged() {
         },
         r#"{"type":"command_result","content":{"id":"c1","ok":false,"error":"No"}}"#,
     );
+    let start = |kind: &str| {
+        let json = format!(
+            r#"{{"type":"start_thread","content":{{"id":"c1","project":"p","environment":"worktree","kind":"{kind}","text":"Build it"}}}}"#
+        );
+        match serde_json::from_str::<Message>(&json).unwrap() {
+            Message::StartThread { kind, .. } => kind,
+            other => panic!("unexpected {other:?}"),
+        }
+    };
+    assert_eq!(start("spec"), StartKind::Lifecycle);
+    assert_eq!(
+        serde_json::to_string(&StartKind::Lifecycle).unwrap(),
+        r#""spec""#
+    );
+    assert_eq!(start("plan"), StartKind::Unknown);
+    let old: Project =
+        serde_json::from_str(r#"{"id":"p","name":"P","offers_task_kind":true}"#).unwrap();
+    assert!(!old.offers_process && !old.offers_worktree);
 }
 
 #[test]
@@ -123,7 +141,7 @@ fn new_thread_options_and_start_uploads_have_the_documented_json() {
             id: "c1".into(),
             project: "p".into(),
             environment: StartEnvironment::Local,
-            kind: StartKind::Spec,
+            kind: StartKind::Lifecycle,
             text: String::new(),
             model: Some(ModelRef {
                 provider: "anthropic".into(),
@@ -133,6 +151,19 @@ fn new_thread_options_and_start_uploads_have_the_documented_json() {
             attachments: vec!["c1-0".into(), "c1-1".into()],
         },
         r#"{"type":"start_thread","content":{"id":"c1","project":"p","environment":"local","kind":"spec","text":"","model":{"provider":"anthropic","model":"claude-x"},"thinking_level":"low","attachments":["c1-0","c1-1"]}}"#,
+    );
+    round_trip(
+        &Message::StartThread {
+            id: "c1".into(),
+            project: "p".into(),
+            environment: StartEnvironment::Worktree,
+            kind: StartKind::Freeform,
+            text: "Build it".into(),
+            model: None,
+            thinking_level: None,
+            attachments: vec![],
+        },
+        r#"{"type":"start_thread","content":{"id":"c1","project":"p","environment":"worktree","kind":"freeform","text":"Build it"}}"#,
     );
     round_trip(
         &Message::UploadStart {

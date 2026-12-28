@@ -1,3 +1,4 @@
+import { isFreeform } from "../../../../plugins/lifecycle/src/freeform";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -144,6 +145,7 @@ export function buildWorkspaceRecords(
   pinnedAtBySession: Map<string, string>,
   iconUrlFor: (workspaceId: string) => string | undefined,
   pullRequestsFor: (path: string) => readonly PullRequestRecord[] | undefined,
+  lifecycleOn: boolean,
   removedWorktrees: ReadonlyMap<string, string> = new Map(),
 ): WorkspaceRecord[] {
   const workspaceRoots = resolveWorkspaceRoots(workspaces, worktrees);
@@ -175,6 +177,9 @@ export function buildWorkspaceRecords(
               worktree.kind === "primary" && worktree.workspaceId === workspace.workspaceId,
           ),
         usesOpenSpec: existsSync(join(workspace.path, "openspec", "config.yaml")),
+        ...(rootWorkspaceId && (!lifecycleOn || isFreeform(workspace.path))
+          ? { freeform: true as const }
+          : {}),
         ...(removedFrom === undefined ? {} : { worktreeRemoved: true as const }),
         ...(rootWorkspaceId
           ? {
