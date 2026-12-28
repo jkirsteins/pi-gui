@@ -346,7 +346,7 @@ fn a_waiting_message_is_kept_with_its_reason_when_the_thread_cannot_take_it() {
     open(&mut shell, &mut desktop, "t");
     assert!(waiting(&shell).is_empty());
 
-    for listed_after in [None, Some(2000)] {
+    for listed_after in [2000, 6000] {
         let (mut shell, mut desktop) = online();
         shell.closed(1006);
         send(&mut shell, "one");
@@ -354,22 +354,29 @@ fn a_waiting_message_is_kept_with_its_reason_when_the_thread_cannot_take_it() {
         desktop.read(&shell);
         shell.deliver(&mut desktop, &asking(false, false, false));
         assert!(sends(&shell, &mut desktop).is_empty());
-        if let Some(ms) = listed_after {
-            shell.advance(ms);
-            assert!(sends(&shell, &mut desktop).is_empty());
-            let mut listed = change(1, 0);
-            listed.threads = vec![thread("t", "p", "T", ThreadStatus::Idle)];
-            shell.deliver(&mut desktop, &Message::StateChange(listed));
-        } else {
-            shell.advance(4999);
-            assert!(sends(&shell, &mut desktop).is_empty());
-            shell.advance(1);
-        }
+        shell.advance(listed_after);
+        let early = sends(&shell, &mut desktop);
+        assert!(early.is_empty(), "{early:?}");
+        let mut listed = change(1, 0);
+        listed.threads = vec![thread("t", "p", "T", ThreadStatus::Idle)];
+        shell.deliver(&mut desktop, &Message::StateChange(listed));
         let sent = sends(&shell, &mut desktop);
-        assert_eq!(sent.len(), 1, "{listed_after:?}");
-        assert_eq!(sent[0].2, "one");
         shell.advance(10_000);
         assert!(sends(&shell, &mut desktop).is_empty());
+        if listed_after == 2000 {
+            assert_eq!(sent.len(), 1, "{sent:?}");
+            assert_eq!(sent[0].2, "one");
+        } else {
+            assert!(sent.is_empty(), "{sent:?}");
+            let c = composer(&shell);
+            assert_eq!(
+                (c.draft.as_str(), c.error.as_deref()),
+                (
+                    "one",
+                    Some("Not sent: the desktop does not list the thread.")
+                )
+            );
+        }
     }
 
     let (mut shell, mut desktop) = online();

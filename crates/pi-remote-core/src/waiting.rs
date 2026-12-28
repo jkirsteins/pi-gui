@@ -71,6 +71,7 @@ struct Saved {
     left: bool,
 }
 
+const UNLISTED: &str = "Not sent: the desktop does not list the thread.";
 const OPEN_QUESTION: &str = "Not sent: the thread has an open question.";
 /// How long after a snapshot a thread it did not list may still arrive in a later change.
 const UNLISTED_GRACE_MS: u32 = 5000;
@@ -298,7 +299,12 @@ impl Model {
             return Command::done();
         }
         let listed = self.mirror.threads.iter().any(|t| t.id == waiting.thread);
-        if !listed && self.grace != Grace::Over {
+        if !listed {
+            // Its row is what shows an open question, so without one nothing may go to it.
+            if self.grace == Grace::Over {
+                self.fail_waiting_message(id, UNLISTED);
+                return Command::done();
+            }
             return self.start_grace();
         }
         // A restart must not find it stored as never sent once an old desktop may have it.
