@@ -245,8 +245,14 @@ export class McpStatusOwner {
     }
   }
 
-  cancelSignIn(workspaceId: string, name: string): McpWorkspaceStatus {
+  /** Ends the sign-ins of `name`. A cancel from the phone ends only a sign-in started there. */
+  cancelSignIn(
+    workspaceId: string,
+    name: string,
+    options: { readonly onPhone?: boolean } = {},
+  ): McpWorkspaceStatus {
     for (const signIn of this.signIns.values()) {
+      if (options.onPhone && !signIn.onPhone) continue;
       if (signIn.name === name && this.isVisibleIn(signIn, workspaceId)) {
         signIn.cancelled = true;
         signIn.controller.abort();

@@ -404,3 +404,38 @@ fn a_page_closed_while_offline_cancels_after_the_reconnect() {
         assert_eq!(phone.actions(), vec![], "sent at most once");
     }
 }
+
+#[test]
+fn a_page_closed_while_offline_cancels_after_another_thread_opens() {
+    let mut phone = Phone::with_open_page();
+    phone.shell.closed(1006);
+    phone.shell.page_ended(SignInPageOutput::Closed);
+    phone.shell.send(Event::OpenThread { thread: "x".into() });
+    phone.reconnect();
+    let Message::StateSnapshot(mut snapshot) = helper_snapshot(1, Vec::new(), Vec::new()) else {
+        unreachable!()
+    };
+    snapshot.transcript = Some(page("x", 0, vec![entry(0, EntryKind::User, "lead", false)]));
+    phone
+        .shell
+        .deliver(&mut phone.desktop, &Message::StateSnapshot(snapshot));
+    let commands: Vec<_> = phone
+        .desktop
+        .read(&phone.shell)
+        .into_iter()
+        .filter_map(|message| match message {
+            Message::Command { thread, action, .. } => Some((thread, action)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        commands,
+        vec![(
+            "h".to_owned(),
+            ThreadAction::Mcp {
+                wait: "m1".into(),
+                action: McpWaitAction::CancelSignIn,
+            },
+        )]
+    );
+}

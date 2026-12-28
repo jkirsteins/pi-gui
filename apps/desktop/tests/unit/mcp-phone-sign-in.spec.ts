@@ -409,3 +409,23 @@ test("a sign-in error never shows the submitted code", async () => {
     await target.close();
   }
 });
+
+test("a cancel from the phone ends only a phone sign-in", async () => {
+  const { owner, runs } = await ownerWithServer();
+  try {
+    owner.signIn("w", "global", "srv");
+    await expect.poll(() => runs.length).toBe(1);
+    const mac = runs[0]!;
+    owner.cancelSignIn("w", "srv", { onPhone: true });
+    expect(mac.options.signal?.aborted).toBe(false);
+
+    owner.signIn("w", "global", "srv", { onPhone: true });
+    mac.finish({ exitCode: null });
+    await expect.poll(() => runs.filter((run) => run.args[0] === "login").length).toBe(2);
+    const phone = runs.filter((run) => run.args[0] === "login")[1]!;
+    owner.cancelSignIn("w", "srv", { onPhone: true });
+    expect(phone.options.signal?.aborted).toBe(true);
+  } finally {
+    owner.dispose();
+  }
+});

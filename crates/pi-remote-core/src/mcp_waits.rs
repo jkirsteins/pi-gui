@@ -210,8 +210,19 @@ impl Model {
         if self.stale() {
             return Command::done();
         }
-        let open = self.mirror.open();
-        let Some(held) = self.mcp.held.take_if(|h| open == Some(h.thread.as_str())) else {
+        let Some(open) = self.mirror.open().map(str::to_owned) else {
+            return Command::done();
+        };
+        // The core does not mirror another thread, so a cancel there gets no link check: the
+        // desktop refuses it when the wait is gone.
+        if let Some(held) = self
+            .mcp
+            .held
+            .take_if(|h| matches!(h.answer, PageAnswer::Cancel) && h.thread != open)
+        {
+            return self.send_mcp_to(held.thread, held.wait, McpWaitAction::CancelSignIn);
+        }
+        let Some(held) = self.mcp.held.take_if(|h| h.thread == open) else {
             return Command::done();
         };
         if self.wait_of(&held.wait).and_then(link_of) != Some(&held.link) {
@@ -365,12 +376,16 @@ impl Model {
     }
 
     fn send_mcp(&mut self, wait: String, action: McpWaitAction) -> Cmd {
-        if self.stale() {
-            return Command::done();
-        }
         let Some(thread) = self.mirror.open().map(str::to_owned) else {
             return Command::done();
         };
+        self.send_mcp_to(thread, wait, action)
+    }
+
+    fn send_mcp_to(&mut self, thread: String, wait: String, action: McpWaitAction) -> Cmd {
+        if self.stale() {
+            return Command::done();
+        }
         self.send_command(thread, None, ThreadAction::Mcp { wait, action })
     }
 }

@@ -894,7 +894,8 @@ export class DesktopAppStore {
           this.mcpStatus?.signIn(workspaceId, scope, name, options),
         finishSignIn: async (workspaceId, scope, name, redirected) =>
           this.mcpStatus?.finishSignIn(workspaceId, scope, name, redirected),
-        cancelSignIn: (workspaceId, name) => this.mcpStatus?.cancelSignIn(workspaceId, name),
+        cancelSignIn: (workspaceId, name, options) =>
+          this.mcpStatus?.cancelSignIn(workspaceId, name, options),
         runCommand: async (sessionRef, command) => {
           await this.runExtensionCommand(sessionRef, command);
         },
@@ -4093,7 +4094,7 @@ export class DesktopAppStore {
         await this.mcpCards.finishSignIn(sessionRef, server, action.content.redirect);
         return;
       case "cancel_sign_in":
-        await this.mcpCards.run(sessionRef, server, "cancel-sign-in");
+        await this.mcpCards.run(sessionRef, server, "cancel-sign-in", { onPhone: true });
         return;
       case "check_again":
         await this.mcpCards.run(sessionRef, server, "check-again");

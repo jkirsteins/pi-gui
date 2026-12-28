@@ -37,7 +37,12 @@ export interface McpThreadCardsHost {
     name: string,
     redirected: string,
   ) => Promise<void>;
-  readonly cancelSignIn: (workspaceId: string, name: string) => void;
+  /** With `onPhone`, ends only a sign-in started on the phone. */
+  readonly cancelSignIn: (
+    workspaceId: string,
+    name: string,
+    options?: { readonly onPhone?: boolean },
+  ) => void;
   /** Runs an extension command in the thread without a user message. */
   readonly runCommand: (sessionRef: SessionRef, command: string) => Promise<void>;
   /** The thread's transcript changed; publish it if a window shows it. */
@@ -485,7 +490,7 @@ export class McpThreadCards {
         this.changed(sessionRef);
         return;
       case "cancel-sign-in":
-        this.host.cancelSignIn(sessionRef.workspaceId, name);
+        this.host.cancelSignIn(sessionRef.workspaceId, name, options);
         return;
       case "sign-in":
         await this.startSignIn(sessionRef, row, options);
