@@ -368,3 +368,50 @@ test("a merge notice and a marked Done card reach the Mac and the phone the same
     desktop.map(({ title, body }) => ({ thread: "w1:l", title, body })),
   );
 });
+
+const mcpWait = (sessionRef: SessionRef, ...servers: string[]) =>
+  ({ type: "mcpWaitStarted", sessionRef, timestamp, servers }) as unknown as SessionDriverEvent;
+
+test("a run that starts to wait for an MCP server notifies once and names it", () => {
+  const H: SessionRef = { workspaceId: "w1", sessionId: "h" };
+  const phone: PhonePush[] = [];
+  const { emit, desktop, stop } = recordingNotifier((push) => phone.push(push));
+  const state = {
+    ...workflowState(),
+    workspaces: [
+      {
+        id: "w1",
+        sessions: [
+          { id: "a", title: "Plain thread" },
+          { id: "h", title: "Helper" },
+          { id: "l", title: "Subtask lead" },
+        ],
+      },
+    ],
+  } as unknown as DesktopAppState;
+
+  emit(mcpWait(A, "github"), state);
+  emit(mcpWait(H, "github", "linear"), state);
+  emit(mcpWait(L, "github"), state);
+  emit(mcpWait(W, "github"), state);
+  emit(mcpWait(V, "github"), state);
+  emit(mcpWait(A, "github"), {
+    ...state,
+    notificationPreferences: { ...state.notificationPreferences, attentionNeeded: false },
+  });
+  stop();
+
+  const one = 'Waiting for MCP server "github"';
+  expect(desktop).toEqual([
+    { target: A, title: "Plain thread", body: one },
+    { target: H, title: "Helper", body: 'Waiting for MCP servers "github" and "linear"' },
+    { target: L, title: "Subtask lead", body: one },
+  ]);
+  expect(phone).toEqual(
+    desktop.map(({ title, body }, index) => ({
+      thread: ["w1:a", "w1:h", "w1:l"][index],
+      title,
+      body,
+    })),
+  );
+});

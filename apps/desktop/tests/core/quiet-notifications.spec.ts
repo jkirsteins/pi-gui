@@ -6,6 +6,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import { graphqlAnswer } from "../../../../plugins/lifecycle/test/support/checks";
 import {
+  emitTestSessionEvent,
   getDesktopState,
   getSelectedTranscript,
   launchDesktop,
@@ -332,6 +333,51 @@ test("a dialog without a role notifies", async () => {
     const entries = await entriesFor(notificationLogPath, sessionA.sessionRef.sessionId);
     expect(entries).toHaveLength(1);
     expect(entries[0]?.body).toContain("Needs your approval 4D");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a signed-out or failed MCP server that nobody waits for sends nothing", async () => {
+  test.setTimeout(90_000);
+  const { harness, window, sessionA, notificationLogPath } =
+    await launchPlainWorkspace("quiet-plain-mcp");
+  const notify = (level: "warning" | "error", message: string) =>
+    emitTestSessionEvent(harness, {
+      type: "hostUiRequest",
+      sessionRef: sessionA.sessionRef,
+      timestamp: new Date().toISOString(),
+      request: { kind: "notify", requestId: `mcp-${message.length}`, level, message },
+    });
+  try {
+    await notify(
+      "warning",
+      "MCP servers need attention:\n  srv: needs sign-in\n  down: failed: refused\nRun /mcp to fix.",
+    );
+    // pi answers this for real, with an error: the thread has no server of that name configured.
+    await window.evaluate(
+      (target) =>
+        globalThis.window.piApp!.runMcpCardAction({
+          target,
+          server: "down",
+          action: "check-again",
+        }),
+      sessionA.sessionRef,
+    );
+    await notify("warning", "Disk almost full 7M");
+    await quietPeriod(window);
+    const entries = await entriesFor(notificationLogPath, sessionA.sessionRef.sessionId);
+    expect(entries.map((entry) => entry.body)).toEqual(["Warning: Disk almost full 7M"]);
+
+    await selectSessionById(window, sessionA.sessionRef);
+    const card = window.getByTestId("transcript").getByTestId("mcp-card");
+    await expect(card.getByTestId("mcp-card-row")).toHaveCount(2);
+    for (const name of ["srv", "down"]) {
+      await expect(card.locator(`[data-server-name="${name}"]`)).toBeVisible();
+    }
+    const downError = card.locator('[data-server-name="down"]').getByTestId("mcp-card-row-error");
+    await expect(downError).not.toHaveText("refused");
+    await expect(downError).not.toHaveText("pi did not say whether it reconnected.");
   } finally {
     await harness.close();
   }

@@ -509,6 +509,12 @@ export interface MergeQueueEjectedEvent extends SessionEventBase {
   readonly reason: string;
 }
 
+/** A thread's run started to wait for MCP servers it did not wait for before. */
+export interface McpWaitStartedEvent extends SessionEventBase {
+  readonly type: "mcpWaitStarted";
+  readonly servers: readonly string[];
+}
+
 export type SessionDriverEvent =
   | SessionOpenedEvent
   | SessionUpdatedEvent
@@ -526,6 +532,7 @@ export type SessionDriverEvent =
   | ExtensionCompatibilityIssueEvent
   | ProviderLimitEvent
   | MergeQueueEjectedEvent
+  | McpWaitStartedEvent
   | SessionClosedEvent;
 
 export type SessionEventListener = (event: SessionDriverEvent) => void | Promise<void>;

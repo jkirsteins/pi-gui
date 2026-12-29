@@ -29,6 +29,8 @@ export interface BundledMcpSignInOptions {
   readonly signal?: AbortSignal;
   /** Called with the authorization link before the browser is opened with it. */
   readonly onAuthorizationUrl?: (url: string) => void;
+  /** False leaves the browser closed; the caller shows the link itself. Default true. */
+  readonly openBrowser?: boolean;
 }
 
 /** The person cancelled the sign-in, or it was not finished in time. */
@@ -199,7 +201,7 @@ export async function signInBundledMcpServer(
         prompt: {
           showAuthorizationUrl: (authorizationUrl) => {
             options.onAuthorizationUrl?.(authorizationUrl.href);
-            pi.openBrowser(authorizationUrl.href);
+            if (options.openBrowser !== false) pi.openBrowser(authorizationUrl.href);
           },
           // Only the browser's callback can finish the sign-in; nobody pastes a redirect URL here.
           promptForRedirectUrl: async (waitSignal) => {

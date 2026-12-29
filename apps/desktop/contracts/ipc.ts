@@ -181,6 +181,8 @@ export interface McpSignInProgress {
   readonly phase: "starting" | "waiting";
   /** The authorization link, once pi printed it. */
   readonly url?: string;
+  /** The phone started it, so the Mac opens no browser and the phone catches the redirect. */
+  readonly onPhone?: true;
 }
 
 /** What a button on a thread's MCP card asks for. */
