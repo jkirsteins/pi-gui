@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-12T16:04:04Z'
-updated_date: '2026-12-29T21:46:30Z'
+updated_date: '2026-12-29T21:55:22Z'
 labels:
   - desktop
   - testing
@@ -48,6 +48,8 @@ To do: find the commit that broke it, fix the product or the test.
 Lead to check first: TASK-242 (PR #108, merged into jk 2026-12-12) changed packages/pi-sdk-driver/src/process/runtime-view-host.ts (commits e4a62e62, 3287a8ee) to release view declarations on unregister, reload and invalidation. It did not touch extension-view-owner.spec.ts, but it is the most recent change near this code. Run the test at a32a9b9a^1 and a32a9b9a to see whether that merge broke it.
 
 2026-12-29: epic TASK-281 was closed. This is a test-reliability bug, not a performance task, so it stays open on its own. The backlog tools cannot change its parent, so it is still listed under TASK-281.
+
+2026-12-29: closed as won't do, by the user's decision, after epic TASK-281 was closed.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
