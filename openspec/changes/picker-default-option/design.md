@@ -53,11 +53,11 @@ New file `apps/desktop/electron/orchestration/thread-default.ts` with one pure f
 - "Runs an epic workflow" is `workflowOf(ref) !== null`. A workflow exists only after the user approved its plan.
 - The values come from `plugins/lifecycle/roles.json` through `resolveRole`, so there is one table.
 - Each model carries `defaultBillingOf(runtime, provider)`. Without it the driver keeps the thread's billing type when the provider stays the same, and a thread moved from `API key` to Default would go on billing to the key.
-- "Any other thread" uses `newThreadDefaults`. When no default model or effort is set there, the thread keeps its value and only the record is removed.
+- "Any other thread" uses `newThreadDefaults`. It reads the effective settings (`getEffectiveModelRuntime`), so a worktree gets its repo's settings. With no default model there, the thread keeps its model and only the record is removed. With no default effort, the effort is `medium`, which is what pi starts a new thread on.
 
 No case costs much more than the others: all are rows of one function.
 
-A new IPC call `setSessionDefault(workspaceId, sessionId, "model" | "effort")` goes to main's conversation owner in `app-store-composer.ts`. It tries the models in order through the driver (or sets the effort), then removes the record. When every model is refused, the error is shown and the pick stays. The transcript line is `Model set to Default (<model name>)` or `Thinking set to Default (<effort>)`. A model change keeps the thread's effort, as today.
+A new IPC call `setSessionDefault(workspaceId, sessionId, "model" | "effort")` goes to main's conversation owner in `app-store-composer.ts`. It tries the models in order through the driver (or sets the effort), then removes the record. When every model is refused, the error is shown and the pick stays. The transcript line is `Model set to Default (<model name>)` or `Thinking set to Default (<effort>)`. A model change sets a picked effort again, because the driver takes the default effort after a model without thinking levels. A thread's model, effort and Default changes run one after another, each until its record is written, and a message waits for them.
 
 - Rejected: a hidden plugin command that sets the value. The app would still need its own path for threads with no role, and the two paths could disagree.
 
@@ -65,9 +65,10 @@ A new IPC call `setSessionDefault(workspaceId, sessionId, "model" | "effort")` g
 
 `ModelSelector` gets `modelIsDefault`, `thinkingIsDefault`, `showDefaultValue`, `onSetModelDefault` and `onSetThinkingDefault`.
 
-- On Default the button reads `Default`, the Default line is the active one, and no other line is active. So a click on the value the thread already runs on is sent, and counts as a pick.
+- On Default the button reads `Default`, the Default line is the active one, and no other line is active. So a click on the value the thread already runs on is sent, and counts as a pick. A click on the active Default line is sent too: it sets what pi-gui would use now.
 - The Default line is the first line. The model list hides it while the filter has text. Its second text is the real value, only when the picker is on Default and `showDefaultValue` is set. Only the running thread's composer sets that. On New thread the line reads only `Default`, because the lifecycle may replace the value.
 - On New thread, choosing Default clears `picked` or `thinkingLevel`. The start input does not change: it still sends the default settings' values, without the flags.
+- New thread shows the effort picker also when no default effort is set.
 - With no usable default model, the New thread button keeps `Pick a model` or `No models available`, and a start still needs a pick. There is no default to run on.
 - The value held while a change is pending (`sessionModelKey`, `sessionThinkingKey`) also says whether it is Default. So the button changes at once. `use-slash-menu.tsx` holds its picks in the same form.
 - Read-only threads show the same buttons, disabled, as today.
