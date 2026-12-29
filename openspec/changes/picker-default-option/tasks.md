@@ -111,7 +111,7 @@ The record after two changes of one picker, in the order they start. "Start" is 
   - Before the call, set the entry to a new object `asked = { effort: pick }`. In a `finally`, delete the entry when it is still that same object. Compare the object, not the value. After the `try`, call `recordPick(sessionRef, "effort", pick)`.
   - In `applyModel`, send `(askedEfforts.get(key) ?? store.picksOf(sessionRef)).effort`. An entry without an effort means Default, so do not fall back to the record then.
 - [x] R3.3 (finding 2) Add a module-level `uncalledDefaults = new Map<string, symbol>()`, by session key. In `setSessionDefault`, when there is no default model, set the entry to a new `Symbol()` before the record is removed. In `changeSessionModel`, read the entry before the driver call, and record the pick only when the entry is the same after it.
-- [ ] R3.4 Run the typecheck and the unit tests `thread-picks`, `thread-default` and `phone-thread-model`, and the Electron test `picker-default`.
+- [x] R3.4 Run the typecheck and the unit tests `thread-picks`, `thread-default` and `phone-thread-model`, and the Electron test `picker-default`.
 
 Notes, not fixed, because neither fix is free:
 
