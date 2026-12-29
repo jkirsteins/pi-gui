@@ -667,7 +667,7 @@ function phoneActionCallErrors(root) {
     if (!existsSync(path.join(root, file))) return [`${file}: not found; ${REMEDY}.`];
     const text = rustSource(root, file);
     return names
-      .filter((name) => !new RegExp(`\b${name}\s*\(`).test(text))
+      .filter((name) => !new RegExp(`\\b${name}\\s*\\(`).test(text))
       .map((name) => `${file}: does not call ${name}(; ${REMEDY}.`);
   });
 }
