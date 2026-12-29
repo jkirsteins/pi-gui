@@ -3,9 +3,10 @@ id: TASK-473.26
 title: >-
   Shared core, slice C: thread actions come from the shared Rust core (desktop
   and phone)
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-26T12:48:24Z'
+updated_date: '2026-12-29T04:28:00Z'
 labels:
   - desktop
   - ios
@@ -28,7 +29,15 @@ Scope: the thread actions (archive, restore, mark read, rename, pin, fork, remov
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Every listed thread action runs through the same Rust core code on desktop and phone
+- [ ] #1 Every listed thread action runs through the shared Rust core on the desktop, and the phone runs the same core code for the actions it has (archive, Stop, rename project, remove project, remove worktree)
 - [ ] #2 Existing desktop and phone tests for these actions still pass
 - [ ] #3 The core-first guard fails if the moved action logic returns to TypeScript
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: thread-actions-from-shared-core
+
+2026-12-29: criterion 1 reworded to match the confirmed understanding. The phone has no restore, mark read, pin, fork or thread rename today, and behaviour stays unchanged, so it gets no new buttons here.
+<!-- SECTION:NOTES:END -->
