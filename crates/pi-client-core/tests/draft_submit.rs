@@ -1,0 +1,84 @@
+//! A send keeps a late host draft update from bringing the sent text back.
+
+use pi_client_core::drafts::{DraftEffect, DraftSync, Target};
+
+const SOURCES: [&str; 3] = ["persist", "state", "command"];
+
+fn thread(session: &str) -> Target {
+    Target {
+        workspace: "ws".into(),
+        session: session.into(),
+    }
+}
+
+fn save_id(sync: &mut DraftSync) -> u32 {
+    sync.timer_fired()
+        .into_iter()
+        .find_map(|effect| match effect {
+            DraftEffect::Save(write) => Some(write.id),
+            _ => None,
+        })
+        .expect("a save")
+}
+
+/// Thread `ws:a` with "sent text" typed and its debounced save on the way.
+fn saving() -> (DraftSync, u32) {
+    let mut sync = DraftSync::default();
+    sync.set_selected(Some(thread("a")));
+    sync.select("", 1, None);
+    sync.edit("sent text");
+    let id = save_id(&mut sync);
+    (sync, id)
+}
+
+/// Thread `ws:a` after "sent text" was saved and sent.
+fn sent() -> DraftSync {
+    let (mut sync, id) = saving();
+    sync.save_done(id, Some("sent text"), Some("ws:a"));
+    sync.clear_for_submit();
+    sync
+}
+
+#[test]
+fn a_draft_save_from_before_a_send_does_not_bring_the_sent_text_back() {
+    for source in SOURCES {
+        for reply_first in [true, false] {
+            let (mut sync, id) = saving();
+            if reply_first {
+                sync.save_done(id, Some("sent text"), Some("ws:a"));
+            }
+            sync.clear_for_submit();
+            let late = sync.host_snapshot("sent text", 2, Some(source));
+            if !reply_first {
+                sync.save_done(id, Some("sent text"), Some("ws:a"));
+            }
+            assert_ne!(late.show.as_deref(), Some("sent text"), "{source}");
+            assert_eq!(sync.text(), "", "{source}");
+            sync.host_snapshot("", 2, Some(source));
+            assert_eq!(sync.text(), "", "{source}");
+        }
+    }
+}
+
+#[test]
+fn typing_after_a_send_lets_host_drafts_in_again() {
+    let mut sync = sent();
+    sync.edit("next");
+    let id = save_id(&mut sync);
+    sync.save_done(id, Some("next"), Some("ws:a"));
+    sync.host_snapshot("sent text", 3, Some("persist"));
+    assert_eq!(sync.text(), "sent text");
+}
+
+#[test]
+fn the_sent_text_is_still_taken_in_another_thread_and_from_other_sources() {
+    let mut sync = sent();
+    sync.set_selected(Some(thread("b")));
+    sync.select("", 2, None);
+    sync.host_snapshot("sent text", 3, Some("persist"));
+    assert_eq!(sync.text(), "sent text");
+
+    let mut sync = sent();
+    sync.host_snapshot("sent text", 2, Some("extension-editor-text"));
+    assert_eq!(sync.text(), "sent text");
+}

@@ -215,6 +215,9 @@ pub struct DraftSync {
     sending: Option<QueuedEdit>,
     /// An overtaken edit that the next host snapshot joins into unsaved text.
     overtaken: Option<Overtaken>,
+    /// The thread key and text of the last send, until the composer text changes: a host draft update
+    /// from before the send must not bring that text back.
+    sent: Option<(String, String)>,
 }
 
 /// A selection the host has not answered yet: what the composer held when it opened.
@@ -482,7 +485,14 @@ impl DraftSync {
                 self.edited = None;
             }
             let local_edit_pending = self.edits > self.acknowledged;
-            if let Some(awaiting) = self.awaiting.take() {
+            let sent_before = matches!(source, Some("persist" | "state" | "command"))
+                && self
+                    .sent
+                    .as_ref()
+                    .is_some_and(|(key, text)| *key == self.selected_key() && text == host_draft);
+            if sent_before {
+                // Saved before the send: the composer stays as it is.
+            } else if let Some(awaiting) = self.awaiting.take() {
                 outcome.show = self.resolve(&awaiting, host_draft);
             } else if should_adopt_composer_snapshot(source, local_edit_pending) {
                 self.acknowledged = self.edits;
@@ -548,6 +558,7 @@ impl DraftSync {
         }
         text.clone_into(&mut self.text);
         self.edits += 1;
+        self.sent = None;
         let effects = self.reconcile();
         self.remember();
         let effects = self.with_queued(effects);
@@ -709,7 +720,7 @@ impl DraftSync {
         }
         self.pending = None;
         self.sending = self.edited.take();
-        self.text.clear();
+        self.sent = Some((self.selected_key(), std::mem::take(&mut self.text)));
         self.edits += 1;
         self.acknowledged = self.edits;
         effects.extend(self.reconcile());
