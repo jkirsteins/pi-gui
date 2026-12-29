@@ -961,9 +961,9 @@ export class DesktopAppStore {
       closePendingQuestions: (sessionRef) =>
         this.isWorkflowLead(sessionRef)
           ? Promise.resolve()
-          : this.cancelPendingDialogsForSession(sessionRef, { questions: true }),
+          : this.cancelPendingDialogsForSession(sessionRef, { questions: true, reply: true }),
       closeQuestionsForStop: (sessionRef) =>
-        this.cancelPendingDialogsForSession(sessionRef, { questions: true }),
+        this.cancelPendingDialogsForSession(sessionRef, { questions: true, stop: true }),
       picksOf: (sessionRef) =>
         picksOf(this.sessionState.extensionFlagsBySession.get(sessionKey(sessionRef))),
       recordPick: (sessionRef, picker, value) => this.recordPick(sessionRef, picker, value),
@@ -1444,7 +1444,7 @@ export class DesktopAppStore {
         stopRun: async (ref) => {
           // A tool waiting on a question would keep the step alive, so Stop now answers it "no".
           if (!this.isWorkflowLead(ref)) {
-            await this.cancelPendingDialogsForSession(ref, { questions: true });
+            await this.cancelPendingDialogsForSession(ref, { questions: true, stop: true });
           }
           await this.driver.cancelCurrentRun(ref, { keepQueue: true });
         },
@@ -5667,7 +5667,17 @@ export class DesktopAppStore {
 
   async cancelPendingDialogsForSession(
     sessionRef: SessionRef,
-    options: { readonly force?: boolean; readonly questions?: boolean } = {},
+    options: {
+      readonly force?: boolean;
+      readonly questions?: boolean;
+      /** With `questions`: the user's typed reply closes them, which their records say. */
+      readonly reply?: boolean;
+      /**
+       * With `questions`: a stop of the run. A card the thread's agent wrote about a card of a
+       * thread under it belongs to no run, so it stays open.
+       */
+      readonly stop?: boolean;
+    } = {},
   ): Promise<void> {
     if (!options.force && !options.questions && this.shouldKeepSessionDialogs(sessionRef)) {
       return;
@@ -5685,11 +5695,15 @@ export class DesktopAppStore {
     // Leaving a thread closes its text prompts only. Questions wait for an answer; `questions`
     // closes those instead, for a reply typed in the composer.
     const { kept, cancelled } = splitDialogsOnLeave(uiState.pendingDialogs);
-    const pendingDialogs = options.questions ? kept : cancelled;
+    const staysOpen = (dialog: SessionExtensionDialogRecord) =>
+      options.stop === true && dialog.kind === "select" && dialog.passOn !== undefined;
+    const pendingDialogs = options.questions
+      ? kept.filter((dialog) => !staysOpen(dialog))
+      : cancelled;
     if (pendingDialogs.length === 0) {
       return;
     }
-    uiState.pendingDialogs = options.questions ? cancelled : kept;
+    uiState.pendingDialogs = options.questions ? [...cancelled, ...kept.filter(staysOpen)] : kept;
     for (const dialog of pendingDialogs) {
       this.clearExtensionDialogTimeout(sessionRef, dialog.requestId);
     }
@@ -5707,13 +5721,13 @@ export class DesktopAppStore {
         this.respondToCard(sessionRef, {
           requestId: dialog.requestId,
           cancelled: true,
-          ...(options.questions ? { replied: true as const } : {}),
+          ...(options.reply ? { replied: true as const } : {}),
         } satisfies HostUiResponse),
       ),
     );
     // A reply the user typed closed these cards with no pick: a lead is told about its own. The
     // cards left the state above, so the answer path does not see them.
-    if (options.questions) {
+    if (options.reply) {
       for (const dialog of pendingDialogs) this.settlePutCard(sessionRef, dialog, undefined);
     }
   }
