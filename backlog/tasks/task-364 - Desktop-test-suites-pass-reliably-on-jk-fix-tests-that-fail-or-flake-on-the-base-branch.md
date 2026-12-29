@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T17:42:17Z'
-updated_date: '2026-12-29T11:56:59Z'
+updated_date: '2026-12-29T15:41:40Z'
 labels:
   - desktop
   - testing
@@ -117,4 +117,12 @@ Found by the implementer of TASK-300 (PR #117, https://github.com/jkirsteins/pi-
 2026-12-29 from TASK-473.26, more evidence for the slow-quit item (TASK-78/111/190): thread-menu, "open first folder shows progress" and "a restored thread is listed at once" each failed once because the app did not exit within 120 s after the test, at load average above 100. All three pass alone on the branch and on jk.
 
 2026-12-29 from TASK-473.29 (run https://github.com/jkirsteins/pi-gui/actions/runs/52506454569, current jk, four Core jobs on GitHub Linux): 1016 passed, 125 failed. About 35 are probably the old test model (TASK-473.33). About 90 have no known cause (crash recovery, API key settings, extension dialogs, task pills, and more), some possibly Linux-only. 20 of the 125 also failed on 2026-12-22, before the client core. No failure output mentions the client core. The jobs took 30 to 41 minutes against a 20 minute limit; the core build is about 2.5 minutes of that. Next step: after TASK-473.33 merges, run the Core jobs again, group what still fails by cause, and look at the time limit (see TASK-35 for which jobs run on PRs into jk).
+
+Seen while building TASK-423.9 (29 Dec 2026). The implementer reports that these core Electron tests fail locally on base commit f045382a56 as well as on the TASK-423.9 branch:
+- model-change-keeps-draft, model-scope-toggle, enabled-model-globs and one sidebar-model-mark test: GPT-5 is missing from pi's catalog. With GPT-5 seeded temporarily, the first two and the sidebar-model-mark test pass; enabled-model-globs was not tried that way. Similar cause: TASK-473.33.
+- sidebar-model-mark 'centered' and 'hover and focus': sometimes cannot find the thread row.
+- task-pills: four tests, including the vendor mark test (see also TASK-505).
+- new-thread-process: the test that archives a finished task.
+- epic-workflow 'a task worktree thread runs its project's epic as a workflow': TASK-522.
+- new-thread-composer: the slash commands and image previews test failed on base and passed on a later run. The double-Enter test failed once on the TASK-423.9 branch, then passed three times.
 <!-- SECTION:NOTES:END -->
