@@ -13,7 +13,12 @@ import {
   selectionAfterHeldArchive as coreSelectionAfterHeldArchive,
   threadMenu as coreThreadMenu,
 } from "./client-core";
-import type { AppView, DesktopAppState, WorkspaceSessionTarget } from "./desktop-state";
+import type {
+  AppView,
+  DesktopAppState,
+  SessionRecord,
+  WorkspaceSessionTarget,
+} from "./desktop-state";
 import { ranksOf, refOf, type Ref } from "./thread-list-facts";
 
 /** The names of the menu's entries, as the core gives them. */
@@ -178,6 +183,19 @@ export function changeOf(action: ListAction): ThreadChange | null {
   return answered(coreChangeOf(sent(action)));
 }
 
+/** The threads a removal can select, so the call does not grow with the threads. */
+function removalCandidates(sessions: readonly SessionRecord[], selected: string) {
+  const isGone = (session: SessionRecord) => Boolean(session.archivedAt || session.archivePending);
+  const picked = new Set([
+    sessions[0],
+    sessions.find((session) => !isGone(session)),
+    sessions.find((session) => session.id === selected),
+  ]);
+  return [...picked].flatMap((session) =>
+    session ? [{ id: session.id, gone: isGone(session) }] : [],
+  );
+}
+
 /** What removing a project or worktree takes out; null when nothing shows early. */
 export function removalOf(
   state: ArchiveFactsState,
@@ -189,8 +207,7 @@ export function removalOf(
     worktree: workspace.kind === "worktree",
     root: workspace.rootWorkspaceId,
     removed: Boolean(workspace.worktreeRemoved),
-    // Only a folder's first thread can be selected, so the call does not grow with the threads.
-    sessions: workspace.sessions.slice(0, 1).map(({ id }) => ({ id })),
+    sessions: removalCandidates(workspace.sessions, state.selectedSessionId),
   }));
   const facts = { remove, folder, folders, current: selectionFacts(state) };
   return answered(coreRemoval(sent(facts)));

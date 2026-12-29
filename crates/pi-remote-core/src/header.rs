@@ -6,7 +6,7 @@ use crate::connection::NOT_CONFIRMED;
 use crate::effects::{Event, HeaderAction, PrefsOperation, PrefsOutput};
 use crate::view::{ConfirmView, ProjectMenuView, ProjectView, ThreadIndicatorView};
 use crux_core::Command;
-use pi_client_core::thread_actions::{Question, archive_asks, name_changes, question};
+use pi_client_core::thread_actions::{Question, archive_asks, name_changes, question, trim_name};
 use pi_client_core::thread_marks::{Mark, folder_activity};
 use pi_remote_protocol::{Message, PROJECT_ACTIONS_SINCE_VERSION, Project, ProjectAction};
 use serde::{Deserialize, Serialize};
@@ -183,7 +183,7 @@ impl Model {
     }
 
     pub(crate) fn rename_project(&mut self, project: &str, name: &str) -> Cmd {
-        let name = name.trim();
+        let name = trim_name(name);
         let current = self.listed_project(project).map(|p| p.name);
         if current.is_none_or(|current| !name_changes(current.as_bytes(), name.as_bytes())) {
             return Command::done();
@@ -271,7 +271,7 @@ impl Model {
             _ => None,
         };
         let early = project_change(project, &action);
-        let was = self.listed_project(project).map(|p| p.name);
+        let was = self.names_before_rename(project);
         let result = self.transmit(&Message::ProjectCommand {
             id: id.clone(),
             project: project.to_owned(),

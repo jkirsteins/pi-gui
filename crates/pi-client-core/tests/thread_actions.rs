@@ -201,6 +201,36 @@ fn removing_a_project_takes_its_removed_worktrees_and_selects_the_first_folder_l
 }
 
 #[test]
+fn removing_a_project_selects_as_the_desktop_does_past_a_removed_worktree() {
+    let next = |removed: &[&str], q: &[(&str, bool)], current: Selection| {
+        let mut q_folder = folder("q", None, false, &[]);
+        q_folder.sessions = q
+            .iter()
+            .map(|(id, gone)| Candidate {
+                id: (*id).to_owned(),
+                gone: *gone,
+                ..Candidate::default()
+            })
+            .collect();
+        let folders = [
+            folder("p", None, false, &["p1"]),
+            folder("w", Some("p"), true, removed),
+            q_folder,
+        ];
+        removal(RemovalKind::Project, "p", &folders, &current)
+            .expect("early")
+            .next
+    };
+    let archived = [("q1", true), ("q2", true)];
+    assert_eq!(next(&["w1"], &archived, on("p", "p1")), on("q", ""));
+    let mixed = [("q1", true), ("q2", false), ("q3", false)];
+    assert_eq!(next(&["w1"], &mixed, on("p", "p1")), on("q", "q2"));
+    assert_eq!(next(&["w1"], &mixed, on("q", "q3")), on("q", "q2"));
+    // A worktree with no thread names none, so the desktop keeps the selected one if it can.
+    assert_eq!(next(&[], &mixed, on("q", "q3")), on("q", "q3"));
+}
+
+#[test]
 fn removing_a_worktree_shows_early_only_when_its_project_is_not_listed() {
     let orphan = [
         folder("q", None, false, &["q1"]),

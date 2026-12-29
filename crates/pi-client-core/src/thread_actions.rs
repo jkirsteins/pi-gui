@@ -2,6 +2,7 @@
 //! what the user is asked, and what shows before the desktop answers.
 
 use crate::thread_tree::ThreadRef;
+use crate::workflow_order::is_space;
 
 // ---------------------------------------------------------------- small rules
 
@@ -21,6 +22,12 @@ pub fn can_fork(running: bool) -> bool {
 #[must_use]
 pub fn name_changes<T: PartialEq>(current: &[T], next: &[T]) -> bool {
     !next.is_empty() && next != current
+}
+
+/// A typed name as the desktop saves it.
+#[must_use]
+pub fn trim_name(name: &str) -> &str {
+    name.trim_matches(is_space)
 }
 
 /// A thread that is not done asks before it archives.
@@ -408,13 +415,30 @@ pub fn removal(
         kind == RemovalKind::Project || current.workspace.as_deref() == Some(target.id.as_str());
     let next = if moves {
         let first = folders.iter().find(|entry| !dropped(entry));
+        // The desktop's fallback names the first folder but the removed one. When that is a
+        // removed worktree which goes too, the desktop resolves the folder left on its own.
+        let gone_too = folders
+            .iter()
+            .find(|entry| entry.id != folder)
+            .filter(|entry| dropped(entry));
+        let session = first.and_then(|first| match gone_too {
+            None => first.sessions.first(),
+            Some(left) => {
+                let preferred = left
+                    .sessions
+                    .first()
+                    .map(|session| session.id.as_str())
+                    .or(current.session.as_deref());
+                first
+                    .sessions
+                    .iter()
+                    .find(|session| Some(session.id.as_str()) == preferred)
+                    .or_else(|| first.sessions.iter().find(|session| !session.gone))
+            }
+        });
         Selection {
             workspace: Some(first.map_or_else(String::new, |entry| entry.id.clone())),
-            session: Some(
-                first
-                    .and_then(|entry| entry.sessions.first())
-                    .map_or_else(String::new, |session| session.id.clone()),
-            ),
+            session: Some(session.map_or_else(String::new, |session| session.id.clone())),
             view: current.view.clone(),
         }
     } else {

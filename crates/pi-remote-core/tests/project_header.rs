@@ -447,3 +447,61 @@ fn phone_project_actions_show_their_result_at_once() {
             .any(|m| matches!(m, Message::ProjectCommand { .. }))
     );
 }
+
+/// The change that leaves P1 with this name among three projects.
+fn p1_named(base: u32, p1: &str) -> Message {
+    Message::StateChange(StateChange {
+        projects: Some(vec![
+            project("P1", p1),
+            Project {
+                offers_remove_worktree: true,
+                ..project("P2", "P2")
+            },
+            project("P3", "P3"),
+        ]),
+        ..change(base + 1, base)
+    })
+}
+
+#[test]
+fn early_project_changes_wait_for_the_desktop_list_to_show_them() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    shell.deliver(&mut desktop, &three_projects(1, "A", true));
+    desktop.read(&shell);
+    let p1 = |shell: &Shell| project_view(shell, "P1").name;
+
+    // Two renames taken before the list shows either: the later one stays.
+    rename(&mut shell, "P1", "B");
+    shell.deliver(&mut desktop, &answer("c1", None));
+    rename(&mut shell, "P1", "C");
+    shell.deliver(&mut desktop, &answer("c2", None));
+    assert_eq!(p1(&shell), "C");
+    shell.deliver(&mut desktop, &p1_named(1, "B"));
+    assert_eq!(p1(&shell), "C");
+    shell.deliver(&mut desktop, &p1_named(2, "C"));
+    shell.deliver(&mut desktop, &p1_named(3, "B"));
+    assert_eq!(p1(&shell), "B");
+
+    // The desktop trims U+FEFF, so this is no change and sends nothing.
+    desktop.read(&shell);
+    rename(&mut shell, "P1", "B\u{feff}");
+    assert!(desktop.read(&shell).is_empty());
+    assert_eq!(p1(&shell), "B");
+
+    // A rename from the desktop does not bring a removed project back.
+    remove(&mut shell, "P2", HeaderAction::RemoveWorktree);
+    let renamed = Message::StateChange(StateChange {
+        projects: Some(vec![
+            project("P1", "B"),
+            project("P2", "Renamed"),
+            project("P3", "P3"),
+        ]),
+        ..change(5, 4)
+    });
+    shell.deliver(&mut desktop, &renamed);
+    shell.deliver(&mut desktop, &answer("c3", None));
+    assert_eq!(listed_names(&shell), ["B", "P3"]);
+    shell.deliver(&mut desktop, &without_p2(5, "B"));
+    assert_eq!(listed_names(&shell), ["B", "P3"]);
+}

@@ -23,19 +23,27 @@ pub(crate) struct EarlyChange {
     pub taken: bool,
     /// The typed name of a rename.
     pub name: String,
-    /// The project's name at the click.
-    pub was: String,
+    /// The names the desktop's list may still show before it shows `name`, oldest first.
+    pub was: Vec<String>,
 }
 
 impl EarlyChange {
-    /// Whether the desktop's list still is as it was at the click.
-    fn waits(&self, projects: &[Project], threads: &[ThreadSummary]) -> bool {
-        match self.change.field {
-            Field::ArchivePending => threads.iter().any(|t| self.change.takes_away(&t.id)),
-            _ => projects
-                .iter()
-                .any(|p| p.id == self.project && p.name == self.was),
+    /// Whether the desktop's list does not show the change yet.
+    fn waits(&mut self, projects: &[Project], threads: &[ThreadSummary]) -> bool {
+        if self.change.field == Field::ArchivePending {
+            return threads.iter().any(|t| self.change.takes_away(&t.id));
         }
+        let Some(listed) = projects.iter().find(|p| p.id == self.project) else {
+            return false;
+        };
+        if self.change.field == Field::Removed {
+            return true;
+        }
+        let Some(at) = self.was.iter().position(|name| *name == listed.name) else {
+            return false;
+        };
+        self.was.drain(..at);
+        true
     }
 }
 
@@ -119,7 +127,7 @@ impl Model {
             project: project.clone(),
             taken: false,
             name: String::new(),
-            was: String::new(),
+            was: Vec::new(),
         });
         let result = self.transmit(&Message::Command {
             id: id.clone(),
@@ -167,11 +175,28 @@ impl Model {
         self.forget_settled();
     }
 
+    /// The names the desktop's list may show while a new rename of `project` waits: an earlier
+    /// rename that the list does not show yet, and the listed name.
+    pub(crate) fn names_before_rename(&self, project: &str) -> Option<Vec<String>> {
+        let listed = self.mirror.projects.iter().find(|p| p.id == project)?;
+        let mut names = self
+            .early
+            .iter()
+            .rev()
+            .find(|a| a.project == project && a.change.field == Field::ProjectName)
+            .map(|a| [a.was.as_slice(), std::slice::from_ref(&a.name)].concat())
+            .unwrap_or_default();
+        if !names.contains(&listed.name) {
+            names.push(listed.name.clone());
+        }
+        Some(names)
+    }
+
     /// Forgets the taken changes the desktop's list shows.
     pub(crate) fn forget_settled(&mut self) {
         let mirror = &self.mirror;
         self.early
-            .retain(|a| !a.taken || a.waits(&mirror.projects, &mirror.threads));
+            .retain_mut(|a| !a.taken || a.waits(&mirror.projects, &mirror.threads));
     }
 
     /// A fresh snapshot is the truth: it shows what became of every taken change.
