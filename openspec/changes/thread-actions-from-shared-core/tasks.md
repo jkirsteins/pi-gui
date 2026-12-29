@@ -30,7 +30,7 @@
 
 ## 5. The guard
 
-- [ ] 5.1 Add the `thread-actions` area as design Decision 9 says, and the test "thread action rules" with its five fixtures. See each fixture fail first. Lower the ratchet with `--write` and check in the diff that no count went up.
+- [x] 5.1 Add the `thread-actions` area as design Decision 9 says, and the test "thread action rules" with its five fixtures. See each fixture fail first. Lower the ratchet with `--write` and check in the diff that no count went up.
 
 ## 6. Checks
 

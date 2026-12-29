@@ -372,6 +372,71 @@ test("thread list rules: a late phone mark or a TypeScript comparison fails", ()
   assert.deepEqual(checkClientCoreOwner(repo, { area: "thread-list" }), []);
 });
 
+test("thread action rules", () => {
+  const desktop = "apps/desktop/src";
+  const patches = `${desktop}/app/actions/state-patches.ts`;
+  const menu = `${desktop}/features/threads/thread-actions.tsx`;
+  const projectHook = `${desktop}/features/threads/hooks/use-workspace-menu.tsx`;
+  const header = "crates/pi-remote-core/src/header.rs";
+  const actionFiles = [
+    ...["archive-family", "thread-action-facts", "thread-list-facts"].map(
+      (name) => `apps/desktop/contracts/${name}.ts`,
+    ),
+    patches,
+    menu,
+    projectHook,
+    COMPOSER_HOOK,
+    `${desktop}/features/threads/hooks/use-thread-actions.ts`,
+    `${desktop}/features/conversation/composer-panel.tsx`,
+    `${desktop}/app/App.tsx`,
+    header,
+    "crates/pi-remote-core/src/app.rs",
+    "crates/pi-remote-core/src/archive.rs",
+  ];
+  const run = (edit) => areaTree("thread-actions", actionFiles, edit);
+  assert.deepEqual(run({}), []);
+  const restore = /export function restoreSessionPatch[\s\S]*?\n}\n/;
+  assertNames(
+    run({
+      [patches]: (text) => {
+        assert.match(text, restore);
+        return text.replace(
+          restore,
+          "export function restoreSessionPatch(target: WorkspaceSessionTarget): StatePatch {\n  return (state) => state;\n}\n",
+        );
+      },
+    }),
+    patches,
+  );
+  assertNames(
+    run({ [menu]: (text) => `${text}\nexport function extra(a) {\n  if (a) return 1;\n}\n` }),
+    menu,
+  );
+  assertNames(
+    run({
+      [COMPOSER_HOOK]: replaced(
+        '!canStop(selectedSession.status === "running", Boolean(selectedSession.subThread))',
+        'selectedSession.status !== "running"',
+      ),
+    }),
+    COMPOSER_HOOK,
+  );
+  assertNames(
+    run({
+      [projectHook]: replaced(
+        'question("removeWorktree", worktree.name)',
+        "`Remove worktree ${worktree.name}? This removes the git worktree from disk.`",
+      ),
+    }),
+    projectHook,
+  );
+  assertNames(
+    run({ [header]: replaced("!name_changes(current, name)", "current == name") }),
+    "crates/pi-remote-core/src",
+  );
+  assert.deepEqual(checkClientCoreOwner(repo, { area: "thread-actions" }), []);
+});
+
 test("the guard passes on the repository", () => {
   assert.deepEqual(checkClientCoreOwner(repo), []);
 });

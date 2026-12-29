@@ -101,7 +101,8 @@ export interface ThreadEdit {
   readonly clearComposer: boolean;
 }
 
-function send<Answer>(call: (input: string) => string, facts: object): Answer {
+/** The facts as the text the core reads, counted. */
+function sent(facts: object): string {
   const input = JSON.stringify(facts);
   threadActionCounters.coreCalls += 1;
   threadActionCounters.sentBytes += input.length;
@@ -109,8 +110,10 @@ function send<Answer>(call: (input: string) => string, facts: object): Answer {
     threadActionCounters.largestCallBytes,
     input.length,
   );
-  return JSON.parse(call(input)) as Answer;
+  return input;
 }
+
+const answered = <Answer>(answer: string) => JSON.parse(answer) as Answer;
 
 const selectionFacts = ({
   selectedWorkspaceId,
@@ -120,7 +123,7 @@ const selectionFacts = ({
 
 /** What an action shows before the desktop answers; null for nothing. */
 export function changeOf(action: ThreadAction): ThreadChange | null {
-  return send(coreChangeOf, action);
+  return answered(coreChangeOf(sent(action)));
 }
 
 /** What a pending change does to a pushed state; null leaves it. The call names no touched thread. */
@@ -129,12 +132,13 @@ export function editOf(
   live: ActionSelection,
   target: { readonly present: boolean; readonly pinned?: boolean },
 ): ThreadEdit | null {
-  return send(coreEdit, {
+  const facts = {
     field: change.field,
     follow: change.follow,
     ...selectionFacts(live),
     ...target,
-  });
+  };
+  return answered(coreEdit(sent(facts)));
 }
 
 export interface ArchiveFactsState extends ActionSelection {
@@ -182,18 +186,15 @@ export function familySelection(
   archived: readonly WorkspaceSessionTarget[],
   root: string,
 ): ArchiveSelection {
-  return send(coreSelectionAfterFamily, {
-    current: selectionFacts(current),
-    threads: archived.map(refOf),
-    root,
-  });
+  const facts = { current: selectionFacts(current), threads: archived.map(refOf), root };
+  return answered(coreSelectionAfterFamily(sent(facts)));
 }
 
 export function nextThreadSelection(
   state: ArchiveFactsState,
   target: WorkspaceSessionTarget,
 ): ArchiveSelection {
-  return send(coreSelectionAfterArchiving, archiveFacts(state, target, []));
+  return answered(coreSelectionAfterArchiving(sent(archiveFacts(state, target, []))));
 }
 
 export function archiveSelection(
@@ -201,7 +202,7 @@ export function archiveSelection(
   target: WorkspaceSessionTarget,
   family: readonly WorkspaceSessionTarget[],
 ): ArchiveSelection {
-  return send(coreSelectionAfterArchive, archiveFacts(state, target, family));
+  return answered(coreSelectionAfterArchive(sent(archiveFacts(state, target, family))));
 }
 
 export function heldArchiveSelection(
@@ -210,10 +211,10 @@ export function heldArchiveSelection(
   target: WorkspaceSessionTarget,
   family: readonly WorkspaceSessionTarget[],
 ): ArchiveSelection | undefined {
-  const next = send<ArchiveSelection | null>(coreSelectionAfterHeldArchive, {
+  const facts = {
     ...archiveFacts(state, target, family),
     before: selectionFacts(before),
     beforeStart: before.selectedStartId,
-  });
-  return next ?? undefined;
+  };
+  return answered<ArchiveSelection | null>(coreSelectionAfterHeldArchive(sent(facts))) ?? undefined;
 }

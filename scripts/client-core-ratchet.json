@@ -2,9 +2,9 @@
   "version": 1,
   "files": {
     "apps/desktop/contracts/archive-family.ts": {
-      "decisions": 37,
+      "decisions": 4,
       "state": 0,
-      "compares": 1
+      "compares": 0
     },
     "apps/desktop/contracts/client-core.ts": {
       "decisions": 6,
@@ -22,6 +22,11 @@
     },
     "apps/desktop/contracts/task-threads.ts": {
       "decisions": 11,
+      "state": 0,
+      "compares": 0
+    },
+    "apps/desktop/contracts/thread-action-facts.ts": {
+      "decisions": 6,
       "state": 0,
       "compares": 0
     },
@@ -80,7 +85,7 @@
       "state": 0
     },
     "apps/desktop/src/app/actions/state-patches.ts": {
-      "decisions": 31,
+      "decisions": 28,
       "state": 0
     },
     "apps/desktop/src/app/actions/use-desktop-actions.ts": {
@@ -252,7 +257,7 @@
       "state": 0
     },
     "apps/desktop/src/features/conversation/composer-panel.tsx": {
-      "decisions": 48,
+      "decisions": 46,
       "state": 0
     },
     "apps/desktop/src/features/conversation/composer-surface.tsx": {
@@ -688,7 +693,7 @@
       "state": 2
     },
     "apps/desktop/src/features/threads/hooks/use-thread-actions.ts": {
-      "decisions": 17,
+      "decisions": 16,
       "state": 6
     },
     "apps/desktop/src/features/threads/hooks/use-thread-switcher.ts": {
@@ -696,7 +701,7 @@
       "state": 4
     },
     "apps/desktop/src/features/threads/hooks/use-workspace-menu.tsx": {
-      "decisions": 17,
+      "decisions": 16,
       "state": 6
     },
     "apps/desktop/src/features/threads/limit-status-strip.tsx": {
@@ -744,11 +749,11 @@
       "state": 0
     },
     "apps/desktop/src/features/threads/sidebar.tsx": {
-      "decisions": 304,
+      "decisions": 303,
       "state": 18
     },
     "apps/desktop/src/features/threads/thread-actions.tsx": {
-      "decisions": 9,
+      "decisions": 4,
       "state": 0
     },
     "apps/desktop/src/features/threads/thread-pause-chip.tsx": {
