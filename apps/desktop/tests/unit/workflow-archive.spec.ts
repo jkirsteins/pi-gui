@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { WorkflowNode, WorkflowRecord } from "../../contracts/workflows";
+import { withArchivedSessions } from "../../electron/conversation/app-store-session-state";
+import type { WorkspaceRecord } from "../../contracts/desktop-state";
 import { createWorkflowOwner } from "../../electron/workflows/app-store-workflows";
 import { fakeHost, makeRepo, node, record } from "../helpers/workflow-runner-fixture";
 import {
@@ -221,6 +223,7 @@ test("a lead whose start resolves while the workflow archive is in progress is a
     runSlowStep: <T>(_lane: string, work: () => Promise<T>) => work(),
     beginArchiving: (target: SessionRef) => archiving.add(key(target)),
     endArchiving: (target: SessionRef) => archiving.delete(key(target)),
+    markArchiving: () => undefined,
     clearArchivePending: () => undefined,
     clearPendingAutoTitle: () => undefined,
     settleQuickAnswer: () => undefined,
@@ -318,3 +321,58 @@ test("a finished lead whose archive is in progress is not marked archived", asyn
   expect(archiveCalls).toEqual([ref("lead-2")]);
   expect(marked()).toBe(true);
 });
+
+for (const failing of ["alpha", undefined]) {
+  test(`a refresh that fails after ${failing ? "a failed" : "an"} archive lists no archived thread as active`, async () => {
+    let state = {
+      workspaces: [
+        { id: ws, sessions: [{ id: "alpha" }, { id: "worker" }] },
+      ] as unknown as WorkspaceRecord[],
+      childThreadLinks: [
+        {
+          parentWorkspaceId: ws,
+          parentSessionId: "alpha",
+          childWorkspaceId: ws,
+          childSessionId: "worker",
+        },
+      ],
+    };
+    const activeWhenCleared: string[] = [];
+    const store = {
+      initialize: async () => undefined,
+      workspaceState: () => state,
+      withErrorHandling: (fn: () => Promise<unknown>) => fn(),
+      runSlowStep: <T>(_lane: string, work: () => Promise<T>) => work(),
+      beginArchiving: () => undefined,
+      endArchiving: () => undefined,
+      markArchiving: () => undefined,
+      clearArchivePending: () => {
+        for (const session of state.workspaces[0]!.sessions)
+          if (!session.archivedAt) activeWhenCleared.push(session.id);
+      },
+      noteArchived: (threads: readonly SessionRef[]) => {
+        state = { ...state, workspaces: withArchivedSessions(state.workspaces, threads, "now") };
+      },
+      clearPendingAutoTitle: () => undefined,
+      settleQuickAnswer: () => undefined,
+      unpinSession: () => undefined,
+      retireOwnedWorktree: () => undefined,
+      stopThreadRunIfBusy: async () => undefined,
+      cancelPendingDialogsForSession: async () => undefined,
+      deleteScheduledTasksOfThreads: async () => undefined,
+      refreshState: async () => {
+        throw new Error("refresh failed");
+      },
+      driver: {
+        archiveSession: async (target: SessionRef) => {
+          if (target.sessionId === failing) throw new Error("archive failed");
+        },
+      },
+    };
+    const workspace = createWorkspaceOwner(store as unknown as WorkspaceOwnerHost);
+    await expect(workspace.archiveSession(ref("alpha"))).rejects.toThrow(
+      failing ? "archive failed" : "refresh failed",
+    );
+    expect(activeWhenCleared).toEqual(failing ? ["alpha"] : []);
+  });
+}
