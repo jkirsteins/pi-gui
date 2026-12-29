@@ -41,7 +41,7 @@ import { diskSpaceLine } from "../../contracts/disk-space";
 import { summarizeFailure } from "../../contracts/failure-summary";
 import { limitStatusLines } from "../../contracts/limit-status";
 import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
-import { showsProcessChoice } from "../../contracts/new-thread";
+import { lifecycleBlock } from "../../contracts/new-thread";
 import { linkedWorktreeOf } from "../../contracts/workspace-roots";
 import { iconVersionFromUrl } from "../../contracts/workspace-icon";
 import { isQuestionDialog, questionOutcomeLabel } from "../../contracts/question-dialogs";
@@ -352,7 +352,7 @@ export function projectThreads(
   const threads: ThreadSummary[] = [];
   const allProjects = model.folders.map((folder): Project => {
     const icon = folder.iconUrl ? iconVersionFromUrl(folder.iconUrl) : undefined;
-    const offersProcess = showsProcessChoice({
+    const offersProcess = !lifecycleBlock({
       environment: "worktree",
       usesOpenSpec: folder.usesOpenSpec,
       runtime: getEffectiveModelRuntime(state, folder),

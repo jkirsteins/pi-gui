@@ -29,6 +29,7 @@ extension DesktopE2ETests {
         app.tabBars.buttons["New thread"].tap()
         let newField = app.element("new-thread-field")
         XCTAssertTrue(newField.waitForExistence(timeout: 10), "the New thread sheet opens")
+        assertChoicesOfAPlainFolder(app)
         let top = app.navigationBars.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         top.press(forDuration: 0.1, thenDragTo: top.withOffset(CGVector(dx: 0, dy: 700)))
         XCTAssertTrue(newField.waitForNonExistence(timeout: 10), "the sheet closes")
@@ -53,6 +54,22 @@ extension DesktopE2ETests {
         waitForLabel(app.staticTexts["settings-connection"], equals: "Online", timeout: 10)
         let protocolText = app.staticTexts["settings-protocol"].label
         XCTAssertTrue(protocolText.contains(", session "), "protocol: \(protocolText)")
+    }
+
+    // The project is not a git repository: both choices show, disabled, each with its reason.
+    private func assertChoicesOfAPlainFolder(_ app: XCUIApplication) {
+        let place = app.element("new-thread-environment")
+        let process = app.element("new-thread-process")
+        XCTAssertTrue(place.waitForExistence(timeout: 10), "Local / Worktree shows")
+        XCTAssertTrue(process.exists, "Lifecycle / Freeform shows")
+        XCTAssertFalse(place.isEnabled, "Local / Worktree is disabled")
+        XCTAssertFalse(process.isEnabled, "Lifecycle / Freeform is disabled")
+        XCTAssertTrue(place.buttons["Local"].isSelected, "Local is selected")
+        XCTAssertTrue(process.buttons["Freeform"].isSelected, "Freeform is selected")
+        XCTAssertEqual(
+            app.element("new-thread-environment-note").label, "This project is not a git repository.")
+        XCTAssertEqual(
+            app.element("new-thread-process-note").label, "Lifecycle runs only in a Worktree thread.")
     }
 
     // With no lane the Merge queue row still shows, closed, above the projects, and opens to nothing.

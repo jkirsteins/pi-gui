@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
-import { showsProcessChoice } from "../../contracts/new-thread";
+import { lifecycleBlock } from "../../contracts/new-thread";
 
 function runtimeWith(enabled: boolean): RuntimeSnapshot {
   return {
@@ -16,20 +16,19 @@ function runtimeWith(enabled: boolean): RuntimeSnapshot {
   } as unknown as RuntimeSnapshot;
 }
 
-test("the Lifecycle and Freeform choice needs a worktree, an OpenSpec project and the lifecycle", () => {
+test("Lifecycle is blocked for Local, without OpenSpec and with the lifecycle off, and not while the runtime is not loaded", () => {
   const on = runtimeWith(true);
-  expect(showsProcessChoice({ environment: "worktree", usesOpenSpec: true, runtime: on })).toBe(
-    true,
+  expect(lifecycleBlock({ environment: "worktree", usesOpenSpec: true, runtime: on })).toBe(
+    undefined,
   );
-  expect(showsProcessChoice({ environment: "local", usesOpenSpec: true, runtime: on })).toBe(false);
-  expect(showsProcessChoice({ environment: "worktree", usesOpenSpec: false, runtime: on })).toBe(
-    false,
+  expect(lifecycleBlock({ environment: "worktree", usesOpenSpec: true, runtime: undefined })).toBe(
+    undefined,
+  );
+  expect(lifecycleBlock({ environment: "local", usesOpenSpec: true, runtime: on })).toBe("local");
+  expect(lifecycleBlock({ environment: "worktree", usesOpenSpec: false, runtime: on })).toBe(
+    "no-openspec",
   );
   expect(
-    showsProcessChoice({
-      environment: "worktree",
-      usesOpenSpec: true,
-      runtime: runtimeWith(false),
-    }),
-  ).toBe(false);
+    lifecycleBlock({ environment: "worktree", usesOpenSpec: true, runtime: runtimeWith(false) }),
+  ).toBe("off");
 });

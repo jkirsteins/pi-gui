@@ -34,7 +34,11 @@ import { RefineQuestionCard } from "./refine-question-card";
 import type { usePromptRefine } from "./hooks/use-prompt-refine";
 import { ModelSelector } from "../conversation/model-selector";
 import { ExtensionFlagsSelector } from "./extension-flags-selector";
-import type { ThreadProcess } from "../../../contracts/new-thread";
+import {
+  LIFECYCLE_BLOCK_TEXT,
+  type LifecycleBlock,
+  type ThreadProcess,
+} from "../../../contracts/new-thread";
 import { ProjectPickerMenu } from "./project-picker-menu";
 import {
   composerAuthKey,
@@ -90,7 +94,7 @@ interface NewThreadViewProps {
   readonly onSetThinking: (level: string) => void;
   readonly extensionFlags: ExtensionFlagValues;
   readonly onSetExtensionFlag: (name: string, value: boolean | string) => void;
-  readonly showProcessChoice: boolean;
+  readonly lifecycleBlocked: LifecycleBlock | undefined;
   readonly threadProcess: ThreadProcess;
   readonly onSelectProcess: (process: ThreadProcess) => void;
   readonly onOpenModelSettings: (section: ModelOnboardingSettingsSection) => void;
@@ -148,7 +152,7 @@ export function NewThreadView({
   onSetThinking,
   extensionFlags,
   onSetExtensionFlag,
-  showProcessChoice,
+  lifecycleBlocked,
   threadProcess,
   onSelectProcess,
   onOpenModelSettings,
@@ -302,7 +306,7 @@ export function NewThreadView({
                   onSetThinking={onSetThinking}
                   extensionFlags={extensionFlags}
                   onSetExtensionFlag={onSetExtensionFlag}
-                  showProcessChoice={showProcessChoice}
+                  lifecycleBlocked={lifecycleBlocked}
                   threadProcess={threadProcess}
                   onSelectProcess={onSelectProcess}
                   onAddAttachments={onAddAttachments}
@@ -369,7 +373,7 @@ interface NewThreadComposerFooterProps {
   readonly onSetThinking: (level: string) => void;
   readonly extensionFlags: ExtensionFlagValues;
   readonly onSetExtensionFlag: (name: string, value: boolean | string) => void;
-  readonly showProcessChoice: boolean;
+  readonly lifecycleBlocked: LifecycleBlock | undefined;
   readonly threadProcess: ThreadProcess;
   readonly onSelectProcess: (process: ThreadProcess) => void;
   readonly onAddAttachments: (files: File[]) => void;
@@ -396,7 +400,7 @@ function NewThreadComposerFooter({
   onSetThinking,
   extensionFlags,
   onSetExtensionFlag,
-  showProcessChoice,
+  lifecycleBlocked,
   threadProcess,
   onSelectProcess,
   onAddAttachments,
@@ -442,21 +446,27 @@ function NewThreadComposerFooter({
               onSetThinking={onSetThinking}
             />
             <ActionPendingIndicator statuses={actionStatuses} />
-            {showProcessChoice ? (
-              <div className="new-thread__environment-group" data-testid="process-choice">
-                {(["lifecycle", "freeform"] as const).map((process) => (
+            <div
+              className="new-thread__environment-group"
+              data-testid="process-choice"
+              title={lifecycleBlocked ? LIFECYCLE_BLOCK_TEXT[lifecycleBlocked] : undefined}
+            >
+              {(["lifecycle", "freeform"] as const).map((process) => {
+                const pressed = (lifecycleBlocked ? "freeform" : threadProcess) === process;
+                return (
                   <button
                     key={process}
-                    aria-pressed={threadProcess === process}
-                    className={`new-thread__environment ${threadProcess === process ? "new-thread__environment--active" : ""}`}
+                    aria-pressed={pressed}
+                    className={`new-thread__environment ${pressed ? "new-thread__environment--active" : ""}`}
                     type="button"
+                    disabled={process === "lifecycle" && lifecycleBlocked !== undefined}
                     onClick={() => onSelectProcess(process)}
                   >
                     <span>{process === "lifecycle" ? "Lifecycle" : "Freeform"}</span>
                   </button>
-                ))}
-              </div>
-            ) : null}
+                );
+              })}
+            </div>
             <ExtensionFlagsSelector
               runtime={runtime}
               values={extensionFlags}

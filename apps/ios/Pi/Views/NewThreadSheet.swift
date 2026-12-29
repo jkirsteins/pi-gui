@@ -136,20 +136,32 @@ struct NewThreadSheet: View {
 
     @ViewBuilder
     private var choices: some View {
-        if let project, project.worktree {
-            Picker("Where", selection: $worktree) {
+        if let project {
+            let shownWorktree = worktree && project.worktree
+            let lifecycleOffered = shownWorktree && project.process
+            Picker("Where", selection: Binding(get: { shownWorktree }, set: { worktree = $0 })) {
                 Text("Local").tag(false)
                 Text("Worktree").tag(true)
             }
             .pickerStyle(.segmented)
+            .disabled(!project.worktree)
             .accessibilityIdentifier("new-thread-environment")
-            if worktree, project.process {
-                Picker("Process", selection: $freeform) {
-                    Text("Lifecycle").tag(false)
-                    Text("Freeform").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("new-thread-process")
+            if !project.worktree {
+                choiceNote("This project is not a git repository.", id: "new-thread-environment-note")
+            }
+            Picker("Process", selection: Binding(get: { !lifecycleOffered || freeform }, set: { freeform = $0 })) {
+                Text("Lifecycle").tag(false)
+                Text("Freeform").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .disabled(!lifecycleOffered)
+            .accessibilityIdentifier("new-thread-process")
+            if !lifecycleOffered {
+                choiceNote(
+                    shownWorktree
+                        ? "Lifecycle is not available in this project."
+                        : "Lifecycle runs only in a Worktree thread.",
+                    id: "new-thread-process-note")
             }
         }
     }
@@ -250,4 +262,11 @@ struct NewThreadSheet: View {
                 provider: newThread.pickedModel?.provider, model: newThread.pickedModel?.model,
                 thinkingLevel: newThread.pickedThinkingLevel))
     }
+}
+
+private func choiceNote(_ text: String, id: String) -> some View {
+    Text(text)
+        .font(Theme.Font.meta)
+        .foregroundStyle(Theme.Palette.muted)
+        .accessibilityIdentifier(id)
 }

@@ -201,6 +201,15 @@ function fixtureState(): DesktopAppState {
   } as DesktopAppState;
 }
 
+test("a project offers Lifecycle before the desktop has loaded its runtime", () => {
+  const { projects } = projectThreads({ ...fixtureState(), runtimeByWorkspace: {} });
+  expect(projects.map((project) => [project.id, project.offers_process === true])).toEqual([
+    ["p2", false],
+    ["p1", true],
+    ["p3", false],
+  ]);
+});
+
 test("the projection lists projects and threads with the mvp fields", () => {
   const state = fixtureState();
   const { projects, threads } = projectThreads(state);
