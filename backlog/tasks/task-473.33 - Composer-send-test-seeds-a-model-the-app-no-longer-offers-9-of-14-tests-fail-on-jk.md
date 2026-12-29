@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-27T21:05:48Z'
-updated_date: '2026-12-29T12:51:50Z'
+updated_date: '2026-12-29T19:49:25Z'
 labels:
   - desktop
   - testing
@@ -42,4 +42,6 @@ Scope: make the test's seeded model match one the app offers (or seed it so the 
 2026-12-28 from TASK-473.18 (PR #295): root cause confirmed. pi 1.12 no longer lists openai/gpt-5, which the shared fixture seeds. 16 more core tests fail for it: composer-controls, composer-responsive-actions, enabled-model-globs, extensions and model-scope-toggle. All 16 pass when the model is seeded. Likely fix: seed the model in the shared helper (call a seedGpt5Model helper inside seedAgentDir), or seed a model pi 1.12 lists. Run all five files plus the ones named above.
 
 2026-12-29 from TASK-473.1: composer-draft-sync.spec.ts "a slow send that fails keeps its text and its error" and "a failed send keeps its text when its earlier draft save is still on the way" fail on jk: they time out waiting for Send to be enabled, likely because no usable model is set up. Same root cause as this task; include them in the fix and the run.
+
+2026-12-29 from TASK-473.22 (PR #311): apps/desktop/tests/core/stop-running-prompt.spec.ts fails for the same cause ("Selected model unavailable"); it passed 3 of 3 with a temporary seeded model, not committed. PR #311 makes composer-responsive-actions.spec.ts and extension-draft-actions.spec.ts seed their own model.
 <!-- SECTION:NOTES:END -->
