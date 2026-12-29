@@ -15,6 +15,7 @@ Today `pickerFlags` marks the New thread pickers the user touched with two start
 A picker is on Default when the thread's entry in `extensionFlagsBySession` does not have its flag. The two flag names stay. A user pick sets the flag, and choosing Default removes it.
 
 - The map is already saved, copied to a fork, removed with its thread, and sent to the renderer as `snapshot.extensionFlagsBySession`. So there is no new field and no migration, and an old thread keeps the picks its start flags recorded.
+- One function `picksOf(flags)` in `contracts/extension-flags.ts` turns a thread's saved flags into `{ model: boolean; effort?: string }`. The renderer's buttons and `decisionPolicyOf` both use it, so there is one meaning of Default. A thread with no entry gives no picks.
 - A fork gets its source's picks, as it gets its other flags today.
 - Rejected: a new saved map. It needs its own decoder, state field, fork copy, clean-up and migration.
 
@@ -25,7 +26,7 @@ pi must not get the two flags any more. The plugin stops registering them, and p
 
 ### 2. The plugin asks for the picks each time
 
-`DecisionPolicy` (event `pi-gui:decision-policy`) gets `picks: { model: boolean; effort?: string }`. `decisionPolicyOf` in `app-store.ts` reads them from the record. `askPolicy` returns them.
+`DecisionPolicy` (event `pi-gui:decision-policy`) gets `picks: { model: boolean; effort?: string }`. `decisionPolicyOf` in `app-store.ts` gets them from `picksOf`. `askPolicy` returns them.
 
 - `applyLeadModel` keeps the model when `picks.model` is true. It sets `picks.effort` when that is a known effort, else the table's effort. It still sets the effort last, because pi's `setModel` resets it.
 - The `propose_epic_plan` branch of `tool_result` sets `high` unless `picks.effort` is a known effort.
@@ -56,7 +57,7 @@ New file `apps/desktop/electron/orchestration/thread-default.ts` with one pure f
 
 No case costs much more than the others: all are rows of one function.
 
-A new IPC call `setSessionDefault(workspaceId, sessionId, "model" | "effort")` tries the models in order through the driver (or sets the effort), then removes the record. When no model can be set, the error is shown and the pick stays. The transcript line is `Model set to Default (<model name>)` or `Thinking set to Default (<effort>)`. A model change keeps the thread's effort, as today.
+A new IPC call `setSessionDefault(workspaceId, sessionId, "model" | "effort")` goes to main's conversation owner in `app-store-composer.ts`. It tries the models in order through the driver (or sets the effort), then removes the record. When every model is refused, the error is shown and the pick stays. The transcript line is `Model set to Default (<model name>)` or `Thinking set to Default (<effort>)`. A model change keeps the thread's effort, as today.
 
 - Rejected: a hidden plugin command that sets the value. The app would still need its own path for threads with no role, and the two paths could disagree.
 
@@ -86,16 +87,18 @@ A new IPC call `setSessionDefault(workspaceId, sessionId, "model" | "effort")` t
 
 The checks prove:
 
-- the buttons, the Default line and its value on the real Electron app, on New thread and in a running thread;
-- one restart check on the real Electron app with a lifecycle lead: picks and Default both survive, and an approved epic plan keeps a picked effort;
-- the default value of each kind of thread, as a unit test;
-- that each way to pick is recorded, as a unit test of main's conversation owner. The palette uses the same call as the picker;
+- the buttons, the Default line and its value on the real Electron app, on New thread and in a running thread, with one pick from the command palette;
+- the New thread button when there is no default model, with a test that exists today;
+- one restart check on the real Electron app with a lifecycle lead: an effort the plugin set leaves the picker on Default, picks and Default both survive, and an approved epic plan keeps a picked effort;
+- the default value of each kind of thread, the fallback model, and the kept pick when every default model is refused, as a unit test with a fake driver;
+- a thread saved before this change, as a unit test that reads a saved state file with the real persistence code and uses the `picksOf` function that the buttons and the plugin's answer use;
+- that each other way to pick is recorded, as a unit test of main's conversation owner;
 - the plugin's rule, with a fake pi and a fake answer to the policy event.
 
-They leave out, as accepted risk: looks and layout; a real `claude-bridge` or `openai-codex` model; a real phone; the picks of a fork; a thread saved by an older version; the error when no default model can be set; and the short time while a change is pending.
+They leave out, as accepted risk: looks and layout; a real `claude-bridge` or `openai-codex` model; a real phone; the picks of a fork; how the error looks when every default model is refused; and the short time while a change is pending.
 
 ## Size
 
-The change has 14 scenarios in its delta files, but only 4 are new. The other 10 are in the 3 changed requirements, which must be written out in full: 6 of them change and 4 stay as they are. Keep it as one change. The Default line without the record would give a button that says `Default` after a pick, and the record without the line would give no way back.
+The change has 16 scenarios in its delta files, but only 6 are new, and one of those uses a test that exists today. The other 10 are in the 3 changed requirements, which must be written out in full: 6 of them change and 4 stay as they are. Keep it as one change. The Default line without the record would give a button that says `Default` after a pick, and the record without the line would give no way back.
 
-Expected size: about 300 lines of code and 400 lines of tests.
+Expected size: about 300 lines of code and 450 lines of tests.

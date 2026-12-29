@@ -6,7 +6,7 @@ The model and effort pickers show a default value as if the user had picked it. 
 
 - The model picker and the effort picker each get a "Default" line at the top of the open list, on New thread and in a running thread.
 - A picker on Default shows only `Default` on its button. In a running thread, the Default line also shows the real value the thread runs on.
-- Any user pick in a running thread is recorded: the picker, `/model`, `/thinking`, the command palette and the phone. Picking the value the thread already runs on counts too.
+- Any user pick in a running thread is recorded: the picker, `/model`, `/thinking`, the phone, and the command palette, which offers models only. Picking the value the thread already runs on counts too.
 - Choosing Default in a running thread removes the record and sets the value pi-gui would use for that thread now.
 - One rule decides whether the lifecycle plugin may set a lead's model or effort: is that picker on Default now? The lead start and the raise to `high` at an approved epic plan both use it.
 - The record is saved per thread and survives a restart. A thread from before this change counts as Default, unless its start flags recorded a pick.
