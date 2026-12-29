@@ -160,7 +160,7 @@ export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuS
       label: "Removing...",
       quiet: true,
       run: () => api.removeWorkspace(workspace.id),
-      optimistic: snapshot ? removalPatch(snapshot, "project", workspace.id) : undefined,
+      optimistic: removalPatch(snapshot!, "project", workspace.id),
     }).catch(logUnexpectedActionError);
   };
 
@@ -196,7 +196,7 @@ export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuS
       label: "Removing worktree...",
       quiet: true,
       run: () => api.removeWorktree({ workspaceId, worktreeId: worktree.id }),
-      optimistic: snapshot ? removalPatch(snapshot, "worktree", worktree.id) : undefined,
+      optimistic: removalPatch(snapshot!, "worktree", worktree.id),
     }).catch(logUnexpectedActionError);
   };
 

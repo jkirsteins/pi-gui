@@ -21,7 +21,7 @@ import {
   usePendingKeys,
   type RunStateAction,
 } from "../../app/actions/use-desktop-actions";
-import { earlyPatch } from "../../app/actions/state-patches";
+import { earlyPatch, taskStatusPatch } from "../../app/actions/state-patches";
 import type { ScheduledEditorState } from "./scheduled-task-editor";
 
 interface ScheduledTasksViewProps {
@@ -197,10 +197,7 @@ function ScheduledTaskRow({
       key: statusKey,
       label,
       quiet: true,
-      optimistic: earlyPatch({
-        kind: status === "active" ? "resumeTask" : "pauseTask",
-        task: task.id,
-      }),
+      optimistic: taskStatusPatch(task.id, status),
       run: () => api.updateScheduledTask(task.id, { status }),
     }).catch(logUnexpectedActionError);
   };

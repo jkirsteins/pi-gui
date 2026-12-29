@@ -90,14 +90,13 @@ export function createActionTracker(
         timers.clear(pending.timer);
       }
       const id = nextId++;
-      const show = () => {
+      const timer = timers.set(() => {
         const current = statuses.get(key);
         if (tickets.get(key)?.id === id && current?.phase === "pending") {
-          statuses.set(key, { ...current, indicatorVisible: true });
+          statuses.set(key, { ...current, indicatorVisible: !beginOptions?.quiet });
           notify();
         }
-      };
-      const timer = beginOptions?.quiet ? undefined : timers.set(show, indicatorDelayMs);
+      }, indicatorDelayMs);
       tickets.set(key, { id, timer });
       const origin = beginOptions?.origin;
       statuses.set(key, {
