@@ -14,6 +14,7 @@ The user wants a thread that waits for an answer to still wait after a restart, 
 - **Child notices**: a child that shows a card again is not reported to its parent as `interrupted` at launch. Its notice comes when the run started by the answer ends. Other cut-off children are reported as today.
 - **The quit prompt counts only working threads** (running, no open dialog). "Pause and quit" pauses and waits only for their trees. A card thread of a paused tree keeps its card and is not continued with a note on Resume.
 - **The epic workflow** does not relay or record a restored card again.
+- **A failed send's text stays with its own thread.** When a send settles without being taken after the user switched to another thread, the window's composer no longer puts the text into the shown thread's draft. Main hands it back to the thread it was sent to. This was found while making `jk`'s scenario "Pause and quit waits for the step..." pass: a send cut off by the quit put its text into the wrong thread's draft.
 - **BREAKING (behaviour)**: the launch message that asked cut-off questions again is removed.
 
 Not changing: Pause and Resume, scheduled tasks, cut-off workers' notices, cut-off leads without a card, threads that were mid-step but are not leads (they still come back idle), and cards in a running session.
@@ -32,6 +33,7 @@ None.
 - `thread-pause`: the quit prompt and Pause and quit count only working threads; a card thread of a paused tree is not continued with a note.
 - `epic-workflow`: a card shown again is sent and recorded once.
 - `task-stages`: a Merge answer on a restored merge card joins the merge queue.
+- `shared-client-core`: a failed send's text goes back only to its own thread's composer.
 
 ## Impact
 
@@ -41,4 +43,5 @@ None.
 - `apps/desktop/electron/application/app-store.ts`: launch, answer delivery, quit counts. New `working-threads.ts` and `restored-cards.ts`. `conversation/cut-off-questions.ts` loses its question part.
 - `apps/desktop/electron/main.ts`, `thread-pause/pause-owner.ts`, `orchestration/app-store-orchestration.ts`, `workflows/app-store-workflows.ts`.
 - `plugins/lifecycle/extensions/lifecycle.ts`.
+- `crates/pi-client-wasm/src/client.rs` (`restore`) and its test in `crates/pi-client-wasm/tests/client_core.rs`.
 - Tests: `apps/desktop/tests/core/reask-after-restart.spec.ts` is deleted; `apps/desktop/tests/unit/cut-off-questions.spec.ts` changes.
