@@ -15,14 +15,12 @@ One owner SHALL write UI state and orchestration children, only through `request
 - **WHEN** the app runs with the lag probe on and a 250 ms summary interval, a thread is open, no `ui-state.write` call happened for 1 s, and the user types 50 characters into the composer 100 ms apart
 - **THEN** `ui-state.json` contains the typed text
 - **AND** the main summaries that cover the time from the first key press to 2 s after the text reached `ui-state.json` count at least 1 and at most 2 `ui-state.write` calls
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:ui-state-persistence --grep "typing 50 characters saves ui state at most twice"`
 
 #### Scenario: A burst saves at least once per second and spaced requests save 250 ms after each
 
 - **WHEN** the save scheduler runs on a test clock and gets a save request every 100 ms from 0 ms to 2,900 ms, and later three requests at 10,000 ms, 10,400 ms and 10,800 ms
 - **THEN** the burst saves exactly at 1,000 ms, 2,000 ms and 3,000 ms
 - **AND** the three spaced requests save exactly at 10,250 ms, 10,650 ms and 11,050 ms
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/save-scheduler.spec.ts -g "a burst saves at least once per second and spaced requests save 250 ms after each"`
 
 #### Scenario: Only the UI state owner can write UI state
 
@@ -31,7 +29,6 @@ One owner SHALL write UI state and orchestration children, only through `request
 - **AND** the owner module exports only `UiStatePersistence` and `UiStateSnapshot`, and the members of `UiStatePersistence` other than `#private` ones are exactly `ready`, `load`, `migrateLegacyChildren`, `markReady`, `block`, `requestSave`, `flushNow` and `holdScheduledSavesForTest`
 - **AND** the host-boundary guard rejects a fixture module other than `persistence/ui-state-persistence.ts` that imports `persistence/ui-state-file.ts` or `persistence/orchestration-child-store.ts` by value, by type or dynamically, and accepts the same import in the owner
 - **AND** the state-owner guard rejects `writeFileAtomicQueued` outside its owner modules
-- **Verified by:** `pnpm --filter @pi-gui/desktop run typecheck && node scripts/check-host-boundary.mjs && node --test scripts/check-host-boundary.test.mjs scripts/state-owner-boundary.test.mjs && pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/ui-state-owner.spec.ts -g "the ui state owner exposes no raw writer"`
 
 #### Scenario: A save waits for child writes still in flight
 
@@ -39,7 +36,6 @@ One owner SHALL write UI state and orchestration children, only through `request
 - **THEN** a save of a newer value started during the hold leaves the newer value in the file after the release
 - **AND** a save of an unchanged copy started during the hold does not resolve before the held write finishes, and then returns no ids
 - **AND** when the held write fails, the saves that waited for it reject with its error, and the next save of that child writes it again
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/orchestration-child-store.spec.ts -g "a save waits for child writes still in flight"`
 
 #### Scenario: Drafts, settings and child changes survive a quit right after the change
 
@@ -48,7 +44,6 @@ One owner SHALL write UI state and orchestration children, only through `request
 - **AND** after a restart the parent's composer shows "draft survives restart", the sidebar is collapsed, and main's child records, read through the main-process test hook, hold exactly the child, with the title "Renamed child"
 - **AND** after the quit and before the restart, the child's file in the child store holds the title "Renamed child"
 - **AND** `ui-state.json` has no `orchestrationChildren` field
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:ui-state-persistence --grep "drafts, settings and child changes survive a quit right after the change"`
 
 ### Requirement: Orchestration children are saved one file per child, and only when they change
 
@@ -64,7 +59,6 @@ The app SHALL keep each orchestration child in `<userData>/orchestration-childre
 - **AND** during the second and third saves the store reads no file in its folder, neither a child file nor a `.bak`
 - **AND** the fourth save returns no ids and changes no file, because the saved form leaves an empty `command` out
 - **AND** a new store that loads the folder returns the 270 children as last saved, newest first by `createdAt`
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/orchestration-child-store.spec.ts -g "a save writes only the children that changed"`
 
 #### Scenario: A damaged child file is recovered from its backup or left unchanged
 
@@ -73,7 +67,6 @@ The app SHALL keep each orchestration child in `<userData>/orchestration-childre
 - **AND** loading the second folder fails with an error that names the file, and the file's bytes are unchanged
 - **AND** loading the third folder returns the child from the `.bak`
 - **AND** loading the fourth folder fails with an error that names the file, and both of its files are unchanged
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/orchestration-child-store.spec.ts -g "a damaged child file is recovered from its backup or left unchanged"`
 
 ### Requirement: Children in an older ui-state.json move into the child store
 
@@ -86,7 +79,6 @@ When `ui-state.json` holds `orchestrationChildren`, startup SHALL write each chi
 - **AND** after the first writable start `ui-state.json` is version 19, has the draft and has no `orchestrationChildren` field, and the child store holds files for A, B and C
 - **AND** exactly one `ui-state.pre-child-store.*.json` file exists and its bytes equal the seeded `ui-state.json`
 - **AND** after the restart main's child records, read through the main-process test hook, hold exactly A with the goal "Stored goal" and B and C with their seeded goals, and the draft is restored
-- **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:ui-state-persistence --grep "children in an older ui-state file move into the child store"`
 
 ### Requirement: UI state writes are compact and validate the saved file once
 
@@ -98,7 +90,6 @@ When `ui-state.json` holds `orchestrationChildren`, startup SHALL write each chi
 - **THEN** the first write reads the saved file
 - **AND** the second and third writes read neither the file nor its `.bak`
 - **AND** the file parses to version 19 with the draft "third", and its text is one line followed by a newline
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/persisted-data.spec.ts -g "ui-state is compact and later writes do not read the saved file"`
 
 ### Requirement: The settings save rejects while saving is blocked
 
@@ -111,7 +102,6 @@ A settings save, `flushNow({ uiStateOnly: true })`, SHALL reject with the error 
 - **AND** the full save of the blocked owner resolves
 - **AND** the folder holds no `ui-state.json` before the second owner saves
 - **AND** after the second owner's save, `ui-state.json` holds theme mode "dark"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/ui-state-settings-save.spec.ts -g "the settings save rejects while not ready and other saves stay silent"`
 
 ### Requirement: Setting changes are refused while saving is blocked
 
@@ -124,7 +114,6 @@ Every setter of a setting in `ui-state.json` SHALL use the settings save and SHA
 - **AND** "Enable switchable" stays checked
 - **AND** after the app quits, `ui-state.json` has exactly the seeded bytes
 - **AND** after a restart with the same user data, with the folder added again, "Enable switchable" is checked
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/settings-save-blocked.spec.ts -g "a bundled mcp server switch is refused while saving is blocked and stays as it was after a restart"`
 
 #### Scenario: The other app-state settings are refused while saving is blocked
 
@@ -133,7 +122,6 @@ Every setter of a setting in `ui-state.json` SHALL use the settings save and SHA
 - **AND** the `setExtensionEnabled` call resolves with `actionError` "Settings cannot change while saved settings cannot be written."
 - **AND** `window.piApp.getState()` then shows theme mode "system", theme preset "default", transparency false, notification preference `backgroundFailure` true, turn slot `cap` 5, terminal shell "", model settings scope "app-global", and `runtimeByWorkspace[<folder id>].extensions` lists `<inline:pi-gui-scheduled-tasks>` with `enabled` true
 - **AND** after the app quits, `ui-state.json` has exactly the seeded bytes
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/settings-save-blocked.spec.ts -g "the other app-state settings are refused while saving is blocked"`
 
 #### Scenario: Phone access and the relay URL are refused through the shared check
 
@@ -141,7 +129,6 @@ Every setter of a setting in `ui-state.json` SHALL use the settings save and SHA
 - **THEN** the phone access row's alert shows "Settings cannot change while saved settings cannot be written.", the switch stays off and no bridge process runs
 - **AND** the relay URL call resolves with `actionError` "Settings cannot change while saved settings cannot be written."
 - **AND** after the app quits, `ui-state.json` still has phone access on and the relay URL "ws://127.0.0.1:9"
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remote-bridge.spec.ts -g "phone access stays off while saved settings cannot be written"`
 
 #### Scenario: With saving working, setting changes are saved and survive a restart
 
@@ -149,4 +136,3 @@ Every setter of a setting in `ui-state.json` SHALL use the settings save and SHA
 - **THEN** each call resolves with no `actionError`
 - **AND** right after the last call resolves, before any quit, `ui-state.json` holds theme mode "light", theme preset "nord", transparency true, `backgroundFailure` false, turn slot `cap` 3, terminal shell "/bin/sh" and model settings scope "per-repo"
 - **AND** after a restart `window.piApp.getState()` shows the same seven values
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/settings-save-blocked.spec.ts -g "with saving working, setting changes are saved and survive a restart"`

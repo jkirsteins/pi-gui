@@ -32,7 +32,7 @@ A check that needs only a new run:
 Rules:
 
 - Immediately before every push, run `gh pr view --json state`. If it is merged or closed, push nothing, complete your scheduled task, report to the lead and stop.
-- After anything you push, except the merge queue's update and an empty commit, re-run the scenarios' "Verified by" commands, so a fix cannot break acceptance.
+- After anything you push, except the merge queue's update and an empty commit, re-run the check commands in the `## Scenario checks` section of the change's `tasks.md`, so a fix cannot break acceptance.
 - When Task state says the scenario checks are waived, re-run nothing locally after a push. GitHub CI runs the checks.
 - You do the diagnosis, git work and conflict resolution yourself. A fix that changes behaviour goes to the lead with `send_message_to_thread`; the lead hands it to the task's implementer. You never start worker threads.
 - Report to your parent thread with `send_message_to_thread` (find it with `list_threads`; its title starts with a stage in square brackets) whenever the state changes: ready, blocked, waiting to re-run a check, merged, closed. When nothing changed since your last report, send no message.

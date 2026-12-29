@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { writeState } from "../src/state.ts";
+import { splitChecks } from "./support/scenario-checks.ts";
 import { harness, PASS } from "./support/harness.ts";
 
 const SPEC = `## ADDED Requirements
@@ -44,6 +45,12 @@ test("set_stage monitor refuses specs that differ from the approved ones, also a
     git("push", "-q");
   };
   const put = (rel: string, text: string) => {
+    const spec = /^(.*)\/specs\/([^/]+)\/spec\.md$/.exec(rel);
+    if (spec && text.includes("Verified by")) {
+      const split = splitChecks({ [spec[2]!]: text });
+      text = split.specs[spec[2]!]!;
+      put(`${spec[1]}/tasks.md`, split.tasks);
+    }
     mkdirSync(dirname(join(h.root, rel)), { recursive: true });
     writeFileSync(join(h.root, rel), text);
   };

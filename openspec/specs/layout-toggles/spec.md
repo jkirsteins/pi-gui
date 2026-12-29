@@ -16,7 +16,6 @@ A layout toggle is the primary sidebar (its button, its shortcut, the narrow-win
 - **THEN** right after each step, while the handlers are held, the window shows in turn: the sidebar hidden; the sidebar shown with the rename field of the open thread; the folder folded, unfolded and folded again; the sidebar hidden
 - **AND** while the handlers are held, main's state still has the sidebar shown and no folded folder
 - **AND** after release, main's sidebar-collapse handler has been called exactly 3 times and its folder-collapse handler exactly 3 times, main's state has the sidebar collapsed and the folder folded, and the window shows the sidebar hidden
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/instant-layout-toggles.spec.ts -g "sidebar and folder toggles apply at once on every press while main is held"`
 
 #### Scenario: The sidebar button and the narrow-window drawer apply at once while main is held
 
@@ -24,14 +23,12 @@ A layout toggle is the primary sidebar (its button, its shortcut, the narrow-win
 - **THEN** right after each step, while the handler is held, the window shows in turn: the sidebar hidden; the sidebar shown; the drawer and its backdrop shown; the sidebar and backdrop hidden; the drawer and its backdrop shown; the sidebar and backdrop hidden
 - **AND** while the handler is held, main's state still has the sidebar shown
 - **AND** after release, main's sidebar-collapse handler has been called exactly 5 times, main's state has the sidebar collapsed, and the window shows the sidebar hidden
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/instant-layout-toggles.spec.ts -g "the sidebar button and the narrow-window drawer apply at once while main is held"`
 
 #### Scenario: The side panel toggles at once while main is held
 
 - **WHEN** a thread is open, main's handlers that read and save the side panel layout are held, the window is reloaded so that it reads the thread's layout again, and the user clicks the side panel toggle in the top bar, clicks the toggle in the side panel, and presses the side panel shortcut (Cmd+Option+B on macOS, Ctrl+Alt+B elsewhere); then the read handler is released while the save handler stays held, and the user clicks the toggle in the side panel
 - **THEN** right after each press, the side panel is shown, hidden, shown and hidden
 - **AND** after the save handler is released, the layout that main has saved for the thread has the side panel hidden
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/instant-layout-toggles.spec.ts -g "the side panel toggles at once while main is held"`
 
 #### Scenario: Answers to older presses do not undo the newest press
 
@@ -40,7 +37,6 @@ A layout toggle is the primary sidebar (its button, its shortcut, the narrow-win
 - **AND** main received the sidebar values hide, show, hide and the folder values fold, unfold
 - **AND** after each answer the shown sidebar is hidden and folder `w1` is shown unfolded
 - **AND** after the last sidebar answer no sidebar change is pending and no sidebar overlay is left
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/layout-toggles.spec.ts -g "answers to older presses do not undo the newest press"`
 
 ### Requirement: A state from main does not undo a pending toggle
 
@@ -51,7 +47,6 @@ While a press of a layout toggle waits for main, a state from main that still ha
 - **WHEN** projects A and B are shown in Workspace grouping, A has one thread, B has the open thread and one other thread, main's sidebar-collapse and folder-collapse handlers are held, the user folds A's folder, a `sessionUpdated` event renames B's other thread to "Renamed while folded", the user presses the sidebar shortcut, and a `sessionUpdated` event renames the open thread to "Renamed while hidden"
 - **THEN** after the first event the sidebar shows "Renamed while folded" and A's folder is still folded
 - **AND** after the second event the thread header shows "Renamed while hidden" and the sidebar is still hidden
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/instant-layout-toggles.spec.ts -g "a state from main does not undo a pending toggle"`
 
 ### Requirement: A failed toggle goes back and shows the error where it is visible
 
@@ -64,7 +59,6 @@ When main rejects the newest press of the sidebar or a folder toggle, or marks i
 - **AND** the sidebar was hidden while held, and after release it is shown again and an alert containing "forced sidebar failure" is shown inside the element with test id `window-action-errors`
 - **AND** neither alert contains "Error invoking remote method"
 - **AND** clicking the Dismiss button of the sidebar alert removes the element with test id `window-action-errors`
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/instant-layout-toggles.spec.ts -g "failed toggles go back and show their errors"`
 
 ### Requirement: Toggle values survive a restart
 
@@ -75,4 +69,3 @@ After a quit and a restart, the app SHALL show the sidebar, the folder folds and
 - **WHEN** a project with one open thread is shown in Workspace grouping, main's sidebar-collapse, folder-collapse and side panel save handlers are held, the user folds the project's folder, shows the side panel and hides the sidebar, the handlers are released, main has answered every request, and the app quits and starts again with the same user data
 - **THEN** after the restart the same thread is open, the sidebar is hidden and the side panel is shown
 - **AND** after the user presses the sidebar shortcut, the project's folder is shown folded
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/instant-layout-toggles.spec.ts -g "the newest toggle values survive a restart"`
