@@ -6,7 +6,40 @@
 )]
 
 use super::host::{FakeHost, Plan, Reply, Request, RequestKind};
+use crate::thread_marks::Mark;
 use crate::viewport::JumpButton;
+
+/// A thread of the list the host shows. A `lead` makes it a task member of that thread.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each flag is a separate fact"
+)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ListThread {
+    /// Its ID.
+    pub id: &'static str,
+    /// A question is open.
+    pub needs_you: bool,
+    /// It runs.
+    pub running: bool,
+    /// Its task is ready for the user.
+    pub ready: bool,
+    /// Its last run failed.
+    pub failed: bool,
+    /// The task lead it works for.
+    pub lead: Option<&'static str>,
+}
+
+/// A top row of the list and the mark it shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListRow {
+    /// The thread.
+    pub id: String,
+    /// Its mark.
+    pub mark: Mark,
+    /// Whether only threads under the row give the mark.
+    pub rolled_up: bool,
+}
 
 /// A surface under test: the phone core or the window core, driven through the same moves.
 pub trait Surface {
@@ -44,6 +77,10 @@ pub trait Surface {
     fn follows(&mut self) -> bool;
     /// How many times the surface asked to go to the bottom.
     fn to_bottom_requests(&self) -> u32;
+    /// The top rows the list shows for these threads, in any order.
+    fn list_rows(&mut self, threads: &[ListThread]) -> Vec<ListRow>;
+    /// How many rows the folded folder of these threads counts as active.
+    fn list_active(&mut self, threads: &[ListThread]) -> u32;
     /// Opens `thread` idle with the thinking level `level`, ready to pick.
     fn open_at_level(&mut self, thread: &str, level: &str);
     /// The user picks a thinking level, which makes a `RequestKind::Pick` request.
@@ -318,6 +355,114 @@ pub fn own_send_brings_the_view_to_the_bottom_and_follows_again(surface: &mut im
     );
 }
 
+fn shown(id: &str, mark: Mark, rolled_up: bool) -> ListRow {
+    ListRow {
+        id: id.to_owned(),
+        mark,
+        rolled_up,
+    }
+}
+
+fn thread(id: &'static str) -> ListThread {
+    ListThread {
+        id,
+        ..ListThread::default()
+    }
+}
+
+fn member(id: &'static str, lead: &'static str) -> ListThread {
+    ListThread {
+        running: true,
+        lead: Some(lead),
+        ..thread(id)
+    }
+}
+
+fn sorted_rows(surface: &mut impl Surface, threads: &[ListThread]) -> Vec<ListRow> {
+    let mut found = surface.list_rows(threads);
+    found.sort_by(|a, b| a.id.cmp(&b.id));
+    found
+}
+
+/// Each row shows the first mark that applies to it and to the threads under it.
+pub fn a_row_shows_the_first_mark_that_applies(surface: &mut impl Surface) {
+    let threads = [
+        ListThread {
+            needs_you: true,
+            running: true,
+            ..thread("a")
+        },
+        ListThread {
+            running: true,
+            ready: true,
+            ..thread("b")
+        },
+        ListThread {
+            ready: true,
+            failed: true,
+            ..thread("c")
+        },
+        ListThread {
+            failed: true,
+            ..thread("d")
+        },
+        thread("e"),
+        ListThread {
+            failed: true,
+            ..thread("f")
+        },
+        member("f1", "f"),
+        ListThread {
+            ready: true,
+            ..thread("g")
+        },
+        member("g1", "g"),
+    ];
+    assert_eq!(
+        sorted_rows(surface, &threads),
+        [
+            shown("a", Mark::Waiting, false),
+            shown("b", Mark::Running, false),
+            shown("c", Mark::Ready, false),
+            shown("d", Mark::Failed, false),
+            shown("e", Mark::None, false),
+            shown("f", Mark::Running, true),
+            shown("g", Mark::Ready, false),
+        ]
+    );
+}
+
+/// A task member is shown through its lead's row only.
+pub fn a_task_member_has_no_row_of_its_own(surface: &mut impl Surface) {
+    let rows = sorted_rows(surface, &[thread("lead"), member("worker", "lead")]);
+    assert_eq!(rows, [shown("lead", Mark::Running, true)]);
+}
+
+/// A folded folder counts the rows that wait or run.
+pub fn waiting_and_running_rows_count_as_active(surface: &mut impl Surface) {
+    let threads = [
+        ListThread {
+            needs_you: true,
+            ..thread("waits")
+        },
+        ListThread {
+            running: true,
+            ..thread("runs")
+        },
+        thread("lead"),
+        member("worker", "lead"),
+        ListThread {
+            ready: true,
+            ..thread("ready")
+        },
+        ListThread {
+            failed: true,
+            ..thread("failed")
+        },
+    ];
+    assert_eq!(surface.list_active(&threads), 3);
+}
+
 /// A picked value shows until its answer, and a replaced pick's answer changes nothing.
 pub fn newest_pick_shows_until_its_answer(surface: &mut impl Surface) {
     let mut host = FakeHost::new();
@@ -342,6 +487,18 @@ pub fn newest_pick_shows_until_its_answer(surface: &mut impl Surface) {
 #[macro_export]
 macro_rules! client_core_suite {
     ($make:expr) => {
+        #[test]
+        fn suite_a_row_shows_the_first_mark_that_applies() {
+            $crate::testing::suite::a_row_shows_the_first_mark_that_applies(&mut $make());
+        }
+        #[test]
+        fn suite_a_task_member_has_no_row_of_its_own() {
+            $crate::testing::suite::a_task_member_has_no_row_of_its_own(&mut $make());
+        }
+        #[test]
+        fn suite_waiting_and_running_rows_count_as_active() {
+            $crate::testing::suite::waiting_and_running_rows_count_as_active(&mut $make());
+        }
         #[test]
         fn suite_newest_pick_shows_until_its_answer() {
             $crate::testing::suite::newest_pick_shows_until_its_answer(&mut $make());

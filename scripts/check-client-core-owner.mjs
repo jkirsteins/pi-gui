@@ -1,6 +1,6 @@
 // Keeps client logic in the shared Rust core: the crate graph, the items moved into the core, and
 // a ratchet that stops the window's TypeScript from growing.
-// Usage: node scripts/check-client-core-owner.mjs [--area crates|transcript|drafts|outgoing|ratchet] [--write]
+// Usage: node scripts/check-client-core-owner.mjs [--area crates|transcript|drafts|outgoing|thread-list|ratchet] [--write]
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -245,6 +245,182 @@ function listenerCallErrors(root, file, listener, method) {
       ];
 }
 
+// The functions of each file that hold a moved list, card or workflow-order rule.
+const CONTRACTS = "apps/desktop/contracts";
+const THREAD_LIST_FUNCTIONS = {
+  "thread-groups": [
+    "threadIndicator",
+    "quietMark",
+    "ciSource",
+    "runningSource",
+    "rolledUpWorkers",
+    "folderActivity",
+    "threadHistoryPreview",
+    "buildThreadSidebarModel",
+    "flattenThreadTrees",
+    "visibleThreadShortcutOrder",
+    "comparePinnedThreads",
+  ],
+  "thread-recency": ["compareByRecency", "recencyBucketId"],
+  "task-threads": [
+    "workflowLeadOf",
+    "topThreadOf",
+    "taskLeadOf",
+    "readOnlyEntryOf",
+    "taskThreadsOf",
+  ],
+  "workflow-cards": [
+    "decidesPlanChanges",
+    "leadCardsForUser",
+    "cardRoute",
+    "threadCards",
+    "notificationTarget",
+  ],
+  "workflow-order": [
+    "compareWorkflowNodes",
+    "workflowSteps",
+    "directBlockers",
+    "isQueued",
+    "sharedBlockers",
+    "relatedTasks",
+    "milestoneName",
+    "checkMilestones",
+    "nextMilestones",
+  ],
+  "workflow-progress": ["workflowNodeKind", "workflowCounts", "workflowProgressText"],
+  "archive-family": ["descendantThreads", "workflowTreeOf", "archiveOrderUnder"],
+  "lead-decisions": ["resolveDecisions", "resolvedValues"],
+  workflows: ["blockingDependencies"],
+  "stage-title": ["isFinishedStage"],
+  "thread-list-facts": ["isTaskWorkspace"],
+};
+const THREAD_LIST_FACTS = `${CONTRACTS}/thread-list-facts.ts`;
+// workflows.ts is mostly main's plan editing, so it has no ratchet entry.
+const THREAD_LIST_FILES = [
+  ...Object.keys(THREAD_LIST_FUNCTIONS)
+    .filter((name) => name !== "workflows" && name !== "thread-list-facts")
+    .map((name) => `${CONTRACTS}/${name}.ts`),
+  THREAD_LIST_FACTS,
+];
+
+function importedValues(source, module) {
+  const names = [];
+  for (const statement of source.statements) {
+    if (
+      ts.isImportDeclaration(statement) &&
+      ts.isStringLiteral(statement.moduleSpecifier) &&
+      statement.moduleSpecifier.text === module &&
+      !statement.importClause?.isTypeOnly &&
+      statement.importClause?.namedBindings &&
+      ts.isNamedImports(statement.importClause.namedBindings)
+    ) {
+      for (const element of statement.importClause.namedBindings.elements) {
+        if (!element.isTypeOnly) names.push(element.name.text);
+      }
+    }
+  }
+  return names;
+}
+
+function topLevelFunctions(source) {
+  const functions = new Map();
+  for (const statement of source.statements) {
+    if (ts.isFunctionDeclaration(statement) && statement.name && statement.body) {
+      functions.set(statement.name.text, statement.body);
+    } else if (ts.isVariableStatement(statement)) {
+      for (const { name, initializer } of statement.declarationList.declarations) {
+        if (ts.isIdentifier(name) && initializer && ts.isArrowFunction(initializer)) {
+          functions.set(name.text, initializer.body);
+        }
+      }
+    }
+  }
+  return functions;
+}
+
+// Whether the node, or a node below it, is a call or `new` of a name in `backed`.
+function holdsBackedCall(node, backed) {
+  if (
+    (ts.isCallExpression(node) || ts.isNewExpression(node)) &&
+    ts.isIdentifier(node.expression) &&
+    backed.has(node.expression.text)
+  )
+    return true;
+  return ts.forEachChild(node, (child) => holdsBackedCall(child, backed) || undefined) ?? false;
+}
+
+function namesAny(node, names) {
+  if (ts.isIdentifier(node)) return names.has(node.text);
+  if (ts.isPropertyAccessExpression(node)) return namesAny(node.expression, names);
+  if (ts.isPropertyAssignment(node)) return namesAny(node.initializer, names);
+  return ts.forEachChild(node, (child) => namesAny(child, names) || undefined) ?? false;
+}
+
+// Whether a core result reaches the body's return value, directly or through local bindings.
+function returnsResultOf(body, backed) {
+  if (!ts.isBlock(body)) return holdsBackedCall(body, backed);
+  const bindings = [];
+  const returns = [];
+  const visit = (node, ownReturns) => {
+    if (ts.isVariableDeclaration(node) && node.initializer) bindings.push(node);
+    if (ownReturns && ts.isReturnStatement(node) && node.expression) returns.push(node.expression);
+    const inner = ts.isFunctionLike(node);
+    ts.forEachChild(node, (child) => visit(child, ownReturns && !inner));
+  };
+  visit(body, true);
+  const tainted = new Set();
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const { name, initializer } of bindings) {
+      if (!holdsBackedCall(initializer, backed) && !namesAny(initializer, tainted)) continue;
+      for (const bound of bindingNames(name, [])) {
+        if (tainted.has(bound)) continue;
+        tainted.add(bound);
+        grew = true;
+      }
+    }
+  }
+  return returns.some(
+    (expression) => holdsBackedCall(expression, backed) || namesAny(expression, tainted),
+  );
+}
+
+// The names of a file's functions whose result comes from the core, directly or through another.
+function coreBacked(source, imports) {
+  const functions = topLevelFunctions(source);
+  const backed = new Set(imports);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const [name, body] of functions) {
+      if (!backed.has(name) && returnsResultOf(body, backed)) {
+        backed.add(name);
+        grew = true;
+      }
+    }
+  }
+  return backed;
+}
+
+function threadListWrapperErrors(root) {
+  if (!existsSync(path.join(root, THREAD_LIST_FACTS)))
+    return [`${THREAD_LIST_FACTS} is missing; ${REMEDY}.`];
+  const facts = parseTs(root, THREAD_LIST_FACTS);
+  const factsBacked = coreBacked(facts, importedValues(facts, "./client-core"));
+  return Object.entries(THREAD_LIST_FUNCTIONS).flatMap(([name, functions]) => {
+    const file = `${CONTRACTS}/${name}.ts`;
+    const source = parseTs(root, file);
+    const backed = coreBacked(source, [
+      ...importedValues(source, "./client-core"),
+      ...importedValues(source, "./thread-list-facts").filter((value) => factsBacked.has(value)),
+    ]);
+    return functions
+      .filter((fn) => !topLevelFunctions(source).has(fn) || !backed.has(fn))
+      .map((fn) => `${file}: ${fn} must use the result of a call to the shared core; ${REMEDY}.`);
+  });
+}
+
 // ---------------------------------------------------------------- Rust helpers
 
 // The source text without comments; string and character literals are kept.
@@ -355,6 +531,104 @@ function rustCallErrors(root, calls) {
     .map((call) => `${REMOTE_SRC}: does not call ${call}; ${REMEDY}.`);
 }
 
+// The place of each character of `text` in the nesting of brackets; a bracket is outside itself.
+function bracketDepths(text) {
+  const depths = [];
+  let depth = 0;
+  for (const char of text) {
+    if ("})]".includes(char)) depth -= 1;
+    depths.push(depth);
+    if ("{([".includes(char)) depth += 1;
+  }
+  return depths;
+}
+
+// The place of the bracket that closes the one at `open`.
+function closingPlace(depths, open) {
+  return depths.findIndex((depth, place) => place > open && depth === depths[open]);
+}
+
+const PICKS_A_VIEW = /\bThreadIndicatorView::|\bMark::/;
+
+// A body that is one call of another mark function and nothing else.
+function delegates(body, others) {
+  const call = body.match(/^(\w+)\s*\(/);
+  if (!call || !others.includes(call[1])) return false;
+  if (closingPlace(bracketDepths(body), call[0].length - 1) !== body.length - 1) return false;
+  return !/\b(?:return|if|match)\b/.test(body) && !PICKS_A_VIEW.test(body);
+}
+
+// A body that builds facts and then only maps the shared result to a view, arm by arm.
+function mapsSharedMark(body) {
+  const depths = bracketDepths(body);
+  const last = [...body.matchAll(/\bmatch\b/g)].filter((found) => depths[found.index] === 0).pop();
+  if (!last) return false;
+  const open = [...body].findIndex(
+    (char, place) => place > last.index && char === "{" && depths[place] === 0,
+  );
+  if (open < 0 || closingPlace(depths, open) !== body.length - 1) return false;
+  const head = body.slice(0, last.index);
+  if (/\breturn\b/.test(head) || PICKS_A_VIEW.test(head)) return false;
+  const bound = [...head.matchAll(/\blet\s+(\w+)\s*=\s*thread_mark\s*\(/g)];
+  if (bound.length !== 1) return false;
+  const scrutinee = body.slice(last.index + "match".length, open);
+  if (!new RegExp(`\\b${bound[0][1]}\\b|\\bthread_mark\\(`).test(scrutinee)) return false;
+  const arms = [];
+  let from = open + 1;
+  for (let place = open + 1; place < body.length; place += 1) {
+    const ends = place === body.length - 1;
+    if (ends || (body[place] === "," && depths[place] === 1)) {
+      arms.push(body.slice(from, place).trim());
+      from = place + 1;
+    }
+  }
+  return arms.filter(Boolean).every((arm) => {
+    const mapped = arm.match(/^([\s\S]*?)=>\s*ThreadIndicatorView::\w+$/);
+    return mapped !== null && !/\bif\b/.test(mapped[1]);
+  });
+}
+
+// A phone function that gives a mark only maps the shared result, or calls one that does.
+function rustMarkOrderErrors(root) {
+  const errors = [];
+  const marks = [];
+  let mapping = 0;
+  for (const file of rustFiles(root, REMOTE_SRC)) {
+    const text = rustSource(root, file);
+    const found = [
+      ...text.matchAll(/\bfn\s+(\w+)\s*(?:<[^>]*>)?\s*\([^)]*\)\s*->\s*ThreadIndicatorView\s*\{/g),
+    ];
+    for (const match of found) {
+      const open = match.index + match[0].length - 1;
+      let depth = 0;
+      let end = open;
+      for (; end < text.length; end += 1) {
+        if (text[end] === "{") depth += 1;
+        else if (text[end] === "}" && --depth === 0) break;
+      }
+      const body = text.slice(open + 1, end).trim();
+      const others = found.map((other) => other[1]).filter((name) => name !== match[1]);
+      marks.push({ file, name: match[1] });
+      if (mapsSharedMark(body)) mapping += 1;
+      else if (!delegates(body, others)) {
+        errors.push(
+          `${file}: ${match[1]} must only map the shared thread_mark result to a view; ${REMEDY}.`,
+        );
+      }
+    }
+  }
+  if (mapping === 0) {
+    errors.push(
+      ...marks.map(
+        ({ file, name }) => `${file}: ${name} does not call the shared thread_mark; ${REMEDY}.`,
+      ),
+    );
+    if (!marks.length)
+      errors.push(`${REMOTE_SRC}: does not call the shared thread_mark; ${REMEDY}.`);
+  }
+  return errors;
+}
+
 // ---------------------------------------------------------------- areas
 
 const areas = {
@@ -423,6 +697,19 @@ const areas = {
   ],
 };
 
+areas["thread-list"] = (root) => [
+  ...threadListWrapperErrors(root),
+  ...tsAbsentErrors(root, `${CONTRACTS}/thread-groups.ts`, ["THREAD_HISTORY_PREVIEW_LIMIT"]),
+  ...rustMarkOrderErrors(root),
+  ...rustFnErrors(root, ["quiet_indicator", "pill_indicator"]),
+  ...rustCallErrors(root, [
+    "thread_mark(",
+    "has_top_row(",
+    "folder_activity(",
+    "is_finished_stage(",
+  ]),
+];
+
 // ---------------------------------------------------------------- ratchet
 
 const DECISION_OPERATORS = new Set([
@@ -434,6 +721,12 @@ const DECISION_OPERATORS = new Set([
   ts.SyntaxKind.QuestionQuestionEqualsToken,
 ]);
 const STATE_HOOKS = new Set(["useState", "useReducer", "useRef"]);
+const COMPARISONS = new Set([
+  ts.SyntaxKind.LessThanToken,
+  ts.SyntaxKind.GreaterThanToken,
+  ts.SyntaxKind.LessThanEqualsToken,
+  ts.SyntaxKind.GreaterThanEqualsToken,
+]);
 
 export function countLogic(text, file) {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kindOf(file));
@@ -474,6 +767,7 @@ export function countLogic(text, file) {
   bind(source);
   let decisions = 0;
   let state = 0;
+  let compares = 0;
   const visit = (node) => {
     if (
       ts.isIfStatement(node) ||
@@ -489,6 +783,7 @@ export function countLogic(text, file) {
     ) {
       decisions += 1;
     }
+    if (ts.isBinaryExpression(node) && COMPARISONS.has(node.operatorToken.kind)) compares += 1;
     if (ts.isCallExpression(node)) {
       const callee = node.expression;
       if (
@@ -501,7 +796,7 @@ export function countLogic(text, file) {
     ts.forEachChild(node, visit);
   };
   visit(source);
-  return { decisions, state };
+  return { decisions, state, compares };
 }
 
 function guardedFiles(root) {
@@ -515,16 +810,20 @@ function guardedFiles(root) {
     }
   };
   if (existsSync(path.join(root, "apps/desktop/src"))) walk("apps/desktop/src");
-  if (existsSync(path.join(root, FACADE))) files.push(FACADE);
+  for (const file of [FACADE, ...THREAD_LIST_FILES]) {
+    if (existsSync(path.join(root, file))) files.push(file);
+  }
   return files.sort();
 }
 
 export function currentCounts(root) {
   return Object.fromEntries(
-    guardedFiles(root).map((file) => [
-      file,
-      countLogic(readFileSync(path.join(root, file), "utf8"), file),
-    ]),
+    guardedFiles(root).map((file) => {
+      const counts = countLogic(readFileSync(path.join(root, file), "utf8"), file);
+      // Only the moved files must not compare again.
+      if (!THREAD_LIST_FILES.includes(file)) delete counts.compares;
+      return [file, counts];
+    }),
   );
 }
 
@@ -546,9 +845,13 @@ function ratchetErrors(root, only) {
     const before = baseline[file];
     if (!before) {
       errors.push(`${file}: has no entry in ${RATCHET_FILE}; ${REMEDY}.`);
-    } else if (before.decisions !== now.decisions || before.state !== now.state) {
+    } else if (
+      before.decisions !== now.decisions ||
+      before.state !== now.state ||
+      before.compares !== now.compares
+    ) {
       errors.push(
-        `${file}: decisions ${before.decisions} -> ${now.decisions}, React state hooks ${before.state} -> ${now.state}; ${REMEDY}. A count that went down is lowered in ${RATCHET_FILE} with --write.`,
+        `${file}: decisions ${before.decisions} -> ${now.decisions}, React state hooks ${before.state} -> ${now.state}, comparisons ${before.compares} -> ${now.compares}; ${REMEDY}. A count that went down is lowered in ${RATCHET_FILE} with --write.`,
       );
     }
   }
@@ -568,6 +871,7 @@ export function checkClientCoreOwner(root, { area } = {}) {
     transcript: [APP_STATE, FACADE],
     drafts: [DRAFT_HOOK, FACADE],
     outgoing: [COMPOSER_HOOK, FACADE],
+    "thread-list": [...THREAD_LIST_FILES, FACADE],
   };
   const runs = {
     crates: crateErrors,

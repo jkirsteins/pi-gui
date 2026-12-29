@@ -270,7 +270,11 @@ export function C() {
   return null;
 }
 `;
-  assert.deepEqual(countLogic(text, "apps/desktop/src/hooks.tsx"), { decisions: 0, state: 6 });
+  assert.deepEqual(countLogic(text, "apps/desktop/src/hooks.tsx"), {
+    decisions: 0,
+    state: 6,
+    compares: 0,
+  });
 });
 
 test("a hook destructured from React adds to the count", () => {
@@ -285,6 +289,87 @@ test("a hook destructured from React adds to the count", () => {
     ),
     file,
   );
+});
+
+const contracts = "apps/desktop/contracts";
+const groups = `${contracts}/thread-groups.ts`;
+const mirror = "crates/pi-remote-core/src/mirror.rs";
+const files = [
+  ...[
+    "archive-family",
+    "lead-decisions",
+    "stage-title",
+    "task-threads",
+    "thread-groups",
+    "thread-list-facts",
+    "thread-recency",
+    "workflow-cards",
+    "workflow-order",
+    "workflow-progress",
+    "workflows",
+  ].map((name) => `${contracts}/${name}.ts`),
+  ...[...REMOTE, ...["header", "archive"].map((name) => `crates/pi-remote-core/src/${name}.rs`)],
+];
+const fails = (file, edit) => assertNames(areaTree("thread-list", files, { [file]: edit }), file);
+const replaced = (body, next) => (text) => {
+  assert.ok(text.includes(body));
+  return text.replace(body, next);
+};
+test("thread list rules", () => {
+  assert.deepEqual(areaTree("thread-list", files, {}), []);
+  fails(groups, (text) => `${text}\nexport function extra(a) {\n  if (a) return 1;\n}\n`);
+  fails(groups, (text) => {
+    const body = "return rowMark(thread).indicator;";
+    assert.ok(text.includes(body));
+    return text.replace(body, 'return "none";');
+  });
+  fails(mirror, (text) => `${text}\nfn quiet_indicator() {}\n`);
+  assert.deepEqual(checkClientCoreOwner(repo, { area: "thread-list" }), []);
+});
+
+test("thread list rules: a discarded core result or an early phone mark fails", () => {
+  assert.deepEqual(areaTree("thread-list", files, {}), []);
+  fails(
+    groups,
+    replaced(
+      "return rowMark(thread).indicator;",
+      'const ignored = rowMark(thread);\n  return "none";',
+    ),
+  );
+  fails(
+    mirror,
+    replaced(
+      "let found = thread_mark(own, nested);",
+      "if facts.needs_you {\n        return ThreadIndicatorView::Waiting;\n    }\n    let found = thread_mark(own, nested);",
+    ),
+  );
+  fails(groups, (text) => `${text}\nexport const THREAD_HISTORY_PREVIEW_LIMIT = 4;\n`);
+});
+
+test("thread list rules: a late phone mark or a TypeScript comparison fails", () => {
+  const found = "let found = thread_mark(own, nested);";
+  const arm = "(Mark::Waiting, _) => ThreadIndicatorView::Waiting,";
+  assert.deepEqual(areaTree("thread-list", files, {}), []);
+  fails(
+    mirror,
+    replaced(
+      found,
+      `${found}\n    if facts.needs_you {\n        return ThreadIndicatorView::Waiting;\n    }`,
+    ),
+  );
+  fails(
+    mirror,
+    replaced(arm, `${arm}\n        (_, _) if facts.needs_you => ThreadIndicatorView::Waiting,`),
+  );
+  fails(
+    mirror,
+    replaced(found, "let mut found = thread_mark(own, nested);\n    found.mark = Mark::Waiting;"),
+  );
+  fails(
+    groups,
+    replaced("overflow: previewOverflows(threads.length),", "overflow: threads.length > 4,"),
+  );
+  assert.deepEqual(checkClientCoreOwner(repo, { area: "thread-list" }), []);
 });
 
 test("the guard passes on the repository", () => {

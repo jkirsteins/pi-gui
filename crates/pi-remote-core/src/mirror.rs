@@ -4,6 +4,7 @@ use crate::view::{
     BlockView, ModelMarkView, PillView, ProjectView, StageBadgeView, StageToneView,
     ThreadIndicatorView, ThreadRow, ThreadStatusView,
 };
+use pi_client_core::thread_marks::{Facts, Mark, has_top_row, thread_mark};
 use pi_remote_protocol::{
     Card, EntryKind, IntentKind, LimitLine, MergeLane, Project, QueuedMessage, QuietKind,
     QuietMark, SectionPage, StateChange, StateSnapshot, TaskThread, ThreadIntent, ThreadStatus,
@@ -399,15 +400,14 @@ impl Mirror {
                     .iter()
                     .filter(|t| {
                         t.project_id == project.id
-                            && t.task_lead.is_none()
-                            && t.workflow_thread.is_none()
+                            && has_top_row(t.task_lead.is_some(), t.workflow_thread.is_some())
                     })
                     .map(|t| ThreadRow {
                         id: t.id.clone(),
                         title: t.title.clone(),
                         status: status_view(t.status),
                         stage: t.stage.as_deref().map(stage_badge),
-                        indicator: indicator(t),
+                        indicator: row_mark(t),
                         wakes_at: wakes_at(t.quiet_mark.as_ref()),
                         backlog_task: t.backlog_task.clone(),
                         workflow_progress: t.workflow_progress.clone(),
@@ -456,7 +456,7 @@ impl Mirror {
                 .iter()
                 .find(|t| t.id == id)
                 .and_then(|t| t.workflow_threads.iter().find(|p| p.id == id))
-                .map_or(ThreadIndicatorView::None, pill_indicator),
+                .map_or(ThreadIndicatorView::None, pill_mark),
             wakes_at: self
                 .threads
                 .iter()
@@ -471,7 +471,7 @@ impl Mirror {
                 id: pill.id.clone(),
                 label: pill.label.clone(),
                 selected: pill.id == open.id,
-                indicator: pill_indicator(pill),
+                indicator: pill_mark(pill),
                 wakes_at: wakes_at(pill.quiet_mark.as_ref()),
                 model_mark: if marked {
                     model_mark(pill.provider.as_deref())
@@ -502,34 +502,67 @@ pub(crate) fn status_view(status: ThreadStatus) -> ThreadStatusView {
     }
 }
 
-fn indicator(t: &ThreadSummary) -> ThreadIndicatorView {
-    let ready = t
-        .stage
-        .as_deref()
-        .is_some_and(|s| s.eq_ignore_ascii_case("ready"));
-    if t.needs_you {
-        ThreadIndicatorView::Waiting
-    } else if t.status == ThreadStatus::Running {
-        ThreadIndicatorView::Running
-    } else if ready {
-        ThreadIndicatorView::Ready
-    } else if t.rolled_up_running {
-        ThreadIndicatorView::RunningRolledUp
-    } else if let Some(mark) = quiet_indicator(t.quiet_mark.as_ref()) {
-        mark
-    } else if t.status == ThreadStatus::Failed {
-        ThreadIndicatorView::Failed
-    } else {
-        ThreadIndicatorView::None
+/// What the desktop says about a row or a pill, as far as the phone has it.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each flag is a separate fact"
+)]
+struct MarkFacts<'a> {
+    needs_you: bool,
+    status: ThreadStatus,
+    ready: bool,
+    rolled_up_running: bool,
+    quiet: Option<&'a QuietMark>,
+}
+
+/// The shared mark for these facts. The phone has no pause, slot or unseen fact.
+fn shown_mark(facts: &MarkFacts<'_>) -> ThreadIndicatorView {
+    let quiet = |rolled_up| match facts.quiet {
+        Some(m) if m.rolled_up == rolled_up => match m.kind {
+            QuietKind::Ci => Facts::CI,
+            QuietKind::Sleeping => Facts::SLEEPING,
+        },
+        _ => 0,
+    };
+    let own = Facts(quiet(false))
+        .with(Facts::QUESTION, facts.needs_you)
+        .with(Facts::RUNNING, facts.status == ThreadStatus::Running)
+        .with(Facts::READY, facts.ready)
+        .with(Facts::FAILED, facts.status == ThreadStatus::Failed);
+    let nested = Facts(quiet(true)).with(Facts::RUNNING, facts.rolled_up_running);
+    let found = thread_mark(own, nested);
+    match (found.mark, found.rolled_up) {
+        (Mark::Waiting, _) => ThreadIndicatorView::Waiting,
+        (Mark::Running, false) => ThreadIndicatorView::Running,
+        (Mark::Running, true) => ThreadIndicatorView::RunningRolledUp,
+        (Mark::Ready, _) => ThreadIndicatorView::Ready,
+        (Mark::Ci, false) => ThreadIndicatorView::CiWaiting,
+        (Mark::Ci, true) => ThreadIndicatorView::CiWaitingRolledUp,
+        (Mark::Sleeping, false) => ThreadIndicatorView::Sleeping,
+        (Mark::Sleeping, true) => ThreadIndicatorView::SleepingRolledUp,
+        (Mark::Failed, _) => ThreadIndicatorView::Failed,
+        (
+            Mark::Pausing
+            | Mark::UserPaused
+            | Mark::Slot
+            | Mark::Paused
+            | Mark::Unseen
+            | Mark::None,
+            _,
+        ) => ThreadIndicatorView::None,
     }
 }
 
-fn quiet_indicator(mark: Option<&QuietMark>) -> Option<ThreadIndicatorView> {
-    mark.map(|m| match (m.kind, m.rolled_up) {
-        (QuietKind::Ci, false) => ThreadIndicatorView::CiWaiting,
-        (QuietKind::Ci, true) => ThreadIndicatorView::CiWaitingRolledUp,
-        (QuietKind::Sleeping, false) => ThreadIndicatorView::Sleeping,
-        (QuietKind::Sleeping, true) => ThreadIndicatorView::SleepingRolledUp,
+fn row_mark(t: &ThreadSummary) -> ThreadIndicatorView {
+    shown_mark(&MarkFacts {
+        needs_you: t.needs_you,
+        status: t.status,
+        ready: t
+            .stage
+            .as_deref()
+            .is_some_and(|s| s.eq_ignore_ascii_case("ready")),
+        rolled_up_running: t.rolled_up_running,
+        quiet: t.quiet_mark.as_ref(),
     })
 }
 
@@ -545,20 +578,15 @@ fn model_mark(provider: Option<&str>) -> Option<ModelMarkView> {
     })
 }
 
-fn pill_indicator(p: &TaskThread) -> ThreadIndicatorView {
-    if p.needs_you {
-        ThreadIndicatorView::Waiting
-    } else if p.status == ThreadStatus::Running {
-        ThreadIndicatorView::Running
-    } else if p.rolled_up_running {
-        ThreadIndicatorView::RunningRolledUp
-    } else if let Some(mark) = quiet_indicator(p.quiet_mark.as_ref()) {
-        mark
-    } else if p.status == ThreadStatus::Failed {
-        ThreadIndicatorView::Failed
-    } else {
-        ThreadIndicatorView::None
-    }
+/// The mark of a pill. A pill has no ready mark.
+fn pill_mark(p: &TaskThread) -> ThreadIndicatorView {
+    shown_mark(&MarkFacts {
+        needs_you: p.needs_you,
+        status: p.status,
+        ready: false,
+        rolled_up_running: p.rolled_up_running,
+        quiet: p.quiet_mark.as_ref(),
+    })
 }
 
 fn stage_badge(stage: &str) -> StageBadgeView {
