@@ -39,6 +39,7 @@ import type {
   SessionDriverEvent,
   SessionEventListener,
   SessionModelSelection,
+  SessionModelPickOptions,
   SessionRef,
   ResponseBilling,
   SessionPlanLimits,
@@ -2645,7 +2646,7 @@ export class SessionSupervisor {
    * Runs a session's picks one after another, in call order, each after the sends made before it.
    * A failed one does not stop the next.
    */
-  private inPickOrder(sessionRef: SessionRef, pick: () => Promise<void>): Promise<void> {
+  private inPickOrder<T>(sessionRef: SessionRef, pick: () => Promise<T>): Promise<T> {
     const key = sessionKey(sessionRef);
     const picked = Promise.all([
       this.pickChains.get(key),
@@ -2660,24 +2661,69 @@ export class SessionSupervisor {
     return picked;
   }
 
-  setSessionModel(sessionRef: SessionRef, selection: SessionModelSelection): Promise<void> {
-    return this.inPickOrder(sessionRef, () => this.applyModelPick(sessionRef, selection));
+  setSessionModel(
+    sessionRef: SessionRef,
+    selection: SessionModelSelection,
+    options: SessionModelPickOptions = {},
+  ): Promise<SessionConfig> {
+    return this.inPickOrder(sessionRef, () => this.applyModelPick(sessionRef, selection, options));
   }
 
-  setSessionThinkingLevel(sessionRef: SessionRef, thinkingLevel: string): Promise<void> {
+  setSessionThinkingLevel(
+    sessionRef: SessionRef,
+    thinkingLevel: string | undefined,
+  ): Promise<string> {
     return this.inPickOrder(sessionRef, () => this.applyThinkingPick(sessionRef, thinkingLevel));
   }
 
   private async applyModelPick(
     sessionRef: SessionRef,
     selection: SessionModelSelection,
-  ): Promise<void> {
+    options: SessionModelPickOptions,
+  ): Promise<SessionConfig> {
     const record = await this.ensureRecord(sessionRef);
     const session = record.session;
     if (!session) {
       throw new Error(`Session ${sessionKey(record.ref)} is not active.`);
     }
 
+    let checked: Awaited<ReturnType<typeof this.checkModelPick>> | undefined;
+    let refusal: unknown;
+    for (const candidate of [selection, ...(options.fallbacks ?? [])]) {
+      try {
+        checked = await this.checkModelPick(record, session, candidate);
+        break;
+      } catch (error) {
+        refusal = error;
+      }
+    }
+    if (!checked) throw refusal;
+    const { model, picked } = checked;
+
+    const previousModel = session.model;
+    const previousThinkingLevel = session.supportsThinking()
+      ? session.thinkingLevel
+      : (session.settingsManager.getDefaultThinkingLevel() ?? DEFAULT_SESSION_THINKING_LEVEL);
+
+    session.agent.state.model = model;
+    session.sessionManager.appendModelChange(model.provider, model.id);
+    if (picked) this.storeBilling(record, picked);
+    this.applySessionThinkingLevel(session, options.thinkingLevel ?? previousThinkingLevel);
+    await this.emitModelSelection(session, model, previousModel);
+    forcePersistPiSession(session.sessionManager);
+    record.config = sessionConfigOf(session.sessionManager);
+    this.refreshUsage(record);
+    await this.persistSnapshot(record);
+    await this.emit(record, sessionUpdatedEvent(record));
+    return record.config ?? {};
+  }
+
+  /** Resolves one model of a pick and throws when it cannot be used; changes nothing. */
+  private async checkModelPick(
+    record: ManagedSessionRecord,
+    session: AgentSession,
+    selection: SessionModelSelection,
+  ) {
     // The session's own runtime, not a shared one: it holds this workspace's
     // extension providers, so the endpoint and credentials resolved here are the
     // ones this workspace registered even if another workspace claims the id.
@@ -2705,31 +2751,29 @@ export class SessionSupervisor {
       if (!auth.ok) throw new Error(auth.error);
     }
 
-    const previousModel = session.model;
-    const previousThinkingLevel = session.supportsThinking()
-      ? session.thinkingLevel
-      : (session.settingsManager.getDefaultThinkingLevel() ?? DEFAULT_SESSION_THINKING_LEVEL);
-
-    session.agent.state.model = model;
-    session.sessionManager.appendModelChange(model.provider, model.id);
-    if (picked) this.storeBilling(record, picked);
-    this.applySessionThinkingLevel(session, previousThinkingLevel);
-    await this.emitModelSelection(session, model, previousModel);
-    forcePersistPiSession(session.sessionManager);
-    record.config = sessionConfigOf(session.sessionManager);
-    this.refreshUsage(record);
-    await this.persistSnapshot(record);
-    await this.emit(record, sessionUpdatedEvent(record));
+    return { model, picked };
   }
 
-  private async applyThinkingPick(sessionRef: SessionRef, thinkingLevel: string): Promise<void> {
+  private async applyThinkingPick(
+    sessionRef: SessionRef,
+    thinkingLevel: string | undefined,
+  ): Promise<string> {
     const record = await this.ensureRecord(sessionRef);
     const session = this.requireSession(record);
-    this.applySessionThinkingLevel(session, thinkingLevel);
+    const { model } = session;
+    // Without a level, what pi starts a new thread on.
+    this.applySessionThinkingLevel(
+      session,
+      thinkingLevel ??
+        (model && session.settingsManager.getModelThinkingLevel(model.provider, model.id)) ??
+        session.settingsManager.getDefaultThinkingLevel() ??
+        DEFAULT_SESSION_THINKING_LEVEL,
+    );
     forcePersistPiSession(session.sessionManager);
     record.config = sessionConfigOf(session.sessionManager);
     await this.persistSnapshot(record);
     await this.emit(record, sessionUpdatedEvent(record));
+    return session.thinkingLevel;
   }
 
   async renameSession(

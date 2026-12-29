@@ -53,7 +53,7 @@ No scenario or requirement changes. Write each test first and see it fail.
 
 No scenario or requirement changes. One change becomes one driver call, and the queue in main goes away. Write each test first and see it fail.
 
-- [ ] R2.1 (findings 3 and 5) Driver, in `packages/pi-sdk-driver/src/session-supervisor.ts`:
+- [x] R2.1 (findings 3 and 5) Driver, in `packages/pi-sdk-driver/src/session-supervisor.ts`:
   - `setSessionModel(ref, selection, options?: { fallbacks?: readonly SessionModelSelection[]; thinkingLevel?: string }): Promise<SessionConfig>`. In `applyModelPick`, move the checks (`requireSessionModel`, the billing type, the credential check) into one function. Try `[selection, ...fallbacks]` with it, and throw the last refusal when all are refused. Only the checks count as a refusal: an error after the model is set is thrown and no fallback is tried. Then set the model once, with `options.thinkingLevel ?? previousThinkingLevel`. Return `record.config`.
   - `setSessionThinkingLevel(ref, level: string | undefined): Promise<string>`. Without a level use `settingsManager.getModelThinkingLevel(provider, id) ?? getDefaultThinkingLevel() ?? DEFAULT_SESSION_THINKING_LEVEL`, as pi's `sdk.js` does for a new thread. Return `session.thinkingLevel` after the change.
   - `inPickOrder` becomes generic in its result. Its order rules stay.
