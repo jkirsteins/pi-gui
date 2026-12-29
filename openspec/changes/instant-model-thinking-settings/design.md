@@ -51,8 +51,9 @@ Going back needs no stored old value. When the entry is dropped, the surface sho
 `DesktopClient` in `crates/pi-client-wasm/src/client.rs` gets a `PendingValues<String, u32, V>`. `V` is a type parameter: `JsValue` in the window, `String` in native tests. `ClientCore` gets four methods:
 
 - `valueStart(key, id, value)`. It ignores an undefined value.
-- `valueSettle(key, id, ok, readBack)`. On success it accepts and confirms; on failure it drops. With `readBack` it only accepts, whatever the outcome.
+- `valueSettle(key, id, ok, readBack)`. On success it accepts and confirms; on failure it drops. With `readBack` it only accepts, whatever the outcome, and counts one more read-back.
 - `valueConfirmAll()`.
+- `valueReadBacks()`. The number of read-back settles so far. A mounted MCP section reads its list again when it changes.
 - `valueShown(key, live)`. It returns the held value, else `live`.
 
 `StateActionRequest` gets two optional fields, `value` and `readBack`. `createStateActionRunner` calls `valueStart` after `tracker.begin` with the ticket's id. It calls `valueSettle` in the same task as `applyAnswer` and `tracker.settle`. The new file `apps/desktop/src/app/actions/pending-values.ts` wraps these calls with a listener set and exports `useShownValue(key, live)`, built on `useSyncExternalStore`. It has no decisions, so the ratchet does not rise.
@@ -70,7 +71,7 @@ Each request in scope sets `value` and `replacePending: true`. Each control read
 | MCP server, code mode | `mcpToggleKey`, `mcpCodemodeKey` | boolean, with `readBack` |
 
 - **Enabled models.** Each save sends the whole list. The section builds the next list from the shown value, not from main's value, so two quick changes keep both. `enabled` lists the `provider/model` names whose switch is on. The rules for the last model and for a model matched by a glob stay.
-- **MCP.** The section reads its list again after each change. The held value stays until that read ends, whether it works or fails. The section then calls `valueConfirmAll()`. Only MCP values wait in this way.
+- **MCP.** The held value stays until the list is read again after the change ends, whether the change and the read work or fail. The section then calls `valueConfirmAll()`. The section that started a change may be gone by then, so the read follows `valueReadBacks()`, not the section that started it. A failed change still waits for the read, because main can save the file and then fail to reload threads. Only MCP values wait in this way.
 - **Session chips.** `App.tsx` passes the shown value to the pickers. The onboarding state keeps main's value.
 - **Slash menu.** `slashOptionsDisabled` stays only for sign-in and sign-out.
 - **Saved with a warning.** Main can save a change and still report "Some open threads could not reload; they pick up the change when reopened.". Its answer holds the new value, so the control keeps the new value and shows the warning.
@@ -81,7 +82,7 @@ Each request in scope sets `value` and `replacePending: true`. Each control read
 
 - `command_result` with `ok` false: `fail`, and show the reason in the composer when `fail` returns true.
 - `command_result` with `ok` true: `accept`. When the summary already has the value, `confirm` at once. Else ask the shell for a 2000 ms timer that calls `expire`.
-- A state change or snapshot that changes the summary's model or thinking level: `confirm` that key.
+- A state change or snapshot whose summary has the held value: `confirm` that key. A summary with another value does not end the hold, because main sends the answers at once and batches the states, so the state of an older pick can come after the answer to a newer one. A change made elsewhere shows when the 2 second timer ends.
 - `session_end()`: `drop_unanswered`. When the open thread is among them, show `NOT_CONFIRMED`.
 - A pick that could not be sent is dropped like a failed one.
 
@@ -91,13 +92,16 @@ The timer covers one case. The desktop limits a thinking level to what the model
 
 ### 4. Picks and messages of one thread run in order
 
-`SessionSupervisor` in `packages/pi-sdk-driver/src/session-supervisor.ts` gets one promise chain per session key. `setSessionModel` and `setSessionThinkingLevel` join it before their first `await`. A failed pick does not stop the next one. `sendUserMessage` takes the current end of the chain before its first `await`, and waits for it next to `settleReloadsBeforeSend`, inside the `sendsSettling` count.
+`SessionSupervisor` in `packages/pi-sdk-driver/src/session-supervisor.ts` gets one promise chain per session key. `setSessionModel` and `setSessionThinkingLevel` join it before their first `await`. A failed pick does not stop the next one. `sendUserMessage` takes the current end of the chain before its first `await`, and waits for it next to `settleReloadsBeforeSend`, inside the `sendsSettling` count. Each send is also tracked until its call settles. A pick waits for the chain and for every send of its session that is tracked when the pick is called. pi reads the session model again for each request (`prepareRequest` in `agent-session.js`), so no earlier point is safe. Sends wait only for picks, not for other sends, so a steer or follow-up during a run is not delayed.
 
 The two session pick handlers in `register-desktop-ipc.ts` use `immediate` instead of `run`. With `run`, a pick can wait behind another window action while a message, which uses `immediate`, goes ahead. Phone picks already skip that queue. The settings handlers keep `run`, which keeps them in order.
 
 When a pick fails after the user sent a message, the message still goes out, with the model the thread has. The chip shows that model and the error. Holding the message back would lose the user's intent to send.
 
 ## Risks / Trade-offs
+
+- A pick made while a message's run is going on waits until that run ends. Both pickers are disabled while a thread runs, so this happens only in the short time before the window or the phone knows that the thread runs. A run that waits for a question card holds such a pick until the card is answered.
+- A pick made elsewhere while a phone pick is held shows on the phone after up to 2 seconds.
 
 - An extension that keeps a `model_select` hook open delays the next message of that thread until the hook ends.
 - After an accepted pick that the desktop limited to the current level, the phone shows the picked level for up to 2 seconds.

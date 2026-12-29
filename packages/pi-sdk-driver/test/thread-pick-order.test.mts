@@ -120,16 +120,18 @@ await test("picks apply in order and a message waits for the picks before it", a
 
   let done = completed();
   const picked = pick("slow");
-  await driver.sendUserMessage(ref, { text: "one" });
-  await picked;
+  const sent = driver.sendUserMessage(ref, { text: "one" });
+  const later = pick("fast");
+  await Promise.all([picked, sent, later]);
   await done;
   assert.deepEqual(asked, ["slow"]);
+  assert.equal(session.model?.id, "fast");
 
   done = completed();
   const failed = assert.rejects(pick("broken"), /broken credentials/);
   await driver.sendUserMessage(ref, { text: "two" });
   await failed;
   await done;
-  assert.deepEqual(asked, ["slow", "slow"]);
+  assert.deepEqual(asked, ["slow", "fast"]);
   await driver.closeSession(ref);
 });

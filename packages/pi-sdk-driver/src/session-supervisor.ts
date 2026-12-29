@@ -586,6 +586,8 @@ export class SessionSupervisor {
   private readonly workspaceMutationQueues = new Map<WorkspaceId, Promise<void>>();
   /** The end of each session's chain of model and thinking picks. */
   private readonly pickChains = new Map<string, Promise<void>>();
+  /** Sends of each session that have not settled; a pick waits for them. */
+  private readonly sendsInFlight = new Map<string, Set<Promise<void>>>();
   private readonly leaseIdentity: LeaseIdentity = currentLeaseIdentity();
   private readonly leaseTtlMs = DEFAULT_LEASE_TTL_MS;
   private readonly isPidAlive = defaultIsPidAlive;
@@ -1463,12 +1465,32 @@ export class SessionSupervisor {
     await this.updateArchivedState(sessionRef, undefined);
   }
 
-  async sendUserMessage(
+  sendUserMessage(
     sessionRef: SessionRef,
     input: SessionMessageInput,
     options?: SendMessageOptions,
   ): Promise<void> {
-    const picks = this.pickChains.get(sessionKey(sessionRef));
+    const key = sessionKey(sessionRef);
+    const sent = this.sendAfterPicks(sessionRef, input, options, this.pickChains.get(key));
+    const ended: Promise<void> = sent.then(
+      () => undefined,
+      () => undefined,
+    );
+    const sends = this.sendsInFlight.get(key) ?? new Set<Promise<void>>();
+    this.sendsInFlight.set(key, sends.add(ended));
+    void ended.then(() => {
+      sends.delete(ended);
+      if (sends.size === 0 && this.sendsInFlight.get(key) === sends) this.sendsInFlight.delete(key);
+    });
+    return sent;
+  }
+
+  private async sendAfterPicks(
+    sessionRef: SessionRef,
+    input: SessionMessageInput,
+    options: SendMessageOptions | undefined,
+    picks: Promise<void> | undefined,
+  ): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
     // Counted until the send marks the session busy, so an idle-only archive cannot
     // slip in while it waits for reloads to settle.
@@ -2616,10 +2638,16 @@ export class SessionSupervisor {
     await this.emit(record, sessionUpdatedEvent(record));
   }
 
-  /** Runs a session's picks one after another, in call order. A failed one does not stop the next. */
+  /**
+   * Runs a session's picks one after another, in call order, each after the sends made before it.
+   * A failed one does not stop the next.
+   */
   private inPickOrder(sessionRef: SessionRef, pick: () => Promise<void>): Promise<void> {
     const key = sessionKey(sessionRef);
-    const picked = (this.pickChains.get(key) ?? Promise.resolve()).then(pick);
+    const picked = Promise.all([
+      this.pickChains.get(key),
+      ...(this.sendsInFlight.get(key) ?? []),
+    ]).then(pick);
     const settled: Promise<void> = picked
       .catch(() => undefined)
       .then(() => {
