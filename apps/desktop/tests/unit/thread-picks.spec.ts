@@ -8,7 +8,7 @@ import { picksOf, withPick, type PickerKind } from "../../contracts/extension-fl
 import { createConversationOwner } from "../../electron/conversation/app-store-composer";
 import { readPersistedUiState } from "../../electron/persistence/app-store-persistence";
 
-function pickHost() {
+function pickHost(driver: Record<string, unknown> = {}) {
   const flags = new Map<string, Record<string, boolean | string>>();
   const host = {
     initialize: async () => undefined,
@@ -26,7 +26,13 @@ function pickHost() {
     driver: {
       setSessionModel: async () => undefined,
       setSessionThinkingLevel: async () => undefined,
+      ...driver,
     },
+    picksOf: (ref: SessionRef) => picksOf(flags.get(sessionKey(ref))),
+    threadDefault: () => ({
+      models: [{ provider: "anthropic", modelId: "claude-default" }],
+      thinkingLevel: "high",
+    }),
     recordPick: (ref: SessionRef, picker: PickerKind, value: boolean | string | undefined) => {
       flags.set(sessionKey(ref), withPick(flags.get(sessionKey(ref)), picker, value));
     },
@@ -117,4 +123,29 @@ test("a thread from before this change keeps only the picks its start flags reco
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("a model change keeps a picked effort", async () => {
+  let effort = "";
+  const { owner, picks } = pickHost({
+    // Like the real driver after a model without thinking levels: the effort is the settings one.
+    setSessionModel: async () => {
+      effort = "medium";
+    },
+    setSessionThinkingLevel: async (_ref: SessionRef, level: string) => {
+      effort = level;
+    },
+  });
+  const ref = thread("kept-effort");
+  await owner.setSessionThinkingLevel(ref, "low");
+
+  await owner.setSessionDefault(ref, "model");
+  expect(effort).toBe("low");
+  expect(picks(ref)).toEqual({ model: false, effort: "low" });
+  await owner.setSessionModel(ref, "anthropic", "claude-x");
+  expect(effort).toBe("low");
+  expect(picks(ref)).toEqual({ model: true, effort: "low" });
+
+  await owner.setSessionModel(thread("no-effort"), "anthropic", "claude-x");
+  expect(effort).toBe("medium");
 });

@@ -959,6 +959,8 @@ export class DesktopAppStore {
           : this.cancelPendingDialogsForSession(sessionRef, { questions: true }),
       closeQuestionsForStop: (sessionRef) =>
         this.cancelPendingDialogsForSession(sessionRef, { questions: true }),
+      picksOf: (sessionRef) =>
+        picksOf(this.sessionState.extensionFlagsBySession.get(sessionKey(sessionRef))),
       recordPick: (sessionRef, picker, value) => this.recordPick(sessionRef, picker, value),
       threadDefault: (sessionRef) => this.threadDefaultOf(sessionRef),
       refreshState: (refreshOptions) => this.refreshState(refreshOptions),

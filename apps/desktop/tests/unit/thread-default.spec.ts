@@ -100,6 +100,7 @@ function ownerWith(
     clearConversationError: () => undefined,
     refreshState: async () => ({}) as never,
     threadDefault: () => value,
+    picksOf: () => ({ model: picked }),
     recordPick: (_ref: SessionRef, picker: string, next: unknown) => {
       if (picker === "model") picked = next !== undefined;
     },

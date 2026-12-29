@@ -28,7 +28,7 @@ import type {
   WorkspaceSessionTarget,
 } from "../../contracts/desktop-state";
 import { toSessionRef } from "../application/app-store-utils";
-import type { PickerKind } from "../../contracts/extension-flags";
+import type { PickerKind, SessionPicks } from "../../contracts/extension-flags";
 import type { ThreadDefault } from "../orchestration/thread-default";
 import { assertComposerAttachmentsAccepted } from "../../contracts/composer-attachments";
 import { composerDelivery, isQuestionDialog } from "../../contracts/question-dialogs";
@@ -164,6 +164,7 @@ interface ConversationOwnerHost {
   schedulePersistUiState(): void;
   /** What "Default" means for this thread now. */
   threadDefault(sessionRef: SessionRef): ThreadDefault;
+  picksOf(sessionRef: SessionRef): SessionPicks;
   /** Saves the user's pick of one picker; `undefined` puts that picker back on Default. */
   recordPick(sessionRef: SessionRef, picker: PickerKind, value: boolean | string | undefined): void;
   recordUserMessageRecency(sessionRef: SessionRef): boolean;
@@ -1702,7 +1703,13 @@ async function applyModel(
   billing: BillingType | undefined,
 ): Promise<string> {
   const key = sessionKey(sessionRef);
-  await store.driver.setSessionModel(sessionRef, { ...model, ...(billing ? { billing } : {}) });
+  // A model change can reset the effort, so a picked one is set again. Both calls go out before
+  // either ends, so that a message sent meanwhile waits for both.
+  const effort = store.picksOf(sessionRef).effort;
+  await Promise.all([
+    store.driver.setSessionModel(sessionRef, { ...model, ...(billing ? { billing } : {}) }),
+    effort ? store.driver.setSessionThinkingLevel(sessionRef, effort) : undefined,
+  ]);
   const current = store.conversationState.sessionConfigBySession.get(key);
   // The driver keeps the type for the same provider, except a stopped openai thread's plan.
   const kept = current?.provider === model.provider ? current.billing : undefined;
