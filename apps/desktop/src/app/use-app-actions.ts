@@ -5,7 +5,6 @@ import type {
   CreateScheduledTaskInput,
   SessionRecord,
   WorkspaceRecord,
-  DesktopAppState,
 } from "../../contracts/desktop-state";
 import type { PiDesktopApi } from "../../contracts/ipc";
 import type { ThreadCard } from "../../contracts/workflow-cards";
@@ -70,63 +69,71 @@ export function useAppActions(params: UseAppActionsParams) {
   const workspaceId = selectedWorkspace?.id;
   const sessionId = selectedSession?.id;
 
-  // Sends one picker change for the selected thread, showing the picked value until it lands.
-  const changePicker = useCallback(
-    (
-      picker: PickerKind,
-      value: HeldModel | HeldThinking,
-      run: (api: PiDesktopApi, workspaceId: string, sessionId: string) => Promise<DesktopAppState>,
-    ) => {
+  // The part of a picker change that all three share; the picked value shows until it lands.
+  const pickerRequest = useCallback(
+    (picker: PickerKind, value: HeldModel | HeldThinking) => {
       if (!api || !workspaceId || !sessionId) {
-        return;
+        return undefined;
       }
       const { key, label } = PICKER_ACTIONS[picker];
-      void runStateAction({
-        key: key(workspaceId, sessionId),
-        label,
-        value,
-        replacePending: true,
-        run: () => run(api, workspaceId, sessionId),
-      }).catch(logUnexpectedActionError);
+      return {
+        api,
+        ids: [workspaceId, sessionId] as const,
+        action: { key: key(workspaceId, sessionId), label, value, replacePending: true },
+      };
     },
-    [api, runStateAction, workspaceId, sessionId],
+    [api, workspaceId, sessionId],
   );
 
   const setSessionModel = useCallback(
     (provider: string, modelId: string, billing?: BillingType) => {
-      changePicker(
-        "model",
-        { provider, modelId, billing, modelIsDefault: false },
-        (api, workspaceId, sessionId) =>
-          api.setSessionModel(workspaceId, sessionId, provider, modelId, billing),
-      );
+      const request = pickerRequest("model", {
+        provider,
+        modelId,
+        billing,
+        modelIsDefault: false,
+      });
+      if (!request) {
+        return;
+      }
+      void runStateAction({
+        ...request.action,
+        run: () => request.api.setSessionModel(...request.ids, provider, modelId, billing),
+      }).catch(logUnexpectedActionError);
     },
-    [changePicker],
+    [pickerRequest, runStateAction],
   );
 
   const setSessionThinking = useCallback(
     (level: string) => {
-      changePicker(
-        "effort",
-        { thinkingLevel: level, thinkingIsDefault: false },
-        (api, workspaceId, sessionId) =>
-          api.setSessionThinkingLevel(
-            workspaceId,
-            sessionId,
+      const request = pickerRequest("effort", { thinkingLevel: level, thinkingIsDefault: false });
+      if (!request) {
+        return;
+      }
+      void runStateAction({
+        ...request.action,
+        run: () =>
+          request.api.setSessionThinkingLevel(
+            ...request.ids,
             level as NonNullable<RuntimeSnapshot["settings"]["defaultThinkingLevel"]>,
           ),
-      );
+      }).catch(logUnexpectedActionError);
     },
-    [changePicker],
+    [pickerRequest, runStateAction],
   );
 
   const setSessionDefault = useCallback(
     (picker: PickerKind) => {
-      changePicker(picker, PICKER_ACTIONS[picker].onDefault, (api, workspaceId, sessionId) =>
-        api.setSessionDefault(workspaceId, sessionId, picker),
-      );
+      const request = pickerRequest(picker, PICKER_ACTIONS[picker].onDefault);
+      if (!request) {
+        return;
+      }
+      void runStateAction({
+        ...request.action,
+        run: () => request.api.setSessionDefault(...request.ids, picker),
+      }).catch(logUnexpectedActionError);
     },
-    [changePicker],
+    [pickerRequest, runStateAction],
   );
 
   const respondToDialog = useCallback(
