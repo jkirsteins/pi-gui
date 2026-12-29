@@ -1380,6 +1380,17 @@ function lifecycle(
     if (event.toolName === "propose_epic_plan") {
       place ??= await locate(ctx);
       if (!place?.active) return;
+      const approved =
+        (event.details as { workflowApproved?: unknown } | undefined)?.workflowApproved === true;
+      if (
+        approved &&
+        !event.isError &&
+        assignment.kind === "role" &&
+        assignment.role === "lead" &&
+        !(EFFORTS as readonly unknown[]).includes(pi.getFlag(EFFORT_PICKED_FLAG))
+      ) {
+        pi.setThinkingLevel("high" as never);
+      }
       nameLead(
         place,
         (await askPolicy(pi.events, ctx.sessionManager.getSessionId())).workflowThread,

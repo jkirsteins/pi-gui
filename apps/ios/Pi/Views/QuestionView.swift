@@ -87,6 +87,7 @@ struct QuestionView: View {
             .accessibilityIdentifier("section-\(index)-\(position)")
             if let blocks = section.blocks {
                 BlocksView(blocks: blocks, imageHeight: 160)
+                    .environment(\.imageEntry, index)
             }
         }
     }

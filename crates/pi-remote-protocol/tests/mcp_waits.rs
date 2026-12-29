@@ -2,7 +2,7 @@
 
 use pi_remote_protocol::{
     MCP_WAITS_SINCE_VERSION, McpSignInLink, McpWait, McpWaitAction, McpWaitState, Message,
-    RedirectUrl, SUPPORTED_VERSIONS, StateChange, StateSnapshot, ThreadAction, VersionRange,
+    RedirectUrl, SUPPORTED_VERSIONS, StateChange, StateSnapshot, ThreadAction,
 };
 use serde::{Serialize, de::DeserializeOwned};
 
@@ -98,7 +98,7 @@ fn mcp_waits_and_their_actions_have_the_documented_json() {
     };
     assert!(json(&change).contains(r#""mcp_waits":[]"#));
 
-    assert_eq!(SUPPORTED_VERSIONS, VersionRange { min: 1, max: 17 });
+    const { assert!(SUPPORTED_VERSIONS.min <= 17 && SUPPORTED_VERSIONS.max >= 17) };
     assert_eq!(MCP_WAITS_SINCE_VERSION, 17);
 }
 

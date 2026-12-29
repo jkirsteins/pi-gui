@@ -226,13 +226,29 @@ impl Operation for AttestOperation {
     type Output = AttestOutput;
 }
 
-/// Bytes of an image the shell holds from now on.
+/// A piece of an image the shell holds from now on.
 #[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ImageOperation {
     /// The key of the image.
     pub key: String,
-    /// The bytes of the image file.
+    /// Where the piece belongs; a piece at 0 starts the image again.
+    pub offset: u32,
+    /// The size of the whole image in bytes.
+    pub total: u32,
+    /// The bytes of the piece.
     pub bytes: Vec<u8>,
+}
+
+impl ImageOperation {
+    /// An image that comes in one piece.
+    pub(crate) fn whole(key: String, bytes: Vec<u8>) -> Self {
+        Self {
+            key,
+            offset: 0,
+            total: u32::try_from(bytes.len()).unwrap_or(u32::MAX),
+            bytes,
+        }
+    }
 }
 
 impl Operation for ImageOperation {
@@ -642,6 +658,30 @@ pub enum Event {
         /// The key of the image.
         key: String,
     },
+    /// The user taps a held image to load it.
+    LoadLargeImage {
+        /// The key of the image.
+        key: String,
+    },
+    /// The shell cannot show the bytes it got for an image.
+    ImageBroken {
+        /// The key of the image.
+        key: String,
+    },
+    /// The user taps an image of the transcript.
+    OpenImage {
+        /// The index of the entry that shows it.
+        entry: u32,
+        /// The key of the image.
+        key: String,
+    },
+    /// The viewer's user swiped to an image.
+    ShowImage {
+        /// The id of the image.
+        id: String,
+    },
+    /// The viewer was closed.
+    CloseViewer,
     /// The user added an attachment to the composer.
     Attach {
         /// The thread the pick was made in.

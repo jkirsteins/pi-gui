@@ -3,10 +3,10 @@ id: TASK-473.26
 title: >-
   Shared core, slice C: thread actions come from the shared Rust core (desktop
   and phone)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-26T12:48:24Z'
-updated_date: '2026-12-29T04:28:00Z'
+updated_date: '2026-12-29T12:50:55Z'
 labels:
   - desktop
   - ios
@@ -41,3 +41,9 @@ OpenSpec change: thread-actions-from-shared-core
 
 2026-12-29: criterion 1 reworded to match the confirmed understanding. The phone has no restore, mark read, pin, fork or thread rename today, and behaviour stays unchanged, so it gets no new buttons here.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #299: https://github.com/jkirsteins/pi-gui/pull/299
+<!-- SECTION:FINAL_SUMMARY:END -->

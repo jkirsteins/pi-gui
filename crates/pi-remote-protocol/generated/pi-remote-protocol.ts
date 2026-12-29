@@ -1125,6 +1125,8 @@ export type Message =
 	offset: number;
 	/** The attempt of the request; the answer echoes it. */
 	attempt: number;
+	/** Asks for the pages of an image over `MAX_IMAGE_BYTES`. Needs protocol version 18. */
+	large?: boolean;
 }}
 	/** A page of an image. */
 	| { type: "image_page", content: ImagePage }

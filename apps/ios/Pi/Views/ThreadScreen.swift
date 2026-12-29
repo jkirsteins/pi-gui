@@ -124,6 +124,14 @@ struct ThreadScreen<Header: View>: View {
             SidePanelSheet(core: core, isPresented: $showsPanel)
                 .environmentObject(core)
         }
+        .fullScreenCover(isPresented: showsViewer) {
+            ImageViewerCover()
+                .environmentObject(core)
+        }
+    }
+
+    private var showsViewer: Binding<Bool> {
+        Binding(get: { thread.viewer != nil }, set: { if !$0 { core.send(.closeViewer) } })
     }
 
     private var loadingMark: some View {
