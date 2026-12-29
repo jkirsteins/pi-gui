@@ -302,6 +302,39 @@ export function missingBilling(
   return missingCredentialMessage(provider, billing);
 }
 
+/** The saved enabled patterns, and the patterns of the available models that are on. */
+export function enabledModelLists(runtime: RuntimeSnapshot | undefined): {
+  readonly patterns: readonly string[];
+  readonly enabled: readonly string[];
+} {
+  const available = (runtime?.models ?? []).filter((model) => model.available);
+  const pattern = (model: RuntimeModelRecord) => `${model.providerId}/${model.modelId}`;
+  const saved = runtime?.settings.enabledModelPatterns ?? [];
+  // No saved patterns means pi enables every available model.
+  return {
+    patterns: saved.length === 0 ? available.map(pattern) : saved,
+    enabled: available.filter(enabled).map(pattern),
+  };
+}
+
+/** The runtime with each available model on or off as `patterns` say, for a pick not yet answered. */
+export function withEnabledModels(
+  runtime: RuntimeSnapshot | undefined,
+  patterns: readonly string[],
+): RuntimeSnapshot | undefined {
+  if (!runtime) return undefined;
+  const on = new Set(patterns);
+  return {
+    ...runtime,
+    models: runtime.models.map((model) => {
+      if (!model.available) return model;
+      const listed = on.has(`${model.providerId}/${model.modelId}`);
+      if (listed === enabled(model)) return model;
+      return { ...model, scope: listed ? "listed" : "off" };
+    }),
+  };
+}
+
 /** Settings > Models: a row per record the pickers can use. */
 export function settingsModelRows(runtime: RuntimeSnapshot | undefined): {
   readonly connected: readonly SettingsModelRow[];

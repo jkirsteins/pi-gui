@@ -658,7 +658,7 @@ export function registerDesktopIpc({
       rawModel: unknown,
       rawBilling: unknown,
     ) =>
-      run(event, () =>
+      immediate(event, () =>
         owners.conversation.setSessionModel(
           {
             workspaceId: expectNonEmptyString(rawWorkspaceId, "workspaceId"),
@@ -694,7 +694,7 @@ export function registerDesktopIpc({
   ipcMain.handle(
     desktopIpc.setSessionThinkingLevel,
     (event, rawWorkspaceId: unknown, rawSessionId: unknown, thinkingLevel: unknown) =>
-      run(event, () =>
+      immediate(event, () =>
         owners.conversation.setSessionThinkingLevel(
           {
             workspaceId: expectNonEmptyString(rawWorkspaceId, "workspaceId"),

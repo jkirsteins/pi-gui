@@ -4,6 +4,7 @@ import {
   ActionPendingIndicator,
   isActionBusy,
 } from "../../app/actions/action-feedback";
+import { useShownValue } from "../../app/actions/pending-values";
 import { useActionStatuses } from "../../app/actions/use-desktop-actions";
 import { SettingsSwitch } from "../settings/settings-controls";
 
@@ -12,8 +13,8 @@ export interface ResourceListItem {
   readonly title: string;
   readonly description: string;
   readonly enabled: boolean;
-  /** Action keys whose feedback shows on this row. */
-  readonly actionKeys: readonly string[];
+  /** The key of the switch's action: its feedback shows on this row. */
+  readonly toggleKey: string;
   /** Undefined when pi cannot change this item, such as a built-in extension. */
   readonly onToggle?: (enabled: boolean) => void;
 }
@@ -98,7 +99,8 @@ function ResourceRow({
   readonly icon: ReactNode;
   readonly onOpen: (id: string) => void;
 }) {
-  const statuses = useActionStatuses(item.actionKeys);
+  const statuses = useActionStatuses([item.toggleKey]);
+  const enabled = useShownValue(item.toggleKey, item.enabled);
   const busy = isActionBusy(statuses);
   return (
     <>
@@ -119,8 +121,8 @@ function ResourceRow({
         </button>
         <ActionPendingIndicator statuses={statuses} />
         <SettingsSwitch
-          checked={item.enabled}
-          disabled={!item.onToggle || busy}
+          checked={enabled}
+          disabled={!item.onToggle}
           label={`Enable ${item.title}`}
           onChange={(enabled) => item.onToggle?.(enabled)}
         />

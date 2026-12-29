@@ -305,19 +305,6 @@ While a start of the New thread surface is pending, a second click on Start thre
 - **AND** after release the conversation composer is visible, exactly one new thread exists, and main's start-thread handler has still been called exactly once
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remaining-responsive-actions.spec.ts -g "a held start shows its progress and a second submit calls main once"`
 
-### Requirement: Model and thinking changes give feedback at the model picker
-
-A model change ("Changing model...") or thinking change ("Changing thinking level...") of the open thread SHALL be one action per thread from the footer picker, `/model`, `/thinking` and the palette. While it is pending, its badge SHALL be disabled and busy, and the composer SHALL show the pending indicator. Its error SHALL show under the composer. An immediate slash command SHALL use its thread's send action key.
-
-#### Scenario: A held model change runs once across the picker and /model, and a failed thinking change shows its error under the composer
-
-- **WHEN** main's set-model handler is held, the user picks GPT-4o in the composer's footer model picker, then types "/model" and presses Enter on the highlighted slash option, and the handler is released; then main's thinking-level handler is held and set to fail with "forced thinking failure", the user types "/thinking" and picks a level other than the current one, and the handler is released
-- **THEN** while the model change is held, the badge "openai:gpt-5" is disabled with `aria-busy="true"`, the composer shows a status whose name starts with "Changing model", and main's set-model handler has been called exactly once
-- **AND** while it is held the GPT-4o option in the "/model" slash options is disabled, and after Enter the composer still shows "/model" and main's set-model handler has still been called exactly once
-- **AND** after its release the badge shows "openai:gpt-4o" and main's set-model handler has still been called exactly once
-- **AND** after the failing release the thinking badge still shows the old level, and the alert area under the composer shows an alert containing "forced thinking failure"
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remaining-responsive-actions.spec.ts -g "a held model change runs once across the picker and /model, and a failed thinking change shows its error under the composer"`
-
 ### Requirement: Sign-in and sign-out from the composer give feedback at the model picker
 
 `/login` ("Signing in...") and `/logout` ("Signing out...") SHALL be one action per composer, in a thread's composer and on the New thread surface. While one is pending, a second `/login` or `/logout` pick in the same composer SHALL NOT reach main. The composer SHALL show the pending indicator next to its model picker and the error in the alert area under the composer.
@@ -423,15 +410,15 @@ Every user action in `secondary-surfaces.tsx`, the MCP Sign in, Cancel sign-in, 
 
 ### Requirement: Settings actions give feedback on their control
 
-Each settings action SHALL mark its control or row busy at once (`aria-busy="true"`), show its pending indicator after 150 ms with a progress text in the form "Doing..." (for example "Saving model scope..."), and keep its control disabled while pending, so a second start sends no second request. Except for the UI preferences, a control SHALL keep showing main's value while its action is pending and after it fails.
+Each settings action SHALL mark its control or row busy at once (`aria-busy="true"`) and show its pending indicator after 150 ms with a progress text in the form "Doing..." (for example "Saving model scope..."). Except for the UI preferences and the controls in "Settings that reload threads show their new value at once", a control SHALL be disabled while its action is pending, and SHALL keep showing main's value then and after a failure.
 
 #### Scenario: A model scope change shows progress, runs once and keeps the saved value on failure
 
-- **WHEN** main's model-scope handler is held, the user clicks "Per repo" in the "Model settings scope" control of Settings > General, clicks it again, and the handler is released; then the handler is held and set to fail with "forced scope failure", the user clicks "App global", and the handler is released
-- **THEN** while the first change is held, the "Model settings scope" row has `aria-busy="true"` and shows a status whose name starts with "Saving model scope", both buttons of the control are disabled, "App global" is still pressed, and main's model-scope handler has been called exactly once
-- **AND** after that release "Per repo" is pressed
-- **AND** while the failing change is held "Per repo" is still pressed
-- **AND** after that release "Per repo" is still pressed and an alert containing "forced scope failure" and not containing "Error invoking remote method" is shown directly under the "Model settings scope" row
+- **WHEN** main's model-scope handler is held, the user clicks "Per repo" in the "Model settings scope" control of Settings > General, and the handler is released; then the handler is held and set to fail with "forced scope failure", the user clicks "App global", and the handler is released
+- **THEN** within 150 ms of the first click "Per repo" is pressed, both buttons are enabled, and the row has `aria-busy="true"`, and later it shows a status whose name starts with "Saving model scope"
+- **AND** after that release "Per repo" is still pressed, and main's model-scope handler has been called exactly once
+- **AND** while the failing change is held "App global" is pressed
+- **AND** after that release "Per repo" is pressed and an alert containing "forced scope failure" and not containing "Error invoking remote method" is shown directly under the "Model settings scope" row
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-settings-actions.spec.ts -g "a model scope change shows progress, runs once and keeps the saved value on failure"`
 
 ### Requirement: Settings action errors show next to their control
@@ -441,10 +428,11 @@ A failed settings action SHALL show its error, without Electron's "Error invokin
 #### Scenario: A skill switch shows progress on its own row and a failure shows under that row
 
 - **GIVEN** a workspace with the skills `alpha-skill` and `beta-skill`, both on, and the Skills page open on that workspace
-- **WHEN** main's set-skill-enabled handler is held, the user clicks the switch of "Alpha Skill" twice and the switch of "Beta Skill" once, and the handler is released; then the handler is held and set to fail with "forced skill failure", the user clicks the switch of "Alpha Skill", and the handler is released
-- **THEN** while the first calls are held, the rows of "Alpha Skill" and "Beta Skill" each have `aria-busy="true"` and show a status whose name starts with "Turning skill off", both switches are still checked and disabled, and main's set-skill-enabled handler has been called exactly twice
-- **AND** after that release both switches are unchecked
-- **AND** after the failing release the switch of "Alpha Skill" is still unchecked, an alert containing "forced skill failure" and not containing "Error invoking remote method" is shown directly under the row of "Alpha Skill", and no alert is shown under the row of "Beta Skill"
+- **WHEN** main's set-skill-enabled handler is held for 2 seconds, the user clicks the switch of "Alpha Skill" and then the switch of "Beta Skill", and the handler is released; then the handler is held and set to fail with "forced skill failure", the user clicks the switch of "Alpha Skill", and the handler is released
+- **THEN** each switch is unchecked within 150 ms of its click and stays unchecked and enabled for the 2 seconds, and both rows have `aria-busy="true"` and show a status whose name starts with "Turning skill off"
+- **AND** after that release both switches are still unchecked
+- **AND** while the failing change is held the switch of "Alpha Skill" is checked
+- **AND** after the failing release it is unchecked, an alert containing "forced skill failure" and not containing "Error invoking remote method" is shown directly under the row of "Alpha Skill", and no alert is shown under the row of "Beta Skill"
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-settings-actions.spec.ts -g "a skill switch shows progress on its own row and a failure shows under that row"`
 
 #### Scenario: Detecting endpoint models shows progress, runs once and shows its error in the dialog
@@ -696,7 +684,7 @@ When an action starts, its control or row SHALL be marked busy at once (`aria-bu
 
 ### Requirement: A pending action runs only once
 
-While an action is pending, starting the same action again SHALL run nothing: main SHALL receive no second request, whether the second start comes from a double click, a menu, a row button or a keyboard shortcut. Menu items and buttons for a pending action SHALL be disabled. Other actions, and the same action on another thread or project, SHALL still run. Once the action settles it SHALL be possible to start it again.
+While an action is pending, starting it again SHALL run nothing: main SHALL receive no second request, whether from a double click, a menu, a row button or a keyboard shortcut. Its menu items and buttons SHALL be disabled. Model and thinking picks, and settings that show their new value at once, SHALL replace the pending change instead. Other actions, and the same action on another thread or project, SHALL still run. Once an action settles it SHALL be possible to start it again.
 
 #### Scenario: A second start of a pending action runs nothing
 
@@ -753,3 +741,43 @@ On the thread row, the folder row and the chat header, a pending indicator SHALL
 - **AND** the text is painted and at least 28 px wide or as wide as the whole text
 - **AND** the text's right edge is at or left of the left edge of the "Thread actions" button
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/visible-action-progress.spec.ts -g "a slowed header pin shows its progress text next to the thread menu"`
+
+### Requirement: A model or thinking pick shows on its chip at once
+
+A model change ("Changing model...") or thinking change ("Changing thinking level...") of the open thread SHALL be one action per thread from the footer picker, `/model`, `/thinking` and the palette. Its chip SHALL show the new value within 150 ms, marked busy while the change is pending. The chips, the slash options and the composer SHALL stay usable, and a newer pick SHALL replace a pending one. A failed change SHALL show the old value, with its error under the composer.
+
+#### Scenario: A held model change shows at once and can be replaced, and a failed thinking change goes back
+
+- **WHEN** main's set-model handler is held and the user picks GPT-4o in the footer model picker of a thread on "openai:gpt-5"
+- **THEN** within 150 ms of the click the chip shows "openai:gpt-4o", it is enabled and has `aria-busy="true"`, and later the composer shows a status whose name starts with "Changing model"
+- **AND** while it is held the user can type a message, and the Send button is enabled
+- **WHEN** the user types "/model" and picks GPT-5 while the first change is held, and the handler is released
+- **THEN** the chip shows "openai:gpt-5" from the second pick on, it never shows "openai:gpt-4o" again, main's set-model handler has been called exactly twice, and main's state has "gpt-5" for the thread
+- **WHEN** main's thinking-level handler is held and set to fail with "forced thinking failure", the user types "/thinking" and picks another level, and the handler is released
+- **THEN** within 150 ms of the pick the thinking chip shows the new level
+- **AND** after release it shows the old level, and the alert area under the composer shows an alert containing "forced thinking failure"
+- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remaining-responsive-actions.spec.ts -g "a held model change shows at once and can be replaced, and a failed thinking change goes back"`
+
+### Requirement: Settings that reload threads show their new value at once
+
+The controls for skills, extensions, skill commands, MCP servers, code mode, phone access, default model, default thinking level, enabled models and model scope SHALL show a new value within 150 ms and stay enabled while it is pending. A newer change SHALL replace a pending one. When the change fails, the control SHALL show main's value again together with the inline error.
+
+#### Scenario: Every other setting shows its new value at once and goes back on failure
+
+- **WHEN** for each of an extension switch, the skill commands switch, the code mode switch, an MCP server switch, the default model, the default thinking level, an enabled-model switch and, on macOS, the phone access switch, main's handler is held and set to fail with "forced setting failure", the user changes the control, and the handler is released
+- **THEN** for each, the control shows the new value within 150 ms of the change and is enabled while the handler is held
+- **AND** after release it shows the old value, and an alert containing "forced setting failure" is shown under its row
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-settings-actions.spec.ts -g "every other setting shows its new value at once and goes back on failure"`
+
+#### Scenario: An MCP switch does not flip back before its list is read again
+
+- **WHEN** the user turns an MCP server off while main's list-servers handler is held, and main has saved the change
+- **THEN** the switch is off while the list is held and after it is released, and it is never shown on in between
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-settings-actions.spec.ts -g "an mcp switch does not flip back before its list is read again"`
+
+#### Scenario: Two quick changes to the enabled models keep both
+
+- **GIVEN** three models are enabled
+- **WHEN** main's enabled-models handler is held, the user turns off the first model and then the second, and the handler is released
+- **THEN** both switches are off while held and after release, and main's enabled patterns hold only the third model
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/responsive-settings-actions.spec.ts -g "two quick changes to the enabled models keep both"`

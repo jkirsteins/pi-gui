@@ -25,7 +25,7 @@
 - [x] 3.3 Change `ModelSelector`, `composer-panel.tsx`, `new-thread-view.tsx`, `use-slash-menu.tsx`, the palette and `App.tsx` to the new choices (Decision 6). Run the two tests of "One pick sets the thread's model and billing type".
 - [x] 3.4 Change `deriveModelOnboardingState` and its callers (Decision 6). Run the test "removing the API key leaves an API key thread on its choice with a notice".
 
-- [x] 3.5 When `instant-model-thinking-settings` is on `jk`, add `billing` to the held model value and store the billing type inside the thread's pick order (Decision 9). (Not applicable: it was not on `jk`.)
+- [x] 3.5 When `instant-model-thinking-settings` is on `jk`, add `billing` to the held model value and store the billing type inside the thread's pick order (Decision 9).
 
 ## 4. Names on the other surfaces
 

@@ -17,6 +17,7 @@ import { useDesktopAppState } from "./desktop-app-state";
 import { composerAuthKey, threadComposerScope } from "./actions/action-keys";
 import { useAppActions } from "./use-app-actions";
 import { logUnexpectedActionError, useStateActionRunner } from "./actions/use-desktop-actions";
+import { useShownSessionPicks } from "./actions/pending-values";
 import { useNavigation } from "./actions/view-switch";
 import { WindowActionErrorAlert } from "./actions/window-action-error";
 import { DesktopStartupSurface, toStartupSurfaceState } from "./desktop-recovery";
@@ -226,19 +227,15 @@ export default function App() {
     : undefined;
   const selectedModelOptions = buildModelOptions(selectedModelRuntime, selectedSession?.config);
   const sessionDefaults = newThreadDefaults(selectedModelRuntime);
-  const resolvedSessionProvider = selectedSession?.config?.provider ?? sessionDefaults.provider;
-  const resolvedSessionModelId = selectedSession?.config?.modelId ?? sessionDefaults.modelId;
-  const resolvedSessionThinkingLevel =
-    selectedSession?.config?.thinkingLevel ?? sessionDefaults.thinkingLevel;
-  const selectedSessionSelection = {
-    provider: resolvedSessionProvider,
-    modelId: resolvedSessionModelId,
-    billing: selectedSession?.config?.billing,
+  const config = selectedSession?.config;
+  const picks = {
+    provider: config?.provider ?? sessionDefaults.provider,
+    modelId: config?.modelId ?? sessionDefaults.modelId,
+    billing: config?.billing,
+    thinkingLevel: config?.thinkingLevel ?? sessionDefaults.thinkingLevel,
   };
-  const selectedSessionModelOnboarding = deriveModelOnboardingState(
-    selectedModelRuntime,
-    selectedSessionSelection,
-  );
+  const shownPicks = useShownSessionPicks(selectedWorkspace?.id, selectedSession?.id, picks);
+  const selectedSessionModelOnboarding = deriveModelOnboardingState(selectedModelRuntime, picks);
   const queuedComposerMessages = snapshot?.queuedComposerMessages ?? [];
   const editingQueuedMessageId = snapshot?.editingQueuedMessageId;
   const runningLabel = useRunningLabel(
@@ -913,9 +910,9 @@ export default function App() {
           selectedThreadTarget
             ? {
                 options: selectedModelOptions,
-                currentProvider: resolvedSessionProvider,
-                currentModelId: resolvedSessionModelId,
-                currentBilling: shownBilling(selectedModelRuntime, selectedSessionSelection),
+                currentProvider: shownPicks.provider,
+                currentModelId: shownPicks.modelId,
+                currentBilling: shownBilling(selectedModelRuntime, shownPicks),
               }
             : undefined
         }
@@ -1218,10 +1215,10 @@ export default function App() {
                     : undefined
                 }
                 extensionFlags={snapshot.extensionFlagsBySession[selectedSessionKey]}
-                provider={resolvedSessionProvider}
-                modelId={resolvedSessionModelId}
-                billing={selectedSession?.config?.billing}
-                thinkingLevel={resolvedSessionThinkingLevel}
+                provider={shownPicks.provider}
+                modelId={shownPicks.modelId}
+                billing={shownPicks.billing}
+                thinkingLevel={shownPicks.thinkingLevel}
                 onClearSlashCommand={slashMenu.resetSlashUi}
                 onComposerKeyDown={handleComposerKeyDown}
                 onComposerPaste={handleComposerPaste}
