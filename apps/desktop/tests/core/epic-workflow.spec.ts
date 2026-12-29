@@ -341,6 +341,8 @@ async function setup(
         };
       }
     }
+    if (last?.role === "user" && last.content.includes("Skip TASK-1.2"))
+      return { tool: "update_epic_plan", args: { skip: ["TASK-1.2"] } };
     if (last?.role === "user" && last.content.includes("Add TASK-1.4"))
       return {
         tool: "update_epic_plan",
@@ -519,6 +521,46 @@ test("the add card is shown and approved in the app", async () => {
         ),
       )
       .toMatchObject({ title: "Late", status: "waiting", waitsOn: ["TASK-1.2"] });
+  } finally {
+    await s.harness.close();
+    await s.server.close();
+  }
+});
+
+test("a skipped subtask shows on the board", async () => {
+  test.setTimeout(180_000);
+  const s = await setup();
+  const w = s.window;
+  try {
+    await approveWorkflow(w);
+    await expect.poll(async () => leadOf(await getDesktopState(w), "TASK-1.2")).toBeTruthy();
+    await finishLead(s, "TASK-1.2", "closed");
+    await tickWorkflows(s.harness);
+    await expect(row(w, "TASK-1.2")).toContainText("Failed");
+    const composer = w.getByTestId("composer");
+    await composer.fill("Skip TASK-1.2");
+    await composer.press("Enter");
+    const card = w.locator("[data-question-card]");
+    await expect(card).toContainText("Change the TASK-1 workflow?");
+    await answerCard(w, "Confirm", undefined, card);
+
+    const summary = w.getByTestId("workflow-summary");
+    await expect(summary).toContainText("1 skipped");
+    await expect(summary).toContainText("1 of 3 done");
+    await expect(summary).not.toContainText("failed");
+    await expect(w.getByTestId("workflow-attention-item")).toHaveCount(0);
+    const step = w.locator('[data-testid="workflow-step"][data-step="1"]');
+    await expect(
+      step.getByTestId("workflow-step-marker").locator('[data-icon="check"]'),
+    ).toBeVisible();
+    await step.getByTestId("workflow-step-toggle").click();
+    await expect(row(w, "TASK-1.2").getByTestId("workflow-status")).toHaveText("Skipped");
+    await expect(row(w, "TASK-1.2")).toHaveAttribute("data-status", "skipped");
+    await expect(rowIcon(w, "TASK-1.2")).toBeVisible();
+    await expect(rowIcon(w, "TASK-1.2")).toHaveAttribute("data-icon", "skipped");
+
+    await tickWorkflows(s.harness);
+    await expect.poll(async () => leadOf(await getDesktopState(w), "TASK-1.3")).toBeTruthy();
   } finally {
     await s.harness.close();
     await s.server.close();

@@ -21,7 +21,7 @@
 ## 5. Board and phone
 
 - [x] 5.1 Write the test "a skipped subtask reaches the phone as a waiting row that reads Skipped" in `phone-projection.spec.ts`. Map the kind (design 8).
-- [ ] 5.2 Write the test "a skipped subtask shows on the board" in `epic-workflow.spec.ts`. The scripted model server calls `update_epic_plan` with `skip` for the prompt "Skip TASK-1.2". Add the icon, the summary part and the style (design 7).
+- [x] 5.2 Write the test "a skipped subtask shows on the board" in `epic-workflow.spec.ts`. The scripted model server calls `update_epic_plan` with `skip` for the prompt "Skip TASK-1.2". Add the icon, the summary part and the style (design 7).
 
 ## 6. Checks
 
