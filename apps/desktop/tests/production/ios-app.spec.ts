@@ -1695,10 +1695,11 @@ async function holdGifReads(rig: StopWorkRig, from: number): Promise<void> {
       if (!first) return;
       const fs = process.getBuiltinModule("fs/promises");
       const handle = await fs.open(process.execPath, "r");
-      const prototype = Object.getPrototypeOf(handle);
+      type Read = (this: typeof handle, ...args: unknown[]) => Promise<unknown>;
+      const prototype = Object.getPrototypeOf(handle) as { read: Read };
       await handle.close();
       const read = prototype.read;
-      prototype.read = async function (...args: unknown[]) {
+      prototype.read = async function (...args) {
         const position = args[3];
         if (typeof position === "number" && (await this.stat()).size === size) {
           while (position >= held.piGifHold!) await new Promise((done) => setTimeout(done, 100));
