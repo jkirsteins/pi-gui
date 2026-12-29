@@ -16,14 +16,12 @@ The `pi-remote-protocol` crate SHALL let a phone open an encrypted session with 
 - **THEN** both sides get an open session, and the desktop's result says this handshake paired a device and names the phone's public key
 - **AND** the registry now knows the phone's key, and a message encrypted by either side is decrypted unchanged by the other
 - **AND** running the same pairing again with the same seeds, keys and time gives byte-identical handshake frames
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol pairing first_pairing_opens_a_session_and_reports_the_new_device`
 
 #### Scenario: A paired phone reconnects without the secret
 
 - **WHEN** a phone that paired earlier starts a new handshake with its stored key pair and no pairing secret
 - **THEN** both sides get an open session, and the desktop's result says this was a known device, not a new pairing, and names the phone's key
 - **AND** messages pass both ways in the new session
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol pairing paired_phone_reconnects_without_the_secret`
 
 ### Requirement: The desktop refuses used or expired secrets and unknown or revoked devices
 
@@ -35,7 +33,6 @@ The desktop SHALL refuse a pairing secret that is unknown, used or expired, a de
 - **AND** separately, a phone presents a different secret at or after that secret's expiry time
 - **THEN** the desktop refuses both handshakes with an invalid-pairing-secret result, the phone gets a refused result each time, and no session opens
 - **AND** neither phone's key is added to the registry
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol pairing pairing_secret_is_refused_after_one_use_or_expiry`
 
 #### Scenario: An unknown or revoked device key is refused
 
@@ -43,7 +40,6 @@ The desktop SHALL refuse a pairing secret that is unknown, used or expired, a de
 - **AND** a paired phone whose key the desktop has revoked connects, once without a secret and once with a new valid secret
 - **THEN** the desktop refuses the first with an unknown-device result and both others with a revoked-device result, the phone gets a refused result each time, and no session opens
 - **AND** the valid secret presented by the revoked phone is not used up
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol pairing unknown_or_revoked_device_is_refused`
 
 ### Requirement: Frames that are tampered, replayed, reordered or wrongly keyed are refused
 
@@ -54,14 +50,12 @@ A session SHALL refuse every frame that fails Noise authentication: a changed by
 - **WHEN** one byte of a valid frame is changed before the receiving session decrypts it
 - **THEN** decrypting returns a refused-frame error and no message
 - **AND** the original, unchanged frame is then refused too, because the session is closed
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol frames tampered_frame_is_refused_and_closes_the_session`
 
 #### Scenario: Replayed and reordered frames are refused
 
 - **WHEN** a receiving session decrypts frame 1 and then gets frame 1 again
 - **AND** in a second session the receiver gets frame 2 before frame 1
 - **THEN** the repeated frame 1 and the early frame 2 are refused and no message is returned for them
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol frames replayed_and_reordered_frames_are_refused`
 
 #### Scenario: Frames and replies made with the wrong keys are refused
 
@@ -69,7 +63,6 @@ A session SHALL refuse every frame that fails Noise authentication: a changed by
 - **AND** a phone that expects one desktop key gets a handshake reply from a responder with another key
 - **AND** a desktop gets a first handshake message that a phone made for another desktop key
 - **THEN** the frame is refused with no message, the phone's handshake fails with no session, and the desktop's result is a handshake failure with no reply and no change to its registry
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol frames wrongly_keyed_frames_and_replies_are_refused`
 
 ### Requirement: Peers agree on a protocol version in the handshake
 
@@ -84,14 +77,12 @@ Both sessions SHALL use the highest version in both peers' ranges. Ranges that d
 - **AND** the crate's own supported range is 1 to 13, and both sessions of the second pair report version 13
 - **AND** both sessions with the desktop supporting 1 to 6 report version 6, and both with the desktop supporting 1 to 5 report version 5
 - **AND** the crate's `NEW_THREAD_SINCE_VERSION` is 4, its `PROJECT_ACTIONS_SINCE_VERSION` is 5, its `NEW_THREAD_OPTIONS_SINCE_VERSION` is 6, its `THREAD_MODEL_SINCE_VERSION` is 7, its `START_RETRY_SINCE_VERSION` is 8, its `ARCHIVE_SINCE_VERSION` is 9, its `BACKLOG_SINCE_VERSION` is 10, its `NEW_PROJECT_SINCE_VERSION` is 11, its `QUEUE_SINCE_VERSION` is 12 and its `DECISIONS_SINCE_VERSION` is 13
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol versions overlapping_ranges_agree_on_the_highest_common_version`
 
 #### Scenario: Disjoint ranges give an incompatible-version result naming both ranges
 
 - **WHEN** a phone supporting versions 1 to 1 presents a valid pairing secret to a desktop supporting versions 2 to 3
 - **THEN** the desktop's result is incompatible-version with its own range 2 to 3 and the phone's range 1 to 1, and the phone's result is incompatible-version with its own range 1 to 1 and the desktop's range 2 to 3
 - **AND** no session opens, and the pairing secret can still be used afterwards
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol versions disjoint_ranges_give_incompatible_version_naming_both_ranges`
 
 ### Requirement: The pairing payload has a stable text form that fits in a QR code
 
@@ -102,7 +93,6 @@ A pairing payload SHALL hold the relay URL (1 to 200 bytes), the room id (1 to 6
 - **WHEN** a payload with the relay URL `wss://pi-relay.kirsteins.me` and a 43-character room id is encoded, and a payload with a 200-byte relay URL and a 64-character room id is encoded
 - **THEN** decoding each text gives back an equal payload
 - **AND** encoded as a QR code at error correction level M, the first fits in version 8 or lower and the second in version 14 or lower
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol payload pairing_payload_round_trips_and_fits_in_a_qr_code`
 
 ### Requirement: The message envelope is defined once in Rust and its TypeScript and Swift types are generated
 
@@ -115,7 +105,6 @@ The crate SHALL define the handshake messages, the envelope and the projection t
 - **AND** the TypeScript output names every envelope variant, both handshake message types and the projection types `Project`, `ThreadSummary`, `ThreadStatus`, `TranscriptEntry`, `EntryKind`, `TranscriptPage`, `StateSnapshot`, `StateChange`, `ThreadAction`, `Card`, `CardClose`, `QuestionEntry`, `SectionPage`, `ToolCall`, `ImageSource` and `ImagePage`
 - **AND** a `TranscriptEntry`, a `StateSnapshot` and a `StateChange` serialized before this change deserialize unchanged, and serialize back to the same JSON
 - **AND** a `TranscriptEntry` with `images`, `tool` and `worked_ms` set, an `image_request` for an attachment, an `image_request` for a file, an `image_page` and an `image_missing` serialize to the exact JSON written in the test, and that JSON reads back equal
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol generated generated_types_match_the_rust_envelope`
 
 ### Requirement: The crate README documents the protocol and the threat model
 
@@ -127,7 +116,6 @@ The crate SHALL have a `README.md` that documents the protocol (pairing payload,
 - **THEN** it has the headings `## Protocol`, `### Projection`, `## Threat model`, `### What the relay can see` and `### What the relay cannot see`, and each has text under it
 - **AND** the text under `### Projection` names `subscribe`, `state_snapshot`, `state_change`, `page_request`, `transcript_page`, `command` and `command_result`, and the fields `seq` and `base`
 - **AND** a README whose `### Projection` section lacks one of these names, or has no such section, fails the check
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol readme readme_documents_the_protocol_and_threat_model`
 
 ### Requirement: The phone may send its name in the handshake
 
@@ -139,7 +127,6 @@ The crate SHALL have a `README.md` that documents the protocol (pairing payload,
 - **AND** `initiate` and `initiate_with_name` with no name run with the phone key `[3; 32]`, the desktop key `[2; 32]`, the secret `[5; 16]`, the versions 1 to 1 and the seed `[9; 32]`
 - **THEN** the first `Accepted` has the name "Ana's iPhone" and the second has no name
 - **AND** both first messages equal, byte for byte, the first message that `initiate` made with the same inputs before this change (at `jk` commit `0f0f7a89`), recorded in the test as hex
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol pairing the_phone_name_reaches_the_desktop_in_the_handshake`
 
 ### Requirement: A thread summary may carry the model and the thinking level
 
@@ -149,7 +136,6 @@ The crate SHALL have a `README.md` that documents the protocol (pairing payload,
 
 - **WHEN** a summary JSON without `model` and `thinking_level` is parsed, and summaries with and without both fields are written to JSON and read back
 - **THEN** the parse succeeds with both fields none, a summary without them writes no `model` or `thinking_level` key, and a summary with "claude-bridge:claude-opus-5-5" and "medium" reads back equal
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol summary thread_summary_model_and_thinking_level_are_optional`
 
 ### Requirement: Upload messages carry an attachment from the phone to the desktop in chunks that fit one frame
 
@@ -163,7 +149,6 @@ The envelope SHALL have `upload_start`, `upload_chunk`, `upload_ack` and `upload
 - **WHEN** an open session encrypts an `upload_chunk` with 48000 bytes of data, an upload id of 64 characters and the offset 26214400
 - **THEN** it gets one frame of at most 65535 bytes, and the peer decrypts it to the same message
 - **AND** the crate's `UPLOADS_SINCE_VERSION` is 3, `MAX_UPLOAD_BYTES` is 26214400, `UPLOAD_CHUNK_BYTES` is 48000 and `UPLOAD_ACK_EVERY` is 8
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol uploads upload_messages_have_the_documented_json_and_the_largest_chunk_fits_one_frame`
 
 ### Requirement: A thread summary carries optional task and workflow fields
 
@@ -176,7 +161,6 @@ The envelope SHALL have `upload_start`, `upload_chunk`, `upload_ack` and `upload
 - **THEN** every summary with the new fields comes back equal, with the fields in the JSON under those names
 - **AND** the "Lead" pill's JSON has no `provider` key
 - **AND** the summary without them has `rolled_up_running` false, no `task_lead` or `workflow_thread`, empty `task_threads` and `workflow_threads`, and serializes to the same JSON byte for byte
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol generated thread_summaries_carry_task_fields_and_read_without_them`
 
 ### Requirement: The envelope carries thread starts, project capabilities and project icons
 
@@ -190,7 +174,6 @@ The envelope SHALL have a `start_thread` message with `id`, `project`, `environm
 - **WHEN** the test serializes a `command_result` with id "c1", `ok` true and thread "w:s", a project with id "p", name "P", both offers true and icon "abc", and an `image_request` for thread "" with a `project_icon` source for project "p" and icon "abc" at offset 0 and attempt 1
 - **THEN** they are `{"type":"command_result","content":{"id":"c1","ok":true,"thread":"w:s"}}`, `{"id":"p","name":"P","offers_worktree":true,"offers_process":true,"icon":"abc"}` and `{"type":"image_request","content":{"thread":"","image":{"type":"project_icon","content":{"project":"p","icon":"abc"}},"offset":0,"attempt":1}}`, and each parses back equal
 - **AND** a project with both offers false and no icon is `{"id":"p","name":"P"}`, the project JSON `{"id":"p","name":"P","offers_task_kind":true}` parses to a project with both offers false, and a `command_result` with no thread is `{"type":"command_result","content":{"id":"c1","ok":false,"error":"No"}}`
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol new_thread new_thread_messages_have_the_documented_json_and_older_json_is_unchanged`
 
 ### Requirement: The desktop seals a notice's title and reason for one phone
 
@@ -203,7 +186,6 @@ The desktop SHALL seal a notice's title and body for one paired phone and one th
 - **AND** the sealed value opens with the phone's key to that title and body, and opens to nothing for the thread `w2:s2` or with another phone's key
 - **WHEN** the desktop seals a title of 100 characters and a body of 300 characters for the same phone and thread
 - **THEN** it opens to a title of 80 characters and a body of 240 characters, each the first characters of the original followed by `...`
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core push a_sealed_notice_matches_the_phone_fixture`
 
 ### Requirement: The envelope carries project header actions, script lists and run output
 
@@ -214,7 +196,6 @@ The envelope SHALL have `project_command`, `scripts_request`, `scripts`, `watch_
 - **WHEN** the test serializes and parses back a `project_command` with id "c1" and project "p" for each of the seven actions (`rename` "New", `hide_icon`, `detect_icon`, `remove_worktree`, `remove`, `run_script` "root:dev" and `stop_run` "run-a"), a `scripts_request` for "p", a `scripts` for "p" with folder "pi-gui", branch "main" and the group "package.json" holding "root:dev" ("dev", "vite", run "run-a") and "root:build" ("build", "tsc -b"), a `scripts` for "nope" with folder "" and the error "Unknown project", a `watch_run` with run "run-a" and one with no run, a `run_output` for "run-a" named "dev" with command "pnpm run dev", state `failed`, end label "Exit code 3", text "done\n" and `replace` true, a `run_missing` for "gone", a `command_result` "c1" with `ok` true and run "run-a", and a project "p" named "P" with both new offers true
 - **THEN** each one equals its JSON string in design.md, decision 1, and parses back equal
 - **AND** a project "p" named "P" with no offers and no icon is `{"id":"p","name":"P"}`, and a `command_result` "c1" with `ok` true and neither thread nor run is `{"type":"command_result","content":{"id":"c1","ok":true}}`
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol project_actions project_action_messages_have_the_documented_json_and_older_json_is_unchanged`
 
 ### Requirement: The envelope carries New thread options, start picks and start uploads
 
@@ -226,7 +207,6 @@ The envelope SHALL have `new_thread_options_request` and `new_thread_options`. `
 - **THEN** each one equals its JSON string in design.md, decision 1, and parses back to the same value
 - **AND** the `start_thread` with id "c1", project "p", environment `worktree`, kind `freeform`, text "Build it" and no picks is still `{"type":"start_thread","content":{"id":"c1","project":"p","environment":"worktree","kind":"freeform","text":"Build it"}}`
 - **AND** an `upload_start` with thread "t" is `{"type":"upload_start","content":{"upload":"c1-0","command":"c1","thread":"t","kind":"file","name":"n.txt","size":3}}`
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol new_thread new_thread_options_and_start_uploads_have_the_documented_json`
 
 ### Requirement: The protocol README states the compatibility policy and links the threat model
 
@@ -240,7 +220,6 @@ The envelope SHALL have `new_thread_options_request` and `new_thread_options`. `
 - **AND** the README does not contain the text "version 1 only"
 - **AND** the text of its level-2 "Threat model" section contains the link target `../../docs/remote-threat-model.md`
 - **AND** the same check fails for a copy of the README whose "Compatibility policy" text names "versions 1 to 3" instead, and for a copy without the "Compatibility policy" heading
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol readme readme_states_the_compatibility_policy_and_the_supported_range`
 
 ### Requirement: The relay cannot change the version ranges
 
@@ -251,7 +230,6 @@ The version ranges travel inside the encrypted and authenticated handshake messa
 - **WHEN** a phone with range 1 to 4 starts a pairing with a desktop with range 1 to 4, and the test flips one bit in the last byte of the phone's first handshake message before the desktop's `respond` reads it
 - **THEN** `respond` returns no reply and the refusal `Handshake`, and the device registry is unchanged
 - **AND** when the phone starts again with a new seed, the desktop accepts the unchanged first message, and the test flips one bit in the last byte of the desktop's reply, the phone's `finish` returns `InitiatorError::Handshake`
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol versions a_relay_cannot_change_the_version_ranges`
 
 ### Requirement: Snapshots and changes may carry the subscribed thread's intent
 
@@ -262,7 +240,6 @@ Snapshots and changes SHALL be able to carry the open thread's intent: its kind 
 - **WHEN** a test serializes and deserializes a `state_snapshot` whose `intent` is `{ kind: understanding, text: "## Goal" }`, a `state_change` whose `intent` is `{ kind: empty }`, and deserializes the JSON `{"type":"state_snapshot","content":{"seq":1,"projects":[],"threads":[]}}` and serializes it again
 - **THEN** both messages with an intent come back equal; the snapshot's JSON has `"intent":{"kind":"understanding","text":"## Goal"}` and the change's JSON has `"intent":{"kind":"empty"}`
 - **AND** the snapshot without an intent has `intent` absent and serializes to the same JSON byte for byte
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol intent the_intent_round_trips_and_a_snapshot_without_it_is_unchanged`
 
 ### Requirement: The envelope carries thread model options and model and thinking picks
 
@@ -272,7 +249,6 @@ The envelope SHALL have `thread_model_options_request` and `thread_model_options
 
 - **WHEN** the test serializes and parses back the five messages of design.md, decision 1: the options request, the options with one model and two levels, the options with nothing, the `command` with `set_model`, and the `command` with `set_thinking_level`
 - **THEN** each one equals its JSON string in design.md, decision 1, and parses back to the same value
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol thread_model thread_model_options_and_picks_have_the_documented_json`
 
 ### Requirement: A thread summary may carry a workflow's progress text
 
@@ -284,7 +260,6 @@ The envelope SHALL have `thread_model_options_request` and `thread_model_options
 - **AND** it deserializes the JSON `{"id":"t1","project_id":"p1","title":"Add a banner","status":"idle","needs_you":false}` and serializes it again
 - **THEN** the summary with the text comes back equal, and its JSON has the key `workflow_progress` with that text
 - **AND** the summary without it has no `workflow_progress` and serializes to the same JSON byte for byte
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol generated thread_summaries_carry_workflow_progress_and_read_without_it`
 
 ### Requirement: The envelope carries the backlog messages
 
@@ -294,7 +269,6 @@ The envelope SHALL have `backlog_projects_request`, `backlog_projects`, `backlog
 
 - **WHEN** the test serializes and parses back the ten messages of design.md, decision 2: the projects request, the projects with one project, the projects with none, a watch with a project, a watch with none, a list page with two tasks, a list page with a problem, a task request, a task detail with every field, and a task detail with a problem
 - **THEN** each one equals its JSON string in design.md, decision 2, and parses back to the same value
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol backlog backlog_messages_have_the_documented_json`
 
 ### Requirement: Thread summaries and pills carry an optional quiet mark
 
@@ -310,7 +284,6 @@ The envelope SHALL have `backlog_projects_request`, `backlog_projects`, `backlog
 - **THEN** it reads as a summary with `quiet_mark` `None`
 - **WHEN** a `state_snapshot` message body whose thread and whose `task_threads` pill hold a `quiet_mark` is read into test-only structs that copy the summary and pill fields of the previous protocol, without `quiet_mark`
 - **THEN** it reads without an error
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol summary quiet_marks_round_trip_and_old_readers_ignore_them`
 
 ### Requirement: The envelope carries New project options and the create project command
 
@@ -321,7 +294,6 @@ The envelope SHALL have `new_project_options_request` (no content), `new_project
 - **WHEN** the test serializes and parses back the four messages of design.md, decision 1: the options request, the options with two folders, the options with no folder, and the `create_project`
 - **THEN** each one equals its JSON string in design.md, decision 1, and parses back to the same value
 - **AND** `{"type":"create_project","content":{"id":"s-x","base_folder":"/a","text":"t"}}` (no `name`) and `{"type":"create_project","content":{"id":"s-x","base_folder":"/a","name":"n","text":7}}` do not parse as a `Message`, so `Session::decrypt` refuses such a frame like any other frame that does not decode
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol new_project new_project_messages_have_the_documented_json`
 
 ### Requirement: The envelope carries the open thread's queue and the queue actions
 
@@ -333,7 +305,6 @@ The envelope SHALL have `new_project_options_request` (no content), `new_project
 - **THEN** the actions are `{"type":"steer_queued","content":{"message":"q1"}}`, `{"type":"edit_queued","content":{"message":"q1","text":"new"}}` and `{"type":"remove_queued","content":{"message":"q1"}}`
 - **AND** the snapshot's `queue` is `[{"id":"q1","text":"hi","attachments":2,"can_steer":true}]`, and the change has `"queue":[]`
 - **AND** each JSON parses back to an equal value
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol queue queue_and_queue_actions_have_the_documented_json`
 
 ### Requirement: Snapshots and changes may carry the subscribed workflow thread's board
 
@@ -346,7 +317,6 @@ Snapshots and changes SHALL be able to carry the board of the open workflow thre
 - **AND** the snapshot's JSON has the row `{"task_id":"TASK-1.1","title":"First","kind":"needs_you","label":"Needs you","lead":"ws:lead"}`, and the row without error or lead has neither key
 - **AND** the change's board JSON has no `attention`, `approvals` or `after` key
 - **AND** the snapshot without a board has `workflow` absent and serializes to the same JSON byte for byte
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol workflow_board the_board_round_trips_and_a_snapshot_without_it_is_unchanged`
 
 ### Requirement: The envelope carries decision entries and decision settings at version 13
 
@@ -364,7 +334,6 @@ Snapshots and changes SHALL be able to carry the board of the open workflow thre
 - **THEN** they are `{"type":"command","content":{"id":"c1","thread":"w:s","action":{"type":"set_decision","content":{"decision_type":"done","value":"default"}}}}` and `{"type":"project_command","content":{"id":"c2","project":"p","action":{"type":"set_decision_default","content":{"decision_type":"merge","value":"lead"}}}}`
 - **AND** every string above parses back equal to the value it came from
 - **AND** `SUPPORTED_VERSIONS` is 1 to 13 and `DECISIONS_SINCE_VERSION` is 13
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol decisions decision_messages_have_the_documented_json`
 
 ### Requirement: The envelope carries a thread archive action
 
@@ -374,7 +343,6 @@ Snapshots and changes SHALL be able to carry the board of the open workflow thre
 
 - **WHEN** the test serializes a `command` with id "c1", thread "t" and the `archive` action, and parses the JSON back
 - **THEN** the JSON is `{"type":"command","content":{"id":"c1","thread":"t","action":{"type":"archive"}}}`, and it parses back to an equal value
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol archive archive_command_has_the_documented_json`
 
 ### Requirement: The envelope carries the merge queue and its actions
 
@@ -388,7 +356,6 @@ Snapshots and changes SHALL be able to carry the board of the open workflow thre
 - **AND** the summary has `"merge_status":"Approved for merge - updating with base"`, and a summary without one has no `merge_status` key
 - **AND** a paused lane serializes `"activity":"paused"` and its `paused_text`, a lane with no `paused_text` has no `paused_text` key, and a snapshot with no lanes has no `merge_queue` key
 - **AND** each JSON parses back to an equal value, and `MERGE_QUEUE_SINCE_VERSION` is 14
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol merge_queue merge_queue_and_its_actions_have_the_documented_json`
 
 ### Requirement: The envelope carries the Sub-thread cards type and the raising thread's label at version 15
 
@@ -400,7 +367,6 @@ Snapshots and changes SHALL be able to carry the board of the open workflow thre
 - **THEN** they are `"subthread_card"`, `{"decision_type":"subthread_card","label":"Sub-thread cards","value":"ask"}`, `{"id":"q1","thread":"w:r","from":"Reviewer","heading":"Allow a forced git command?","options":["Allow once","Refuse"],"close":"dismiss"}` and `{"id":"q1","from":"Reviewer","outcome":"Allow once"}`, and the two without `from` have no `from` key
 - **AND** every string above parses back equal to the value it came from
 - **AND** `SUPPORTED_VERSIONS` includes 15 and `SUBTHREAD_CARDS_SINCE_VERSION` is 15
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol subthread_cards subthread_cards_and_the_raising_thread_label_have_the_documented_json`
 
 ### Requirement: The envelope carries message ids from version 16
 
@@ -412,7 +378,6 @@ Snapshots and changes SHALL be able to carry the board of the open workflow thre
 - **THEN** the first is `{"index":0,"kind":"user","text":"hi","streaming":false,"message_id":"m-0123456789abcdef0123456789abcdef"}`, and the second has no `message_id` key
 - **AND** both parse back to equal values
 - **AND** `SUPPORTED_VERSIONS` includes 16 and `MESSAGE_ID_SINCE_VERSION` is 16
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol message_ids message_ids_have_the_documented_json`
 
 ### Requirement: The envelope carries MCP waits and their actions from version 17
 
@@ -424,7 +389,6 @@ Snapshots and changes SHALL be able to carry the board of the open workflow thre
 - **THEN** they are `{"id":"m1","server":"github","state":"sign_in_open","sign_in":{"url":"https://a.test/authorize?state=s1","redirect":"http://127.0.0.1:5000/callback"}}`, `{"id":"m2","server":"down","state":"failed","error":"refused"}`, `{"type":"mcp","content":{"wait":"m1","action":{"type":"sign_in"}}}` and `{"type":"mcp","content":{"wait":"m1","action":{"type":"finish_sign_in","content":{"redirect":"http://127.0.0.1:5000/callback?code=c0de&state=s1"}}}}`
 - **AND** a snapshot with no wait has no `mcp_waits` key, a change with an empty list has `"mcp_waits":[]`, and each JSON parses back to an equal value
 - **AND** `SUPPORTED_VERSIONS` includes 17 and `MCP_WAITS_SINCE_VERSION` is 17
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol mcp_waits mcp_waits_and_their_actions_have_the_documented_json`
 
 ### Requirement: A message never shows a sign-in redirect in its debug text
 
@@ -434,7 +398,6 @@ The debug text of a message SHALL NOT show the `redirect` of `finish_sign_in`.
 
 - **WHEN** a command message with `finish_sign_in` and the redirect "http://127.0.0.1:5000/callback?code=c0de&state=s1" is printed with `{:?}` and `{:#?}`
 - **THEN** neither text contains "c0de" or "callback", and both contain "RedirectUrl"
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol mcp_waits the_debug_text_of_a_message_hides_the_redirect`
 
 ### Requirement: Large images are asked for with a flag from version 18
 
@@ -445,4 +408,3 @@ The debug text of a message SHALL NOT show the `redirect` of `finish_sign_in`.
 - **WHEN** the test serializes an `image_request` for thread "t", the file "/tmp/a.gif", offset 0 and attempt 1, once without `large` and once with `large` true
 - **THEN** they are `{"type":"image_request","content":{"thread":"t","image":{"type":"file","content":{"path":"/tmp/a.gif"}},"offset":0,"attempt":1}}` and the same with `"large":true` at the end of `content`, and each parses back equal
 - **AND** `SUPPORTED_VERSIONS` is 1 to 18 and `LARGE_IMAGES_SINCE_VERSION` is 18
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol large_images the_large_flag_has_the_documented_json`

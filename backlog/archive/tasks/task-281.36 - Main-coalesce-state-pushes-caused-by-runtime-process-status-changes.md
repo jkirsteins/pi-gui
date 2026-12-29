@@ -4,6 +4,7 @@ title: 'Main: coalesce state pushes caused by runtime process status changes'
 status: To Do
 assignee: []
 created_date: '2026-12-13T19:31:06Z'
+updated_date: '2026-12-29T21:44:19Z'
 labels:
   - desktop
   - performance
@@ -37,3 +38,9 @@ Related tasks: TASK-281.2 (driver sessionUpdated coalescing), TASK-276 (spike), 
 - [ ] #1 state.push calls per full scripted lag workload run are within 3% of the pre-TASK-147 level (about 395)
 - [ ] #2 A runtime status change still reaches the renderer within one frame
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-29: the user closed epic TASK-281 now, on the Dec 15 numbers: on a copy of their data, jk had 0 slow composer keydowns out of 150 and 2 slow hovers out of 72 (before commit 64d05be5 the median slow keydown was 2.6 s). This work is no longer wanted. Also, TASK-281.39's real-use measurement showed state pushes are cheap now, so this does not matter for typing or hover lag.
+<!-- SECTION:NOTES:END -->

@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { killGroup, type Exec, type ExecResult } from "./exec.ts";
 import { codeState, passedOnSameCode, recordRun } from "./ledger.ts";
-import { parseChange, reviewBar, specFiles, type Scenario } from "./spec.ts";
+import { parseChange, reviewBar, scenarioChecks, specFiles, type Scenario } from "./spec.ts";
 import { TASK_FOLDER, taskDir } from "./state.ts";
 
 export interface GateResult {
@@ -19,7 +19,7 @@ export function changeDir(root: string, change: string): string {
   return join(root, "openspec", "changes", change);
 }
 
-/** Identifies every delta spec file and the review bar of a change folder, so a later edit to either is noticed. */
+/** Identifies every delta spec file, the review bar and the parsed scenario checks of a change folder, so a later edit to any of them is noticed. */
 export function folderFingerprint(dir: string): string {
   const hash = createHash("sha256");
   for (const path of specFiles(join(dir, "specs")).sort()) {
@@ -28,6 +28,11 @@ export function folderFingerprint(dir: string): string {
   }
   const bar = reviewBar(dir);
   if (bar !== undefined) hash.update(`design.md#review-bar\n${bar.replace(/\s+/g, " ").trim()}\n`);
+  const checks = scenarioChecks(dir);
+  if (checks.length > 0)
+    hash.update(
+      `tasks.md#scenario-checks\n${checks.map((c) => JSON.stringify([c.capability, c.requirement, c.scenario, c.command])).join("\n")}\n`,
+    );
   return hash.digest("hex");
 }
 
@@ -77,7 +82,7 @@ function prNumber(stdout: string): number | undefined {
 /** Above this many scenarios, design.md needs a ## Size section. */
 export const SIZE_NOTE_THRESHOLD = 12;
 
-/** Design is approvable only when the spec is valid and every scenario names a runnable check. */
+/** Design is approvable only when the spec is valid and tasks.md maps every scenario to exactly one check. */
 export async function designToBuild(
   root: string,
   change: string,
@@ -102,9 +107,28 @@ export async function designToBuild(
   for (const s of scenarios) {
     if (!s.verifiedBy) {
       failures.push(
-        `${s.file}:${s.line} scenario "${s.name}" has no check. Add a line: - **Verified by:** \`<command that fails when the behaviour is wrong>\``,
+        `${s.file}:${s.line} scenario "${s.name}" has no check. Add the line - ${s.name}: \`<command that fails when the behaviour is wrong>\` under ### ${s.capability} and #### ${s.requirement} in the ## Scenario checks section of tasks.md.`,
       );
     }
+  }
+  const seen = new Set<string>();
+  for (const e of scenarioChecks(dir)) {
+    const key = JSON.stringify([e.capability, e.requirement, e.scenario]);
+    if (seen.has(key)) {
+      failures.push(
+        `tasks.md:${e.line} maps scenario "${e.scenario}" of "${e.capability} / ${e.requirement}" a second time. Keep one check per scenario.`,
+      );
+      continue;
+    }
+    seen.add(key);
+    const known = scenarios.some(
+      (s) =>
+        s.capability === e.capability && s.requirement === e.requirement && s.name === e.scenario,
+    );
+    if (!known)
+      failures.push(
+        `tasks.md:${e.line} maps "${e.scenario}" under "${e.capability} / ${e.requirement}", but no delta spec has that scenario.`,
+      );
   }
   if (options.reviewBar !== false && !reviewBar(dir))
     failures.push(
@@ -268,7 +292,7 @@ export async function buildToPr(
   const failures = [...(await pushedState(root, exec)).failures];
   if (approvedSpec !== undefined && specFingerprint(root, change) !== approvedSpec) {
     failures.push(
-      "The change's specs changed after the design was approved (the review bar in design.md counts as part of them). Go back to design (set_stage design) and get the changed spec approved again.",
+      "The change's specs changed after the design was approved (the review bar in design.md and the scenario checks in tasks.md count as part of them). Go back to design (set_stage design) and get the changed spec approved again.",
     );
   }
   failures.push(...(await runChecks(root, scenarios, exec, run)));
@@ -320,7 +344,7 @@ export async function monitorEntry(
     } else {
       if (spec.approvedSpec !== undefined && folderFingerprint(dir) !== spec.approvedSpec)
         failures.push(
-          "The change's specs differ from the ones the user approved (the review bar in design.md counts as part of them). Have the designer write the intended text, then call amend_contract.",
+          "The change's specs differ from the ones the user approved (the review bar in design.md and the scenario checks in tasks.md count as part of them). Have the designer write the intended text, then call amend_contract.",
         );
       failures.push(
         ...(await runChecks(

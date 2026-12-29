@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-10T13:05:35Z'
-updated_date: '2026-12-13T18:32:03Z'
+updated_date: '2026-12-29T21:24:02Z'
 labels:
   - lifecycle
 dependencies: []
@@ -45,6 +45,14 @@ created: 2026-12-13T18:32:03Z
 ---
 
 2026-12-13: the line "reviewer.md keeps its own mutation checks" is replaced by TASK-305.15. A reviewer mutation blocks only when it shows a check missing a failure the approved review bar covers. Otherwise it is a NOTE.
+
+---
+
+created: 2026-12-29T21:24:02Z
+
+---
+
+Dropped 2026-12-29 in discuss, before any design. User's words: "Not convinced this adds value in tune with the codebase complexity increase". They then chose "Drop it and archive TASK-305.3". Findings: in the review logs kept locally since 2026-12-15, about 11 of 40 blocking findings were weak tests (approximate text count), but in only about 3 of 11 reviews with blockers were they the only blockers, so few fix rounds would be saved. The step would add at least one test run per scenario to every task. The reviewer still finds weak tests inside the review bar.
 
 ---
 <!-- COMMENTS:END -->

@@ -15,7 +15,6 @@ The plugin SHALL register a lead-only tool `waive_checks` with a required `reaso
 - **WHEN** the lead of a task in stage build, task name "Ship", calls `waive_checks` with reason "User said wrap up", and the user confirms the card
 - **THEN** one confirm card was shown, its title is `Stop running tests locally for Ship?`, and its message holds "User said wrap up" and "GitHub CI"
 - **AND** the task state has `checksWaived` with `by` "user", `stage` "build" and a numeric `at`, and every other field is as before
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-waive-checks.test.ts "a confirmed card records the waiver"`
 
 #### Scenario: Nothing but the user's confirm records a waiver
 
@@ -25,7 +24,6 @@ The plugin SHALL register a lead-only tool `waive_checks` with a required `reaso
 - **AND** the lead calls it in a thread without a UI
 - **THEN** the task state is the same as before each call and has no `checksWaived`
 - **AND** the designer's and the implementer's calls showed no card, and each reply says only the lead waives the checks
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-waive-checks.test.ts "nothing but the user's confirm records a waiver"`
 
 ### Requirement: A waived task runs no scenario check
 
@@ -41,7 +39,6 @@ When the task state has `checksWaived`, `runChecks` SHALL start no check command
 - **AND** `check_gate` passes, the second `set_stage` moves the task to pr, the amendment is recorded, and the task reaches monitor
 - **AND** each of these replies, except the first, includes `Scenario checks were waived by the user and were not run.`
 - **AND** the marker file does not exist, and `checksWaived` is still in the task state
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-waive-checks.test.ts "a waived task runs no scenario check and the other gate parts still block"`
 
 ### Requirement: A running check stops when the waiver is recorded
 
@@ -55,7 +52,6 @@ While a check command runs, `runChecks` SHALL read the task state at least once 
 - **AND** its reply includes `Scenario checks were waived by the user and were not run.`
 - **AND** the task state still has the same `checksWaived`, and the check ledger has no run of that command
 - **AND** no process started by the check command is still running
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-waive-checks.test.ts "a waiver recorded during a check kills it and the gate goes on"`
 
 ### Requirement: Every thread of the task learns of the waiver
 
@@ -82,7 +78,6 @@ prompts/babysitter.md:
 - **THEN** the first Task state message has the line `- Scenario checks: waived by the user in stage review. Run no tests locally. GitHub CI still runs them.`
 - **AND** the second Task state message has no line that starts with `- Scenario checks:`
 - **AND** `prompts/always.md`, `prompts/lead.md`, `prompts/implementer.md` and `prompts/babysitter.md` each have their waiver line exactly as this requirement gives it
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-waive-checks.test.ts "the task state and the instructions carry the waiver"`
 
 ### Requirement: The end-of-task cards say the checks were waived
 
@@ -95,4 +90,3 @@ When the task state has `checksWaived`, the body of the merge card and of the Do
 - **AND** a lead without a waiver is offered the merge card
 - **THEN** the first two card titles end with `Ships it.`, a blank line and `Local scenario checks were waived by the user in stage review.`
 - **AND** the third card title does not contain `waived`
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-waive-checks.test.ts "merge and Done cards name the waiver"`

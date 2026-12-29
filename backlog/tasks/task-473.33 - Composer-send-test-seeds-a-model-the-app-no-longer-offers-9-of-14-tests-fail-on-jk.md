@@ -3,10 +3,10 @@ id: TASK-473.33
 title: >-
   Composer send test seeds a model the app no longer offers: 9 of 14 tests fail
   on jk
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-27T21:05:48Z'
-updated_date: '2026-12-29T19:49:25Z'
+updated_date: '2026-12-29T21:21:52Z'
 labels:
   - desktop
   - testing
@@ -26,10 +26,10 @@ Scope: make the test's seeded model match one the app offers (or seed it so the 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 composer-responsive-actions.spec.ts passes all 14 tests on jk
-- [ ] #2 The test does not depend on agent PI_* environment variables
-- [ ] #3 The shared test helper seeds a model the app offers, and the five failed-send tests and model-change-keeps-draft pass on jk
-- [ ] #4 composer-controls, enabled-model-globs, extensions and model-scope-toggle pass on jk
+- [ ] #1 The test does not depend on agent PI_* environment variables
+- [ ] #2 The shared test helper seeds a model the app offers, and the five failed-send tests and model-change-keeps-draft pass on jk
+- [ ] #3 composer-controls, enabled-model-globs, extensions and model-scope-toggle pass on jk
+- [ ] #4 Every test that remains in composer-responsive-actions.spec.ts passes on jk, and the five tests the user agreed to cut are gone with no spec or document pointing at them
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -44,4 +44,8 @@ Scope: make the test's seeded model match one the app offers (or seed it so the 
 2026-12-29 from TASK-473.1: composer-draft-sync.spec.ts "a slow send that fails keeps its text and its error" and "a failed send keeps its text when its earlier draft save is still on the way" fail on jk: they time out waiting for Send to be enabled, likely because no usable model is set up. Same root cause as this task; include them in the fix and the run.
 
 2026-12-29 from TASK-473.22 (PR #311): apps/desktop/tests/core/stop-running-prompt.spec.ts fails for the same cause ("Selected model unavailable"); it passed 3 of 3 with a temporary seeded model, not committed. PR #311 makes composer-responsive-actions.spec.ts and extension-draft-actions.spec.ts seed their own model.
+
+2026-12-29 OpenSpec change: seed-usable-test-model. The user confirmed: the shared test setup defines its own GPT-5, and five low-value tests are cut (pending send /tree; pending send slash menu; rejected send keeps its text; newer rejected send after retyped text; the /tmp variant in stop-running-prompt). AC #1 therefore means: every remaining test in composer-responsive-actions.spec.ts passes (14 before the cut, 10 after). AC #2 is already met by INHERITED_APP_ENV_VARS in the launch helper.
+
+2026-12-29: the acceptance criteria were renumbered after the scope change. In the notes above, the old AC #1 (all 14 tests) is now AC #4, and the old AC #2 (PI_* variables) is now AC #1.
 <!-- SECTION:NOTES:END -->

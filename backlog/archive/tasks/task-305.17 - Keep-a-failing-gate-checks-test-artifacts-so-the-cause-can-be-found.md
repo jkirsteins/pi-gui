@@ -4,6 +4,7 @@ title: Keep a failing gate check's test artifacts so the cause can be found
 status: To Do
 assignee: []
 created_date: '2026-12-15T15:54:53Z'
+updated_date: '2026-12-29T21:28:13Z'
 labels:
   - lifecycle
   - gates
@@ -38,3 +39,9 @@ The lifecycle plugin must stay generic: it must not know about Playwright or pi-
 - [ ] #3 The lifecycle plugin contains nothing specific to one test runner or to pi-gui; what to keep is configured by the project or found generically
 - [ ] #4 Kept artifacts do not pile up without bound across gate runs
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Dropped on 2026-12-29 in discuss, before any design or code. The user asked: "Why do we need to keep evidence? The next phase can assume it is entered in good faith", and then chose "Drop it". Only one case is recorded (TASK-147, PR #49), and TASK-431 cuts the gate's repeated check runs. Bring it back if a check that fails only sometimes loses its artifacts again. Cheapest approach found: the gate gives each check its own artifact folder through an environment variable, deletes it on a pass and names it on a failure; the project's test config writes there.
+<!-- SECTION:NOTES:END -->

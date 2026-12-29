@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T21:48:23Z'
+updated_date: '2026-12-29T21:45:36Z'
 labels:
   - desktop
   - performance
@@ -38,3 +39,9 @@ Related tasks: TASK-364 (sidebar race blocks full size first), TASK-281.36 (its 
 - [ ] #1 A full-size scripted lag workload run on jk, with the sidebar race fixed or worked around, writes main-process summary records and an end record
 - [ ] #2 The full-size run passes the workload's existing session-event:assistantDelta check
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-29: the user closed epic TASK-281 now, on the Dec 15 numbers: on a copy of their data, jk had 0 slow composer keydowns out of 150 and 2 slow hovers out of 72 (before commit 64d05be5 the median slow keydown was 2.6 s). This work is no longer wanted. Also, it was only needed for full-size scripted measurements, which the epic no longer runs.
+<!-- SECTION:NOTES:END -->

@@ -15,7 +15,6 @@ Code in the renderer (`apps/desktop/src`) and in the preload (`apps/desktop/elec
 - **WHEN** the guard test "renderer and preload make no synchronous IPC calls" scans every source file under `apps/desktop/src` and every `apps/desktop/electron/preload*.ts` file
 - **THEN** no file contains the word `sendSync`, and the test passes
 - **AND** the test fails and names the file when any of those files contains `sendSync`
-- **Verified by:** `node --test --test-name-pattern="renderer and preload make no synchronous IPC calls" scripts/renderer-sync-ipc.test.mjs`
 
 ### Requirement: Renderer calls that change app state go through the action helper
 
@@ -29,20 +28,17 @@ A typed guard SHALL fail when renderer code reads a state-changing `PiDesktopApi
 - **AND** it reports no use inside the `run` of a `runStateAction` request, inside a `run` property written as `"run"`, inside a parenthesized `run` arrow, inside the `run` of a request built by a function that returns `StateActionRequest`, of `getState`, or of a method that does not return `Promise<DesktopAppState>`
 - **AND** it reports no direct call in a file under `apps/desktop/src/app/actions/` and no direct `updateComposerDraft` call in `apps/desktop/src/features/conversation/hooks/use-composer-draft-sync.ts`, but it reports a direct `updateComposerDraft` call in any other file
 - **AND** the guard throws when the sample has a static import that does not resolve, a dynamic `import()` that does not resolve, a static import under `apps/desktop/src/app/actions/` that does not resolve, or a dynamic `import()` whose argument is a constant instead of a string literal, even when that path resolves
-- **Verified by:** `node --test --test-name-pattern="a call outside the action helper fails the check" scripts/check-action-helper.test.mjs`
 
 #### Scenario: The renderer passes the check
 
 - **WHEN** the guard scans `apps/desktop/src` with the shared packages built
 - **THEN** it finds the state methods `submitComposer`, `selectSession`, `forkThread`, `reorderPinnedSessions` and `respondToHostUiRequest`, and it reports no use
-- **Verified by:** `pnpm build:shared && node --test --test-name-pattern="the renderer calls main for app state only through the action helper" scripts/check-action-helper.test.mjs`
 
 #### Scenario: pnpm check runs both renderer IPC guards
 
 - **WHEN** the root `package.json` is read
 - **THEN** the `test:guards` script runs `scripts/check-action-helper.test.mjs` and `scripts/renderer-sync-ipc.test.mjs`
 - **AND** `test:baseline` runs `test:guards`, and `check` runs `test:baseline`
-- **Verified by:** `node --test --test-name-pattern="pnpm check runs both renderer IPC guards" scripts/check-action-helper.test.mjs`
 
 ### Requirement: updateSnapshot is gone
 
@@ -52,4 +48,3 @@ The renderer SHALL have no `updateSnapshot` function, and no source or test file
 
 - **WHEN** the desktop app's source and test folders are searched for `updateSnapshot`
 - **THEN** no match is found
-- **Verified by:** `sh -c '! grep -rn updateSnapshot apps/desktop/src apps/desktop/tests'`

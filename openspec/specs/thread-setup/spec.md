@@ -21,7 +21,6 @@ A desktop start SHALL register the thread before any setup step, and main SHALL 
 - **WHEN** the test removes the gate file
 - **THEN** the same window shows the conversation composer, the transcript has exactly one user message "Say hello" and the reply "Start reply"
 - **AND** the selected thread's sidebar row is titled "Thread title", and the sidebar has no `[data-testid="thread-start-row"]`
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/new-thread-start.spec.ts -g "a held worktree start opens at once with its steps, then the thread opens and gets its reply"`
 
 ### Requirement: A failed setup stays in the thread with its error
 
@@ -34,7 +33,6 @@ When a setup step fails, the starting thread SHALL stay listed and SHALL be mark
 - **AND** the sidebar's `[data-testid="thread-start-row"]` has `data-state="failed"`, the page has no `[data-testid="composer-error-banner"]`, and the scripted model got no request that contains "Say hello"
 - **WHEN** the user clicks Dismiss in the starting thread's view
 - **THEN** the sidebar has no `[data-testid="thread-start-row"]` and the New thread prompt shows
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/new-thread-start.spec.ts -g "a worktree start that cannot create its worktree shows the error in the thread until dismissed"`
 
 ### Requirement: Setup ends cleanly whichever step fails
 
@@ -51,7 +49,6 @@ The pi session SHALL be created with the start's session id, so the thread keeps
 - **THEN** the fake's `createSession` got the start's session id
 - **AND** the fake records, in this order: one `refreshState`, the message "Go" sent once to a ref whose `sessionKey` equals the start's id, the hand-over with the start's id and that ref, and the start's removal from the list
 - **AND** the start was still in the start list when the message was sent
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-start.spec.ts -g "a failed step leaves the start failed and cleans up, and a finished start sends before it hands over"`
 
 ### Requirement: The time of each setup step is recorded
 
@@ -63,4 +60,3 @@ When a start ends, main SHALL write one line to its standard output: `[thread-st
 - **THEN** main's standard output has exactly two `[thread-start]` lines, both with outcome `done`
 - **AND** the Local line has the step ids `flags`, `session`, `publish` and the Worktree line has `flags`, `worktree`, `load`, `session`, `publish`, in this order, each with a whole `ms` of 0 or more, and each line's `totalMs` is at least the sum of its steps' `ms`
 - **AND** the test prints both lines' step times as a table
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/new-thread-start.spec.ts -g "a local and a worktree start record the time of each step"`

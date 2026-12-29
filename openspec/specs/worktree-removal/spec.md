@@ -20,7 +20,6 @@ Choosing "Remove worktree" on an orphan worktree's folder row and confirming SHA
 - **AND** the worktree's folder row is gone and the app state has no workspace for the worktree's path
 - **AND** the project's folder still exists on disk and is still a git repository
 - **AND** the app state's selected workspace is neither the removed worktree's nor the removed project's
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/worktrees.spec.ts -g "removing a worktree from an orphan worktree row removes it from disk and the app"`
 
 ### Requirement: One function removes every worktree
 
@@ -32,7 +31,6 @@ pi-gui SHALL run `git worktree remove` in exactly one place: the function `remov
 - **THEN** it finds exactly one call
 - **AND** that call is inside the body of `removeAppWorktree` in `worktree-manager.ts`
 - **AND** the same scan over a temporary copy of `worktree-manager.ts` with a second `runGit(["-C", repo, "worktree", "remove", path])` added outside `removeAppWorktree` fails
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/worktree-removal-guard.spec.ts -g "only removeAppWorktree runs git worktree remove"`
 
 ### Requirement: A removed worktree's threads stay under its project
 
@@ -46,7 +44,6 @@ When `removeAppWorktree` has removed a worktree folder, it SHALL record on the f
 - **AND** the app state still has the workspace for the worktree's path, with kind `worktree`, `rootWorkspaceId` equal to the project's workspace id and `worktreeRemoved` true, and it still has the thread
 - **AND** the sidebar has no top-level folder row for the worktree
 - **AND** after the app is closed and launched again with the same user data, the same three checks hold
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/worktrees.spec.ts -g "removing a worktree under its project keeps its threads under the project, also after a restart"`
 
 #### Scenario: An archived owner's removed worktree stays under its project without the tracking file
 
@@ -56,7 +53,6 @@ When `removeAppWorktree` has removed a worktree folder, it SHALL record on the f
 - **THEN** the app state has the workspace for the worktree's path, with kind `worktree`, `rootWorkspaceId` equal to the project's workspace id and `worktreeRemoved` true
 - **AND** the archived thread is listed among the project's archived threads
 - **AND** the sidebar has no top-level folder row for the worktree
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/worktree-cleanup.spec.ts -g "an archived owner's removed worktree stays under its project without the tracking file"`
 
 ### Requirement: Old leftover entries move under their project at startup
 
@@ -70,7 +66,6 @@ At startup, pi-gui SHALL tie each saved workspace entry to its project when all 
 - **AND** the sidebar has no top-level folder row for either of them
 - **AND** the entry under `no-such-repo` and the user-added folder are unchanged: kind `primary`, with their threads
 - **AND** the saved catalog still has all five entries and all three archived threads
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/worktree-cleanup.spec.ts -g "saved entries of worktrees removed before this change move under their project"`
 
 ### Requirement: A task's scratch folder goes with its worktree
 
@@ -80,18 +75,15 @@ A worktree pi-gui made at `<data>/worktrees/<project>/<name>` SHALL have the scr
 
 - **WHEN** a worktree is created at `<root>/worktrees/repo/done-1`, the folders `<root>/scratch/repo/done-1/spike` (with a file) and `<root>/scratch/repo/still-open` exist, and the worktree is removed
 - **THEN** the worktree folder and `<root>/scratch/repo/done-1` are gone, and `<root>/scratch/repo/still-open` still exists
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/worktree-manager.spec.ts -g "removing an app worktree deletes its scratch folder and no other"`
 
 #### Scenario: Only an app worktree has a scratch folder, and Task state names it
 
 - **WHEN** the scratch folder is worked out for `/Users/me/Library/Application Support/pi/worktrees/pi-gui/fix-it-12ab34`, for `/Users/me/Projects/pi-gui` and for `/Users/me/worktrees/pi-gui`
 - **THEN** the first gives `/Users/me/Library/Application Support/pi/scratch/pi-gui/fix-it-12ab34` and the other two give none
 - **AND** the Task state line for `/data/pi/worktrees/pi-gui/fix-it` is "- Scratch folder: /data/pi/scratch/pi-gui/fix-it (for spikes, clones and temporary files; pi-gui deletes it with the worktree)", and `/Users/me/Projects/pi-gui` has no such line
-- **Verified by:** `node plugins/lifecycle/bin/test.mjs plugins/lifecycle/test/scratch.test.ts`
 
 #### Scenario: The shared rules send scratch files to the scratch folder
 
 - **WHEN** `plugins/lifecycle/prompts/always.md` is read
 - **THEN** its rule 12 says that scratch files "go in the scratch folder named under Task state", that "pi-gui deletes it when the task's worktree is removed", "Never put them under `/tmp` or `/private/tmp`", and what to do "When Task state names no scratch folder", ending with "delete it when you are done"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "scratch files go in the task's scratch folder, never under /tmp"`
 
