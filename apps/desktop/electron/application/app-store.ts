@@ -1,4 +1,5 @@
 import type { BillingType } from "@pi-gui/session-driver/billing";
+import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
 import type { ThreadProcess } from "../../contracts/new-thread";
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
 import type { ProviderApiKeyStore } from "../providers/provider-api-keys";
@@ -258,6 +259,8 @@ import {
   selectionAfterArchive,
   workflowTreeOf,
 } from "../../contracts/archive-family";
+import { picksOf, withPick, type PickerKind } from "../../contracts/extension-flags";
+import { threadDefault, type ThreadDefault } from "../orchestration/thread-default";
 import { resolveExtensionFlags, type ResolvedExtensionFlags } from "../workspace/extension-flags";
 import {
   createConversationOwner,
@@ -957,6 +960,10 @@ export class DesktopAppStore {
           : this.cancelPendingDialogsForSession(sessionRef, { questions: true }),
       closeQuestionsForStop: (sessionRef) =>
         this.cancelPendingDialogsForSession(sessionRef, { questions: true }),
+      picksOf: (sessionRef) =>
+        picksOf(this.sessionState.extensionFlagsBySession.get(sessionKey(sessionRef))),
+      recordPick: (sessionRef, picker, value) => this.recordPick(sessionRef, picker, value),
+      threadDefault: (sessionRef) => this.threadDefaultOf(sessionRef),
       refreshState: (refreshOptions) => this.refreshState(refreshOptions),
       emit: () => this.emit(),
       withError: (error) => this.withError(error),
@@ -3256,6 +3263,7 @@ export class DesktopAppStore {
       workflowThread: this.workflowOf(ref) !== null,
       queued:
         (this.sessionState.queuedComposerMessagesBySession.get(sessionKey(ref))?.length ?? 0) > 0,
+      picks: picksOf(this.sessionState.extensionFlagsBySession.get(sessionKey(ref))),
     };
   }
 
@@ -6581,6 +6589,43 @@ export class DesktopAppStore {
       if (Object.keys(chosen).length > 0) this.extensionFlagsByWorkspace.set(workspaceId, chosen);
       else this.extensionFlagsByWorkspace.delete(workspaceId);
     }
+    this.schedulePersistUiState();
+  }
+
+  private threadDefaultOf(ref: SessionRef): ThreadDefault {
+    const workspace = this.state.workspaces.find((entry) => entry.id === ref.workspaceId);
+    return threadDefault({
+      workspace,
+      lifecycleEnabled: this.isBuiltinExtensionEnabled(LIFECYCLE_BUILTIN),
+      childGoal: this.state.orchestrationChildren.find(
+        (child) =>
+          child.childWorkspaceId === ref.workspaceId && child.childSessionId === ref.sessionId,
+      )?.goal,
+      runsWorkflow: this.workflowOf(ref) !== null,
+      runtime: getEffectiveModelRuntime(this.state, workspace),
+    });
+  }
+
+  async setSessionDefault(
+    target: WorkspaceSessionTarget,
+    picker: PickerKind,
+  ): Promise<DesktopAppState> {
+    return this.conversationOwner.setSessionDefault(target, picker);
+  }
+
+  private recordPick(
+    sessionRef: SessionRef,
+    picker: PickerKind,
+    value: boolean | string | undefined,
+  ): void {
+    const key = sessionKey(sessionRef);
+    const flags = withPick(this.sessionState.extensionFlagsBySession.get(key), picker, value);
+    if (Object.keys(flags).length > 0) this.sessionState.extensionFlagsBySession.set(key, flags);
+    else this.sessionState.extensionFlagsBySession.delete(key);
+    this.state = {
+      ...this.state,
+      extensionFlagsBySession: mapToRecord(this.sessionState.extensionFlagsBySession),
+    };
     this.schedulePersistUiState();
   }
 

@@ -19,6 +19,8 @@ import {
   sessionThinkingKey,
   threadComposerScope,
 } from "./actions/action-keys";
+import type { HeldModel, HeldThinking } from "./actions/pending-values";
+import type { PickerKind } from "../../contracts/extension-flags";
 import {
   dismissAction,
   isActionPending,
@@ -41,6 +43,25 @@ interface UseAppActionsParams {
   readonly focusComposer: () => void;
 }
 
+const PICKER_ACTIONS = {
+  model: {
+    key: sessionModelKey,
+    label: "Changing model...",
+    onDefault: { modelIsDefault: true },
+  },
+  effort: {
+    key: sessionThinkingKey,
+    label: "Changing thinking level...",
+    onDefault: { thinkingIsDefault: true },
+  },
+} as const;
+
+/** The part of a picker change that all three share; its value shows until it lands. */
+function pickerAction(picker: PickerKind, workspaceId: string, sessionId: string) {
+  const { key, label } = PICKER_ACTIONS[picker];
+  return { key: key(workspaceId, sessionId), label, replacePending: true };
+}
+
 export function useAppActions(params: UseAppActionsParams) {
   const {
     api,
@@ -54,41 +75,59 @@ export function useAppActions(params: UseAppActionsParams) {
   const workspaceId = selectedWorkspace?.id;
   const sessionId = selectedSession?.id;
 
-  const setSessionModel = useCallback(
-    (provider: string, modelId: string, billing?: BillingType) => {
+  // Runs a picker change for the selected thread, when there is one.
+  const onThread = useCallback(
+    (change: (api: PiDesktopApi, workspaceId: string, sessionId: string) => Promise<unknown>) => {
       if (!api || !workspaceId || !sessionId) {
         return;
       }
-      void runStateAction({
-        key: sessionModelKey(workspaceId, sessionId),
-        label: "Changing model...",
-        value: { provider, modelId, billing },
-        replacePending: true,
-        run: () => api.setSessionModel(workspaceId, sessionId, provider, modelId, billing),
-      }).catch(logUnexpectedActionError);
+      void change(api, workspaceId, sessionId).catch(logUnexpectedActionError);
     },
-    [api, runStateAction, workspaceId, sessionId],
+    [api, workspaceId, sessionId],
+  );
+
+  const setSessionModel = useCallback(
+    (provider: string, modelId: string, billing?: BillingType) => {
+      onThread((api, workspaceId, sessionId) =>
+        runStateAction({
+          ...pickerAction("model", workspaceId, sessionId),
+          value: { provider, modelId, billing, modelIsDefault: false },
+          run: () => api.setSessionModel(workspaceId, sessionId, provider, modelId, billing),
+        }),
+      );
+    },
+    [onThread, runStateAction],
   );
 
   const setSessionThinking = useCallback(
     (level: string) => {
-      if (!api || !workspaceId || !sessionId) {
-        return;
-      }
-      void runStateAction({
-        key: sessionThinkingKey(workspaceId, sessionId),
-        label: "Changing thinking level...",
-        value: level,
-        replacePending: true,
-        run: () =>
-          api.setSessionThinkingLevel(
-            workspaceId,
-            sessionId,
-            level as NonNullable<RuntimeSnapshot["settings"]["defaultThinkingLevel"]>,
-          ),
-      }).catch(logUnexpectedActionError);
+      onThread((api, workspaceId, sessionId) =>
+        runStateAction({
+          ...pickerAction("effort", workspaceId, sessionId),
+          value: { thinkingLevel: level, thinkingIsDefault: false },
+          run: () =>
+            api.setSessionThinkingLevel(
+              workspaceId,
+              sessionId,
+              level as NonNullable<RuntimeSnapshot["settings"]["defaultThinkingLevel"]>,
+            ),
+        }),
+      );
     },
-    [api, runStateAction, workspaceId, sessionId],
+    [onThread, runStateAction],
+  );
+
+  const setSessionDefault = useCallback(
+    (picker: PickerKind) => {
+      onThread((api, workspaceId, sessionId) =>
+        runStateAction({
+          ...pickerAction(picker, workspaceId, sessionId),
+          value: PICKER_ACTIONS[picker].onDefault,
+          run: () => api.setSessionDefault(workspaceId, sessionId, picker),
+        }),
+      );
+    },
+    [onThread, runStateAction],
   );
 
   const respondToDialog = useCallback(
@@ -220,6 +259,7 @@ export function useAppActions(params: UseAppActionsParams) {
   return {
     setSessionModel,
     setSessionThinking,
+    setSessionDefault,
     respondToDialog,
     answerCard,
     createScheduledTaskWithPi,

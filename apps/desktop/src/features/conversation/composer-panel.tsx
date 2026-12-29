@@ -54,6 +54,7 @@ import type {
 } from "../settings/model-onboarding";
 import { ContextMeter } from "./context-meter";
 import { ModelSelector } from "./model-selector";
+import type { PickerKind } from "../../../contracts/extension-flags";
 import { TaskPills, type TaskPillsProps } from "./task-pills";
 import type { ReadOnlyEntry, TaskThreadEntry } from "../../../contracts/task-threads";
 import { ExtensionNotices } from "../extensions/extension-notices";
@@ -107,6 +108,9 @@ interface ComposerPanelProps {
   readonly onSelectSlashOption: (option: ComposerSlashOption) => void;
   readonly onSetModel: (provider: string, modelId: string, billing?: BillingType) => void;
   readonly onSetThinking: (level: string) => void;
+  readonly modelIsDefault: boolean;
+  readonly thinkingIsDefault: boolean;
+  readonly onSetDefault: (picker: PickerKind) => void;
   readonly modelOnboarding: ModelOnboardingState;
   readonly onOpenModelSettings: (section: ModelOnboardingSettingsSection) => void;
   readonly onSubmit: () => void;
@@ -189,6 +193,9 @@ export function ComposerPanel({
   onSelectSlashOption,
   onSetModel,
   onSetThinking,
+  modelIsDefault,
+  thinkingIsDefault,
+  onSetDefault,
   modelOnboarding,
   onOpenModelSettings,
   onSubmit,
@@ -320,6 +327,11 @@ export function ComposerPanel({
                   emptyModelTitle={modelOnboarding.emptyModelTitle}
                   onSetModel={onSetModel}
                   onSetThinking={onSetThinking}
+                  modelIsDefault={modelIsDefault}
+                  thinkingIsDefault={thinkingIsDefault}
+                  onSetModelDefault={() => onSetDefault("model")}
+                  onSetThinkingDefault={() => onSetDefault("effort")}
+                  showDefaultValue
                 />
                 <ContextMeter usage={usage} />
               </div>
@@ -405,6 +417,11 @@ export function ComposerPanel({
                       emptyModelTitle={modelOnboarding.emptyModelTitle}
                       onSetModel={onSetModel}
                       onSetThinking={onSetThinking}
+                      modelIsDefault={modelIsDefault}
+                      thinkingIsDefault={thinkingIsDefault}
+                      onSetModelDefault={() => onSetDefault("model")}
+                      onSetThinkingDefault={() => onSetDefault("effort")}
+                      showDefaultValue
                     />
                     <ActionPendingIndicator statuses={pickerStatuses} />
                     <ExtensionFlagsBadge values={extensionFlags} />

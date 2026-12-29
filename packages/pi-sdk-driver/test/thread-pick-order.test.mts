@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { createAssistantMessageEventStream, type AssistantMessage } from "@earendil-works/pi-ai";
 import type { AgentSessionRuntime } from "@earendil-works/pi-coding-agent";
 import { PiSdkDriver } from "../dist/pi-sdk-driver.js";
@@ -40,7 +40,8 @@ function reply(model: Parameters<StreamFunction>[0]) {
   return stream;
 }
 
-await test("picks apply in order and a message waits for the picks before it", async (t) => {
+/** A driver on one thread that starts on `fast`, with `broken` refused after a moment. */
+async function startThread(t: TestContext, settings: Record<string, unknown> = {}) {
   const root = await mkdtemp(join(tmpdir(), "pi-gui-pick-order-"));
   const agentDir = join(root, "agent");
   const cwd = join(root, "workspace");
@@ -55,7 +56,12 @@ await test("picks apply in order and a message waits for the picks before it", a
   await writeFile(join(agentDir, "auth.json"), "{}");
   await writeFile(
     join(agentDir, "settings.json"),
-    JSON.stringify({ packages: [], compaction: { enabled: false }, cacheWarming: "off" }),
+    JSON.stringify({
+      packages: [],
+      compaction: { enabled: false },
+      cacheWarming: "off",
+      ...settings,
+    }),
   );
   await writeFile(
     join(agentDir, "models.json"),
@@ -65,8 +71,9 @@ await test("picks apply in order and a message waits for the picks before it", a
           baseUrl: "http://127.0.0.1:9/never-contact",
           apiKey: "LOCAL_TEST_CANARY",
           api: "openai-completions",
-          models: ["fast", "slow", "broken"].map((id) => ({
+          models: ["fast", "slow", "broken", "thinker", "tuned"].map((id) => ({
             id,
+            reasoning: id === "thinker" || id === "tuned",
             input: ["text"],
             contextWindow: 128000,
             maxTokens: 4096,
@@ -98,13 +105,14 @@ await test("picks apply in order and a message waits for the picks before it", a
   const runtime = session.modelRuntime;
   const getAuth = runtime.getAuth.bind(runtime);
   runtime.getAuth = (async (model: { id: string }) => {
-    if (model.id === "broken") throw new Error("broken credentials");
+    if (model.id === "broken") {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      throw new Error("broken credentials");
+    }
     if (model.id === "slow") await new Promise((resolve) => setTimeout(resolve, 300));
     return getAuth(model as never);
   }) as typeof runtime.getAuth;
 
-  const pick = (modelId: string) =>
-    driver.setSessionModel(ref, { provider: "order-test", modelId });
   const completed = () =>
     new Promise<void>((resolve) => {
       const off = driver.subscribe(ref, (event) => {
@@ -114,6 +122,13 @@ await test("picks apply in order and a message waits for the picks before it", a
         }
       });
     });
+  const model = (modelId: string) => ({ provider: "order-test", modelId });
+  return { driver, ref, session, asked, completed, model };
+}
+
+await test("picks apply in order and a message waits for the picks before it", async (t) => {
+  const { driver, ref, session, asked, completed, model } = await startThread(t);
+  const pick = (modelId: string) => driver.setSessionModel(ref, model(modelId));
 
   await Promise.all([pick("slow"), pick("fast")]);
   assert.equal(session.model?.id, "fast");
@@ -133,5 +148,49 @@ await test("picks apply in order and a message waits for the picks before it", a
   await failed;
   await done;
   assert.deepEqual(asked, ["slow", "fast"]);
+  await driver.closeSession(ref);
+});
+
+await test("a fallback is part of its pick, so a later pick and message come after it", async (t) => {
+  const { driver, ref, session, asked, completed, model } = await startThread(t);
+  const done = completed();
+  const first = driver.setSessionModel(ref, model("broken"), { fallbacks: [model("slow")] });
+  const later = driver.setSessionModel(ref, model("fast"));
+  const sent = driver.sendUserMessage(ref, { text: "one" });
+  const [config] = await Promise.all([first, later, sent]);
+  await done;
+  assert.equal(config.modelId, "slow");
+  assert.deepEqual(asked, ["fast"]);
+  assert.equal(session.model?.id, "fast");
+  await driver.closeSession(ref);
+});
+
+await test("a pick sets the model and the effort together, or neither", async (t) => {
+  const { driver, ref, session, model } = await startThread(t);
+  await driver.setSessionModel(ref, model("thinker"), { thinkingLevel: "low" });
+  assert.equal(session.thinkingLevel, "low");
+
+  await assert.rejects(
+    driver.setSessionModel(ref, model("broken"), {
+      fallbacks: [model("broken")],
+      thinkingLevel: "high",
+    }),
+    /broken credentials/,
+  );
+  assert.equal(session.model?.id, "thinker");
+  assert.equal(session.thinkingLevel, "low");
+  await driver.closeSession(ref);
+});
+
+await test("the effort call returns the level it really set", async (t) => {
+  const { driver, ref, model } = await startThread(t, {
+    modelThinkingLevels: { "order-test/tuned": "high" },
+  });
+  await driver.setSessionModel(ref, model("thinker"));
+  assert.equal(await driver.setSessionThinkingLevel(ref, "xhigh"), "high");
+  await driver.setSessionThinkingLevel(ref, "low");
+  assert.equal(await driver.setSessionThinkingLevel(ref, undefined), "medium");
+  await driver.setSessionModel(ref, model("tuned"), { thinkingLevel: "low" });
+  assert.equal(await driver.setSessionThinkingLevel(ref, undefined), "high");
   await driver.closeSession(ref);
 });

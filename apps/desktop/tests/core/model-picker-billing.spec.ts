@@ -14,6 +14,7 @@ import {
   startThreadFromSurface,
   waitForWorkspaceByPath,
   type DesktopHarness,
+  expectDefaultLine,
 } from "../helpers/electron-app";
 
 const KEY = "sk-ant-api03-TESTKEY1111";
@@ -205,7 +206,7 @@ test("a thread started on the API key bills to the API key from its first reques
     const { window } = await app.launch();
     await saveKey(window);
     await openNewThread(window);
-    await expect(modelButton(window)).toHaveText(PLAN);
+    await expect(modelButton(window)).toHaveText("Default");
     await pickModel(window, "Anthropic - API key");
     await expect(modelButton(window)).toHaveText(API);
     await startThreadFromSurface(window, { prompt: "hello" });
@@ -226,8 +227,8 @@ test("a thread switched to the API key stays on it after a restart", async () =>
     await startThreadFromSurface(window, { prompt: "first" });
     await expectRequests(app.requests, 1);
     expect(app.requests[0]).toEqual(planRequest);
-    await expect(modelButton(window)).toHaveText(PLAN);
     await expectRunEnded(window);
+    await expectDefaultLine(window, PLAN);
 
     await pickModel(window, "Anthropic - API key");
     await expect(modelButton(window)).toHaveText(API);

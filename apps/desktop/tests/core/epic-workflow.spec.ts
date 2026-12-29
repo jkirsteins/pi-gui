@@ -9,6 +9,7 @@ import type { DesktopAppState } from "../../contracts/desktop-state";
 import { desktopIpc } from "../../contracts/ipc";
 import { createBacklogFixture, launchBacklogFixture } from "../helpers/backlog-fixtures";
 import {
+  openNewThread,
   startThreadFromSurface,
   createNamedThread,
   emitTestSessionEvent,
@@ -176,6 +177,8 @@ async function setup(
     readonly milestones?: readonly string[];
     /** A thread whose brief holds "HELPER_GIT" runs a forced git add, then ends. */
     readonly helperGit?: boolean;
+    /** The scripted model has thinking levels, with this default effort. */
+    readonly defaultThinkingLevel?: string;
   } = {},
 ) {
   const fixture = await createBacklogFixture();
@@ -275,6 +278,8 @@ async function setup(
         ? ["Everything"]
         : ["Shared base", "Second layer"]);
   let regionAsked = false;
+  // A lead may propose a plan only after the user confirmed its understanding of the epic.
+  let confirmingUnderstanding = false;
   const server = await startScriptedOpenAiServer(async (request) => {
     const last = [...request.messages]
       .reverse()
@@ -341,6 +346,20 @@ async function setup(
         };
       }
     }
+    if (last?.role === "tool" && last.content.includes("Confirm the epic's understanding first")) {
+      confirmingUnderstanding = true;
+      return {
+        tool: "set_stage",
+        args: { stage: "discuss", task_name: "The epic", understanding: "Run the epic." },
+      };
+    }
+    if (last?.role === "tool" && confirmingUnderstanding) {
+      confirmingUnderstanding = false;
+      return {
+        tool: "propose_epic_plan",
+        args: { parent_task: "TASK-1", concurrency: 2, edges, milestones },
+      };
+    }
     if (last?.role === "user" && last.content.includes("Skip TASK-1.2"))
       return { tool: "update_epic_plan", args: { skip: ["TASK-1.2"] } };
     if (last?.role === "user" && last.content.includes("Add TASK-1.4"))
@@ -381,7 +400,11 @@ async function setup(
       };
     return { text: "Noted." };
   });
-  await seedScriptedModelAgentDir(fixture.userDataDir, server.baseUrl);
+  await seedScriptedModelAgentDir(
+    fixture.userDataDir,
+    server.baseUrl,
+    options.defaultThinkingLevel,
+  );
   await makeBacklogMcpHealthy(fixture.fakeBinDir);
   const launched = await launchBacklogFixture(fixture, {
     repositories: [project],
@@ -737,6 +760,113 @@ test("milestone names show on the plan card and the board, also after a restart"
     await check(relaunched.window);
   } finally {
     await harness.close();
+    await s.server.close();
+  }
+});
+
+test("a lead's picks and its Default survive a restart", async () => {
+  test.setTimeout(180_000);
+  const s = await setup({ defaultThinkingLevel: "high" });
+  let harness = s.harness;
+  let window = s.window;
+  const badges = () =>
+    window.locator(".model-selector > .model-selector__anchor > .model-selector__badge");
+  const lines = () => window.locator(".model-selector__dropdown .model-selector__item");
+  const effortDefaultLine = async (value: string) => {
+    await badges().nth(1).click();
+    await expect(lines().first().locator("span")).toHaveText(["Default", value]);
+  };
+  let sessionId = "";
+  // The buttons show a pick before main has it, so wait for the saved record.
+  const savedEffort = async () => {
+    const state = await getDesktopState(window);
+    const key = `${state.selectedWorkspaceId}:${sessionId}`;
+    return state.extensionFlagsBySession[key]?.["pi-gui-effort-picked"];
+  };
+  const runEnded = async () => {
+    await expect
+      .poll(async () =>
+        (await getDesktopState(window)).workspaces
+          .flatMap((workspace) => workspace.sessions)
+          .find((session) => session.id === sessionId),
+      )
+      .toMatchObject({ status: "idle" });
+  };
+  const restart = async () => {
+    await harness.close();
+    const relaunched = await launchBacklogFixture(s.fixture, { repositories: [s.project] });
+    harness = relaunched.harness;
+    window = relaunched.window;
+    await window.locator(`.session-row[data-session-id="${sessionId}"]`).click();
+  };
+  try {
+    await startThreadFromSurface(window, { environment: "worktree", prompt: "Fix the sidebar" });
+    sessionId = (await getDesktopState(window)).selectedSessionId;
+    await expect(window.getByTestId("transcript")).toContainText("Noted.");
+    await runEnded();
+    await expect(badges()).toHaveText(["Default", "Default"]);
+    await effortDefaultLine("medium");
+    await window.keyboard.press("Escape");
+
+    await badges().nth(0).click();
+    await lines().filter({ hasText: "scripted-test · scripted" }).click();
+    await expect(badges().nth(0)).toHaveText("scripted-test:scripted");
+    await badges().nth(1).click();
+    await lines().filter({ hasText: "Low" }).click();
+    await expect(badges()).toHaveText(["scripted-test:scripted", "low"]);
+    await expect.poll(savedEffort).toBe("low");
+    await restart();
+    await expect(badges()).toHaveText(["scripted-test:scripted", "low"]);
+
+    const composer = window.getByTestId("composer");
+    await composer.fill("Run TASK-1 as a workflow");
+    await composer.press("Enter");
+    const card = window.locator("[data-question-card]");
+    await expect(card).toContainText("Does this capture what you want?");
+    await answerCard(window, "Yes, that's right", undefined, card);
+    await expect(card).toContainText("Run TASK-1 as a workflow?");
+    await answerCard(window, "Confirm", undefined, card);
+    await expect.poll(async () => (await getDesktopState(window)).workflows.length).toBe(1);
+    await runEnded();
+    await expect(badges()).toHaveText(["scripted-test:scripted", "low"]);
+
+    await badges().nth(1).click();
+    await lines().first().click();
+    await expect(badges()).toHaveText(["scripted-test:scripted", "Default"]);
+    await expect.poll(savedEffort).toBeUndefined();
+    await effortDefaultLine("high");
+    await window.keyboard.press("Escape");
+    await restart();
+    await expect(badges()).toHaveText(["scripted-test:scripted", "Default"]);
+    await effortDefaultLine("high");
+  } finally {
+    await harness.close();
+    await s.server.close();
+  }
+});
+
+test("a lifecycle lead keeps an effort picked in New thread", async () => {
+  test.setTimeout(120_000);
+  const s = await setup({ defaultThinkingLevel: "high" });
+  const { window } = s;
+  const badges = window.locator(
+    ".model-selector > .model-selector__anchor > .model-selector__badge",
+  );
+  try {
+    await openNewThread(window);
+    await badges.nth(1).click();
+    await window
+      .locator(".model-selector__dropdown .model-selector__item")
+      .filter({ hasText: "Low" })
+      .click();
+    await expect(badges).toHaveText(["Default", "low"]);
+    // The plugin asks for the picks at the first message, so the pick must be saved by then.
+    await startThreadFromSurface(window, { environment: "worktree", prompt: "Fix the sidebar" });
+    await expect(window.getByTestId("transcript")).toContainText("Noted.");
+    await expect(window.getByTestId("transcript")).toContainText("effort low");
+    await expect(badges).toHaveText(["Default", "low"]);
+  } finally {
+    await s.harness.close();
     await s.server.close();
   }
 });
