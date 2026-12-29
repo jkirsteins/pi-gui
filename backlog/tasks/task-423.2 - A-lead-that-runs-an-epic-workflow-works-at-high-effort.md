@@ -1,9 +1,10 @@
 ---
 id: TASK-423.2
 title: A lead that runs an epic workflow works at high effort
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-16T12:11:27Z'
+updated_date: '2026-12-29T13:34:49Z'
 labels:
   - cost-optimization
   - lifecycle
@@ -31,3 +32,9 @@ Wanted: while a lead runs an epic workflow (from the approved epic plan until th
 - [ ] #2 A subtask lead started by a workflow runs at the lead default effort
 - [ ] #3 A lead with no workflow runs at the lead default effort
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #178: https://github.com/jkirsteins/pi-gui/pull/178
+<!-- SECTION:FINAL_SUMMARY:END -->
