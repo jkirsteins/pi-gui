@@ -30,6 +30,10 @@ pub enum RequestKind {
     OlderPage,
     /// A picked value, such as a thinking level.
     Pick,
+    /// A thread to archive.
+    Archive,
+    /// A project's new name.
+    Rename,
 }
 
 /// A request from a surface to the host.

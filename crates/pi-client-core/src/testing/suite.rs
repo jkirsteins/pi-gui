@@ -28,6 +28,8 @@ pub struct ListThread {
     pub failed: bool,
     /// The task lead it works for.
     pub lead: Option<&'static str>,
+    /// Its task is done.
+    pub done: bool,
 }
 
 /// A top row of the list and the mark it shows.
@@ -89,6 +91,15 @@ pub trait Surface {
     fn shown_level(&self) -> String;
     /// Checks today's outcome of a failed send on this surface.
     fn assert_failed_send(&self, text: &str, error: &str);
+    /// The threads the list shows now, sorted by ID.
+    fn listed(&mut self) -> Vec<String>;
+    /// The user archives a listed thread from its row; returns the question, when one asks first.
+    /// A thread's title is its ID.
+    fn press_archive(&mut self, thread: &str) -> Option<String>;
+    /// The user renames the project, which is called `P`, to what they typed.
+    fn rename_project(&mut self, typed: &str);
+    /// Whether Stop is offered when `thread`, one of `threads`, is open.
+    fn offers_stop(&mut self, threads: &[ListThread], thread: &str) -> bool;
 }
 
 fn rows(of: &[&str]) -> Vec<String> {
@@ -569,5 +580,102 @@ macro_rules! client_core_suite {
                 &mut $make(),
             );
         }
+        #[test]
+        fn suite_an_archived_thread_leaves_the_list_and_returns_when_the_host_refuses() {
+            $crate::testing::suite::an_archived_thread_leaves_the_list_and_returns_when_the_host_refuses(&mut $make());
+        }
+        #[test]
+        fn suite_a_thread_that_is_not_done_asks_before_it_archives() {
+            $crate::testing::suite::a_thread_that_is_not_done_asks_before_it_archives(&mut $make());
+        }
+        #[test]
+        fn suite_an_empty_or_unchanged_project_name_sends_nothing() {
+            $crate::testing::suite::an_empty_or_unchanged_project_name_sends_nothing(&mut $make());
+        }
+        #[test]
+        fn suite_stop_needs_a_running_thread_that_no_other_thread_leads() {
+            $crate::testing::suite::stop_needs_a_running_thread_that_no_other_thread_leads(&mut $make());
+        }
     };
+}
+
+fn requests_of(surface: &mut impl Surface, kind: RequestKind) -> Vec<Request> {
+    surface
+        .take_requests()
+        .into_iter()
+        .filter(|r| r.kind == kind)
+        .collect()
+}
+
+fn done(id: &'static str) -> ListThread {
+    ListThread {
+        done: true,
+        ..thread(id)
+    }
+}
+
+/// An archived thread leaves the list at once, and returns when the host refuses.
+pub fn an_archived_thread_leaves_the_list_and_returns_when_the_host_refuses(
+    surface: &mut impl Surface,
+) {
+    let mut host = FakeHost::new();
+    host.plan(RequestKind::Archive, Plan::Fail("desktop refused".into()));
+    surface.list_rows(&[done("a"), done("b")]);
+    let _ = surface.take_requests();
+    assert_eq!(surface.press_archive("a"), None);
+    assert_eq!(surface.listed(), rows(&["b"]));
+    let asked = requests_of(surface, RequestKind::Archive);
+    assert_eq!(asked.len(), 1, "one archive request");
+    assert_eq!(asked[0].thread, "a");
+    for request in asked {
+        host.receive(request);
+    }
+    deliver(surface, host.advance(0));
+    assert_eq!(surface.listed(), rows(&["a", "b"]));
+}
+
+/// A thread that is not done asks before it archives; a done one does not.
+pub fn a_thread_that_is_not_done_asks_before_it_archives(surface: &mut impl Surface) {
+    surface.list_rows(&[thread("a"), done("b")]);
+    let _ = surface.take_requests();
+    assert_eq!(surface.press_archive("b"), None);
+    assert_eq!(requests_of(surface, RequestKind::Archive).len(), 1);
+    assert_eq!(
+        surface.press_archive("a").as_deref(),
+        Some("Archive \"a\"? It is not done.")
+    );
+    assert!(requests_of(surface, RequestKind::Archive).is_empty());
+    assert_eq!(surface.listed(), rows(&["a"]));
+}
+
+/// An empty or unchanged project name sends nothing.
+pub fn an_empty_or_unchanged_project_name_sends_nothing(surface: &mut impl Surface) {
+    surface.list_rows(&[thread("a")]);
+    let _ = surface.take_requests();
+    for typed in ["", "   ", "P", " P "] {
+        surface.rename_project(typed);
+        assert!(
+            requests_of(surface, RequestKind::Rename).is_empty(),
+            "{typed:?} is no change"
+        );
+    }
+    surface.rename_project(" Q ");
+    let asked = requests_of(surface, RequestKind::Rename);
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].text.as_deref(), Some("Q"));
+}
+
+/// Stop is offered only on a running thread that no other thread leads.
+pub fn stop_needs_a_running_thread_that_no_other_thread_leads(surface: &mut impl Surface) {
+    let threads = [
+        ListThread {
+            running: true,
+            ..thread("a")
+        },
+        thread("b"),
+        member("c", "a"),
+    ];
+    assert!(surface.offers_stop(&threads, "a"), "a running thread");
+    assert!(!surface.offers_stop(&threads, "b"), "an idle thread");
+    assert!(!surface.offers_stop(&threads, "c"), "a task member");
 }

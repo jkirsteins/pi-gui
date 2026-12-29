@@ -5,6 +5,7 @@ use crate::connection::NOT_CONFIRMED;
 use crate::effects::{Event, HeaderAction, PrefsOperation, PrefsOutput};
 use crate::view::{ConfirmView, ProjectMenuView, ProjectView, ThreadIndicatorView};
 use crux_core::Command;
+use pi_client_core::thread_actions::{Question, archive_asks, name_changes, question};
 use pi_client_core::thread_marks::{Mark, folder_activity};
 use pi_remote_protocol::{Message, PROJECT_ACTIONS_SINCE_VERSION, Project, ProjectAction};
 use serde::{Deserialize, Serialize};
@@ -123,7 +124,7 @@ impl Model {
                 });
                 for row in &mut view.threads {
                     row.can_archive = can_archive;
-                    row.archive_asks = !crate::archive::finished(row);
+                    row.archive_asks = archive_asks(crate::archive::finished(row));
                 }
                 view.can_decide = can && self.offers_decisions();
                 view.pending = self.header.is_pending(&view.id);
@@ -176,7 +177,7 @@ impl Model {
     pub(crate) fn rename_project(&mut self, project: &str, name: &str) -> Cmd {
         let name = name.trim();
         let current = self.listed_project(project).map(|p| p.name.as_str());
-        if name.is_empty() || current.is_none_or(|current| current == name) {
+        if current.is_none_or(|current| !name_changes(current, name)) {
             return Command::done();
         }
         let action = ProjectAction::Rename {
@@ -202,14 +203,10 @@ impl Model {
             return Command::done();
         }
         let (title, button) = match action {
-            HeaderAction::Remove => (
-                format!("Remove {name} from the desktop app? This will not delete any files."),
-                "Remove",
-            ),
-            HeaderAction::RemoveWorktree => (
-                format!("Remove worktree {name}? This removes the git worktree from disk."),
-                "Remove worktree",
-            ),
+            HeaderAction::Remove => (question(Question::RemoveFromApp, &name), "Remove"),
+            HeaderAction::RemoveWorktree => {
+                (question(Question::RemoveWorktree, &name), "Remove worktree")
+            }
             HeaderAction::HideIcon => {
                 return self.send_project_command(project, ProjectAction::HideIcon, Origin::Header);
             }

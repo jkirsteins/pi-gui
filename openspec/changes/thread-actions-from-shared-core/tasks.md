@@ -25,8 +25,8 @@
 
 ## 4. The phone core
 
-- [ ] 4.1 `archive.rs`: `PendingArchive` holds the core's `Change`; `archive_asks` and `question` replace the local rule and text. `header.rs`: `name_changes` and `question`. `app.rs`: `can_stop` in `thread_allows`. A project rename still shows only after the desktop answers.
-- [ ] 4.2 Add the four action cases to the shared suite, to both surfaces and to `scripts/check-client-core-suite.mjs`.
+- [x] 4.1 `archive.rs`: `PendingArchive` holds the core's `Change`; `archive_asks` and `question` replace the local rule and text. `header.rs`: `name_changes` and `question`. `app.rs`: `can_stop` in `thread_allows`. A project rename still shows only after the desktop answers.
+- [x] 4.2 Add the four action cases to the shared suite, to both surfaces and to `scripts/check-client-core-suite.mjs`.
 
 ## 5. The guard
 

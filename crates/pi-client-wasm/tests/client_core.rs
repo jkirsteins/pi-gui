@@ -5,8 +5,9 @@ use pi_client_core::testing::{ListRow, ListThread, Reply, Request, RequestKind, 
 use pi_client_core::thread_marks::{Facts, Mark};
 use pi_client_core::viewport::JumpButton;
 use pi_client_wasm::{
-    DesktopClient, DesktopEffect, PayloadDecision, Shown, build_thread_list, folder_activity,
-    mark_facts, patch_tokens, thread_mark,
+    DesktopClient, DesktopEffect, PayloadDecision, Shown, archive_asks, build_thread_list,
+    can_stop, change_of, edit, folder_activity, mark_facts, name_changes, patch_tokens, question,
+    thread_mark,
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -29,6 +30,10 @@ struct Window {
     jumps: u32,
     level: String,
     picks: HashMap<u64, u32>,
+    threads: Vec<ListThread>,
+    /// The archives not answered yet, by request: the thread and the change the window shows.
+    archiving: HashMap<u64, (String, Value)>,
+    asked: Option<String>,
 }
 
 fn window() -> Window {
@@ -48,6 +53,9 @@ fn window() -> Window {
         jumps: 0,
         level: String::new(),
         picks: HashMap::new(),
+        threads: Vec::new(),
+        archiving: HashMap::new(),
+        asked: None,
     }
 }
 
@@ -299,6 +307,13 @@ impl Surface for Window {
     }
 
     fn reply(&mut self, reply: Reply) {
+        if let Reply::Answer(request) | Reply::Failure(request, _) = &reply
+            && request.kind == RequestKind::Archive
+        {
+            // The window drops the pending change when main answers.
+            self.archiving.remove(&request.id);
+            return;
+        }
         match reply {
             Reply::Answer(request) if request.kind == RequestKind::FullTranscript => {
                 self.push_record(&request.thread);
@@ -365,6 +380,7 @@ impl Surface for Window {
     }
 
     fn list_rows(&mut self, threads: &[ListThread]) -> Vec<ListRow> {
+        self.threads = threads.to_vec();
         list(threads)
     }
 
@@ -397,6 +413,62 @@ impl Surface for Window {
 
     fn assert_failed_send(&self, text: &str, _error: &str) {
         assert_eq!(self.client.draft_text(), text);
+    }
+
+    fn listed(&mut self) -> Vec<String> {
+        let hidden = |id: &str| {
+            self.archiving.values().any(|(thread, change)| {
+                let input = json!({
+                    "field": change["field"],
+                    "present": true,
+                });
+                let answer: Value =
+                    serde_json::from_str(&edit(&input.to_string()).unwrap()).unwrap();
+                thread == id && answer["set"] == "archivePending"
+            })
+        };
+        let mut ids: Vec<String> = self
+            .threads
+            .iter()
+            .filter(|t| !hidden(t.id))
+            .map(|t| t.id.to_owned())
+            .collect();
+        ids.sort();
+        ids
+    }
+
+    // The sidebar's button: it asks, then shows the change and calls main.
+    fn press_archive(&mut self, thread: &str) -> Option<String> {
+        let found = self
+            .threads
+            .iter()
+            .find(|t| t.id == thread)
+            .expect("a listed thread");
+        if archive_asks(found.done) {
+            self.asked = Some(question("archive", found.id).unwrap());
+            return self.asked.clone();
+        }
+        let action = json!({ "kind": "archive", "threads": [[WORKSPACE, thread]] });
+        let change = serde_json::from_str(&change_of(&action.to_string()).unwrap()).unwrap();
+        let id = self.request(RequestKind::Archive, thread, None);
+        self.archiving.insert(id, (thread.to_owned(), change));
+        None
+    }
+
+    fn rename_project(&mut self, typed: &str) {
+        let name = typed.trim();
+        if name_changes("P", name) {
+            self.request(RequestKind::Rename, "", Some(name.to_owned()));
+        }
+    }
+
+    fn offers_stop(&mut self, threads: &[ListThread], thread: &str) -> bool {
+        self.threads = threads.to_vec();
+        let found = threads
+            .iter()
+            .find(|t| t.id == thread)
+            .expect("a listed thread");
+        can_stop(found.running, found.lead.is_some())
     }
 }
 
