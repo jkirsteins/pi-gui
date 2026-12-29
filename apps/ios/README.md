@@ -67,7 +67,7 @@ The root `Cargo.toml` has `[workspace.lints]`: `clippy::pedantic`, `unsafe_code`
 `pnpm install` installs a `pre-commit` and a `pre-push` hook into the hooks folder that all worktrees share. They hold no absolute path and run `scripts/git-hooks.mjs` of the checkout that commits or pushes.
 
 - `pre-commit` formats the staged Swift and Rust files with the pinned formatters and stages the result. Unstaged parts of a partly staged file stay out of the commit, and nothing is stashed. Only SwiftLint and clippy findings block the commit. A commit with no Swift or Rust file starts no tool.
-- `pre-push` runs `pnpm check:ios` when the pushed commits touch Swift and `pnpm check:rust` when they touch Rust. Both only read.
+- `pre-push` runs only quick checks: Prettier on the pushed files, and the client-core ratchet when they include its inputs. It only reads. GitHub CI runs `pnpm check:ios` and `pnpm check:rust` on every pull request into `jk`.
 
 `git commit --no-verify` and `git push --no-verify` skip the hooks.
 
