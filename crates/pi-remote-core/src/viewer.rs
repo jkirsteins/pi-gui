@@ -12,8 +12,6 @@ pub(crate) struct Viewer {
     current: String,
     /// The direction of the last swipe.
     forward: bool,
-    /// The question sections asked for, each once while the viewer is open.
-    asked: HashSet<(String, u32)>,
 }
 
 struct Image {
@@ -110,7 +108,6 @@ impl Model {
             self.viewer = Some(Viewer {
                 current: id,
                 forward: true,
-                asked: HashSet::new(),
             });
         }
     }
@@ -150,7 +147,7 @@ impl Model {
         .map(Image::id)
     }
 
-    fn missing_section(&self, place: u32, asked: &HashSet<(String, u32)>) -> Option<(String, u32)> {
+    fn missing_section(&self, place: u32) -> Option<(String, u32)> {
         if self.mirror.sections.values().any(|s| s.in_flight) {
             return None;
         }
@@ -163,7 +160,7 @@ impl Model {
                     (index, (question.id.clone(), section))
                 })
             })
-            .filter(|(_, key)| !self.mirror.sections.contains_key(key) && !asked.contains(key))
+            .filter(|(_, key)| !self.mirror.sections.contains_key(key))
             .min_by_key(|(index, _)| index.abs_diff(place))
             .map(|(_, key)| key)
     }
@@ -186,7 +183,7 @@ impl Model {
             .filter_map(|n| images.get(n?).map(|image| image.key.clone()))
             .collect();
         let entry = images[at].entry;
-        let section = self.missing_section(entry, &viewer.asked);
+        let section = self.missing_section(entry);
         if let Some(viewer) = self.viewer.as_mut() {
             viewer.current = current;
         }
@@ -197,12 +194,7 @@ impl Model {
             Command::done()
         };
         let text = match section {
-            Some((question, section)) if !self.stale() => {
-                if let Some(viewer) = self.viewer.as_mut() {
-                    viewer.asked.insert((question.clone(), section));
-                }
-                self.load_section(&question, section)
-            }
+            Some((question, section)) if !self.stale() => self.load_section(&question, section),
             _ => Command::done(),
         };
         Command::all([pictures, older, text])

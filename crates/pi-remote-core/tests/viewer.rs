@@ -226,3 +226,28 @@ fn older_images_and_closed_question_cards_join_the_viewer_by_themselves() {
         "{sent:?}"
     );
 }
+
+#[test]
+fn a_section_a_snapshot_dropped_is_asked_again() {
+    let entries = || vec![reply(10, "![](/tmp/a.png)"), question(11)];
+    let (mut desktop, mut shell) = online(entries());
+    let request = Message::SectionRequest {
+        thread: "T".into(),
+        question: "q1".into(),
+        section: 0,
+        offset: 0,
+    };
+    shell.send(Event::OpenImage {
+        entry: 10,
+        key: "file:/tmp/a.png".into(),
+    });
+    let sent = desktop.read(&shell);
+    assert!(sent.contains(&request), "{sent:?}");
+
+    show(&mut desktop, &mut shell, 2, entries());
+    let sent = desktop.read(&shell);
+    assert!(sent.contains(&request), "{sent:?}");
+
+    shell.deliver(&mut desktop, &section_page("![](/tmp/r.png)"));
+    assert_eq!(names(&shell), ["a.png", "r.png"]);
+}
