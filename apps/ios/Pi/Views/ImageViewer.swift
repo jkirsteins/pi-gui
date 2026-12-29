@@ -79,87 +79,74 @@ private struct ImagePages: UIViewControllerRepresentable {
     @MainActor
     final class Coordinator: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate {
         private let core: CoreShell
-        private var images: [ViewerImageView] = []
-        private var last: ViewerView?
-        private var around: [String?] = []
-        private var swiping = false
+        private var sync = ViewerPageSync()
 
         init(core: CoreShell) {
             self.core = core
         }
 
         func apply(_ viewer: ViewerView, to pages: UIPageViewController) {
-            // Only a change of the core's viewer moves the pages: after a swipe it may still be on its way.
-            guard viewer != last else { return }
-            let moved = viewer.current != last?.current
-            last = viewer
-            images = viewer.images
-            guard !swiping else { return }
-            let shown = (pages.viewControllers?.first as? Page)?.id
-            if shown != viewer.current, moved || shown == nil {
-                show(viewer.current, in: pages)
-            } else if let shown, neighbours(shown) != around {
-                reset(pages)
-            }
+            perform(sync.apply(viewer, shown: shown(pages)), in: pages)
         }
 
-        private func show(_ id: String, in pages: UIPageViewController) {
-            guard let page = page(id) else { return }
-            pages.setViewControllers([page], direction: .forward, animated: false)
-            around = neighbours(id)
+        private func shown(_ pages: UIPageViewController) -> String? {
+            (pages.viewControllers?.first as? Page)?.id
+        }
+
+        private func perform(_ step: ViewerPageStep, in pages: UIPageViewController) {
+            switch step {
+            case .none:
+                break
+            case .show(let id):
+                guard let page = page(id) else { return }
+                pages.setViewControllers([page], direction: .forward, animated: false)
+                sync.shown(id)
+            case .reset:
+                reset(pages)
+            }
         }
 
         /// The controller remembers that a page had no neighbour, so it is set again.
         private func reset(_ pages: UIPageViewController) {
             guard let page = pages.viewControllers?.first as? Page else { return }
             pages.setViewControllers([page], direction: .forward, animated: false)
-            around = neighbours(page.id)
-        }
-
-        private func neighbours(_ id: String) -> [String?] {
-            [neighbour(of: id, by: -1), neighbour(of: id, by: 1)]
-        }
-
-        private func neighbour(of id: String, by step: Int) -> String? {
-            guard let index = images.firstIndex(where: { $0.id == id }), images.indices.contains(index + step) else {
-                return nil
-            }
-            return images[index + step].id
+            sync.shown(page.id)
         }
 
         private func page(_ id: String?) -> Page? {
-            guard let image = images.first(where: { $0.id == id }) else { return nil }
+            guard let image = sync.last?.images.first(where: { $0.id == id }) else { return nil }
             return Page(image: image, core: core)
         }
 
         func pageViewController(_: UIPageViewController, viewControllerBefore current: UIViewController)
             -> UIViewController?
         {
-            (current as? Page).flatMap { page(neighbour(of: $0.id, by: -1)) }
+            (current as? Page).flatMap { page(sync.neighbour(of: $0.id, by: -1)) }
         }
 
         func pageViewController(_: UIPageViewController, viewControllerAfter current: UIViewController)
             -> UIViewController?
         {
-            (current as? Page).flatMap { page(neighbour(of: $0.id, by: 1)) }
+            (current as? Page).flatMap { page(sync.neighbour(of: $0.id, by: 1)) }
         }
 
         func pageViewController(_: UIPageViewController, willTransitionTo _: [UIViewController]) {
-            swiping = true
+            sync.swipeBegan()
         }
 
         func pageViewController(
             _ pages: UIPageViewController, didFinishAnimating _: Bool,
             previousViewControllers _: [UIViewController], transitionCompleted completed: Bool
         ) {
-            swiping = false
-            if completed, let page = pages.viewControllers?.first as? Page {
-                core.send(.showImage(id: page.id))
+            let shown = shown(pages)
+            let step = sync.swipeEnded(completed: completed, shown: shown)
+            if completed, let shown {
+                core.send(.showImage(id: shown))
             }
             // Not from inside the controller's own callback.
             Task { @MainActor [weak self, weak pages] in
-                guard let self, let pages, !self.swiping else { return }
-                self.reset(pages)
+                guard let self, let pages, !self.sync.swiping else { return }
+                self.perform(step, in: pages)
             }
         }
     }

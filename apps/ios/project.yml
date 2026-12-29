@@ -98,6 +98,7 @@ targets:
       - path: Pi/Shell/Sockets.swift
       - path: Pi/Shell/ViewPublisher.swift
       - path: Pi/Views/QuietMarkText.swift
+      - path: Pi/Views/ViewerPageSync.swift
       - path: PiNotifications/NoticeOpener.swift
     dependencies:
       - target: Pi
