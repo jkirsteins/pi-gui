@@ -124,6 +124,11 @@
   color: var(--text-strong);
 }
 
+.new-thread__environment:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .new-thread__textarea {
   min-height: 100px;
   resize: vertical;

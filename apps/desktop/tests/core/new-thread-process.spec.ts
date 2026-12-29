@@ -129,6 +129,14 @@ const selectedWorkspace = async (window: Page) => {
   return state.workspaces.find((w) => w.id === state.selectedWorkspaceId)!;
 };
 
+async function expectLifecycleBlocked(window: Page, reason: string) {
+  await expect(processButton(window, "Lifecycle")).toBeDisabled();
+  await expect(processButton(window, "Lifecycle")).toHaveAttribute("aria-pressed", "false");
+  await expect(processButton(window, "Freeform")).toBeEnabled();
+  await expect(processButton(window, "Freeform")).toHaveAttribute("aria-pressed", "true");
+  await expect(window.getByTestId("process-choice")).toHaveAttribute("title", reason);
+}
+
 async function pickProject(window: Page, project: string) {
   await window.getByTestId("new-thread-project-picker").click();
   await window
@@ -165,12 +173,15 @@ test("a Freeform worktree thread changes files with no lifecycle and the next ne
       await expect(composer.getByRole("button", { name, exact: true })).toHaveCount(0);
 
     await localButton(window).click();
-    await expect(choice).toHaveCount(0);
+    await expectLifecycleBlocked(window, "Lifecycle runs only in a Worktree thread.");
     await worktreeButton(window).click();
+    await expect(processButton(window, "Lifecycle")).toBeEnabled();
+    await expect(processButton(window, "Lifecycle")).toHaveAttribute("aria-pressed", "true");
+    await expect(choice).not.toHaveAttribute("title");
 
     await pickProject(window, plain);
     await expect(worktreeButton(window)).toHaveClass(/new-thread__environment--active/);
-    await expect(choice).toHaveCount(0);
+    await expectLifecycleBlocked(window, "Lifecycle needs OpenSpec in this project.");
 
     await pickProject(window, spec);
     await processButton(window, "Freeform").click();

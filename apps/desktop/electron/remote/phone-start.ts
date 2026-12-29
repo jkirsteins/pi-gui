@@ -10,10 +10,10 @@ import type {
 import { THINKING_OPTIONS, pickerModels } from "../../contracts/model-options";
 import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
 import {
+  lifecycleBlock,
   newThreadDefaults,
   newThreadStartInput,
   pickerFlags,
-  showsProcessChoice,
 } from "../../contracts/new-thread";
 import { findSessionByKey } from "./phone-projection";
 import { buildThreadSidebarModel } from "../../contracts/thread-groups";
@@ -136,7 +136,7 @@ export function handlePhoneStart(
   const runtime = getEffectiveModelRuntime(state, folder);
   if (
     start.kind === "freeform" &&
-    !showsProcessChoice({ environment, usesOpenSpec: folder.usesOpenSpec, runtime })
+    lifecycleBlock({ environment, usesOpenSpec: folder.usesOpenSpec, runtime })
   ) {
     return refuse(
       "Freeform is offered only for a worktree thread of an OpenSpec project with the lifecycle on",

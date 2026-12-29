@@ -34,7 +34,11 @@ import { RefineQuestionCard } from "./refine-question-card";
 import type { usePromptRefine } from "./hooks/use-prompt-refine";
 import { ModelSelector } from "../conversation/model-selector";
 import { ExtensionFlagsSelector } from "./extension-flags-selector";
-import type { ThreadProcess } from "../../../contracts/new-thread";
+import {
+  processChoice,
+  type LifecycleBlock,
+  type ThreadProcess,
+} from "../../../contracts/new-thread";
 import { ProjectPickerMenu } from "./project-picker-menu";
 import {
   composerAuthKey,
@@ -90,7 +94,7 @@ interface NewThreadViewProps {
   readonly onSetThinking: (level: string) => void;
   readonly extensionFlags: ExtensionFlagValues;
   readonly onSetExtensionFlag: (name: string, value: boolean | string) => void;
-  readonly showProcessChoice: boolean;
+  readonly lifecycleBlocked: LifecycleBlock | undefined;
   readonly threadProcess: ThreadProcess;
   readonly onSelectProcess: (process: ThreadProcess) => void;
   readonly onOpenModelSettings: (section: ModelOnboardingSettingsSection) => void;
@@ -148,7 +152,7 @@ export function NewThreadView({
   onSetThinking,
   extensionFlags,
   onSetExtensionFlag,
-  showProcessChoice,
+  lifecycleBlocked,
   threadProcess,
   onSelectProcess,
   onOpenModelSettings,
@@ -302,7 +306,7 @@ export function NewThreadView({
                   onSetThinking={onSetThinking}
                   extensionFlags={extensionFlags}
                   onSetExtensionFlag={onSetExtensionFlag}
-                  showProcessChoice={showProcessChoice}
+                  lifecycleBlocked={lifecycleBlocked}
                   threadProcess={threadProcess}
                   onSelectProcess={onSelectProcess}
                   onAddAttachments={onAddAttachments}
@@ -369,7 +373,7 @@ interface NewThreadComposerFooterProps {
   readonly onSetThinking: (level: string) => void;
   readonly extensionFlags: ExtensionFlagValues;
   readonly onSetExtensionFlag: (name: string, value: boolean | string) => void;
-  readonly showProcessChoice: boolean;
+  readonly lifecycleBlocked: LifecycleBlock | undefined;
   readonly threadProcess: ThreadProcess;
   readonly onSelectProcess: (process: ThreadProcess) => void;
   readonly onAddAttachments: (files: File[]) => void;
@@ -396,7 +400,7 @@ function NewThreadComposerFooter({
   onSetThinking,
   extensionFlags,
   onSetExtensionFlag,
-  showProcessChoice,
+  lifecycleBlocked,
   threadProcess,
   onSelectProcess,
   onAddAttachments,
@@ -404,6 +408,7 @@ function NewThreadComposerFooter({
   starting,
   actionStatuses,
 }: NewThreadComposerFooterProps) {
+  const choice = processChoice(lifecycleBlocked, threadProcess);
   return (
     <>
       <div className="composer__footer">
@@ -442,21 +447,24 @@ function NewThreadComposerFooter({
               onSetThinking={onSetThinking}
             />
             <ActionPendingIndicator statuses={actionStatuses} />
-            {showProcessChoice ? (
-              <div className="new-thread__environment-group" data-testid="process-choice">
-                {(["lifecycle", "freeform"] as const).map((process) => (
-                  <button
-                    key={process}
-                    aria-pressed={threadProcess === process}
-                    className={`new-thread__environment ${threadProcess === process ? "new-thread__environment--active" : ""}`}
-                    type="button"
-                    onClick={() => onSelectProcess(process)}
-                  >
-                    <span>{process === "lifecycle" ? "Lifecycle" : "Freeform"}</span>
-                  </button>
-                ))}
-              </div>
-            ) : null}
+            <div
+              className="new-thread__environment-group"
+              data-testid="process-choice"
+              title={choice.reason}
+            >
+              {choice.buttons.map((button) => (
+                <button
+                  key={button.process}
+                  aria-pressed={button.pressed}
+                  className={`new-thread__environment ${button.pressed ? "new-thread__environment--active" : ""}`}
+                  type="button"
+                  disabled={button.disabled}
+                  onClick={() => onSelectProcess(button.process)}
+                >
+                  <span>{button.label}</span>
+                </button>
+              ))}
+            </div>
             <ExtensionFlagsSelector
               runtime={runtime}
               values={extensionFlags}
