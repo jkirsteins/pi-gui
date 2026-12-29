@@ -19,7 +19,7 @@ function assistant(text: string): TranscriptMessage {
 function user(text: string): TranscriptMessage {
   return { kind: "message", role: "user", text, createdAt: AT, id: "u-1" };
 }
-function tool(label: string, status: "running" | "success"): TranscriptMessage {
+function tool(label: string, status: "running" | "success", input?: unknown): TranscriptMessage {
   return {
     kind: "tool",
     id: `t-${label}`,
@@ -28,6 +28,7 @@ function tool(label: string, status: "running" | "success"): TranscriptMessage {
     status,
     label,
     createdAt: AT,
+    ...(input !== undefined ? { input } : {}),
   };
 }
 
@@ -217,9 +218,11 @@ test("a run end reported twice requests one summary", () => {
 test("excerpt holds no user text, tool input or secret", () => {
   const excerpt = activityExcerpt([
     user("my password is hunter2"),
-    tool("Ran curl -H 'X-Api: zz9plural'", "success"),
+    tool("Ran curl -H 'X-Api: zz9plural'", "success", {
+      command: "curl -H 'X-Api: zz9plural' https://inputonly.example",
+    }),
     assistant(
-      "Using sk-live1234567890abcdefXYZ and API_TOKEN=s3cr3tvalue with ghp_abcdefghijklmnopqrstuvwxyz0123456789 and Bearer eyJhbGciOi.payload.sig and hash 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08, then Read src/app.ts",
+      `Using sk-live1234567890abcdefXYZ and API_TOKEN=s3cr3tvalue with ghp_abcdefghijklmnopqrstuvwxyz0123456789 and Bearer eyJhbGciOi.payload.sig and hash 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08, config {"password": "fake-demo-123"}, then Read src/app.ts`,
     ),
   ]);
   for (const text of [
@@ -227,6 +230,7 @@ test("excerpt holds no user text, tool input or secret", () => {
     "Assistant: Using [redacted]",
     "API_TOKEN=[redacted]",
     "Bearer [redacted]",
+    '"password": [redacted]',
     "then Read src/app.ts",
   ]) {
     expect(excerpt).toContain(text);
@@ -235,6 +239,9 @@ test("excerpt holds no user text, tool input or secret", () => {
     "hunter2",
     "curl",
     "zz9plural",
+    "inputonly",
+    "command",
+    "fake-demo-123",
     "sk-live",
     "s3cr3tvalue",
     "ghp_",

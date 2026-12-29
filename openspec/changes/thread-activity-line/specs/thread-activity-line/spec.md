@@ -54,8 +54,8 @@ The excerpt sent for a summary SHALL hold only the thread's assistant text and t
 
 #### Scenario: The excerpt holds no user text, tool input or secret
 
-- **WHEN** the excerpt helper gets a transcript with: a user message "my password is hunter2"; a "bash" tool call labelled "Ran curl -H 'X-Api: zz9plural'"; and the assistant message "Using sk-live1234567890abcdefXYZ and API_TOKEN=s3cr3tvalue with ghp_abcdefghijklmnopqrstuvwxyz0123456789 and Bearer eyJhbGciOi.payload.sig and hash 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08, then Read src/app.ts"
-- **THEN** the excerpt contains "Tool: bash", "Assistant: Using [redacted]", "API_TOKEN=[redacted]", "Bearer [redacted]" and "then Read src/app.ts"; and it contains none of "hunter2", "curl", "zz9plural", "sk-live", "s3cr3tvalue", "ghp_", "eyJhbGciOi" and "9f86d08"
+- **WHEN** the excerpt helper gets a transcript with: a user message "my password is hunter2"; a "bash" tool call labelled "Ran curl -H 'X-Api: zz9plural'" with the input `{ command: "curl -H 'X-Api: zz9plural' https://inputonly.example" }`; and the assistant message "Using sk-live1234567890abcdefXYZ and API_TOKEN=s3cr3tvalue with ghp_abcdefghijklmnopqrstuvwxyz0123456789 and Bearer eyJhbGciOi.payload.sig and hash 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08, config {"password": "fake-demo-123"}, then Read src/app.ts"
+- **THEN** the excerpt contains "Tool: bash", "Assistant: Using [redacted]", "API_TOKEN=[redacted]", "Bearer [redacted]", `"password": [redacted]` and "then Read src/app.ts"; and it contains none of "hunter2", "curl", "zz9plural", "inputonly", "command", "fake-demo-123", "sk-live", "s3cr3tvalue", "ghp_", "eyJhbGciOi" and "9f86d08"
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-activity.spec.ts --grep "excerpt holds no user text, tool input or secret"`
 
 ### Requirement: A failed summary keeps the model-free line

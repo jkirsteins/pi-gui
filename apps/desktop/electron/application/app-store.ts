@@ -4270,6 +4270,12 @@ export class DesktopAppStore {
       if (createdAt >= catalogRead) activeKeys.add(key);
       else this.sessionCreatedAtRead.delete(key);
     }
+    for (const key of [...this.activityRefs.keys()]) {
+      if (!activeKeys.has(key)) {
+        this.threadActivity.forget(key);
+        this.activityRefs.delete(key);
+      }
+    }
     const persistedUiChanged = this.sessionState.prune(activeKeys);
     for (const key of this.sessionSchemaInfoCache.keys()) {
       if (!activeKeys.has(key)) {

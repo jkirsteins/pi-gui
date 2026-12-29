@@ -78,7 +78,7 @@ async function launchScene() {
       ...event,
     } as unknown as SessionDriverEvent);
 
-  return { harness, window, row, progress, activity, snapshot, emit };
+  return { harness, window, row, progress, activity, snapshot, emit, workspacePath };
 }
 
 test("sidebar shows the activity line next to the roll-up subtitle", async () => {
@@ -135,6 +135,28 @@ test("stop after partial output gets an end summary", async () => {
     await emit({ type: "sessionUpdated", snapshot: snapshot("idle") });
     await expect(activity).toHaveText("Stopped while fixing tests");
     await expect(activity).toHaveAttribute("data-activity-source", "summary");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a removed and re-added thread shows no stale line", async () => {
+  test.setTimeout(90_000);
+  const { harness, window, row, activity, snapshot, emit, workspacePath } = await launchScene();
+  try {
+    await emit({ type: "sessionUpdated", snapshot: snapshot("running") });
+    await emit({ type: "assistantDelta", text: "Checking the merge queue" });
+    await emit({ type: "assistantMessageEnded" });
+    await tickThreadActivity(harness);
+    await setThreadActivitySummary(harness, "Waiting for 2 subtasks");
+    await emit({ type: "runCompleted", snapshot: snapshot("idle") });
+    await expect(activity).toHaveText("Waiting for 2 subtasks");
+
+    await window.evaluate((id) => window.piApp!.removeWorkspace(id), workspacePath);
+    await expect(row).toHaveCount(0);
+    await window.evaluate((path) => window.piApp!.addWorkspacePath(path), workspacePath);
+    await expect(row).toHaveCount(1);
+    await expect(row.locator(".session-row__activity")).toHaveCount(0);
   } finally {
     await harness.close();
   }

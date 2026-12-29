@@ -70,3 +70,32 @@ Review of PR #181 at 86bcda97. Five BLOCKING findings: four accepted, one refute
 Refuted:
 
 - Finding 3 (catalog removal without `sessionClosed` keeps activity state). It is closest to rule 2, but it lacks a material consequence. The kept data is one small `Entry` and one `SessionRef` per removed thread, and only on a rare path (a workspace removed while its runtime is down). `tick` skips these keys, because `isRunning` finds no session and returns false (`app-store.ts`, `isRunning` in the owner deps). So they start no timer and no summary request, and the interval stops when nothing runs. `withThreadActivity` looks up only sessions that are still in state, so the removed thread's line shows nowhere. The data goes away at app exit. Nothing the user sees or pays for changes.
+
+## Review fix round 2
+
+Review of PR #181 at c414cb0e. Three BLOCKING findings, all accepted. Commit the edits to `proposal.md`, `specs/thread-activity-line/spec.md` and this `tasks.md` together with the first fix commit of this round.
+
+- [x] R7.1 (finding "catalog removal without `sessionClosed`", rule 2. The trigger is a workspace removed while its threads are not open in a runtime, then added back. Activity state is supposed to go away with its thread. Instead, the re-added thread shows its old line with no new run. The user decided to fix it in this round.) Drop activity state when the catalog prunes a thread.
+  - In `apps/desktop/electron/application/app-store.ts`, in `pruneStaleSessionSubscriptions`, right after the loop over `this.sessionCreatedAtRead` that completes `activeKeys`, add:
+    ```ts
+    for (const key of [...this.activityRefs.keys()]) {
+      if (!activeKeys.has(key)) {
+        this.threadActivity.forget(key);
+        this.activityRefs.delete(key);
+      }
+    }
+    ```
+    Every owner entry has a ref, because the store sets `activityRefs` before each `runStarted` and `runEnded` call, so this drops all of the thread's state. The publish after the refresh then removes the line through `withThreadActivity`.
+  - Core test "a removed and re-added thread shows no stale line" in `apps/desktop/tests/core/thread-activity-line.spec.ts`, using `launchScene()`. Give the workflow thread a line, as the first test does: emit `sessionUpdated` running, `assistantDelta` "Checking the merge queue" and `assistantMessageEnded`, then call `tickThreadActivity`. Call `setThreadActivitySummary(harness, "Waiting for 2 subtasks")` and emit `runCompleted` idle. Expect `activity` to have the text "Waiting for 2 subtasks". Do not select the workflow thread, so it is never opened in a runtime and its removal sends no `sessionClosed`. Then run `await window.evaluate((id) => window.piApp!.removeWorkspace(id), workspacePath)`. Expect the workflow thread's row to have count 0. Then run `await window.evaluate((path) => window.piApp!.addWorkspacePath(path), workspacePath)`. Expect the row to have count 1 and `.session-row__activity` in it to have count 0.
+  - Write the test first and run it on the code without the prune change, with `pnpm --filter @pi-gui/desktop run test:core:thread-activity-line --grep "a removed and re-added thread shows no stale line"`. It must fail on the last check, because the old line is shown. If it passes before the fix, stop and report that to the lead; do not change the test to make it fail. Then add the prune change and verify it passes.
+
+- [x] R8.1 (finding "the name-and-value rule misses JSON credentials", rule 4: security. The reviewer showed in scratch `activity-round2.SVmH7W` that `{"password": "fake-demo-123"}` keeps its value. I confirmed the cause: the rule needs `:` or `=` right after the name, so the closing quote of a quoted name stops it.) In `redactSecrets` in `apps/desktop/electron/conversation/thread-activity.ts`, change the second group of the name rule from `(\s*[:=]\s*)` to `(["']?\s*[:=]\s*)`. The whole regex becomes `/\b([A-Za-z0-9_.-]*(?:key|token|secret|password|passwd|pwd|auth|credential)[A-Za-z0-9_.-]*)(["']?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;]+)/gi`, and the replacement stays `"$1$2[redacted]"`. I checked it with node: `config {"password": "fake-demo-123"} done` becomes `config {"password": [redacted]} done`, `{'api_key':'abc def'}` becomes `{'api_key':[redacted]}`, and `API_TOKEN=s3cr3tvalue` still becomes `API_TOKEN=[redacted]`.
+
+- [x] R9.1 (finding "the excerpt check does not use real tool input", rule 3. The reviewer made the tool branch append `JSON.stringify(item.input)` and the check still passed, because the fixture had no `input`.) Update the test "excerpt holds no user text, tool input or secret" in `apps/desktop/tests/unit/thread-activity.spec.ts` to the reworded scenario.
+  - Give the helper a third parameter: `function tool(label: string, status: "running" | "success", input?: unknown)`, which adds `...(input !== undefined ? { input } : {})` to the returned item.
+  - Build the tool row as `tool("Ran curl -H 'X-Api: zz9plural'", "success", { command: "curl -H 'X-Api: zz9plural' https://inputonly.example" })`.
+  - Add `, config {"password": "fake-demo-123"}` to the assistant text before `, then Read src/app.ts`, exactly as the scenario says.
+  - Expect the excerpt to contain `"password": [redacted]`, and to contain none of "inputonly", "command" and "fake-demo-123", next to the checks already there.
+  - Verify the test fails before R8.1 (it fails on "fake-demo-123"). Verify it also fails with the reviewer's mutation, where the tool branch appends `JSON.stringify(item.input)` (it fails on "inputonly"); try the mutation only temporarily and do not commit it. Then verify it passes with R8.1 in place.
+
+- [x] R10.1 Run every unit test in `thread-activity.spec.ts`, every core test in `thread-activity-line.spec.ts`, `pnpm build:shared && node --test --test-name-pattern "the summary goes to a fallback model with the recent output" packages/pi-sdk-driver/test/thread-activity-summarizer.test.mts`, `pnpm check` and `openspec validate thread-activity-line --strict`. Commit and push.
