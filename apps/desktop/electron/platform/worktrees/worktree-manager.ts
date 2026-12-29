@@ -173,14 +173,36 @@ export class GitWorktreeManager {
     const worktreePath = resolve(normalizedPath);
 
     await mkdir(dirname(worktreePath), { recursive: true });
+    // Only what this call makes is rolled back.
+    const isNew =
+      (await confirmPathMissing(worktreePath)) &&
+      (!input.branchName || (await confirmBranchMissing(repoRoot, input.branchName)));
 
     const args = ["-C", repoRoot, "worktree", "add"];
     if (input.branchName) {
       args.push("-b", input.branchName);
     }
     args.push(worktreePath, input.startPoint?.trim() || "HEAD");
-    await runGit(args);
+    try {
+      // A failing post-checkout hook fails the command after the checkout is made.
+      await runGit(args);
+      return await this.catalogCreatedWorktree(workspace, worktreePath, input.displayName);
+    } catch (error) {
+      if (isNew) {
+        await this.destroyWorktree(workspace, {
+          path: worktreePath,
+          ...(input.branchName ? { branchName: input.branchName } : {}),
+        });
+      }
+      throw error;
+    }
+  }
 
+  private async catalogCreatedWorktree(
+    workspace: WorkspaceRef,
+    worktreePath: string,
+    displayName: string | undefined,
+  ): Promise<WorktreeCatalogEntry> {
     const canonicalWorktreePath = await canonicalPath(worktreePath);
     const snapshot = await this.refreshWorktrees(workspace, { claimPath: canonicalWorktreePath });
     const created = snapshot.worktrees.find((entry) => entry.worktreeId === canonicalWorktreePath);
@@ -189,8 +211,8 @@ export class GitWorktreeManager {
         `Worktree ${canonicalWorktreePath} was created but is missing from the catalog.`,
       );
     }
-    if (input.displayName?.trim()) {
-      const next = { ...created, displayName: input.displayName.trim() };
+    if (displayName?.trim()) {
+      const next = { ...created, displayName: displayName.trim() };
       await this.options.catalogStorage.worktrees.upsertWorktree(next);
       return next;
     }

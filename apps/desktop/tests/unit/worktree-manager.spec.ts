@@ -479,3 +479,31 @@ test("a forced removal ties the saved entry even when the branch cannot be delet
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("a worktree that git makes and then fails on leaves nothing behind", async () => {
+  const root = await mkdtemp(join(tmpdir(), "wt-hook-"));
+  try {
+    const repo = await makeRepo(root);
+    const workspace: WorkspaceRef = { workspaceId: "ws", path: repo, displayName: "repo" };
+    const { manager } = makeManager();
+    const hook = join(repo, ".git", "hooks", "post-checkout");
+    await writeFile(hook, "#!/bin/sh\nexit 1\n");
+    await chmod(hook, 0o755);
+
+    const worktreePath = join(root, "worktrees", "repo", "hook-abc123");
+    const input = { path: worktreePath, branchName: "pi/hook-abc123", startPoint: "HEAD" };
+    await expect(manager.createWorktree(workspace, input)).rejects.toThrow();
+    expect(await pathExists(worktreePath)).toBe(false);
+    expect(await branchExists(repo, "pi/hook-abc123")).toBe(false);
+    expect(await git(repo, "worktree", "list")).not.toContain("hook-abc123");
+
+    // A branch that was there before the call is not the call's to remove.
+    await git(repo, "branch", "pi/kept-abc123");
+    await expect(
+      manager.createWorktree(workspace, { ...input, branchName: "pi/kept-abc123" }),
+    ).rejects.toThrow();
+    expect(await branchExists(repo, "pi/kept-abc123")).toBe(true);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

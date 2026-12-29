@@ -284,6 +284,8 @@ function runThreadStart<Created extends { readonly session: { readonly ref: Sess
     readonly begunAt: number;
     readonly record: Omit<ThreadStartRecord, "id" | "createdAt" | "status" | "steps">;
     readonly setup: (step: RunStep) => Promise<Created>;
+    /** Undoes a setup whose thread could not be published. */
+    readonly discard?: (created: Created) => Promise<void>;
     /** Runs between publishing and the hand-over. */
     readonly afterPublish?: (created: Created) => Promise<void>;
   },
@@ -363,6 +365,7 @@ function runThreadStart<Created extends { readonly session: { readonly ref: Sess
       });
     } catch (error) {
       store.clearPendingAutoTitle(ref);
+      await input.discard?.(created);
       fail(error);
       return;
     }
@@ -574,6 +577,19 @@ async function beginForkStart(
       )
     : undefined;
   const title = store.sessionFromState(sourceRef)?.title;
+  let rollbackWorktree: (() => Promise<void>) | undefined;
+  // A fork that fails after the driver made it leaves no live thread and no worktree.
+  const discard = async ({ session }: { readonly session: { readonly ref: SessionRef } }) => {
+    const log = (error: unknown) =>
+      console.error("[app-store-worktree] discarding a failed fork", error);
+    await store.driver.archiveSession(session.ref).catch(log);
+    await store.driver.closeSession(session.ref).catch(log);
+    if (rollbackWorktree) {
+      await rollbackWorktree();
+      store.retireOwnedWorktree(session.ref);
+    }
+    await store.refreshState({ refreshWorktrees: Boolean(rollbackWorktree) }).catch(log);
+  };
 
   return runThreadStart(store, {
     begunAt,
@@ -597,6 +613,7 @@ async function beginForkStart(
           rootWorkspace && worktreeOptions
             ? await addWorktree(store, rootWorkspace, worktreeOptions, step, { planned: true })
             : undefined;
+        rollbackWorktree = added?.rollback;
         const targetWorkspace = added?.workspace ?? sourceWorkspace;
         // A fork keeps the flags its source thread started with, as terminal pi keeps them for the process.
         const extensionFlagValues =
@@ -615,24 +632,30 @@ async function beginForkStart(
             throw error;
           }
           const { snapshot: session, selectedText } = forked;
-          if (rootWorkspace && worktreeOptions) {
-            await store.recordWorktree({
-              path: targetWorkspace.path,
-              branchName: worktreeOptions.branchName!,
-              projectPath: rootWorkspace.path,
-              owner: session.ref,
-            });
-          }
-          store.noteSessionCreated(session.ref);
-          store.updateSessionConfig(session.ref, session.config);
-          store.recordExtensionFlags(session.ref, extensionFlagValues);
-          await store.reloadTranscriptFromDriver(session.ref);
-          if (selectedText !== undefined) {
-            store.seedComposerDraft(session.ref, selectedText);
+          try {
+            if (rootWorkspace && worktreeOptions) {
+              await store.recordWorktree({
+                path: targetWorkspace.path,
+                branchName: worktreeOptions.branchName!,
+                projectPath: rootWorkspace.path,
+                owner: session.ref,
+              });
+            }
+            store.noteSessionCreated(session.ref);
+            store.updateSessionConfig(session.ref, session.config);
+            store.recordExtensionFlags(session.ref, extensionFlagValues);
+            await store.reloadTranscriptFromDriver(session.ref);
+            if (selectedText !== undefined) {
+              store.seedComposerDraft(session.ref, selectedText);
+            }
+          } catch (error) {
+            await discard({ session });
+            throw error;
           }
           return { session };
         });
       }),
+    discard,
   });
 }
 
