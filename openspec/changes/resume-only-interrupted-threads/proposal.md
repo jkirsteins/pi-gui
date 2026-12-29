@@ -1,47 +1,44 @@
 ## Why
 
-After a restart, pi-gui starts a new agent run in every thread that was waiting on a question card. It sends each one a "pi-gui stopped while this thread waited for an answer" message. A lifecycle lead then calls `set_stage` again, runs its gates and independent checks, and shows a new card. This repeats on every restart. It wastes tokens and stacks duplicate cards. At the same time, threads that really were cut off mid-step come back idle and do not continue; only their parent hears that they were interrupted.
+After a restart, pi-gui starts a new agent run in every thread that was waiting on a question card. At launch it sends each one the message "The app stopped while this thread waited for an answer... Ask each question again now". A lifecycle lead then calls `set_stage` again, runs its gates and independent checks, and shows a new card. This repeats on every restart. It wastes tokens and stacks duplicate cards. The quit prompt also counts these waiting threads as running, and "Pause and quit" waits for them forever, because a thread blocked on a card never ends its step.
 
-The user wants each thread to come back in the state it had at the quit: idle threads stay idle, threads waiting for an answer still wait, and only threads whose work was cut off continue.
-
-There is no backlog task. The user chose to continue without one.
+The user wants a thread that waits for an answer to still wait after a restart, with no run. There is no backlog task. The user chose to continue without one.
 
 ## What Changes
 
-- A card that was open when pi-gui stopped (quit, kill or crash) is shown again after launch, with the same content and request id. No agent run starts. Its mark stays in the catalog until the card is answered or closed, so it comes back on every launch, once.
-- Answering a card shown again sends the answer to its thread as a message from pi-gui. Only then does the thread work. Messages that reach the thread before the answer wait in its queue, as they do behind a live card.
-- When the thread asks the same card again (same kind, title, options, message and tabs), the driver answers it at once with the answer the user gave to the card shown again, once. So a lead whose `set_stage` asked "Approve design" calls `set_stage` again and moves on without a second card.
-- A Merge answer on a merge card shown again records the merge approval in the task state, like the live merge card does.
-- A thread that was mid-step when pi-gui stopped, and is not in a paused tree, continues by itself after launch with the saved note "Resumed after pi-gui stopped: the current step was cut off before it finished.". A graceful "Quit now" counts the same as a kill or a crash.
-- A parent gets no "interrupted" notice for a child that continues or waits on a card. It gets one notice when the child's run ends.
-- The quit prompt counts only threads that are working, not threads waiting on a card. "Pause and quit" pauses only trees with a working thread and does not wait for card-waiting threads. A card-waiting thread in a paused tree keeps its card after launch and is not continued with a note on Resume; its answer is delivered on Resume.
-- The epic workflow does not relay a lead's question again when the card is shown again after a launch, and does not record it again in the workflow thread.
-- **BREAKING (behaviour)**: the launch-time "pi-gui stopped while this thread waited" message and the re-run it caused are removed.
+- **A card open when pi-gui stopped is shown again** after launch (quit, kill or crash), with the same id and content and no run. Its mark stays in the catalog until the card is answered or closed, so it comes back once on every launch.
+- **The answer goes to the thread** as one message from pi-gui. Only then does the thread work. Messages that reach the thread meanwhile wait in its queue.
+- **The same card asked again takes that answer once**, with no second card. So a lead whose `set_stage` asked "Approve design" calls `set_stage` again and moves on.
+- **A restored merge card** puts the pull request in the merge queue on a Merge answer, as the live card does.
+- **Task leads (jk's "continue cut-off leads")**: a lead that shows a card again gets only the card, no "The app stopped while this thread was working" message. A lead cut off mid-step with no card keeps that message.
+- **Child notices**: a child that shows a card again is not reported to its parent as `interrupted` at launch. Its notice comes when the run started by the answer ends. Other cut-off children are reported as today.
+- **The quit prompt counts only working threads** (running, no open dialog). "Pause and quit" pauses and waits only for their trees. A card thread of a paused tree keeps its card and is not continued with a note on Resume.
+- **The epic workflow** does not relay or record a restored card again.
+- **BREAKING (behaviour)**: the launch message that asked cut-off questions again is removed.
 
-Not changing: Pause and Resume, scheduled tasks that came due while the app was closed, how cards look and are answered in a running session, and what happens after a runtime process crash while the app runs.
+Not changing: Pause and Resume, scheduled tasks, cut-off workers' notices, cut-off leads without a card, threads that were mid-step but are not leads (they still come back idle), and cards in a running session.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `restart-resume`: what each thread does after pi-gui launches again: idle stays idle, a card comes back without a run, a thread cut off mid-step continues.
+None.
 
 ### Modified Capabilities
 
-- `user-questions`: the requirement "A question cut off by pi-gui stopping is asked again after launch" is removed. New requirements: the answer to a card shown again goes to its thread as a message, and the same card asked again takes that answer once.
-- `child-completion-notice`: a run cut off by a quit is continued and reported when the continued run ends, not reported as interrupted at launch.
-- `thread-pause`: the quit prompt counts only working threads, and Pause and quit does not wait for card-waiting threads.
-- `epic-workflow`: a lead's question is relayed once, also across a launch.
-- `task-stages`: a Merge answer on a merge card shown again approves Done for that pull request.
-- `runtime-status`: at launch the app starts runtime processes for the threads that continue or show a card again.
+- `user-questions`: "A question cut off by pi-gui stopping is asked again after launch" is removed. Added: a card is shown again; its answer goes to the thread; the same card asked again takes the answer once.
+- `task-state`: a lead that shows a card again gets no cut-off message.
+- `child-completion-notice`: a child that shows a card again is reported when the answer's run ends.
+- `thread-pause`: the quit prompt and Pause and quit count only working threads; a card thread of a paused tree is not continued with a note.
+- `epic-workflow`: a card shown again is sent and recorded once.
+- `task-stages`: a Merge answer on a restored merge card joins the merge queue.
 
 ## Impact
 
-- `packages/catalogs`: `takeOpenQuestions` becomes the non-destructive `listOpenQuestions`.
-- `packages/session-driver`: `restoreQuestions` on the driver, `restored` on select and confirm requests, `askUser` in a question record, `restoredAnswer` in thread message details.
-- `packages/pi-sdk-driver`: restoring cards from their records, the replay of a restored answer in `createDialogPromise`, no queued start while a restored card is open.
-- `apps/desktop/electron/application/app-store.ts`: launch classification, the answer message, the hold, the quit count, `pauseForQuit`.
-- `apps/desktop/electron/main.ts`: a graceful quit keeps working threads marked running in the catalog.
-- `apps/desktop/electron/thread-pause/pause-owner.ts`, `orchestration/app-store-orchestration.ts`, `workflows/app-store-workflows.ts`.
-- `plugins/lifecycle/extensions/lifecycle.ts`: the merge approval from a restored merge card.
-- `apps/desktop/electron/conversation/cut-off-questions.ts`, `apps/desktop/tests/core/reask-after-restart.spec.ts` and `apps/desktop/tests/unit/cut-off-questions.spec.ts` are removed.
+- `packages/catalogs`: `takeOpenQuestions` becomes `listOpenQuestions`.
+- `packages/session-driver`: `restoreQuestions`, `restored` on requests, `askUser` and `decisionType` in question records, `restoredAnswer` in thread message details.
+- `packages/pi-sdk-driver`: restoring cards, the replay in `createDialogPromise`, the queue hold.
+- `apps/desktop/electron/application/app-store.ts`: launch, answer delivery, quit counts. New `working-threads.ts` and `restored-cards.ts`. `conversation/cut-off-questions.ts` loses its question part.
+- `apps/desktop/electron/main.ts`, `thread-pause/pause-owner.ts`, `orchestration/app-store-orchestration.ts`, `workflows/app-store-workflows.ts`.
+- `plugins/lifecycle/extensions/lifecycle.ts`.
+- Tests: `apps/desktop/tests/core/reask-after-restart.spec.ts` is deleted; `apps/desktop/tests/unit/cut-off-questions.spec.ts` changes.

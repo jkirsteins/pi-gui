@@ -1962,7 +1962,6 @@ app.on("before-quit", (event) => {
   quitFlush = "flushing";
   const quittingStore = store;
   // The runtimes close their sessions at quit and write idle; these threads were mid-step.
-  const working = quittingStore.workingThreadRefs();
   // Renderers send their debounced drafts first so the store flush below includes them.
   const flush = composerDraftFlusher
     .flush(windowOwner.allWindows())
@@ -1970,9 +1969,7 @@ app.on("before-quit", (event) => {
       Promise.all([
         quittingStore.flushPersistence(),
         extensionViewOwner?.dispose(),
-        quittingStore
-          .shutdownRuntimes(RUNTIME_QUIT_BUDGET_MS)
-          .then(() => quittingStore.markCatalogRunning(working)),
+        quittingStore.shutdownRuntimes(RUNTIME_QUIT_BUDGET_MS),
       ]),
     )
     .catch((error: unknown) => {

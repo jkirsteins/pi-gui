@@ -1,204 +1,233 @@
 ## Context
 
-Today (code pointers are at the base of this change):
+This change is written against base branch `jk` (read with `git show origin/jk:<path>`). Line numbers below are from `origin/jk` at the time of writing. The worktree branch is behind `jk`; the implementer merges `origin/jk` first (task 0.1).
 
-- When a question card opens, the driver writes a mark in `catalogs.json` -> `openQuestions[sessionKey]` (`packages/pi-sdk-driver/src/session-supervisor.ts`, `createDialogPromise` and `recordQuestion`). An answer, a close, an abort or a timeout removes it. A card still open when its session closes keeps its mark, because `recordQuestion` returns early once `record.closed` is set.
-- At launch, `app-store.ts` `initialize` calls `takeOpenQuestions()`, which removes every mark, and then `reaskCutOffQuestions`, which sends each waiting thread the `cutOffQuestionsNotice` (`apps/desktop/electron/conversation/cut-off-questions.ts`) with `alwaysQueue: true`. The driver starts a run for it. A lead then calls `set_stage` again, runs its gates and shows a new card.
-- At launch, every catalog session with status `running` is set to `idle` (`markCatalogIdle`). Nothing continues. `reportInterruptedChildRuns` (`orchestration/app-store-orchestration.ts`) then sends each parent an `interrupted` notice, which wakes the parent.
-- The quit prompt counts `status === "running"` threads (`runningThreadCount`), which includes threads blocked on a card. `pauseForQuit` waits for all of them. A card-blocked thread never ends its step, so "Pause and quit" hangs until someone answers.
-- The epic workflow keeps its `relayed` and `mirrored` sets in memory, so a card asked again after a launch is relayed and recorded again.
+Today on `jk`:
 
-The user's decisions (confirmed in discuss): a card-waiting thread comes back idle with its card shown again and no run; its answer goes to the thread as a message; a thread cut off mid-step continues by itself; idle stays idle; paused trees stay paused; the quit prompt counts only working threads; repeated restarts give one card and no runs; the workflow thread is not woken by a re-relayed card.
+- When a question card opens, the driver writes a mark in `catalogs.json` -> `openQuestions[sessionKey]` (`packages/pi-sdk-driver/src/session-supervisor.ts`, `createDialogPromise` and `recordQuestion`). An answer, a close, an abort or a timeout removes it. A card still open when its session closes keeps its mark: `closeSession` sets `record.closed` before `cancelPendingHostUiRequests`, and `recordQuestion` returns early once `record.closed` is set.
+- At launch, `app-store.ts` `initialize` (about line 4560) reads the catalog sessions with status `running` (`wasRunning`), sets them idle (`markCatalogIdle`), and calls `takeOpenQuestions()`, which removes every mark. It then calls `reportInterruptedChildRuns()` (parents of cut-off children get an `interrupted` notice) and `tellCutOffThreads(cutOff, cutOffLeads)` (about line 5175). That sends each thread one pi-gui message chosen by `cutOffNotice` (`conversation/cut-off-questions.ts`): the "ask these questions again" notice when it has a cut-off question, else `CUT_OFF_TURN_NOTICE` when it is a running task lead, else nothing. The message is queued with `alwaysQueue: true`, so it starts a run.
+- The quit prompt counts `status === "running"` threads (`runningThreadCount`, about line 3096), which includes threads blocked on a card. `pauseForQuit` (about line 3105) waits for all of them and pauses every running tree (`threadPauses.pauseAll()`).
+- `workflows/app-store-workflows.ts` relays each open card that goes to an entry point's agent (`relayQuestions`, about line 281) and records each card for the user in its entry point (`mirrorQuestions`, about line 336). Both keep their "done" sets in memory only.
+- The lifecycle merge card (`plugins/lifecycle/extensions/lifecycle.ts` `offerMerge`, about line 637) is not awaited. A Merge answer calls `joinMergeQueue` (about line 584), which writes `mergeApproval`, emits `MERGE_QUEUE_JOIN_EVENT` and sends a `merge-queued` message.
+
+The lead's scope for this revision (from the discussion and the lead's scope change): fix the card problem only. Keep `jk`'s continue for cut-off leads and its notices for cut-off workers. Drop the mid-step resume of every thread.
 
 ## Goals / Non-Goals
 
 **Goals**
 
-1. After launch, only threads cut off mid-step continue. Card-waiting threads show their card again with no run. Idle threads and paused trees start nothing.
-2. The answer to a card shown again reaches its thread as a message. A tool that asks the same card again gets that answer without a second card, so a lifecycle lead moves on after one approval.
-3. The quit prompt and Pause and quit ignore card-waiting threads.
-4. The same result on every launch.
+1. A thread waiting on a card at quit comes back with its card shown again and no run, on every launch, until the card is answered or closed.
+2. The answer reaches the thread as a message. A tool that asks the identical card again gets the answer at once, so a lead moves on after one approval.
+3. A lead that shows a card again gets no cut-off message. A child that shows a card again does not wake its parent at launch.
+4. The quit prompt and Pause and quit ignore threads that wait on a dialog.
+5. The epic workflow does not relay or record a restored card again.
 
 **Non-Goals**
 
-- Pause and Resume in a running session, scheduled tasks, how cards look in a running session.
-- A runtime process crash while the app runs: its threads still become idle and its cards still close (`runtime-recovery`). They are not shown again until the next app launch.
-- Desktop notifications for cards shown again, and the sidebar quick-answer buttons of a merge card shown again (the record does not keep `quickAnswer`, so a restored merge card is answered in the thread view).
-- A turn limit check for continued runs beyond what the turn gate already does.
+- Continuing threads cut off mid-step that are not task leads.
+- A runtime process crash while the app runs: its cards still close, as `runtime-recovery` says. They come back at the next launch.
+- Desktop notifications for restored cards, and sidebar quick-answer buttons on a restored merge card (the record does not keep `quickAnswer`).
+- `runtime-status` "The window never waits for pi" says no runtime starts at launch. `jk` already starts runtimes at launch for marked threads and cut-off leads, and this change keeps that. The requirement is not changed here (out of scope; flagged to the lead).
 
 ## Decisions
 
-### 1. Marks stay until the card shown again closes
+### 1. Marks are read, not taken
 
-`packages/catalogs`: replace `takeOpenQuestions()` with `listOpenQuestions(): Promise<{ sessionRef: SessionRef; requestIds: string[] }[]>`. It reads and writes nothing. Remove `takeOpenQuestions` from `storage.ts`, `json-catalog-store.ts` and every caller. `setQuestionOpen` stays, and stays in the runtime's remote catalog list.
+`packages/catalogs`: replace `takeOpenQuestions()` in `src/storage.ts` and `src/node/json-catalog-store.ts` with:
 
-Why: a mark is the only record that a card waits. Keeping it until the card closes makes every launch give the same result.
+```ts
+listOpenQuestions(): Promise<{ sessionRef: SessionRef; requestIds: string[] }[]>;
+```
 
-### 2. A question record keeps `askUser`; a restored answer is marked
+It returns copies of `state.openQuestions` values and writes nothing. `setQuestionOpen` stays, and stays in the runtime's remote catalog list.
+
+### 2. Records keep `askUser` and `decisionType`; a restored answer is marked
 
 `packages/session-driver/src/transcript.ts`:
 
-- `QuestionRecordQuestion` select gets `readonly askUser?: true`. `questionOf(request)` sets it when `request.askUser === true`.
-- `packages/pi-sdk-driver/src/session-supervisor-utils.ts` `parseQuestionRecordQuestion` keeps `askUser: true` when the saved value has it.
-- An outcome entry may carry `restored: true` in its data: `{ requestId, outcome, restored: true }`. Only the restored path (Decision 4) writes it, and only for a `picked` outcome. Projection ignores it.
+- The select variant of `QuestionRecordQuestion` gets `readonly askUser?: true`. Both variants get `readonly decisionType?: string`.
+- `questionOf(request)` sets `askUser: true` when `request.askUser === true`, and copies `request.decisionType` when it is a non-empty string.
+- `packages/pi-sdk-driver/src/session-supervisor-utils.ts` `parseQuestionRecordQuestion` keeps `askUser: true` and a non-empty string `decisionType` when the saved value has them.
+- An outcome entry may carry `restored: true`: `{ requestId, outcome, restored: true }`. Only `closeRestored` (Decision 3) writes it, and only for a `picked` outcome. Projection ignores it.
 
-Why: without `askUser`, a restored `ask_user` card of a workflow lead is not a workflow question (`isWorkflowQuestion` in `contracts/workflow-cards.ts`), so `answer_subtask_question` would refuse it.
+Why: `cardRoute` and `isWorkflowQuestion` read `askUser` and `decisionType`, so a restored card must route exactly like the live one.
 
-### 3. Requests carry `restored`
+`HostUiRequest` select and confirm (`packages/session-driver/src/types.ts`) get `readonly restored?: boolean`. Confirm also gets `readonly decisionType?: string` if `jk` lacks it. The renderer draws a restored card like a live one.
 
-`HostUiRequest` select and confirm (`packages/session-driver/src/types.ts`) get `readonly restored?: boolean`. `SessionExtensionDialogRecord` inherits it. The renderer draws a restored card exactly like a live one.
+### 3. The driver shows a card again from its record
 
-### 4. The driver shows a card again from its record
-
-New driver method on `SessionDriver`, `PiSdkDriver`, `SessionSupervisor`, `RuntimeDriver` (`forSession`) and the process protocol method list:
+New method on `SessionDriver`, `PiSdkDriver`, `SessionSupervisor`, `RuntimeDriver` (through `forSession`) and the process protocol method list:
 
 ```ts
 /** Shows again the marked questions of the thread that no user message follows; clears the other marks. */
 restoreQuestions(sessionRef: SessionRef, requestIds: readonly string[]): Promise<readonly string[]>;
 ```
 
-In `SessionSupervisor`:
+`SessionSupervisor.restoreQuestions`:
 
-1. `ensureRecord(sessionRef)`.
-2. Read the branch (`sessionManager.getBranch()`). Pick the ids with the rule of today's `cutOffQuestions`, moved into `session-supervisor-utils.ts` as `restorableQuestionIds(branch, requestIds): string[]`: walk from the newest entry back; stop collecting at the first user message; collect a question record whose asked half is in `requestIds` and that has no outcome entry. Keep transcript order.
-3. For each id not picked: `catalogs.sessions.setQuestionOpen(ref, id, false)`.
-4. For each picked id that is not already in `record.pendingHostUiRequests`: build the request from the asked half: `{ kind: "select", requestId, title, options, askUser?, restored: true }` or `{ kind: "confirm", requestId, title, message, tabs?, restored: true }`. Add the id to a new `record.restoredRequestIds: Set<string>`. Register it in `record.pendingHostUiRequests` with a `resolve` that runs `closeRestored(record, requestId, question, response)`, and emit it with `emitHostUiRequest`.
+1. `const record = await this.ensureRecord(sessionRef)`.
+2. Pick ids with `restorableQuestionIds(branch, requestIds): string[]`, a new function in `session-supervisor-utils.ts`. It is the rule of today's `cutOffQuestions`, run on session entries. Walk `sessionManager.getBranch()` from the newest entry back. Stop at the first user message. Collect each question record whose asked half has its id in `requestIds` and that has no outcome entry. Return them in branch order.
+3. For each id in `requestIds` that was not picked: `await this.catalogs.sessions.setQuestionOpen(record.ref, id, false)`.
+4. For each picked id not already in `record.pendingHostUiRequests`, build the request from the asked half: `{ kind: "select", requestId, title, options, askUser?, decisionType?, restored: true }` or `{ kind: "confirm", requestId, title, message, tabs?, decisionType?, restored: true }`. Add the id to a new `record.restoredRequestIds: Set<string>`. Put `{ resolve: (response) => this.closeRestored(record, requestId, question, response), reject: () => undefined }` in `record.pendingHostUiRequests`, and call `this.emitHostUiRequest(record, request)`.
 5. Return the picked ids.
 
-`closeRestored` does nothing when `record.closed` is true (a session close keeps the mark, as for a live card). Otherwise it:
+`closeRestored(record, requestId, question, response)`:
 
-- removes the id from `pendingHostUiRequests` and `restoredRequestIds`;
-- writes the outcome with `recordQuestion(..., outcome, { markOpen: true, restored: outcome.type === "picked" })` (add the `restored` option; it adds `restored: true` to the entry data). `markOpen: true` makes `recordQuestion` clear the mark;
-- when the outcome is `closed`, calls `startQueuedMessageWhenIdle(record)`.
+- When `record.closed` is true, do nothing (a session close keeps the mark, as for a live card).
+- Remove the id from `pendingHostUiRequests` and `restoredRequestIds`.
+- `const outcome = questionOutcome(response)`. Write it with `recordQuestion(record, manager, requestId, question, askedAt, outcome, { markOpen: true, restored: outcome.type === "picked" })`, where `askedAt` is the asked half's timestamp. Add the `restored` option to `recordQuestion`; it adds `restored: true` to the entry data. `markOpen: true` clears the mark.
+- Call `this.startQueuedMessageWhenIdle(record)`.
 
-The transcript shows the record with no outcome while it is pending, because projection already treats ids in `pendingHostUiRequests` as open.
+The record shows "Waiting for your answer" while the card is pending, because projection already treats ids in `pendingHostUiRequests` as open.
 
-`startQueuedMessageWhenIdle` returns at once while `record.restoredRequestIds.size > 0`. This holds every queued message behind a card shown again, as a live card does.
+`startQueuedMessageWhenIdle` returns at once while `record.restoredRequestIds.size > 0`. So nothing queued starts while a restored card is open.
 
-### 5. The same card asked again takes the restored answer
+### 4. The same card asked again takes the restored answer
 
-In `createDialogPromise`, after `const question = questionOf(request)` and before the recorder, call a new `restoredAnswerFor(record, question)`. It:
+In `createDialogPromise`, after `const question = questionOf(request)` and before the recorder, call `this.restoredAnswerFor(record, question)` when `question` is defined:
 
-1. Reads the branch entries in order.
-2. Maps each asked half by request id.
-3. Takes each outcome entry with `restored: true` and a `picked` outcome as a candidate, with the question of its asked half.
-4. Drops a candidate when any asked half after its outcome entry has the same question.
-5. Returns the newest remaining candidate whose question is the same as `question`.
+1. Read `sessionManager.getBranch()` in order. Map each asked half by request id.
+2. Each outcome entry with `restored: true` and a `picked` outcome is a candidate, with its asked half's question.
+3. Drop a candidate when an asked half after its outcome entry has the same question.
+4. Return the newest remaining candidate whose question is the same as `question`.
 
-"Same" is `isDeepStrictEqual(normal(a), normal(b))`, where `normal(q) = parseQuestionRecordQuestion(JSON.parse(JSON.stringify(q)))`, so a live question and a saved one compare in one form.
+"Same" is `isDeepStrictEqual(sameForm(a), sameForm(b))`, where `sameForm(q)` is `parseQuestionRecordQuestion(JSON.parse(JSON.stringify(q)))` without `askUser` and `decisionType`. Kind, title, options, message and tabs decide.
 
-When a candidate is found: write the asked half (`markOpen: false`) and the outcome (`markOpen: false`), emit no host request, and resolve with `parseResponse` of `{ requestId, value: option }` for a select or `{ requestId, confirmed: option === "Confirm" }` for a confirm. Because the new asked half has the same question, the candidate is used up.
+When a candidate is found: write the asked half (`markOpen: false`), then the outcome (`markOpen: false`), emit no host request, and resolve with `parseResponse({ requestId, value: option })` for a select, or `parseResponse({ requestId, confirmed: option === "Confirm" })` for a confirm. The new asked half has the same question, so the candidate is used up.
 
-Why the full content: the user approves exactly what they saw. If the specs changed, the design card differs and is shown again. Spike 2 shows the design approval card is the same across two `set_stage` calls on unchanged files.
+Why full content: the user approves exactly what they saw. If the specs changed, the design card differs and is shown again. Spike 2 shows the design approval card is the same across two `set_stage` calls on unchanged files.
 
-### 6. The answer goes to the thread as a message, after the card closes
+### 5. The answer goes to the thread as a message, after the card closes
 
-New module `apps/desktop/electron/conversation/restart-resume.ts` replaces `cut-off-questions.ts`:
+New module `apps/desktop/electron/conversation/restored-cards.ts`:
 
 ```ts
-export const STOPPED_NOTE = {
-  customType: "pi-gui:stopped-resumed",
-  text: "Resumed after pi-gui stopped: the current step was cut off before it finished.",
-} as const;
-
 export function restoredAnswerText(title: string, option: string): string {
   const heading = splitQuestionTitle(title).heading;
   return [
-    "The user answered a card that was still open when pi-gui stopped.",
+    "The user answered a card that was still open when the app stopped.",
     `Card: ${JSON.stringify(heading)}`,
     `Answer: ${JSON.stringify(option)}`,
-    "pi-gui closed the card when it stopped. A tool result that says the user closed, declined or did not approve it is wrong.",
-    "If one of your tool calls asked this card, call that tool again with the same input. The same card then takes this answer at once and is not shown to the user again. Otherwise act on the answer.",
+    "The app closed the card when it stopped. A tool result that says the user closed, declined or did not approve it is wrong.",
+    "If an ask_user call of yours asked it, this is its answer: act on it and do not ask it again. If another tool call asked it, for example set_stage, call that tool again with the same input: the same card then takes this answer at once and is not shown again.",
   ].join("\n");
 }
 ```
 
 `ThreadMessageDetails` (`packages/session-driver/src/thread-message.ts`) gets `readonly restoredAnswer?: { readonly title: string; readonly option: string }`. Its reader keeps it when both are strings.
 
-`app-store.ts` gets one method that every card answer goes through:
+`app-store.ts` gets one method for every card answer:
 
 ```ts
 private async respondToCard(sessionRef: SessionRef, response: HostUiResponse): Promise<void>
 ```
 
-It finds the dialog in `pendingDialogs` first, removes it (`removePendingExtensionDialog`) and its timeout, then calls `driver.respondToHostUiRequest`. When the dialog has `restored` and the response has `value` or `confirmed`, it then calls `conversationOwner.deliverBackgroundInstruction(sessionRef, restoredAnswerText(dialog.title, option), { startedBy: "user", threadMessage: { id: randomUUID(), kind: "message", appSender: { kind: "pi-gui" }, restoredAnswer: { title: dialog.title, option } } })`, where `option` is the value, or "Confirm" or "Cancel". Use it in `sendHostUiResponse`, `answerDialog` and the loop in `cancelPendingDialogsForSession`. The composer, quick answers, the phone and `answer_subtask_question` all reach one of these.
+It looks up the dialog in `pendingDialogs`, removes it (`removePendingExtensionDialog`) and its timeout, then calls `driver.respondToHostUiRequest`. When the dialog has `restored` and the response has `value` or `confirmed`, it then calls `conversationOwner.deliverBackgroundInstruction(sessionRef, restoredAnswerText(dialog.title, option), { startedBy: "user", threadMessage: { id: randomUUID(), kind: "message", appSender: { kind: "pi-gui" }, restoredAnswer: { title: dialog.title, option } } })`. `option` is the value, or "Confirm" or "Cancel". Replace the three direct `this.driver.respondToHostUiRequest` calls in `app-store.ts` (`cancelPendingDialogsForSession`, `answerDialog`, `sendHostUiResponse`) with `respondToCard`. The composer, quick answers, the phone and `answer_subtask_question` all reach one of these.
 
-In `deliverBackgroundInstruction` (`app-store-composer.ts`), a thread with an open restored dialog is `queueOnly`, like a paused tree. Add `hasRestoredCard(sessionRef): boolean` to the composer host (true when `pendingDialogs` has a dialog with `restored`). The answer itself is not held, because the dialog is removed before it is delivered. A paused tree still queues the answer until Resume.
+In `deliverBackgroundInstruction` (`app-store-composer.ts`), a thread with an open restored dialog is `queueOnly`, like a paused tree. Add `hasRestoredCard(sessionRef): boolean` to the composer host: true when `pendingDialogs` holds a dialog with `restored`. The answer itself is not held, because its dialog is removed before it is delivered. A paused tree still queues the answer until Resume.
 
-### 7. Launch: restore, then continue the cut-off threads
+### 6. Launch
 
-In `initialize`, after `threadPauses.load()`:
-
-1. `marks = await catalogStore.sessions.listOpenQuestions()` (on error: log and use `[]`).
-2. `cutOff` = refs of catalog sessions with status `running` and no `archivedAt`, read before `markCatalogIdle` (which stays).
-3. Replace the `reaskCutOffQuestions` and `reportInterruptedChildRuns` calls with `void this.restoreAndContinue(marks, cutOff)`:
+In `initialize`, replace `takeOpenQuestions()` with `listOpenQuestions()` (same error handling, returning `[]`). Replace the `reportInterruptedChildRuns()` call and the `tellCutOffThreads(cutOff, cutOffLeads)` call with one call:
 
 ```ts
-private async restoreAndContinue(marks, cutOff): Promise<void> {
-  const waiting = new Set<string>();
+void this.restoreCardsAndTellCutOff(marks, cutOffLeads).catch(...log...);
+```
+
+```ts
+private async restoreCardsAndTellCutOff(marks, leads): Promise<void> {
+  const showing = new Set<string>();
   await Promise.all(marks.map(async ({ sessionRef, requestIds }) => {
     try {
       await this.ensureSessionReady(sessionRef);
       const restored = await this.driver.restoreQuestions(sessionRef, requestIds);
       if (restored.length === 0) return;
-      waiting.add(sessionKey(sessionRef));
+      showing.add(sessionKey(sessionRef));
       this.threadPauses.forget(sessionRef);
     } catch (error) { console.error("[app-store] showing a card again failed", error); }
   }));
-  const continuing = cutOff.filter((ref) => !waiting.has(sessionKey(ref)) && !this.threadPauses.isPaused(ref));
-  for (const ref of continuing) void this.continueCutOffRun(ref).catch(...log...);
-  await this.orchestrationOwner.reportInterruptedChildRuns(new Set([...waiting, ...continuing.map(sessionKey)]));
+  void this.orchestrationOwner.reportInterruptedChildRuns(showing).catch(...log...);
+  await Promise.all(leads.map(async (sessionRef) => {
+    const notice = cutOffNotice(true, showing.has(sessionKey(sessionRef)));
+    if (!notice) return;
+    // jk's delivery of the lead notice, unchanged: ensureSessionReady, then
+    // deliverBackgroundInstruction(sessionRef, notice, { alwaysQueue: true, threadMessage: pi-gui }).
+  }));
 }
 ```
 
-`continueCutOffRun(ref)`: `ensureSessionReady(ref)`, then wait for the turn gate as an `"agent"` start (the same request `passTurnGate` makes), then `driver.resumeAfterPause(ref, STOPPED_NOTE)`. Release the turn on an error. `resumeAfterPause` already saves and shows the note, holds waiting thread messages after it, and works on a session reopened by a new process (Spike 1).
+`conversation/cut-off-questions.ts`: delete `cutOffQuestions` and `cutOffQuestionsNotice`. Change `cutOffNotice` to:
+
+```ts
+export function cutOffNotice(leadWasRunning: boolean, showsCard: boolean): string | undefined {
+  return leadWasRunning && !showsCard ? CUT_OFF_TURN_NOTICE : undefined;
+}
+```
+
+Delete `tellCutOffThreads`. `CUT_OFF_TURN_NOTICE` is unchanged.
+
+`reportInterruptedChildRuns(store, skip: ReadonlySet<string>)` (orchestration, and the `OrchestrationOwner` interface): leave out each child whose session key is in `skip`. Its `noticeDue` stays, with `runSeen` false after a restart (`toPersistedOrchestrationChildren`). So `checkChildNotice` sends the notice when the run started by the answer ends. A child whose card is closed without an answer starts no run, so its parent gets no notice until the child runs again. That is accepted: nothing ended.
 
 `ThreadPauseOwner.forget(ref)`: delete the thread from its tree's listed threads and save the trees. The tree stays paused. So Resume does not continue it with a note, and its queued answer reaches it on Resume like any queued message of a paused tree.
 
-`reportInterruptedChildRuns(store, skip: ReadonlySet<string>)`: leave out every child whose session key is in `skip`. Their `noticeDue` stays; `runSeen` is false after a restart (`toPersistedOrchestrationChildren`), so the notice comes when the continued run, or the run the answer starts, ends.
+### 7. A graceful quit needs no change
 
-### 8. A graceful quit keeps working threads marked running
+The dropped mid-step resume needed the catalog to keep `running` after a graceful quit. The kept parts do not: a restored card comes from its mark, and a mark survives a graceful close (see Context). `jk`'s cut-off lead continue reads `running` after a graceful quit, and its scenario "Quit while a lead and a Freeform thread are working" passed its gate on `jk`. So the earlier re-marking in `main.ts` is dropped. Spike 1 saw `idle` after an in-process `closeSession` with a local catalog; in the app the runtime writes through main, and `jk`'s passing quit scenario shows the status survives there. If that ever changes, it is `jk`'s feature that breaks, not this one.
 
-Spike 1 shows that `closeSession` writes `status: "idle"` to the catalog when the runtime closes its sessions at quit. So after "Quit now" the catalog alone cannot tell a cut-off thread. In `main.ts`'s quit flush, before anything is awaited, take `const working = quittingStore.workingThreadRefs()`. Chain `quittingStore.shutdownRuntimes(RUNTIME_QUIT_BUDGET_MS).then(() => quittingStore.markCatalogRunning(working))` in place of the bare `shutdownRuntimes` call. `markCatalogRunning(refs)` upserts each catalog entry with `status: "running"`. Every catalog write goes through main's catalog store, so nothing overwrites it after the runtimes have exited. A kill and a crash already leave `running`.
+### 8. Working threads for the quit prompt
 
-### 9. Working threads for the quit prompt
+New module `apps/desktop/electron/application/working-threads.ts`:
 
-`app-store.ts`: `workingThreadRefs(): SessionRef[]` lists sessions with `status === "running"` whose `pendingDialogs` hold no question dialog (`isQuestionDialog`; a workflow lead's cards count too). `workingThreadCount()` replaces `runningThreadCount()` in `main.ts` (prompt and `before-quit`). `pauseForQuit` sets `quitWait` from `workingThreadRefs()` and calls `threadPauses.pauseAll(workingThreadRefs())`. `ThreadPauseOwner.pauseAll(threads?: readonly ThreadRef[])`: with `threads`, it pauses only the not-paused top-level trees of those threads; without, it works as today. The prompt texts stay.
+```ts
+export function workingThreadRefs(
+  workspaces: readonly { readonly id: string; readonly sessions: readonly { readonly id: string; readonly status: string }[] }[],
+  dialogsOf: (key: string) => readonly unknown[],
+): SessionRef[];
+```
 
-A card-waiting thread in a tree that is paused is still asked to pause (unchanged). It ends listed as cut off; Decision 7's `forget` drops it after launch.
+It returns, in order, each session with `status === "running"` whose `dialogsOf(sessionKey)` is empty. Any open dialog blocks a step, so any dialog counts.
 
-### 10. The epic workflow skips restored cards
+`app-store.ts`: `workingThreadRefs()` calls it with `this.state.workspaces` and `pendingDialogs` from `extensionUiBySession`. `workingThreadCount()` replaces `runningThreadCount()` in `main.ts` (the prompt message and `before-quit`). `pauseForQuit` sets `quitWait` from `workingThreadRefs()` and calls `this.threadPauses.pauseAll(working)`. `quitWaitRemaining` is unchanged. The prompt texts stay.
 
-`workflows/app-store-workflows.ts`: in `relayQuestions`, skip a dialog with `restored` (it was relayed before the quit). In `mirrorLeadQuestions`, for a dialog with `restored` that is not in `mirrored`, add it to `mirrored` without writing a record (the question half was written before the quit), so `mirrorLeadOutcome` still writes its outcome.
+`ThreadPauseOwner.pauseAll(threads?: readonly ThreadRef[])`: with `threads`, it pauses the top-level trees of those threads that are not paused yet, and no other tree. Without, it works as today (Pause all in the sidebar).
 
-### 11. The lifecycle plugin acts on a restored merge answer
+### 9. The epic workflow skips restored cards
 
-`plugins/lifecycle/extensions/lifecycle.ts`: add `pi.on("message_end", ...)`. When the thread is a lead (`assignment.kind === "role" && assignment.role === "lead"`), the place is active, the message has `role` "custom", `customType` `THREAD_MESSAGE_TYPE`, `details.appSender.kind` "pi-gui" and `details.restoredAnswer`, and the first line of `restoredAnswer.title` matches `/^PR #(\d+) is ready\. Merge it\?$/`: for "Merge and archive" or "Merge, keep open" write `mergeApproval: { pr: N, archive: option === "Merge and archive" }` to the state; for "Not yet" remove `mergeApproval`. Send no message: the pi-gui message already starts the run and says what the user chose. `set_stage` to done then applies with no Done card, as it does after the live card.
+`workflows/app-store-workflows.ts`: in `relayQuestions`, skip a dialog with `restored` (it was relayed before the quit). In `mirrorQuestions`, for a dialog with `restored` that is not in `mirrored`, compute its route as today and, when the route goes to the user, put it in `mirrored` with `route.entry` and write nothing. So `mirrorOutcome` still writes its outcome.
+
+### 10. The lifecycle plugin acts on a restored merge answer
+
+`plugins/lifecycle/extensions/lifecycle.ts`: add `pi.on("message_end", ...)`. It acts only when all hold:
+
+- the thread is a lead (`assignment.kind === "role" && assignment.role === "lead"`) in an active place, at stage monitor;
+- the message has `role` "custom", `customType` `THREAD_MESSAGE_TYPE`, `details.appSender.kind` "pi-gui" and `details.restoredAnswer`;
+- the first line of `restoredAnswer.title` matches `/^PR #(\d+) is ready\. Merge it\?$/` (number N).
+
+For "Merge and archive" or "Merge, keep open": run `gh pr view --json number,state,url,baseRefName` in the checkout root, as `join_merge_queue` does. When the state is OPEN and the number is N, and the state does not already record an approval for N by the user, call `joinMergeQueue(ctx, root, readState(root), { number: N, url, base }, { archive: option === "Merge and archive", origin: "card" })`. For "Not yet": remove `mergeApproval`. Nothing else.
 
 ## Spikes
 
-Run in a throwaway copy (`/tmp/spike-resume`, `git archive HEAD`, `pnpm install --offline`), not in the worktree.
-
-1. **Graceful close and resume** (`packages/pi-sdk-driver` with the `thread-pause.test.mts` fixture). A session ran a tool that waited; the catalog said `running`. After `driver.closeSession` (what the runtime does at quit), the catalog said `idle` and the session file held a tool result "aborted by stop". A second driver on the same files then ran `resumeAfterPause` with a note; the model got one request with the user message, the tool call, its result and the note (as a user message). Result: a graceful quit loses the `running` status (Decision 8 needed); resume after a restart works with the existing method (Decision 7).
-2. **Design card is the same on a second `set_stage`** (`plugins/lifecycle/src/ask.ts` `designSummary` and `designTabs` over two `snapshotChange` copies of an archived change). The title, message and three tabs were deep-equal. Result: Decision 5 can match the approval card exactly.
-3. **Kill mid-tool** (code reading, not run). After a kill the session file can end with a tool call and no result. `@earendil-works/pi-ai` `dist/api/transform-messages.js` inserts "No result provided" for an orphaned tool call before each request, and today's passing test "a choice open when the app is killed is asked again after launch" continues such a session. Result: a killed thread can be continued.
-4. **Extensions see the pi-gui message** (pi docs `extensions.md`: `message_end` fires for custom messages with the message). Result: Decision 11 can read `details.restoredAnswer`.
+1. **Graceful close and resume** (first round, in a throwaway copy). An in-process `closeSession` with a local catalog wrote `idle`. The mark of an open card survived. Result: marks survive a graceful close; the `running` status question is settled by `jk`'s passing quit scenario (Decision 7).
+2. **Design card is the same on a second `set_stage`** (`designSummary` and `designTabs` over two `snapshotChange` copies of an archived change). Title, message and three tabs were deep-equal. Result: Decision 4 can match the approval card exactly.
+3. **pi docs**: `message_end` fires for custom messages with the message. Result: Decision 10 can read `details.restoredAnswer`.
+4. **Delta specs against `jk`**: the change folder was copied into a scratch copy of `jk`'s `openspec/` and `openspec validate --strict` passed there.
 
 ## Risks / Trade-offs
 
-- [A Done card whose body differs on the second `set_stage` (the lead passes a new summary) is shown again] -> The user answers it once more. Safe: a different card is never answered for them.
-- [Launch starts runtime processes for waiting and cut-off threads] -> The window still does not wait. This is what the user asked for.
-- [A card answered while its runtime is dead after a crash] -> The card is gone after a runtime crash, as today; it comes back at the next launch.
+- [A Done card whose body differs on the second `set_stage` is shown again] -> The user answers once more. Safe.
+- [A lead adds `answer_to_reply` when it asks an `ask_user` card again] -> The title differs and the card is shown. The message tells the agent not to ask an `ask_user` card again, so this should be rare.
+- [A child whose restored card is dismissed never reports] -> Accepted: its run did not end; it reports when it next runs.
+
+## Size
+
+The change has 15 scenarios. 6 of them are `jk` scenarios copied unchanged into MODIFIED blocks (2 in `task-state`, 2 in `child-completion-notice`, 2 in `thread-pause`), because a MODIFIED block must hold every scenario. 9 are new or reworded, and 8 of those are unit or driver tests. Keep one change: the restored card is what the lead notice, the child notice, the pause rule and the workflow skip all key on, and removing `jk`'s re-ask without restoring cards in the same pull request would leave waiting threads with nothing.
 
 ## Review bar
 
 The scenario checks prove:
 
-- Driver: a card is restored from its record with the same id and content and the `askUser` mark; only questions no user message follows come back; marks stay until the restored card closes; an answer is recorded and marked restored; the same card asked again is answered once with no host request; a changed or a dismissed card is not answered.
-- Desktop, real Electron with a scripted model: after a kill, only the cut-off thread gets a request, with the note once; a waiting thread shows its card and record and gets no request; a quit with only a waiting thread shows no prompt; a second launch shows one card and still no request.
-- Desktop: the answer to a restored confirmation with tabs reaches the model as a pi-gui message; a message sent meanwhile waits and arrives once after it; the tool asked again gets "approved" with no card.
-- Desktop: after "Quit now" a cut-off child continues and a card-waiting child keeps its card with no request; the parent gets no notice at launch, then exactly one `completed` notice per child: when the continued run ends, and when the run started by the card's answer ends.
-- Desktop: the quit prompt counts one working thread among card-waiting ones; Pause and quit exits without an answer; the paused tree's card thread keeps its card, its answer waits, and Resume delivers it without the cut-off note; a card thread outside the tree is not paused.
-- Unit: the workflow owner neither relays nor records a restored card again, still answers it, and records its outcome. Lifecycle: a restored merge answer writes or removes the merge approval, and nothing else does.
+- Driver: a card comes back from its record with the same id, content, `askUser` and `decisionType`; only questions no user message follows come back; marks stay across reopens until the card closes; an answer is recorded; the identical card asked again is answered once with no host request; a changed card and a dismissed card are not answered.
+- Desktop, real Electron with a scripted model: after a kill, the card thread shows its card and record and gets no request; a quit with only that thread waiting shows no prompt; a second launch shows one card and still no request; the answer reaches the model as a message from the app; a message sent meanwhile arrives once after it; the tool asked again gets "approved" with no card. No check depends on a wall-clock wait: "no request" is checked after a barrier reply in another thread.
+- Unit: the cut-off lead message is chosen only for a running lead that shows no card; a child that shows a card is left out of the launch report and reported once when its next run ends; working threads exclude any thread with an open dialog; Pause-all for given threads pauses only their trees; a forgotten thread is not continued on Resume; the workflow owner neither relays nor records a restored card and still answers and records its outcome; a restored merge answer joins the queue or removes the approval, and nothing else does.
 
-Not verified (accepted risk): a real lifecycle lead through a real `set_stage` with the independent check (the project tool `approve_design` stands in for it; Spike 2 covers the card identity); restored cards in the workflow board UI; the turn limit for continued runs; desktop notifications; the order of the answer and typed text sent with it on a restored card.
+Not verified (accepted risk): the wiring in `main.ts` of the working count into the prompt and `pauseForQuit` beyond the "no prompt" check; the launch wiring that feeds the restored set into the lead notice and the child report; a real lifecycle lead through a real `set_stage` (a project tool stands in); restored cards on the workflow board; desktop notifications.
