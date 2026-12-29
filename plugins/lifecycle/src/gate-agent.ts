@@ -10,8 +10,8 @@ export interface Verdict {
 
 const CHECKLISTS: Record<GateKind, string[]> = {
   design: [
-    'Every scenario\'s "Verified by" command could actually fail if the behaviour were wrong. A command such as `true`, or one that only builds or lints, does not prove a behaviour scenario.',
-    'Every "Verified by" command can run without a human: nothing to look at, click or confirm by hand.',
+    "Every scenario's check command in the `## Scenario checks` section of tasks.md could actually fail if the behaviour were wrong. A command such as `true`, or one that only builds or lints, does not prove a behaviour scenario.",
+    "Every check command can run without a human: nothing to look at, click or confirm by hand.",
     "Every scenario states an outcome that can be observed, not an intention.",
     "Everything the proposal says will change is covered by at least one scenario.",
     'The proposal and design state no assumption as untested ("to verify", "TBD", "need to check") that an agent could have tested before design.',
@@ -19,8 +19,8 @@ const CHECKLISTS: Record<GateKind, string[]> = {
     "Every requirement serves the why the proposal states. A requirement or scenario added for later, for a hypothetical need, or as an extension point fails this item.",
   ],
   amendment: [
-    'Every scenario marked "Added", and every scenario marked "Changed" (its lines that start with "+" or a space), has a "Verified by" command that could actually fail if the behaviour were wrong. A command such as `true`, or one that only builds or lints, does not prove a behaviour scenario.',
-    'Each of those "Verified by" commands can run without a human: nothing to look at, click or confirm by hand.',
+    'Every scenario marked "Added", and every scenario marked "Changed" (its lines that start with "+" or a space), has a check command on its "Check:" line that could actually fail if the behaviour were wrong. A command such as `true`, or one that only builds or lints, does not prove a behaviour scenario.',
+    "Each of those check commands can run without a human: nothing to look at, click or confirm by hand.",
     "Each of those scenarios states an outcome that can be observed, not an intention.",
     "Every added or changed scenario serves something proposal.md says will change. A scenario for behaviour the proposal does not mention fails this item.",
     "No added or changed scenario repeats the behaviour of an approved scenario (the approved specs) with a weaker check.",

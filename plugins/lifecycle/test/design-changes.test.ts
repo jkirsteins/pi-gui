@@ -5,7 +5,13 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { amendmentChanges } from "../src/amend.ts";
 import { designSummary } from "../src/ask.ts";
-import { changesMarkdown, designChanges, specChanges } from "../src/design-changes.ts";
+import {
+  approvedCopyDir,
+  changesMarkdown,
+  designChanges,
+  specChanges,
+} from "../src/design-changes.ts";
+import { changeDir } from "../src/gates.ts";
 
 interface Req {
   name: string;
@@ -475,4 +481,49 @@ test("an edit to a capability's text outside requirements is listed", () => {
     "+Greets people warmly.",
     "```",
   ]);
+});
+
+test("a whitespace change inside a mapped command marks its scenario as changed", () => {
+  const root = mkdtempSync(join(tmpdir(), "lifecycle-check-ws-"));
+  const approved = approvedCopyDir(root, "greeting");
+  const current = changeDir(root, "greeting");
+  const spec = (when: string) =>
+    `## ADDED Requirements\n\n### Requirement: Greet\n\nThe system SHALL greet.\n\n#### Scenario: Ready\n\n- **WHEN** ${when}\n- **THEN** y\n`;
+  const tasks = (command: string) =>
+    `## Scenario checks\n\n### greeting\n\n#### Greet\n\n- Ready: \`${command}\`\n`;
+  const put = (dir: string, specText: string, command: string) => {
+    mkdirSync(join(dir, "specs/greeting"), { recursive: true });
+    writeFileSync(join(dir, "specs/greeting/spec.md"), specText);
+    writeFileSync(join(dir, "tasks.md"), tasks(command));
+  };
+  put(approved, spec("x"), 'test "ready  now" = "ready  now"');
+  put(current, spec("x"), 'test "ready now" = "ready  now"');
+  assert.deepEqual(
+    amendmentChanges(root, "greeting", current).checked.map((s) => s.name),
+    ["Ready"],
+  );
+  const md = changesMarkdown(approved, current);
+  assert.ok(md.includes("Changed scenario: Ready"));
+  const lines = md.split("\n");
+  assert.ok(
+    lines.some(
+      (l) => /^\s*-- \*\*Check:\*\* /.test(l) && l.includes('"ready  now" = "ready  now"'),
+    ),
+  );
+  assert.ok(
+    lines.some(
+      (l) => /^\s*\+- \*\*Check:\*\* /.test(l) && l.includes('"ready now" = "ready  now"'),
+    ),
+  );
+
+  put(
+    current,
+    spec("   x  ").replace("**WHEN**    x  ", "**WHEN**    x  "),
+    'test "ready  now" = "ready  now"',
+  );
+  assert.deepEqual(amendmentChanges(root, "greeting", current).checked, []);
+  assert.equal(
+    changesMarkdown(approved, current),
+    "No requirement or scenario changed since you approved it.",
+  );
 });

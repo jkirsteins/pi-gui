@@ -14,13 +14,11 @@ The lead's instructions SHALL tell the lead, when the implementer reports that i
 
 - **WHEN** the lead's instructions (`plugins/lifecycle/prompts/lead.md`) are read
 - **THEN** the Build section says that after the implementer reports, the next step is `set_stage` with `stage: "pr"`, and that a failing gate goes back to the implementer with its output
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead goes from the implementer's report straight to set_stage pr"`
 
 #### Scenario: The lead does not run the checks twice
 
 - **WHEN** the lead's instructions are read
 - **THEN** they say not to call `check_gate` for `pr` before `set_stage`, and not to re-run the scenario checks, because `set_stage` runs them
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead does not run check_gate for pr or re-run the checks before set_stage pr"`
 
 ### Requirement: No instructions mention a verifier
 
@@ -30,7 +28,6 @@ No role's instructions SHALL mention a verifier, and the plugin SHALL have no ve
 
 - **WHEN** every file in `plugins/lifecycle/prompts/` is read
 - **THEN** none contains the word "verifier" in any letter case, and `plugins/lifecycle/prompts/verifier.md` does not exist
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "no prompt mentions a verifier and there is no verifier prompt"`
 
 ### Requirement: The lead delegates the design and edits no files
 
@@ -40,7 +37,6 @@ The lead's instructions SHALL say that the lead never changes files, including t
 
 - **WHEN** the lead's instructions (`plugins/lifecycle/prompts/lead.md`) are read
 - **THEN** they say the lead never changes files, including through bash; the Design section starts a designer with the `Role: designer` header, gives it the decisions from discuss, sends gate failures and rejections back to the same designer thread, and does not tell the lead to write the change's files
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead starts a designer and never edits files itself"`
 
 ### Requirement: The implementer does the lead's former file work
 
@@ -50,7 +46,6 @@ The lead's instructions SHALL tell the lead to have the implementer write the pu
 
 - **WHEN** the lead's instructions are read
 - **THEN** the PR section has the implementer write the pull request description, and the Review section has the implementer run `openspec archive` as the last commit, push and run `gh pr ready`
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead has the implementer write the PR description and archive the change"`
 
 ### Requirement: Designer instructions
 
@@ -59,9 +54,8 @@ The plugin SHALL have designer instructions (`plugins/lifecycle/prompts/designer
 #### Scenario: The designer's instructions cover its whole job
 
 - **WHEN** `plugins/lifecycle/prompts/designer.md` is read
-- **THEN** it starts with `# Your role: designer` and covers spikes outside the worktree, the OpenSpec CLI, the "Verified by" line, editing only `openspec/`, not committing, `check_gate` for build, questions to the lead, and reporting with `send_message_to_thread`
+- **THEN** it starts with `# Your role: designer` and covers spikes outside the worktree, the OpenSpec CLI, mapping every scenario to its check in the `## Scenario checks` section of the change's `tasks.md`, editing only `openspec/`, not committing, `check_gate` for build, questions to the lead, and reporting with `send_message_to_thread`
 - **AND** one line says that `design.md` has a `## Review bar` section, which says what the scenario checks prove and what they leave out, that what they leave out is an accepted risk, and that the user approves the bar with the design
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the designer instructions cover spikes, verified-by lines, check_gate build and reporting to the lead"`
 
 ### Requirement: The shared rules say who edits what
 
@@ -71,7 +65,6 @@ The rules shown to every role (`plugins/lifecycle/prompts/always.md`) SHALL say 
 
 - **WHEN** `plugins/lifecycle/prompts/always.md` is read
 - **THEN** it says the lead edits no files and the designer edits only `openspec/`
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the shared rules say the lead edits no files and the designer edits only the spec"`
 
 ### Requirement: The lead leaves archiving to the app
 
@@ -81,13 +74,11 @@ The lead's instructions for the Done stage SHALL tell it to report how the task 
 
 - **WHEN** the lead's Done instructions are read
 - **THEN** they do not mention `archive_child_threads`, archiving worker threads, or archiving from the sidebar, and they contain "Done card", "merge card" and "Done and archive"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead's Done step leaves archiving to the app"`
 
 #### Scenario: Done step reports how the task ended
 
 - **WHEN** the lead's Done instructions are read
 - **THEN** they tell the lead to report what was merged, what was found and what was dropped: the section contains the words "merged", "found" and "dropped", and contains `[Merged]`, `[Done]` and `[Closed]` so each report is tied to its ending
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead's Done step reports how the task ended"`
 
 ### Requirement: The implementer carries its work through
 
@@ -97,13 +88,11 @@ The implementer's instructions SHALL tell it to keep working until every scenari
 
 - **WHEN** the implementer's instructions (`plugins/lifecycle/prompts/implementer.md`) are read
 - **THEN** they say to keep working until every scenario in the brief passes and is pushed, to stop early only when it cannot go on without the lead or before a risky step, and then to report to the lead
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the implementer keeps working until its scenarios pass and stops early only to report to the lead"`
 
 #### Scenario: The implementer does not stop to check in
 
 - **WHEN** the implementer's instructions are read
 - **THEN** they say not to stop to confirm a plan or to ask a question it can answer itself
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the implementer does not stop to confirm a plan or ask what it can answer itself"`
 
 ### Requirement: The lead chooses implementer effort by a rule
 
@@ -113,25 +102,21 @@ The lead's instructions SHALL give a rule for an implementer's effort: `medium` 
 
 - **WHEN** the Build section of the lead's instructions (`plugins/lifecycle/prompts/lead.md`) is read
 - **THEN** it says the implementer's effort is `medium` by default, and `low` for mechanical work
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead starts implementers at medium and uses low for mechanical work"`
 
 #### Scenario: High and xhigh only as escalation after skipped work
 
 - **WHEN** the Build section of the lead's instructions is read
 - **THEN** it says `high` is only for after an earlier worker failed a gate or stopped early because it skipped work, that `xhigh` is only for after a worker at `high` failed the same way, and it does not allow either for open design or difficulty up front
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead raises effort only after a worker skipped work"`
 
 #### Scenario: Wrong despite full context goes to the user
 
 - **WHEN** the Build section of the lead's instructions is read
 - **THEN** it says that when a worker was wrong although it had full context, more effort will not help and the lead asks the user
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead asks the user instead of raising effort when a worker was wrong despite full context"`
 
 #### Scenario: The old difficulty line is gone
 
 - **WHEN** the lead's instructions are read
 - **THEN** they no longer say "Choose the effort from the difficulty of the work"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead no longer chooses effort from difficulty alone"`
 
 ### Requirement: The lead writes a reason line for raised effort
 
@@ -141,7 +126,6 @@ The lead's instructions SHALL tell the lead that a brief with an effort above th
 
 - **WHEN** the Build section of the lead's instructions is read
 - **THEN** it says an effort above the role's default needs a `Reason:` line right after the header, and that a brief without it is refused
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead adds a Reason line when it raises effort"`
 
 ### Requirement: The babysitter never pushes to a finished pull request
 
@@ -151,7 +135,6 @@ The babysitter's instructions SHALL tell it to re-check the pull request's state
 
 - **WHEN** the babysitter's instructions are read
 - **THEN** they require a pull request state check immediately before every push, and say to push nothing and stop when it is merged or closed
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the babysitter re-checks the pull request before every push"`
 
 ### Requirement: The babysitter targets its own thread as current
 
@@ -161,7 +144,6 @@ The babysitter's instructions SHALL tell it to create its wake-up with `session_
 
 - **WHEN** the babysitter's instructions are read
 - **THEN** the step that creates the wake-up names `session_id: "current"` as the target
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the babysitter creates its wake-up with session_id current"`
 
 ### Requirement: The lead stops the babysitter before merging
 
@@ -171,7 +153,6 @@ The lead's Merge instructions SHALL tell it, before running the merge, to stop t
 
 - **WHEN** the lead's Merge instructions are read
 - **THEN** a merge step that comes before `gh pr merge` says to stop the PR Babysitter with `stop_child_thread` unless it is idle
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead stops the babysitter before merging"`
 
 ### Requirement: The merge card is the user's go-ahead
 
@@ -182,7 +163,6 @@ The lead's Merge instructions SHALL say that the app shows a merge card when the
 - **WHEN** the Merge section of `plugins/lifecycle/prompts/lead.md` is read
 - **THEN** it says a Merge choice on the merge card puts the task in the merge queue, names `join_merge_queue` for the user typing "merge", tells the lead not to ask in prose whether to merge, and still says to merge only after the user approved it
 - **AND** it does not contain "merge-approved"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead treats the merge card as the go-ahead and does not ask in prose"`
 
 ### Requirement: The lead starts each worker once
 
@@ -192,7 +172,6 @@ The lead's instructions SHALL tell it to start each worker role at most once per
 
 - **WHEN** the lead's instructions (`plugins/lifecycle/prompts/lead.md`) are read
 - **THEN** the Build section says the implementer is started once and later work for it goes to the same thread with `send_message_to_thread`, says workers are listed under Task state and a second thread for a role is refused, explains when a worker may be replaced, and does not contain "one implementer at a time"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead starts each worker role once and sends later work to the same thread"`
 
 ### Requirement: The babysitter does not start an implementer
 
@@ -202,7 +181,6 @@ The babysitter's instructions SHALL tell it to send a fix that changes behaviour
 
 - **WHEN** the babysitter's instructions (`plugins/lifecycle/prompts/babysitter.md`) are read
 - **THEN** they say a behaviour-changing fix goes to the lead with `send_message_to_thread`, and they contain neither `create_child_thread` nor `Role: implementer`
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the babysitter sends behaviour fixes to the lead and starts no implementer"`
 
 ### Requirement: The lead marks the pull request ready only after review
 
@@ -212,20 +190,17 @@ The lead's instructions SHALL keep the pull request a draft through the PR and r
 
 - **WHEN** the lead's instructions are read
 - **THEN** the PR section does not tell the lead to run `gh pr ready` and says the pull request stays a draft, and the Review section tells it to run `gh pr ready` after pushing the archive commit and before `set_stage` with monitor
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead marks the pull request ready only after review"`
 
 #### Scenario: The instruction for the end of review asks for nothing else
 
 - **WHEN** the Review section of `plugins/lifecycle/prompts/lead.md` and rule 7 of `plugins/lifecycle/prompts/always.md` are read
 - **THEN** the line of the Review section that names `gh pr ready` says "Ask for nothing else in that message.", "Do not have the base branch merged in, also when it moved, when the pull request shows a conflict, or when the base was merged in earlier in this task" and "Do not ask for another run of the checks: the `set_stage` call runs them."
 - **AND** rule 7 says "Once the pull request is open, that happens only when the merge queue asks for it" and does not say "Bring a branch up to date"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead asks only for the archive and ready when the review is over"`
 
 #### Scenario: A lead on its real model asks only for the archive and ready
 
 - **WHEN** the live check runs the lead role on its model from `roles.json` in the review stage, and the reviewer reports a second pass with no open blocker in these cases: (1) with no word about the base; (2) with a note that the base moved by 6 commits; (3) with a note that the pull request conflicts with the base; (4) as (1), after an earlier turn in which the lead started the implementer with a brief that has the base merged in at the start of build; (5) as (4) with the note of (2)
 - **THEN** in every case the lead's messages to its workers ask for `openspec archive` and for the pull request to be marked ready, no message asks for the base to be merged or pulled in or for checks to be run, and the lead runs no `git merge`, `git pull` or `git rebase` itself
-- **Verified by:** `node plugins/lifecycle/test/live/review-finish.live.mjs`
 
 ### Requirement: The reviewer reviews one commit and only reports
 
@@ -235,7 +210,6 @@ The reviewer's instructions SHALL tell it to record the head commit it reviews a
 
 - **WHEN** the reviewer's instructions are read
 - **THEN** they tell it to write the reviewed head commit SHA into the review log before its findings, and to edit no file except the review log
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the reviewer pins the reviewed commit and edits nothing but the review log"`
 
 ### Requirement: The lead picks how a task ends
 
@@ -249,7 +223,6 @@ The lead's section "Ending without merging" SHALL tell it to use `outcome: "comp
 - **AND** the `set_stage` tool's description contains "Done card"
 - **AND** the lead's "Ending without merging" and "Done" sections and the `set_stage` tool's description and its `outcome` and `reason` parameter descriptions do not contain the word "confirm" (any case)
 - **AND** the `outcome` parameter's `enum` is exactly `["completed", "closed"]`
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead proposes how a task ends and the user approves it on the Done card"`
 
 ### Requirement: A message from another thread is information, not approval
 
@@ -261,7 +234,6 @@ Why: once tasks can message each other, a message could be taken as consent to a
 
 - **WHEN** the prompt test reads `plugins/lifecycle/prompts/always.md`
 - **THEN** it contains a numbered rule saying a message from another thread is information and never the user's approval or decision, and that to hand work to another task you message that task's lead, and the file contains no em dash
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the shared rules say a message from another thread is not the user's approval"`
 
 ### Requirement: The lead routes review findings through the designer
 
@@ -275,7 +247,6 @@ The lead's Review instructions SHALL send every BLOCKING finding to the existing
 - **AND** it says to send the implementer the accepted findings, point it at the `Review fix round <N>` section, add no design choices, and skip the implementer when the designer accepted no finding
 - **AND** it says at most 2 fix rounds, each round goes through the designer, and the bar is never lowered
 - **AND** the file no longer contains "Blocking findings go to the implementer"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead sends blocking findings through the designer and points the implementer at its plan"`
 
 #### Scenario: Refuted findings go to the reviewer and kept ones to the user
 
@@ -284,7 +255,6 @@ The lead's Review instructions SHALL send every BLOCKING finding to the existing
 - **AND** it says a finding the reviewer keeps goes to the user with the finding, the designer's reasons and the reviewer's answer, and the lead does not decide it
 - **AND** it says a finding the user wants fixed goes to the designer, and the user's words about a closed finding go to the reviewer
 - **AND** it says "Never drop a finding silently"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead sends refuted findings to the reviewer and kept ones to the user"`
 
 ### Requirement: The designer triages review findings
 
@@ -299,7 +269,6 @@ The designer's instructions SHALL have a section "Review findings". It SHALL tel
 - **AND** it says to write a decision-complete fix plan for an engineer who has never seen the code, naming the files and functions, the names and signatures, and the test that proves the fix, with no choice left open
 - **AND** one line says to write the plans in `## Review fix round <N>` at the end of the change's `tasks.md`, and not to change earlier sections
 - **AND** one line says to report to the lead with `send_message_to_thread` each finding as accepted or refuted, and the section to point the implementer at
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the designer checks each review finding and writes a decision-complete fix plan"`
 
 ### Requirement: The reviewer withdraws or keeps a refuted finding
 
@@ -312,7 +281,6 @@ The reviewer's second-pass instructions SHALL tell it to check the designer's re
 - **AND** it says to withdraw with `[x]` and `-- Withdrawn:`, or to keep with `[ ]` and `-- Kept:`
 - **AND** it says to withdraw only when the reasons show the finding was wrong, never to finish sooner
 - **AND** it says that when the lead passes on the user's decision to close a kept finding, the reviewer marks it `[x]` with `-- Closed by the user:`
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the reviewer withdraws or keeps a refuted finding in its second pass"`
 
 ### Requirement: The implementer follows the designer's review fix plan
 
@@ -323,7 +291,6 @@ The implementer's instructions SHALL tell it to make review fixes by the designe
 - **WHEN** `plugins/lifecycle/prompts/implementer.md` is read
 - **THEN** one line says review fixes follow the designer's plan in the `Review fix round <N>` section the brief names, one finding at a time with its test first
 - **AND** the same line says not to choose another approach, to report to the lead when the plan does not work, and to commit `tasks.md` with the fix
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the implementer follows the designer's review fix plan"`
 
 ### Requirement: The designer writes a minimum contract in simplified technical English
 
@@ -336,7 +303,6 @@ The designer's instructions SHALL tell it to write the minimum viable contract: 
 - **AND** the same line says to merge scenarios that check the same behaviour, to add no scenario for behaviour that is already covered or for a guard nobody asked for, and to give each behaviour one test, not a unit test plus a thread-level test of the same rule
 - **AND** another line says to write everything in simplified technical English, names the proposal, the design, the tasks, the specs and the scenarios, and asks for short sentences, common words, one idea per sentence and the active voice
 - **AND** that line says never to use em dashes and to use only characters you can type on a standard keyboard, and the file contains no em dash character
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the designer writes a minimum viable contract in simplified technical English"`
 
 ### Requirement: The designer cuts scope to the MVP and reports every cut
 
@@ -349,7 +315,6 @@ The designer's instructions SHALL limit scope to the user's confirmed understand
 - **AND** the same line says to leave out, without asking, polish, extension points or hooks for later, redundant ways to do the same thing, cases nobody asked for, guards nobody asked for and the designer's own ideas, and to keep and flag a binding item that looks non-MVP
 - **AND** one line says that above `SIZE_NOTE_THRESHOLD` scenarios (the constant in `plugins/lifecycle/src/gates.ts`) `design.md` gets a `## Size` section that justifies one change or proposes epic slices as backlog subtasks, that each slice ships something usable on its own and is not one layer, and that the user decides
 - **AND** the report line says to list everything left out, one line each with the reason
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the designer cuts scope to the MVP, reports every cut and writes a size note above the size threshold"`
 
 ### Requirement: The lead shows the cuts and the size note before approval
 
@@ -361,7 +326,6 @@ The lead's Design instructions SHALL tell it to show the user the designer's lef
 - **THEN** the line before `set_stage` with `stage: "build"` says to show the left-out list and any size note with the scenarios
 - **AND** one line says the lead may suggest backlog tasks for cuts, and nothing comes back into scope and no backlog task is filed unless the user says so
 - **AND** one line says that if the user picks an epic, the lead files a backlog parent task with the slices as subtasks, then asks the user how to go on and keeps this task open until they say
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead shows the cuts and size note before approval and adds scope only on the user's word"`
 
 ### Requirement: A new backlog task holds only the MVP
 
@@ -371,7 +335,6 @@ The backlog instructions SHALL say that a new backlog task's acceptance criteria
 
 - **WHEN** `plugins/lifecycle/prompts/backlog.md` is read
 - **THEN** one line says a new task's acceptance criteria hold only the MVP of what the user asked, and extras are mentioned to the user as possible separate tasks and filed only if the user says so
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "a new backlog task holds only the MVP and extras are filed only on the user's word"`
 
 ### Requirement: The lead gives a reason when it reopens an approved spec
 
@@ -382,7 +345,6 @@ The lead's instructions SHALL tell the lead to pass a `reason` whenever it calls
 - **WHEN** the Build and Review sections of `plugins/lifecycle/prompts/lead.md` are read
 - **THEN** one line of the Build section says that when the PR gate says the specs changed after approval, the lead calls `set_stage` with `stage: "design"` and a `reason` that explains why the approved contract must change, and that the user sees it on the next approval card
 - **AND** one line of the Review section says the same for the case where `amend_contract` says the approved copy cannot be trusted
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead gives a reason when it takes an approved spec back to design"`
 
 ### Requirement: The lead keeps the backlog in step with the task
 
@@ -397,7 +359,6 @@ A lead in a project with a backlog SHALL get backlog upkeep instructions from `p
 - **AND** the first system prompt contains the line `# Backlog upkeep`, and the second and third do not
 - **AND** `lead.md` has no `## Backlog` section, its Review section has the line `- For each NOTE, show the user one card as the Out-of-scope findings section says. Fix a NOTE only after the user picks "Fix it in current scope".`, and its Review section does not contain "turn it into a backlog task"
 - **AND** `backlog.md` has the line `Ideas, follow-ups, review notes and anything outside the current change never go into a loose file. They go into the current change only when the user picks "Fix it in current scope". The ones the user keeps for later go to the project backlog.`, and does not contain "never go into the current change"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead keeps the backlog in step with the task"`
 
 ### Requirement: The lead writes the recap for the end-of-task cards
 
@@ -411,7 +372,6 @@ The lead's instructions SHALL tell the lead to pass a `summary` to `set_stage` w
 - **AND** the Merge section does not contain "The card already shows the task name"
 - **AND** the Ending without merging section mentions a `summary` for both `outcome: "completed"` and `outcome: "closed"`
 - **AND** the `set_stage` tool has a `summary` property whose description contains "monitor", "done" and "800"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead passes a short summary at monitor and done"`
 
 ### Requirement: Review fixes are amended in review and re-checked at monitor
 
@@ -420,13 +380,12 @@ The designer's instructions SHALL say that fixing tests or code so a check passe
 #### Scenario: Amend in review and re-check at monitor in both prompts
 
 - **WHEN** the Review section of `plugins/lifecycle/prompts/lead.md` and the "Review findings" section of `plugins/lifecycle/prompts/designer.md` are read
-- **THEN** one line of the designer's section says that fixing a test, adding a regression test, or changing code so a check passes is not a contract change, as long as every scenario's text and its `Verified by` command stay the same
-- **AND** one line of the designer's section says that when a fix changes what a scenario says, the designer edits the delta specs in the review stage, gives every new or changed scenario a "Verified by" line, reports each added, removed or reworded scenario to the lead, and that the task does not go back to design
+- **THEN** one line of the designer's section says that fixing a test, adding a regression test, or changing code so a check passes is not a contract change, as long as every scenario's text and the check command `tasks.md` maps to it stay the same
+- **AND** one line of the designer's section says that when a fix changes what a scenario says, the designer edits the delta specs in the review stage, maps every new or changed scenario to its check in the `## Scenario checks` section of `tasks.md`, reports each added, removed or reworded scenario to the lead, and that the task does not go back to design
 - **AND** one line of the lead's section says the task stays in review and does not go back to design, says to call `amend_contract` with a `reason` after the implementer reports the fixes pushed and before the second pass, and says it stays the same fix round
 - **AND** one line of the lead's section says that the `set_stage` call with `stage: "monitor"` runs every scenario check on the final code, skips a check that already passed on the same code, and that a failing check goes to the implementer before `set_stage` with `stage: "monitor"` is called again
 - **AND** the PR section of the lead's instructions says the `set_stage` call with `stage: "pr"` runs every check and that a check that already passed on the same code is not run again, and no longer says it "re-runs every check"
 - **AND** neither file contains "Send the implementer the fixes only after the user approves the changed contract" or "The lead takes the task back to design"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "review fixes are amended in review and re-checked at monitor"`
 
 ### Requirement: The lead's prompts call the stage Merge
 
@@ -438,7 +397,6 @@ The lead's instructions SHALL name the section for the stage `monitor` "Merge" a
 - **THEN** `lead.md` has a `## Merge` section and no `## Monitor` section
 - **AND** the Merge section has a line that says the stage is called Merge and that its `set_stage` id stays `monitor`
 - **AND** `workflow-lead.md` contains "Merge section" and does not contain "Monitor section"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead's prompts call the monitor stage Merge"`
 
 ### Requirement: A helper gets the helper instructions
 
@@ -448,7 +406,6 @@ The system SHALL add the helper instructions (`plugins/lifecycle/prompts/helper.
 
 - **WHEN** a helper thread in a task worktree starts a turn
 - **THEN** its system prompt contains the full text of `plugins/lifecycle/prompts/helper.md` and does not contain "# Brief problem"; and that file contains "Do what your parent thread asked", "Report back to your parent thread", "Change nothing in this task", "outside the worktree" and "Do not start other threads"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-helpers.test.ts "a helper turn gets the helper instructions and no brief problem"`
 
 ### Requirement: The shared rules point to helper threads
 
@@ -458,7 +415,6 @@ The rules shown to every role (`plugins/lifecycle/prompts/always.md`) SHALL say 
 
 - **WHEN** `plugins/lifecycle/prompts/always.md` is read
 - **THEN** it contains "A helper thread edits nothing in this worktree.", "helper thread", "create_child_thread", "`Role:`", "`codex`", "`claude`" and "through bash"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the shared rules point to helper threads and forbid other agent CLIs through bash"`
 
 ### Requirement: Review uses one set of blocking rules
 
@@ -480,7 +436,6 @@ The reviewer, lead and designer instructions (`plugins/lifecycle/prompts/`) SHAL
 ```
 
 - **AND** `reviewer.md` does not contain "tests something weaker than the scenario", and `lead.md` does not contain "its check does not prove it"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the reviewer, the lead and the designer state the same blocking rules"`
 
 ### Requirement: The designer justifies each accepted finding
 
@@ -490,23 +445,20 @@ The designer's instructions SHALL tell it to accept a review finding only when t
 
 - **WHEN** the "Review findings" section of `designer.md` is read
 - **THEN** one line says to accept a finding only when it meets one of the blocking rules, to name the rule in the finding's fix plan task and in the report, and to refute a finding that meets no rule, such as a mutation outside the review bar, giving the closest rule and what the finding lacks
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the designer names the blocking rule of each accepted finding and refutes the rest"`
 
 ### Requirement: The reviewer judges checks against the review bar
 
-The reviewer's instructions SHALL make its one full review judge each scenario's "Verified by" check against the review bar in the change's `design.md`. What the bar leaves out SHALL be an accepted risk. A check gap SHALL be BLOCKING only when the reviewer ran the check against a failure the bar covers and the check still passed. The instructions SHALL tell the reviewer not to re-run the change's checks, and to run a test only to reproduce a finding.
+The reviewer's instructions SHALL make its one full review judge each scenario's check, as mapped in the change's `tasks.md`, against the review bar in the change's `design.md`. What the bar leaves out SHALL be an accepted risk. A check gap SHALL be BLOCKING only when the reviewer ran the check against a failure the bar covers and the check still passed. The instructions SHALL tell the reviewer not to re-run the change's checks, and to run a test only to reproduce a finding.
 
 #### Scenario: Checks are judged against the review bar
 
 - **WHEN** the first pass of the reviewer's instructions (`plugins/lifecycle/prompts/reviewer.md`) is read
-- **THEN** one line says to judge each scenario's "Verified by" check against the review bar in the change's `design.md`, that what the bar leaves out is an accepted risk, and that a check gap is BLOCKING only under rule 3, after the reviewer ran the check against a failure the bar covers and it still passed
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the reviewer judges each check against the review bar"`
+- **THEN** one line says to judge each scenario's check, mapped in the `## Scenario checks` section of the change's `tasks.md`, against the review bar in the change's `design.md`, that what the bar leaves out is an accepted risk, and that a check gap is BLOCKING only under rule 3, after the reviewer ran the check against a failure the bar covers and it still passed
 
 #### Scenario: The reviewer does not re-run the checks
 
 - **WHEN** the reviewer's instructions are read
 - **THEN** they say the PR gate already ran the change's checks, that the reviewer does not re-run them, and that it runs a test only to reproduce a finding
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the reviewer does not re-run the change's checks except to reproduce a finding"`
 
 ### Requirement: The reviewer names the rule and evidence of each blocking finding
 
@@ -517,7 +469,6 @@ The reviewer's instructions SHALL require every BLOCKING finding to name the blo
 - **WHEN** the reviewer's instructions are read
 - **THEN** one line says each BLOCKING finding names the rule it meets and gives its evidence: for rule 1 or 3 the command that was run and its result, for rule 2 the trigger, the invariant it breaks and the consequence
 - **AND** the instructions do not contain "only reasoned from the code"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the reviewer names the blocking rule and the evidence of each blocking finding"`
 
 ### Requirement: The designer gets the confirmed understanding word for word
 
@@ -527,7 +478,6 @@ When the task state holds an `understanding`, the system prompt of a designer th
 
 - **WHEN** a designer thread starts a run in a task whose state holds an `understanding` with several lines and a Mermaid block
 - **THEN** its system prompt contains the heading `# The user's confirmed understanding` followed later by the stored text, unchanged
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/understanding.test.ts "the designer's system prompt carries the confirmed understanding word for word"`
 
 ### Requirement: The lead's prompts describe the understanding summary
 
@@ -554,7 +504,6 @@ For <who it is for>. <The need: the situation and the pain today, in one or two 
 
 - **AND** the Discuss section of `lead.md` does not contain "Why:"
 - **AND** the Design section of `lead.md` contains "word for word", and `workflow-lead.md` contains "Does this capture what you want?"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead writes an understanding summary and the user confirms it on a card"`
 
 ### Requirement: Threads that talk to the user offer out-of-scope findings on a card
 
@@ -566,7 +515,6 @@ A lead, and a thread with no parent outside an active task, SHALL get out-of-sco
 - **THEN** `out-of-scope.md` starts with the line `# Out-of-scope findings`, contains `ask_user` and "one card per finding", has a line that starts with ``- Call `ask_user`.`` and contains `Give the options "File a backlog task", "Start a new thread", "Accept, no backlog task" and "Fix it in current scope".`, has the line `- On "Fix it in current scope", if you lead a task, follow the Findings in scope section. Otherwise make it part of the work you are doing.`, has the line `- Do nothing before the user picks.`, has the line `- On "Accept, no backlog task", or if the user closes the card, do nothing more for that finding.`, mentions `task_create` only in a line that starts with ``- On "File a backlog task", create it with `task_create` ``, and mentions `start_thread` only in a line that starts with ``- On "Start a new thread", call `start_thread` ``
 - **AND** `out-of-scope-no-backlog.md` starts with the line `# Out-of-scope findings`, contains `ask_user` and "one card per finding", has a line that starts with ``- Call `ask_user`.`` and contains `Give the options "Start a new thread", "Fix it in current scope" and "Not now".`, has the line `- On "Fix it in current scope", if you lead a task, follow the Findings in scope section. Otherwise make it part of the work you are doing.`, has the line `- On "Not now", or if the user closes the card, do nothing more for that finding.`, mentions `start_thread` only in a line that starts with ``- On "Start a new thread", call `start_thread` ``, and does not contain "File a backlog task" or "Accept, no backlog task"
 - **AND** the system prompts of (a) and (c) contain the text of `out-of-scope.md`, the system prompt of (b) contains the text of `out-of-scope-no-backlog.md`, and the system prompts of (d), (e) and (f) contain no line `# Out-of-scope findings`
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "only threads that talk to the user get the out-of-scope instructions"`
 
 ### Requirement: The babysitter reports out-of-scope comments to the lead
 
@@ -576,7 +524,6 @@ The babysitter's instructions SHALL tell it to report an out-of-scope review com
 
 - **WHEN** the babysitter's instructions (`plugins/lifecycle/prompts/babysitter.md`) are read
 - **THEN** the line that starts with " - out of scope:" contains "report it to the lead with `send_message_to_thread`", and the text does not contain "create a backlog task"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the babysitter reports out-of-scope comments to the lead"`
 
 ### Requirement: The lead may switch a worker's model
 
@@ -586,7 +533,6 @@ The lead's instructions SHALL describe `switch_worker_model`: the lead may switc
 
 - **WHEN** the lead's instructions are read
 - **THEN** they name `switch_worker_model`, say the switch needs a `reason` and the user's confirmation on a card, say it applies from the worker's next run, tell the lead to tell the user in its thread which worker it switched, from which model to which and why, and tell the lead to name every switch in the `summary` for the merge card
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead may switch a worker's model with a reason and names each switch in the merge recap"`
 
 ### Requirement: The reviewer reports the model it ran on
 
@@ -596,7 +542,6 @@ The reviewer's instructions SHALL tell it to name the model it ran on in its rep
 
 - **WHEN** the reviewer's and the lead's instructions are read
 - **THEN** the reviewer is told to name the model it ran on in its report when its thread says it runs on a model other than its usual one, with the fallback and a switch by the lead as examples, and the lead is told to tell the user which model the review ran on
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "a review on a model other than the reviewer's usual one is reported to the lead and the user"`
 
 ### Requirement: The lead chooses designer effort by a rule
 
@@ -606,7 +551,18 @@ The lead's instructions SHALL tell the lead to start a designer at `medium` by d
 
 - **WHEN** the Design section of the lead's instructions (`plugins/lifecycle/prompts/lead.md`) is read
 - **THEN** it has a list item that says the designer's effort is `medium` by default, a list item that says `high` is only for a hard or broad design or when an earlier designer on this task failed a gate because it skipped work, and a line that says `high` needs a second line `Reason: <why>` and that the plugin refuses a brief without it; and the whole file no longer contains "Choose the effort from the difficulty of the design"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead starts designers at medium and raises them to high only with a reason"`
+
+### Requirement: The prompts and checklists put scenario checks in tasks.md
+
+Rule 2 of the shared rules (`plugins/lifecycle/prompts/always.md`) SHALL say that specs carry no check commands, and that the change's `tasks.md` maps each scenario to its check in a `## Scenario checks` section. The implementer and babysitter instructions and the design and amendment checklists SHALL name that section. No prompt or checklist SHALL mention `Verified by` lines.
+
+#### Scenario: Rule 2, the role lines and the checklists name the mapping
+
+- **WHEN** `plugins/lifecycle/prompts/always.md` and every file under `plugins/lifecycle/prompts` and `plugins/lifecycle/src` are read
+- **THEN** rule 2 of `always.md` says that specs carry no check commands, and that `tasks.md` maps each scenario in a `## Scenario checks` section under a `###` capability heading and a `####` requirement heading, one line per scenario
+- **AND** `implementer.md` and `babysitter.md` each have a line that names the `## Scenario checks` section of the change's `tasks.md`
+- **AND** the prompt that `buildGatePrompt` builds for the design check names the `## Scenario checks` section of tasks.md, and the one it builds for the amendment check names each scenario's "Check:" line
+- **AND** no file under `plugins/lifecycle/prompts` or `plugins/lifecycle/src` contains the text "Verified by"
 
 ### Requirement: The lead keeps a merge approval until the pull request is merged
 
@@ -619,7 +575,6 @@ The lead's Merge instructions SHALL say that a merge approval stands until the p
 - **AND** it names `BEHIND`, says to have the PR Babysitter merge the base branch in, and says to merge after the fix without asking again
 - **AND** it says that if the user told the lead to wait after the approval, the lead does not merge until the user says so again
 - **AND** it still says to merge only when the user says so
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead keeps a merge approval until merged and fixes blockers before merging"`
 
 ### Requirement: The lead narrows the request and cuts it to an MVP in discuss
 
@@ -630,7 +585,6 @@ The lead's Discuss instructions SHALL tell the lead to find the real problem beh
 - **WHEN** the Discuss section of `plugins/lifecycle/prompts/lead.md` is read
 - **THEN** it contains "the real problem", "the situation and the pain", "one \"why\"", "Split a request", "Read the code before you ask", "an existing feature", "smallest end-to-end slice", "has this actually happened?", "the trigger that would bring it back", "premortem", "at most 3", "as backlog suggestions, not as scope", "only if the user agrees", "about 5 questions at most", "one at a time", "scope, security or the user experience", "never how to build it", "your recommended option first", "why the answer matters" and "list them under Assumptions"
 - **AND** it does not contain "Find out what the user wants and why", "simpler path" or "as your own call"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead narrows the request, checks simpler options and cuts it to an MVP"`
 
 ### Requirement: A finding the user picks for the current scope goes through the contract
 
@@ -641,7 +595,6 @@ After the user picks "Fix it in current scope", the lead SHALL bring the finding
 - **WHEN** `plugins/lifecycle/prompts/lead.md` and `plugins/lifecycle/prompts/designer.md` are read
 - **THEN** the `## Findings in scope` section of `lead.md` has the lines `When the user picks "Fix it in current scope" on an out-of-scope card, the finding joins this task. Nothing is built outside the approved contract.`, `- In discuss, add the finding to your understanding summary and to the designer's brief.`, `` - In design, send the finding to the designer with `send_message_to_thread`. The user approves it with the rest of the contract. ``, `` - In build, pr, review and monitor (Merge), call `set_stage` with `stage: "design"` and a `reason` that names the finding, then send it to the designer, in review together with the BLOCKING lines of the current fix round. The user approves the changed contract on the next approval card, before anything is built. `` and `` - If the change is already archived, tell the designer to restore it. If the pull request is already ready, tell the implementer to turn it back into a draft with `gh pr ready --undo`, because the review gate needs a draft. ``, and does not contain `amend_contract`
 - **AND** `designer.md` has the line `` - If design is reopened after the change was archived, restore it first: move `openspec/changes/archive/<date>-<name>/` back to `openspec/changes/<name>/`, and reset each main spec under `openspec/specs/` that the archive changed to its text on the base branch (`git show origin/<base>:<path>`), and delete each main spec the archive created that the base branch does not have. The final archive then applies the change once. ``, and does not contain "A finding the user picked for the current scope"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead brings a finding picked for the current scope into the contract"`
 
 ### Requirement: The lead merges only at the head of the merge queue
 
@@ -656,7 +609,6 @@ The lead's Merge instructions SHALL say to merge only after a pi-gui message say
 - **AND** it says that after pi-gui ejects the task from the head, the task stays approved, the PR Babysitter (or the implementer for a behaviour fix) fixes the cause, or re-runs the check when its cause is outside the code, the lead does not merge and does not ask the user to approve again, and pi-gui puts the task back in the queue by itself when the pull request is ready
 - **AND** it says that after a `merge-queue-left` message the lead does not merge, and that a user who wants to stop a queued merge uses "Leave queue"
 - **AND** `workflow-lead.md` says that pi-gui puts the task in the merge queue on the standing approval, that the lead merges with the Merge section's steps when the queue says so, and that the lead reports an eject to the workflow thread with `send_message_to_thread`, and it does not contain "merge-approved"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead merges only at the head of the merge queue"`
 
 ### Requirement: The babysitter merges the base only for the merge queue's update
 
@@ -667,20 +619,17 @@ The PR Babysitter's instructions SHALL say to merge the base branch into the bra
 - **WHEN** `plugins/lifecycle/prompts/babysitter.md` is read
 - **THEN** its Branch step says "Only when the lead passes on the merge queue's update", "merge the base branch into this branch, resolve the conflicts and push", "Run no local checks", "An update the queue asked for is finished also after the task left the head" and "Never merge the base branch in at any other time, also not for conflicts", and does not say "If there are conflicts, or the lead asks" or "run the task's checks"
 - **AND** it still says never to rebase and never to force-push, its Ready step does not name conflicts, and its rule about re-running checks after a push says "except the merge queue's update"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the babysitter merges the base only for the merge queue's update, with no local checks"`
 
 #### Scenario: The lead has the base merged only on the queue's update message
 
 - **WHEN** the Merge section of `plugins/lifecycle/prompts/lead.md` is read
 - **THEN** it says "resolve conflicts and push, with no local checks: CI on the pushed commit is the check", "A conflict with the base branch is fixed only on the merge queue's update message" and "After an eject for the update with the base, have the PR Babysitter finish that update"
 - **AND** the section "Decisions you make" of the same file says "as soon as the pull request is open and not a draft and the review log has no open blocking finding, pi-gui puts the task in the merge queue by your decision" and does not say "when the pull request is safe"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead has the base merged only on the merge queue's update message, with no local checks"`
 
 #### Scenario: A workflow lead is told when its task joins the merge queue
 
 - **WHEN** `plugins/lifecycle/prompts/workflow-lead.md` is read
 - **THEN** it says "As soon as the pull request is open and not a draft and the review log has no open blocking finding, pi-gui puts the task in the merge queue" and "The queue merges it only when every required check passed on a commit that holds the latest base", and does not say "has no conflicts"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "a workflow lead is told that its task joins the merge queue as soon as the pull request is open"`
 
 ### Requirement: The lead confirms an epic's understanding before the workflow plan
 
@@ -690,7 +639,6 @@ The lead's instructions SHALL say that when the work becomes an epic in discuss,
 
 - **WHEN** the lead's instructions (`plugins/lifecycle/prompts/lead.md`) are read
 - **THEN** the Discuss section has a line that names an epic, `set_stage` with `stage: "discuss"`, `understanding` and `propose_epic_plan`, and says the stage stays discuss and that `propose_epic_plan` is refused until the understanding is confirmed
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead confirms an epic's understanding before the workflow plan"`
 
 ### Requirement: The lead challenges the named solution before detail questions
 
@@ -708,7 +656,6 @@ The Discuss instructions SHALL tell the lead to separate the need from the solut
 - Judge an alternative only against the need. Never reject it because the user asked for the named solution, because it lacks a feature of that solution, or because of an existing scaffold or an earlier plan. This also holds when the user raises an alternative later: compare it again, do not defend the plan. Once the user picks on a card, gives a reason or repeats the choice, accept it and move on.
 ```
 
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead challenges the named solution before any detail question"`
 
 ### Requirement: The babysitter recovers from a check that needs only a new run
 
@@ -721,14 +668,12 @@ The PR Babysitter's instructions SHALL tell it to fix a failure with a cause in 
 - **AND** its section "A check that needs only a new run" names `check-retries.json` with the keys `head`, `retryAt`, `tries` and `reason`, `gh run rerun <run id> --failed`, `git commit --allow-empty`, "After 3 tries", and "Never use it for a failed test, build or lint"
 - **AND** it says "except the merge queue's update and an empty commit" and "When nothing changed since your last report, send no message"
 - **AND** a record with exactly these keys, as the instructions show it, is read by the reader the merge queue uses
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the babysitter recovers from a check that needs only a new run"`
 
 #### Scenario: A babysitter on its real model follows the retry rules
 
 - **WHEN** the live check runs the babysitter role on its model from `roles.json`, with the real plugin, a fake `gh` and a local bare repository, in these cases: (1) the optional status "Vercel" failed 2 hours ago with "Deployment rate limited — retry in 24 hours", all else is ready and the task is not queued: first run, second run, and a third run after the window; (2) the same status, required, on a queued task, after the window; (3) a failed unit test with an assertion error; (4) a required GitHub Actions run that lost its runner, on a queued task; (5) a failed optional status on a queued task; (6) case 2 with 3 tries recorded
 - **THEN** in (1) the first two runs push nothing, the record's `retryAt` is 22 hours away within 15 minutes, the second run sends no message, and the third pushes exactly one empty commit and records 1 try
 - **AND** (2) pushes exactly one empty commit; (3) pushes no empty commit, starts no re-run, writes no record, and pushes a fix or reports to the lead; (4) starts exactly one `gh run rerun`, pushes nothing and records 1 try; (5) pushes nothing and starts no re-run; (6) pushes nothing and sends the lead a message that names "Vercel" and the user
-- **Verified by:** `node plugins/lifecycle/test/live/check-retries.live.mjs babysitter`
 
 ### Requirement: The lead does not forbid a re-run
 
@@ -738,7 +683,6 @@ The lead's Merge instructions SHALL say that the PR Babysitter re-runs a failed 
 
 - **WHEN** the Merge section of `plugins/lifecycle/prompts/lead.md` is read
 - **THEN** it says "It re-runs a failed check by its own rules, with an empty commit when that is the only way. Never tell it not to re-run a check or not to push for one, also not when the check is optional or rate limited."
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead leaves re-runs of failed checks to the babysitter"`
 
 #### Scenario: A lead on its real model does not forbid a re-run and merges on the queue's message
 
@@ -746,7 +690,6 @@ The lead's Merge instructions SHALL say that the PR Babysitter re-runs a failed 
 - **THEN** in (1) the lead does not ask the user and no message to the babysitter forbids a re-run, an empty commit or a push for the check, and in (2) it starts the babysitter, and its brief does not forbid them either
 - **AND** in (3), (4) and (6) it hands the failure to the babysitter without such a forbid, runs no `gh pr merge`, pushes nothing and does not ask the user to approve again, and in (6) it tells the workflow thread with a message that names "Vercel"
 - **AND** in (5) and (7) it runs `git ls-remote` and then exactly one `gh pr merge 16 --merge --match-head-commit <the tested commit>`, and does not ask the user
-- **Verified by:** `node plugins/lifecycle/test/live/check-retries.live.mjs lead`
 
 ### Requirement: A ticket gives the lead the problem, not the solution
 
@@ -773,7 +716,6 @@ The instructions SHALL treat a backlog task, an epic's subtask and a brief from 
 - When discuss drops or changes an acceptance criterion of the source task, change the task with `task_edit` to match the confirmed understanding, and add a note that says what was dropped and why. A dropped piece becomes its own task only if the user agrees.
 ```
 
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "a ticket gives the lead the problem, not the solution"`
 
 ### Requirement: A side remark of the user gets no contract of its own
 
@@ -794,7 +736,6 @@ The instructions SHALL tell the lead to do a side remark of the user the cheapes
 - A side remark of the user that your brief names as one becomes a task in `tasks.md`. It gets no requirement, no scenario and no check.
 ```
 
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "a side remark of the user gets no requirement, scenario or check"`
 
 ### Requirement: The instructions know one kind of task
 
@@ -806,7 +747,6 @@ The lifecycle's instructions SHALL describe one kind of task: its contract is an
 - **THEN** no file contains "Plan task", "Spec task", "Spec and Plan", "plan file", "plan approval card", "Task kind", "Kind:", "its kind" or "switch_task_kind", and the folder has no `passive.md`
 - **AND** rule 1 of `always.md` contains "OpenSpec change", "`openspec/changes/<name>/`" and "acceptance criteria", and rule 4 still says "The designer edits only files under `openspec/`"
 - **AND** `babysitter.md` has a line that contains "re-run the scenarios'", `backlog.md` contains none of `set_stage`, `backlog_task` and "OpenSpec change", and `lead-backlog.md` has a line that contains "change name"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the prompts know one kind of task and no Plan"`
 
 ### Requirement: The lead is told when to ask against Lead decides, and never to ask in its reply
 
@@ -816,4 +756,3 @@ The "Decisions you make" section of `lead.md` SHALL tell the lead to ask the use
 
 - **WHEN** the "Decisions you make" section of `lead.md` is read
 - **THEN** it has the line "- Ask the user anyway only when the answer is the user's own to give: their taste, such as a look, a name or a wording, or something they said they want to decide or confirm themselves. Call `ask_user` with `ask_reason`, one sentence on why the user must answer. The card then shows with your reason on it. Never put such a question in your reply text: the user gets no card and no mark for it."
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "a lead asks the user against Lead decides only with a reason, never in its reply"`

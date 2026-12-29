@@ -15,7 +15,6 @@ When a lead's lifecycle plugin reports a merge approval, the queue SHALL add the
 - **WHEN** the queue owner, with a fake host and a fake `gh` that reports every pull request open, not a draft, mergeable, with every check passed and a head commit that holds its base tip, gets joins in this order: A (PR #21 of acme/widgets into jk), B (PR #22 of acme/widgets into jk), C (PR #23 of acme/widgets into main), D (PR #24 of acme/tools into jk), and A again; and then runs one pass
 - **THEN** it has exactly three lanes: "acme/widgets into jk" with A then B, "acme/widgets into main" with C, and "acme/tools into jk" with D
 - **AND** after the pass A, C and D are each the head of their lane at step checks, and B is waiting at position 2 of 2 with the step text "Waiting for its turn"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "joins go to the back of their lane, and lanes work in parallel"`
 
 ### Requirement: The head is told to update, then to merge only the tested commit
 
@@ -28,20 +27,17 @@ The head SHALL be the first green task of a lane in join order, or, when none is
 - **AND** B's lead got no message before the pass that saw A merged; in that pass B became the head at step updating and got the update message; and B's lead got exactly two messages in all, the second containing "b2" and "gh pr merge 22 --merge --match-head-commit b3"
 - **AND** the commands the owner ran contain no `pr merge`, no `push` and no `git` command
 - **AND** after the last pass the queue has no lane
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "two tasks in one lane merge one after the other, and the second updates once"`
 
 #### Scenario: A head that conflicts with its base is updated at the head
 
 - **WHEN** A (PR #21) of acme/widgets into jk is alone in the queue, open, with every check passed and `mergeable` CONFLICTING, the base tip is "b1" and its branch does not hold it, and the owner runs one pass
 - **THEN** A is the head at step updating, and its lead got exactly one message, which contains "at the head of the merge queue", "merge origin/jk into the branch", "never rebase, never force-push" and "Run no local checks: CI on the pushed commit is the check."
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "a head that conflicts with its base is updated at the head"`
 
 #### Scenario: A conflicting task behind the head keeps its place and is not asked to update
 
 - **WHEN** A (PR #21) and B (PR #22) of acme/widgets into jk are in the queue in that order, B has every check passed and `mergeable` CONFLICTING, neither branch holds the base tip, and the owner runs a pass, then A's pull request is MERGED, the base tip moves and the owner runs a pass
 - **THEN** after the first pass A is the head at updating, B is waiting at position 2 of 2 with the step text "Waiting for its turn", and B's lead got no message
 - **AND** after the second pass B is the head at updating and its lead got exactly one message, which contains "merge origin/jk into the branch"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "a conflicting task behind the head keeps its place and is not asked to update"`
 
 #### Scenario: A task with red checks that is behind its base is updated when no green task waits
 
@@ -49,13 +45,11 @@ The head SHALL be the first green task of a lane in join order, or, when none is
 - **THEN** after the first pass B is fixing with the step text "Fixing CI", and B's lead got one message that contains "lint, unit"
 - **AND** after the first pass A is the head at step updating, its lead got exactly one message, which contains "merge origin/jk into the branch", and no check was re-run
 - **AND** after the second pass A is at step checks with the step text "Waiting for CI - 0 of 1 checks done" and the status line "Approved for merge - waiting for CI, 0 of 1 checks done", and after the third pass A is at merging
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "a task with red checks that is behind its base is updated when no green task waits"`
 
 #### Scenario: A green task goes before a red task that is behind its base
 
 - **WHEN** A (PR #21, the failed check "pnpm check") and B (PR #22, every check passed) of acme/widgets into jk are in the queue in that order, neither branch holds the base tip, and the owner runs one pass
 - **THEN** B is the head at step updating, A is waiting with the step text "Checks failing: pnpm check", and A's lead got no message
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "a green task goes before a red task that is behind its base"`
 
 ### Requirement: A push or a base move at the head starts its checks again
 
@@ -68,7 +62,6 @@ While the head is at checks or merging, a new head commit that holds the base ti
 - **AND** after the second pass A is at merging and its lead got one message that contains "--match-head-commit a3"
 - **AND** after the third pass A is at updating and its lead got one more message, which contains "The base branch moved" and "Do not merge"
 - **AND** after the last pass C is the head and its lead got the update message, B is waiting at position 1 of 2 with the step text "Checks running - 0 of 1 done" and the status line "Approved for merge - 1 of 2 in queue, checks running, 0 of 1 done", and B's lead got no message
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "a new push or a base move resets the head, and a red waiting task keeps its place"`
 
 ### Requirement: Failed checks are re-run once, then the head is ejected to fixing
 
@@ -84,7 +77,6 @@ When a required check of the head's tested commit fails, the queue SHALL re-run 
 - **AND** after A's last pass A is fixing with no position and the step text "Fixing CI"; A's lead got one message that contains "lint", "a2", "stays approved", "Do not merge" and "fix the cause, or re-run the check when its cause is outside the code"; no command ran in A's lead; one eject notice was raised for A's thread; B is the head; the lane's eject count is 1; and the rerun command was run only once in all
 - **AND** after D's pass D is fixing, no rerun command names the acme/tools repository, and D's message contains "deploy"
 - **AND** after E's pass E is fixing CI, the owner ran `gh run rerun 777` exactly once, and E's message contains "test" and "re-run refused"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "failed checks are re-run once, then the head is ejected to fixing and the next task starts"`
 
 ### Requirement: Time limits eject a stuck head
 
@@ -97,7 +89,6 @@ The queue SHALL eject a head that stays at updating for 30 minutes (to fixing th
 - **AND** no head is ejected after the 29-minute pass, and the fourth head is still at checks after the 30-minute pass
 - **AND** after the 30-minute pass the updating head is fixing with the step text "Fixing the update with base" and a message that contains "30 minutes", and the merging head is fixing with the step text "Fixing the merge" and a message that contains "30 minutes"
 - **AND** the second lane's head and the fourth head are ejected only after the 60-minute pass, to the step text "Fixing CI", with a message that contains "60 minutes"; the fourth head's message also contains "build"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "a head that passes a time limit is ejected"`
 
 ### Requirement: An ejected task rejoins at the back when its pull request is ready again
 
@@ -108,7 +99,6 @@ A fixing task SHALL stay in the queue, approved, outside the lane's order. When 
 - **WHEN** the lane acme/widgets into jk holds B (the head, at updating) and C (waiting, green), and A is fixing CI; the owner runs a pass while A's pull request has a failing check; then A's checks all pass and the owner runs a pass
 - **THEN** after the first pass A is still fixing with no position
 - **AND** after the second pass A is waiting at position 3 of 3 with the step text "Waiting for its turn", after C, and A's lead got no message in either pass
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "a fixing task rejoins at the back by itself"`
 
 #### Scenario: A head ejected for its update rejoins only when its branch no longer conflicts
 
@@ -117,7 +107,6 @@ A fixing task SHALL stay in the queue, approved, outside the lane's order. When 
 - **AND** after the second pass A is fixing with the step text "Fixing the update with base", and its eject message contains "It stays approved for merge", "finish the update the queue asked for", "merge origin/jk into the branch", "Run no local checks" and "when the branch no longer conflicts with jk and its checks pass", and does not contain "fix the cause"
 - **AND** after the three further passes A is still fixing, its lead got two messages in all, and one eject notice was raised
 - **AND** after the last pass A is the head at step checks and its lead got no further message
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "a head ejected for its update rejoins only when its branch no longer conflicts"`
 
 ### Requirement: A lane pauses after 3 ejects in a row
 
@@ -129,7 +118,6 @@ A lane SHALL count the ejects of its head since its last merge. At 3 the lane SH
 - **THEN** after B merged the lane's eject count is 0
 - **AND** after E is ejected and after the extra pass the lane is paused, shows "Paused after 3 ejects in a row", has no head, and F is waiting and its lead got no message
 - **AND** after the resume pass the lane is not paused, its eject count is 0, and F is the head
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "three ejects in a row pause the lane until it is resumed"`
 
 ### Requirement: A task leaves the queue when it is removed, finished or archived
 
@@ -142,7 +130,6 @@ A task, waiting, at the head or fixing, SHALL leave the queue when the user remo
 - **AND** after F's removal F is not in the queue and the owner ran `/lifecycle-merge-queue-left removed` once in F's lead
 - **AND** after the pass the widgets lane holds only B, still the head, and no command ran in the leads of C, D, E and G
 - **AND** H is not in the queue, no command ran in H's lead, and the tools lane's eject count is 0
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "each way out removes the task and the lane goes on"`
 
 ### Requirement: The queue survives a restart
 
@@ -153,14 +140,12 @@ The queue SHALL save its lanes, its tasks and its last merges to `merge-queue.js
 - **WHEN** an owner with a fake clock holds a lane whose head A is at checks for commit "a2" with its failed runs re-run once, whose second task B is waiting and whose task E is fixing CI, and a second lane that is paused; then a new owner is created on the same data folder 2 hours later and runs a pass while A's checks are still in progress and E's checks still fail
 - **THEN** the new owner has the same two lanes, A and B in that order, A at checks for "a2" with its rerun recorded, E fixing CI, the second lane paused, and A was not ejected
 - **AND** when `merge-queue.json` holds `{"version":1,"entries":"x"}` and a new owner starts and gets a join for C, the file's bytes are unchanged, the owner has no lane, and it ran `/lifecycle-merge-queue-left off <reason>` in C's lead with a reason that contains "merge-queue.json"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "a new owner picks up the saved queue, and a bad file turns the queue off"`
 
 #### Scenario: The recently merged list survives a restart, and a file without it loads
 
 - **WHEN** `merge-queue.json` is written with one merged record and read back, a new owner loads it, and a second file holds only `version`, `entries` and `lanes`
 - **THEN** the file read back holds the same record, the new owner publishes that record at start, and the second file loads with an empty merged list
 - **AND** a file whose `merged` holds an object without a pull request number fails to load with an error that names `merge-queue.json`, and its bytes are unchanged
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "the recently merged list survives a restart, and a file without it loads|a malformed recently merged list fails to load and the file is left alone"`
 
 ### Requirement: An approved task's row and thread say it is approved for merge and what it does
 
@@ -172,7 +157,6 @@ While a task is in the queue, its lead's thread row SHALL show the stage pill "Q
 - **THEN** the rows' merge status lines are: A "Approved for merge - updating with base", B "Approved for merge - 2 of 4 in queue", C "Approved for merge - 3 of 4 in queue, checks not passing", D "Approved for merge - 4 of 4 in queue", E "Approved for merge - fixing CI", F "Approved for merge - fixing the update with base", G "Approved for merge - fixing the merge", H "Approved for merge - waiting for CI", I "Approved for merge - re-running failed checks", J "Approved for merge - merging" and K "Approved for merge - 1 of 1 in queue, lane paused"
 - **AND** the babysitter's row and L's row have no merge status line
 - **AND** the rows' queue marks are: A "Head", B "2", D "4", E "Fixing" marked for attention, and none for L and the babysitter
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue-status.spec.ts -g "the approved line names what the task is doing"`
 
 #### Scenario: A queued lead shows the stage Queued and is not marked ready
 
@@ -180,7 +164,6 @@ While a task is in the queue, its lead's thread row SHALL show the stage pill "Q
 - **THEN** the shown stages are "Queued", "Queued", "Ready", "Merged" and "Merged"
 - **AND** the queued lead's row indicator is not "ready" and the other lead's is "ready"
 - **AND** the phone gets the stage `queued` for the queued lead, with its title without the tag, and `ready` for the other
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/stage-title.spec.ts apps/desktop/tests/unit/merge-queue-status.spec.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "a task in the merge queue shows the stage Queued until it is finished|a queued lead is not marked as ready for the user|a lead in the merge queue is projected with the stage queued"`
 
 ### Requirement: The thread shows its place in the queue
 
@@ -196,14 +179,12 @@ A queued task's thread SHALL show a status above its composer: the lane, the "Ap
 - **AND** A's thread shows a merge queue status that contains "acme/widgets into jk", "Approved for merge - updating with base", "Head", a time matching `\d+ min` and a "Leave queue" button; B's thread shows one that contains "Approved for merge - 2 of 2 in queue" and not "Head"
 - **AND** A's transcript has one message from pi-gui that contains "at the head of the merge queue", C's has one that contains "--match-head-commit", and B's has none
 - **AND** a click on B's row in the section opens B's thread, and after the user switches the sidebar grouping to time the section and the queue marks are still shown
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/merge-queue.spec.ts -g "the thread and the sidebar show each task's place in the queue"`
 
 #### Scenario: A task that waits to retry a check says so in the sidebar and the thread
 
 - **WHEN** in the desktop app with the real lifecycle plugin, a scripted model and a fake `gh` first on `PATH`, task A (PR #21 of acme/widgets into jk) is approved for merge, its branch holds the base tip and its required commit status "Vercel" failed; and then the test writes a valid retry record for "Vercel" into A's task folder
 - **THEN** before the record A's section row shows "Fixing CI", and A's transcript has one message from pi-gui that contains "left the line of the merge queue" and "Vercel"
 - **AND** after the record A's section row shows "Waiting to retry Vercel", and A's thread status contains "Approved for merge - waiting to retry Vercel" and not "fixing CI"
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/merge-queue.spec.ts -g "a task that waits to retry a check says so in the sidebar and the thread"`
 
 ### Requirement: The sidebar has one Merge queue section for all projects
 
@@ -217,7 +198,6 @@ The sidebar SHALL always show one "Merge queue" row above the project folders in
 - **AND** after the first click B's section row and B's merge status line are gone, B's thread shows no merge queue status, B's task state has no merge approval, and B's transcript has one `merge-queue-left` message that contains "removed"
 - **AND** after the second click the "acme/tools into jk" group is gone, and after the Resume click the "acme/old into jk" group is gone
 - **AND** the section still shows the "acme/widgets into jk" group with A's row
-- **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/merge-queue.spec.ts -g "leave queue and resume work from the thread and the sidebar"`
 
 #### Scenario: The summary names what is merging, waiting, fixing and paused
 
@@ -225,7 +205,6 @@ The sidebar SHALL always show one "Merge queue" row above the project folders in
 - **THEN** the texts are "Empty", "Empty - last merge 4 h ago", "1 merging, 2 waiting", "1 fixing", "Lane paused, 2 waiting, 1 fixing" and "2 lanes paused, 2 waiting"
 - **AND** the summary is marked for attention only in the three cases with a fixing task or a paused lane
 - **AND** times read "just now" under a minute, then "<n> min ago", "<n> h ago" and "<n> d ago", and a queued time reads "<n> s", "<n> min" or "<n> h"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue-summary.spec.ts`
 
 #### Scenario: The summary carries its chips, and the window gets them
 
@@ -234,7 +213,6 @@ The sidebar SHALL always show one "Merge queue" row above the project folders in
 - **AND** for the three lanes the chips are paused 2, merging 2, waiting 2 and fixing 1, in that order, and the plain text is empty
 - **AND** for the one lane the chips are waiting 1 and fixing 1, in that order
 - **AND** the window's view of the paused lane has the summary `{"text":"Lane paused, 1 fixing","attention":true,"chips":[{"kind":"paused","count":1},{"kind":"fixing","count":1}],"emptyText":""}`, and of no lane `{"text":"Empty","attention":false,"chips":[],"emptyText":"Empty"}`
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-client-core merge_queue summary_carries_the_counts_its_text_is_built_from && cargo test --locked -p pi-client-wasm --test merge_queue`
 
 ### Requirement: The queue keeps its last 10 merges
 
@@ -244,21 +222,18 @@ Whenever the queue drops a task because its pull request is merged, also one tha
 
 - **WHEN** A (PR #21 of acme/widgets into jk) joins at T0 and is the head, the fake `gh` reports it MERGED, and the owner runs a pass 23 seconds after T0
 - **THEN** the owner publishes no lane and one merged record with the pull request 21, the title "Task A", `joinedAt` T0 and `mergedAt` T0 plus 23 seconds, and the saved file holds the same record
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "a merged task joins the recently merged list"`
 
 #### Scenario: A task merged by hand while it waits is listed, and the list keeps the newest 10
 
 - **WHEN** B waits behind a head and the fake `gh` reports B MERGED; and, in another run, 11 tasks (pull requests 101 to 111) join and merge one after the other
 - **THEN** after the pass B is gone from the queue and the list holds pull request 22
 - **AND** in the other run the list holds the pull requests 111 down to 102, in that order
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "a task merged by hand while it waits is listed|the recently merged list keeps the newest 10"`
 
 #### Scenario: A merged task whose thread is gone is recorded under its pull request number
 
 - **WHEN** A (PR #21) joins a queue whose host returns an empty thread title, the fake `gh` reports it MERGED and the owner runs a pass, with the real file store; then B joins; and, separately, the file store is asked to write a merged record with an empty title
 - **THEN** the merged record's title is "PR #21", the saved file loads again with that record, and B's join is saved
 - **AND** the write of the record with the empty title is refused with an error that names `merge-queue.json`, and the file's bytes are unchanged
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "a merged task whose thread is gone is recorded under its pull request number|the queue file is not written with a record that would not load"`
 
 ### Requirement: A task's row says what its checks are doing
 
@@ -268,14 +243,12 @@ In every pass the queue SHALL record, for each task whose pull request it could 
 
 - **WHEN** a `merge-queue.json` is written with A (PR #21 of acme/widgets into jk, waiting, not green) whose recorded checks are 4 in all, 3 ended and the failed check "pnpm check", then read; the same file is written again with A's ended count set to -1; and an owner starts from the first file
 - **THEN** the read file holds the same recorded checks, the second write is refused with an error that names "merge-queue.json", and the owner shows A with the step text "Checks failing: pnpm check - 3 of 4 done" and the status line "Approved for merge - 1 of 1 in queue, failing: pnpm check"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "the last seen checks of a task survive a restart, and malformed ones do not load"`
 
 #### Scenario: The texts name the recorded checks
 
 - **WHEN** the views are built for a waiting task that is not green (position 1 of 1) with the records 4 checks, 4 ended, "lint" and "unit" failed; the same with 3 ended; 4 checks, 1 ended, none failed; and no checks; and for a head at checks with 4 checks, 1 ended; with no checks; and with 4 checks, 1 ended after a re-run
 - **THEN** the step texts are "Checks failing: lint, unit", "Checks failing: lint, unit - 3 of 4 done", "Checks running - 1 of 4 done", "Waiting for its checks to pass", "Waiting for CI - 1 of 4 checks done", "Waiting for CI" and "Re-running failed checks"
 - **AND** the status lines are "Approved for merge - " followed by "1 of 1 in queue, failing: lint, unit" for the first two, then "1 of 1 in queue, checks running, 1 of 4 done", "1 of 1 in queue, checks not passing", "waiting for CI, 1 of 4 checks done", "waiting for CI" and "re-running failed checks"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue-status.spec.ts -g "the texts name the recorded checks"`
 
 ### Requirement: Only required checks block the merge queue
 
@@ -287,13 +260,11 @@ The queue SHALL judge a pull request only by its required checks (task-stages, M
 - **THEN** after the first pass A is the head at step checks, and after the second pass it is at merging and its lead got exactly one message, which contains "gh pr merge 16 --merge --match-head-commit h16"
 - **AND** no re-run command ran and no eject notice was raised
 - **AND** in a second run of the same set-up with "Vercel" required, A is never at merging in either pass, and its lead got no message that contains "gh pr merge"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "PR #16 merges with a failed optional Vercel status, and not with a required one"`
 
 #### Scenario: Missing or unreadable required checks never pass
 
 - **WHEN** three lanes each hold one task whose branch holds the base tip: A's base requires "build" and "lint" and GitHub reports only "build", passed; B's checks answer comes with a `gh` error exit; C's base requires "build" and GitHub reports no check at all; and the owner runs a pass now, 3 minutes later and 10 minutes later
 - **THEN** after each pass none of the three is at merging, B is not the head, no lead got a message, and A's step text is "Checks running - 1 of 2 done"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "missing or unreadable required checks never pass"`
 
 ### Requirement: A waiting task that cannot pass by itself is sent to fixing
 
@@ -305,14 +276,12 @@ In each pass, also behind a head and in a paused lane, the queue SHALL send a wa
 - **THEN** after the first pass B, C and D are fixing with fix `ci`, each of their leads got exactly one message, which contains "left the line of the merge queue", "unit" and "stays approved", and three eject notices were raised
 - **AND** A is still the head at checks, F is waiting at position 2 of 2, the lane is not paused and its eject count is 1
 - **AND** the second pass sends no further message, and no re-run command ran
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "a red waiting task is sent to fixing while a green task is the head"`
 
 #### Scenario: A waiting task whose required check never ends is sent to fixing
 
 - **WHEN** with a fake clock A waits alone, its branch holds the base tip, its base requires "build" and "lint" and GitHub reports only "build", passed; the owner runs a pass at 0, 59 and 60 minutes; and in a second run A's head commit changes at 30 minutes
 - **THEN** in the first run A is waiting after the 59-minute pass, and after the 60-minute pass it is fixing with fix `ci` and its lead got one message that contains "lint" and "60 minutes"
 - **AND** in the second run A is still waiting after the 60-minute pass
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "a waiting task whose required check never ends is sent to fixing"`
 
 ### Requirement: The queue shows that a failed check waits for a new run
 
@@ -323,14 +292,12 @@ The queue SHALL read `check-retries.json` in the task's lifecycle folder in each
 - **WHEN** A is fixing CI with the failed required check "Vercel" on head "a2", and the owner runs a pass with each of these in `check-retries.json`: no file; `{"Vercel":{"head":"a2","retryAt":"2026-12-29T15:29:48Z","tries":0,"reason":"rate limit"}}`; the same with `head` "a1"; the same with `tries` 3; text that is not JSON; and the valid record again while "unit" failed too
 - **THEN** the step texts are "Fixing CI", "Waiting to retry Vercel", "Fixing CI", "Fixing CI", "Fixing CI" and "Fixing CI", and with the valid record alone the status line is "Approved for merge - waiting to retry Vercel"
 - **AND** A stays fixing in every pass and its lead got no message
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "only a valid retry record changes the row"`
 
 #### Scenario: A queue file from an older version loads
 
 - **WHEN** a `merge-queue.json` written before this change, with a waiting, a head and a fixing task and none of the new keys, is loaded by a new owner that runs a pass; and a file whose task has a new key with a value of the wrong type is loaded
 - **THEN** the first file loads with the same tasks and lanes, and version 1 is written back
 - **AND** the second is refused with an error that names `merge-queue.json`, and its bytes are unchanged
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "a queue file from an older version loads"`
 
 ### Requirement: An eject that needs only a later re-run does not count
 
@@ -342,4 +309,3 @@ An eject to fixing CI SHALL NOT count toward the pause while the retry record co
 - **THEN** after C's eject the lane is paused with eject count 3
 - **AND** after the next pass the lane is not paused, its eject count is 1 and D is the head; and after the last pass the eject count is still 1
 - **AND** in a second run, where A's record is already there when A is ejected, the eject count stays 0; and in a third run, where the user resumes the paused lane before the records appear, the count stays 0
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/merge-queue.spec.ts -g "ejects that need only a later re-run do not pause the lane"`

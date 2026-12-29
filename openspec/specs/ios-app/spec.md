@@ -15,7 +15,6 @@ The repository SHALL have a SwiftUI app in `apps/ios` with bundle id `me.kirstei
 - **WHEN** `node apps/ios/scripts/ios.mjs build` runs
 - **THEN** it deletes and regenerates `apps/ios/generated`, regenerates `apps/ios/Pi.xcodeproj`, and builds the app and the UI test bundle for the iOS simulator
 - **AND** it exits non-zero unless the built app's `Info.plist` has the bundle id `me.kirsteins.pi`, a non-empty `NSCameraUsageDescription`, and `PiGitCommit` equal to the first 7 characters of `git rev-parse HEAD`
-- **Verified by:** `node apps/ios/scripts/ios.mjs build`
 
 ### Requirement: Swift 6 with complete concurrency checking, and every warning fails the build
 
@@ -27,7 +26,6 @@ The app and UI test targets SHALL use the Swift 6 language mode, complete strict
 - **THEN** `xcodebuild -showBuildSettings` reports `SWIFT_VERSION` 6.0, `SWIFT_STRICT_CONCURRENCY` complete, and `SWIFT_TREAT_WARNINGS_AS_ERRORS` and `GCC_TREAT_WARNINGS_AS_ERRORS` YES for the targets `Pi` and `PiUITests`, in the configurations Debug and Release
 - **AND** in a copy of the project, three builds each with one probe file fail and name the probe file: an unused value in `Pi`, an unused value in `PiUITests`, and an `XCUIApplication()` made outside the main actor in `PiUITests`
 - **AND** the same copy without a probe file builds
-- **Verified by:** `node apps/ios/scripts/ios.mjs guardrails`
 
 ### Requirement: The user pairs by pasting or scanning the desktop's code
 
@@ -41,7 +39,6 @@ With no stored pairing the app SHALL show the pairing screen: a "Pairing code" f
 - **THEN** the screen shows "This is not a pairing code from the desktop app." and still shows the "Pairing code" field
 - **WHEN** the app starts again with `PI_TEST_SCAN_RESULT` set to `still not a code`, and the user taps "Scan QR code"
 - **THEN** the scanner closes and the screen shows "This is not a pairing code from the desktop app."
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/PairingTests/testPasteAndScanFeedPairing`
 
 ### Requirement: The app pairs with and follows a real desktop through a local relay
 
@@ -63,7 +60,6 @@ The app SHALL keep its credentials in the Keychain. It SHALL report foreground a
 - **THEN** the banner shows "Reconnecting (attempt 5)"; the app then goes to the background and comes back, and within 4 seconds the banner shows "Reconnecting (attempt 6)", which the backoff alone shows only 8 seconds or more after attempt 5
 - **AND** the test then taps "Simulate network change" (the app runs with `PI_TEST_SEAMS=1`), and within 4 seconds the banner shows "Reconnecting (attempt 7)", which the backoff alone shows only 15 seconds or more after attempt 6
 - **AND** the XCUITest run exits with code 0 and the simulator is deleted
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app pairs, follows a thread and reconnects"`
 
 #### Scenario: A failed send is reported as one close
 
@@ -73,7 +69,6 @@ The app SHALL keep its credentials in the Keychain. It SHALL report foreground a
 - **THEN** nothing more is reported
 - **WHEN**, separately, with the real send function, the server closes with code 4409 while the app sends text frames
 - **THEN** the events are opened and then closed once, with code 4409
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/SocketsTests/testAFailedSendReportsOneClose`
 
 ### Requirement: The cost of markdown rendering is recorded
 
@@ -86,7 +81,6 @@ The app SHALL keep its credentials in the Keychain. It SHALL report foreground a
 - **AND** the row `First render, 480-line TypeScript block` with a positive number in ms
 - **AND** a line starting `Measured on` that names a date in the form YYYY-MM-DD
 - **AND** the check exits non-zero when the section, a row, a number or the date is missing
-- **Verified by:** `node --test apps/ios/scripts/markdown-cost.test.mjs`
 
 ### Requirement: The app is development-signed for team FN5YR78T7X with the App Attest entitlement
 
@@ -102,7 +96,6 @@ The `Pi` target (bundle id `me.kirsteins.pi`) and the `PiNotifications` extensio
 - **AND** `PiNotifications.entitlements` holds exactly one key, `keychain-access-groups`, with the one value `$(AppIdentifierPrefix)me.kirsteins.pi.shared`
 - **AND** target `PiUITests` has an empty `DEVELOPMENT_TEAM` in both configurations
 - **AND** the command exits 0, and it exits 1 when any of these differs
-- **Verified by:** `node apps/ios/scripts/ios.mjs signing`
 
 ### Requirement: The app answers a real desktop's card through a local relay and shows a lost race
 
@@ -119,7 +112,6 @@ A desktop in app test mode SHALL have the test hooks `holdPhoneCommands()`, `hel
 - **THEN** the app shows "Answered on the desktop: None", its question for "Which cache?" shows the outcome "None", and the tool's log holds exactly "SQLite" and "None"
 - **AND** back in the thread list the app's row "Alpha" does not show "Needs you"
 - **AND** the XCUITest run exits with code 0
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app answers a card, loses a race to the desktop, and follows the needs-you mark"`
 
 ### Requirement: Screens do not overlap, clip or have small controls
 
@@ -130,7 +122,6 @@ On the pairing screen, the pairing screen with its error, the scanner, and, for 
 - **WHEN** the UI tests walk the pairing screen, the pairing screen with the error for an empty code, and the scanner, and then, launched with `PI_TEST_SEAMS=1` and the test pairing of `sealed-notice.json`, the thread list and the Settings tab
 - **THEN** on each screen no element leaves the window or overlaps another, by the probe's rules
 - **AND** every control named in the requirement is at least 44 points wide and 44 points high, including the tab bar buttons, `settings-open-ios-settings` and `settings-unpair`
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/LayoutTests/testScreensDoNotOverlapOrClip && node apps/ios/scripts/ios.mjs test --no-build --only PiUITests/LayoutTests/testControlsAreBigEnoughToTap`
 
 ### Requirement: UI test runs reuse one simulator per worktree
 
@@ -143,13 +134,11 @@ On the pairing screen, the pairing screen with its error, the scanner, and, for 
 - **AND** the fake `xcrun` got exactly one `simctl create`, with the name `pi-ios-test <repository root>`, and no `simctl delete` and no `simctl shutdown`
 - **AND** the fake creates the device shut down, as `simctl` does, so the first run boots it with `simctl boot <udid>` and `simctl bootstatus <udid> -b`, and the second run, which finds it booted, sends no `simctl boot`
 - **AND** before each `xcodebuild` call the fake `xcrun` got `simctl uninstall <udid> me.kirsteins.pi` and `simctl keychain <udid> reset`
-- **Verified by:** `node --test --test-name-pattern="a second run reuses the worktree simulator and resets the app" apps/ios/scripts/ios.test.mjs`
 
 #### Scenario: Prune deletes only the simulators of removed worktrees
 
 - **WHEN** the fake `xcrun` lists `pi-ios-test <existing folder>`, `pi-ios-test <missing folder>` and `iPhone 17`, and `ios.mjs prune-simulators` runs
 - **THEN** it exits 0, and the fake `xcrun` got `simctl delete` only for the simulator of the missing folder
-- **Verified by:** `node --test --test-name-pattern="prune deletes only the simulators of removed worktrees" apps/ios/scripts/ios.test.mjs`
 
 #### Scenario: --ipad runs on the worktree's iPad simulator
 
@@ -158,14 +147,12 @@ On the pairing screen, the pairing screen with its error, the scanner, and, for 
 - **WHEN** `ios.mjs test --ipad --no-build` runs with the same fakes and no `--only`
 - **THEN** it exits 0, and `xcodebuild` got exactly one `-only-testing:` argument, `-only-testing:PiUITests/GlassTests/testTabsAndSplitOnIPad`, and no `-skip-testing:` argument
 - **AND** on a platform without `/usr/bin/lockf` this test is skipped, like the other tests that start a test run
-- **Verified by:** `node --test --test-name-pattern="ipad runs on the worktree ipad simulator" apps/ios/scripts/ios.test.mjs`
 
 #### Scenario: A test run first deletes the simulators of removed worktrees
 
 - **WHEN** the fake `xcrun` lists `pi-ios-test <missing folder>`, `pi-ios-test@26.3 <missing folder>`, `pi-ios-test@ipad <missing folder>` and `iPhone 17`, and `ios.mjs test --no-build --only <one test>` runs
 - **THEN** it exits 0, the fake `xcrun` got `simctl delete` for exactly the three simulators of the missing folder, and the last of them came before the first `xcodebuild` call
 - **AND** when the fake `xcrun` fails every `simctl delete`, the run still exits 0 and runs `xcodebuild`
-- **Verified by:** `node --test --test-name-pattern="a test run first deletes the simulators of removed worktrees|a test run goes on when a stale simulator cannot be deleted" apps/ios/scripts/ios.test.mjs`
 
 ### Requirement: Picked photos and files become attachments of the types the desktop accepts
 
@@ -183,7 +170,6 @@ The app SHALL turn every pick into an attachment in plain Swift code. A PNG, JPE
 - **THEN** it becomes an image attachment named "Photo.jpg" whose bytes start with `FF D8 FF`
 - **WHEN** it reads the temporary files "notes.txt" of 10 bytes, "big.bin" of 26214500 bytes and "shot.heic" holding an 8 by 6 HEIC image
 - **THEN** "notes.txt" becomes a file attachment with its 10 bytes, "big.bin" becomes a file attachment with exactly its first 26214401 bytes, and "shot.heic" becomes an image attachment named "shot.jpg" whose bytes start with `FF D8 FF`
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/AttachmentReaderTests/testPicksBecomeAttachmentsTheDesktopAccepts`
 
 ### Requirement: The app installs on iPhone and iPad in every orientation
 
@@ -194,7 +180,6 @@ The `Pi` target SHALL set `TARGETED_DEVICE_FAMILY` to `"1,2"` in `apps/ios/proje
 - **WHEN** XcodeGen generates the project from a copy of `apps/ios`
 - **THEN** `project.yml` sets `TARGETED_DEVICE_FAMILY: "1,2"` and every `TARGETED_DEVICE_FAMILY` in the generated `project.pbxproj`, including SDK-conditional ones such as `TARGETED_DEVICE_FAMILY[sdk=iphoneos*]`, is `1,2`
 - **AND** the generated `Info.plist` lists portrait, portrait upside down, landscape left and landscape right, has `UILaunchScreen`, and does not set `UIRequiresFullScreen` to true
-- **Verified by:** `node --test --test-name-pattern "device family" apps/ios/scripts/ipad-layout.test.mjs`
 
 ### Requirement: An iPad in regular width shows the thread list and the open thread side by side
 
@@ -204,7 +189,6 @@ The Threads tab SHALL use a split layout only on an iPad in regular horizontal s
 
 - **WHEN** `RootLayout` is built for an iPad with a regular, a compact and no horizontal size class, and for an iPhone with a regular and a compact horizontal size class
 - **THEN** it is `split` only for the iPad with the regular size class, and `stack` in the four other cases
-- **Verified by:** `node --test --test-name-pattern "root layout" apps/ios/scripts/ipad-layout.test.mjs`
 
 #### Scenario: The root view draws the split for split and keeps the stack and Back for stack
 
@@ -214,7 +198,6 @@ The Threads tab SHALL use a split layout only on an iPad in regular horizontal s
 - **AND** `ThreadListView` sends `openThread` from one place only, and only when the tapped row is not the open thread
 - **AND** commented-out code does not count for any of these checks
 - **AND** the app builds for the simulator under the Swift 6 guardrails, and SwiftLint and swift-format find nothing
-- **Verified by:** `node --test --test-name-pattern "root view" apps/ios/scripts/ipad-layout.test.mjs && node apps/ios/scripts/ios.mjs build && pnpm check:ios`
 
 ### Requirement: The app passes its push token and tapped notifications to the core
 
@@ -225,7 +208,6 @@ The app SHALL turn each APNs device token into the core event `pushToken` with t
 - **WHEN** `PushRouting.tokenEvent` gets the bytes `00 ab ff 10`, `PushRouting.tapEvent(userInfo:)` gets `{"aps": {...}, "thread": "w1:s1"}`, then a user info with no `thread`, then one whose `thread` is the number 5, and a `PushEventBuffer` gets the token event and the tap event before `attach` and one more tap event after it
 - **THEN** the token event equals `Event.pushToken(token: "00abff10")`, the tap event equals `Event.notificationOpened(thread: "w1:s1")`, and the other two tap events are nil
 - **AND** the attached sink receives the token event, the first tap event and the second tap event, in this order, and nothing before `attach`
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/PushRoutingTests/testTokenAndTapBecomeCoreEventsInOrderAfterAttach`
 
 ### Requirement: The app asks for notification permission once it is paired, and registers only when allowed
 
@@ -239,7 +221,6 @@ The app SHALL turn each APNs device token into the core event `pushToken` with t
 - **THEN** the fake records one permission request and no registration
 - **WHEN** a `PushRegistrar` with the environment `PI_TEST_SEAMS=1` sees the thread list
 - **THEN** the fake records no request and no registration
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/PushRoutingTests/testPermissionIsAskedOnceWhenPairedAndRegistrationFollowsOnlyAYes`
 
 ### Requirement: A tapped notification opens its thread and the app keeps running
 
@@ -253,7 +234,6 @@ When the user taps a notification for a thread, the app SHALL open that thread a
 - **THEN** the app comes to the front, the tab bar button "Threads" is selected, and the thread screen titled "Alpha" shows with a hittable navigation bar, and 3 seconds later it still runs in the foreground
 - **WHEN** the test ends the app and taps the next banner
 - **THEN** the app starts, shows the thread screen titled "Alpha", and 3 seconds later it still runs in the foreground
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "a notification tap opens its thread from the background and from a cold launch"`
 
 #### Scenario: A tap selects Threads even when its thread is already open
 
@@ -261,7 +241,6 @@ When the user taps a notification for a thread, the app SHALL open that thread a
 - **THEN** it is true only for the tap event
 - **AND** `CoreShell.send` adds one to its published `threadOpens` counter after it sends an event for which `PushRouting.opensThread` is true, and `RootView` selects the Threads tab through its tab binding on every change of `core.threadOpens`, so the same thread ID opened twice still selects Threads
 - **AND** `RootView` has no `.onChange(of: core.view.thread?.id)` observer
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/PushRoutingTests/testOnlyANotificationTapOpensTheThreadsTab && node --test --test-name-pattern "glass source" apps/ios/scripts/glass-ui.test.mjs`
 
 ### Requirement: The notification extension shows the thread title and the reason
 
@@ -271,13 +250,11 @@ The app SHALL ship a Notification Service Extension that reads the stored pairin
 
 - **WHEN** the extension's content step gets a notification content with no title, the body "A thread needs your attention.", and the `thread` and `sealed` values of the fixture `apps/ios/PiUITests/Fixtures/sealed-notice.json`, together with that fixture's stored pairing bytes
 - **THEN** the content it returns has the title "Fix login" and the body "Approve the design?", and its `thread` value is unchanged
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/NoticeOpenerTests/testSealedNoticeShowsTitleAndReason`
 
 #### Scenario: A notice that does not open keeps the generic text
 
 - **WHEN** the extension's content step gets the same content as above, but in turn: without `sealed`; with one character of `sealed` changed; with `thread` set to another thread id; with no stored pairing; with stored pairing bytes that are not JSON; and with the stored pairing of another phone key
 - **THEN** each content it returns has an empty title and the body "A thread needs your attention.", and its `thread` value is unchanged
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/NoticeOpenerTests/testUnopenableNoticeKeepsTheGenericText`
 
 ### Requirement: An existing pairing moves into the shared keychain group
 
@@ -288,7 +265,6 @@ The app SHALL keep the pairing in the keychain group it shares with the notifica
 - **WHEN** a debug build launches on an iOS 26.3 simulator with `PI_TEST_SEAMS=1` and `PI_TEST_LEGACY_PAIRING` set to the standard base64 `pairing` value of `apps/ios/PiUITests/Fixtures/sealed-notice.json`, so that before the core starts the app saves those bytes as its pairing in the app's own keychain group, where builds without the shared group saved it
 - **THEN** within 20 seconds the debug label `test-pairing-group`, which shows the keychain group of the stored pairing, ends with `me.kirsteins.pi.shared`
 - **AND** the app shows the thread list, not the pairing screen: the banner does not say "Not paired" and no "Pairing code" field shows
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --runtime 26.3 --only PiUITests/PairingTests/testOlderPairingMovesToTheSharedGroup`
 
 ### Requirement: The iOS shell handles every effect of the core
 
@@ -300,7 +276,6 @@ The shell's effect switch in `CoreShell.perform` SHALL name every case of the co
 - **THEN** the build succeeds, so `CoreShell.perform` has a case for `prefs` and for every other effect of the core
 - **AND** `apps/ios/Pi/Shell/CoreShell.swift` has no `default:` in the switch of `perform`
 - **AND** `apps/ios/Pi/PrivacyInfo.xcprivacy` lists, in `NSPrivacyAccessedAPITypes`, the type `NSPrivacyAccessedAPICategoryUserDefaults` with the reason `CA92.1`, and keeps its file timestamp entry
-- **Verified by:** `node apps/ios/scripts/ios.mjs build && ! awk '/func perform\(_ effect: Effect/,/^    }$/' apps/ios/Pi/Shell/CoreShell.swift | grep -q 'default:' && node apps/ios/scripts/check-privacy-manifest.mjs`
 
 ### Requirement: The notification extension adds one action per option of a quick answer
 
@@ -315,7 +290,6 @@ For a notice that opens and carries `quick`, the extension SHALL register a cate
 - **AND** the returned category has the id `pi.quick.` followed by the first 16 hex digits of the SHA-256 of "17:Merge and archive16:Merge, keep open7:Not yet" (each option as its UTF-8 byte count, a colon and the option), which is also the content's category; its actions have the identifiers `pi.option.0`, `pi.option.1` and `pi.option.2`, the titles "Merge and archive", "Merge, keep open" and "Not yet", and each has the option `authenticationRequired`
 - **AND** the category for the options "Yes" and "No" has another id, and the categories for the options "a\nb" and "c" and for the options "a" and "b\nc" have different ids
 - **AND** for the fixture `sealed-notice.json`, which has no `quick`, the content step returns no category and the content's category is empty
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core push a_sealed_quick_notice_matches_the_phone_fixture && node apps/ios/scripts/ios.mjs test --only PiUITests/NoticeOpenerTests/testQuickNoticeGetsOneActionPerOption`
 
 ### Requirement: A notification action answers its card without opening the app
 
@@ -331,7 +305,6 @@ On a chosen option, the app SHALL take the card and options only from the sealed
 - **WHEN** the test opens the actions of a later notification and chooses "Not yet"
 - **THEN** a notification whose text contains `Could not answer "Not yet"` shows, and when the test taps it, the app comes to the front and shows the thread screen titled "Alpha"
 - **AND** the test extension's log still holds exactly "Merge, keep open"
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "a notification action answers its card from a cold launch and a failed one posts a follow-up"`
 
 #### Scenario: An action takes its card only from a sealed notice that matches what was shown
 
@@ -344,7 +317,6 @@ On a chosen option, the app SHALL take the card and options only from the sealed
 - **WHEN** unsealed data is allowed, and it gets the action `pi.option.1` with the content with the category id for "A", "B" and "C" and only that plain `quick` and `thread` `w1:f`, with no `sealed`
 - **THEN** it gives thread `w9:x`, card `forged`, option 1 and the label "B"
 - **AND** with unsealed data allowed, the same content with the category id for "Yes" and "No" gives nothing, the matching content with one character of `sealed` changed gives nothing, and the matching content plus that plain `quick`, with one character of `sealed` changed and the category id for "A", "B" and "C", gives nothing
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/PushRoutingTests/testQuickAnswerComesOnlyFromTheSealedNotice`
 
 ### Requirement: The app asks for badge permission and lets a foreground push set the badge
 
@@ -354,7 +326,6 @@ The app SHALL ask for notification permission with the options alert, sound and 
 
 - **WHEN** the test reads `PushRouting.authorizationOptions` and `PushRouting.foregroundPresentation`
 - **THEN** the first equals `[.alert, .sound, .badge]` and the second equals `[.badge]`
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/PushRoutingTests/testPermissionIncludesTheBadgeAndAForegroundPushOnlySetsTheBadge`
 
 ### Requirement: A silent push removes the notifications of the threads that stopped waiting
 
@@ -364,7 +335,6 @@ The app SHALL declare the background mode `remote-notification`. `AppDelegate` S
 
 - **WHEN** the app is built, its built Info.plist is read, and a `NotificationSweeper` over a fake center with delivered notifications n1 (thread `w1:a`), n2 (`w1:b`), n3 (`w1:a`) and n4 (no thread) gets `dismiss(threads: ["w1:a","w1:c"])`
 - **THEN** the build fails unless the built `UIBackgroundModes` contains `remote-notification`, and the fake center is asked to remove exactly n1 and n3
-- **Verified by:** `node apps/ios/scripts/ios.mjs build && node apps/ios/scripts/ios.mjs test --no-build --only PiUITests/PushRoutingTests/testDismissRemovesOnlyTheListedThreads`
 
 ### Requirement: While the app is active, online and current, it removes the notifications of threads that do not wait
 
@@ -374,7 +344,6 @@ When `settled_threads` of the core's view is not nil, and again each time the ap
 
 - **WHEN** a `NotificationSweeper` over a fake center whose lookup of delivered notifications waits until the test releases it gets `dismiss(threads: ["w1:a"])` in a task, the test cancels that task and then releases the lookup, which returns n1 (thread `w1:a`)
 - **THEN** the fake center is asked to remove nothing
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/PushRoutingTests/testCancelledDismissRemovesNothing`
 
 ### Requirement: The New thread sheet has a New project row that opens the New project form
 
@@ -388,7 +357,6 @@ When New project is possible, the New thread sheet SHALL show a "New project..."
 - **AND** `NewProjectForm.swift` has the texts "Location", "Name", "Creates " and "What do you want to build?", sends `.createProject(baseFolder:name:text:)`, and shows `newProject.error`
 - **AND** `NewProjectForm.swift` never sets `name`, `text` or `baseFolder` to `""` or `nil` outside their `@State` declarations, so the fields keep their text after a refused Create
 - **AND** the check fails for a copy of `NewThreadSheet.swift` without the row, for a copy of `NewProjectForm.swift` without the error text, and for a copy of `NewProjectForm.swift` that sets `name = ""` after sending `.createProject`
-- **Verified by:** `node apps/ios/scripts/ios.mjs build && node --test --test-name-pattern "new project sheet" apps/ios/scripts/new-project-sheet.test.mjs`
 
 ### Requirement: UI test runs of one worktree take turns and replace a simulator that does not answer
 
@@ -406,7 +374,6 @@ Runs of `ios.mjs test` in one worktree SHALL take turns through a kernel file lo
 - **THEN** the run exits non-zero, its error output contains "The new test simulator did not answer either.", and `xcodebuild` never ran
 - **WHEN** the fake `xcrun` hangs on `simctl uninstall` for the first simulator and fails `simctl delete`, and a run starts
 - **THEN** the run exits non-zero, its error output contains "Could not delete the test simulator FAKE-UDID", the fake `xcrun` got no second `simctl create`, and `xcodebuild` never ran
-- **Verified by:** `node --test --test-reporter=tap --test-name-pattern="^parallel test runs of one worktree take turns and a simulator that does not answer is replaced$" apps/ios/scripts/ios.test.mjs | grep -Eq "^ok [0-9]+ - parallel test runs of one worktree take turns and a simulator that does not answer is replaced$"`
 
 ### Requirement: The window group content does not depend on the main actor
 
@@ -419,7 +386,6 @@ The closure that `PiApp.body` passes to `WindowGroup` SHALL not be isolated to t
 - **AND** the closures that those functions pass to it are found: every relocation target of those functions whose name contains `closure #`, `partial apply` or `thunk for` and that the scanned objects define, and, repeated, the same kind of targets of each found function; at least one found name contains `closure #`
 - **AND** no found function refers to `swift_task_isCurrentExecutor` or `swift_task_reportUnexpectedExecutor`
 - **AND** at least one function of the `Pi` target refers to `swift_task_isCurrentExecutor`, which shows that the scan sees the check
-- **Verified by:** `node apps/ios/scripts/ios.mjs build && node --test apps/ios/scripts/scene-isolation.test.mjs`
 
 ### Requirement: Quiet marks are labelled with the wake time
 
@@ -429,7 +395,6 @@ The CI mark and the sleeping mark of a row or a pill SHALL be labelled by `Quiet
 
 - **WHEN** `QuietMarkText.label` gets the locale "en_GB", the time zone "UTC" and now "2026-12-24T09:00:00Z", for: `Sleeping` waking "2026-12-24T14:30:00.000Z"; `Sleeping` waking "2026-12-26T14:30:00.000Z"; `CiWaiting` waking "2026-12-24T14:30:00.000Z"; `CiWaiting` with no wake time; `CiWaitingRolledUp`; `SleepingRolledUp` waking "2026-12-24T14:30:00.000Z"; `Running`
 - **THEN** the labels are, in order: "Sleeping - wakes 14:30"; "Sleeping - wakes 26 Dec at 14:30"; "Waiting for CI checks - next check 14:30"; "Waiting for CI checks"; "Waiting for CI checks in subthreads"; "Sleeping in subthreads - wakes 14:30"; nil
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/QuietMarkTextTests/testLabelsSayWhenTheThreadWakes`
 
 ### Requirement: The thread list shows the Merge queue section and approved lines, and the thread screen the thread's place
 
@@ -449,7 +414,6 @@ The thread list SHALL always show one "Merge queue" row (`merge-queue-toggle`) a
 - **AND** after the user taps `merge-lane-acme/old:jk-resume`, `merge-lane-acme/old:jk` no longer exists and `merge-queue-toggle` has the label "Merge queue, 1 merging, 1 fixing"
 - **AND** after the user taps `merge-queue-toggle` again, `merge-lane-acme/widgets:jk` no longer exists, and the toggle has the value "collapsed" and the same label, with the chips merging "1" and fixing "1" and no paused and no waiting chip
 - **AND** on the desktop afterwards B's task state has no merge approval, B's transcript has one `merge-queue-left` message that contains "removed", the merge queue has no lane "acme/old into jk", and the XCUITest run ended with exit code 0
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app shows the merge queue from a real desktop, opens a thread from it, leaves and resumes"`
 
 #### Scenario: With no lane the Merge queue row reads Empty and opens to nothing
 
@@ -458,7 +422,6 @@ The thread list SHALL always show one "Merge queue" row (`merge-queue-toggle`) a
 - **AND** `merge-queue-empty` has the label "Empty", and no element whose identifier starts with `merge-queue-chip-` exists
 - **AND** after the user taps `merge-queue-toggle`, it has the value "expanded" and no element whose identifier starts with `merge-lane-` exists
 - **AND** after the user taps it again, it has the value "collapsed" and the label "Merge queue, Empty"
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app shows the glass shell of a paired desktop"`
 
 ### Requirement: The app requires iOS 26
 
@@ -471,7 +434,6 @@ The targets `Pi`, `PiNotifications` and `PiUITests` SHALL have the deployment ta
 - **AND** `ios.mjs` sets `IPHONEOS_DEPLOYMENT_TARGET` to "26.0" and to no other value
 - **AND** no Swift file holds an `#available` or `#unavailable` whose argument list names iOS, with any spacing and in any position
 - **AND** the check fails when one target says "18.0", or one file holds `if #available(iOS 26`, `if #available (iOS 26.1, *)` or `if #available(macOS 15, iOS 26.1, *)`
-- **Verified by:** `node --test --test-name-pattern "deployment target" apps/ios/scripts/glass-ui.test.mjs`
 
 ### Requirement: A glass tab bar holds Threads, Backlog and Settings, and a New thread button
 
@@ -485,7 +447,6 @@ The threads screen SHALL show a `TabView` with Threads, Backlog and Settings, an
 - **THEN** `settings-connection` shows and "Settings" is selected
 - **WHEN** the user taps "Threads"
 - **THEN** the navigation bar "Threads" shows and "Threads" is selected
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/GlassTests/testTabsWhileTheDesktopIsUnreachable`
 
 #### Scenario: On iPad the tabs and the split both work
 
@@ -496,7 +457,6 @@ The threads screen SHALL show a `TabView` with Threads, Backlog and Settings, an
 - **THEN** `settings-connection` shows
 - **WHEN** the user taps `tab-threads`
 - **THEN** "Select a thread" shows again
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --ipad --only PiUITests/GlassTests/testTabsAndSplitOnIPad`
 
 ### Requirement: The thread list and the thread screen have modern headers
 
@@ -507,7 +467,6 @@ The thread list SHALL have a large navigation title "Threads" with the banner's 
 - **WHEN** the app starts on iPhone with `PI_TEST_SEAMS=1` and the test pairing of `sealed-notice.json`
 - **THEN** within 20 seconds `banner` shows, and `banner-title` starts with "Connecting" or "Reconnecting"
 - **AND** the navigation bar "Threads" holds the static text "Threads" and a static text whose label equals the label of `banner-title`
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/GlassTests/testHeaderWhileTheDesktopIsUnreachable`
 
 ### Requirement: With a paired online desktop the shell shows its online parts
 
@@ -532,7 +491,6 @@ With a paired online desktop, the app SHALL show the Backlog tab and the New thr
 - **WHEN** the app taps "Settings"
 - **THEN** `settings-connection` reads "Online" and `settings-protocol` contains ", session "
 - **AND** the XCUITest run exits with code 0
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app shows the glass shell of a paired desktop"`
 
 ### Requirement: The glass look and the user bubble come from the iOS 26 APIs
 
@@ -549,7 +507,6 @@ The source SHALL use: `glassEffect` on the composer; the minimize and sidebar-ad
 - **AND** `MessageView.swift` holds `Theme.Palette.accent.opacity(`, `.shadow(` and `.transition(.move(edge: .bottom).combined(with: .opacity))`, and no longer holds `Theme.Palette.surfaceMuted`
 - **AND** `SettingsView.swift` holds `.buttonStyle(.glass)`
 - **AND** the check fails when any of these is removed
-- **Verified by:** `node --test --test-name-pattern "glass source" apps/ios/scripts/glass-ui.test.mjs`
 
 ### Requirement: The Settings tab shows the connection, notifications, unpair and About
 
@@ -562,7 +519,6 @@ The Settings tab SHALL be laid out like the Wordlike settings page: each row a t
 - **AND** each of `settings-connection-row`, `settings-notifications-row` and `settings-unpair-row` holds a title and a caption, and its control or value lies right of its title
 - **WHEN** the user taps `settings-open-ios-settings`
 - **THEN** the app `com.apple.Preferences` runs in the foreground within 15 seconds
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/SettingsTests/testSettingsShowTheState`
 
 #### Scenario: Unpair asks first, forgets the pairing and shows the pairing screen
 
@@ -574,7 +530,6 @@ The Settings tab SHALL be laid out like the Wordlike settings page: each row a t
 - **THEN** within 10 seconds the "Pairing code" field shows, `banner-title` reads "Not paired", and no tab bar exists
 - **WHEN** the app is terminated and launched again without `PI_TEST_LEGACY_PAIRING`
 - **THEN** `banner-title` reads "Not paired" and the "Pairing code" field shows, because the Keychain no longer holds the pairing
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/SettingsTests/testUnpairAsksAndShowsPairing`
 
 ### Requirement: The core's Unpair event forgets the pairing
 
@@ -590,7 +545,6 @@ The core SHALL have the event `Unpair`. When paired, in any connection state, it
 - **THEN** the connection is `Unpaired` and the store holds nothing
 - **WHEN** an unpaired core gets `Unpair`
 - **THEN** it sends no effect
-- **Verified by:** `cargo test -p pi-remote-core --test settings unpair`
 
 ### Requirement: The view gives the protocol versions
 
@@ -604,7 +558,6 @@ The view model SHALL hold `protocol_versions`, the phone's supported range from 
 - **THEN** `session_version` is the version the handshake agreed
 - **WHEN** the socket closes with 1006
 - **THEN** `session_version` is none
-- **Verified by:** `cargo test -p pi-remote-core --test settings protocol`
 
 ### Requirement: The app shows the raising thread's label on a card and its question
 
@@ -617,7 +570,6 @@ The card bar SHALL show the card view's `from` under the subtask line, with the 
 - **WHEN** the app taps "Disk" and taps Send
 - **THEN** the tool's log holds exactly "Disk", the card bar no longer shows, and the question record of "Which store?" shows the outcome "Disk" and still shows "Reviewer"
 - **AND** the XCUITest run exits with code 0
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app answers a worker's card in its lead and shows the worker's label"`
 
 ### Requirement: The thread's decisions are a tab of its side panel
 
@@ -632,14 +584,12 @@ The thread screen's top bar SHALL hold the title and the side panel button, and 
 - **AND** after the user taps `decision-pick-question-default`, `decision-value-question` has the label "Ask me" and `decision-pinned-question` no longer exists
 - **AND** after the user taps `side-panel-tab-intent`, `decision-row-question` no longer exists; and after the user taps `side-panel-done`, the panel is gone
 - **AND** the XCUITest run exits with code 0
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app answers a worker's card in its lead and shows the worker's label"`
 
 #### Scenario: A plain thread has no Decisions button and no Decisions tab
 
 - **WHEN** in the run of the scenario "The simulator app shows the glass shell of a paired desktop" the user has opened the plain thread "Alpha"
 - **THEN** no `thread-decisions` exists
 - **AND** after the user taps `side-panel-button`, `side-panel-tab-intent` exists and `side-panel-tab-decisions` does not; and after the user taps `side-panel-done`, the panel is gone
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app shows the glass shell of a paired desktop"`
 
 ### Requirement: The card bar's Show context button scrolls to the card's record
 
@@ -653,7 +603,6 @@ The card bar SHALL show a "Show context" button when the card view has a `contex
 - **WHEN** the app taps "Show context"
 - **THEN** within 10 seconds the record's heading "Which database?" is hittable
 - **AND** the XCUITest run exits with code 0
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app scrolls from the card to its long context"`
 
 ### Requirement: The shell decodes the view off the main thread and keeps the update order
 
@@ -664,7 +613,6 @@ The card bar SHALL show a "Show context" button when the card view has a `contex
 - **WHEN** a test makes a `ViewPublisher<Int>` whose decode closure records whether it runs on the main thread, sleeps a random 0 to 3 ms and returns the first byte; publishes the bytes 0 to 49 with origin `.resolve`; waits until 49 is applied; then publishes 50 and 51 with origin `.resolve` and at once 52 with origin `.send`, and waits 200 ms
 - **THEN** no decode with origin `.resolve` ran on the main thread, and the decode with origin `.send` did
 - **AND** the applied values rise strictly, the first run ends with 49, and the last applied value is 52
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/ViewPublisherTests`
 
 ### Requirement: CoreShell publishes each render with the origin of its event
 
@@ -677,7 +625,6 @@ The card bar SHALL show a "Show context" button when the card view has a `contex
 - **AND** the `.render` case of `perform` calls `publisher.publish(` with the origin it was given, and nothing else
 - **AND** `bincodeDeserialize` of `ViewModel` appears only in `init` and in the publisher's decode closure, and `publishView` does not appear
 - **AND** the check fails on fixture copies of the file where `send` uses `.resolve`, where `resolve` uses `.send`, or where `.render` calls `publishView()`
-- **Verified by:** `node --test apps/ios/scripts/core-shell-publish.test.mjs`
 
 ### Requirement: The thread list's Archive swipe takes the row away once
 
@@ -693,7 +640,6 @@ A thread row SHALL offer an "Archive" swipe action with the identifier `archive-
 - **AND WHEN** the desktop lets the command go 5 seconds after it got it
 - **THEN** 12 seconds after the tap the row "Beta" is not listed and the row "Alpha" is listed, and the desktop has archived "Beta"
 - **AND** the XCUITest run exits with code 0
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app takes an archived row out of the list before the desktop answers"`
 
 ### Requirement: The app opens a thread from its cache and keeps its last message in view
 
@@ -711,7 +657,6 @@ The iPhone thread screen SHALL have one view identity per thread and start its c
 - **THEN** the last scripted reply lies inside the transcript's visible frame, without any swipe, and the mark `transcript-refreshing` is gone
 - **AND** the same holds after the desktop quits and starts again and the banner shows "Online" again, and after the app goes to the background for 5 seconds and comes back
 - **AND** the XCUITest run exits with code 0
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app opens a thread from its cache and keeps the last message in view"`
 
 #### Scenario: A notification tap while another thread is open shows the tapped thread with its own draft
 
@@ -722,7 +667,6 @@ The iPhone thread screen SHALL have one view identity per thread and start its c
 - **AND** the composer field shows "alpha draft" and not "bravo draft"
 - **AND** without any swipe, "ALPHA-END" lies inside the transcript's visible frame
 - **AND** the XCUITest run exits with code 0
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "a notification tap while another thread is open shows the tapped thread with its own draft"`
 
 ### Requirement: The thread screen shows the MCP card
 
@@ -735,7 +679,6 @@ The thread screen SHALL draw the view model's MCP card above the message box, an
 - **WHEN** the app taps "Continue without it"
 - **THEN** the MCP card goes away, the helper's run ends with the model's answer, and the server got no tool call
 - **AND** the XCUITest run exits with code 0
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app continues a helper's run without an MCP server"`
 
 ### Requirement: The sign-in page opens in the app and its redirect is caught on the phone
 
@@ -748,7 +691,6 @@ The app SHALL open the sign-in link in a system sign-in page inside the app. Whi
 - **AND** the same holds for `http://localhost:<port>/cb/x` and for `http://[::1]:<port>/callback`
 - **AND** the same holds when the app is in the background for 45 seconds between opening the page and the tap
 - **AND** after each result a connection to the redirect's port is refused
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/SignInPageTests/testTheAppCatchesTheRedirect`
 
 #### Scenario: Closing the page or another request catches nothing
 
@@ -756,7 +698,6 @@ The app SHALL open the sign-in link in a system sign-in page inside the app. Whi
 - **THEN** each gets 404, the page stays open and no result is reported
 - **WHEN** the test then taps the page's Cancel button
 - **THEN** the app reports that the page was closed, once
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/SignInPageTests/testClosingThePageCatchesNothing`
 
 ### Requirement: Waiting messages have their own Keychain entry
 
@@ -775,7 +716,6 @@ The app SHALL keep the core's waiting messages in a Keychain entry of their own,
 - **WHEN** the app launches again with an empty `PI_TEST_WAITING_MESSAGES`, which deletes the entry with the real Keychain code
 - **THEN** `test-waiting-entry` reads "none", `test-waiting-store` reads "delete done, load no value", and the banner says "Connecting" or "Reconnecting", not "Not paired"
 - **AND** `test-pairing-entry` has the same text after every launch
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/PairingTests/testWaitingMessagesLeaveThePairingUnchanged`
 
 ### Requirement: The app keeps images in files and knows how far they are
 
@@ -787,7 +727,6 @@ The app SHALL write an image's pieces to one temporary file and know the receive
 - **THEN** its progress is 0.48, then 0.96, then 0.48 and then none, the file holds exactly the PNG, and the store shows the picture only after the last piece
 - **WHEN** the store is told that the thread closed
 - **THEN** the file is gone
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/ImageFilesTests/testPiecesBecomeAFileAndAProgressValue`
 
 ### Requirement: Animated images play without holding their frames
 
@@ -797,7 +736,6 @@ The app SHALL play GIF, animated WebP and animated PNG images from their file, o
 
 - **WHEN** the test makes a GIF of 60 different frames of 1200 by 900 pixels and shows it for 3 seconds in the app's animated image view
 - **THEN** the view showed at least 5 different frames, and the memory footprint of the process grew by less than 80 MB
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/AnimatedImageTests/testALargeGifPlaysInLittleMemory`
 
 ### Requirement: The app shows an image's progress and opens it full screen
 
@@ -817,7 +755,6 @@ While an image loads, its placeholder SHALL show the received part as a bar and 
 - **AND** two more swipes show `second.png` and `first.png`, one after the other
 - **WHEN** a new reply with an image arrives while `first.png` shows
 - **THEN** `first.png` still shows, and Close goes back to the transcript
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app shows a large image's progress after a tap, and shows and swipes the thread's images"`
 
 ### Requirement: UI tests see projects and threads without a desktop
 
@@ -829,7 +766,6 @@ While an image loads, its placeholder SHALL show the received part as a bar and 
 - **THEN** the relay address in the pairing is on `127.0.0.1` and takes a connection while `xcodebuild` runs
 - **AND** `xcodebuild` got no `-only-testing:` argument, and no `-skip-testing:` argument that names a `FakeDesktop` class
 - **AND** within 5 seconds after the run ended, that address refuses a connection. This holds when `xcodebuild` passes, when it fails, and when the run is killed with SIGKILL
-- **Verified by:** `node --test --test-name-pattern="the fake desktop lives as long as the test run" apps/ios/scripts/fake-desktop.test.mjs`
 
 #### Scenario: The thread screen's subtitle shows the thread's mark
 
@@ -837,7 +773,6 @@ While an image loads, its placeholder SHALL show the received part as a bar and 
 - **THEN** the thread screen's navigation bar shows "Running"
 - **WHEN** the user goes back and opens the thread that needs the user
 - **THEN** the navigation bar shows "Needs you"
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/FakeDesktopTests/testTheSubtitleShowsTheMark`
 
 #### Scenario: The large Threads title shrinks on scroll
 
@@ -845,13 +780,11 @@ While an image loads, its placeholder SHALL show the received part as a bar and 
 - **THEN** the title "Threads" is large
 - **WHEN** the user scrolls the thread list down
 - **THEN** the title "Threads" is still in the navigation bar, and it is small
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/FakeDesktopTests/testTheLargeTitleShrinksOnScroll`
 
 #### Scenario: A sent message shows in the thread
 
 - **WHEN** the app starts paired with the fake desktop, and the user opens an idle thread and sends "from my phone"
 - **THEN** a new message bubble "from my phone" shows as the last message of the transcript, above the composer, and the composer is empty
-- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/FakeDesktopTests/testASentMessageShowsInTheThread`
 
 ### Requirement: The app holds no part of the fake desktop
 
@@ -862,4 +795,3 @@ The app, its notification extension and its core SHALL hold no fake desktop code
 - **WHEN** the check reads the sources of `apps/ios/Pi`, `apps/ios/PiNotifications` and `crates/pi-remote-core/src`, `apps/ios/project.yml`, and the normal dependencies of `pi-remote-core`
 - **THEN** no source names the fake desktop or its pairing variable, and the `PI_TEST_` names in the sources are exactly the ones listed in the check, which are the names from before this change
 - **AND** `pi-remote-core` does not depend on `pi-remote-node`, the crate that holds the program
-- **Verified by:** `node --test --test-name-pattern="the app holds no fake desktop" apps/ios/scripts/fake-desktop.test.mjs`

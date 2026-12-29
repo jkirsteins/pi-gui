@@ -2127,7 +2127,9 @@ function lifecycle(
       const shown = readContractTexts(snapshot, change);
       const fingerprint = specFingerprint(snapshot, change);
       if (fingerprint === state.approvedSpec)
-        return refused("The specs and the review bar match the approved ones: nothing to amend.");
+        return refused(
+          "The specs, the review bar and the scenario checks match the approved ones: nothing to amend.",
+        );
       const report: string[] = [];
       const script = await designToBuild(snapshot, change, exec, { reviewBar: false });
       report.push(gateText("Script gate", script));

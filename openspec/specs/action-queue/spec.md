@@ -17,7 +17,6 @@ Main SHALL run the slow part of an archive, fork, skill toggle, runtime reload a
 - **THEN** `piApp.startThread` for a local thread with the prompt "while archiving" answers within 150 ms, and its answer has the active view "thread-start" and a running start with that prompt
 - **AND** `piApp.setSessionModel` for B with the other seeded model answers within 2 seconds, and main's state shows B with that model, while the slow step is still held
 - **AND** after the hold is released, the archive answers and main's state shows A archived
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/slow-work-outside-queue.spec.ts -g "an archive held in its run stop leaves start thread and a model pick free"`
 
 #### Scenario: Fork, skill toggle, worktree removal and runtime reload leave the queue free
 
@@ -25,7 +24,6 @@ Main SHALL run the slow part of an archive, fork, skill toggle, runtime reload a
 - **AND** each of these actions is started in turn through `piApp`: a fork of the thread into a new worktree, a skill toggle, a runtime reload, and the removal of the fork's worktree
 - **THEN** for each action, main reports that a slow step is held, and `piApp.setSessionModel` for the thread answers within 2 seconds while it is held
 - **AND** after the hold is released, the action answers: the fork thread exists, the skill shows as disabled, the reload answers without an error, and the worktree's folder no longer exists and main's state marks its row `worktreeRemoved`
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/slow-work-outside-queue.spec.ts -g "fork, skill toggle, worktree removal and runtime reload leave the queue free"`
 
 #### Scenario: A phone archive of a thread that is still archiving is refused at once
 
@@ -33,7 +31,6 @@ Main SHALL run the slow part of an archive, fork, skill toggle, runtime reload a
 - **AND** main reports that a slow step is held
 - **THEN** a phone `archive` command for A gets a `command_result` within 2 seconds with `ok` false and an error that contains "The thread is archived", while the slow step is still held
 - **AND** after the hold is released, the desktop archive answers and A is archived
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remote-api.spec.ts -g "a phone archive of a thread that is still archiving is refused at once"`
 
 ### Requirement: Slow steps of one project keep their order
 
@@ -46,4 +43,3 @@ Slow steps with the same lane SHALL run one at a time, in the order the actions 
 - **THEN** action 3 finishes while action 1's step still waits, and action 2's step has not started
 - **AND** after the test promise resolves, the events are, in order: action 1's step ends, action 2's step runs, action 1 finishes, action 2 finishes
 - **AND** a slow step started inside another slow step runs at once, and a slow step started after its action ended runs without touching the queue
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/window-action-queue.spec.ts -g "slow steps of one lane run in order while the queue stays free"`

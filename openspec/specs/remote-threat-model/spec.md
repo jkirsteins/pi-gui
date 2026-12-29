@@ -18,4 +18,3 @@ TBD - created by archiving change remote-access-hardening. Update Purpose after 
 - **AND** for every reference in the document, the file at that path exists, and it defines a test with exactly that name: a line with `fn <test name>(` in a `.rs` file, or `test(` followed by optional whitespace and `"<test name>"` in a `.mjs` file
 - **AND** the text under the "Relay operator" "Residual risks" heading contains `TASK-374`
 - **AND** the same check fails for a copy of the document in which one reference names a test that does not exist, for a copy whose path names a file that does not exist, for a copy with a "Mitigations" item without a reference, and for a copy without the "Stolen phone" section
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-protocol threat_model the_threat_model_links_every_mitigation_to_an_existing_test`

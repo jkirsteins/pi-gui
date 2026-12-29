@@ -18,7 +18,6 @@ A message the user sends in an open thread (send, steer or queue, on the desktop
 - **THEN** both queues are empty, and the two user entries have the same two ids as `messageId` in the window's transcript and as `message_id` in the phone's transcript
 - **WHEN** the app quits and starts again with the same profile, the phone subscribes to Alpha and sends `queue` "phone queued" with the same command id again
 - **THEN** both transcripts still have the two ids, the phone gets `ok` true, the model gets no new request, and Alpha has one "phone queued" entry
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remote-api.spec.ts -g "queued messages keep their ids into the transcript and over a restart"`
 
 ### Requirement: The driver matches pi's user messages by id
 
@@ -30,7 +29,6 @@ The driver SHALL link a user message that pi starts to a queued message by its i
 - **AND** an extension then sends its own steer with the text "same", and the reply is released
 - **THEN** `queuedMessageStarted` comes once for each of the five ids, in the order steers and then follow-ups, and each id is gone from the session's queue from that event on
 - **AND** the extension's message starts no queued message, and its transcript entry has no `messageId`
-- **Verified by:** `pnpm build:shared && node --test --test-name-pattern "queued messages leave the queue by id when pi changes their text" packages/pi-sdk-driver/test/message-ids.test.mts`
 
 #### Scenario: The id is saved with the message and never reaches the model
 
@@ -39,7 +37,6 @@ The driver SHALL link a user message that pi starts to a queued message by its i
 - **THEN** in the first driver, the new driver and the fork, `getTranscript` returns `messageId` A and B on the two user messages, and `sentFrom` "phone" on the first only
 - **AND** in the new driver `hasUserMessage` is true for A and B and false for another id
 - **AND** no context given to the model's stream function has the key `clientMessageId`, also for a message sent after the reopen
-- **Verified by:** `pnpm build:shared && node --test --test-name-pattern "the id is saved with the message and never reaches the model" packages/pi-sdk-driver/test/message-ids.test.mts`
 
 ### Requirement: A message id is sent once
 
@@ -60,7 +57,6 @@ Main SHALL send a message id of a thread to pi at most once while its first send
 - **THEN** the thread is renamed once
 - **WHEN** the text of A is submitted with the new id F
 - **THEN** the driver gets it
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/message-ids.spec.ts -g "a repeated id is sent once, and a failed send frees its id"`
 
 #### Scenario: A repeated phone message gets the accepted answer, and an older phone still sends
 
@@ -70,7 +66,6 @@ Main SHALL send a message id of a thread to pi at most once while its first send
 - **THEN** it gets `ok` true, its uploads are dropped, and the host gets no submit
 - **WHEN** an older phone sends "one" and later "two", both with the command id `c1`
 - **THEN** both get `ok` true, and the host gets both submits, with no message id
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-commands.spec.ts -g "a repeated phone message gets the accepted answer, and an older phone still sends"`
 
 ### Requirement: A delivered message is not shown as queued
 
@@ -81,7 +76,6 @@ Once pi starts a queued message, no update to the window or to the phone SHALL s
 - **WHEN** a paired test phone is subscribed to thread Alpha, Alpha's reply is held, the user queues "look at this" with an image from the composer, the test starts to record every push to the window and to the phone, and the reply is released
 - **THEN** once the next turn started, the queue in the window and the queue on the phone are empty, and the transcript has "look at this" once, with its one image
 - **AND** after no recorded push does the window's state, or the phone's state, hold the message in both the queue and the transcript
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remote-api.spec.ts -g "a queued message with an image leaves the queue when it is delivered"`
 
 ### Requirement: A queue change neither resends nor loses a message
 
@@ -93,7 +87,6 @@ A queue change that still holds a message pi has taken SHALL NOT send that messa
 - **THEN** the model gets two requests in total, the last user message is "original", no request holds "EDITED", and `queuedMessageStarted` came once for the id
 - **WHEN** the test runs the same steps in a new session, and the queue change names the id as the edited message and also adds the message "extra"
 - **THEN** the queue change fails with "The queued message is gone.", the model gets the same two requests, and no request holds "extra"
-- **Verified by:** `pnpm build:shared && node --test --test-name-pattern "a queue change after pi took the message does not send it again" packages/pi-sdk-driver/test/message-ids.test.mts`
 
 #### Scenario: A message pi took but did not start is sent once
 
@@ -103,11 +96,9 @@ A queue change that still holds a message pi has taken SHALL NOT send that messa
 - **THEN** the result is the same
 - **WHEN** the test runs the same steps in a third session, and a queue change without the message comes before the failure
 - **THEN** the model never gets "waiting"
-- **Verified by:** `pnpm build:shared && node --test --test-name-pattern "a message pi took but did not start is sent once" packages/pi-sdk-driver/test/message-ids.test.mts`
 
 #### Scenario: Removing one message while another is queued keeps the other
 
 - **GIVEN** a conversation owner with a fake driver that answers each queue change after a delay, and a running thread with the queued message "a"
 - **WHEN** the user removes "a" and the message "b" is queued before the driver answered, and in a second conversation the same two calls come in the other order
 - **THEN** in both, the driver's queue holds "b" once and not "a"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/message-ids.spec.ts -g "removing one message while another is queued keeps the other"`

@@ -17,7 +17,6 @@ The system SHALL give each thread a billing type, `plan` or `api`, stored in its
 - **AND** the `anthropic` API request carries `x-api-key: sk-ant-api03-TESTKEY1111` and no `Authorization` header
 - **AND** the `openai` API request carries `Authorization: Bearer sk-proj-TESTKEY2222`, and the `openai-codex` plan request carries `Authorization: Bearer` with the `openai-codex` plan access token
 - **AND** after the `anthropic` API key is removed, the `anthropic` plan thread sends again with the plan access token; after the key is saved again and the `anthropic` plan sign-in is removed from `auth.json`, the `anthropic` API thread sends again with `x-api-key: sk-ant-api03-TESTKEY1111`
-- **Verified by:** `pnpm build:shared && node --test --test-name-pattern "plan and API threads of the same maker send with their own credential" packages/pi-sdk-driver/test/thread-billing.test.mts`
 
 #### Scenario: An API thread never sends with the plan sign-in
 
@@ -25,7 +24,6 @@ The system SHALL give each thread a billing type, `plan` or `api`, stored in its
 - **THEN** the first send ends with an error, and the fake server receives no request for it
 - **AND** the second send's request carries `x-api-key: sk-ant-api03-ENVKEY3333`
 - **AND** no request carries the plan access token
-- **Verified by:** `pnpm build:shared && node --test --test-name-pattern "an API thread never sends with the plan sign-in" packages/pi-sdk-driver/test/thread-billing.test.mts`
 
 ### Requirement: A plan thread without its plan sign-in refuses to send
 
@@ -36,7 +34,6 @@ Before it sends a message of a `plan` thread on `anthropic` or `openai-codex`, t
 - **WHEN** an `anthropic` thread has billing `plan`, `auth.json` holds no `anthropic` entry, pi-gui holds the `anthropic` API key `sk-ant-api03-TESTKEY1111`, `ANTHROPIC_API_KEY=sk-ant-api03-ENVKEY3333` is set, and the thread sends a message
 - **THEN** the send fails with `This thread bills to your Claude Pro/Max plan, but you are not signed in to it. Sign in under Settings > Providers.`
 - **AND** the fake server receives no request
-- **Verified by:** `pnpm build:shared && node --test --test-name-pattern "a plan thread without a plan sign-in sends nothing" packages/pi-sdk-driver/test/thread-billing.test.mts`
 
 ### Requirement: A thread's billing type has a default and is kept
 
@@ -48,13 +45,11 @@ When a thread sends to `anthropic`, `openai` or `openai-codex` with no billing t
 - **THEN** thread A's requests carry the plan access token
 - **AND** thread B's `anthropic` requests carry the API key, also after the plan sign-in is back
 - **AND** thread B's `openai-codex` request carries the `openai-codex` plan access token
-- **Verified by:** `pnpm build:shared && node --test --test-name-pattern "a thread's billing type follows the plan sign-in at its first send and then stays" packages/pi-sdk-driver/test/thread-billing.test.mts`
 
 #### Scenario: A thread on openai defaults to the API key although a ChatGPT sign-in is stored
 
 - **WHEN** `auth.json` holds an OAuth sign-in for `openai`, pi-gui holds the `openai` API key `sk-proj-TESTKEY2222`, and a thread with no billing type sends its first message on `openai` to a local fake server
 - **THEN** the request carries `Authorization: Bearer sk-proj-TESTKEY2222` and not the OAuth access token
-- **Verified by:** `pnpm build:shared && node --test --test-name-pattern "a thread on openai defaults to the API key although a ChatGPT sign-in is stored" packages/pi-sdk-driver/test/thread-billing.test.mts`
 
 ### Requirement: A thread with a stored plan on openai is stopped until the user picks a model
 
@@ -65,4 +60,3 @@ A thread with billing `plan` stored for `openai` SHALL refuse to send, also when
 - **WHEN** `auth.json` holds an OAuth sign-in for `openai`, pi-gui holds the `openai` API key `sk-proj-TESTKEY2222`, and two `openai` threads with billing `plan` each send a message to a local fake server
 - **THEN** both sends fail with the message above, the fake server receives no request, and both threads still have billing `plan`
 - **AND** after `openai` with billing `api` is picked in the first thread, and an `openai` model without a billing type in the second, as the phone does, the next send of each carries `Authorization: Bearer sk-proj-TESTKEY2222`
-- **Verified by:** `pnpm build:shared && node --test --test-name-pattern "a thread with a stored plan on openai sends nothing until a model is picked again" packages/pi-sdk-driver/test/thread-billing.test.mts`

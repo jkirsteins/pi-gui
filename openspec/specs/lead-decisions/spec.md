@@ -20,7 +20,6 @@ pi-gui SHALL know nine decision types, in this order: `question` ("Other questio
 - **AND** the ui-state read back gives the same resolution for T and U, and a thread in a project with no saved defaults resolves every type to its default
 - **AND** the type list holds exactly the nine ids in order, the label of `question` is "Other questions", every type's default is "ask", and reading the saved values `subtask_question` "lead", `subthread_card` "lead", `task_kind` "lead" and `merge` "lead" gives only `merge` "lead"
 - **AND** a ui-state saved with P's defaults `subthread_card` "lead" and `done` "lead" and T's pin `subthread_card` "lead" reads back with P's default `done` "lead" only; T then resolves `done` to "lead" and every other type, `question` included, to "ask", with no type pinned
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/lead-decision-settings.spec.ts -g "a thread follows the project default until the user pins a type"`
 
 ### Requirement: Settings and the thread's Decisions control set the defaults and the pins
 
@@ -34,7 +33,6 @@ Settings SHALL have a "Lead decisions" page for the selected project with one ro
 - **AND** after the pin and the Settings change, T's control shows "Done" as "Lead decides" with the pinned mark
 - **AND** after the restart, the Settings page shows "Other questions" as "Lead decides" and "Done" as "Ask me", and T's control still shows "Done" pinned to "Lead decides"
 - **AND** after the reset, T's control shows "Done" as "Ask me" with no pinned mark
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/lead-decisions.spec.ts -g "settings set the project defaults and a thread pins and resets a type"`
 
 ### Requirement: Only one lead decides
 
@@ -46,7 +44,6 @@ The lifecycle plugin SHALL ask pi-gui for the thread's settings with the bus eve
 - **THEN** the task lead and the workflow thread show no card and each post one decision entry
 - **AND** both leads with the workflow flag and the thread that is not a workflow thread each show the question card and post no decision entry
 - **AND** the implementer and the helper each get the refusal they get today and show no card
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lead-decisions.test.ts "only a task lead outside an epic or a workflow thread decides"`
 
 ### Requirement: Ask me keeps today's cards
 
@@ -58,7 +55,6 @@ On "ask" every lifecycle tool SHALL show the card it shows today and SHALL ignor
 - **THEN** each call shows the same card title and options as today, and each tool result is the one it returns today for the picked answer
 - **AND** the cards carry the `decisionType` values `question`, `understanding`, `backlog`, `backlog` and `understanding`, `design`, `amendment`, `worker_model`, `waive_checks`, `done`, and the merge card carries `merge`
 - **AND** no decision entry is posted
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lead-decisions.test.ts "on Ask me every card shows as before and carries its decision type"`
 
 ### Requirement: On Lead decides the lead's tool call carries the decision
 
@@ -72,7 +68,6 @@ On "lead", a tool that would show a covered card SHALL take the lead's decision 
 - **AND** the next Task state lists every type under "You decide"
 - **AND** a call with no entry for its type, one with an empty `cost`, and an `ask_user` call whose choice is not an option each return a refusal that names `lead_decisions`, run no gate, show no card, post no entry and leave the task state unchanged
 - **AND** with Done on "lead", a saved user merge approval for PR #21 and no `done` entry, `set_stage` to done is approved on the merge card when #21 merged, also when the app's pull request list names #20; when #22 merged, it makes exactly one `gh` call, then returns a refusal that names `lead_decisions.done`, shows no card and leaves the task state unchanged
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lead-decisions.test.ts "on Lead decides a tool takes the lead's decision, shows no card and posts a decision entry"`
 
 ### Requirement: A decision entry stands out in the desktop transcript
 
@@ -84,7 +79,6 @@ The desktop SHALL draw a `pi-gui.decision` entry as a decision entry, a box of t
 - **THEN** the thread shows no `[data-question-card]` and no dialog, and the tool result the model gets names "Disk"
 - **AND** the transcript has one `[data-testid="timeline-decision"]` element with `data-decided-by` "lead" that contains "Decided by the lead", "Intent and scope", "Which store?" and "Disk" and not "The spec names disk.", and after a click on its header it also contains "The spec names disk.", "None." and "Data survives a restart."
 - **AND** that element is not a `[data-testid="timeline-custom-message"]`, and its computed background color differs from that of the `lifecycle` message's box
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/lead-decisions.spec.ts -g "a lead's own decision shows as a decision entry and no card"`
 
 ### Requirement: A lead's merge approval stands in the merge queue
 
@@ -95,7 +89,6 @@ A merge approval made by the lead SHALL stand while the task is in the merge que
 - **WHEN** a task lead in monitor with `merge` on "lead" settles while PR #21 is ready with no open blocking finding; then settles while a check of PR #21 is in progress; then the review log gets an open `- [ ] BLOCKING:` finding, PR #21 is ready again, and the lead settles
 - **THEN** in all exactly one `merge-queued` message was sent, one `pi-gui.decision` entry was posted and `pi-gui:merge-queue-join` was emitted once
 - **AND** after the last settle the task state still holds the merge approval `{ pr: 21, archive: false, by: "lead" }`
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lead-decisions.test.ts "a lead's merge approval stands in the merge queue while the pull request is not ready"`
 
 ### Requirement: A user's merge card answer replaces a lead's merge approval
 
@@ -107,7 +100,6 @@ When a lead's merge approval is saved and the lead no longer decides merges, a r
 - **THEN** exactly one merge card "PR #21 is ready. Merge it?" was shown
 - **AND** after the answer the task state holds the merge approval `{ pr: 21, archive: false }` with no `by`, two `merge-queued` messages were sent in all, the second containing "The user approved merging PR #21 from the merge card", and `pi-gui:merge-queue-join` was emitted twice with `pr` 21
 - **AND** the `set_stage` reply contains "Done was approved on the merge card"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lead-decisions.test.ts "a user's merge card answer replaces a saved lead approval"`
 
 ### Requirement: On Lead decides for Merge an open pull request joins the merge queue without the merge card
 
@@ -121,7 +113,6 @@ When the task lead's `merge` type is "lead" and the monitor settle finds the pul
 - **AND** with an open blocking finding in the review log, the settle shows no merge card, posts no entry, emits no join and sends no message
 - **AND** with the pull request a draft, the settle shows no merge card, posts no entry, emits no join and records no merge approval
 - **AND** with every type on "ask" and the same pull request, the settle shows no merge card and emits no join
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lead-decisions.test.ts "on Lead decides for merge an open pull request joins the merge queue before its checks pass"`
 
 ### Requirement: One rule gives the decision type of every card
 
@@ -135,7 +126,6 @@ A card SHALL have one decision type, whatever thread raised it: a task lead, a s
 - **THEN** with every type at its default, the cards shown in T are tg, rm, rg, rc and ri, and the cards shown in W are lm, lg, lc, li, im and ig
 - **AND** after T pins `merge` to "lead", the cards shown in T are tg, rg, rc and ri; after T pins only `question` to "lead", they are tg, rm and ri; after R pins `question` to "lead" and T pins nothing, they are again all five
 - **AND** after W pins `merge` to "lead", the cards shown in W are lg, lc, li and ig; after W pins only `question` to "lead", they are lm, li and im; after L pins `question` and `merge` to "lead" and W pins nothing, they are again all six
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/sub-thread-cards.spec.ts -g "every card follows the row of its own type, whatever thread raised it"`
 
 ### Requirement: Each decision type has a subtitle that says what it covers
 
@@ -154,7 +144,6 @@ The Lead decisions settings page and the thread's Decisions control SHALL show, 
   - `waive_checks`: "Running no more tests on this computer for a task. GitHub CI still runs them."
   - `merge`: "Approving a task's pull request for the merge queue."
   - `done`: "Marking a task done, or ending it without a merge."
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/lead-decisions.spec.ts -g "each decision type shows the same subtitle in Settings and in the Decisions control"`
 
 ### Requirement: A question a task lead asks in discuss follows Intent and scope
 
@@ -167,7 +156,6 @@ The type `understanding` SHALL have the label "Intent and scope". A question a t
 - **AND** the label of `understanding` is "Intent and scope"
 - **AND** with only `question` on "lead", a task lead's `ask_user` in the discuss stage with a `lead_decisions.question` entry shows the card to the user and posts no decision entry
 - **AND** with only `understanding` on "lead", the same call with a `lead_decisions.understanding` entry shows no card, returns the lead's choice and posts one decision entry with the label "Intent and scope"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lead-decisions.test.ts "a question a task lead asks in discuss follows Intent and scope"`
 
 ### Requirement: A lead asks the user against Lead decides only with a reason
 
@@ -180,11 +168,9 @@ The type `understanding` SHALL have the label "Intent and scope". A question a t
 - **AND** the same call with no `ask_reason` and no `lead_decisions` shows no card, and its reply starts with "Other questions is set to Lead decides, so you decide it" and ends with "Nothing changed. Only when the answer is the user's own to give, call ask_user again with ask_reason."; and a call whose `ask_reason` is only blanks shows no card
 - **AND** with every type on "ask", and for a subtask lead of an epic whose host answers "lead", the call with the `ask_reason` shows the card with the title "Which art style?", a blank line and "Four samples."
 - **AND** a second call that also gives `answer_to_reply` "Noted." shows the answer block first, then the "Why you are asked" line, then the context
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lead-decisions.test.ts "ask_user with ask_reason shows the card on Lead decides, with the reason on it"`
 
 #### Scenario: The desktop shows the card, its reason and the question mark
 
 - **WHEN** in the desktop app a lead thread in the discuss stage, in a project whose "Intent and scope" default is "Lead decides", calls `ask_user` with the question "Which art style?", the options "Line art" and "Cartoon" and the `ask_reason` "The look is the user's taste."
 - **THEN** one question card shows with "Which art style?"; the open question in the transcript shows "Why you are asked: The look is the user's taste. (Intent and scope is set to Lead decides.)" and the context; no decision entry shows; and the thread's sidebar row has the indicator "waiting"
 - **AND** after the user ticks "Cartoon" and sends, the card closes, the model gets 'The user answered "Which art style?" with: Cartoon.' and no decision entry shows
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/lead-decisions.spec.ts -g "a lead asks the user against Lead decides, and the card shows its reason"`

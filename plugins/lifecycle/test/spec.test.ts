@@ -4,9 +4,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { parseChange } from "../src/spec.ts";
+import { splitChecks } from "./support/scenario-checks.ts";
 
 function change(files: Record<string, string>): string {
   const dir = mkdtempSync(join(tmpdir(), "lifecycle-spec-"));
+  const caps = Object.fromEntries(
+    Object.entries(files)
+      .filter(([rel]) => /^specs\/.+\/spec\.md$/.test(rel))
+      .map(([rel, text]) => [rel.slice(6, -8), text]),
+  );
+  const split = splitChecks(caps);
+  files = { ...files };
+  for (const [cap, text] of Object.entries(split.specs)) files[`specs/${cap}/spec.md`] = text;
+  if (split.tasks) files["tasks.md"] = split.tasks;
   for (const [rel, text] of Object.entries(files)) {
     mkdirSync(join(dir, rel, ".."), { recursive: true });
     writeFileSync(join(dir, rel), text);
