@@ -14,7 +14,7 @@
 - [x] 2.2 `quiet` on the request and in `action-tracker.ts`, with a case in `action-tracker.spec.ts`.
 - [x] 2.3 Pass the early result and `quiet` for mark read, remove project, remove worktree, run archive and restore, and task pause, resume and delete. Add `ActionErrorAlert` to `run-row.tsx`.
 - [x] 2.4 Add a pending project removal to `thread-actions-cost.spec.ts`. Its call must stay the same size with 100 and 1,000 threads.
-- [ ] 2.5 Extend `responsive-actions.spec.ts` and `remaining-responsive-actions.spec.ts` as the `action-feedback` scenarios say. Reuse their hold and release helpers.
+- [x] 2.5 Extend `responsive-actions.spec.ts` and `remaining-responsive-actions.spec.ts` as the `action-feedback` scenarios say. Reuse their hold and release helpers.
 
 ## 3. The fork
 

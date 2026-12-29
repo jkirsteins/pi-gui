@@ -12,6 +12,7 @@ import {
   makeWorkspace,
   openNewThread,
   readMainIpcCalls,
+  readMainIpcReplies,
   releaseMainIpc,
   seedAgentDir,
   seedGpt5Model,
@@ -22,7 +23,7 @@ import {
   type DesktopHarness,
 } from "../helpers/electron-app";
 import { answerCard } from "../helpers/question-cards";
-import { recordShown, timeToShow } from "../helpers/shown-timing";
+import { recordShown, timeToShow, timeUntil } from "../helpers/shown-timing";
 
 async function launchSeeded(name: string) {
   const userDataDir = await makeUserDataDir();
@@ -234,8 +235,8 @@ test("held sign-in and sign-out show progress next to the model picker, run once
   }
 });
 
-test("a held pause shows progress on the row and runs once, and failed delete and Create with pi show their errors where they started", async () => {
-  test.setTimeout(120_000);
+test("a held pause, resume and delete show their result at once, and their failures and a failed Create with pi show where they started", async () => {
+  test.setTimeout(150_000);
   const { harness, window } = await launchSeeded("remaining-scheduled");
   try {
     await createNamedThread(window, "Scheduled target");
@@ -246,7 +247,7 @@ test("a held pause shows progress on the row and runs once, and failed delete an
       await app.createScheduledTask({
         title: "Row task",
         instruction: "Say hi",
-        schedule: { kind: "interval", everyMs: 600_000 },
+        schedule: { kind: "daily", hour: 9, minute: 0, timeZone: "UTC" },
         target: { kind: "existing-thread", ...ref },
       });
     }, target);
@@ -254,35 +255,76 @@ test("a held pause shows progress on the row and runs once, and failed delete an
     const row = window.getByTestId("scheduled-task-row");
     await expect(row).toContainText("Row task");
     const actions = window.getByRole("button", { name: "Actions for Row task" });
+    const nextRun = /Next run/;
+    await expect(row).toContainText(nextRun);
+    const choose = async (name: "Pause" | "Resume" | "Delete") => {
+      await actions.click();
+      await window.getByRole("button", { name, exact: true }).click();
+    };
+    const ROW = '[data-testid="scheduled-task-row"]';
+    const busy = () => row.getByRole("status", { name: /^(Pausing|Resuming|Deleting)/ });
 
     await hold(harness, desktopIpc.updateScheduledTask);
     await actions.click();
+    const paused = await timeUntil(window, [{ selector: ROW, text: "Paused", count: 1 }]);
     await window.getByRole("button", { name: "Pause", exact: true }).click();
+    expect(await paused()).toBeLessThan(150);
     await waitForMainIpcCalls(harness, desktopIpc.updateScheduledTask, 1);
+    await expect(row).not.toContainText(nextRun);
+    await window.waitForTimeout(400);
+    await expect(busy()).toHaveCount(0);
     await actions.click();
-    await expect(row).toHaveAttribute("aria-busy", "true");
-    await expect(row.getByRole("status", { name: /^Pausing/ })).toBeVisible();
-    await expect(window.getByRole("button", { name: "Pause", exact: true })).toBeDisabled();
+    await expect(window.getByRole("button", { name: "Resume", exact: true })).toBeDisabled();
+    await actions.click();
     expect(await readMainIpcCalls(harness, desktopIpc.updateScheduledTask)).toBe(1);
-    await actions.click();
     await release(harness, desktopIpc.updateScheduledTask);
+    await expect.poll(() => readMainIpcReplies(harness, desktopIpc.updateScheduledTask)).toBe(1);
     await expect(row).toContainText("Paused");
 
     await hold(harness, desktopIpc.updateScheduledTask);
     await actions.click();
+    const resumed = await timeUntil(window, [{ selector: ROW, text: "Paused", count: 0 }]);
     await window.getByRole("button", { name: "Resume", exact: true }).click();
-    await waitForMainIpcCalls(harness, desktopIpc.updateScheduledTask, 2);
-    await expect(row.getByRole("status", { name: /^Resuming/ })).toBeVisible();
+    expect(await resumed()).toBeLessThan(150);
+    await window.waitForTimeout(400);
+    await expect(busy()).toHaveCount(0);
     await release(harness, desktopIpc.updateScheduledTask);
+    await expect(row).toContainText(nextRun);
+
+    await choose("Pause");
+    await expect(row).toContainText("Paused");
+    await hold(harness, desktopIpc.updateScheduledTask, "forced resume failure");
+    await choose("Resume");
     await expect(row).not.toContainText("Paused");
+    await release(harness, desktopIpc.updateScheduledTask);
+    await expect(row).toContainText("Paused");
+    await expect(alertAfter(row)).toContainText("forced resume failure");
+
+    await clearSlowMainIpc(harness);
+    await choose("Resume");
+    await expect(row).toContainText(nextRun);
+    await expect(alertAfter(row)).toHaveCount(0);
+
+    await hold(harness, desktopIpc.updateScheduledTask, "forced pause failure");
+    await choose("Pause");
+    await expect(row).toContainText("Paused");
+    await release(harness, desktopIpc.updateScheduledTask);
+    await expect(row).toContainText(nextRun);
+    await expect(alertAfter(row)).toContainText("forced pause failure");
 
     await hold(harness, desktopIpc.deleteScheduledTask, "forced delete failure");
     await actions.click();
+    const deleted = await timeUntil(window, [{ selector: ROW, count: 0 }]);
     await window.getByRole("button", { name: "Delete", exact: true }).click();
+    expect(await deleted()).toBeLessThan(150);
     await waitForMainIpcCalls(harness, desktopIpc.deleteScheduledTask, 1);
     await release(harness, desktopIpc.deleteScheduledTask);
-    await expect(alertAfter(row)).toBeVisible();
-    await expect(alertAfter(row)).toContainText("forced delete failure");
+    // The pause error is still there until dismissed, so both sit under the row.
+    await expect(
+      row
+        .locator("xpath=following-sibling::*[@role='alert']")
+        .filter({ hasText: "forced delete failure" }),
+    ).toBeVisible();
     await expect(row).toBeVisible();
 
     await hold(harness, desktopIpc.beginScheduledTaskInterview, "forced interview failure");
