@@ -61,6 +61,8 @@ export function useAppActions(params: UseAppActionsParams) {
       void runStateAction({
         key: sessionModelKey(workspaceId, sessionId),
         label: "Changing model...",
+        value: { provider, modelId },
+        replacePending: true,
         run: () => api.setSessionModel(workspaceId, sessionId, provider, modelId),
       }).catch(logUnexpectedActionError);
     },
@@ -75,6 +77,8 @@ export function useAppActions(params: UseAppActionsParams) {
       void runStateAction({
         key: sessionThinkingKey(workspaceId, sessionId),
         label: "Changing thinking level...",
+        value: level,
+        replacePending: true,
         run: () =>
           api.setSessionThinkingLevel(
             workspaceId,

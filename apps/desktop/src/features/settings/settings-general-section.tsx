@@ -12,6 +12,7 @@ import {
   settingsSkillCommandsKey,
 } from "../../app/actions/action-keys";
 import { isActionBusy } from "../../app/actions/action-feedback";
+import { useShownValue } from "../../app/actions/pending-values";
 import {
   logUnexpectedActionError,
   useActionStatuses,
@@ -49,9 +50,15 @@ export function SettingsGeneralSection({
   const { t } = useTranslation();
   const [terminalShellDraft, setTerminalShellDraft] = useState(integratedTerminalShell);
   const scopeStatuses = useActionStatuses([SETTINGS_MODEL_SCOPE_KEY]);
-  const skillCommandsStatuses = useActionStatuses([settingsSkillCommandsKey(workspaceId ?? "")]);
+  const skillCommandsKey = settingsSkillCommandsKey(workspaceId ?? "");
+  const skillCommandsStatuses = useActionStatuses([skillCommandsKey]);
   const shellStatuses = useActionStatuses([SETTINGS_TERMINAL_SHELL_KEY]);
   const shellBusy = isActionBusy(shellStatuses);
+  const shownScopeMode = useShownValue(SETTINGS_MODEL_SCOPE_KEY, modelSettingsScopeMode);
+  const skillCommands = useShownValue(
+    skillCommandsKey,
+    runtime?.settings.enableSkillCommands ?? true,
+  );
 
   useEffect(() => {
     if (!shellBusy) setTerminalShellDraft(integratedTerminalShell);
@@ -77,8 +84,7 @@ export function SettingsGeneralSection({
               { value: "app-global", label: t("settings.general.modelScope.appGlobal") },
               { value: "per-repo", label: t("settings.general.modelScope.perRepo") },
             ]}
-            value={modelSettingsScopeMode}
-            disabled={isActionBusy(scopeStatuses)}
+            value={shownScopeMode}
             onChange={onSetModelSettingsScopeMode}
           />
         </SettingsRow>
@@ -88,8 +94,7 @@ export function SettingsGeneralSection({
           actionStatuses={skillCommandsStatuses}
         >
           <SettingsSwitch
-            checked={runtime?.settings.enableSkillCommands ?? true}
-            disabled={isActionBusy(skillCommandsStatuses)}
+            checked={skillCommands}
             label={t("settings.general.skillCommands.label")}
             onChange={onToggleSkillCommands}
           />

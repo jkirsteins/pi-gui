@@ -108,7 +108,7 @@ export function ModelSelector({
           <button
             className="model-selector__badge"
             type="button"
-            disabled={disabled || modelBusy}
+            disabled={disabled}
             aria-busy={modelBusy || undefined}
             onClick={() => setOpen(open === "model" ? "none" : "model")}
           >
@@ -173,7 +173,7 @@ export function ModelSelector({
           <button
             className="model-selector__badge"
             type="button"
-            disabled={disabled || thinkingBusy}
+            disabled={disabled}
             aria-busy={thinkingBusy || undefined}
             onClick={() => setOpen(open === "thinking" ? "none" : "thinking")}
           >

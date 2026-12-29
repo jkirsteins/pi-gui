@@ -8,6 +8,31 @@ import {
   threadCostRows as coreThreadCostRows,
   transcriptPatchTokens,
   usageCostText as coreUsageCostText,
+  buildThreadList,
+  checkMilestones,
+  compareByRecency,
+  comparePinnedThreads,
+  compareWorkflowNodes,
+  earliestTime,
+  flattenRows,
+  folderActivity,
+  isFinishedStage,
+  isTaskWorkspace,
+  leadCardsForUser,
+  markFacts,
+  milestoneName,
+  nextMilestones,
+  Plan,
+  previewLength,
+  previewOverflows,
+  recencyBucket,
+  resolveDecisions,
+  rolledUpWorkers,
+  shortcutOrder,
+  threadMark,
+  ThreadTree,
+  workflowCounts,
+  workflowProgressText,
 } from "../../../crates/pi-client-wasm/pkg/pi_client_wasm.js";
 import { bytes } from "../../../crates/pi-client-wasm/pkg/pi_client_wasm_bytes.js";
 import type { SessionUsageSnapshot } from "@pi-gui/session-driver";
@@ -41,6 +66,35 @@ export interface EventView {
 export function eventView(item: object): EventView | null {
   return JSON.parse(coreEventView(JSON.stringify(item))) as EventView | null;
 }
+
+/** The thread list rules, which take and give numbers, places and JSON text. */
+export {
+  buildThreadList,
+  checkMilestones,
+  compareByRecency,
+  comparePinnedThreads,
+  compareWorkflowNodes,
+  earliestTime,
+  flattenRows,
+  folderActivity,
+  isFinishedStage,
+  isTaskWorkspace,
+  leadCardsForUser,
+  markFacts,
+  milestoneName,
+  nextMilestones,
+  Plan,
+  previewLength,
+  previewOverflows,
+  recencyBucket,
+  resolveDecisions,
+  rolledUpWorkers,
+  shortcutOrder,
+  threadMark,
+  ThreadTree,
+  workflowCounts,
+  workflowProgressText,
+};
 
 /** What the window's shell must do after a call into the core. It runs these and decides nothing. */
 export type DesktopEffect =
@@ -398,6 +452,26 @@ class WindowCore {
 
   showComposerError(workspaceId: string, sessionId: string, message: string): void {
     this.core.showComposerError(workspaceId, sessionId, message);
+  }
+
+  valueStart(key: string, id: number, value: unknown): void {
+    this.core.valueStart(key, id, value);
+  }
+
+  valueSettle(key: string, id: number, ok: boolean, readBack: boolean): void {
+    this.core.valueSettle(key, id, ok, readBack);
+  }
+
+  valueReadBacks(): number {
+    return this.core.valueReadBacks();
+  }
+
+  valueConfirmAll(): void {
+    this.core.valueConfirmAll();
+  }
+
+  valueShown<T>(key: string, live: T): T {
+    return this.core.valueShown(key, live) as T;
   }
 
   /** True when there was an error to clear. */

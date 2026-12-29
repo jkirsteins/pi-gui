@@ -1,15 +1,20 @@
 //! The window surface of the shared suite: `DesktopClient` driven the way the window's facade drives it.
 
 use pi_client_core::client_core_suite;
-use pi_client_core::testing::{Reply, Request, RequestKind, Surface};
+use pi_client_core::testing::{ListRow, ListThread, Reply, Request, RequestKind, Surface};
+use pi_client_core::thread_marks::{Facts, Mark};
 use pi_client_core::viewport::JumpButton;
-use pi_client_wasm::{DesktopClient, DesktopEffect, PayloadDecision, Shown, patch_tokens};
+use pi_client_wasm::{
+    DesktopClient, DesktopEffect, PayloadDecision, Shown, build_thread_list, folder_activity,
+    mark_facts, patch_tokens, thread_mark,
+};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 
 const WORKSPACE: &str = "ws";
 
 struct Window {
-    client: DesktopClient<u32, Vec<String>>,
+    client: DesktopClient<u32, Vec<String>, String>,
     open: Option<String>,
     record: Vec<String>,
     record_thread: Option<String>,
@@ -22,6 +27,8 @@ struct Window {
     following: bool,
     remaining: f64,
     jumps: u32,
+    level: String,
+    picks: HashMap<u64, u32>,
 }
 
 fn window() -> Window {
@@ -39,7 +46,65 @@ fn window() -> Window {
         following: true,
         remaining: 0.0,
         jumps: 0,
+        level: String::new(),
+        picks: HashMap::new(),
     }
+}
+
+fn facts(t: &ListThread) -> u32 {
+    Facts::default()
+        .with(Facts::QUESTION, t.needs_you)
+        .with(Facts::RUNNING, t.running)
+        .with(Facts::READY, t.ready)
+        .with(Facts::FAILED, t.failed)
+        .0
+}
+
+/// The top rows of the list the window's facade would build for these threads.
+fn list(threads: &[ListThread]) -> Vec<ListRow> {
+    let reference = |id: &str| json!([WORKSPACE, id]);
+    let input = json!({
+        "workspaces": [{
+            "id": WORKSPACE,
+            "task": true,
+            "primary": true,
+            "sessions": threads.iter().map(|t| json!({ "id": t.id })).collect::<Vec<_>>(),
+        }],
+        "links": threads
+            .iter()
+            .filter_map(|t| Some(json!({
+                "parent": reference(t.lead?),
+                "child": reference(t.id),
+            })))
+            .collect::<Vec<_>>(),
+        "workspaceOrder": [WORKSPACE],
+        "days": [0, 0, 0],
+    });
+    let answer: Value =
+        serde_json::from_str(&build_thread_list(&input.to_string()).unwrap()).unwrap();
+    let place = |value: &Value| usize::try_from(value.as_u64().unwrap()).unwrap();
+    let thread_at = |entry: usize| &threads[place(&answer["entries"][entry]["session"])];
+    answer["groups"][0]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            let entry = place(&row[1]);
+            let under = answer["entries"][entry]["children"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .fold(0, |bits, child| {
+                    bits | mark_facts(facts(thread_at(place(child))))
+                });
+            let found = thread_mark(facts(thread_at(entry)), under);
+            ListRow {
+                id: thread_at(entry).id.to_owned(),
+                mark: Mark::ALL[usize::try_from(found & 255).unwrap()],
+                rolled_up: found >= 256,
+            }
+        })
+        .collect()
 }
 
 fn strings(rows: &[&str]) -> Vec<String> {
@@ -132,6 +197,13 @@ impl Window {
                 self.jumps += 1;
             }
         }
+    }
+
+    fn level_key(&self) -> String {
+        format!(
+            "thinking:{WORKSPACE}:{}",
+            self.open.as_deref().unwrap_or_default()
+        )
     }
 
     fn ask(&self) -> (String, String) {
@@ -245,6 +317,16 @@ impl Surface for Window {
                 self.client
                     .draft_host_snapshot(&draft, self.nonce, Some("selection"));
             }
+            Reply::Answer(request) if request.kind == RequestKind::Pick => {
+                let ticket = self.picks[&request.id];
+                let key = self.level_key();
+                self.client.value_settle(&key, ticket, true, false);
+            }
+            Reply::Failure(request, _) if request.kind == RequestKind::Pick => {
+                let ticket = self.picks[&request.id];
+                let key = self.level_key();
+                self.client.value_settle(&key, ticket, false, false);
+            }
             Reply::Answer(request) => {
                 let send = self.sends[&request.id];
                 let text = request.text.unwrap_or_default();
@@ -282,6 +364,37 @@ impl Surface for Window {
         self.jumps
     }
 
+    fn list_rows(&mut self, threads: &[ListThread]) -> Vec<ListRow> {
+        list(threads)
+    }
+
+    fn list_active(&mut self, threads: &[ListThread]) -> u32 {
+        let marks: Vec<u8> = list(threads)
+            .iter()
+            .map(|row| u8::try_from(row.mark.number()).unwrap())
+            .collect();
+        folder_activity(&marks)[2]
+    }
+
+    fn open_at_level(&mut self, thread: &str, level: &str) {
+        level.clone_into(&mut self.level);
+        self.open(thread);
+    }
+
+    fn pick_level(&mut self, level: &str) {
+        let (_, session) = self.ask();
+        let id = self.request(RequestKind::Pick, &session, Some(level.to_owned()));
+        let ticket = u32::try_from(id).unwrap();
+        self.picks.insert(id, ticket);
+        let key = self.level_key();
+        self.client.value_start(key, ticket, level.to_owned());
+    }
+
+    fn shown_level(&self) -> String {
+        self.client
+            .value_shown(&self.level_key(), self.level.clone())
+    }
+
     fn assert_failed_send(&self, text: &str, _error: &str) {
         assert_eq!(self.client.draft_text(), text);
     }
@@ -292,7 +405,7 @@ client_core_suite!(window);
 #[test]
 fn a_window_send_carries_an_id_made_from_the_random_bytes() {
     let submit = |random: [u8; 16]| {
-        let mut client = DesktopClient::<u32, Vec<String>>::new();
+        let mut client = DesktopClient::<u32, Vec<String>, String>::new();
         let (_, out) =
             client.send_begin(WORKSPACE, "a", "hi", "hi", Vec::new(), false, None, random);
         out.effects
@@ -312,7 +425,7 @@ fn a_window_send_carries_an_id_made_from_the_random_bytes() {
 #[test]
 fn a_failed_send_is_kept_when_its_text_cannot_go_back() {
     let send = |typed_after: Option<&str>| {
-        let mut client = DesktopClient::<u32, Vec<String>>::new();
+        let mut client = DesktopClient::<u32, Vec<String>, String>::new();
         client.open_thread(Some("a".to_owned()));
         client.draft_select(Some((WORKSPACE, "a")), "", u32::MAX, None);
         client.draft_edit("one");

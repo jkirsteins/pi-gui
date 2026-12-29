@@ -65,7 +65,10 @@ interface SettingsViewProps {
     thinkingLevel: RuntimeSettingsSnapshot["defaultThinkingLevel"],
   ) => void;
   readonly onToggleSkillCommands: (enabled: boolean) => void;
-  readonly onSetScopedModelPatterns: (patterns: readonly string[]) => void;
+  readonly onSetScopedModelPatterns: (
+    patterns: readonly string[],
+    enabled: readonly string[],
+  ) => void;
   readonly onLoginProvider: (providerId: string) => void;
   readonly onLogoutProvider: (providerId: string) => void;
   readonly onSetProviderApiKey: (providerId: string, apiKey: string) => Promise<ActionOutcome>;

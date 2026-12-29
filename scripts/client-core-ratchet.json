@@ -1,12 +1,62 @@
 {
   "version": 1,
   "files": {
+    "apps/desktop/contracts/archive-family.ts": {
+      "decisions": 37,
+      "state": 0,
+      "compares": 1
+    },
     "apps/desktop/contracts/client-core.ts": {
       "decisions": 6,
       "state": 0
     },
+    "apps/desktop/contracts/lead-decisions.ts": {
+      "decisions": 18,
+      "state": 0,
+      "compares": 1
+    },
+    "apps/desktop/contracts/stage-title.ts": {
+      "decisions": 21,
+      "state": 0,
+      "compares": 0
+    },
+    "apps/desktop/contracts/task-threads.ts": {
+      "decisions": 11,
+      "state": 0,
+      "compares": 0
+    },
+    "apps/desktop/contracts/thread-groups.ts": {
+      "decisions": 127,
+      "state": 0,
+      "compares": 2
+    },
+    "apps/desktop/contracts/thread-list-facts.ts": {
+      "decisions": 35,
+      "state": 0,
+      "compares": 4
+    },
+    "apps/desktop/contracts/thread-recency.ts": {
+      "decisions": 2,
+      "state": 0,
+      "compares": 0
+    },
+    "apps/desktop/contracts/workflow-cards.ts": {
+      "decisions": 17,
+      "state": 0,
+      "compares": 0
+    },
+    "apps/desktop/contracts/workflow-order.ts": {
+      "decisions": 9,
+      "state": 0,
+      "compares": 0
+    },
+    "apps/desktop/contracts/workflow-progress.ts": {
+      "decisions": 2,
+      "state": 0,
+      "compares": 1
+    },
     "apps/desktop/src/app/App.tsx": {
-      "decisions": 211,
+      "decisions": 210,
       "state": 17
     },
     "apps/desktop/src/app/actions/action-feedback.tsx": {
@@ -22,6 +72,10 @@
       "state": 0
     },
     "apps/desktop/src/app/actions/layout-toggles.ts": {
+      "decisions": 0,
+      "state": 0
+    },
+    "apps/desktop/src/app/actions/pending-values.ts": {
       "decisions": 0,
       "state": 0
     },
@@ -250,7 +304,7 @@
       "state": 4
     },
     "apps/desktop/src/features/conversation/hooks/use-slash-menu.tsx": {
-      "decisions": 103,
+      "decisions": 93,
       "state": 4
     },
     "apps/desktop/src/features/conversation/hooks/use-thread-search.ts": {
@@ -294,7 +348,7 @@
       "state": 4
     },
     "apps/desktop/src/features/conversation/model-selector.tsx": {
-      "decisions": 40,
+      "decisions": 38,
       "state": 3
     },
     "apps/desktop/src/features/conversation/plan-limit-estimate.ts": {
@@ -422,11 +476,11 @@
       "state": 0
     },
     "apps/desktop/src/features/extensions/resource-detail.tsx": {
-      "decisions": 8,
+      "decisions": 7,
       "state": 2
     },
     "apps/desktop/src/features/extensions/resource-list.tsx": {
-      "decisions": 5,
+      "decisions": 4,
       "state": 1
     },
     "apps/desktop/src/features/extensions/skills-view.tsx": {
@@ -562,7 +616,7 @@
       "state": 11
     },
     "apps/desktop/src/features/settings/settings-models-section.tsx": {
-      "decisions": 30,
+      "decisions": 29,
       "state": 2
     },
     "apps/desktop/src/features/settings/settings-notifications-section.tsx": {

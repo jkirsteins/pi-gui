@@ -584,6 +584,10 @@ export class SessionSupervisor {
   private readonly reopenLocks = new Map<string, Promise<void>>();
   /** Preserve invocation order so stale touches cannot undo a later rename or removal. */
   private readonly workspaceMutationQueues = new Map<WorkspaceId, Promise<void>>();
+  /** The end of each session's chain of model and thinking picks. */
+  private readonly pickChains = new Map<string, Promise<void>>();
+  /** Sends of each session that have not settled; a pick waits for them. */
+  private readonly sendsInFlight = new Map<string, Set<Promise<void>>>();
   private readonly leaseIdentity: LeaseIdentity = currentLeaseIdentity();
   private readonly leaseTtlMs = DEFAULT_LEASE_TTL_MS;
   private readonly isPidAlive = defaultIsPidAlive;
@@ -1461,10 +1465,28 @@ export class SessionSupervisor {
     await this.updateArchivedState(sessionRef, undefined);
   }
 
-  async sendUserMessage(
+  sendUserMessage(
     sessionRef: SessionRef,
     input: SessionMessageInput,
     options?: SendMessageOptions,
+  ): Promise<void> {
+    const key = sessionKey(sessionRef);
+    const sent = this.sendAfterPicks(sessionRef, input, options, this.pickChains.get(key));
+    const sends = this.sendsInFlight.get(key) ?? new Set<Promise<void>>();
+    const forget = () => {
+      sends.delete(ended);
+      if (sends.size === 0 && this.sendsInFlight.get(key) === sends) this.sendsInFlight.delete(key);
+    };
+    const ended: Promise<void> = sent.then(forget, forget);
+    this.sendsInFlight.set(key, sends.add(ended));
+    return sent;
+  }
+
+  private async sendAfterPicks(
+    sessionRef: SessionRef,
+    input: SessionMessageInput,
+    options: SendMessageOptions | undefined,
+    picks: Promise<void> | undefined,
   ): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
     // Counted until the send marks the session busy, so an idle-only archive cannot
@@ -1472,6 +1494,7 @@ export class SessionSupervisor {
     record.sendsSettling += 1;
     let sending: Promise<void>;
     try {
+      if (picks) await picks;
       await this.settleReloadsBeforeSend(record);
       record.queuedStartFailed = false;
       this.abortQueuedStartWait(record);
@@ -2612,7 +2635,37 @@ export class SessionSupervisor {
     await this.emit(record, sessionUpdatedEvent(record));
   }
 
-  async setSessionModel(sessionRef: SessionRef, selection: SessionModelSelection): Promise<void> {
+  /**
+   * Runs a session's picks one after another, in call order, each after the sends made before it.
+   * A failed one does not stop the next.
+   */
+  private inPickOrder(sessionRef: SessionRef, pick: () => Promise<void>): Promise<void> {
+    const key = sessionKey(sessionRef);
+    const picked = Promise.all([
+      this.pickChains.get(key),
+      ...(this.sendsInFlight.get(key) ?? []),
+    ]).then(pick);
+    const settled: Promise<void> = picked
+      .catch(() => undefined)
+      .then(() => {
+        if (this.pickChains.get(key) === settled) this.pickChains.delete(key);
+      });
+    this.pickChains.set(key, settled);
+    return picked;
+  }
+
+  setSessionModel(sessionRef: SessionRef, selection: SessionModelSelection): Promise<void> {
+    return this.inPickOrder(sessionRef, () => this.applyModelPick(sessionRef, selection));
+  }
+
+  setSessionThinkingLevel(sessionRef: SessionRef, thinkingLevel: string): Promise<void> {
+    return this.inPickOrder(sessionRef, () => this.applyThinkingPick(sessionRef, thinkingLevel));
+  }
+
+  private async applyModelPick(
+    sessionRef: SessionRef,
+    selection: SessionModelSelection,
+  ): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
     const session = record.session;
     if (!session) {
@@ -2649,7 +2702,7 @@ export class SessionSupervisor {
     await this.emit(record, sessionUpdatedEvent(record));
   }
 
-  async setSessionThinkingLevel(sessionRef: SessionRef, thinkingLevel: string): Promise<void> {
+  private async applyThinkingPick(sessionRef: SessionRef, thinkingLevel: string): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
     const session = this.requireSession(record);
     this.applySessionThinkingLevel(session, thinkingLevel);

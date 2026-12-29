@@ -134,19 +134,62 @@ fn pick_thinking(level: &str) -> Event {
     }
 }
 
-#[test]
-fn a_pick_sends_its_command_and_waits_for_the_desktops_answer() {
+fn pick_model(model: &str) -> Event {
+    Event::PickThreadModel {
+        provider: "anthropic".into(),
+        model: model.into(),
+    }
+}
+
+/// T1 open and idle with the model "anthropic:claude-x" and the level "low", options listed.
+fn picking() -> (FakeDesktop, Shell) {
     let mut desktop = FakeDesktop::new();
     let mut shell = paired_online(&mut desktop);
-    shell.deliver(&mut desktop, &first_snapshot());
+    let mut snapshot = first_snapshot();
+    if let Message::StateSnapshot(state) = &mut snapshot {
+        state.threads[0] = summary("One", "claude-x", "low");
+    }
+    shell.deliver(&mut desktop, &snapshot);
     open(&mut shell, "P1:t1");
     shell.deliver(&mut desktop, &options("P1:t1"));
     desktop.read(&shell);
+    (desktop, shell)
+}
 
-    shell.send(Event::PickThreadModel {
-        provider: "anthropic".into(),
-        model: "claude-b".into(),
-    });
+fn summary(title: &str, model: &str, level: &str) -> ThreadSummary {
+    let mut summary = thread("P1:t1", "P1", title, ThreadStatus::Idle);
+    summary.model = Some(format!("anthropic:{model}"));
+    summary.thinking_level = Some(level.into());
+    summary
+}
+
+fn publish(desktop: &mut FakeDesktop, shell: &mut Shell, seq: u32, summary: ThreadSummary) {
+    let mut update = change(seq, seq - 1);
+    update.threads = vec![summary];
+    shell.deliver(desktop, &Message::StateChange(update));
+}
+
+fn composer(shell: &Shell) -> ComposerView {
+    shell.view().thread.expect("an open thread").composer
+}
+
+fn shown(shell: &Shell) -> (String, String) {
+    let composer = composer(shell);
+    (
+        composer.model.unwrap_or_default(),
+        composer.thinking_level.unwrap_or_default(),
+    )
+}
+
+fn values(model: &str, level: &str) -> (String, String) {
+    (format!("anthropic:{model}"), level.into())
+}
+
+#[test]
+fn a_pick_shows_at_once_and_a_refused_pick_shows_the_old_value() {
+    let (mut desktop, mut shell) = picking();
+
+    shell.send(pick_model("claude-b"));
     assert_eq!(
         commands(&mut desktop, &shell),
         vec![(
@@ -158,14 +201,9 @@ fn a_pick_sends_its_command_and_waits_for_the_desktops_answer() {
             }
         )]
     );
-    let composer = shell.view().thread.expect("open").composer;
-    assert!(composer.pending && !composer.can_pick);
+    assert_eq!(shown(&shell), values("claude-b", "low"));
+    assert!(!composer(&shell).pending && composer(&shell).can_pick);
 
-    shell.send(pick_thinking("high"));
-    assert!(commands(&mut desktop, &shell).is_empty());
-
-    shell.deliver(&mut desktop, &result("c1", None));
-    assert!(listed(&shell).2);
     shell.send(pick_thinking("high"));
     assert_eq!(
         commands(&mut desktop, &shell),
@@ -177,17 +215,90 @@ fn a_pick_sends_its_command_and_waits_for_the_desktops_answer() {
             }
         )]
     );
+    assert_eq!(shown(&shell), values("claude-b", "high"));
 
     shell.deliver(&mut desktop, &result("c2", Some("Unknown thinking level.")));
-    let composer = shell.view().thread.expect("open").composer;
-    assert_eq!(composer.error.as_deref(), Some("Unknown thinking level."));
-    assert!(composer.can_pick);
+    assert_eq!(shown(&shell), values("claude-b", "low"));
+    assert_eq!(
+        composer(&shell).error.as_deref(),
+        Some("Unknown thinking level.")
+    );
 
-    let mut running = change(2, 1);
-    running.threads = vec![thread("P1:t1", "P1", "One", ThreadStatus::Running)];
-    shell.deliver(&mut desktop, &Message::StateChange(running));
+    shell.closed(1006);
+    assert_eq!(shown(&shell), values("claude-x", "low"));
+    assert_eq!(
+        composer(&shell).error.as_deref(),
+        Some("Not confirmed: the connection was lost.")
+    );
+
+    shell.advance(500);
+    let mut desktop = desktop.restarted();
+    shell.connect_and_handshake(&mut desktop).expect("connects");
+    let mut snapshot = first_snapshot();
+    if let Message::StateSnapshot(state) = &mut snapshot {
+        state.threads[0] = summary("One", "claude-x", "low");
+    }
+    shell.deliver(&mut desktop, &snapshot);
+    shell.deliver(&mut desktop, &options("P1:t1"));
+    let mut running = summary("One", "claude-x", "low");
+    running.status = ThreadStatus::Running;
+    publish(&mut desktop, &mut shell, 2, running);
     desktop.read(&shell);
-    assert!(!listed(&shell).2);
-    shell.send(pick_thinking("low"));
+    assert!(!composer(&shell).can_pick);
+    shell.send(pick_thinking("high"));
     assert!(commands(&mut desktop, &shell).is_empty());
+}
+
+#[test]
+fn an_accepted_pick_never_flips_back_before_the_state_change() {
+    let (mut desktop, mut shell) = picking();
+
+    shell.send(pick_model("claude-b"));
+    shell.deliver(&mut desktop, &result("c1", None));
+    assert_eq!(shown(&shell), values("claude-b", "low"));
+    publish(
+        &mut desktop,
+        &mut shell,
+        2,
+        summary("New title", "claude-x", "low"),
+    );
+    assert_eq!(shown(&shell), values("claude-b", "low"));
+    publish(
+        &mut desktop,
+        &mut shell,
+        3,
+        summary("New title", "claude-b", "low"),
+    );
+    assert_eq!(shown(&shell), values("claude-b", "low"));
+    publish(
+        &mut desktop,
+        &mut shell,
+        4,
+        summary("New title", "claude-x", "low"),
+    );
+    assert_eq!(shown(&shell), values("claude-x", "low"));
+
+    shell.send(pick_thinking("high"));
+    shell.deliver(&mut desktop, &result("c2", None));
+    shell.advance(1999);
+    assert_eq!(shown(&shell), values("claude-x", "high"));
+    shell.advance(1);
+    assert_eq!(shown(&shell), values("claude-x", "low"));
+    shell.send(pick_thinking("medium"));
+    shell.send(pick_thinking("high"));
+    shell.deliver(&mut desktop, &result("c3", None));
+    shell.deliver(&mut desktop, &result("c4", None));
+    for (seq, level, expected) in [
+        (5, "medium", "high"),
+        (6, "high", "high"),
+        (7, "low", "low"),
+    ] {
+        publish(
+            &mut desktop,
+            &mut shell,
+            seq,
+            summary("New title", "claude-x", level),
+        );
+        assert_eq!(shown(&shell), values("claude-x", expected));
+    }
 }

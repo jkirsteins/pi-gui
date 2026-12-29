@@ -28,6 +28,8 @@ pub enum RequestKind {
     FullTranscript,
     /// An older page of a transcript.
     OlderPage,
+    /// A picked value, such as a thinking level.
+    Pick,
 }
 
 /// A request from a surface to the host.
@@ -103,6 +105,12 @@ impl FakeHost {
     #[must_use]
     pub fn held(&self) -> Vec<u64> {
         self.held.iter().map(|r| r.id).collect()
+    }
+
+    /// Releases a held request: its failure with `text`.
+    pub fn refuse(&mut self, id: u64, text: &str) -> Option<Reply> {
+        let at = self.held.iter().position(|r| r.id == id)?;
+        Some(Reply::Failure(self.held.remove(at), text.to_owned()))
     }
 
     /// Releases a held request: its answer.

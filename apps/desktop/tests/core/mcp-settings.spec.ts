@@ -128,35 +128,41 @@ test("adds, switches and removes an MCP server from Settings, editing mcp.json i
     await fixtureSwitch.click();
     await expect(fixtureSwitch).not.toBeChecked();
     await expect(fixtureSwitch).toBeEnabled();
-    expect((await readJson(mcpPath)).mcpServers).toEqual({
-      existing,
-      fixture: {
-        command: process.execPath,
-        args: [MCP_SERVER_FIXTURE, markerDir],
-        description: "Writes marker files",
-        enabled: false,
-      },
-    });
+    await expect
+      .poll(async () => (await readJson(mcpPath)).mcpServers)
+      .toEqual({
+        existing,
+        fixture: {
+          command: process.execPath,
+          args: [MCP_SERVER_FIXTURE, markerDir],
+          description: "Writes marker files",
+          enabled: false,
+        },
+      });
 
     await fixtureSwitch.click();
     await expect(fixtureSwitch).toBeChecked();
     await expect(fixtureSwitch).toBeEnabled();
-    expect((await readJson(mcpPath)).mcpServers).toEqual({
-      existing,
-      fixture: {
-        command: process.execPath,
-        args: [MCP_SERVER_FIXTURE, markerDir],
-        description: "Writes marker files",
-      },
-    });
+    await expect
+      .poll(async () => (await readJson(mcpPath)).mcpServers)
+      .toEqual({
+        existing,
+        fixture: {
+          command: process.execPath,
+          args: [MCP_SERVER_FIXTURE, markerDir],
+          description: "Writes marker files",
+        },
+      });
 
     const projectSwitch = row("project-docs").getByRole("switch", { name: "Enable project-docs" });
     await projectSwitch.click();
     await expect(projectSwitch).not.toBeChecked();
     await expect(projectSwitch).toBeEnabled();
-    expect(await readJson(join(workspacePath, ".pi", "mcp.json"))).toEqual({
-      mcpServers: { "project-docs": { url: "http://127.0.0.1:9/mcp", enabled: false } },
-    });
+    await expect
+      .poll(() => readJson(join(workspacePath, ".pi", "mcp.json")))
+      .toEqual({
+        mcpServers: { "project-docs": { url: "http://127.0.0.1:9/mcp", enabled: false } },
+      });
 
     // Remove asks first, and says when the entry holds settings the list never shows.
     const declined = window.waitForEvent("dialog").then(async (dialog) => {
@@ -198,11 +204,15 @@ test("adds, switches and removes an MCP server from Settings, editing mcp.json i
     await codemodeSwitch.click();
     await expect(codemodeSwitch).toBeChecked();
     await expect(codemodeSwitch).toBeEnabled();
-    expect((await readJson(join(agentDir, "settings.json"))).defaultTools).toEqual(["+codemode"]);
+    await expect
+      .poll(async () => (await readJson(join(agentDir, "settings.json"))).defaultTools)
+      .toEqual(["+codemode"]);
     await codemodeSwitch.click();
     await expect(codemodeSwitch).not.toBeChecked();
     await expect(codemodeSwitch).toBeEnabled();
-    expect((await readJson(join(agentDir, "settings.json"))).defaultTools).toBeUndefined();
+    await expect
+      .poll(async () => (await readJson(join(agentDir, "settings.json"))).defaultTools)
+      .toBeUndefined();
   } finally {
     await harness.close();
   }
