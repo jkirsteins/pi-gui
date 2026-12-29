@@ -428,3 +428,16 @@ await test("picking the API key recovers a stopped openai thread when models.jso
     await finish(env);
   }
 });
+
+await test("a title request with a billing type sends nothing when that credential is missing", async () => {
+  const env = await setup({ anthropic: oauth(PLAN_ANTHROPIC) });
+  try {
+    await env.driver.generateThreadTitle(env.workspace, {
+      prompt: "hello",
+      model: { ...MODELS.openai, billing: "api" },
+    });
+    assert.equal(env.requests.length, 0);
+  } finally {
+    await finish(env);
+  }
+});
