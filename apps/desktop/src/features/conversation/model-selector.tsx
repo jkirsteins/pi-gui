@@ -19,6 +19,10 @@ interface ModelSelectorProps {
   readonly modelId: string | undefined;
   readonly billing: BillingType | undefined;
   readonly thinkingLevel: string | undefined;
+  readonly modelIsDefault: boolean;
+  readonly thinkingIsDefault: boolean;
+  /** A running thread: the Default line names the value the thread runs on. */
+  readonly showDefaultValue?: boolean;
   readonly disabled?: boolean;
   readonly modelBusy?: boolean;
   readonly thinkingBusy?: boolean;
@@ -29,6 +33,8 @@ interface ModelSelectorProps {
   readonly emptyModelTitle?: string;
   readonly onSetModel: (provider: string, modelId: string, billing?: BillingType) => void;
   readonly onSetThinking: (level: string) => void;
+  readonly onSetModelDefault: () => void;
+  readonly onSetThinkingDefault: () => void;
 }
 
 type OpenDropdown = "none" | "model" | "thinking";
@@ -39,6 +45,9 @@ export function ModelSelector({
   modelId,
   billing,
   thinkingLevel,
+  modelIsDefault,
+  thinkingIsDefault,
+  showDefaultValue = false,
   disabled,
   modelBusy,
   thinkingBusy,
@@ -49,6 +58,8 @@ export function ModelSelector({
   emptyModelTitle = MODEL_OPTIONS_EMPTY_TITLE,
   onSetModel,
   onSetThinking,
+  onSetModelDefault,
+  onSetThinkingDefault,
 }: ModelSelectorProps) {
   const [open, setOpen] = useState<OpenDropdown>("none");
   const [modelFilter, setModelFilter] = useState("");
@@ -78,12 +89,11 @@ export function ModelSelector({
   const hasAvailableModelOptions = modelOptions.length > 0;
   const hasModelControl = Boolean(provider && modelId) || hasAvailableModelOptions;
   const shouldRenderModelControl = hasModelControl || showEmptyModelControl;
-  const modelBadgeLabel =
-    provider && modelId
-      ? modelLabel(runtime, { provider, modelId, billing })
-      : hasAvailableModelOptions
-        ? unselectedModelLabel
-        : emptyModelLabel;
+  const runningModelLabel =
+    provider && modelId ? modelLabel(runtime, { provider, modelId, billing }) : undefined;
+  const modelBadgeLabel = modelIsDefault
+    ? "Default"
+    : (runningModelLabel ?? (hasAvailableModelOptions ? unselectedModelLabel : emptyModelLabel));
   const noMatchingModels =
     hasAvailableModelOptions && modelFilter.trim().length > 0 && groupedModels.length === 0;
 
@@ -144,11 +154,23 @@ export function ModelSelector({
                   autoFocus
                 />
               </div>
+              {modelFilter ? null : (
+                <DefaultLine
+                  isActive={modelIsDefault}
+                  value={showDefaultValue && modelIsDefault ? runningModelLabel : undefined}
+                  onPick={() => {
+                    if (!modelIsDefault) {
+                      onSetModelDefault();
+                    }
+                    setOpen("none");
+                  }}
+                />
+              )}
               {groupedModels.map((group) => (
                 <div key={group.title}>
                   <div className="model-selector__group-title">{group.title}</div>
                   {group.items.map((option) => {
-                    const isActive = isSelectedLine(option, selection);
+                    const isActive = !modelIsDefault && isSelectedLine(option, selection);
                     return (
                       <button
                         className={`model-selector__item${isActive ? " model-selector__item--active" : ""}`}
@@ -193,7 +215,7 @@ export function ModelSelector({
             aria-busy={thinkingBusy || undefined}
             onClick={() => setOpen(open === "thinking" ? "none" : "thinking")}
           >
-            {thinkingLevel}
+            {thinkingIsDefault ? "Default" : thinkingLevel}
           </button>
           {open === "thinking" ? (
             <div
@@ -201,8 +223,18 @@ export function ModelSelector({
               onWheel={(event) => event.stopPropagation()}
             >
               <div className="model-selector__group-title">Thinking Level</div>
+              <DefaultLine
+                isActive={thinkingIsDefault}
+                value={showDefaultValue && thinkingIsDefault ? thinkingLevel : undefined}
+                onPick={() => {
+                  if (!thinkingIsDefault) {
+                    onSetThinkingDefault();
+                  }
+                  setOpen("none");
+                }}
+              />
               {THINKING_OPTIONS.map((option) => {
-                const isActive = option.value === thinkingLevel;
+                const isActive = !thinkingIsDefault && option.value === thinkingLevel;
                 return (
                   <button
                     className={`model-selector__item${isActive ? " model-selector__item--active" : ""}`}
@@ -225,6 +257,27 @@ export function ModelSelector({
         </span>
       ) : null}
     </span>
+  );
+}
+
+function DefaultLine({
+  isActive,
+  value,
+  onPick,
+}: {
+  readonly isActive: boolean;
+  readonly value: string | undefined;
+  readonly onPick: () => void;
+}) {
+  return (
+    <button
+      className={`model-selector__item${isActive ? " model-selector__item--active" : ""}`}
+      type="button"
+      onClick={onPick}
+    >
+      <span className="model-selector__item-label">Default</span>
+      {value ? <span className="model-selector__item-meta">{value}</span> : null}
+    </button>
   );
 }
 

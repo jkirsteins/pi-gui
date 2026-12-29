@@ -18,6 +18,7 @@ import { composerAuthKey, threadComposerScope } from "./actions/action-keys";
 import { useAppActions } from "./use-app-actions";
 import { logUnexpectedActionError, useStateActionRunner } from "./actions/use-desktop-actions";
 import { useShownSessionPicks } from "./actions/pending-values";
+import { picksOf } from "../../contracts/extension-flags";
 import { useNavigation } from "./actions/view-switch";
 import { WindowActionErrorAlert } from "./actions/window-action-error";
 import { DesktopStartupSurface, toStartupSurfaceState } from "./desktop-recovery";
@@ -234,7 +235,14 @@ export default function App() {
     billing: config?.billing,
     thinkingLevel: config?.thinkingLevel ?? sessionDefaults.thinkingLevel,
   };
-  const shownPicks = useShownSessionPicks(selectedWorkspace?.id, selectedSession?.id, picks);
+  const userPicks = picksOf(
+    snapshot?.extensionFlagsBySession[`${selectedWorkspace?.id}:${selectedSession?.id}`],
+  );
+  const shownPicks = useShownSessionPicks(selectedWorkspace?.id, selectedSession?.id, {
+    ...picks,
+    modelIsDefault: !userPicks.model,
+    thinkingIsDefault: userPicks.effort === undefined,
+  });
   const selectedSessionModelOnboarding = deriveModelOnboardingState(selectedModelRuntime, picks);
   const queuedComposerMessages = snapshot?.queuedComposerMessages ?? [];
   const editingQueuedMessageId = snapshot?.editingQueuedMessageId;
@@ -1134,6 +1142,10 @@ export default function App() {
                 onNewProject={commands.newProject}
                 onSetModel={newThread.setModel}
                 onSetThinking={newThread.setThinkingLevel}
+                modelIsDefault={newThread.modelIsDefault}
+                thinkingIsDefault={newThread.thinkingIsDefault}
+                onSetModelDefault={newThread.setModelDefault}
+                onSetThinkingDefault={newThread.setThinkingDefault}
                 {...newThread.flagControls}
                 onOpenModelSettings={(section) => openSettings(newThread.workspace?.id, section)}
                 onComposerKeyDown={newThread.handleComposerKeyDown}
@@ -1237,6 +1249,9 @@ export default function App() {
                 }}
                 onSetModel={appActions.setSessionModel}
                 onSetThinking={appActions.setSessionThinking}
+                modelIsDefault={shownPicks.modelIsDefault}
+                thinkingIsDefault={shownPicks.thinkingIsDefault}
+                onSetDefault={appActions.setSessionDefault}
                 modelOnboarding={selectedSessionModelOnboarding}
                 onOpenModelSettings={(section) =>
                   openSettings(selectedWorkspace?.rootWorkspaceId ?? selectedWorkspace?.id, section)

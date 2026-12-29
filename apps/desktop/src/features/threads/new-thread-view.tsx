@@ -92,6 +92,10 @@ interface NewThreadViewProps {
   readonly onNewProject: () => void;
   readonly onSetModel: (provider: string, modelId: string, billing?: BillingType) => void;
   readonly onSetThinking: (level: string) => void;
+  readonly modelIsDefault: boolean;
+  readonly thinkingIsDefault: boolean;
+  readonly onSetModelDefault: () => void;
+  readonly onSetThinkingDefault: () => void;
   readonly extensionFlags: ExtensionFlagValues;
   readonly onSetExtensionFlag: (name: string, value: boolean | string) => void;
   readonly lifecycleBlocked: LifecycleBlock | undefined;
@@ -150,6 +154,10 @@ export function NewThreadView({
   onNewProject,
   onSetModel,
   onSetThinking,
+  modelIsDefault,
+  thinkingIsDefault,
+  onSetModelDefault,
+  onSetThinkingDefault,
   extensionFlags,
   onSetExtensionFlag,
   lifecycleBlocked,
@@ -304,6 +312,10 @@ export function NewThreadView({
                   onSelectEnvironment={onSelectEnvironment}
                   onSetModel={onSetModel}
                   onSetThinking={onSetThinking}
+                  modelIsDefault={modelIsDefault}
+                  thinkingIsDefault={thinkingIsDefault}
+                  onSetModelDefault={onSetModelDefault}
+                  onSetThinkingDefault={onSetThinkingDefault}
                   extensionFlags={extensionFlags}
                   onSetExtensionFlag={onSetExtensionFlag}
                   lifecycleBlocked={lifecycleBlocked}
@@ -371,6 +383,10 @@ interface NewThreadComposerFooterProps {
   readonly onSelectEnvironment: (environment: NewThreadEnvironment) => void;
   readonly onSetModel: (provider: string, modelId: string, billing?: BillingType) => void;
   readonly onSetThinking: (level: string) => void;
+  readonly modelIsDefault: boolean;
+  readonly thinkingIsDefault: boolean;
+  readonly onSetModelDefault: () => void;
+  readonly onSetThinkingDefault: () => void;
   readonly extensionFlags: ExtensionFlagValues;
   readonly onSetExtensionFlag: (name: string, value: boolean | string) => void;
   readonly lifecycleBlocked: LifecycleBlock | undefined;
@@ -398,6 +414,10 @@ function NewThreadComposerFooter({
   onSelectEnvironment,
   onSetModel,
   onSetThinking,
+  modelIsDefault,
+  thinkingIsDefault,
+  onSetModelDefault,
+  onSetThinkingDefault,
   extensionFlags,
   onSetExtensionFlag,
   lifecycleBlocked,
@@ -445,6 +465,10 @@ function NewThreadComposerFooter({
               emptyModelTitle={modelOnboarding.emptyModelTitle}
               onSetModel={onSetModel}
               onSetThinking={onSetThinking}
+              modelIsDefault={modelIsDefault}
+              thinkingIsDefault={thinkingIsDefault}
+              onSetModelDefault={onSetModelDefault}
+              onSetThinkingDefault={onSetThinkingDefault}
             />
             <ActionPendingIndicator statuses={actionStatuses} />
             <div

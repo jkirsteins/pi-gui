@@ -6,6 +6,7 @@ import {
   sessionModelKey,
   sessionThinkingKey,
 } from "../../../app/actions/action-keys";
+import type { HeldModel, HeldThinking } from "../../../app/actions/pending-values";
 import {
   logUnexpectedActionError,
   usePendingKeys,
@@ -385,7 +386,12 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
       void runStateAction({
         key: sessionModelKey(target.workspaceId, target.sessionId),
         label: "Changing model...",
-        value: { provider: providerId, modelId, billing },
+        value: {
+          provider: providerId,
+          modelId: modelId!,
+          billing,
+          modelIsDefault: false,
+        } satisfies HeldModel,
         replacePending: true,
         // Both are sent now, so a newer pick cannot reach main before this one.
         run: async () => {
@@ -422,7 +428,7 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
       void runStateAction({
         key: sessionThinkingKey(target.workspaceId, target.sessionId),
         label: "Changing thinking level...",
-        value: option.value,
+        value: { thinkingLevel: option.value, thinkingIsDefault: false } satisfies HeldThinking,
         replacePending: true,
         run: async () => {
           const [, state] = await Promise.all([

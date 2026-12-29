@@ -150,6 +150,12 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     billing,
   });
 
+  // With no usable default model there is nothing to be on: the button keeps asking for a model.
+  const modelIsDefault = modelId === undefined && !modelOnboarding.requiresModelSelection;
+  const thinkingIsDefault = thinkingLevel === undefined;
+  const setModelDefault = useCallback(() => setPicked({}), []);
+  const setThinkingDefault = useCallback(() => setThinkingLevel(undefined), []);
+
   const focusComposer = useCallback(() => {
     window.requestAnimationFrame(() => {
       composerRef.current?.focus();
@@ -551,6 +557,10 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       billing,
       setModel,
       setThinkingLevel,
+      modelIsDefault,
+      thinkingIsDefault,
+      setModelDefault,
+      setThinkingDefault,
       setPendingWorkspaceId,
       selectWorkspace,
       addAttachments,
@@ -578,6 +588,10 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       resolvedProvider,
       resolvedModelId,
       resolvedThinkingLevel,
+      modelIsDefault,
+      thinkingIsDefault,
+      setModelDefault,
+      setThinkingDefault,
       flagControls,
       modelOnboarding,
       slashMenu,

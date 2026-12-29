@@ -19,6 +19,8 @@ import {
   sessionThinkingKey,
   threadComposerScope,
 } from "./actions/action-keys";
+import type { HeldModel, HeldThinking } from "./actions/pending-values";
+import type { PickerKind } from "../../contracts/extension-flags";
 import {
   dismissAction,
   isActionPending,
@@ -62,7 +64,7 @@ export function useAppActions(params: UseAppActionsParams) {
       void runStateAction({
         key: sessionModelKey(workspaceId, sessionId),
         label: "Changing model...",
-        value: { provider, modelId, billing },
+        value: { provider, modelId, billing, modelIsDefault: false } satisfies HeldModel,
         replacePending: true,
         run: () => api.setSessionModel(workspaceId, sessionId, provider, modelId, billing),
       }).catch(logUnexpectedActionError);
@@ -78,7 +80,7 @@ export function useAppActions(params: UseAppActionsParams) {
       void runStateAction({
         key: sessionThinkingKey(workspaceId, sessionId),
         label: "Changing thinking level...",
-        value: level,
+        value: { thinkingLevel: level, thinkingIsDefault: false } satisfies HeldThinking,
         replacePending: true,
         run: () =>
           api.setSessionThinkingLevel(
@@ -86,6 +88,25 @@ export function useAppActions(params: UseAppActionsParams) {
             sessionId,
             level as NonNullable<RuntimeSnapshot["settings"]["defaultThinkingLevel"]>,
           ),
+      }).catch(logUnexpectedActionError);
+    },
+    [api, runStateAction, workspaceId, sessionId],
+  );
+
+  const setSessionDefault = useCallback(
+    (picker: PickerKind) => {
+      if (!api || !workspaceId || !sessionId) {
+        return;
+      }
+      const model = picker === "model";
+      void runStateAction({
+        key: (model ? sessionModelKey : sessionThinkingKey)(workspaceId, sessionId),
+        label: model ? "Changing model..." : "Changing thinking level...",
+        value: model
+          ? ({ modelIsDefault: true } satisfies HeldModel)
+          : ({ thinkingIsDefault: true } satisfies HeldThinking),
+        replacePending: true,
+        run: () => api.setSessionDefault(workspaceId, sessionId, picker),
       }).catch(logUnexpectedActionError);
     },
     [api, runStateAction, workspaceId, sessionId],
@@ -220,6 +241,7 @@ export function useAppActions(params: UseAppActionsParams) {
   return {
     setSessionModel,
     setSessionThinking,
+    setSessionDefault,
     respondToDialog,
     answerCard,
     createScheduledTaskWithPi,

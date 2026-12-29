@@ -29,7 +29,11 @@ async function openPicker(window: Page, picker: "model" | "effort"): Promise<voi
 async function pick(window: Page, picker: "model" | "effort", line: string): Promise<void> {
   await openPicker(window, picker);
   await lines(window)
-    .filter({ has: window.getByText(line, { exact: true }) })
+    .filter({
+      has: window.locator(".model-selector__item-label", {
+        hasText: new RegExp(`^${line.replace(":", " · ")}$`),
+      }),
+    })
     .click();
   await expect(lines(window)).toHaveCount(0);
 }
@@ -118,7 +122,7 @@ test("the user picks values and goes back to Default", async () => {
     await window.getByTestId("command-palette-input").fill("Switch model");
     await palette.getByRole("option", { name: /Switch model/ }).click();
     await window.getByTestId("command-palette-input").fill("other");
-    await palette.getByRole("option", { name: /scripted-test:other/ }).click();
+    await palette.getByRole("option", { name: /other/ }).click();
     await expect(badges(window).nth(0)).toHaveText(OTHER);
 
     await chooseDefault(window, "model");
