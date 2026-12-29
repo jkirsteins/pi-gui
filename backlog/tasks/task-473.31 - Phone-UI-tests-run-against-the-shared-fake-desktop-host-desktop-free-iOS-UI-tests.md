@@ -3,9 +3,10 @@ id: TASK-473.31
 title: >-
   Phone UI tests run against the shared fake desktop host (desktop-free iOS UI
   tests)
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-27T00:54:35Z'
+updated_date: '2026-12-29T16:47:49Z'
 labels:
   - ios
   - testing
@@ -30,7 +31,13 @@ Not in scope: tests that need PR #260's tab bar, Backlog tab and headers; those 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A DEBUG-only launch switch starts the iOS app against the fake desktop host, and release builds do not contain it
-- [ ] #2 The fake host serves projects, a thread list, a backlog and a transcript, with delay, hold and fail plans
-- [ ] #3 UI tests for the status subtitle, the shrinking Threads title and the sent-message slide-in pass against the fake host with no desktop
+- [ ] #1 The normal iOS UI test command runs the app against a fake desktop program on the Mac, with no desktop app and no relay running, and release builds contain nothing new
+- [ ] #2 The fake desktop serves a project, a scrollable thread list with a running and a needs-you thread, and a transcript, and shows a sent message back
+- [ ] #3 UI tests for the status subtitle, the shrinking Threads title and the sent message showing in the thread pass against it
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-29: OpenSpec change phone-ui-tests-fake-desktop. Confirmed in the workflow thread: the fake desktop is a program on the Mac that the app reaches through the existing DEBUG pairing seam, not a fake inside the app. Dropped from the acceptance criteria: serving a backlog (no test here uses it, TASK-473.32 adds it), and delay, hold and fail plans in UI tests (back with the first UI test that needs a waiting or failed state, for example for TASK-473.7). The slide-in motion is tested only if it can be measured reliably.
+<!-- SECTION:NOTES:END -->
