@@ -2034,7 +2034,7 @@ function mcpStaleAfterMs(): number {
   return Number.isFinite(configured) && configured >= 0 ? configured : 30_000;
 }
 
-function workingThreadsQuitMessage(count: number): string {
+function runningThreadsQuitMessage(count: number): string {
   return count === 1 ? "1 thread is running" : `${count} threads are running`;
 }
 
@@ -2046,7 +2046,7 @@ async function askToPauseThreads(quittingStore: DesktopAppStore): Promise<void> 
   const window = mainWindow && canPublishToWindow(mainWindow) ? mainWindow : undefined;
   const options = {
     type: "question" as const,
-    message: workingThreadsQuitMessage(quittingStore.workingThreadCount()),
+    message: runningThreadsQuitMessage(quittingStore.workingThreadCount()),
     detail:
       "Running threads will finish their current step and be paused. You can resume them after restart.",
     buttons: ["Pause and quit", "Quit now", "Cancel"],
@@ -2203,7 +2203,6 @@ app.on("before-quit", (event) => {
   if (quitFlush === "flushing") return;
   quitFlush = "flushing";
   const quittingStore = store;
-  // The runtimes close their sessions at quit and write idle; these threads were mid-step.
   // Renderers send their debounced drafts first so the store flush below includes them.
   const flush = composerDraftFlusher
     .flush(windowOwner.allWindows())

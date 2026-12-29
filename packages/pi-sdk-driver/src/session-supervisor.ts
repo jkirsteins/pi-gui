@@ -1179,6 +1179,9 @@ export class SessionSupervisor {
             };
       record.restoredRequestIds.add(requestId);
       record.pendingHostUiRequests.set(requestId, {
+        request,
+        expiresAtMs: undefined,
+        replayed: false,
         resolve: (response) => this.closeRestored(record, requestId, question, response),
         reject: () => undefined,
       });

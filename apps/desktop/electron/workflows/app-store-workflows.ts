@@ -283,6 +283,8 @@ export function createWorkflowOwner(
       for (const dialog of host.pendingDialogs(owner)) {
         if (dialog.kind !== "select" && dialog.kind !== "confirm") continue;
         if (relayed.has(dialog.requestId)) continue;
+        // A card shown again after a launch was relayed before the app stopped.
+        if (dialog.restored === true) continue;
         const route = host.cardRoute(owner, dialog);
         if (!route?.toAgent) continue;
         const saved = host
@@ -343,6 +345,8 @@ export function createWorkflowOwner(
         const question = questionOf(dialog);
         if (!question) continue;
         mirrored.set(dialog.requestId, route.entry);
+        // Its question half was recorded before the app stopped; only the outcome is owed.
+        if ("restored" in dialog && dialog.restored === true) continue;
         writes.push(
           mirror(route.entry, {
             requestId: dialog.requestId,

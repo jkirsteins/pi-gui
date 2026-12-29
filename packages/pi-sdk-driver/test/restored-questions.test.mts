@@ -212,11 +212,15 @@ await test("a card shown again comes from its record and keeps its mark until it
     .ui()
     .select("Which database?", ["Postgres", "SQLite"], {
       askUser: true,
+      decisionType: "question",
     } as ExtensionUIDialogOptions)
     .catch(() => {});
   void first
     .ui()
-    .confirm("Approve design: R", "Summary", { tabs } as ExtensionUIDialogOptions)
+    .confirm("Approve design: R", "Summary", {
+      tabs,
+      decisionType: "design",
+    } as ExtensionUIDialogOptions)
     .catch(() => {});
   await first.until("both cards", () => first.requests().length === 3);
   const [oldQuestion, database, design] = first.requests() as [
@@ -243,9 +247,17 @@ await test("a card shown again comes from its record and keeps its mark until it
       title: "Which database?",
       options: ["Postgres", "SQLite"],
       askUser: true,
+      decisionType: "question",
       restored: true,
     },
-    { kind: "confirm", title: "Approve design: R", message: "Summary", tabs, restored: true },
+    {
+      kind: "confirm",
+      title: "Approve design: R",
+      message: "Summary",
+      tabs,
+      decisionType: "design",
+      restored: true,
+    },
   ]);
   await f.untilMarks(second.ref, "two marks", (ids) => ids.length === 2);
   assert.deepEqual(

@@ -88,6 +88,7 @@ function conversation(
     waitForStartingPrompt: async () => undefined,
     consumeInterruptedRun: () => false,
     isThreadPaused: () => false,
+    hasRestoredCard: () => false,
     diskLevel: () => "ok",
     hasPendingQuestion: () => false,
     getQueuedComposerMessages: () => queue,
