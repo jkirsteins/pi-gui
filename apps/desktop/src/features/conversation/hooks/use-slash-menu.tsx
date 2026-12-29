@@ -6,7 +6,6 @@ import {
   sessionThinkingKey,
 } from "../../../app/actions/action-keys";
 import {
-  isActionPending,
   logUnexpectedActionError,
   usePendingKeys,
   type RunStateAction,
@@ -166,19 +165,10 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
     activeSlashFlow?.command ??
     (exactSlashCommand?.submitMode === "pick-option" ? exactSlashCommand : undefined);
   const slashOptionKind = activeSlashOptionCommand?.kind;
-  const slashOptionActionKey: string | undefined =
-    slashOptionKind === "model" && !onSelectModelOption && selectedWorkspace && selectedSession
-      ? sessionModelKey(selectedWorkspace.id, selectedSession.id)
-      : slashOptionKind === "thinking" &&
-          !onSelectThinkingOption &&
-          selectedWorkspace &&
-          selectedSession
-        ? sessionThinkingKey(selectedWorkspace.id, selectedSession.id)
-        : slashOptionKind === "login" || slashOptionKind === "logout"
-          ? authActionKey
-          : undefined;
   const slashOptionsDisabled =
-    usePendingKeys(slashOptionActionKey ? [slashOptionActionKey] : []).size > 0;
+    usePendingKeys(
+      slashOptionKind === "login" || slashOptionKind === "logout" ? [authActionKey] : [],
+    ).size > 0;
   const showSlashMenu =
     !isRunning &&
     Boolean(activeSlashQuery) &&
@@ -356,7 +346,8 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
       return;
     }
 
-    if (slashOptionActionKey && isActionPending(slashOptionActionKey)) {
+    // A model or thinking pick replaces a pending one; only sign-in and sign-out wait.
+    if (slashOptionsDisabled) {
       return;
     }
 
@@ -394,14 +385,15 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
       void runStateAction({
         key: sessionModelKey(target.workspaceId, target.sessionId),
         label: "Changing model...",
+        value: { provider: providerId, modelId: option.value },
+        replacePending: true,
+        // Both are sent now, so a newer pick cannot reach main before this one.
         run: async () => {
-          await api.updateComposerDraft("", target);
-          return api.setSessionModel(
-            target.workspaceId,
-            target.sessionId,
-            providerId,
-            option.value,
-          );
+          const [, state] = await Promise.all([
+            api.updateComposerDraft("", target),
+            api.setSessionModel(target.workspaceId, target.sessionId, providerId, option.value),
+          ]);
+          return state;
         },
       }).catch(logUnexpectedActionError);
       return;
@@ -424,13 +416,18 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
       void runStateAction({
         key: sessionThinkingKey(target.workspaceId, target.sessionId),
         label: "Changing thinking level...",
+        value: option.value,
+        replacePending: true,
         run: async () => {
-          await api.updateComposerDraft("", target);
-          return api.setSessionThinkingLevel(
-            target.workspaceId,
-            target.sessionId,
-            option.value as NonNullable<RuntimeSnapshot["settings"]["defaultThinkingLevel"]>,
-          );
+          const [, state] = await Promise.all([
+            api.updateComposerDraft("", target),
+            api.setSessionThinkingLevel(
+              target.workspaceId,
+              target.sessionId,
+              option.value as NonNullable<RuntimeSnapshot["settings"]["defaultThinkingLevel"]>,
+            ),
+          ]);
+          return state;
         },
       }).catch(logUnexpectedActionError);
       return;

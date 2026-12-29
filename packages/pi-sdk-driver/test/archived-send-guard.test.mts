@@ -587,7 +587,12 @@ await test("a refused send leaves a config change that came while it was being s
   });
   const outcome = assert.rejects(sending, /The target thread is archived\./);
   while (hold.state.writes === 0) await ticks(1);
-  await f.supervisor.setSessionThinkingLevel(f.record.ref, "high");
+  // Not setSessionThinkingLevel: a pick waits for the send that is held here.
+  await (
+    f.supervisor as unknown as {
+      applyThinkingPick(ref: typeof f.record.ref, level: string): Promise<void>;
+    }
+  ).applyThinkingPick(f.record.ref, "high");
   await f.supervisor.archiveSession(f.record.ref);
   hold.release();
   await outcome;

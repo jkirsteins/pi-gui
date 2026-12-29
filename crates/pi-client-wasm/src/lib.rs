@@ -106,7 +106,7 @@ pub fn thread_cost_rows(billing: Option<String>, subscription: bool, dollars: &s
 /// The client core of one window.
 #[wasm_bindgen]
 pub struct ClientCore {
-    client: DesktopClient<u32, JsValue>,
+    client: DesktopClient<u32, JsValue, JsValue>,
     merge_queue: MergeQueueRow,
 }
 
@@ -501,6 +501,40 @@ impl ClientCore {
     #[must_use]
     pub fn hidden_attachment_ids(&self) -> Vec<String> {
         self.client.hidden_attachment_ids().to_vec()
+    }
+
+    /// The user picked `value` for the setting `key`, in the request `id`. Ignores an undefined value.
+    #[wasm_bindgen(js_name = valueStart)]
+    pub fn value_start(&mut self, key: String, id: u32, value: JsValue) {
+        if !value.is_undefined() {
+            self.client.value_start(key, id, value);
+        }
+    }
+
+    /// The request `id` ended. With `read_back` the value stays until `valueConfirmAll`.
+    #[wasm_bindgen(js_name = valueSettle)]
+    pub fn value_settle(&mut self, key: &str, id: u32, ok: bool, read_back: bool) {
+        self.client.value_settle(key, id, ok, read_back);
+    }
+
+    /// How many changes so far asked for their values to be read again.
+    #[wasm_bindgen(js_name = valueReadBacks)]
+    #[must_use]
+    pub fn value_read_backs(&self) -> u32 {
+        self.client.value_read_backs()
+    }
+
+    /// The window read the desktop's values again.
+    #[wasm_bindgen(js_name = valueConfirmAll)]
+    pub fn value_confirm_all(&mut self) {
+        self.client.value_confirm_all();
+    }
+
+    /// The picked value while one is held for `key`, else `live`.
+    #[wasm_bindgen(js_name = valueShown)]
+    #[must_use]
+    pub fn value_shown(&self, key: &str, live: JsValue) -> JsValue {
+        self.client.value_shown(key, live)
     }
 
     /// The composer shows another thread: an error of the window itself goes away. True when there was one.
