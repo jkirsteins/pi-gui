@@ -4,6 +4,12 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::workflow_order::Node;
 
+/// Whether a folder's threads can be tasks: a lifecycle worktree that is not Freeform.
+#[must_use]
+pub fn is_task_workspace(worktree: bool, uses_open_spec: bool, freeform: bool) -> bool {
+    worktree && uses_open_spec && !freeform
+}
+
 /// Names one thread.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ThreadRef {

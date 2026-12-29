@@ -312,6 +312,13 @@ pub fn mark_facts(bits: u32) -> u32 {
     Facts(bits).settled().0
 }
 
+/// Whether a folder's threads can be tasks.
+#[wasm_bindgen(js_name = isTaskWorkspace)]
+#[must_use]
+pub fn is_task_workspace(worktree: bool, uses_open_spec: bool, freeform: bool) -> bool {
+    pi_client_core::thread_tree::is_task_workspace(worktree, uses_open_spec, freeform)
+}
+
 /// Whether a stage label names a finished task.
 #[wasm_bindgen(js_name = isFinishedStage)]
 #[must_use]

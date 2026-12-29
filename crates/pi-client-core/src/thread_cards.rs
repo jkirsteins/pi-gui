@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use crate::thread_tree::{ReadOnlyKind, ThreadRef, ThreadTree, Workflow};
 
 /// The number of decision types.
-pub const DECISION_TYPES: usize = 10;
+pub const DECISION_TYPES: usize = 9;
 
 /// The decision types, in the order a lead's settings list them.
 pub const DECISION_TYPE_NAMES: [&str; DECISION_TYPES] = [
@@ -15,7 +15,6 @@ pub const DECISION_TYPE_NAMES: [&str; DECISION_TYPES] = [
     "design",
     "amendment",
     "worker_model",
-    "task_kind",
     "waive_checks",
     "merge",
     "done",

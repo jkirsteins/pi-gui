@@ -116,8 +116,13 @@ test("the workflow agent is told to ask the user only while Other questions is A
   expect(decides).not.toContain("Ask the user with ask_user");
   expect(decides).not.toContain("or ask the user");
   expect(decides).toContain(
-    "Other questions are yours to decide in this thread, so you cannot ask the user: ask_user shows no card and takes your own decision.",
+    "Other questions are yours to decide in this thread: ask_user shows no card and takes your own decision.",
   );
+  expect(decides).toContain(
+    "Ask the user anyway only when the answer is the user's own to give: their taste, such as a look, a name or a wording, or something they said they want to decide or confirm themselves. Then call ask_user with ask_reason, one sentence on why the user must answer: the card shows with your reason on it.",
+  );
+  expect(decides).toContain("Never put a question to the user in your reply text");
+  expect(asks).not.toContain("ask_reason");
   expect(decides).toContain("pick the narrower option that can be undone");
 });
 

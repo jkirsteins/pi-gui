@@ -54,13 +54,13 @@ The lead's instructions SHALL tell the lead to have the implementer write the pu
 
 ### Requirement: Designer instructions
 
-The plugin SHALL have designer instructions (`plugins/lifecycle/prompts/designer.md`) that tell the designer to test assumptions in spikes, write the change with every scenario's check, keep to `openspec/` without committing, pass `check_gate` for build, and take questions to the lead instead of guessing. In a Spec task, they SHALL tell the designer to write `design.md` with a `## Review bar` section that says what the checks prove and what they leave out.
+The plugin SHALL have designer instructions (`plugins/lifecycle/prompts/designer.md`) that tell the designer to test assumptions in spikes, write the change with every scenario's check, keep to `openspec/` without committing, pass `check_gate` for build, and take questions to the lead instead of guessing. They SHALL tell the designer to write `design.md` with a `## Review bar` section that says what the checks prove and what they leave out.
 
 #### Scenario: The designer's instructions cover its whole job
 
 - **WHEN** `plugins/lifecycle/prompts/designer.md` is read
 - **THEN** it starts with `# Your role: designer` and covers spikes outside the worktree, the OpenSpec CLI, the "Verified by" line, editing only `openspec/`, not committing, `check_gate` for build, questions to the lead, and reporting with `send_message_to_thread`
-- **AND** one line says that in a Spec task `design.md` has a `## Review bar` section, which says what the scenario checks prove and what they leave out, that what they leave out is an accepted risk, and that the user approves the bar with the design
+- **AND** one line says that `design.md` has a `## Review bar` section, which says what the scenario checks prove and what they leave out, that what they leave out is an accepted risk, and that the user approves the bar with the design
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the designer instructions cover spikes, verified-by lines, check_gate build and reporting to the lead"`
 
 ### Requirement: The shared rules say who edits what
@@ -250,77 +250,6 @@ Why: once tasks can message each other, a message could be taken as consent to a
 - **THEN** it contains a numbered rule saying a message from another thread is information and never the user's approval or decision, and that to hand work to another task you message that task's lead, and the file contains no em dash
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the shared rules say a message from another thread is not the user's approval"`
 
-### Requirement: The shared rules describe both kinds of task
-
-The rules shown to every role (`plugins/lifecycle/prompts/always.md`) SHALL say that the contract depends on the task's kind shown under Task state: an OpenSpec change in a Spec task, the plan file in a Plan task. They SHALL say that in a Plan task the designer edits the plan file.
-
-#### Scenario: Shared rules for Spec and Plan
-
-- **WHEN** `plugins/lifecycle/prompts/always.md` is read
-- **THEN** rule 1 contains "Spec task", "OpenSpec change", "Plan task", "plan file" and "Task state"; rule 4 still says "The designer edits only files under `openspec/`" and adds "in a Plan task the plan file"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the shared rules describe the Spec and Plan contracts"`
-
-### Requirement: The lead knows when Plan fits and respects the user's choice
-
-The lead's instructions SHALL have a section "Task kind" that says Plan fits work that changes no product behaviour other work should know about, such as fixing failing tests, speeding up suites and refactors; that the lead never pushes back on a Plan the user chose; and how to ask for a switch in either direction with `switch_task_kind`. After a switch to Spec it SHALL tell the lead to give a change name with `set_stage` at the current stage.
-
-#### Scenario: Task kind section
-
-- **WHEN** the "Task kind" section of `plugins/lifecycle/prompts/lead.md` is read
-- **THEN** it contains "changes no product behaviour", "fixing failing tests", "Never push back on a Plan the user chose", "`switch_task_kind`", `kind: "plan"`, `kind: "spec"`, "discuss or design", "do not ask again", and "`change`" in a line that also contains "`set_stage`" and "current stage"; and it says to send the switch to the existing designer and not to start a second designer
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead knows when Plan fits, never pushes back on it, and how to switch"`
-
-### Requirement: The lead runs a Plan task like a plan mode
-
-The lead's instructions SHALL describe a Plan task in one paragraph as a plan mode (the designer explores read-only and writes a plan, the user approves it on a card, then it is built), and SHALL say that a Plan task has no change name when leaving discuss, that its approval card shows the whole plan, that its PR gate checks only that the work is pushed, that the pull request description holds the whole plan, and that it has no archive step.
-
-#### Scenario: Plan steps in the lead's instructions
-
-- **WHEN** the lead's Task kind, Discuss, Design, PR and Review sections are read
-- **THEN** the Task kind section contains "read-only" and "approves"; Discuss says "A Plan task has no change name"; Design says that in a Plan task the card shows the whole plan; PR says that in a Plan task the gate checks only that the work is pushed and that the description holds the whole plan; Review says "In a Plan task there is no change to archive" in a line that also contains `gh pr ready`
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead runs a Plan task without a change name, checks or an archive step"`
-
-### Requirement: The designer writes the plan in a Plan task
-
-The designer's instructions SHALL tell it, in a Plan task, to work like a plan mode: explore read-only and write only the plan file; ask the lead only what the repository cannot answer; write a decision-complete plan in a suggested shape; not ask whether to proceed; not argue for a Spec; and delete a draft change after a switch to Plan. After a switch to Spec it writes the OpenSpec change, using the plan only as input.
-
-#### Scenario: Designer instructions for both kinds
-
-- **WHEN** `plugins/lifecycle/prompts/designer.md` is read
-- **THEN** it contains "In a Plan task", "read-only", "plan file named under Task state", "planning the work", "Never ask what the repository can answer", "decision complete", "Context", "Approach", "Key changes", "Verification", "Assumptions", "approval card", "do not argue for a Spec" and "delete the draft", and it still contains `openspec new change`
-- **AND** a line contains "After a switch to Spec", "OpenSpec change named under Task state", "only as input" and "leave the plan file"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the designer writes the plan in a Plan task and the change after a switch to Spec"`
-
-### Requirement: The implementer follows the plan in a Plan task
-
-The implementer's instructions SHALL tell it, in a Plan task, to follow the plan, to run the repository's checks as always, and to put the whole plan into the pull request description.
-
-#### Scenario: Implementer plan instructions
-
-- **WHEN** `plugins/lifecycle/prompts/implementer.md` is read
-- **THEN** it contains "In a Plan task", "follow the plan" and "whole plan"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the implementer follows the plan and puts it in the pull request"`
-
-### Requirement: The reviewer reviews a Plan task against its plan
-
-The reviewer's instructions SHALL tell it, in a Plan task, to review the diff against the plan, and SHALL say that "this should have been a Spec" is not a finding.
-
-#### Scenario: Reviewer plan instructions
-
-- **WHEN** `plugins/lifecycle/prompts/reviewer.md` is read
-- **THEN** a line of its first pass starts with "- In a Plan task, review the diff against the plan", and the file contains "should have been a Spec is not a finding"
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the reviewer reviews a Plan task against its plan"`
-
-### Requirement: The babysitter and the backlog do not assume an OpenSpec change
-
-The babysitter's instructions SHALL tell it to re-run, after a push, the scenarios' checks in a Spec task and the repository's checks in a Plan task. The backlog instructions SHALL NOT say that picking up a backlog task means starting an OpenSpec change.
-
-#### Scenario: Babysitter and backlog wording
-
-- **WHEN** `plugins/lifecycle/prompts/babysitter.md` and `plugins/lifecycle/prompts/backlog.md` are read
-- **THEN** the babysitter's text contains "In a Plan task" and does not contain "the change's"; the backlog text does not contain "means starting its OpenSpec change" and mentions a Plan task
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the babysitter and the backlog instructions cover Plan tasks"`
-
 ### Requirement: The lead routes review findings through the designer
 
 The lead's Review instructions SHALL send every BLOCKING finding to the existing designer thread first, never straight to the implementer. The lead SHALL point the implementer at the designer's fix plan and add no design choices. Refuted findings SHALL go to the reviewer's second pass. A finding the reviewer keeps SHALL go to the user, and the lead SHALL NOT decide it. There SHALL be at most 2 fix rounds, each through the designer.
@@ -346,7 +275,7 @@ The lead's Review instructions SHALL send every BLOCKING finding to the existing
 
 ### Requirement: The designer triages review findings
 
-The designer's instructions SHALL have a section "Review findings". It SHALL tell the designer to check each finding against the code and to refute only with evidence. For each accepted finding, the designer SHALL look for a simpler design and write a decision-complete fix plan. The plans SHALL go in a `## Review fix round <N>` section of the change's `tasks.md`, or of the plan file in a Plan task. The designer SHALL report each finding to the lead.
+The designer's instructions SHALL have a section "Review findings". It SHALL tell the designer to check each finding against the code and to refute only with evidence. For each accepted finding, the designer SHALL look for a simpler design and write a decision-complete fix plan. The plans SHALL go in a `## Review fix round <N>` section of the change's `tasks.md`. The designer SHALL report each finding to the lead.
 
 #### Scenario: The designer checks each finding and writes a decision-complete plan
 
@@ -355,7 +284,7 @@ The designer's instructions SHALL have a section "Review findings". It SHALL tel
 - **AND** it says to refute a finding only with evidence, such as the command it ran and its result
 - **AND** it says to look first for a simpler design that removes the problem, and to check that a fix is needed at all
 - **AND** it says to write a decision-complete fix plan for an engineer who has never seen the code, naming the files and functions, the names and signatures, and the test that proves the fix, with no choice left open
-- **AND** one line says to write the plans in `## Review fix round <N>` at the end of the change's `tasks.md`, and in a Plan task at the end of the plan file, and not to change earlier sections
+- **AND** one line says to write the plans in `## Review fix round <N>` at the end of the change's `tasks.md`, and not to change earlier sections
 - **AND** one line says to report to the lead with `send_message_to_thread` each finding as accepted or refuted, and the section to point the implementer at
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the designer checks each review finding and writes a decision-complete fix plan"`
 
@@ -380,19 +309,19 @@ The implementer's instructions SHALL tell it to make review fixes by the designe
 
 - **WHEN** `plugins/lifecycle/prompts/implementer.md` is read
 - **THEN** one line says review fixes follow the designer's plan in the `Review fix round <N>` section the brief names, one finding at a time with its test first
-- **AND** the same line says not to choose another approach, to report to the lead when the plan does not work, and to commit `tasks.md` with the fix in a Spec task
+- **AND** the same line says not to choose another approach, to report to the lead when the plan does not work, and to commit `tasks.md` with the fix
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the implementer follows the designer's review fix plan"`
 
 ### Requirement: The designer writes a minimum contract in simplified technical English
 
-The designer's instructions SHALL tell it to write the minimum viable contract: the fewest requirements and scenarios that cover the change, and one test per behaviour. They SHALL tell it to write everything it produces in simplified technical English. This covers the proposal, the design, the tasks, the specs and their scenarios, and in a Plan task the plan file.
+The designer's instructions SHALL tell it to write the minimum viable contract: the fewest requirements and scenarios that cover the change, and one test per behaviour. They SHALL tell it to write everything it produces in simplified technical English. This covers the proposal, the design, the tasks, and the specs and their scenarios.
 
 #### Scenario: The writing rules in the designer's instructions
 
 - **WHEN** `plugins/lifecycle/prompts/designer.md` is read
 - **THEN** one line says to write the minimum viable contract with the fewest requirements and scenarios, one scenario per behaviour and not one per sentence of a prompt
 - **AND** the same line says to merge scenarios that check the same behaviour, to add no scenario for behaviour that is already covered or for a guard nobody asked for, and to give each behaviour one test, not a unit test plus a thread-level test of the same rule
-- **AND** another line says to write everything in simplified technical English, names the proposal, the design, the tasks, the specs, the scenarios and the plan file, and asks for short sentences, common words, one idea per sentence and the active voice
+- **AND** another line says to write everything in simplified technical English, names the proposal, the design, the tasks, the specs and the scenarios, and asks for short sentences, common words, one idea per sentence and the active voice
 - **AND** that line says never to use em dashes and to use only characters you can type on a standard keyboard, and the file contains no em dash character
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the designer writes a minimum viable contract in simplified technical English"`
 
@@ -479,9 +408,9 @@ The designer's instructions SHALL say that fixing tests or code so a check passe
 
 - **WHEN** the Review section of `plugins/lifecycle/prompts/lead.md` and the "Review findings" section of `plugins/lifecycle/prompts/designer.md` are read
 - **THEN** one line of the designer's section says that fixing a test, adding a regression test, or changing code so a check passes is not a contract change, as long as every scenario's text and its `Verified by` command stay the same
-- **AND** one line of the designer's section says that when a fix changes what a scenario says, the designer edits the delta specs (in a Plan task, the plan file) in the review stage, gives every new or changed scenario a "Verified by" line, reports each added, removed or reworded scenario to the lead, and that the task does not go back to design
+- **AND** one line of the designer's section says that when a fix changes what a scenario says, the designer edits the delta specs in the review stage, gives every new or changed scenario a "Verified by" line, reports each added, removed or reworded scenario to the lead, and that the task does not go back to design
 - **AND** one line of the lead's section says the task stays in review and does not go back to design, says to call `amend_contract` with a `reason` after the implementer reports the fixes pushed and before the second pass, and says it stays the same fix round
-- **AND** one line of the lead's section says that in a Spec task the `set_stage` call with `stage: "monitor"` runs every scenario check on the final code, skips a check that already passed on the same code, and that a failing check goes to the implementer before `set_stage` with `stage: "monitor"` is called again
+- **AND** one line of the lead's section says that the `set_stage` call with `stage: "monitor"` runs every scenario check on the final code, skips a check that already passed on the same code, and that a failing check goes to the implementer before `set_stage` with `stage: "monitor"` is called again
 - **AND** the PR section of the lead's instructions says the `set_stage` call with `stage: "pr"` runs every check and that a check that already passed on the same code is not run again, and no longer says it "re-runs every check"
 - **AND** neither file contains "Send the implementer the fixes only after the user approves the changed contract" or "The lead takes the task back to design"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "review fixes are amended in review and re-checked at monitor"`
@@ -531,7 +460,7 @@ The reviewer, lead and designer instructions (`plugins/lifecycle/prompts/`) SHAL
 - A finding is BLOCKING only if it is on lines this pull request changed and it meets one of these rules:
   1. A demonstrated defect: a failing test, or a run that reproduces it.
   2. A precise code argument that names a reachable trigger, the invariant it breaks and the material consequence. This covers defects such as races and data loss that a run cannot show.
-  3. A check that misses a failure the review bar covers, shown by running the check against that failure. A Plan task has no review bar, so this rule does not apply there.
+  3. A check that misses a failure the review bar covers, shown by running the check against that failure.
   4. A security problem.
   5. A rule from the repository's instructions that the change breaks. Name the rule.
 - Everything else is a NOTE, including a mutation outside the review bar.
@@ -589,12 +518,12 @@ When the task state holds an `understanding`, the system prompt of a designer th
 
 ### Requirement: The lead's prompts describe the understanding summary
 
-The lead's instructions SHALL tell the lead, in Spec and Plan tasks, to pass a sectioned understanding summary as `understanding` when leaving discuss, and what to do after a no on the confirm card. The summary SHALL state the need, and compare the named solution with the cheapest different one. The instructions SHALL say the designer gets the confirmed summary word for word. The workflow lead's instructions SHALL say the card goes to the user in the workflow thread.
+The lead's instructions SHALL tell the lead to pass a sectioned understanding summary as `understanding` when leaving discuss, and what to do after a no on the confirm card. The summary SHALL state the need, and compare the named solution with the cheapest different one. The instructions SHALL say the designer gets the confirmed summary word for word. The workflow lead's instructions SHALL say the card goes to the user in the workflow thread.
 
 #### Scenario: Lead and workflow lead prompts describe the summary and its card
 
 - **WHEN** the prompt files `plugins/lifecycle/prompts/lead.md` and `plugins/lifecycle/prompts/workflow-lead.md` are read
-- **THEN** the Discuss section of `lead.md` contains "**Here's my understanding of what you want:**", "**Problem**", "**Requirements**", "**Simpler options considered**", "**MVP scope**", "Not changing:", "mermaid", "**Dropped or deferred**", "back when", "**Assumptions**", "**Backlog suggestions**", "**Validation**", "2 to 4", "no commands, file paths or scenario syntax", "not a second spec", "`understanding`", "Spec and Plan", "Does this capture what you want?", "Yes, that's right", "No, needs changes", "File a backlog task" and "call `set_stage` again"
+- **THEN** the Discuss section of `lead.md` contains "**Here's my understanding of what you want:**", "**Problem**", "**Requirements**", "**Simpler options considered**", "**MVP scope**", "Not changing:", "mermaid", "**Dropped or deferred**", "back when", "**Assumptions**", "**Backlog suggestions**", "**Validation**", "2 to 4", "no commands, file paths or scenario syntax", "not a second spec", "`understanding`", "Does this capture what you want?", "Yes, that's right", "No, needs changes", "File a backlog task" and "call `set_stage` again"
 - **AND** its Problem and Simpler options sections are these, word for word, with nothing added:
 
 ```
@@ -833,27 +762,6 @@ The instructions SHALL treat a backlog task, an epic's subtask and a brief from 
 
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "a ticket gives the lead the problem, not the solution"`
 
-### Requirement: A task whose result is judged by eye is a Plan
-
-The lead's instructions SHALL say that a task whose result is an asset, a text or a config value is a Plan, that the lead switches such a Spec task to a Plan in discuss, that the lead shows the user the result itself before the merge, and that no script or test checks the result. The designer's instructions SHALL say that in such a Plan task the verification is a look, with no script or test.
-
-#### Scenario: The Task kind section and the designer's instructions hold the rule
-
-- **WHEN** the "Task kind" section of `plugins/lifecycle/prompts/lead.md` and `plugins/lifecycle/prompts/designer.md` are read
-- **THEN** the "Task kind" section has this line, word for word:
-
-```
-- A task whose result is an asset, a text or a config value, such as an icon, a picture, copy or a document, is a Plan. The user judges such a result by looking at it, and no command can. When such a task is a Spec, call `switch_task_kind` with `kind: "plan"` in discuss. Before the merge, show the user the result itself in the thread: a screenshot, the picture as a markdown image with its absolute path, or the text. Have no script or test written that checks the result.
-```
-
-- **AND** `designer.md` has this line, word for word:
-
-```
-- In a Plan task whose result is an asset, a text or a config value, Verification is a look: name the picture or the text that the lead shows the user. Plan no script or test that checks the result.
-```
-
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "a task whose result is judged by eye is a Plan with no check of the result"`
-
 ### Requirement: A side remark of the user gets no contract of its own
 
 The instructions SHALL tell the lead to do a side remark of the user the cheapest way, with one line under MVP scope and no requirement, scenario or check unless the user asks to protect it. They SHALL tell the designer to make such a remark a task, with no requirement, scenario or check.
@@ -870,7 +778,29 @@ The instructions SHALL tell the lead to do a side remark of the user the cheapes
 - **AND** `designer.md` has this line, word for word:
 
 ```
-- A side remark of the user that your brief names as one becomes a task in `tasks.md` (in a Plan task, a line in the plan). It gets no requirement, no scenario and no check.
+- A side remark of the user that your brief names as one becomes a task in `tasks.md`. It gets no requirement, no scenario and no check.
 ```
 
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "a side remark of the user gets no requirement, scenario or check"`
+
+### Requirement: The instructions know one kind of task
+
+The lifecycle's instructions SHALL describe one kind of task: its contract is an OpenSpec change whose scenarios are the acceptance criteria. No prompt file SHALL mention a Plan task, a Spec task, a plan file, a task kind or `switch_task_kind`. The babysitter SHALL re-run the scenarios' checks after a push. `backlog.md`, which every thread with a backlog gets, SHALL hold no lifecycle step. `passive.md` SHALL NOT exist.
+
+#### Scenario: No prompt mentions Plan or a task kind
+
+- **WHEN** every file in `plugins/lifecycle/prompts/` is read
+- **THEN** no file contains "Plan task", "Spec task", "Spec and Plan", "plan file", "plan approval card", "Task kind", "Kind:", "its kind" or "switch_task_kind", and the folder has no `passive.md`
+- **AND** rule 1 of `always.md` contains "OpenSpec change", "`openspec/changes/<name>/`" and "acceptance criteria", and rule 4 still says "The designer edits only files under `openspec/`"
+- **AND** `babysitter.md` has a line that contains "re-run the scenarios'", `backlog.md` contains none of `set_stage`, `backlog_task` and "OpenSpec change", and `lead-backlog.md` has a line that contains "change name"
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the prompts know one kind of task and no Plan"`
+
+### Requirement: The lead is told when to ask against Lead decides, and never to ask in its reply
+
+The "Decisions you make" section of `lead.md` SHALL tell the lead to ask the user about a type it decides only when the answer is the user's own to give: their taste, or something they said they want to decide or confirm themselves. It SHALL tell the lead to do so with `ask_user` and `ask_reason`, one sentence on why the user must answer, and that the card then shows with that reason. It SHALL tell the lead never to put such a question in its reply text, because the user then gets no card and no mark.
+
+#### Scenario: lead.md has the rule
+
+- **WHEN** the "Decisions you make" section of `lead.md` is read
+- **THEN** it has the line "- Ask the user anyway only when the answer is the user's own to give: their taste, such as a look, a name or a wording, or something they said they want to decide or confirm themselves. Call `ask_user` with `ask_reason`, one sentence on why the user must answer. The card then shows with your reason on it. Never put such a question in your reply text: the user gets no card and no mark for it."
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "a lead asks the user against Lead decides only with a reason, never in its reply"`

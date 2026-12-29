@@ -37,5 +37,5 @@
 
 ## 6. Checks
 
-- [ ] 6.1 Run `sidebar-*`, `task-pills` and `epic-workflow` of the Core lane once, because CI does not run them. Compare any red test with `jk`. Red before this change on 2026-12-28: `sidebar-recency` "groups seeded Last 7 Days, …" and `task-pills` "the pills follow the task's live threads" failed in two runs of two. Under heavy load, two `epic-workflow` restart tests failed because the app did not exit within 120 s, and "a rolled-up spinner is muted" failed once and passed once.
-- [ ] 6.2 Run every `Verified by` command, `pnpm check`, `pnpm check:rust` and `cargo test --locked -p pi-client-core -p pi-client-wasm -p pi-remote-core`.
+- [x] 6.1 Run `sidebar-*`, `task-pills` and `epic-workflow` of the Core lane once, because CI does not run them. Compare any red test with `jk`. Red before this change on 2026-12-28: `sidebar-recency` "groups seeded Last 7 Days, …" and `task-pills` "the pills follow the task's live threads" failed in two runs of two. Under heavy load, two `epic-workflow` restart tests failed because the app did not exit within 120 s, and "a rolled-up spinner is muted" failed once and passed once.
+- [x] 6.2 Run every `Verified by` command, `pnpm check`, `pnpm check:rust` and `cargo test --locked -p pi-client-core -p pi-client-wasm -p pi-remote-core`.

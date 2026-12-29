@@ -26,7 +26,7 @@
       "state": 0
     },
     "apps/desktop/contracts/thread-list-facts.ts": {
-      "decisions": 36,
+      "decisions": 35,
       "state": 0
     },
     "apps/desktop/contracts/thread-recency.ts": {
@@ -634,7 +634,7 @@
       "state": 1
     },
     "apps/desktop/src/features/task-summary/task-summary-model.ts": {
-      "decisions": 22,
+      "decisions": 21,
       "state": 0
     },
     "apps/desktop/src/features/task-summary/task-summary.tsx": {

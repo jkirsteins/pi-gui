@@ -292,12 +292,13 @@ const THREAD_LIST_FUNCTIONS = {
   "lead-decisions": ["resolveDecisions", "resolvedValues"],
   workflows: ["blockingDependencies"],
   "stage-title": ["isFinishedStage"],
+  "thread-list-facts": ["isTaskWorkspace"],
 };
 const THREAD_LIST_FACTS = `${CONTRACTS}/thread-list-facts.ts`;
 // workflows.ts is mostly main's plan editing, so it has no ratchet entry.
 const THREAD_LIST_FILES = [
   ...Object.keys(THREAD_LIST_FUNCTIONS)
-    .filter((name) => name !== "workflows")
+    .filter((name) => name !== "workflows" && name !== "thread-list-facts")
     .map((name) => `${CONTRACTS}/${name}.ts`),
   THREAD_LIST_FACTS,
 ];

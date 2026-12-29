@@ -3,7 +3,7 @@
  * local days and the app's own objects. The core returns places and marks; see design decision 1.
  */
 import type { ChildThreadLink, DesktopAppState, WorkspaceRecord } from "./desktop-state";
-import { ThreadTree, Plan } from "./client-core";
+import { isTaskWorkspace as coreIsTaskWorkspace, ThreadTree, Plan } from "./client-core";
 import type { LeadDecisionSettings } from "./lead-decisions";
 import type { WorkflowNodeView } from "./workflows";
 
@@ -106,9 +106,13 @@ export function workflowFacts(workflows: readonly TreeWorkflow[]) {
 }
 
 export function isTaskWorkspace(
-  workspace: Pick<WorkspaceRecord, "kind" | "usesOpenSpec">,
+  workspace: Pick<WorkspaceRecord, "kind" | "usesOpenSpec" | "freeform">,
 ): boolean {
-  return workspace.kind === "worktree" && workspace.usesOpenSpec === true;
+  return coreIsTaskWorkspace(
+    workspace.kind === "worktree",
+    workspace.usesOpenSpec === true,
+    workspace.freeform === true,
+  );
 }
 
 export function folderFacts(workspace: WorkspaceRecord) {

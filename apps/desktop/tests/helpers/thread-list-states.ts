@@ -193,6 +193,7 @@ export function generateState(seed: number): GeneratedState {
           kind: "worktree",
           rootWorkspaceId: rootId,
           usesOpenSpec: random.chance(0.75),
+          ...(random.chance(0.2) ? { freeform: true as const } : {}),
           ...(removed ? { worktreeRemoved: true as const } : {}),
         },
         6,

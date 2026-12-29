@@ -14,12 +14,11 @@ import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 import { DECISION_LABELS, DECISION_TYPES, type DecisionType } from "../src/decisions.ts";
-import { approvedPlanPath } from "../src/amend.ts";
 import { approvedCopyDir } from "../src/design-changes.ts";
 import { folderFingerprint } from "../src/gates.ts";
 import { readPendingSwitch } from "../src/model-switch.ts";
 import { readState, writeState, type TaskState } from "../src/state.ts";
-import { goodPlan, harness, type Options } from "./support/harness.ts";
+import { harness, type Options } from "./support/harness.ts";
 import { nodeExec, type Exec } from "../src/exec.ts";
 import { answerScript, writeReplies } from "./support/checks.ts";
 
@@ -230,7 +229,7 @@ const recipes: Recipe[] = [
     },
   },
   {
-    name: "set_stage to build in a Spec task",
+    name: "set_stage to build",
     types: ["design"],
     cards: [{ title: "Approve design: Greeting", decisionType: "design" }],
     what: ["Approved: Approve design: Greeting"],
@@ -246,28 +245,6 @@ const recipes: Recipe[] = [
       assert.equal(o.h.state()?.stage, "build");
       assert.ok(o.h.state()?.approvedSpec);
       assert.ok(existsSync(join(o.h.root, ".pi-gui", "bundled-plugins", "lifecycle", "approved")));
-    },
-  },
-  {
-    name: "set_stage to build in a Plan task",
-    types: ["design"],
-    cards: [{ title: "Execute this plan: Fix flaky tests?", decisionType: "design" }],
-    what: ["Approved: Execute this plan: Fix flaky tests?"],
-    async run(mode) {
-      const h = harness({
-        state: { stage: "design", taskName: "Fix flaky tests", kind: "plan" },
-        plan: goodPlan(),
-        decisions: hostOf(mode),
-      });
-      return outcome(
-        h,
-        0,
-        h.call("set_stage", { stage: "build", lead_decisions: ld(mode, { design: entry() }) }),
-      );
-    },
-    effect(o) {
-      assert.equal(o.h.state()?.stage, "build");
-      assert.equal(readFileSync(approvedPlanPath(o.h.root), "utf8"), goodPlan());
     },
   },
   {
@@ -338,27 +315,6 @@ const recipes: Recipe[] = [
     },
     effect(o) {
       assert.equal(readPendingSwitch(o.h.root, "designer-session")?.model, "p/other");
-    },
-  },
-  {
-    name: "switch_task_kind",
-    types: ["task_kind"],
-    cards: [{ title: "Switch this task to a Plan?", decisionType: "task_kind" }],
-    what: ["Approved: Switch this task to a Plan?"],
-    async run(mode) {
-      const h = harness({ state: { stage: "discuss", taskName: "T" }, decisions: hostOf(mode) });
-      return outcome(
-        h,
-        0,
-        h.call("switch_task_kind", {
-          kind: "plan",
-          reason: "Only test fixes",
-          lead_decisions: ld(mode, { task_kind: entry() }),
-        }),
-      );
-    },
-    effect(o) {
-      assert.equal(o.h.state()?.kind, "plan");
     },
   },
   {
@@ -637,6 +593,60 @@ test("a question a task lead asks in discuss follows Intent and scope", async ()
   assert.match(reply, /^You decided "Which store\?" with: B\./);
   assert.deepEqual(intent.selected, []);
   assert.equal(decisionsOf(intent)[0]?.details.label, "Intent and scope");
+});
+
+test("ask_user with ask_reason shows the card on Lead decides, with the reason on it", async () => {
+  const ask = { question: "Which art style?", context: "Four samples.", options: ["1", "2"] };
+  const REASON = "The look is the user's taste.";
+  const design = { stage: "design", taskName: "T" } as const;
+  for (const decisions of [{ all: "lead" }, { all: "lead", workflowThread: true }] as const) {
+    const h = harness({ state: design, decisions, select: () => "2" });
+    const reply = await h.call("ask_user", {
+      ...ask,
+      ask_reason: `  ${REASON}\n`,
+      lead_decisions: { question: entry({ choice: "1" }) },
+    });
+    assert.equal(h.selected.length, 1, "the card shows");
+    assert.equal(
+      h.selected[0]!.title,
+      `Which art style?\n\n**Why you are asked:** ${REASON} (Other questions is set to Lead decides.)\n\nFour samples.`,
+    );
+    assert.equal((h.selected[0]!.opts as { decisionType?: unknown }).decisionType, "question");
+    assert.match(reply, /^The user answered "Which art style\?" with: 2\./);
+    assert.deepEqual(decisionsOf(h), [], "no decision entry");
+  }
+
+  // With no reason the lead decides as before, and the refusal names the way to ask.
+  const refused = harness({ state: design, decisions: { all: "lead" } });
+  const refusal = await refused.call("ask_user", ask);
+  assert.deepEqual(refused.selected, []);
+  assert.match(refusal, /^Other questions is set to Lead decides, so you decide it/);
+  assert.match(
+    refusal,
+    /Nothing changed\. Only when the answer is the user's own to give, call ask_user again with ask_reason\.$/,
+  );
+  const blank = harness({ state: design, decisions: { all: "lead" } });
+  await blank.call("ask_user", { ...ask, ask_reason: "  " });
+  assert.deepEqual(blank.selected, [], "an empty reason asks nobody");
+
+  // The reason is for a question that goes against the setting: it shows nowhere else.
+  for (const options of [
+    { state: design, decisions: { all: "ask" } },
+    { state: design, decisions: { all: "lead" }, flags: { "pi-gui-workflow-lead": "wf-1" } },
+  ] as Options[]) {
+    const h = harness({ select: () => "1", ...options });
+    await h.call("ask_user", { ...ask, ask_reason: REASON });
+    assert.equal(h.selected[0]!.title, "Which art style?\n\nFour samples.");
+  }
+
+  // The reason follows the answer to the user's reply, which the card shows first.
+  const replied = harness({ state: design, decisions: { all: "lead" }, select: () => "1" });
+  await replied.call("ask_user", { ...ask, ask_reason: REASON });
+  await replied.call("ask_user", { ...ask, ask_reason: REASON, answer_to_reply: "Noted." });
+  assert.equal(
+    replied.selected[1]!.title,
+    `Which art style?\n\n### Answer to your reply\n\nNoted.\n\n---\n\n**Why you are asked:** ${REASON} (Other questions is set to Lead decides.)\n\nFour samples.`,
+  );
 });
 
 // The monitor settle: a ready pull request, a fake `gh`, and a lead whose host answers the policy.
