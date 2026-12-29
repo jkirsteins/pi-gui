@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-27T21:05:48Z'
-updated_date: '2026-12-29T21:19:38Z'
+updated_date: '2026-12-29T21:20:25Z'
 labels:
   - desktop
   - testing
@@ -26,10 +26,10 @@ Scope: make the test's seeded model match one the app offers (or seed it so the 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 composer-responsive-actions.spec.ts passes all 14 tests on jk
-- [ ] #2 The test does not depend on agent PI_* environment variables
-- [ ] #3 The shared test helper seeds a model the app offers, and the five failed-send tests and model-change-keeps-draft pass on jk
-- [ ] #4 composer-controls, enabled-model-globs, extensions and model-scope-toggle pass on jk
+- [ ] #1 The test does not depend on agent PI_* environment variables
+- [ ] #2 The shared test helper seeds a model the app offers, and the five failed-send tests and model-change-keeps-draft pass on jk
+- [ ] #3 composer-controls, enabled-model-globs, extensions and model-scope-toggle pass on jk
+- [ ] #4 Every test that remains in composer-responsive-actions.spec.ts passes on jk, and the five tests the user agreed to cut are gone with no spec or document pointing at them
 <!-- AC:END -->
 
 ## Implementation Notes
