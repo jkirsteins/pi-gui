@@ -58,7 +58,9 @@ export function workflowCounts(
   const kinds = workflow.nodes.map((node) =>
     KINDS.indexOf(workflowNodeKind(node, workflow, ui, leadDecisions)),
   );
-  const [total, merged, needsYou, failed, running, skipped] = coreWorkflowCounts(Uint8Array.from(kinds));
+  const [total, merged, needsYou, failed, running, skipped] = coreWorkflowCounts(
+    Uint8Array.from(kinds),
+  );
   return {
     total: total!,
     merged: merged!,
