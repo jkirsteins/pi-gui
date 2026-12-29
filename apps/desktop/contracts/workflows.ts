@@ -3,13 +3,13 @@ import { planOf, subtaskText } from "./thread-list-facts";
 
 export const WORKFLOWS_FILE_VERSION = 1;
 
-export type WorkflowNodeStatus = "waiting" | "running" | "merged" | "failed";
+export type WorkflowNodeStatus = "waiting" | "running" | "merged" | "failed" | "skipped";
 
 export interface WorkflowNodeView {
   readonly taskId: string;
   readonly title: string;
   readonly ordinal: number;
-  /** IDs of the subtasks that must be merged before this one starts. */
+  /** IDs of the subtasks that must be merged or skipped before this one starts. */
   readonly waitsOn: readonly string[];
   readonly status: WorkflowNodeStatus;
   readonly lead?: { readonly workspaceId: string; readonly sessionId: string };
@@ -51,7 +51,7 @@ export interface WorkflowView extends Omit<WorkflowRecord, "nodes" | "unpostedDe
   readonly nodes: readonly WorkflowNodeView[];
 }
 
-/** The dependencies that keep a waiting subtask from starting: every one that is not merged. */
+/** The dependencies that keep a waiting subtask from starting: every one that is neither merged nor skipped. */
 export function blockingDependencies(
   node: Pick<WorkflowNodeView, "waitsOn">,
   nodes: readonly Pick<WorkflowNodeView, "taskId" | "status">[],

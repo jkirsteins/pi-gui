@@ -14,6 +14,8 @@ pub enum NodeStatus {
     Merged,
     /// It ended without a merge.
     Failed,
+    /// Left out of this run.
+    Skipped,
 }
 
 /// One subtask of a workflow.
@@ -25,7 +27,7 @@ pub struct Node {
     pub rank: u32,
     /// The place in the plan.
     pub ordinal: i64,
-    /// The subtasks that must merge before this one starts.
+    /// The subtasks that must merge or be skipped before this one starts.
     pub waits_on: Vec<String>,
     /// The state.
     pub status: NodeStatus,
@@ -123,7 +125,8 @@ fn transitive<'a>(
     seen
 }
 
-/// The places in `waits_on` of the dependencies that are not merged. An unknown ID is not merged.
+/// The places in `waits_on` of the dependencies that are neither merged nor skipped. An unknown
+/// ID is neither.
 #[must_use]
 pub fn blocking(waits_on: &[String], nodes: &[Node]) -> Vec<usize> {
     let ids = by_id(nodes);
@@ -131,14 +134,18 @@ pub fn blocking(waits_on: &[String], nodes: &[Node]) -> Vec<usize> {
         .iter()
         .enumerate()
         .filter(|(_, id)| {
-            ids.get(id.as_str())
-                .is_none_or(|&index| nodes[index].status != NodeStatus::Merged)
+            ids.get(id.as_str()).is_none_or(|&index| {
+                !matches!(
+                    nodes[index].status,
+                    NodeStatus::Merged | NodeStatus::Skipped
+                )
+            })
         })
         .map(|(position, _)| position)
         .collect()
 }
 
-/// Unmerged dependencies, minus those another unmerged dependency already waits on.
+/// Blocking dependencies, minus those another blocking dependency already waits on.
 #[must_use]
 pub fn direct_blockers<'a>(node: &'a Node, nodes: &[Node]) -> Vec<&'a str> {
     let ids = by_id(nodes);
@@ -162,7 +169,7 @@ pub fn direct_blockers<'a>(node: &'a Node, nodes: &[Node]) -> Vec<&'a str> {
         .collect()
 }
 
-/// The scheduler's own start condition: waiting with every dependency merged.
+/// The scheduler's own start condition: waiting with no blocking dependency.
 #[must_use]
 pub fn is_queued(node: &Node, nodes: &[Node]) -> bool {
     node.status == NodeStatus::Waiting && blocking(&node.waits_on, nodes).is_empty()
@@ -321,6 +328,8 @@ pub enum NodeKind {
     Queued,
     /// Blocked by another subtask.
     Waiting,
+    /// Left out of this run.
+    Skipped,
 }
 
 /// The kind of a subtask. `lead_waits` says that its lead has a card open for the user.
@@ -329,6 +338,7 @@ pub fn node_kind(node: &Node, nodes: &[Node], lead_waits: bool) -> NodeKind {
     match node.status {
         NodeStatus::Merged => NodeKind::Done,
         NodeStatus::Failed => NodeKind::Failed,
+        NodeStatus::Skipped => NodeKind::Skipped,
         NodeStatus::Running if lead_waits => NodeKind::NeedsYou,
         NodeStatus::Running => NodeKind::Running,
         NodeStatus::Waiting if is_queued(node, nodes) => NodeKind::Queued,
@@ -349,6 +359,8 @@ pub struct Counts {
     pub failed: u32,
     /// Running ones.
     pub running: u32,
+    /// Skipped ones.
+    pub skipped: u32,
 }
 
 /// Counts subtasks of these kinds.
@@ -362,6 +374,7 @@ pub fn counts(kinds: impl IntoIterator<Item = NodeKind>) -> Counts {
             NodeKind::NeedsYou => counts.needs_you += 1,
             NodeKind::Failed => counts.failed += 1,
             NodeKind::Running => counts.running += 1,
+            NodeKind::Skipped => counts.skipped += 1,
             NodeKind::Queued | NodeKind::Waiting => {}
         }
     }
@@ -380,6 +393,9 @@ pub fn progress_text(counts: Counts) -> String {
     }
     if counts.running > 0 {
         parts.push(format!("{} running", counts.running));
+    }
+    if counts.skipped > 0 {
+        parts.push(format!("{} skipped", counts.skipped));
     }
     parts.join(" - ")
 }

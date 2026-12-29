@@ -38,6 +38,7 @@ export function nodeState(
 ): NodeState {
   const kind = workflowNodeKind(node, workflow, ui, leadDecisions);
   if (kind === "done") return { kind, label: "Done" };
+  if (kind === "skipped") return { kind, label: "Skipped" };
   if (kind === "failed") return { kind, label: "Failed" };
   if (kind === "needs-you") return { kind, label: "Needs you" };
   if (kind === "running") return { kind, label: "Running" };
@@ -128,7 +129,7 @@ export function workflowBoard(
       name: milestoneName(workflow.milestones, index),
       shared,
       done,
-      complete: done === step.length,
+      complete: step.every((node) => node.status === "merged" || node.status === "skipped"),
       hasFold: done > 0 && done < step.length,
       rows: step.map((node) => ({
         node,

@@ -4,9 +4,9 @@
 
 ## 2. Rules
 
-- [ ] 2.1 Extend the tests "start and wait decisions" and "a subtask's result comes from its lead's task state" in `workflow-scheduler.spec.ts` with the skipped cases. Write the test "a skipped subtask is settled but neither done nor failed" in `workflow-progress.spec.ts`. See them fail.
-- [ ] 2.2 Change the Rust core and the WebAssembly boundary (design 1 and 2). Rebuild with `pnpm build:client-core`.
-- [ ] 2.3 Change the status, kinds, counts and board model in the contracts, and `subtaskResult` (design 3 and 4). Leave `skipped` out of the hashed counts in `thread-list-parity.spec.ts` (design 9). Do not record the digests again.
+- [x] 2.1 Extend the tests "start and wait decisions" and "a subtask's result comes from its lead's task state" in `workflow-scheduler.spec.ts` with the skipped cases. Write the test "a skipped subtask is settled but neither done nor failed" in `workflow-progress.spec.ts`. See them fail.
+- [x] 2.2 Change the Rust core and the WebAssembly boundary (design 1 and 2). Rebuild with `pnpm build:client-core`.
+- [x] 2.3 Change the status, kinds, counts and board model in the contracts, and `subtaskResult` (design 3 and 4). Leave `skipped` out of the hashed counts in `thread-list-parity.spec.ts` (design 9). Do not record the digests again.
 
 ## 3. Plan change
 
