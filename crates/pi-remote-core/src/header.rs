@@ -5,6 +5,7 @@ use crate::connection::NOT_CONFIRMED;
 use crate::effects::{Event, HeaderAction, PrefsOperation, PrefsOutput};
 use crate::view::{ConfirmView, ProjectMenuView, ProjectView, ThreadIndicatorView};
 use crux_core::Command;
+use pi_client_core::thread_marks::{Mark, folder_activity};
 use pi_remote_protocol::{Message, PROJECT_ACTIONS_SINCE_VERSION, Project, ProjectAction};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -63,6 +64,19 @@ pub(crate) struct Header {
     pub confirm: Option<Confirm>,
 }
 
+/// The shared mark behind a row's indicator.
+fn mark_of(indicator: ThreadIndicatorView) -> Mark {
+    match indicator {
+        ThreadIndicatorView::Waiting => Mark::Waiting,
+        ThreadIndicatorView::Running | ThreadIndicatorView::RunningRolledUp => Mark::Running,
+        ThreadIndicatorView::Ready => Mark::Ready,
+        ThreadIndicatorView::CiWaiting | ThreadIndicatorView::CiWaitingRolledUp => Mark::Ci,
+        ThreadIndicatorView::Sleeping | ThreadIndicatorView::SleepingRolledUp => Mark::Sleeping,
+        ThreadIndicatorView::Failed => Mark::Failed,
+        ThreadIndicatorView::None => Mark::None,
+    }
+}
+
 impl Header {
     pub(crate) fn is_pending(&self, project: &str) -> bool {
         self.pending.iter().any(|c| c.project == project)
@@ -98,20 +112,8 @@ impl Model {
                 view.icon = project.and_then(|p| self.icon_key(p));
                 view.folded = self.header.folded.contains(&view.id);
                 if view.folded {
-                    view.active = u32::try_from(
-                        view.threads
-                            .iter()
-                            .filter(|t| {
-                                matches!(
-                                    t.indicator,
-                                    ThreadIndicatorView::Waiting
-                                        | ThreadIndicatorView::Running
-                                        | ThreadIndicatorView::RunningRolledUp
-                                )
-                            })
-                            .count(),
-                    )
-                    .unwrap_or(u32::MAX);
+                    view.active =
+                        folder_activity(view.threads.iter().map(|t| mark_of(t.indicator))).count;
                     view.threads.clear();
                 }
                 view.menu = project.filter(|_| can).map(|p| ProjectMenuView {

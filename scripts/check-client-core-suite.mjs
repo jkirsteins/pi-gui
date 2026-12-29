@@ -4,6 +4,9 @@ import { homedir } from "node:os";
 import path from "node:path";
 
 const required = [
+  "suite_a_row_shows_the_first_mark_that_applies",
+  "suite_a_task_member_has_no_row_of_its_own",
+  "suite_waiting_and_running_rows_count_as_active",
   "suite_newest_pick_shows_until_its_answer",
   "suite_held_send_stays_pending_until_released",
   "suite_delayed_send_ends_pending_after_the_delay",

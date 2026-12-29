@@ -1,4 +1,5 @@
 import type { DecisionEntryMessage } from "./lead-decisions";
+import { planOf, subtaskText } from "./thread-list-facts";
 
 export const WORKFLOWS_FILE_VERSION = 1;
 
@@ -55,8 +56,8 @@ export function blockingDependencies(
   node: Pick<WorkflowNodeView, "waitsOn">,
   nodes: readonly Pick<WorkflowNodeView, "taskId" | "status">[],
 ): string[] {
-  const status = new Map(nodes.map((entry) => [entry.taskId, entry.status]));
-  return node.waitsOn.filter((id) => status.get(id) !== "merged");
+  const places = planOf(nodes).blocking(subtaskText(node));
+  return Array.from(places, (place) => node.waitsOn[place]!);
 }
 
 /** What the window gets: no worktree paths. */
