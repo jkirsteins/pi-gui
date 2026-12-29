@@ -28,7 +28,7 @@
 
 - [x] 5.1 Fix other desktop tests that read a decision, a note or one of the seven tool rows without a click. Check `extension-custom-messages`, `extension-cards`, `merge-card`, `merge-queue`, `sidebar-quick-answers`, `start-thread-tool`, `sub-thread-cards`, `task-kind-chip`, `thread-pause`, `runtime-process`, `tool-progress` and `production/ios-app`.
 - [x] 5.2 Run every "Verified by" command of this change, then the repository's lint, format and type checks.
-- [ ] 5.3 Use the app with a real workflow thread. Take one light and one dark screenshot for the pull request.
+- [x] 5.3 Use the app with a real workflow thread. Take one light and one dark screenshot for the pull request.
 
 ## Review fix round 1
 
