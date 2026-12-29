@@ -182,15 +182,20 @@ test("applySelectedTranscriptPatch with a body of its own fails", () => {
 test("a transcript store in the window's client fails", () => {
   const files = [...REMOTE, DESKTOP_STATE, APP_STATE];
   assert.deepEqual(areaTree("transcript", files, {}), []);
-  const errors = areaTree("transcript", files, {
-    [WINDOW_CLIENT]: (text) =>
-      text.replace(
-        "pub struct DesktopClient<C, V> {",
-        "pub struct DesktopClient<C, V> {\n    held: Transcript<u32>,",
-      ),
-  });
-  assert.equal(errors.length, 1, errors.join("\n"));
-  assert.ok(errors[0].includes(WINDOW_CLIENT) && errors[0].includes("held"), errors[0]);
+  for (const [field, name] of [
+    ["held", "held"],
+    ["r#type", "type"],
+  ]) {
+    const errors = areaTree("transcript", files, {
+      [WINDOW_CLIENT]: (text) =>
+        text.replace(
+          "pub struct DesktopClient<C, V> {",
+          `pub struct DesktopClient<C, V> {\n    ${field}: Transcript<u32>,`,
+        ),
+    });
+    assert.equal(errors.length, 1, errors.join("\n"));
+    assert.ok(errors[0].includes(WINDOW_CLIENT) && errors[0].includes(`field ${name};`), errors[0]);
+  }
 });
 
 test("use-session-composer.tsx declaring windowError again fails", () => {

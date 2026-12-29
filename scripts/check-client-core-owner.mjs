@@ -491,7 +491,7 @@ function structFields(root, file, struct) {
   }
   if (current.trim()) fields.push(current);
   return fields
-    .map((field) => field.trim().match(/^(?:pub(?:\([^)]*\))?\s+)?(\w+)\s*:\s*([\s\S]+)$/))
+    .map((field) => field.trim().match(/^(?:pub(?:\([^)]*\))?\s+)?(?:r#)?(\w+)\s*:\s*([\s\S]+)$/))
     .filter(Boolean)
     .map((match) => ({ name: match[1], type: match[2].replace(/\s+/g, "") }));
 }

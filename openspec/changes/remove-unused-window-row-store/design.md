@@ -78,3 +78,26 @@ The spike made the whole change in a clone of `jk` at `1cb40d46b`, which holds T
 ## Risks
 
 - TASK-473.26 is being built and adds to the same test adapter, guard and guard test. The edits here are small, so a merge conflict is small.
+
+## Review fix round 1
+
+- R1.1 Accepted under rule 3: the owner guard misses a `Transcript` field with a raw name, such as `r#type`.
+  - First the test. In `scripts/check-client-core-owner.test.mjs`, change the test `a transcript store in the window's client fails`. Keep its first two lines. Put the rest in a loop: `for (const [field, name] of [["held", "held"], ["r#type", "type"]])`. In the loop, insert the text `${field}: Transcript<u32>,` as the first field of `DesktopClient`. Expect one error that includes `WINDOW_CLIENT` and `field ${name};`. Run the file. The test fails on `r#type`, because the guard finds no error.
+  - Then the fix. In `structFields` in `scripts/check-client-core-owner.mjs`, put `(?:r#)?` in the field regex, directly before `(\w+)`. The regex becomes `/^(?:pub(?:\([^)]*\))?\s+)?(?:r#)?(\w+)\s*:\s*([\s\S]+)$/`. Change nothing else.
+  - `rustFieldErrors` also uses `structFields`, for `Mirror` and `Model`. Those rules now see raw field names too, without the `r#`. No crate has a raw field name today, so their results do not change.
+  - Run `node --test scripts/check-client-core-owner.test.mjs` and `node scripts/check-client-core-owner.mjs`. Both pass.
+- R1.2 Accepted under rule 3: the source search misses the getter when its name is written `r#resend_requested`.
+  - The designer already changed the search in the scenario's `Verified by` line from `fn resend_requested` to `fn (r#)?resend_requested`. Commit that edit of `specs/shared-client-core/spec.md` and this section with R1.1. Change no product code.
+  - Prove it: add `pub fn r#resend_requested() {}` at the end of `crates/pi-client-wasm/src/client.rs` and run the search from the `Verified by` line. It exits 1. Remove the line and run it again. It exits 0.
+- R1.3 Run the full `Verified by` command of the scenario and `pnpm format:check`. Commit and push.
+
+Tried in a scratch clone of the pull request head `e0cebe386`:
+
+| Case | Before the fix | After the fix |
+| --- | --- | --- |
+| The guard with `r#type: Transcript<u32>` in `DesktopClient` | exits 0 | exits 1 and names the field `type` |
+| The guard's test file with the new test case | 1 of 23 tests fails | 23 pass |
+| The guard, all areas, on the real sources | passes | passes |
+| The search with `pub fn r#resend_requested() {}` in `client.rs` | exits 0 | exits 1 and names the line |
+| The search with `pub fn resend_requested() {}` in `client.rs` | exits 1 | exits 1 |
+| The search on the real sources | exits 0 | exits 0 |
