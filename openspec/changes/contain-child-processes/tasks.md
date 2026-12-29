@@ -30,5 +30,5 @@ Read design.md first. Work in this order. Until task 1 passes, start the desktop
 
 ## 5. Checks
 
-- [ ] 5.1 Run `openspec validate contain-child-processes --strict` and `pnpm check`, and see both pass
-- [ ] 5.2 Run every scenario's Verified by command from `openspec/changes/contain-child-processes/specs/process-containment/spec.md`, and see each pass. After the last one, check with `ps` that no test app, stray process or `pi-gui-process-guard` of the test runs is left
+- [x] 5.1 Run `openspec validate contain-child-processes --strict` and `pnpm check`, and see both pass
+- [x] 5.2 Run every scenario's Verified by command from `openspec/changes/contain-child-processes/specs/process-containment/spec.md`, and see each pass. After the last one, check with `ps` that no test app, stray process or `pi-gui-process-guard` of the test runs is left
