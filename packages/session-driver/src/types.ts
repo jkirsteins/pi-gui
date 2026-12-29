@@ -192,6 +192,8 @@ export type ForkPosition = "before" | "at" | "after";
 export interface ForkSessionOptions {
   /** Target workspace for the forked session (the source workspace, or a new worktree). */
   readonly targetWorkspace: WorkspaceRef;
+  /** The fork's session id, chosen before the fork runs. */
+  readonly sessionId?: string;
   /** ID of the rendered source message selected as the fork point, when it maps to a session entry. */
   readonly sourceMessageId?: string;
   /** 0-based index of the rendered source message selected as the fork point. */

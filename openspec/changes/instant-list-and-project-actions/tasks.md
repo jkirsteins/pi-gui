@@ -18,7 +18,7 @@
 
 ## 3. The fork
 
-- [ ] 3.1 Driver: `sessionId` in `ForkSessionOptions` and in `forkSession`, as design Decision 4 says. Add a driver test for the same folder, another folder and an empty fork: chosen id, history, and no extra session file.
+- [x] 3.1 Driver: `sessionId` in `ForkSessionOptions` and in `forkSession`, as design Decision 4 says. Add a driver test for the same folder, another folder and an empty fork: chosen id, history, and no extra session file.
 - [ ] 3.2 `app-store-worktree.ts`: split `beginThreadStart` into the shared runner, share the worktree part, and build `forkThread` on them. `thread-start.spec.ts` must pass unchanged.
 - [ ] 3.3 `ThreadStartRecord.title`, the step "Reading thread", and an empty prompt left out in the window and in `phone-projection.ts`.
 - [ ] 3.4 `use-tree-fork-modals.tsx`: focus the composer when the fork opens, not when the dialog closes.

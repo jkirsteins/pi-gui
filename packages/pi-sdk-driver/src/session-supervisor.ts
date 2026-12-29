@@ -1,6 +1,6 @@
 import { missingCredentialMessage } from "@pi-gui/session-driver/billing";
-import { access, readFile, realpath, stat, unlink } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { access, readFile, realpath, stat, unlink, writeFile } from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
 import {
   getAgentDir,
   ModelRegistry,
@@ -1298,7 +1298,10 @@ export class SessionSupervisor {
     if (!targetLeafId) {
       // Forking before the first user message: start a fresh empty session in the target.
       branchedManager = SessionManager.create(targetWorkspace.path);
-      branchedManager.newSession({ parentSession: sourceFile });
+      branchedManager.newSession({
+        parentSession: sourceFile,
+        ...(options.sessionId ? { id: options.sessionId } : {}),
+      });
     } else if (sameWorkspace) {
       const opened = SessionManager.open(sourceFile);
       const forkedPath = opened.createBranchedSession(targetLeafId);
@@ -1321,6 +1324,9 @@ export class SessionSupervisor {
       }
       await removeIntermediateForkSession(fullForkPath, forkedPath);
       branchedManager = forked;
+    }
+    if (targetLeafId && options.sessionId) {
+      branchedManager = await moveSessionToId(branchedManager, options.sessionId);
     }
 
     const forkConfig = sessionConfigOf(branchedManager);
@@ -1347,7 +1353,13 @@ export class SessionSupervisor {
         : {}),
     };
 
-    const runtime = await this.createAgentSessionRuntimeImpl(createOptions);
+    let runtime: AgentSessionRuntime;
+    try {
+      runtime = await this.createAgentSessionRuntimeImpl(createOptions);
+    } catch (error) {
+      await removeIntermediateForkSession(branchedManager.getSessionFile(), undefined);
+      throw error;
+    }
     const session = runtime.session;
 
     const title = options.title ?? sourceRecord.title;
@@ -5012,6 +5024,28 @@ function findBranchEntryForRenderedMessageIndex(
     branchStartIndex = branchIndex + 1;
   }
   return undefined;
+}
+
+/**
+ * pi's `createBranchedSession` always makes its own id, so the branched file is written again under
+ * `sessionId` and the first one is removed.
+ */
+async function moveSessionToId(
+  manager: SessionManager,
+  sessionId: string,
+): Promise<SessionManager> {
+  const header = manager.getHeader()!;
+  const oldFile = manager.getSessionFile()!;
+  const file = join(dirname(oldFile), basename(oldFile).replace(header.id, sessionId));
+  const lines = [{ ...header, id: sessionId }, ...manager.getEntries()]
+    .map((entry) => `${JSON.stringify(entry)}\n`)
+    .join("");
+  try {
+    await writeFile(file, lines, { flag: "wx" });
+  } finally {
+    await removeIntermediateForkSession(oldFile, undefined);
+  }
+  return SessionManager.open(file);
 }
 
 async function removeIntermediateForkSession(
