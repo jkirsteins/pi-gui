@@ -25,6 +25,7 @@ import {
   type LeadDecisionSettings,
 } from "../../contracts/lead-decisions";
 import { SLOW_END_OF_RUN_STEP_MS, sessionKey } from "@pi-gui/session-driver";
+import type { McpWaitAction } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type {
   ExtensionFlagValues,
   SessionSchemaInfo,
@@ -32,6 +33,7 @@ import type {
 } from "@pi-gui/session-driver";
 import type { BrowserWindow } from "electron";
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { recordActionError } from "./action-error-scope";
 import { readFile, realpath, stat, statfs } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
@@ -135,6 +137,7 @@ import {
   type CreateScheduledTaskInput,
   type ScheduledTaskRecord,
   type UpdateScheduledTaskInput,
+  type DesktopMcpWait,
 } from "../../contracts/desktop-state";
 import type { PromptRefineResult } from "../../contracts/prompt-refine";
 import type { PullRequestRecord } from "../../contracts/pull-requests";
@@ -233,7 +236,12 @@ import {
   removeExtensionNotice,
 } from "../extensions/extension-notices";
 import { parseMcpAttentionWarning } from "../mcp/mcp-attention-warning";
-import type { McpSignInResult, McpStatusOwner } from "../mcp/mcp-status-owner";
+import type {
+  BundledMcpHost,
+  McpSignInResult,
+  McpStatusHost,
+  McpStatusOwner,
+} from "../mcp/mcp-status-owner";
 import { McpThreadCards, type McpCardAnchor } from "../mcp/mcp-thread-cards";
 import { appWorktreeRootMatcher } from "../platform/worktrees/app-worktree-roots";
 import { GitWorktreeManager } from "../platform/worktrees/worktree-manager";
@@ -575,7 +583,8 @@ export class DesktopAppStore {
   private readonly sessionState = new SessionStateMap();
   private readonly mcpCards: McpThreadCards;
   private mcpStatus:
-    Pick<McpStatusOwner, "get" | "refresh" | "signIn" | "cancelSignIn"> | undefined;
+    | Pick<McpStatusOwner, "get" | "refresh" | "signIn" | "cancelSignIn" | "finishSignIn">
+    | undefined;
   private readonly taskWorkbenchTemplatesBySession = new Map<string, TaskWorkbenchTemplate>();
   private readonly runtimeByWorkspace = new Map<string, RuntimeSnapshot>();
   /** Raised by every change to all workspaces' runtimes, so a first load in flight reloads. */
@@ -887,14 +896,27 @@ export class DesktopAppStore {
       {
         status: (workspaceId) => this.mcpStatus?.get(workspaceId),
         refresh: async (workspaceId, mode) => this.mcpStatus?.refresh(workspaceId, mode),
-        signIn: (workspaceId, scope, name) => this.mcpStatus?.signIn(workspaceId, scope, name),
-        cancelSignIn: (workspaceId, name) => this.mcpStatus?.cancelSignIn(workspaceId, name),
+        signIn: (workspaceId, scope, name, options) =>
+          this.mcpStatus?.signIn(workspaceId, scope, name, options),
+        finishSignIn: async (workspaceId, scope, name, redirected) =>
+          this.mcpStatus?.finishSignIn(workspaceId, scope, name, redirected),
+        cancelSignIn: (workspaceId, name, options) =>
+          this.mcpStatus?.cancelSignIn(workspaceId, name, options),
         runCommand: async (sessionRef, command) => {
           await this.runExtensionCommand(sessionRef, command);
         },
         publish: (sessionRef) => this.publishSelectedTranscriptFor(sessionRef),
         descriptions: (workspaceId) => this.mcpServerDescriptions(workspaceId),
         now: () => new Date().toISOString(),
+        waitsChanged: (sessionRef, waits) => this.setMcpWaits(sessionRef, waits),
+        waitStarted: (sessionRef, servers) => {
+          this.emitSessionEvent(
+            { type: "mcpWaitStarted", sessionRef, timestamp: new Date().toISOString(), servers },
+            this.state,
+          ).catch((error: unknown) => {
+            console.error("[app-store] MCP wait notice failed", error);
+          });
+        },
       },
       this.sessionState.mcpCardsBySession,
     );
@@ -3923,7 +3945,7 @@ export class DesktopAppStore {
   async runMcpCli(
     workspaceId: string,
     args: readonly string[],
-    options: { readonly signal?: AbortSignal; readonly onStdout?: (chunk: string) => void },
+    options: Parameters<McpStatusHost["runMcp"]>[2],
   ): Promise<McpCliResult> {
     await this.initialize();
     const ws = this.workspaceRefFromState(workspaceId);
@@ -4007,13 +4029,14 @@ export class DesktopAppStore {
   async signInBundledMcpServer(
     workspaceId: string,
     name: string,
-    options: { readonly signal: AbortSignal; readonly onUrl: (url: string) => void },
+    options: Parameters<BundledMcpHost["signIn"]>[2],
   ): Promise<void> {
     const ws = this.requireWorkspaceRef(workspaceId);
     await signInBundledMcpServer(this.requireBundledMcpServer(name), {
       cwd: ws.path,
       signal: options.signal,
       onAuthorizationUrl: options.onUrl,
+      openBrowser: options.openBrowser,
     });
   }
 
@@ -4057,7 +4080,7 @@ export class DesktopAppStore {
 
   /** The MCP status owner the threads' MCP cards read from and sign in through. */
   attachMcpStatus(
-    owner: Pick<McpStatusOwner, "get" | "refresh" | "signIn" | "cancelSignIn">,
+    owner: Pick<McpStatusOwner, "get" | "refresh" | "signIn" | "cancelSignIn" | "finishSignIn">,
   ): void {
     this.mcpStatus = owner;
   }
@@ -4082,6 +4105,46 @@ export class DesktopAppStore {
       throw new Error("Unknown thread");
     }
     await this.mcpCards.run(sessionRef, server, action);
+  }
+
+  /** A button of the phone's card for a run that waits for an MCP server. */
+  async runMcpWaitAction(
+    sessionRef: SessionRef,
+    server: string,
+    action: McpWaitAction,
+  ): Promise<void> {
+    await this.initialize();
+    switch (action.type) {
+      case "sign_in":
+        await this.mcpCards.run(sessionRef, server, "sign-in", { onPhone: true });
+        return;
+      case "finish_sign_in":
+        await this.mcpCards.finishSignIn(sessionRef, server, action.content.redirect);
+        return;
+      case "cancel_sign_in":
+        await this.mcpCards.run(sessionRef, server, "cancel-sign-in", { onPhone: true });
+        return;
+      case "check_again":
+        await this.mcpCards.run(sessionRef, server, "check-again");
+        return;
+      case "skip":
+        await this.mcpCards.run(sessionRef, server, "skip");
+        return;
+    }
+  }
+
+  private setMcpWaits(sessionRef: SessionRef, waits: readonly DesktopMcpWait[]): void {
+    const key = sessionKey(sessionRef);
+    if (isDeepStrictEqual(this.state.mcpWaitsBySession[key] ?? [], waits)) return;
+    this.state = {
+      ...this.state,
+      mcpWaitsBySession: updateRecordValue(
+        this.state.mcpWaitsBySession,
+        key,
+        waits.length > 0 ? waits : undefined,
+      ),
+    };
+    this.emit();
   }
 
   /** Where a card made by a warning that arrives now follows the thread's transcript. */
@@ -5973,17 +6036,20 @@ export class DesktopAppStore {
     return created;
   }
 
-  private applyHostUiRequest(event: Extract<SessionDriverEvent, { type: "hostUiRequest" }>): void {
+  /** True when the thread's MCP card took the request; such a notice notifies nobody. */
+  private applyHostUiRequest(
+    event: Extract<SessionDriverEvent, { type: "hostUiRequest" }>,
+  ): boolean {
     const key = sessionKey(event.sessionRef);
     if (event.request.kind === "reset") {
       this.clearExtensionDialogTimeoutsForSession(event.sessionRef);
       this.sessionState.extensionUiBySession.delete(key);
-      return;
+      return false;
     }
     if (event.request.kind === "dismiss") {
       this.clearExtensionDialogTimeout(event.sessionRef, event.request.requestId);
       this.removePendingExtensionDialog(event.sessionRef, event.request.requestId);
-      return;
+      return false;
     }
 
     const uiState = this.getOrCreateExtensionUiState(event.sessionRef);
@@ -6001,7 +6067,7 @@ export class DesktopAppStore {
         // The app's own reconnect is answered on its card row, and pi's one-time MCP warning is
         // the card itself. A warning that does not read as pi's stays a toast.
         if (this.mcpCards.captureNotify(event.sessionRef, event.request)) {
-          break;
+          return true;
         }
         const mcpWarning =
           event.request.level === "warning"
@@ -6013,7 +6079,7 @@ export class DesktopAppStore {
             mcpWarning,
             this.mcpCardAnchor(event.sessionRef),
           );
-          break;
+          return true;
         }
         this.addExtensionNotice(
           event.sessionRef,
@@ -6039,6 +6105,7 @@ export class DesktopAppStore {
         }
         break;
     }
+    return false;
   }
 
   private extensionDialogTimeoutKey(sessionRef: SessionRef, requestId: string): string {
@@ -6174,6 +6241,7 @@ export class DesktopAppStore {
     // sessionUpdated ticks must not publish a full app snapshot per token.
     // First running tick for a new runningRunId still emits immediately.
     const deferPublish = this.streamingUiPublisher.shouldDefer(event);
+    let takenByMcpCard = false;
     try {
       const knownSession = this.sessionFromState(event.sessionRef);
       const shouldFollowSessionMutation =
@@ -6292,7 +6360,7 @@ export class DesktopAppStore {
         case "toolFinished":
           break;
         case "hostUiRequest":
-          this.applyHostUiRequest(event);
+          takenByMcpCard = this.applyHostUiRequest(event);
           break;
         default:
           break;
@@ -6352,7 +6420,7 @@ export class DesktopAppStore {
     } finally {
       if (deferPublish) {
         this.streamingUiPublisher.schedule(event.sessionRef);
-        await this.emitSessionEvent(event, this.state);
+        if (!takenByMcpCard) await this.emitSessionEvent(event, this.state);
       } else {
         this.streamingUiPublisher.cancel(event.sessionRef);
         const snapshot = this.emit();
@@ -6368,7 +6436,7 @@ export class DesktopAppStore {
           }
         }
         this.publishSelectedTranscriptFor(event.sessionRef);
-        await this.emitSessionEvent(event, snapshot);
+        if (!takenByMcpCard) await this.emitSessionEvent(event, snapshot);
       }
       this.streamingUiPublisher.observe(event);
     }

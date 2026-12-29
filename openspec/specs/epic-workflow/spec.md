@@ -250,7 +250,7 @@ pi-gui SHALL offer the tool `update_epic_plan`. It SHALL change the calling thre
 
 ### Requirement: A lead's question goes to the workflow thread
 
-A subtask lead's `ask_user` question SHALL show to the user as a card in the workflow thread, unless its type is "lead" in the workflow thread's settings. With the default settings it shows to the user. When the question goes to the workflow lead, pi-gui SHALL send the workflow thread one message with the question, the subtask's ID and title, the context, the options and a question id. The workflow agent's answer SHALL become the lead's `ask_user` result. A self-made answer SHALL need a reason, a cost and an impact and SHALL show as a decision entry. A passed-on answer SHALL show as a `workflow-answer` message. The lead's thread SHALL get a note that says who decided.
+A subtask lead's `ask_user` question SHALL show to the user as a card in the workflow thread, unless its type is "lead" there. Then that thread SHALL get one message with the question, subtask, context, options and question id, and its answer SHALL become the result. A self-made answer SHALL need a reason, a cost and an impact and show as a decision entry; a passed-on one as a `workflow-answer`. The call an entry names SHALL NOT show too. The lead's thread SHALL get a note of who decided.
 
 #### Scenario: A lead's question is answered through the workflow thread
 
@@ -258,8 +258,8 @@ A subtask lead's `ask_user` question SHALL show to the user as a card in the wor
 - **THEN** while the first question is open, the TASK-1.2 lead thread, when selected, shows no `[data-question-card]` and no dialog, its sidebar row does not have `data-sidebar-indicator` "waiting", and the board row of TASK-1.2 reads "Running"
 - **AND** the workflow thread's transcript has exactly one `thread-message-row` element for the first question, its `message-project-origin` element reads "From epic workflow TASK-1, subtask TASK-1.2", its `thread-message-preview` element reads "Question: Which database?", no `.timeline-item__bubble` element contains "Which database?", the view has no `queued-composer-message` row, and the transcript item's text contains "TASK-1.2", "Second", "Which database?", "Both work.", "Postgres", "SQLite", "Question id:" and "answer_subtask_question"
 - **AND** after the user expands that row and clicks its `thread-message-open` button, the selected thread is TASK-1.2's lead thread
-- **AND** the workflow thread's transcript then has one `[data-testid="timeline-decision"]` element with `data-decided-by` "workflow-lead" that contains "Decided by the workflow lead", "TASK-1.2", "Which database?", "Postgres", "The epic names Postgres.", "None." and "TASK-1.2 uses Postgres.", and one `workflow-answer` message that contains "TASK-1.2", "Which region?", "eu", "the user" and "The user picked eu." and is not a `timeline-decision` element
-- **AND** TASK-1.2's lead thread then has one `[data-testid="timeline-decision"]` element with `data-decided-by` "workflow-lead" that contains "Decided by the workflow lead" and "Postgres", and one custom message that contains "Decided by the user" and "eu"
+- **AND** the workflow thread's transcript then has one `[data-testid="timeline-decision"]` element with `data-decided-by` "workflow-lead" that, after a click on its header, contains "Decided by the workflow lead", "TASK-1.2", "Which database?", "Postgres", "The epic names Postgres.", "None." and "TASK-1.2 uses Postgres.", and one `workflow-answer` message that, after a click on its header, contains "TASK-1.2", "Which region?", "eu", "the user" and "The user picked eu." and is not a `timeline-decision` element, and these two are its only `[data-event-kind="decision"]` elements, and no `.timeline-tool` element names `answer_subtask_question`
+- **AND** TASK-1.2's lead thread then has one `[data-testid="timeline-decision"]` element with `data-decided-by` "workflow-lead" that contains "Decided by the workflow lead" and "Postgres", and one `workflow-answer` message that, after a click on its header, contains "Decided by the user" and "eu"
 - **AND** the next model request of TASK-1.2's lead holds a tool result that contains `The workflow thread answered "Which database?" with: Postgres` and "counts as the user's answer"
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "a lead's question is answered through the workflow thread"`
 
@@ -299,7 +299,7 @@ Every open card of a workflow lead that does not go to the workflow lead (confir
 
 ### Requirement: A lead thread asks the user nothing
 
-A workflow lead's thread SHALL show no card and SHALL NOT have the waiting mark. The workflow thread's row SHALL have the waiting mark while a lead has a card for the user. A notification for a lead's card for the user SHALL name and open the workflow thread; a card that goes to the workflow lead SHALL send none. Other threads SHALL keep their own cards, waiting mark and notifications. Opening or leaving a lead thread SHALL NOT answer or close its cards.
+A workflow lead's thread SHALL show no question card and SHALL have the waiting mark only while its own run waits for an MCP server. The workflow thread's row SHALL have the waiting mark while a lead has a card for the user. A notification for such a card SHALL name and open the workflow thread; a card that goes to the workflow lead SHALL send none. Other threads SHALL keep their own cards, mark and notifications. Opening or leaving a lead thread SHALL NOT close its cards.
 
 #### Scenario: A lead thread shows no card and no waiting mark
 

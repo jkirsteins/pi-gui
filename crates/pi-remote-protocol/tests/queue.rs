@@ -48,6 +48,7 @@ fn queue_and_queue_actions_have_the_documented_json() {
         threads: vec![],
         transcript: None,
         cards: vec![],
+        mcp_waits: Vec::new(),
         queue: vec![QueuedMessage {
             id: "q1".into(),
             text: "hi".into(),
@@ -76,6 +77,7 @@ fn queue_and_queue_actions_have_the_documented_json() {
         thread_order: None,
         transcript: None,
         cards: None,
+        mcp_waits: None,
         queue: Some(vec![]),
         merge_queue: None,
         limits: None,

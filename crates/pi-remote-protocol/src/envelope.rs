@@ -807,6 +807,9 @@ pub struct StateSnapshot {
     /// The open card of the subscribed thread, if any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cards: Vec<Card>,
+    /// The MCP servers the subscribed thread's run waits for. Needs protocol version 17.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mcp_waits: Vec<McpWait>,
     /// The queued messages of the subscribed thread, in queue order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub queue: Vec<QueuedMessage>,
@@ -850,6 +853,10 @@ pub struct StateChange {
     /// The new card list of the subscribed thread, when it changed; empty once the card closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cards: Option<Vec<Card>>,
+    /// The new MCP waits of the subscribed thread, when they changed; empty once none is left.
+    /// Needs protocol version 17.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mcp_waits: Option<Vec<McpWait>>,
     /// The new queue of the subscribed thread, when it changed; empty once it is empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queue: Option<Vec<QueuedMessage>>,
@@ -876,6 +883,85 @@ pub enum UploadKind {
     Image,
     /// Any other file.
     File,
+}
+
+/// An MCP server that a thread's run waits for.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct McpWait {
+    /// The id an action names the wait by.
+    pub id: String,
+    /// The name of the server.
+    pub server: String,
+    /// Where the wait stands.
+    pub state: McpWaitState,
+    /// The last thing that went wrong.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// The sign-in page, while a sign-in started on the phone is open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sign_in: Option<McpSignInLink>,
+}
+
+/// The sign-in page of an MCP server and the loopback address it redirects to.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct McpSignInLink {
+    /// The page to open.
+    pub url: String,
+    /// The address whose request the phone catches.
+    pub redirect: String,
+}
+
+/// Where a wait for an MCP server stands.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum McpWaitState {
+    /// The server needs a sign-in.
+    NeedsSignIn,
+    /// A sign-in is starting.
+    Starting,
+    /// A sign-in started on the phone waits for the redirect.
+    SignInOpen,
+    /// A sign-in is open on the desktop.
+    OnMac,
+    /// The server failed to connect.
+    Failed,
+    /// The desktop is connecting to the server.
+    Checking,
+}
+
+/// What the phone does about a wait for an MCP server.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(tag = "type", content = "content", rename_all = "snake_case")]
+pub enum McpWaitAction {
+    /// Start a sign-in for the phone.
+    SignIn,
+    /// Stop the running sign-in.
+    CancelSignIn,
+    /// Give the desktop the address the sign-in page redirected to.
+    FinishSignIn {
+        /// The address, with the authorization code.
+        redirect: RedirectUrl,
+    },
+    /// Connect to the server again.
+    CheckAgain,
+    /// Let the run continue without the server.
+    Skip,
+}
+
+/// The address a sign-in page redirected to. It holds an authorization code, so its debug text
+/// does not show it.
+#[typeshare]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq)]
+pub struct RedirectUrl(pub String);
+
+impl std::fmt::Debug for RedirectUrl {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("RedirectUrl(..)")
+    }
 }
 
 /// What the phone asks a thread to do.
@@ -927,6 +1013,13 @@ pub enum ThreadAction {
     },
     /// Archive the thread and the threads it started, like the sidebar's Archive. Needs protocol version 9.
     Archive,
+    /// Act on an MCP server the thread's run waits for. Needs protocol version 17.
+    Mcp {
+        /// The id of the wait.
+        wait: String,
+        /// What to do.
+        action: McpWaitAction,
+    },
     /// Change the thread's model. Needs protocol version 7.
     SetModel {
         /// The provider id.

@@ -173,6 +173,7 @@ struct ListInput {
     pinned_order: Vec<String>,
     wakes: Vec<WakeInput>,
     merging: HashSet<String>,
+    mcp_waiting: HashSet<String>,
     starting: HashSet<String>,
     runs: Vec<ItemInput>,
     starts: Vec<ItemInput>,
@@ -1106,6 +1107,7 @@ fn list_facts(mut input: ListInput) -> ListFacts {
             })
             .collect(),
         merging: input.merging,
+        mcp_waiting: input.mcp_waiting,
         starting: input.starting,
         runs: input.runs.into_iter().map(item).collect(),
         starts: input.starts.into_iter().map(item).collect(),

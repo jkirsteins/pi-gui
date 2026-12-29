@@ -3,10 +3,10 @@ id: TASK-470.4
 title: >-
   The model picker offers maker + model + effort + billing type, with no
   internal provider ids
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-24T07:13:00Z'
-updated_date: '2026-12-27T15:30:02Z'
+updated_date: '2026-12-29T03:35:14Z'
 labels:
   - providers
   - billing
@@ -40,3 +40,9 @@ Epic context: the user wants to think in terms of "I want Anthropic models" or "
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: model-picker-billing-type
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #297: https://github.com/jkirsteins/pi-gui/pull/297
+<!-- SECTION:FINAL_SUMMARY:END -->

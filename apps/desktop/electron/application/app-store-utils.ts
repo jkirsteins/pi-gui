@@ -59,7 +59,15 @@ export function transcriptForWindow(
 ): readonly TranscriptMessage[] {
   let result = transcriptsForWindow.get(transcript);
   if (!result) {
-    result = transcript.map((message) => messageForWindow(sessionRef, message));
+    // An answer's entry names its tool call, so the window shows that answer once. The phone keeps the call.
+    const named = new Set(
+      transcript.flatMap((message) =>
+        message.kind === "custom" && message.toolCallId ? [message.toolCallId] : [],
+      ),
+    );
+    result = transcript
+      .filter((message) => message.kind !== "tool" || !named.has(message.callId))
+      .map((message) => messageForWindow(sessionRef, message));
     transcriptsForWindow.set(transcript, result);
   }
   return result;
