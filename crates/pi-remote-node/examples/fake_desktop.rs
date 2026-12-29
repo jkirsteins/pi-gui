@@ -126,9 +126,13 @@ impl Desktop {
             }
             Message::Command {
                 id,
-                action: ThreadAction::Send { .. },
+                action: ThreadAction::Send { text, .. },
                 ..
             } => {
+                let index = u32::try_from(self.transcript.len()).expect("a short transcript");
+                // The phone shows its message as waiting until an entry carries the command's id.
+                self.transcript
+                    .push(entry(index, EntryKind::User, &text, Some(id.clone())));
                 let result = Message::CommandResult {
                     id,
                     ok: true,
