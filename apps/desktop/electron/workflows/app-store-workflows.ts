@@ -513,7 +513,10 @@ export function createWorkflowOwner(
   }
 
   async function refreshResults(id: string): Promise<void> {
-    for (const node of find(id)?.nodes ?? []) {
+    // Each node is read again, as a plan change can be saved while the pass awaits.
+    for (const taskId of (find(id)?.nodes ?? []).map((entry) => entry.taskId)) {
+      const node = find(id)?.nodes.find((entry) => entry.taskId === taskId);
+      if (!node) continue;
       if (node.status === "running" && !node.lead) {
         // Ticks are serial, so a running node with no lead was cut off by a restart.
         const error = `The app stopped while starting this lead. A worktree for ${node.taskId} may be left in the project. Remove it, or start the task by hand.`;
@@ -535,7 +538,10 @@ export function createWorkflowOwner(
 
   /** Archives the lead of a subtask whose task is done, whatever the outcome, with its workers, once it is idle. */
   async function archiveFinishedLeads(id: string): Promise<void> {
-    for (const node of find(id)?.nodes ?? []) {
+    // Each node is read again, as a plan change can be saved while the pass awaits.
+    for (const taskId of (find(id)?.nodes ?? []).map((entry) => entry.taskId)) {
+      const node = find(id)?.nodes.find((entry) => entry.taskId === taskId);
+      if (!node) continue;
       if ((node.status !== "merged" && node.status !== "failed") || !node.lead || node.leadArchived)
         continue;
       const state = readState(node.lead.path);

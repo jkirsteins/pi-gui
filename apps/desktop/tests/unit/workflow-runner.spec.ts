@@ -550,3 +550,100 @@ test("the workflow thread is told that it can skip a subtask", async () => {
     ),
   ).toHaveLength(1);
 });
+
+/** A lead folder whose task is done with the given outcome. */
+function doneLead(sessionId: string, outcome: "completed" | "closed") {
+  const path = mkdtempSync(join(tmpdir(), "workflow-race-"));
+  const folder = join(path, ".pi-gui", "bundled-plugins", "lifecycle");
+  mkdirSync(folder, { recursive: true });
+  const finish = (next: string) =>
+    writeFileSync(join(folder, "state.json"), JSON.stringify({ stage: "done", outcome: next }));
+  finish(outcome);
+  return { ref: { ...ref(sessionId), path }, finish };
+}
+
+async function skipNow(
+  owner: ReturnType<typeof createWorkflowOwner>,
+  nodes: readonly WorkflowNode[],
+  taskId: string,
+) {
+  const change = {
+    satisfied: [],
+    drop: [],
+    skip: [taskId],
+    seen: Object.fromEntries(nodes.map((entry) => [entry.taskId, entry.status])),
+  };
+  const after = changePlan(nodes, change);
+  if (typeof after === "string") throw new Error(after);
+  expect(
+    await owner.changeWorkflow(ref("wf"), { ...change, shown: planShape(after, undefined) }),
+  ).toEqual({ saved: true });
+}
+
+test("a skip saved during a tick is not overwritten by that tick", async () => {
+  const target = doneLead("l2", "closed");
+  const fake = fakeHost(
+    [
+      record([
+        { ...node("TASK-1.1", 1), status: "running", lead: doneLead("l1", "completed").ref },
+        { ...node("TASK-1.2", 2), status: "failed", lead: target.ref },
+      ]),
+    ],
+    "",
+    { workspacePath: () => undefined },
+  );
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const save = fake.host.saveWorkflows;
+  let held = false;
+  fake.host.saveWorkflows = async (records) => {
+    await save(records);
+    if (held) return;
+    held = true;
+    entered.resolve();
+    await release.promise;
+  };
+  const owner = createWorkflowOwner(fake.host);
+  const tick = owner.tick();
+  await entered.promise;
+  try {
+    await skipNow(owner, fake.state.workflows[0]!.nodes, "TASK-1.2");
+    target.finish("completed");
+  } finally {
+    release.resolve();
+    await tick;
+  }
+  expect(fake.state.workflows[0]!.nodes[1]!.status).toBe("skipped");
+});
+
+test("a skip saved during a tick stops that tick from archiving the skipped lead", async () => {
+  const failed = (taskId: string, ordinal: number): WorkflowNode => ({
+    ...node(taskId, ordinal),
+    status: "failed",
+    lead: doneLead(taskId, "closed").ref,
+  });
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const archived: string[] = [];
+  const fake = fakeHost([record([failed("TASK-1.1", 1), failed("TASK-1.2", 2)])], "", {
+    workspacePath: () => undefined,
+    archiveLead: async (lead) => {
+      if (lead.sessionId === "TASK-1.1") {
+        entered.resolve();
+        await release.promise;
+      }
+      archived.push(lead.sessionId);
+    },
+  });
+  const owner = createWorkflowOwner(fake.host);
+  const tick = owner.tick();
+  await entered.promise;
+  try {
+    await skipNow(owner, fake.state.workflows[0]!.nodes, "TASK-1.2");
+  } finally {
+    release.resolve();
+    await tick;
+  }
+  expect(archived).toEqual(["TASK-1.1"]);
+  expect(fake.state.workflows[0]!.nodes[1]!.leadArchived).toBeUndefined();
+});

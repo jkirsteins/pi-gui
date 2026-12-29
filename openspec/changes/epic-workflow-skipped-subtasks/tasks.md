@@ -26,3 +26,15 @@
 ## 6. Checks
 
 - [x] 6.1 Run every "Verified by" command of this change, the whole of `workflow-*.spec.ts`, `thread-list-parity.spec.ts` and `phone-view.spec.ts` in the unit tests, `cargo test -p pi-client-core -p pi-client-wasm`, and `pnpm check`.
+
+## Review fix round 1
+
+- [x] R1.1 (rule 1, demonstrated defect) A skip saved during a tick is lost, or its lead is archived. Cause: `refreshResults` and `archiveFinishedLeads` in `apps/desktop/electron/workflows/app-store-workflows.ts` loop over the node objects of one snapshot (`find(id)?.nodes`) and await work between iterations. A node that was skipped during an earlier await still reads `failed` in the snapshot. Then `subtaskResult` turns it into `merged`, or the archive pass archives its lead. The designer reproduced both with the reviewer's `race.spec.ts` (2 failed: `merged` instead of `skipped`, and an extra archive of TASK-1.2).
+  - Fix: in both functions, loop over the task IDs of the snapshot, not its node objects: `for (const taskId of (find(id)?.nodes ?? []).map((entry) => entry.taskId)) { const node = find(id)?.nodes.find((entry) => entry.taskId === taskId); if (!node) continue; ... }`. Keep the rest of each loop body as it is. In `refreshResults` nothing is awaited between `readState`, `subtaskResult` and `patch`, so the fresh node is still current when it is patched. Do not change `subtaskResult`, `patch` or `startLeads`.
+  - Accepted limit: a skip saved while `archiveLead` runs for that same subtask cannot stop that archive. The patch keeps the status `skipped`.
+  - Tests: add two tests to `apps/desktop/tests/unit/workflow-runner.spec.ts`, ported from the reviewer's `race.spec.ts` (in the task scratch folder, `reviewer-race.pI41eV`), using `fakeHost`, `node` and `record` from `../helpers/workflow-runner-fixture`:
+    - "a skip saved during a tick is not overwritten by that tick": TASK-1.1 running with a lead at done/completed, TASK-1.2 failed with a lead at done/closed. The first `saveWorkflows` holds until the test saves a skip of TASK-1.2 through `owner.changeWorkflow` and writes TASK-1.2's lead state as done/completed. After the tick, TASK-1.2 is `skipped`. It fails before the fix with `merged`.
+    - "a skip saved during a tick stops that tick from archiving the skipped lead": TASK-1.1 and TASK-1.2 failed, each with a lead at done/closed. `archiveLead` for TASK-1.1 holds until the test saves a skip of TASK-1.2. After the tick, only TASK-1.1 was archived, and TASK-1.2 has no `leadArchived`. It fails before the fix with both archived.
+  - Run both tests, the whole `workflow-runner.spec.ts`, and every "Verified by" command of this change.
+
+No finding was refuted.
