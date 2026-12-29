@@ -25,18 +25,18 @@ pi-gui SHALL offer threads the tool `propose_epic_plan` (parent task, concurrenc
 
 ### Requirement: Plain code decides when a subtask starts
 
-Pure functions SHALL decide starts and results. A subtask SHALL start only when it has no lead, every dependency is merged, and the workflow thread is not archived. At most `concurrency` subtasks SHALL run, in ordinal order. A lead at done is merged unless its outcome is closed, which is failed. A lead that cannot start is failed. A saved merged result SHALL never change. A saved failed result SHALL become merged when its lead is at done and not closed. Results SHALL be saved.
+Pure functions SHALL decide starts and results. A subtask SHALL start only when it has no lead, every dependency is merged or skipped, and the workflow thread is not archived. At most `concurrency` subtasks SHALL run, in ordinal order. A lead at done is merged, or failed when its outcome is closed. A lead that cannot start is failed. A saved merged or skipped result SHALL never change. A saved failed one SHALL become merged when its lead is at done and not closed. Results SHALL be saved.
 
 #### Scenario: Start and wait decisions
 
-- **WHEN** the start function is given: a subtask whose dependency is running; a subtask whose dependency is merged; a subtask whose dependency failed; a subtask whose dependency was done in Backlog.md before the run; four startable subtasks with concurrency 3 and one subtask already running; and a startable subtask in a workflow whose thread is archived
-- **THEN** it starts, in order: none; that subtask; none; that subtask; the two startable subtasks with the lowest ordinals; none
+- **WHEN** the start function is given: a subtask whose dependency is running; a subtask whose dependency is merged; a subtask whose dependency failed; a subtask whose dependency is skipped; a subtask whose dependency was done in Backlog.md before the run; four startable subtasks with concurrency 3 and one subtask already running; and a startable subtask in a workflow whose thread is archived
+- **THEN** it starts, in order: none; that subtask; none; that subtask; that subtask; the two startable subtasks with the lowest ordinals; none
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-scheduler.spec.ts -g "start and wait decisions"`
 
 #### Scenario: A subtask's result comes from its lead's task state
 
-- **WHEN** the result function is given, for a subtask saved as running: a lead task state at stage monitor, at stage done with no outcome, at stage done with outcome closed, and at stage done with outcome completed; for a subtask saved as merged: no task state, and a task state at stage done with outcome closed; for a subtask saved as failed: a task state at stage done with outcome completed, a task state at stage done with no outcome, a task state at stage discuss, and no task state
-- **THEN** the results are, in order: running, merged, failed, merged, merged, merged, merged, merged, failed, failed
+- **WHEN** the result function is given, for a subtask saved as running: a lead task state at stage monitor, at stage done with no outcome, at stage done with outcome closed, and at stage done with outcome completed; for a subtask saved as merged: no task state, and a task state at stage done with outcome closed; for a subtask saved as failed: a task state at stage done with outcome completed, a task state at stage done with no outcome, a task state at stage discuss, and no task state; for a subtask saved as skipped: no task state, a task state at stage done with outcome closed, and a task state at stage done with outcome completed
+- **THEN** the results are, in order: running, merged, failed, merged, merged, merged, merged, merged, failed, failed, skipped, skipped, skipped
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-scheduler.spec.ts -g "a subtask's result comes from its lead's task state"`
 
 #### Scenario: A completed subtask counts as merged, also in a record saved before
@@ -250,7 +250,7 @@ pi-gui SHALL offer the tool `update_epic_plan`. It SHALL change the calling thre
 
 ### Requirement: A lead's question goes to the workflow thread
 
-A subtask lead's `ask_user` question SHALL show to the user as a card in the workflow thread, unless its type is "lead" in the workflow thread's settings. With the default settings it shows to the user. When the question goes to the workflow lead, pi-gui SHALL send the workflow thread one message with the question, the subtask's ID and title, the context, the options and a question id. The workflow agent's answer SHALL become the lead's `ask_user` result. A self-made answer SHALL need a reason, a cost and an impact and SHALL show as a decision entry. A passed-on answer SHALL show as a `workflow-answer` message. The lead's thread SHALL get a note that says who decided.
+A subtask lead's `ask_user` question SHALL show to the user as a card in the workflow thread, unless its type is "lead" there. Then that thread SHALL get one message with the question, subtask, context, options and question id, and its answer SHALL become the result. A self-made answer SHALL need a reason, a cost and an impact and show as a decision entry; a passed-on one as a `workflow-answer`. The call an entry names SHALL NOT show too. The lead's thread SHALL get a note of who decided.
 
 #### Scenario: A lead's question is answered through the workflow thread
 
@@ -258,8 +258,8 @@ A subtask lead's `ask_user` question SHALL show to the user as a card in the wor
 - **THEN** while the first question is open, the TASK-1.2 lead thread, when selected, shows no `[data-question-card]` and no dialog, its sidebar row does not have `data-sidebar-indicator` "waiting", and the board row of TASK-1.2 reads "Running"
 - **AND** the workflow thread's transcript has exactly one `thread-message-row` element for the first question, its `message-project-origin` element reads "From epic workflow TASK-1, subtask TASK-1.2", its `thread-message-preview` element reads "Question: Which database?", no `.timeline-item__bubble` element contains "Which database?", the view has no `queued-composer-message` row, and the transcript item's text contains "TASK-1.2", "Second", "Which database?", "Both work.", "Postgres", "SQLite", "Question id:" and "answer_subtask_question"
 - **AND** after the user expands that row and clicks its `thread-message-open` button, the selected thread is TASK-1.2's lead thread
-- **AND** the workflow thread's transcript then has one `[data-testid="timeline-decision"]` element with `data-decided-by` "workflow-lead" that contains "Decided by the workflow lead", "TASK-1.2", "Which database?", "Postgres", "The epic names Postgres.", "None." and "TASK-1.2 uses Postgres.", and one `workflow-answer` message that contains "TASK-1.2", "Which region?", "eu", "the user" and "The user picked eu." and is not a `timeline-decision` element
-- **AND** TASK-1.2's lead thread then has one `[data-testid="timeline-decision"]` element with `data-decided-by` "workflow-lead" that contains "Decided by the workflow lead" and "Postgres", and one custom message that contains "Decided by the user" and "eu"
+- **AND** the workflow thread's transcript then has one `[data-testid="timeline-decision"]` element with `data-decided-by` "workflow-lead" that, after a click on its header, contains "Decided by the workflow lead", "TASK-1.2", "Which database?", "Postgres", "The epic names Postgres.", "None." and "TASK-1.2 uses Postgres.", and one `workflow-answer` message that, after a click on its header, contains "TASK-1.2", "Which region?", "eu", "the user" and "The user picked eu." and is not a `timeline-decision` element, and these two are its only `[data-event-kind="decision"]` elements, and no `.timeline-tool` element names `answer_subtask_question`
+- **AND** TASK-1.2's lead thread then has one `[data-testid="timeline-decision"]` element with `data-decided-by` "workflow-lead" that contains "Decided by the workflow lead" and "Postgres", and one `workflow-answer` message that, after a click on its header, contains "Decided by the user" and "eu"
 - **AND** the next model request of TASK-1.2's lead holds a tool result that contains `The workflow thread answered "Which database?" with: Postgres` and "counts as the user's answer"
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "a lead's question is answered through the workflow thread"`
 
@@ -299,7 +299,7 @@ Every open card of a workflow lead that does not go to the workflow lead (confir
 
 ### Requirement: A lead thread asks the user nothing
 
-A workflow lead's thread SHALL show no card and SHALL NOT have the waiting mark. The workflow thread's row SHALL have the waiting mark while a lead has a card for the user. A notification for a lead's card for the user SHALL name and open the workflow thread; a card that goes to the workflow lead SHALL send none. Other threads SHALL keep their own cards, waiting mark and notifications. Opening or leaving a lead thread SHALL NOT answer or close its cards.
+A workflow lead's thread SHALL show no question card and SHALL have the waiting mark only while its own run waits for an MCP server. The workflow thread's row SHALL have the waiting mark while a lead has a card for the user. A notification for such a card SHALL name and open the workflow thread; a card that goes to the workflow lead SHALL send none. Other threads SHALL keep their own cards, mark and notifications. Opening or leaving a lead thread SHALL NOT close its cards.
 
 #### Scenario: A lead thread shows no card and no waiting mark
 
@@ -727,3 +727,71 @@ When the thread decides its plan changes, the workflow agent's instructions SHAL
 - **THEN** the first contain "It joins the running workflow only when you add it with update_epic_plan." and "Changes to this workflow's plan are yours to decide.", name `lead_decisions.design`, and do not contain "only when the user agrees"
 - **AND** the second contain "It joins the running workflow only when the user agrees and you add it with update_epic_plan." and do not contain "Changes to this workflow's plan are yours to decide."
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-agent.spec.ts -g "the workflow agent is told who decides plan changes"`
+
+### Requirement: The workflow thread skips a subtask as a plan change
+
+`update_epic_plan` SHALL take `skip`, a list of subtask IDs to leave out of this run. Only a waiting or failed subtask SHALL be skipped. A skip SHALL follow the approval rules of every other plan change. A skipped subtask SHALL stay in the workflow with status skipped, keep its lead and its dependencies, and lose its error. pi-gui SHALL NOT change its backlog task or its lead thread. A refused, declined or out of date change SHALL change nothing.
+
+#### Scenario: An approved skip is saved
+
+- **WHEN** a workflow of TASK-1 has TASK-1.2 failed with a lead and an error, TASK-1.4 waiting on TASK-1.2, TASK-1.5 waiting on TASK-1.4, and TASK-1.6 waiting; and `update_epic_plan` is called with skip TASK-1.2 and TASK-1.6, and the user confirms
+- **THEN** exactly one card was shown, and it contains "Skip: TASK-1.2, TASK-1.6."
+- **AND** the saved workflow has TASK-1.2 skipped with its lead kept and no error, and TASK-1.6 skipped
+- **AND** every other subtask is unchanged, and TASK-1.4 still waits on TASK-1.2
+- **AND** the description of `update_epic_plan` names skipping a waiting or failed subtask
+- **WHEN** the same call, with `lead_decisions.design`, is made over the same first workflow in a thread that decides its plan changes
+- **THEN** no card is shown, the same workflow is saved, and the saved decision entry contains "Skip: TASK-1.2, TASK-1.6."
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-plan.spec.ts -g "an approved skip is saved"`
+
+#### Scenario: Skips that are refused, declined or out of date change nothing
+
+- **WHEN** `update_epic_plan` is called with skip for a running subtask; for a merged subtask; for an ID that is not in the workflow; for a failed subtask that is also in satisfied; and for a waiting subtask that is also in drop
+- **THEN** each reply names the subtask and the reason, no card is shown, and the workflow is unchanged
+- **WHEN** a valid skip is declined; and another valid skip is confirmed after the subtask's status changed while the card was open
+- **THEN** neither skip is saved
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-plan.spec.ts -g "skips that are refused, declined or out of date change nothing"`
+
+#### Scenario: A skipped subtask stays skipped over later runs and its dependents start
+
+- **WHEN** TASK-1.2 is failed with a lead whose task state is at done with outcome closed, and TASK-1.3 waits on TASK-1.2; a skip of TASK-1.2 is saved through the workflow owner's `changeWorkflow`; the runner runs; the lead's task state changes to outcome completed; and a new runner over the saved workflow runs
+- **THEN** after each run TASK-1.2 is saved skipped with the same lead, and TASK-1.3 has a lead
+- **AND** TASK-1.2's lead was not archived, and the workflow thread got no message about TASK-1.2
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-runner.spec.ts -g "a skipped subtask stays skipped over later runs and its dependents start"`
+
+### Requirement: A skipped subtask shows as skipped, not as done or failed
+
+A skipped subtask's board row SHALL read "Skipped" with its own status icon. It SHALL count as neither merged nor failed, and SHALL get no banner entry. The board summary SHALL show "<n> skipped" and the sidebar subtitle SHALL end with " - <n> skipped" when n is above zero. A step SHALL be complete when each of its subtasks is merged or skipped. A subtask SHALL NOT read as blocked by, or waiting on, a skipped one.
+
+#### Scenario: A skipped subtask is settled but neither done nor failed
+
+- **WHEN** the board and progress functions get a workflow with TASK-1.1 merged, TASK-1.2 skipped, TASK-1.3 failed, TASK-1.4 waiting on TASK-1.2, and TASK-1.5 waiting on TASK-1.2 and TASK-1.4
+- **THEN** the counts are total 5, merged 1, failed 1, skipped 1, needs you 0 and running 0, and the progress text is "1 of 5 merged - 1 failed - 1 skipped"
+- **AND** TASK-1.2 reads "Skipped", TASK-1.4 reads "Ready - queued", and TASK-1.5 waits on TASK-1.4 only
+- **AND** the only attention entry is TASK-1.3
+- **AND** step 1 is not complete; when TASK-1.3 is skipped too, step 1 is complete with 1 done
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-progress.spec.ts -g "a skipped subtask is settled but neither done nor failed"`
+
+#### Scenario: A skipped subtask shows on the board
+
+- **WHEN** in the app TASK-1.1 is merged, TASK-1.2's lead closed its task so its row reads "Failed", and TASK-1.3 waits on TASK-1.2; and the workflow thread calls `update_epic_plan` with skip TASK-1.2 and the user confirms the card
+- **THEN** `workflow-summary` contains "1 of 3 done" and "1 skipped" and no "failed", and no banner entry is shown
+- **AND** step 1 shows a check; after the user expands it, the TASK-1.2 row reads "Skipped", has `data-status="skipped"`, and has a visible `workflow-status-icon` with `data-icon="skipped"`
+- **AND** TASK-1.3 gets a lead
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "a skipped subtask shows on the board"`
+
+#### Scenario: A skipped subtask reaches the phone as a waiting row that reads Skipped
+
+- **WHEN** the open workflow thread's board is projected for the phone with one merged and one skipped subtask
+- **THEN** the skipped subtask's row has kind `waiting` and label "Skipped", and the board has `merged` 1 and `failed` 0
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "a skipped subtask reaches the phone as a waiting row that reads Skipped"`
+
+### Requirement: The workflow thread is told that it can skip a subtask
+
+The message about a failed subtask and the workflow agent's instructions SHALL name `skip` as an option next to counting the subtask as done. When the user decides plan changes, both SHALL say to ask with `ask_user` first.
+
+#### Scenario: The workflow thread is told that it can skip a subtask
+
+- **WHEN** the runner saves a subtask as failed because its lead closed it, once in a thread where the user decides plan changes and once in a thread that decides them itself; and the workflow agent's instructions are built for the first thread
+- **THEN** both messages contain "satisfied" and "skip"; the first contains "ask_user" and the second does not
+- **AND** the instructions have one line that contains "skip", "update_epic_plan" and "ask_user"
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-runner.spec.ts -g "the workflow thread is told that it can skip a subtask"`

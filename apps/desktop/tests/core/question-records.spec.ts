@@ -136,6 +136,7 @@ test("an answered question is kept in the thread, collapsed, and survives relaun
 
     const expectOpen = async (record: ReturnType<typeof records.nth>) => {
       await expect(record).toHaveAttribute("data-open", "true");
+      await expect(record).toHaveAttribute("data-event-kind", "question");
       await expect(record.getByTestId("question-record-waiting")).toHaveText(
         "Waiting for your answer",
       );

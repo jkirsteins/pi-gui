@@ -40,12 +40,14 @@ import {
   findSessionByKey,
   pageMessage,
   projectCards,
+  projectMcpWaits,
   projectAttachments,
   projectLimits,
   projectQuestionSections,
   projectThreads,
   projectQueue,
   DECISIONS_SINCE_VERSION,
+  MCP_WAITS_SINCE_VERSION,
   projectTranscript,
   sectionMessage,
   projectIntent,
@@ -117,6 +119,9 @@ export function diffProjection(
   }
   if (!sameJson(previous.cards, next.cards)) {
     change.cards = [...next.cards];
+  }
+  if (!sameJson(previous.mcpWaits ?? [], next.mcpWaits ?? [])) {
+    change.mcp_waits = [...(next.mcpWaits ?? [])];
   }
   if (!sameJson(previous.queue, next.queue)) {
     change.queue = [...next.queue];
@@ -470,6 +475,10 @@ export class PhoneView {
     const open = found.ref;
     const session = found.session;
     const cards = projectCards(state, open);
+    const mcpWaits =
+      (this.host.phoneVersion ?? MCP_WAITS_SINCE_VERSION) >= MCP_WAITS_SINCE_VERSION
+        ? projectMcpWaits(state, open)
+        : [];
     // Read after the waits, so the queue and the transcript are of the same moment.
     const queue = () => projectQueue(this.host.commands.queuedMessages(open));
     const openIds = openQuestionIds(state, open);
@@ -488,6 +497,7 @@ export class PhoneView {
         this.push({
           ...list,
           cards,
+          mcpWaits,
           queue: queue(),
           limits,
           ...(projectedIntent ? { intent: projectedIntent } : {}),
@@ -505,7 +515,7 @@ export class PhoneView {
         // No board without its thread's transcript: the phone takes a snapshot's board only
         // together with the transcript of the thread it has open.
         if (id === this.refreshId && !this.disposed)
-          this.push({ ...list, cards, queue: queue(), limits });
+          this.push({ ...list, cards, mcpWaits, queue: queue(), limits });
       });
   }
 }

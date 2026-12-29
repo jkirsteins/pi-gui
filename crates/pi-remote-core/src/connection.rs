@@ -302,6 +302,7 @@ impl Model {
         {
             self.composer.set_error(&open, NOT_CONFIRMED);
         }
+        self.mcp.on_session_end(&self.commands);
         self.commands.clear();
         if let Some(sheet) = self.decisions.as_mut() {
             sheet.pending = None;
@@ -725,6 +726,7 @@ impl Model {
             (self.live && self.relay_proven).then(|| self.send_text(r#"{"type":"unpair"}"#.into()));
         self.session_end();
         self.outgoing.clear_failed();
+        self.mcp.forget();
         self.clear_waiting();
         self.give_up_start();
         self.fresh_start = false;
@@ -750,6 +752,7 @@ impl Model {
     fn refused(&mut self) -> Cmd {
         self.session_end();
         self.outgoing.clear_failed();
+        self.mcp.forget();
         self.give_up_start();
         self.fresh_start = false;
         self.one_try = false;

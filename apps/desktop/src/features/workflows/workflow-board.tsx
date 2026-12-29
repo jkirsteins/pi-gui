@@ -107,6 +107,20 @@ function StatusIcon({ kind }: { readonly kind: WorkflowNodeKind | "check" }) {
           />
         </svg>
       );
+    case "skipped":
+      return (
+        <svg {...common}>
+          <circle
+            cx="8"
+            cy="8"
+            r="6.2"
+            fill="none"
+            stroke="var(--muted-strong)"
+            strokeWidth="1.5"
+          />
+          <path d="M5 8h6" stroke="var(--muted-strong)" strokeWidth="1.5" strokeLinecap="round" />
+        </svg>
+      );
     default:
       return (
         <svg {...common}>
@@ -216,7 +230,7 @@ function WorkflowBoard({
           : related.downstream.has(taskId)
             ? "downstream"
             : "other";
-  const { merged, running, needsYou, failed } = board.counts;
+  const { merged, running, needsYou, failed, skipped } = board.counts;
   const { slots, attention } = board;
   return (
     <section
@@ -233,9 +247,20 @@ function WorkflowBoard({
           done
         </span>
         <ProgressBar label="Workflow progress" now={merged} max={nodes.length} />
-        {needsYou > 0 ? <span>{needsYou} needs you</span> : null}
-        {running > 0 ? <span>{running} running</span> : null}
-        {failed > 0 ? <span>{failed} failed</span> : null}
+        {(
+          [
+            [needsYou, "needs you"],
+            [running, "running"],
+            [failed, "failed"],
+            [skipped, "skipped"],
+          ] as const
+        ).map(([count, label]) =>
+          count > 0 ? (
+            <span key={label}>
+              {count} {label}
+            </span>
+          ) : null,
+        )}
         <span className="workflow-board__slots">
           {slots} of {workflow.concurrency} slots in use
         </span>

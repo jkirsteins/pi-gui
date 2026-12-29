@@ -83,6 +83,12 @@ struct ThreadScreen<Header: View>: View {
                         core: core, pills: thread.pills, selectedPill: thread.selectedPill,
                         firstWaitingPill: thread.firstWaitingPill, lastWaitingPill: thread.lastWaitingPill)
                 }
+                if let card = thread.mcpCard {
+                    McpCardBar(core: core, card: card, stale: composer.stale)
+                        .padding(.horizontal, Theme.Space.sm)
+                        .padding(.bottom, Theme.Space.xs)
+                        .id(card.wait)
+                }
                 if let readOnly {
                     ReadOnlyBox(core: core, readOnly: readOnly, card: card, stale: composer.stale)
                 } else {

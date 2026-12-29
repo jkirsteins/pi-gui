@@ -173,6 +173,7 @@ struct ListInput {
     pinned_order: Vec<String>,
     wakes: Vec<WakeInput>,
     merging: HashSet<String>,
+    mcp_waiting: HashSet<String>,
     starting: HashSet<String>,
     runs: Vec<ItemInput>,
     starts: Vec<ItemInput>,
@@ -192,6 +193,7 @@ fn status(name: &str) -> NodeStatus {
         "running" => NodeStatus::Running,
         "merged" => NodeStatus::Merged,
         "failed" => NodeStatus::Failed,
+        "skipped" => NodeStatus::Skipped,
         _ => NodeStatus::Waiting,
     }
 }
@@ -869,16 +871,17 @@ pub fn next_milestones(input: &str) -> Result<String, JsError> {
     )))
 }
 
-const KINDS: [NodeKind; 6] = [
+const KINDS: [NodeKind; 7] = [
     NodeKind::Done,
     NodeKind::Failed,
     NodeKind::NeedsYou,
     NodeKind::Running,
     NodeKind::Queued,
     NodeKind::Waiting,
+    NodeKind::Skipped,
 ];
 
-/// The counts of subtasks of these kinds: `[total, merged, needs you, failed, running]`.
+/// The counts of subtasks of these kinds: `[total, merged, needs you, failed, running, skipped]`.
 #[wasm_bindgen(js_name = workflowCounts)]
 #[must_use]
 pub fn workflow_counts(kinds: &[u8]) -> Vec<u32> {
@@ -893,6 +896,7 @@ pub fn workflow_counts(kinds: &[u8]) -> Vec<u32> {
         counts.needs_you,
         counts.failed,
         counts.running,
+        counts.skipped,
     ]
 }
 
@@ -905,6 +909,7 @@ pub fn workflow_progress_text(
     needs_you: u32,
     failed: u32,
     running: u32,
+    skipped: u32,
 ) -> String {
     workflow_order::progress_text(workflow_order::Counts {
         total,
@@ -912,6 +917,7 @@ pub fn workflow_progress_text(
         needs_you,
         failed,
         running,
+        skipped,
     })
 }
 
@@ -1101,6 +1107,7 @@ fn list_facts(mut input: ListInput) -> ListFacts {
             })
             .collect(),
         merging: input.merging,
+        mcp_waiting: input.mcp_waiting,
         starting: input.starting,
         runs: input.runs.into_iter().map(item).collect(),
         starts: input.starts.into_iter().map(item).collect(),

@@ -264,11 +264,15 @@
       "state": 3
     },
     "apps/desktop/src/features/conversation/conversation-timeline.tsx": {
-      "decisions": 81,
-      "state": 4
+      "decisions": 78,
+      "state": 3
     },
     "apps/desktop/src/features/conversation/decision-entry.tsx": {
-      "decisions": 2,
+      "decisions": 1,
+      "state": 0
+    },
+    "apps/desktop/src/features/conversation/event-box.tsx": {
+      "decisions": 9,
       "state": 0
     },
     "apps/desktop/src/features/conversation/extension-card.tsx": {
@@ -356,7 +360,7 @@
       "state": 3
     },
     "apps/desktop/src/features/conversation/question-record.tsx": {
-      "decisions": 6,
+      "decisions": 5,
       "state": 1
     },
     "apps/desktop/src/features/conversation/queued-composer-messages.tsx": {
@@ -380,11 +384,15 @@
       "state": 0
     },
     "apps/desktop/src/features/conversation/thread-message-row.tsx": {
-      "decisions": 5,
+      "decisions": 3,
       "state": 0
     },
     "apps/desktop/src/features/conversation/thread-search.tsx": {
       "decisions": 5,
+      "state": 0
+    },
+    "apps/desktop/src/features/conversation/timeline-events.ts": {
+      "decisions": 2,
       "state": 0
     },
     "apps/desktop/src/features/conversation/timeline-item.tsx": {
@@ -397,6 +405,10 @@
     },
     "apps/desktop/src/features/conversation/timeline-turns.ts": {
       "decisions": 39,
+      "state": 0
+    },
+    "apps/desktop/src/features/conversation/tool-event-box.tsx": {
+      "decisions": 1,
       "state": 0
     },
     "apps/desktop/src/features/conversation/tool-output-images.ts": {
@@ -872,7 +884,7 @@
       "state": 2
     },
     "apps/desktop/src/features/workflows/workflow-board.tsx": {
-      "decisions": 49,
+      "decisions": 48,
       "state": 4
     },
     "apps/desktop/src/global.d.ts": {

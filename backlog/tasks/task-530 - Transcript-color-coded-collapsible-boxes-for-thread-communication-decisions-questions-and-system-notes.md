@@ -3,10 +3,10 @@ id: TASK-530
 title: >-
   Transcript: color-coded, collapsible boxes for thread communication,
   decisions, questions and system notes
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-28T20:40:34Z'
-updated_date: '2026-12-28T20:40:49Z'
+updated_date: '2026-12-29T06:40:55Z'
 labels: []
 dependencies: []
 priority: medium
@@ -31,9 +31,9 @@ Related tasks: TASK-417 (merged: question content inline in the transcript), TAS
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Each inline event (thread message in or out, question record, decision, workflow answer, system note) shows as a box colored by its kind, collapsed to a label and a one-line preview, and expands to its full content
-- [ ] #2 Outgoing thread messages, worker starts and lead actions show as these boxes instead of plain tool rows; an answer to a subtask shows once
-- [ ] #3 An open question and a failed outgoing call stay visible without a click
+- [x] #1 Each inline event (thread message in or out, question record, decision, workflow answer, system note) shows as a box colored by its kind, collapsed to a label and a one-line preview, and expands to its full content
+- [x] #2 Outgoing thread messages, worker starts and lead actions show as these boxes instead of plain tool rows; an answer to a subtask shows once
+- [x] #3 An open question and a failed outgoing call stay visible without a click
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -41,3 +41,9 @@ Related tasks: TASK-417 (merged: question content inline in the transcript), TAS
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: color-coded-transcript-events
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in PR #296 (change color-coded-transcript-events, archived). Every inline transcript event (thread messages in and out, question records, lead decisions, workflow answers, system notes, and the outgoing tools send_message_to_thread, create_child_thread, start_thread, answer_subtask_question, set_stage, amend_contract, update_epic_plan) is a collapsible box of kind thread, decision, question or system, collapsed by default with icon, label and preview. Open questions stay fully visible. A failed outgoing call shows "Not done" and its reason while collapsed; the four tools set details.error on a refusal. A subtask answer shows once in the desktop window; the phone keeps its tool entry. Event mapping lives in the Rust client core. Follow-up: TASK-533 (desktop e2e tests failing on jk).
+<!-- SECTION:FINAL_SUMMARY:END -->

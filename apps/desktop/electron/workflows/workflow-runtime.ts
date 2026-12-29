@@ -87,6 +87,11 @@ function reply(text: string) {
   return { content: [{ type: "text" as const, text }], details: {} };
 }
 
+/** A reply for a call that did not do its work; the transcript marks it. */
+function refused(text: string) {
+  return { ...reply(text), details: { error: text } };
+}
+
 function parseEdges(value: unknown): PlanEdge[] | string {
   if (value === undefined) return [];
   if (!Array.isArray(value)) return "edges must be a list.";
@@ -107,7 +112,8 @@ function cardMessage(
   nodes: readonly Pick<WorkflowNode, "taskId" | "title" | "status" | "waitsOn" | "ordinal">[],
   milestones: readonly string[] | undefined,
 ): string {
-  const open = nodes.filter((node) => node.status !== "merged");
+  const open = nodes.filter((node) => node.status !== "merged" && node.status !== "skipped");
+  const skipped = nodes.filter((node) => node.status === "skipped");
   const done = nodes.filter((node) => node.status === "merged");
   // Titles are free text, so they stay out of the table: only IDs go in cells.
   return [
@@ -133,6 +139,7 @@ function cardMessage(
     ...open.map((node) => `- ${node.taskId}: ${node.title.replace(/\s+/g, " ").trim()}`),
     "",
     `Done already: ${done.map((node) => node.taskId).join(", ") || "-"}.`,
+    ...(skipped.length ? [`Skipped: ${skipped.map((node) => node.taskId).join(", ")}.`] : []),
   ].join("\n");
 }
 
@@ -277,7 +284,12 @@ function planChangeText(
   parentTask: string,
   before: readonly Pick<WorkflowNode, "taskId" | "waitsOn">[],
   after: readonly Pick<WorkflowNode, "taskId" | "waitsOn">[],
-  change: { satisfied: readonly string[]; drop: readonly string[]; add: readonly string[] },
+  change: {
+    satisfied: readonly string[];
+    skip: readonly string[];
+    drop: readonly string[];
+    add: readonly string[];
+  },
   milestones: readonly string[] | undefined,
 ): string {
   const edgesOf = (node: Pick<WorkflowNode, "waitsOn">) => [...node.waitsOn].sort().join();
@@ -286,6 +298,7 @@ function planChangeText(
   return [
     `Changed the ${parentTask} workflow.`,
     ...(change.satisfied.length ? [`Count as done: ${change.satisfied.join(", ")}.`] : []),
+    ...(change.skip.length ? [`Skip: ${change.skip.join(", ")}.`] : []),
     ...(change.drop.length ? [`Drop: ${change.drop.join(", ")}.`] : []),
     ...(change.add.length ? [`Add: ${change.add.join(", ")}.`] : []),
     ...moved.map((node) => `${node.taskId} waits on ${node.waitsOn.join(", ") || "nothing"}.`),
@@ -298,7 +311,7 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
     name: updateEpicPlanToolName,
     label: "Update epic plan",
     description:
-      "Change the epic workflow this thread runs: count failed subtasks as done, drop waiting subtasks, add subtasks filed under the parent after the plan was approved, or change the dependencies of subtasks that have not started. Use it after a subtask ended without a merge or when the user asks to change the plan. When Design and plan approval is Ask me for this thread, always ask the user with ask_user first and do what they chose; never call it on your own, and the user approves the change on one card. When it is Lead decides, decide yourself and pass lead_decisions.design with why, cost and impact; no card is shown. Merged and running subtasks keep their state. milestones renames the steps; a change that moves subtasks between steps must give milestones again, named by outcome.",
+      "Change the epic workflow this thread runs: count failed subtasks as done, skip waiting or failed subtasks, drop waiting subtasks, add subtasks filed under the parent after the plan was approved, or change the dependencies of subtasks that have not started. Use it after a subtask ended without a merge or when the user asks to change the plan. When Design and plan approval is Ask me for this thread, always ask the user with ask_user first and do what they chose; never call it on your own, and the user approves the change on one card. When it is Lead decides, decide yourself and pass lead_decisions.design with why, cost and impact; no card is shown. Merged and running subtasks keep their state. milestones renames the steps; a change that moves subtasks between steps must give milestones again, named by outcome.",
     promptSnippet:
       "update_epic_plan: change this thread's epic workflow, as the Design and plan approval setting lets you.",
     parameters: {
@@ -309,6 +322,12 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
           items: { type: "string" },
           description:
             "Failed subtasks to count as done, so the subtasks waiting on them may start.",
+        },
+        skip: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Waiting or failed subtasks to leave out of this run. They stay on the board as Skipped, count as neither done nor failed, and no longer block. Their backlog tasks stay open.",
         },
         drop: {
           type: "array",
@@ -369,21 +388,23 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
     },
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
       const caller = deps.callerOf(ctx);
-      if (!caller) return reply("This thread cannot change a workflow.");
+      if (!caller) return refused("This thread cannot change a workflow.");
       const workflow = await deps.workflowOf(caller, ctx);
       if (!workflow)
-        return reply("This thread runs no workflow. Use propose_epic_plan to start one.");
+        return refused("This thread runs no workflow. Use propose_epic_plan to start one.");
       const input = (params ?? {}) as Record<string, unknown>;
       const satisfied = parseIds(input.satisfied, "satisfied");
-      if (typeof satisfied === "string") return reply(satisfied);
+      if (typeof satisfied === "string") return refused(satisfied);
+      const skip = parseIds(input.skip, "skip");
+      if (typeof skip === "string") return refused(skip);
       const drop = parseIds(input.drop, "drop");
-      if (typeof drop === "string") return reply(drop);
+      if (typeof drop === "string") return refused(drop);
       const add = parseIds(input.add, "add");
-      if (typeof add === "string") return reply(add);
+      if (typeof add === "string") return refused(add);
       let edges: PlanEdge[] | undefined;
       if (input.edges !== undefined) {
         const parsed = parseEdges(input.edges);
-        if (typeof parsed === "string") return reply(`${parsed} Nothing was changed.`);
+        if (typeof parsed === "string") return refused(`${parsed} Nothing was changed.`);
         edges = parsed;
       }
       const seen = Object.fromEntries(workflow.nodes.map((node) => [node.taskId, node.status]));
@@ -393,7 +414,7 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
         try {
           backlog = await deps.loadBacklog(caller, ctx);
         } catch (error) {
-          return reply(
+          return refused(
             `The backlog could not be read: ${error instanceof Error ? error.message : String(error)} Nothing was changed.`,
           );
         }
@@ -401,12 +422,14 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
         const doneStatus = backlog.statuses[backlog.statuses.length - 1];
         for (const [index, id] of add.entries()) {
           if (add.indexOf(id) < index)
-            return reply(`${id} is named twice in add. Nothing was changed.`);
+            return refused(`${id} is named twice in add. Nothing was changed.`);
           if (workflow.nodes.some((node) => node.taskId === id))
-            return reply(`${id} is already in the workflow. Nothing was changed.`);
+            return refused(`${id} is already in the workflow. Nothing was changed.`);
           const task = subtasks.find((entry) => entry.id === id);
           if (!task)
-            return reply(`${id} is not a subtask of ${workflow.parentTask}. Nothing was changed.`);
+            return refused(
+              `${id} is not a subtask of ${workflow.parentTask}. Nothing was changed.`,
+            );
           added.push({
             taskId: task.id,
             title: task.title,
@@ -417,15 +440,16 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
       }
       const plan: Omit<PlanChange, "shown"> = {
         satisfied,
+        skip,
         drop,
         seen,
         ...(added.length ? { add: added } : {}),
         ...(edges ? { edges } : {}),
       };
       const nodes = changePlan(workflow.nodes, plan);
-      if (typeof nodes === "string") return reply(`${nodes} Nothing was changed.`);
+      if (typeof nodes === "string") return refused(`${nodes} Nothing was changed.`);
       const next = nextMilestones(workflow.nodes, nodes, workflow.milestones, input.milestones);
-      if (typeof next === "string") return reply(`${next} Nothing was changed.`);
+      if (typeof next === "string") return refused(`${next} Nothing was changed.`);
       const change: PlanChange = {
         ...plan,
         ...(input.milestones !== undefined && next.milestones
@@ -435,12 +459,12 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
       };
       if (await deps.decidesPlanChanges(caller, ctx)) {
         const decision = planDecision(input.lead_decisions);
-        if (typeof decision === "string") return reply(decision);
+        if (typeof decision === "string") return refused(decision);
         const what = planChangeText(
           workflow.parentTask,
           workflow.nodes,
           nodes,
-          { satisfied, drop, add },
+          { satisfied, skip, drop, add },
           change.milestones,
         );
         const result = await deps.changeWorkflow(
@@ -449,7 +473,9 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
           ctx,
         );
         if (!result.saved)
-          return reply(`${result.reason} Nothing was changed. Look at the board and decide again.`);
+          return refused(
+            `${result.reason} Nothing was changed. Look at the board and decide again.`,
+          );
         return reply(
           "You changed the plan. The decision is shown in this thread. pi-gui starts the subtasks that may start now. Tell the user and end your turn.",
         );
@@ -461,18 +487,19 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
           cardMessage(workflow.concurrency, nodes, next.milestones),
           "",
           `Count as done: ${list(satisfied)}.`,
+          `Skip: ${list(skip)}.`,
           `Drop: ${list(drop)}.`,
           `Add: ${list(add)}.`,
         ].join("\n"),
         { signal, decisionType: "design" } as ExtensionUIDialogOptions,
       );
       if (!approved)
-        return reply(
+        return refused(
           "The user did not approve the change. Nothing was changed. If a reply from them follows as a message, act on it. Otherwise ask what to change.",
         );
       const result = await deps.changeWorkflow(caller, change, ctx);
       if (!result.saved)
-        return reply(
+        return refused(
           `${result.reason} The workflow changed while the card was open. Nothing was changed. Look at the board and ask the user again.`,
         );
       return reply(
@@ -548,9 +575,9 @@ export function createAnswerSubtaskQuestionTool(
       },
       required: ["question_id", "answer", "decided_by", "reason"],
     },
-    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+    async execute(toolCallId, params, _signal, _onUpdate, ctx) {
       const caller = deps.callerOf(ctx);
-      if (!caller) return reply("This thread cannot answer a subtask question.");
+      if (!caller) return refused("This thread cannot answer a subtask question.");
       const input = (params ?? {}) as Record<string, unknown>;
       const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
       const questionId = text(input.question_id);
@@ -560,11 +587,11 @@ export function createAnswerSubtaskQuestionTool(
       const impact = oneLine(text(input.impact));
       const decidedBy = input.decided_by;
       if (!questionId || !answer || !reason || (decidedBy !== "workflow" && decidedBy !== "user"))
-        return reply(
+        return refused(
           "Give the question id, the answer, decided_by (workflow or user) and a one-line reason. Nothing was answered.",
         );
       if (decidedBy === "workflow" && (!cost || !impact))
-        return reply(
+        return refused(
           "Your own decision needs a cost and an impact as well as a reason. Nothing was answered.",
         );
       const result = await deps.answerQuestion(
@@ -580,17 +607,18 @@ export function createAnswerSubtaskQuestionTool(
         },
         ctx,
       );
-      if (!result.answered) return reply(result.reason);
+      if (!result.answered) return refused(result.reason);
       if (decidedBy === "workflow" && result.entry)
         record({
           customType: result.entry.customType,
           content: result.entry.content,
-          details: result.entry.details,
+          details: { ...result.entry.details, toolCallId },
         });
       else
         record({
           customType: "workflow-answer",
           content: answerRecord(result, answer, reason),
+          details: { toolCallId },
         });
       return reply(
         result.from

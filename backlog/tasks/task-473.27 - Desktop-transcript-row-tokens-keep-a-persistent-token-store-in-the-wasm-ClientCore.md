@@ -3,10 +3,10 @@ id: TASK-473.27
 title: >-
   Desktop transcript row tokens: keep a persistent token store in the wasm
   ClientCore
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-26T20:40:32Z'
-updated_date: '2026-12-29T04:31:20Z'
+updated_date: '2026-12-29T07:02:37Z'
 labels:
   - desktop
   - architecture
@@ -27,3 +27,9 @@ From the review of PR #270 (TASK-473.17, change shared-client-core, slice A of t
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: remove-unused-window-row-store. Decided in the workflow thread: do not store row tokens in the wasm ClientCore. Instead remove the row store that only the native tests fill and correct the spec statement. Why: the tokens are only row numbers, so a store would add just a row count that the window already has, kept in two places. A stored list comes back when a feature needs the core itself to know the desktop's rows.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #301: https://github.com/jkirsteins/pi-gui/pull/301
+<!-- SECTION:FINAL_SUMMARY:END -->

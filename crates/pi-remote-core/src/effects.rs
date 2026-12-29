@@ -262,6 +262,51 @@ impl Operation for NotificationOutcome {
     type Output = ();
 }
 
+/// A request to the shell about the sign-in page of an MCP server.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum SignInPageOperation {
+    /// Open the page and catch the request it redirects to.
+    Open {
+        /// The page.
+        url: String,
+        /// The loopback address whose request the shell catches.
+        redirect: String,
+    },
+    /// Close the open page.
+    Close,
+}
+
+/// How the sign-in page ended.
+#[derive(Facet, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[repr(C)]
+pub enum SignInPageOutput {
+    /// The page redirected.
+    Caught {
+        /// The address, with the authorization code.
+        redirect: String,
+    },
+    /// The user closed the page.
+    Closed,
+    /// The page could not open.
+    Failed,
+}
+
+/// The redirect holds an authorization code, so the debug text does not show it.
+impl std::fmt::Debug for SignInPageOutput {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Caught { .. } => "Caught(..)",
+            Self::Closed => "Closed",
+            Self::Failed => "Failed",
+        })
+    }
+}
+
+impl Operation for SignInPageOperation {
+    type Output = SignInPageOutput;
+}
+
 /// An action of a project header's menu that needs no further input.
 #[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
@@ -661,6 +706,21 @@ pub enum Event {
     Appearance {
         /// Whether the dark theme is on.
         dark: bool,
+    },
+    /// The user tapped the sign-in button of the MCP card.
+    McpSignIn,
+    /// The user tapped "Check again" on the MCP card.
+    McpCheckAgain,
+    /// The user tapped "Continue without it" on the MCP card.
+    McpSkip,
+    /// The sign-in page ended.
+    #[serde(skip)]
+    #[facet(skip)]
+    SignInPageDone {
+        /// Which of the pages the core opened.
+        page: u32,
+        /// How it ended.
+        output: SignInPageOutput,
     },
     /// The secure store returned its value.
     #[serde(skip)]
