@@ -1653,6 +1653,33 @@ async function applySessionModel(
   return finishSessionChange(store, sessionRef, key, `Model set to ${label}`);
 }
 
+/** Each thread's last model, effort or Default change that has not finished. */
+const pendingChanges = new WeakMap<ComposerStore, Map<string, Promise<void>>>();
+
+/** Runs a thread's picker changes one after another; with none pending, at once. */
+function inChangeOrder<T>(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  change: () => Promise<T>,
+): Promise<T> {
+  const key = sessionKey(sessionRef);
+  const chains = pendingChanges.get(store) ?? new Map<string, Promise<void>>();
+  pendingChanges.set(store, chains);
+  const result = chains.get(key)?.then(change) ?? change();
+  // A failed change must not stop the next change or message.
+  const settled: Promise<void> = result.then(release, release);
+  function release(): void {
+    if (chains.get(key) === settled) chains.delete(key);
+  }
+  chains.set(key, settled);
+  return result;
+}
+
+/** The thread's pending changes, which a message must wait for; absent when there are none. */
+function pendingChange(store: ComposerStore, sessionRef: SessionRef): Promise<void> | undefined {
+  return pendingChanges.get(store)?.get(sessionKey(sessionRef));
+}
+
 /** Sets the model the user picked and returns its name. */
 async function changeSessionModel(
   store: ComposerStore,
@@ -1660,9 +1687,11 @@ async function changeSessionModel(
   model: { provider: string; modelId: string },
   billing: BillingType | undefined,
 ): Promise<string> {
-  const label = await applyModel(store, sessionRef, model, billing);
-  store.recordPick(sessionRef, "model", true);
-  return label;
+  return inChangeOrder(store, sessionRef, async () => {
+    const label = await applyModel(store, sessionRef, model, billing);
+    store.recordPick(sessionRef, "model", true);
+    return label;
+  });
 }
 
 /** Sets the model, records the billing type the driver stores, and returns the model's name. */
@@ -1704,20 +1733,33 @@ async function setSessionDefault(
   await store.initialize();
   const sessionRef = toSessionRef(target);
   return store.withErrorHandling(async () => {
-    const value = store.threadDefault(sessionRef);
     const key = sessionKey(sessionRef);
-    let line: string | undefined;
-    if (picker === "model" && value.models.length > 0) {
-      line = `Model set to Default (${await applyFirstModel(store, sessionRef, value.models)})`;
-    } else if (picker === "effort" && value.thinkingLevel) {
-      await store.driver.setSessionThinkingLevel(sessionRef, value.thinkingLevel);
-      syncSessionConfig(store, key, { thinkingLevel: value.thinkingLevel });
-      line = `Thinking set to Default (${value.thinkingLevel})`;
-    }
-    store.recordPick(sessionRef, picker, undefined);
+    const line = await inChangeOrder(store, sessionRef, () =>
+      applyDefault(store, sessionRef, picker),
+    );
     if (line) return finishSessionChange(store, sessionRef, key, line);
     return store.emit();
   });
+}
+
+/** Puts one picker back on Default and returns the line that says so, when a value was set. */
+async function applyDefault(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  picker: PickerKind,
+): Promise<string | undefined> {
+  const value = store.threadDefault(sessionRef);
+  const key = sessionKey(sessionRef);
+  let line: string | undefined;
+  if (picker === "model" && value.models.length > 0) {
+    line = `Model set to Default (${await applyFirstModel(store, sessionRef, value.models)})`;
+  } else if (picker === "effort" && value.thinkingLevel) {
+    await store.driver.setSessionThinkingLevel(sessionRef, value.thinkingLevel);
+    syncSessionConfig(store, key, { thinkingLevel: value.thinkingLevel });
+    line = `Thinking set to Default (${value.thinkingLevel})`;
+  }
+  store.recordPick(sessionRef, picker, undefined);
+  return line;
 }
 
 /** Sets the first model the driver accepts; throws its last refusal when it accepts none. */
@@ -1762,9 +1804,11 @@ async function changeSessionThinking(
   sessionRef: SessionRef,
   thinkingLevel: string,
 ): Promise<void> {
-  await store.driver.setSessionThinkingLevel(sessionRef, thinkingLevel);
-  store.recordPick(sessionRef, "effort", thinkingLevel);
-  syncSessionConfig(store, sessionKey(sessionRef), { thinkingLevel });
+  await inChangeOrder(store, sessionRef, async () => {
+    await store.driver.setSessionThinkingLevel(sessionRef, thinkingLevel);
+    store.recordPick(sessionRef, "effort", thinkingLevel);
+    syncSessionConfig(store, sessionKey(sessionRef), { thinkingLevel });
+  });
 }
 
 async function cancelCurrentRun(
@@ -1894,6 +1938,8 @@ async function deliverBackgroundInstruction(
     // there is no optimistic user row to add or roll back.
     store.conversationState.sessionErrorsBySession.delete(key);
     try {
+      const changing = pendingChange(store, sessionRef);
+      if (changing) await changing;
       await store.driver.sendUserMessage(sessionRef, {
         text: instruction,
         attachments: [],
@@ -1913,6 +1959,8 @@ async function deliverBackgroundInstruction(
   store.publishSelectedTranscriptFor(sessionRef);
   store.conversationState.sessionErrorsBySession.delete(key);
   try {
+    const changing = pendingChange(store, sessionRef);
+    if (changing) await changing;
     await store.driver.sendUserMessage(sessionRef, {
       text: instruction,
       attachments: [],
@@ -2002,6 +2050,8 @@ async function sendMessageToSession(
     await store.persistComposerAttachments(key, attachments);
   }
   try {
+    const changing = pendingChange(store, sessionRef);
+    if (changing) await changing;
     const sending = store.driver.sendUserMessage(
       sessionRef,
       {
