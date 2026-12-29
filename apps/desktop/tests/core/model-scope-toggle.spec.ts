@@ -14,6 +14,7 @@ import {
   selectSession,
   startThreadViaIpc,
   waitForWorkspaceByPath,
+  expectDefaultLine,
 } from "../helpers/electron-app";
 
 test("switches between app-global and per-repo model scope while worktrees inherit root repo settings", async () => {
@@ -111,7 +112,7 @@ test("switches between app-global and per-repo model scope while worktrees inher
     await openNewThread(window);
     await expect(window.getByTestId("new-thread-project-picker")).toHaveText(rootWorkspaceA.name);
     await expectNewThreadModelState(window, {
-      activeModel: "OpenAI - GPT-4o - API key",
+      defaultModelId: "gpt-4o",
       visibleModelLabels: ["GPT-4o", "GPT-4.1"],
       hiddenModelLabels: ["GPT-5"],
     });
@@ -208,9 +209,7 @@ async function expectComposerModelState(
     readonly hiddenModelLabels: readonly string[];
   },
 ): Promise<void> {
-  await expect(
-    window.getByRole("button", { name: expectations.activeModel }).first(),
-  ).toBeVisible();
+  await expectDefaultLine(window, expectations.activeModel);
   await expectModelOptions(window, ".composer__bar", expectations);
 }
 
@@ -227,14 +226,23 @@ async function expectComposerModelOptions(
 async function expectNewThreadModelState(
   window: Page,
   expectations: {
-    readonly activeModel: string;
+    readonly defaultModelId: string;
     readonly visibleModelLabels: readonly string[];
     readonly hiddenModelLabels: readonly string[];
   },
 ): Promise<void> {
-  await expect(
-    window.getByRole("button", { name: expectations.activeModel }).first(),
-  ).toBeVisible();
+  // New thread's Default line names no value, so read the default from the app state.
+  await expect(window.locator(".new-thread__hint .model-selector__badge").first()).toHaveText(
+    "Default",
+  );
+  await expect
+    .poll(async () => {
+      const state = await getDesktopState(window);
+      const workspace = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId)!;
+      const rootId = workspace.rootWorkspaceId ?? workspace.id;
+      return state.runtimeByWorkspace[rootId]?.settings.defaultModelId;
+    })
+    .toBe(expectations.defaultModelId);
   await expectModelOptions(window, ".new-thread__hint", expectations);
 }
 

@@ -20,7 +20,7 @@
 
 ## 4. Existing tests that read a default value on a button
 
-- [ ] 4.1 Change these tests in `apps/desktop/tests/core/` to expect `Default` before a pick, and run each file: `model-picker-billing`, `remaining-responsive-actions`, `sidebar-model-mark`, `model-change-keeps-draft`, `model-scope-toggle`, `workbench-tabs`. Where a test checks which default model is used, read it from the Default line of a running thread or from the app state, so the check is not lost.
+- [x] 4.1 Change these tests in `apps/desktop/tests/core/` to expect `Default` before a pick, and run each file: `model-picker-billing`, `remaining-responsive-actions`, `sidebar-model-mark`, `model-change-keeps-draft`, `model-scope-toggle`, `workbench-tabs`. Where a test checks which default model is used, read it from the Default line of a running thread or from the app state, so the check is not lost.
 - [ ] 4.2 Run these files, which use the picker but should not change: `new-thread-composer`, `new-thread-notice-slot`, `claude-bridge-models`, `enabled-model-globs`, `task-pills`, `new-thread-process`, and the unit tests `picker-flags` and `phone-start`.
 
 ## 5. Finish

@@ -15,6 +15,7 @@ import {
   selectSidePanel,
   waitForTimelineLayout,
   type DesktopHarness,
+  expectDefaultLine,
 } from "../helpers/electron-app";
 
 const TASK_A = "Workbench task A";
@@ -590,9 +591,7 @@ test("shows and selects GPT-6 Sol from the upgraded Pi model catalog", async ({}
     await expect(dropdown).toContainText("GPT-6 Luna");
     await dropdown.getByRole("button", { name: /GPT-6 Sol/ }).click();
     await expect(badge).toHaveText("OpenAI - GPT-6 Sol - API key");
-    await expect(
-      window.locator(".composer").getByRole("button", { name: "medium", exact: true }),
-    ).toBeVisible();
+    await expectDefaultLine(window, "medium", "effort");
     await window.screenshot({ path: testInfo.outputPath("gpt-6-sol-selected.png") });
   } finally {
     await harness.close();
