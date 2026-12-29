@@ -371,6 +371,16 @@ function readBillingEntry(manager: SessionManager): ThreadBilling | undefined {
 }
 
 /** pi's session config plus the thread's billing type for the current provider. */
+/** The model the thread was last set to. A reply from a model pi picked itself is no choice. */
+function chosenModelOf(manager: SessionManager): { provider: string; modelId: string } | undefined {
+  let chosen: { provider: string; modelId: string } | undefined;
+  for (const entry of manager.getBranch()) {
+    if (entry.type === "model_change")
+      chosen = { provider: entry.provider, modelId: entry.modelId };
+  }
+  return chosen;
+}
+
 function sessionConfigOf(manager: SessionManager): SessionConfig | undefined {
   const config = deriveSessionConfig(manager);
   const stored = readBillingEntry(manager);
@@ -3032,9 +3042,10 @@ export class SessionSupervisor {
     // Passed so pi keeps the thread's model instead of picking a default one it has credentials for.
     const savedConfig = sessionConfigOf(openedManager);
     const saved =
-      savedConfig?.provider && savedConfig.modelId
+      chosenModelOf(openedManager) ??
+      (savedConfig?.provider && savedConfig.modelId
         ? { provider: savedConfig.provider, modelId: savedConfig.modelId }
-        : undefined;
+        : undefined);
     try {
       runtime = await this.createAgentSessionRuntimeImpl({
         modelRuntime: await this.sessionModelRuntime(billingHolder),
@@ -3097,6 +3108,18 @@ export class SessionSupervisor {
         saved.modelId,
       ).catch(() => undefined);
       if (model) session.agent.state.model = model;
+    }
+    if (
+      saved &&
+      session.model?.provider === saved.provider &&
+      session.model.id === saved.modelId &&
+      (record.config?.provider !== saved.provider || record.config.modelId !== saved.modelId)
+    ) {
+      // An earlier reply came from a model pi picked. Recorded again, the choice is also what
+      // pi reads from the session.
+      session.sessionManager.appendModelChange(saved.provider, saved.modelId);
+      forcePersistPiSession(session.sessionManager);
+      record.config = sessionConfigOf(session.sessionManager);
     }
     this.reportLoadDiagnostics(record, runtime);
     return record;
