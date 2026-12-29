@@ -403,6 +403,8 @@ export type HostUiRequest =
       /** The lead decision type this card covers, set by the lifecycle plugin. */
       readonly decisionType?: string;
       readonly defaultValue?: boolean;
+      /** Shown again after pi-gui stopped, from its record. */
+      readonly restored?: boolean;
       readonly timeoutMs?: number;
     }
   | {
@@ -431,6 +433,8 @@ export type HostUiRequest =
       readonly askUser?: boolean;
       /** The lead decision type this card covers, set by the lifecycle plugin. */
       readonly decisionType?: string;
+      /** Shown again after pi-gui stopped, from its record. */
+      readonly restored?: boolean;
       readonly timeoutMs?: number;
     }
   | {
@@ -615,6 +619,14 @@ export interface SessionDriver {
     sessionRef: SessionRef,
   ): Promise<readonly import("./runtime-types.js").RuntimeCommandRecord[]>;
   respondToHostUiRequest(sessionRef: SessionRef, response: HostUiResponse): Promise<void>;
+  /**
+   * Shows again the marked questions of the thread that no user message follows, from their
+   * records, and clears the other marks. Returns the ids shown again.
+   */
+  restoreQuestions(
+    sessionRef: SessionRef,
+    requestIds: readonly string[],
+  ): Promise<readonly string[]>;
   subscribe(sessionRef: SessionRef, listener: SessionEventListener): Unsubscribe;
   closeSession(sessionRef: SessionRef): Promise<void>;
 }

@@ -148,6 +148,7 @@ function fixture() {
       onSetSessionError();
     },
     isThreadPaused: () => false,
+    hasRestoredCard: () => false,
     isHeldByPause: () => false,
     turnStartPending: () => false,
     turnStartGranted: () => false,

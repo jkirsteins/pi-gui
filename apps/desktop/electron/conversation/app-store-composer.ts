@@ -188,6 +188,8 @@ interface ConversationOwnerHost {
   ): Promise<void>;
   /** The thread is in a pausing or paused tree: no message starts a run in it before Resume. */
   isThreadPaused(sessionRef: SessionRef): boolean;
+  /** True while a card shown again after the app stopped is open in the thread. */
+  hasRestoredCard(sessionRef: SessionRef): boolean;
   /** The disk level; at "critical" a user message to an idle thread waits in the queue. */
   diskLevel(): "normal" | "low" | "critical";
   /** A granted start that did not start a turn. */
@@ -1004,7 +1006,11 @@ async function sendComposerSubmit(
   }
   let isRunning = selectedSession?.status === "running";
   // A paused tree starts nothing before Resume: every message waits in the queue.
-  let paused = store.isThreadPaused(sessionRef) || store.diskLevel() === "critical";
+  // A card shown again holds every message behind it: the driver's queue keeps it until then.
+  let paused =
+    store.isThreadPaused(sessionRef) ||
+    store.diskLevel() === "critical" ||
+    store.hasRestoredCard(sessionRef);
   // An agent's start of an idle thread waits for its turn at the gate; the thread is untouched meanwhile.
   let passedTurnGate = false;
   if (
@@ -1848,7 +1854,11 @@ async function deliverBackgroundInstruction(
   const startedBy = options.startedBy ?? "agent";
   let passedTurnGate = false;
   // A paused tree starts nothing before Resume: the message waits in the thread's queue.
-  let queueOnly = options.alwaysQueue === true || store.isThreadPaused(sessionRef);
+  // A card shown again holds every message behind it, as a paused tree does.
+  let queueOnly =
+    options.alwaysQueue === true ||
+    store.isThreadPaused(sessionRef) ||
+    store.hasRestoredCard(sessionRef);
   if (session.status !== "running" && !queueOnly && startedBy !== "user") {
     try {
       await store.passTurnGate(sessionRef, startedBy, options.onHeld);

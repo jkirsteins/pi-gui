@@ -194,7 +194,17 @@ async function setUp(
     return result.content.map((c) => c.text).join("\n");
   };
   const setStage = (params: Record<string, unknown>) => callTool("set_stage", params);
+  const message = async (details: unknown, customType = "pi-gui.thread-message") => {
+    for (const handler of handlers.get("message_end") ?? []) {
+      await handler(
+        { message: { role: "custom", customType, content: "x", display: true, details } },
+        ctx,
+      );
+    }
+    await tick();
+  };
   return {
+    message,
     fire,
     callTool,
     setStage,
@@ -472,5 +482,40 @@ test("a workflow lead's open pull request joins the merge queue with no card, an
     assert.equal(plain.joins().length, 0);
   } finally {
     plain.restore();
+  }
+});
+
+test("a merge answer on a merge card shown again joins the merge queue", async () => {
+  const restored = (title: string, option: string) => ({
+    id: "m1",
+    kind: "message",
+    appSender: { kind: "pi-gui" },
+    restoredAnswer: { title, option },
+  });
+  const t = await setUp();
+  try {
+    await t.message(restored(`${TITLE}\n\nPR body`, "Merge and archive"));
+    assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: true });
+    assert.equal(t.joins().length, 1);
+    assert.equal((t.joins()[0] as { pr: number }).pr, 21);
+
+    await t.message(restored(TITLE, "Not yet"));
+    assert.equal(readState(t.wt)?.mergeApproval, undefined);
+
+    await t.message(restored("Which database?", "Merge, keep open"));
+    await t.message({ id: "m2", kind: "message", appSender: { kind: "pi-gui" } });
+    assert.equal(readState(t.wt)?.mergeApproval, undefined);
+    assert.equal(t.joins().length, 1);
+  } finally {
+    t.restore();
+  }
+
+  const worker = await setUp({ role: "implementer" });
+  try {
+    await worker.message(restored(TITLE, "Merge, keep open"));
+    assert.equal(readState(worker.wt)?.mergeApproval, undefined);
+    assert.equal(worker.joins().length, 0);
+  } finally {
+    worker.restore();
   }
 });
