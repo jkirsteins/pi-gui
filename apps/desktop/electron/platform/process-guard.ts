@@ -7,6 +7,10 @@ const READY_LIMIT_MS = 10_000;
 export interface ProcessGuard {
   /** Resolves when the run is recorded, or when no watchdog will run. Never rejects. */
   readonly ready: Promise<void>;
+  /** Ends every other process of pi-gui's coalition. Never rejects. */
+  endOtherProcesses(sparePids: readonly number[]): Promise<void>;
+  /** Makes app.relaunch() open the new app in its own coalition. */
+  relaunchOptions(): { execPath: string; args: string[] } | undefined;
 }
 
 /**
@@ -16,6 +20,8 @@ export interface ProcessGuard {
 export function startProcessGuard(options: {
   readonly helperPath: string;
   readonly recordsDir: string;
+  readonly appBundle: string;
+  readonly background: boolean;
 }): ProcessGuard {
   let settle: () => void = () => {};
   const ready = new Promise<void>((resolve) => {
@@ -26,10 +32,12 @@ export function startProcessGuard(options: {
     };
   });
 
+  let coalitionId: string | undefined;
+  let watchdogPid: number | undefined;
+
   // The watchdog prints its coalition id once the record exists.
   const start = (attempt: number): void => {
     let output = "";
-    let recorded = false;
     const failed = (reason: unknown): void => {
       if (attempt < MAX_STARTS) {
         start(attempt + 1);
@@ -51,13 +59,15 @@ export function startProcessGuard(options: {
       });
       watchdog.stdout.on("data", (chunk: Buffer) => {
         output += chunk.toString("utf8");
-        if (!recorded && /^\d+\n/.test(output)) {
-          recorded = true;
+        const id = /^(\d+)\n/.exec(output)?.[1];
+        if (!coalitionId && id) {
+          coalitionId = id;
+          watchdogPid = watchdog.pid;
           settle();
         }
       });
       watchdog.on("close", (code, signal) => {
-        if (recorded) return;
+        if (coalitionId) return;
         // Exit code 0 without an id: pi-gui does not lead its coalition.
         if (code === 0) settle();
         else failed(spawnError ?? signal ?? code);
@@ -75,5 +85,45 @@ export function startProcessGuard(options: {
     console.error("[main] The process guard failed", error);
     settle();
   }
-  return { ready };
+  const endOtherProcesses = async (sparePids: readonly number[]): Promise<void> => {
+    const id = coalitionId;
+    if (!id) return;
+    const spared = [...sparePids, ...(watchdogPid ? [watchdogPid] : [])];
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const helper = spawn(options.helperPath, ["end", id, ...spared.map(String)], {
+          cwd: "/",
+          stdio: "ignore",
+        });
+        helper.on("error", reject);
+        helper.on("close", () => resolve());
+      });
+    } catch (error) {
+      console.error("[main] Ending leftover processes failed", error);
+    }
+  };
+
+  const relaunchOptions = () => {
+    if (!coalitionId) return undefined;
+    // It would otherwise end `open` before the new app starts. Its record stays for the new one.
+    if (watchdogPid) {
+      try {
+        process.kill(watchdogPid, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+    }
+    return {
+      execPath: "/usr/bin/open",
+      args: [
+        "-n",
+        ...(options.background ? ["-g"] : []),
+        options.appBundle,
+        "--args",
+        ...process.argv.slice(1),
+      ],
+    };
+  };
+
+  return { ready, endOtherProcesses, relaunchOptions };
 }

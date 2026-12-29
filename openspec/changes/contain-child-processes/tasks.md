@@ -18,10 +18,10 @@ Read design.md first. Work in this order. Until task 1 passes, start the desktop
 
 ## 3. Normal quit and restart
 
-- [ ] 3.1 Write the test "a normal quit ends stray processes and keeps the editor". Check the stray process at once when main is gone. Run it and see it fail, because the watchdog needs 2 s more
-- [ ] 3.2 Add `endOtherProcesses` and call it in the `before-quit` handler (design.md decision 3). Run the test and see it pass
-- [ ] 3.3 Write the test "a restarted app is guarded too". Run it and see it fail
-- [ ] 3.4 Add `relaunchOptions` and the `will-quit` handler (design.md decision 4). Run the test, `apps/desktop/tests/core/app-quit.spec.ts` and `apps/desktop/tests/core/hydrate-recovery.spec.ts`, and see them pass. Commit and push
+- [x] 3.1 Write the test "a normal quit ends stray processes and keeps the editor". Check the stray process at once when main is gone. Run it and see it fail, because the watchdog needs 2 s more
+- [x] 3.2 Add `endOtherProcesses` and call it in the `before-quit` handler (design.md decision 3). Run the test and see it pass
+- [x] 3.3 Write the test "a restarted app is guarded too". Run it and see it fail
+- [x] 3.4 Add `relaunchOptions` and the `will-quit` handler (design.md decision 4). Run the test, `apps/desktop/tests/core/app-quit.spec.ts` and `apps/desktop/tests/core/hydrate-recovery.spec.ts`, and see them pass. Commit and push
 
 ## 4. Packaged app
 

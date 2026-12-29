@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,6 +25,8 @@ import {
   makeScriptApp,
   openBundle,
   openThroughMacos,
+  portFile,
+  type MacosApp,
   readPid,
   requestQuit,
   shellQuote,
@@ -43,6 +45,10 @@ async function openApp(userDataDir: string, workspace: string, home: string) {
     userDataDir,
     options: { initialWorkspaces: [workspace], envOverrides: { HOME: home } },
   });
+  return { ...app, workspaceId: await selectNewThread(app, workspace) };
+}
+
+async function selectNewThread(app: MacosApp, workspace: string): Promise<string> {
   const { id } = await waitForWorkspaceByPath(app.window, workspace);
   await app.window.evaluate(
     (workspaceId) =>
@@ -50,7 +56,7 @@ async function openApp(userDataDir: string, workspace: string, home: string) {
     id,
   );
   await expect(app.window.getByTestId("composer")).toBeVisible();
-  return { ...app, workspaceId: id };
+  return id;
 }
 
 async function makeAppFixture() {
@@ -227,6 +233,69 @@ exec ${helper} "$@"
 
     expect(records.filter((name) => name.startsWith(`${boot}-`))).toHaveLength(1);
     expect(watchdog, "the watchdog runs").toBeDefined();
+  } finally {
+    killAll(pids);
+  }
+});
+
+test("a normal quit ends stray processes and keeps the editor", async () => {
+  test.setTimeout(120_000);
+  const fixture = await makeAppFixture();
+  await installStandInEditor(fixture);
+  const pids: number[] = [];
+  try {
+    const app = await openApp(fixture.userDataDir, fixture.workspace, fixture.home);
+    pids.push(app.mainPid);
+    const stubborn = await startStrayProcess(app.window, fixture.dir, "stubborn");
+    const tidy = await startStrayProcess(app.window, fixture.dir, "tidy");
+    const editor = await openStandInEditor(app, fixture);
+    const watchdog = await watchdogPid(app.mainPid);
+    pids.push(stubborn.pid, tidy.pid, editor, ...(watchdog ? [watchdog] : []));
+
+    await requestQuit(app.mainPid);
+    await expectGone([app.mainPid], 10_000);
+
+    // No wait: both must be gone by the time main has exited.
+    expect([stubborn.pid, tidy.pid].filter(isAlive), "strays when main is gone").toEqual([]);
+    expect(existsSync(tidy.doneFile), "the tidy process finished its cleanup").toBe(true);
+    expect(watchdog, "a watchdog ran").toBeDefined();
+    if (watchdog) await expectGone([watchdog], 5_000);
+    expect(isAlive(editor), "editor").toBe(true);
+  } finally {
+    killAll(pids);
+  }
+});
+
+test("a restarted app is guarded too", async () => {
+  test.setTimeout(150_000);
+  const fixture = await makeAppFixture();
+  const pids: number[] = [];
+  try {
+    const app = await openApp(fixture.userDataDir, fixture.workspace, fixture.home);
+    pids.push(app.mainPid);
+    const first = await startStrayProcess(app.window, fixture.dir, "stubborn", "first");
+    pids.push(first.pid);
+
+    await rm(portFile(fixture.userDataDir), { force: true });
+    await app.window
+      .evaluate(() => (globalThis.window as PiAppWindow).piApp?.relaunchApplication())
+      .catch(() => {
+        // The window can close before the call returns.
+      });
+    await expectGone([app.mainPid], 20_000);
+    const next = await connectToApp(fixture.userDataDir);
+    pids.push(next.mainPid);
+    expect(next.mainPid).not.toBe(app.mainPid);
+    await expectGone([first.pid], 5_000);
+
+    await selectNewThread(next, fixture.workspace);
+    const second = await startStrayProcess(next.window, fixture.dir, "stubborn", "second");
+    const watchdog = await watchdogPid(next.mainPid);
+    pids.push(second.pid, ...(watchdog ? [watchdog] : []));
+    expect(watchdog, "the restarted app has a watchdog").toBeDefined();
+
+    process.kill(next.mainPid, "SIGKILL");
+    await expectGone([second.pid, ...(watchdog ? [watchdog] : [])], 5_000);
   } finally {
     killAll(pids);
   }
