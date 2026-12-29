@@ -1029,3 +1029,17 @@ The desktop SHALL answer the requests for one image in the order they came. It S
 
 - **WHEN** a phone at version 18 sends 40 requests for 40 pages of one image at once, on a controlled clock, and the open thread changes right after the first answers went out
 - **THEN** 32 pages go out at once, in the order asked, the state change goes out before the other 8, and those 8 go out in order at most 30 a second
+
+### Requirement: A phone stop gets one true answer
+
+Main SHALL answer a phone's `stop` once, when the stop is done: `ok` true when it worked, otherwise `ok` false with the reason, also when main keeps the failure as the thread's error instead of throwing it. Until then main SHALL still answer other commands.
+
+#### Scenario: A phone stop is answered when it is done, and a failed one says why
+
+- **WHEN** phone access is connected to a local relay, a Rust test phone in interactive mode has subscribed, thread Alpha runs, the test holds the runtime's cancel call, and the phone sends `stop` for Alpha
+- **THEN** the phone gets no `command_result` for the stop while the call is held
+- **AND** a `queue` sent meanwhile gets its `command_result` with `ok` true
+- **WHEN** the held call fails with "forced stop failure"
+- **THEN** the phone gets one `command_result` for the stop, with `ok` false and an error that contains "forced stop failure"
+- **WHEN** the phone sends `stop` again and the test lets the real cancel call run
+- **THEN** the phone gets `ok` true, and the window shows Alpha not running
