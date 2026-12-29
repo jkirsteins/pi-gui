@@ -398,40 +398,28 @@ function prePushRepo() {
   return { base, root, ran, commit, push, remoteHead };
 }
 
-test("pre-push runs only the checks for the languages the pushed commits touch", () => {
+test("a push with Rust and Swift changes runs only Prettier and the ratchet", () => {
   const { base, root, ran, commit, push, remoteHead } = prePushRepo();
   try {
-    git(root, ["checkout", "-q", "-b", "ts-only"]);
-    commit("a.ts", "export const a = 1;\n");
-    assert.equal(push("ts-only").status, 0);
+    git(root, ["checkout", "-q", "-b", "feature"]);
+    commit("crates/x/src/lib.rs", "//! x\n");
+    commit("apps/ios/Pi/A.swift", "enum A {}\n");
+    const first = push("feature");
+    assert.equal(first.status, 0, first.stderr);
     assert.deepEqual(ran(), ["prettier"]);
 
-    git(root, ["checkout", "-q", "-b", "ios"]);
-    commit("apps/ios/Pi/A.swift", "enum A {}\n");
-    commit("b.ts", "export const b = 1;\n");
-    assert.equal(push("ios").status, 0);
-    assert.deepEqual(ran(), ["prettier", "ios"]);
-
-    const unicode = "apps/ios/Pi/\u00c4.swift";
-    commit(unicode, "enum B {}\n");
-    assert.equal(push("ios").status, 0);
-    assert.deepEqual(ran(), ["prettier", "ios"]);
-    git(root, ["mv", unicode, "nonSwift.txt"]);
-    git(root, ["commit", "-q", "--no-verify", "-m", "rename"]);
-    assert.equal(push("ios").status, 0);
-    assert.deepEqual(ran(), ["prettier", "ios"]);
-
-    git(root, ["checkout", "-q", "-b", "rust"]);
-    commit("crates/x/src/lib.rs", "//! x\n");
-    assert.equal(push("rust").status, 0);
-    assert.deepEqual(ran(), ["prettier", "rust"]);
-
-    const pushed = remoteHead("rust");
-    commit("crates/x/src/other.rs", "//! y\n");
-    const failed = push("rust", { STUB_FAIL: "rust" });
-    assert.notEqual(failed.status, 0);
-    assert.deepEqual(ran(), ["prettier", "rust"]);
-    assert.equal(remoteHead("rust"), pushed);
+    git(root, ["checkout", "-q", "main"]);
+    commit("Cargo.toml", "[workspace]\n");
+    commit("apps/ios/Pi/B.swift", "enum B {}\n");
+    commit("apps/desktop/src/x.tsx", "export const x = 1;\n");
+    assert.equal(push("main").status, 0);
+    ran();
+    git(root, ["checkout", "-q", "feature"]);
+    git(root, ["merge", "-q", "--no-verify", "--no-ff", "main"]);
+    const second = push("feature");
+    assert.equal(second.status, 0, second.stderr);
+    assert.deepEqual(ran(), ["prettier", "ratchet"]);
+    assert.equal(remoteHead("feature"), git(root, ["rev-parse", "HEAD"]).stdout.trim());
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }

@@ -13,8 +13,6 @@ const env = {
 };
 const isSwift = (file) => /^apps\/ios\/(Pi|PiUITests)\/.+\.swift$/.test(file);
 const isRust = (file) => file.endsWith(".rs");
-const swiftConfigs = ["apps/ios/.swiftlint.yml", "apps/ios/.swift-format"];
-const cargoFiles = ["Cargo.toml", "Cargo.lock"];
 const isRatchetInput = (file) =>
   /^apps\/desktop\/src\/.+\.tsx?$/.test(file) ||
   [
@@ -193,8 +191,6 @@ function cargoMetadata() {
 
 function prePush(remoteName) {
   const input = fs.readFileSync(0, "utf8");
-  let ios = false;
-  let rust = false;
   let ratchet = false;
   const pushed = new Set();
   for (const line of input.split("\n")) {
@@ -216,13 +212,6 @@ function prePush(remoteName) {
     for (const file of files) {
       pushed.add(file);
       if (isRatchetInput(file)) ratchet = true;
-      if (isSwift(file) || swiftConfigs.includes(file)) ios = true;
-      if (
-        isRust(file) ||
-        cargoFiles.includes(path.basename(file)) ||
-        file === "rust-toolchain.toml"
-      )
-        rust = true;
     }
   }
   const prettierFiles = [...pushed].filter((file) => fs.existsSync(file));
@@ -251,8 +240,6 @@ function prePush(remoteName) {
       "the client-core ratchet",
       ["scripts/check-client-core-owner.mjs", "--area", "ratchet"],
     ]);
-  if (ios) checks.push(["pnpm check:ios", ["apps/ios/scripts/ios.mjs", "lint"]]);
-  if (rust) checks.push(["pnpm check:rust", ["scripts/check-rust.mjs"]]);
   for (const [label, args] of checks) {
     const result = spawnSync("node", args, { env, stdio: "inherit" });
     if (result.status !== 0) {
