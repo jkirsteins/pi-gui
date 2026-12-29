@@ -175,10 +175,6 @@ if (notificationHelperPath && !existsSync(notificationHelperPath)) {
   throw new Error(`Packaged app is missing notification helper: ${notificationHelperPath}`);
 }
 
-if (processGuardPath && !existsSync(processGuardPath)) {
-  throw new Error(`Packaged app is missing the process guard: ${processGuardPath}`);
-}
-
 const extractedDir = mkdtempSync(path.join(tmpdir(), "pi-gui-packaged-runtime-"));
 let cleanupError;
 try {
@@ -212,6 +208,10 @@ try {
 
 // Preserve a verification failure if cleanup also failed.
 if (cleanupError) throw cleanupError;
+
+if (processGuardPath && !existsSync(processGuardPath)) {
+  throw new Error(`Packaged app is missing the process guard: ${processGuardPath}`);
+}
 
 console.log(`Verified packaged runtime dependencies in ${asarPath}`);
 
