@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-27T21:05:48Z'
-updated_date: '2026-12-29T21:20:25Z'
+updated_date: '2026-12-29T21:21:52Z'
 labels:
   - desktop
   - testing
@@ -46,4 +46,6 @@ Scope: make the test's seeded model match one the app offers (or seed it so the 
 2026-12-29 from TASK-473.22 (PR #311): apps/desktop/tests/core/stop-running-prompt.spec.ts fails for the same cause ("Selected model unavailable"); it passed 3 of 3 with a temporary seeded model, not committed. PR #311 makes composer-responsive-actions.spec.ts and extension-draft-actions.spec.ts seed their own model.
 
 2026-12-29 OpenSpec change: seed-usable-test-model. The user confirmed: the shared test setup defines its own GPT-5, and five low-value tests are cut (pending send /tree; pending send slash menu; rejected send keeps its text; newer rejected send after retyped text; the /tmp variant in stop-running-prompt). AC #1 therefore means: every remaining test in composer-responsive-actions.spec.ts passes (14 before the cut, 10 after). AC #2 is already met by INHERITED_APP_ENV_VARS in the launch helper.
+
+2026-12-29: the acceptance criteria were renumbered after the scope change. In the notes above, the old AC #1 (all 14 tests) is now AC #4, and the old AC #2 (PI_* variables) is now AC #1.
 <!-- SECTION:NOTES:END -->
