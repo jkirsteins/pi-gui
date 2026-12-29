@@ -25,4 +25,4 @@
 
 ## 6. Checks
 
-- [ ] 6.1 Run every "Verified by" command of this change, the whole of `workflow-*.spec.ts`, `thread-list-parity.spec.ts` and `phone-view.spec.ts` in the unit tests, `cargo test -p pi-client-core -p pi-client-wasm`, and `pnpm check`.
+- [x] 6.1 Run every "Verified by" command of this change, the whole of `workflow-*.spec.ts`, `thread-list-parity.spec.ts` and `phone-view.spec.ts` in the unit tests, `cargo test -p pi-client-core -p pi-client-wasm`, and `pnpm check`.
