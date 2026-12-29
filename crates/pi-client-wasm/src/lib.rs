@@ -6,6 +6,7 @@
 mod client;
 mod events;
 mod merge_queue;
+mod picker;
 mod thread_actions;
 mod thread_list;
 
@@ -130,6 +131,13 @@ pub fn event_view(item: &str) -> String {
 #[must_use]
 pub fn merge_queue_stage_badge(input: &str) -> String {
     merge_queue::stage_badge_json(input)
+}
+
+/// What the model and effort pickers show, as JSON.
+#[wasm_bindgen(js_name = pickerView)]
+#[must_use]
+pub fn picker_view(input: &str) -> String {
+    picker::view_json(input)
 }
 
 /// The thread's cost text, which follows its billing type.

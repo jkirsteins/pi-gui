@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
-updated_date: '2026-12-28T05:51:55Z'
+updated_date: '2026-12-29T17:27:56Z'
 labels:
   - desktop
   - ux
@@ -48,4 +48,6 @@ Scope: on Enter the renderer adds an optimistic user row keyed by the client id,
 2026-12-28 from TASK-473.3: the phone core clears the draft before it finds a message too long to send (crates/pi-remote-core/src/app.rs: act clears the draft, then send_command_as sets "Too long to send." and restores nothing), so the text is lost. This path must also end as a Failed item with its text kept (criteria #3 and #6), with a test.
 
 2026-12-28 from TASK-473.3: pi saves an accepted message a moment after it takes it; if the thread's process crashes in that moment, the message is lost after the desktop already answered ok (reproduced by the TASK-473.3 designer in a test copy). The desktop window has the same gap today. Since the sent message stays in the transcript by its client id, a message whose id never reaches the transcript (after the thread's process ended or restarted) must turn into the Failed item with Retry, not vanish.
+
+2026-12-29 from TASK-473.31 (one simulator recording on a busy Mac, cause not confirmed): on the iPhone a sent message only fades in at its final place; no frame shows the slide from the bottom that the code intends. Likely cause: the slide transition in apps/ios/Pi/Views/MessageView.swift is set on a part inside the message row, not on the row itself. Since this task rebuilds how a sent message appears, confirm and fix it here, or remove the dead slide code.
 <!-- SECTION:NOTES:END -->

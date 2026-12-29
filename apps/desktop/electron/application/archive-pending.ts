@@ -1,4 +1,4 @@
-/** In-memory marks for threads that wait for their lead's run to end before they are archived. */
+/** In-memory marks for threads that wait for their lead's run to end, or whose archive runs. */
 export class ArchivePendingMarks {
   private readonly entries = new Map<
     string,

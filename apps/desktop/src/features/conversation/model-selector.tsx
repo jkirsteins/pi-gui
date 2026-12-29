@@ -12,6 +12,7 @@ import {
   modelLabel,
   shownBilling,
 } from "../../../contracts/model-options";
+import { pickerView } from "../../../contracts/client-core";
 
 interface ModelSelectorProps {
   readonly runtime: RuntimeSnapshot | undefined;
@@ -19,6 +20,12 @@ interface ModelSelectorProps {
   readonly modelId: string | undefined;
   readonly billing: BillingType | undefined;
   readonly thinkingLevel: string | undefined;
+  readonly modelIsDefault: boolean;
+  /** There is no usable default model, so the model button asks for one. */
+  readonly asksForModel?: boolean;
+  readonly thinkingIsDefault: boolean;
+  /** A running thread: the Default line names the value the thread runs on. */
+  readonly showDefaultValue?: boolean;
   readonly disabled?: boolean;
   readonly modelBusy?: boolean;
   readonly thinkingBusy?: boolean;
@@ -29,6 +36,8 @@ interface ModelSelectorProps {
   readonly emptyModelTitle?: string;
   readonly onSetModel: (provider: string, modelId: string, billing?: BillingType) => void;
   readonly onSetThinking: (level: string) => void;
+  readonly onSetModelDefault: () => void;
+  readonly onSetThinkingDefault: () => void;
 }
 
 type OpenDropdown = "none" | "model" | "thinking";
@@ -39,6 +48,10 @@ export function ModelSelector({
   modelId,
   billing,
   thinkingLevel,
+  modelIsDefault,
+  asksForModel = false,
+  thinkingIsDefault,
+  showDefaultValue = false,
   disabled,
   modelBusy,
   thinkingBusy,
@@ -49,6 +62,8 @@ export function ModelSelector({
   emptyModelTitle = MODEL_OPTIONS_EMPTY_TITLE,
   onSetModel,
   onSetThinking,
+  onSetModelDefault,
+  onSetThinkingDefault,
 }: ModelSelectorProps) {
   const [open, setOpen] = useState<OpenDropdown>("none");
   const [modelFilter, setModelFilter] = useState("");
@@ -75,17 +90,22 @@ export function ModelSelector({
     modelId,
     billing: shownBilling(runtime, { provider, billing }),
   };
-  const hasAvailableModelOptions = modelOptions.length > 0;
-  const hasModelControl = Boolean(provider && modelId) || hasAvailableModelOptions;
-  const shouldRenderModelControl = hasModelControl || showEmptyModelControl;
-  const modelBadgeLabel =
-    provider && modelId
-      ? modelLabel(runtime, { provider, modelId, billing })
-      : hasAvailableModelOptions
-        ? unselectedModelLabel
-        : emptyModelLabel;
-  const noMatchingModels =
-    hasAvailableModelOptions && modelFilter.trim().length > 0 && groupedModels.length === 0;
+  const view = pickerView({
+    modelLabel:
+      provider && modelId ? modelLabel(runtime, { provider, modelId, billing }) : undefined,
+    thinkingLevel,
+    modelIsDefault,
+    asksForModel,
+    thinkingIsDefault,
+    showDefaultValue,
+    hasModels: modelOptions.length > 0,
+    shownModels: groupedModels.length > 0,
+    filtering: modelFilter.trim().length > 0,
+    showEmptyControl: showEmptyModelControl,
+    unselectedLabel: unselectedModelLabel,
+    emptyLabel: emptyModelLabel,
+    emptyTitle: emptyModelTitle,
+  });
 
   useEffect(() => {
     if (open === "none") {
@@ -113,13 +133,16 @@ export function ModelSelector({
     };
   }, [open]);
 
-  if (!shouldRenderModelControl && !thinkingLevel) {
+  const { model, thinking } = view;
+  if (!model && !thinking) {
     return null;
   }
 
+  const close = () => setOpen("none");
+
   return (
     <span className="model-selector" ref={containerRef}>
-      {shouldRenderModelControl ? (
+      {model ? (
         <span className="model-selector__anchor">
           <button
             className="model-selector__badge"
@@ -128,7 +151,7 @@ export function ModelSelector({
             aria-busy={modelBusy || undefined}
             onClick={() => setOpen(open === "model" ? "none" : "model")}
           >
-            {modelBadgeLabel}
+            {model.badge}
           </button>
           {open === "model" ? (
             <div
@@ -144,38 +167,39 @@ export function ModelSelector({
                   autoFocus
                 />
               </div>
+              {view.defaultModelLine ? (
+                <PickerLine
+                  label="Default"
+                  isActive={model.isDefault}
+                  meta={model.defaultValue}
+                  onPick={onSetModelDefault}
+                  onClose={close}
+                />
+              ) : null}
               {groupedModels.map((group) => (
                 <div key={group.title}>
                   <div className="model-selector__group-title">{group.title}</div>
                   {group.items.map((option) => {
-                    const isActive = isSelectedLine(option, selection);
+                    // On Default no model line is active, so a click on the model in use is a pick.
+                    const isActive = !model.isDefault && isSelectedLine(option, selection);
                     return (
-                      <button
-                        className={`model-selector__item${isActive ? " model-selector__item--active" : ""}`}
+                      <PickerLine
                         key={`${option.providerId}:${option.value}`}
-                        type="button"
-                        onClick={() => {
-                          if (!isActive) {
-                            onSetModel(option.providerId, option.modelId, option.billing);
-                          }
-                          setOpen("none");
-                        }}
-                      >
-                        <span className="model-selector__item-label">{option.label}</span>
-                        {isActive ? (
-                          <span className="model-selector__item-meta">active</span>
-                        ) : null}
-                      </button>
+                        label={option.label}
+                        isActive={isActive}
+                        ignoresClick={isActive}
+                        meta={isActive ? "active" : null}
+                        onPick={() => onSetModel(option.providerId, option.modelId, option.billing)}
+                        onClose={close}
+                      />
                     );
                   })}
                 </div>
               ))}
-              {groupedModels.length === 0 ? (
+              {view.emptyHeading ? (
                 <>
-                  <div className="model-selector__group-title">
-                    {noMatchingModels ? "No matching models" : emptyModelTitle}
-                  </div>
-                  {noMatchingModels ? (
+                  <div className="model-selector__group-title">{view.emptyHeading}</div>
+                  {view.noMatch ? (
                     <div className="model-selector__empty">Try a different filter.</div>
                   ) : null}
                 </>
@@ -184,7 +208,7 @@ export function ModelSelector({
           ) : null}
         </span>
       ) : null}
-      {thinkingLevel ? (
+      {thinking ? (
         <span className="model-selector__anchor">
           <button
             className="model-selector__badge"
@@ -193,7 +217,7 @@ export function ModelSelector({
             aria-busy={thinkingBusy || undefined}
             onClick={() => setOpen(open === "thinking" ? "none" : "thinking")}
           >
-            {thinkingLevel}
+            {thinking.badge}
           </button>
           {open === "thinking" ? (
             <div
@@ -201,23 +225,25 @@ export function ModelSelector({
               onWheel={(event) => event.stopPropagation()}
             >
               <div className="model-selector__group-title">Thinking Level</div>
+              <PickerLine
+                label="Default"
+                isActive={thinking.isDefault}
+                meta={thinking.defaultValue}
+                onPick={onSetThinkingDefault}
+                onClose={close}
+              />
               {THINKING_OPTIONS.map((option) => {
-                const isActive = option.value === thinkingLevel;
+                const isActive = !thinking.isDefault && option.value === thinkingLevel;
                 return (
-                  <button
-                    className={`model-selector__item${isActive ? " model-selector__item--active" : ""}`}
+                  <PickerLine
                     key={option.value}
-                    type="button"
-                    onClick={() => {
-                      if (!isActive) {
-                        onSetThinking(option.value);
-                      }
-                      setOpen("none");
-                    }}
-                  >
-                    <span className="model-selector__item-label">{option.label}</span>
-                    <span className="model-selector__item-meta">{option.description}</span>
-                  </button>
+                    label={option.label}
+                    isActive={isActive}
+                    ignoresClick={isActive}
+                    meta={option.description}
+                    onPick={() => onSetThinking(option.value)}
+                    onClose={close}
+                  />
                 );
               })}
             </div>
@@ -225,6 +251,42 @@ export function ModelSelector({
         </span>
       ) : null}
     </span>
+  );
+}
+
+/**
+ * One line of an open picker. An active value line ignores a click. A Default line never does:
+ * a running thread then takes the default as it is now.
+ */
+function PickerLine({
+  label,
+  isActive,
+  ignoresClick,
+  meta,
+  onPick,
+  onClose,
+}: {
+  readonly label: string;
+  readonly isActive: boolean;
+  readonly ignoresClick?: boolean;
+  readonly meta: string | null;
+  readonly onPick: () => void;
+  readonly onClose: () => void;
+}) {
+  return (
+    <button
+      className={`model-selector__item${isActive ? " model-selector__item--active" : ""}`}
+      type="button"
+      onClick={() => {
+        if (!ignoresClick) {
+          onPick();
+        }
+        onClose();
+      }}
+    >
+      <span className="model-selector__item-label">{label}</span>
+      {meta ? <span className="model-selector__item-meta">{meta}</span> : null}
+    </button>
   );
 }
 

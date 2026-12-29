@@ -153,8 +153,6 @@ const THREAD_MESSAGE_TYPE = "pi-gui.thread-message";
 const TASK_STATE_TYPE = "lifecycle-task-state";
 const WORKFLOW_LEAD_FLAG = "pi-gui-workflow-lead";
 const STARTED_BY_FLAG = "pi-gui-started-by";
-const MODEL_PICKED_FLAG = "pi-gui-model-picked";
-const EFFORT_PICKED_FLAG = "pi-gui-effort-picked";
 
 interface Place {
   checkout: Checkout;
@@ -243,14 +241,6 @@ function lifecycle(
   });
   pi.registerFlag(STARTED_BY_FLAG, {
     description: "Thread id of the thread whose start_thread call started this one. Set by pi-gui.",
-    type: "string",
-  });
-  pi.registerFlag(MODEL_PICKED_FLAG, {
-    description: "True when the user picked a model in New thread. Set by pi-gui.",
-    type: "boolean",
-  });
-  pi.registerFlag(EFFORT_PICKED_FLAG, {
-    description: "The effort the user picked in New thread. Set by pi-gui.",
     type: "string",
   });
   const hasFlag = (name: string): boolean => {
@@ -916,13 +906,15 @@ function lifecycle(
     mergeCard = undefined;
   });
 
-  /** Sets the table's lead model and effort, except for what the user picked in New thread. */
+  /** The effort the user picked for the thread, when it is one pi knows. */
+  const knownEffort = (effort: string | undefined) => EFFORTS.find((known) => known === effort);
+
+  /** Sets the table's lead model and effort, except for what the user picked. */
   async function applyLeadModel(ctx: ExtensionContext): Promise<void> {
     const target = resolveRole("lead", roleTable);
-    const modelPicked = pi.getFlag(MODEL_PICKED_FLAG) === true;
-    const picked = pi.getFlag(EFFORT_PICKED_FLAG);
-    const effort = (EFFORTS as readonly unknown[]).includes(picked) ? picked : target.effort;
-    if (!modelPicked) {
+    const { picks } = await askPolicy(pi.events, ctx.sessionManager.getSessionId());
+    const effort = knownEffort(picks.effort) ?? target.effort;
+    if (!picks.model) {
       const model = ctx.modelRegistry.find(target.provider, target.modelId);
       if (!model || !(await pi.setModel(model))) {
         const primary = `${target.provider}/${target.modelId}`;
@@ -1443,19 +1435,17 @@ function lifecycle(
       if (!place?.active) return;
       const approved =
         (event.details as { workflowApproved?: unknown } | undefined)?.workflowApproved === true;
+      const policy = await askPolicy(pi.events, ctx.sessionManager.getSessionId());
       if (
         approved &&
         !event.isError &&
         assignment.kind === "role" &&
         assignment.role === "lead" &&
-        !(EFFORTS as readonly unknown[]).includes(pi.getFlag(EFFORT_PICKED_FLAG))
+        !knownEffort(policy.picks.effort)
       ) {
         pi.setThinkingLevel("high" as never);
       }
-      nameLead(
-        place,
-        (await askPolicy(pi.events, ctx.sessionManager.getSessionId())).workflowThread,
-      );
+      nameLead(place, policy.workflowThread);
       return;
     }
     if (event.toolName === "create_child_thread") {

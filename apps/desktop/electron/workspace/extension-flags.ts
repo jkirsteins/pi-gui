@@ -1,6 +1,11 @@
 import type { ExtensionFlagValues } from "@pi-gui/session-driver";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
-import { isAppOwnedFlag, WORKFLOW_LEAD_FLAG } from "../../contracts/extension-flags";
+import {
+  EFFORT_PICKED_FLAG,
+  isAppOwnedFlag,
+  MODEL_PICKED_FLAG,
+  WORKFLOW_LEAD_FLAG,
+} from "../../contracts/extension-flags";
 
 export interface ResolvedExtensionFlags {
   /** Every registered flag the user set, switched-off booleans included: the workspace's next defaults. */
@@ -13,13 +18,17 @@ export interface ResolvedExtensionFlags {
  * Check a new thread's flag choices against the flags the workspace's enabled
  * extensions registered. Unknown names and wrong value types are dropped. A
  * boolean is sent only when on: pi switches a boolean flag on for any value it
- * receives, so a remembered `false` must never reach it.
+ * receives, so a remembered `false` must never reach it. The two pick flags are
+ * the app's own record, so they are accepted although no extension registers them.
  */
 export function resolveExtensionFlags(
   requested: ExtensionFlagValues | undefined,
   runtime: RuntimeSnapshot | undefined,
 ): ResolvedExtensionFlags {
-  const typeByName = new Map<string, "boolean" | "string">();
+  const typeByName = new Map<string, "boolean" | "string">([
+    [MODEL_PICKED_FLAG, "boolean"],
+    [EFFORT_PICKED_FLAG, "string"],
+  ]);
   for (const extension of runtime?.extensions ?? []) {
     if (!extension.enabled) continue;
     for (const flag of extension.flagDetails) typeByName.set(flag.name, flag.type);

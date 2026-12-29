@@ -20,6 +20,7 @@ import {
   waitForMainIpcCalls,
   waitForWorkspaceByPath,
   type DesktopHarness,
+  expectDefaultLine,
 } from "../helpers/electron-app";
 import { answerCard } from "../helpers/question-cards";
 import { recordShown, timeToShow } from "../helpers/shown-timing";
@@ -108,7 +109,7 @@ test("a held model change shows at once and can be replaced, and a failed thinki
     const composer = window.getByTestId("composer");
     const footer = window.locator(".composer__bar");
     const chip = footer.locator(".model-selector__badge").first();
-    await expect(chip).toHaveText("OpenAI - GPT-5 - API key");
+    await expectDefaultLine(window, "OpenAI - GPT-5 - API key");
     await hold(harness, desktopIpc.setSessionModel);
 
     await chip.click();
@@ -153,8 +154,8 @@ test("a held model change shows at once and can be replaced, and a failed thinki
       .toBe("gpt-5");
 
     const thinkingChip = footer.locator(".model-selector__badge").nth(1);
-    const initialThinking = ((await thinkingChip.textContent()) ?? "").trim();
-    const next = initialThinking === "high" ? "low" : "high";
+    await expectDefaultLine(window, "medium", "effort");
+    const next = "high";
     await hold(harness, desktopIpc.setSessionThinkingLevel, "forced thinking failure");
     await composer.fill("/thinking");
     const thinkingShown = await timeToShow(thinkingChip, next);
@@ -172,7 +173,7 @@ test("a held model change shows at once and can be replaced, and a failed thinki
         .getByRole("alert")
         .filter({ hasText: "forced thinking failure" }),
     ).toBeVisible();
-    await expect(thinkingChip).toHaveText(initialThinking);
+    await expect(thinkingChip).toHaveText("Default");
   } finally {
     await harness.close();
   }

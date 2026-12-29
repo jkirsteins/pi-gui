@@ -1,4 +1,5 @@
 import type { BillingType } from "@pi-gui/session-driver/billing";
+import type { PickerKind } from "../contracts/extension-flags";
 import type {
   ExtensionViewOpenFile,
   DesktopExtensionViewInfo,
@@ -471,6 +472,13 @@ contextBridge.exposeInMainWorld("piApp", {
       workspaceId,
       sessionId,
       thinkingLevel,
+    ) as Promise<DesktopAppState>,
+  setSessionDefault: (workspaceId: string, sessionId: string, picker: PickerKind) =>
+    ipcRenderer.invoke(
+      desktopIpc.setSessionDefault,
+      workspaceId,
+      sessionId,
+      picker,
     ) as Promise<DesktopAppState>,
   loginProvider: (workspaceId: string, providerId: string) =>
     ipcRenderer.invoke(

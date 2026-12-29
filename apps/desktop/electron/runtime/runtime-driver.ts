@@ -26,6 +26,8 @@ import type {
   QuestionRecordWrite,
   SessionEventListener,
   SessionModelSelection,
+  SessionConfig,
+  SessionModelPickOptions,
   SendMessageOptions,
   SessionMessageInput,
   SessionQueuedMessage,
@@ -165,11 +167,15 @@ export class RuntimeDriver {
     return this.forSession(ref, "appendQuestionRecord", ref, write);
   }
 
-  setSessionModel(ref: SessionRef, selection: SessionModelSelection): Promise<void> {
-    return this.forSession(ref, "setSessionModel", ref, selection);
+  setSessionModel(
+    ref: SessionRef,
+    selection: SessionModelSelection,
+    options?: SessionModelPickOptions,
+  ): Promise<SessionConfig> {
+    return this.forSession(ref, "setSessionModel", ref, selection, options);
   }
 
-  setSessionThinkingLevel(ref: SessionRef, thinkingLevel: string): Promise<void> {
+  setSessionThinkingLevel(ref: SessionRef, thinkingLevel: string | undefined): Promise<string> {
     return this.forSession(ref, "setSessionThinkingLevel", ref, thinkingLevel);
   }
 

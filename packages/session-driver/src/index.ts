@@ -41,6 +41,7 @@ export type {
   SessionMessageDeliveryMode,
   SendMessageOptions,
   SessionMessageInput,
+  SessionModelPickOptions,
   SessionModelSelection,
   SessionOpenedEvent,
   SessionQueuedMessage,

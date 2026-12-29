@@ -1,4 +1,5 @@
 import type { BillingType } from "@pi-gui/session-driver/billing";
+import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
 import type { ThreadProcess } from "../../contracts/new-thread";
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
 import type { ProviderApiKeyStore } from "../providers/provider-api-keys";
@@ -154,6 +155,7 @@ import {
   statusOfEvent,
   withLiveSessionStatus,
   updateSessionRecord,
+  withArchivedSessions,
 } from "../conversation/app-store-session-state";
 import { StreamingUiPublisher } from "../conversation/streaming-ui-publisher";
 import type { RefreshStateOptions } from "./refresh-state-options";
@@ -258,6 +260,8 @@ import {
   selectionAfterArchive,
   workflowTreeOf,
 } from "../../contracts/archive-family";
+import { picksOf, withPick, type PickerKind } from "../../contracts/extension-flags";
+import { threadDefault, type ThreadDefault } from "../orchestration/thread-default";
 import { resolveExtensionFlags, type ResolvedExtensionFlags } from "../workspace/extension-flags";
 import {
   createConversationOwner,
@@ -957,6 +961,10 @@ export class DesktopAppStore {
           : this.cancelPendingDialogsForSession(sessionRef, { questions: true }),
       closeQuestionsForStop: (sessionRef) =>
         this.cancelPendingDialogsForSession(sessionRef, { questions: true }),
+      picksOf: (sessionRef) =>
+        picksOf(this.sessionState.extensionFlagsBySession.get(sessionKey(sessionRef))),
+      recordPick: (sessionRef, picker, value) => this.recordPick(sessionRef, picker, value),
+      threadDefault: (sessionRef) => this.threadDefaultOf(sessionRef),
       refreshState: (refreshOptions) => this.refreshState(refreshOptions),
       emit: () => this.emit(),
       withError: (error) => this.withError(error),
@@ -1116,7 +1124,18 @@ export class DesktopAppStore {
       beginArchiving: (sessionRef) =>
         void this.archivingThreads.set(sessionKey(sessionRef), sessionRef),
       endArchiving: (sessionRef) => void this.archivingThreads.delete(sessionKey(sessionRef)),
+      markArchiving: (target, family) => this.markArchiving(target, family),
       clearArchivePending: (target) => this.clearArchivePending(target),
+      noteArchived: (threads) => {
+        this.state = {
+          ...this.state,
+          workspaces: withArchivedSessions(
+            this.state.workspaces,
+            threads,
+            new Date().toISOString(),
+          ),
+        };
+      },
       withError: (error) => this.withError(error),
       withErrorHandling: (fn) => this.withErrorHandling(fn),
       selectSessionFast: (target) => this.selectSessionFast(target),
@@ -3253,6 +3272,7 @@ export class DesktopAppStore {
       workflowThread: this.workflowOf(ref) !== null,
       queued:
         (this.sessionState.queuedComposerMessagesBySession.get(sessionKey(ref))?.length ?? 0) > 0,
+      picks: picksOf(this.sessionState.extensionFlagsBySession.get(sessionKey(ref))),
     };
   }
 
@@ -5814,6 +5834,22 @@ export class DesktopAppStore {
     });
   }
 
+  /** An archive starts: its threads leave every list before the slow work. */
+  private markArchiving(
+    target: WorkspaceSessionTarget,
+    family: readonly WorkspaceSessionTarget[],
+  ): void {
+    const key = sessionKey(target);
+    this.archivePending.announce(
+      key,
+      [target, ...family].map(sessionKey),
+      this.sessionFromState(target)?.status === "running",
+    );
+    // Without this the mark would go when the archive stops the run.
+    this.archivePending.noteRequested(key);
+    this.emit();
+  }
+
   clearArchivePending(target: WorkspaceSessionTarget): void {
     this.archivePending.clear(sessionKey(target));
   }
@@ -6571,6 +6607,43 @@ export class DesktopAppStore {
     this.schedulePersistUiState();
   }
 
+  private threadDefaultOf(ref: SessionRef): ThreadDefault {
+    const workspace = this.state.workspaces.find((entry) => entry.id === ref.workspaceId);
+    return threadDefault({
+      workspace,
+      lifecycleEnabled: this.isBuiltinExtensionEnabled(LIFECYCLE_BUILTIN),
+      childGoal: this.state.orchestrationChildren.find(
+        (child) =>
+          child.childWorkspaceId === ref.workspaceId && child.childSessionId === ref.sessionId,
+      )?.goal,
+      runsWorkflow: this.workflowOf(ref) !== null,
+      runtime: getEffectiveModelRuntime(this.state, workspace),
+    });
+  }
+
+  async setSessionDefault(
+    target: WorkspaceSessionTarget,
+    picker: PickerKind,
+  ): Promise<DesktopAppState> {
+    return this.conversationOwner.setSessionDefault(target, picker);
+  }
+
+  private recordPick(
+    sessionRef: SessionRef,
+    picker: PickerKind,
+    value: boolean | string | undefined,
+  ): void {
+    const key = sessionKey(sessionRef);
+    const flags = withPick(this.sessionState.extensionFlagsBySession.get(key), picker, value);
+    if (Object.keys(flags).length > 0) this.sessionState.extensionFlagsBySession.set(key, flags);
+    else this.sessionState.extensionFlagsBySession.delete(key);
+    this.state = {
+      ...this.state,
+      extensionFlagsBySession: mapToRecord(this.sessionState.extensionFlagsBySession),
+    };
+    this.schedulePersistUiState();
+  }
+
   private serializeRuntimeState(): Record<string, RuntimeSnapshot> {
     return mapToRecord(this.runtimeByWorkspace);
   }
@@ -7228,7 +7301,7 @@ export class DesktopAppStore {
     };
   }
 
-  /** Projects the threads waiting for their archive onto their records; other rows keep their identity. */
+  /** Projects the threads waiting for or running their archive onto their records; other rows keep their identity. */
   private withArchivePending(input: DesktopAppState): DesktopAppState {
     const pending = this.archivePending.size > 0;
     if (!pending && !this.projectedArchivePending) {
@@ -7239,9 +7312,11 @@ export class DesktopAppStore {
     const workspaces = input.workspaces.map((workspace) => {
       let sessionsChanged = false;
       const sessions = workspace.sessions.map((session) => {
-        const marked = this.archivePending.isMarked(
-          sessionKey({ workspaceId: workspace.id, sessionId: session.id }),
-        );
+        const marked =
+          !session.archivedAt &&
+          this.archivePending.isMarked(
+            sessionKey({ workspaceId: workspace.id, sessionId: session.id }),
+          );
         if (marked === (session.archivePending === true)) {
           return session;
         }
@@ -7514,6 +7589,14 @@ export class DesktopAppStore {
       delete (driver as { respondToHostUiRequest?: unknown }).respondToHostUiRequest;
       return Promise.reject(new Error(message));
     };
+  }
+
+  /** Test mode: the runtime call that archives this thread fails with this message. */
+  failArchiveForTest(sessionId: string, message: string): void {
+    const driver = this.driver;
+    const archive = driver.archiveSession.bind(driver);
+    driver.archiveSession = (sessionRef) =>
+      sessionRef.sessionId === sessionId ? Promise.reject(new Error(message)) : archive(sessionRef);
   }
 
   pendingAutoTitleCountForTest(): number {

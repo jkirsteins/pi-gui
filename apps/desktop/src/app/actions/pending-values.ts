@@ -41,7 +41,21 @@ export function useShownValue<T>(key: string, live: T): T {
   return windowCore.valueShown(key, live);
 }
 
-/** The model and thinking level a thread's pickers show. */
+/** A model held while its change is pending. Choosing Default holds no model: main works it out. */
+export type HeldModel =
+  | {
+      readonly provider: string;
+      readonly modelId: string;
+      readonly billing: BillingType | undefined;
+      readonly modelIsDefault: false;
+    }
+  | { readonly modelIsDefault: true };
+
+export type HeldThinking =
+  | { readonly thinkingLevel: string; readonly thinkingIsDefault: false }
+  | { readonly thinkingIsDefault: true };
+
+/** The model and thinking level a thread's pickers show, and whether each is on Default. */
 export function useShownSessionPicks(
   workspaceId: string | undefined,
   sessionId: string | undefined,
@@ -50,15 +64,28 @@ export function useShownSessionPicks(
     readonly modelId: string | undefined;
     readonly billing: BillingType | undefined;
     readonly thinkingLevel: string | undefined;
+    readonly modelIsDefault: boolean;
+    readonly thinkingIsDefault: boolean;
   },
 ) {
   const thread = [String(workspaceId), String(sessionId)] as const;
+  const liveModel = {
+    provider: live.provider,
+    modelId: live.modelId,
+    billing: live.billing,
+    modelIsDefault: live.modelIsDefault,
+  };
+  const liveThinking = {
+    thinkingLevel: live.thinkingLevel,
+    thinkingIsDefault: live.thinkingIsDefault,
+  };
   return {
-    ...useShownValue(sessionModelKey(...thread), {
-      provider: live.provider,
-      modelId: live.modelId,
-      billing: live.billing,
-    }),
-    thinkingLevel: useShownValue(sessionThinkingKey(...thread), live.thinkingLevel),
+    ...liveModel,
+    ...useShownValue<typeof liveModel | HeldModel>(sessionModelKey(...thread), liveModel),
+    ...liveThinking,
+    ...useShownValue<typeof liveThinking | HeldThinking>(
+      sessionThinkingKey(...thread),
+      liveThinking,
+    ),
   };
 }
