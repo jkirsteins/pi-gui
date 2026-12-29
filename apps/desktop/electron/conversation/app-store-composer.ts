@@ -1654,33 +1654,6 @@ async function applySessionModel(
   return finishSessionChange(store, sessionRef, key, `Model set to ${label}`);
 }
 
-/** Each thread's last model, effort or Default change that has not finished. */
-const pendingChanges = new WeakMap<ComposerStore, Map<string, Promise<void>>>();
-
-/** Runs a thread's picker changes one after another; with none pending, at once. */
-function inChangeOrder<T>(
-  store: ComposerStore,
-  sessionRef: SessionRef,
-  change: () => Promise<T>,
-): Promise<T> {
-  const key = sessionKey(sessionRef);
-  const chains = pendingChanges.get(store) ?? new Map<string, Promise<void>>();
-  pendingChanges.set(store, chains);
-  const result = chains.get(key)?.then(change) ?? change();
-  // A failed change must not stop the next change or message.
-  const settled: Promise<void> = result.then(release, release);
-  function release(): void {
-    if (chains.get(key) === settled) chains.delete(key);
-  }
-  chains.set(key, settled);
-  return result;
-}
-
-/** The thread's pending changes, which a message must wait for; absent when there are none. */
-function pendingChange(store: ComposerStore, sessionRef: SessionRef): Promise<void> | undefined {
-  return pendingChanges.get(store)?.get(sessionKey(sessionRef));
-}
-
 /** Sets the model the user picked and returns its name. */
 async function changeSessionModel(
   store: ComposerStore,
@@ -1688,39 +1661,32 @@ async function changeSessionModel(
   model: { provider: string; modelId: string },
   billing: BillingType | undefined,
 ): Promise<string> {
-  return inChangeOrder(store, sessionRef, async () => {
-    const label = await applyModel(store, sessionRef, model, billing);
-    store.recordPick(sessionRef, "model", true);
-    return label;
-  });
+  const label = await applyModel(store, sessionRef, [
+    { ...model, ...(billing ? { billing } : {}) },
+  ]);
+  store.recordPick(sessionRef, "model", true);
+  return label;
 }
 
-/** Sets the model, records the billing type the driver stores, and returns the model's name. */
+/**
+ * Sets the first model the driver accepts, with the picked effort, which a model change would
+ * otherwise reset. Returns the name of the model set.
+ */
 async function applyModel(
   store: ComposerStore,
   sessionRef: SessionRef,
-  model: { provider: string; modelId: string },
-  billing: BillingType | undefined,
+  models: readonly SessionModelSelection[],
 ): Promise<string> {
-  const key = sessionKey(sessionRef);
-  // A model change can reset the effort, so a picked one is set again. Both calls go out before
-  // either ends, so that a message sent meanwhile waits for both.
-  const effort = store.picksOf(sessionRef).effort;
-  await Promise.all([
-    store.driver.setSessionModel(sessionRef, { ...model, ...(billing ? { billing } : {}) }),
-    effort ? store.driver.setSessionThinkingLevel(sessionRef, effort) : undefined,
-  ]);
-  const current = store.conversationState.sessionConfigBySession.get(key);
-  // The driver keeps the type for the same provider, except a stopped openai thread's plan.
-  const kept = current?.provider === model.provider ? current.billing : undefined;
-  const next =
-    model.provider === "claude-bridge"
-      ? undefined
-      : (billing ?? (model.provider === "openai" && kept === "plan" ? "api" : kept));
-  const { billing: _previous, ...rest } = current ?? {};
-  const selection = { ...model, ...(next ? { billing: next } : {}) };
-  store.conversationState.sessionConfigBySession.set(key, { ...rest, ...selection });
-  return modelLabel(store.runtimeForWorkspace(sessionRef.workspaceId), selection);
+  const [selection, ...fallbacks] = models as [SessionModelSelection, ...SessionModelSelection[]];
+  const config = await store.driver.setSessionModel(sessionRef, selection, {
+    fallbacks,
+    thinkingLevel: store.picksOf(sessionRef).effort,
+  });
+  store.conversationState.sessionConfigBySession.set(sessionKey(sessionRef), config);
+  return modelLabel(store.runtimeForWorkspace(sessionRef.workspaceId), {
+    ...selection,
+    ...config,
+  });
 }
 
 async function setSessionThinkingLevel(
@@ -1741,49 +1707,20 @@ async function setSessionDefault(
   const sessionRef = toSessionRef(target);
   return store.withErrorHandling(async () => {
     const key = sessionKey(sessionRef);
-    const line = await inChangeOrder(store, sessionRef, () =>
-      applyDefault(store, sessionRef, picker),
-    );
+    let line: string | undefined;
+    if (picker === "effort") {
+      const level = await changeSessionThinking(store, sessionRef, undefined);
+      line = `Thinking set to Default (${level})`;
+    } else {
+      const { models } = store.threadDefault(sessionRef);
+      if (models.length > 0) {
+        line = `Model set to Default (${await applyModel(store, sessionRef, models)})`;
+      }
+      store.recordPick(sessionRef, "model", undefined);
+    }
     if (line) return finishSessionChange(store, sessionRef, key, line);
     return store.emit();
   });
-}
-
-/** Puts one picker back on Default and returns the line that says so, when a value was set. */
-async function applyDefault(
-  store: ComposerStore,
-  sessionRef: SessionRef,
-  picker: PickerKind,
-): Promise<string | undefined> {
-  const value = store.threadDefault(sessionRef);
-  const key = sessionKey(sessionRef);
-  let line: string | undefined;
-  if (picker === "model" && value.models.length > 0) {
-    line = `Model set to Default (${await applyFirstModel(store, sessionRef, value.models)})`;
-  } else if (picker === "effort") {
-    await store.driver.setSessionThinkingLevel(sessionRef, value.thinkingLevel);
-    syncSessionConfig(store, key, { thinkingLevel: value.thinkingLevel });
-    line = `Thinking set to Default (${value.thinkingLevel})`;
-  }
-  store.recordPick(sessionRef, picker, undefined);
-  return line;
-}
-
-/** Sets the first model the driver accepts; throws its last refusal when it accepts none. */
-async function applyFirstModel(
-  store: ComposerStore,
-  sessionRef: SessionRef,
-  models: readonly SessionModelSelection[],
-): Promise<string> {
-  let refusal: unknown;
-  for (const { billing, ...model } of models) {
-    try {
-      return await applyModel(store, sessionRef, model, billing);
-    } catch (error) {
-      refusal = error;
-    }
-  }
-  throw refusal;
 }
 
 async function setSessionThinkingLevelFromPhone(
@@ -1805,17 +1742,30 @@ async function applySessionThinkingLevel(
   return finishSessionChange(store, sessionRef, key, `Thinking set to ${thinkingLevel}`);
 }
 
-/** Sets the effort the user picked. */
+/**
+ * Changes the effort to the user's pick, or without one to Default, and returns the level now
+ * shown. The record is written before the call, so that a model change right after sends it.
+ */
 async function changeSessionThinking(
   store: ComposerStore,
   sessionRef: SessionRef,
-  thinkingLevel: string,
-): Promise<void> {
-  await inChangeOrder(store, sessionRef, async () => {
-    await store.driver.setSessionThinkingLevel(sessionRef, thinkingLevel);
-    store.recordPick(sessionRef, "effort", thinkingLevel);
-    syncSessionConfig(store, sessionKey(sessionRef), { thinkingLevel });
-  });
+  pick: string | undefined,
+): Promise<string> {
+  const level = pick ?? store.threadDefault(sessionRef).thinkingLevel;
+  const earlier = store.picksOf(sessionRef).effort;
+  store.recordPick(sessionRef, "effort", pick);
+  let set: string;
+  try {
+    set = await store.driver.setSessionThinkingLevel(sessionRef, level);
+  } catch (error) {
+    if (store.picksOf(sessionRef).effort === pick) {
+      store.recordPick(sessionRef, "effort", earlier);
+    }
+    throw error;
+  }
+  const shown = pick ?? set;
+  syncSessionConfig(store, sessionKey(sessionRef), { thinkingLevel: shown });
+  return shown;
 }
 
 async function cancelCurrentRun(
@@ -1945,8 +1895,6 @@ async function deliverBackgroundInstruction(
     // there is no optimistic user row to add or roll back.
     store.conversationState.sessionErrorsBySession.delete(key);
     try {
-      const changing = pendingChange(store, sessionRef);
-      if (changing) await changing;
       await store.driver.sendUserMessage(sessionRef, {
         text: instruction,
         attachments: [],
@@ -1966,8 +1914,6 @@ async function deliverBackgroundInstruction(
   store.publishSelectedTranscriptFor(sessionRef);
   store.conversationState.sessionErrorsBySession.delete(key);
   try {
-    const changing = pendingChange(store, sessionRef);
-    if (changing) await changing;
     await store.driver.sendUserMessage(sessionRef, {
       text: instruction,
       attachments: [],
@@ -2057,8 +2003,6 @@ async function sendMessageToSession(
     await store.persistComposerAttachments(key, attachments);
   }
   try {
-    const changing = pendingChange(store, sessionRef);
-    if (changing) await changing;
     const sending = store.driver.sendUserMessage(
       sessionRef,
       {

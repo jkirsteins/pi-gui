@@ -65,16 +65,16 @@ No scenario or requirement changes. One change becomes one driver call, and the 
     - A level the model does not support returns the lower level that was set.
     - No level, with `modelThinkingLevels` set to `high` for the model and no `defaultThinkingLevel`: returns `high`. Without the setting for the model: returns `medium`.
     - Add a scripted model with `reasoning: true` for the effort cases.
-- [ ] R2.2 (findings 1 and 3) Main, in `apps/desktop/electron/conversation/app-store-composer.ts`. Delete `pendingChanges`, `inChangeOrder`, `pendingChange`, `applyFirstModel`, the `Promise.all` in `applyModel`, its billing calculation, and every wait for `pendingChange` before `driver.sendUserMessage`.
+- [x] R2.2 (findings 1 and 3) Main, in `apps/desktop/electron/conversation/app-store-composer.ts`. Delete `pendingChanges`, `inChangeOrder`, `pendingChange`, `applyFirstModel`, the `Promise.all` in `applyModel`, its billing calculation, and every wait for `pendingChange` before `driver.sendUserMessage`.
   - `applyModel` makes one `setSessionModel` call with the fallbacks and `picksOf(sessionRef).effort`, stores the returned config in `sessionConfigBySession`, and returns the name of the model in it.
   - A user's model pick and the Default for the model still write their record right after the call returns. The driver ends the calls in order, so the records are written in order.
   - One function changes the effort, for a pick and for Default. It writes the record before the call. When the call fails and the record still has that value, it puts the earlier value back.
   - Tests in `tests/unit/thread-picks.spec.ts`: hold the effort call `low`, pick a model, and check that the model call has `thinkingLevel: "low"`. The same with an effort put on Default while `low` was picked: the model call has no `thinkingLevel`. A refused effort leaves the earlier pick.
-- [ ] R2.3 (finding 4) Default for the effort stores and shows the level the driver returns, in the config and in the line `Thinking set to Default (<effort>)`. The value and line after a user's own effort pick stay as they are on `jk`.
+- [x] R2.3 (finding 4) Default for the effort stores and shows the level the driver returns, in the config and in the line `Thinking set to Default (<effort>)`. The value and line after a user's own effort pick stay as they are on `jk`.
   - Test in `tests/unit/thread-default.spec.ts`: a default of `xhigh`, and a fake driver that returns `high`. The config and the line say `high`.
-- [ ] R2.4 (finding 5) `ThreadDefault.thinkingLevel` is optional again. `threadDefault` gives the settings' effort or none, without `medium`, and main passes it on as it is.
+- [x] R2.4 (finding 5) `ThreadDefault.thinkingLevel` is optional again. `threadDefault` gives the settings' effort or none, without `medium`, and main passes it on as it is.
   - Test: change "with no default effort set, Default gives a helper medium" to expect no level. The driver test in R2.1 proves the value.
-- [ ] R2.5 Round 1 tests:
+- [x] R2.5 Round 1 tests:
   - Keep `model-scope-toggle` (R1.1, R1.6), `picker-default` (R1.7) and the Rust test (R1.4) as they are.
   - Keep "a model change keeps a picked effort" with a fake driver that uses the new `thinkingLevel` option.
   - Keep "each kind of thread has its own default". Its fake driver tries the fallbacks and returns the config.

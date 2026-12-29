@@ -24,8 +24,8 @@ function pickHost(driver: Record<string, unknown> = {}) {
       sessionCommandsBySession: new Map<string, readonly unknown[]>(),
     },
     driver: {
-      setSessionModel: async () => undefined,
-      setSessionThinkingLevel: async () => undefined,
+      setSessionModel: async (_ref: SessionRef, selection: object) => selection,
+      setSessionThinkingLevel: async (_ref: SessionRef, level: string | undefined) => level,
       ...driver,
     },
     picksOf: (ref: SessionRef) => picksOf(flags.get(sessionKey(ref))),
@@ -128,12 +128,18 @@ test("a thread from before this change keeps only the picks its start flags reco
 test("a model change keeps a picked effort", async () => {
   let effort = "";
   const { owner, picks } = pickHost({
-    // Like the real driver after a model without thinking levels: the effort is the settings one.
-    setSessionModel: async () => {
-      effort = "medium";
+    // Like the real driver after a model without thinking levels: without one, the settings effort.
+    setSessionModel: async (
+      _ref: SessionRef,
+      selection: object,
+      options: { thinkingLevel?: string },
+    ) => {
+      effort = options.thinkingLevel ?? "medium";
+      return selection;
     },
     setSessionThinkingLevel: async (_ref: SessionRef, level: string) => {
       effort = level;
+      return level;
     },
   });
   const ref = thread("kept-effort");
@@ -148,4 +154,84 @@ test("a model change keeps a picked effort", async () => {
 
   await owner.setSessionModel(thread("no-effort"), "anthropic", "claude-x");
   expect(effort).toBe("medium");
+});
+
+/** A driver that holds its first effort call and lists every call it gets. */
+function heldEffort() {
+  const calls: unknown[] = [];
+  let release = (_refusal?: Error) => undefined as void;
+  const held = new Promise<void>((done, fail) => {
+    release = (refusal) => (refusal ? fail(refusal) : done());
+  });
+  let first = true;
+  const host = pickHost({
+    setSessionModel: async (_ref: SessionRef, selection: object, options: object) => {
+      calls.push(options);
+      return selection;
+    },
+    setSessionThinkingLevel: async (_ref: SessionRef, level: string | undefined) => {
+      calls.push(level);
+      if (first) {
+        first = false;
+        await held;
+      }
+      return level;
+    },
+  });
+  return { ...host, calls, release: (refusal?: Error) => release(refusal) };
+}
+
+const sent = () => new Promise((done) => setTimeout(done, 20));
+const ref = thread("held");
+const pickModel = (owner: ReturnType<typeof pickHost>["owner"]) =>
+  owner.setSessionModel(ref, "anthropic", "claude-x");
+
+test("a model change sends the effort picked just before it", async () => {
+  const { owner, calls, release } = heldEffort();
+  const changes = [owner.setSessionThinkingLevel(ref, "low"), pickModel(owner)];
+  await sent();
+  expect(calls).toEqual(["low", { fallbacks: [], thinkingLevel: "low" }]);
+  release();
+  await Promise.all(changes);
+});
+
+test("a model change sends no effort after the effort went to Default", async () => {
+  const { owner, calls, release } = heldEffort();
+  const changes = [
+    owner.setSessionThinkingLevel(ref, "low"),
+    owner.setSessionDefault(ref, "effort"),
+    pickModel(owner),
+  ];
+  await sent();
+  expect(calls).toEqual(["low", "high", { fallbacks: [], thinkingLevel: undefined }]);
+  release();
+  await Promise.all(changes);
+});
+
+test("the last of an effort pick and Default is the one recorded", async () => {
+  for (const lastIsPick of [true, false]) {
+    const { owner, picks, calls, release } = heldEffort();
+    const changes = [
+      () => owner.setSessionDefault(ref, "effort"),
+      () => owner.setSessionThinkingLevel(ref, "low"),
+    ];
+    const made = (lastIsPick ? changes : changes.reverse()).map((change) => change());
+    await sent();
+    expect(calls).toHaveLength(2);
+    const last = lastIsPick ? { model: false, effort: "low" } : { model: false };
+    expect(picks(ref)).toEqual(last);
+    release();
+    await Promise.all(made);
+    expect(picks(ref)).toEqual(last);
+  }
+});
+
+test("a refused effort leaves the earlier pick", async () => {
+  const { owner, picks, release } = heldEffort();
+  const refused = owner.setSessionThinkingLevel(ref, "low");
+  await sent();
+  expect(picks(ref)).toEqual({ model: false, effort: "low" });
+  release(new Error("refused"));
+  await expect(refused).rejects.toThrow("refused");
+  expect(picks(ref)).toEqual({ model: false });
 });
