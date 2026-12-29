@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-26T03:12:06Z'
-updated_date: '2026-12-26T03:42:28Z'
+updated_date: '2026-12-29T12:57:13Z'
 labels:
   - desktop
   - ux
@@ -28,12 +28,15 @@ Scope: on Archive, the renderer hides the row at once, before main answers. Stop
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 With main slowed by 2 s, an archived thread leaves the sidebar within 150 ms and does not come back while the archive finishes
-- [ ] #2 A failed archive brings the row back with a visible error and Retry
+- [ ] #1 With main slowed by 2 s, an archived thread, also one with an open card or a running turn, leaves the sidebar within 150 ms and does not come back while the archive finishes
+- [ ] #2 While an archive runs, the thread is off the list on the other surface too, and stays off the phone's list after a reconnect
+- [ ] #3 A failed archive brings the row back on both surfaces, with a visible error where the user clicked
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-26 reshape: Covers the desktop and the phone with the same code in the shared client core (TASK-473.17), as the user decided on 2026-12-26. No subtask merges with only one surface done.
+
+2026-12-29 understanding confirmed in the task thread: the instant hide, the slow step outside the window queue and the error on failure already shipped. What is left is that main does not mark the thread as leaving during an archive, so other surfaces and a reconnected phone still list it. The Retry button is dropped, because the returned row still has Archive; it comes back when archives fail in real use or the user asks for it.
 <!-- SECTION:NOTES:END -->
