@@ -24,6 +24,7 @@ import type { TranscriptAnnotations } from "./annotations/use-transcript-annotat
 import { ThreadSearchBar } from "./thread-search";
 import type { RunExtensionAction } from "./extension-card";
 import type { RunMcpCardAction } from "./mcp-card";
+import { windowCore } from "../../../contracts/client-core";
 import { StoppingContext, TimelineItem } from "./timeline-item";
 import { sameRowContent, type TimelineRow } from "./timeline-layout";
 import type { OpenTurnChange } from "./turn-changes-card";
@@ -44,7 +45,7 @@ interface ConversationTimelineProps {
   readonly transcript: readonly TimelineTranscriptItem[];
   /** A run with nothing in the transcript yet still shows its Working line, not the empty state. */
   readonly running: boolean;
-  readonly stopping: boolean;
+  readonly thread: { readonly workspaceId: string; readonly sessionId: string };
   readonly isTranscriptLoading: boolean;
   readonly transcriptFailed?: { readonly retrying: boolean } | null;
   readonly onRetryTranscript?: () => void;
@@ -68,12 +69,13 @@ const NO_MARKERS: readonly AnnotationMarker[] = [];
 const JUMP_LABELS = { latest: "Jump to latest", "new-activity": "New activity below" } as const;
 
 /** App rebuilds its callbacks on every render; the body sees forwarders and re-renders only when data changes. */
-export function ConversationTimeline(props: ConversationTimelineProps) {
+export function ConversationTimeline({ thread, ...props }: ConversationTimelineProps) {
   const viewport = useStableProps(props.viewport);
   const threadSearch = useStableProps(props.threadSearch);
   const stable = useStableProps({ ...props, viewport, threadSearch });
+  const stopping = windowCore.stopping(thread.workspaceId, thread.sessionId, props.running);
   return (
-    <StoppingContext.Provider value={props.stopping}>
+    <StoppingContext.Provider value={stopping}>
       <ConversationTimelineBody {...stable} />
     </StoppingContext.Provider>
   );
@@ -100,7 +102,7 @@ const ConversationTimelineBody = memo(function ConversationTimelineBody({
   workspacePath,
   annotations,
   platform,
-}: ConversationTimelineProps) {
+}: Omit<ConversationTimelineProps, "thread">) {
   useRenderSection("render:timeline");
   useRenderCount("timeline");
   const surfaceRef = useRef<HTMLDivElement | null>(null);

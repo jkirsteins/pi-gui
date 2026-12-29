@@ -1,5 +1,6 @@
 import type { DesktopAppState, SessionRecord } from "../../../contracts/desktop-state";
 import type { PiDesktopApi } from "../../../contracts/ipc";
+import { runningText, windowCore } from "../../../contracts/client-core";
 import type { RunStateAction } from "../../app/actions/use-desktop-actions";
 import { DecisionsControl } from "./decisions-control";
 import { ThreadActionsMenu } from "./thread-actions";
@@ -49,7 +50,9 @@ export function ChatHeaderActions({
         {...{ api, runStateAction }}
       />
       <div className="chat-header__status">
-        {session.status === "running" ? runningLabel : formatRelativeTime(session.updatedAt)}
+        {session.status === "running"
+          ? runningText(windowCore.stopping(workspaceId, session.id, true), runningLabel)
+          : formatRelativeTime(session.updatedAt)}
       </div>
       <div
         className="chat-header__menu-wrap"

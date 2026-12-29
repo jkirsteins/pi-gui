@@ -1,4 +1,5 @@
 import type { BillingType } from "@pi-gui/session-driver/billing";
+import { windowCore } from "../../../contracts/client-core";
 import {
   type ClipboardEvent,
   type ComponentProps,
@@ -115,8 +116,6 @@ interface ComposerPanelProps {
   readonly onOpenModelSettings: (section: ModelOnboardingSettingsSection) => void;
   readonly onSubmit: () => void;
   readonly onStop: () => void;
-  /** The thread's run is being stopped, so no Stop button takes a click. */
-  readonly stopping: boolean;
   readonly showMentionMenu: boolean;
   readonly mentionOptions: readonly MentionOption[];
   readonly selectedMentionIndex: number;
@@ -224,10 +223,15 @@ export function ComposerPanel({
   taskQuietMarks,
   taskMarks,
   onSelectThread,
-  stopping,
 }: ComposerPanelProps) {
   useRenderSection("render:composer");
   useRenderCount("composer");
+  // A thread whose run is being stopped takes no further click on either Stop button.
+  const stopping = windowCore.stopping(
+    workspaceId,
+    selectedSession.id,
+    selectedSession.status === "running",
+  );
   const { t } = useTranslation();
   const hasComposerInput =
     composerDraft.trim().length > 0 || attachments.length > 0 || annotations.list.length > 0;

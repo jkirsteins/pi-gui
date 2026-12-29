@@ -645,14 +645,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
       ? answering.get(`${workspaceId}:${selectedSessionId}`)
       : undefined;
 
-  const stopping = windowCore.stopping(
-    workspaceId,
-    selectedSession?.id,
-    selectedSession?.status === "running",
-  );
-
   return {
-    stopping,
     answerKey,
     composerAttachments,
     windowComposerError,
