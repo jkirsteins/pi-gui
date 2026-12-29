@@ -1146,6 +1146,11 @@ pub struct ReadOnlyButton {
 pub enum ImageStateView {
     /// The image is loading.
     Loading,
+    /// The image is large and loads after a tap.
+    Held {
+        /// The size of the image in bytes.
+        bytes: u32,
+    },
     /// The shell holds the image.
     Ready,
     /// The image failed.

@@ -324,9 +324,13 @@ fn project_icons_load_in_pages_and_survive_thread_switches() {
         &mut desktop,
         &icon_page("P1", "aaa", 48_000, 60_000, &bytes[48_000..]),
     );
-    assert_eq!(shell.images.len(), 1);
-    assert_eq!(shell.images[0].key, "icon:P1:aaa");
-    assert_eq!(shell.images[0].bytes, bytes);
+    assert!(shell.images.iter().all(|piece| piece.key == "icon:P1:aaa"));
+    let pieces: Vec<u8> = shell
+        .images
+        .iter()
+        .flat_map(|piece| piece.bytes.clone())
+        .collect();
+    assert_eq!(pieces, bytes);
     assert_eq!(
         icon_state(&shell, "icon:P1:aaa"),
         Some(ImageStateView::Ready)

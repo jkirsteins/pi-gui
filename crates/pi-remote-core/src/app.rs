@@ -1692,6 +1692,11 @@ impl Model {
             Event::ApproveDesigns => self.approve_designs(),
             Event::LoadSection { question, section } => self.load_section(&question, section),
             Event::LoadImage { key } => self.load_image(&key),
+            Event::LoadLargeImage { key } => self.load_large_image(&key),
+            Event::ImageBroken { key } => {
+                self.image_broken(&key);
+                render()
+            }
             Event::Attach {
                 thread,
                 kind,
