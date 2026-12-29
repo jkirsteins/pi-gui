@@ -150,8 +150,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     billing,
   });
 
-  // With no usable default model there is nothing to be on: the button keeps asking for a model.
-  const modelIsDefault = modelId === undefined && !modelOnboarding.requiresModelSelection;
+  const modelIsDefault = modelId === undefined;
   const thinkingIsDefault = thinkingLevel === undefined;
   const setModelDefault = useCallback(() => setPicked({}), []);
   const setThinkingDefault = useCallback(() => setThinkingLevel(undefined), []);

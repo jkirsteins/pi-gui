@@ -149,7 +149,7 @@
       "state": 0
     },
     "apps/desktop/src/app/use-app-actions.ts": {
-      "decisions": 25,
+      "decisions": 22,
       "state": 0
     },
     "apps/desktop/src/app/use-desktop-commands.ts": {
@@ -353,7 +353,7 @@
       "state": 4
     },
     "apps/desktop/src/features/conversation/model-selector.tsx": {
-      "decisions": 37,
+      "decisions": 32,
       "state": 3
     },
     "apps/desktop/src/features/conversation/path-images.ts": {

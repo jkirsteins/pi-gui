@@ -6,6 +6,7 @@ import {
   isEventTool,
   mergeQueueStageBadge as coreMergeQueueStageBadge,
   namedImages as coreNamedImages,
+  pickerView as corePickerView,
   shouldAdoptComposerSnapshot as coreShouldAdoptComposerSnapshot,
   threadCostRows as coreThreadCostRows,
   transcriptPatchTokens,
@@ -549,6 +550,41 @@ export function stageBadgeView(
   place: MergeQueuePlace | undefined,
 ): StageBadgeView {
   return parse(coreMergeQueueStageBadge(JSON.stringify({ stage, status, place })));
+}
+
+export interface PickerFacts {
+  readonly modelLabel: string | undefined;
+  readonly thinkingLevel: string | undefined;
+  readonly modelIsDefault: boolean;
+  readonly asksForModel: boolean;
+  readonly thinkingIsDefault: boolean;
+  readonly showDefaultValue: boolean;
+  readonly hasModels: boolean;
+  readonly shownModels: boolean;
+  readonly filtering: boolean;
+  readonly showEmptyControl: boolean;
+  readonly unselectedLabel: string;
+  readonly emptyLabel: string;
+  readonly emptyTitle: string;
+}
+
+export interface PickerState {
+  readonly badge: string;
+  readonly isDefault: boolean;
+  readonly defaultValue: string | null;
+}
+
+export interface PickerView {
+  readonly model: PickerState | null;
+  readonly thinking: PickerState | null;
+  readonly defaultModelLine: boolean;
+  readonly emptyHeading: string | null;
+  readonly noMatch: boolean;
+}
+
+/** What the model and effort pickers show, including their Default lines. */
+export function pickerView(facts: PickerFacts): PickerView {
+  return parse(corePickerView(JSON.stringify(facts)));
 }
 
 /** Applies a patch to the record held, keeping every row object it does not replace. Undefined when it does not fit. */

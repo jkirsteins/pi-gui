@@ -466,6 +466,7 @@ function NewThreadComposerFooter({
               onSetModel={onSetModel}
               onSetThinking={onSetThinking}
               modelIsDefault={modelIsDefault}
+              asksForModel={modelOnboarding.requiresModelSelection}
               thinkingIsDefault={thinkingIsDefault}
               onSetModelDefault={onSetModelDefault}
               onSetThinkingDefault={onSetThinkingDefault}
