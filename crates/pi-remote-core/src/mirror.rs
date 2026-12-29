@@ -372,6 +372,10 @@ impl Mirror {
         self.threads.iter().any(|t| t.id == id)
     }
 
+    pub fn summary(&self, id: &str) -> Option<&ThreadSummary> {
+        self.threads.iter().find(|t| t.id == id)
+    }
+
     pub fn open_summary(&self) -> Option<&ThreadSummary> {
         let open = self.open()?;
         self.threads.iter().find(|t| t.id == open)

@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-28T15:50:00Z'
+updated_date: '2026-12-28T23:25:52Z'
 labels:
   - lifecycle
   - new-thread
@@ -44,3 +45,15 @@ Open questions for the design:
 - [ ] #4 A Local thread no longer gets the instruction that forbids code changes when Freeform is chosen
 - [ ] #5 Specs for the new-thread task kind and start_thread are updated to the new choice
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-28T23:25:52Z
+
+---
+
+Duplicate of TASK-526
+
+---
+<!-- COMMENTS:END -->

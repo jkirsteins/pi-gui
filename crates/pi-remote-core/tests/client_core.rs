@@ -137,6 +137,14 @@ impl Phone {
                     let request = self.request(RequestKind::Send, &thread, Some(text));
                     self.commands.insert(request, id);
                 }
+                Message::Command {
+                    id,
+                    thread,
+                    action: ThreadAction::SetThinkingLevel { level },
+                } => {
+                    let request = self.request(RequestKind::Pick, &thread, Some(level));
+                    self.commands.insert(request, id);
+                }
                 _ => {}
             }
         }
@@ -375,6 +383,43 @@ impl Surface for Phone {
             project: "P".to_owned(),
         });
         self.shell.view().projects[0].active
+    }
+
+    fn open_at_level(&mut self, thread: &str, level: &str) {
+        self.open(thread);
+        let mut update = change(self.seq + 1, self.seq);
+        self.seq += 1;
+        let mut summary = Self::threads()
+            .into_iter()
+            .find(|t| t.id == thread)
+            .expect("a listed thread");
+        summary.thinking_level = Some(level.to_owned());
+        update.threads = vec![summary];
+        self.shell
+            .deliver(&mut self.desktop, &Message::StateChange(update));
+        self.shell.deliver(
+            &mut self.desktop,
+            &Message::ThreadModelOptions {
+                thread: thread.to_owned(),
+                models: Vec::new(),
+                thinking_levels: strings(&["low", "medium", "high"]),
+            },
+        );
+    }
+
+    fn pick_level(&mut self, level: &str) {
+        self.shell.send(Event::PickThreadThinking {
+            level: level.to_owned(),
+        });
+        self.collect();
+    }
+
+    fn shown_level(&self) -> String {
+        self.shell
+            .view()
+            .thread
+            .and_then(|t| t.composer.thinking_level)
+            .unwrap_or_default()
     }
 
     fn assert_failed_send(&self, _text: &str, error: &str) {

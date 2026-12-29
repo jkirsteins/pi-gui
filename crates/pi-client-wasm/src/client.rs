@@ -6,6 +6,7 @@ use pi_client_core::drafts::{
 };
 use pi_client_core::message_id::message_id;
 use pi_client_core::outgoing::{Failed, Outgoing, SendFailure};
+use pi_client_core::pending_values::PendingValues;
 use pi_client_core::thread_cache::{RECENT_THREADS, ThreadCache};
 use pi_client_core::transcript::{Splice, Transcript};
 use pi_client_core::viewport::{JumpButton, Viewport};
@@ -243,8 +244,8 @@ pub struct Shown<C> {
     pub loading: bool,
 }
 
-/// The window's client state. `C` is an opaque handle of a transcript record.
-pub struct DesktopClient<R, C> {
+/// The window's client state. `C` is an opaque handle of a transcript record, `V` of a picked value.
+pub struct DesktopClient<R, C, V> {
     transcript: Transcript<R>,
     records: ThreadCache<C>,
     drafts: DraftSync,
@@ -253,15 +254,17 @@ pub struct DesktopClient<R, C> {
     viewport: Viewport,
     next_send: u32,
     resend_requested: bool,
+    values: PendingValues<String, u32, V>,
+    read_backs: u32,
 }
 
-impl<R, C: Clone> Default for DesktopClient<R, C> {
+impl<R, C: Clone, V: Clone> Default for DesktopClient<R, C, V> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<R, C: Clone> DesktopClient<R, C> {
+impl<R, C: Clone, V: Clone> DesktopClient<R, C, V> {
     /// A client with nothing open.
     #[must_use]
     pub fn new() -> Self {
@@ -274,7 +277,44 @@ impl<R, C: Clone> DesktopClient<R, C> {
             viewport: Viewport::new(),
             next_send: 0,
             resend_requested: false,
+            values: PendingValues::default(),
+            read_backs: 0,
         }
+    }
+
+    /// The user picked `value` for the setting `key`, in the request `id`.
+    pub fn value_start(&mut self, key: String, id: u32, value: V) {
+        self.values.start(key, id, value);
+    }
+
+    /// The request `id` ended. With `read_back` the value stays until `value_confirm_all`, whatever the outcome.
+    pub fn value_settle(&mut self, key: &str, id: u32, ok: bool, read_back: bool) {
+        if read_back {
+            self.values.accept(&id);
+            self.read_backs = self.read_backs.wrapping_add(1);
+        } else if ok {
+            self.values.accept(&id);
+            self.values.confirm(&key.to_owned());
+        } else {
+            self.values.fail(&id);
+        }
+    }
+
+    /// How many changes so far asked for their values to be read again.
+    #[must_use]
+    pub fn value_read_backs(&self) -> u32 {
+        self.read_backs
+    }
+
+    /// The window read the desktop's values again.
+    pub fn value_confirm_all(&mut self) {
+        self.values.confirm_all();
+    }
+
+    /// The value to show for `key`: the picked one while one is held, else `live`.
+    #[must_use]
+    pub fn value_shown(&self, key: &str, live: V) -> V {
+        self.values.shown(&key.to_owned()).cloned().unwrap_or(live)
     }
 
     /// Opens the transcript of a thread, or closes it.
@@ -717,7 +757,7 @@ pub fn patch_tokens(
     patch_len: u32,
 ) -> Option<Vec<u32>> {
     let held = record_thread?;
-    let mut client = DesktopClient::<u32, ()>::new();
+    let mut client = DesktopClient::<u32, (), ()>::new();
     client.open_thread(Some(held.to_owned()));
     client.replace_record(held, (0..record_len).collect());
     let fitted = client.apply_patch(

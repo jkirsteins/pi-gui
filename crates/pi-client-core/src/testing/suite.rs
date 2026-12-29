@@ -81,6 +81,12 @@ pub trait Surface {
     fn list_rows(&mut self, threads: &[ListThread]) -> Vec<ListRow>;
     /// How many rows the folded folder of these threads counts as active.
     fn list_active(&mut self, threads: &[ListThread]) -> u32;
+    /// Opens `thread` idle with the thinking level `level`, ready to pick.
+    fn open_at_level(&mut self, thread: &str, level: &str);
+    /// The user picks a thinking level, which makes a `RequestKind::Pick` request.
+    fn pick_level(&mut self, level: &str);
+    /// The thinking level shown for the open thread.
+    fn shown_level(&self) -> String;
     /// Checks today's outcome of a failed send on this surface.
     fn assert_failed_send(&self, text: &str, error: &str);
 }
@@ -457,6 +463,26 @@ pub fn waiting_and_running_rows_count_as_active(surface: &mut impl Surface) {
     assert_eq!(surface.list_active(&threads), 3);
 }
 
+/// A picked value shows until its answer, and a replaced pick's answer changes nothing.
+pub fn newest_pick_shows_until_its_answer(surface: &mut impl Surface) {
+    let mut host = FakeHost::new();
+    host.plan(RequestKind::Pick, Plan::Hold);
+    surface.open_at_level("t1", "low");
+    let _ = surface.take_requests();
+    surface.pick_level("medium");
+    surface.pick_level("high");
+    for request in surface.take_requests() {
+        host.receive(request);
+    }
+    let held = host.held();
+    assert_eq!(held.len(), 2, "both picks are sent");
+    assert_eq!(surface.shown_level(), "high");
+    surface.reply(host.refuse(held[0], "refused").expect("held pick"));
+    assert_eq!(surface.shown_level(), "high");
+    surface.reply(host.refuse(held[1], "refused").expect("held pick"));
+    assert_eq!(surface.shown_level(), "low");
+}
+
 /// Makes one test per case, each with a fresh surface from `$make`.
 #[macro_export]
 macro_rules! client_core_suite {
@@ -472,6 +498,10 @@ macro_rules! client_core_suite {
         #[test]
         fn suite_waiting_and_running_rows_count_as_active() {
             $crate::testing::suite::waiting_and_running_rows_count_as_active(&mut $make());
+        }
+        #[test]
+        fn suite_newest_pick_shows_until_its_answer() {
+            $crate::testing::suite::newest_pick_shows_until_its_answer(&mut $make());
         }
         #[test]
         fn suite_held_send_stays_pending_until_released() {

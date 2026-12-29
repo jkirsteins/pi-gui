@@ -23,6 +23,8 @@ import {
   ActionPendingIndicator,
   isActionBusy,
 } from "../../app/actions/action-feedback";
+import type { ActionStatus } from "../../app/actions/action-tracker";
+import { confirmReadValues, useReadBacks, useShownValue } from "../../app/actions/pending-values";
 import {
   logUnexpectedActionError,
   runAction,
@@ -68,6 +70,7 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
   // pi in the terminal may have edited mcp.json while the app was in the background.
   useEffect(() => window.piApp?.onWindowFocused(() => setReloadKey((key) => key + 1)), []);
 
+  const readBacks = useReadBacks();
   useEffect(() => {
     const api = window.piApp;
     if (!api) return;
@@ -75,15 +78,19 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
     api
       .listMcpServers(workspaceId)
       .then((next) => {
-        if (!cancelled) setLoaded({ workspaceId, snapshot: next });
+        if (cancelled) return;
+        setLoaded({ workspaceId, snapshot: next });
+        confirmReadValues();
       })
       .catch((loadError: unknown) => {
-        if (!cancelled) setError(errorText(loadError));
+        if (cancelled) return;
+        setError(errorText(loadError));
+        confirmReadValues();
       });
     return () => {
       cancelled = true;
     };
-  }, [workspaceId, reloadKey]);
+  }, [workspaceId, reloadKey, readBacks]);
 
   const { status, checkAgain, refreshAfterChange } = useMcpStatus(workspaceId, {
     isSelectedFolder: true,
@@ -156,6 +163,10 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
   ];
   const codemodeStatuses = useActionStatuses(
     useMemo(() => [mcpCodemodeKey(workspaceId)], [workspaceId]),
+  );
+  const codemodeAlwaysOn = useShownValue(
+    mcpCodemodeKey(workspaceId),
+    snapshot?.codemodeAlwaysOn ?? false,
   );
   const globalConfigPath = snapshot?.globalConfigPath ?? t("mcp.globalConfig");
 
@@ -258,8 +269,8 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
           description={t("ui.letsTheModelRunScriptsThatCallToolsTurningItOnAlso")}
         >
           <SettingsSwitch
-            checked={snapshot?.codemodeAlwaysOn ?? false}
-            disabled={isActionBusy(codemodeStatuses) || !snapshot}
+            checked={codemodeAlwaysOn}
+            disabled={!snapshot}
             label={t("ui.codeModeAlwaysOn")}
             onChange={(alwaysOn) => run(() => actions.onSetCodemodeAlwaysOn(alwaysOn), false)}
           />
@@ -267,6 +278,10 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
       </SettingsGroup>
     </>
   );
+}
+
+function isKey(status: ActionStatus, key: string): boolean {
+  return status.phase !== "idle" && status.key === key;
 }
 
 function McpServerRow({
@@ -298,22 +313,26 @@ function McpServerRow({
   readonly onRemove: () => void;
 }) {
   const { t } = useTranslation();
+  const toggleKey = mcpToggleKey(workspaceId, server.scope, server.name);
+  const shownEnabled = useShownValue(toggleKey, server.enabled);
   const signInKey = mcpSignInKey(workspaceId, server.scope, server.name);
   const cancelKey = mcpCancelSignInKey(workspaceId, server.name);
   const rowKeys = useMemo(
     () => [
-      mcpToggleKey(workspaceId, server.scope, server.name),
+      toggleKey,
       signInKey,
       cancelKey,
       ...(server.scope === "global" ? [mcpRemoveServerKey(workspaceId, server.name)] : []),
     ],
-    [workspaceId, server.scope, server.name, signInKey, cancelKey],
+    [workspaceId, server.scope, server.name, toggleKey, signInKey, cancelKey],
   );
   const allStatuses = useActionStatuses(rowKeys);
   const statuses = allStatuses.filter(
     (status) => status.phase === "idle" || status.key !== cancelKey || status.origin === rowId,
   );
   const disabled = isActionBusy(statuses);
+  // Its own pending change does not lock the switch: a newer one replaces it.
+  const switchDisabled = isActionBusy(statuses.filter((status) => !isKey(status, toggleKey)));
   const cancelDisabled = allStatuses.some(
     (status) => status.phase === "pending" && status.key !== signInKey,
   );
@@ -364,8 +383,8 @@ function McpServerRow({
             </button>
           ) : null}
           <SettingsSwitch
-            checked={server.enabled}
-            disabled={disabled}
+            checked={shownEnabled}
+            disabled={switchDisabled}
             label={t("ui.enableValue4", { name: server.name })}
             onChange={onToggle}
           />
@@ -402,17 +421,21 @@ function BundledMcpServerRow({
   readonly onToggle: (enabled: boolean) => void;
 }) {
   const { t } = useTranslation();
+  const toggleKey = mcpToggleKey(workspaceId, "bundled", server.name);
+  const shownEnabled = useShownValue(toggleKey, server.enabled);
   const signInKey = mcpSignInKey(workspaceId, "global", server.name);
   const cancelKey = mcpCancelSignInKey(workspaceId, server.name);
   const rowKeys = useMemo(
-    () => [mcpToggleKey(workspaceId, "bundled", server.name), signInKey, cancelKey],
-    [workspaceId, server.name, signInKey, cancelKey],
+    () => [toggleKey, signInKey, cancelKey],
+    [toggleKey, signInKey, cancelKey],
   );
   const allStatuses = useActionStatuses(rowKeys);
   const statuses = allStatuses.filter(
     (status) => status.phase === "idle" || status.key !== cancelKey || status.origin === rowId,
   );
   const disabled = isActionBusy(statuses);
+  // Its own pending change does not lock the switch: a newer one replaces it.
+  const switchDisabled = isActionBusy(statuses.filter((status) => !isKey(status, toggleKey)));
   const cancelDisabled = allStatuses.some(
     (status) => status.phase === "pending" && status.key !== signInKey,
   );
@@ -464,8 +487,8 @@ function BundledMcpServerRow({
             onSignOut={onSignOut}
           />
           <SettingsSwitch
-            checked={server.enabled}
-            disabled={disabled}
+            checked={shownEnabled}
+            disabled={switchDisabled}
             label={t("ui.enableValue4", { name: server.name })}
             onChange={onToggle}
           />

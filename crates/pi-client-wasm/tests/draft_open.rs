@@ -2,7 +2,7 @@
 
 use pi_client_wasm::{DesktopClient, DesktopEffect, Out};
 
-type Client = DesktopClient<u32, ()>;
+type Client = DesktopClient<u32, (), ()>;
 
 const WS: &str = "ws";
 const MAX: u32 = u32::MAX;
