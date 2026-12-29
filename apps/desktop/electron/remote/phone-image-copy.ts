@@ -39,14 +39,29 @@ export async function isAnimated(type: string, read: ImageBytes): Promise<boolea
 }
 
 /** `sips` reads only this private copy, so what it converts is what was checked. */
-async function writeCheckedSource(input: string, source: FileHandle | Buffer): Promise<void> {
+async function writeCheckedSource(
+  input: string,
+  source: FileHandle | Buffer,
+  timeoutMs: number,
+): Promise<void> {
   if (Buffer.isBuffer(source)) {
     await writeFile(input, source);
   } else {
-    await pipeline(
-      source.createReadStream({ start: 0, autoClose: false }),
-      createWriteStream(input, { flags: "wx" }),
+    // Not `AbortSignal.timeout`: its timer does not keep the process alive.
+    const stop = new AbortController();
+    const timer = setTimeout(
+      () => stop.abort(new Error("the copy source took too long")),
+      timeoutMs,
     );
+    try {
+      await pipeline(
+        source.createReadStream({ start: 0, autoClose: false }),
+        createWriteStream(input, { flags: "wx" }),
+        { signal: stop.signal },
+      );
+    } finally {
+      clearTimeout(timer);
+    }
   }
   const handle = await open(input, "r");
   try {
@@ -65,13 +80,13 @@ async function writeCheckedSource(input: string, source: FileHandle | Buffer): P
 }
 
 /** A HEIC copy with a short side of at most 1320 pixels, made by `sips`; macOS only. */
-async function heicCopy(source: FileHandle | Buffer): Promise<Buffer> {
+async function heicCopy(source: FileHandle | Buffer, timeoutMs: number): Promise<Buffer> {
   const folder = await mkdtemp(path.join(os.tmpdir(), "pi-phone-copy-"));
   try {
     const input = path.join(folder, "source");
-    await writeCheckedSource(input, source);
+    await writeCheckedSource(input, source, timeoutMs);
     const { stdout } = await run(SIPS, ["-g", "pixelWidth", "-g", "pixelHeight", input], {
-      timeout: TIMEOUT_MS,
+      timeout: timeoutMs,
     });
     const width = Number(/pixelWidth: (\d+)/.exec(stdout)?.[1]);
     const height = Number(/pixelHeight: (\d+)/.exec(stdout)?.[1]);
@@ -84,7 +99,7 @@ async function heicCopy(source: FileHandle | Buffer): Promise<Buffer> {
     await run(
       SIPS,
       ["-s", "format", "heic", "-s", "formatOptions", "75", ...resample, input, "--out", output],
-      { timeout: TIMEOUT_MS },
+      { timeout: timeoutMs },
     );
     return await readFile(output);
   } finally {
@@ -96,12 +111,14 @@ async function heicCopy(source: FileHandle | Buffer): Promise<Buffer> {
 export class PhoneImageCopies {
   private readonly kept = new Map<string, Promise<Buffer | undefined>>();
 
+  constructor(private readonly timeoutMs = TIMEOUT_MS) {}
+
   get(key: string, source: FileHandle | Buffer, size: number): Promise<Buffer | undefined> {
     let copy = this.kept.get(key);
     if (copy) {
       this.kept.delete(key);
     } else {
-      copy = heicCopy(source).then(
+      copy = heicCopy(source, this.timeoutMs).then(
         (bytes) => (bytes.length < size ? bytes : undefined),
         (error: unknown) => {
           console.error("[phone] image copy failed", error);

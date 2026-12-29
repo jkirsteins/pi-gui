@@ -68,7 +68,7 @@ Refuted:
 
 The plans, the evidence and the tests are in `design.md`, section "Review fix round 2". Write each test first and see it fail, then fix. Commit and push after each one.
 
-- [ ] R2.1 (finding A, rule 2) Copying the file into the temp folder stops after the time limit, with an `AbortController` and `setTimeout`, not `AbortSignal.timeout`. `PhoneImageCopies` takes `timeoutMs`. Test `a copy whose source does not finish in time gives the original` in `phone-image-copy.spec.ts`.
+- [x] R2.1 (finding A, rule 2) Copying the file into the temp folder stops after the time limit, with an `AbortController` and `setTimeout`, not `AbortSignal.timeout`. `PhoneImageCopies` takes `timeoutMs`. Test `a copy whose source does not finish in time gives the original` in `phone-image-copy.spec.ts`.
 - [ ] R2.2 (finding B, rule 1) `drive_form` strips the leading `/` only for a `file://` source. Test `a_posix_path_that_looks_like_a_drive_stays_its_own_image` in `crates/pi-client-core/tests/image_paths.rs`.
 - [ ] R2.3 (finding C, rule 2) `swipeEnded` shows the core's place when the shown page left the list. Test `testASwipeThatLandsOnAFailedImageShowsTheCoresPlace` in `ViewerPageSyncTests.swift`.
 - [ ] R2.4 Run the three new tests, the tests of round 1, the whole `phone-image-copy.spec.ts`, `phone-images.spec.ts` and `crates/pi-client-core/tests/image_paths.rs`, every `Verified by` command of `inline-images` and `desktop-remote-api`, and `node apps/ios/scripts/ios.mjs guardrails`.

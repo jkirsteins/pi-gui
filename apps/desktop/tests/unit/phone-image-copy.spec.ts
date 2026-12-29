@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, open, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, open, readFile, rename, rm, writeFile, type FileHandle } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { deflateSync, crc32 } from "node:zlib";
 import { expect, test } from "@playwright/test";
 import type {
@@ -315,4 +316,20 @@ test("a PNG with acTL after more than 1000 chunks counts as animated", async () 
   const read = async (position: number, length: number) =>
     bytes.subarray(position, position + length);
   expect(await isAnimated("image/png", read)).toBe(true);
+});
+
+test("a copy whose source does not finish in time gives the original", async () => {
+  const stalled = {
+    createReadStream: () => new Readable({ read() {} }),
+  } as unknown as FileHandle;
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise((resolve) => {
+    timer = setTimeout(() => resolve("still copying"), 3000);
+  });
+  try {
+    const copy = new PhoneImageCopies(200).get("k", stalled, 1_000_000);
+    expect(await Promise.race([copy, late])).toBeUndefined();
+  } finally {
+    clearTimeout(timer);
+  }
 });
