@@ -26,4 +26,4 @@
 ## 5. Finish
 
 - [x] 5.1 Run `pnpm --dir apps/desktop run typecheck` and the check of every scenario in this change.
-- [ ] 5.2 Take a screenshot of the open model list and the open effort list, on New thread and in a running thread, for the pull request.
+- [x] 5.2 Take a screenshot of the open model list and the open effort list, on New thread and in a running thread, for the pull request.
