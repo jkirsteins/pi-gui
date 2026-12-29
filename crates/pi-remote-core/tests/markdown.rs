@@ -2,7 +2,7 @@
 
 mod common;
 use common::*;
-use pi_remote_core::markdown::{render, render_count};
+use pi_remote_core::markdown::{render, render_count, render_entry};
 use pi_remote_core::*;
 use pi_remote_protocol::*;
 use std::fmt::Write;
@@ -281,6 +281,7 @@ fn markdown_images_become_blocks_or_fallback_and_html_shows_source() {
         key: key.into(),
         alt: alt.into(),
         source: source.into(),
+        named: false,
     };
     let text = "Before ![A shot](/tmp/a%20b.png) after\n\n![Logo](https://x.example/l.png)\n\n![](C:\\img\\c.png)\n\n- item ![F](file:///tmp/f.png)\n\n| T |\n|---|\n| ![T](/tmp/t.png) |\n\ntext <b> more\n\n<div>block</div>\n";
     assert_eq!(
@@ -515,4 +516,41 @@ fn finished_reply_highlights_once_and_is_cached() {
     assert!(!streaming);
     assert_eq!(again, blocks);
     assert_eq!(render_count(), before + 1);
+}
+
+#[test]
+fn image_paths_in_text_add_named_image_blocks_once() {
+    let text = "Saved to /tmp/a_b.png.\n\n- `/tmp/my shot.png`\n- [x](/tmp/c.gif)\n\n```\n/tmp/d.png\n```\n\nAgain /tmp/a_b.png\n\n![E](/tmp/e%20f.png)\n\n`/tmp/e f.png`\n";
+    let blocks = render_entry(text, false);
+    let images: Vec<(usize, &str, bool)> = blocks
+        .iter()
+        .enumerate()
+        .filter_map(|(at, block)| match block {
+            BlockView::Image { key, named, .. } => Some((at, key.as_str(), *named)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        images,
+        [
+            (1, "file:/tmp/a_b.png", true),
+            (3, "file:/tmp/my shot.png", true),
+            (5, "file:/tmp/c.gif", true),
+            (8, "file:/tmp/e%20f.png", false),
+        ]
+    );
+
+    let plain = render(text, false);
+    let others: Vec<&BlockView> = blocks
+        .iter()
+        .filter(|block| !matches!(block, BlockView::Image { named: true, .. }))
+        .collect();
+    assert_eq!(others, plain.iter().collect::<Vec<_>>());
+    assert_eq!(
+        plain
+            .iter()
+            .filter(|block| matches!(block, BlockView::Image { .. }))
+            .count(),
+        1
+    );
 }

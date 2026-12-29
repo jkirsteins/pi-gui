@@ -1,7 +1,10 @@
 use crate::view::{AlignView, BlockView, CellView, RunView, SpanView, TokenView};
+use pi_client_core::image_paths::{
+    PathText, decoded_path, display_source, image_paths, local_image,
+};
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
 use std::sync::LazyLock;
 use syntect::easy::HighlightLines;
@@ -25,26 +28,44 @@ pub fn render_count() -> u64 {
 /// Parses markdown text into blocks. A streaming text is not highlighted.
 #[must_use]
 pub fn render(text: &str, streaming: bool) -> Vec<BlockView> {
-    render_with(text, streaming, true)
+    render_with(text, streaming, true, false)
+}
+
+/// Like [`render`], for the text of an entry or a question: an image path in it adds an image block.
+#[must_use]
+pub fn render_entry(text: &str, streaming: bool) -> Vec<BlockView> {
+    render_with(text, streaming, true, true)
 }
 
 /// Parses the text of a backlog task: an image becomes text, and a mermaid fence becomes a code block.
 #[must_use]
 pub fn render_text(text: &str) -> Vec<BlockView> {
-    render_with(text, false, false)
+    render_with(text, false, false, false)
 }
 
-fn render_with(text: &str, streaming: bool, media: bool) -> Vec<BlockView> {
+fn render_with(text: &str, streaming: bool, media: bool, named: bool) -> Vec<BlockView> {
     RENDERS.with(|c| c.set(c.get() + 1));
     let options = Options::ENABLE_TABLES
         | Options::ENABLE_STRIKETHROUGH
         | Options::ENABLE_TASKLISTS
         | Options::ENABLE_FOOTNOTES;
     let mut builder = Builder::new(text, streaming, media);
+    builder.paths = named.then(Paths::default);
     for (event, range) in Parser::new_ext(text, options).into_offset_iter() {
         builder.event(event, range);
     }
     builder.finish()
+}
+
+/// The image paths of a text that names them.
+#[derive(Default)]
+struct Paths {
+    /// The link targets of the block that is being built.
+    links: Vec<String>,
+    /// The decoded paths that have their named block.
+    named: HashSet<String>,
+    /// The decoded paths of the images the text embeds.
+    embedded: HashSet<String>,
 }
 
 struct ItemHead {
@@ -93,6 +114,7 @@ struct Builder<'a> {
     code: Option<(String, String)>,
     table: Option<TableState>,
     skip: Option<Skip>,
+    paths: Option<Paths>,
 }
 
 enum Skip {
@@ -102,43 +124,6 @@ enum Skip {
         source: String,
     },
     Html,
-}
-
-/// Whether a markdown image source names a local file, as the desktop decides it.
-fn local_image(src: &str) -> bool {
-    let bytes = src.as_bytes();
-    let drive = bytes.len() >= 3
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[1] == b':'
-        && matches!(bytes[2], b'/' | b'\\');
-    let rooted = bytes.first() == Some(&b'/') && !matches!(bytes.get(1), Some(b'/' | b'\\'));
-    let file_url = src
-        .get(..7)
-        .is_some_and(|p| p.eq_ignore_ascii_case("file://"));
-    rooted || drive || file_url
-}
-
-/// The source as the user reads it: percent-encoding undone, or the source when that fails.
-fn display_source(src: &str) -> String {
-    let bytes = src.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut at = 0;
-    while at < bytes.len() {
-        if bytes[at] == b'%' {
-            let hex = src
-                .get(at + 1..at + 3)
-                .and_then(|h| u8::from_str_radix(h, 16).ok());
-            let Some(byte) = hex else {
-                return src.to_owned();
-            };
-            out.push(byte);
-            at += 3;
-        } else {
-            out.push(bytes[at]);
-            at += 1;
-        }
-    }
-    String::from_utf8(out).unwrap_or_else(|_| src.to_owned())
 }
 
 impl<'a> Builder<'a> {
@@ -161,11 +146,20 @@ impl<'a> Builder<'a> {
             code: None,
             table: None,
             skip: None,
+            paths: None,
         }
     }
 
     fn finish(mut self) -> Vec<BlockView> {
         self.flush_loose();
+        if let Some(paths) = &self.paths {
+            self.blocks.retain(|block| {
+                !matches!(block, BlockView::Image { key, named: true, .. }
+                    if key
+                        .strip_prefix("file:")
+                        .is_some_and(|source| paths.embedded.contains(&decoded_path(source))))
+            });
+        }
         self.blocks
     }
 
@@ -182,11 +176,63 @@ impl<'a> Builder<'a> {
         !self.heading && self.frames.last().is_some_and(|f| f.quote == self.quote)
     }
 
+    /// Emits a block, followed by the images its text names.
     fn emit(&mut self, block: BlockView) {
+        let named = self.named_images(&block);
+        self.put(block);
+        for image in named {
+            self.put(image);
+        }
+    }
+
+    fn put(&mut self, block: BlockView) {
         match self.frames.last_mut() {
             Some(frame) => frame.after.push(block),
             None => self.blocks.push(block),
         }
+    }
+
+    fn named_images(&mut self, block: &BlockView) -> Vec<BlockView> {
+        let Some(paths) = self.paths.as_mut() else {
+            return Vec::new();
+        };
+        let spans: Vec<&SpanView> = match block {
+            BlockView::Paragraph { spans }
+            | BlockView::Quote { spans }
+            | BlockView::Heading { spans, .. }
+            | BlockView::ListItem { spans, .. }
+            | BlockView::Footnote { spans, .. } => spans.iter().collect(),
+            BlockView::Table { head, rows, .. } => head
+                .iter()
+                .chain(rows.iter().flatten())
+                .flat_map(|cell| &cell.spans)
+                .collect(),
+            _ => return Vec::new(),
+        };
+        let links = std::mem::take(&mut paths.links);
+        spans
+            .into_iter()
+            .flat_map(|span| {
+                let kind = if span.code {
+                    PathText::Code
+                } else {
+                    PathText::Text
+                };
+                image_paths(&span.text, kind)
+            })
+            .chain(
+                links
+                    .iter()
+                    .flat_map(|link| image_paths(link, PathText::Link)),
+            )
+            .filter(|source| paths.named.insert(decoded_path(source)))
+            .map(|source| BlockView::Image {
+                key: format!("file:{source}"),
+                alt: String::new(),
+                source: display_source(source),
+                named: true,
+            })
+            .collect()
     }
 
     fn plain(text: &str) -> SpanView {
@@ -298,7 +344,11 @@ impl<'a> Builder<'a> {
                 key: format!("file:{source}"),
                 alt,
                 source: display_source(&source),
+                named: false,
             };
+            if let Some(paths) = self.paths.as_mut() {
+                paths.embedded.insert(decoded_path(&source));
+            }
             if self.frame_owns_text() {
                 if let Some(frame) = self.frames.last_mut() {
                     frame.after.push(block);
@@ -402,6 +452,9 @@ impl<'a> Builder<'a> {
             Tag::Emphasis => self.italic += 1,
             Tag::Strikethrough => self.strike += 1,
             Tag::Link { dest_url, .. } => {
+                if let Some(paths) = self.paths.as_mut() {
+                    paths.links.push(dest_url.to_string());
+                }
                 let lower = dest_url.to_ascii_lowercase();
                 self.link = (lower.starts_with("http://") || lower.starts_with("https://"))
                     .then(|| dest_url.to_string());
@@ -416,7 +469,7 @@ impl<'a> Builder<'a> {
             Tag::HtmlBlock => {
                 self.flush_loose();
                 let source = self.source[range].trim_end_matches(['\n', '\r']);
-                self.emit(BlockView::Paragraph {
+                self.put(BlockView::Paragraph {
                     spans: vec![Self::plain(source)],
                 });
                 self.skip = Some(Skip::Html);

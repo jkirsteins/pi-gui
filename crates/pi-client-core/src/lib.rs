@@ -3,6 +3,7 @@
 
 pub mod composer;
 pub mod drafts;
+pub mod image_paths;
 pub mod merge_queue;
 pub mod message_id;
 pub mod outgoing;

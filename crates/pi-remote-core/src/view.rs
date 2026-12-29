@@ -1605,6 +1605,8 @@ pub enum BlockView {
         alt: String,
         /// The source to show when the image fails.
         source: String,
+        /// The text names the image by its path: it takes no room until it is there.
+        named: bool,
     },
     /// A Mermaid diagram.
     Diagram {

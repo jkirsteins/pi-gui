@@ -11,6 +11,7 @@ pub use thread_list::{build_thread_list, folder_activity, mark_facts, thread_mar
 
 pub use client::{DesktopClient, DesktopEffect, Flush, Out, PayloadDecision, Shown, patch_tokens};
 
+use pi_client_core::image_paths::PathText;
 use pi_client_core::merge_queue::MergeQueueRow;
 use pi_client_core::viewport::JumpButton;
 use serde::Serialize;
@@ -61,6 +62,21 @@ pub fn transcript_patch_tokens(
 )]
 pub fn should_adopt_composer_snapshot(source: Option<String>, local_edit_pending: bool) -> bool {
     pi_client_core::drafts::should_adopt_composer_snapshot(source.as_deref(), local_edit_pending)
+}
+
+/// The image paths that a text node (`text`), inline code (`code`) or a link target (`link`) names.
+#[wasm_bindgen(js_name = imagePaths)]
+#[must_use]
+pub fn image_paths(text: &str, kind: &str) -> Vec<String> {
+    let kind = match kind {
+        "code" => PathText::Code,
+        "link" => PathText::Link,
+        _ => PathText::Text,
+    };
+    pi_client_core::image_paths::image_paths(text, kind)
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
 }
 
 /// The stage badge of a thread row, as JSON: its label and its queue mark.
