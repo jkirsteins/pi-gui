@@ -9,7 +9,7 @@
 pub struct Facts<'a> {
     /// The name of the model in use, when there is one.
     pub model_label: Option<&'a str>,
-    /// The thread's effort; absent for a model without thinking levels.
+    /// The thread's effort; none for a model without thinking levels.
     pub thinking_level: Option<&'a str>,
     /// The user has not picked a model.
     pub model_is_default: bool,
@@ -51,7 +51,7 @@ pub struct Picker<'a> {
 pub struct View<'a> {
     /// Absent when there is nothing to pick from.
     pub model: Option<Picker<'a>>,
-    /// Absent for a model without thinking levels.
+    /// Absent in a running thread whose model has no thinking levels.
     pub thinking: Option<Picker<'a>>,
     /// The model list shows its Default line: not while filtered.
     pub default_model_line: bool,
@@ -86,19 +86,15 @@ pub fn view<'a>(facts: &Facts<'a>) -> View<'a> {
                 .filter(|_| model_is_default && facts.show_default_value),
         }
     });
-    let thinking = facts
-        .thinking_level
-        .filter(|level| !level.is_empty())
-        .map(|level| Picker {
-            badge: if facts.thinking_is_default {
-                DEFAULT
-            } else {
-                level
-            },
-            is_default: facts.thinking_is_default,
-            default_value: Some(level)
-                .filter(|_| facts.thinking_is_default && facts.show_default_value),
-        });
+    let level = facts.thinking_level.filter(|level| !level.is_empty());
+    // New thread keeps the picker without a level, so that an effort can still be picked there.
+    let thinking = (level.is_some() || !facts.show_default_value).then(|| Picker {
+        badge: level
+            .filter(|_| !facts.thinking_is_default)
+            .unwrap_or(DEFAULT),
+        is_default: facts.thinking_is_default,
+        default_value: level.filter(|_| facts.thinking_is_default && facts.show_default_value),
+    });
     let no_match = facts.has_models && facts.filtering && !facts.shown_models;
     View {
         model,
@@ -160,5 +156,23 @@ mod tests {
             ..facts()
         });
         assert_eq!(asking.model.unwrap().badge, "Pick a model");
+    }
+
+    #[test]
+    fn new_thread_shows_the_effort_picker_without_a_level() {
+        let without = Facts {
+            thinking_level: None,
+            thinking_is_default: true,
+            ..facts()
+        };
+        let effort = view(&without).thinking.unwrap();
+        assert_eq!(effort.badge, DEFAULT);
+        assert!(effort.is_default);
+        assert_eq!(effort.default_value, None);
+        let thread = view(&Facts {
+            show_default_value: true,
+            ..without
+        });
+        assert_eq!(thread.thinking, None);
     }
 }
