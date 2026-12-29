@@ -1,6 +1,6 @@
 import type { ExtensionFlagValues, SessionRef } from "@pi-gui/session-driver";
 import type { OrchestrationChildThread } from "../../contracts/desktop-state";
-import { STARTED_BY_FLAG, WORKFLOW_LEAD_FLAG } from "../../contracts/extension-flags";
+import { STARTED_BY_FLAG, WORKFLOW_LEAD_FLAG, withoutPicks } from "../../contracts/extension-flags";
 
 export const PARENT_SESSION_FLAG = "pi-gui-parent-session";
 export const LIFECYCLE_BUILTIN = "pi-gui-lifecycle";
@@ -59,6 +59,6 @@ export function flagsForOpening(
   const workflowSession = workflowSessionOf(ref);
   const lead =
     workflowSession === undefined ? undefined : workflowLeadFlag(workflowSession, isBuiltinEnabled);
-  const base = withoutWorkflowLeadFlag(saved);
+  const base = withoutPicks(withoutWorkflowLeadFlag(saved));
   return parent || lead ? { ...base, ...parent, ...lead } : base;
 }

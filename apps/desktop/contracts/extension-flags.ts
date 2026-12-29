@@ -17,5 +17,31 @@ export const MODEL_PICKED_FLAG = "pi-gui-model-picked";
 /** Set by New thread to the effort the user picked there. */
 export const EFFORT_PICKED_FLAG = "pi-gui-effort-picked";
 
+/** Which of a thread's pickers hold a value the user picked; the others are on Default. */
+export interface SessionPicks {
+  readonly model: boolean;
+  readonly effort?: string;
+}
+
+/** The picks a thread's saved start flags record. */
+export function picksOf(
+  flags: Readonly<Record<string, boolean | string>> | undefined,
+): SessionPicks {
+  const effort = flags?.[EFFORT_PICKED_FLAG];
+  return {
+    model: flags?.[MODEL_PICKED_FLAG] === true,
+    ...(typeof effort === "string" ? { effort } : {}),
+  };
+}
+
+/** The flags without the picks: no extension registers them, so pi must never receive them. */
+export function withoutPicks(
+  flags: Readonly<Record<string, boolean | string>> | undefined,
+): Record<string, boolean | string> | undefined {
+  if (!flags) return undefined;
+  const { [MODEL_PICKED_FLAG]: _model, [EFFORT_PICKED_FLAG]: _effort, ...rest } = flags;
+  return Object.keys(rest).length > 0 ? rest : undefined;
+}
+
 /** Set to true on the thread New project starts. */
 export const BOOTSTRAP_FLAG = "pi-gui-bootstrap";

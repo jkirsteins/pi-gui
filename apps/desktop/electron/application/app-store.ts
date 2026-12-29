@@ -257,6 +257,7 @@ import {
   selectionAfterArchive,
   workflowTreeOf,
 } from "../../contracts/archive-family";
+import { picksOf } from "../../contracts/extension-flags";
 import { resolveExtensionFlags, type ResolvedExtensionFlags } from "../workspace/extension-flags";
 import {
   createConversationOwner,
@@ -3244,6 +3245,7 @@ export class DesktopAppStore {
       workflowThread: this.workflowOf(ref) !== null,
       queued:
         (this.sessionState.queuedComposerMessagesBySession.get(sessionKey(ref))?.length ?? 0) > 0,
+      picks: picksOf(this.sessionState.extensionFlagsBySession.get(sessionKey(ref))),
     };
   }
 

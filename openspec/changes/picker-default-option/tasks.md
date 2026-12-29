@@ -1,9 +1,9 @@
 ## 1. The record and the plugin's rule
 
-- [ ] 1.1 Update `plugins/lifecycle/test/lifecycle-lead-model.test.ts` first: the fake pi's event bus answers `pi-gui:decision-policy` with `picks` that a test can change between messages. Replace the picked flags with it, and check that the plugin registers neither flag. See the changed tests fail.
-- [ ] 1.2 Add `picks` to `DecisionPolicy` and `decisionPolicyOf`, and to `Policy` and `askPolicy` in `plugins/lifecycle/src/decisions.ts` (design decision 2).
-- [ ] 1.3 Use the picks in `applyLeadModel` and the `propose_epic_plan` branch. Remove the two flag registrations.
-- [ ] 1.4 Make `resolveExtensionFlags` always accept the two flags. Add `picksOf` and `withoutPicks`, and use `withoutPicks` at the three places that give flags to pi (design decision 1).
+- [x] 1.1 Update `plugins/lifecycle/test/lifecycle-lead-model.test.ts` first: the fake pi's event bus answers `pi-gui:decision-policy` with `picks` that a test can change between messages. Replace the picked flags with it, and check that the plugin registers neither flag. See the changed tests fail.
+- [x] 1.2 Add `picks` to `DecisionPolicy` and `decisionPolicyOf`, and to `Policy` and `askPolicy` in `plugins/lifecycle/src/decisions.ts` (design decision 2).
+- [x] 1.3 Use the picks in `applyLeadModel` and the `propose_epic_plan` branch. Remove the two flag registrations.
+- [x] 1.4 Make `resolveExtensionFlags` always accept the two flags. Add `picksOf` and `withoutPicks`, and use `withoutPicks` at the three places that give flags to pi (design decision 1).
 
 ## 2. Picks and Default in a running thread
 
