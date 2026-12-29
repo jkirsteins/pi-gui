@@ -745,13 +745,14 @@ function lifecycle(
       cwd: root,
       timeoutMs: 30_000,
     });
-    let pr: { number?: unknown; state?: unknown; url?: unknown; baseRefName?: unknown } | null =
-      null;
-    try {
-      pr = result.code === 0 ? (JSON.parse(result.stdout) as typeof pr) : null;
-    } catch {
-      pr = null;
-    }
+    type ViewedPr = { number?: unknown; state?: unknown; url?: unknown; baseRefName?: unknown };
+    const pr = ((): ViewedPr | undefined => {
+      try {
+        return result.code === 0 ? (JSON.parse(result.stdout) as ViewedPr) : undefined;
+      } catch {
+        return undefined;
+      }
+    })();
     if (!pr || pr.state !== "OPEN" || pr.number !== number) return;
     const current = readState(root);
     if (current?.stage !== "monitor") return;
