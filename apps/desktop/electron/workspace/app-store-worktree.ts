@@ -433,53 +433,53 @@ export async function beginThreadStart(
       pendingAutoTitle,
       autoTitleAbortController,
     }) => {
-    // Fire message in background: assistantDelta events flow through
-    // handleSessionEvent -> emit() and update React while on the thread view
-    if (prompt || attachments.length > 0) {
-      const reportError = (error: unknown) =>
-        store.withError(error).catch((withErrorError: unknown) => {
-          console.error("[app-store-worktree] withError failed", withErrorError);
-        });
-      if (store.diskLevel() === "critical") {
-        // The disk turned critical during setup: the composer queues the message and the gate holds it.
-        await store
-          .submitComposerToSession(
-            session.ref,
-            prompt,
-            attachments,
-            parseShellCommand(prompt)
-              ? { userSubmit: true, allowCommands: false }
-              : { startedBy: "user", allowCommands: false },
-          )
-          .catch(reportError);
-      } else {
-        await new Promise<void>((dispatched) => {
-          void store
-            .sendMessageToSession(session.ref, prompt, attachments, {
-              rollbackOptimisticMessageOnError: false,
-              onDispatched: dispatched,
-            })
-            .catch((error) => {
-              dispatched();
-              reportError(error).catch(() => undefined);
-            });
-        });
+      // Fire message in background: assistantDelta events flow through
+      // handleSessionEvent -> emit() and update React while on the thread view
+      if (prompt || attachments.length > 0) {
+        const reportError = (error: unknown) =>
+          store.withError(error).catch((withErrorError: unknown) => {
+            console.error("[app-store-worktree] withError failed", withErrorError);
+          });
+        if (store.diskLevel() === "critical") {
+          // The disk turned critical during setup: the composer queues the message and the gate holds it.
+          await store
+            .submitComposerToSession(
+              session.ref,
+              prompt,
+              attachments,
+              parseShellCommand(prompt)
+                ? { userSubmit: true, allowCommands: false }
+                : { startedBy: "user", allowCommands: false },
+            )
+            .catch(reportError);
+        } else {
+          await new Promise<void>((dispatched) => {
+            void store
+              .sendMessageToSession(session.ref, prompt, attachments, {
+                rollbackOptimisticMessageOnError: false,
+                onDispatched: dispatched,
+              })
+              .catch((error) => {
+                dispatched();
+                reportError(error).catch(() => undefined);
+              });
+          });
+        }
       }
-    }
-    // A shell command says nothing the model could title the thread from.
-    if (prompt && !parseShellCommand(prompt)) {
-      void generateAndApplyAutoTitle(store, session.ref, targetWorkspace, {
-        prompt,
-        requestToken: pendingAutoTitle.requestToken,
-        signal: autoTitleAbortController.signal,
-        ...(initialModel ? { model: initialModel } : {}),
-        ...(initialThinkingLevel ? { thinkingLevel: initialThinkingLevel } : {}),
-      }).catch((error: unknown) => {
-        console.error("[app-store-worktree] generateAndApplyAutoTitle failed", error);
-      });
-    } else {
-      store.clearPendingAutoTitle(session.ref);
-    }
+      // A shell command says nothing the model could title the thread from.
+      if (prompt && !parseShellCommand(prompt)) {
+        void generateAndApplyAutoTitle(store, session.ref, targetWorkspace, {
+          prompt,
+          requestToken: pendingAutoTitle.requestToken,
+          signal: autoTitleAbortController.signal,
+          ...(initialModel ? { model: initialModel } : {}),
+          ...(initialThinkingLevel ? { thinkingLevel: initialThinkingLevel } : {}),
+        }).catch((error: unknown) => {
+          console.error("[app-store-worktree] generateAndApplyAutoTitle failed", error);
+        });
+      } else {
+        store.clearPendingAutoTitle(session.ref);
+      }
     },
   });
 }

@@ -4,13 +4,7 @@ import type { NewThreadEnvironment } from "./desktop-state";
 export const THREAD_START_TITLE = "New thread";
 
 export type ThreadStartStepId =
-  | "disk"
-  | "flags"
-  | "read"
-  | "worktree"
-  | "load"
-  | "session"
-  | "publish";
+  "disk" | "flags" | "read" | "worktree" | "load" | "session" | "publish";
 
 export const THREAD_START_STEP_LABELS: Record<ThreadStartStepId, string> = {
   disk: "Waiting for disk space",
