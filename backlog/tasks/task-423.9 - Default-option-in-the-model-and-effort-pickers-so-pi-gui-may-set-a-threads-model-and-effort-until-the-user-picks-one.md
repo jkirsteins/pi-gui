@@ -3,9 +3,10 @@ id: TASK-423.9
 title: >-
   "Default" option in the model and effort pickers, so pi-gui may set a thread's
   model and effort until the user picks one
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-16T23:25:26Z'
+updated_date: '2026-12-29T14:01:45Z'
 labels:
   - cost-optimization
   - lifecycle
@@ -42,3 +43,11 @@ Related tasks: TASK-423.7, TASK-423.2, TASK-181 (per-role model and effort overr
 - [ ] #3 After the user picks a real model or effort in either picker, pi-gui never changes that value
 - [ ] #4 The picked state survives an app restart
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: picker-default-option
+
+User decision 2026-12-29: on Default the button shows only "Default"; the real value shows on the Default line in the open list. No sidebar change.
+<!-- SECTION:NOTES:END -->

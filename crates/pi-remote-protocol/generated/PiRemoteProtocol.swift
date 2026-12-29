@@ -1826,12 +1826,15 @@ public struct MessageImageRequestInner: Codable {
 	public let offset: UInt32
 	/// The attempt of the request; the answer echoes it.
 	public let attempt: UInt32
+	/// Asks for the pages of an image over `MAX_IMAGE_BYTES`. Needs protocol version 18.
+	public let large: Bool?
 
-	public init(thread: String, image: ImageSource, offset: UInt32, attempt: UInt32) {
+	public init(thread: String, image: ImageSource, offset: UInt32, attempt: UInt32, large: Bool?) {
 		self.thread = thread
 		self.image = image
 		self.offset = offset
 		self.attempt = attempt
+		self.large = large
 	}
 }
 

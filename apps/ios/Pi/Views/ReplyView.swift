@@ -7,6 +7,7 @@ struct ReplyView: View {
 
     var body: some View {
         BlocksView(blocks: blocks)
+            .environment(\.imageEntry, index)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("message-\(index)")
     }
@@ -82,8 +83,8 @@ private struct BlockRow: View {
             Text(AttributedString("[\(label)] ") + attributed(spans)).font(.footnote)
         case .rule:
             Divider()
-        case .image(let key, let alt, let source):
-            TranscriptImage(key: key, alt: alt, source: source, maxHeight: imageHeight)
+        case .image(let key, let alt, let source, let named):
+            TranscriptImage(key: key, alt: alt, source: source, maxHeight: imageHeight, named: named)
         case .diagram(let key, let source):
             DiagramView(key: key, source: source)
         }

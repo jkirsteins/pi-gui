@@ -269,7 +269,7 @@ impl Mirror {
                     CachedReply {
                         text: entry.text.clone(),
                         streaming: entry.streaming,
-                        blocks: markdown::render(&entry.text, entry.streaming),
+                        blocks: markdown::render_entry(&entry.text, entry.streaming),
                     },
                 );
             }
@@ -372,7 +372,7 @@ impl Mirror {
             return Some((key.0, key.1, held as u32));
         }
         section.in_flight = false;
-        section.blocks = Some(markdown::render(&section.text, false));
+        section.blocks = Some(markdown::render_entry(&section.text, false));
         None
     }
 

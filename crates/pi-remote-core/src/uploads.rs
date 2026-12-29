@@ -208,11 +208,9 @@ impl Model {
             bytes: Arc::new(bytes),
         });
         match image {
-            Some(bytes) => Command::notify_shell(ImageOperation {
-                key: draft_key(id),
-                bytes,
-            })
-            .into(),
+            Some(bytes) => {
+                Command::notify_shell(ImageOperation::whole(draft_key(id), bytes)).into()
+            }
             None => Command::done(),
         }
     }
@@ -246,11 +244,9 @@ impl Model {
             bytes: Arc::new(bytes),
         });
         match image {
-            Some(bytes) => Command::notify_shell(ImageOperation {
-                key: draft_key(id),
-                bytes,
-            })
-            .into(),
+            Some(bytes) => {
+                Command::notify_shell(ImageOperation::whole(draft_key(id), bytes)).into()
+            }
             None => Command::done(),
         }
     }
@@ -463,11 +459,11 @@ impl Model {
             Target::Waiting { message } => {
                 let message = message.clone();
                 let send = self.transmit_waiting(&message, ids);
-                return send.and(self.resume_images());
+                return send.and(self.pump_images());
             }
         };
         match outcome {
-            Ok(send) => send.and(self.resume_images()),
+            Ok(send) => send.and(self.pump_images()),
             Err(error) => {
                 self.uploads.outgoing = Some(out);
                 let message = if error == pi_remote_protocol::FrameError::TooLarge {
@@ -534,6 +530,6 @@ impl Model {
 
     fn fail_upload(&mut self, message: &str) -> Cmd {
         self.abort_upload(message);
-        self.resume_images()
+        self.pump_images()
     }
 }
