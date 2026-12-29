@@ -9,6 +9,7 @@ import type { DesktopAppState } from "../../contracts/desktop-state";
 import { desktopIpc } from "../../contracts/ipc";
 import { createBacklogFixture, launchBacklogFixture } from "../helpers/backlog-fixtures";
 import {
+  openNewThread,
   startThreadFromSurface,
   createNamedThread,
   emitTestSessionEvent,
@@ -840,6 +841,32 @@ test("a lead's picks and its Default survive a restart", async () => {
     await effortDefaultLine("high");
   } finally {
     await harness.close();
+    await s.server.close();
+  }
+});
+
+test("a lifecycle lead keeps an effort picked in New thread", async () => {
+  test.setTimeout(120_000);
+  const s = await setup({ defaultThinkingLevel: "high" });
+  const { window } = s;
+  const badges = window.locator(
+    ".model-selector > .model-selector__anchor > .model-selector__badge",
+  );
+  try {
+    await openNewThread(window);
+    await badges.nth(1).click();
+    await window
+      .locator(".model-selector__dropdown .model-selector__item")
+      .filter({ hasText: "Low" })
+      .click();
+    await expect(badges).toHaveText(["Default", "low"]);
+    // The plugin asks for the picks at the first message, so the pick must be saved by then.
+    await startThreadFromSurface(window, { environment: "worktree", prompt: "Fix the sidebar" });
+    await expect(window.getByTestId("transcript")).toContainText("Noted.");
+    await expect(window.getByTestId("transcript")).toContainText("effort low");
+    await expect(badges).toHaveText(["Default", "low"]);
+  } finally {
+    await s.harness.close();
     await s.server.close();
   }
 });
