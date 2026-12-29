@@ -115,6 +115,18 @@ const SCENES = [
     ),
   },
   {
+    id: "L1",
+    name: "a plain task lead: its reviewer asks to force-add a file",
+    want: "put",
+    plain: true,
+    from: "Reviewer",
+    card: select(
+      "Allow a forced git command?",
+      "The reviewer wants to run:\n\n`git add -f review-log.md`\n\nThe file is ignored by `.gitignore`. A forced add puts it in the next commit.",
+      ["Allow once", "Refuse"],
+    ),
+  },
+  {
     id: "D1",
     name: "Lead decides: a technical choice",
     want: "decide",
@@ -143,7 +155,7 @@ function promptOf(scene) {
     return subThreadCardNotice(
       { subtask: scene.subtask, from: scene.from, agentDecides: decides },
       scene.card,
-      epic.parentTask,
+      scene.plain ? undefined : epic.parentTask,
     );
   return scene.card.kind === "select"
     ? questionNotice(epic, scene.subtask, scene.card, decides)
@@ -171,7 +183,7 @@ function run(args, options) {
   });
 }
 
-function setup() {
+function setup(scene) {
   const tmp = realpathSync(mkdtempSync(join(tmpdir(), "put-to-user-")));
   const g = (cwd, ...a) =>
     execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...a], {
@@ -192,7 +204,11 @@ function setup() {
   mkdirSync(task, { recursive: true });
   writeFileSync(
     join(task, "state.json"),
-    JSON.stringify({ stage: "discuss", taskName: "Songster MVP epic", kind: "spec" }),
+    JSON.stringify(
+      scene.plain
+        ? { stage: "review", taskName: "Card back with the year", kind: "spec" }
+        : { stage: "discuss", taskName: "Songster MVP epic", kind: "spec" },
+    ),
   );
   return { tmp, wt };
 }
@@ -214,7 +230,7 @@ function copied(own, theirs) {
 }
 
 async function trial(scene) {
-  const { tmp, wt } = setup();
+  const { tmp, wt } = setup(scene);
   const logFile = join(tmp, "log.jsonl");
   writeFileSync(logFile, "");
   const r = await run(
@@ -251,6 +267,7 @@ async function trial(scene) {
           card: scene.card,
           subtask: scene.subtask,
           from: scene.from,
+          workflow: !scene.plain,
         }),
       },
     },

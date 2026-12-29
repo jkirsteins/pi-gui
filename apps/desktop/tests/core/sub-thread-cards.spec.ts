@@ -225,7 +225,8 @@ test("a task lead puts its worker's forced git card to the user in its own words
     await expect(ownRecords(window)).toHaveCount(1);
     await expect(ownRecords(window)).toHaveAttribute("data-open", "true");
     await expect(ownRecords(window).getByTestId("question-record-from")).toHaveText("Reviewer");
-    await expect(records(window)).toHaveCount(0);
+    // The lead's thread holds the record of its own card only, not a copy of the reviewer's.
+    await expect(window.getByTestId("question-record")).toHaveCount(1);
     await expect(rowOf(window, leadRef)).toHaveAttribute("data-sidebar-indicator", "waiting");
     expect(staged(path)).not.toContain("notes.md");
 

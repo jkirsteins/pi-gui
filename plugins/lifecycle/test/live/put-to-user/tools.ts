@@ -8,8 +8,11 @@ const root = process.env.LIVE_ROOT!;
 const scene = JSON.parse(process.env.LIVE_SCENE!) as {
   lead: string[];
   card: Record<string, unknown> & { requestId: string };
-  subtask: { taskId: string; title: string };
+  /** Absent for a plain task lead. */
+  subtask?: { taskId: string; title: string };
   from?: string;
+  /** The lead runs an epic workflow. */
+  workflow: boolean;
 };
 const log = (record: unknown) =>
   appendFileSync(process.env.LIVE_LOG!, `${JSON.stringify(record)}\n`);
@@ -41,7 +44,7 @@ const workflow = {
 
 export default async (pi: any) => {
   pi.events.on("pi-gui:decision-policy", (data: any) =>
-    data.reply?.(Promise.resolve({ values, workflowThread: true, queued: false })),
+    data.reply?.(Promise.resolve({ values, workflowThread: scene.workflow, queued: false })),
   );
   const { createJiti } = createRequire(join(root, "package.json"))("jiti");
   const jiti = createJiti(import.meta.url);
@@ -56,7 +59,7 @@ export default async (pi: any) => {
     throw new Error("not part of the live check");
   };
   const owner = owners.createWorkflowOwner({
-    workflows: () => [workflow],
+    workflows: () => (scene.workflow ? [workflow] : []),
     saveWorkflows: none,
     workspacePath: () => undefined,
     isArchived: () => false,
@@ -77,7 +80,7 @@ export default async (pi: any) => {
       entry: wf,
       toAgent: true,
       agentDecides: values[dialog.decisionType ?? "question"] === "lead",
-      subtask: scene.subtask,
+      ...(scene.subtask ? { subtask: scene.subtask } : {}),
       ...(scene.from ? { from: scene.from } : {}),
     }),
     appendNote: async () => undefined,
@@ -89,7 +92,8 @@ export default async (pi: any) => {
   });
   runtime.createWorkflowRuntimeExtension({
     callerOf: () => wf,
-    workflowOf: () => ({ parentTask: "TASK-1", parentTitle: "Songster MVP", nodes: [] }),
+    workflowOf: () =>
+      scene.workflow ? { parentTask: "TASK-1", parentTitle: "Songster MVP", nodes: [] } : null,
     decisionValues: () => values,
     decidesPlanChanges: () => false,
     answerQuestion: async (_caller: unknown, input: any) => {
