@@ -532,3 +532,13 @@ A workflow thread's sidebar row SHALL show the subtitle "<merged> of <total> mer
 - **AND** after the runner runs, while "Plain thread" is still selected, it reads "2 of 4 merged - 1 needs you - 1 running"
 - **AND** after the user selects the "Epic workflow" row again, the Workflow tab is selected and `workflow-summary` reads "2 of 4 done", "1 needs you" and "1 running", and contains no "failed"
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "the sidebar row shows workflow progress and updates live"`
+
+### Requirement: An approved plan's tool result says so
+
+The result of `propose_epic_plan` SHALL carry `details.workflowApproved` set to `true` only when the user approved the plan and pi-gui stored the workflow. Every other result SHALL carry no `workflowApproved`.
+
+#### Scenario: Only a stored plan marks its result
+
+- **WHEN** the tool runs with a fake Backlog.md list and a fake card: a valid plan the user approves in thread "a"; the same plan again in thread "a"; an edge waiting on TASK-9 in thread "b"; the valid plan that the user approves in thread "lost-race", where storing the workflow fails because another call stored one first; and the valid plan that the user declines in thread "b"
+- **THEN** only the first result has `details.workflowApproved` equal to `true`, and the other four have no `workflowApproved`
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-plan.spec.ts -g "only a stored plan marks its tool result as approved"`
