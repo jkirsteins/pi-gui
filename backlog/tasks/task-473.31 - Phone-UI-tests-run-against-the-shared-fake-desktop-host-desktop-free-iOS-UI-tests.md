@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-27T00:54:35Z'
-updated_date: '2026-12-29T16:47:49Z'
+updated_date: '2026-12-29T20:28:08Z'
 labels:
   - ios
   - testing
@@ -31,9 +31,9 @@ Not in scope: tests that need PR #260's tab bar, Backlog tab and headers; those 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The normal iOS UI test command runs the app against a fake desktop program on the Mac, with no desktop app and no relay running, and release builds contain nothing new
-- [ ] #2 The fake desktop serves a project, a scrollable thread list with a running and a needs-you thread, and a transcript, and shows a sent message back
-- [ ] #3 UI tests for the status subtitle, the shrinking Threads title and the sent message showing in the thread pass against it
+- [x] #1 The normal iOS UI test command runs the app against a fake desktop program on the Mac, with no desktop app and no relay running, and release builds contain nothing new
+- [x] #2 The fake desktop serves a project, a scrollable thread list with a running and a needs-you thread, and a transcript, and shows a sent message back
+- [x] #3 UI tests for the status subtitle, the shrinking Threads title and the sent message showing in the thread pass against it
 <!-- AC:END -->
 
 ## Implementation Notes
