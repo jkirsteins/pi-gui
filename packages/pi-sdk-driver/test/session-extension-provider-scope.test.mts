@@ -51,6 +51,21 @@ function providerExtensionSource(
 `;
 }
 
+/** Registers its provider only when the session starts, as a later copy of pi-claude-bridge in one process does. */
+function lateProviderExtensionSource(providerId: string, modelId: string): string {
+  return `export default async function providerExtension(pi) {
+  pi.on("session_start", () => {
+    pi.registerProvider(${JSON.stringify(providerId)}, {
+      baseUrl: ${JSON.stringify(ENDPOINT_A)},
+      apiKey: ${JSON.stringify(KEY_A)},
+      api: "openai-completions",
+      models: [${modelDefinition(modelId)}],
+    });
+  });
+}
+`;
+}
+
 async function makeAgentDir(): Promise<{ root: string; agentDir: string }> {
   const root = await mkdtemp(join(tmpdir(), "pi-gui-session-ext-scope-"));
   const agentDir = join(root, "agent");
@@ -89,7 +104,12 @@ function makeDriver(root: string, agentDir: string) {
     assert.ok(entry, `no session runtime was created for ${cwd}`);
     return entry.runtime.session.modelRuntime;
   };
-  return { driver, runtimeFor };
+  const lastSession = () => {
+    const entry = created.at(-1);
+    assert.ok(entry, "no session runtime was created");
+    return entry.runtime.session;
+  };
+  return { driver, runtimeFor, lastSession };
 }
 
 await test("a workspace resolves its own models for a provider id another workspace also registers", async () => {
@@ -249,4 +269,32 @@ await test("an override-only registration keeps the models the first registratio
   assert.ok(model, "the merged provider must stay resolvable for sessions");
   assert.equal(model.baseUrl, ENDPOINT_B, "the override-only registration must re-point the model");
   await driver.closeSession(snapshot.ref);
+});
+
+await test("a reopened thread keeps its model from a provider an extension registers at session start", async () => {
+  const { root, agentDir } = await makeAgentDir();
+  // A built-in provider with a key: the model pi picks when the thread's own model is missing.
+  await writeFile(
+    join(agentDir, "auth.json"),
+    JSON.stringify({ anthropic: { type: "api_key", key: KEY_B } }),
+  );
+  const path = await makeWorkspaceDir(
+    root,
+    "workspace",
+    lateProviderExtensionSource("ext-id", "model-e"),
+  );
+  const before = makeDriver(root, agentDir);
+  const { workspace } = await before.driver.syncWorkspace(path);
+  const created = await before.driver.createSession(workspace, {
+    initialModel: { provider: "ext-id", modelId: "model-e" },
+  });
+  await before.driver.closeSession(created.ref);
+
+  // A new driver stands for the app after a relaunch: nothing has loaded the extensions yet.
+  const after = makeDriver(root, agentDir);
+  await after.driver.syncWorkspace(path);
+  await after.driver.openSession(created.ref);
+  const model = after.lastSession().model;
+  assert.equal(`${model?.provider}/${model?.id}`, "ext-id/model-e");
+  await after.driver.closeSession(created.ref);
 });

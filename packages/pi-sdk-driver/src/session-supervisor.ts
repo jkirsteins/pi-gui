@@ -3084,6 +3084,20 @@ export class SessionSupervisor {
     this.records.set(key, record);
     this.syncLeaseHeartbeat();
     await this.bindSessionRuntimeOrDispose(record);
+    if (
+      saved &&
+      (session.model?.provider !== saved.provider || session.model?.id !== saved.modelId)
+    ) {
+      // An extension can register its provider only while binding (a later copy of
+      // pi-claude-bridge in one process does), so pi did not find the thread's model above
+      // and picked another one. A model that is really gone keeps pi's pick.
+      const model = await requireSessionModel(
+        session.modelRuntime,
+        saved.provider,
+        saved.modelId,
+      ).catch(() => undefined);
+      if (model) session.agent.state.model = model;
+    }
     this.reportLoadDiagnostics(record, runtime);
     return record;
   }
