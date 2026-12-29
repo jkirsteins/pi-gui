@@ -100,6 +100,7 @@ export interface WorkspaceOwnerHost {
   /** Marks a thread whose archive has started, so the workflow loop counts it as archived. */
   beginArchiving(sessionRef: SessionRef): void;
   /** Drops the mark of a Done-path archive that waits for the lead's run to end. */
+  markArchiving(target: WorkspaceSessionTarget, family: readonly WorkspaceSessionTarget[]): void;
   clearArchivePending(target: WorkspaceSessionTarget): void;
   endArchiving(sessionRef: SessionRef): void;
   /** Called after a thread's archive write: removes the worktree it owns, if any. */
@@ -438,12 +439,15 @@ async function archiveSession(
         selectedStartId: before.selectedStartId ?? "",
         activeView: before.activeView,
       };
+      store.markArchiving(target, [...children]);
       try {
         await store.runSlowStep(target.workspaceId, () =>
           archiveThreads(store, [...[...children].reverse(), target], target),
         );
-      } finally {
-        store.clearArchivePending(target);
+      } catch (error) {
+        // Publishes what was archived before the mark goes, so no archived thread looks active.
+        await store.refreshState();
+        throw error;
       }
       const selection = selectionAfterHeldArchive(
         viewBefore,
@@ -453,6 +457,7 @@ async function archiveSession(
       );
       return await store.refreshState({ ...selection, clearLastError: true });
     } finally {
+      store.clearArchivePending(target);
       store.endArchiving(target);
     }
   });
