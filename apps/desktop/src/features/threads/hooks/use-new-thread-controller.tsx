@@ -51,7 +51,7 @@ import {
   newThreadDefaults,
   pickerFlags,
   newThreadStartInput,
-  showsProcessChoice,
+  lifecycleBlock,
   type ThreadProcess,
 } from "../../../../contracts/new-thread";
 import type { ModelSelection } from "../../../../contracts/model-options";
@@ -126,7 +126,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     () => ({ ...workspaceFlagDefaults, ...extensionFlagEdits }),
     [workspaceFlagDefaults, extensionFlagEdits],
   );
-  const processChoiceShown = showsProcessChoice({
+  const lifecycleBlocked = lifecycleBlock({
     environment,
     usesOpenSpec: workspace?.usesOpenSpec ?? false,
     runtime,
@@ -138,11 +138,11 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     () => ({
       extensionFlags,
       onSetExtensionFlag: setExtensionFlag,
-      showProcessChoice: processChoiceShown,
+      lifecycleBlocked,
       threadProcess,
       onSelectProcess: setThreadProcess,
     }),
-    [extensionFlags, setExtensionFlag, threadProcess, processChoiceShown],
+    [extensionFlags, setExtensionFlag, threadProcess, lifecycleBlocked],
   );
   const modelOnboarding = deriveModelOnboardingState(runtime, {
     provider: resolvedProvider,
@@ -367,7 +367,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       billing,
       thinkingLevel: resolvedThinkingLevel,
       flags: { ...extensionFlags, ...pickerFlags({ modelId, thinkingLevel }) },
-      freeform: processChoiceShown && threadProcess === "freeform",
+      freeform: !lifecycleBlocked && threadProcess === "freeform",
     });
     const key = newThreadStartKey(generation);
     void runStateAction({ key, label: "Starting thread...", run: () => api.startThread(input) })
@@ -407,7 +407,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     rootWorkspaceId,
     runStateAction,
     threadProcess,
-    processChoiceShown,
+    lifecycleBlocked,
     thinkingLevel,
   ]);
 

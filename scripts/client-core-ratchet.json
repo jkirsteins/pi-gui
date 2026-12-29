@@ -733,7 +733,7 @@
       "state": 0
     },
     "apps/desktop/src/features/threads/new-thread-view.tsx": {
-      "decisions": 25,
+      "decisions": 23,
       "state": 1
     },
     "apps/desktop/src/features/threads/open-in-editor-button.tsx": {

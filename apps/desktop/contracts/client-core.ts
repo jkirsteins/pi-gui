@@ -364,7 +364,8 @@ class WindowCore {
   }
 
   draftEdit(text: string): CoreResult {
-    return parse(this.core.draftEdit(text));
+    // The core's UTF-8 text cannot hold half an emoji, so the composer keeps the text as typed.
+    return { ...parse<CoreResult>(this.core.draftEdit(text)), show: text };
   }
 
   draftTimerFired(): CoreResult {
