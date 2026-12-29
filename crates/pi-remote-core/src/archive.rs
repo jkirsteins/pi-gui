@@ -4,13 +4,16 @@ use crate::app::{Cmd, Model};
 use crate::header::{Confirm, ConfirmKind};
 use crate::view::{ConnectionView, ThreadRow};
 use crux_core::Command;
+use pi_client_core::thread_actions::{Action, Change, Question, archive_asks, change_of, question};
 use pi_client_core::thread_marks::is_finished_stage;
+use pi_client_core::thread_tree::ThreadRef;
 use pi_remote_protocol::{ARCHIVE_SINCE_VERSION, Message, ThreadAction};
 
 /// An archive the phone sent. Its row stays out of the list until the desktop refuses it or drops the thread.
 pub(crate) struct PendingArchive {
     pub id: String,
-    pub thread: String,
+    /// What the archive takes out of the list.
+    pub change: Change,
     pub project: String,
     /// Whether the desktop took it.
     pub taken: bool,
@@ -32,7 +35,7 @@ impl Model {
     }
 
     pub(crate) fn is_archiving(&self, thread: &str) -> bool {
-        self.archiving.iter().any(|a| a.thread == thread)
+        self.archiving.iter().any(|a| a.change.takes_away(thread))
     }
 
     fn archivable_row(&self, thread: &str) -> Option<(String, ThreadRow)> {
@@ -46,14 +49,14 @@ impl Model {
         let Some((_, row)) = self.archivable_row(thread) else {
             return Command::done();
         };
-        if finished(&row) {
+        if !archive_asks(finished(&row)) {
             return self.send_archive(thread);
         }
         self.header.confirm = Some(Confirm {
             kind: ConfirmKind::Archive {
                 thread: thread.to_owned(),
             },
-            title: format!("Archive \"{}\"? It is not done.", row.title),
+            title: question(Question::Archive, &row.title),
             button: "Archive".to_owned(),
         });
         Command::done()
@@ -63,10 +66,20 @@ impl Model {
         let Some((project, _)) = self.archivable_row(thread) else {
             return Command::done();
         };
+        let action = Action::Archive {
+            threads: vec![ThreadRef {
+                workspace: project.clone(),
+                session: thread.to_owned(),
+            }],
+            selection: None,
+        };
+        let Some(change) = change_of(action) else {
+            return Command::done();
+        };
         let id = format!("c{}", self.command_counter + 1);
         self.archiving.push(PendingArchive {
             id: id.clone(),
-            thread: thread.to_owned(),
+            change,
             project: project.clone(),
             taken: false,
         });
@@ -104,7 +117,7 @@ impl Model {
     pub(crate) fn forget_archived(&mut self) {
         let threads = &self.mirror.threads;
         self.archiving
-            .retain(|a| !a.taken || threads.iter().any(|t| t.id == a.thread));
+            .retain(|a| !a.taken || threads.iter().any(|t| a.change.takes_away(&t.id)));
     }
 
     /// A fresh snapshot is the truth: a taken archive whose thread it still has shows its row again.

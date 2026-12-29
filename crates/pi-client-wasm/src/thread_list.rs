@@ -572,6 +572,16 @@ impl ThreadTree {
         )
     }
 
+    /// The open threads archived with a thread.
+    #[wasm_bindgen(js_name = archiveFamily)]
+    #[must_use]
+    pub fn archive_family(&self, workspace: &str, session: &str) -> Vec<String> {
+        flat(
+            self.tree
+                .archive_family(&ThreadRef::new(workspace, session)),
+        )
+    }
+
     /// Every thread under a thread, each after the threads under it.
     #[wasm_bindgen(js_name = archiveOrderUnder)]
     #[must_use]

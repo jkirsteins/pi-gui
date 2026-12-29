@@ -24,6 +24,7 @@ import {
 } from "../../app/actions/action-keys";
 import { ActionErrorAlert, ActionPendingIndicator } from "../../app/actions/action-feedback";
 import { useActionStatuses, usePendingKeys } from "../../app/actions/use-desktop-actions";
+import { canStop } from "../../../contracts/client-core";
 import { useRenderSection } from "../../lib/lag-probe";
 import { useRenderCount } from "../../lib/render-counts";
 import { useTranslation } from "../../i18n";
@@ -223,8 +224,11 @@ export function ComposerPanel({
   const hasSendInput = questionAnswer
     ? questionAnswer.ticked || hasComposerInput
     : hasComposerInput;
-  const primaryActionIsStop =
-    !selectedSession.subThread && selectedSession.status === "running" && !hasSendInput;
+  const stoppable = canStop(
+    selectedSession.status === "running",
+    Boolean(selectedSession.subThread),
+  );
+  const primaryActionIsStop = stoppable && !hasSendInput;
 
   const sendKey = composerSendKey(workspaceId, selectedSession.id);
   const stopKey = composerStopKey(workspaceId, selectedSession.id);
@@ -466,7 +470,7 @@ export function ComposerPanel({
           <p className="composer__hint" role="status" data-testid="composer-prepare-task-status">
             Preparing task… Your current draft is saved before opening it.
           </p>
-          {selectedSession.status === "running" && !selectedSession.subThread ? (
+          {stoppable ? (
             <button
               aria-label="Stop run"
               className="button button--primary button--cta-icon"

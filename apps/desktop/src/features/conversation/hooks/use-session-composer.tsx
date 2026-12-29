@@ -12,7 +12,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { windowCore, type CoreResult, type DesktopEffect } from "../../../../contracts/client-core";
+import {
+  canStop,
+  windowCore,
+  type CoreResult,
+  type DesktopEffect,
+} from "../../../../contracts/client-core";
+import { earlyPatch } from "../../../app/actions/state-patches";
 import {
   type ComposerImageAttachment,
   type DesktopAppState,
@@ -181,8 +187,8 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     if (
       !api ||
       !sessionTarget ||
-      selectedSession?.status !== "running" ||
-      selectedSession.subThread
+      !selectedSession ||
+      !canStop(selectedSession.status === "running", Boolean(selectedSession.subThread))
     ) {
       return;
     }
@@ -190,6 +196,10 @@ export function useSessionComposer(params: UseSessionComposerParams) {
       key: composerStopKey(sessionTarget.workspaceId, sessionTarget.sessionId),
       label: "Stopping...",
       run: () => api.cancelCurrentRun(),
+      optimistic: earlyPatch({
+        kind: "stop",
+        thread: [sessionTarget.workspaceId, sessionTarget.sessionId],
+      }),
     }).catch(logUnexpectedActionError);
   };
 

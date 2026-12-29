@@ -1,6 +1,6 @@
 // Keeps client logic in the shared Rust core: the crate graph, the items moved into the core, and
 // a ratchet that stops the window's TypeScript from growing.
-// Usage: node scripts/check-client-core-owner.mjs [--area crates|transcript|drafts|outgoing|thread-list|ratchet] [--write]
+// Usage: node scripts/check-client-core-owner.mjs [--area crates|transcript|drafts|outgoing|thread-list|thread-actions|ratchet] [--write]
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -422,6 +422,118 @@ function threadListWrapperErrors(root) {
   });
 }
 
+// The functions of each file that hold a moved thread or project action rule.
+const ACTION_FACTS = `${CONTRACTS}/thread-action-facts.ts`;
+const STATE_PATCHES = "apps/desktop/src/app/actions/state-patches.ts";
+const THREAD_MENU = "apps/desktop/src/features/threads/thread-actions.tsx";
+const THREAD_HOOK = "apps/desktop/src/features/threads/hooks/use-thread-actions.ts";
+const PROJECT_HOOK = "apps/desktop/src/features/threads/hooks/use-workspace-menu.tsx";
+const COMPOSER_PANEL = "apps/desktop/src/features/conversation/composer-panel.tsx";
+const APP = "apps/desktop/src/app/App.tsx";
+const THREAD_ACTION_FUNCTIONS = {
+  [`${CONTRACTS}/archive-family.ts`]: [
+    "selectionAfterArchivingFamily",
+    "selectionAfterArchiving",
+    "archiveFamilyOf",
+    "selectionAfterHeldArchive",
+    "selectionAfterArchive",
+  ],
+  [STATE_PATCHES]: [
+    "renameSessionPatch",
+    "pinSessionPatch",
+    "renameWorkspacePatch",
+    "archiveSessionPatch",
+    "restoreSessionPatch",
+  ],
+  [THREAD_MENU]: ["buildThreadActions"],
+};
+const THREAD_ACTION_CALLS = {
+  [COMPOSER_HOOK]: "canStop",
+  [COMPOSER_PANEL]: "canStop",
+  [APP]: "canFork",
+  [THREAD_HOOK]: "nameChanges",
+  [PROJECT_HOOK]: "nameChanges",
+};
+const PHONE_ACTION_CALLS = {
+  "crates/pi-remote-core/src/archive.rs": ["archive_asks", "question", "change_of"],
+  "crates/pi-remote-core/src/header.rs": ["archive_asks", "name_changes", "question"],
+  "crates/pi-remote-core/src/app.rs": ["can_stop"],
+};
+const QUESTION_TEXTS = [
+  "It is not done.",
+  "This removes the git worktree from disk",
+  "from the sidebar? This will not delete",
+  "from the desktop app? This will not delete",
+];
+const THREAD_ACTION_FILES = [
+  ...new Set([
+    ...Object.keys(THREAD_ACTION_FUNCTIONS),
+    ...Object.keys(THREAD_ACTION_CALLS),
+    ACTION_FACTS,
+  ]),
+];
+
+function threadActionWrapperErrors(root) {
+  const missing = [ACTION_FACTS, THREAD_LIST_FACTS].filter(
+    (file) => !existsSync(path.join(root, file)),
+  );
+  if (missing.length) return missing.map((file) => `${file} is missing; ${REMEDY}.`);
+  // What a facts file exports with a core result counts as the core's where it is imported.
+  const factsBacked = (file) => {
+    const source = parseTs(root, file);
+    return coreBacked(source, importedValues(source, "./client-core"));
+  };
+  const facts = { "thread-action-facts": ACTION_FACTS, "thread-list-facts": THREAD_LIST_FACTS };
+  const backedFacts = Object.fromEntries(
+    Object.entries(facts).map(([name, file]) => [name, factsBacked(file)]),
+  );
+  return Object.entries(THREAD_ACTION_FUNCTIONS).flatMap(([file, functions]) => {
+    const source = parseTs(root, file);
+    const imports = source.statements
+      .filter(ts.isImportDeclaration)
+      .map((statement) => statement.moduleSpecifier.text)
+      .flatMap((module) => {
+        const name = path.posix.basename(module);
+        const values = importedValues(source, module);
+        if (name === "client-core") return values;
+        return values.filter((value) => backedFacts[name]?.has(value));
+      });
+    const backed = coreBacked(source, imports);
+    return functions
+      .filter((fn) => !topLevelFunctions(source).has(fn) || !backed.has(fn))
+      .map((fn) => `${file}: ${fn} must use the result of a call to the shared core; ${REMEDY}.`);
+  });
+}
+
+// Whether the file uses the result of a call to `name` imported from contracts/client-core.ts.
+function usesImportedCall(source, name) {
+  const imported = source.statements
+    .filter(ts.isImportDeclaration)
+    .map((statement) => statement.moduleSpecifier.text)
+    .filter((module) => path.posix.basename(module) === "client-core")
+    .some((module) => importedValues(source, module).includes(name));
+  let used = false;
+  const visit = (node) => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === name &&
+      !ts.isExpressionStatement(node.parent) &&
+      !ts.isVoidExpression(node.parent)
+    )
+      used = true;
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return imported && used;
+}
+
+function threadActionCallErrors(root) {
+  return Object.entries(THREAD_ACTION_CALLS)
+    .filter(([file, name]) => !usesImportedCall(parseTs(root, file), name))
+    .map(([file, name]) => `${file}: does not use the result of the core's ${name}; ${REMEDY}.`);
+}
+
 // ---------------------------------------------------------------- Rust helpers
 
 // The source text without comments; string and character literals are kept.
@@ -530,6 +642,34 @@ function rustCallErrors(root, calls) {
   return calls
     .filter((call) => !text.includes(call.replace(/\s+/g, "")))
     .map((call) => `${REMOTE_SRC}: does not call ${call}; ${REMEDY}.`);
+}
+
+function sourceFiles(root, dir) {
+  if (!existsSync(path.join(root, dir))) return [];
+  return readdirSync(path.join(root, dir), { recursive: true })
+    .map((entry) => `${dir}/${entry.split(path.sep).join("/")}`)
+    .filter((file) => /\.(tsx?|rs)$/.test(file) && !file.includes("/node_modules/"));
+}
+
+function questionTextErrors(root) {
+  return ["apps/desktop/src", REMOTE_SRC]
+    .flatMap((dir) => sourceFiles(root, dir))
+    .filter((file) => {
+      const text = readFileSync(path.join(root, file), "utf8");
+      return QUESTION_TEXTS.some((question) => text.includes(question));
+    })
+    .map((file) => `${file}: writes the text of a question of the core again; ${REMEDY}.`);
+}
+
+// Per file, so that one caller of a name does not stand in for another.
+function phoneActionCallErrors(root) {
+  return Object.entries(PHONE_ACTION_CALLS).flatMap(([file, names]) => {
+    if (!existsSync(path.join(root, file))) return [`${file}: not found; ${REMEDY}.`];
+    const text = rustSource(root, file);
+    return names
+      .filter((name) => !new RegExp(`\\b${name}\\s*\\(`).test(text))
+      .map((name) => `${file}: does not call ${name}(; ${REMEDY}.`);
+  });
 }
 
 function rustWindowStoreErrors(root) {
@@ -723,6 +863,13 @@ areas["thread-list"] = (root) => [
   ]),
 ];
 
+areas["thread-actions"] = (root) => [
+  ...threadActionWrapperErrors(root),
+  ...threadActionCallErrors(root),
+  ...questionTextErrors(root),
+  ...phoneActionCallErrors(root),
+];
+
 // ---------------------------------------------------------------- ratchet
 
 const DECISION_OPERATORS = new Set([
@@ -812,6 +959,9 @@ export function countLogic(text, file) {
   return { decisions, state, compares };
 }
 
+// The files outside apps/desktop/src that the rules moved out of or through.
+const COMPARE_FILES = [...THREAD_LIST_FILES, ACTION_FACTS];
+
 function guardedFiles(root) {
   const files = [];
   const walk = (folder) => {
@@ -823,7 +973,7 @@ function guardedFiles(root) {
     }
   };
   if (existsSync(path.join(root, "apps/desktop/src"))) walk("apps/desktop/src");
-  for (const file of [FACADE, ...THREAD_LIST_FILES]) {
+  for (const file of [FACADE, ...COMPARE_FILES]) {
     if (existsSync(path.join(root, file))) files.push(file);
   }
   return files.sort();
@@ -834,7 +984,7 @@ export function currentCounts(root) {
     guardedFiles(root).map((file) => {
       const counts = countLogic(readFileSync(path.join(root, file), "utf8"), file);
       // Only the moved files must not compare again.
-      if (!THREAD_LIST_FILES.includes(file)) delete counts.compares;
+      if (!COMPARE_FILES.includes(file)) delete counts.compares;
       return [file, counts];
     }),
   );
@@ -885,6 +1035,7 @@ export function checkClientCoreOwner(root, { area } = {}) {
     drafts: [DRAFT_HOOK, FACADE],
     outgoing: [COMPOSER_HOOK, FACADE],
     "thread-list": [...THREAD_LIST_FILES, FACADE],
+    "thread-actions": [...THREAD_ACTION_FILES, FACADE],
   };
   const runs = {
     crates: crateErrors,

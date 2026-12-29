@@ -32,6 +32,7 @@ use pi_client_core::merge_queue::MergeQueueRow;
 use pi_client_core::message_id::message_id;
 use pi_client_core::outgoing::Outgoing;
 use pi_client_core::pending_values::PendingValues;
+use pi_client_core::thread_actions::can_stop;
 use pi_client_core::viewport::{Geometry, JumpButton, ScrollPhase, Viewport};
 use pi_remote_protocol::{
     BaseFolder, BoardNodeKind, CardClose, FrameError, Initiator, IntentKind,
@@ -955,21 +956,25 @@ impl Model {
     }
 
     fn thread_allows(&self) -> [bool; 4] {
-        match self.mirror.open_summary() {
-            Some(thread)
-                if thread.task_lead.is_some()
-                    || thread.workflow_thread.is_some()
-                    || thread.workflow_archived =>
-            {
-                [false; 4]
-            }
-            Some(_) if self.stale() => [self.mirror.cards.is_empty(), false, false, false],
-            Some(thread) => match thread.status {
-                ThreadStatus::Running if self.mirror.cards.is_empty() => [false, true, true, true],
-                ThreadStatus::Running => [!self.shown_card_pending(), false, false, true],
-                _ => [!self.shown_card_pending(), false, false, false],
-            },
-            None => [false; 4],
+        let Some(thread) = self.mirror.open_summary() else {
+            return [false; 4];
+        };
+        // A thread another one leads is driven by its lead.
+        let led = thread.task_lead.is_some()
+            || thread.workflow_thread.is_some()
+            || thread.workflow_archived;
+        if led {
+            return [false; 4];
+        }
+        if self.stale() {
+            return [self.mirror.cards.is_empty(), false, false, false];
+        }
+        let running = thread.status == ThreadStatus::Running;
+        let stop = can_stop(running, led);
+        if running && self.mirror.cards.is_empty() {
+            [false, true, true, stop]
+        } else {
+            [!self.shown_card_pending(), false, false, stop]
         }
     }
 
