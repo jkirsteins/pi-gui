@@ -451,7 +451,7 @@ impl Surface for Window {
 
     fn rename_project(&mut self, typed: &str) {
         let name = typed.trim();
-        if name_changes("P", name) {
+        if name_changes(&utf16("P"), &utf16(name)) {
             self.request(RequestKind::Rename, "", Some(name.to_owned()));
         }
     }
@@ -532,4 +532,8 @@ fn a_failed_send_is_kept_when_its_text_cannot_go_back() {
     let (client, _) = send(None);
     assert_eq!(client.draft_text(), "one");
     assert!(client.failed(WORKSPACE, "a").is_empty());
+}
+
+fn utf16(text: &str) -> Vec<u16> {
+    text.encode_utf16().collect()
 }

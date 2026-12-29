@@ -27,11 +27,11 @@ fn fork_is_only_for_a_thread_that_is_not_running() {
 
 #[test]
 fn an_empty_or_unchanged_name_is_no_change() {
-    assert!(name_changes("Alpha", "Beta"));
-    assert!(name_changes("", "Beta"));
-    assert!(name_changes("Alpha", "alpha"));
-    assert!(!name_changes("Alpha", "Alpha"));
-    assert!(!name_changes("Alpha", ""));
+    assert!(name_changes("Alpha".as_bytes(), "Beta".as_bytes()));
+    assert!(name_changes("".as_bytes(), "Beta".as_bytes()));
+    assert!(name_changes("Alpha".as_bytes(), "alpha".as_bytes()));
+    assert!(!name_changes("Alpha".as_bytes(), "Alpha".as_bytes()));
+    assert!(!name_changes("Alpha".as_bytes(), "".as_bytes()));
 }
 
 #[test]

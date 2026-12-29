@@ -17,9 +17,9 @@ pub fn can_fork(running: bool) -> bool {
     !running
 }
 
-/// Whether a typed name is a change. The surface trims it first.
+/// Whether a typed name is a change, compared unit by unit. The surface trims it first.
 #[must_use]
-pub fn name_changes(current: &str, next: &str) -> bool {
+pub fn name_changes<T: PartialEq>(current: &[T], next: &[T]) -> bool {
     !next.is_empty() && next != current
 }
 

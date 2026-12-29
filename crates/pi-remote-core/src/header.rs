@@ -177,7 +177,7 @@ impl Model {
     pub(crate) fn rename_project(&mut self, project: &str, name: &str) -> Cmd {
         let name = name.trim();
         let current = self.listed_project(project).map(|p| p.name.as_str());
-        if current.is_none_or(|current| !name_changes(current, name)) {
+        if current.is_none_or(|current| !name_changes(current.as_bytes(), name.as_bytes())) {
             return Command::done();
         }
         let action = ProjectAction::Rename {

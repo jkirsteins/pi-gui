@@ -36,3 +36,36 @@
 
 - [x] 6.1 Run these Core lane specs once, because CI does not run them: `archive`, `thread-hierarchy-archive`, `sidebar-archive-confirm`, `thread-menu`, `responsive-actions`, `visible-action-progress`, `unread-state`, `thread-stop`, `fork-from-message`, `worktrees`, `worktree-cleanup`. Compare any red test with `jk` and list it in the pull request.
 - [x] 6.2 Run every `Verified by` command, `pnpm check`, `pnpm check:rust` and `cargo test --locked -p pi-client-core -p pi-client-wasm -p pi-remote-core`.
+
+## Review fix round 1
+
+- [x] R1.1 (Finding 1, rule 1: reproduced behaviour difference) Make `nameChanges` compare JavaScript strings code unit by code unit, so a lone surrogate is no longer turned into U+FFFD before the comparison.
+  - `crates/pi-client-core/src/thread_actions.rs`: change the rule to `pub fn name_changes<T: PartialEq>(current: &[T], next: &[T]) -> bool { !next.is_empty() && next != current }`. Doc: "Whether a typed name is a change, compared unit by unit. The surface trims it first."
+  - `crates/pi-remote-core/src/header.rs:180`: call `name_changes(current.as_bytes(), name.as_bytes())`. Byte equality of two `str` is the same as `str` equality, so the phone does not change.
+  - `crates/pi-client-core/tests/thread_actions.rs` lines 30-34: pass `.as_bytes()` to each call. Keep the five asserts as they are.
+  - `crates/pi-client-wasm/src/thread_actions.rs:62`: change the export to `pub fn name_changes(current: &[u16], next: &[u16]) -> bool { rules::name_changes(current, next) }`. wasm-bindgen gives it `Uint16Array` arguments.
+  - `apps/desktop/contracts/client-core.ts`: import it as `nameChanges as coreNameChanges` and drop `nameChanges` from the re-export list. Add:
+    `const utf16 = (text: string): Uint16Array => Uint16Array.from({ length: text.length }, (_, index) => text.charCodeAt(index));`
+    `/** Whether a trimmed name is a change; JavaScript strings go to the core as UTF-16 code units. */ export function nameChanges(current: string, next: string): boolean { return coreNameChanges(utf16(current), utf16(next)); }`
+    Both hooks keep their `nameChanges` import, so the guard's call check still holds.
+  - Test: new `apps/desktop/tests/unit/thread-action-names.spec.ts`, test "a name that differs only in a lone surrogate is a change". It asserts `nameChanges("\uFFFD", "\uD83D")` is true, `nameChanges("\uD83D", "\uD83D")` is false, `nameChanges("Alpha", "")` is false and `nameChanges("Alpha", "Beta")` is true. Before the fix the first assert fails: wasm-bindgen turns `\uD83D` into U+FFFD, so both names look the same.
+  - The `question` part of the finding is refuted below. Do not change `question`.
+
+- [ ] R1.2 (Finding 2, rule 5: the single-owner requirement "The thread and project action rules live in the core" and `apps/desktop/AGENTS.md`) Make the window's early pin result use the core's `pinned_order`, inside the one `edit` call. Do not add a second core call per pushed state.
+  - `crates/pi-client-core/src/thread_actions.rs`: add `pub pinned_order: Vec<String>` to `Live`, with the doc "The pinned order of the pushed state, as thread keys `workspace:session`." In `Set::Pin`, replace `first: bool` with `order: Vec<String>`, doc "The pinned order after the change." `Set` loses `Copy` (keep `Clone`). In `edit`, for `Field::Pin { pinned }`, set `order: pinned_order(live.pinned_order.clone(), &change.threads[0].key(), pinned)`. Use the existing field name for the change's threads and the existing `ThreadRef::key()`.
+  - `crates/pi-client-wasm/src/thread_actions.rs`: `EditInput` gets `#[serde(default)] pinned_order: Vec<String>` (JSON `pinnedOrder`), passed into `Live`. `edit_out` writes `order` (an array of strings) for a pin edit in place of `first`. Remove `first` from the output.
+  - `apps/desktop/contracts/thread-action-facts.ts`: `editOf` takes `pinnedOrder: readonly string[]` in its `target` argument and sends it. `ThreadEdit` gets `order?: readonly string[]` and loses `first`.
+  - `apps/desktop/src/app/actions/state-patches.ts`: `changePatch` passes `pinnedOrder: state.pinnedSessionOrder` to `editOf`. In `applyEdit`, replace the block at line 109 (the `filter` of the key and the conditional prepend) with `if (edit.set === "pin") next = { ...next, pinnedSessionOrder: [...edit.order!] };`.
+  - Test: add `a_pin_edit_gives_the_pinned_order_of_the_core` to `crates/pi-client-core/tests/thread_actions.rs`. Make a pin change for thread `w:c` with `change_of`. Call `edit` with `Live { pinned_order: vec!["w:a", "w:c"] ... }`, `present: true`. Assert `Set::Pin { order, .. }` has `order == ["w:c", "w:a"]`. Do the same for an unpin change and assert `["w:a"]`. Before the fix it does not compile: `Live` has no `pinned_order` and `Set::Pin` has no `order`. `thread-actions-parity.spec.ts` (unchanged digests) proves the window's pin result is the same.
+  - The pinned order now goes into each `edit` call of a pin. The cost test's state has few pinned threads, so its limit of 1,024 bytes still holds. Run `thread-actions-cost.spec.ts` unchanged; it must pass.
+
+- [ ] R1.3 (Finding 3, rule 3: the guard misses a moved branch that comes back; the review bar covers "The guard refuses a moved rule that comes back") Check the phone's calls per file, not across the crate.
+  - `scripts/check-client-core-owner.mjs`: add
+    `const PHONE_ACTION_CALLS = { "crates/pi-remote-core/src/archive.rs": ["archive_asks", "question", "change_of"], "crates/pi-remote-core/src/header.rs": ["archive_asks", "name_changes", "question"], "crates/pi-remote-core/src/app.rs": ["can_stop"] };`
+    and `function phoneActionCallErrors(root)`. For each file it reads `rustSource(root, file)` and, for each name that `new RegExp(\`\\b${name}\\s*\\(\`)` does not match, returns `` `${file}: does not call ${name}(; ${REMEDY}.` ``. A missing file gives `` `${file}: not found; ${REMEDY}.` ``. In `areas["thread-actions"]`, replace the `rustNameCallErrors(root, [...])` call with `...phoneActionCallErrors(root)`. Delete `rustNameCallErrors`; no other area uses it.
+  - `scripts/check-client-core-owner.test.mjs`, test "thread action rules": the `header.rs` fixture now expects the error to name `crates/pi-remote-core/src/header.rs`. Add a sixth fixture: in `crates/pi-remote-core/src/archive.rs`, replace `!archive_asks(finished(&row))` with `finished(&row)` and remove `archive_asks, ` from its `use` line. `header.rs` stays as it is. Assert that the error names `crates/pi-remote-core/src/archive.rs`. Before the fix this fixture passes the guard (the reviewer's probe), so the new assert fails.
+  - Commit the spec edit of this change (`specs/shared-client-core/spec.md`, the guard scenario) with this fix.
+
+Refuted:
+
+- Finding 1, `question` part (closest: rule 2, no material consequence). The text goes only into `window.confirm` and the phone's question title. It is never saved or sent. A lone surrogate cannot be drawn as itself, so it shows as U+FFFD both ways. The name used for the action does not pass through `question`.

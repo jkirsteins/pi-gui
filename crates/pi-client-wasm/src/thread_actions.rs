@@ -59,7 +59,7 @@ pub fn can_fork(running: bool) -> bool {
 /// Whether a trimmed name is a change.
 #[wasm_bindgen(js_name = nameChanges)]
 #[must_use]
-pub fn name_changes(current: &str, next: &str) -> bool {
+pub fn name_changes(current: &[u16], next: &[u16]) -> bool {
     rules::name_changes(current, next)
 }
 
