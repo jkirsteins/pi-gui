@@ -1472,16 +1472,13 @@ export class SessionSupervisor {
   ): Promise<void> {
     const key = sessionKey(sessionRef);
     const sent = this.sendAfterPicks(sessionRef, input, options, this.pickChains.get(key));
-    const ended: Promise<void> = sent.then(
-      () => undefined,
-      () => undefined,
-    );
     const sends = this.sendsInFlight.get(key) ?? new Set<Promise<void>>();
-    this.sendsInFlight.set(key, sends.add(ended));
-    void ended.then(() => {
+    const forget = () => {
       sends.delete(ended);
       if (sends.size === 0 && this.sendsInFlight.get(key) === sends) this.sendsInFlight.delete(key);
-    });
+    };
+    const ended: Promise<void> = sent.then(forget, forget);
+    this.sendsInFlight.set(key, sends.add(ended));
     return sent;
   }
 

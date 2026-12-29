@@ -37,3 +37,37 @@ For each scenario: write its test first, see it fail, then implement. Run the sc
 - [x] 6.1 Run `node scripts/check-client-core-owner.mjs`. Where a count fell, lower it with `--write`. No count may rise.
 - [x] 6.2 Run the unit specs `settings-actions-use-helper`, `remaining-action-calls` and `action-tracker`, and the core specs `mcp-settings`, `bundled-mcp-servers`, `extensions`, `skills-settings`, `enabled-model-globs`, `model-scope-toggle`, `composer-controls` and `phone-pairing`.
 - [x] 6.3 Run `pnpm check`.
+
+## Review fix round 1
+
+- [x] R1.1 (finding 1, rule 1) A pick made right after a message must not change the model the message uses.
+  - **Test first.** In `packages/pi-sdk-driver/test/thread-pick-order.test.mts`, change the second part of the test "picks apply in order and a message waits for the picks before it". Replace `await driver.sendUserMessage(ref, { text: "one" });` with `const sent = driver.sendUserMessage(ref, { text: "one" });` and `const later = pick("fast");`, and await `Promise.all([picked, sent, later])` before the existing wait for the run. Then assert `asked` equals `["slow"]` and `session.model?.id` equals `"fast"`. In the third part, change the expected `asked` to `["slow", "fast"]`. Before the fix the first message goes to "fast", so the test fails (the reviewer's repro in `review.4ZFSa5/driver-repro` shows this).
+  - **Fix.** In `packages/pi-sdk-driver/src/session-supervisor.ts`:
+    - Add the field `private readonly sendsInFlight = new Map<string, Set<Promise<void>>>();` next to `pickChains`, with the comment "Sends of each session that have not settled; a pick waits for them."
+    - Rename the current `async sendUserMessage` to `private async sendAfterPicks(sessionRef: SessionRef, input: SessionMessageInput, options: SendMessageOptions | undefined, picks: Promise<void> | undefined): Promise<void>`. Delete its first line, which reads `pickChains`, and use the `picks` parameter. Change nothing else in its body.
+    - Add a new, non-async `sendUserMessage(sessionRef, input, options): Promise<void>`. It computes `key = sessionKey(sessionRef)` and calls `const sent = this.sendAfterPicks(sessionRef, input, options, this.pickChains.get(key))`. It then makes `const ended = sent.then(() => undefined, () => undefined)` and adds `ended` to the set of `key` in `sendsInFlight`, creating the set when missing. When `ended` resolves, it removes `ended` from the set, and deletes the map entry when the set is empty and is still the map's set for `key`. It returns `sent`. Keep the doc comment of the old method.
+    - In `inPickOrder`, replace `(this.pickChains.get(key) ?? Promise.resolve()).then(pick)` with `Promise.all([this.pickChains.get(key), ...(this.sendsInFlight.get(key) ?? [])]).then(pick)`. Update its doc comment: "Runs a session's picks one after another, in call order, each after the sends made before it. A failed one does not stop the next."
+  - I ran this patch on the built driver in `round1-spike`. The reviewer's repro, `thread-pick-order`, `message-ids` and the `session-supervisor*` driver tests pass (21 of 21).
+  - Commit with the spec edit to `specs/composer-send/spec.md` and the `design.md` edits of this round.
+- [x] R1.2 (finding 2, rule 1) A state from an older pick must not end the newest accepted pick.
+  - **Test first.** In `crates/pi-remote-core/tests/thread_model.rs`, append these steps to the end of `an_accepted_pick_never_flips_back_before_the_state_change`: `shell.send(pick_thinking("medium"))`, `shell.send(pick_thinking("high"))`, `deliver` `result("c3", None)` and `result("c4", None)`, then `publish` seq 5 with `summary("New title", "claude-x", "medium")` and assert `shown` is `values("claude-x", "high")`. Then `publish` seq 6 with "high" and assert "high", and seq 7 with "low" and assert "low". Before the fix the "medium" state ends the hold, so the first new assertion fails (the reviewer's repro `accepted_newest_pick_survives_older_batched_state` exits 101).
+  - **Fix.** In `crates/pi-remote-core/src/app.rs`, delete `picked_summaries` and `confirm_changed_picks`. Add `fn confirm_shown_picks(&mut self)`. It collects `self.picks.keys().cloned()` into a `Vec`, and for each key calls `self.picks.confirm(&key)` when `self.summary_value(&key).as_ref() == self.picks.shown(&key)`. Doc comment: "Stops holding each accepted pick that the desktop's state now has." In the `Message::StateSnapshot` arm and in `on_change`, delete the `let picked = self.picked_summaries();` line, and call `self.confirm_shown_picks()` where `confirm_changed_picks(picked)` was. The 2 second timer in `on_pick_result` stays as it is.
+  - I ran this patch in a clone. The new steps and all `pi-remote-core` tests pass.
+  - Commit with the spec edit to `specs/remote-client-core/spec.md`.
+- [x] R1.3 (finding 3, rule 2) An MCP value must be read back by whichever MCP section is mounted when its change ends.
+  - **Test first.** Add the test "an mcp switch that fails after leaving and coming back shows the saved value" to `apps/desktop/tests/core/responsive-settings-actions.spec.ts`. Set it up like "an mcp switch does not flip back before its list is read again" (`seededHarness`, row "existing"). Steps:
+    1. Hold `desktopIpc.setMcpServerEnabled` with `failWith` "forced mcp failure", and click the switch. Wait for one call, and expect the switch to be unchecked.
+    2. Open the "General" section, then "MCP servers" again. Wait until the row is visible and the switch is unchecked.
+    3. Release the handler.
+    4. Expect the switch to be checked within 5 seconds, and `alertUnder(row)` to contain "forced mcp failure".
+    Before the fix the remounted section never reads the list again, so the switch stays unchecked and step 4 fails.
+  - **Fix.**
+    - `crates/pi-client-wasm/src/client.rs`: add `read_backs: u32` to `DesktopClient`, starting at 0. In `value_settle`, in the `read_back` branch, also do `self.read_backs = self.read_backs.wrapping_add(1)`. Add `pub fn value_read_backs(&self) -> u32` with the doc comment "How many changes so far asked for their values to be read again."
+    - `crates/pi-client-wasm/src/lib.rs`: add `#[wasm_bindgen(js_name = valueReadBacks)] pub fn value_read_backs(&self) -> u32`.
+    - `apps/desktop/contracts/client-core.ts`: add `valueReadBacks(): number` to `windowCore`.
+    - `apps/desktop/src/app/actions/pending-values.ts`: add `export function useReadBacks(): number { return useSyncExternalStore(subscribe, () => windowCore.valueReadBacks()); }` with the doc comment "Changes each time a change asks for its values to be read again." `settleValue` already notifies the listeners.
+    - `apps/desktop/src/features/settings/settings-mcp-section.tsx`: call `const readBacks = useReadBacks();` before the list effect, and add `readBacks` to that effect's dependencies (`[workspaceId, reloadKey, readBacks]`). The effect's cleanup already drops a read that started before the change ended. Leave `apply` as it is.
+  - Add no decision. Run `node scripts/check-client-core-owner.mjs`, and the tests "an mcp switch does not flip back before its list is read again" and "every other setting shows its new value at once and goes back on failure".
+  - Commit with the `design.md` edit to Decision 2.
+- [x] R1.4 Run every scenario's `Verified by` command of `composer-send`, `remote-client-core` and the MCP tests above, then `pnpm check`. Push.
+
