@@ -7,7 +7,7 @@ import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 
 const PRIMARY = "openai-codex/gpt-6.2-sol";
-const OPUS = "claude-bridge/claude-opus-5-5";
+const OPUS = "claude-bridge/claude-opus-5-6";
 
 async function start(brief: string, opts: { unknown?: string[]; refused?: string[] }) {
   const main = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-fb-")));
@@ -48,6 +48,7 @@ async function start(brief: string, opts: { unknown?: string[]; refused?: string
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
     registerFlag: () => {},
+    registerCommand: () => {},
     getFlag: () => undefined,
     events: { on: () => () => {}, emit: () => true },
   };
@@ -84,7 +85,12 @@ test("a reviewer whose OpenAI model is unknown runs on Opus and says so", async 
   const r = await start(reviewer, { unknown: [PRIMARY] });
   assert.equal(r.models.at(-1), OPUS);
   assert.equal((r.saved.at(-1)?.data as { role?: string }).role, "reviewer");
+  assert.deepEqual(r.efforts, ["high"]);
+  assert.equal(r.name, "Reviewer: Ship it");
   assert.equal(r.messages.length, 1);
+  assert.equal(r.messages[0]?.display, true);
+  const text = String(r.messages[0]?.content);
+  assert.ok(text.includes(PRIMARY) && text.includes(OPUS));
 });
 
 test("a reviewer with its OpenAI model available runs on it without a fallback message", async () => {
@@ -102,7 +108,7 @@ test("a reviewer is blocked when neither its model nor its fallback can be set",
 });
 
 test("an implementer whose model cannot be set is blocked and tries no fallback", async () => {
-  const sonnet = "claude-bridge/claude-sonnet-5-5";
+  const sonnet = "claude-bridge/claude-sonnet-5-6";
   const r = await start("Role: implementer | Effort: medium | Task: Ship it\n\nGo.", {
     refused: [sonnet],
   });

@@ -597,3 +597,73 @@ test("the turn gate holds every start of a paused tree", async () => {
   await flush();
   expect(granted.slice(3)).toEqual(["p-agent", "p-schedule"]);
 });
+
+test("the low disk level holds low-priority starts and the critical level holds every start", async () => {
+  const { gate, running, viewed, low, paused, granted, request, flush } = makeGate({
+    cap: 10,
+    loadPauseEnabled: true,
+    loadFloor: 20,
+  });
+  running.add("X");
+  gate.setDiskLevel("low");
+  low.add("R");
+  low.add("Y");
+  low.add("V");
+  viewed.add("V");
+  viewed.add("V2");
+  paused.add("P");
+  const userStart = (key: string, id: string) => {
+    gate.noteQueued(id, "user");
+    gate.acquire(key, id, new AbortController().signal).then(
+      () => granted.push(key),
+      () => undefined,
+    );
+  };
+
+  request("S", "schedule");
+  request("R");
+  request("Y");
+  request("L");
+  request("O");
+  request("V");
+  userStart("U", "u1");
+  await flush();
+  for (const key of ["S", "R", "Y"]) expect(gate.waitReason(key)).toBe("disk-low");
+  expect(granted.sort()).toEqual(["L", "O", "U", "V"]);
+
+  gate.setLoadHigh(true);
+  for (const key of ["S", "R", "Y"]) expect(gate.waitReason(key)).toBe("disk-low");
+  gate.setLoadHigh(false);
+
+  gate.resume("R");
+  await flush();
+  expect(granted).toContain("R");
+
+  granted.length = 0;
+  gate.setDiskLevel("critical");
+  userStart("B", "u2");
+  request("L2");
+  request("V2");
+  userStart("P", "u3");
+  await flush();
+  expect(granted).toEqual([]);
+  for (const key of ["B", "L2", "V2", "S", "Y"]) expect(gate.waitReason(key)).toBe("disk-critical");
+  expect(gate.waitReason("P")).toBeUndefined();
+
+  gate.resume("B");
+  await flush();
+  expect(granted).toEqual(["B"]);
+
+  granted.length = 0;
+  gate.setDiskLevel("low");
+  await flush();
+  expect(granted.sort()).toEqual(["L2", "V2"]);
+  expect(gate.waitReason("S")).toBe("disk-low");
+  expect(gate.waitReason("Y")).toBe("disk-low");
+
+  granted.length = 0;
+  for (const key of ["L", "O", "V", "U", "R", "B", "L2", "V2"]) gate.release(key);
+  gate.setDiskLevel("normal");
+  await flush();
+  expect(granted).toEqual(["S", "Y"]);
+});

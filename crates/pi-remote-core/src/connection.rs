@@ -8,14 +8,22 @@ use crate::view::{ConnectionView, VersionView};
 use crux_core::{Command, render::render};
 use data_encoding::BASE64URL_NOPAD;
 use pi_remote_protocol::{
-    Initiator, InitiatorError, Message, PairingSecret, PublicKey, SUPPORTED_VERSIONS,
-    StaticKeypair, initiate_with_name,
+    Initiator, InitiatorError, Message, NEW_PROJECT_SINCE_VERSION, PairingSecret, PublicKey,
+    START_RETRY_SINCE_VERSION, SUPPORTED_VERSIONS, StaticKeypair, initiate_with_name,
 };
 use sha2::{Digest, Sha256};
 
+/// Shown when the connection ends before a send with attachments went out.
+pub const NOT_SENT: &str = "Not sent: the connection was lost.";
 pub const NOT_CONFIRMED: &str = "Not confirmed: the connection was lost.";
 const HEARTBEAT_MS: u32 = 5000;
 const MAX_UNANSWERED_PINGS: u32 = 3;
+/// How long a live link may stay silent after a check before it is replaced.
+const LINK_CHECK_MS: u32 = 2000;
+/// How long a socket may take to open.
+const ATTEMPT_MS: u32 = 10_000;
+/// How long after a connect caused by a network change further changes are only noted.
+const NETWORK_HOLD_MS: u32 = 2000;
 
 /// How the core treats a relay close code that has its own rule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,15 +129,44 @@ impl Model {
         self.epoch += 1;
         self.timer_gen += 1;
         self.live = true;
+        self.relay_proven = false;
         self.waiting = false;
         self.hb_pings = 0;
         self.sent_key = None;
+        self.answer_conn = (!self.notification_answers.is_empty()).then_some(self.conn);
+        self.opened = false;
+        self.foreground_kept = false;
+        self.check = None;
         let conn = self.conn;
         Command::stream_from_shell(SocketOperation::Connect {
             conn,
             url: target.url,
         })
         .then_send(move |event| Event::Socket { conn, event })
+        .and(
+            Command::request_from_shell(TimerOperation { ms: ATTEMPT_MS })
+                .then_send(move |()| Event::AttemptDue(conn)),
+        )
+    }
+
+    /// Ends an attempt that has not opened, then handles a foreground report that came during it.
+    pub(crate) fn on_attempt_due(&mut self, conn: u32) -> Cmd {
+        if conn != self.conn || !self.live || self.opened {
+            return Command::done();
+        }
+        let kept = self.foreground_kept;
+        let ended = self.drop_socket();
+        if kept {
+            ended.and(self.on_foreground())
+        } else {
+            ended
+        }
+    }
+
+    fn mark_opened(&mut self) {
+        self.opened = true;
+        self.foreground_kept = false;
+        self.change_noted = false;
     }
 
     pub(crate) fn write_store(&mut self, operation: StoreOperation) -> Cmd {
@@ -149,7 +186,7 @@ impl Model {
         }
     }
 
-    fn close_socket(&mut self) -> Cmd {
+    pub(crate) fn close_socket(&mut self) -> Cmd {
         self.live = false;
         Command::notify_shell(SocketOperation::Close { conn: self.conn }).into()
     }
@@ -241,16 +278,39 @@ impl Model {
         .into()
     }
 
+    /// Stops waiting for the answer of a thread start.
+    fn give_up_start(&mut self) {
+        if self.starting.is_some() {
+            self.fail_start(NOT_CONFIRMED.into());
+        }
+    }
+
     pub(crate) fn session_end(&mut self) {
         self.session = None;
+        // The unanswered sends wait first: they are older than the upload's message.
+        self.end_waiting_session();
+        self.end_upload_session();
+        if self.peer_version < Some(START_RETRY_SINCE_VERSION) {
+            self.give_up_start();
+        }
         self.handshake = None;
         self.mirror.end_session();
-        if let Some(open) = self.mirror.open.clone()
-            && self.commands.iter().any(|c| c.open == open)
+        let dropped = self.picks.drop_unanswered();
+        if let Some(open) = self.mirror.open().map(str::to_owned)
+            && (self.commands.iter().any(|c| c.open == open)
+                || dropped.iter().any(|(thread, _)| *thread == open))
         {
-            self.composer_error = Some(NOT_CONFIRMED.into());
+            self.composer.set_error(&open, NOT_CONFIRMED);
         }
+        self.mcp.on_session_end(&self.commands);
         self.commands.clear();
+        if let Some(sheet) = self.decisions.as_mut() {
+            sheet.pending = None;
+        }
+        self.end_project_commands();
+        self.end_merge_commands();
+        self.end_notification_answers();
+        self.end_archives();
     }
 
     /// The socket is gone or given up: wait, then try again (or stop after a one-try).
@@ -307,6 +367,10 @@ impl Model {
     }
 
     pub(crate) fn on_foreground(&mut self) -> Cmd {
+        if self.live && !self.opened {
+            self.foreground_kept = true;
+            return Command::done();
+        }
         if matches!(
             self.state,
             ConnectionView::InUseElsewhere { retrying: false }
@@ -315,15 +379,88 @@ impl Model {
             self.state = ConnectionView::Reconnecting { attempt: 0 };
             return self.connect();
         }
-        self.on_network_changed()
+        if self.waiting {
+            self.connect()
+        } else {
+            self.check_link()
+        }
     }
 
     pub(crate) fn on_network_changed(&mut self) -> Cmd {
         if self.waiting {
-            self.connect()
+            self.connect_for_change()
+        } else if self.live && !self.opened {
+            if self.hold.is_some() {
+                self.change_noted = true;
+                Command::done()
+            } else {
+                self.restart_attempt()
+            }
+        } else {
+            self.check_link()
+        }
+    }
+
+    /// Gives up the current socket without counting a failed attempt, and connects again.
+    fn restart_attempt(&mut self) -> Cmd {
+        self.close_socket().and(self.connect_for_change())
+    }
+
+    fn connect_for_change(&mut self) -> Cmd {
+        self.hold_gen += 1;
+        let generation = self.hold_gen;
+        self.hold = Some(generation);
+        self.change_noted = false;
+        self.connect().and(
+            Command::request_from_shell(TimerOperation {
+                ms: NETWORK_HOLD_MS,
+            })
+            .then_send(move |()| Event::HoldDue(generation)),
+        )
+    }
+
+    pub(crate) fn on_hold_due(&mut self, generation: u32) -> Cmd {
+        if self.hold != Some(generation) {
+            return Command::done();
+        }
+        self.hold = None;
+        if !std::mem::take(&mut self.change_noted) {
+            Command::done()
+        } else if self.waiting {
+            self.connect_for_change()
+        } else if self.live && !self.opened {
+            self.restart_attempt()
         } else {
             Command::done()
         }
+    }
+
+    /// Pings a socket the relay has accepted; a frame within the time ends the check.
+    fn check_link(&mut self) -> Cmd {
+        if !(self.live && self.relay_proven) || self.check.is_some() {
+            return Command::done();
+        }
+        self.check_gen += 1;
+        let check = self.check_gen;
+        self.check = Some(check);
+        let conn = self.conn;
+        self.send_text("ping".into()).and(
+            Command::request_from_shell(TimerOperation { ms: LINK_CHECK_MS })
+                .then_send(move |()| Event::CheckDue { conn, check }),
+        )
+    }
+
+    pub(crate) fn on_check_due(&mut self, conn: u32, check: u32) -> Cmd {
+        if conn != self.conn || !self.live || self.check != Some(check) {
+            return Command::done();
+        }
+        self.session_end();
+        self.fresh_start = false;
+        self.failed += 1;
+        self.state = ConnectionView::Reconnecting {
+            attempt: self.failed,
+        };
+        self.close_socket().and(self.connect())
     }
 
     fn heartbeat(&self) -> Cmd {
@@ -346,6 +483,12 @@ impl Model {
         if conn != self.conn || !self.live {
             return Command::done();
         }
+        if !matches!(event, SocketEvent::Closed { .. }) {
+            self.mark_opened();
+        }
+        if matches!(event, SocketEvent::Text { .. } | SocketEvent::Binary { .. }) {
+            self.check = None;
+        }
         match event {
             SocketEvent::Opened => {
                 self.hb_pings = 0;
@@ -359,6 +502,7 @@ impl Model {
                 let Some(online) = presence(&text) else {
                     return Command::done();
                 };
+                self.relay_proven = true;
                 if let Some(pending) = self.pending.as_mut()
                     && let Some(key) = self.sent_key.take()
                 {
@@ -376,9 +520,13 @@ impl Model {
             }
             SocketEvent::Closed { code } => {
                 self.live = false;
-                match RELAY_CLOSE_RULES.iter().find(|rule| rule.0 == code) {
+                self.relay_proven = false;
+                self.check = None;
+                let kept = !self.opened && std::mem::take(&mut self.foreground_kept);
+                let ended = match RELAY_CLOSE_RULES.iter().find(|rule| rule.0 == code) {
                     Some((_, _, CloseRule::Replaced)) => {
                         self.session_end();
+                        self.give_up_start();
                         self.fresh_start = false;
                         self.one_try = false;
                         self.state = ConnectionView::InUseElsewhere { retrying: false };
@@ -387,6 +535,11 @@ impl Model {
                     Some((_, _, CloseRule::OtherPhone)) => self.lost(true),
                     Some((_, _, CloseRule::Refused)) => self.refused(),
                     None => self.lost(false),
+                };
+                if kept {
+                    ended.and(self.on_foreground())
+                } else {
+                    ended
                 }
             }
         }
@@ -397,6 +550,7 @@ impl Model {
         self.epoch += 1;
         self.fresh_start = false;
         self.state = ConnectionView::DesktopOffline;
+        self.notification_answers_offline();
         Command::done()
     }
 
@@ -457,12 +611,22 @@ impl Model {
     fn on_reply(&mut self, initiator: Initiator, bytes: &[u8]) -> Cmd {
         match initiator.finish(bytes) {
             Ok(session) => {
+                let session_version = session.version();
+                self.peer_version = Some(session_version);
+                if session.version() < pi_remote_protocol::NEW_THREAD_OPTIONS_SINCE_VERSION {
+                    self.new_thread_pick_choice = None;
+                    self.new_thread_picked_thinking = None;
+                }
+                self.new_thread_options_asked = None;
+                self.thread_model_options = None;
+                self.thread_model_options_asked = None;
                 self.session = Some(session);
                 self.state = ConnectionView::Online;
                 self.failed = 0;
                 self.fresh_start = false;
                 self.one_try = false;
                 self.mirror.begin_session();
+                self.transcript_retry += 1;
                 let mut cmds = Vec::new();
                 if self.creds.is_none()
                     && let Some(pending) = self.pending.take()
@@ -479,14 +643,45 @@ impl Model {
                         value: creds.encode(),
                     }));
                     self.creds = Some(creds);
+                    // Messages left over from before a first pairing belong to another desktop.
+                    self.clear_waiting();
                 }
-                let thread = self.mirror.open.clone();
-                if let Ok(send) = self.transmit(Message::Subscribe { thread }) {
+                if let Some(token) = self.push_token.clone()
+                    && let Ok(send) = self.transmit(&Message::PushRegistration { token })
+                {
                     cmds.push(send);
+                }
+                cmds.push(self.send_notification_answers());
+                let thread = self.mirror.open().map(str::to_owned);
+                if let Ok(send) = self.transmit(&Message::Subscribe { thread }) {
+                    cmds.push(send);
+                }
+                cmds.extend(self.rewatch_run());
+                cmds.extend(self.rewatch_backlog());
+                if self.starting.is_some() {
+                    let creating = matches!(
+                        self.starting.as_ref().map(|s| &s.message),
+                        Some(Message::CreateProject { .. })
+                    );
+                    let needed = if creating {
+                        NEW_PROJECT_SINCE_VERSION
+                    } else {
+                        START_RETRY_SINCE_VERSION
+                    };
+                    if session_version >= needed {
+                        if self.starting.as_ref().is_some_and(|s| s.id.is_some())
+                            && !self.uploads.running()
+                        {
+                            cmds.push(self.send_start());
+                        }
+                    } else {
+                        self.give_up_start();
+                    }
                 }
                 Command::all(cmds)
             }
             Err(InitiatorError::Incompatible(i)) => {
+                self.give_up_start();
                 self.state = ConnectionView::Incompatible {
                     phone: VersionView {
                         min: u32::from(i.local.min),
@@ -497,19 +692,73 @@ impl Model {
                         max: u32::from(i.remote.max),
                     },
                 };
-                self.close_socket()
+                if self.creds.is_some() {
+                    Command::done()
+                } else {
+                    self.close_socket()
+                }
             }
             Err(InitiatorError::Refused) => self.refused(),
             Err(InitiatorError::Handshake) => self.drop_socket(),
         }
     }
 
+    /// The protocol versions this phone supports.
+    pub(crate) fn protocol_versions() -> crate::view::VersionView {
+        crate::view::VersionView {
+            min: SUPPORTED_VERSIONS.min.into(),
+            max: SUPPORTED_VERSIONS.max.into(),
+        }
+    }
+
+    /// The protocol version of the current session, or none when there is no session.
+    pub(crate) fn current_session_version(&self) -> Option<u32> {
+        self.session.as_ref().and(self.peer_version).map(u32::from)
+    }
+
+    /// The user unpaired the phone.
+    pub(crate) fn unpair(&mut self) -> Cmd {
+        if self.creds.is_none() {
+            return Command::done();
+        }
+        // Tell the relay first, so the desktop forgets this phone too. Only a proven socket can.
+        let tell_relay =
+            (self.live && self.relay_proven).then(|| self.send_text(r#"{"type":"unpair"}"#.into()));
+        self.session_end();
+        self.outgoing.clear_failed();
+        self.mcp.forget();
+        self.clear_waiting();
+        self.give_up_start();
+        self.fresh_start = false;
+        self.one_try = false;
+        self.timer_gen += 1;
+        self.waiting = false;
+        self.notification_answers_unpaired();
+        self.creds = None;
+        self.pending = None;
+        self.peer_version = None;
+        self.pairing_error = None;
+        self.mirror = crate::mirror::Mirror::default();
+        self.state = ConnectionView::Unpaired;
+        let delete = self.write_store(StoreOperation::Delete);
+        let close = self.close_socket();
+        match tell_relay {
+            Some(send) => send.then(close).and(delete),
+            None => close.and(delete),
+        }
+    }
+
     /// The desktop or the relay will not have this phone: revoke saved credentials, or fail the pairing.
     fn refused(&mut self) -> Cmd {
         self.session_end();
+        self.outgoing.clear_failed();
+        self.mcp.forget();
+        self.give_up_start();
         self.fresh_start = false;
         self.one_try = false;
+        self.notification_answers_unpaired();
         if self.creds.take().is_some() {
+            self.clear_waiting();
             self.state = ConnectionView::Revoked;
             let delete = self.write_store(StoreOperation::Delete);
             self.close_socket().and(delete)

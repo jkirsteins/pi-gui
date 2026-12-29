@@ -21,6 +21,14 @@ export const RELAY_WITHOUT_HANDOVER_DIR = path.join(
   "relay-without-handover",
 );
 
+/** A frozen copy of the relay code of commit 2ff369654, before `unpair`, `known` and `seen_at`. */
+export const RELAY_BEFORE_UNPAIR_DIR = path.join(
+  relayDir,
+  "test",
+  "fixtures",
+  "relay-before-unpair",
+);
+
 function freePort() {
   return new Promise((resolve, reject) => {
     const server = net.createServer();
@@ -53,13 +61,15 @@ async function waitForGroupExit(pgid, ms) {
 // With `dir`, the relay runs the code in that folder (a `wrangler.jsonc` and its `src`).
 // With both `port` and `persistDir`, the relay starts again in place after `stop({ keep: true })`.
 // By default the relay runs in development mode. `production: true` leaves `RELAY_MODE` out.
-// `testRoot` (a DER Buffer) is given as `APP_ATTEST_TEST_ROOT`.
+// `testRoot` (a DER Buffer) is given as `APP_ATTEST_TEST_ROOT`. `vars` (names to values) are
+// given as `--var NAME:VALUE`. `output()` gives the runtime's stdout and stderr so far.
 export async function startRelay({
   port: givenPort,
   persistDir: givenPersistDir,
   dir,
   production = false,
   testRoot,
+  vars = {},
 } = {}) {
   const port = givenPort ?? (await freePort());
   const temp = givenPersistDir ? undefined : mkdtempSync(path.join(tmpdir(), "pi-relay-"));
@@ -78,10 +88,13 @@ export async function startRelay({
       ...(testRoot
         ? ["--var", `APP_ATTEST_TEST_ROOT:${Buffer.from(testRoot).toString("base64")}`]
         : []),
+      ...Object.entries(vars).flatMap(([name, value]) => ["--var", `${name}:${value}`]),
     ],
     {
       cwd: dir ?? relayDir,
-      env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
+      // The local explorer's trace store records every subrequest URL. It is a tool of `wrangler dev`,
+      // not storage of the relay, and the deployed relay has no observability, so it is off here.
+      env: { ...process.env, WRANGLER_SEND_METRICS: "false", X_LOCAL_OBSERVABILITY: "false" },
       stdio: ["ignore", "pipe", "pipe"],
       detached: true,
     },
@@ -138,5 +151,12 @@ export async function startRelay({
     await stop();
     throw error;
   }
-  return { url: `ws://127.0.0.1:${port}`, port, persistDir, pgid: child.pid, stop };
+  return {
+    url: `ws://127.0.0.1:${port}`,
+    port,
+    persistDir,
+    pgid: child.pid,
+    stop,
+    output: () => output,
+  };
 }

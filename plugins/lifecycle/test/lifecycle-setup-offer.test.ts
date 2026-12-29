@@ -117,6 +117,7 @@ async function startThread(cwd: string, options: { hasUI?: boolean; confirm?: bo
     sendMessage: () => {},
     registerTool: (tool: Tool) => tools.set(tool.name, tool),
     registerFlag: () => {},
+    registerCommand: () => {},
     setModel: async () => true,
     getThinkingLevel: () => "medium",
     setThinkingLevel: () => {},
@@ -348,7 +349,7 @@ test("accepting the setup makes the same thread the lead in stage discuss", asyn
     customType: "lifecycle-role",
     data: { kind: "role", role: "lead" },
   });
-  assert.equal(thread.statuses.at(-1), "Stage: Discuss");
+  assert.ok(thread.statuses.at(-1)?.startsWith("Stage: Discuss"));
 });
 
 test("a worktree with its own work is left alone and the lifecycle starts with the next thread", async () => {
@@ -404,7 +405,7 @@ test("a thread started after the setup runs under the lifecycle", async () => {
   assert.ok(system.includes(prompt("always")), "the lifecycle rules");
   assert.ok(system.includes(prompt("lead")), "the lead role");
   assert.ok(!system.includes(OFF_HEADING));
-  assert.equal(next.statuses.at(-1), "Stage: Discuss");
+  assert.ok(next.statuses.at(-1)?.startsWith("Stage: Discuss"));
 });
 
 test("the lifecycle_setup tool sets up a project that declined before", async () => {
@@ -474,7 +475,7 @@ test("a failed setup holds the run on a recovery card and Retry setup recovers",
   const system = result.systemPrompt ?? "";
   assert.ok(system.includes(prompt("always")));
   assert.ok(system.includes(prompt("lead")));
-  assert.equal(thread.statuses.at(-1), "Stage: Discuss");
+  assert.ok(thread.statuses.at(-1)?.startsWith("Stage: Discuss"));
   assert.equal(thread.aborts, 0);
 });
 
@@ -493,7 +494,7 @@ test("after a hook rejects the setup commit, Commit without hooks on the recover
   await run;
   assert.equal(git(p.primary, "rev-parse", "HEAD~1"), before, "a new setup commit");
   assert.equal(readState(worktree)?.stage, "discuss");
-  assert.equal(thread.statuses.at(-1), "Stage: Discuss");
+  assert.ok(thread.statuses.at(-1)?.startsWith("Stage: Discuss"));
 });
 
 test("closing the recovery card aborts the run, blocks tools and asks again on the next message", async () => {
@@ -651,7 +652,7 @@ test("a dismissed recovery in an active worktree keeps the failed status", async
   const p = project();
   const thread = await startThread(p.worktree());
   await answerFirst(thread, SETUP_OPTION);
-  assert.equal(thread.statuses.at(-1), "Stage: Discuss");
+  assert.ok(thread.statuses.at(-1)?.startsWith("Stage: Discuss"));
   writeFileSync(
     join(p.primary, "AGENTS.md"),
     `${readFileSync(join(p.primary, "AGENTS.md"), "utf8")}\nmore\n`,

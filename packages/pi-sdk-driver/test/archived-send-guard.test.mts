@@ -22,6 +22,7 @@ function fixture() {
     queueStepsPending: 0,
     piQueueSync: Promise.resolve() as Promise<unknown>,
     startedQueuedMessageIds: new Set<string>(),
+    taken: [],
     unhandedLiteralIds: new Set<string>(),
     acceptedQueuedMessageIds: new Set<string>(),
     reloadInFlight: undefined as Promise<void> | undefined,
@@ -45,7 +46,16 @@ function fixture() {
         content: string;
       }[],
       getSteeringMessages: () => [],
-      getFollowUpMessages: () => [],
+      getFollowUpMessages: (): string[] => [],
+      // pi's agent holds the newest messages of the record that pi's own queue still counts.
+      get agent() {
+        const count = this.getFollowUpMessages().length;
+        const held = count ? (record.queuedMessages as { id: string }[]).slice(-count) : [];
+        return {
+          steeringQueue: { messages: [] },
+          followUpQueue: { messages: held.map(({ id }) => ({ clientMessageId: id })) },
+        };
+      },
       clearQueue: () => undefined,
       sessionManager: {
         getBranch: () => [{ type: "message", id: "reply-1", message: { role: "assistant" } }],
@@ -577,7 +587,12 @@ await test("a refused send leaves a config change that came while it was being s
   });
   const outcome = assert.rejects(sending, /The target thread is archived\./);
   while (hold.state.writes === 0) await ticks(1);
-  await f.supervisor.setSessionThinkingLevel(f.record.ref, "high");
+  // Not setSessionThinkingLevel: a pick waits for the send that is held here.
+  await (
+    f.supervisor as unknown as {
+      applyThinkingPick(ref: typeof f.record.ref, level: string): Promise<void>;
+    }
+  ).applyThinkingPick(f.record.ref, "high");
   await f.supervisor.archiveSession(f.record.ref);
   hold.release();
   await outcome;

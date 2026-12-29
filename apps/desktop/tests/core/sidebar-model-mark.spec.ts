@@ -4,7 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { OrchestrationChildThread } from "../../contracts/desktop-state";
 import {
   launchDesktop,
-  createPermanentWorktreeFromSidebar,
+  createWorktreeThread,
   makeGitWorkspace,
   makeUserDataDir,
   makeWorkspace,
@@ -122,7 +122,7 @@ async function launch(
     try {
       const bootstrapWindow = await bootstrap.firstWindow();
       const root = await waitForWorkspaceByPath(bootstrapWindow, workspacePath);
-      worktreePath = (await createPermanentWorktreeFromSidebar(bootstrapWindow, root)).path;
+      worktreePath = (await createWorktreeThread(bootstrapWindow, root)).path;
     } finally {
       await bootstrap.close();
     }
@@ -402,9 +402,9 @@ test("a child thread's mark follows a model change", async () => {
     await expect(row.getByRole("img", { name: "Claude model" })).toBeVisible();
     await row.locator(".session-row__select").click();
     const footer = window.locator(".composer__bar");
-    await footer.getByRole("button", { name: "anthropic:claude-mark-test" }).click();
+    await footer.getByRole("button", { name: "Anthropic - Mark Test - API key" }).click();
     await footer.getByRole("button", { name: "GPT-5" }).click();
-    await expect(footer.getByRole("button", { name: "openai:gpt-5" })).toBeVisible();
+    await expect(footer.getByRole("button", { name: "OpenAI - GPT-5 - API key" })).toBeVisible();
     await expect(row.getByRole("img", { name: "OpenAI model" })).toBeVisible();
     await expect(row.getByRole("img", { name: "Claude model" })).toHaveCount(0);
   } finally {

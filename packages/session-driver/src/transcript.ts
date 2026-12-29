@@ -1,3 +1,4 @@
+import type { DecisionDetails } from "./decision.js";
 import type { ThreadMessageDetails } from "./thread-message.js";
 import type { ExtensionAction } from "./extension-actions.js";
 import type { HostUiRequest, HostUiTab } from "./types.js";
@@ -36,6 +37,8 @@ export interface SessionTranscriptMessage {
   readonly sourceMessageId?: string;
   /** Set on a user message the paired phone sent. */
   readonly sentFrom?: "phone";
+  /** Set on a user message with the sender's id for it. */
+  readonly messageId?: string;
 }
 
 export interface SessionTranscriptToolCall {
@@ -64,6 +67,10 @@ export interface SessionTranscriptCustomMessage {
   readonly text: string;
   /** Who sent it; set only for a `pi-gui.thread-message` with readable details. */
   readonly threadMessage?: ThreadMessageDetails;
+  /** Set for a `pi-gui.decision` entry with readable details: a lead's own decision. */
+  readonly decision?: DecisionDetails;
+  /** The tool call that wrote this answer entry; set only for an answer. */
+  readonly toolCallId?: string;
 }
 
 /** The custom entry type an extension writes with `pi.appendEntry` to show a card in pi-gui. */
@@ -173,6 +180,8 @@ export type QuestionRecordWrite =
       readonly requestId: string;
       readonly question: QuestionRecordQuestion;
       readonly subtask?: QuestionRecordSubtask;
+      /** The label of the worker or helper thread that raised the card. */
+      readonly from?: string;
     }
   | { readonly requestId: string; readonly outcome: QuestionRecordOutcome };
 
@@ -188,6 +197,8 @@ export interface SessionTranscriptQuestion {
   readonly createdAt: string;
   readonly question: QuestionRecordQuestion;
   readonly subtask?: QuestionRecordSubtask;
+  /** The label of the worker or helper thread that raised the card, when it is not this thread. */
+  readonly from?: string;
   readonly outcome?: QuestionRecordOutcome;
 }
 

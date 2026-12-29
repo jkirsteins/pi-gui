@@ -32,7 +32,7 @@ const STEER_MESSAGE = "the pull request is merged, stop now";
 
 /** A worker's brief names the directory its bash call waits on: `WORKER GATE=<dir>`. */
 function gateOf(request: ScriptedChatRequest): string | undefined {
-  return /^WORKER GATE=(\S+)/.exec(firstUser(request))?.[1];
+  return /^(?:Role:[^\n]*\n)?WORKER GATE=(\S+)/.exec(firstUser(request))?.[1];
 }
 
 const isWorker = (request: ScriptedChatRequest) => gateOf(request) !== undefined;
@@ -70,7 +70,11 @@ async function newGate(): Promise<string> {
 }
 
 async function startBlockedWorker(rig: StopWorkRig, parent: SessionRef, gate: string) {
-  const created = await createChild(rig.harness, parent, `WORKER GATE=${gate}\nWait for the gate.`);
+  const created = await createChild(
+    rig.harness,
+    parent,
+    `Role: implementer | Task: t\nWORKER GATE=${gate}\nWait for the gate.`,
+  );
   const child = await childOf(rig.window, parent, String(created.details?.childSessionId));
   await expect.poll(() => existsSync(join(gate, "started")), { timeout: 30_000 }).toBe(true);
   return child;

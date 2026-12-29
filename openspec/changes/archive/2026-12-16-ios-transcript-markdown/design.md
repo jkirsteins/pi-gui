@@ -168,17 +168,18 @@ One test per scenario. Each opens its demo thread and finds elements with the ex
 ```markdown
 ## Markdown cost
 
-| Measure | Value |
-| --- | --- |
-| Stripped iOS core before | 1.19 MB |
-| Stripped iOS core after | 2.84 MB |
-| Added | 1.65 MB |
-| First render, 480-line TypeScript block | 63 ms |
+| Measure                                 | Value   |
+| --------------------------------------- | ------- |
+| Stripped iOS core before                | 1.19 MB |
+| Stripped iOS core after                 | 2.84 MB |
+| Added                                   | 1.65 MB |
+| First render, 480-line TypeScript block | 63 ms   |
 
 Measured on 2026-12-16, <machine>, with the commands below.
 ```
 
-  followed by the commands above. The numbers shown are the TASK-360.8 spike numbers; the implementer replaces them with the measured ones.
+followed by the commands above. The numbers shown are the TASK-360.8 spike numbers; the implementer replaces them with the measured ones.
+
 - `apps/ios/scripts/markdown-cost.test.mjs` (node:test): a function `readCost(markdown)` returns `{ before, after, added, renderMs, date }` or throws naming what is missing. Tests: the real README passes (all numbers positive, `|added - (after - before)| <= 0.01`, a date `YYYY-MM-DD` in a line starting `Measured on`); and fixtures with the section, a row, a number or the date removed each throw. Add the file to the `test:guards` list in `package.json`.
 
 ## Size
@@ -203,6 +204,7 @@ New spike for this change (2026-12-16, `/tmp/md-spike-36019`): `cargo run --rele
 ## Review bar
 
 The scenario checks prove:
+
 - the block list for every supported element, link safety, and image/HTML source text (core logic, cargo tests);
 - token classes for known languages and plain runs for unknown and missing languages;
 - re-parsing while streaming, highlighting once finished, and no re-render of an unchanged finished reply;
@@ -210,6 +212,7 @@ The scenario checks prove:
 - the README records the size and time numbers.
 
 They leave out (accepted risk):
+
 - colours, fonts, spacing and visual fidelity to GitHub; that each token colour is right on screen;
 - rendering of footnotes, quotes, rules, strikethrough and table alignment on screen (checked only in the core);
 - performance on a real device; the recorded numbers are measured once, not enforced against a limit;

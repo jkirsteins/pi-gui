@@ -67,6 +67,11 @@ export function Topbar({
             <span className="topbar__separator">/</span>
             <span className="topbar__session">{checkoutLabel}</span>
           </>
+        ) : activeView === "new-project" ? (
+          <>
+            <span className="topbar__separator">/</span>
+            <span className="topbar__session">New project</span>
+          </>
         ) : activeView === "new-thread" && rootWorkspace ? (
           <>
             <span className="topbar__separator">/</span>

@@ -66,10 +66,10 @@ test("settings lets the user save an API key for a built-in provider", async () 
       has: window.locator(".settings-section__title", { hasText: "Enabled models" }),
     });
     await expect(
-      enabledModels.getByRole("switch", { name: "Enable openai/gpt-5", exact: true }),
+      enabledModels.getByRole("switch", { name: "Enable GPT-5 (OpenAI - API key)", exact: true }),
     ).toBeChecked();
     await expect(
-      enabledModels.getByRole("switch", { name: "Enable openai/gpt-4o", exact: true }),
+      enabledModels.getByRole("switch", { name: "Enable GPT-4o (OpenAI - API key)", exact: true }),
     ).toBeChecked();
   } finally {
     await harness.close();
@@ -231,10 +231,10 @@ test("opening the first workspace from the empty state hydrates provider and mod
       has: window.locator(".settings-section__title", { hasText: "Enabled models" }),
     });
     await expect(
-      enabledModels.getByRole("switch", { name: "Enable openai/gpt-5", exact: true }),
+      enabledModels.getByRole("switch", { name: "Enable GPT-5 (OpenAI - API key)", exact: true }),
     ).toBeChecked();
     await expect(
-      enabledModels.getByRole("switch", { name: "Enable openai/gpt-4o", exact: true }),
+      enabledModels.getByRole("switch", { name: "Enable GPT-4o (OpenAI - API key)", exact: true }),
     ).toBeChecked();
   } finally {
     await harness.close();
@@ -264,9 +264,7 @@ test("providers flags the default model's provider when it is not connected", as
     const unconnected = window.getByTestId("settings-unconnected-model-list");
     await expect(unconnected).toHaveCount(0);
     await window.getByLabel("Search models").fill("gpt-4o");
-    await expect(
-      unconnected.locator(".model-row", { hasText: "openai/gpt-4o" }).first(),
-    ).toBeVisible();
+    await expect(unconnected.locator(".model-row", { hasText: "GPT-4o" }).first()).toBeVisible();
     await expect(unconnected.getByRole("switch")).toHaveCount(0);
 
     await window.getByRole("button", { name: "Connect a provider" }).click();

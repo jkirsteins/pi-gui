@@ -121,7 +121,7 @@ test("pi accepts a normal call to every pi-gui tool and the tool receives it unc
   await call("send_message_to_thread", { thread_id: "child-1", message: "Also docs" });
   await call("send_message_to_thread", { thread_id: "child-2", message: "Stop" });
   await call("archive_child_threads", { thread_ids: ["child-1", "child-2"] });
-  await call("start_thread", { title: "Parser crash", prompt: "Fix it.", kind: "plan" });
+  await call("start_thread", { title: "Parser crash", prompt: "Fix it.", process: "freeform" });
   await call("stop_child_thread", { thread_id: "child-1", reason: "PR merged" });
   await call("create_scheduled_task", {
     title: "Standup",
@@ -137,7 +137,9 @@ test("pi accepts a normal call to every pi-gui tool and the tool receives it unc
   expect(calls.createChildThread).toEqual(["Write the tests"]);
   expect(calls.listThreads).toEqual([{ workspace: "*" }]);
   expect(calls.readThread).toEqual(["child-1"]);
-  expect(calls.startThread).toEqual([{ title: "Parser crash", prompt: "Fix it.", kind: "plan" }]);
+  expect(calls.startThread).toEqual([
+    { title: "Parser crash", prompt: "Fix it.", process: "freeform" },
+  ]);
   expect(calls.sendMessageToThread).toEqual([
     { threadId: "child-1", message: "Also docs" },
     { threadId: "child-2", message: "Stop" },

@@ -3,10 +3,10 @@ id: TASK-349
 title: >-
   Composer keeps showing a queued message as pending after it was delivered to
   the thread
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-12T11:39:13Z'
-updated_date: '2026-12-13T17:20:51Z'
+updated_date: '2026-12-28T17:00:52Z'
 labels:
   - desktop
   - bug
@@ -23,6 +23,7 @@ references:
   - >-
     backlog/tasks/task-345 -
     Thread-keeps-showing-Working...-after-the-models-final-reply-although-the-turn-is-over.md
+parent_task_id: TASK-473
 priority: high
 type: bug
 ordinal: 393000
@@ -71,4 +72,12 @@ Fix direction: queue changes that add without replacing entries the other writer
 Acceptance criteria of TASK-299:
 - [ ] #1 A message queued in the background while the user removes another queued message in the same thread is neither lost nor sent twice
 - [ ] #2 A test reproduces the overlapping edit with the real composer and fails before the fix
+
+OpenSpec change: queued-message-delivery
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #289: https://github.com/jkirsteins/pi-gui/pull/289
+<!-- SECTION:FINAL_SUMMARY:END -->

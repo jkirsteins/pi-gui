@@ -21,7 +21,7 @@ export function QuestionContent({ question }: { readonly question: QuestionRecor
     .join("\n\n");
   return body ? (
     <div className="question-content__body" data-testid="question-content-body">
-      <MessageMarkdown text={body} />
+      <MessageMarkdown pathImages text={body} />
     </div>
   ) : null;
 }
@@ -105,7 +105,7 @@ export function QuestionTabs({ tabs }: { readonly tabs: readonly HostUiTab[] }) 
             <FoldedOutline outline={outline} source={source} />
           )
         ) : (
-          <MessageMarkdown text={tabs[selected]?.markdown ?? ""} />
+          <MessageMarkdown pathImages text={tabs[selected]?.markdown ?? ""} />
         )}
       </div>
     </>

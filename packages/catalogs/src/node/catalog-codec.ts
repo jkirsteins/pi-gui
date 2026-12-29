@@ -104,7 +104,8 @@ function isWorkspaceEntry(value: unknown): value is WorkspaceCatalogEntry {
     hasStrings(value, ["workspaceId", "path", "displayName", "lastOpenedAt"]) &&
     typeof value.sortOrder === "number" &&
     Number.isFinite(value.sortOrder) &&
-    (value.pinned === undefined || typeof value.pinned === "boolean")
+    (value.pinned === undefined || typeof value.pinned === "boolean") &&
+    (value.removedWorktreeOf === undefined || typeof value.removedWorktreeOf === "string")
   );
 }
 

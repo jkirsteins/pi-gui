@@ -371,12 +371,12 @@ The system SHALL give each closed question one outcome: the option the user pick
 
 ### Requirement: A record is drawn collapsed and read-only
 
-While a question is open, the system SHALL draw its record where it was asked, open: the first line, "Waiting for your answer", and the question's content (the rest of the title and the message as markdown, or the tabs). The open record SHALL have no toggle and no option list. Once the question closes, the record SHALL collapse to the first line and the outcome. Expanded, it SHALL show the content as asked and every option, with the chosen one marked. A record SHALL have no control that answers.
+A record SHALL be a box of the kind `question` (see transcript-event-boxes). While the question is open, it SHALL show the first line, "Waiting for your answer" and the content (the rest of the title and the message as markdown, or the tabs), with no toggle and no option list. Once closed, it SHALL collapse to the first line and the outcome. Expanded, it SHALL show the content as asked and every option, with the chosen one marked. A record SHALL have no control that answers.
 
 #### Scenario: Collapsed, expanded and after relaunch
 
 - **WHEN** a thread asks to choose between "Red" and "Blue" with a markdown context and the user picks "Blue", then asks to confirm with a markdown message and the two tabs "Proposal" and "Design" and the user clicks Cancel, then asks the same choice again and the user clicks Dismiss, and then the app is relaunched
-- **THEN** while each card is open, the newest record shows the question's first line, "Waiting for your answer", and the context, or for the confirmation the two tabs with "Proposal" selected and its text, and that record has no toggle and no option list
+- **THEN** while each card is open, the newest record shows the question's first line, "Waiting for your answer", and the context, or for the confirmation the two tabs with "Proposal" selected and its text, and that record has `data-event-kind` "question", no toggle and no option list
 - **AND** after each answer the record's heading is exactly the question's first line and its outcome is exactly "Blue", then "Cancel", then "Not answered", with no body shown
 - **AND** expanding the first record shows the context's heading and bold text formatted and both options with only "Blue" marked as chosen; expanding the confirmation record shows the tabs "Proposal" and "Design" with "Proposal" selected and its text, a click on "Design" shows the design text, and "Confirm" and "Cancel" are listed with only "Cancel" marked as chosen
 - **AND** no record has a button named after an option, "Confirm", "Cancel" or "Dismiss"
@@ -401,7 +401,7 @@ When pi-gui launches, the system SHALL send each thread one message about its ma
 
 - **WHEN** a thread's scripted model calls the project tool `pick_db`, which asks the choice "Which database?" with the options "Postgres" and "SQLite", the user ticks "SQLite" without sending, and while the card is open the app's process group is killed with SIGKILL and the app is launched again with the same profile, with no user input
 - **THEN** the scripted model receives exactly one request whose last message is a user message that contains "Which database?", "Postgres", "did not answer" and "set_stage"; the model calls `pick_db` again and the card "Which database?" is shown in the thread with no option ticked; and after the user ticks "Postgres" and clicks the send button the next model request ends with the tool result "picked Postgres"
-- **AND** with the thread selected, its transcript has a `thread-message-row` element whose `message-project-origin` element reads "From pi-gui", the expanded row has no `thread-message-open` button, and no `.timeline-item__bubble` element contains "did not answer"
+- **AND** with the thread selected, its transcript has a `thread-message-row` element whose `message-project-origin` element reads "From the app", the expanded row has no `thread-message-open` button, and no `.timeline-item__bubble` element contains "did not answer"
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/reask-after-restart.spec.ts -g "a choice open when the app is killed is asked again after launch"`
 
 #### Scenario: Quit with an approval open
@@ -542,7 +542,7 @@ The system SHALL keep the unchanged rows that are at most three rows away from a
 
 ### Requirement: An agent answers the user's reply before it asks again
 
-After the user replies to an `ask_user` card, the agent SHALL answer what they said before it puts a new card to them. It answers in plain text and ends its turn, or in the `answer_to_reply` parameter of its next `ask_user` call. Every reply to a card SHALL count the same, however it was sent. The new card SHALL show the answer first.
+After the user replies to an `ask_user` card, the agent SHALL answer what they said before it puts a new card to them. It answers in plain text and ends its turn, or in the `answer_to_reply` parameter of its next `ask_user` call. Every reply SHALL count the same, however it was sent. The new card SHALL show the answer first. A refusal of an early card SHALL name the reply.
 
 #### Scenario: The guidance says to answer first
 
@@ -558,9 +558,20 @@ After the user replies to an `ask_user` card, the agent SHALL answer what they s
 
 #### Scenario: Every reply requires an answer before the next card
 
-- **WHEN** the user replies to a card in any of these ways: ticks an option; ticks an option and adds text; types text on the card with no option; or types a message after the card closed, in the same run or in a later one. Then the agent calls `ask_user` in the run that received the reply without `answer_to_reply`, or with it blank
-- **THEN** in every case the tool shows no card and returns the same refusal, which tells the agent to answer in `answer_to_reply`, or in plain text and end its turn
+- **WHEN** the user replies to the card "Which way?" in any of these ways: ticks the option "Lazy picker"; ticks "Lazy picker" and adds text; ticks "Lazy picker" and then sends a message that waits until the run ends; types text on the card with no option; or types a message after the card closed, in the same run or in a later one. Then the agent calls `ask_user` in the run that received the reply without `answer_to_reply`, or with it blank
+- **THEN** in every case the tool shows no card and returns a refusal that tells the agent to answer in `answer_to_reply`, or in plain text and end its turn
+- **AND** the refusal does not contain "The user replied to your last question"
+- **AND** after a tick with no text, the refusal contains `the user picked "Lazy picker"`, the question "Which way?", "That pick is the whole reply." and "Nothing is missing."
+- **AND** after a tick with text, or a tick and then a message, the refusal contains `the user picked "Lazy picker"`, the question "Which way?", "also typed a message", "Nothing is missing." and "If the message is not in the thread yet, it reaches you when you end your turn."
+- **AND** after text with no tick, the refusal contains the question "Which way?", "got a reply: the user's message.", "Nothing is missing." and "If it is not in the thread yet, it reaches you when you end your turn.", and it does not contain "picked"
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-answer-first.test.ts "every kind of reply to a card requires an answer before the next card"`
+
+#### Scenario: The refusal names the reply that armed it
+
+- **WHEN** the agent has two cards open at once, "First?" and "Second?", the user ticks "Lazy picker" on "First?" and then dismisses "Second?" with no text, and the agent calls `ask_user` again without `answer_to_reply`
+- **THEN** the tool shows no card, and the refusal contains `On your question "First?" the user picked "Lazy picker"` and "That pick is the whole reply.", and it does not contain "Second?"
+- **AND** when the run then ends and the user types a message that starts a new run, the next `ask_user` call without `answer_to_reply` shows no card, and its refusal contains `Your question "Second?" got a reply: the user's message.`, and it does not contain "First?" or "picked"
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-answer-first.test.ts "the refusal names the pick when a second open card is dismissed"`
 
 #### Scenario: The answer is shown first on the next card
 

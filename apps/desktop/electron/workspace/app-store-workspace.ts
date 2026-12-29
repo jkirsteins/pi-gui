@@ -13,8 +13,8 @@ import type {
   WorkspaceRef,
 } from "@pi-gui/session-driver";
 import type {
+  CreateProjectInput,
   CreateSessionInput,
-  CreateWorktreeInput,
   DesktopAppState,
   ForkThreadInput,
   RemoveWorktreeInput,
@@ -24,25 +24,27 @@ import type {
 } from "../../contracts/desktop-state";
 import { toSessionRef } from "../application/app-store-utils";
 import type { RefreshStateOptions } from "../application/refresh-state-options";
-import { descendantThreads, selectionAfterArchivingFamily } from "./archive-family";
+import {
+  archiveFamilyOf,
+  descendantThreads,
+  selectionAfterHeldArchive,
+  type ArchiveFamilyState,
+} from "../../contracts/archive-family";
 import type { GitWorktreeManager } from "../platform/worktrees/worktree-manager";
 import { NEW_THREAD_PLACEHOLDER_TITLE } from "../conversation/thread-title-constants";
 import type { PendingAutoTitle } from "../conversation/session-state-map";
+import { createNewProject } from "./new-project";
 import * as worktree from "./app-store-worktree";
+import type { ThreadStartRecord } from "../../contracts/thread-start";
 import type { ResolvedExtensionFlags } from "./extension-flags";
 
-export interface WorkspaceStateView {
-  readonly selectedWorkspaceId?: string;
-  readonly selectedSessionId?: string;
-  readonly activeView?: DesktopAppState["activeView"];
-  readonly workspaces: DesktopAppState["workspaces"];
-  readonly childThreadLinks?: DesktopAppState["childThreadLinks"];
-}
+export type WorkspaceStateView = ArchiveFamilyState;
 
 type WorkspaceDriver = Pick<
   RuntimeDriver,
   | "archiveSession"
   | "archiveSessionIfIdle"
+  | "closeSession"
   | "createSession"
   | "forkSession"
   | "generateThreadTitle"
@@ -70,7 +72,38 @@ export interface WorkspaceOwnerHost {
     hide(workspaceId: string): Promise<void>;
   };
   refreshState(options?: RefreshStateOptions): Promise<DesktopAppState>;
+  /** The disk level; a start that begins while it is "critical" waits first. */
+  diskLevel(): "normal" | "low" | "critical";
+  /** Resolves when the disk level is no longer critical. */
+  waitForDiskSpace(): Promise<void>;
+  setNewProjectBaseFolder(path: string): void;
+  /** Adds or replaces a starting thread. */
+  putThreadStart(record: ThreadStartRecord): void;
+  removeThreadStart(id: string): void;
+  /** Opens the real thread in each window that shows the starting thread. */
+  handOverThreadStart(id: string, ref: SessionRef): Promise<void>;
+  ensureSessionSubscription(sessionRef: SessionRef): Promise<void>;
+  /** Selects the starting thread in the calling window. */
+  showThreadStart(id: string): Promise<DesktopAppState>;
   emit(): DesktopAppState;
+  /** Records a worktree made together with its owner thread. */
+  recordWorktree(entry: {
+    readonly path: string;
+    readonly branchName: string;
+    readonly projectPath: string;
+    readonly owner: SessionRef;
+  }): Promise<void>;
+  /** The thread's worktree was removed after its owner was archived. */
+  isInRemovedWorktree(sessionRef: SessionRef): boolean;
+  /** Runs the slow part of an action outside the app-wide action queue, in order per lane. */
+  runSlowStep<T>(lane: string, work: () => Promise<T>): Promise<T>;
+  /** Marks a thread whose archive has started, so the workflow loop counts it as archived. */
+  beginArchiving(sessionRef: SessionRef): void;
+  /** Drops the mark of a Done-path archive that waits for the lead's run to end. */
+  clearArchivePending(target: WorkspaceSessionTarget): void;
+  endArchiving(sessionRef: SessionRef): void;
+  /** Called after a thread's archive write: removes the worktree it owns, if any. */
+  retireOwnedWorktree(sessionRef: SessionRef): void;
   withError(error: unknown): Promise<DesktopAppState>;
   withErrorHandling(fn: () => Promise<DesktopAppState>): Promise<DesktopAppState>;
   selectSessionFast(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
@@ -108,6 +141,7 @@ export interface WorkspaceOwnerHost {
     requested: ExtensionFlagValues | undefined,
   ): Promise<ResolvedExtensionFlags>;
   extensionFlagsForSession(sessionRef: SessionRef): ExtensionFlagValues | undefined;
+  isBuiltinExtensionEnabled(name: string): boolean;
   /** Record what a thread's pi session started with and, when chosen in New thread, the workspace's next defaults. */
   recordExtensionFlags(
     sessionRef: SessionRef,
@@ -121,8 +155,22 @@ export interface WorkspaceOwnerHost {
     sessionRef: SessionRef,
     text: string,
     attachments: readonly ComposerAttachment[],
-    options?: { readonly rollbackOptimisticMessageOnError?: boolean },
+    options?: {
+      readonly rollbackOptimisticMessageOnError?: boolean;
+      readonly onDispatched?: () => void;
+    },
   ): Promise<void>;
+  /** The composer's path: at the critical disk level it queues the message for the turn gate to hold. */
+  submitComposerToSession(
+    sessionRef: SessionRef,
+    text: string,
+    attachments: readonly ComposerAttachment[],
+    options: {
+      readonly startedBy?: "user";
+      readonly userSubmit?: true;
+      readonly allowCommands: false;
+    },
+  ): Promise<DesktopAppState>;
 }
 
 export interface WorkspaceOwner {
@@ -143,19 +191,22 @@ export interface WorkspaceOwner {
   archiveIdleSession(sessionRef: SessionRef): Promise<DesktopAppState>;
   unarchiveSession(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
   createSession(input: CreateSessionInput): Promise<DesktopAppState>;
-  createWorktree(input: CreateWorktreeInput): Promise<DesktopAppState>;
   removeWorktree(input: RemoveWorktreeInput): Promise<DesktopAppState>;
   startThread(input: StartThreadInput): Promise<DesktopAppState>;
+  startThreadFromPhone(input: StartThreadInput): Promise<SessionRef>;
+  createProject(input: CreateProjectInput): Promise<SessionRef>;
   startWorktreeThread: (input: {
     readonly rootWorkspaceId: string;
     readonly title: string;
     readonly environment?: "worktree" | "local";
     readonly startPoint?: string;
     readonly appFlags?: ExtensionFlagValues;
+    readonly freeform?: boolean;
     readonly onCreated?: (ref: SessionRef) => void;
   }) => Promise<{ readonly ref: SessionRef; readonly path: string }>;
   forkThread(input: ForkThreadInput): Promise<DesktopAppState>;
   reconcileWorktrees(): Promise<void>;
+  tieLeftoverWorktreeEntries(): Promise<void>;
   syncAndListWorktrees(
     workspaces: Parameters<typeof worktree.syncAndListWorktrees>[1],
   ): ReturnType<typeof worktree.syncAndListWorktrees>;
@@ -182,12 +233,14 @@ export function createWorkspaceOwner(store: WorkspaceOwnerHost): WorkspaceOwner 
     archiveIdleSession: (sessionRef) => archiveIdleSession(store, sessionRef),
     unarchiveSession: (target) => unarchiveSession(store, target),
     createSession: (input) => createSession(store, input),
-    createWorktree: (input) => worktree.createWorktree(store, input),
     removeWorktree: (input) => worktree.removeWorktree(store, input),
     startThread: (input) => worktree.startThread(store, input),
+    startThreadFromPhone: (input) => worktree.startThreadFromPhone(store, input),
+    createProject: (input) => createNewProject(store, input),
     startWorktreeThread: (input) => worktree.startWorktreeThread(store, input),
     forkThread: (input) => worktree.forkThread(store, input),
     reconcileWorktrees: () => worktree.reconcileWorktrees(store),
+    tieLeftoverWorktreeEntries: () => worktree.tieLeftoverWorktreeEntries(store),
     syncAndListWorktrees: (workspaces) =>
       section("workspace.sync", () => worktree.syncAndListWorktrees(store, workspaces)),
   };
@@ -207,7 +260,10 @@ export function fallbackSelectionAfterWorkspaceRemoval(
   };
 }
 
-async function addWorkspace(store: WorkspaceOwnerHost, path: string): Promise<DesktopAppState> {
+export async function addWorkspace(
+  store: WorkspaceOwnerHost,
+  path: string,
+): Promise<DesktopAppState> {
   await store.initialize();
   const normalizedPath = path.trim();
   if (!normalizedPath) {
@@ -368,34 +424,37 @@ async function archiveSession(
   await store.initialize();
 
   return store.withErrorHandling(async () => {
-    // Archiving a thread archives the threads it started too. Children go first, so a failure
-    // part-way leaves the parent in place to try again.
-    const before = store.workspaceState();
-    const isOpen = (thread: WorkspaceSessionTarget) =>
-      before.workspaces
-        .find((workspace) => workspace.id === thread.workspaceId)
-        ?.sessions.some((session) => session.id === thread.sessionId && !session.archivedAt) ??
-      false;
-    const children = descendantThreads(before.childThreadLinks ?? [], target).filter(isOpen);
-    await archiveThreads(store, [...children.reverse(), target], target);
-    const targetWorkspace = before.workspaces.find(
-      (workspace) => workspace.id === target.workspaceId,
-    );
-    const rootWorkspaceId = targetWorkspace?.rootWorkspaceId ?? target.workspaceId;
-    // A thread that started others is a finished task: go back to the New thread screen.
-    // A thread on its own keeps the usual behaviour of moving to the next thread.
-    const selection =
-      children.length > 0
-        ? selectionAfterArchivingFamily(
-            store.workspaceState(),
-            [target, ...children],
-            rootWorkspaceId,
-          )
-        : selectionAfterArchiving(store.workspaceState(), target);
-    // Archiving from the sidebar while the New thread screen is shown leaves that screen up.
-    return store.refreshState(
-      before.activeView === "new-thread" ? { ...selection, activeView: "new-thread" } : selection,
-    );
+    // Nothing may be awaited between this mark and the snapshot below.
+    store.beginArchiving(target);
+    try {
+      // Archiving a thread archives the threads it started too. Children go first, so a failure
+      // part-way leaves the parent in place to try again.
+      const before = store.workspaceState();
+      // An epic workflow thread's subtask leads and their workers go too, so each lead's worktree is removed.
+      const children = archiveFamilyOf(before, target);
+      const viewBefore = {
+        selectedWorkspaceId: before.selectedWorkspaceId ?? "",
+        selectedSessionId: before.selectedSessionId ?? "",
+        selectedStartId: before.selectedStartId ?? "",
+        activeView: before.activeView,
+      };
+      try {
+        await store.runSlowStep(target.workspaceId, () =>
+          archiveThreads(store, [...[...children].reverse(), target], target),
+        );
+      } finally {
+        store.clearArchivePending(target);
+      }
+      const selection = selectionAfterHeldArchive(
+        viewBefore,
+        store.workspaceState(),
+        target,
+        children,
+      );
+      return await store.refreshState({ ...selection, clearLastError: true });
+    } finally {
+      store.endArchiving(target);
+    }
   });
 }
 
@@ -415,6 +474,7 @@ async function archiveThreads(
       await store.stopThreadRunIfBusy(sessionRef, { dropNotice: thread !== notified });
       await store.cancelPendingDialogsForSession(sessionRef, { questions: true });
       await store.driver.archiveSession(sessionRef);
+      store.retireOwnedWorktree(sessionRef);
       store.settleQuickAnswer(sessionRef);
       archived.push(sessionRef);
     }
@@ -444,68 +504,11 @@ async function archiveIdleSession(
   // The guarded write comes first: a refused archive leaves pins and titles alone.
   // An agent asked for this, so the user's selection stays where it is.
   await store.driver.archiveSessionIfIdle(sessionRef);
+  store.retireOwnedWorktree(sessionRef);
   await store.deleteScheduledTasksOfThreads([sessionRef]);
   store.clearPendingAutoTitle(sessionRef);
   store.unpinSession(sessionRef);
   return store.refreshState();
-}
-
-function selectionAfterArchiving(
-  state: WorkspaceStateView,
-  target: WorkspaceSessionTarget,
-): RefreshStateOptions {
-  if (
-    state.selectedWorkspaceId !== target.workspaceId ||
-    state.selectedSessionId !== target.sessionId
-  ) {
-    return {
-      selectedWorkspaceId: state.selectedWorkspaceId,
-      selectedSessionId: state.selectedSessionId,
-      clearLastError: true,
-      activeView: "threads",
-    };
-  }
-
-  const targetWorkspace = state.workspaces.find((w) => w.id === target.workspaceId);
-  if (!targetWorkspace) {
-    return {
-      selectedWorkspaceId: state.selectedWorkspaceId,
-      selectedSessionId: state.selectedSessionId,
-      clearLastError: true,
-      activeView: "threads",
-    };
-  }
-
-  const rootWorkspaceId =
-    targetWorkspace.kind === "worktree"
-      ? (targetWorkspace.rootWorkspaceId ?? targetWorkspace.id)
-      : targetWorkspace.id;
-  const rankedCandidates = state.workspaces
-    .filter((w) => w.id === rootWorkspaceId || w.rootWorkspaceId === rootWorkspaceId)
-    .flatMap((w) =>
-      w.sessions
-        .filter((s) => s.id !== target.sessionId || w.id !== target.workspaceId)
-        .filter((s) => !s.archivedAt)
-        .map((s) => ({ workspaceId: w.id, session: s })),
-    )
-    .sort((left, right) => {
-      if (left.workspaceId === target.workspaceId && right.workspaceId !== target.workspaceId)
-        return -1;
-      if (left.workspaceId !== target.workspaceId && right.workspaceId === target.workspaceId)
-        return 1;
-      if (left.session.updatedAt !== right.session.updatedAt) {
-        return right.session.updatedAt.localeCompare(left.session.updatedAt);
-      }
-      return left.session.title.localeCompare(right.session.title);
-    });
-
-  const next = rankedCandidates[0];
-  return {
-    selectedWorkspaceId: next?.workspaceId ?? target.workspaceId,
-    selectedSessionId: next?.session.id ?? "",
-    clearLastError: true,
-    activeView: "threads",
-  };
 }
 
 async function unarchiveSession(
@@ -516,6 +519,9 @@ async function unarchiveSession(
 
   return store.withErrorHandling(async () => {
     const sessionRef = toSessionRef(target);
+    if (store.isInRemovedWorktree(sessionRef)) {
+      throw new Error("This thread's worktree was removed, so the thread cannot be restored.");
+    }
     store.clearPendingAutoTitle(sessionRef);
     await store.driver.unarchiveSession(sessionRef);
     const state = store.workspaceState();

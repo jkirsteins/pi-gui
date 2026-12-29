@@ -1,0 +1,137 @@
+## ADDED Requirements
+
+### Requirement: Both surfaces run one shared client core
+
+The crate `crates/pi-client-core` SHALL hold the client logic that the desktop window and the phone share. The phone core `crates/pi-remote-core` and the window binding `crates/pi-client-wasm` SHALL both depend on it. `pi-client-core` SHALL depend on no crate from the workspace and on no Crux, BoltFFI, wasm-bindgen or napi crate.
+
+#### Scenario: The shared core sits under both surfaces and depends on neither
+
+- **WHEN** the guard test runs `cargo tree -p pi-remote-core -e normal --prefix none`, `cargo tree -p pi-client-wasm -e normal --prefix none --target wasm32-unknown-unknown` and `cargo tree -p pi-client-core -e normal --prefix none`
+- **THEN** the first two lists name `pi-client-core`
+- **AND** the list of `pi-client-core` names only `pi-client-core` itself
+- **AND** the `Cargo.toml` files of `pi-client-core` and `pi-client-wasm` both have `[lints]` with `workspace = true`
+- **Verified by:** `node --test --test-name-pattern="the shared core sits under both surfaces" scripts/check-client-core-owner.test.mjs`
+
+### Requirement: The window runs the core in its sandboxed renderer
+
+The desktop window SHALL run the shared core as a WebAssembly module inside its renderer, which stays sandboxed with context isolation and no Node integration. The module SHALL be built into the renderer bundle, so it needs no file fetch. The preload API SHALL get no new member for the core. Every desktop build SHALL build the module from the Rust sources.
+
+#### Scenario: The window compiles the shared core at start
+
+- **WHEN** the app starts in the Core lane with a script added before any page script that records the export names of every WebAssembly module the page compiles
+- **THEN** within 10 seconds one recorded module exports `clientcore_new`
+- **AND** the page made no request for a URL that ends in `.wasm`
+- **AND** `typeof require` and `typeof process` in the page are both `"undefined"`
+- **AND** `Object.keys(window.piApp)` in the page equals the key list of the `piApp` object in `apps/desktop/electron/preload.ts`, which the test reads from the source
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/client-core.spec.ts -g "the window compiles the shared core at start"`
+
+#### Scenario: The shared build and the desktop build make the core module
+
+- **WHEN** a test runs `node scripts/build-client-core.mjs --out <empty temporary folder>`
+- **THEN** the command exits 0
+- **AND** the folder holds `pi_client_wasm.js`, `pi_client_wasm.d.ts`, `pi_client_wasm_bytes.js` and `pi_client_wasm_bytes.d.ts`
+- **AND** `pi_client_wasm.d.ts` declares `export class ClientCore`
+- **AND** the base64 text in `pi_client_wasm_bytes.js` decodes to bytes that start with the WebAssembly magic `0x00 0x61 0x73 0x6d`
+- **AND** `target/tools/bin/wasm-bindgen --version` prints `wasm-bindgen 0.2.131`
+- **AND** `rust-toolchain.toml` lists `wasm32-unknown-unknown` in `targets`
+- **AND WHEN** the test deletes `crates/pi-client-wasm/pkg` and runs `pnpm build:shared`, then deletes it again and runs `pnpm --dir apps/desktop run build:deps`
+- **THEN** after each run `crates/pi-client-wasm/pkg` holds the same four files
+- **AND** the `build` script of `apps/desktop/package.json` runs `build:deps` before `electron-vite build`
+- **AND WHEN** the test runs the build script with `PATH` set to a folder that holds only `node`, and `HOME` set to an empty folder
+- **THEN** the script exits non-zero and prints a message that names `cargo` and `https://rustup.rs`
+- **Verified by:** `node --test scripts/build-client-core.test.mjs`
+
+#### Scenario: The generated binding passes the repository's checks, and the import guard lets in only it
+
+- **WHEN** the renderer boundary guard runs on a fixture renderer file that imports `crates/pi-client-wasm/pkg/pi_client_wasm.js`, where the folder holds that `.js` with no imports and its `.d.ts`; on the same fixture where the `.js` imports `node:fs`; on a fixture that imports a `.js` with a sibling `.d.ts` in another local folder; and then the repository's checks run on the real repository after `pnpm build:client-core`
+- **THEN** the first fixture passes
+- **AND** the second and third fixtures fail with an error that names the import
+- **AND** `pnpm check:architecture`, `pnpm format:check` and `pnpm lint` pass with the generated folder present
+- **Verified by:** `node --test --test-name-pattern="generated core binding" scripts/check-renderer-boundary.test.mjs && pnpm build:client-core && pnpm check:architecture && pnpm format:check && pnpm lint`
+
+### Requirement: A fake desktop host can delay, hold and fail replies, and one suite runs on both surfaces
+
+The `testing` feature of `pi-client-core` SHALL give a fake desktop host. For each kind of request, a test SHALL be able to plan the reply: answer at once, answer after a delay in milliseconds of a fake clock, hold until the test releases it, or fail with an error text. One suite of core tests SHALL run against this host through the phone adapter and through the window adapter, with the same test names. The suite SHALL hold at least the cases named in the scenario below.
+
+#### Scenario: The fake host delays, holds and fails replies
+
+- **WHEN** a test plans a delay of 200 ms for sends, sends one, and advances the fake clock by 199 ms and then by 1 ms
+- **THEN** no reply is due after 199 ms and the answer is due after 200 ms
+- **AND WHEN** the test plans a hold for sends and sends one
+- **THEN** no reply is due after the clock advances by 10000 ms, the request is listed as held, and releasing it makes its answer due
+- **AND WHEN** the test plans a failure with the text "desktop refused" for sends and sends one
+- **THEN** the reply due is a failure with the text "desktop refused"
+- **Verified by:** `cargo test -p pi-client-core --features testing --test fake_host`
+
+#### Scenario: The same suite runs on both surfaces
+
+- **WHEN** the suite check lists the tests of `cargo test -p pi-remote-core --test client_core` and of `cargo test -p pi-client-wasm --test client_core`, and then runs both
+- **THEN** both lists have the same names
+- **AND** both lists hold `suite_held_send_stays_pending_until_released`, `suite_delayed_send_ends_pending_after_the_delay`, `suite_failed_send_ends_pending_with_the_surface_outcome`, `suite_transcript_update_replaces_rows_from_the_changed_row`, `suite_transcript_rows_for_another_thread_are_dropped`, `suite_transcript_update_that_does_not_fit_asks_for_a_full_copy` and `suite_held_full_copy_keeps_the_shown_rows_until_it_arrives`
+- **AND** both runs pass
+- **Verified by:** `node scripts/check-client-core-suite.mjs`
+
+### Requirement: The open transcript lives in the core on both surfaces
+
+The core's generic transcript store SHALL hold and merge the open thread's transcript on both surfaces. On the phone it holds the protocol rows and does the paging. In the window it holds row tokens, so the window keeps its own row objects; the core decides whether a pushed patch fits, applies it, and asks for the whole transcript when it does not fit. What users see SHALL not change.
+
+#### Scenario: The transcript merges in the core and behaves as before
+
+- **WHEN** the phone transcript tests, the window hydration tests and the owner guard for the transcript area run
+- **THEN** they pass
+- **AND** the guard finds no definition of `apply_transcript`, `apply_page` or `older_request` in `crates/pi-remote-core/src`, and that `struct Mirror` declares no field `entries`, `start` or `older_in_flight` and has a field of type `Transcript<Row>`
+- **AND** the guard finds that `applySelectedTranscriptPatch` in `apps/desktop/contracts/desktop-state.ts` only returns a call to `applyTranscriptPatch` imported from `contracts/client-core.ts`
+- **AND** the guard finds that `apps/desktop/src/app/desktop-app-state.ts` declares no `resendRequested`, and that the listener passed to `onSelectedTranscriptChanged` calls `windowCore.transcriptPayload`
+- **AND** a new unit test, running in Node through `contracts/client-core.ts`, applies a patch that replaces row 500 of a 1000-row record and finds that every other row of the result is the same object (`toBe`) as in the record, and that row 500 is the same object as the patch's row
+- **Verified by:** `cargo test -p pi-remote-core --test mirror --test items && pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/desktop-app-state.spec.ts apps/desktop/tests/unit/client-core-transcript.spec.ts && node scripts/check-client-core-owner.mjs --area transcript`
+
+### Requirement: Drafts per thread live in the core on both surfaces
+
+The core SHALL hold per-thread drafts on both surfaces. In the window the core makes every draft decision: adopt a host snapshot, save, acknowledge, flush, clear on submit. The window only shows the text, runs the timer and makes the calls the core asks for. On the phone the field reports each edit with a quiet event. A send clears the thread's draft, and opening or closing a thread drops the other threads' drafts. What users see SHALL not change.
+
+#### Scenario: Drafts are held in the core and behave as before
+
+- **WHEN** the window draft tests, the phone draft tests and the owner guard for the drafts area run
+- **THEN** they pass
+- **AND** the phone test finds that after `EditDraft` events for thread "t1" with "hello", the core holds "hello" for "t1" and the event caused no render
+- **AND** the phone test finds that after a send on "t1" the core holds "" for "t1", that after opening thread "t2" the core holds no draft for "t1", and that after an `EditDraft` for "t2" with "x" and closing the thread the core holds no draft for "t2"
+- **AND** the guard finds that `use-composer-draft-sync.ts` declares none of `localEditGenerationRef`, `acknowledgedLocalEditGenerationRef`, `handledComposerSyncNonceRef`, `hydratedComposerSessionKeyRef` and `pendingComposerDraftRef`; that it calls `windowCore.draftSelect`, `windowCore.draftHostSnapshot`, `windowCore.draftEdit`, `windowCore.draftTimerFired`, `windowCore.draftSaveDone`, `windowCore.draftFlush` and `windowCore.draftClearForSubmit`; and that `shouldAdoptComposerSnapshot` only returns a call to an import from `contracts/client-core.ts`
+- **AND** the guard finds that `Model` in `crates/pi-remote-core/src/app.rs` has a field of type `Drafts`, and that `crates/pi-remote-core/src` calls `.drafts.edit(`, `.drafts.clear(` and `.drafts.keep_only(`
+- **AND** the iOS source test finds, on the SwiftUI `TextField` marked `composer-field` in `apps/ios/Pi/Views/ComposerBar.swift`, an `.onChange(of: text)` whose action calls `core.send(.editDraft(thread: thread, text:` with the new value, and fails on a fixture copy of the file without it
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/composer-draft-snapshot.spec.ts && PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-draft-sync.spec.ts apps/desktop/tests/core/composer-draft-flush.spec.ts apps/desktop/tests/core/model-change-keeps-draft.spec.ts && cargo test -p pi-remote-core --test client_drafts && node --test apps/ios/scripts/composer-draft.test.mjs && node scripts/check-client-core-owner.mjs --area drafts`
+
+### Requirement: Outgoing messages and composer state live in the core on both surfaces
+
+The core SHALL hold outgoing messages and composer state on both surfaces: which send is pending on which thread, when it ends, what text a failed send puts back, the attachments hidden while a send is in flight, and the composer error. The window still makes each call to main inside `runStateAction` in `use-session-composer.tsx`. On the phone this covers send, steer and queue. Card answers stay per surface. What users see SHALL not change.
+
+#### Scenario: Outgoing messages are held in the core and behave as before
+
+- **WHEN** the window composer send tests, the phone command tests and the owner guard for the outgoing area run
+- **THEN** they pass
+- **AND** the guard finds that `use-session-composer.tsx` declares none of `sendSeqRef`, `rollbackRef`, `restoreSentText`, `sendReleases`, `submittedAttachmentIds`, `setSubmittedAttachmentIds`, `windowError` and `setWindowError`, and that it calls `windowCore.sendBegin`, `windowCore.sendSettled`, `windowCore.threadStatus`, `windowCore.hiddenAttachmentIds`, `windowCore.composerSelect`, `windowCore.composerError`, `windowCore.showComposerError` and `windowCore.clearComposerError`
+- **AND** the guard finds that `Model` in `crates/pi-remote-core/src/app.rs` declares no field `composer_error`, `composer_fill` or `fill_counter` and has fields of types `Outgoing` and `Composer`, and that `crates/pi-remote-core/src` calls `.outgoing.begin(`, `.outgoing.settle(`, `.composer.set_error(` and `.composer.fill(`
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/composer-submit-dispatch.spec.ts apps/desktop/tests/unit/composer-submit-recovery.spec.ts apps/desktop/tests/unit/composer-action-calls.spec.ts && PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-window-errors.spec.ts apps/desktop/tests/core/composer-error-owner.spec.ts apps/desktop/tests/core/composer-attachments-while-running.spec.ts && cargo test -p pi-remote-core --test cards --test queue --test uploads --test thread_model && node scripts/check-client-core-owner.mjs --area outgoing`
+
+### Requirement: New client features go into the core
+
+New client logic and state SHALL be written in the shared core, never in the window's TypeScript. The owner guard SHALL run in `pnpm check`. It SHALL fail when moved logic comes back outside the core, or when the decision or React state hook count of any `.ts` or `.tsx` file under `apps/desktop/src` differs from `scripts/client-core-ratchet.json`. The rule SHALL be written in `apps/desktop/AGENTS.md`.
+
+#### Scenario: The guard fails on new client logic in TypeScript and passes on the repository
+
+- **WHEN** the guard runs on each of these fixtures: a `.ts` file under `apps/desktop/src` with one more `if` than its baseline entry; a `.tsx` view under `apps/desktop/src` with one more `&&` inside its JSX than its baseline entry; a `.tsx` file with one more `useState` call than its baseline entry; a new `.tsx` file under `apps/desktop/src` that has a decision and no baseline entry; a baseline entry for a file that does not exist; `applySelectedTranscriptPatch` with a body of its own; `use-session-composer.tsx` declaring `windowError` again; `use-composer-draft-sync.ts` without its `windowCore.draftEdit` call; and then on the real repository
+- **THEN** each of the eight fixtures fails with an error that names the file and says new client logic belongs in the core
+- **AND** the run on the real repository passes
+- **AND** `apps/desktop/AGENTS.md` holds the line "Client logic and client state go in the shared Rust core (`crates/pi-client-core`), never in the window's TypeScript."
+- **AND** the root `package.json` `check` script runs `node scripts/check-client-core-owner.mjs`, and the `test:guards` script runs `scripts/check-client-core-owner.test.mjs`
+- **Verified by:** `node --test scripts/check-client-core-owner.test.mjs`
+
+### Requirement: Behaviour and the existing tests stay as they are
+
+This change SHALL not modify or delete any existing test file of the desktop app, the phone core or the iOS app, and those tests SHALL pass.
+
+#### Scenario: Existing tests are unchanged and pass
+
+- **WHEN** the check compares this branch with its merge base on `origin/jk`, and runs the desktop unit lane, the phone core tests and the iOS tests
+- **THEN** no file under `apps/desktop/tests`, `crates/pi-remote-core/tests` or `apps/ios/PiUITests` that exists at the merge base is modified or deleted
+- **AND** all three runs pass
+- **Verified by:** `git diff --diff-filter=MD --quiet $(git merge-base HEAD origin/jk) HEAD -- apps/desktop/tests crates/pi-remote-core/tests apps/ios/PiUITests && pnpm test:desktop-unit && cargo test -p pi-remote-core && node apps/ios/scripts/ios.mjs test`

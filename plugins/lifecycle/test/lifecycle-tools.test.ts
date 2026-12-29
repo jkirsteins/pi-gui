@@ -36,9 +36,11 @@ const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd,
 function repo(): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-tools-")));
   git(dir, "init", "-q", "-b", "main");
+  git(dir, "config", "user.name", "t");
+  git(dir, "config", "user.email", "t@example.invalid");
   writeFileSync(join(dir, "README.md"), "x\n");
   git(dir, "add", ".");
-  git(dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "i");
+  git(dir, "commit", "-q", "-m", "i");
   return dir;
 }
 
@@ -75,6 +77,7 @@ async function thread(cwd: string, calls: Call[], role: "lead" | "none" = "lead"
     appendEntry: () => {},
     registerTool: (tool: { name: string } & Tool) => tools.set(tool.name, tool),
     registerFlag: () => {},
+    registerCommand: () => {},
     getFlag: () => undefined,
     registerMcpServer: (_name: string, config: Record<string, unknown>) => registered.push(config),
     unregisterMcpServer: () => {},

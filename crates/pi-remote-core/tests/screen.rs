@@ -30,7 +30,7 @@ fn online(desktop: &mut FakeDesktop) -> Shell {
     paired_online(desktop)
 }
 
-const READ_ONLY: &str = "Showing the last view. It is read-only.";
+const LAST_VIEW: &str = "Showing the last view. Messages send when connected.";
 #[allow(
     clippy::too_many_lines,
     reason = "one end-to-end scenario, read top to bottom"
@@ -47,7 +47,7 @@ fn screen_and_banner_follow_the_connection() {
     expect(
         &shell,
         "Not paired",
-        Some("Pair with the code from pi-gui Settings on your Mac."),
+        Some("Pair with the code from the desktop app's Settings on your Mac."),
         BannerTone::Neutral,
     );
     let code = desktop.pairing_code(5, 61_000);
@@ -61,10 +61,14 @@ fn screen_and_banner_follow_the_connection() {
     expect(
         &shell,
         "Waiting for the desktop",
-        Some("If pi-gui asks, allow this phone."),
+        Some("If the desktop app asks, allow this phone."),
         BannerTone::Neutral,
     );
     shell.deliver(&mut desktop, &one_thread());
+    expect(&shell, "Online", None, BannerTone::Good);
+    shell.send(Event::Foreground);
+    expect(&shell, "Checking", None, BannerTone::Good);
+    shell.text("pong");
     expect(&shell, "Online", None, BannerTone::Good);
 
     // desktop offline, back, reconnecting
@@ -72,23 +76,23 @@ fn screen_and_banner_follow_the_connection() {
     expect(
         &shell,
         "Desktop offline",
-        Some(READ_ONLY),
+        Some(LAST_VIEW),
         BannerTone::Warning,
     );
     assert_eq!(shell.view().screen, ScreenView::Threads);
     shell.presence(true);
-    expect(&shell, "Reconnecting", Some(READ_ONLY), BannerTone::Warning);
+    expect(&shell, "Reconnecting", Some(LAST_VIEW), BannerTone::Warning);
 
     let mut shell = online(&mut desktop);
     shell.closed(1006);
     for _ in 2..=5 {
-        shell.advance(15_000);
+        shell.advance(8_000);
         shell.closed(1006);
     }
     expect(
         &shell,
         "Reconnecting (attempt 5)",
-        Some(READ_ONLY),
+        Some(LAST_VIEW),
         BannerTone::Warning,
     );
 
@@ -113,14 +117,14 @@ fn screen_and_banner_follow_the_connection() {
     // incompatible, in both directions
     for (min, max, detail) in [
         (
-            2,
-            2,
-            "Update this app. It speaks protocol 1 to 1, and the desktop speaks 2 to 2.",
+            19,
+            19,
+            "Update this app. It speaks protocol 1 to 18, and the desktop speaks 19 to 19.",
         ),
         (
             0,
             0,
-            "Update pi-gui on your Mac. This app speaks protocol 1 to 1, and the desktop speaks 0 to 0.",
+            "Update the desktop app on your Mac. This app speaks protocol 1 to 18, and the desktop speaks 0 to 0.",
         ),
     ] {
         let mut desktop = FakeDesktop::new();
@@ -149,15 +153,85 @@ fn screen_and_banner_follow_the_connection() {
     );
     assert_eq!(shell.view().screen, ScreenView::Pairing { busy: false });
 
-    // demo
-    let mut shell = Shell::new();
+    saved_messages_are_counted_until_the_first_snapshot();
+}
+
+/// A new app process whose stores hold the pairing and `count` messages waiting in T.
+fn relaunched_with_waiting(count: usize) -> (Shell, FakeDesktop) {
+    let mut desktop = FakeDesktop::new();
+    let mut old = online(&mut desktop);
+    old.deliver(&mut desktop, &one_thread());
+    old.send(Event::OpenThread { thread: "t".into() });
+    old.closed(1006);
+    for i in 0..count {
+        old.send(Event::Send {
+            text: format!("message {i}"),
+        });
+    }
+    let mut shell = Shell::with_store(old.store.clone());
+    shell.waiting_store.clone_from(&old.waiting_store);
     shell.send(Event::Start);
-    shell.send(Event::StartDemo);
+    (shell, desktop.restarted())
+}
+
+fn saved_messages_are_counted_until_the_first_snapshot() {
+    const TWO: &str = "2 messages send when connected.";
+    let (mut shell, mut desktop) = relaunched_with_waiting(2);
+    expect(&shell, "Connecting", Some(TWO), BannerTone::Neutral);
+    shell.socket(SocketEvent::Opened);
+    shell.presence(false);
+    expect(&shell, "Desktop offline", Some(TWO), BannerTone::Warning);
+    shell.closed(1006);
     expect(
         &shell,
-        "Demo",
-        Some("No desktop is connected."),
+        "Reconnecting (attempt 1)",
+        Some(TWO),
+        BannerTone::Warning,
+    );
+    shell.advance(500);
+    shell.connect_and_handshake(&mut desktop).unwrap();
+    expect(
+        &shell,
+        "Waiting for the desktop",
+        Some("If the desktop app asks, allow this phone. 2 messages send when connected."),
         BannerTone::Neutral,
     );
-    assert_eq!(shell.view().screen, ScreenView::Threads);
+    shell.deliver(&mut desktop, &one_thread());
+    expect(&shell, "Online", None, BannerTone::Good);
+    shell.closed(1006);
+    expect(
+        &shell,
+        "Reconnecting (attempt 1)",
+        Some(LAST_VIEW),
+        BannerTone::Warning,
+    );
+
+    let (mut shell, _) = relaunched_with_waiting(2);
+    shell.closed(4403);
+    expect(
+        &shell,
+        "In use elsewhere",
+        Some("Another phone is using this desktop. Retrying. 2 messages send when connected."),
+        BannerTone::Warning,
+    );
+
+    let (mut shell, mut desktop) = relaunched_with_waiting(2);
+    desktop.versions = VersionRange { min: 0, max: 0 };
+    shell.connect_and_handshake(&mut desktop).unwrap_err();
+    expect(
+        &shell,
+        "Update needed",
+        Some(
+            "Update the desktop app on your Mac. This app speaks protocol 1 to 18, and the desktop speaks 0 to 0. 2 messages send when connected.",
+        ),
+        BannerTone::Error,
+    );
+
+    let (shell, _) = relaunched_with_waiting(1);
+    expect(
+        &shell,
+        "Connecting",
+        Some("1 message sends when connected."),
+        BannerTone::Neutral,
+    );
 }

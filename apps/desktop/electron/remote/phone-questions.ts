@@ -20,6 +20,7 @@ export interface QuestionSection {
 export interface QuestionContent {
   readonly heading: string;
   readonly subtask?: string;
+  readonly from?: string;
   readonly sections: readonly QuestionSection[];
 }
 
@@ -36,6 +37,7 @@ export function phoneCard(card: ThreadCard): Card {
   const { dialog } = card;
   const select = dialog.kind === "select";
   const subtask = subtaskLabel(card.subtask);
+  const from = card.from ? cutChars(card.from, LABEL_MAX_CHARS) : undefined;
   const labels = select
     ? dialog.options.map((option) => cutChars(option, LABEL_MAX_CHARS))
     : ["Confirm"];
@@ -43,6 +45,7 @@ export function phoneCard(card: ThreadCard): Card {
     id: dialog.requestId,
     thread: sessionKey(card.owner),
     ...(subtask ? { subtask } : {}),
+    ...(from ? { from } : {}),
     heading: cutChars(splitQuestionTitle(dialog.title).heading, HEADING_MAX_CHARS),
     options: [],
     close: select ? CardClose.Dismiss : CardClose.Cancel,
@@ -65,6 +68,7 @@ export function questionContent(item: SessionTranscriptQuestion): QuestionConten
   const { question } = item;
   const { heading, context } = splitQuestionTitle(question.title);
   const subtask = subtaskLabel(item.subtask);
+  const from = item.from ? cutChars(item.from, LABEL_MAX_CHARS) : undefined;
   const text = [context, question.kind === "confirm" ? question.message : ""]
     .filter(Boolean)
     .join("\n\n");
@@ -74,7 +78,7 @@ export function questionContent(item: SessionTranscriptQuestion): QuestionConten
       : text
         ? [{ label: "", markdown: text }]
         : [];
-  return { heading, ...(subtask ? { subtask } : {}), sections };
+  return { heading, ...(subtask ? { subtask } : {}), ...(from ? { from } : {}), sections };
 }
 
 export function openQuestionIds(state: DesktopAppState, ref: ThreadRef): ReadonlySet<string> {

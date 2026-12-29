@@ -5,6 +5,11 @@ export const PING_INTERVAL_MS = 5000;
 export const HEARTBEAT_TIMEOUT_MS = 15000;
 export const HEARTBEAT_CHECK_MS = 10000;
 export const ADMIT_MAX_MS = 300000;
+export const PUSH_BURST = 10;
+export const PUSH_REFILL_MS = 60000;
+export const BADGE_BURST = 30;
+export const BADGE_REFILL_MS = 10000;
+export const PHONE_IDLE_MS = 2592000000;
 
 export function admitExpiry(now: number, ms: number): number {
   if (!Number.isFinite(ms) || ms <= 0) return 0;
@@ -27,3 +32,32 @@ export const CLOSE = {
   notAdmitted: { code: 4446, reason: "not admitted" },
   notPaired: { code: 4447, reason: "not paired" },
 } as const;
+
+/**
+ * Spends one push of a bucket at clock time `now` (ms). Refills one push per `refillMs`,
+ * up to `burst`; a full bucket keeps no elapsed time.
+ */
+export function spendToken(
+  bucket: { tokens: number; at: number },
+  now: number,
+  burst: number,
+  refillMs: number,
+): boolean {
+  const refill = Math.floor((now - bucket.at) / refillMs);
+  if (refill > 0) {
+    bucket.tokens = Math.min(burst, bucket.tokens + refill);
+    bucket.at += refill * refillMs;
+  }
+  if (bucket.tokens >= burst) bucket.at = now;
+  if (bucket.tokens < 1) return false;
+  bucket.tokens -= 1;
+  return true;
+}
+
+export function spendPushToken(bucket: { tokens: number; at: number }, now: number): boolean {
+  return spendToken(bucket, now, PUSH_BURST, PUSH_REFILL_MS);
+}
+
+export function spendBadgeToken(bucket: { tokens: number; at: number }, now: number): boolean {
+  return spendToken(bucket, now, BADGE_BURST, BADGE_REFILL_MS);
+}

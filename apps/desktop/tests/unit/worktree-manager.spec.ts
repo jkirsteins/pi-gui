@@ -1,13 +1,17 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, mkdir, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, mkdir, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
-import type { CatalogStorage, WorktreeCatalogEntry } from "@pi-gui/catalogs";
+import type { CatalogStorage, WorkspaceCatalogEntry, WorktreeCatalogEntry } from "@pi-gui/catalogs";
 import type { WorkspaceRef } from "@pi-gui/session-driver";
 import { appWorktreeRootMatcher } from "../../electron/platform/worktrees/app-worktree-roots";
-import { GitWorktreeManager } from "../../electron/platform/worktrees/worktree-manager";
+import {
+  GitWorktreeManager,
+  confirmBranchMissing,
+  confirmPathMissing,
+} from "../../electron/platform/worktrees/worktree-manager";
 
 const execFileAsync = promisify(execFile);
 
@@ -20,6 +24,20 @@ const execFileAsync = promisify(execFile);
 
 class FakeCatalog {
   private readonly byWorkspace = new Map<string, WorktreeCatalogEntry[]>();
+
+  readonly workspaces = {
+    entries: [] as WorkspaceCatalogEntry[],
+    listWorkspaces: async () => ({
+      workspaces: this.workspaces.entries.map((entry) => ({ ...entry })),
+    }),
+    upsertWorkspace: async (entry: WorkspaceCatalogEntry) => {
+      const index = this.workspaces.entries.findIndex(
+        (existing) => existing.workspaceId === entry.workspaceId,
+      );
+      if (index >= 0) this.workspaces.entries[index] = { ...entry };
+      else this.workspaces.entries.push({ ...entry });
+    },
+  };
 
   readonly worktrees = {
     listWorktrees: async (workspaceId?: string) => {
@@ -166,6 +184,46 @@ test("removeWorktree deletes the merged pi/* branch but keeps unmerged work", as
   }
 });
 
+test("removing an app worktree deletes its scratch folder and no other", async () => {
+  const root = await mkdtemp(join(tmpdir(), "wt-scratch-"));
+  try {
+    const repo = await makeRepo(root);
+    const workspace: WorkspaceRef = { workspaceId: "ws", path: repo, displayName: "repo" };
+    const { manager } = makeManager(join(root, "worktrees"));
+    const created = await manager.createWorktree(workspace, {
+      path: join(root, "worktrees", "repo", "done-1"),
+      branchName: "pi/done-1",
+      startPoint: "HEAD",
+    });
+    const scratch = join(root, "scratch", "repo", "done-1");
+    const other = join(root, "scratch", "repo", "still-open");
+    await mkdir(join(scratch, "spike"), { recursive: true });
+    await writeFile(join(scratch, "spike", "notes.txt"), "a spike\n");
+    await mkdir(other, { recursive: true });
+
+    await manager.removeWorktree(workspace, created.worktreeId);
+
+    expect(await pathExists(created.path)).toBe(false);
+    expect(await pathExists(scratch)).toBe(false);
+    expect(await pathExists(other)).toBe(true);
+
+    // A manager that cannot tell which folders are the app's deletes no scratch folder.
+    const { manager: unguarded } = makeManager();
+    const second = await unguarded.createWorktree(workspace, {
+      path: join(root, "worktrees", "repo", "done-2"),
+      branchName: "pi/done-2",
+      startPoint: "HEAD",
+    });
+    const kept = join(root, "scratch", "repo", "done-2");
+    await mkdir(kept, { recursive: true });
+    await unguarded.removeWorktree(workspace, second.worktreeId);
+    expect(await pathExists(second.path)).toBe(false);
+    expect(await pathExists(kept)).toBe(true);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("pruneOrphanedWorktrees removes clean merged orphans and fails closed for protected worktrees", async () => {
   const root = await mkdtemp(join(tmpdir(), "wt-prune-"));
   try {
@@ -289,7 +347,7 @@ test("folders list only the app worktrees they own and never remove the user's o
     const unopened = join(root, "elsewhere", "unopened");
     await git(repo, "worktree", "add", "-b", "feature/unopened", unopened, "HEAD");
     await expect(manager.removeWorktree(main, unopened)).rejects.toThrow(
-      "Only worktrees created by pi-gui can be removed here.",
+      "Only worktrees created by this app can be removed here.",
     );
     expect(await pathExists(unopened)).toBe(true);
     await manager.removeWorktree(mine, created.worktreeId);
@@ -310,7 +368,7 @@ test("a user's checkout inside the app worktree folder still cannot be removed",
     await git(repo, "worktree", "add", "-b", "feature/manual", manual, "HEAD");
 
     await expect(manager.removeWorktree(main, manual)).rejects.toThrow(
-      "Only worktrees created by pi-gui can be removed here.",
+      "Only worktrees created by this app can be removed here.",
     );
     expect(await pathExists(manual)).toBe(true);
   } finally {
@@ -346,6 +404,77 @@ test("the folder that creates a worktree keeps it even if another folder listed 
     expect((await manager.listWorktrees(other)).worktrees.map((entry) => entry.path)).not.toContain(
       createdPath,
     );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("removal is confirmed only by a missing ref and a missing folder", async () => {
+  const root = await mkdtemp(join(tmpdir(), "wt-confirm-"));
+  const locked = join(root, "locked");
+  try {
+    const repo = await makeRepo(root);
+    await execFileAsync("git", ["branch", "pi/here"], { cwd: repo });
+    expect(await confirmBranchMissing(repo, "pi/here")).toBe(false);
+    expect(await confirmBranchMissing(repo, "pi/absent")).toBe(true);
+    expect(await confirmPathMissing(repo)).toBe(false);
+    expect(await confirmPathMissing(join(root, "absent"))).toBe(true);
+
+    await mkdir(join(locked, "inside"), { recursive: true });
+    await chmod(locked, 0o000);
+    await expect(confirmPathMissing(join(locked, "inside"))).rejects.toThrow();
+
+    await rm(repo, { recursive: true, force: true });
+    await expect(confirmBranchMissing(repo, "pi/here")).rejects.toThrow();
+  } finally {
+    await chmod(locked, 0o755).catch(() => undefined);
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a broken or dangling branch ref is not read as missing", async () => {
+  const root = await mkdtemp(join(tmpdir(), "wt-broken-ref-"));
+  try {
+    const repo = await makeRepo(root);
+    await mkdir(join(repo, ".git", "refs", "heads", "pi"), { recursive: true });
+    await writeFile(join(repo, ".git", "refs", "heads", "pi", "bad"), "garbage\n");
+    await writeFile(join(repo, ".git", "refs", "heads", "pi", "sym"), "ref: refs/heads/nowhere\n");
+    await expect(confirmBranchMissing(repo, "pi/bad")).rejects.toThrow();
+    await expect(confirmBranchMissing(repo, "pi/sym")).rejects.toThrow();
+    expect(await confirmBranchMissing(repo, "pi/none")).toBe(true);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a forced removal ties the saved entry even when the branch cannot be deleted", async () => {
+  const root = await mkdtemp(join(tmpdir(), "wt-tie-"));
+  try {
+    const repo = await makeRepo(root);
+    const owner = join(root, "owner");
+    const second = join(root, "second");
+    await git(repo, "worktree", "add", "-b", "pi/owner", owner);
+    await git(repo, "worktree", "add", "--force", second, "pi/owner");
+    const ownerPath = await realpath(owner);
+    const { manager, catalog } = makeManager();
+    catalog.workspaces.entries.push({
+      workspaceId: ownerPath,
+      path: ownerPath,
+      displayName: "owner",
+      lastOpenedAt: new Date().toISOString(),
+      sortOrder: 0,
+    });
+
+    await expect(
+      manager.removeAppWorktree({
+        projectPath: repo,
+        path: ownerPath,
+        branchName: "pi/owner",
+        force: true,
+      }),
+    ).rejects.toThrow(/Branch pi\/owner still exists/);
+    expect(await pathExists(ownerPath)).toBe(false);
+    expect(catalog.workspaces.entries[0]?.removedWorktreeOf).toBe(repo);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

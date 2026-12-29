@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 
-const OPUS = "claude-bridge/claude-opus-5-5";
+const OPUS = "claude-bridge/claude-opus-5-6";
 
 interface Opts {
   flags?: Record<string, unknown>;
@@ -77,6 +77,7 @@ function setup(opts: Opts = {}) {
     registerTool: () => {},
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
+    registerCommand: () => {},
     registerFlag: (name: string, o: { type: string }) => {
       flagTypes[name] = o.type;
     },

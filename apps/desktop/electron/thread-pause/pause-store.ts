@@ -22,6 +22,8 @@ export interface SavedPauseThread extends ThreadRef {
 export interface SavedPauseTree {
   readonly root: ThreadRef;
   readonly pausedAt: string;
+  /** Set only for a tree the disk pause paused; a tree without it was paused by the user. */
+  readonly cause?: "disk";
   readonly threads: readonly SavedPauseThread[];
 }
 
@@ -68,11 +70,15 @@ export function decodePauseFile(value: unknown): SavedPauseTree[] {
   return value.trees.map((entry: unknown, index) => {
     const path = `trees[${index}]`;
     if (!isRecord(entry)) fail(`${path} must be an object`);
-    exactKeys(entry, ["root", "pausedAt", "threads"], path);
+    exactKeys(entry, ["root", "pausedAt", "cause", "threads"], path);
+    if (entry.cause !== undefined && entry.cause !== "disk") {
+      fail(`${path}.cause must be "disk"`);
+    }
     if (!Array.isArray(entry.threads)) fail(`${path}.threads must be an array`);
     return {
       root: decodeRef(entry.root, `${path}.root`),
       pausedAt: text(entry.pausedAt, `${path}.pausedAt`),
+      ...(entry.cause === "disk" ? { cause: "disk" as const } : {}),
       threads: entry.threads.map((thread: unknown, threadIndex) => {
         const threadPath = `${path}.threads[${threadIndex}]`;
         const ref = decodeRef(thread, threadPath, ["cut"]);

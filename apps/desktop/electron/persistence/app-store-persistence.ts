@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { isAppOwnedFlag } from "../../contracts/extension-flags";
 import type {
   AppView,
@@ -23,6 +24,7 @@ import {
 import type { ExtensionFlagValues } from "@pi-gui/session-driver";
 import type { ModelSettingsSnapshot } from "@pi-gui/session-driver/runtime-types";
 import { readJsonWithBackup } from "./atomic-file-write";
+import { toDecisionValues, type DecisionValues } from "../../contracts/lead-decisions";
 import { decodeAttachments } from "./attachment-store";
 import { decodeTaskWorkbenchTemplate, type TaskWorkbenchTemplate } from "../../contracts/workbench";
 
@@ -43,6 +45,10 @@ export interface PersistedUiState {
   readonly extensionFlagsByWorkspace?: Record<string, ExtensionFlagValues>;
   /** Flag values each thread's pi session started with, by session key. */
   readonly extensionFlagsBySession?: Record<string, ExtensionFlagValues>;
+  /** Lead decision defaults by root workspace id. */
+  readonly leadDecisionDefaultsByWorkspace?: Record<string, DecisionValues>;
+  /** Lead decision pins by session key. */
+  readonly leadDecisionPinsBySession?: Record<string, DecisionValues>;
   readonly notificationPreferences?: Partial<NotificationPreferences>;
   readonly turnSlots?: TurnSlotSettings;
   /** Names of pi-gui built-in extensions the user switched off. */
@@ -50,6 +56,7 @@ export interface PersistedUiState {
   /** Bundled MCP servers by name -> switched on; a server missing from it is on. */
   readonly bundledMcpServerSwitches?: Record<string, boolean>;
   readonly integratedTerminalShell?: string;
+  readonly newProjectBaseFolder?: string;
   readonly lastViewedAtBySession?: Record<string, string>;
   readonly lastInteractedAtBySession?: Record<string, string>;
   readonly pinnedAtBySession?: Record<string, string>;
@@ -62,6 +69,7 @@ export interface PersistedUiState {
   readonly collapsedWorkspaceIds?: readonly string[];
   readonly allowMultiple?: boolean;
   readonly enableTransparency?: boolean;
+  readonly quickAnswers?: boolean;
   readonly phoneAccessEnabled?: boolean;
   /** Relay for phone access; missing means the hosted relay. */
   readonly remoteRelayUrl?: string;
@@ -97,6 +105,16 @@ export async function readPersistedUiState(
   return result.value === undefined ? {} : decodePersistedUiState(result.value);
 }
 
+function toDecisionRecords(value: unknown): Record<string, DecisionValues> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const result: Record<string, DecisionValues> = {};
+  for (const [id, raw] of Object.entries(value)) {
+    const values = toDecisionValues(raw);
+    if (id && Object.keys(values).length > 0) result[id] = values;
+  }
+  return result;
+}
+
 export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState {
   const candidate = validateUiState(parsed);
 
@@ -116,6 +134,8 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
     ),
     extensionFlagsByWorkspace: toExtensionFlagRecords(candidate.extensionFlagsByWorkspace, true),
     extensionFlagsBySession: toExtensionFlagRecords(candidate.extensionFlagsBySession),
+    leadDecisionDefaultsByWorkspace: toDecisionRecords(candidate.leadDecisionDefaultsByWorkspace),
+    leadDecisionPinsBySession: toDecisionRecords(candidate.leadDecisionPinsBySession),
     notificationPreferences: toNotificationPreferences(candidate.notificationPreferences),
     turnSlots: toTurnSlotSettings(candidate.turnSlots),
     disabledBuiltinExtensions: toStringArray(candidate.disabledBuiltinExtensions),
@@ -123,6 +143,10 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
     integratedTerminalShell:
       typeof candidate.integratedTerminalShell === "string"
         ? candidate.integratedTerminalShell
+        : undefined,
+    newProjectBaseFolder:
+      typeof candidate.newProjectBaseFolder === "string"
+        ? candidate.newProjectBaseFolder
         : undefined,
     lastViewedAtBySession: toStringRecord(candidate.lastViewedAtBySession),
     lastInteractedAtBySession: toStringRecord(candidate.lastInteractedAtBySession),
@@ -145,6 +169,7 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
       typeof candidate.allowMultiple === "boolean" ? candidate.allowMultiple : undefined,
     enableTransparency:
       typeof candidate.enableTransparency === "boolean" ? candidate.enableTransparency : undefined,
+    quickAnswers: typeof candidate.quickAnswers === "boolean" ? candidate.quickAnswers : undefined,
     phoneAccessEnabled:
       typeof candidate.phoneAccessEnabled === "boolean" ? candidate.phoneAccessEnabled : undefined,
     remoteRelayUrl:
@@ -203,11 +228,14 @@ function validateUiState(value: unknown): Record<string, unknown> {
       "extensionCommandCompatibilityByWorkspace",
       "extensionFlagsByWorkspace",
       "extensionFlagsBySession",
+      "leadDecisionDefaultsByWorkspace",
+      "leadDecisionPinsBySession",
       "notificationPreferences",
       "turnSlots",
       "disabledBuiltinExtensions",
       "bundledMcpServerSwitches",
       "integratedTerminalShell",
+      "newProjectBaseFolder",
       "lastViewedAtBySession",
       "lastInteractedAtBySession",
       "pinnedAtBySession",
@@ -220,6 +248,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
       "collapsedWorkspaceIds",
       "allowMultiple",
       "enableTransparency",
+      "quickAnswers",
       "phoneAccessEnabled",
       "remoteRelayUrl",
       "themeMode",
@@ -262,6 +291,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
     "selectedSessionId",
     "composerDraft",
     "integratedTerminalShell",
+    "newProjectBaseFolder",
   ])
     optional(root, key, string);
   for (const key of [
@@ -282,6 +312,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
     "sidebarCollapsed",
     "allowMultiple",
     "enableTransparency",
+    "quickAnswers",
     "phoneAccessEnabled",
   ])
     optional(root, key, boolean);
@@ -313,13 +344,16 @@ function validateUiState(value: unknown): Record<string, unknown> {
       "resumeBelow",
       "resumeAfterSeconds",
       "loadFloor",
+      "diskPauseEnabled",
+      "diskLowGb",
+      "diskCriticalGb",
     ];
     knownKeys(turnSlots, keys, "turnSlots");
     for (const key of keys)
       optional(
         turnSlots,
         key,
-        key === "capEnabled" || key === "loadPauseEnabled"
+        key === "capEnabled" || key === "loadPauseEnabled" || key === "diskPauseEnabled"
           ? boolean
           : (v) => typeof v === "number" && Number.isFinite(v),
         `turnSlots.${key}`,
@@ -352,6 +386,13 @@ function validateUiState(value: unknown): Record<string, unknown> {
       strings,
       "appGlobalModelSettings.enabledModelPatterns",
     );
+  }
+  for (const key of ["leadDecisionDefaultsByWorkspace", "leadDecisionPinsBySession"]) {
+    if (root[key] === undefined) continue;
+    const records = objectRecord(root[key]) ?? fail(key);
+    for (const [id, values] of Object.entries(records)) {
+      if (!id || !objectRecord(values)) fail(`${key}.${id}`);
+    }
   }
   for (const key of ["extensionFlagsByWorkspace", "extensionFlagsBySession"]) {
     if (root[key] === undefined) continue;
@@ -552,8 +593,13 @@ function validateOrchestrationChild(child: unknown, path: string): void {
     fail(`${path}.supervisionLoop`);
   if (record.noticeDue !== undefined) {
     const due = objectRecord(record.noticeDue) ?? fail(`${path}.noticeDue`);
-    knownKeys(due, ["requestedAt", "runSeen"], `${path}.noticeDue`);
-    if (!string(due.requestedAt) || typeof due.runSeen !== "boolean") fail(`${path}.noticeDue`);
+    knownKeys(due, ["id", "requestedAt", "runSeen"], `${path}.noticeDue`);
+    if (
+      (due.id !== undefined && !string(due.id)) ||
+      !string(due.requestedAt) ||
+      typeof due.runSeen !== "boolean"
+    )
+      fail(`${path}.noticeDue`);
   }
   if (record.supervisionLoop !== undefined) {
     const loop = objectRecord(record.supervisionLoop) ?? fail(`${path}.supervisionLoop`);
@@ -698,9 +744,10 @@ function toPersistedOrchestrationChildren(value: unknown): OrchestrationChildThr
 
 function toPersistedNoticeDue(value: unknown): OrchestrationChildThread["noticeDue"] {
   if (!value || typeof value !== "object") return undefined;
-  const { requestedAt, runSeen } = value as Record<string, unknown>;
+  const { id, requestedAt, runSeen } = value as Record<string, unknown>;
+  // Markers saved before requests had ids get a new one.
   return typeof requestedAt === "string" && requestedAt && typeof runSeen === "boolean"
-    ? { requestedAt, runSeen }
+    ? { id: typeof id === "string" && id ? id : randomUUID(), requestedAt, runSeen }
     : undefined;
 }
 
@@ -886,6 +933,9 @@ function toTurnSlotSettings(value: unknown): TurnSlotSettings | undefined {
   write("resumeBelow", typeof candidate.resumeBelow === "number");
   write("resumeAfterSeconds", typeof candidate.resumeAfterSeconds === "number");
   write("loadFloor", typeof candidate.loadFloor === "number");
+  write("diskPauseEnabled", typeof candidate.diskPauseEnabled === "boolean");
+  write("diskLowGb", typeof candidate.diskLowGb === "number");
+  write("diskCriticalGb", typeof candidate.diskCriticalGb === "number");
   return settings;
 }
 
@@ -940,9 +990,13 @@ function toExtensionFlagRecords(
   const entries = Object.entries(objectRecord(value) ?? {}).flatMap(([id, flags]) => {
     const all = objectRecord(flags);
     const values =
-      all && dropAppOwned
-        ? Object.fromEntries(Object.entries(all).filter(([name]) => !isAppOwnedFlag(name)))
-        : all;
+      all &&
+      Object.fromEntries(
+        Object.entries(all).filter(
+          // A thread's saved Plan flag is gone with Plan; pi would report it as unregistered.
+          ([name]) => name !== "pi-gui-task-kind" && !(dropAppOwned && isAppOwnedFlag(name)),
+        ),
+      );
     return values && Object.keys(values).length > 0
       ? [[id, values as ExtensionFlagValues] as const]
       : [];

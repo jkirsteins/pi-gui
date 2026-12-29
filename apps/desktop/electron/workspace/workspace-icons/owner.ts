@@ -94,6 +94,12 @@ export class WorkspaceIconOwner {
     this.options.onChanged();
   }
 
+  async readIcon(
+    workspaceId: string,
+  ): Promise<{ readonly bytes: Buffer; readonly contentType: string } | undefined> {
+    return this.usable ? this.store.readIcon(workspaceId) : undefined;
+  }
+
   async iconResponse(url: string): Promise<Response> {
     const workspaceId = workspaceIdFromIconUrl(url);
     const icon = workspaceId && this.usable ? await this.store.readIcon(workspaceId) : undefined;

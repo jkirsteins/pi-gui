@@ -1,4 +1,6 @@
-import { join } from "node:path";
+import { chmod, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import {
   contrastRatio,
@@ -11,6 +13,7 @@ import {
 import type { ThemePresetId } from "../../contracts/desktop-state";
 import {
   desktopShortcut,
+  getDesktopState,
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
@@ -18,7 +21,9 @@ import {
   seedNamedTextSessionFixture,
   waitForWorkspaceByPath,
 } from "../helpers/electron-app";
+import { makeLifecycleTaskWorktree } from "../helpers/stop-work-rig";
 
+const DISCUSS_TITLE = "[Discuss] Shape the intake";
 const BADGE_TITLE = "[Design] Default to worktree";
 const DONE_TITLE = "[Done] Ship the pill";
 const MERGED_TITLE = "[Merged] Land the pill";
@@ -32,6 +37,88 @@ test("stage badge text is legible in light mode", async () => {
 
 test("stage badge text is legible in dark mode", async () => {
   await expectLegibleBadge("dark", ["design", "done"]);
+});
+
+test("a merged pull request shows the merged badge", async () => {
+  test.setTimeout(180_000);
+  const landed = await makeLifecycleTaskWorktree("landed");
+  const kept = await makeLifecycleTaskWorktree("kept");
+  const bin = await mkdtemp(join(tmpdir(), "pi-fake-gh-"));
+  const pr = (number: number, state: string) =>
+    `[{"number":${number},"url":"https://github.com/acme/widgets/pull/${number}","state":"${state}","isDraft":false}]`;
+  await writeFile(
+    join(bin, "gh"),
+    [
+      "#!/bin/sh",
+      'case "$*" in',
+      `  "pr list --head pi/landed"*) echo '${pr(7, "MERGED")}' ;;`,
+      `  "pr list --head pi/kept"*) echo '${pr(8, "OPEN")}' ;;`,
+      "  *) exit 1 ;;",
+      "esac",
+      "",
+    ].join("\n"),
+  );
+  await chmod(join(bin, "gh"), 0o755);
+  const userDataDir = await makeUserDataDir("pi-stage-merged-pr-");
+  const agentDir = join(userDataDir, "agent");
+  await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
+  await seedNamedTextSessionFixture(agentDir, landed, {
+    title: "[Merge] Land the fix",
+    userText: "Synthetic landed thread",
+    assistantText: "Landed reply",
+  });
+  await seedNamedTextSessionFixture(agentDir, kept, {
+    title: "[Merge] Keep the fix",
+    userText: "Synthetic kept thread",
+    assistantText: "Kept reply",
+  });
+  const harness = await launchDesktop(userDataDir, {
+    agentDir,
+    initialWorkspaces: [landed, kept],
+    testMode: "background",
+    scrubProviderEnv: true,
+    envOverrides: {
+      PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`,
+      PI_APP_TEST_EXACT_PATH: "1",
+    },
+  });
+  try {
+    const window = await harness.firstWindow();
+    await waitForWorkspaceByPath(window, landed);
+    await waitForWorkspaceByPath(window, kept);
+    await showAllThreads(window);
+    const landRow = window.locator(".session-row", { hasText: "Land the fix" });
+    const keepRow = window.locator(".session-row", { hasText: "Keep the fix" });
+    await expect(landRow.locator(".session-row__stage--merged")).toHaveText("Merged", {
+      timeout: 30_000,
+    });
+    await expect(landRow.locator(".session-row__stage--merged")).toHaveAttribute(
+      "aria-label",
+      "Stage: Merged",
+    );
+    await expect(landRow.locator(".session-row__stage--merge")).toHaveCount(0);
+    await expect
+      .poll(
+        async () =>
+          (await getDesktopState(window)).workspaces
+            .flatMap((workspace) => workspace.sessions)
+            .find((session) => session.title === "[Merge] Keep the fix")?.pullRequests,
+        { timeout: 30_000 },
+      )
+      .toEqual([
+        {
+          url: "https://github.com/acme/widgets/pull/8",
+          repository: "acme/widgets",
+          number: 8,
+          state: "open",
+        },
+      ]);
+    await expect(keepRow.locator(".session-row__stage--merge")).toHaveText("Merge");
+    await expect(landRow).not.toContainText("[Merge]");
+    await expect(keepRow).not.toContainText("[Merge]");
+  } finally {
+    await harness.close();
+  }
 });
 
 async function launchWithBadges(name: string) {
@@ -69,6 +156,11 @@ async function launchWithBadges(name: string) {
     userText: "Synthetic merged thread",
     assistantText: "Merged reply",
   });
+  await seedNamedTextSessionFixture(agentDir, workspacePath, {
+    title: DISCUSS_TITLE,
+    userText: "Synthetic discuss thread",
+    assistantText: "Discuss reply",
+  });
   const harness = await launchDesktop(userDataDir, {
     agentDir,
     initialWorkspaces: [workspacePath],
@@ -77,6 +169,7 @@ async function launchWithBadges(name: string) {
   });
   const window = await harness.firstWindow();
   await waitForWorkspaceByPath(window, workspacePath);
+  await expect(window.getByRole("button", { name: /^Show (more|less)/ })).toBeVisible();
   await showAllThreads(window);
   const designRow = window
     .locator(".session-row")
@@ -90,9 +183,13 @@ async function launchWithBadges(name: string) {
   const mergedRow = window
     .locator(".session-row")
     .filter({ has: window.locator(".session-row__stage--merged") });
+  const discussRow = window
+    .locator(".session-row")
+    .filter({ has: window.locator(".session-row__stage--discuss") });
   const otherRow = window.locator(".session-row", { hasText: OTHER_TITLE });
   await expect(designRow.locator(".session-row__stage")).toHaveText("Design");
-  return { harness, window, designRow, doneRow, closedRow, mergedRow, otherRow };
+  await expect(discussRow.locator(".session-row__stage")).toHaveText("Discuss");
+  return { harness, window, designRow, doneRow, closedRow, mergedRow, discussRow, otherRow };
 }
 
 async function applyTheme(
@@ -114,10 +211,10 @@ async function applyTheme(
   await showAllThreads(window);
 }
 
-/** The sidebar lists five threads until it is expanded; the badge threads are six. */
+/** The sidebar lists five threads until it is expanded; the badge threads are seven. */
 async function showAllThreads(window: Page) {
   const showMore = window.getByRole("button", { name: /^Show more/ });
-  if (await showMore.count()) await showMore.first().click();
+  while (await showMore.count()) await showMore.first().click();
 }
 
 async function settle(window: Page) {
@@ -134,7 +231,7 @@ async function expectLegibleBadge(
   stages: readonly string[],
 ): Promise<void> {
   test.setTimeout(180_000);
-  const { harness, window, designRow, doneRow, closedRow, mergedRow, otherRow } =
+  const { harness, window, designRow, doneRow, closedRow, mergedRow, discussRow, otherRow } =
     await launchWithBadges(`stage-badge-${variant}`);
 
   try {
@@ -146,6 +243,7 @@ async function expectLegibleBadge(
         [doneRow, "done row selected"],
         [closedRow, "closed row selected"],
         [mergedRow, "merged row selected"],
+        [discussRow, "discuss row selected"],
         [otherRow, "unselected"],
       ] as const) {
         await selected.locator(".session-row__select").click();
@@ -290,6 +388,11 @@ test("closed badge is red in every theme", async () => {
 test("closed badge text is legible", async () => {
   await expectLegibleBadge("light", ["closed"]);
   await expectLegibleBadge("dark", ["closed"]);
+});
+
+test("discuss badge text is legible", async () => {
+  await expectLegibleBadge("light", ["discuss"]);
+  await expectLegibleBadge("dark", ["discuss"]);
 });
 
 test("merged badge is purple in every theme", async () => {

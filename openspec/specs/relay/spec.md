@@ -135,7 +135,7 @@ Only the authenticated desktop SHALL admit, with `{"type":"admit","phone":"<id>"
 #### Scenario: A phone the desktop admits takes over the room, and no other phone can
 
 - **WHEN** an authenticated desktop and phone A are in a room, A sends the text `{"type":"admit","phone":"<id of C>","ms":60000}`, phone C connects, the desktop sends `{"type":"admit","phone":"<id of B>","ms":60000}`, phone B connects, and then A connects again and C connects again
-- **THEN** the desktop's `ready` is `{"type":"ready","phone":false,"version":2}`, and its first `phone-joined` is `{"type":"phone-joined"}`
+- **THEN** the desktop's `ready` is `{"type":"ready","phone":false,"known":null,"version":2}`, and its first `phone-joined` is `{"type":"phone-joined"}`
 - **AND** C's first connection is closed with code 4403 and reason `another phone connected` within 1 second, and A's socket stays open
 - **AND** when B connects, A's socket is closed with code 4403 and reason `another phone connected`, B gets `desktop online`, the desktop gets `{"type":"phone-joined"}` and no `phone-left`, and the desktop's next frame reaches B and no other socket
 - **AND** A's new connection and C's second connection are each closed with code 4403 and reason `another phone connected` within 1 second, and B's socket stays open
@@ -239,16 +239,17 @@ A relay SHALL be in development mode only when its `RELAY_MODE` variable is exac
 
 ### Requirement: The relay stores only the key of the room's last attested phone
 
-The relay SHALL store only one `phone` row per room: the phone id, key and counter of the last accepted attestation. An accepted attestation SHALL replace it, an accepted assertion SHALL update its counter, and a `drop` for its phone id SHALL delete it. It SHALL NOT store frames, admits, nonces or any other data. A room with no authenticated desktop or no proven phone SHALL have no alarm.
+The relay SHALL store only one `phone` row per room, with the phone id, key and counter of the last accepted attestation, and one `seen` row with that phone id and when it was last seen. An attestation SHALL replace them, an assertion SHALL update them, and a `drop`, an `unpair` or an expiry SHALL delete both. It SHALL NOT store frames, admits, nonces or any other data. A room with no authenticated desktop or no proven phone SHALL have no alarm.
 
 #### Scenario: Only the last attested phone's key is stored, and a drop deletes it
 
 - **WHEN** a relay in development mode is given a test authority's root, phone A attests while admitted, A and the desktop exchange binary frames that hold a random 32-byte marker, the desktop admits phone B, B attests and takes over the room, B's socket closes, and the runtime stops
 - **THEN** no file in the persist folder holds the marker, as raw bytes or as hex, base64 or base64url text
-- **AND** the room's SQLite file has no table other than `__miniflare_do_name`, `_cf_METADATA` and `phone`, `phone` has exactly the columns `id`, `phone`, `key`, `public_key` and `counter`, and it has one row: B's id with B's key id, a 65-byte public key and counter 0
+- **AND** the room's SQLite file has no table other than `__miniflare_do_name`, `_cf_METADATA`, `phone` and `seen`, `phone` has exactly the columns `id`, `phone`, `key`, `public_key` and `counter`, and it has one row: B's id with B's key id, a 65-byte public key and counter 0
+- **AND** `seen` has exactly the columns `id`, `phone` and `at`, and one row: B's id and an `at` within the last 60 seconds
 - **WHEN** the runtime starts again on the same folder, A connects with a valid assertion with counter 1, the desktop drops A, B connects with a valid assertion with counter 1, the desktop drops B, everyone leaves and the runtime stops
 - **THEN** A's connection is closed with code 4447 and reason `not paired`, B's connection got `desktop online` before its drop, and the drop of A left B's row in place
-- **AND** the `phone` table has no row, and `metadata.sqlite` holds only `_cf_ALARM` with no row
+- **AND** the `phone` and `seen` tables have no row, and `metadata.sqlite` holds only `_cf_ALARM` with no row
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs apps/relay/test/relay.test.mjs "the relay stores only the last attested phone's key and drop deletes it"`
 
 ### Requirement: The README records a production-mode live run of the bundle the hosted relay runs
@@ -261,3 +262,136 @@ Agents SHALL redeploy the hosted relay through the Cloudflare MCP tools with the
 - **THEN** the last 64-character hex SHA-256 in the `## Deployed run` section equals the SHA-256 of the `worker.js` that the dry run built
 - **AND** after that hash, the section has a code block with the command `node apps/relay/scripts/smoke.mjs wss://pi-relay.kirsteins.me`, optionally followed by flags, and the next code block's lines hold `desktop ready`, `unproven phone refused`, `bypass refused`, `test attestation refused`, `unpaired phone refused` and `desktop got no phone` in this order, hold no `RELAY_SMOKE_FAILED`, and end with `RELAY_SMOKE_OK`
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs apps/relay/test/deploy.test.mjs "the deployed run records a live smoke run of the current bundle in production mode"`
+
+### Requirement: The relay sends a desktop's push to APNs with generic text and keeps no token
+
+On a desktop's `push`, the relay SHALL post the generic body, with no title, and the thread id to APNs, signed with an ES256 JWT that it reuses for 30 minutes, and SHALL answer `push-result` with the APNs status. A `sealed` of 1 to 3000 base64url characters SHALL be passed on unchanged with `"mutable-content":1`; any other `sealed` makes the push invalid. An invalid push SHALL reach no APNs. A phone SHALL never push. The relay SHALL neither store nor log a token, a thread id or a sealed value.
+
+#### Scenario: A desktop's push reaches APNs as a signed request with generic text, and nothing is stored or logged
+
+- **WHEN** a relay runs in the local Workers runtime with a throwaway P-256 key in `APNS_KEY`, key id `TESTKEY123` in `APNS_KEY_ID`, `APNS_ENVIRONMENT` `sandbox` and `APNS_ORIGIN` pointing at a local mock APNs server that answers 200 with an `apns-id` for token T and `400 {"reason":"BadDeviceToken"}` for token T2
+- **AND** an authenticated desktop with a proven phone in its room sends, in order: a `push` with a random 64-character hex token T and the thread id `w1:s1`; a `push` with T, `w1:s1` and `sealed` S, a random 400-character base64url string; a `push` with a random 64-character hex token T2 and the thread id `w2:s2`; a `push` with the token `xyz`; a `push` with T, `w1:s1` and `sealed` `a+b`; and a `push` with T, `w1:s1` and a `sealed` of 3001 `A` characters; and the phone sends the first `push` text
+- **THEN** the mock receives exactly three requests, the first two `POST /3/device/<T>` and the third `POST /3/device/<T2>`, all with `apns-topic` `me.kirsteins.pi`, `apns-push-type` `alert` and `apns-priority` `10`, and with the same bearer JWT, whose header is `{"alg":"ES256","kid":"TESTKEY123"}`, whose claims hold `iss` `FN5YR78T7X` and a numeric `iat`, and whose signature verifies with the throwaway public key
+- **AND** the first request body is exactly `{"aps":{"alert":{"body":"A thread needs your attention."},"sound":"default"},"thread":"w1:s1"}`, the second is exactly `{"aps":{"alert":{"body":"A thread needs your attention."},"sound":"default","mutable-content":1},"thread":"w1:s1","sealed":"<S>"}`, and the third is the first with `"thread":"w2:s2"`
+- **AND** the desktop gets `{"type":"push-result","status":200}` twice, then `{"type":"push-result","status":400,"reason":"BadDeviceToken"}`, then `{"type":"push-result","status":400,"reason":"invalid"}` three times, and the phone gets no `push-result`
+- **AND** after the runtime stops, no file in the persist folder holds T, T2 or S as text, the bytes that T, T2 or S encode (hex for T and T2, base64url for S), or `w1:s1` or `w2:s2` as text, and the runtime's captured stdout and stderr hold none of T, T2, S, `w1:s1` and `w2:s2`
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs apps/relay/test/push.test.mjs "a desktop push reaches apns as a signed request with generic text and nothing is stored or logged"`
+
+### Requirement: The relay limits pushes per room
+
+The relay SHALL allow each room a burst of 10 pushes (`PUSH_BURST`), refilled at one push per 60000 ms (`PUSH_REFILL_MS`). A `push` over the limit SHALL reach no APNs, SHALL get `{"type":"push-result","status":429,"reason":"rate limited"}`, and SHALL NOT close the socket. The limit SHALL belong to the room, so a new desktop socket of the same room goes on with the same bucket. Another room SHALL have its own bucket.
+
+#### Scenario: The eleventh push of a room is refused and another room still pushes
+
+- **WHEN** a relay runs with APNs settings and a mock APNs server, the desktop of room A sends 11 `push` messages at once, then connects again with a new socket and sends one more, and the desktop of room B sends one
+- **THEN** the mock receives exactly 11 requests: 10 for room A and 1 for room B
+- **AND** room A's desktop gets 10 results with status 200 and then `{"type":"push-result","status":429,"reason":"rate limited"}` for the 11th, its socket stays open, and its new socket gets `{"type":"push-result","status":429,"reason":"rate limited"}` for its push
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs apps/relay/test/push.test.mjs "the eleventh push of a room is refused and another room still pushes"`
+
+### Requirement: APNs settings come from Worker secrets, and the environment is a setting
+
+The relay SHALL read the APNs key, its id and the environment from the Worker secrets `APNS_KEY`, `APNS_KEY_ID` and `APNS_ENVIRONMENT`. `production` SHALL select `https://api.push.apple.com` and `sandbox` SHALL select `https://api.sandbox.push.apple.com`. `APNS_ORIGIN`, set only by tests, SHALL replace the origin. With a setting missing or invalid, `apnsSettings` SHALL return undefined, which turns push off.
+
+#### Scenario: The environment setting picks the APNs host, and a missing setting turns push off
+
+- **WHEN** `apnsSettings` from `apps/relay/src/push.ts` is called with a key, a key id and `APNS_ENVIRONMENT` `production`, then `sandbox`, then `staging`, then with `production` and `APNS_ORIGIN` `http://127.0.0.1:9`, then with no key, then with no key id
+- **THEN** it returns the origin `https://api.push.apple.com`, then `https://api.sandbox.push.apple.com`, then undefined, then `http://127.0.0.1:9`, then undefined, then undefined
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs apps/relay/test/push.test.mjs "the environment setting picks the apns host and a missing setting turns push off"`
+
+### Requirement: The relay limits hold with 100 rooms in parallel
+
+With 100 rooms busy at the same time in one relay, each room SHALL still forward only its own frames, unchanged and in order, and the frame size and rate limits SHALL still close each client that breaks them, without affecting the other rooms. The relay README SHALL record the result of the last load test run.
+
+#### Scenario: 100 rooms in parallel keep their frames apart and the limits hold
+
+- **WHEN** one development relay runs in the local Workers runtime, and the test pairs 100 rooms in parallel, each with a desktop that has its own relay key and a phone with the development proof, numbered 0 to 99, and every desktop and phone sends `ping` every 5 seconds, as the real clients do
+- **THEN** in every room, 40 frames of 1000 bytes from the phone and 40 from the desktop, sent at once and each carrying its room number and sequence number in its first 8 bytes, all arrive at the other side of the same room, unchanged and in order, and no other binary frame arrives there
+- **AND** in every room whose number modulo 3 is 0, the phone then sends one 65536-byte frame: the relay closes that phone with code 4413 and reason `frame too large`, and its desktop gets `phone-left` and no binary frame
+- **AND** in every room whose number modulo 3 is 1, after a wait of 2 seconds, the phone sends 200 one-byte frames at once: the relay closes that phone with code 4429 and reason `rate limited`, and its desktop gets at least 90 and fewer than 200 of those frames before `phone-left`
+- **AND** after those closes, every room whose number modulo 3 is 2 exchanges 40 more frames each way, which all arrive as above, and none of its sockets is closed
+- **AND** the test prints one line that starts with `RELAY_LOAD_OK rooms=100 ` and gives the milliseconds of the pairing, forwarding and limit steps
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs apps/relay/test/load.test.mjs "100 rooms in parallel keep their frames apart and the frame size and rate limits hold"`
+
+#### Scenario: The relay README records the load test result
+
+- **WHEN** the readme test reads `apps/relay/README.md`
+- **THEN** it has a level-2 section "Load test" that contains a date in the form `YYYY-MM-DD` and the command `node apps/relay/test/load.test.mjs` in a code block
+- **AND** the code block right after that command block has a line that starts with `RELAY_LOAD_OK rooms=100 `
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs apps/relay/test/readme.test.mjs "the readme records a load test run of 100 rooms"`
+
+### Requirement: The relay forwards a desktop's badge to APNs and sends silent badge and dismiss pushes
+
+A `push` MAY carry `badge`, which the relay SHALL add inside `aps`. A `badge` message (`token`, `badge`, optional `done`) SHALL post `aps` with the badge, plus `content-available` and the `done` ids when given, as an `alert` push with priority 10. A badge outside 0 to 9999, or a `done` that is not 1 to 20 valid thread ids, SHALL reach no APNs. The relay SHALL store and log neither.
+
+#### Scenario: A badge rides on a push, a silent push carries only the badge and the stopped threads, and invalid values reach no APNs
+
+- **WHEN** a relay runs with APNs settings and a mock APNs server, and an authenticated desktop with a proven phone in its room sends, in order: a `push` with a random 64-character hex token T, the thread id `w1:s1`, `sealed` S (a random 400-character base64url string) and `badge` 3; a `badge` with T and `badge` 0; a `badge` with T, `badge` 2 and `done` `["w1:s1","w1:s2"]`; then a `badge` with T and each of the badges -1, 1.5, "2" and 10000; a `push` with T, `w1:s1` and `badge` -1; and a `badge` with T, `badge` 1 and each of the `done` values `[]`, `"w1:s1"`, `[5]` and 21 ids
+- **THEN** the mock receives exactly three requests, all `POST /3/device/<T>` with `apns-topic` `me.kirsteins.pi`, `apns-push-type` `alert` and `apns-priority` `10`
+- **AND** the first body is `{"aps":{"alert":{"body":"A thread needs your attention."},"sound":"default","mutable-content":1,"badge":3},"thread":"w1:s1","sealed":S}`, the second is `{"aps":{"badge":0}}` and the third is `{"aps":{"badge":2,"content-available":1},"done":["w1:s1","w1:s2"]}`
+- **AND** the desktop gets `{"type":"push-result","status":200}` three times and then `{"type":"push-result","status":400,"reason":"invalid"}` nine times
+- **AND** the relay's log output contains neither T, S nor `w1:s2`
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs apps/relay/test/push.test.mjs "a badge rides on a push a silent push carries only the badge and the stopped threads and invalid values reach no apns"`
+
+### Requirement: Silent pushes have their own limit per room, apart from alerts
+
+The relay SHALL allow each room a burst of 30 `badge` messages (`BADGE_BURST`), refilled at one per 10000 ms (`BADGE_REFILL_MS`). A `badge` over the limit SHALL reach no APNs, SHALL get `{"type":"push-result","status":429,"reason":"rate limited"}`, and SHALL NOT close the socket. A `badge` SHALL NOT spend from the alert limit of `push`, and a `push` SHALL NOT spend from the `badge` limit.
+
+#### Scenario: An empty silent bucket refuses no alert, and alerts spend no silent pushes
+
+- **WHEN** a relay runs with APNs settings and a mock APNs server, the desktop of room A sends 31 `badge` messages at once and then one `push`, and the desktop of room B sends 10 `push` messages at once, then an 11th `push`, and then one `badge`
+- **THEN** room A gets 30 results with status 200, then `{"type":"push-result","status":429,"reason":"rate limited"}` for the 31st `badge`, then status 200 for its `push`, and its socket stays open
+- **AND** room B gets 10 results with status 200, then the 429 `rate limited` result for its 11th `push`, then status 200 for its `badge`
+- **AND** the mock receives exactly 42 requests
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs apps/relay/test/push.test.mjs "an empty silent bucket refuses no alert and alerts spend no silent pushes"`
+
+### Requirement: The proven phone can unpair itself, and the desktop learns which phone the relay knows
+
+`ready` SHALL carry `"known"`: the phone id of the room's `phone` row, or `null` when there is none. The proven phone SHALL be able to send the text `{"type":"unpair"}`. The relay SHALL then delete the row, drop the phone's rate bucket, send the desktop `{"type":"known","known":null}`, and close the phone with 4410 `dropped`, so the desktop also gets `phone-left`. A desktop `drop` sends no `known` message.
+
+#### Scenario: A phone's unpair deletes its row, and the desktop learns it at once and on its next connect
+
+- **WHEN** a relay in development mode has an authenticated desktop, phone A attests while admitted and closes, and a new desktop socket with the same key authenticates
+- **THEN** that desktop's `ready` is `{"type":"ready","phone":false,"known":"<id of A>","version":2}`
+- **WHEN** A connects again with an assertion, gets `desktop online`, and sends the text `{"type":"unpair"}`
+- **THEN** within 1 second the desktop gets `{"type":"known","known":null}` and then `{"type":"phone-left"}`, and A is closed with code 4410 and reason `dropped`
+- **AND** a new connection of A with an assertion is closed with code 4447 and reason `not paired`, and the desktop gets no message for it
+- **AND** a new desktop socket's `ready` has `"known":null`
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs apps/relay/test/relay.test.mjs "a phone's unpair deletes its row and the desktop learns it at once and on its next connect"`
+
+### Requirement: The relay forgets a phone it has not seen for 30 days
+
+An accepted proof and the proven phone's leaving SHALL set the `seen` time to now. A `seen` row that is missing or names another phone SHALL count as seen now. When a socket connects and when the desktop sends a text, the relay SHALL delete a `phone` row whose `seen` time is more than `PHONE_IDLE_MS` (30 days) ago and whose phone has no proven socket, and send the desktop `{"type":"known","known":null}`. A development relay SHALL take the idle time from its variable `PHONE_IDLE_MS` when set.
+
+#### Scenario: A phone not seen for the idle time is forgotten, and a connected phone is not
+
+- **WHEN** a relay in development mode runs with the variable `PHONE_IDLE_MS` set to 3000, an authenticated desktop admits phone A, A attests and stays connected, 4000 milliseconds pass, and a new desktop socket with the same key authenticates
+- **THEN** its `ready` has `"known":"<id of A>"`
+- **WHEN** A closes, 2000 milliseconds pass, and a new desktop socket authenticates
+- **THEN** its `ready` has `"known":"<id of A>"`
+- **WHEN** 4000 more milliseconds pass with no phone, and A connects with an assertion while the desktop stays connected
+- **THEN** the desktop gets `{"type":"known","known":null}`, A is closed with code 4447 and reason `not paired`, and a new desktop socket's `ready` has `"known":null`
+- **AND** `PHONE_IDLE_MS` in `apps/relay/src/limits.ts` is 2592000000
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs apps/relay/test/relay.test.mjs "a phone not seen for the idle time is forgotten and a connected phone is not"`
+
+#### Scenario: The relay before this change and the new relay share a room's storage both ways, and an assertion refreshes the seen time
+
+- **WHEN** the relay code of commit `2ff369654` (a frozen copy in `apps/relay/test/fixtures/relay-before-unpair`) runs in development mode with a test authority's root, phone A attests while admitted with a valid attestation by the test authority (no development proof), and the runtime stops
+- **AND** the current relay starts on the same folder with the same root and `PHONE_IDLE_MS` set to 3000, and a desktop authenticates at time T0
+- **THEN** the desktop's `ready` has `"known":"<id of A>"`
+- **WHEN** 1500 milliseconds pass, A connects at time T1 with a valid assertion by its key with counter 1, gets `desktop online` at time T2, stays connected, 2000 more milliseconds pass, and the runtime stops while A is still connected (a stop runs no close handler, so A's leaving does not refresh the seen time)
+- **THEN** `seen` has one row: A's id and an `at` from T1 to T2, so later than T0 + 1000 and earlier than the stop - 1000
+- **WHEN** the relay code of commit `2ff369654` starts again on the same folder (a rollback), a desktop admits phone B, B attests with the test authority, B closes, B connects again with a valid assertion with counter 1, and the runtime stops
+- **THEN** B's attestation and assertion each get `desktop online`
+- **WHEN** the current relay starts again on the same folder with `PHONE_IDLE_MS` set to 3000, and a desktop authenticates
+- **THEN** its `ready` has `"known":"<id of B>"`, B connects with a valid assertion with counter 2 and gets `desktop online`, and after the runtime stops `seen` has one row with B's id
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs apps/relay/test/relay.test.mjs "the relay before this change and the new relay share a room's storage both ways"`
+
+### Requirement: The hosted relay runs the code that reports the known phone
+
+The hosted relay `wss://pi-relay.kirsteins.me` SHALL run this change's code in production mode before the pull request merges. The smoke script `apps/relay/scripts/smoke.mjs` SHALL require `ready` to be exactly `{"type":"ready","phone":false,"known":null,"version":2}` for a new room.
+
+#### Scenario: The hosted relay's ready for a new room carries known null
+
+- **WHEN** `node apps/relay/scripts/smoke.mjs wss://pi-relay.kirsteins.me` runs
+- **THEN** it prints `desktop ready`, `unproven phone refused`, `bypass refused`, `test attestation refused`, `unpaired phone refused` and `desktop got no phone`, then `RELAY_SMOKE_OK`, and exits 0
+- **Verified by:** `node apps/relay/scripts/smoke.mjs wss://pi-relay.kirsteins.me`

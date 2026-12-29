@@ -419,3 +419,13 @@ await test("a follow-up sent during a queue change is delivered with the queued 
     ["A", "B", "X", "first"],
   );
 });
+
+await test("a queued shell command announces its start", async (t) => {
+  const app = await setUp(t);
+  app.holdCompletion();
+  await app.driver.sendUserMessage(app.ref, { text: "first" });
+  await app.queue("!echo hi", "Again.");
+  setTimeout(app.releaseCompletion, 50);
+  await app.waitForRuns(2);
+  assert.deepEqual(app.started(), ["!echo hi", "Again."]);
+});

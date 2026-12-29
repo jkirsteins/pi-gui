@@ -66,7 +66,6 @@ function raceHost(status: "idle" | "running") {
       title: "Target",
       status,
     }),
-    mcpSendBlock: () => undefined,
     hasPendingQuestion: () => dialogs.size > 0,
     pendingDialog: (_ref: SessionRef, requestId: string) => dialogs.get(requestId) as never,
     sendHostUiResponse: async (_ref: SessionRef, response: { requestId: string }) => {
@@ -80,6 +79,7 @@ function raceHost(status: "idle" | "running") {
     passTurnGate: () => Promise.resolve(),
     waitForStartingPrompt: () => Promise.resolve(),
     isThreadPaused: () => false,
+    diskLevel: () => "normal" as const,
     releaseTurn: () => undefined,
     consumeInterruptedRun: () => false,
     noteQueuedTurn: () => undefined,
@@ -87,6 +87,7 @@ function raceHost(status: "idle" | "running") {
     setQueuedComposerEditState: () => undefined,
     persistComposerAttachments: async () => undefined,
     closePendingQuestions: async () => undefined,
+    closeQuestionsForStop: async () => undefined,
     recordUserMessageRecency: () => true,
     publishSelectedTranscriptFor: () => undefined,
     publishComposerAttachments: () => undefined,

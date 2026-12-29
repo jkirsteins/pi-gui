@@ -1,5 +1,6 @@
 import type { ExtensionCard } from "@pi-gui/session-driver";
 import type { DisplayTimelineItem } from "../../../contracts/timeline-types";
+import { customEvent } from "./timeline-events";
 
 export interface ReadingAnchor {
   readonly rowId: string;
@@ -14,6 +15,7 @@ export interface TimelineRow {
 }
 export const TIMELINE_GAP = 16;
 export const TIMELINE_OVERSCAN = 720;
+const EVENT_BOX_HEIGHT = 36;
 
 export function estimateRowHeight(item: DisplayTimelineItem, width: number): number {
   switch (item.kind) {
@@ -25,14 +27,14 @@ export function estimateRowHeight(item: DisplayTimelineItem, width: number): num
     case "message":
       return 48 + textLines(item.text, width) * 24 + (item.attachments?.length ? 160 : 0);
     case "custom":
-      if (item.threadMessage) return 36;
+      if (customEvent(item)) return EVENT_BOX_HEIGHT;
       return 66 + textLines(item.text, width) * 24;
     case "card": {
       const bodyRows = item.card.rows.length + item.card.actions.length;
       return 50 + (bodyRows ? 12 + bodyRows * 34 : 0);
     }
     case "question":
-      return 56;
+      return EVENT_BOX_HEIGHT;
     case "mcp-card":
       // The header, pi's config lines, and per server a name line, its note or error, and buttons.
       return 50 + item.configLines.length * 28 + item.rows.length * 96;
