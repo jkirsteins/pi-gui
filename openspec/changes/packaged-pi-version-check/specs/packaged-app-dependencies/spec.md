@@ -9,7 +9,7 @@ The system SHALL put every production dependency of the desktop app into the pac
 - **WHEN** the macOS app is packaged from this repository with `package:dir`
 - **THEN** electron-builder logs no "dependency not found on disk" warning
 - **AND** `verify:packaged-runtime-deps` finds no version mismatch and exits 0
-- **Verified by:** `pnpm --filter @pi-gui/desktop run package:dir > /tmp/pi-gui-package-dir.log 2>&1 && ! grep -q "dependency not found on disk" /tmp/pi-gui-package-dir.log && PI_APP_TEST_RELEASE_DIR=release PI_APP_PACKAGE_PLATFORM=darwin pnpm --filter @pi-gui/desktop run verify:packaged-runtime-deps`
+- **Verified by:** `out=$(pnpm --filter @pi-gui/desktop run package:dir 2>&1) && ! printf '%s\n' "$out" | grep "dependency not found on disk" && PI_APP_TEST_RELEASE_DIR=release PI_APP_PACKAGE_PLATFORM=darwin pnpm --filter @pi-gui/desktop run verify:packaged-runtime-deps`
 
 #### Scenario: The dependency check rejects a pi version other than the locked one
 

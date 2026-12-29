@@ -116,3 +116,32 @@ function readLockedPiCodingAgentVersion() {
 ## 3. Mac package
 
 - [x] 3.1 Run the scenario "A freshly packaged macOS app passes the dependency check" with its "Verified by" command. It must exit 0.
+
+## Review fix round 1
+
+One finding, accepted. No finding is refuted.
+
+Finding 1 (the Mac scenario writes `/tmp/pi-gui-package-dir.log`), accepted under rule 3: the check misses a failure that the review bar covers. All worktrees share that one file. If a second run overwrites it before the first run reads it, the first run reads the wrong log. A package with the "dependency not found on disk" warning then passes. The designer reproduced this with a stub `pnpm`. The command also leaves a scratch file in `/tmp`, as the reviewer says.
+
+The reviewer proposed a log in the task's scratch folder. This plan does not use it. The spec stays after the task ends, and pi-gui deletes the scratch folder with the worktree. The command now keeps the output in a shell variable, so there is no file. The other scenarios in this spec already work this way.
+
+The "Verified by" line of the scenario "A freshly packaged macOS app passes the dependency check" changes. Its WHEN, THEN and AND lines stay the same. `specs/packaged-app-dependencies/spec.md` in this change already has the new line. No code and no test file changes. The scenario command is the test for this fix.
+
+- [x] R1.1 (finding 1, rule 3) Do not edit `openspec/specs/packaged-app-dependencies/spec.md`. The archive step updates it. Run the scenario "A freshly packaged macOS app passes the dependency check" with its new "Verified by" command. It must exit 0. Then commit `specs/packaged-app-dependencies/spec.md` and `tasks.md` of this change, and push.
+
+Designer evidence. The stub runs used a fake `pnpm` that fails or prints the warning on request. Each gave the same result in `sh`, `bash`, `dash`, `zsh` and `bash -o pipefail`.
+
+| Run of the new command | Result |
+| --- | --- |
+| Stub: all steps pass | exit 0 |
+| Stub: packaging fails | exit 1, the version check does not run |
+| Stub: packaging prints the warning on stderr | exit 1, prints the warning line, the version check does not run |
+| Stub: the version check fails | exit 1 |
+| Real `package:dir` and version check on macOS, in the scratch clone with the same script as this pull request | exit 0 in about 6 minutes, `/tmp/pi-gui-package-dir.log` not touched |
+
+| Two stub runs at the same time, one with the warning and one healthy | Old command | New command |
+| --- | --- | --- |
+| The run with the warning | exit 0 (wrong) | exit 1 |
+| The healthy run | exit 0 | exit 0 |
+
+When packaging fails, the new command prints no build output. Run `pnpm --filter @pi-gui/desktop run package:dir` to see it.
