@@ -1562,7 +1562,8 @@ app
               submit: (sessionRef, text, deliverAs, attachments, messageId) =>
                 store.submitPhoneMessage(sessionRef, text, deliverAs, attachments, messageId),
               hasMessage: (sessionRef, messageId) => store.hasPhoneMessage(sessionRef, messageId),
-              stop: (sessionRef) => store.cancelCurrentRun(sessionRef),
+              // Not in the window action queue, which a long command can hold.
+              stop: (sessionRef) => withActionErrorScope(() => store.cancelCurrentRun(sessionRef)),
               archive: (sessionRef) =>
                 withActionErrorScope(() =>
                   windowOwner.runStateAction(windowOwner.windowShowingSession(sessionRef), () =>

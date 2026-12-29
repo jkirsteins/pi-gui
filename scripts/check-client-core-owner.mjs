@@ -447,8 +447,8 @@ const THREAD_ACTION_FUNCTIONS = {
   ],
   [THREAD_MENU]: ["buildThreadActions"],
 };
+// The composer hook asks the window core's `stopBegin` instead, which applies `can_stop`.
 const THREAD_ACTION_CALLS = {
-  [COMPOSER_HOOK]: "canStop",
   [COMPOSER_PANEL]: "canStop",
   [APP]: "canFork",
   [THREAD_HOOK]: "nameChanges",
@@ -469,6 +469,7 @@ const THREAD_ACTION_FILES = [
   ...new Set([
     ...Object.keys(THREAD_ACTION_FUNCTIONS),
     ...Object.keys(THREAD_ACTION_CALLS),
+    COMPOSER_HOOK,
     ACTION_FACTS,
   ]),
 ];
@@ -866,6 +867,7 @@ areas["thread-list"] = (root) => [
 areas["thread-actions"] = (root) => [
   ...threadActionWrapperErrors(root),
   ...threadActionCallErrors(root),
+  ...tsCallErrors(root, COMPOSER_HOOK, ["stopBegin"]),
   ...questionTextErrors(root),
   ...phoneActionCallErrors(root),
 ];

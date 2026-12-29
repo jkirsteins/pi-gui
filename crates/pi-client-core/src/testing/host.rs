@@ -34,6 +34,8 @@ pub enum RequestKind {
     Archive,
     /// A project's new name.
     Rename,
+    /// A run to stop.
+    Stop,
 }
 
 /// A request from a surface to the host.

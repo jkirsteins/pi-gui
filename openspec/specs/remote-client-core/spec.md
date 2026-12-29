@@ -65,7 +65,7 @@ The core SHALL mirror the desktop's projection. A full snapshot replaces the mir
 
 - **WHEN** the open thread T is idle and the user sends "Hi" and the desktop answers ok; then T is running and the user steers with "Use X", queues "Then Y" and stops; the desktop answers ok to the steer and the queue, and refuses the stop with the error "Thread busy"; the user also sends an empty text and a text of only spaces
 - **THEN** while T is idle the composer allows send only, and while T is running it allows steer, queue and stop but not send
-- **AND** each action sends one `command` frame for T, with the actions send, steer, queue and stop with their texts; on a version 16 session the first three have three different ids, each `m-` and the hex of the 16 random bytes the core asked the shell for before that frame, and the stop has the id `c1`; on a version 15 session the ids are `c1` to `c4` and the core asks for no 16 random bytes; the composer is pending until every result arrived; and the refused stop shows "Thread busy"
+- **AND** each action sends one `command` frame for T, with the actions send, steer, queue and stop with their texts; on a version 16 session the first three have three different ids, each `m-` and the hex of the 16 random bytes the core asked the shell for before that frame, and the stop has the id `c1`; on a version 15 session the ids are `c1` to `c4` and the core asks for no 16 random bytes; the composer is pending until the steer and the queue are answered, and not pending while only the stop waits; and the refused stop shows "Thread busy"
 - **AND** the empty and blank texts send nothing
 - **AND** on the version 16 session, a second `Send` before the shell gives the random bytes sends nothing, so one frame goes out
 
@@ -268,7 +268,7 @@ The core SHALL give each thread row one status mark, first match wins: needs you
 
 ### Requirement: The composer view carries the model, the thinking level, the run state and staleness
 
-`ComposerView` SHALL have `model` and `thinking_level`: the open thread's held pick when there is one, else the value of its summary. It SHALL have `running`, true when the open thread runs and the view is not stale, and `stale`, equal to the view model's `stale`.
+`ComposerView` SHALL have `model` and `thinking_level`: the open thread's held pick when there is one, else the value of its summary. It SHALL have `running`, true when the open thread runs and the view is not stale, and `stale`, equal to the view model's `stale`. It SHALL have `stopping`, true when the core holds a stop of the open thread and `running` is true. While `stopping` is true, `can_stop` SHALL be false. A waiting stop SHALL NOT make the composer pending.
 
 #### Scenario: The composer view follows the summary, the run state and the connection
 
@@ -1657,3 +1657,16 @@ While the viewer's place is one of its first two images and the thread has older
 - **THEN** the core asks for older entries and for that section
 - **WHEN** the section's text names an image, the next older page has no image, and the page after that has three
 - **THEN** the core asked for both pages without another event of the shell, the viewer lists the five images in transcript order with its place unchanged, and it asks for no further page
+
+### Requirement: A lost connection ends a stop on the phone
+
+When the session ends, the core SHALL drop every held stop and SHALL NOT send it again. A stop with no answer SHALL show "Not confirmed: the connection was lost." After the reconnect the composer SHALL show the thread's real state.
+
+#### Scenario: A stop that waits at a connection loss gives way to the real state
+
+- **WHEN** a paired core shows the running thread T, and the user presses Stop
+- **THEN** the composer view is stopping, running and not pending, `can_stop` is false, and steer and queue are allowed
+- **WHEN** the socket closes before the answer
+- **THEN** the composer view is not stopping and has the error "Not confirmed: the connection was lost."
+- **WHEN** the core is online again and the snapshot has T running
+- **THEN** the composer view is running and not stopping, `can_stop` is true, and the desktop reads no second stop

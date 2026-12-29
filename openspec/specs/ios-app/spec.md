@@ -795,3 +795,15 @@ The app, its notification extension and its core SHALL hold no fake desktop code
 - **WHEN** the check reads the sources of `apps/ios/Pi`, `apps/ios/PiNotifications` and `crates/pi-remote-core/src`, `apps/ios/project.yml`, and the normal dependencies of `pi-remote-core`
 - **THEN** no source names the fake desktop or its pairing variable, and the `PI_TEST_` names in the sources are exactly the ones listed in the check, which are the names from before this change
 - **AND** `pi-remote-core` does not depend on `pi-remote-node`, the crate that holds the program
+
+### Requirement: The composer shows that the thread is stopping
+
+While the composer view is `stopping`, the app SHALL show the text "Stopping..." with the running mark, and, when the message box is empty, a disabled Stop button. With text in the box the app SHALL show the usual send actions.
+
+#### Scenario: The phone shows Stopping while the desktop holds the stop
+
+- **WHEN** a simulator is paired with a real desktop, Alpha is open on the phone and runs, the desktop holds the phone's commands, and the user taps `stop`
+- **THEN** within 2 seconds the mark `composer-running` has the label "Stopping...", and `stop` is there and disabled
+- **AND** after a second tap on `stop` the desktop holds one command
+- **WHEN** the desktop releases the commands
+- **THEN** `composer-running` is gone, `send` shows instead of `stop`, and Alpha does not run on the desktop

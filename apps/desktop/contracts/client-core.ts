@@ -14,6 +14,7 @@ import {
   archiveAsks,
   canFork,
   canStop,
+  runningText,
   changeOf,
   edit,
   nameChanges as coreNameChanges,
@@ -93,6 +94,7 @@ export {
   pinnedOrder,
   question,
   rowButton,
+  runningText,
   selectionAfterArchive,
   selectionAfterArchiving,
   selectionAfterFamily,
@@ -157,6 +159,12 @@ export {
 };
 
 /** What the window's shell must do after a call into the core. It runs these and decides nothing. */
+export interface StopTimer {
+  readonly kind: "arm-stop-timer";
+  readonly stop: number;
+  readonly ms: number;
+}
+
 export type DesktopEffect =
   | { readonly kind: "arm-draft-timer"; readonly ms: number }
   | { readonly kind: "cancel-draft-timer" }
@@ -180,7 +188,8 @@ export type DesktopEffect =
   | { readonly kind: "hide-attachments"; readonly ids: readonly string[] }
   | { readonly kind: "show-attachments" }
   | { readonly kind: "undo-annotations" }
-  | { readonly kind: "jump-to-latest" };
+  | { readonly kind: "jump-to-latest" }
+  | StopTimer;
 
 /** What the jump-to-latest button shows. */
 export type JumpButton = "hidden" | "latest" | "new-activity";
@@ -487,6 +496,32 @@ class WindowCore {
     content: string,
   ): JumpButton {
     return this.core.viewportButton(thread, following, remaining, content) as JumpButton;
+  }
+
+  /** The id of the stop to send; undefined when it must not be sent. */
+  stopBegin(
+    workspaceId: string,
+    sessionId: string,
+    running: boolean,
+    led: boolean,
+  ): number | undefined {
+    return this.core.stopBegin(workspaceId, sessionId, running, led);
+  }
+
+  stopSettled(stop: number, ok: boolean): { readonly effects: readonly StopTimer[] } {
+    return parse(this.core.stopSettled(stop, ok));
+  }
+
+  stopExpired(stop: number): void {
+    this.core.stopExpired(stop);
+  }
+
+  stopping(
+    workspaceId: string | undefined,
+    sessionId: string | undefined,
+    running: boolean,
+  ): boolean {
+    return this.core.stopping(workspaceId, sessionId, running);
   }
 
   releaseWatch(): readonly { readonly workspaceId: string; readonly sessionId: string }[] {
