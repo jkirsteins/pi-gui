@@ -66,7 +66,7 @@ The owner guard SHALL cover the files that the action rules came from. It SHALL 
 
 #### Scenario: The guard fails when an action rule comes back
 
-- **WHEN** the guard runs on each of these fixtures: `state-patches.ts` where `restoreSessionPatch` has a body that does not use the core; `thread-actions.tsx` with one more `if`; `use-session-composer.tsx` without its `canStop` call; `use-workspace-menu.tsx` with the text of the worktree question; `header.rs` that compares the names itself and does not call `name_changes`; and then on the real repository
-- **THEN** each of the five fixtures fails with an error that names the file, or the folder `crates/pi-remote-core/src` for the last one, and says new client logic belongs in the core
+- **WHEN** the guard runs on each of these fixtures: `state-patches.ts` where `restoreSessionPatch` has a body that does not use the core; `thread-actions.tsx` with one more `if`; `use-session-composer.tsx` without its `canStop` call; `use-workspace-menu.tsx` with the text of the worktree question; `header.rs` that compares the names itself and does not call `name_changes`; `archive.rs` that decides with `finished` itself and does not call `archive_asks`, while `header.rs` still calls it; and then on the real repository
+- **THEN** each of the six fixtures fails with an error that names the file and says new client logic belongs in the core
 - **AND** the run on the real repository passes
 - **Verified by:** `node --test --test-name-pattern="thread action rules" scripts/check-client-core-owner.test.mjs`

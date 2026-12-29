@@ -456,8 +456,21 @@ test("thread action rules", () => {
     projectHook,
   );
   assertNames(
-    run({ [header]: replaced("!name_changes(current, name)", "current == name") }),
-    "crates/pi-remote-core/src",
+    run({
+      [header]: replaced("!name_changes(current.as_bytes(), name.as_bytes())", "current == name"),
+    }),
+    header,
+  );
+  const archive = "crates/pi-remote-core/src/archive.rs";
+  assertNames(
+    run({
+      [archive]: (text) =>
+        replaced(
+          "archive_asks, ",
+          "",
+        )(replaced("!archive_asks(finished(&row))", "finished(&row)")(text)),
+    }),
+    archive,
   );
   assert.deepEqual(checkClientCoreOwner(repo, { area: "thread-actions" }), []);
 });

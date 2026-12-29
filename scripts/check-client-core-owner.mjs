@@ -454,6 +454,11 @@ const THREAD_ACTION_CALLS = {
   [THREAD_HOOK]: "nameChanges",
   [PROJECT_HOOK]: "nameChanges",
 };
+const PHONE_ACTION_CALLS = {
+  "crates/pi-remote-core/src/archive.rs": ["archive_asks", "question", "change_of"],
+  "crates/pi-remote-core/src/header.rs": ["archive_asks", "name_changes", "question"],
+  "crates/pi-remote-core/src/app.rs": ["can_stop"],
+};
 const QUESTION_TEXTS = [
   "It is not done.",
   "This removes the git worktree from disk",
@@ -656,14 +661,15 @@ function questionTextErrors(root) {
     .map((file) => `${file}: writes the text of a question of the core again; ${REMEDY}.`);
 }
 
-// Like rustCallErrors, for short names that another name may end with.
-function rustNameCallErrors(root, names) {
-  const text = rustFiles(root, REMOTE_SRC)
-    .map((file) => rustSource(root, file))
-    .join("\n");
-  return names
-    .filter((name) => !new RegExp(`\\b${name}\\s*\\(`).test(text))
-    .map((name) => `${REMOTE_SRC}: does not call ${name}(; ${REMEDY}.`);
+// Per file, so that one caller of a name does not stand in for another.
+function phoneActionCallErrors(root) {
+  return Object.entries(PHONE_ACTION_CALLS).flatMap(([file, names]) => {
+    if (!existsSync(path.join(root, file))) return [`${file}: not found; ${REMEDY}.`];
+    const text = rustSource(root, file);
+    return names
+      .filter((name) => !new RegExp(`\b${name}\s*\(`).test(text))
+      .map((name) => `${file}: does not call ${name}(; ${REMEDY}.`);
+  });
 }
 
 function rustWindowStoreErrors(root) {
@@ -861,13 +867,7 @@ areas["thread-actions"] = (root) => [
   ...threadActionWrapperErrors(root),
   ...threadActionCallErrors(root),
   ...questionTextErrors(root),
-  ...rustNameCallErrors(root, [
-    "can_stop",
-    "name_changes",
-    "archive_asks",
-    "question",
-    "change_of",
-  ]),
+  ...phoneActionCallErrors(root),
 ];
 
 // ---------------------------------------------------------------- ratchet
