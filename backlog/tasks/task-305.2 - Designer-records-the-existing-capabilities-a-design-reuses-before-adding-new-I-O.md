@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-10T13:05:35Z'
+updated_date: '2026-12-29T21:49:02Z'
 labels:
   - lifecycle
 dependencies: []
@@ -41,3 +42,9 @@ Related: TASK-172 (smallest viable change).
 - [ ] #3 lead.md Discuss tells the lead to name existing capabilities in options that add a data source
 - [ ] #4 designer.md says new I/O or concurrency at a decision point needs a stated reason
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-29: attempt stopped in discuss, nothing built. The user narrowed TASK-305 to TASK-305.14, 305.16, 305.18 and 305.19, so this subtask is dropped for now.
+<!-- SECTION:NOTES:END -->
