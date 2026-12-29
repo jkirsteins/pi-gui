@@ -56,6 +56,7 @@ fn new_thread_messages_have_the_documented_json_and_older_json_is_unchanged() {
             },
             offset: 0,
             attempt: 1,
+            large: false,
         },
         r#"{"type":"image_request","content":{"thread":"","image":{"type":"project_icon","content":{"project":"p","icon":"abc"}},"offset":0,"attempt":1}}"#,
     );
