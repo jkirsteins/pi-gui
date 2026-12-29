@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-27T21:05:48Z'
-updated_date: '2026-12-28T08:49:03Z'
+updated_date: '2026-12-28T22:18:10Z'
 labels:
   - desktop
   - testing
@@ -29,6 +29,7 @@ Scope: make the test's seeded model match one the app offers (or seed it so the 
 - [ ] #1 composer-responsive-actions.spec.ts passes all 14 tests on jk
 - [ ] #2 The test does not depend on agent PI_* environment variables
 - [ ] #3 The shared test helper seeds a model the app offers, and the five failed-send tests and model-change-keeps-draft pass on jk
+- [ ] #4 composer-controls, enabled-model-globs, extensions and model-scope-toggle pass on jk
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -37,4 +38,6 @@ Scope: make the test's seeded model match one the app offers (or seed it so the 
 2026-12-28 from TASK-473.3: the cause is the shared desktop test helper, which seeds gpt-5 while the app comes up on openai:gpt-6.2-sol and treats it as unavailable, so Send stays off. It breaks five failed-send tests (all pass with the model changed) and probably model-change-keeps-draft (looks for a gpt-5 button). Fix it in the shared helper, not only in composer-responsive-actions.spec.ts, and run every desktop test that uses the helper.
 
 2026-12-28 from TASK-349 (PR #289): with the seeded model changed to gpt-6.2-sol in apps/desktop/tests/helpers/electron-app.ts, these five pass: composer-draft-sync (2), composer-draft-flush "extension card button...", model-change-keeps-draft, extension-draft-actions. model-change-keeps-draft also needs its own names changed (the gpt-5 buttons and the /GPT-5/ menu entry). For AC #2: the helper already deletes PI_MODEL and PI_PROVIDER (INHERITED_APP_ENV_VARS), so they do not reach the test app. The edit was local and is not committed.
+
+2026-12-28 from TASK-473.18 (PR #295): root cause confirmed. pi 1.12 no longer lists openai/gpt-5, which the shared fixture seeds. 16 more core tests fail for it: composer-controls, composer-responsive-actions, enabled-model-globs, extensions and model-scope-toggle. All 16 pass when the model is seeded. Likely fix: seed the model in the shared helper (call a seedGpt5Model helper inside seedAgentDir), or seed a model pi 1.12 lists. Run all five files plus the ones named above.
 <!-- SECTION:NOTES:END -->
