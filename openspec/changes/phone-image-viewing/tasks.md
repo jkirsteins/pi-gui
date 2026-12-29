@@ -59,7 +59,7 @@ The plans, the evidence and the tests are in `design.md`, section "Review fix ro
 - [x] R1.6 (finding 6, rule 1) Drive paths decode to one form: `decoded_path`. Test `a_windows_file_url_and_its_drive_path_are_one_image` in `crates/pi-client-core/tests/image_paths.rs`.
 - [x] R1.7 (finding 7, rule 2) `ViewerPageSync` decides the page after a swipe; a cancelled swipe shows the core's place. Tests `ViewerPageSyncTests` (two tests); add the file to `PiUITests` in `project.yml`.
 - [x] R1.8 (finding 8, rule 2) Remove `Viewer.asked`. Test `a_section_a_snapshot_dropped_is_asked_again` in `crates/pi-remote-core/tests/viewer.rs`.
-- [ ] R1.9 Run each new test, every `Verified by` command of the scenarios in `desktop-remote-api`, `remote-client-core` and `inline-images`, the two `ios-app` store and GIF tests, and `node apps/ios/scripts/ios.mjs guardrails`. Run the simulator scenario if the machine allows it.
+- [x] R1.9 Run each new test, every `Verified by` command of the scenarios in `desktop-remote-api`, `remote-client-core` and `inline-images`, the two `ios-app` store and GIF tests, and `node apps/ios/scripts/ios.mjs guardrails`. Run the simulator scenario if the machine allows it.
 
 Refuted:
 - Finding 2 (queued answers after a thread switch): no new access. Each answer is checked against the open thread when it arrives, the phone may open that thread again at any time, and `origin/jk` already sends after a switch (`phone-view.ts` line 286). What is left is a few stale pages that the phone drops: a bandwidth cost with no material consequence, so it meets no rule.
