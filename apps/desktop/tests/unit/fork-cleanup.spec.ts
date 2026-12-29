@@ -8,6 +8,7 @@ import type { CatalogStorage, WorktreeCatalogEntry } from "@pi-gui/catalogs";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { ThreadStartRecord } from "../../contracts/thread-start";
 import { GitWorktreeManager } from "../../electron/platform/worktrees/worktree-manager";
+import { WorktreeTracker } from "../../electron/platform/worktrees/worktree-tracking";
 import { forkThread } from "../../electron/workspace/app-store-worktree";
 
 const run = promisify(execFile);
@@ -49,6 +50,18 @@ async function fork(environment: "local" | "worktree", failAt: "transcript" | "p
   const fail = (at: typeof failAt) => {
     if (at === failAt) throw new Error(`${at} failed`);
   };
+  const manager = new GitWorktreeManager({ catalogStorage: catalog() });
+  const tracker = new WorktreeTracker(
+    root,
+    (worktree) =>
+      manager.removeAppWorktree({
+        projectPath: worktree.projectPath,
+        path: worktree.path,
+        branchName: worktree.branchName,
+        force: true,
+      }),
+    () => undefined,
+  );
   const host = {
     initialize: async () => undefined,
     workspaceRefFromState: () => project,
@@ -59,7 +72,7 @@ async function fork(environment: "local" | "worktree", failAt: "transcript" | "p
     runSlowStep: async (_id: string, work: () => Promise<unknown>) => work(),
     extensionFlagsForSession: () => undefined,
     worktreeRoot: join(root, "worktrees"),
-    worktreeManager: new GitWorktreeManager({ catalogStorage: catalog() }),
+    worktreeManager: manager,
     driver: {
       validateForkSession: async () => undefined,
       syncWorkspace: async (path: string) => ({ workspace: { workspaceId: path, path } }),
@@ -80,8 +93,8 @@ async function fork(environment: "local" | "worktree", failAt: "transcript" | "p
       },
       closeSession: async () => undefined,
     },
-    recordWorktree: async () => undefined,
-    retireOwnedWorktree: () => undefined,
+    recordWorktree: (entry: Parameters<WorktreeTracker["record"]>[0]) => tracker.record(entry),
+    retireOwnedWorktree: (ref: SessionRef) => tracker.retire(ref),
     noteSessionCreated: () => undefined,
     updateSessionConfig: () => undefined,
     recordExtensionFlags: () => undefined,
@@ -102,6 +115,7 @@ async function fork(environment: "local" | "worktree", failAt: "transcript" | "p
     environment,
   });
   await failed;
+  await tracker.idle();
   const result = {
     error: record!.error,
     archived: archived.map((ref) => ref.sessionId),
@@ -112,6 +126,7 @@ async function fork(environment: "local" | "worktree", failAt: "transcript" | "p
     ),
     branches: await git(repo, "branch", "--list", "pi/*"),
     worktrees: (await git(repo, "worktree", "list")).split("\n").length,
+    totals: tracker.getTotals(),
   };
   await rm(root, { recursive: true, force: true });
   return result;
@@ -126,6 +141,7 @@ for (const failAt of ["transcript", "publish"] as const) {
       folder: false,
       branches: "",
       worktrees: 1,
+      totals: { created: 1, removed: 1 },
     });
   });
 

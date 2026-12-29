@@ -577,18 +577,15 @@ async function beginForkStart(
       )
     : undefined;
   const title = store.sessionFromState(sourceRef)?.title;
-  let rollbackWorktree: (() => Promise<void>) | undefined;
   // A fork that fails after the driver made it leaves no live thread and no worktree.
   const discard = async ({ session }: { readonly session: { readonly ref: SessionRef } }) => {
     const log = (error: unknown) =>
       console.error("[app-store-worktree] discarding a failed fork", error);
     await store.driver.archiveSession(session.ref).catch(log);
     await store.driver.closeSession(session.ref).catch(log);
-    if (rollbackWorktree) {
-      await rollbackWorktree();
-      store.retireOwnedWorktree(session.ref);
-    }
-    await store.refreshState({ refreshWorktrees: Boolean(rollbackWorktree) }).catch(log);
+    // The tracker owns the recorded worktree and removes it.
+    if (worktreeOptions) store.retireOwnedWorktree(session.ref);
+    await store.refreshState({ refreshWorktrees: Boolean(worktreeOptions) }).catch(log);
   };
 
   return runThreadStart(store, {
@@ -613,7 +610,6 @@ async function beginForkStart(
           rootWorkspace && worktreeOptions
             ? await addWorktree(store, rootWorkspace, worktreeOptions, step, { planned: true })
             : undefined;
-        rollbackWorktree = added?.rollback;
         const targetWorkspace = added?.workspace ?? sourceWorkspace;
         // A fork keeps the flags its source thread started with, as terminal pi keeps them for the process.
         const extensionFlagValues =
