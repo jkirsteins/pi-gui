@@ -2,8 +2,9 @@ import XCTest
 
 extension DesktopE2ETests {
     func testStopShowsStoppingAtOnce() throws {
-        guard let payload = ProcessInfo.processInfo.environment["PI_E2E_PAYLOAD"], !payload.isEmpty else {
-            XCTFail("PI_E2E_PAYLOAD is missing")
+        let environment = ProcessInfo.processInfo.environment
+        guard let payload = environment["PI_E2E_PAYLOAD"], let want = environment["PI_E2E_WANT_FILE"] else {
+            XCTFail("the environment is missing")
             return
         }
         let app = XCUIApplication()
@@ -20,13 +21,13 @@ extension DesktopE2ETests {
         send(app, "hang")
         let stop = app.buttons["stop"]
         XCTAssertTrue(stop.waitForExistence(timeout: 60), "Stop shows while Alpha runs")
-        // The desktop starts to hold commands once it sees the run.
-        Thread.sleep(forTimeInterval: 8)
+        ask("hold", want)
         stop.tap()
         waitForLabel(app.element("composer-running"), equals: "Stopping...", timeout: 2)
         XCTAssertTrue(stop.exists, "Stop stays in place")
         XCTAssertFalse(stop.isEnabled, "Stop is disabled while the thread stops")
         stop.tap()
+        ask("release", want)
         XCTAssertTrue(
             app.element("composer-running").waitForNonExistence(timeout: 90),
             "the mark leaves once the desktop stopped the run")

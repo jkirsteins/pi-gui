@@ -1198,58 +1198,47 @@ test("the simulator app shows Stopping while the desktop holds the stop", async 
   const workspacePath = await makeWorkspace("ios-stop");
   await writeUiState(userDataDir, { version: 19, remoteRelayUrl: relay.url });
   const rig = await startStopWorkRig({ workspacePath, userDataDir, reply: () => ({ hang: true }) });
-  let child: ReturnType<typeof spawn> | undefined;
-  let output = "";
+  const want = join(userDataDir, "want-step");
+  let run: ReturnType<typeof runXcuiTest> | undefined;
   try {
     await createNamedThread(rig.window, "Alpha");
     const alpha = await selectedRef(rig.window);
     await turnOnPhoneAccess(rig.window);
     const payload = await createRemotePairing(rig.harness);
 
-    child = spawn(
-      "node",
-      [
-        iosScript,
-        "test",
-        "--no-build",
-        "--only",
-        "PiUITests/DesktopE2ETests/testStopShowsStoppingAtOnce",
-        "--env",
-        `PI_E2E_PAYLOAD=${payload}`,
-      ],
-      { cwd: repoRoot },
-    );
-    child.stdout?.on("data", (chunk) => (output += chunk));
-    child.stderr?.on("data", (chunk) => (output += chunk));
-    const exit = new Promise<number | null>((done) => {
-      child?.on("close", (code) => done(code));
-      child?.on("error", () => done(-1));
-    });
+    run = runXcuiTest("testStopShowsStoppingAtOnce", payload, [
+      "--env",
+      `PI_E2E_WANT_FILE=${want}`,
+    ]);
 
     const dialog = rig.window.getByRole("dialog", { name: "Allow this phone?" });
-    await expect(dialog).toBeVisible({ timeout: 180_000 });
+    await Promise.race([expect(dialog).toBeVisible({ timeout: 180_000 }), failsEarly(run)]);
     await dialog.getByRole("button", { name: "Allow", exact: true }).click();
     await expect(dialog).toHaveCount(0, { timeout: 15_000 });
 
-    // The phone's own message starts the run, so Alpha is open on the phone when the hold starts.
-    await expect.poll(() => rig.server.pendingRequestCount(), { timeout: 240_000 }).toBe(1);
-    await holdPhoneCommands(rig.harness);
-    await expect.poll(() => heldPhoneCommands(rig.harness), { timeout: 120_000 }).toBe(1);
-    // Long enough for the phone to check its view and to tap a second time.
-    await new Promise((done) => setTimeout(done, 12_000));
-    expect(await heldPhoneCommands(rig.harness)).toBe(1);
-    await releasePhoneCommands(rig.harness);
+    const steps = async () => {
+      await xcuiStep(want, "hold", async () => {
+        await expect.poll(() => rig.server.pendingRequestCount(), { timeout: 60_000 }).toBe(1);
+        await holdPhoneCommands(rig.harness);
+      });
+      // Asked after the second tap.
+      await xcuiStep(want, "release", async () => {
+        expect(await heldPhoneCommands(rig.harness)).toBe(1);
+        await releasePhoneCommands(rig.harness);
+      });
+    };
+    await Promise.race([steps(), failsEarly(run)]);
 
     const code = await Promise.race([
-      exit,
+      run.exit,
       new Promise<"timeout">((done) => setTimeout(() => done("timeout"), 300_000)),
     ]);
     if (code !== 0) {
-      throw new Error(`The XCUITest run ended with ${String(code)}:\n${output.slice(-4000)}`);
+      throw new Error(`The XCUITest run ended with ${String(code)}\n${xcuiReport(run)}`);
     }
     await expect.poll(async () => (await sessionOf(rig.window, alpha))?.status).not.toBe("running");
   } finally {
-    if (child && child.exitCode === null) child.kill("SIGINT");
+    run?.stop();
     await rig.close().catch(() => undefined);
   }
 });
@@ -1337,6 +1326,15 @@ function failsEarly(run: ReturnType<typeof runXcuiTest>): Promise<never> {
     if (code === 0) return new Promise<never>(() => undefined);
     throw new Error(`The XCUITest run ended with ${String(code)}\n${xcuiReport(run)}`);
   });
+}
+
+// The XCUITest writes the step it wants; removing the file tells it the step is done.
+async function xcuiStep(want: string, wanted: string, act: () => Promise<void>): Promise<void> {
+  await expect
+    .poll(() => readFile(want, "utf8").catch(() => ""), { timeout: 600_000 })
+    .toBe(wanted);
+  await act();
+  await rm(want);
 }
 
 test("the simulator app opens a thread from its cache and keeps the last message in view", async () => {
@@ -1843,14 +1841,7 @@ test("the simulator app shows a large image's progress after a tap, and shows an
     await dialog.getByRole("button", { name: "Allow", exact: true }).click();
     await expect(dialog).toHaveCount(0, { timeout: 15_000 });
 
-    // The XCUITest writes the step it wants; removing the file tells it the step is done.
-    const step = async (wanted: string, act: () => Promise<void>) => {
-      await expect
-        .poll(() => readFile(want, "utf8").catch(() => ""), { timeout: 600_000 })
-        .toBe(wanted);
-      await act();
-      await rm(want);
-    };
+    const step = (wanted: string, act: () => Promise<void>) => xcuiStep(want, wanted, act);
     const steps = async () => {
       await step("further", () => holdGifReads(rig, 3_975_500));
       await step("release", () => holdGifReads(rig, Number.MAX_SAFE_INTEGER));
