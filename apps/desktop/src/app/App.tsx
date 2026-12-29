@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { newThreadDefaults } from "../../contracts/new-thread";
+import { shownBilling } from "../../contracts/model-options";
 import { useStableCallback } from "../lib/use-stable-callback";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import {
@@ -15,6 +17,7 @@ import { useDesktopAppState } from "./desktop-app-state";
 import { composerAuthKey, threadComposerScope } from "./actions/action-keys";
 import { useAppActions } from "./use-app-actions";
 import { logUnexpectedActionError, useStateActionRunner } from "./actions/use-desktop-actions";
+import { useShownSessionPicks } from "./actions/pending-values";
 import { useNavigation } from "./actions/view-switch";
 import { WindowActionErrorAlert } from "./actions/window-action-error";
 import { DesktopStartupSurface, toStartupSurfaceState } from "./desktop-recovery";
@@ -222,24 +225,17 @@ export default function App() {
   const selectedWorktree = selectedWorkspace
     ? linkedWorktreeByWorkspaceId.get(selectedWorkspace.id)
     : undefined;
-  const selectedModelOptions = buildModelOptions(selectedModelRuntime);
-  const selectedDefaultEnabled = selectedModelOptions.some(
-    (m) =>
-      m.providerId === selectedModelRuntime?.settings.defaultProvider &&
-      m.modelId === selectedModelRuntime?.settings.defaultModelId,
-  );
-  const resolvedSessionProvider =
-    selectedSession?.config?.provider ??
-    (selectedDefaultEnabled ? selectedModelRuntime?.settings.defaultProvider : undefined);
-  const resolvedSessionModelId =
-    selectedSession?.config?.modelId ??
-    (selectedDefaultEnabled ? selectedModelRuntime?.settings.defaultModelId : undefined);
-  const resolvedSessionThinkingLevel =
-    selectedSession?.config?.thinkingLevel ?? selectedModelRuntime?.settings.defaultThinkingLevel;
-  const selectedSessionModelOnboarding = deriveModelOnboardingState(selectedModelRuntime, {
-    provider: resolvedSessionProvider,
-    modelId: resolvedSessionModelId,
-  });
+  const selectedModelOptions = buildModelOptions(selectedModelRuntime, selectedSession?.config);
+  const sessionDefaults = newThreadDefaults(selectedModelRuntime);
+  const config = selectedSession?.config;
+  const picks = {
+    provider: config?.provider ?? sessionDefaults.provider,
+    modelId: config?.modelId ?? sessionDefaults.modelId,
+    billing: config?.billing,
+    thinkingLevel: config?.thinkingLevel ?? sessionDefaults.thinkingLevel,
+  };
+  const shownPicks = useShownSessionPicks(selectedWorkspace?.id, selectedSession?.id, picks);
+  const selectedSessionModelOnboarding = deriveModelOnboardingState(selectedModelRuntime, picks);
   const queuedComposerMessages = snapshot?.queuedComposerMessages ?? [];
   const editingQueuedMessageId = snapshot?.editingQueuedMessageId;
   const runningLabel = useRunningLabel(
@@ -914,8 +910,9 @@ export default function App() {
           selectedThreadTarget
             ? {
                 options: selectedModelOptions,
-                currentProvider: resolvedSessionProvider,
-                currentModelId: resolvedSessionModelId,
+                currentProvider: shownPicks.provider,
+                currentModelId: shownPicks.modelId,
+                currentBilling: shownBilling(selectedModelRuntime, shownPicks),
               }
             : undefined
         }
@@ -1110,6 +1107,7 @@ export default function App() {
                 promptRefine={newThread.promptRefine}
                 provider={newThread.resolvedProvider}
                 modelId={newThread.resolvedModelId}
+                billing={newThread.billing}
                 thinkingLevel={newThread.resolvedThinkingLevel}
                 modelOnboarding={newThread.modelOnboarding}
                 composerRef={newThread.composerRef}
@@ -1134,10 +1132,7 @@ export default function App() {
                 onSelectWorkspace={newThread.selectWorkspace}
                 onAddFolder={commands.addFolder}
                 onNewProject={commands.newProject}
-                onSetModel={(provider, modelId) => {
-                  newThread.setProvider(provider);
-                  newThread.setModelId(modelId);
-                }}
+                onSetModel={newThread.setModel}
                 onSetThinking={newThread.setThinkingLevel}
                 {...newThread.flagControls}
                 onOpenModelSettings={(section) => openSettings(newThread.workspace?.id, section)}
@@ -1220,9 +1215,10 @@ export default function App() {
                     : undefined
                 }
                 extensionFlags={snapshot.extensionFlagsBySession[selectedSessionKey]}
-                provider={resolvedSessionProvider}
-                modelId={resolvedSessionModelId}
-                thinkingLevel={resolvedSessionThinkingLevel}
+                provider={shownPicks.provider}
+                modelId={shownPicks.modelId}
+                billing={shownPicks.billing}
+                thinkingLevel={shownPicks.thinkingLevel}
                 onClearSlashCommand={slashMenu.resetSlashUi}
                 onComposerKeyDown={handleComposerKeyDown}
                 onComposerPaste={handleComposerPaste}

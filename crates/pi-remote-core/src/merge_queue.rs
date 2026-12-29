@@ -22,6 +22,23 @@ fn fixing(entry: &MergeEntry) -> bool {
     entry.position.is_none()
 }
 
+/// The task as the shared client core counts it.
+fn counted(entry: &MergeEntry) -> Entry {
+    Entry {
+        head: entry.head,
+        fixing: fixing(entry),
+    }
+}
+
+fn chip_kind_view(kind: ChipKind) -> MergeChipKindView {
+    match kind {
+        ChipKind::Paused => MergeChipKindView::Paused,
+        ChipKind::Merging => MergeChipKindView::Merging,
+        ChipKind::Waiting => MergeChipKindView::Waiting,
+        ChipKind::Fixing => MergeChipKindView::Fixing,
+    }
+}
+
 /// The queue mark of a thread that is in one of the lanes, by the shared client core's rule.
 pub(crate) fn queue_mark(lanes: &[MergeLane], thread: &str) -> Option<QueueMarkView> {
     let entry = lanes
@@ -49,14 +66,7 @@ impl Model {
             .iter()
             .map(|lane| Lane {
                 paused: lane.activity == MergeActivity::Paused,
-                entries: lane
-                    .entries
-                    .iter()
-                    .map(|entry| Entry {
-                        head: entry.head,
-                        fixing: fixing(entry),
-                    })
-                    .collect(),
+                entries: lane.entries.iter().map(counted).collect(),
             })
             .collect();
         // The protocol carries no merged records, so an empty queue reads "Empty".
@@ -69,12 +79,7 @@ impl Model {
                 .chips
                 .iter()
                 .map(|chip| MergeChipView {
-                    kind: match chip.kind {
-                        ChipKind::Paused => MergeChipKindView::Paused,
-                        ChipKind::Merging => MergeChipKindView::Merging,
-                        ChipKind::Waiting => MergeChipKindView::Waiting,
-                        ChipKind::Fixing => MergeChipKindView::Fixing,
-                    },
+                    kind: chip_kind_view(chip.kind),
                     count: chip.count,
                 })
                 .collect(),
@@ -117,6 +122,7 @@ impl Model {
                         step_text: entry.step_text.clone(),
                         step_since: entry.step_since.clone(),
                         can_leave: allowed,
+                        kind: chip_kind_view(counted(entry).chip_kind()),
                     })
                     .collect(),
             })

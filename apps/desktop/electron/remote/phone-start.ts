@@ -13,7 +13,7 @@ import {
   newThreadDefaults,
   newThreadStartInput,
   pickerFlags,
-  showsTaskKindChoice,
+  showsProcessChoice,
 } from "../../contracts/new-thread";
 import { findSessionByKey } from "./phone-projection";
 import { buildThreadSidebarModel } from "../../contracts/thread-groups";
@@ -49,7 +49,7 @@ export function newThreadOptionsMessage(raw: unknown, state: DesktopAppState): M
   if (!folder) return undefined;
   const runtime = getEffectiveModelRuntime(state, folder);
   const defaults = newThreadDefaults(runtime);
-  const models = pickerModels(runtime).map((model) => ({
+  const models = pickerModels(runtime, defaults).map((model) => ({
     provider: model.providerId,
     model: model.modelId,
     label: cutChars(model.label, MODEL_LABEL_MAX_CHARS),
@@ -80,7 +80,8 @@ export function threadModelOptionsMessage(
   const found = findSessionByKey(state, thread);
   if (!found) return undefined;
   const workspace = state.workspaces.find((entry) => entry.id === found.ref.workspaceId);
-  const models = pickerModels(getEffectiveModelRuntime(state, workspace)).map((model) => ({
+  const runtime = getEffectiveModelRuntime(state, workspace);
+  const models = pickerModels(runtime, found.session.config).map((model) => ({
     provider: model.providerId,
     model: model.modelId,
     label: cutChars(model.label, MODEL_LABEL_MAX_CHARS),
@@ -134,17 +135,17 @@ export function handlePhoneStart(
   }
   const runtime = getEffectiveModelRuntime(state, folder);
   if (
-    start.kind === "plan" &&
-    !showsTaskKindChoice({ environment, usesOpenSpec: folder.usesOpenSpec, runtime })
+    start.kind === "freeform" &&
+    !showsProcessChoice({ environment, usesOpenSpec: folder.usesOpenSpec, runtime })
   ) {
     return refuse(
-      "Plan is offered only for a worktree thread of an OpenSpec project with the lifecycle on",
+      "Freeform is offered only for a worktree thread of an OpenSpec project with the lifecycle on",
     );
   }
   const picked = start.model;
   if (
     picked &&
-    !pickerModels(runtime).some(
+    !pickerModels(runtime, newThreadDefaults(runtime)).some(
       (model) => model.providerId === picked.provider && model.modelId === picked.model,
     )
   ) {
@@ -174,7 +175,7 @@ export function handlePhoneStart(
         ...(state.extensionFlagsByWorkspace[folder.id] ?? {}),
         ...pickerFlags({ modelId: picked?.model, thinkingLevel }),
       },
-      plan: start.kind === "plan",
+      freeform: start.kind === "freeform",
     });
     return host.startThread(input).then(
       (ref) => commandResult(id, undefined, { thread: sessionKey(ref) }),

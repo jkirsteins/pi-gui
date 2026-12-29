@@ -48,7 +48,6 @@ test("a thread follows the project default until the user pins a type", () => {
     "design",
     "amendment",
     "worker_model",
-    "task_kind",
     "waive_checks",
     "merge",
     "done",

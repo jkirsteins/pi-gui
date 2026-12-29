@@ -1,3 +1,4 @@
+import { missingCredentialMessage } from "@pi-gui/session-driver/billing";
 import { access, readFile, realpath, stat, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import {
@@ -58,6 +59,7 @@ import { isMissingFileError, JsonCatalogStore } from "@pi-gui/catalogs/node";
 import type { SessionFileCatalogStorage } from "@pi-gui/catalogs";
 import {
   isShellMessage,
+  QUEUED_MESSAGE_GONE_ERROR,
   parseShellCommand,
   QUESTION_RECORD_CUSTOM_TYPE,
   SENT_FROM_CUSTOM_TYPE,
@@ -76,8 +78,6 @@ import type {
 import type { ParsedShellCommand, ThreadMessageDetails } from "@pi-gui/session-driver";
 import {
   BILLING_PROVIDER_IDS,
-  API_KEY_NAMES,
-  PLAN_NAMES,
   SECURE_API_KEY_PROVIDER_IDS,
   createBillingCredentials,
   defaultBilling,
@@ -171,12 +171,14 @@ import {
 import { forcePersistPiSession } from "./compat/pi-session-persistence.js";
 import { timeEndOfRunHandlers } from "./compat/pi-end-of-run-timing.js";
 import {
+  givenToPi,
   installMessageId,
   messageIdOf,
   promptWithMessageId,
   setMessageId,
   withMessageId,
 } from "./compat/pi-message-id.js";
+import { queuedMessageIds } from "./compat/pi-agent-queue.js";
 import { installStepEnd } from "./compat/pi-step-end.js";
 import { useSseTransport } from "./compat/pi-sse-transport.js";
 import { confirmTabs } from "./confirm-tabs.js";
@@ -368,6 +370,15 @@ function readBillingEntry(manager: SessionManager): ThreadBilling | undefined {
   return found;
 }
 
+/** pi's session config plus the thread's billing type for the current provider. */
+function sessionConfigOf(manager: SessionManager): SessionConfig | undefined {
+  const config = deriveSessionConfig(manager);
+  const stored = readBillingEntry(manager);
+  return config && stored && stored.provider === config.provider
+    ? { ...config, billing: stored.billing }
+    : config;
+}
+
 interface ManagedSessionRecord {
   /** The thread's billing type, shared with the runtime's credential view. */
   billingHolder: BillingHolder;
@@ -447,6 +458,8 @@ interface ManagedSessionRecord {
    * queue change sent from it must not queue it again.
    */
   startedQueuedMessageIds: Set<string>;
+  /** Messages pi took from its queue in this run and has not announced yet. */
+  taken: SessionQueuedMessage[];
   /** Literal messages queued while pi was idle: pi's queue has no copy, so they are not delivered yet. */
   unhandedLiteralIds: Set<string>;
   /** Every queued message id this record accepted, so a late edit is not taken for a send. */
@@ -579,6 +592,10 @@ export class SessionSupervisor {
   private readonly reopenLocks = new Map<string, Promise<void>>();
   /** Preserve invocation order so stale touches cannot undo a later rename or removal. */
   private readonly workspaceMutationQueues = new Map<WorkspaceId, Promise<void>>();
+  /** The end of each session's chain of model and thinking picks. */
+  private readonly pickChains = new Map<string, Promise<void>>();
+  /** Sends of each session that have not settled; a pick waits for them. */
+  private readonly sendsInFlight = new Map<string, Set<Promise<void>>>();
   private readonly leaseIdentity: LeaseIdentity = currentLeaseIdentity();
   private readonly leaseTtlMs = DEFAULT_LEASE_TTL_MS;
   private readonly isPidAlive = defaultIsPidAlive;
@@ -656,6 +673,7 @@ export class SessionSupervisor {
     manager.appendCustomEntry(BILLING_CUSTOM_TYPE, { ...billing });
     forcePersistPiSession(manager);
     record.billingHolder.billing = billing;
+    record.config = sessionConfigOf(manager);
   }
 
   /** Sets the billing type by the default rule on a first send or a new provider, and refuses a plan thread without its sign-in. */
@@ -668,22 +686,19 @@ export class SessionSupervisor {
         billing: defaultBilling(model.provider, this.authPath),
       });
     }
+    const billing = record.billingHolder.billing?.billing;
+    if (billing) this.requireBillingCredential(model.provider, billing);
+  }
+
+  /** Reads the credential files only, never a live session's view. */
+  private requireBillingCredential(provider: string, billing: BillingType): void {
     if (
-      record.billingHolder.billing?.billing === "plan" &&
-      !hasPlanSignIn(model.provider, this.authPath)
+      (billing === "plan" && (provider === "openai" || !hasPlanSignIn(provider, this.authPath))) ||
+      (billing === "api" &&
+        SECURE_API_KEY_PROVIDER_IDS.has(provider) &&
+        !hasApiKey(provider, this.authPath, this.providerApiKey))
     ) {
-      throw new Error(
-        `This thread bills to your ${PLAN_NAMES[model.provider]} plan, but you are not signed in to it. Sign in under Settings > Providers.`,
-      );
-    }
-    if (
-      record.billingHolder.billing?.billing === "api" &&
-      SECURE_API_KEY_PROVIDER_IDS.has(model.provider) &&
-      !hasApiKey(model.provider, this.authPath, this.providerApiKey)
-    ) {
-      throw new Error(
-        `This thread bills to an API key, but no ${API_KEY_NAMES[model.provider]} API key is set. Add one under Settings > Providers.`,
-      );
+      throw new Error(missingCredentialMessage(provider, billing));
     }
   }
 
@@ -1169,7 +1184,7 @@ export class SessionSupervisor {
       session.sessionManager.appendCustomEntry(BILLING_CUSTOM_TYPE, { ...billingHolder.billing });
     }
     forcePersistPiSession(session.sessionManager);
-    record.config = deriveSessionConfig(session.sessionManager);
+    record.config = sessionConfigOf(session.sessionManager);
     const sessionFile = record.sessionFile ?? session.sessionManager.getSessionFile();
     if (sessionFile) {
       record.sessionFile = sessionFile;
@@ -1194,7 +1209,7 @@ export class SessionSupervisor {
         session.agent.state.model = model;
         session.sessionManager.appendModelChange(model.provider, model.id);
         forcePersistPiSession(session.sessionManager);
-        record.config = deriveSessionConfig(session.sessionManager);
+        record.config = sessionConfigOf(session.sessionManager);
       } catch (error) {
         this.records.delete(sessionKey(record.ref));
         await this.disposeRecordRuntimeSafely(record);
@@ -1298,7 +1313,7 @@ export class SessionSupervisor {
       branchedManager = forked;
     }
 
-    const forkConfig = deriveSessionConfig(branchedManager);
+    const forkConfig = sessionConfigOf(branchedManager);
     const forkProvider = forkConfig?.provider;
     const forkModelId = forkConfig?.modelId;
     const billingHolder: BillingHolder = { billing: readBillingEntry(branchedManager) };
@@ -1328,7 +1343,7 @@ export class SessionSupervisor {
     const title = options.title ?? sourceRecord.title;
     const record = this.createRecord(targetWorkspace, runtime, title, billingHolder);
     forcePersistPiSession(session.sessionManager);
-    record.config = deriveSessionConfig(session.sessionManager);
+    record.config = sessionConfigOf(session.sessionManager);
     const sessionFile = record.sessionFile ?? session.sessionManager.getSessionFile();
     if (sessionFile) {
       record.sessionFile = sessionFile;
@@ -1456,10 +1471,28 @@ export class SessionSupervisor {
     await this.updateArchivedState(sessionRef, undefined);
   }
 
-  async sendUserMessage(
+  sendUserMessage(
     sessionRef: SessionRef,
     input: SessionMessageInput,
     options?: SendMessageOptions,
+  ): Promise<void> {
+    const key = sessionKey(sessionRef);
+    const sent = this.sendAfterPicks(sessionRef, input, options, this.pickChains.get(key));
+    const sends = this.sendsInFlight.get(key) ?? new Set<Promise<void>>();
+    const forget = () => {
+      sends.delete(ended);
+      if (sends.size === 0 && this.sendsInFlight.get(key) === sends) this.sendsInFlight.delete(key);
+    };
+    const ended: Promise<void> = sent.then(forget, forget);
+    this.sendsInFlight.set(key, sends.add(ended));
+    return sent;
+  }
+
+  private async sendAfterPicks(
+    sessionRef: SessionRef,
+    input: SessionMessageInput,
+    options: SendMessageOptions | undefined,
+    picks: Promise<void> | undefined,
   ): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
     // Counted until the send marks the session busy, so an idle-only archive cannot
@@ -1467,6 +1500,7 @@ export class SessionSupervisor {
     record.sendsSettling += 1;
     let sending: Promise<void>;
     try {
+      if (picks) await picks;
       await this.settleReloadsBeforeSend(record);
       record.queuedStartFailed = false;
       this.abortQueuedStartWait(record);
@@ -1547,9 +1581,10 @@ export class SessionSupervisor {
     record.status = "running";
     record.updatedAt = startedAt;
     // A queued command that is running has started; it must not go back on the queue.
+    const queued = record.startingQueuedMessage;
     record.startingQueuedMessage = undefined;
     if (input.revivesArchived) record.archivedAt = undefined;
-    record.config = deriveSessionConfig(session.sessionManager);
+    record.config = sessionConfigOf(session.sessionManager);
     record.preview = truncate(input.text.trim());
 
     const liveItem: SessionTranscriptShell = {
@@ -1568,6 +1603,14 @@ export class SessionSupervisor {
     const refusal = new Error(ARCHIVED_THREAD_ERROR);
     try {
       await this.persistSnapshot(record);
+      if (queued) {
+        await this.emit(record, {
+          type: "queuedMessageStarted",
+          sessionRef: record.ref,
+          timestamp: startedAt,
+          message: queued,
+        });
+      }
       await this.emit(record, sessionUpdatedEvent(record));
 
       // Extensions can take over, as in terminal pi: a returned result is recorded as it is, and
@@ -1744,7 +1787,7 @@ export class SessionSupervisor {
     // The user's own prompt to a thread brings it back from the archive. A queued message
     // starting does not: the user may have archived the thread while it ran.
     if (input.revivesArchived && !isExtensionCommand) record.archivedAt = undefined;
-    record.config = deriveSessionConfig(session.sessionManager);
+    record.config = sessionConfigOf(session.sessionManager);
     // A card button's command is not something the user said, so it leaves the preview.
     if (!input.extensionCommandOnly && !input.note) record.preview = truncate(input.text);
     mine.preview = record.preview;
@@ -1765,7 +1808,7 @@ export class SessionSupervisor {
       if (record.updatedAt === mine.updatedAt) record.updatedAt = before.updatedAt;
       if (record.preview === mine.preview) record.preview = before.preview;
       // A config edit that came meanwhile stays: take the config from the runtime as it is now.
-      record.config = deriveSessionConfig(session.sessionManager);
+      record.config = sessionConfigOf(session.sessionManager);
       await this.persistSnapshot(record).catch(() => undefined);
       await this.emit(record, sessionUpdatedEvent(record)).catch(() => undefined);
       this.whenIdle(record);
@@ -1974,7 +2017,7 @@ export class SessionSupervisor {
   async replaceQueuedMessages(
     sessionRef: SessionRef,
     messages: readonly SessionQueuedMessage[],
-    options: { readonly restoresArchived?: boolean } = {},
+    options: { readonly restoresArchived?: boolean; readonly editedMessageId?: string } = {},
   ): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
     this.requireSession(record);
@@ -1998,11 +2041,24 @@ export class SessionSupervisor {
         ran = true;
         // The app's list can still hold messages pi has delivered; they must not go back to pi.
         forgetDeliveredQueuedMessages(record, session);
-        const next = messages.filter(
-          (message) =>
-            !record.startedQueuedMessageIds.has(message.id) &&
-            !takenThreadMessage(record, session, message),
-        );
+        const { editedMessageId } = options;
+        if (
+          editedMessageId !== undefined &&
+          (!record.queuedMessages.some((message) => message.id === editedMessageId) ||
+            record.taken.some((message) => message.id === editedMessageId))
+        ) {
+          throw new Error(QUEUED_MESSAGE_GONE_ERROR);
+        }
+        const next = messages
+          .filter(
+            (message) =>
+              !record.startedQueuedMessageIds.has(message.id) &&
+              !takenThreadMessage(record, session, message),
+          )
+          .map((message) => {
+            const taken = record.taken.find((item) => item.id === message.id);
+            return taken ? { ...taken, mode: message.mode } : message;
+          });
         // An archived thread takes only what its queue already holds (an edit or removal), or a
         // message the user sends now. A copy of something Stop cleared would restart it.
         if (record.archivedAt) {
@@ -2157,6 +2213,7 @@ export class SessionSupervisor {
     // A shell command never goes to pi's queue, and neither does anything behind it: pi would
     // run those in the turn, ahead of the command.
     for (const message of heldByPi(messages)) {
+      if (record.taken.some((item) => item.id === message.id)) continue;
       if (refuse?.(message)) continue;
       if (message.literal && !session.isStreaming) {
         record.unhandedLiteralIds.add(message.id);
@@ -2584,7 +2641,37 @@ export class SessionSupervisor {
     await this.emit(record, sessionUpdatedEvent(record));
   }
 
-  async setSessionModel(sessionRef: SessionRef, selection: SessionModelSelection): Promise<void> {
+  /**
+   * Runs a session's picks one after another, in call order, each after the sends made before it.
+   * A failed one does not stop the next.
+   */
+  private inPickOrder(sessionRef: SessionRef, pick: () => Promise<void>): Promise<void> {
+    const key = sessionKey(sessionRef);
+    const picked = Promise.all([
+      this.pickChains.get(key),
+      ...(this.sendsInFlight.get(key) ?? []),
+    ]).then(pick);
+    const settled: Promise<void> = picked
+      .catch(() => undefined)
+      .then(() => {
+        if (this.pickChains.get(key) === settled) this.pickChains.delete(key);
+      });
+    this.pickChains.set(key, settled);
+    return picked;
+  }
+
+  setSessionModel(sessionRef: SessionRef, selection: SessionModelSelection): Promise<void> {
+    return this.inPickOrder(sessionRef, () => this.applyModelPick(sessionRef, selection));
+  }
+
+  setSessionThinkingLevel(sessionRef: SessionRef, thinkingLevel: string): Promise<void> {
+    return this.inPickOrder(sessionRef, () => this.applyThinkingPick(sessionRef, thinkingLevel));
+  }
+
+  private async applyModelPick(
+    sessionRef: SessionRef,
+    selection: SessionModelSelection,
+  ): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
     const session = record.session;
     if (!session) {
@@ -2599,10 +2686,23 @@ export class SessionSupervisor {
       selection.provider,
       selection.modelId,
     );
-    const registry = new ModelRegistry(session.modelRuntime);
-    const auth = await registry.getApiKeyAndHeaders(model);
-    if (!auth.ok) {
-      throw new Error(auth.error);
+    // A pick without a billing type, from the phone, must not leave an openai thread stopped.
+    const stored = record.billingHolder.billing;
+    const billing =
+      selection.billing ??
+      (model.provider === "openai" && stored?.provider === "openai" && stored.billing === "plan"
+        ? "api"
+        : undefined);
+    const picked =
+      billing && BILLING_PROVIDER_IDS.has(model.provider)
+        ? { provider: model.provider, billing }
+        : undefined;
+    // A send during this call must keep the stored billing type, so the pick is not put in the holder to check it.
+    if (picked) {
+      this.requireBillingCredential(picked.provider, picked.billing);
+    } else {
+      const auth = await new ModelRegistry(session.modelRuntime).getApiKeyAndHeaders(model);
+      if (!auth.ok) throw new Error(auth.error);
     }
 
     const previousModel = session.model;
@@ -2612,21 +2712,22 @@ export class SessionSupervisor {
 
     session.agent.state.model = model;
     session.sessionManager.appendModelChange(model.provider, model.id);
+    if (picked) this.storeBilling(record, picked);
     this.applySessionThinkingLevel(session, previousThinkingLevel);
     await this.emitModelSelection(session, model, previousModel);
     forcePersistPiSession(session.sessionManager);
-    record.config = deriveSessionConfig(session.sessionManager);
+    record.config = sessionConfigOf(session.sessionManager);
     this.refreshUsage(record);
     await this.persistSnapshot(record);
     await this.emit(record, sessionUpdatedEvent(record));
   }
 
-  async setSessionThinkingLevel(sessionRef: SessionRef, thinkingLevel: string): Promise<void> {
+  private async applyThinkingPick(sessionRef: SessionRef, thinkingLevel: string): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
     const session = this.requireSession(record);
     this.applySessionThinkingLevel(session, thinkingLevel);
     forcePersistPiSession(session.sessionManager);
-    record.config = deriveSessionConfig(session.sessionManager);
+    record.config = sessionConfigOf(session.sessionManager);
     await this.persistSnapshot(record);
     await this.emit(record, sessionUpdatedEvent(record));
   }
@@ -2665,7 +2766,7 @@ export class SessionSupervisor {
     await record.session.compact(customInstructions);
     record.runningRunId = undefined;
     record.status = "idle";
-    record.config = deriveSessionConfig(record.session.sessionManager);
+    record.config = sessionConfigOf(record.session.sessionManager);
     record.preview = extractPreview(record.session.messages) ?? record.preview;
     this.refreshUsage(record);
     await this.persistSnapshot(record);
@@ -2929,7 +3030,7 @@ export class SessionSupervisor {
     const openedManager = SessionManager.open(sessionFile);
     const billingHolder: BillingHolder = { billing: readBillingEntry(openedManager) };
     // Passed so pi keeps the thread's model instead of picking a default one it has credentials for.
-    const savedConfig = deriveSessionConfig(openedManager);
+    const savedConfig = sessionConfigOf(openedManager);
     const saved =
       savedConfig?.provider && savedConfig.modelId
         ? { provider: savedConfig.provider, modelId: savedConfig.modelId }
@@ -2970,7 +3071,7 @@ export class SessionSupervisor {
       record.archivedAt = sessionEntry.archivedAt;
       record.stoppedReplyId = sessionEntry.stoppedReplyId;
       record.preview = sessionEntry.previewSnippet ?? undefined;
-      record.config = deriveSessionConfig(session.sessionManager);
+      record.config = sessionConfigOf(session.sessionManager);
       record.closed = false;
       record.leasePath = leasePath;
     } catch (error) {
@@ -3011,7 +3112,7 @@ export class SessionSupervisor {
       updatedAt: nowIso(),
       archivedAt: undefined,
       preview: undefined,
-      config: deriveSessionConfig(session.sessionManager),
+      config: sessionConfigOf(session.sessionManager),
       runningRunId: undefined,
       cancellationRequested: false,
       promptStarting: false,
@@ -3036,6 +3137,7 @@ export class SessionSupervisor {
       sendsSettling: 0,
       queueStepsPending: 0,
       startedQueuedMessageIds: new Set(),
+      taken: [],
       unhandedLiteralIds: new Set(),
       acceptedQueuedMessageIds: new Set(),
       queuedStartFailed: false,
@@ -4042,7 +4144,7 @@ export class SessionSupervisor {
     record.runningRunId = session.isStreaming
       ? (record.runningRunId ?? crypto.randomUUID())
       : undefined;
-    record.config = deriveSessionConfig(session.sessionManager);
+    record.config = sessionConfigOf(session.sessionManager);
     const displayMessages = displayMessagesFromSession(session.sessionManager);
     record.preview = extractPreview(
       displayMessages.filter((message) => !isHiddenCustomMessage(message)).at(-1),
@@ -4128,7 +4230,7 @@ export class SessionSupervisor {
     if (!session) return;
     const name = session.sessionName?.trim();
     if (name) record.title = name;
-    record.config = deriveSessionConfig(session.sessionManager);
+    record.config = sessionConfigOf(session.sessionManager);
   }
 
   private mapAgentEvent(
@@ -4345,6 +4447,8 @@ export class SessionSupervisor {
         return [sessionUpdatedEvent(record)];
       }
       case "agent_settled": {
+        // pi announced none of these: they are plain queued messages again.
+        record.taken = [];
         const outcome = record.cancellationRequested
           ? { status: "cancelled" as const }
           : record.pendingRunOutcome;
@@ -5341,23 +5445,23 @@ function forgetDeliveredQueuedMessages(
   const waiting = record.queuedMessages.slice(inPi.length);
   // pi does not list queued custom messages, so a thread message counts as delivered only once
   // pi announced its start (message_start, by id).
-  const plain = inPi.filter(
-    (message) => !message.threadMessage && !record.unhandedLiteralIds.has(message.id),
-  );
-  const steers = plain.filter((message) => message.mode === "steer");
-  const followUps = plain.filter((message) => message.mode === "followUp");
-  const held = new Set([
-    ...steers.slice(Math.max(0, steers.length - session.getSteeringMessages().length)),
-    ...followUps.slice(Math.max(0, followUps.length - session.getFollowUpMessages().length)),
-  ]);
+  const held = queuedMessageIds(session);
   const keeps = (message: SessionQueuedMessage) =>
     message.threadMessage
       ? !record.startedQueuedMessageIds.has(message.id)
-      : record.unhandedLiteralIds.has(message.id) || held.has(message);
-  for (const message of inPi) {
-    if (!keeps(message)) record.startedQueuedMessageIds.add(message.id);
-  }
-  record.queuedMessages = [...inPi.filter(keeps), ...waiting];
+      : record.unhandedLiteralIds.has(message.id) ||
+        held.has(message.id) ||
+        (!record.runAwaitingSettle && givenToPi(session, message.id));
+  const listed = inPi.filter((message) => {
+    if (keeps(message)) return true;
+    if (!givenToPi(session, message.id)) {
+      record.startedQueuedMessageIds.add(message.id);
+      return false;
+    }
+    if (!record.taken.some((item) => item.id === message.id)) record.taken.push(message);
+    return true;
+  });
+  record.queuedMessages = [...listed, ...waiting];
   return record.queuedMessages;
 }
 
@@ -5418,6 +5522,7 @@ function takeUnstartedThreadMessages(record: ManagedSessionRecord): SessionQueue
     (message) => message.threadMessage && !record.startedQueuedMessageIds.has(message.id),
   );
   record.queuedMessages = [];
+  record.taken = [];
   return taken;
 }
 
@@ -5432,9 +5537,12 @@ function reconcileQueuedMessagesForStartedUserMessage(
 ): SessionQueuedMessage | undefined {
   const id = messageIdOf(message);
   if (id === undefined) return undefined;
-  const index = record.queuedMessages.findIndex((item) => item.id === id);
-  if (index === -1) return undefined;
-  const [started] = record.queuedMessages.splice(index, 1);
+  const started =
+    record.queuedMessages.find((item) => item.id === id) ??
+    record.taken.find((item) => item.id === id);
+  if (!started) return undefined;
+  record.queuedMessages = record.queuedMessages.filter((item) => item !== started);
+  record.taken = record.taken.filter((item) => item.id !== id);
   record.updatedAt = timestamp;
   return started;
 }

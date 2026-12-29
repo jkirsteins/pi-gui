@@ -1,3 +1,4 @@
+import type { ThreadProcess } from "../../contracts/new-thread";
 import type {
   AgentToolResult,
   ExtensionAPI,
@@ -178,6 +179,8 @@ export interface DecisionPolicy {
   readonly values: Readonly<Record<LeadDecisionType, LeadDecisionValue>>;
   /** The thread runs an epic workflow. */
   readonly workflowThread: boolean;
+  /** The thread's queue holds a message. */
+  readonly queued: boolean;
 }
 
 /** Event on the bus: an extension says the thread it runs in must send no notifications. */
@@ -243,7 +246,7 @@ export interface OrchestrationRuntimeBridge {
   ) => Promise<AgentToolResult<SendMessageToThreadToolDetails>>;
   readonly startThread: (
     ctx: ExtensionContext,
-    input: { readonly title: string; readonly prompt: string; readonly kind?: "spec" | "plan" },
+    input: { readonly title: string; readonly prompt: string; readonly process?: ThreadProcess },
   ) => Promise<AgentToolResult<StartThreadToolDetails>>;
   readonly stopChildThread: (
     ctx: ExtensionContext,
@@ -307,6 +310,7 @@ function createStartThreadTool(
     promptGuidelines: [
       "Use start_thread only when the user chose to start a new thread for a piece of work, for example on an out-of-scope card.",
       "Write the prompt so the new thread can work without this one: what you found, where (files, commands, errors), why it matters, and what is out of scope. The app adds a line that names this thread.",
+      "State the problem and quote the user's own words about it. A solution you add is a proposal: only the problem and the user's words bind the new thread.",
     ],
     parameters: {
       type: "object",
@@ -316,10 +320,11 @@ function createStartThreadTool(
           type: "string",
           description: "What the new thread should do, with all the context it needs.",
         },
-        kind: {
+        process: {
           type: "string",
-          enum: ["spec", "plan"],
-          description: "Task kind in a project that uses the task lifecycle. Default spec.",
+          enum: ["lifecycle", "freeform"],
+          description:
+            "Process in a project that uses the task lifecycle. Default lifecycle. Choose freeform only when the user asked for a Freeform thread.",
         },
       },
       required: ["title", "prompt"],
@@ -328,15 +333,15 @@ function createStartThreadTool(
       const record = isRecord(params) ? params : {};
       const title = stringParam(record, "title") ?? "";
       const prompt = stringParam(record, "prompt") ?? "";
-      const kind = record["kind"];
+      const process = record["process"];
       const fail = (error: string): AgentToolResult<StartThreadToolDetails> => ({
         content: [{ type: "text", text: error }],
         details: { action: startThreadAction, title, prompt, error },
       });
       if (!title || !prompt) return fail("start_thread requires a title and a prompt.");
-      if (kind !== undefined && kind !== "spec" && kind !== "plan")
-        return fail("kind must be spec or plan.");
-      return bridge.startThread(ctx, { title, prompt, ...(kind ? { kind } : {}) });
+      if (process !== undefined && process !== "lifecycle" && process !== "freeform")
+        return fail("process must be lifecycle or freeform.");
+      return bridge.startThread(ctx, { title, prompt, ...(process ? { process } : {}) });
     },
   };
 }

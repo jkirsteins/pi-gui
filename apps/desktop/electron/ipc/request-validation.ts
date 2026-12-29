@@ -1,3 +1,4 @@
+import type { BillingType } from "@pi-gui/session-driver/billing";
 import { isAbsolute } from "node:path";
 import { isMessageId } from "../../contracts/message-id";
 import {
@@ -140,7 +141,7 @@ function expectOptionalBoolean(value: unknown, name: string): boolean | undefine
   return value === undefined ? undefined : expectBoolean(value, name);
 }
 
-function expectOptionalNonEmptyString(value: unknown, name: string): string | undefined {
+export function expectOptionalNonEmptyString(value: unknown, name: string): string | undefined {
   return value === undefined ? undefined : expectNonEmptyString(value, name);
 }
 
@@ -308,12 +309,21 @@ export function expectStartThreadInput(value: unknown): StartThreadInput {
         : expectComposerAttachments(record.attachments, "input.attachments"),
     provider: expectOptionalNonEmptyString(record.provider, "input.provider"),
     modelId: expectOptionalNonEmptyString(record.modelId, "input.modelId"),
+    billing: expectOptionalBilling(record.billing, "input.billing"),
     thinkingLevel: expectOptionalString(record.thinkingLevel, "input.thinkingLevel"),
     extensionFlags:
       record.extensionFlags === undefined
         ? undefined
         : expectExtensionFlags(record.extensionFlags, "input.extensionFlags"),
+    ...(record.freeform === undefined
+      ? {}
+      : { freeform: expectBoolean(record.freeform, "input.freeform") }),
   };
+}
+
+export function expectOptionalBilling(value: unknown, label: string): BillingType | undefined {
+  if (value === undefined || value === "plan" || value === "api") return value;
+  throw new TypeError(`${label} must be plan or api`);
 }
 
 /** Flag values keyed by flag name; which names and types are valid is checked against the runtime in main. */
@@ -645,9 +655,13 @@ export function expectComposerAttachments(
   return assertComposerAttachmentsAccepted([], attachments);
 }
 
-export function expectOptionalDeliverOptions(
-  value: unknown,
-): { readonly deliverAs?: "steer" | "followUp"; readonly messageId?: string } | undefined {
+export function expectOptionalDeliverOptions(value: unknown):
+  | {
+      readonly deliverAs?: "steer" | "followUp";
+      readonly messageId?: string;
+      readonly editedMessageId?: string;
+    }
+  | undefined {
   if (value === undefined) {
     return undefined;
   }
@@ -659,9 +673,14 @@ export function expectOptionalDeliverOptions(
   if (messageId !== undefined && !isMessageId(messageId)) {
     throw new TypeError("options.messageId must be m- and 32 hex characters");
   }
+  const editedMessageId = expectOptionalNonEmptyString(
+    record.editedMessageId,
+    "options.editedMessageId",
+  );
   return {
     ...(deliverAs ? { deliverAs } : {}),
     ...(messageId ? { messageId } : {}),
+    ...(editedMessageId ? { editedMessageId } : {}),
   };
 }
 
@@ -744,7 +763,9 @@ export function expectPhoneStartThread(value: unknown): PhoneStartInput {
     throw new TypeError("environment must be local or worktree");
   }
   const kind = record.kind;
-  if (kind !== "spec" && kind !== "plan") throw new TypeError("kind must be spec or plan");
+  if (kind !== "spec" && kind !== "freeform") {
+    throw new TypeError("kind must be spec or freeform");
+  }
   const model = record.model;
   let picked: PhoneStartInput["model"];
   if (model !== undefined) {

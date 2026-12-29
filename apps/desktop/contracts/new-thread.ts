@@ -1,12 +1,13 @@
+import type { BillingType } from "@pi-gui/session-driver/billing";
 import type { ExtensionFlagValues } from "@pi-gui/session-driver";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import type { ComposerAttachment, NewThreadEnvironment, StartThreadInput } from "./desktop-state";
-import { EFFORT_PICKED_FLAG, MODEL_PICKED_FLAG, TASK_KIND_FLAG } from "./extension-flags";
+import { EFFORT_PICKED_FLAG, MODEL_PICKED_FLAG, STARTED_BY_FLAG } from "./extension-flags";
 
-export type TaskKind = "spec" | "plan";
+export type ThreadProcess = "lifecycle" | "freeform";
 
-/** The Spec / Plan choice is for worktree threads of OpenSpec projects while the lifecycle is on. */
-export function showsTaskKindChoice({
+/** The Lifecycle / Freeform choice is for worktree threads of OpenSpec projects while the lifecycle is on. */
+export function showsProcessChoice({
   environment,
   usesOpenSpec,
   runtime,
@@ -18,7 +19,7 @@ export function showsTaskKindChoice({
   if (environment !== "worktree" || !usesOpenSpec) return false;
   return (runtime?.extensions ?? []).some(
     (extension) =>
-      extension.enabled && extension.flagDetails.some((flag) => flag.name === TASK_KIND_FLAG),
+      extension.enabled && extension.flagDetails.some((flag) => flag.name === STARTED_BY_FLAG),
   );
 }
 
@@ -51,13 +52,14 @@ export function newThreadStartInput(choice: {
   readonly attachments: readonly ComposerAttachment[];
   readonly provider: string | undefined;
   readonly modelId: string | undefined;
+  readonly billing?: BillingType | undefined;
   readonly thinkingLevel: string | undefined;
   /** Remembered defaults, edits and picker flags, already merged. */
   readonly flags: ExtensionFlagValues;
-  /** True when the Spec / Plan choice is shown and Plan is chosen. */
-  readonly plan: boolean;
+  /** True when the Lifecycle / Freeform choice is shown and Freeform is chosen. */
+  readonly freeform: boolean;
 }): StartThreadInput {
-  const flags = choice.plan ? { ...choice.flags, [TASK_KIND_FLAG]: "plan" } : choice.flags;
+  const { flags } = choice;
   return {
     rootWorkspaceId: choice.rootWorkspaceId,
     environment: choice.environment,
@@ -65,8 +67,10 @@ export function newThreadStartInput(choice: {
     attachments: choice.attachments,
     provider: choice.provider,
     modelId: choice.modelId,
+    ...(choice.billing ? { billing: choice.billing } : {}),
     thinkingLevel: choice.thinkingLevel,
     ...(Object.keys(flags).length > 0 ? { extensionFlags: flags } : {}),
+    ...(choice.freeform ? { freeform: true } : {}),
   };
 }
 

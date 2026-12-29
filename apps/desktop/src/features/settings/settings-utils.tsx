@@ -1,4 +1,5 @@
 import { useMemo, type ReactNode } from "react";
+import type { SettingsModelRow } from "../../../contracts/model-options";
 import type {
   RuntimeSettingsSnapshot,
   RuntimeSnapshot,
@@ -56,16 +57,16 @@ export function filterProviders(
 }
 
 export function filterModels(
-  models: readonly RuntimeSnapshot["models"][number][],
+  rows: readonly SettingsModelRow[],
   query: string,
-): readonly RuntimeSnapshot["models"][number][] {
+): readonly SettingsModelRow[] {
   const normalized = query.trim().toLowerCase();
   if (!normalized) {
-    return models;
+    return rows;
   }
-  return models.filter((model) =>
-    [model.providerId, model.providerName, model.modelId, model.label].some((value) =>
-      value.toLowerCase().includes(normalized),
+  return rows.filter(({ record, title, detail }) =>
+    [record.providerId, record.providerName, record.modelId, record.label, title, detail].some(
+      (value) => value.toLowerCase().includes(normalized),
     ),
   );
 }

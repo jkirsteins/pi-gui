@@ -184,7 +184,6 @@ test("the phone reads and sets decision settings through the desktop's paths", a
     "design",
     "amendment",
     "worker_model",
-    "task_kind",
     "waive_checks",
     "merge",
     "done",
@@ -202,7 +201,7 @@ test("the phone reads and sets decision settings through the desktop's paths", a
   expect(project.content.rows.filter((entry) => entry.pinned)).toEqual([]);
   expect(
     project.content.rows.filter((entry) => entry.decision_type !== "question").map((e) => e.value),
-  ).toEqual(["ask", "ask", "ask", "ask", "ask", "ask", "ask", "ask", "ask"]);
+  ).toEqual(["ask", "ask", "ask", "ask", "ask", "ask", "ask", "ask"]);
 
   view.receive(
     command("c1", "W:T", {
@@ -395,7 +394,7 @@ test("no phone gets a sub-thread cards row, and every phone gets the raising thr
   const older = await run(14);
   for (const answers of [current, older]) {
     for (const rows of [answers.thread.content.rows, answers.project.content.rows]) {
-      expect(rows).toHaveLength(10);
+      expect(rows).toHaveLength(9);
       expect(rows[0]).toMatchObject({
         decision_type: "question",
         label: "Other questions",

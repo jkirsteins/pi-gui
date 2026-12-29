@@ -5,10 +5,10 @@ use common::*;
 use pi_remote_core::*;
 use pi_remote_protocol::*;
 
-fn offering(id: &str, worktree: bool, task_kind: bool, icon: Option<&str>) -> Project {
+fn offering(id: &str, worktree: bool, process: bool, icon: Option<&str>) -> Project {
     Project {
         offers_worktree: worktree,
-        offers_task_kind: task_kind,
+        offers_process: process,
         icon: icon.map(str::to_owned),
         ..project(id, id)
     }
@@ -22,11 +22,11 @@ fn starts(desktop: &mut FakeDesktop, shell: &Shell) -> Vec<Message> {
         .collect()
 }
 
-fn start_event(project: &str, worktree: bool, plan: bool, text: &str) -> Event {
+fn start_event(project: &str, worktree: bool, freeform: bool, text: &str) -> Event {
     Event::StartThread {
         project: project.into(),
         worktree,
-        plan,
+        freeform,
         text: text.into(),
         provider: None,
         model: None,
@@ -106,7 +106,7 @@ fn a_start_sends_the_choices_and_opens_the_new_thread() {
     let listed: Vec<_> = new_thread
         .projects
         .iter()
-        .map(|p| (p.id.as_str(), p.worktree, p.task_kind, p.icon.clone()))
+        .map(|p| (p.id.as_str(), p.worktree, p.process, p.icon.clone()))
         .collect();
     assert_eq!(
         listed,
@@ -130,7 +130,7 @@ fn a_start_sends_the_choices_and_opens_the_new_thread() {
             &one,
             "P1",
             StartEnvironment::Worktree,
-            StartKind::Plan,
+            StartKind::Freeform,
             "Build it"
         )]
     );
@@ -155,7 +155,7 @@ fn a_start_sends_the_choices_and_opens_the_new_thread() {
             &two,
             "P2",
             StartEnvironment::Worktree,
-            StartKind::Spec,
+            StartKind::Lifecycle,
             "Two"
         )]
     );
@@ -168,7 +168,7 @@ fn a_start_sends_the_choices_and_opens_the_new_thread() {
             &three,
             "P3",
             StartEnvironment::Local,
-            StartKind::Spec,
+            StartKind::Lifecycle,
             "Three"
         )]
     );
@@ -549,7 +549,7 @@ fn a_start_with_attachments_uploads_them_and_then_starts_with_the_picks() {
     let pick = Event::StartThread {
         project: "P1".into(),
         worktree: false,
-        plan: false,
+        freeform: false,
         text: String::new(),
         provider: Some("anthropic".into()),
         model: Some("claude-b".into()),
@@ -607,7 +607,7 @@ fn a_start_with_attachments_uploads_them_and_then_starts_with_the_picks() {
             id: x.clone(),
             project: "P1".into(),
             environment: StartEnvironment::Local,
-            kind: StartKind::Spec,
+            kind: StartKind::Lifecycle,
             text: String::new(),
             model: Some(ModelRef {
                 provider: "anthropic".into(),
@@ -667,7 +667,7 @@ fn a_start_with_attachments_uploads_them_and_then_starts_with_the_picks() {
     shell.send(Event::StartThread {
         project: "P1".into(),
         worktree: false,
-        plan: false,
+        freeform: false,
         text: "Hi".into(),
         provider: Some("anthropic".into()),
         model: Some("claude-b".into()),
@@ -679,7 +679,7 @@ fn a_start_with_attachments_uploads_them_and_then_starts_with_the_picks() {
             &start_id(&shell),
             "P1",
             StartEnvironment::Local,
-            StartKind::Spec,
+            StartKind::Lifecycle,
             "Hi"
         )]
     );
@@ -809,7 +809,7 @@ fn an_older_desktop_refuses_new_thread_drafts_with_a_reason() {
             &start_id(&shell),
             "P1",
             StartEnvironment::Local,
-            StartKind::Spec,
+            StartKind::Lifecycle,
             "Hi"
         )]
     );
@@ -874,7 +874,13 @@ fn a_start_pending_at_a_connection_loss_is_sent_again_with_the_same_id() {
     paced(&mut shell, &mut desktop);
     upload_ok(&mut shell, &mut desktop, &format!("{x}-0"));
     let first = starts(&mut desktop, &shell);
-    let mut expected = start_message(&x, "P1", StartEnvironment::Local, StartKind::Spec, "Hi");
+    let mut expected = start_message(
+        &x,
+        "P1",
+        StartEnvironment::Local,
+        StartKind::Lifecycle,
+        "Hi",
+    );
     if let Message::StartThread { attachments, .. } = &mut expected {
         *attachments = vec![format!("{x}-0")];
     }

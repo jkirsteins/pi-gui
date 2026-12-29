@@ -1,3 +1,4 @@
+import type { BillingType } from "@pi-gui/session-driver/billing";
 import { sessionKey, type SessionRef } from "@pi-gui/session-driver";
 import type {
   McpWaitAction,
@@ -80,7 +81,12 @@ export interface PhoneCommandHost {
   answerCard(sessionRef: SessionRef, answer: PhoneCardAnswer): Promise<CardAnswerResult>;
   /** One button of the phone's card for a run that waits for an MCP server. */
   mcpWait(sessionRef: SessionRef, server: string, action: McpWaitAction): Promise<unknown>;
-  setModel(sessionRef: SessionRef, provider: string, modelId: string): Promise<unknown>;
+  setModel(
+    sessionRef: SessionRef,
+    provider: string,
+    modelId: string,
+    billing?: BillingType,
+  ): Promise<unknown>;
   setThinkingLevel(sessionRef: SessionRef, level: string): Promise<unknown>;
   /** Pins or resets one lead decision type of a thread, like the Decisions control. */
   setThreadDecision(
@@ -319,10 +325,11 @@ function actOnCommand(
     let change: (() => Promise<unknown>) | undefined;
     if (action.type === "set_model") {
       const { provider, model } = action.content;
-      const offered = pickerModels(getEffectiveModelRuntime(state, workspace)).some(
+      const runtime = getEffectiveModelRuntime(state, workspace);
+      const offered = pickerModels(runtime, found.session.config).find(
         (entry) => entry.providerId === provider && entry.modelId === model,
       );
-      if (offered) change = () => host.setModel(found.ref, provider, model);
+      if (offered) change = () => host.setModel(found.ref, provider, model, offered.billing);
     } else {
       const { level } = action.content;
       if (THINKING_OPTIONS.some((option) => option.value === level)) {

@@ -14,13 +14,13 @@ import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 import { DECISION_LABELS, DECISION_TYPES, type DecisionType } from "../src/decisions.ts";
-import { approvedPlanPath } from "../src/amend.ts";
 import { approvedCopyDir } from "../src/design-changes.ts";
 import { folderFingerprint } from "../src/gates.ts";
 import { readPendingSwitch } from "../src/model-switch.ts";
 import { readState, writeState, type TaskState } from "../src/state.ts";
-import { goodPlan, harness, type Options } from "./support/harness.ts";
+import { harness, type Options } from "./support/harness.ts";
 import { nodeExec, type Exec } from "../src/exec.ts";
+import { answerScript, writeReplies } from "./support/checks.ts";
 
 type Host = Options["decisions"];
 type Mode = "today" | "none" | "ask" | "lead";
@@ -120,7 +120,11 @@ const recipes: Recipe[] = [
     cards: [{ title: "Which store?", decisionType: "question" }],
     what: ['Picked "B" on "Which store?"'],
     async run(mode) {
-      const h = harness({ decisions: hostOf(mode), select: () => "B" });
+      const h = harness({
+        state: { stage: "design", taskName: "T" },
+        decisions: hostOf(mode),
+        select: () => "B",
+      });
       return outcome(
         h,
         0,
@@ -134,6 +138,32 @@ const recipes: Recipe[] = [
     },
     effect(o) {
       assert.match(o.reply, /^You decided "Which store\?" with: B\./);
+    },
+  },
+  {
+    name: "ask_user question in discuss",
+    types: ["understanding"],
+    cards: [{ title: "Which icon?", decisionType: "understanding" }],
+    what: ['Picked "Raccoon" on "Which icon?"'],
+    async run(mode) {
+      const h = harness({
+        state: { stage: "discuss" },
+        decisions: hostOf(mode),
+        select: () => "Raccoon",
+      });
+      return outcome(
+        h,
+        0,
+        h.call("ask_user", {
+          question: "Which icon?",
+          context: "Two concepts.",
+          options: ["Bag", "Raccoon"],
+          lead_decisions: ld(mode, { understanding: entry({ choice: "Raccoon" }) }),
+        }),
+      );
+    },
+    effect(o) {
+      assert.match(o.reply, /^You decided "Which icon\?" with: Raccoon\./);
     },
   },
   {
@@ -199,7 +229,7 @@ const recipes: Recipe[] = [
     },
   },
   {
-    name: "set_stage to build in a Spec task",
+    name: "set_stage to build",
     types: ["design"],
     cards: [{ title: "Approve design: Greeting", decisionType: "design" }],
     what: ["Approved: Approve design: Greeting"],
@@ -215,28 +245,6 @@ const recipes: Recipe[] = [
       assert.equal(o.h.state()?.stage, "build");
       assert.ok(o.h.state()?.approvedSpec);
       assert.ok(existsSync(join(o.h.root, ".pi-gui", "bundled-plugins", "lifecycle", "approved")));
-    },
-  },
-  {
-    name: "set_stage to build in a Plan task",
-    types: ["design"],
-    cards: [{ title: "Execute this plan: Fix flaky tests?", decisionType: "design" }],
-    what: ["Approved: Execute this plan: Fix flaky tests?"],
-    async run(mode) {
-      const h = harness({
-        state: { stage: "design", taskName: "Fix flaky tests", kind: "plan" },
-        plan: goodPlan(),
-        decisions: hostOf(mode),
-      });
-      return outcome(
-        h,
-        0,
-        h.call("set_stage", { stage: "build", lead_decisions: ld(mode, { design: entry() }) }),
-      );
-    },
-    effect(o) {
-      assert.equal(o.h.state()?.stage, "build");
-      assert.equal(readFileSync(approvedPlanPath(o.h.root), "utf8"), goodPlan());
     },
   },
   {
@@ -307,27 +315,6 @@ const recipes: Recipe[] = [
     },
     effect(o) {
       assert.equal(readPendingSwitch(o.h.root, "designer-session")?.model, "p/other");
-    },
-  },
-  {
-    name: "switch_task_kind",
-    types: ["task_kind"],
-    cards: [{ title: "Switch this task to a Plan?", decisionType: "task_kind" }],
-    what: ["Approved: Switch this task to a Plan?"],
-    async run(mode) {
-      const h = harness({ state: { stage: "discuss", taskName: "T" }, decisions: hostOf(mode) });
-      return outcome(
-        h,
-        0,
-        h.call("switch_task_kind", {
-          kind: "plan",
-          reason: "Only test fixes",
-          lead_decisions: ld(mode, { task_kind: entry() }),
-        }),
-      );
-    },
-    effect(o) {
-      assert.equal(o.h.state()?.kind, "plan");
     },
   },
   {
@@ -472,7 +459,7 @@ async function checkRefusals() {
     },
     {
       name: "choice not an option",
-      h: harness({ decisions: { all: "lead" } }),
+      h: harness({ state: { stage: "design", taskName: "T" }, decisions: { all: "lead" } }),
       call: (h) =>
         h.call("ask_user", {
           question: "Which store?",
@@ -501,7 +488,10 @@ test("only a task lead outside an epic or a workflow thread decides", async () =
     question: "Which store?",
     context: "Both work.",
     options: ["A", "B"],
-    lead_decisions: { question: entry({ choice: "B" }) },
+    lead_decisions: {
+      question: entry({ choice: "B" }),
+      understanding: entry({ choice: "B" }),
+    },
   };
   const all: Host = { all: "lead" };
 
@@ -553,6 +543,112 @@ test("only a task lead outside an epic or a workflow thread decides", async () =
   assert.equal(decisionsOf(helper).length, 0);
 });
 
+test("a question a task lead asks in discuss follows Intent and scope", async () => {
+  assert.equal(DECISION_LABELS.understanding, "Intent and scope");
+  const ask = { question: "Which store?", context: "Both work.", options: ["A", "B"] };
+  const typeOf = async (options: Options, extra: Record<string, unknown> = {}) => {
+    const h = harness({ select: () => "A", ...options });
+    await h.call("ask_user", { ...ask, ...extra });
+    return cardsOf(h).map((card) => card.decisionType);
+  };
+  const discuss = { stage: "discuss" } as const;
+  assert.deepEqual(await typeOf({ state: discuss }), ["understanding"]);
+  assert.deepEqual(await typeOf({}), ["understanding"], "a task with no state yet is in discuss");
+  assert.deepEqual(
+    await typeOf({ state: discuss, flags: { "pi-gui-workflow-lead": "wf-1" } }),
+    ["understanding"],
+    "a subtask lead's card carries the type to the workflow thread",
+  );
+  assert.deepEqual(await typeOf({ state: discuss }, { topic: "out-of-scope" }), ["backlog"]);
+  for (const stage of ["design", "build", "pr", "review", "monitor"] as const)
+    assert.deepEqual(await typeOf({ state: { stage, taskName: "T" } }), ["question"], stage);
+  assert.deepEqual(
+    await typeOf({ state: discuss, decisions: { all: "ask", workflowThread: true } }),
+    ["question"],
+    "a thread that runs a workflow is past its own discuss",
+  );
+  assert.deepEqual(
+    await typeOf({ decisions: { all: "ask", workflowThread: true }, role: "none" }),
+    ["question"],
+  );
+
+  // Only the row of the question's type decides: "Other questions" alone no longer answers it.
+  const onlyOther = harness({
+    state: discuss,
+    decisions: { values: { question: "lead" } },
+    select: () => "A",
+  });
+  await onlyOther.call("ask_user", {
+    ...ask,
+    lead_decisions: { question: entry({ choice: "B" }) },
+  });
+  assert.equal(onlyOther.selected.length, 1, "the user is asked");
+  assert.deepEqual(decisionsOf(onlyOther), []);
+
+  const intent = harness({ state: discuss, decisions: { values: { understanding: "lead" } } });
+  const reply = await intent.call("ask_user", {
+    ...ask,
+    lead_decisions: { understanding: entry({ choice: "B" }) },
+  });
+  assert.match(reply, /^You decided "Which store\?" with: B\./);
+  assert.deepEqual(intent.selected, []);
+  assert.equal(decisionsOf(intent)[0]?.details.label, "Intent and scope");
+});
+
+test("ask_user with ask_reason shows the card on Lead decides, with the reason on it", async () => {
+  const ask = { question: "Which art style?", context: "Four samples.", options: ["1", "2"] };
+  const REASON = "The look is the user's taste.";
+  const design = { stage: "design", taskName: "T" } as const;
+  for (const decisions of [{ all: "lead" }, { all: "lead", workflowThread: true }] as const) {
+    const h = harness({ state: design, decisions, select: () => "2" });
+    const reply = await h.call("ask_user", {
+      ...ask,
+      ask_reason: `  ${REASON}\n`,
+      lead_decisions: { question: entry({ choice: "1" }) },
+    });
+    assert.equal(h.selected.length, 1, "the card shows");
+    assert.equal(
+      h.selected[0]!.title,
+      `Which art style?\n\n**Why you are asked:** ${REASON} (Other questions is set to Lead decides.)\n\nFour samples.`,
+    );
+    assert.equal((h.selected[0]!.opts as { decisionType?: unknown }).decisionType, "question");
+    assert.match(reply, /^The user answered "Which art style\?" with: 2\./);
+    assert.deepEqual(decisionsOf(h), [], "no decision entry");
+  }
+
+  // With no reason the lead decides as before, and the refusal names the way to ask.
+  const refused = harness({ state: design, decisions: { all: "lead" } });
+  const refusal = await refused.call("ask_user", ask);
+  assert.deepEqual(refused.selected, []);
+  assert.match(refusal, /^Other questions is set to Lead decides, so you decide it/);
+  assert.match(
+    refusal,
+    /Nothing changed\. Only when the answer is the user's own to give, call ask_user again with ask_reason\.$/,
+  );
+  const blank = harness({ state: design, decisions: { all: "lead" } });
+  await blank.call("ask_user", { ...ask, ask_reason: "  " });
+  assert.deepEqual(blank.selected, [], "an empty reason asks nobody");
+
+  // The reason is for a question that goes against the setting: it shows nowhere else.
+  for (const options of [
+    { state: design, decisions: { all: "ask" } },
+    { state: design, decisions: { all: "lead" }, flags: { "pi-gui-workflow-lead": "wf-1" } },
+  ] as Options[]) {
+    const h = harness({ select: () => "1", ...options });
+    await h.call("ask_user", { ...ask, ask_reason: REASON });
+    assert.equal(h.selected[0]!.title, "Which art style?\n\nFour samples.");
+  }
+
+  // The reason follows the answer to the user's reply, which the card shows first.
+  const replied = harness({ state: design, decisions: { all: "lead" }, select: () => "1" });
+  await replied.call("ask_user", { ...ask, ask_reason: REASON });
+  await replied.call("ask_user", { ...ask, ask_reason: REASON, answer_to_reply: "Noted." });
+  assert.equal(
+    replied.selected[1]!.title,
+    `Which art style?\n\n### Answer to your reply\n\nNoted.\n\n---\n\n**Why you are asked:** ${REASON} (Other questions is set to Lead decides.)\n\nFour samples.`,
+  );
+});
+
 // The monitor settle: a ready pull request, a fake `gh`, and a lead whose host answers the policy.
 type Sent = {
   message: { customType?: string; content?: string };
@@ -596,12 +692,9 @@ async function monitor(options: {
       statusCheckRollup: [check],
       ...over,
     });
-  writeFileSync(join(bin, "reply.json"), pr("OPEN"));
+  writeReplies(bin, pr("OPEN"));
   const ghLog = join(bin, "calls.log");
-  writeFileSync(
-    join(bin, "gh"),
-    `#!/bin/sh\necho "$@" >> "${ghLog}"\ncat "${join(bin, "reply.json")}"\n`,
-  );
+  writeFileSync(join(bin, "gh"), `#!/bin/sh\necho "$1 $2" >> "${ghLog}"\n${answerScript(bin)}`);
   chmodSync(join(bin, "gh"), 0o755);
 
   type Handler = (event: unknown, ctx: unknown) => unknown;
@@ -700,21 +793,17 @@ async function monitor(options: {
     emitted,
     settle: () => fire("agent_settled"),
     merged: (number = 21) =>
-      writeFileSync(
-        join(bin, "reply.json"),
-        pr("MERGED", { status: "COMPLETED", conclusion: "SUCCESS" }, number),
-      ),
-    ready: () => writeFileSync(join(bin, "reply.json"), pr("OPEN")),
-    draft: () =>
-      writeFileSync(join(bin, "reply.json"), pr("OPEN", undefined, 21, { isDraft: true })),
+      writeReplies(bin, pr("MERGED", { status: "COMPLETED", conclusion: "SUCCESS" }, number)),
+    ready: () => writeReplies(bin, pr("OPEN")),
+    draft: () => writeReplies(bin, pr("OPEN", undefined, 21, { isDraft: true })),
     /** Open, not a draft, one check still running, and a conflict with the base. */
     conflictingPending: () =>
-      writeFileSync(
-        join(bin, "reply.json"),
+      writeReplies(
+        bin,
         pr("OPEN", { status: "IN_PROGRESS", conclusion: "" }, 21, { mergeable: "CONFLICTING" }),
       ),
     checks: (status: string, conclusion: string) =>
-      writeFileSync(join(bin, "reply.json"), pr("OPEN", { status, conclusion })),
+      writeReplies(bin, pr("OPEN", { status, conclusion })),
     reviewLog: (text: string) =>
       writeFileSync(join(wt, ".pi-gui", "bundled-plugins", "lifecycle", "review-log.md"), text),
     release: () => release(),
@@ -772,7 +861,7 @@ test("on Lead decides for merge an open pull request joins the merge queue befor
     );
     assert.match(
       String(entries[0]?.message.details.why),
-      /PR #21 is open, not a draft and has no open blocking finding\. The merge queue merges it only when every check passed on a commit that holds the latest base\./,
+      /PR #21 is open, not a draft and has no open blocking finding\. The merge queue merges it only when every required check passed on a commit that holds the latest base\./,
     );
     assert.equal(approvals(t.sent).length, 1);
     assert.equal(joinsOf(t).length, 1);
@@ -1003,4 +1092,51 @@ test("a lead-decided merge with Done on Lead decides sends one merge notice", as
   } finally {
     t.restore();
   }
+});
+
+test("a queued message holds back the lead's own Done decision", async () => {
+  const params = {
+    stage: "done",
+    summary: "All done.",
+    lead_decisions: { done: entry({ choice: "Done, keep open" }) },
+  };
+  const task = (decisions: { all: "lead"; queued: boolean }, onGate?: () => void) => {
+    const gates: string[] = [];
+    const h = harness({
+      state: { stage: "monitor", taskName: "T" },
+      ghState: "MERGED",
+      decisions,
+      exec: (command, args, options) => {
+        if (command === "gh" && args[0] === "pr" && args[1] === "view") {
+          gates.push(args.join(" "));
+          onGate?.();
+        }
+        return nodeExec(command, args, options);
+      },
+    });
+    return { h, gates };
+  };
+
+  const host = { all: "lead" as const, queued: true };
+  const first = task(host);
+  const before = JSON.stringify(first.h.state());
+  const refused = await first.h.call("set_stage", params);
+  assert.match(refused, /A queued message waits for you in this thread/);
+  assert.deepEqual(first.gates, [], "no gate ran");
+  assert.deepEqual(decisionsOf(first.h), []);
+  assert.equal(JSON.stringify(first.h.state()), before);
+
+  const lateHost = { all: "lead" as const, queued: false };
+  const second = task(lateHost, () => {
+    lateHost.queued = true;
+  });
+  const late = await second.h.call("set_stage", params);
+  assert.match(late, /A queued message waits for you in this thread/);
+  assert.equal(second.gates.length, 1, "the merged gate ran");
+  assert.equal(second.h.state()?.stage, "monitor");
+  assert.deepEqual(decisionsOf(second.h), []);
+
+  host.queued = false;
+  await first.h.call("set_stage", params);
+  assert.equal(first.h.state()?.stage, "done");
 });

@@ -51,9 +51,10 @@ import {
   newThreadDefaults,
   pickerFlags,
   newThreadStartInput,
-  showsTaskKindChoice,
-  type TaskKind,
+  showsProcessChoice,
+  type ThreadProcess,
 } from "../../../../contracts/new-thread";
+import type { ModelSelection } from "../../../../contracts/model-options";
 
 interface UseNewThreadControllerParams {
   readonly api: PiDesktopApi | undefined;
@@ -89,12 +90,19 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
   const [environmentChoice, setEnvironment] = useState<NewThreadEnvironment>("worktree");
   const [prompt, setPrompt] = useState("");
   const [attachments, setAttachments] = useState<readonly ComposerAttachment[]>([]);
-  const [provider, setProvider] = useState<string | undefined>();
-  const [modelId, setModelId] = useState<string | undefined>();
+  // The user's pick: provider, model and billing type change together.
+  const [picked, setPicked] = useState<ModelSelection>({});
+  const { provider, modelId, billing } = picked;
+  const setModel = useCallback(
+    (provider: string, modelId: string, billing?: ModelSelection["billing"]) => {
+      setPicked({ provider, modelId, billing });
+    },
+    [],
+  );
   const [thinkingLevel, setThinkingLevel] = useState<string | undefined>();
   // Flag edits on this surface, laid over the workspace's remembered defaults.
   const [extensionFlagEdits, setExtensionFlagEdits] = useState<ExtensionFlagValues>({});
-  const [taskKind, setTaskKind] = useState<TaskKind>("spec");
+  const [threadProcess, setThreadProcess] = useState<ThreadProcess>("lifecycle");
   const [composerError, setComposerError] = useState<string | undefined>();
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const previousActiveViewRef = useRef<AppView | null>(null);
@@ -118,7 +126,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     () => ({ ...workspaceFlagDefaults, ...extensionFlagEdits }),
     [workspaceFlagDefaults, extensionFlagEdits],
   );
-  const taskKindChoiceShown = showsTaskKindChoice({
+  const processChoiceShown = showsProcessChoice({
     environment,
     usesOpenSpec: workspace?.usesOpenSpec ?? false,
     runtime,
@@ -130,15 +138,16 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     () => ({
       extensionFlags,
       onSetExtensionFlag: setExtensionFlag,
-      showTaskKindChoice: taskKindChoiceShown,
-      taskKind,
-      onSelectTaskKind: setTaskKind,
+      showProcessChoice: processChoiceShown,
+      threadProcess,
+      onSelectProcess: setThreadProcess,
     }),
-    [extensionFlags, setExtensionFlag, taskKind, taskKindChoiceShown],
+    [extensionFlags, setExtensionFlag, threadProcess, processChoiceShown],
   );
   const modelOnboarding = deriveModelOnboardingState(runtime, {
     provider: resolvedProvider,
     modelId: resolvedModelId,
+    billing,
   });
 
   const focusComposer = useCallback(() => {
@@ -220,11 +229,10 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       setEnvironment("worktree");
       setPrompt("");
       setAttachments([]);
-      setProvider(undefined);
-      setModelId(undefined);
+      setPicked({});
       setThinkingLevel(undefined);
       setExtensionFlagEdits({});
-      setTaskKind("spec");
+      setThreadProcess("lifecycle");
       setComposerError(undefined);
       resetPromptRefine();
     },
@@ -248,11 +256,10 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     setRootWorkspaceId(workspaceId);
     setEnvironment("worktree");
     setAttachments([]);
-    setProvider(undefined);
-    setModelId(undefined);
+    setPicked({});
     setThinkingLevel(undefined);
     setExtensionFlagEdits({});
-    setTaskKind("spec");
+    setThreadProcess("lifecycle");
     setComposerError(undefined);
   }, []);
 
@@ -274,10 +281,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     openSettings,
     allowTreeCommand: false,
     immediateCommandMode: "prefill",
-    onSelectModelOption: (nextProvider, nextModelId) => {
-      setProvider(nextProvider);
-      setModelId(nextModelId);
-    },
+    onSelectModelOption: setModel,
     onSelectThinkingOption: setThinkingLevel,
     onSelectLoginProvider: (providerId) => {
       if (!api || !workspace) {
@@ -360,9 +364,10 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       attachments,
       provider: resolvedProvider,
       modelId: resolvedModelId,
+      billing,
       thinkingLevel: resolvedThinkingLevel,
       flags: { ...extensionFlags, ...pickerFlags({ modelId, thinkingLevel }) },
-      plan: taskKindChoiceShown && taskKind === "plan",
+      freeform: processChoiceShown && threadProcess === "freeform",
     });
     const key = newThreadStartKey(generation);
     void runStateAction({ key, label: "Starting thread...", run: () => api.startThread(input) })
@@ -378,11 +383,10 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
         if (surfaceGenerationRef.current !== generation) return;
         setPrompt("");
         setAttachments([]);
-        setProvider(undefined);
-        setModelId(undefined);
+        setPicked({});
         setThinkingLevel(undefined);
         setExtensionFlagEdits({});
-        setTaskKind("spec");
+        setThreadProcess("lifecycle");
         setEnvironment("worktree");
         resetPromptRefine();
       })
@@ -390,6 +394,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
   }, [
     api,
     attachments,
+    billing,
     environment,
     extensionFlags,
     modelId,
@@ -401,8 +406,8 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     resolvedThinkingLevel,
     rootWorkspaceId,
     runStateAction,
-    taskKind,
-    taskKindChoiceShown,
+    threadProcess,
+    processChoiceShown,
     thinkingLevel,
   ]);
 
@@ -500,7 +505,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     const entering =
       snapshot.activeView === "new-thread" && previousActiveViewRef.current !== "new-thread";
     // Every way into New thread starts on Spec, including main opening it after an archive.
-    if (entering) setTaskKind("spec");
+    if (entering) setThreadProcess("lifecycle");
     if (entering && !openedInAppRef.current) {
       const nextRootWorkspaceId = resolveRepoWorkspaceId(
         snapshot.workspaces,
@@ -543,8 +548,8 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       mentionMenu,
       setPrompt,
       setEnvironment,
-      setProvider,
-      setModelId,
+      billing,
+      setModel,
       setThinkingLevel,
       setPendingWorkspaceId,
       selectWorkspace,

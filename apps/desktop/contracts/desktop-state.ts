@@ -1,3 +1,4 @@
+import type { BillingType } from "@pi-gui/session-driver/billing";
 import { applyTranscriptPatch } from "./client-core";
 import type { MergeQueueLaneView, MergeQueueMergedRecord } from "./merge-queue";
 import type { WorkflowView } from "./workflows";
@@ -353,7 +354,7 @@ export interface ChildThreadLink {
 export function childThreadLinksOf(
   children: readonly OrchestrationChildThread[],
   previous: readonly ChildThreadLink[],
-  roleOf: (goal: string) => WorkerRole | undefined,
+  roleOf: (child: OrchestrationChildThread) => WorkerRole | undefined,
 ): readonly ChildThreadLink[] {
   const same =
     children.length === previous.length &&
@@ -367,12 +368,12 @@ export function childThreadLinksOf(
         link.childSessionId === child.childSessionId &&
         link.title === child.title &&
         link.status === child.status &&
-        link.role === roleOf(child.goal)
+        link.role === roleOf(child)
       );
     });
   if (same) return previous;
   return children.map((child) => {
-    const role = roleOf(child.goal);
+    const role = roleOf(child);
     return {
       id: child.id,
       parentWorkspaceId: child.parentWorkspaceId,
@@ -541,6 +542,8 @@ export interface WorkspaceRecord {
   readonly isGitRepository: boolean;
   /** The folder has `openspec/config.yaml`, so its worktree threads can run under the task lifecycle. */
   readonly usesOpenSpec: boolean;
+  /** A linked worktree whose threads run no lifecycle. */
+  readonly freeform?: true;
   readonly rootWorkspaceId?: string;
   readonly branchName?: string;
   /** The worktree was removed after its owner thread was archived; its threads are read-only. */
@@ -568,6 +571,8 @@ export type StartThreadInput = {
   readonly attachments?: readonly ComposerAttachment[];
   readonly provider?: string;
   readonly modelId?: string;
+  /** The picked billing type; unset leaves the default rule to the first send. */
+  readonly billing?: BillingType;
   readonly thinkingLevel?: string;
   /**
    * The flag values chosen for this thread, `false` and empty strings included so
@@ -575,6 +580,8 @@ export type StartThreadInput = {
    * the flags the workspace's extensions registered before pi sees them.
    */
   readonly extensionFlags?: ExtensionFlagValues;
+  /** Marks the new worktree Freeform, so its threads run no lifecycle. */
+  readonly freeform?: boolean;
 };
 
 export type ForkThreadPosition = "before" | "at" | "after";
@@ -674,6 +681,12 @@ export interface DesktopAppState {
   readonly composerAttachments: readonly ComposerAttachment[];
   readonly queuedComposerMessages: readonly QueuedComposerMessage[];
   readonly editingQueuedMessageId?: string;
+  /** The last edit of the selected thread that a delivery overtook. */
+  readonly overtakenQueuedEdit?: {
+    readonly messageId: string;
+    readonly queuedText: string;
+    readonly earlierDraft: string;
+  };
   readonly runtimeByWorkspace: Readonly<Record<string, RuntimeSnapshot>>;
   readonly sessionCommandsBySession: Readonly<Record<string, readonly RuntimeCommandRecord[]>>;
   /** Context, cache and usage for open sessions; absent until pi reports it. */

@@ -360,6 +360,38 @@ fn the_merge_queue_row_is_always_there_with_the_desktop_summary_and_opens_on_a_t
 }
 
 #[test]
+fn each_task_has_the_kind_its_chip_counts() {
+    let shell = opened(&mut FakeDesktop::new());
+    let view = shell.view();
+    let kinds: Vec<(&str, MergeChipKindView)> = view
+        .merge_queue
+        .iter()
+        .flat_map(|lane| lane.entries.iter())
+        .map(|entry| (entry.thread.as_str(), entry.kind))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            ("A", MergeChipKindView::Merging),
+            ("B", MergeChipKindView::Waiting),
+            ("E", MergeChipKindView::Fixing),
+        ]
+    );
+    for kind in [
+        MergeChipKindView::Merging,
+        MergeChipKindView::Waiting,
+        MergeChipKindView::Fixing,
+    ] {
+        let tasks = kinds.iter().filter(|(_, of)| *of == kind).count();
+        let chip = chips(&shell)
+            .iter()
+            .find(|(of, _)| *of == kind)
+            .map_or(0, |(_, count)| *count);
+        assert_eq!(u32::try_from(tasks), Ok(chip), "{kind:?}");
+    }
+}
+
+#[test]
 fn a_queued_thread_row_carries_the_desktop_queue_mark() {
     let shell = opened(&mut FakeDesktop::new());
     let mark = |id: &str| {

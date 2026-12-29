@@ -1,13 +1,60 @@
 //! The window's client: the shared core's parts joined, generic over the transcript row type so native tests can run it.
 
 use pi_client_core::composer::Composer;
-use pi_client_core::drafts::{DraftEffect, DraftOutcome, DraftSync, FlushStep, Target, Write};
+use pi_client_core::drafts::{
+    DraftEffect, DraftOutcome, DraftSync, FlushStep, Overtaken, Target, Write,
+};
 use pi_client_core::message_id::message_id;
 use pi_client_core::outgoing::{Failed, Outgoing, SendFailure};
+use pi_client_core::pending_values::PendingValues;
 use pi_client_core::thread_cache::{RECENT_THREADS, ThreadCache};
 use pi_client_core::transcript::{Splice, Transcript};
 use pi_client_core::viewport::{JumpButton, Viewport};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+
+/// The queued message edit of the host's state. Field names are the host's.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct QueuedEditSnapshot {
+    /// The thread the state shows.
+    pub thread: Option<EditThread>,
+    /// The queued message being edited.
+    pub editing: Option<String>,
+    /// The last edit a delivery overtook.
+    pub overtaken: Option<OvertakenEdit>,
+}
+
+/// The thread of a queued message edit.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditThread {
+    /// The workspace.
+    pub workspace_id: String,
+    /// The thread.
+    pub session_id: String,
+}
+
+/// An edit a delivery overtook.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OvertakenEdit {
+    /// The queued message.
+    pub message_id: String,
+    /// Its text when the edit started.
+    pub queued_text: String,
+    /// The draft before the edit.
+    pub earlier_draft: String,
+}
+
+impl From<OvertakenEdit> for Overtaken {
+    fn from(edit: OvertakenEdit) -> Self {
+        Self {
+            message_id: edit.message_id,
+            queued_text: edit.queued_text,
+            earlier_draft: edit.earlier_draft,
+        }
+    }
+}
 
 /// What the window's shell must do after a call.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -34,6 +81,9 @@ pub enum DesktopEffect {
         workspace_id: String,
         /// The thread.
         session_id: String,
+        /// The queued message the text is an edit of.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        edited_message_id: Option<String>,
     },
     /// Send the message to the host.
     Submit {
@@ -46,6 +96,9 @@ pub enum DesktopEffect {
         deliver_as: Option<String>,
         /// The id of the message, the same in the queue and the transcript.
         message_id: String,
+        /// The queued message the sender was editing.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        edited_message_id: Option<String>,
     },
     /// End the pending state of a send: its thread shows running.
     ReleaseSend {
@@ -83,6 +136,7 @@ fn write_effect(write: Write) -> DesktopEffect {
         draft: write.draft,
         workspace_id: write.target.workspace,
         session_id: write.target.session,
+        edited_message_id: write.edited_message_id,
     }
 }
 
@@ -190,8 +244,8 @@ pub struct Shown<C> {
     pub loading: bool,
 }
 
-/// The window's client state. `C` is an opaque handle of a transcript record.
-pub struct DesktopClient<R, C> {
+/// The window's client state. `C` is an opaque handle of a transcript record, `V` of a picked value.
+pub struct DesktopClient<R, C, V> {
     transcript: Transcript<R>,
     records: ThreadCache<C>,
     drafts: DraftSync,
@@ -200,15 +254,17 @@ pub struct DesktopClient<R, C> {
     viewport: Viewport,
     next_send: u32,
     resend_requested: bool,
+    values: PendingValues<String, u32, V>,
+    read_backs: u32,
 }
 
-impl<R, C: Clone> Default for DesktopClient<R, C> {
+impl<R, C: Clone, V: Clone> Default for DesktopClient<R, C, V> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<R, C: Clone> DesktopClient<R, C> {
+impl<R, C: Clone, V: Clone> DesktopClient<R, C, V> {
     /// A client with nothing open.
     #[must_use]
     pub fn new() -> Self {
@@ -221,7 +277,44 @@ impl<R, C: Clone> DesktopClient<R, C> {
             viewport: Viewport::new(),
             next_send: 0,
             resend_requested: false,
+            values: PendingValues::default(),
+            read_backs: 0,
         }
+    }
+
+    /// The user picked `value` for the setting `key`, in the request `id`.
+    pub fn value_start(&mut self, key: String, id: u32, value: V) {
+        self.values.start(key, id, value);
+    }
+
+    /// The request `id` ended. With `read_back` the value stays until `value_confirm_all`, whatever the outcome.
+    pub fn value_settle(&mut self, key: &str, id: u32, ok: bool, read_back: bool) {
+        if read_back {
+            self.values.accept(&id);
+            self.read_backs = self.read_backs.wrapping_add(1);
+        } else if ok {
+            self.values.accept(&id);
+            self.values.confirm(&key.to_owned());
+        } else {
+            self.values.fail(&id);
+        }
+    }
+
+    /// How many changes so far asked for their values to be read again.
+    #[must_use]
+    pub fn value_read_backs(&self) -> u32 {
+        self.read_backs
+    }
+
+    /// The window read the desktop's values again.
+    pub fn value_confirm_all(&mut self) {
+        self.values.confirm_all();
+    }
+
+    /// The value to show for `key`: the picked one while one is held, else `live`.
+    #[must_use]
+    pub fn value_shown(&self, key: &str, live: V) -> V {
+        self.values.shown(&key.to_owned()).cloned().unwrap_or(live)
     }
 
     /// Opens the transcript of a thread, or closes it.
@@ -344,6 +437,18 @@ impl<R, C: Clone> DesktopClient<R, C> {
             .map(|(workspace, session)| target(workspace, session));
         self.drafts
             .open_answered(&target(workspace, session), answered.as_ref(), host_draft);
+    }
+
+    /// What the host says about queued message edits, told before the draft of the same state.
+    pub fn draft_queued_edit(&mut self, edit: QueuedEditSnapshot) {
+        let Some(thread) = edit.thread else {
+            return;
+        };
+        self.drafts.follow_queued_edit(
+            &key(&thread.workspace_id, &thread.session_id),
+            edit.editing.as_deref(),
+            edit.overtaken.map(Overtaken::from),
+        );
     }
 
     /// The host's draft changed or was pushed again.
@@ -482,6 +587,7 @@ impl<R, C: Clone> DesktopClient<R, C> {
             text: payload.to_owned(),
             deliver_as: started_running.then(|| deliver_as.unwrap_or_else(|| "followUp".into())),
             message_id,
+            edited_message_id: self.drafts.take_sending_edit(&key(workspace, session)),
         });
         (
             send,
@@ -651,7 +757,7 @@ pub fn patch_tokens(
     patch_len: u32,
 ) -> Option<Vec<u32>> {
     let held = record_thread?;
-    let mut client = DesktopClient::<u32, ()>::new();
+    let mut client = DesktopClient::<u32, (), ()>::new();
     client.open_thread(Some(held.to_owned()));
     client.replace_record(held, (0..record_len).collect());
     let fitted = client.apply_patch(

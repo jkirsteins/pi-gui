@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T17:42:17Z'
-updated_date: '2026-12-28T12:15:16Z'
+updated_date: '2026-12-28T21:54:55Z'
 labels:
   - desktop
   - testing
@@ -109,4 +109,8 @@ Found by the implementer of TASK-300 (PR #117, https://github.com/jkirsteins/pi-
 2026-12-28 from TASK-473.3 (all fail on jk without its change): composer-draft-flush "keeps a draft when an extension card button opens another thread" does not find the extension card button (cause unknown); remote-api.spec.ts "A phone archives a thread with the thread it started..." fails (cause unknown); runtime-process.spec.ts "a refused follow-up and the moved queue both stay in the composer after Restart pi" fails sometimes (2 of 30 runs on jk); runtime-process.spec.ts "a background process a shell command left behind ends when its family crashes" fails sometimes. The model-seed failures are tracked in TASK-473.33.
 
 2026-12-28 from TASK-349 (PR #289), more evidence for the TASK-190 item: queued-messages.spec.ts at 1-minute load 130 to 1020 on 10 cores. The tests at lines 221, 332 and 409 failed 6 of 15 on the branch and 6 of 15 on origin/jk f570885f8. The scenario "text typed just before the delivery stays in the composer" failed 2 of 20 on the branch. Every failure was in "Close context" (electronApp.close, electron-app.ts:394) after all test steps had passed. With DEBUG=pw:browser the gap between will-quit and exit was 29 s to about 2 min, exit code 0, so in those runs it was slow and not a permanent hang. The helper allows 30 s + 90 s after quit, which is as long as a whole 120 s test budget and longer than a 60 s one, so the test times out before the helper can report.
+
+2026-12-28 from TASK-473.13: the desktop e2e test that starts the real phone app in a simulator, pairs it with a real desktop and sends messages failed once and passed later on the same code. (1) Its 3 minute wait for "Allow this phone?" includes creating and booting the simulator, which took over 2 minutes on a busy Mac, so time ran out before the app was installed. (2) It throws away the phone side's output, so the failure does not say why. Fix: start the wait after the simulator is ready, and print the phone output on failure. Related: TASK-476.
+
+2026-12-28 from TASK-473.25: task-pills.spec.ts:151 "the pills follow the task's live threads" fails on jk (2 of 2 runs). It expects pills for two helper threads, which are missing. Likely cause (not confirmed): helper threads are archived on their own after they report back (TASK-437.1), so the test is out of date. Otherwise the app hides pills it should show. Check together with TASK-505 (same file).
 <!-- SECTION:NOTES:END -->

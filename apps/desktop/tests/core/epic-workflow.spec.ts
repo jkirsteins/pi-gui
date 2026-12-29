@@ -1024,19 +1024,19 @@ test("a task worktree thread runs its project's epic as a workflow", async () =>
   }
 });
 
-/** Sets the project's "Other questions" to Lead decides, so the workflow lead answers its leads' questions. */
+/** Sets the project's "Intent and scope" to Lead decides, so the workflow lead answers the questions its leads ask in discuss. */
 async function leadsDecideQuestions(window: Page): Promise<void> {
   const state = await getDesktopState(window);
   const workspace = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId)!;
   const rootId = workspace.rootWorkspaceId ?? workspace.id;
   await window.evaluate(
-    (id) => globalThis.window.piApp.setLeadDecisionDefault(id, "question", "lead"),
+    (id) => globalThis.window.piApp.setLeadDecisionDefault(id, "understanding", "lead"),
     rootId,
   );
   await expect
     .poll(
       async () =>
-        (await getDesktopState(window)).leadDecisions.defaultsByWorkspace[rootId]?.question,
+        (await getDesktopState(window)).leadDecisions.defaultsByWorkspace[rootId]?.understanding,
     )
     .toBe("lead");
 }

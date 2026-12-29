@@ -730,6 +730,15 @@ export async function seedAgentDir(
   );
 }
 
+/** Puts "openai/gpt-5", which `seedAgentDir` names and pi's catalog no longer has, back. */
+export async function seedGpt5Model(agentDir: string): Promise<void> {
+  await writeFile(
+    join(agentDir, "models.json"),
+    `${JSON.stringify({ providers: { openai: { models: [{ id: "gpt-5", name: "GPT-5", reasoning: true }] } } })}\n`,
+    "utf8",
+  );
+}
+
 export async function seedBranchedTreeSessionFixture(
   agentDir: string,
   workspacePath: string,

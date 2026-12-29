@@ -529,8 +529,8 @@ pub struct NewThreadProjectView {
     pub name: String,
     /// Whether the project offers a worktree.
     pub worktree: bool,
-    /// Whether the project offers the Spec / Plan choice for a worktree.
-    pub task_kind: bool,
+    /// Whether the project offers the Lifecycle / Freeform choice for a worktree.
+    pub process: bool,
     /// The image key of the project's icon, when it has one.
     pub icon: Option<String>,
 }
@@ -657,6 +657,21 @@ pub struct ComposerFillView {
     pub id: u32,
     /// The text.
     pub text: String,
+}
+
+/// A message that waits for a connection, at the end of its thread.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct WaitingMessageView {
+    /// The id the shell cancels it with.
+    pub id: String,
+    /// The text.
+    pub text: String,
+    /// The names of its attachments.
+    pub attachments: Vec<String>,
+    /// What happens to it now.
+    pub label: String,
+    /// Whether Cancel is offered.
+    pub can_cancel: bool,
 }
 
 /// A queued message under the composer.
@@ -812,6 +827,8 @@ pub struct ThreadView {
     pub workflow: Option<WorkflowBoardView>,
     /// The open thread's queued messages, in queue order.
     pub queue: Vec<QueuedItemView>,
+    /// The messages of this thread that wait for a connection, oldest first.
+    pub waiting: Vec<WaitingMessageView>,
     /// Whether the thread has a Decisions control: a task lead or a workflow thread, on a desktop that has decisions.
     pub can_decide: bool,
     /// The open thread's place in the merge queue, when it is in it.
@@ -849,6 +866,8 @@ pub struct MergeEntryView {
     pub step_since: String,
     /// Whether Leave queue is offered now.
     pub can_leave: bool,
+    /// How the task counts in the row's chips; never `Paused`.
+    pub kind: MergeChipKindView,
 }
 
 /// One lane of the merge queue.
@@ -1591,7 +1610,7 @@ pub enum BlockView {
     },
 }
 
-const READ_ONLY: &str = "Showing the last view. It is read-only.";
+const LAST_VIEW: &str = "Showing the last view. Messages send when connected.";
 
 fn banner_of(title: &str, detail: Option<&str>, tone: BannerTone) -> BannerView {
     BannerView {
@@ -1601,10 +1620,54 @@ fn banner_of(title: &str, detail: Option<&str>, tone: BannerTone) -> BannerView 
     }
 }
 
+/// Adds to `banner` how many messages wait, for a phone that has had no snapshot since the app
+/// started and so cannot show them in their threads.
+#[must_use]
+pub(crate) fn with_waiting(
+    mut banner: BannerView,
+    connection: &ConnectionView,
+    waiting: usize,
+) -> BannerView {
+    use ConnectionView::{Connecting, DesktopOffline, InUseElsewhere, Incompatible, Online};
+    let line = match (connection, waiting) {
+        (_, 0) => return banner,
+        (
+            Connecting
+            | DesktopOffline
+            | Online
+            | InUseElsewhere { .. }
+            | Incompatible { .. }
+            | ConnectionView::Reconnecting { .. },
+            1,
+        ) => "1 message sends when connected.".to_owned(),
+        (
+            Connecting
+            | DesktopOffline
+            | Online
+            | InUseElsewhere { .. }
+            | Incompatible { .. }
+            | ConnectionView::Reconnecting { .. },
+            n,
+        ) => format!("{n} messages send when connected."),
+        _ => return banner,
+    };
+    // "Showing the last view" is not true yet, so the line takes its place.
+    banner.detail = Some(match banner.detail {
+        Some(detail) if detail != LAST_VIEW => format!("{detail} {line}"),
+        _ => line,
+    });
+    banner
+}
+
 /// Returns the banner for a connection state. While the phone is online and not stale, limit
 /// lines take the place of the plain "Online" banner.
 #[must_use]
-pub fn banner(connection: &ConnectionView, stale: bool, limits: &[LimitLine]) -> BannerView {
+pub fn banner(
+    connection: &ConnectionView,
+    stale: bool,
+    limits: &[LimitLine],
+    checking: bool,
+) -> BannerView {
     use BannerTone::{Error, Good, Neutral, Warning};
     if let (ConnectionView::Online, false, Some(first)) = (connection, stale, limits.first()) {
         let detail = limits[1..]
@@ -1631,14 +1694,15 @@ pub fn banner(connection: &ConnectionView, stale: bool, limits: &[LimitLine]) ->
             Some("If the desktop app asks, allow this phone."),
             Neutral,
         ),
+        ConnectionView::Online if checking => banner_of("Checking", None, Good),
         ConnectionView::Online => banner_of("Online", None, Good),
-        ConnectionView::DesktopOffline => banner_of("Desktop offline", Some(READ_ONLY), Warning),
+        ConnectionView::DesktopOffline => banner_of("Desktop offline", Some(LAST_VIEW), Warning),
         ConnectionView::Reconnecting { attempt: 0 } => {
-            banner_of("Reconnecting", Some(READ_ONLY), Warning)
+            banner_of("Reconnecting", Some(LAST_VIEW), Warning)
         }
         ConnectionView::Reconnecting { attempt } => banner_of(
             &format!("Reconnecting (attempt {attempt})"),
-            Some(READ_ONLY),
+            Some(LAST_VIEW),
             Warning,
         ),
         ConnectionView::InUseElsewhere { retrying: true } => banner_of(

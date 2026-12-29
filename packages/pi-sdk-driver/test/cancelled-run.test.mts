@@ -13,6 +13,7 @@ await test("requested abort emits only idle state, without completion or failure
     runningRunId: "run",
     cancellationRequested: true,
     queuedMessages: [],
+    taken: [],
   };
   // Exercise the runtime-event translation directly; no live session, provider,
   // disk state or credentials are needed to prove the emitted event contract.

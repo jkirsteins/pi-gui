@@ -11,7 +11,7 @@ import {
   type StartThreadInput,
   type WorkspaceRecord,
 } from "../../contracts/desktop-state";
-import { TASK_KIND_FLAG } from "../../contracts/extension-flags";
+import { STARTED_BY_FLAG } from "../../contracts/extension-flags";
 import { THINKING_OPTIONS, pickerModels } from "../../contracts/model-options";
 import { newThreadStartInput, pickerFlags } from "../../contracts/new-thread";
 import { MAX_PLAINTEXT_BYTES, messageBytes } from "../../electron/remote/phone-projection";
@@ -42,8 +42,8 @@ const lifecycle = {
   path: "/lifecycle.ts",
   displayName: "lifecycle",
   enabled: true,
-  flags: [TASK_KIND_FLAG],
-  flagDetails: [{ name: TASK_KIND_FLAG, type: "string" }],
+  flags: [STARTED_BY_FLAG],
+  flagDetails: [{ name: STARTED_BY_FLAG, type: "string" }],
 };
 
 const model = (providerId: string, modelId: string, label: string, extra = {}) => ({
@@ -59,7 +59,11 @@ const model = (providerId: string, modelId: string, label: string, extra = {}) =
 function stateOf(extraModels: unknown[] = []): DesktopAppState {
   const runtime = {
     extensions: [lifecycle],
-    providers: [],
+    providers: ["anthropic", "openai"].map((id) => ({
+      id,
+      hasAuth: true,
+      billing: { plan: false, api: true },
+    })),
     models: [
       model("anthropic", "claude-x", "Claude X"),
       model("anthropic", "claude-b", "Claude B"),
@@ -119,7 +123,7 @@ async function answer(raw: unknown, host: PhoneStartHost) {
 test("a valid phone start builds the new thread input and answers with the thread id", async () => {
   const { host, starts } = fakeStart();
   const first = await answer(
-    start("a", { environment: "worktree", kind: "plan", text: "Build it" }),
+    start("a", { environment: "worktree", kind: "freeform", text: "Build it" }),
     host,
   );
   const second = await answer(start("b", { environment: "local", kind: "spec", text: "Hi" }), host);
@@ -144,7 +148,8 @@ test("a valid phone start builds the new thread input and answers with the threa
       ...common,
       environment: "worktree",
       prompt: "Build it",
-      extensionFlags: { "some-flag": true, [TASK_KIND_FLAG]: "plan" },
+      extensionFlags: { "some-flag": true },
+      freeform: true,
     },
     { ...common, environment: "local", prompt: "Hi", extensionFlags: { "some-flag": true } },
   ]);
@@ -154,7 +159,7 @@ test("a valid phone start builds the new thread input and answers with the threa
       environment: "worktree",
       prompt: "Build it",
       flags: { "some-flag": true },
-      plan: true,
+      freeform: true,
     }),
   );
 });
@@ -172,12 +177,12 @@ test("a refused phone start answers with the desktop's error and starts nothing"
       "This project is not a git repository, so it has no worktree",
     ],
     [
-      { environment: "local", kind: "plan" },
-      "Plan is offered only for a worktree thread of an OpenSpec project with the lifecycle on",
+      { environment: "local", kind: "freeform" },
+      "Freeform is offered only for a worktree thread of an OpenSpec project with the lifecycle on",
     ],
     [
-      { project: "P2", environment: "worktree", kind: "plan" },
-      "Plan is offered only for a worktree thread of an OpenSpec project with the lifecycle on",
+      { project: "P2", environment: "worktree", kind: "freeform" },
+      "Freeform is offered only for a worktree thread of an OpenSpec project with the lifecycle on",
     ],
     [{ environment: "cloud" }, undefined],
     [{ text: 7 }, undefined],
@@ -397,7 +402,7 @@ test("a phone start with an image, a file, a model and a thinking level starts t
           "some-flag": true,
           ...pickerFlags({ modelId: "claude-b", thinkingLevel: "low" }),
         },
-        plan: false,
+        freeform: false,
       }),
     ),
   );

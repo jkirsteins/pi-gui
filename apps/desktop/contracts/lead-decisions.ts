@@ -1,3 +1,5 @@
+import { resolveDecisions as coreResolveDecisions } from "./client-core";
+
 /** The decision types a task lead may decide on its own, in display order. */
 export const DECISION_TYPES = [
   "question",
@@ -6,7 +8,6 @@ export const DECISION_TYPES = [
   "design",
   "amendment",
   "worker_model",
-  "task_kind",
   "waive_checks",
   "merge",
   "done",
@@ -19,11 +20,10 @@ export type LeadDecisionPick = LeadDecisionValue | "default";
 export const DECISION_LABELS: Readonly<Record<LeadDecisionType, string>> = {
   question: "Other questions",
   backlog: "Backlog and out-of-scope findings",
-  understanding: "Understanding",
+  understanding: "Intent and scope",
   design: "Design and plan approval",
   amendment: "Contract changes",
   worker_model: "Worker model switch",
-  task_kind: "Task kind switch",
   waive_checks: "Skip local tests",
   merge: "Merge",
   done: "Done",
@@ -34,12 +34,10 @@ export const DECISION_DESCRIPTIONS: Readonly<Record<LeadDecisionType, string>> =
   question: "Every question that fits no other row here.",
   backlog: "Whether to file a backlog task, and what to do with findings outside the task.",
   understanding:
-    "Whether the lead's summary matches what you want, before a design or a workflow plan.",
-  design:
-    "Approving a design or a plan before the build, and changes to a running workflow's plan.",
-  amendment: "Changes to an approved design or plan during review.",
+    "What you want: the lead's questions before a design, and whether its summary matches.",
+  design: "Approving a design before the build, and changes to a running workflow's plan.",
+  amendment: "Changes to an approved design during review.",
   worker_model: "Moving a worker, such as the implementer or the reviewer, to another model.",
-  task_kind: "Switching a task between a Spec and a Plan before the build.",
   waive_checks: "Running no more tests on this computer for a task. GitHub CI still runs them.",
   merge: "Approving a task's pull request for the merge queue.",
   done: "Marking a task done, or ending it without a merge.",
@@ -52,7 +50,6 @@ export const DECISION_DEFAULTS: Readonly<Record<LeadDecisionType, LeadDecisionVa
   design: "ask",
   amendment: "ask",
   worker_model: "ask",
-  task_kind: "ask",
   waive_checks: "ask",
   merge: "ask",
   done: "ask",
@@ -98,6 +95,19 @@ export interface DecisionRef {
   readonly sessionKey?: string;
 }
 
+/** A bit per type that has a saved value, and one per type saved as "lead". */
+function choiceBits(saved: DecisionValues | undefined): readonly [number, number] {
+  let set = 0;
+  let lead = 0;
+  DECISION_TYPES.forEach((type, index) => {
+    const value = saved?.[type];
+    if (value === undefined) return;
+    set |= 1 << index;
+    if (value === "lead") lead |= 1 << index;
+  });
+  return [set, lead];
+}
+
 /** The pin, else the root project's default, else the type's default. */
 export function resolveDecisions(
   settings: LeadDecisionSettings | undefined,
@@ -105,25 +115,23 @@ export function resolveDecisions(
 ): readonly ResolvedDecision[] {
   const defaults = settings?.defaultsByWorkspace[ref.rootWorkspaceId];
   const pins = ref.sessionKey ? settings?.pinsBySession[ref.sessionKey] : undefined;
-  return DECISION_TYPES.map((type) => {
-    const pin = pins?.[type];
-    return {
-      type,
-      label: DECISION_LABELS[type],
-      description: DECISION_DESCRIPTIONS[type],
-      value: pin ?? defaults?.[type] ?? DECISION_DEFAULTS[type],
-      pinned: pin !== undefined,
-    };
-  });
+  const lead = coreResolveDecisions(...choiceBits(pins), ...choiceBits(defaults));
+  return DECISION_TYPES.map((type, index) => ({
+    type,
+    label: DECISION_LABELS[type],
+    description: DECISION_DESCRIPTIONS[type],
+    value: lead & (1 << index) ? "lead" : "ask",
+    pinned: pins?.[type] !== undefined,
+  }));
 }
 
 export function resolvedValues(
   settings: LeadDecisionSettings | undefined,
   ref: DecisionRef,
 ): Record<LeadDecisionType, LeadDecisionValue> {
-  const values = {} as Record<LeadDecisionType, LeadDecisionValue>;
-  for (const row of resolveDecisions(settings, ref)) values[row.type] = row.value;
-  return values;
+  return Object.fromEntries(
+    resolveDecisions(settings, ref).map((row) => [row.type, row.value]),
+  ) as Record<LeadDecisionType, LeadDecisionValue>;
 }
 
 export function withDecisionDefault(

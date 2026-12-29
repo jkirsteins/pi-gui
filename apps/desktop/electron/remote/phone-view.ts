@@ -479,7 +479,8 @@ export class PhoneView {
       (this.host.phoneVersion ?? MCP_WAITS_SINCE_VERSION) >= MCP_WAITS_SINCE_VERSION
         ? projectMcpWaits(state, open)
         : [];
-    const queue = projectQueue(this.host.commands.queuedMessages(open));
+    // Read after the waits, so the queue and the transcript are of the same moment.
+    const queue = () => projectQueue(this.host.commands.queuedMessages(open));
     const openIds = openQuestionIds(state, open);
     const workflow = projectWorkflow(state, open, new Set(list.threads.map((entry) => entry.id)));
     const version = this.host.phoneVersion ?? DECISIONS_SINCE_VERSION;
@@ -497,7 +498,7 @@ export class PhoneView {
           ...list,
           cards,
           mcpWaits,
-          queue,
+          queue: queue(),
           limits,
           ...(projectedIntent ? { intent: projectedIntent } : {}),
           ...(workflow ? { workflow } : {}),
@@ -514,7 +515,7 @@ export class PhoneView {
         // No board without its thread's transcript: the phone takes a snapshot's board only
         // together with the transcript of the thread it has open.
         if (id === this.refreshId && !this.disposed)
-          this.push({ ...list, cards, mcpWaits, queue, limits });
+          this.push({ ...list, cards, mcpWaits, queue: queue(), limits });
       });
   }
 }

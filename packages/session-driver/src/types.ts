@@ -1,3 +1,4 @@
+import type { BillingType } from "./billing.js";
 import type { SessionUsageSnapshot } from "./usage.js";
 import type { ThreadMessageDetails } from "./thread-message.js";
 import type {
@@ -89,6 +90,8 @@ export interface SessionConfig {
   readonly provider?: string;
   readonly modelId?: string;
   readonly thinkingLevel?: string;
+  /** The thread's billing type, when one is stored for its current provider. */
+  readonly billing?: BillingType;
 }
 
 export type SessionTreeNodeKind =
@@ -142,6 +145,7 @@ export interface NavigateSessionTreeResult {
 export interface SessionModelSelection {
   readonly provider: string;
   readonly modelId: string;
+  readonly billing?: BillingType;
 }
 
 export interface SessionMessageInput {
@@ -534,6 +538,9 @@ export type SessionDriverEvent =
 export type SessionEventListener = (event: SessionDriverEvent) => void | Promise<void>;
 export type Unsubscribe = () => void;
 
+/** `replaceQueuedMessages` refused: the edited message is delivered or removed. */
+export const QUEUED_MESSAGE_GONE_ERROR = "The queued message is gone.";
+
 export interface SendMessageOptions {
   /** Called once pi took the message. With it, a message pi would defer is refused as busy. */
   readonly onAccepted?: () => void;
@@ -556,7 +563,7 @@ export interface SessionDriver {
   replaceQueuedMessages(
     sessionRef: SessionRef,
     messages: readonly SessionQueuedMessage[],
-    options?: { readonly restoresArchived?: boolean },
+    options?: { readonly restoresArchived?: boolean; readonly editedMessageId?: string },
   ): Promise<void>;
   cancelCurrentRun(
     sessionRef: SessionRef,

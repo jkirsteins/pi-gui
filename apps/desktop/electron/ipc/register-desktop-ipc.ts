@@ -65,6 +65,7 @@ import {
   expectRemoteRelayUrl,
   expectTurnSlotSettings,
   expectOptionalDeliverOptions,
+  expectOptionalNonEmptyString,
   expectOptionalString,
   expectOptionalThinkingLevel,
   expectRemoveWorktreeInput,
@@ -74,6 +75,7 @@ import {
   expectSessionTarget,
   expectRecord,
   expectSetChildSupervisionLoopInput,
+  expectOptionalBilling,
   expectStartThreadInput,
   expectCreateProjectInput,
   expectNewProjectTargetRequest,
@@ -654,8 +656,9 @@ export function registerDesktopIpc({
       rawSessionId: unknown,
       rawProvider: unknown,
       rawModel: unknown,
+      rawBilling: unknown,
     ) =>
-      run(event, () =>
+      immediate(event, () =>
         owners.conversation.setSessionModel(
           {
             workspaceId: expectNonEmptyString(rawWorkspaceId, "workspaceId"),
@@ -663,6 +666,7 @@ export function registerDesktopIpc({
           },
           expectNonEmptyString(rawProvider, "provider"),
           expectNonEmptyString(rawModel, "modelId"),
+          expectOptionalBilling(rawBilling, "billing"),
         ),
       ),
   );
@@ -690,7 +694,7 @@ export function registerDesktopIpc({
   ipcMain.handle(
     desktopIpc.setSessionThinkingLevel,
     (event, rawWorkspaceId: unknown, rawSessionId: unknown, thinkingLevel: unknown) =>
-      run(event, () =>
+      immediate(event, () =>
         owners.conversation.setSessionThinkingLevel(
           {
             workspaceId: expectNonEmptyString(rawWorkspaceId, "workspaceId"),
@@ -1308,7 +1312,7 @@ export function registerDesktopIpc({
   const composerSendOrder = new ComposerSendOrder();
   ipcMain.handle(
     desktopIpc.updateComposerDraft,
-    (event, rawDraft: unknown, rawTarget: unknown, rawStamp: unknown) => {
+    (event, rawDraft: unknown, rawTarget: unknown, rawStamp: unknown, rawEdited: unknown) => {
       // A debounced write can arrive after the window selected another task, so it names its own.
       const target = expectSessionTarget(rawTarget);
       const stamp = expectOptionalComposerSendStamp(rawStamp);
@@ -1322,6 +1326,7 @@ export function registerDesktopIpc({
               owners.conversation.updateComposerDraft(
                 target,
                 expectString(rawDraft, "composerDraft"),
+                expectOptionalNonEmptyString(rawEdited, "editedMessageId"),
               ),
             ),
       );

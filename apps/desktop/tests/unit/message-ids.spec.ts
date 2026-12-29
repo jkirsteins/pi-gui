@@ -34,6 +34,7 @@ function conversation(
     failClear?: boolean;
     failRefresh?: boolean;
     holdQueue?: boolean;
+    queueWriteMs?: number;
     /** The extension command `/handoff` turns out to need a terminal. */
     blockedCommand?: boolean;
   } = {},
@@ -67,6 +68,9 @@ function conversation(
           sends.push({ input, accept: () => options?.onAccepted?.(), resolve, reject }),
         ),
       replaceQueuedMessages: async (_ref: SessionRef, messages: SessionQueuedMessage[]) => {
+        if (faults.queueWriteMs) {
+          await new Promise((resolve) => setTimeout(resolve, faults.queueWriteMs));
+        }
         if (faults.holdQueue) {
           await new Promise<void>((resolve, reject) => writes.push({ resolve, reject }));
         }
@@ -139,6 +143,7 @@ function conversation(
       withActionErrorScope(() => owner.submitComposer(ref, text, { messageId })),
     submit: (text: string, messageId: string, attachments: readonly ComposerAttachment[] = []) =>
       owner.submitComposerToSession(ref, text, attachments, { userSubmit: true, messageId }),
+    remove: (messageId: string) => owner.removeQueuedComposerMessage(ref, messageId),
     setStatus: (next: typeof status) => {
       status = next;
     },
@@ -224,6 +229,18 @@ test("an id stays used when a step after the driver took the message fails", asy
   const repeat = idle.submit("direct", id("h"));
   await Promise.race([repeat, sent(idle.sends, 2).then((call) => call.resolve())]);
   expect(idle.sends.map(({ input }) => input.messageId)).toEqual([id("h")]);
+});
+
+test("removing one message while another is queued keeps the other", async () => {
+  for (const order of ["remove first", "queue first"]) {
+    const thread = conversation({ queueWriteMs: 5 });
+    thread.setStatus("running");
+    await thread.submit("first", id("a"));
+    const steps = [() => thread.remove(id("a")), () => thread.submit("second", id("b"))];
+    if (order === "queue first") steps.reverse();
+    await Promise.all(steps.map((step) => step()));
+    expect(thread.queuedIds(), order).toEqual([id("b")]);
+  }
 });
 
 test("a phone message is answered when it is taken, and a failed one says why", async () => {

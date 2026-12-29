@@ -33,6 +33,7 @@ mod queue;
 mod runs;
 mod uploads;
 mod view;
+mod waiting;
 
 pub use app::{Model, RemoteCore};
 pub use connection::{CloseRule, RELAY_CLOSE_RULES};

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Security
 
@@ -69,6 +70,22 @@ enum Keychain {
         static func saveLegacy(_ value: [UInt8]) {
             delete()
             add(value, group: infoGroup.map { String($0.dropLast(".shared".count)) })
+        }
+
+        /// The group, modification date and SHA-256 of the pairing entry, or nil.
+        static func debugEntry() -> String? {
+            var read = query
+            read[kSecReturnData as String] = true
+            read[kSecReturnAttributes as String] = true
+            read[kSecMatchLimit as String] = kSecMatchLimitOne
+            var out: CFTypeRef?
+            guard SecItemCopyMatching(read as CFDictionary, &out) == errSecSuccess,
+                let item = out as? [String: Any], let data = item[kSecValueData as String] as? Data,
+                let group = item[kSecAttrAccessGroup as String] as? String,
+                let modified = item[kSecAttrModificationDate as String] as? Date
+            else { return nil }
+            let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            return "\(group) | \(modified.timeIntervalSinceReferenceDate) | \(hash)"
         }
 
         /// The keychain group of the stored pairing, or nil.

@@ -1,3 +1,4 @@
+import type { BillingType } from "@pi-gui/session-driver/billing";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import {
@@ -5,12 +6,18 @@ import {
   MODEL_OPTIONS_EMPTY_TITLE,
   type ComposerModelOption,
 } from "./composer-commands";
-import { THINKING_OPTIONS } from "../../../contracts/model-options";
+import {
+  THINKING_OPTIONS,
+  isSelectedLine,
+  modelLabel,
+  shownBilling,
+} from "../../../contracts/model-options";
 
 interface ModelSelectorProps {
   readonly runtime: RuntimeSnapshot | undefined;
   readonly provider: string | undefined;
   readonly modelId: string | undefined;
+  readonly billing: BillingType | undefined;
   readonly thinkingLevel: string | undefined;
   readonly disabled?: boolean;
   readonly modelBusy?: boolean;
@@ -20,7 +27,7 @@ interface ModelSelectorProps {
   readonly unselectedModelLabel?: string;
   readonly emptyModelLabel?: string;
   readonly emptyModelTitle?: string;
-  readonly onSetModel: (provider: string, modelId: string) => void;
+  readonly onSetModel: (provider: string, modelId: string, billing?: BillingType) => void;
   readonly onSetThinking: (level: string) => void;
 }
 
@@ -30,6 +37,7 @@ export function ModelSelector({
   runtime,
   provider,
   modelId,
+  billing,
   thinkingLevel,
   disabled,
   modelBusy,
@@ -46,7 +54,10 @@ export function ModelSelector({
   const [modelFilter, setModelFilter] = useState("");
   const containerRef = useRef<HTMLDivElement | null>(null);
 
-  const modelOptions = useMemo(() => buildModelOptions(runtime), [runtime]);
+  const modelOptions = useMemo(
+    () => buildModelOptions(runtime, { provider, modelId, billing }),
+    [runtime, provider, modelId, billing],
+  );
   const filteredModels = useMemo(() => {
     if (!modelFilter) return modelOptions;
     const q = modelFilter.toLowerCase();
@@ -54,17 +65,22 @@ export function ModelSelector({
       (opt) =>
         opt.label.toLowerCase().includes(q) ||
         opt.description.toLowerCase().includes(q) ||
-        opt.providerId.toLowerCase().includes(q),
+        opt.group.toLowerCase().includes(q),
     );
   }, [modelOptions, modelFilter]);
 
-  const groupedModels = useMemo(() => groupByProvider(filteredModels), [filteredModels]);
+  const groupedModels = useMemo(() => groupOptions(filteredModels), [filteredModels]);
+  const selection = {
+    provider,
+    modelId,
+    billing: shownBilling(runtime, { provider, billing }),
+  };
   const hasAvailableModelOptions = modelOptions.length > 0;
   const hasModelControl = Boolean(provider && modelId) || hasAvailableModelOptions;
   const shouldRenderModelControl = hasModelControl || showEmptyModelControl;
   const modelBadgeLabel =
     provider && modelId
-      ? `${provider}:${modelId}`
+      ? modelLabel(runtime, { provider, modelId, billing })
       : hasAvailableModelOptions
         ? unselectedModelLabel
         : emptyModelLabel;
@@ -108,7 +124,7 @@ export function ModelSelector({
           <button
             className="model-selector__badge"
             type="button"
-            disabled={disabled || modelBusy}
+            disabled={disabled}
             aria-busy={modelBusy || undefined}
             onClick={() => setOpen(open === "model" ? "none" : "model")}
           >
@@ -129,18 +145,18 @@ export function ModelSelector({
                 />
               </div>
               {groupedModels.map((group) => (
-                <div key={group.provider}>
-                  <div className="model-selector__group-title">{group.provider}</div>
+                <div key={group.title}>
+                  <div className="model-selector__group-title">{group.title}</div>
                   {group.items.map((option) => {
-                    const isActive = option.providerId === provider && option.modelId === modelId;
+                    const isActive = isSelectedLine(option, selection);
                     return (
                       <button
                         className={`model-selector__item${isActive ? " model-selector__item--active" : ""}`}
-                        key={`${option.providerId}:${option.modelId}`}
+                        key={`${option.providerId}:${option.value}`}
                         type="button"
                         onClick={() => {
                           if (!isActive) {
-                            onSetModel(option.providerId, option.modelId);
+                            onSetModel(option.providerId, option.modelId, option.billing);
                           }
                           setOpen("none");
                         }}
@@ -173,7 +189,7 @@ export function ModelSelector({
           <button
             className="model-selector__badge"
             type="button"
-            disabled={disabled || thinkingBusy}
+            disabled={disabled}
             aria-busy={thinkingBusy || undefined}
             onClick={() => setOpen(open === "thinking" ? "none" : "thinking")}
           >
@@ -213,19 +229,19 @@ export function ModelSelector({
 }
 
 interface ModelGroup {
-  readonly provider: string;
+  readonly title: string;
   readonly items: readonly ComposerModelOption[];
 }
 
-function groupByProvider(options: readonly ComposerModelOption[]): readonly ModelGroup[] {
+function groupOptions(options: readonly ComposerModelOption[]): readonly ModelGroup[] {
   const groups = new Map<string, ComposerModelOption[]>();
   for (const option of options) {
-    const existing = groups.get(option.providerId);
+    const existing = groups.get(option.group);
     if (existing) {
       existing.push(option);
     } else {
-      groups.set(option.providerId, [option]);
+      groups.set(option.group, [option]);
     }
   }
-  return Array.from(groups.entries()).map(([provider, items]) => ({ provider, items }));
+  return Array.from(groups.entries()).map(([title, items]) => ({ title, items }));
 }

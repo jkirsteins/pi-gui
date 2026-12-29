@@ -749,8 +749,8 @@ public struct Project: Codable {
 	public let name: String
 	/// Whether the New thread screen offers a worktree for this project.
 	public let offers_worktree: Bool?
-	/// Whether the New thread screen offers the Spec / Plan choice for this project.
-	public let offers_task_kind: Bool?
+	/// Whether the New thread screen offers the Lifecycle / Freeform choice for this project.
+	public let offers_process: Bool?
 	/// The id of the project's stored icon.
 	public let icon: String?
 	/// Whether the project header has a Run button.
@@ -758,11 +758,11 @@ public struct Project: Codable {
 	/// Whether the project header offers Remove worktree.
 	public let offers_remove_worktree: Bool?
 
-	public init(id: String, name: String, offers_worktree: Bool?, offers_task_kind: Bool?, icon: String?, offers_run: Bool?, offers_remove_worktree: Bool?) {
+	public init(id: String, name: String, offers_worktree: Bool?, offers_process: Bool?, icon: String?, offers_run: Bool?, offers_remove_worktree: Bool?) {
 		self.id = id
 		self.name = name
 		self.offers_worktree = offers_worktree
-		self.offers_task_kind = offers_task_kind
+		self.offers_process = offers_process
 		self.icon = icon
 		self.offers_run = offers_run
 		self.offers_remove_worktree = offers_remove_worktree
@@ -1558,7 +1558,7 @@ public struct MessageStartThreadInner: Codable {
 	public let project: String
 	/// Where the thread runs.
 	public let environment: StartEnvironment
-	/// The kind of task.
+	/// The process the thread runs.
 	public let kind: StartKind
 	/// The first message.
 	public let text: String
@@ -2569,12 +2569,14 @@ public enum StartEnvironment: String, Codable {
 	case worktree
 }
 
-/// The kind of task a new thread starts.
+/// The process a new thread runs.
 public enum StartKind: String, Codable {
-	/// A Spec task.
-	case spec
-	/// A Plan task.
-	case plan
+	/// The task lifecycle where it can run. `spec` on the wire, as older phones and desktops send it.
+	case lifecycle = "spec"
+	/// A normal thread.
+	case freeform
+	/// A kind this version does not know.
+	case unknown
 }
 
 

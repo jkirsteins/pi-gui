@@ -6,7 +6,6 @@ export const DECISION_TYPES = [
   "design",
   "amendment",
   "worker_model",
-  "task_kind",
   "waive_checks",
   "merge",
   "done",
@@ -18,15 +17,24 @@ export type DecisionValue = "ask" | "lead";
 export const DECISION_LABELS: Readonly<Record<DecisionType, string>> = {
   question: "Other questions",
   backlog: "Backlog and out-of-scope findings",
-  understanding: "Understanding",
+  understanding: "Intent and scope",
   design: "Design and plan approval",
   amendment: "Contract changes",
   worker_model: "Worker model switch",
-  task_kind: "Task kind switch",
   waive_checks: "Skip local tests",
   merge: "Merge",
   done: "Done",
 };
+
+/** A question in discuss shapes the summary the user confirms, so it follows that row. */
+export function askDecisionType(
+  topic: unknown,
+  stage: string | undefined,
+  runsWorkflow: boolean,
+): DecisionType {
+  if (topic === "out-of-scope") return "backlog";
+  return stage === "discuss" && !runsWorkflow ? "understanding" : "question";
+}
 
 export const POLICY_EVENT = "pi-gui:decision-policy";
 export const DECISION_MESSAGE_TYPE = "pi-gui.decision";
@@ -35,11 +43,14 @@ export interface Policy {
   values: Record<DecisionType, DecisionValue>;
   /** pi-gui says this thread runs an epic workflow. */
   workflowThread: boolean;
+  /** pi-gui says a message waits in the thread's queue. */
+  queued: boolean;
 }
 
 export const ASK_POLICY: Policy = {
   values: Object.fromEntries(DECISION_TYPES.map((type) => [type, "ask"])) as Policy["values"],
   workflowThread: false,
+  queued: false,
 };
 
 interface Bus {
@@ -57,12 +68,16 @@ export async function askPolicy(events: Bus, sessionId: string): Promise<Policy>
   });
   if (!answer) return ASK_POLICY;
   try {
-    const raw = (await answer) as { values?: Record<string, unknown>; workflowThread?: unknown };
+    const raw = (await answer) as {
+      values?: Record<string, unknown>;
+      workflowThread?: unknown;
+      queued?: unknown;
+    };
     const values = { ...ASK_POLICY.values };
     for (const type of DECISION_TYPES) {
       if (raw?.values?.[type] === "lead") values[type] = "lead";
     }
-    return { values, workflowThread: raw?.workflowThread === true };
+    return { values, workflowThread: raw?.workflowThread === true, queued: raw?.queued === true };
   } catch {
     return ASK_POLICY;
   }
@@ -128,6 +143,24 @@ export function leadDecision(
       impact: text("impact"),
     },
   };
+}
+
+/** Tells a lead that was refused on `ask_user` how to ask the user against the setting. */
+export const ASK_REASON_HINT =
+  "Only when the answer is the user's own to give, call ask_user again with ask_reason.";
+
+/**
+ * The reason of an `ask_user` call that asks the user although the question's type is the caller's
+ * to decide, as one line. Undefined when the card shows by the setting anyway, or with no reason.
+ */
+export function askReasonOf(
+  type: DecisionType,
+  policy: Policy,
+  decides: boolean,
+  reason: unknown,
+): string | undefined {
+  if (!decides || policy.values[type] !== "lead" || typeof reason !== "string") return undefined;
+  return reason.trim().replace(/\s+/g, " ") || undefined;
 }
 
 export interface DecisionMessage {

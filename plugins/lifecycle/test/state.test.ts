@@ -13,7 +13,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { nodeExec } from "../src/exec.ts";
-import { findCheckout, planPath, readBase, readState, taskDir, writeState } from "../src/state.ts";
+import { findCheckout, readBase, readState, writeState } from "../src/state.ts";
+import { harness } from "./support/harness.ts";
 
 function repo(): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-state-")));
@@ -229,19 +230,24 @@ test("the completed and closed outcomes are saved and read back", () => {
   assert.deepEqual(readState(dir), { stage: "done" });
 });
 
-test("a task's kind is saved and read back, and anything but plan reads as Spec", () => {
-  const dir = repo();
-  writeState(dir, { stage: "design", kind: "plan" });
-  assert.equal(readState(dir)?.kind, "plan");
-  assert.equal(planPath(dir), join(taskDir(dir), "plan.md"));
-  const saved = {
-    stage: "design",
-    taskName: "Greeting",
-    backlogTask: "TASK-9",
-    change: "greeting",
-  };
-  for (const extra of [{}, { kind: "banana" }]) {
-    writeFileSync(join(taskDir(dir), "state.json"), JSON.stringify({ ...saved, ...extra }));
-    assert.deepEqual(readState(dir), saved, JSON.stringify(extra));
-  }
+test("a saved Plan task loads as a normal task", async () => {
+  const h = harness();
+  h.write(
+    ".pi-gui/bundled-plugins/lifecycle/state.json",
+    JSON.stringify({
+      stage: "done",
+      taskName: "Old plan",
+      kind: "plan",
+      outcome: "completed",
+    }),
+  );
+  assert.deepEqual(readState(h.root), {
+    stage: "done",
+    taskName: "Old plan",
+    outcome: "completed",
+  });
+  await h.beforeAgentStart();
+  assert.match(h.taskState(), /Stage: done/);
+  assert.match(h.taskState(), /Task: Old plan/);
+  assert.doesNotMatch(h.taskState(), /Kind:|Plan file/);
 });

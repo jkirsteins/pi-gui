@@ -25,6 +25,7 @@ import {
   waitForWorkspaceByPath,
   writeProjectExtension,
 } from "../helpers/electron-app";
+import { startStopWorkRig, userMessages } from "../helpers/stop-work-rig";
 
 async function selectedSessionContext(window: Parameters<typeof getDesktopState>[0]): Promise<{
   readonly sessionRef: SessionRef;
@@ -582,3 +583,57 @@ async function expectMainPaneFits(window: Parameters<typeof getDesktopState>[0])
   expect(m.textScroll).toBeGreaterThan(m.textClient);
   expect(m.textRight).toBeLessThanOrEqual(m.actionsLeft + 0.5);
 }
+
+test("text typed just before the delivery stays in the composer", async () => {
+  test.setTimeout(120_000);
+  const releases: (() => void)[] = [];
+  const held = () => new Promise<void>((resolve) => releases.push(resolve));
+  const pauses = { start: held(), queued: held() };
+  const workspacePath = await makeWorkspace("queued-edit-overtaken");
+  const rig = await startStopWorkRig({
+    workspacePath,
+    reply: (request) => {
+      const last = userMessages(request).at(-1);
+      return last === "start"
+        ? { chunks: ["held", " reply"], pause: pauses.start }
+        : { chunks: ["second", " reply"], pause: pauses.queued };
+    },
+  });
+  try {
+    const { window } = rig;
+    await createNamedThread(window, "Alpha");
+    const composer = window.getByTestId("composer");
+    const queue = window.getByTestId("queued-composer-message");
+    await composer.fill("start");
+    await composer.press("Enter");
+    await expect(window.getByTestId("transcript")).toContainText("held");
+    await composer.fill("queued");
+    await composer.press("Enter");
+    await expect(queue).toHaveCount(1);
+    await composer.fill("earlier");
+    await queue.getByRole("button", { name: "Edit", exact: true }).click();
+    await expect(composer).toHaveValue("queued");
+    await composer.press("End");
+    await window.keyboard.type(" more");
+    releases[0]!();
+
+    const kept = "queued more\n\nearlier";
+    await expect(window.getByTestId("transcript")).toContainText("second");
+    await expect(composer).toHaveValue(kept);
+    await window.waitForTimeout(1_000);
+    await expect(composer).toHaveValue(kept);
+    expect((await getDesktopState(window)).composerDraft).toBe(kept);
+    await expect(window.getByTestId("queued-composer-editing")).toHaveCount(0);
+    const sent = rig.server.requests.flatMap((request) => userMessages(request));
+    expect(userMessages(rig.server.requests.at(-1)!).filter((t) => t === "queued")).toHaveLength(1);
+    expect(sent.filter((text) => text.includes(" more"))).toEqual([]);
+
+    await composer.press("Enter");
+    await expect(queue).toHaveCount(1);
+    await expect(queue).toContainText("queued more");
+    await expect(composer).toHaveValue("");
+  } finally {
+    for (const release of releases) release();
+    await rig.close();
+  }
+});

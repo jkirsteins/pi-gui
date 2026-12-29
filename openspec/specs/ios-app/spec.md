@@ -45,7 +45,7 @@ With no stored pairing the app SHALL show the pairing screen: a "Pairing code" f
 
 ### Requirement: The app pairs with and follows a real desktop through a local relay
 
-The app SHALL keep its credentials in the Keychain through the core's storage effect. It SHALL report foreground (scene phase active) to the core, and every network path update after the first to the core's `NetworkChanged` event. A debug build launched with `PI_TEST_SEAMS=1` SHALL show a "Simulate network change" button that feeds the same path update handler. Its socket effect SHALL report every close with the WebSocket close code, or 1006 when there is none.
+The app SHALL keep its credentials in the Keychain. It SHALL report foreground and every network path update after the first to the core. A debug build with `PI_TEST_SEAMS=1` SHALL show a "Simulate network change" button that does the same. Its socket effect SHALL report every close once, with the WebSocket close code or 1006, and a failed send as a close. The composer SHALL accept text while the view is stale. The transcript SHALL end with the waiting messages, with label and Cancel.
 
 #### Scenario: The simulator app pairs, follows a thread and reconnects
 
@@ -53,8 +53,10 @@ The app SHALL keep its credentials in the Keychain through the core's storage ef
 - **THEN** the desktop shows "Allow this phone?", and after the test clicks Allow the app shows the thread "Alpha" and the status "Online" (the list's subtitle, or the banner when it shows)
 - **WHEN** the app opens "Alpha" and sends "from my phone"
 - **THEN** the desktop transcript of Alpha shows "from my phone" and "Scripted reply"
-- **WHEN** the desktop quits and starts again with the same profile
-- **THEN** the app's banner shows "Desktop offline" and then "Online" without pairing again, and the message "after restart" sent from the app shows in the new desktop's transcript of Alpha
+- **WHEN** the desktop quits, and the app's banner shows "Desktop offline"
+- **THEN** the app sends "cancel me" and "while offline", both show at the end of the transcript with "Sends when connected", and after a tap on Cancel "cancel me" is gone
+- **WHEN** the desktop starts again with the same profile
+- **THEN** the banner shows "Online" without pairing again, "Sends when connected" is gone, and the new desktop's transcript of Alpha shows "while offline" once and never "cancel me"
 - **WHEN** the app is terminated and launched again
 - **THEN** it shows the thread "Alpha" and the status "Online" without the "Pairing code" field, and the message "after relaunch" sent from the app shows in the desktop transcript
 - **WHEN** the test stops the relay
@@ -62,6 +64,16 @@ The app SHALL keep its credentials in the Keychain through the core's storage ef
 - **AND** the test then taps "Simulate network change" (the app runs with `PI_TEST_SEAMS=1`), and within 4 seconds the banner shows "Reconnecting (attempt 7)", which the backoff alone shows only 15 seconds or more after attempt 6
 - **AND** the XCUITest run exits with code 0 and the simulator is deleted
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app pairs, follows a thread and reconnects"`
+
+#### Scenario: A failed send is reported as one close
+
+- **WHEN** the app's socket code is connected to a local WebSocket server in the test, its send function is replaced by one that completes with an error, and the core's effect sends, in two runs, a text and a binary frame
+- **THEN** the reported events are opened and then closed with code 1006, and the server sees the connection end
+- **WHEN** the server then drops the connection, so that the pending `receive` fails too
+- **THEN** nothing more is reported
+- **WHEN**, separately, with the real send function, the server closes with code 4409 while the app sends text frames
+- **THEN** the events are opened and then closed once, with code 4409
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/SocketsTests/testAFailedSendReportsOneClose`
 
 ### Requirement: The cost of markdown rendering is recorded
 
@@ -421,7 +433,7 @@ The CI mark and the sleeping mark of a row or a pill SHALL be labelled by `Quiet
 
 ### Requirement: The thread list shows the Merge queue section and approved lines, and the thread screen the thread's place
 
-The thread list SHALL always show one "Merge queue" row (`merge-queue-toggle`) above the projects, closed at first. After the title the row SHALL show the chips of the core's `merge_queue_row.chips`, as they come, with no filter and no order of its own (`merge-queue-chip-paused`, `merge-queue-chip-merging`, `merge-queue-chip-waiting`, `merge-queue-chip-fixing`). A chip SHALL be a symbol and the number, with no word: paused and fixing in the warning color, merging in the accent color, waiting muted. When the list is empty the row SHALL show `summary_text` in place of the chips (`merge-queue-empty`). When the title and the chips do not fit one line, the chips SHALL go under the title. The row's accessibility label SHALL be "Merge queue, <summary_text>". A tap SHALL send `ToggleMergeQueue`. While the row is open, the section SHALL also show one group per lane (label, activity, and when paused its pause text and Resume) and one row per task (title, step text, Leave queue). A row tap SHALL open its thread. `merge_queue_error` SHALL show under the row, open or closed. A listed thread row with `merge_status` SHALL show it on a line under its title. A row with `queue_mark` SHALL show the mark's text inside its stage badge. A queued thread SHALL show its place above the composer with Leave queue.
+The thread list SHALL always show one "Merge queue" row (`merge-queue-toggle`) above the projects, closed at first. After the title the row SHALL show the chips of the core's `merge_queue_row.chips`, as they come, with no filter and no order of its own (`merge-queue-chip-paused`, `merge-queue-chip-merging`, `merge-queue-chip-waiting`, `merge-queue-chip-fixing`). A chip SHALL be a symbol and the number, with no word: paused and fixing in the warning color, merging in the accent color, waiting muted. When the list is empty the row SHALL show `summary_text` in place of the chips (`merge-queue-empty`). When the title and the chips do not fit one line, the chips SHALL go under the title. The row's accessibility label SHALL be "Merge queue, <summary_text>". A tap SHALL send `ToggleMergeQueue`. While the row is open, the section SHALL also show one group per lane (`merge-lane-<id>`): the lane's label as a small header above its tasks, and when the lane is paused its pause text and Resume under the header. The group SHALL NOT show the lane's activity as text; its accessibility value SHALL be "Active", "Waiting" or "Paused". The tasks of a lane SHALL show as the rows of one card (`merge-row-<thread>`), each with the symbol and color of the chip of the task's `kind`, then its title and its step text. A row tap SHALL open its thread. A row SHALL have no Leave queue button: it SHALL offer Leave queue in its context menu, disabled when `can_leave` is false, and as an accessibility action when `can_leave` is true. `merge_queue_error` SHALL show under the row, open or closed. A listed thread row with `merge_status` SHALL show it on a line under its title. A row with `queue_mark` SHALL show the mark's text inside its stage badge. A queued thread SHALL show its place above the composer with Leave queue.
 
 #### Scenario: The simulator app shows the merge queue from a real desktop, opens a thread from it, leaves and resumes
 
@@ -429,7 +441,7 @@ The thread list SHALL always show one "Merge queue" row (`merge-queue-toggle`) a
 - **THEN** in the app, within 180 seconds, `merge-queue` exists above the first project header; `merge-queue-toggle` has the label "Merge queue, Lane paused, 1 merging, 1 waiting, 1 fixing" and the value "collapsed"; and `merge-lane-acme/widgets:jk` does not exist
 - **AND** the chips `merge-queue-chip-paused`, `merge-queue-chip-merging`, `merge-queue-chip-waiting` and `merge-queue-chip-fixing` each have the label "1", lie in that order from left to right inside the window, and neither `merge-queue-empty` nor a text "1 merging" shows in the row
 - **AND** after the user taps `merge-queue-toggle`, it has the value "expanded", and the section holds `merge-lane-acme/widgets:jk` (label "acme/widgets into jk"), `merge-lane-acme/tools:jk` (label "acme/tools into jk") and `merge-lane-acme/old:jk` (label "acme/old into jk")
-- **AND** `merge-lane-acme/widgets:jk-activity` has the label "Active"; in that lane A's row `merge-row-<A's id>` shows "Task A" and "Updating the branch" above B's row, which shows "Waiting for its turn"; D's row in the tools lane shows "Fixing CI"; and the old lane shows "Paused after 3 ejects in a row" and the button `merge-lane-acme/old:jk-resume`
+- **AND** `merge-lane-acme/widgets:jk` has the accessibility value "Active"; in that lane A's row `merge-row-<A's id>` shows "Task A" and "Updating the branch" above B's row, which shows "Waiting for its turn"; D's row in the tools lane shows "Fixing CI"; and the old lane shows "Paused after 3 ejects in a row" and the button `merge-lane-acme/old:jk-resume`
 - **AND** in the project list `thread-<A's id>-merge-status` has the label "Approved for merge - updating with base", B's "Approved for merge - 2 of 2 in queue" and D's "Approved for merge - fixing CI"; the top of A's line is at or below the bottom of `thread-<A's id>-title`; and `thread-<Alpha's id>-merge-status` does not exist
 - **AND** `thread-<A's id>-stage` has the label "Queued"; `thread-<A's id>-queue-mark` has the label "Head", B's "2" and D's "Fixing"; and `thread-<Alpha's id>-queue-mark` does not exist
 - **AND** after the user taps B's row in the Merge queue section, B's thread screen opens and shows `merge-queue-status` with "acme/widgets into jk" and "Approved for merge - 2 of 2 in queue", not "Head", and the button `merge-queue-leave` above the composer
@@ -745,3 +757,22 @@ The app SHALL open the sign-in link in a system sign-in page inside the app. Whi
 - **WHEN** the test then taps the page's Cancel button
 - **THEN** the app reports that the page was closed, once
 - **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/SignInPageTests/testClosingThePageCatchesNothing`
+
+### Requirement: Waiting messages have their own Keychain entry
+
+The app SHALL keep the core's waiting messages in a Keychain entry of their own, in the app's own keychain group and not in the group shared with the notification extension, readable after the first unlock and on this device only. A save SHALL replace the value in one step, so a crash leaves the old or the new value. A failed read or write SHALL be reported to the core as failed; only a missing entry is reported as no value. No operation on this entry SHALL change the pairing entry.
+
+#### Scenario: Saving, loading and deleting waiting messages leaves the pairing entry unchanged
+
+- **WHEN** a debug build launches with `PI_TEST_SEAMS=1` and the pairing of `sealed-notice.json`, and the pairing is in the shared group
+- **THEN** the debug label `test-pairing-entry` shows the group, the modification date and the SHA-256 of the pairing entry, and `test-waiting-entry` reads "none"
+- **WHEN** the app launches again with `PI_TEST_WAITING_MESSAGES` set to two waiting messages of that pairing, which the app saves with its real Keychain code before the core starts
+- **THEN** `banner-detail` reads "2 messages send when connected.", and `test-waiting-entry` shows a group that ends with `me.kirsteins.pi` and the accessibility class "after first unlock, this device only"
+- **WHEN** the app launches again with one waiting message, and then again without the variable
+- **THEN** `banner-detail` reads "1 message sends when connected." both times, and the creation date in `test-waiting-entry` is still that of the first save, which shows that the save replaced the value and did not delete the entry
+- **WHEN** the app launches again with two waiting messages and `PI_TEST_WAITING_GROUP` set to a keychain group the app may not use, so that the Keychain returns an error
+- **THEN** the debug label `test-waiting-store`, which shows what the Keychain code answered, reads "save failed, load failed"
+- **WHEN** the app launches again with an empty `PI_TEST_WAITING_MESSAGES`, which deletes the entry with the real Keychain code
+- **THEN** `test-waiting-entry` reads "none", `test-waiting-store` reads "delete done, load no value", and the banner says "Connecting" or "Reconnecting", not "Not paired"
+- **AND** `test-pairing-entry` has the same text after every launch
+- **Verified by:** `node apps/ios/scripts/ios.mjs test --only PiUITests/PairingTests/testWaitingMessagesLeaveThePairingUnchanged`

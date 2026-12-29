@@ -3,7 +3,8 @@
 mod common;
 use common::*;
 use pi_client_core::client_core_suite;
-use pi_client_core::testing::{Reply, Request, RequestKind, Surface};
+use pi_client_core::testing::{ListRow, ListThread, Reply, Request, RequestKind, Surface};
+use pi_client_core::thread_marks::Mark;
 use pi_client_core::viewport::JumpButton;
 use pi_remote_core::*;
 use pi_remote_protocol::*;
@@ -74,6 +75,32 @@ impl Phone {
             .collect()
     }
 
+    fn show(&mut self, threads: &[ListThread]) {
+        let summaries = threads
+            .iter()
+            .map(|t| {
+                let status = match (t.running, t.failed) {
+                    (true, _) => ThreadStatus::Running,
+                    (false, true) => ThreadStatus::Failed,
+                    (false, false) => ThreadStatus::Idle,
+                };
+                let mut summary = thread(t.id, "P", t.id, status);
+                summary.needs_you = t.needs_you;
+                summary.stage = t.ready.then(|| "ready".to_owned());
+                summary.task_lead = t.lead.map(str::to_owned);
+                // The desktop sends a lead with what runs under it.
+                summary.rolled_up_running =
+                    threads.iter().any(|m| m.lead == Some(t.id) && m.running);
+                summary
+            })
+            .collect();
+        self.seq += 1;
+        self.shell.deliver(
+            &mut self.desktop,
+            &snapshot(self.seq, vec![project("P", "P")], summaries, None),
+        );
+    }
+
     fn request(&mut self, kind: RequestKind, thread: &str, text: Option<String>) -> u64 {
         self.next_request += 1;
         self.requests.push(Request {
@@ -108,6 +135,14 @@ impl Phone {
                     action: ThreadAction::Send { text, .. },
                 } => {
                     let request = self.request(RequestKind::Send, &thread, Some(text));
+                    self.commands.insert(request, id);
+                }
+                Message::Command {
+                    id,
+                    thread,
+                    action: ThreadAction::SetThinkingLevel { level },
+                } => {
+                    let request = self.request(RequestKind::Pick, &thread, Some(level));
                     self.commands.insert(request, id);
                 }
                 _ => {}
@@ -313,6 +348,78 @@ impl Surface for Phone {
 
     fn to_bottom_requests(&self) -> u32 {
         self.scroll().to_bottom
+    }
+
+    fn list_rows(&mut self, threads: &[ListThread]) -> Vec<ListRow> {
+        self.show(threads);
+        self.shell.view().projects[0]
+            .threads
+            .iter()
+            .map(|row| {
+                let (mark, rolled_up) = match row.indicator {
+                    ThreadIndicatorView::Waiting => (Mark::Waiting, false),
+                    ThreadIndicatorView::Running => (Mark::Running, false),
+                    ThreadIndicatorView::RunningRolledUp => (Mark::Running, true),
+                    ThreadIndicatorView::Ready => (Mark::Ready, false),
+                    ThreadIndicatorView::CiWaiting => (Mark::Ci, false),
+                    ThreadIndicatorView::CiWaitingRolledUp => (Mark::Ci, true),
+                    ThreadIndicatorView::Sleeping => (Mark::Sleeping, false),
+                    ThreadIndicatorView::SleepingRolledUp => (Mark::Sleeping, true),
+                    ThreadIndicatorView::Failed => (Mark::Failed, false),
+                    ThreadIndicatorView::None => (Mark::None, false),
+                };
+                ListRow {
+                    id: row.id.clone(),
+                    mark,
+                    rolled_up,
+                }
+            })
+            .collect()
+    }
+
+    fn list_active(&mut self, threads: &[ListThread]) -> u32 {
+        self.show(threads);
+        self.shell.send(Event::ToggleProject {
+            project: "P".to_owned(),
+        });
+        self.shell.view().projects[0].active
+    }
+
+    fn open_at_level(&mut self, thread: &str, level: &str) {
+        self.open(thread);
+        let mut update = change(self.seq + 1, self.seq);
+        self.seq += 1;
+        let mut summary = Self::threads()
+            .into_iter()
+            .find(|t| t.id == thread)
+            .expect("a listed thread");
+        summary.thinking_level = Some(level.to_owned());
+        update.threads = vec![summary];
+        self.shell
+            .deliver(&mut self.desktop, &Message::StateChange(update));
+        self.shell.deliver(
+            &mut self.desktop,
+            &Message::ThreadModelOptions {
+                thread: thread.to_owned(),
+                models: Vec::new(),
+                thinking_levels: strings(&["low", "medium", "high"]),
+            },
+        );
+    }
+
+    fn pick_level(&mut self, level: &str) {
+        self.shell.send(Event::PickThreadThinking {
+            level: level.to_owned(),
+        });
+        self.collect();
+    }
+
+    fn shown_level(&self) -> String {
+        self.shell
+            .view()
+            .thread
+            .and_then(|t| t.composer.thinking_level)
+            .unwrap_or_default()
     }
 
     fn assert_failed_send(&self, _text: &str, error: &str) {

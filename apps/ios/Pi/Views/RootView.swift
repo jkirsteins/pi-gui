@@ -47,6 +47,7 @@ struct RootView: View {
         VStack(spacing: 0) {
             if listShowsBanner { BannerBar(banner: shownBanner) }
             seams
+            storedEntries
         }
     }
 
@@ -72,6 +73,30 @@ struct RootView: View {
             }
         #endif
     }
+
+    /// What the keychain holds, for the pairing tests. Shown on the list only, so it covers no transcript.
+    @ViewBuilder
+    private var storedEntries: some View {
+        #if DEBUG
+            if ProcessInfo.processInfo.environment["PI_TEST_SEAMS"] == "1" {
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    let answers = WaitingKeychain.answers
+                    entry(Keychain.debugEntry(), id: "test-pairing-entry")
+                    entry(WaitingKeychain.debugEntry(), id: "test-waiting-entry")
+                    entry(answers.isEmpty ? nil : answers.joined(separator: ", "), id: "test-waiting-store")
+                }
+            }
+        #endif
+    }
+
+    #if DEBUG
+        private func entry(_ value: String?, id: String) -> some View {
+            Text(verbatim: value ?? "none")
+                .font(Theme.Font.badge)
+                .lineLimit(1)
+                .accessibilityIdentifier(id)
+        }
+    #endif
 
     @ViewBuilder
     private var content: some View {

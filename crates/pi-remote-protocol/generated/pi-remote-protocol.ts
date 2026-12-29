@@ -486,8 +486,8 @@ export interface Project {
 	name: string;
 	/** Whether the New thread screen offers a worktree for this project. */
 	offers_worktree?: boolean;
-	/** Whether the New thread screen offers the Spec / Plan choice for this project. */
-	offers_task_kind?: boolean;
+	/** Whether the New thread screen offers the Lifecycle / Freeform choice for this project. */
+	offers_process?: boolean;
 	/** The id of the project's stored icon. */
 	icon?: string;
 	/** Whether the project header has a Run button. */
@@ -967,7 +967,7 @@ export type Message =
 	project: string;
 	/** Where the thread runs. */
 	environment: StartEnvironment;
-	/** The kind of task. */
+	/** The process the thread runs. */
 	kind: StartKind;
 	/** The first message. */
 	text: string;
@@ -1221,12 +1221,14 @@ export enum StartEnvironment {
 	Worktree = "worktree",
 }
 
-/** The kind of task a new thread starts. */
+/** The process a new thread runs. */
 export enum StartKind {
-	/** A Spec task. */
-	Spec = "spec",
-	/** A Plan task. */
-	Plan = "plan",
+	/** The task lifecycle where it can run. `spec` on the wire, as older phones and desktops send it. */
+	Lifecycle = "spec",
+	/** A normal thread. */
+	Freeform = "freeform",
+	/** A kind this version does not know. */
+	Unknown = "unknown",
 }
 
 /** What the phone asks a thread to do. */

@@ -35,9 +35,12 @@ struct Timer {
     request: Request<TimerOperation>,
 }
 
+#[allow(clippy::struct_excessive_bools, reason = "independent test switches")]
 pub struct Shell {
     pub core: Core<RemoteCore>,
     socket: Option<Request<SocketOperation>>,
+    /// The requests of replaced sockets, by connection number.
+    replaced: Vec<(u32, Request<SocketOperation>)>,
     attest: Option<Request<AttestOperation>>,
     page: Option<Request<SignInPageOperation>>,
     timers: Vec<Timer>,
@@ -57,6 +60,13 @@ pub struct Shell {
     pub writes: Vec<Request<StoreOperation>>,
     /// The images and diagrams the core handed to the shell.
     pub images: Vec<ImageOperation>,
+    /// The store of the waiting messages, apart from the credentials.
+    pub waiting_store: Option<Vec<u8>>,
+    pub waiting_log: Vec<WaitingStoreOperation>,
+    pub fail_waiting_writes: bool,
+    pub fail_waiting_reads: bool,
+    pub defer_waiting: bool,
+    pub waiting_held: Vec<Request<WaitingStoreOperation>>,
 }
 
 impl Shell {
@@ -68,6 +78,7 @@ impl Shell {
         Self {
             core: Core::new(),
             socket: None,
+            replaced: Vec::new(),
             attest: None,
             page: None,
             timers: Vec::new(),
@@ -84,6 +95,12 @@ impl Shell {
             defer_writes: false,
             writes: Vec::new(),
             images: Vec::new(),
+            waiting_store: None,
+            waiting_log: Vec::new(),
+            fail_waiting_writes: false,
+            fail_waiting_reads: false,
+            defer_waiting: false,
+            waiting_held: Vec::new(),
         }
     }
 
@@ -135,6 +152,19 @@ impl Shell {
         self.run(effects);
     }
 
+    /// An event of a socket that was replaced.
+    pub fn late(&mut self, conn: u32, event: SocketEvent) {
+        let at = self
+            .replaced
+            .iter()
+            .position(|(c, _)| *c == conn)
+            .expect("a replaced socket");
+        let (conn, mut request) = self.replaced.remove(at);
+        let effects = self.core.resolve(&mut request, event).expect("resolves");
+        self.replaced.push((conn, request));
+        self.run(effects);
+    }
+
     pub fn closed(&mut self, code: u16) {
         self.socket(SocketEvent::Closed { code });
     }
@@ -160,11 +190,22 @@ impl Shell {
 
     /// The app is suspended for `ms`: no timer fires and no event arrives. On resume every overdue timer fires at once, in deadline order.
     pub fn suspend(&mut self, ms: u64) {
+        self.sleep(ms);
+        self.advance(0);
+    }
+
+    /// Like `suspend`, but the event arrives on resume before the overdue timers fire.
+    pub fn suspend_then(&mut self, ms: u64, event: Event) {
+        self.sleep(ms);
+        self.send(event);
+        self.advance(0);
+    }
+
+    fn sleep(&mut self, ms: u64) {
         self.now += ms;
         for timer in &mut self.timers {
             timer.deadline = timer.deadline.max(self.now);
         }
-        self.advance(0);
     }
 
     /// Delivers the desktop's answer to the phone's last frame and returns what the desktop decided.
@@ -232,7 +273,11 @@ impl Shell {
                     match request.operation.clone() {
                         SocketOperation::Connect { conn, url } => {
                             self.log.connects.push((conn, url));
-                            self.socket = Some(request);
+                            if let Some(old) = self.socket.replace(request)
+                                && let SocketOperation::Connect { conn, .. } = old.operation
+                            {
+                                self.replaced.push((conn, old));
+                            }
                         }
                         SocketOperation::SendText { text, .. } => self.log.texts.push(text),
                         SocketOperation::SendBinary { bytes, .. } => self.log.binaries.push(bytes),
@@ -259,6 +304,13 @@ impl Shell {
                         }
                     };
                     self.log.stores.push(operation);
+                    queue.extend(self.core.resolve(&mut request, output).expect("resolves"));
+                }
+                Effect::WaitingStore(request) if self.defer_waiting => {
+                    self.waiting_held.push(request);
+                }
+                Effect::WaitingStore(mut request) => {
+                    let output = self.answer_waiting(&request.operation);
                     queue.extend(self.core.resolve(&mut request, output).expect("resolves"));
                 }
                 Effect::Prefs(mut request) => {
@@ -328,6 +380,33 @@ impl Shell {
             .core
             .resolve(&mut request, StoreOutput::Done)
             .expect("resolves");
+        self.run(effects);
+    }
+
+    fn answer_waiting(&mut self, operation: &WaitingStoreOperation) -> WaitingStoreOutput {
+        self.waiting_log.push(operation.clone());
+        match operation {
+            WaitingStoreOperation::Load if self.fail_waiting_reads => WaitingStoreOutput::Failed,
+            WaitingStoreOperation::Load => WaitingStoreOutput::Loaded {
+                value: self.waiting_store.clone(),
+            },
+            _ if self.fail_waiting_writes => WaitingStoreOutput::Failed,
+            WaitingStoreOperation::Save { value } => {
+                self.waiting_store = Some(value.clone());
+                WaitingStoreOutput::Done
+            }
+            WaitingStoreOperation::Delete => {
+                self.waiting_store = None;
+                WaitingStoreOutput::Done
+            }
+        }
+    }
+
+    /// Answers the oldest held operation on the waiting messages.
+    pub fn finish_waiting(&mut self) {
+        let mut request = self.waiting_held.remove(0);
+        let output = self.answer_waiting(&request.operation);
+        let effects = self.core.resolve(&mut request, output).expect("resolves");
         self.run(effects);
     }
 
@@ -444,7 +523,7 @@ pub fn project(id: &str, name: &str) -> Project {
         id: id.into(),
         name: name.into(),
         offers_worktree: false,
-        offers_task_kind: false,
+        offers_process: false,
         icon: None,
         offers_run: false,
         offers_remove_worktree: false,

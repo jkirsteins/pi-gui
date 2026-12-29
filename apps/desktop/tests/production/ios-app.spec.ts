@@ -120,8 +120,10 @@ test("the simulator app pairs, follows a thread and reconnects", async () => {
     await rig.close();
     rig = await startStopWorkRig({ workspacePath, userDataDir, reply });
     await clickSession(rig.window, "Alpha");
-    await expect(transcript()).toContainText("after restart", { timeout: 180_000 });
+    await expect(transcript()).toContainText("while offline", { timeout: 180_000 });
     await expect(transcript()).toContainText("after relaunch", { timeout: 180_000 });
+    await expect(transcript().getByText("while offline")).toHaveCount(1);
+    await expect(transcript()).not.toContainText("cancel me");
 
     await relay.stop();
     const code = await Promise.race([

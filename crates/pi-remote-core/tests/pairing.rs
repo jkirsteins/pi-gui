@@ -234,7 +234,8 @@ fn ending_answers_stop_retrying() {
     let thread_view = view.thread.expect("the thread stays visible");
     assert_eq!(thread_view.items.len(), 1);
     let composer = thread_view.composer;
-    assert!(!(composer.can_send || composer.can_steer || composer.can_queue || composer.can_stop));
+    assert!(composer.can_send);
+    assert!(!(composer.can_steer || composer.can_queue || composer.can_stop));
 
     let before = counts(&shell);
     shell.advance(600_000);

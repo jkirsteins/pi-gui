@@ -82,8 +82,8 @@ final class CoreShell: ObservableObject {
             }
         case .random(let operation):
             resolveRandom(operation, id: id)
-        case .store, .prefs:
-            persist(effect, id: id)
+        case .store, .waitingStore, .prefs:
+            performStorage(effect, id: id)
         case .socket(let operation):
             sockets.perform(operation, request: id)
         case .image(let operation):
@@ -100,11 +100,16 @@ final class CoreShell: ObservableObject {
         }
     }
 
-    private func persist(_ effect: Effect, id: UInt32) {
-        if case .store(let operation) = effect {
+    private func performStorage(_ effect: Effect, id: UInt32) {
+        switch effect {
+        case .store(let operation):
             answer(id) { try storeOutput(for: operation).bincodeSerialize() }
-        } else if case .prefs(let operation) = effect {
+        case .waitingStore(let operation):
+            answer(id) { try WaitingKeychain.perform(operation).bincodeSerialize() }
+        case .prefs(let operation):
             answer(id) { try prefsOutput(for: operation).bincodeSerialize() }
+        default:
+            break
         }
     }
 

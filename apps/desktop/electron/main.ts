@@ -1471,6 +1471,10 @@ app
             window.webContents.send(desktopIpc.claudeCodeStatusChanged, status);
           }
         }
+        // "off" may be the user's own bridge, and "failed" found nothing out.
+        void store
+          .setClaudeCodeReady(status.state !== "missing" && status.state !== "logged-out")
+          .catch(reportClaudeCodeCheckFailure);
       },
     });
     claudeCodeCheck.check().catch(reportClaudeCodeCheckFailure);
@@ -1576,8 +1580,8 @@ app
               answerCard: (sessionRef, answer) => store.answerCardFromPhone(sessionRef, answer),
               mcpWait: (sessionRef, server, action) =>
                 store.runMcpWaitAction(sessionRef, server, action),
-              setModel: (sessionRef, provider, modelId) =>
-                store.setSessionModelFromPhone(sessionRef, provider, modelId),
+              setModel: (sessionRef, provider, modelId, billing) =>
+                store.setSessionModelFromPhone(sessionRef, provider, modelId, billing),
               setThinkingLevel: (sessionRef, level) =>
                 store.setSessionThinkingLevelFromPhone(sessionRef, level),
               setThreadDecision: (sessionRef, type, pick) =>
@@ -1869,12 +1873,7 @@ app
           isTaskCheckout: (checkoutId) =>
             store
               .getWorkspaceRecords()
-              .some(
-                (workspace) =>
-                  workspace.id === checkoutId &&
-                  workspace.kind === "worktree" &&
-                  workspace.usesOpenSpec,
-              ),
+              .some((workspace) => workspace.id === checkoutId && isTaskWorkspace(workspace)),
           validateTask: (target) =>
             store
               .getWorkspaceRecords()

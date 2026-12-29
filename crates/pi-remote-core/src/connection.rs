@@ -18,6 +18,12 @@ pub const NOT_SENT: &str = "Not sent: the connection was lost.";
 pub const NOT_CONFIRMED: &str = "Not confirmed: the connection was lost.";
 const HEARTBEAT_MS: u32 = 5000;
 const MAX_UNANSWERED_PINGS: u32 = 3;
+/// How long a live link may stay silent after a check before it is replaced.
+const LINK_CHECK_MS: u32 = 2000;
+/// How long a socket may take to open.
+const ATTEMPT_MS: u32 = 10_000;
+/// How long after a connect caused by a network change further changes are only noted.
+const NETWORK_HOLD_MS: u32 = 2000;
 
 /// How the core treats a relay close code that has its own rule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,12 +134,39 @@ impl Model {
         self.hb_pings = 0;
         self.sent_key = None;
         self.answer_conn = (!self.notification_answers.is_empty()).then_some(self.conn);
+        self.opened = false;
+        self.foreground_kept = false;
+        self.check = None;
         let conn = self.conn;
         Command::stream_from_shell(SocketOperation::Connect {
             conn,
             url: target.url,
         })
         .then_send(move |event| Event::Socket { conn, event })
+        .and(
+            Command::request_from_shell(TimerOperation { ms: ATTEMPT_MS })
+                .then_send(move |()| Event::AttemptDue(conn)),
+        )
+    }
+
+    /// Ends an attempt that has not opened, then handles a foreground report that came during it.
+    pub(crate) fn on_attempt_due(&mut self, conn: u32) -> Cmd {
+        if conn != self.conn || !self.live || self.opened {
+            return Command::done();
+        }
+        let kept = self.foreground_kept;
+        let ended = self.drop_socket();
+        if kept {
+            ended.and(self.on_foreground())
+        } else {
+            ended
+        }
+    }
+
+    fn mark_opened(&mut self) {
+        self.opened = true;
+        self.foreground_kept = false;
+        self.change_noted = false;
     }
 
     pub(crate) fn write_store(&mut self, operation: StoreOperation) -> Cmd {
@@ -254,21 +287,23 @@ impl Model {
 
     pub(crate) fn session_end(&mut self) {
         self.session = None;
-        self.abort_upload(NOT_SENT);
+        // The unanswered sends wait first: they are older than the upload's message.
+        self.end_waiting_session();
+        self.end_upload_session();
         if self.peer_version < Some(START_RETRY_SINCE_VERSION) {
             self.give_up_start();
         }
         self.handshake = None;
         self.mirror.end_session();
+        let dropped = self.picks.drop_unanswered();
         if let Some(open) = self.mirror.open().map(str::to_owned)
-            && self.command_pending(&open)
+            && (self.commands.iter().any(|c| c.open == open)
+                || dropped.iter().any(|(thread, _)| *thread == open))
         {
             self.composer.set_error(&open, NOT_CONFIRMED);
         }
-        self.abort_waiting_send(NOT_SENT);
         self.mcp.on_session_end(&self.commands);
         self.commands.clear();
-        self.outgoing.clear();
         if let Some(sheet) = self.decisions.as_mut() {
             sheet.pending = None;
         }
@@ -332,6 +367,10 @@ impl Model {
     }
 
     pub(crate) fn on_foreground(&mut self) -> Cmd {
+        if self.live && !self.opened {
+            self.foreground_kept = true;
+            return Command::done();
+        }
         if matches!(
             self.state,
             ConnectionView::InUseElsewhere { retrying: false }
@@ -340,15 +379,88 @@ impl Model {
             self.state = ConnectionView::Reconnecting { attempt: 0 };
             return self.connect();
         }
-        self.on_network_changed()
+        if self.waiting {
+            self.connect()
+        } else {
+            self.check_link()
+        }
     }
 
     pub(crate) fn on_network_changed(&mut self) -> Cmd {
         if self.waiting {
-            self.connect()
+            self.connect_for_change()
+        } else if self.live && !self.opened {
+            if self.hold.is_some() {
+                self.change_noted = true;
+                Command::done()
+            } else {
+                self.restart_attempt()
+            }
+        } else {
+            self.check_link()
+        }
+    }
+
+    /// Gives up the current socket without counting a failed attempt, and connects again.
+    fn restart_attempt(&mut self) -> Cmd {
+        self.close_socket().and(self.connect_for_change())
+    }
+
+    fn connect_for_change(&mut self) -> Cmd {
+        self.hold_gen += 1;
+        let generation = self.hold_gen;
+        self.hold = Some(generation);
+        self.change_noted = false;
+        self.connect().and(
+            Command::request_from_shell(TimerOperation {
+                ms: NETWORK_HOLD_MS,
+            })
+            .then_send(move |()| Event::HoldDue(generation)),
+        )
+    }
+
+    pub(crate) fn on_hold_due(&mut self, generation: u32) -> Cmd {
+        if self.hold != Some(generation) {
+            return Command::done();
+        }
+        self.hold = None;
+        if !std::mem::take(&mut self.change_noted) {
+            Command::done()
+        } else if self.waiting {
+            self.connect_for_change()
+        } else if self.live && !self.opened {
+            self.restart_attempt()
         } else {
             Command::done()
         }
+    }
+
+    /// Pings a socket the relay has accepted; a frame within the time ends the check.
+    fn check_link(&mut self) -> Cmd {
+        if !(self.live && self.relay_proven) || self.check.is_some() {
+            return Command::done();
+        }
+        self.check_gen += 1;
+        let check = self.check_gen;
+        self.check = Some(check);
+        let conn = self.conn;
+        self.send_text("ping".into()).and(
+            Command::request_from_shell(TimerOperation { ms: LINK_CHECK_MS })
+                .then_send(move |()| Event::CheckDue { conn, check }),
+        )
+    }
+
+    pub(crate) fn on_check_due(&mut self, conn: u32, check: u32) -> Cmd {
+        if conn != self.conn || !self.live || self.check != Some(check) {
+            return Command::done();
+        }
+        self.session_end();
+        self.fresh_start = false;
+        self.failed += 1;
+        self.state = ConnectionView::Reconnecting {
+            attempt: self.failed,
+        };
+        self.close_socket().and(self.connect())
     }
 
     fn heartbeat(&self) -> Cmd {
@@ -370,6 +482,12 @@ impl Model {
     pub(crate) fn on_socket(&mut self, conn: u32, event: SocketEvent) -> Cmd {
         if conn != self.conn || !self.live {
             return Command::done();
+        }
+        if !matches!(event, SocketEvent::Closed { .. }) {
+            self.mark_opened();
+        }
+        if matches!(event, SocketEvent::Text { .. } | SocketEvent::Binary { .. }) {
+            self.check = None;
         }
         match event {
             SocketEvent::Opened => {
@@ -403,7 +521,9 @@ impl Model {
             SocketEvent::Closed { code } => {
                 self.live = false;
                 self.relay_proven = false;
-                match RELAY_CLOSE_RULES.iter().find(|rule| rule.0 == code) {
+                self.check = None;
+                let kept = !self.opened && std::mem::take(&mut self.foreground_kept);
+                let ended = match RELAY_CLOSE_RULES.iter().find(|rule| rule.0 == code) {
                     Some((_, _, CloseRule::Replaced)) => {
                         self.session_end();
                         self.give_up_start();
@@ -415,6 +535,11 @@ impl Model {
                     Some((_, _, CloseRule::OtherPhone)) => self.lost(true),
                     Some((_, _, CloseRule::Refused)) => self.refused(),
                     None => self.lost(false),
+                };
+                if kept {
+                    ended.and(self.on_foreground())
+                } else {
+                    ended
                 }
             }
         }
@@ -518,6 +643,8 @@ impl Model {
                         value: creds.encode(),
                     }));
                     self.creds = Some(creds);
+                    // Messages left over from before a first pairing belong to another desktop.
+                    self.clear_waiting();
                 }
                 if let Some(token) = self.push_token.clone()
                     && let Ok(send) = self.transmit(&Message::PushRegistration { token })
@@ -600,6 +727,7 @@ impl Model {
         self.session_end();
         self.outgoing.clear_failed();
         self.mcp.forget();
+        self.clear_waiting();
         self.give_up_start();
         self.fresh_start = false;
         self.one_try = false;
@@ -630,6 +758,7 @@ impl Model {
         self.one_try = false;
         self.notification_answers_unpaired();
         if self.creds.take().is_some() {
+            self.clear_waiting();
             self.state = ConnectionView::Revoked;
             let delete = self.write_store(StoreOperation::Delete);
             self.close_socket().and(delete)
