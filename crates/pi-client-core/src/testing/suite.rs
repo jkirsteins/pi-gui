@@ -746,7 +746,9 @@ pub fn a_stop_shows_until_its_run_ends(surface: &mut impl Surface) {
 
     let id = stop_held(surface, &mut host);
     surface.reply(host.release(id).expect("held stop"));
-    surface.pass(2000);
+    surface.pass(1999);
+    assert!(surface.stopping(), "the hold lasts 2 seconds");
+    surface.pass(1);
     assert!(!surface.stopping(), "the hold ran out");
     assert!(surface.stop_offered());
 }

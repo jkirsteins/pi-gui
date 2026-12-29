@@ -32,6 +32,6 @@
 The implementer does these in order, one commit each, and writes the test first.
 
 - [x] 6.1 Finding 1: the test, then the fix. Run `cargo test --locked -p pi-client-core -p pi-client-wasm -p pi-remote-core`.
-- [ ] 6.2 Finding 3: the stricter case. Run the scenario of `shared-client-core`.
+- [x] 6.2 Finding 3: the stricter case. Run the scenario of `shared-client-core`.
 - [ ] 6.3 Finding 4: the two steps. Run `node apps/ios/scripts/ios.mjs build`, the scenario of `ios-app`, the large image test, and `node apps/ios/scripts/ios.mjs lint`.
 - [ ] 6.4 Run `pnpm check`. Push.
