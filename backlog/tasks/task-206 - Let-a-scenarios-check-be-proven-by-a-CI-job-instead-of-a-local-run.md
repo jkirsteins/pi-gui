@@ -4,7 +4,7 @@ title: Let a scenario's check be proven by a CI job instead of a local run
 status: To Do
 assignee: []
 created_date: '2026-12-07T11:29:14Z'
-updated_date: '2026-12-29T21:19:05Z'
+updated_date: '2026-12-29T21:19:52Z'
 labels:
   - lifecycle
   - gates
@@ -50,4 +50,6 @@ Note: CI only runs after a pull request exists, so a CI-proven check cannot be e
 2026-12-15: picked up as OpenSpec change `ci-proven-checks`. Using it on pi-gui needs CI to actually run on fork PRs (TASK-35); this task's own checks use recorded PR check results and do not need it.
 
 2026-12-29: attempt stopped in discuss, nothing designed or built. The user dropped CI work from epic TASK-305 for now and wants CI only as a gate that runs after local verification, never instead of a local run. The CI-instead-of-local idea is on hold.
+
+Lifecycle task "CI-proven scenario checks" was dropped: The user dropped CI work from epic TASK-305 for now. They want CI only as a gate that runs after local verification, never instead of a local run, and that already exists (local gates, Fork CI on pull requests to jk, merge queue waiting on required checks). The CI-instead-of-local idea is on hold.
 <!-- SECTION:NOTES:END -->
