@@ -11,6 +11,7 @@ import {
   seedAgentDir,
   seedNamedTextSessionFixture,
   waitForWorkspaceByPath,
+  expectDefaultLine,
 } from "../helpers/electron-app";
 import { CLAUDE_LOGO_PATH, OPENAI_LOGO_PATH } from "../../src/features/threads/model-mark-logos";
 
@@ -402,7 +403,8 @@ test("a child thread's mark follows a model change", async () => {
     await expect(row.getByRole("img", { name: "Claude model" })).toBeVisible();
     await row.locator(".session-row__select").click();
     const footer = window.locator(".composer__bar");
-    await footer.getByRole("button", { name: "Anthropic - Mark Test - API key" }).click();
+    await expectDefaultLine(window, "Anthropic - Mark Test - API key");
+    await footer.locator(".model-selector__badge").first().click();
     await footer.getByRole("button", { name: "GPT-5" }).click();
     await expect(footer.getByRole("button", { name: "OpenAI - GPT-5 - API key" })).toBeVisible();
     await expect(row.getByRole("img", { name: "OpenAI model" })).toBeVisible();

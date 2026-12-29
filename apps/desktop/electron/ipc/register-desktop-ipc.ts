@@ -166,6 +166,7 @@ type ConversationOwner = Pick<
   | "answerQuestionCard"
   | "setSessionModel"
   | "setSessionThinkingLevel"
+  | "setSessionDefault"
   | "withError"
 >;
 
@@ -703,6 +704,20 @@ export function registerDesktopIpc({
           expectThinkingLevel(thinkingLevel),
         ),
       ),
+  );
+  ipcMain.handle(
+    desktopIpc.setSessionDefault,
+    (event, rawWorkspaceId: unknown, rawSessionId: unknown, picker: unknown) =>
+      immediate(event, () => {
+        if (picker !== "model" && picker !== "effort") throw new Error("Unknown picker");
+        return owners.conversation.setSessionDefault(
+          {
+            workspaceId: expectNonEmptyString(rawWorkspaceId, "workspaceId"),
+            sessionId: expectNonEmptyString(rawSessionId, "sessionId"),
+          },
+          picker,
+        );
+      }),
   );
   ipcMain.handle(
     desktopIpc.loginProvider,

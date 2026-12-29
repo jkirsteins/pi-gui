@@ -150,6 +150,16 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     billing,
   });
 
+  const defaultControls = useMemo(
+    () => ({
+      modelIsDefault: modelId === undefined,
+      thinkingIsDefault: thinkingLevel === undefined,
+      onSetModelDefault: () => setPicked({}),
+      onSetThinkingDefault: () => setThinkingLevel(undefined),
+    }),
+    [modelId, thinkingLevel],
+  );
+
   const focusComposer = useCallback(() => {
     window.requestAnimationFrame(() => {
       composerRef.current?.focus();
@@ -551,6 +561,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       billing,
       setModel,
       setThinkingLevel,
+      defaultControls,
       setPendingWorkspaceId,
       selectWorkspace,
       addAttachments,
@@ -578,6 +589,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       resolvedProvider,
       resolvedModelId,
       resolvedThinkingLevel,
+      defaultControls,
       flagControls,
       modelOnboarding,
       slashMenu,

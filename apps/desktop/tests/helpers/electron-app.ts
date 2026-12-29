@@ -2916,3 +2916,19 @@ export function acceptDialogs(window: Page): void {
     await dialog.accept();
   });
 }
+
+/** A running thread's picker reads Default, and its Default line names the value in use. */
+export async function expectDefaultLine(
+  window: Page,
+  value: string,
+  picker: "model" | "effort" = "model",
+): Promise<void> {
+  const scope = window.locator(".composer__bar");
+  const badge = scope.locator(".model-selector__badge").nth(picker === "model" ? 0 : 1);
+  await expect(badge).toHaveText("Default");
+  await badge.click();
+  const line = scope.locator(".model-selector__dropdown .model-selector__item").first();
+  await expect(line.locator("span")).toHaveText(["Default", value]);
+  await badge.click();
+  await expect(scope.locator(".model-selector__dropdown")).toHaveCount(0);
+}

@@ -1,4 +1,5 @@
 import type { BillingType } from "@pi-gui/session-driver/billing";
+import type { PickerKind } from "./extension-flags";
 import type { LeadDecisionPick, LeadDecisionType, LeadDecisionValue } from "./lead-decisions";
 import type {
   ExtensionViewOpenFile,
@@ -303,6 +304,7 @@ export const desktopIpc = {
   setDefaultThinkingLevel: "pi-gui:set-default-thinking-level",
   setSessionModel: "pi-gui:set-session-model",
   setSessionThinkingLevel: "pi-gui:set-session-thinking-level",
+  setSessionDefault: "pi-gui:set-session-default",
   loginProvider: "pi-gui:login-provider",
   logoutProvider: "pi-gui:logout-provider",
   setProviderApiKey: "pi-gui:set-provider-api-key",
@@ -1007,6 +1009,12 @@ export interface PiDesktopApi {
     workspaceId: string,
     sessionId: string,
     thinkingLevel: NonNullable<RuntimeSettingsSnapshot["defaultThinkingLevel"]>,
+  ): Promise<DesktopAppState>;
+  /** Puts one picker back on Default and sets the value pi-gui would use for the thread now. */
+  setSessionDefault(
+    workspaceId: string,
+    sessionId: string,
+    picker: PickerKind,
   ): Promise<DesktopAppState>;
   loginProvider(workspaceId: string, providerId: string): Promise<DesktopAppState>;
   logoutProvider(workspaceId: string, providerId: string): Promise<DesktopAppState>;

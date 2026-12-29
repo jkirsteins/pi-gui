@@ -225,6 +225,8 @@ test("a phone pick changes the thread, and a pick the desktop picker would not a
 test("a pick the runtime refuses answers with the runtime's reason", async () => {
   const sessionConfigBySession = new Map<string, unknown>();
   const host = {
+    picksOf: () => ({ model: false }),
+    recordPick: () => undefined,
     initialize: async () => undefined,
     conversationState: { sessionConfigBySession },
     driver: {
