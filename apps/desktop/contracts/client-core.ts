@@ -6,6 +6,20 @@ import {
   threadCostRows as coreThreadCostRows,
   transcriptPatchTokens,
   usageCostText as coreUsageCostText,
+  archiveAsks,
+  canFork,
+  canStop,
+  changeOf,
+  edit,
+  nameChanges,
+  pinnedOrder,
+  question,
+  rowButton,
+  selectionAfterArchive,
+  selectionAfterArchiving,
+  selectionAfterFamily,
+  selectionAfterHeldArchive,
+  threadMenu,
   buildThreadList,
   checkMilestones,
   compareByRecency,
@@ -45,6 +59,24 @@ import type { MergeQueueLaneView, MergeQueueMergedRecord, MergeQueuePlace } from
 import type { TranscriptMessage } from "./timeline-types";
 
 initSync({ module: bytes });
+
+/** The thread and project action rules. */
+export {
+  archiveAsks,
+  canFork,
+  canStop,
+  changeOf,
+  edit,
+  nameChanges,
+  pinnedOrder,
+  question,
+  rowButton,
+  selectionAfterArchive,
+  selectionAfterArchiving,
+  selectionAfterFamily,
+  selectionAfterHeldArchive,
+  threadMenu,
+};
 
 /** The thread list rules, which take and give numbers, places and JSON text. */
 export {

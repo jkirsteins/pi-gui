@@ -63,6 +63,13 @@ pub fn name_changes(current: &str, next: &str) -> bool {
     rules::name_changes(current, next)
 }
 
+/// Whether archiving a thread asks first.
+#[wasm_bindgen(js_name = archiveAsks)]
+#[must_use]
+pub fn archive_asks(finished: bool) -> bool {
+    rules::archive_asks(finished)
+}
+
 /// The text of a question about the thing called `name`.
 #[wasm_bindgen]
 pub fn question(kind: &str, name: &str) -> Result<String, JsError> {

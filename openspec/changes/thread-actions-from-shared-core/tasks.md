@@ -16,12 +16,12 @@
 
 ## 3. The desktop calls the core
 
-- [ ] 3.1 `apps/desktop/contracts/thread-action-facts.ts`: facts, calls and counters. Re-export the core functions from `contracts/client-core.ts`.
-- [ ] 3.2 Replace the bodies in `archive-family.ts`. Main's `setSessionPinned` uses `pinnedOrder`. Run the parity test.
-- [ ] 3.3 In `state-patches.ts`, build the five patches from `change_of` and `edit` with one table from field to value. The patches outside the nine actions stay. Run the parity test.
-- [ ] 3.4 `buildThreadActions` maps the names of `thread_menu` through a table. The sidebar's archive or restore button uses the same rule. Run the parity test.
-- [ ] 3.5 The hooks: `nameChanges` in both renames, `question` for the three questions, `canStop` in the composer hook and panel, `canFork` in `App.tsx`. Mark read, fork, remove project, remove worktree and Stop pass the answer of `change_of` on as `optimistic`; it is empty today.
-- [ ] 3.6 Write `apps/desktop/tests/unit/thread-actions-cost.spec.ts` as the cost scenario says.
+- [x] 3.1 `apps/desktop/contracts/thread-action-facts.ts`: facts, calls and counters. Re-export the core functions from `contracts/client-core.ts`.
+- [x] 3.2 Replace the bodies in `archive-family.ts`. Main's `setSessionPinned` uses `pinnedOrder`. Run the parity test.
+- [x] 3.3 In `state-patches.ts`, build the five patches from `change_of` and `edit` with one table from field to value. The patches outside the nine actions stay. Run the parity test.
+- [x] 3.4 `buildThreadActions` maps the names of `thread_menu` through a table. The sidebar's archive or restore button uses the same rule. Run the parity test.
+- [x] 3.5 The hooks: `nameChanges` in both renames, `question` for the three questions, `canStop` in the composer hook and panel, `canFork` in `App.tsx`. Mark read, fork, remove project, remove worktree and Stop pass the answer of `change_of` on as `optimistic`; it is empty today.
+- [x] 3.6 Write `apps/desktop/tests/unit/thread-actions-cost.spec.ts` as the cost scenario says.
 
 ## 4. The phone core
 

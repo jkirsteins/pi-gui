@@ -26,7 +26,9 @@ import {
   pinSessionPatch,
   renameSessionPatch,
   restoreSessionPatch,
+  earlyPatch,
 } from "../../../app/actions/state-patches";
+import { nameChanges } from "../../../../contracts/client-core";
 import {
   desktopActionTracker,
   logUnexpectedActionError,
@@ -177,6 +179,10 @@ export function useThreadActions({
         key: threadReadKey(target.workspaceId, target.sessionId),
         label: "Marking as read...",
         run: () => desktopApi.markSessionRead(target),
+        optimistic: earlyPatch({
+          kind: "markRead",
+          thread: [target.workspaceId, target.sessionId],
+        }),
       }));
     },
     openScheduledTask: (subject) => {
@@ -227,7 +233,7 @@ export function useThreadActions({
       const nextTitle = renameDraft.trim();
       setRenameSessionId(null);
       setRenameDraft("");
-      if (!nextTitle || nextTitle === subject.session.title) return;
+      if (!nameChanges(subject.session.title, nextTitle)) return;
       const target = targetFor(subject);
       start((desktopApi) => ({
         key: threadRenameKey(target.workspaceId, target.sessionId),

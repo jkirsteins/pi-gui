@@ -130,7 +130,7 @@ import { useSessionComposer } from "../features/conversation/hooks/use-session-c
 import { useTranscriptAnnotations } from "../features/conversation/annotations/use-transcript-annotations";
 import { SidebarDrawerBackdrop, useNarrowSidebarDrawer } from "../features/threads/sidebar-drawer";
 import { WorkspaceEmptyPanel } from "../features/threads/workspace-empty-panel";
-import { windowCore } from "../../contracts/client-core";
+import { canFork, windowCore } from "../../contracts/client-core";
 
 export default function App() {
   const desktop = useDesktopAppState();
@@ -1179,7 +1179,7 @@ export default function App() {
                     extensionToolLabels={extensionToolLabels}
                     workspacePath={selectedWorkspace.path}
                     onForkFromMessage={
-                      selectedSession.status === "running" ? undefined : openForkModal
+                      canFork(selectedSession.status === "running") ? openForkModal : undefined
                     }
                     scheduledOrigins={scheduledOrigins}
                     openableThreadIds={openable.openableThreadIds}
