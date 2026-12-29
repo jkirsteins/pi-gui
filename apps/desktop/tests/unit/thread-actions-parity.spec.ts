@@ -85,7 +85,10 @@ function changes(before: DesktopAppState, after: DesktopAppState): unknown {
               session.id,
               Object.entries(session)
                 .sort(([a], [b]) => a.localeCompare(b, "en"))
-                .map(([key, value]) => [key, value === undefined ? "<undefined>" : value]),
+                .map(([key, value]): [string, unknown] => [
+                  key,
+                  value === undefined ? "<undefined>" : value,
+                ]),
             ],
           ],
     );
