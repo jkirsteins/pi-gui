@@ -1071,8 +1071,9 @@ export class DesktopAppStore {
         childThreadLinks: structuredClone(this.state.childThreadLinks),
         workflows: this.state.workflows,
       }),
-      setComposerDraftForSession: (sessionRef, draft, source) =>
-        this.setComposerDraftForSession(sessionRef, draft, source),
+      seedComposerDraft: (sessionRef, draft) => {
+        this.sessionState.composerDraftsBySession.set(sessionKey(sessionRef), draft);
+      },
       setActiveSession: (sessionRef) => {
         this.state = {
           ...this.state,

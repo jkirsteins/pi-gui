@@ -20,7 +20,6 @@ import type {
   RemoveWorktreeInput,
   StartThreadInput,
   ComposerAttachment,
-  ComposerDraftSyncSource,
   WorkspaceSessionTarget,
 } from "../../contracts/desktop-state";
 import { toSessionRef } from "../application/app-store-utils";
@@ -66,11 +65,8 @@ export interface WorkspaceOwnerHost {
   initialize(): Promise<void>;
   workspaceState(): WorkspaceStateView;
   setActiveSession(sessionRef: SessionRef): void;
-  setComposerDraftForSession(
-    sessionRef: SessionRef,
-    draft: string,
-    source: ComposerDraftSyncSource,
-  ): void;
+  /** Sets the draft of a thread no window has opened yet. */
+  seedComposerDraft(sessionRef: SessionRef, draft: string): void;
   seedSession(snapshot: SessionSnapshot): void;
   unpinSession(sessionRef: SessionRef): void;
   readonly workspaceIcons: {

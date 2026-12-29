@@ -628,7 +628,7 @@ async function beginForkStart(
           store.recordExtensionFlags(session.ref, extensionFlagValues);
           await store.reloadTranscriptFromDriver(session.ref);
           if (selectedText !== undefined) {
-            store.setComposerDraftForSession(session.ref, selectedText, "selection");
+            store.seedComposerDraft(session.ref, selectedText);
           }
           return { session };
         });

@@ -98,7 +98,7 @@ test("forks a thread from an assistant response into a new sidebar session", asy
   }
 });
 
-test("a held fork shows progress at once and a failure keeps the dialog open with its error", async () => {
+test("a fork that main refuses before it starts keeps the dialog open with its error", async () => {
   test.setTimeout(90_000);
   const userDataDir = await makeUserDataDir();
   const agentDir = join(userDataDir, "agent");
@@ -149,6 +149,7 @@ test("a held fork shows progress at once and a failure keeps the dialog open wit
     await expect(error).not.toContainText("Error invoking remote method");
     await expect(confirm).toBeEnabled();
     await expect(rows).toHaveCount(rowsBefore);
+    await expect(window.getByTestId("thread-start-row")).toHaveCount(0);
   } finally {
     await harness.close();
   }
