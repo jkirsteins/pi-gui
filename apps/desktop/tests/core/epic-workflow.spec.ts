@@ -534,7 +534,7 @@ test("on Lead decides a plan change shows a decision entry and no card in the ap
     const decisionRow = s.window.getByTestId("decision-row-design");
     await decisionRow.getByRole("button", { name: "Lead decides" }).click();
     await expect(decisionRow).toHaveAttribute("data-value", "lead");
-    await s.window.keyboard.press("Escape");
+    await s.window.getByTestId("thread-decisions").click();
     const listPath = join(s.project, "backlog", "fixture", "list.json");
     const list = JSON.parse(await readFile(listPath, "utf8")) as { tasks: unknown[] };
     list.tasks.push(backlogTask("TASK-1.4", "Late", "To Do", "TASK-1", 5));

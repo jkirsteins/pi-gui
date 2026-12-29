@@ -59,7 +59,7 @@ The icon of "Not done" uses `--error`; its text uses `--text-strong`.
 
 ### 6. The entry names its call
 
-`answer_subtask_question` puts its tool call id in the entry's `details.toolCallId`, for both entry types. The driver passes it on as an optional `toolCallId` on the custom transcript item. The timeline drops an `answer_subtask_question` call when an entry in the transcript names it. The phone projection does not change.
+`answer_subtask_question` puts its tool call id in the entry's `details.toolCallId`, for both entry types. The driver passes it on as an optional `toolCallId` on the custom transcript item. The main process drops a tool call that an entry names, in `apps/desktop/electron/conversation/app-store-timeline.ts`, both when it loads a saved transcript and when the entry arrives live. The window's TypeScript makes no decision about it (review fix round 1). The phone projection does not change.
 
 If pi-gui stops between the answer and the entry (TASK-523), no entry names the call, so the call's box stays.
 
@@ -77,6 +77,6 @@ The checks leave out these accepted risks:
 
 - How good the colors and icons look. The reviewer looks at one light and one dark screenshot.
 - Every refusal path of `set_stage` and `amend_contract`. The checks cover a failed gate and a declined card. The reviewer reads the other returns.
-- The estimated row height before a row is measured. A wrong value only makes the scroll bar move a little.
+- The estimated row height before a row is measured. A wrong value only makes the scroll bar move a little. Every tool call keeps today's estimate of 52, also when it is drawn as a box (review fix round 1).
 - The box of a call while it runs.
 - Old threads, as described above.

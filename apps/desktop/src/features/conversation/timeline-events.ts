@@ -5,8 +5,8 @@ import { summarizeThreadMessage } from "../../../contracts/thread-message";
 
 export type EventKind = EventView["kind"] | "question";
 
-/** The event a custom message is drawn as; undefined for one drawn as a plain message. */
-export function customEvent(item: SessionTranscriptCustomMessage): EventView | undefined {
+/** The event a custom message is drawn as; null for one drawn as a plain message. */
+export function customEvent(item: SessionTranscriptCustomMessage): EventView | null {
   if (item.threadMessage) {
     const { sender, preview } = summarizeThreadMessage(item.threadMessage, item.text);
     return { kind: "thread", label: sender, preview };
@@ -14,7 +14,7 @@ export function customEvent(item: SessionTranscriptCustomMessage): EventView | u
   return eventView(item);
 }
 
-/** The event a tool call is drawn as; undefined for one drawn as a tool row. */
-export function toolEvent(item: TimelineToolCall): EventView | undefined {
-  return isEventTool(item.toolName) ? eventView(item) : undefined;
+/** The event a tool call is drawn as; null for one drawn as a tool row. */
+export function toolEvent(item: TimelineToolCall): EventView | null {
+  return isEventTool(item.toolName) ? eventView(item) : null;
 }

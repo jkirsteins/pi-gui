@@ -38,9 +38,8 @@ export interface EventView {
   readonly result?: string;
 }
 
-export function eventView(item: object): EventView | undefined {
-  const view = coreEventView(JSON.stringify(item));
-  return view === undefined ? undefined : (JSON.parse(view) as EventView);
+export function eventView(item: object): EventView | null {
+  return JSON.parse(coreEventView(JSON.stringify(item))) as EventView | null;
 }
 
 /** What the window's shell must do after a call into the core. It runs these and decides nothing. */

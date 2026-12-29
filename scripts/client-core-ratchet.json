@@ -2,7 +2,7 @@
   "version": 1,
   "files": {
     "apps/desktop/contracts/client-core.ts": {
-      "decisions": 7,
+      "decisions": 6,
       "state": 0
     },
     "apps/desktop/src/app/App.tsx": {
@@ -218,7 +218,7 @@
       "state": 0
     },
     "apps/desktop/src/features/conversation/event-box.tsx": {
-      "decisions": 8,
+      "decisions": 9,
       "state": 0
     },
     "apps/desktop/src/features/conversation/extension-card.tsx": {
@@ -342,15 +342,15 @@
       "state": 0
     },
     "apps/desktop/src/features/conversation/timeline-item.tsx": {
-      "decisions": 96,
+      "decisions": 94,
       "state": 1
     },
     "apps/desktop/src/features/conversation/timeline-layout.ts": {
-      "decisions": 68,
+      "decisions": 66,
       "state": 0
     },
     "apps/desktop/src/features/conversation/timeline-turns.ts": {
-      "decisions": 44,
+      "decisions": 39,
       "state": 0
     },
     "apps/desktop/src/features/conversation/tool-event-box.tsx": {

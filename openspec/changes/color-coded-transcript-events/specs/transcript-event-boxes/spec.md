@@ -34,7 +34,7 @@ Why: these tools answer a refusal with normal text, so without a mark a failed c
 
 - **WHEN** the user opens a saved thread with three calls: `send_message_to_thread` whose result has `details.error` "Unknown thread: t9", `create_child_thread` whose result is an error with the text "No worktree", and `set_stage` whose result has a `details.error` of ten lines, "Gate line 1" to "Gate line 10"
 - **THEN** each of the three boxes has `aria-expanded="false"` on its header and shows "Not done", and the first shows "Unknown thread: t9" and the second "No worktree"
-- **AND** the third shows "Gate line 1" within its visible area and "Gate line 10" outside it, and after a click on its header "Gate line 10" is within its visible area
+- **AND** the third shows "Gate line 1" to "Gate line 4" within its visible area and "Gate line 5" to "Gate line 10" outside it, and after a click on its header "Gate line 10" is within its visible area
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/transcript-event-boxes.spec.ts -g "a failed call shows its reason while collapsed"`
 
 ### Requirement: Outgoing tools mark a call that did not do its work

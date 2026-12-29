@@ -14,6 +14,7 @@ export function EventBox({
   kind,
   label,
   preview,
+  trailing,
   extra,
   intro,
   failure,
@@ -30,6 +31,8 @@ export function EventBox({
   readonly kind: EventKind;
   readonly label: string;
   readonly preview: ReactNode;
+  /** Stays in view after the preview, however long that is. */
+  readonly trailing?: ReactNode;
   /** Header parts between the label and the preview. */
   readonly extra?: ReactNode;
   /** Lines above the header. */
@@ -60,6 +63,7 @@ export function EventBox({
       <span className="event-box__preview" data-testid={previewTestId}>
         {preview}
       </span>
+      {trailing ? <span className="event-box__trailing">{trailing}</span> : null}
       {running ? (
         <span className="event-box__running">
           <span className="event-box__pip" aria-hidden="true" />

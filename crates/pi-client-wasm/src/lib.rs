@@ -68,11 +68,11 @@ pub fn is_event_tool(tool_name: &str) -> bool {
     pi_client_core::events::event_tool(tool_name).is_some()
 }
 
-/// What the event box of a transcript item shows, as JSON; undefined for an item that is not one.
+/// What the event box of a transcript item shows, as JSON; `null` for an item that is not one.
 #[wasm_bindgen(js_name = eventView)]
 #[must_use]
-pub fn event_view(item: &str) -> Option<String> {
-    events::view_json(item)
+pub fn event_view(item: &str) -> String {
+    events::view_json(item).unwrap_or_else(|| "null".to_owned())
 }
 
 /// The stage badge of a thread row, as JSON: its label and its queue mark.

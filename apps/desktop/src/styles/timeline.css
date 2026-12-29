@@ -1455,6 +1455,13 @@ button.event-box__header:focus-visible {
   flex: 1 1 0;
 }
 
+.event-box__trailing {
+  flex: 0 0 auto;
+  margin-left: 12px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
 .event-box__running {
   display: flex;
   flex: 0 1 auto;
@@ -1544,12 +1551,6 @@ button.event-box__header:focus-visible {
 
 .question-record__heading {
   color: var(--text-strong);
-}
-
-.question-record__outcome,
-.question-record__waiting {
-  margin-left: 12px;
-  font-size: 12px;
 }
 
 .question-record__subtask,

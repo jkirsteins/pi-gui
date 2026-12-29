@@ -1,6 +1,6 @@
 import type { ExtensionCard } from "@pi-gui/session-driver";
 import type { DisplayTimelineItem } from "../../../contracts/timeline-types";
-import { customEvent, toolEvent } from "./timeline-events";
+import { customEvent } from "./timeline-events";
 
 export interface ReadingAnchor {
   readonly rowId: string;
@@ -41,12 +41,8 @@ export function estimateRowHeight(item: DisplayTimelineItem, width: number): num
     case "shell":
       // The header, then the output as far as the card shows it (it scrolls past 320px).
       return 40 + (item.output ? 17 + Math.min(item.output.split("\n").length, 14) * 18 : 0);
-    case "tool": {
-      const event = toolEvent(item);
-      if (!event) return 52;
-      const failureLines = event.failure ? Math.min(textLines(event.failure, width), 4) : 0;
-      return EVENT_BOX_HEIGHT + failureLines * 20;
-    }
+    case "tool":
+      return 52;
     case "summary":
       return item.presentation === "divider" ? 44 : 38;
     case "activity":

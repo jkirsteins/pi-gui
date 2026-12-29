@@ -39,17 +39,8 @@ export function buildDisplayTimelineItems(
   // open is left out: the short gap between a card closing and its outcome arriving.
   const isOpen = (item: TimelineTranscriptItem) =>
     item.kind === "question" && options.openQuestionIds?.has(item.requestId) === true;
-  // An answer's entry names its tool call, so that answer shows once.
-  const answerCalls = new Set(
-    fullTranscript.flatMap((item) =>
-      item.kind === "custom" && item.toolCallId ? [item.toolCallId] : [],
-    ),
-  );
   const hidden = (item: TimelineTranscriptItem) =>
-    (item.kind === "question" && !item.outcome && !isOpen(item)) ||
-    (item.kind === "tool" &&
-      item.toolName === "answer_subtask_question" &&
-      answerCalls.has(item.callId));
+    item.kind === "question" && !item.outcome && !isOpen(item);
   const reopened = (item: TimelineTranscriptItem) =>
     item.kind === "question" && item.outcome !== undefined && isOpen(item);
   const transcript = fullTranscript.some((item) => hidden(item) || reopened(item))

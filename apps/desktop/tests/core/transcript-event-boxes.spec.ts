@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
@@ -9,6 +10,16 @@ import {
   selectSession,
   waitForWorkspaceByPath,
 } from "../helpers/electron-app";
+
+const ICONS = readFileSync(join(__dirname, "../../src/ui/icons.tsx"), "utf8");
+const iconPath = (name: string) =>
+  new RegExp(`export function ${name}\\([\\s\\S]*?\\sd="([^"]+)"`).exec(ICONS)![1];
+const ICON_PATH = {
+  thread: iconPath("ChatIcon"),
+  decision: iconPath("CheckIcon"),
+  question: iconPath("PencilIcon"),
+  system: iconPath("BellIcon"),
+};
 
 interface Call {
   readonly name: string;
@@ -195,7 +206,7 @@ test("every event is a collapsed box of its kind", async () => {
         kind: element.getAttribute("data-event-kind"),
         label: element.querySelector(".event-box__label")?.textContent,
         preview: element.querySelector(".event-box__preview")?.textContent?.trim() ?? "",
-        icon: element.querySelector(".event-box__icon svg") !== null,
+        icon: element.querySelector(".event-box__icon svg path")?.getAttribute("d") ?? null,
         expanded: element.querySelector("button")?.getAttribute("aria-expanded"),
       })),
     );
@@ -214,7 +225,10 @@ test("every event is a collapsed box of its kind", async () => {
       ["system", "Stage change"],
     ]);
     for (const box of found) {
-      expect(box, box.label ?? "").toMatchObject({ icon: true, expanded: "false" });
+      expect(box, box.label ?? "").toMatchObject({
+        icon: ICON_PATH[box.kind as keyof typeof ICON_PATH],
+        expanded: "false",
+      });
       expect(box.preview, box.label ?? "").not.toBe("");
     }
 
@@ -292,10 +306,49 @@ test("a failed call shows its reason while collapsed", async () => {
           range.setEnd(node, node.textContent!.indexOf(wanted) + wanted.length);
           return range.getBoundingClientRect().bottom <= element.getBoundingClientRect().bottom + 1;
         }, line);
-    expect(await inView("Gate line 1")).toBe(true);
-    expect(await inView("Gate line 10")).toBe(false);
+    for (let line = 1; line <= 10; line += 1)
+      expect(await inView(`Gate line ${line}`), `Gate line ${line}`).toBe(line <= 4);
     await boxes(window).nth(2).getByTestId("event-box-toggle").click();
     await expect.poll(() => inView("Gate line 10")).toBe(true);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("a long question heading keeps its outcome in view", async () => {
+  test.setTimeout(180_000);
+  const { harness, window } = await openSavedThread("Long question", [
+    {
+      data: "pi-gui.question",
+      value: {
+        requestId: "q1",
+        question: {
+          kind: "select",
+          title: "Long heading ".repeat(40),
+          options: ["Red", "Blue"],
+        },
+      },
+    },
+    {
+      data: "pi-gui.question",
+      value: {
+        requestId: "q1",
+        outcome: { type: "picked", option: "Blue", at: new Date().toISOString() },
+      },
+    },
+  ]);
+  try {
+    const toggle = window.getByTestId("question-record-toggle");
+    const expectOutcomeInHeader = async () => {
+      const outcome = (await window.getByTestId("question-record-outcome").boundingBox())!;
+      const header = (await toggle.boundingBox())!;
+      expect(outcome.x).toBeGreaterThanOrEqual(header.x);
+      expect(outcome.x + outcome.width).toBeLessThanOrEqual(header.x + header.width);
+    };
+    await expectOutcomeInHeader();
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expectOutcomeInHeader();
   } finally {
     await harness.close();
   }

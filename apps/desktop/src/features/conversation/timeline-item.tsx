@@ -84,6 +84,7 @@ export function TimelineItem({
   readonly annotationMarkers?: readonly AnnotationMarker[];
   readonly onOpenAnnotation?: OpenAnnotation;
 }) {
+  const expanded = expandedIds?.has(item.id) === true;
   switch (item.kind) {
     case "turn-marker":
       return <TimelineTurnMarkerItem item={item} />;
@@ -107,7 +108,6 @@ export function TimelineItem({
     case "activity":
       return <TimelineActivityItem item={item} />;
     case "tool": {
-      const expanded = expandedIds?.has(item.id) ?? false;
       const event = toolEvent(item);
       if (event) {
         return (
@@ -133,7 +133,6 @@ export function TimelineItem({
     case "custom": {
       const event = customEvent(item);
       if (!event) return <TimelineCustomMessage item={item} />;
-      const expanded = expandedIds?.has(item.id) ?? false;
       const toggle = () => onToggleExpanded?.(item.id);
       if (item.decision) {
         return (

@@ -51,7 +51,12 @@ export function timelineFromDriverTranscript(
   items: readonly SessionTranscriptItem[],
   extensionToolLabels: ExtensionToolLabels,
 ): TranscriptMessage[] {
-  return items.map((item) => {
+  const named = new Set(
+    items.flatMap((item) => (item.kind === "custom" && item.toolCallId ? [item.toolCallId] : [])),
+  );
+  // An answer's entry names its tool call, so that answer shows once.
+  const shown = items.filter((item) => item.kind !== "tool" || !named.has(item.callId));
+  return shown.map((item) => {
     if (item.kind !== "tool") {
       return item;
     }
@@ -348,6 +353,11 @@ export function applyTimelineEvent(
         clearActiveAssistantMessage(state.activeAssistantMessageBySession, event.sessionRef);
         break;
       }
+      if (event.item.kind === "custom" && event.item.toolCallId) {
+        const callId = event.item.toolCallId;
+        const call = transcript.findIndex((item) => item.kind === "tool" && item.callId === callId);
+        if (call >= 0) transcript.splice(call, 1);
+      }
       // Same id as the persisted entry, so a transcript reload replaces rather than duplicates it.
       // A keyed card (or a pin's error row) that is already shown updates where it is, as the
       // session file projects it.
@@ -434,6 +444,8 @@ function upsertToolRow(
   input?: unknown,
   output?: unknown,
 ) {
+  // A call its answer entry names stays out, even when it finishes after the entry.
+  if (transcript.some((item) => item.kind === "custom" && item.toolCallId === callId)) return;
   const index = transcript.findIndex((item) => item.kind === "tool" && item.callId === callId);
   const existing = index >= 0 ? transcript[index] : undefined;
   const existingTool = existing?.kind === "tool" ? existing : undefined;

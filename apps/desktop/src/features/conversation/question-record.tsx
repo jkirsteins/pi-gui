@@ -40,13 +40,11 @@ export function QuestionRecord({ item }: { readonly item: SessionTranscriptQuest
         className="question-record"
         intro={labelLines}
         attributes={{ "data-testid": "question-record", "data-open": "true" }}
-        preview={
-          <>
-            {headingText}
-            <span className="question-record__waiting" data-testid="question-record-waiting">
-              Waiting for your answer
-            </span>
-          </>
+        preview={headingText}
+        trailing={
+          <span className="question-record__waiting" data-testid="question-record-waiting">
+            Waiting for your answer
+          </span>
         }
       >
         <div className="event-box__body question-record__body" data-testid="question-record-body">
@@ -69,13 +67,11 @@ export function QuestionRecord({ item }: { readonly item: SessionTranscriptQuest
       expanded={expanded}
       onToggle={() => setExpanded((current) => !current)}
       toggleTestId="question-record-toggle"
-      preview={
-        <>
-          {headingText}
-          <span className="question-record__outcome" data-testid="question-record-outcome">
-            {questionOutcomeLabel(outcome)}
-          </span>
-        </>
+      preview={headingText}
+      trailing={
+        <span className="question-record__outcome" data-testid="question-record-outcome">
+          {questionOutcomeLabel(outcome)}
+        </span>
       }
     >
       <div className="event-box__body question-record__body" data-testid="question-record-body">
