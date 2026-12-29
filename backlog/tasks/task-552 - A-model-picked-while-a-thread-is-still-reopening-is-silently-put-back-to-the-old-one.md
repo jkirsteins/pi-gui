@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-29T20:24:25Z'
+updated_date: '2026-12-29T20:24:55Z'
 labels: []
 dependencies: []
 references:
@@ -39,3 +40,64 @@ Related tasks: TASK-423.9, TASK-470.12
 - [ ] #2 A model picked while a thread is reopening is the model the thread runs on after the reopen ends
 - [ ] #3 A reopened thread with no new pick still gets its saved model back, also from a late-registered provider
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Reproduction script. Build the driver first, then run: env -u PI_GUI_PROCESS_ROLE node race.mjs <repository root>
+
+```js
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const dist = join(process.argv[2], "packages/pi-sdk-driver/dist");
+const { PiSdkDriver } = await import(pathToFileURL(join(dist, "pi-sdk-driver.js")));
+const { createAgentSessionRuntimeWithNpmFallback } = await import(pathToFileURL(join(dist, "npm-package-fallback.js")));
+
+const root = await mkdtemp(join(tmpdir(), "race-"));
+const agentDir = join(root, "agent");
+const workspaceDir = join(root, "ws");
+await mkdir(agentDir, { recursive: true });
+await mkdir(join(workspaceDir, ".pi", "extensions"), { recursive: true });
+await writeFile(join(agentDir, "auth.json"), "{}");
+await writeFile(join(agentDir, "settings.json"), JSON.stringify({ packages: [] }));
+const model = (id) => ({ id, name: id, reasoning: false, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 128000, maxTokens: 16384 });
+await writeFile(join(workspaceDir, ".pi", "extensions", "p.ts"), `export default async function (pi) {
+  pi.registerProvider("ext-id", { baseUrl: "http://127.0.0.1:9/x", apiKey: "CANARY", api: "openai-completions", models: ${JSON.stringify([model("old"), model("new")])} });
+  pi.on("session_start", () => new Promise((done) => setTimeout(done, 1500)));
+}
+`);
+
+let session;
+const make = () => new PiSdkDriver({
+  agentDir,
+  catalogFilePath: join(root, "catalogs.json"),
+  createAgentSessionRuntimeImpl: async (options) => {
+    const runtime = await createAgentSessionRuntimeWithNpmFallback(options);
+    session = runtime.session;
+    return runtime;
+  },
+});
+const before = make();
+const { workspace } = await before.syncWorkspace(workspaceDir);
+const created = await before.createSession(workspace, { initialModel: { provider: "ext-id", modelId: "old" } });
+await before.closeSession(created.ref);
+
+const after = make();
+await after.syncWorkspace(workspaceDir);
+session = undefined;
+const opening = after.openSession(created.ref);
+while (!session) await new Promise((done) => setTimeout(done, 10));
+await new Promise((done) => setTimeout(done, 300));
+const config = await after.setSessionModel(created.ref, { provider: "ext-id", modelId: "new" });
+console.log("pick returned:", config?.modelId ?? "(void)", "| model right after the pick:", session.model.id);
+await opening;
+const branch = session.sessionManager.getBranch().filter((e) => e.type === "model_change").map((e) => e.modelId);
+console.log("model after the reopen ends:", session.model.id, "| recorded changes:", branch.join(" -> "));
+await after.closeSession(created.ref);
+process.exit(0);
+
+```
+<!-- SECTION:NOTES:END -->
