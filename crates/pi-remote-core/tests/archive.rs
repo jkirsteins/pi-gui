@@ -260,3 +260,23 @@ fn a_snapshot_that_still_has_a_taken_archive_lists_the_row_again() {
     shell.deliver(&mut desktop, &Message::StateSnapshot(again));
     assert!(row(&shell, "D").is_some());
 }
+
+#[test]
+fn a_refusal_after_the_desktop_took_the_thread_out_still_shows_its_error() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = online(&mut desktop);
+    archive(&mut shell, "D");
+    let sent = desktop.read(&shell);
+
+    let mut removal = change(2, 1);
+    removal.removed_threads = vec!["D".into()];
+    shell.deliver(&mut desktop, &Message::StateChange(removal));
+    let mut again = change(3, 2);
+    again.threads = vec![staged("D", "Ship it", Some("done"))];
+    shell.deliver(&mut desktop, &Message::StateChange(again));
+    assert!(row(&shell, "D").is_none(), "no row before the answer");
+
+    answer(&mut shell, &mut desktop, &sent, Some("Disk full"));
+    assert!(row(&shell, "D").is_some_and(|r| r.can_archive));
+    assert_eq!(project_error(&shell).as_deref(), Some("Disk full"));
+}
