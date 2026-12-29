@@ -18,8 +18,7 @@ import {
 const FLOW_TITLE = "Epic flow";
 const OTHER_TITLE = "Other thread";
 
-test("sidebar shows the activity line next to the roll-up subtitle", async () => {
-  test.setTimeout(90_000);
+async function launchScene() {
   const userDataDir = await makeUserDataDir("pi-thread-activity-");
   const agentDir = join(userDataDir, "agent");
   const workspacePath = await makeWorkspace("thread-activity");
@@ -56,34 +55,40 @@ test("sidebar shows the activity line next to the roll-up subtitle", async () =>
     testMode: "background",
     scrubProviderEnv: true,
   });
+  const window = await harness.firstWindow();
+  await selectSession(window, OTHER_TITLE);
+  const row = window.locator(`.session-row[data-session-id="${flow.sessionId}"]`);
+  const progress = row.locator(".session-row__workflow-progress");
+  const activity = row.locator(".session-row__activity");
+  const ref: SessionRef = { workspaceId: workspacePath, sessionId: flow.sessionId };
+  const snapshot = (status: "running" | "idle") => ({
+    ref,
+    workspace: { workspaceId: workspacePath, path: workspacePath, displayName: "workspace" },
+    title: FLOW_TITLE,
+    status,
+    updatedAt: new Date().toISOString(),
+    preview: "",
+    ...(status === "running" ? { runningRunId: "run-1" } : {}),
+  });
+  const emit = (event: Record<string, unknown>) =>
+    emitTestSessionEvent(harness, {
+      sessionRef: ref,
+      timestamp: new Date().toISOString(),
+      runId: "run-1",
+      ...event,
+    } as unknown as SessionDriverEvent);
+
+  return { harness, window, row, progress, activity, snapshot, emit };
+}
+
+test("sidebar shows the activity line next to the roll-up subtitle", async () => {
+  test.setTimeout(90_000);
+  const { harness, window, row, progress, activity, snapshot, emit } = await launchScene();
   try {
-    const window = await harness.firstWindow();
-    await selectSession(window, OTHER_TITLE);
-    const row = window.locator(`.session-row[data-session-id="${flow.sessionId}"]`);
-    const progress = row.locator(".session-row__workflow-progress");
-    const activity = row.locator(".session-row__activity");
     await expect(progress).toHaveCount(1);
     const progressText = await progress.innerText();
     expect(progressText.length).toBeGreaterThan(0);
     await expect(activity).toHaveCount(0);
-
-    const ref: SessionRef = { workspaceId: workspacePath, sessionId: flow.sessionId };
-    const snapshot = (status: "running" | "idle") => ({
-      ref,
-      workspace: { workspaceId: workspacePath, path: workspacePath, displayName: "workspace" },
-      title: FLOW_TITLE,
-      status,
-      updatedAt: new Date().toISOString(),
-      preview: "",
-      ...(status === "running" ? { runningRunId: "run-1" } : {}),
-    });
-    const emit = (event: Record<string, unknown>) =>
-      emitTestSessionEvent(harness, {
-        sessionRef: ref,
-        timestamp: new Date().toISOString(),
-        runId: "run-1",
-        ...event,
-      } as unknown as SessionDriverEvent);
 
     await emit({ type: "sessionUpdated", snapshot: snapshot("running") });
     await emit({ type: "assistantDelta", text: "Checking the merge queue" });
@@ -114,6 +119,22 @@ test("sidebar shows the activity line next to the roll-up subtitle", async () =>
     const topbar = window.getByTestId("topbar");
     await expect(topbar).not.toContainText("Waiting for 2 subtasks");
     await expect(topbar).not.toContainText("Checking the merge queue");
+  } finally {
+    await harness.close();
+  }
+});
+
+test("stop after partial output gets an end summary", async () => {
+  test.setTimeout(90_000);
+  const { harness, activity, snapshot, emit } = await launchScene();
+  try {
+    await emit({ type: "sessionUpdated", snapshot: snapshot("running") });
+    await emit({ type: "assistantDelta", text: "Half way through the fix" });
+    await emit({ type: "assistantMessageEnded" });
+    await setThreadActivitySummary(harness, "Stopped while fixing tests");
+    await emit({ type: "sessionUpdated", snapshot: snapshot("idle") });
+    await expect(activity).toHaveText("Stopped while fixing tests");
+    await expect(activity).toHaveAttribute("data-activity-source", "summary");
   } finally {
     await harness.close();
   }

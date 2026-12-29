@@ -43,13 +43,31 @@ export function activityFromTranscript(
   return undefined;
 }
 
+/** Replaces secret-looking tokens with "[redacted]" before text leaves for a summary. */
+export function redactSecrets(text: string): string {
+  return text
+    .replace(/\b(Bearer|Basic)\s+\S+/gi, "$1 [redacted]")
+    .replace(
+      /\b([A-Za-z0-9_.-]*(?:key|token|secret|password|passwd|pwd|auth|credential)[A-Za-z0-9_.-]*)(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;]+)/gi,
+      "$1$2[redacted]",
+    )
+    .replace(
+      /\b(?:sk-|sk_|pk_|rk_|ghp_|gho_|ghu_|ghs_|ghr_|github_pat_|glpat-|xox[abprs]-|AKIA|ASIA|AIza)[A-Za-z0-9_-]{8,}/g,
+      "[redacted]",
+    )
+    .replace(/[A-Za-z0-9+_=-]{32,}/g, (match) =>
+      /[A-Za-z]/.test(match) && /[0-9]/.test(match) ? "[redacted]" : match,
+    );
+}
+
+/** Only assistant text (redacted) and tool names: no user text and no tool input. */
 export function activityExcerpt(transcript: readonly TranscriptMessage[]): string {
   const lines: string[] = [];
   for (const item of transcript) {
-    if (item.kind === "message") {
-      lines.push(`${item.role === "user" ? "User" : "Assistant"}: ${item.text}`);
+    if (item.kind === "message" && item.role === "assistant") {
+      lines.push(`Assistant: ${redactSecrets(item.text)}`);
     } else if (item.kind === "tool") {
-      lines.push(`Tool: ${item.label}`);
+      lines.push(`Tool: ${item.toolName}`);
     }
   }
   return lines.slice(-EXCERPT_ITEMS).join("\n").slice(-EXCERPT_MAX_CHARS);

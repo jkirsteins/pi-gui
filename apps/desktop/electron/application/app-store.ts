@@ -5339,6 +5339,9 @@ export class DesktopAppStore {
             this.threadPauses.runStarted(event.sessionRef);
             this.activityRefs.set(key, event.sessionRef);
             this.threadActivity.runStarted(key);
+          } else if (event.snapshot.status !== "running" && knownSession?.status === "running") {
+            this.activityRefs.set(key, event.sessionRef);
+            this.threadActivity.runEnded(key);
           }
           this.noteQuickAnswerStatus(event.sessionRef, event.snapshot.status);
           this.updateSessionConfig(event.sessionRef, event.snapshot.config);

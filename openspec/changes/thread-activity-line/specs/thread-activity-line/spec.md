@@ -22,14 +22,14 @@ The main process SHALL ask the small model (`completeWithFallbackModel`) for a o
 
 #### Scenario: The end-of-run summary stays after the run
 
-- **WHEN** a running thread with the model-free text "Ran pnpm test" ends its run, the summary stub answers "  Fixed the\nflaky sidebar test.  ", 10 minutes pass with no run, and then a new run starts whose transcript ends with the assistant text "Looking at the next bug"
-- **THEN** right after the run ends the summary stub is called once with an excerpt that contains "Ran pnpm test"; once the answer arrives the activity is "Fixed the flaky sidebar test." with source "summary"; it is still that after the 10 minutes; and after the first tick of the new run it is "Looking at the next bug" with source "output"
+- **WHEN** a running thread with the model-free text "Ran pnpm test" from a running "bash" tool call ends its run, the summary stub answers "  Fixed the\nflaky sidebar test.  ", 10 minutes pass with no run, a new run starts, its first tick runs, and then the new run adds the assistant text "Looking at the next bug" and the next tick runs
+- **THEN** right after the run ends the summary stub is called once with an excerpt that contains "Tool: bash" and does not contain "Ran pnpm test"; once the answer arrives the activity is "Fixed the flaky sidebar test." with source "summary"; it is still that after the 10 minutes and after the new run's first tick; and after the tick that follows the new text it is "Looking at the next bug" with source "output"
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-activity.spec.ts --grep "end-of-run summary stays after the run"`
 
 #### Scenario: A long run gets a summary every 3 minutes
 
 - **WHEN** a thread runs for 7 minutes with the model-free text "Ran pnpm test", and the summary stub answers "Running the full test suite" each time
-- **THEN** the stub is called at 3 minutes and at 6 minutes of run time and at no other time; at 3 minutes and 30 seconds the activity is "Running the full test suite" with source "summary"; at 4 minutes and 15 seconds it is "Ran pnpm test" with source "output"
+- **THEN** the stub is called at 3 minutes and at 6 minutes of run time and at no other time; the answer to the first call arrives at exactly 3 minutes; at 3 minutes and 45 seconds the activity is "Running the full test suite" with source "summary"; at 4 minutes it is "Ran pnpm test" with source "output"
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-activity.spec.ts --grep "long run gets a summary every 3 minutes"`
 
 ### Requirement: The summarizer uses only the small fallback models
@@ -41,6 +41,16 @@ The main process SHALL ask the small model (`completeWithFallbackModel`) for a o
 - **WHEN** a local model server stands in for every provider, the thread's own provider "local-selected" and the fallback provider "openai" have sign-ins, and `summarizeThreadActivity` is called with the title "Fix sidebar" and the excerpt "Tool: Ran pnpm test"; then it is called again with no provider signed in; then again with "openai" signed in and the server answering HTTP 500
 - **THEN** the first call sends exactly one request, to model "gpt-5.4-mini", with no request to "local-model"; that request's user text contains "Fix sidebar" and "Tool: Ran pnpm test" and is at most 4500 characters long; the call returns the server's answer text; the second call sends no request and returns null; the third call returns null
 - **Verified by:** `pnpm build:shared && node --test --test-name-pattern "the summary goes to a fallback model with the recent output" packages/pi-sdk-driver/test/thread-activity-summarizer.test.mts`
+
+### Requirement: The summary request leaves out user text, tool input and secrets
+
+The excerpt sent for a summary SHALL hold only the thread's assistant text and the names of its tool calls. It SHALL hold no user message and no tool input or tool label. Before the request, secret-looking tokens in the assistant text SHALL be replaced with "[redacted]".
+
+#### Scenario: The excerpt holds no user text, tool input or secret
+
+- **WHEN** the excerpt helper gets a transcript with: a user message "my password is hunter2"; a "bash" tool call labelled "Ran curl -H 'X-Api: zz9plural'"; and the assistant message "Using sk-live1234567890abcdefXYZ and API_TOKEN=s3cr3tvalue with ghp_abcdefghijklmnopqrstuvwxyz0123456789 and Bearer eyJhbGciOi.payload.sig and hash 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08, then Read src/app.ts"
+- **THEN** the excerpt contains "Tool: bash", "Assistant: Using [redacted]", "API_TOKEN=[redacted]", "Bearer [redacted]" and "then Read src/app.ts"; and it contains none of "hunter2", "curl", "zz9plural", "sk-live", "s3cr3tvalue", "ghp_", "eyJhbGciOi" and "9f86d08"
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-activity.spec.ts --grep "excerpt holds no user text, tool input or secret"`
 
 ### Requirement: A failed summary keeps the model-free line
 

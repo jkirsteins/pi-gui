@@ -52,7 +52,7 @@ readonly activity?: ThreadActivity;
 - `ACTIVITY_MAX_CHARS = 80`.
 - `oneActivityLine(text: string): string | undefined`: collapse every run of whitespace (including newlines) to one space, trim, return undefined when empty, cut to 77 characters plus "..." when longer than 80.
 - `activityFromTranscript(transcript: readonly TranscriptMessage[]): string | undefined`: walk from the end. The first tool row with `status === "running"` wins (its `label`). Else the newest assistant message: its last non-empty line, through `oneActivityLine`. Else the newest tool row of any status (its `label`). Else undefined. User messages and other items are skipped.
-- `activityExcerpt(transcript): string`: the last 30 items that are messages (with "User:" or "Assistant:" before the text) or tool rows ("Tool: <label>"), one per line, joined, and cut to the last 4000 characters.
+- `activityExcerpt(transcript): string`: the last 30 items that are assistant messages ("Assistant: " plus the text after `redactSecrets`) or tool rows ("Tool: <toolName>"), one per line, joined, and cut to the last 4000 characters. User messages, tool labels and tool input are left out. `redactSecrets` is defined in tasks.md "Review fix round 1".
 
 ### Owner: `apps/desktop/electron/conversation/thread-activity-owner.ts`
 
@@ -131,7 +131,7 @@ CSS in `apps/desktop/src/styles/sidebar.css`: copy the `.session-row > .session-
 
 - Cost: each running thread makes one small-model request every 3 minutes, plus one per run end. With 20 running threads that is about 7 requests a minute to the cheapest model with a sign-in. Accepted for the MVP.
 - Lead threads run many short runs (one per child message), so they make one end-of-run request per run. Accepted; the requests are small.
-- The excerpt is sent to the fallback model's provider. That provider may differ from the thread's own provider. The same is already true for prompt refinement.
+- The excerpt is sent to the fallback model's provider. That provider may differ from the thread's own provider. The same is already true for prompt refinement. Since review fix round 1, the excerpt holds only assistant text and tool names, never user messages or tool input, and secret-looking tokens are replaced with "[redacted]". A secret that matches none of the redaction rules and that the assistant wrote in its own text can still reach that provider. This is an accepted risk.
 - The line is not saved, so after a restart rows have no line until a run produces output.
 
 ## Review bar
@@ -141,6 +141,8 @@ The scenario checks prove:
 - the model-free text rules (which item wins, one line, 80 characters);
 - the timing: 15-second refresh, summary at run end and every 3 minutes, 60-second hold, the end summary staying after the run;
 - that null, empty and rejected summaries keep the model-free text and the owner never throws;
+- that the excerpt holds no user text and no tool input, and that the redaction rule replaces the listed secret forms;
+- that a new run keeps the previous run's line until it has its own output, and that a summary request from before the run start does not apply;
 - that `summarizeThreadActivity` sends one short request with the title and recent output to a small fallback model, never to the thread's own model, and returns null with no sign-in or on a failed request (against a local fake model server);
 - on the real Electron sidebar: the line renders in its own element, with the right source, below and apart from the roll-up subtitle, in italics while the subtitle is upright, and not in the conversation header.
 

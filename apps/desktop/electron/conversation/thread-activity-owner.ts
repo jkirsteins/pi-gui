@@ -24,6 +24,9 @@ interface Entry {
   summaryShownAt?: number;
   requestSeq: number;
   inFlight: boolean;
+  /** Id of the last transcript item before this run; output after it belongs to this run. */
+  boundaryId: string | undefined;
+  runEndHandled: boolean;
 }
 
 /** Keeps each running thread's one-line activity. It has no access to sessions, so it cannot affect a run. */
@@ -39,6 +42,11 @@ export class ThreadActivityOwner {
     entry.runStartedAt = now;
     entry.lastSummaryAt = now;
     entry.summaryShownAt = undefined;
+    entry.boundaryId = this.deps.transcriptFor(key).at(-1)?.id;
+    entry.runEndHandled = false;
+    // Drops the answer of any request made before this run.
+    entry.requestSeq += 1;
+    entry.inFlight = false;
     if (this.handle === undefined) {
       this.handle = this.deps.setInterval(() => this.tick(), ACTIVITY_REFRESH_MS);
     }
@@ -46,6 +54,10 @@ export class ThreadActivityOwner {
 
   runEnded(key: string): void {
     const entry = this.entry(key);
+    if (entry.runEndHandled) {
+      return;
+    }
+    entry.runEndHandled = true;
     const changed = this.refreshOutput(key, entry, false);
     if (changed) {
       this.deps.changed();
@@ -93,7 +105,14 @@ export class ThreadActivityOwner {
     let entry = this.entries.get(key);
     if (!entry) {
       const now = this.deps.now();
-      entry = { runStartedAt: now, lastSummaryAt: now, requestSeq: 0, inFlight: false };
+      entry = {
+        runStartedAt: now,
+        lastSummaryAt: now,
+        requestSeq: 0,
+        inFlight: false,
+        boundaryId: undefined,
+        runEndHandled: false,
+      };
       this.entries.set(key, entry);
     }
     return entry;
@@ -114,12 +133,21 @@ export class ThreadActivityOwner {
     ) {
       return false;
     }
-    const text = activityFromTranscript(this.deps.transcriptFor(key));
+    const text = activityFromTranscript(this.runItems(key, entry));
     if (!text || (entry.activity?.text === text && entry.activity.source === "output")) {
       return false;
     }
     entry.activity = { text, source: "output" };
     return true;
+  }
+
+  private runItems(key: string, entry: Entry): readonly TranscriptMessage[] {
+    const transcript = this.deps.transcriptFor(key);
+    if (entry.boundaryId === undefined) {
+      return transcript;
+    }
+    const index = transcript.findIndex((item) => item.id === entry.boundaryId);
+    return index === -1 ? transcript : transcript.slice(index + 1);
   }
 
   private requestSummary(key: string, entry: Entry): void {
