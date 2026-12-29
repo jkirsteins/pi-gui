@@ -243,3 +243,9 @@ All five blocking findings were checked against the code at b8489da92 and accept
 
 Accepted risk: a queued answer message cannot be removed from the queue by the user; it goes with the thread's next run.
 
+## Review fix round 2
+
+Plan in `tasks.md`, section "Review fix round 2".
+
+- Finding 1 (a phone message closes a restored card) is refuted, and the contract now says it. A user's own message to a thread with an open card is a reply in a live session ("A typed reply answers a question", "Send with text alone is a reply"): it closes the card without an answer and reaches the thread. A card shown again behaves like a live card here. Only messages that are not the user's own (other threads, agents, schedules, the app) wait behind it.
+- Finding 2 (card text queued before the answer) is accepted. The driver keeps every queued answer first, whatever order the app writes.

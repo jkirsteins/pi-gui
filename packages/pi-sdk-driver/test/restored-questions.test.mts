@@ -505,3 +505,54 @@ await test("the answer to a card shown again goes first and is queued again unti
   await sleep(100);
   assert.equal(fourth.queue().filter((message) => message.threadMessage?.restoredAnswer).length, 0);
 });
+
+await test("a queue written with a message before the answer still starts the answer first", async (t) => {
+  const f = await fixture(t);
+  const first = await f.open();
+  await first.run("first");
+  void first
+    .ui()
+    .confirm("Approve design: R", "Summary", { tabs } as ExtensionUIDialogOptions)
+    .catch(() => {});
+  await first.until("the card", () => first.requests().length === 1);
+  const [design] = first.requests() as [HostUiRequest];
+  await f.untilMarks(first.ref, "a mark", (ids) => ids.length === 1);
+  await first.driver.closeSession(first.ref);
+
+  const second = await f.open(first.ref, { queuedStartGate: holdingGate });
+  await second.driver.restoreQuestions(second.ref, await f.marks(second.ref));
+  await second.until("the card again", () => second.requests().length === 1);
+  await second.driver.respondToHostUiRequest(second.ref, {
+    requestId: design.requestId,
+    confirmed: true,
+  });
+  await second.until("the answer queued", () =>
+    second.queue().some((message) => message.threadMessage?.restoredAnswer),
+  );
+  const answer = second.queue().find((message) => message.threadMessage?.restoredAnswer)!;
+  const now = new Date().toISOString();
+  const text: SessionQueuedMessage = {
+    id: "q-rename",
+    mode: "steer",
+    text: "rename the flag",
+    literal: true,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await second.driver.replaceQueuedMessages(second.ref, [text, answer]);
+  await second.until("the queue rewritten", () => second.queue().some((m) => m.id === text.id));
+  assert.deepEqual(
+    second.queue().map((message) => message.id),
+    [answer.id, text.id],
+  );
+  const before = f.modelRequests();
+  await second.driver.closeSession(second.ref);
+
+  const third = await f.open(first.ref);
+  await third.driver.replaceQueuedMessages(third.ref, [text, answer]);
+  await third.driver.restoreQuestions(third.ref, await f.marks(third.ref));
+  await third.until("the first request", () => f.modelRequests() > before);
+  const fresh = f.requestTexts[before]!;
+  assert.ok(fresh.at(-1)!.includes("The user answered a card"), fresh.at(-1));
+  assert.ok(!fresh.some((entry) => entry.includes("rename the flag")));
+});

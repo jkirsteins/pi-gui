@@ -1337,3 +1337,13 @@ export function pendingRestoredAnswers(
   }
   return found;
 }
+
+/**
+ * The queue with every answer to a card shown again first: an answer goes before every message
+ * that waited behind its card. Order within both groups is kept.
+ */
+export function answersFirst(messages: readonly SessionQueuedMessage[]): SessionQueuedMessage[] {
+  const answers = messages.filter((message) => message.threadMessage?.restoredAnswer);
+  const rest = messages.filter((message) => !message.threadMessage?.restoredAnswer);
+  return [...answers, ...rest];
+}

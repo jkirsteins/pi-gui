@@ -152,6 +152,7 @@ import {
   questionOutcome,
   restorableQuestionIds,
   pendingRestoredAnswers,
+  answersFirst,
   askedQuestionOf,
   restoredAnswerOption,
   previewFromSessionInfo,
@@ -1159,12 +1160,12 @@ export class SessionSupervisor {
       );
     const queued = answers.filter((answer) => !holds(answer.requestId));
     if (queued.length > 0) {
-      record.queuedMessages = [
+      record.queuedMessages = answersFirst([
         ...queued.map((answer) =>
           restoredAnswerMessage(answer.requestId, answer.title, answer.option),
         ),
         ...record.queuedMessages,
-      ];
+      ]);
       record.updatedAt = nowIso();
       this.queueDriverEvents(record, [sessionUpdatedEvent(record)]);
     }
@@ -1283,10 +1284,10 @@ export class SessionSupervisor {
     }
     if (outcome.type === "picked") {
       // The answer goes before every message that waited behind the card.
-      record.queuedMessages = [
+      record.queuedMessages = answersFirst([
         restoredAnswerMessage(requestId, question.title, outcome.option),
         ...record.queuedMessages,
-      ];
+      ]);
       record.updatedAt = nowIso();
       this.queueDriverEvents(record, [sessionUpdatedEvent(record)]);
     }
@@ -2258,8 +2259,10 @@ export class SessionSupervisor {
             !nextIds.has(message.id) &&
             !record.startedQueuedMessageIds.has(message.id),
         );
-        record.queuedMessages = threadMessagesBeforeShell(
-          [...keptAnswers, ...next].map((message) => cloneQueuedMessage(message)),
+        record.queuedMessages = answersFirst(
+          threadMessagesBeforeShell(
+            [...keptAnswers, ...next].map((message) => cloneQueuedMessage(message)),
+          ),
         );
         record.queuedStartFailed = false;
         // A newly queued message from the user brings the thread back from the archive, as a

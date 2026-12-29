@@ -39,6 +39,8 @@ function conversation(
     blockedCommand?: boolean;
     /** The thread shows a card again after a launch. */
     restoredCard?: boolean;
+    /** The thread has an open question (false only for a workflow lead, whose cards go elsewhere). */
+    pendingQuestion?: boolean;
   } = {},
 ) {
   let status: "idle" | "running" = "idle";
@@ -47,6 +49,7 @@ function conversation(
   const writes: HeldWrite[] = [];
   const renames: string[] = [];
   const queueWrites: SessionQueuedMessage[][] = [];
+  const cardResponses: { requestId: string; cancelled: true }[] = [];
   const errors = new Map<string, { message: string }>();
   const host = {
     initialize: async () => undefined,
@@ -94,7 +97,10 @@ function conversation(
     isThreadPaused: () => false,
     hasRestoredCard: () => faults.restoredCard === true,
     diskLevel: () => "ok",
-    hasPendingQuestion: () => false,
+    hasPendingQuestion: () => faults.pendingQuestion === true,
+    closePendingQuestions: async () => {
+      cardResponses.push({ requestId: "restored-card", cancelled: true });
+    },
     getQueuedComposerMessages: () => queue,
     getQueuedComposerEditState: () => undefined,
     setQueuedComposerEditState: () => undefined,
@@ -154,6 +160,7 @@ function conversation(
     },
     sends,
     queueWrites,
+    cardResponses,
     renames,
     errors,
     queue: () => queue,
@@ -330,7 +337,7 @@ test("an extension command that needs a terminal is not counted as taken", async
   expect(ran.sends).toHaveLength(1);
 });
 
-test("a phone message to an idle thread with a card shown again is queued, not sent", async () => {
+test("a phone message to an idle workflow lead with a card shown again is queued, not sent", async () => {
   const thread = conversation({ restoredCard: true });
   const submitted = Promise.resolve(
     (
@@ -348,5 +355,28 @@ test("a phone message to an idle thread with a card shown again is queued, not s
   await submitted;
   expect(thread.queueWrites).toHaveLength(1);
   expect(thread.queueWrites[0]!.map((message) => message.text)).toEqual(["from the phone"]);
+  expect(thread.sends).toHaveLength(0);
+});
+
+test("a phone message to an idle thread with a card shown again closes the card as a reply", async () => {
+  const thread = conversation({ restoredCard: true, pendingQuestion: true });
+  const submit = (
+    thread.phone as unknown as {
+      submit: (
+        t: SessionRef,
+        text: string,
+        d: undefined,
+        a: readonly ComposerAttachment[],
+        m: string,
+      ) => Promise<unknown>;
+    }
+  ).submit;
+  await submit(ref, "use files", undefined, [], id("u"));
+  expect(thread.queueWrites).toHaveLength(1);
+  expect(thread.queueWrites[0]!.map((message) => message.text)).toEqual(["use files"]);
+  // The phone is answered once the message is taken; the card closes right after.
+  await expect
+    .poll(() => thread.cardResponses)
+    .toEqual([{ requestId: "restored-card", cancelled: true }]);
   expect(thread.sends).toHaveLength(0);
 });

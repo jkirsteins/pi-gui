@@ -14,7 +14,7 @@ At launch, the system SHALL show again, with no run and no message, each questio
 
 ### Requirement: The answer to a card shown again goes to its thread
 
-An answer to a card shown again (an option, Confirm or Cancel) SHALL reach its thread as one thread message from pi-gui that names the card and the answer, and tells the agent to call again any tool other than `ask_user` that asked it. A close without an answer SHALL send nothing. While the card is open, every message for its thread SHALL wait in its queue and start no run.
+An answer to a card shown again (an option, Confirm or Cancel) SHALL reach its thread as one thread message from pi-gui that names the card and the answer, and tells the agent to call again any tool other than `ask_user` that asked it. A close without an answer SHALL send nothing.
 
 #### Scenario: Killed with a card open, launched twice, then answered
 
@@ -26,6 +26,16 @@ An answer to a card shown again (an option, Confirm or Cancel) SHALL reach its t
 - **AND** the model calls `approve_design` again, no card "Approve design: Kept" is shown, the tool's log holds exactly one entry, approved, and the next request holds the tool result "approved"
 - **AND** "Held note 5N" is in the requests for "Approve" after the message from the app, exactly once
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/restored-cards.spec.ts -g "a card open at a kill comes back on each launch with no run, and its answer reaches the thread"`
+
+### Requirement: Only the user's own message passes a card shown again
+
+While a card shown again is open, messages for its thread that are not the user's own SHALL wait in its queue and start no run. The user's own message, from the window or the phone, SHALL be a reply as for a live card: it closes the card without an answer and reaches the thread.
+
+#### Scenario: The user's own phone message closes a card shown again as a reply
+
+- **WHEN** a fake conversation host holds an idle thread with an open choice marked `restored` and a pending question, and the phone sends the message "use files" to that thread
+- **THEN** the phone message is taken, the host recorded one queue write that holds "use files" and one response that closes the card without an answer, and no direct send
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/message-ids.spec.ts -g "a phone message to an idle thread with a card shown again closes the card as a reply"`
 
 ### Requirement: The answer goes first and is kept until it is in the thread
 
