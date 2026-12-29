@@ -2,6 +2,7 @@ import { archiveFamilyOf, selectionAfterArchive } from "../../../contracts/archi
 import {
   changeOf,
   editOf,
+  removalOf,
   type ListAction,
   applyOrderEdit,
   type ThreadChange,
@@ -67,6 +68,8 @@ interface ChangeValues {
   readonly title?: string;
   readonly name?: string;
   readonly pinnedAt?: string;
+  /** The click's time, for a run that is archived. */
+  readonly archivedAt?: string;
 }
 
 /** The field of the app's own object that each answer of the core sets. */
@@ -78,10 +81,80 @@ const SESSION_FIELDS = {
   }),
   archivePending: () => ({ archivePending: true as const }),
   notArchived: () => ({ archivedAt: undefined }),
+  read: () => ({ hasUnseenUpdate: false }),
 } satisfies Record<
-  Exclude<ThreadEdit["set"], "projectName">,
+  "title" | "pin" | "archivePending" | "notArchived" | "read",
   (session: SessionRecord, edit: ThreadEdit, values: ChangeValues) => Partial<SessionRecord>
 >;
+
+type RunFields = Partial<DesktopAppState["scriptRuns"][number]>;
+type TaskFields = Partial<DesktopAppState["scheduledTasks"][number]>;
+
+const RUN_FIELDS = {
+  runArchived: (values: ChangeValues): RunFields => ({ archivedAt: values.archivedAt }),
+  runRestored: (): RunFields => ({ archivedAt: undefined }),
+};
+const TASK_FIELDS = {
+  taskPaused: (): TaskFields => ({ status: "paused", nextRunAt: undefined }),
+  taskResumed: (): TaskFields => ({ status: "active", nextRunAt: undefined }),
+};
+
+const patchItem = <Item extends { readonly id: string }>(
+  items: readonly Item[],
+  id: string,
+  fields: Partial<Item>,
+) => items.map((item) => (item.id === id ? { ...item, ...fields } : item));
+
+/** Applies what the core says to the list the change touches. */
+function applyFields(
+  state: DesktopAppState,
+  change: ThreadChange,
+  edit: ThreadEdit,
+  values: ChangeValues,
+): DesktopAppState {
+  const { set } = edit;
+  switch (set) {
+    case "projectName":
+      return patchWorkspace(change.project!, (workspace) => ({
+        ...workspace,
+        name: values.name!,
+      }))(state);
+    case "removed": {
+      const workspaces = state.workspaces.filter((entry) => !change.folders!.includes(entry.id));
+      return workspaces.length === state.workspaces.length ? state : { ...state, workspaces };
+    }
+    case "runArchived":
+    case "runRestored":
+      return {
+        ...state,
+        scriptRuns: patchItem(state.scriptRuns, change.item!, RUN_FIELDS[set](values)),
+      };
+    case "taskPaused":
+    case "taskResumed":
+      return {
+        ...state,
+        scheduledTasks: patchItem(state.scheduledTasks, change.item!, TASK_FIELDS[set]()),
+      };
+    case "taskGone":
+      return {
+        ...state,
+        scheduledTasks: state.scheduledTasks.filter((task) => task.id !== change.item),
+      };
+    default: {
+      const fields = SESSION_FIELDS[set];
+      let next = state;
+      for (const [workspaceId, sessionId] of change.threads) {
+        next = patchSession({ workspaceId, sessionId }, (session) => ({
+          ...session,
+          ...fields(session, edit, values),
+        }))(next);
+      }
+      return set === "pin"
+        ? { ...next, pinnedSessionOrder: applyOrderEdit(next.pinnedSessionOrder, edit.order!) }
+        : next;
+    }
+  }
+}
 
 /** Applies what the core says a pending change does to a pushed state. */
 function applyEdit(
@@ -90,23 +163,7 @@ function applyEdit(
   edit: ThreadEdit,
   values: ChangeValues,
 ): DesktopAppState {
-  let next = state;
-  if (edit.set === "projectName") {
-    next = patchWorkspace(change.project!, (workspace) => ({
-      ...workspace,
-      name: values.name!,
-    }))(next);
-  } else {
-    const fields = SESSION_FIELDS[edit.set];
-    for (const [workspaceId, sessionId] of change.threads) {
-      next = patchSession({ workspaceId, sessionId }, (session) => ({
-        ...session,
-        ...fields(session, edit, values),
-      }))(next);
-    }
-    if (edit.set === "pin")
-      next = { ...next, pinnedSessionOrder: applyOrderEdit(next.pinnedSessionOrder, edit.order!) };
-  }
+  const next = applyFields(state, change, edit, values);
   if (!edit.selection) return next;
   return {
     ...(edit.clearComposer ? clearedThreadFields(next) : next),
@@ -114,16 +171,25 @@ function applyEdit(
   };
 }
 
+/** Whether the thread, project, run or task the change names is in the state. */
+function presence(state: DesktopAppState, change: ThreadChange) {
+  if (change.item !== undefined) {
+    const items = [...state.scriptRuns, ...state.scheduledTasks];
+    return { present: items.some((entry) => entry.id === change.item) };
+  }
+  const [workspaceId, sessionId] = change.threads[0] ?? [change.project, undefined];
+  const workspace = state.workspaces.find((entry) => entry.id === workspaceId);
+  const session = workspace?.sessions.find((entry) => entry.id === sessionId);
+  return {
+    present: sessionId === undefined ? Boolean(workspace) : Boolean(session),
+    pinned: session?.pinnedAt != null,
+  };
+}
+
 /** The early result of a change the core made at the click; it runs again on every pushed state. */
 function changePatch(change: ThreadChange, values: ChangeValues = {}): StatePatch {
   return (state) => {
-    const [workspaceId, sessionId] = change.threads[0] ?? [change.project, undefined];
-    const workspace = state.workspaces.find((entry) => entry.id === workspaceId);
-    const session = workspace?.sessions.find((entry) => entry.id === sessionId);
-    const edit = editOf(change, state, {
-      present: sessionId === undefined ? Boolean(workspace) : Boolean(session),
-      pinned: session?.pinnedAt != null,
-    });
+    const edit = editOf(change, state, presence(state, change));
     return edit ? applyEdit(state, change, edit, values) : state;
   };
 }
@@ -131,7 +197,21 @@ function changePatch(change: ThreadChange, values: ChangeValues = {}): StatePatc
 /** The early result of an action, if it has one. */
 export function earlyPatch(action: ListAction): StatePatch | undefined {
   const change = changeOf(action);
-  return change ? changePatch(change) : undefined;
+  return change ? changePatch(change, { archivedAt: new Date().toISOString() }) : undefined;
+}
+
+/** The early result of removing a project or worktree, worked out from the state at the click. */
+export function removalPatch(
+  state: DesktopAppState,
+  remove: "project" | "worktree",
+  folder: string,
+): StatePatch | undefined {
+  const removal = removalOf(state, remove, folder);
+  if (!removal) return undefined;
+  return earlyPatch({
+    kind: remove === "project" ? "removeProject" : "removeWorktree",
+    removal,
+  });
 }
 
 const threadOf = (target: WorkspaceSessionTarget) =>

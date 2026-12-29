@@ -5,6 +5,7 @@
 import {
   changeOf as coreChangeOf,
   edit as coreEdit,
+  removal as coreRemoval,
   rowButton as coreRowButton,
   selectionAfterArchive as coreSelectionAfterArchive,
   selectionAfterArchiving as coreSelectionAfterArchiving,
@@ -71,7 +72,14 @@ export interface ArchiveSelection {
 }
 
 type Threaded<Kind> = { readonly kind: Kind; readonly thread: Ref };
-type Projected<Kind> = { readonly kind: Kind; readonly project: string };
+type Tasked<Kind> = { readonly kind: Kind; readonly task: string };
+
+/** The workspaces a removal takes out and where the window goes, as the core worked it out. */
+export interface Removal {
+  readonly folders: readonly string[];
+  readonly before: ActionSelection;
+  readonly next: ActionSelection;
+}
 
 export type ListAction =
   | {
@@ -82,12 +90,32 @@ export type ListAction =
     }
   | (Threaded<"pin"> & { readonly pinned: boolean })
   | Threaded<"restore" | "markRead" | "fork" | "renameThread" | "stop">
-  | Projected<"renameProject" | "removeProject" | "removeWorktree">;
+  | { readonly kind: "renameProject"; readonly project: string }
+  | { readonly kind: "removeProject" | "removeWorktree"; readonly removal: Removal }
+  | { readonly kind: "archiveRun"; readonly run: string; readonly archived: boolean }
+  | Tasked<"pauseTask" | "resumeTask" | "deleteTask">;
 
 export interface ThreadChange {
   readonly threads: readonly Ref[];
   readonly project?: string;
-  readonly field: "title" | "projectName" | "pin" | "unpin" | "archivePending" | "notArchived";
+  /** The script run or scheduled task. */
+  readonly item?: string;
+  /** The workspaces a removal takes out. */
+  readonly folders?: readonly string[];
+  readonly field:
+    | "title"
+    | "projectName"
+    | "pin"
+    | "unpin"
+    | "archivePending"
+    | "notArchived"
+    | "read"
+    | "removed"
+    | "runArchived"
+    | "runRestored"
+    | "taskPaused"
+    | "taskResumed"
+    | "taskGone";
   readonly follow?:
     | { readonly kind: "move"; readonly before: ActionSelection; readonly next: ActionSelection }
     | { readonly kind: "open"; readonly thread: Ref };
@@ -106,7 +134,19 @@ export function applyOrderEdit(order: readonly string[], edit: OrderEdit): strin
 }
 
 export interface ThreadEdit {
-  readonly set: "title" | "projectName" | "pin" | "archivePending" | "notArchived";
+  readonly set:
+    | "title"
+    | "projectName"
+    | "pin"
+    | "archivePending"
+    | "notArchived"
+    | "read"
+    | "removed"
+    | "runArchived"
+    | "runRestored"
+    | "taskPaused"
+    | "taskResumed"
+    | "taskGone";
   readonly time?: "keep" | "new" | "clear";
   readonly order?: OrderEdit;
   readonly selection?: ActionSelection;
@@ -136,6 +176,24 @@ const selectionFacts = ({
 /** What an action shows before the desktop answers; null for nothing. */
 export function changeOf(action: ListAction): ThreadChange | null {
   return answered(coreChangeOf(sent(action)));
+}
+
+/** What removing a project or worktree takes out; null when nothing shows early. */
+export function removalOf(
+  state: ArchiveFactsState,
+  remove: "project" | "worktree",
+  folder: string,
+): Removal | null {
+  const folders = state.workspaces.map((workspace) => ({
+    id: workspace.id,
+    worktree: workspace.kind === "worktree",
+    root: workspace.rootWorkspaceId,
+    removed: Boolean(workspace.worktreeRemoved),
+    // Only a folder's first thread can be selected, so the call does not grow with the threads.
+    sessions: workspace.sessions.slice(0, 1).map(({ id }) => ({ id })),
+  }));
+  const facts = { remove, folder, folders, current: selectionFacts(state) };
+  return answered(coreRemoval(sent(facts)));
 }
 
 /** What a pending change does to a pushed state; null leaves it. The call names one touched thread at most. */

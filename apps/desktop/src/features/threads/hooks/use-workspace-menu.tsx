@@ -19,7 +19,7 @@ import {
   workspaceRenameKey,
   worktreeRemoveKey,
 } from "../../../app/actions/action-keys";
-import { earlyPatch, renameWorkspacePatch } from "../../../app/actions/state-patches";
+import { removalPatch, renameWorkspacePatch } from "../../../app/actions/state-patches";
 import { nameChanges, question } from "../../../../contracts/client-core";
 import {
   logUnexpectedActionError,
@@ -28,6 +28,7 @@ import {
 
 interface UseWorkspaceMenuParams {
   readonly api: PiDesktopApi | undefined;
+  readonly snapshot: DesktopAppState | null;
   readonly runStateAction: RunStateAction;
   readonly selectWorkspace: (workspaceId: string) => void;
 }
@@ -57,7 +58,7 @@ export interface WorkspaceMenuState {
 }
 
 export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuState {
-  const { api, runStateAction, selectWorkspace } = params;
+  const { api, snapshot, runStateAction, selectWorkspace } = params;
 
   const [workspaceMenuId, setWorkspaceMenuId] = useState<string | null>(null);
   const [workspaceRenameId, setWorkspaceRenameId] = useState<string | null>(null);
@@ -157,8 +158,9 @@ export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuS
     void runStateAction({
       key: workspaceRemoveKey(workspace.id),
       label: "Removing...",
+      quiet: true,
       run: () => api.removeWorkspace(workspace.id),
-      optimistic: earlyPatch({ kind: "removeProject", project: workspace.id }),
+      optimistic: snapshot ? removalPatch(snapshot, "project", workspace.id) : undefined,
     }).catch(logUnexpectedActionError);
   };
 
@@ -192,8 +194,9 @@ export function useWorkspaceMenu(params: UseWorkspaceMenuParams): WorkspaceMenuS
     void runStateAction({
       key: worktreeRemoveKey(worktree.id),
       label: "Removing worktree...",
+      quiet: true,
       run: () => api.removeWorktree({ workspaceId, worktreeId: worktree.id }),
-      optimistic: earlyPatch({ kind: "removeWorktree", project: worktree.id }),
+      optimistic: snapshot ? removalPatch(snapshot, "worktree", worktree.id) : undefined,
     }).catch(logUnexpectedActionError);
   };
 

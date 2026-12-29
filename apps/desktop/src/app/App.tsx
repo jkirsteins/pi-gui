@@ -585,6 +585,7 @@ export default function App() {
 
   const wsMenu = useWorkspaceMenu({
     api,
+    snapshot,
     runStateAction,
     selectWorkspace: navigation.selectWorkspace,
   });
