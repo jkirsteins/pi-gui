@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-29T11:56:27Z'
+updated_date: '2026-12-29T12:32:41Z'
 labels:
   - ci
   - linux
@@ -27,3 +28,15 @@ Scope: make the Linux package build again (for example pin the job to an older U
 <!-- AC:BEGIN -->
 - [ ] #1 The desktop-package-linux job builds the AppImage and its later checks pass on GitHub
 <!-- AC:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+created: 2026-12-29T12:32:41Z
+
+---
+
+Closed 2026-12-29: the user decided Linux and Windows support will be removed (TASK-544), so the Linux AppImage build will not be fixed.
+
+---
+<!-- COMMENTS:END -->

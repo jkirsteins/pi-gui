@@ -18,8 +18,13 @@ import {
   type PhoneProjection,
   type PhoneTranscript,
 } from "./phone-projection";
+import { isAnimated, type ImageBytes, type PhoneImageCopies } from "./phone-image-copy";
 
 export const MAX_IMAGE_BYTES = 4_194_304;
+/** The first protocol version with copies, large images and several page requests at once. */
+export const LARGE_IMAGES_SINCE_VERSION = 18;
+/** `offset` and `total` are 32-bit numbers. */
+const MAX_WIRE_BYTES = 0xffff_ffff;
 
 const missing = (thread: string, image: ImageSource, offset: number, attempt: number): Message => ({
   type: "image_missing",
@@ -48,7 +53,7 @@ export async function readImagePage(
   room: number,
 ): Promise<{ total: number; bytes: Buffer } | undefined> {
   const stat = await handle.stat();
-  if (!stat.isFile() || stat.size > MAX_IMAGE_BYTES || offset >= stat.size) return undefined;
+  if (!stat.isFile() || offset >= stat.size) return undefined;
   const length = Math.min(room, stat.size - offset);
   const bytes = Buffer.alloc(length);
   if (offset === 0) {
@@ -63,69 +68,183 @@ export async function readImagePage(
   return { total: stat.size, bytes: bytes.subarray(0, read.bytesRead) };
 }
 
+async function withImageFile<T>(
+  filePath: string,
+  use: (handle: FileHandle) => Promise<T>,
+): Promise<T> {
+  const handle = await fs.open(filePath, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+  try {
+    return await use(handle);
+  } finally {
+    await handle.close();
+  }
+}
+
+/** The image as it goes to the phone, before any page of it is read. */
+interface OutgoingImage {
+  readonly total: number;
+  page(offset: number, room: number): Promise<{ total: number; bytes: Buffer } | undefined>;
+}
+
+const held = (total: number, bytes: Buffer): OutgoingImage => ({
+  total,
+  page: async (offset, room) =>
+    offset < bytes.length ? { total, bytes: bytes.subarray(offset, offset + room) } : undefined,
+});
+
+export interface PhoneImageRequest {
+  /** The protocol version of the phone's session. */
+  readonly version: number;
+  /** Whether the request asks for the pages of an image over `MAX_IMAGE_BYTES`. */
+  readonly large: boolean;
+  readonly copies: PhoneImageCopies;
+}
+
+/** A copy is made for a still image that does not fit one page. */
+async function phoneCopy(
+  key: string,
+  source: FileHandle | Buffer,
+  size: number,
+  read: ImageBytes,
+  room: number,
+  { version, copies }: PhoneImageRequest,
+): Promise<Buffer | undefined> {
+  if (version < LARGE_IMAGES_SINCE_VERSION || process.platform !== "darwin" || size <= room) {
+    return undefined;
+  }
+  const type = sniffImageType(await read(0, 12));
+  if (!type || (await isAnimated(type, read))) return undefined;
+  return copies.get(key, source, size);
+}
+
+async function outgoingImage(
+  transcript: PhoneTranscript,
+  thread: string,
+  image: ImageSource,
+  room: number,
+  request: PhoneImageRequest,
+): Promise<OutgoingImage | undefined> {
+  if (image.type === "attachment") {
+    const { entry, index } = image.content;
+    if (!Number.isInteger(entry) || !Number.isInteger(index)) return undefined;
+    const data = transcript.attachments.get(entry)?.[index];
+    if (data === undefined) return undefined;
+    const bytes = Buffer.from(data, "base64");
+    if (!sniffImageType(bytes.subarray(0, 12))) return undefined;
+    const copy = await phoneCopy(
+      JSON.stringify([thread, entry, index, bytes.length]),
+      bytes,
+      bytes.length,
+      async (position, length) => bytes.subarray(position, position + length),
+      room,
+      request,
+    );
+    return held((copy ?? bytes).length, copy ?? bytes);
+  }
+  if (image.type !== "file") return undefined;
+  const requested = image.content.path;
+  if (typeof requested !== "string") return undefined;
+  const filePath = localImagePath(requested);
+  if (
+    !filePath ||
+    !IMAGE_EXTENSIONS.has(path.extname(filePath).toLowerCase()) ||
+    !isReferenced(transcript, requested)
+  ) {
+    return undefined;
+  }
+  return withImageFile(filePath, async (handle) => {
+    const stat = await handle.stat();
+    if (!stat.isFile()) return undefined;
+    const read: ImageBytes = async (position, length) => {
+      const bytes = Buffer.alloc(length);
+      const { bytesRead } = await handle.read(bytes, 0, length, position);
+      return bytes.subarray(0, bytesRead);
+    };
+    if (!sniffImageType(await read(0, 12))) return undefined;
+    const copy = await phoneCopy(
+      JSON.stringify([filePath, stat.mtimeMs, stat.size]),
+      handle,
+      stat.size,
+      read,
+      room,
+      request,
+    );
+    if (copy) return held(copy.length, copy);
+    return {
+      total: stat.size,
+      page: (offset: number, length: number) =>
+        withImageFile(filePath, (again) => readImagePage(again, offset, length)),
+    };
+  });
+}
+
+/** Reads one answer when it is its turn to go out. */
+export type ImageAnswer = () => Promise<Message>;
+
 /**
- * The answer to an `image_request`: a page of the image, `image_missing`, or nothing when the
- * request is not for the open thread.
+ * Prepares the answer to an `image_request`: a page of the image, `image_missing`, or nothing
+ * when the request is not for the open thread. A copy is made here, the page is read later.
  */
-export async function imageMessage(
+export async function imageAnswer(
   projection: PhoneProjection | undefined,
   thread: string,
   image: ImageSource,
   offset: number,
   attempt: number,
-): Promise<Message | undefined> {
+  request: PhoneImageRequest,
+): Promise<ImageAnswer | undefined> {
   const transcript = projection?.transcript;
   if (!transcript || transcript.thread !== thread) return undefined;
-  if (!Number.isInteger(offset) || offset < 0) return missing(thread, image, 0, attempt);
-  const overhead = messageBytes({
-    type: "image_page",
-    content: { thread, image, offset, total: MAX_IMAGE_BYTES, data: "", attempt },
-  });
-  const room = Math.floor((MAX_PLAINTEXT_BYTES - overhead) / 4) * 3;
-  if (room <= 0) return missing(thread, image, offset, attempt);
-
-  let found: { total: number; bytes: Buffer } | undefined;
+  const refuse = (at: number): ImageAnswer => {
+    return async () => missing(thread, image, at, attempt);
+  };
+  if (!Number.isInteger(offset) || offset < 0) return refuse(0);
+  const room = pageRoom(thread, image);
+  if (room <= 0) return refuse(offset);
+  let outgoing: OutgoingImage | undefined;
   try {
-    if (image.type === "attachment") {
-      const { entry, index } = image.content;
-      if (!Number.isInteger(entry) || !Number.isInteger(index))
-        return missing(thread, image, offset, attempt);
-      const data = transcript.attachments.get(entry)?.[index];
-      if (data === undefined) return missing(thread, image, offset, attempt);
-      const bytes = Buffer.from(data, "base64");
-      if (
-        bytes.length > MAX_IMAGE_BYTES ||
-        !sniffImageType(bytes.subarray(0, 12)) ||
-        offset >= bytes.length
-      ) {
-        return missing(thread, image, offset, attempt);
-      }
-      found = { total: bytes.length, bytes: bytes.subarray(offset, offset + room) };
-    } else if (image.type === "file") {
-      const requested = image.content.path;
-      if (typeof requested !== "string") return missing(thread, image, offset, attempt);
-      const filePath = localImagePath(requested);
-      if (
-        !filePath ||
-        !IMAGE_EXTENSIONS.has(path.extname(filePath).toLowerCase()) ||
-        !isReferenced(transcript, requested)
-      ) {
-        return missing(thread, image, offset, attempt);
-      }
-      const handle = await fs.open(filePath, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
-      try {
-        found = await readImagePage(handle, offset, room);
-      } finally {
-        await handle.close();
-      }
-    } else {
+    outgoing = await outgoingImage(transcript, thread, image, room, request);
+  } catch {
+    return refuse(offset);
+  }
+  if (!outgoing || outgoing.total > MAX_WIRE_BYTES || offset >= outgoing.total) {
+    return refuse(offset);
+  }
+  const { total } = outgoing;
+  if (total > MAX_IMAGE_BYTES) {
+    if (request.version < LARGE_IMAGES_SINCE_VERSION) return refuse(offset);
+    if (!request.large) {
+      if (offset !== 0) return refuse(offset);
+      return async () => imagePage(thread, image, 0, attempt, { total, bytes: Buffer.alloc(0) });
+    }
+  }
+  const found = outgoing;
+  return async () => {
+    try {
+      const page = await found.page(offset, room);
+      return page && page.total === total
+        ? imagePage(thread, image, offset, attempt, page)
+        : missing(thread, image, offset, attempt);
+    } catch {
       return missing(thread, image, offset, attempt);
     }
-  } catch {
-    return missing(thread, image, offset, attempt);
-  }
-  if (!found) return missing(thread, image, offset, attempt);
-  return imagePage(thread, image, offset, attempt, found);
+  };
+}
+
+/** The bytes per page: the same for every page of one image, whatever its numbers. */
+function pageRoom(thread: string, image: ImageSource): number {
+  const overhead = messageBytes({
+    type: "image_page",
+    content: {
+      thread,
+      image,
+      offset: MAX_WIRE_BYTES,
+      total: MAX_WIRE_BYTES,
+      data: "",
+      attempt: MAX_WIRE_BYTES,
+    },
+  });
+  return Math.floor((MAX_PLAINTEXT_BYTES - overhead) / 4) * 3;
 }
 
 function imagePage(
@@ -171,11 +290,7 @@ export async function projectIconMessage(
   ) {
     return missing(thread, image, offset, attempt);
   }
-  const overhead = messageBytes({
-    type: "image_page",
-    content: { thread, image, offset, total: MAX_IMAGE_BYTES, data: "", attempt },
-  });
-  const room = Math.floor((MAX_PLAINTEXT_BYTES - overhead) / 4) * 3;
+  const room = pageRoom(thread, image);
   try {
     const stored = await readIcon(folder.id);
     if (!stored || iconFileVersion(folder.id, stored.bytes) !== source.icon) {

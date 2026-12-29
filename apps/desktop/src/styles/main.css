@@ -1486,6 +1486,14 @@
   cursor: zoom-in;
 }
 
+.message__image[data-path-image="true"] {
+  display: block;
+}
+
+.message__image[data-path-image="true"]:not(:has(img[data-loaded])) {
+  display: none;
+}
+
 .message__image img {
   display: block;
   max-width: 100%;

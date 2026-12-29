@@ -4,10 +4,12 @@
 pub mod composer;
 pub mod drafts;
 pub mod events;
+pub mod image_paths;
 pub mod merge_queue;
 pub mod message_id;
 pub mod outgoing;
 pub mod pending_values;
+pub mod thread_actions;
 pub mod thread_cache;
 pub mod thread_cards;
 pub mod thread_list;

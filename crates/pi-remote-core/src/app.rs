@@ -32,6 +32,7 @@ use pi_client_core::merge_queue::MergeQueueRow;
 use pi_client_core::message_id::message_id;
 use pi_client_core::outgoing::Outgoing;
 use pi_client_core::pending_values::PendingValues;
+use pi_client_core::thread_actions::can_stop;
 use pi_client_core::viewport::{Geometry, JumpButton, ScrollPhase, Viewport};
 use pi_remote_protocol::{
     BaseFolder, BoardNodeKind, CardClose, FrameError, Initiator, IntentKind,
@@ -160,6 +161,7 @@ pub struct Model {
     pub(crate) grace_gen: u32,
     /// The open thread's composer error and the text the shell puts into the field, held by the shared client core.
     pub(crate) composer: Composer,
+    pub(crate) viewer: Option<crate::viewer::Viewer>,
     /// Where the open transcript's view goes, held by the shared client core.
     pub(crate) viewport: Viewport,
     /// Rises each time the card's context must be scrolled to.
@@ -850,7 +852,7 @@ impl Model {
         .unwrap_or_else(|_| Command::done())
     }
 
-    fn load_older(&mut self) -> Cmd {
+    pub(crate) fn load_older(&mut self) -> Cmd {
         let can_ask = !self.stale();
         let listed = self
             .mirror
@@ -955,21 +957,25 @@ impl Model {
     }
 
     fn thread_allows(&self) -> [bool; 4] {
-        match self.mirror.open_summary() {
-            Some(thread)
-                if thread.task_lead.is_some()
-                    || thread.workflow_thread.is_some()
-                    || thread.workflow_archived =>
-            {
-                [false; 4]
-            }
-            Some(_) if self.stale() => [self.mirror.cards.is_empty(), false, false, false],
-            Some(thread) => match thread.status {
-                ThreadStatus::Running if self.mirror.cards.is_empty() => [false, true, true, true],
-                ThreadStatus::Running => [!self.shown_card_pending(), false, false, true],
-                _ => [!self.shown_card_pending(), false, false, false],
-            },
-            None => [false; 4],
+        let Some(thread) = self.mirror.open_summary() else {
+            return [false; 4];
+        };
+        // A thread another one leads is driven by its lead.
+        let led = thread.task_lead.is_some()
+            || thread.workflow_thread.is_some()
+            || thread.workflow_archived;
+        if led {
+            return [false; 4];
+        }
+        if self.stale() {
+            return [self.mirror.cards.is_empty(), false, false, false];
+        }
+        let running = thread.status == ThreadStatus::Running;
+        let stop = can_stop(running, led);
+        if running && self.mirror.cards.is_empty() {
+            [false, true, true, stop]
+        } else {
+            [!self.shown_card_pending(), false, false, stop]
         }
     }
 
@@ -1317,7 +1323,7 @@ impl Model {
         self.send_command(thread, Some(id.clone()), ThreadAction::Dismiss { card: id })
     }
 
-    fn load_section(&mut self, question: &str, section: u32) -> Cmd {
+    pub(crate) fn load_section(&mut self, question: &str, section: u32) -> Cmd {
         if self.stale() || !self.mirror.request_section(question, section) {
             return Command::done();
         }
@@ -1692,6 +1698,23 @@ impl Model {
             Event::ApproveDesigns => self.approve_designs(),
             Event::LoadSection { question, section } => self.load_section(&question, section),
             Event::LoadImage { key } => self.load_image(&key),
+            Event::OpenImage { entry, key } => {
+                self.open_image(entry, &key);
+                Command::done()
+            }
+            Event::ShowImage { id } => {
+                self.show_image(id);
+                Command::done()
+            }
+            Event::CloseViewer => {
+                self.viewer = None;
+                Command::done()
+            }
+            Event::LoadLargeImage { key } => self.load_large_image(&key),
+            Event::ImageBroken { key } => {
+                self.image_broken(&key);
+                render()
+            }
             Event::Attach {
                 thread,
                 kind,
@@ -1886,6 +1909,7 @@ impl App for RemoteCore {
         model.mirror.refresh_blocks();
         model.mirror.refresh_intent_blocks();
         model.mirror.refresh_workflow_blocks();
+        let command = command.and(model.refresh_viewer());
         if quiet {
             command
         } else {
@@ -1923,6 +1947,7 @@ impl App for RemoteCore {
                 scroll: model.scroll_view(),
                 read_only: read_only_of(summary),
                 images: model.images.view(),
+                viewer: model.viewer_view(),
                 intent: intent_view(&model.mirror),
                 workflow: workflow_view(model),
                 card: model.card_view(),
