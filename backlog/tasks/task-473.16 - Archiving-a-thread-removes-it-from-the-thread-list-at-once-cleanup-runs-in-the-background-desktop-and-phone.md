@@ -3,10 +3,10 @@ id: TASK-473.16
 title: >-
   Archiving a thread removes it from the thread list at once; cleanup runs in
   the background (desktop and phone)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-26T03:12:06Z'
-updated_date: '2026-12-29T13:44:07Z'
+updated_date: '2026-12-29T15:18:40Z'
 labels:
   - desktop
   - ux
@@ -42,3 +42,9 @@ Scope: on Archive, the renderer hides the row at once, before main answers. Stop
 
 2026-12-29 design approved, OpenSpec change archived-thread-stays-gone. Trial result: the clicked window already hides the row at once; a second window and the phone keep it until the archive ends. Code from before 2026-12-24 also kept the row in the clicked window and showed it as running for a moment. The user's exact case is not proven.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #308: https://github.com/jkirsteins/pi-gui/pull/308
+<!-- SECTION:FINAL_SUMMARY:END -->
