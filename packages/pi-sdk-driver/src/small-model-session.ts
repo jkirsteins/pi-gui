@@ -51,9 +51,14 @@ export async function runSmallModelPrompt(
     retry: { enabled: false },
   });
   const resourceLoader = createResourceLoader(options.systemPrompt);
-  const modelRuntime = await createSmallModelRuntime(deps.agentDir, deps.providerApiKey);
+  const modelRuntime = await createSmallModelRuntime(
+    deps.agentDir,
+    deps.providerApiKey,
+    options.model,
+  );
 
-  const titleModel = await resolveSmallModel(modelRuntime, options.model);
+  const allowFallback = options.model?.billing === undefined;
+  const titleModel = await resolveSmallModel(modelRuntime, options.model, allowFallback);
   if (!titleModel) {
     const selected = options.model ? `${options.model.provider}/${options.model.modelId}` : "none";
     console.warn(`${options.skippedLabel} skipped: no usable title model (selected: ${selected}).`);
@@ -98,12 +103,13 @@ export async function runSmallModelPrompt(
 async function createSmallModelRuntime(
   agentDir: string,
   providerApiKey: ProviderApiKeyLookup = () => undefined,
+  model?: SessionModelSelection,
 ): Promise<ModelRuntime> {
   const modelRuntime = await ModelRuntime.create({
     credentials: createBillingCredentials(
       await createPiAuthStorage(join(agentDir, "auth.json")),
       providerApiKey,
-      () => undefined,
+      (providerId) => (providerId === model?.provider ? model.billing : undefined),
     ),
     modelsPath: join(agentDir, "models.json"),
     refreshOnCreate: false,
@@ -127,7 +133,7 @@ export async function completeWithFallbackModel(
   deps: { readonly agentDir: string; readonly providerApiKey?: ProviderApiKeyLookup },
 ): Promise<SmallModelCompletion> {
   const modelRuntime = await createSmallModelRuntime(deps.agentDir, deps.providerApiKey);
-  const resolved = await resolveSmallModel(modelRuntime, undefined);
+  const resolved = await resolveSmallModel(modelRuntime, undefined, true);
   if (!resolved) {
     console.warn(`${options.skippedLabel} skipped: no usable title model (selected: none).`);
     return { status: "no-model" };
@@ -152,10 +158,11 @@ export async function completeWithFallbackModel(
 async function resolveSmallModel(
   modelRuntime: ModelRuntime,
   selected: SessionModelSelection | undefined,
+  allowFallback: boolean,
 ): Promise<{ readonly model: SmallModel; readonly isFallback: boolean } | undefined> {
   const candidates = [
     ...(selected ? [{ selection: selected, isFallback: false }] : []),
-    ...FALLBACK_MODELS.map((selection) => ({ selection, isFallback: true })),
+    ...(allowFallback ? FALLBACK_MODELS : []).map((selection) => ({ selection, isFallback: true })),
   ];
   for (const { selection, isFallback } of candidates) {
     const model = modelRuntime.getModel(selection.provider, selection.modelId);

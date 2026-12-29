@@ -1,3 +1,4 @@
+import type { BillingType } from "@pi-gui/session-driver/billing";
 import type {
   ExtensionViewOpenFile,
   DesktopExtensionViewInfo,
@@ -445,13 +446,20 @@ contextBridge.exposeInMainWorld("piApp", {
       workspaceId,
       thinkingLevel,
     ) as Promise<DesktopAppState>,
-  setSessionModel: (workspaceId: string, sessionId: string, provider: string, modelId: string) =>
+  setSessionModel: (
+    workspaceId: string,
+    sessionId: string,
+    provider: string,
+    modelId: string,
+    billing?: BillingType,
+  ) =>
     ipcRenderer.invoke(
       desktopIpc.setSessionModel,
       workspaceId,
       sessionId,
       provider,
       modelId,
+      billing,
     ) as Promise<DesktopAppState>,
   setSessionThinkingLevel: (
     workspaceId: string,

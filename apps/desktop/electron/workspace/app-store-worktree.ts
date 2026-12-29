@@ -1,3 +1,4 @@
+import type { SessionModelSelection } from "@pi-gui/session-driver";
 import { markFreeform } from "../../../../plugins/lifecycle/src/freeform";
 import { randomUUID } from "node:crypto";
 import { realpath } from "node:fs/promises";
@@ -158,7 +159,7 @@ async function createThreadSession(
   }
 
   let session: Awaited<ReturnType<typeof store.driver.createSession>>;
-  let initialModel: { provider: string; modelId: string } | undefined;
+  let initialModel: SessionModelSelection | undefined;
   let initialThinkingLevel: string | undefined;
   await step("session", async () => {
     try {
@@ -166,7 +167,11 @@ async function createThreadSession(
         (await store.buildCreateSessionOptions(targetWorkspace.workspaceId)) ?? {};
       initialModel =
         input.provider && input.modelId
-          ? { provider: input.provider, modelId: input.modelId }
+          ? {
+              provider: input.provider,
+              modelId: input.modelId,
+              ...(input.billing ? { billing: input.billing } : {}),
+            }
           : createOptions.initialModel;
       initialThinkingLevel = input.thinkingLevel ?? createOptions.initialThinkingLevel;
       session = await store.driver.createSession(targetWorkspace, {
@@ -174,6 +179,7 @@ async function createThreadSession(
         ...(input.sessionId ? { sessionId: input.sessionId } : {}),
         title: input.sessionTitle ?? NEW_THREAD_PLACEHOLDER_TITLE,
         ...(initialModel ? { initialModel } : {}),
+        ...(input.provider && input.modelId && input.billing ? { billing: input.billing } : {}),
         ...(initialThinkingLevel ? { initialThinkingLevel } : {}),
         extensionFlagValues: { ...extensionFlags.applied, ...input.appFlags },
       });

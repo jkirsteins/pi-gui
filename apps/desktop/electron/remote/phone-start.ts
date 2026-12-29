@@ -49,7 +49,7 @@ export function newThreadOptionsMessage(raw: unknown, state: DesktopAppState): M
   if (!folder) return undefined;
   const runtime = getEffectiveModelRuntime(state, folder);
   const defaults = newThreadDefaults(runtime);
-  const models = pickerModels(runtime).map((model) => ({
+  const models = pickerModels(runtime, defaults).map((model) => ({
     provider: model.providerId,
     model: model.modelId,
     label: cutChars(model.label, MODEL_LABEL_MAX_CHARS),
@@ -80,7 +80,8 @@ export function threadModelOptionsMessage(
   const found = findSessionByKey(state, thread);
   if (!found) return undefined;
   const workspace = state.workspaces.find((entry) => entry.id === found.ref.workspaceId);
-  const models = pickerModels(getEffectiveModelRuntime(state, workspace)).map((model) => ({
+  const runtime = getEffectiveModelRuntime(state, workspace);
+  const models = pickerModels(runtime, found.session.config).map((model) => ({
     provider: model.providerId,
     model: model.modelId,
     label: cutChars(model.label, MODEL_LABEL_MAX_CHARS),
@@ -144,7 +145,7 @@ export function handlePhoneStart(
   const picked = start.model;
   if (
     picked &&
-    !pickerModels(runtime).some(
+    !pickerModels(runtime, newThreadDefaults(runtime)).some(
       (model) => model.providerId === picked.provider && model.modelId === picked.model,
     )
   ) {

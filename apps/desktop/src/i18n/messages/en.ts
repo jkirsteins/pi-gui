@@ -144,14 +144,14 @@ export const en = {
   "ui.reasoning": "Reasoning",
   "ui.defaultReasoningEffortForNewThreads": "Default reasoning effort for new threads.",
   "ui.yourDefaultModelValueValueIsTurnedOffOrItsProviderIs":
-    "Your default model ({defaultProvider}/{defaultModelId}) is turned off or its provider is not connected. Choose a new default.",
+    "Your default model ({model}) is turned off or its provider is not connected. Choose a new default.",
   "ui.enabledModels": "Enabled models",
   "ui.searchModels": "Search models",
   "ui.onlyEnabledModelsAppearInModelPickers": "Only enabled models appear in model pickers.",
   "ui.noConnectedModelsAvailableYetConnectAProviderToAddModels":
     "No connected models available yet. Connect a provider to add models.",
   "ui.noConnectedModelsMatchValue": "No connected models match “{value}”.",
-  "ui.enableValue5": "Enable {pattern}",
+  "ui.enableValue5": "Enable {model}",
   "ui.notConnected": "Not connected",
   "ui.connectAProvider": "Connect a provider",
   "ui.modelsFromProvidersYouHaveNotSignedInTo": "Models from providers you have not signed in to.",

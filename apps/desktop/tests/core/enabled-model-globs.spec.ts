@@ -40,19 +40,19 @@ test("models enabled by an enabledModels glob show in the picker and stay locked
     const enabledModels = window.locator(".settings-section", {
       has: window.locator(".settings-section__title", { hasText: "Enabled models" }),
     });
-    const modelSwitch = (pattern: string) =>
-      enabledModels.getByRole("switch", { name: `Enable ${pattern}`, exact: true });
+    const modelSwitch = (model: string) =>
+      enabledModels.getByRole("switch", { name: `Enable ${model}`, exact: true });
 
-    await expect(modelSwitch("openai/gpt-4o-mini")).toBeChecked();
-    await expect(modelSwitch("openai/gpt-4o-mini")).toBeDisabled();
-    await expect(modelSwitch("openai/gpt-5")).toBeChecked();
-    await expect(modelSwitch("openai/gpt-5")).toBeEnabled();
-    await expect(modelSwitch("openai/gpt-4.1")).not.toBeChecked();
+    await expect(modelSwitch("GPT-4o mini (OpenAI - API key)")).toBeChecked();
+    await expect(modelSwitch("GPT-4o mini (OpenAI - API key)")).toBeDisabled();
+    await expect(modelSwitch("GPT-5 (OpenAI - API key)")).toBeChecked();
+    await expect(modelSwitch("GPT-5 (OpenAI - API key)")).toBeEnabled();
+    await expect(modelSwitch("GPT-4.1 (OpenAI - API key)")).not.toBeChecked();
 
     // Turning off a listed model keeps the user's glob in settings.json.
-    await modelSwitch("openai/gpt-5").click();
-    await expect(modelSwitch("openai/gpt-5")).not.toBeChecked();
-    await expect(modelSwitch("openai/gpt-4o-mini")).toBeChecked();
+    await modelSwitch("GPT-5 (OpenAI - API key)").click();
+    await expect(modelSwitch("GPT-5 (OpenAI - API key)")).not.toBeChecked();
+    await expect(modelSwitch("GPT-4o mini (OpenAI - API key)")).toBeChecked();
     const settings = JSON.parse(await readFile(join(agentDir, "settings.json"), "utf8")) as {
       enabledModels?: unknown;
     };

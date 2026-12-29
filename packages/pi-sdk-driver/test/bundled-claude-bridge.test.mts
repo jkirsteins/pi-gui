@@ -284,3 +284,34 @@ await test("a turn on Opus 5.6 or Sonnet 5.6 asks claude for 1M context", async 
     await finish(s);
   }
 });
+
+await test("the bridge is not plan-ready while an Anthropic key is in the environment", async () => {
+  const names = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"] as const;
+  const before = names.map((name) => process.env[name]);
+  for (const name of names) Reflect.deleteProperty(process.env, name);
+  const s = await setup({});
+  try {
+    const bin = join(s.root, "bin");
+    const { script } = await standIn(bin, "claude");
+    await writeFile(script, `#!/bin/sh\necho '{"loggedIn":true}'\n`);
+    const { workspace } = await s.driver.syncWorkspace(s.workspacePath);
+    const planReady = () =>
+      withPath(bin, async () => {
+        const snapshot = await s.runtimeSupervisor.refreshRuntime(workspace);
+        return snapshot.providers.find((provider) => provider.id === "claude-bridge")?.billing
+          ?.plan;
+      });
+    assert.equal(await planReady(), true);
+    for (const name of names) {
+      process.env[name] = "sk-ant-api03-ENVKEY3333";
+      assert.equal(await planReady(), false, name);
+      Reflect.deleteProperty(process.env, name);
+    }
+  } finally {
+    names.forEach((name, index) => {
+      if (before[index] === undefined) Reflect.deleteProperty(process.env, name);
+      else process.env[name] = before[index];
+    });
+    await finish(s);
+  }
+});

@@ -1,3 +1,4 @@
+import type { BillingType } from "@pi-gui/session-driver/billing";
 import {
   type ClipboardEvent,
   type ComponentProps,
@@ -81,6 +82,7 @@ interface ComposerPanelProps {
   readonly editingQueuedMessageId?: string;
   readonly provider: string | undefined;
   readonly modelId: string | undefined;
+  readonly billing: BillingType | undefined;
   readonly thinkingLevel: string | undefined;
   readonly slashSections: readonly ComposerSlashCommandSection[];
   readonly slashOptions: readonly ComposerSlashOption[];
@@ -102,7 +104,7 @@ interface ComposerPanelProps {
   readonly onSteerQueuedMessage: (messageId: string) => void;
   readonly onSelectSlashCommand: (command: ComposerSlashCommand) => void;
   readonly onSelectSlashOption: (option: ComposerSlashOption) => void;
-  readonly onSetModel: (provider: string, modelId: string) => void;
+  readonly onSetModel: (provider: string, modelId: string, billing?: BillingType) => void;
   readonly onSetThinking: (level: string) => void;
   readonly modelOnboarding: ModelOnboardingState;
   readonly onOpenModelSettings: (section: ModelOnboardingSettingsSection) => void;
@@ -162,6 +164,7 @@ export function ComposerPanel({
   editingQueuedMessageId,
   provider,
   modelId,
+  billing,
   thinkingLevel,
   slashSections,
   slashOptions,
@@ -304,6 +307,7 @@ export function ComposerPanel({
                   runtime={runtime}
                   provider={provider}
                   modelId={modelId}
+                  billing={billing}
                   thinkingLevel={thinkingLevel}
                   disabled
                   modelBusy={false}
@@ -388,6 +392,7 @@ export function ComposerPanel({
                       runtime={runtime}
                       provider={provider}
                       modelId={modelId}
+                      billing={billing}
                       thinkingLevel={thinkingLevel}
                       disabled={selectedSession.status === "running"}
                       modelBusy={pickerPending.has(modelKey)}

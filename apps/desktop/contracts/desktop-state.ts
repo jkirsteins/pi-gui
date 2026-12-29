@@ -1,3 +1,4 @@
+import type { BillingType } from "@pi-gui/session-driver/billing";
 import { applyTranscriptPatch } from "./client-core";
 import type { MergeQueueLaneView, MergeQueueMergedRecord } from "./merge-queue";
 import type { WorkflowView } from "./workflows";
@@ -570,6 +571,8 @@ export type StartThreadInput = {
   readonly attachments?: readonly ComposerAttachment[];
   readonly provider?: string;
   readonly modelId?: string;
+  /** The picked billing type; unset leaves the default rule to the first send. */
+  readonly billing?: BillingType;
   readonly thinkingLevel?: string;
   /**
    * The flag values chosen for this thread, `false` and empty strings included so

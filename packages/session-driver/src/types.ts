@@ -1,3 +1,4 @@
+import type { BillingType } from "./billing.js";
 import type { SessionUsageSnapshot } from "./usage.js";
 import type { ThreadMessageDetails } from "./thread-message.js";
 import type {
@@ -89,6 +90,8 @@ export interface SessionConfig {
   readonly provider?: string;
   readonly modelId?: string;
   readonly thinkingLevel?: string;
+  /** The thread's billing type, when one is stored for its current provider. */
+  readonly billing?: BillingType;
 }
 
 export type SessionTreeNodeKind =
@@ -142,6 +145,7 @@ export interface NavigateSessionTreeResult {
 export interface SessionModelSelection {
   readonly provider: string;
   readonly modelId: string;
+  readonly billing?: BillingType;
 }
 
 export interface SessionMessageInput {

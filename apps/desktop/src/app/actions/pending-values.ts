@@ -1,3 +1,4 @@
+import type { BillingType } from "@pi-gui/session-driver/billing";
 import { useSyncExternalStore } from "react";
 import { windowCore } from "../../../contracts/client-core";
 import { sessionModelKey, sessionThinkingKey } from "./action-keys";
@@ -47,6 +48,7 @@ export function useShownSessionPicks(
   live: {
     readonly provider: string | undefined;
     readonly modelId: string | undefined;
+    readonly billing: BillingType | undefined;
     readonly thinkingLevel: string | undefined;
   },
 ) {
@@ -55,6 +57,7 @@ export function useShownSessionPicks(
     ...useShownValue(sessionModelKey(...thread), {
       provider: live.provider,
       modelId: live.modelId,
+      billing: live.billing,
     }),
     thinkingLevel: useShownValue(sessionThinkingKey(...thread), live.thinkingLevel),
   };

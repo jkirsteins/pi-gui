@@ -1,3 +1,4 @@
+import type { BillingType } from "@pi-gui/session-driver/billing";
 import type { ExtensionFlagValues } from "@pi-gui/session-driver";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import type { ComposerAttachment, NewThreadEnvironment, StartThreadInput } from "./desktop-state";
@@ -51,6 +52,7 @@ export function newThreadStartInput(choice: {
   readonly attachments: readonly ComposerAttachment[];
   readonly provider: string | undefined;
   readonly modelId: string | undefined;
+  readonly billing?: BillingType | undefined;
   readonly thinkingLevel: string | undefined;
   /** Remembered defaults, edits and picker flags, already merged. */
   readonly flags: ExtensionFlagValues;
@@ -65,6 +67,7 @@ export function newThreadStartInput(choice: {
     attachments: choice.attachments,
     provider: choice.provider,
     modelId: choice.modelId,
+    ...(choice.billing ? { billing: choice.billing } : {}),
     thinkingLevel: choice.thinkingLevel,
     ...(Object.keys(flags).length > 0 ? { extensionFlags: flags } : {}),
     ...(choice.freeform ? { freeform: true } : {}),

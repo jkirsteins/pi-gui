@@ -128,6 +128,7 @@ The system SHALL register `claude-opus-5-6` and `claude-sonnet-5-6` under both t
 
 #### Scenario: The composer selects Opus 5.6 on the bridge
 
-- **WHEN** the desktop app starts with the bundled bridge on, a logged-in stand-in `claude` on `PATH`, and the enabled models `claude-bridge/claude-opus-5-6` and `claude-bridge/claude-sonnet-5-6`, and the user opens the composer's model picker in a new thread and picks "Claude Opus 5.6"
-- **THEN** the picker lists "Claude Opus 5.6" and "Claude Sonnet 5.6", and after the pick the composer's model button is `claude-bridge:claude-opus-5-6`
+- **WHEN** the desktop app starts with the bundled bridge on, a logged-in stand-in `claude` on `PATH`, no `anthropic` credential, and the enabled models `claude-bridge/claude-opus-5-6` and `claude-bridge/claude-sonnet-5-6`, and the user opens the composer's model picker in a new thread and picks "Opus 5.6"
+- **THEN** the picker lists "Opus 5.6" and "Sonnet 5.6" under `Anthropic - Plan`, and after the pick the composer's model button reads `Anthropic - Opus 5.6 - Plan`
+- **AND** after the stand-in is changed to report `"loggedIn": false` and the app is started again, the New thread screen offers no model under `Anthropic - Plan`
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:core:claude-bridge-models`

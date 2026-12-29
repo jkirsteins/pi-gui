@@ -1,3 +1,4 @@
+import type { BillingType } from "@pi-gui/session-driver/billing";
 import { isAbsolute } from "node:path";
 import { isMessageId } from "../../contracts/message-id";
 import {
@@ -307,6 +308,7 @@ export function expectStartThreadInput(value: unknown): StartThreadInput {
         : expectComposerAttachments(record.attachments, "input.attachments"),
     provider: expectOptionalNonEmptyString(record.provider, "input.provider"),
     modelId: expectOptionalNonEmptyString(record.modelId, "input.modelId"),
+    billing: expectOptionalBilling(record.billing, "input.billing"),
     thinkingLevel: expectOptionalString(record.thinkingLevel, "input.thinkingLevel"),
     extensionFlags:
       record.extensionFlags === undefined
@@ -316,6 +318,11 @@ export function expectStartThreadInput(value: unknown): StartThreadInput {
       ? {}
       : { freeform: expectBoolean(record.freeform, "input.freeform") }),
   };
+}
+
+export function expectOptionalBilling(value: unknown, label: string): BillingType | undefined {
+  if (value === undefined || value === "plan" || value === "api") return value;
+  throw new TypeError(`${label} must be plan or api`);
 }
 
 /** Flag values keyed by flag name; which names and types are valid is checked against the runtime in main. */
