@@ -49,7 +49,12 @@ function ratchet(files, baseline) {
 function areaTree(area, files, edit) {
   const root = mkdtempSync(path.join(tmpdir(), "client-core-owner-"));
   try {
-    for (const file of [...files, ratchetFile, "apps/desktop/contracts/client-core.ts"])
+    for (const file of [
+      ...files,
+      ratchetFile,
+      "apps/desktop/contracts/client-core.ts",
+      WINDOW_CLIENT,
+    ])
       copy(root, file);
     for (const [file, change] of Object.entries(edit)) {
       put(root, file, change(readFileSync(path.join(repo, file), "utf8")));
@@ -68,6 +73,7 @@ const REMOTE = [
   "crates/pi-remote-core/src/connection.rs",
 ];
 const DESKTOP_STATE = "apps/desktop/contracts/desktop-state.ts";
+const WINDOW_CLIENT = "crates/pi-client-wasm/src/client.rs";
 const APP_STATE = "apps/desktop/src/app/desktop-app-state.ts";
 const DRAFT_HOOK = "apps/desktop/src/features/conversation/hooks/use-composer-draft-sync.ts";
 const COMPOSER_HOOK = "apps/desktop/src/features/conversation/hooks/use-session-composer.tsx";
@@ -171,6 +177,25 @@ test("applySelectedTranscriptPatch with a body of its own fails", () => {
       ),
   });
   assertNames(errors, DESKTOP_STATE);
+});
+
+test("a transcript store in the window's client fails", () => {
+  const files = [...REMOTE, DESKTOP_STATE, APP_STATE];
+  assert.deepEqual(areaTree("transcript", files, {}), []);
+  for (const [field, name] of [
+    ["held", "held"],
+    ["r#type", "type"],
+  ]) {
+    const errors = areaTree("transcript", files, {
+      [WINDOW_CLIENT]: (text) =>
+        text.replace(
+          "pub struct DesktopClient<C, V> {",
+          `pub struct DesktopClient<C, V> {\n    ${field}: Transcript<u32>,`,
+        ),
+    });
+    assert.equal(errors.length, 1, errors.join("\n"));
+    assert.ok(errors[0].includes(WINDOW_CLIENT) && errors[0].includes(`field ${name};`), errors[0]);
+  }
 });
 
 test("use-session-composer.tsx declaring windowError again fails", () => {

@@ -1,6 +1,8 @@
 import {
   ClientCore,
+  eventView as coreEventView,
   initSync,
+  isEventTool,
   mergeQueueStageBadge as coreMergeQueueStageBadge,
   shouldAdoptComposerSnapshot as coreShouldAdoptComposerSnapshot,
   threadCostRows as coreThreadCostRows,
@@ -78,6 +80,25 @@ export {
   threadMenu,
 };
 
+export { isEventTool };
+
+/** What the event box of a transcript item shows. */
+export interface EventView {
+  readonly kind: "thread" | "decision" | "system";
+  readonly label: string;
+  readonly preview: string;
+  /** Why the call did not do its work. */
+  readonly failure?: string;
+  /** A tool call's main text, its other inputs and its result. */
+  readonly text?: string;
+  readonly inputs?: readonly { readonly name: string; readonly value: string }[];
+  readonly result?: string;
+}
+
+export function eventView(item: object): EventView | null {
+  return JSON.parse(coreEventView(JSON.stringify(item))) as EventView | null;
+}
+
 /** The thread list rules, which take and give numbers, places and JSON text. */
 export {
   buildThreadList,
@@ -131,7 +152,6 @@ export type DesktopEffect =
   | { readonly kind: "hide-attachments"; readonly ids: readonly string[] }
   | { readonly kind: "show-attachments" }
   | { readonly kind: "undo-annotations" }
-  | { readonly kind: "resend-transcript" }
   | { readonly kind: "jump-to-latest" };
 
 /** What the jump-to-latest button shows. */

@@ -15,7 +15,7 @@ use std::collections::HashMap;
 const WORKSPACE: &str = "ws";
 
 struct Window {
-    client: DesktopClient<u32, Vec<String>, String>,
+    client: DesktopClient<Vec<String>, String>,
     open: Option<String>,
     record: Vec<String>,
     record_thread: Option<String>,
@@ -135,13 +135,10 @@ impl Window {
         let rows = self.host.get(thread).cloned().unwrap_or_default();
         let decision = self.client.transcript_payload(false, true, false);
         assert_eq!(decision, PayloadDecision::Apply);
-        let tokens = (0..u32::try_from(rows.len()).unwrap()).collect();
-        if self.client.replace_record(thread, tokens) {
-            self.client
-                .remember_transcript(Some(WORKSPACE), Some(thread), rows.clone());
-            self.record = rows;
-            self.record_thread = Some(thread.to_owned());
-        }
+        self.client
+            .remember_transcript(Some(WORKSPACE), Some(thread), rows.clone());
+        self.record = rows;
+        self.record_thread = Some(thread.to_owned());
     }
 
     fn push_patch(
@@ -154,7 +151,7 @@ impl Window {
     ) {
         let count = |n: usize| u32::try_from(n).unwrap();
         let tokens = patch_tokens(
-            self.open.as_deref(),
+            self.record_thread.as_deref(),
             thread,
             count(self.record.len()),
             count(base),
@@ -173,8 +170,6 @@ impl Window {
                         None => self.record[*t as usize].clone(),
                     })
                     .collect();
-                let reset = (0..count(next.len())).collect();
-                self.client.replace_record(thread, reset);
                 self.client
                     .remember_transcript(Some(WORKSPACE), Some(thread), next.clone());
                 self.record = next;
@@ -222,7 +217,6 @@ impl Window {
 impl Surface for Window {
     fn open(&mut self, thread: &str) {
         self.open = Some(thread.to_owned());
-        self.client.open_thread(Some(thread.to_owned()));
         self.client.draft_select(
             Some((WORKSPACE, thread)),
             "",
@@ -364,8 +358,8 @@ impl Surface for Window {
         let thread = format!("{WORKSPACE}:{}", self.open.clone().unwrap_or_default());
         let marker = format!(
             "{}:{}",
-            self.record.len(),
-            self.record.last().cloned().unwrap_or_default()
+            self.shown_rows().len(),
+            self.shown_rows().last().cloned().unwrap_or_default()
         );
         self.client
             .viewport_button(&thread, self.following, self.remaining, &marker)
@@ -477,7 +471,7 @@ client_core_suite!(window);
 #[test]
 fn a_window_send_carries_an_id_made_from_the_random_bytes() {
     let submit = |random: [u8; 16]| {
-        let mut client = DesktopClient::<u32, Vec<String>, String>::new();
+        let mut client = DesktopClient::<Vec<String>, String>::new();
         let (_, out) =
             client.send_begin(WORKSPACE, "a", "hi", "hi", Vec::new(), false, None, random);
         out.effects
@@ -497,8 +491,7 @@ fn a_window_send_carries_an_id_made_from_the_random_bytes() {
 #[test]
 fn a_failed_send_is_kept_when_its_text_cannot_go_back() {
     let send = |typed_after: Option<&str>| {
-        let mut client = DesktopClient::<u32, Vec<String>, String>::new();
-        client.open_thread(Some("a".to_owned()));
+        let mut client = DesktopClient::<Vec<String>, String>::new();
         client.draft_select(Some((WORKSPACE, "a")), "", u32::MAX, None);
         client.draft_edit("one");
         client.draft_clear_for_submit();

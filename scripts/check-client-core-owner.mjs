@@ -22,6 +22,7 @@ const cargoEnv = {
 const REMEDY = "new client logic belongs in the core (crates/pi-client-core), not in TypeScript";
 const RATCHET_FILE = "scripts/client-core-ratchet.json";
 const REMOTE_SRC = "crates/pi-remote-core/src";
+const WINDOW_CLIENT = "crates/pi-client-wasm/src/client.rs";
 const DESKTOP_STATE = "apps/desktop/contracts/desktop-state.ts";
 const APP_STATE = "apps/desktop/src/app/desktop-app-state.ts";
 const DRAFT_HOOK = "apps/desktop/src/features/conversation/hooks/use-composer-draft-sync.ts";
@@ -597,7 +598,7 @@ function structFields(root, file, struct) {
   }
   if (current.trim()) fields.push(current);
   return fields
-    .map((field) => field.trim().match(/^(?:pub(?:\([^)]*\))?\s+)?(\w+)\s*:\s*([\s\S]+)$/))
+    .map((field) => field.trim().match(/^(?:pub(?:\([^)]*\))?\s+)?(?:r#)?(\w+)\s*:\s*([\s\S]+)$/))
     .filter(Boolean)
     .map((match) => ({ name: match[1], type: match[2].replace(/\s+/g, "") }));
 }
@@ -663,6 +664,17 @@ function rustNameCallErrors(root, names) {
   return names
     .filter((name) => !new RegExp(`\\b${name}\\s*\\(`).test(text))
     .map((name) => `${REMOTE_SRC}: does not call ${name}(; ${REMEDY}.`);
+}
+
+function rustWindowStoreErrors(root) {
+  const fields = structFields(root, WINDOW_CLIENT, "DesktopClient");
+  if (!fields) return [`${WINDOW_CLIENT}: struct DesktopClient not found; ${REMEDY}.`];
+  return fields
+    .filter((field) => /\bTranscript\b/.test(field.type))
+    .map(
+      (field) =>
+        `${WINDOW_CLIENT}: struct DesktopClient stores a transcript in the field ${field.name}; the window keeps its own rows.`,
+    );
 }
 
 // The place of each character of `text` in the nesting of brackets; a bracket is outside itself.
@@ -772,6 +784,7 @@ const areas = {
       absent: ["entries", "start", "older_in_flight"],
       types: ["Transcript<Row>"],
     }),
+    ...rustWindowStoreErrors(root),
     ...tsAbsentErrors(root, APP_STATE, ["resendRequested"]),
     ...listenerCallErrors(root, APP_STATE, "onSelectedTranscriptChanged", "transcriptPayload"),
     ...wrapperErrors(root, DESKTOP_STATE, "applySelectedTranscriptPatch", "applyTranscriptPatch"),
