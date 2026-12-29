@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { sessionKey, type SessionDriverEvent } from "@pi-gui/session-driver";
+import { EntryKind } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type { TranscriptMessage } from "../../contracts/timeline-types";
+import { transcriptForWindow } from "../../electron/application/app-store-utils";
+import { projectTranscript } from "../../electron/remote/phone-projection";
 import {
   applyTimelineEvent,
   timelineFromDriverTranscript,
@@ -30,10 +33,14 @@ const entry = {
 const callIds = (transcript: readonly TranscriptMessage[]) =>
   transcript.flatMap((item) => (item.kind === "tool" ? [item.callId] : []));
 
-test("a call its entry names is left out, saved and live", () => {
+test("a call its entry names is left out of the window transcript only, saved and live", () => {
   const saved = timelineFromDriverTranscript([call("c1"), entry, call("c2")], new Map());
-  expect(callIds(saved)).toEqual(["c2"]);
-  expect(saved.map((item) => item.kind)).toEqual(["custom", "tool"]);
+  expect(callIds(saved)).toEqual(["c1", "c2"]);
+  const shown = transcriptForWindow(sessionRef, saved);
+  expect(callIds(shown)).toEqual(["c2"]);
+  expect(shown.map((item) => item.kind)).toEqual(["custom", "tool"]);
+  const phone = projectTranscript(saved, "idle").filter((e) => e.kind === EntryKind.Tool);
+  expect(phone).toHaveLength(2);
 
   const transcript = new Map<string, readonly TranscriptMessage[]>();
   const state: Parameters<typeof applyTimelineEvent>[2] = {
@@ -55,6 +62,9 @@ test("a call its entry names is left out, saved and live", () => {
   apply({ type: "transcriptItemAppended", sessionRef, timestamp, item: entry });
   apply({ type: "toolFinished", sessionRef, timestamp, callId: "c1", success: true });
   const live = transcript.get(sessionKey(sessionRef)) ?? [];
-  expect(callIds(live)).toEqual([]);
-  expect(live.map((item) => item.id)).toEqual(["entry-1"]);
+  expect(live.find((item) => item.kind === "tool")).toMatchObject({
+    callId: "c1",
+    status: "success",
+  });
+  expect(callIds(transcriptForWindow(sessionRef, live))).toEqual([]);
 });

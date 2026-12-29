@@ -65,3 +65,25 @@ Point the implementer at this section. Make the changes in this order and commit
   - No product code changes.
 
 Refuted: none.
+
+## Review fix round 2
+
+- [x] R2.1 (rule 1, demonstrated defect, and the design's "The phone projection does not change") The round 1 filter runs on the shared transcript cache. So it also removes the `answer_subtask_question` call from the phone, and the phone does not project a `workflow-answer` entry. A passed-on answer then leaves no entry on the phone.
+  - Fix, part 1. In `apps/desktop/electron/conversation/app-store-timeline.ts`, undo all three round 1 changes:
+    - In `timelineFromDriverTranscript`, remove `named` and `shown`, and map over `items` as on `origin/jk`.
+    - In `applyTimelineEvent`, case `transcriptItemAppended`, remove the block that splices out the tool item an entry names.
+    - In `upsertToolRow`, remove the early return when a custom item names the call.
+    - The cache then holds every tool call, as on `origin/jk`.
+  - Fix, part 2. Drop the call only in the desktop projection. In `apps/desktop/electron/application/app-store-utils.ts`, inside `transcriptForWindow`, in the branch that builds `result` when it is not cached:
+    - Build `const named = new Set(transcript.flatMap((message) => (message.kind === "custom" && message.toolCallId ? [message.toolCallId] : [])));`.
+    - Set `result = transcript.filter((message) => message.kind !== "tool" || !named.has(message.callId)).map((message) => messageForWindow(sessionRef, message));`.
+    - Add the comment `// An answer's entry names its tool call, so the window shows that answer once. The phone keeps the call.`
+    - The `WeakMap` cache keyed by the transcript array stays, so the filter runs once per new transcript array. `buildSelectedTranscriptRecord` is the only place that sends a transcript to the window, and it already calls `transcriptForWindow`.
+    - The file is main-process code, so it is not in the ratchet. No count in `scripts/client-core-ratchet.json` changes, and no decision goes back into window TypeScript.
+  - Test: rewrite `apps/desktop/tests/unit/answer-call-dedupe.spec.ts` as one test, `test("a call its entry names is left out of the window transcript only, saved and live", ...)`. Keep the existing `call`, `entry` and `callIds` helpers and the runtime state set-up.
+    - (1) Saved: `const saved = timelineFromDriverTranscript([call("c1"), entry, call("c2")], new Map())`. Expect `callIds(saved)` to equal `["c1", "c2"]`. Expect `callIds(transcriptForWindow(sessionRef, saved))` to equal `["c2"]`, with the custom item still in that result. Expect `projectTranscript(saved, "idle").filter((e) => e.kind === EntryKind.Tool)` to have length 2, one entry for each call. Import `EntryKind` from the same module that `phone-projection.ts` imports it from. Before the fix the length is 1.
+    - (2) Live: send `toolStarted` "c1" (tool `answer_subtask_question`), then `transcriptItemAppended` with `entry`, then `toolFinished` "c1" with success, through `applyTimelineEvent`. Expect the cache to hold a tool item "c1" with status "success". Expect `transcriptForWindow(sessionRef, cache)` to have no tool item "c1".
+    - Why it fails before the fix: on head `8adfcbba9`, `saved` has no call "c1", so `callIds(saved)` is `["c2"]` and the phone projection has no entry for "c1". The live cache also has no tool item "c1".
+  - Verify: run this unit test, the `epic-workflow` scenario "a lead's question is answered through the workflow thread" (the desktop shows the answer once), `node scripts/check-client-core-owner.mjs`, and the existing phone projection unit tests: `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-view.spec.ts`.
+
+Refuted: none. The contract does not change. No scenario text and no Verified by command changes. design.md decision 6 now says where the de-duplication happens.

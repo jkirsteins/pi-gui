@@ -59,7 +59,7 @@ The icon of "Not done" uses `--error`; its text uses `--text-strong`.
 
 ### 6. The entry names its call
 
-`answer_subtask_question` puts its tool call id in the entry's `details.toolCallId`, for both entry types. The driver passes it on as an optional `toolCallId` on the custom transcript item. The main process drops a tool call that an entry names, in `apps/desktop/electron/conversation/app-store-timeline.ts`, both when it loads a saved transcript and when the entry arrives live. The window's TypeScript makes no decision about it (review fix round 1). The phone projection does not change.
+`answer_subtask_question` puts its tool call id in the entry's `details.toolCallId`, for both entry types. The driver passes it on as an optional `toolCallId` on the custom transcript item. The main process drops a tool call that an entry names only in the transcript it sends to the window, in `transcriptForWindow` (`apps/desktop/electron/application/app-store-utils.ts`). The shared transcript cache keeps the call, so the phone projection, which shows the call and not a `workflow-answer` entry, does not change. The window's TypeScript makes no decision about it (review fix rounds 1 and 2). The phone projection does not change.
 
 If pi-gui stops between the answer and the entry (TASK-523), no entry names the call, so the call's box stays.
 
