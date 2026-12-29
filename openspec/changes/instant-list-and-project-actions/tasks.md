@@ -1,12 +1,12 @@
 ## 0. Start
 
-- [ ] 0.1 Merge `origin/jk` (never rebase). Read `design.md` first. Open a draft pull request with `--base jk` at the first push. Commit after every group.
+- [x] 0.1 Merge `origin/jk` (never rebase). Read `design.md` first. Open a draft pull request with `--base jk` at the first push. Commit after every group.
 
 ## 1. The core
 
-- [ ] 1.1 `crates/pi-client-core/src/thread_actions.rs`: the new actions, fields and `removal`, as design Decisions 1 and 2 say. Reuse `Follow::Move`.
-- [ ] 1.2 `crates/pi-client-core/tests/thread_actions.rs`: change the "show nothing early" test to fork and Stop only. Add cases for each new result, and for `removal`: selected and unselected project, with a kept and a removed worktree, last project, worktree with and without a listed project, selection moved since the click.
-- [ ] 1.3 `crates/pi-client-wasm/src/thread_actions.rs`: the JSON for them.
+- [x] 1.1 `crates/pi-client-core/src/thread_actions.rs`: the new actions, fields and `removal`, as design Decisions 1 and 2 say. Reuse `Follow::Move`.
+- [x] 1.2 `crates/pi-client-core/tests/thread_actions.rs`: change the "show nothing early" test to fork and Stop only. Add cases for each new result, and for `removal`: selected and unselected project, with a kept and a removed worktree, last project, worktree with and without a listed project, selection moved since the click.
+- [x] 1.3 `crates/pi-client-wasm/src/thread_actions.rs`: the JSON for them.
 
 ## 2. The window's early results
 

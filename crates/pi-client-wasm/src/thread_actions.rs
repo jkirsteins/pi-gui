@@ -11,7 +11,7 @@
 
 use pi_client_core::thread_actions::{
     self as rules, Action, Candidate, Change, Edit, Field, Folder, Follow, Live, MenuEntry,
-    OrderEdit, PinTime, Question, Selection, Set, ThreadFlags,
+    OrderEdit, PinTime, Question, Removal, RemovalKind, Selection, Set, ThreadFlags,
 };
 use pi_client_core::thread_tree::ThreadRef;
 use serde::de::DeserializeOwned;
@@ -181,6 +181,7 @@ struct FolderInput {
     id: String,
     worktree: bool,
     root: Option<String>,
+    removed: bool,
     sessions: Vec<CandidateInput>,
 }
 
@@ -191,6 +192,7 @@ fn folders(input: Vec<FolderInput>) -> Vec<Folder> {
             id: folder.id,
             worktree: folder.worktree,
             root: folder.root,
+            removed: folder.removed,
             sessions: folder
                 .sessions
                 .into_iter()
@@ -278,6 +280,57 @@ pub fn selection_after_held_archive(input: &str) -> Result<String, JsError> {
     Ok(json(&next.as_ref().map(SelectionJson::from)))
 }
 
+// ---------------------------------------------------------------- removals
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RemovalJson {
+    folders: Vec<String>,
+    before: SelectionJson,
+    next: SelectionJson,
+}
+
+impl From<RemovalJson> for Removal {
+    fn from(input: RemovalJson) -> Self {
+        Self {
+            folders: input.folders,
+            before: input.before.into(),
+            next: input.next.into(),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RemovalInput {
+    remove: String,
+    folder: String,
+    folders: Vec<FolderInput>,
+    current: SelectionJson,
+}
+
+/// What removing a project or worktree takes out and selects, or `null` for no early result.
+#[wasm_bindgen]
+pub fn removal(input: &str) -> Result<String, JsError> {
+    let input: RemovalInput = parse("removal", input)?;
+    let kind = match input.remove.as_str() {
+        "project" => RemovalKind::Project,
+        "worktree" => RemovalKind::Worktree,
+        other => return Err(JsError::new(&format!("removal: no removal {other}"))),
+    };
+    let removal = rules::removal(
+        kind,
+        &input.folder,
+        &folders(input.folders),
+        &input.current.into(),
+    );
+    Ok(json(&removal.map(|removal| RemovalJson {
+        folders: removal.folders,
+        before: (&removal.before).into(),
+        next: (&removal.next).into(),
+    })))
+}
+
 // ---------------------------------------------------------------- what shows early
 
 #[derive(Deserialize)]
@@ -314,10 +367,23 @@ enum ActionInput {
         project: String,
     },
     RemoveProject {
-        project: String,
+        removal: RemovalJson,
     },
     RemoveWorktree {
-        project: String,
+        removal: RemovalJson,
+    },
+    ArchiveRun {
+        run: String,
+        archived: bool,
+    },
+    PauseTask {
+        task: String,
+    },
+    ResumeTask {
+        task: String,
+    },
+    DeleteTask {
+        task: String,
     },
     Stop {
         thread: RefText,
@@ -333,6 +399,13 @@ enum FieldName {
     Unpin,
     ArchivePending,
     NotArchived,
+    Read,
+    Removed,
+    RunArchived,
+    RunRestored,
+    TaskPaused,
+    TaskResumed,
+    TaskGone,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -353,6 +426,10 @@ struct ChangeOut {
     threads: Vec<RefText>,
     #[serde(skip_serializing_if = "Option::is_none")]
     project: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    item: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    folders: Vec<String>,
     field: FieldName,
     #[serde(skip_serializing_if = "Option::is_none")]
     follow: Option<FollowJson>,
@@ -381,8 +458,12 @@ pub fn change_of(input: &str) -> Result<String, JsError> {
         ActionInput::Fork { thread } => Action::Fork(thread_ref(thread)),
         ActionInput::RenameThread { thread } => Action::RenameThread(thread_ref(thread)),
         ActionInput::RenameProject { project } => Action::RenameProject(project),
-        ActionInput::RemoveProject { project } => Action::RemoveProject(project),
-        ActionInput::RemoveWorktree { project } => Action::RemoveWorktree(project),
+        ActionInput::RemoveProject { removal } => Action::RemoveProject(removal.into()),
+        ActionInput::RemoveWorktree { removal } => Action::RemoveWorktree(removal.into()),
+        ActionInput::ArchiveRun { run, archived } => Action::ArchiveRun { run, archived },
+        ActionInput::PauseTask { task } => Action::PauseTask(task),
+        ActionInput::ResumeTask { task } => Action::ResumeTask(task),
+        ActionInput::DeleteTask { task } => Action::DeleteTask(task),
         ActionInput::Stop { thread } => Action::Stop(thread_ref(thread)),
     };
     Ok(json(&rules::change_of(action).map(change_out)))
@@ -392,6 +473,8 @@ fn change_out(change: Change) -> ChangeOut {
     ChangeOut {
         threads: change.threads.iter().map(pair).collect(),
         project: change.project,
+        item: change.item,
+        folders: change.folders,
         field: match change.field {
             Field::Title => FieldName::Title,
             Field::ProjectName => FieldName::ProjectName,
@@ -399,6 +482,13 @@ fn change_out(change: Change) -> ChangeOut {
             Field::Pin { pinned: false } => FieldName::Unpin,
             Field::ArchivePending => FieldName::ArchivePending,
             Field::NotArchived => FieldName::NotArchived,
+            Field::Read => FieldName::Read,
+            Field::Removed => FieldName::Removed,
+            Field::RunArchived { archived: true } => FieldName::RunArchived,
+            Field::RunArchived { archived: false } => FieldName::RunRestored,
+            Field::TaskStatus { active: false } => FieldName::TaskPaused,
+            Field::TaskStatus { active: true } => FieldName::TaskResumed,
+            Field::TaskGone => FieldName::TaskGone,
         },
         follow: change.follow.map(|follow| match follow {
             Follow::Move { before, next } => FollowJson::Move {
@@ -471,6 +561,13 @@ fn edit_out(edit: &Edit) -> EditOut {
         }
         Set::ArchivePending => ("archivePending", None, None),
         Set::NotArchived => ("notArchived", None, None),
+        Set::Read => ("read", None, None),
+        Set::Removed => ("removed", None, None),
+        Set::RunArchived { archived: true } => ("runArchived", None, None),
+        Set::RunArchived { archived: false } => ("runRestored", None, None),
+        Set::TaskStatus { active: false } => ("taskPaused", None, None),
+        Set::TaskStatus { active: true } => ("taskResumed", None, None),
+        Set::TaskGone => ("taskGone", None, None),
     };
     EditOut {
         set,
@@ -493,6 +590,8 @@ pub fn edit(input: &str) -> Result<String, JsError> {
             .map(|(workspace, session)| ThreadRef::new(workspace, session))
             .collect(),
         project: None,
+        item: None,
+        folders: Vec::new(),
         field: match input.field {
             FieldName::Title => Field::Title,
             FieldName::ProjectName => Field::ProjectName,
@@ -500,6 +599,13 @@ pub fn edit(input: &str) -> Result<String, JsError> {
             FieldName::Unpin => Field::Pin { pinned: false },
             FieldName::ArchivePending => Field::ArchivePending,
             FieldName::NotArchived => Field::NotArchived,
+            FieldName::Read => Field::Read,
+            FieldName::Removed => Field::Removed,
+            FieldName::RunArchived => Field::RunArchived { archived: true },
+            FieldName::RunRestored => Field::RunArchived { archived: false },
+            FieldName::TaskPaused => Field::TaskStatus { active: false },
+            FieldName::TaskResumed => Field::TaskStatus { active: true },
+            FieldName::TaskGone => Field::TaskGone,
         },
         follow: input.follow.map(|follow| match follow {
             FollowJson::Move { before, next } => Follow::Move {
