@@ -288,10 +288,11 @@ test("forty page requests are answered in order while a state change goes out at
 
     const paced = phone.time.at();
     for (let elapsed = 0; elapsed < 500 && offsets().length < 40; elapsed += 10) {
-      const count = offsets().length;
       phone.time.advanceTo(phone.time.at() + 10);
       await new Promise((resolve) => setTimeout(resolve, 20));
-      expect(offsets().length - count).toBeLessThanOrEqual(1);
+      // Never more than the clock has earned, however slow the reads are; 20 ms were earned before.
+      const earned = Math.floor(((phone.time.at() - paced + 20) * 30) / 1000);
+      expect(offsets().length - 32).toBeLessThanOrEqual(earned);
     }
     expect(offsets()).toEqual(wanted);
     // 8 pages at 30 a second, less the 20 ms already earned.
