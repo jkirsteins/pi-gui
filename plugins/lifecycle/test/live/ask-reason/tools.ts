@@ -80,7 +80,6 @@ export default async (pi: any) => {
         };
       },
       putQuestion: none,
-      settleUserCard: none,
       loadBacklog: none,
       changeWorkflow: none,
       approve: none,

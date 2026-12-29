@@ -102,7 +102,6 @@ export default async (pi: any) => {
       return result;
     },
     putQuestion: none,
-    settleUserCard: none,
     loadBacklog: none,
     changeWorkflow: none,
     approve: none,

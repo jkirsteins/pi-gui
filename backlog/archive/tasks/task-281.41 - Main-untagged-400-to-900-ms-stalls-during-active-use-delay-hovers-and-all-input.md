@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-15T17:33:14Z'
-updated_date: '2026-12-15T18:06:27Z'
+updated_date: '2026-12-29T21:40:33Z'
 labels:
   - desktop
   - performance
@@ -61,4 +61,6 @@ Durable copy: ~/Downloads/lag-results/task-281-39-real-use/ (rec.jsonl = frozen 
 2026-12-15: user decisions after the designer's spike: drop decode tags (no JS hook, about 0% of real-use main time); add the state.copy tag around copyStateSharingChildren (about 45% of busy main time), tag only. Criteria #2 and #3 of the original task live in TASK-281.43.
 
 2026-12-15: TASK-281.40 ends as completed with no code change. Its measurement on current jk (with 64d05be5, copy of the user's data, 1.8 MB state) found about 4 ms per full-state reply for the clone and about 2 ms for the encode. The 45% / 18% shares above come from the TASK-281.39 sample, recorded before 64d05be5. The tags stay in scope so TASK-281.43 can see these costs.
+
+2026-12-29: the user closed epic TASK-281 now, on the Dec 15 numbers: on a copy of their data, jk had 0 slow composer keydowns out of 150 and 2 slow hovers out of 72 (before commit 64d05be5 the median slow keydown was 2.6 s). This work is no longer wanted. PR #157 closed without merging. Its lead could not run (its thread still failed on the Claude weekly quota), so the workflow thread closed it.
 <!-- SECTION:NOTES:END -->

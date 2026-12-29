@@ -23,6 +23,7 @@ import {
 } from "../../contracts/workflows";
 import { readState } from "../../../../plugins/lifecycle/src/state";
 import { fetchBase, readProjectBase } from "../platform/files/base-branch-sync";
+import { answerRecord } from "./workflow-runtime";
 import { nextStarts, subtaskResult } from "./workflow-scheduler";
 
 const run = promisify(execFile);
@@ -129,13 +130,10 @@ export type PutResult =
       readonly from?: string;
       /** The asking thread itself. The open card gets its labels from it. */
       readonly aboutThread: readonly [workspaceId: string, sessionId: string];
+      /** The card this card is about, and the answer each option sends to it. */
+      readonly passOn: { readonly card: string; readonly answers: readonly string[] };
     }
   | { readonly put: false; readonly reason: string };
-
-/** What became of the user's pick on a card the agent wrote: `answer` went to the asking thread. */
-export type SettleResult =
-  | { readonly passed: true; readonly answer: string; readonly result: AnswerResult }
-  | { readonly passed: false };
 
 type RelayedCard = Extract<SessionExtensionDialogRecord, { kind: "select" | "confirm" }>;
 
@@ -327,6 +325,8 @@ export function createWorkflowOwner(
     return next;
   }
   const relayed = new Set<string>();
+  /** Set once the cards that were open when the app stopped are shown again. */
+  let restoredShown = false;
   /** Question ids whose answer is on its way to the lead or was taken. */
   const answering = new Set<string>();
   /** Leads started but not yet saved: they get their link only once the brief is queued. */
@@ -351,8 +351,15 @@ export function createWorkflowOwner(
       for (const dialog of host.pendingDialogs(owner)) {
         if (dialog.kind !== "select" && dialog.kind !== "confirm") continue;
         if (relayed.has(dialog.requestId)) continue;
+        // A card shown again after a launch waits until every such card is back.
+        if (dialog.restored === true && !restoredShown) continue;
         const route = host.cardRoute(owner, dialog);
         if (!route?.toAgent) continue;
+        // Its entry point shows its own card about it again: the user answers that one.
+        if (dialog.restored === true && putCardFor(route.entry, dialog.requestId)) {
+          relayed.add(dialog.requestId);
+          continue;
+        }
         const saved = host
           .workflows()
           .find(
@@ -390,6 +397,15 @@ export function createWorkflowOwner(
     }
   }
 
+  /**
+   * Every card shown again after the app stopped is back. Such a card is sent to its entry point
+   * only now, and only when that thread shows no card of its own about it.
+   */
+  async function restoredCardsShown(): Promise<void> {
+    restoredShown = true;
+    await relayQuestions();
+  }
+
   type FoundCard = { owner: SessionRef; dialog: SessionExtensionDialogRecord; route: CardRoute };
   /** The open card with this id that goes to the caller, as its entry point. */
   function cardFor(caller: SessionRef, questionId: string): FoundCard | undefined {
@@ -407,17 +423,22 @@ export function createWorkflowOwner(
     return undefined;
   }
   const noCard = (questionId: string, nothing: string) =>
-    `No open card sent to this thread has the id ${questionId}. Use the question id from the message. When the app started again meanwhile, the thread asks again and you get a new message with a new id. ${nothing}`;
+    `No open card sent to this thread has the id ${questionId}. Use the question id from the message. ${nothing}`;
 
-  interface UserCard {
-    readonly entry: SessionRef;
-    readonly title: string;
-    readonly options: UserQuestion["options"];
-    /** Open: the user has not answered. Closed: the user closed it with no pick. */
-    state: "open" | "closed";
-  }
-  /** The cards entry point agents wrote for the user, by the id of the card each is about. */
-  const userCards = new Map<string, UserCard>();
+  type PutCard = Extract<SessionExtensionDialogRecord, { kind: "select" }> & {
+    readonly passOn: { readonly card: string; readonly answers: readonly string[] };
+  };
+  /** The open cards the thread's agent wrote for the user about cards sent to it. */
+  const putCardsOf = (entry: SessionRef): PutCard[] =>
+    host
+      .pendingDialogs(entry)
+      .flatMap((dialog) => (dialog.kind === "select" && dialog.passOn ? [dialog as PutCard] : []));
+  const putCardFor = (entry: SessionRef, questionId: string) =>
+    putCardsOf(entry).find((card) => card.passOn.card === questionId);
+  /** The ids of the cards whose card for the user was closed by the user with no pick. */
+  const closedByUser = new Set<string>();
+  /** The ids of the cards for the user that pi-gui closes itself, which tells nobody. */
+  const closing = new Set<string>();
 
   /** Checks a card an agent wants to put to the user and names what to show. Nothing is shown here. */
   function putQuestion(caller: SessionRef, input: UserQuestion): PutResult {
@@ -430,7 +451,7 @@ export function createWorkflowOwner(
       return refuse("The user sees this card in this thread already and answers it there.");
     if (answering.has(input.questionId))
       return refuse("This question already has an answer on its way to its thread.");
-    if (userCards.get(input.questionId)?.state === "open")
+    if (putCardFor(caller, input.questionId))
       return refuse("Your card about this question is still open. The user has not answered it.");
     const type = cardDecisionType(dialog);
     const label = DECISION_LABELS[type];
@@ -468,7 +489,6 @@ export function createWorkflowOwner(
       { where, heading: splitQuestionTitle(dialog.title).heading },
       route.agentDecides ? { label, reason: askReason } : undefined,
     );
-    userCards.set(input.questionId, { entry: caller, title, options, state: "open" });
     return {
       put: true,
       title,
@@ -478,56 +498,68 @@ export function createWorkflowOwner(
       ...(route.subtask ? { subtask: route.subtask } : {}),
       ...(route.from ? { from: route.from } : {}),
       aboutThread: [owner.workspaceId, owner.sessionId],
+      passOn: { card: input.questionId, answers: options.map((option) => option.answer) },
     };
   }
 
   /**
-   * Takes the user's answer to a card an agent wrote. A pick goes to the asking thread as it is.
-   * With no pick the agent is told, so that it acts on the user's reply.
+   * Takes the user's answer to a card an agent wrote. The answer of a picked option goes to the
+   * card it is about, as it is. With no pick the agent is told, so that it acts on the user's reply.
    */
   async function settleUserCard(
-    caller: SessionRef,
-    questionId: string,
+    entry: SessionRef,
+    card: Pick<PutCard, "requestId" | "options" | "passOn">,
     pick: string | undefined,
-  ): Promise<SettleResult> {
-    const card = userCards.get(questionId);
-    if (!card) return { passed: false };
-    card.state = "closed";
+  ): Promise<void> {
+    if (closing.delete(card.requestId)) return;
+    const questionId = card.passOn.card;
     const tell = (text: string) =>
-      send(caller, text, { appSender: { kind: "pi-gui" } }).catch((error: unknown) =>
+      send(entry, text, { appSender: { kind: "pi-gui" } }).catch((error: unknown) =>
         console.error("[workflows] could not tell a thread about its card", error),
       );
-    const option = card.options.find((entry) => entry.label === pick);
-    if (!option) {
+    const answer = pick === undefined ? undefined : card.passOn.answers[card.options.indexOf(pick)];
+    if (answer === undefined) {
+      closedByUser.add(questionId);
       await tell(
         `The user closed your card about question ${questionId} without a pick. When they replied in text, their message is in this thread: answer what they asked from what you know. Then pass their decision on with answer_subtask_question, decided_by user, in their words, or put the question to them again with ${PUT_QUESTION_TOOL}.`,
       );
-      return { passed: false };
+      return;
     }
     const result = await answerQuestion(
-      caller,
+      entry,
       questionId,
-      option.answer,
-      { decidedBy: "user", reason: `The user picked "${option.label}".` },
+      answer,
+      { decidedBy: "user", reason: `The user picked "${pick}".` },
       true,
     );
-    if (result.answered) return { passed: true, answer: option.answer, result };
-    await tell(
-      `The user picked "${option.label}" on your card about question ${questionId}, but the answer did not reach its thread. ${result.reason}`,
-    );
-    return { passed: false };
+    if (!result.answered) {
+      await tell(
+        `The user picked "${pick}" on your card about question ${questionId}, but the answer did not reach its thread. ${result.reason}`,
+      );
+      return;
+    }
+    await host
+      .appendNote(entry, {
+        customType: "workflow-answer",
+        text: answerRecord(result, answer, "The user picked it on your card."),
+      })
+      .catch((error: unknown) => console.error("[workflows] could not note an answer", error));
   }
 
   /** Closes each card an agent wrote for the user whose own card is no longer open. */
   async function closeStaleUserCards(): Promise<void> {
-    for (const [questionId, card] of [...userCards]) {
-      if (card.state !== "open" || cardFor(card.entry, questionId)) continue;
-      userCards.delete(questionId);
-      const shown = host.pendingDialogs(card.entry).find((entry) => entry.title === card.title);
-      if (!shown) continue;
-      await host
-        .respond(card.entry, { requestId: shown.requestId, cancelled: true })
-        .catch((error: unknown) => console.error("[workflows] could not close a card", error));
+    for (const entry of host.openDialogThreads()) {
+      for (const card of putCardsOf(entry)) {
+        // A card shown again after a restart may come back before the card it is about.
+        if (card.restored === true || cardFor(entry, card.passOn.card)) continue;
+        closing.add(card.requestId);
+        await host
+          .respond(entry, { requestId: card.requestId, cancelled: true })
+          .catch((error: unknown) => {
+            closing.delete(card.requestId);
+            console.error("[workflows] could not close a card", error);
+          });
+      }
     }
   }
 
@@ -550,13 +582,13 @@ export function createWorkflowOwner(
       };
     if (!route.agentDecides && !picked) {
       const label = DECISION_LABELS[cardDecisionType(dialog)];
-      const asked = userCards.get(questionId);
-      if (decision?.decidedBy !== "user" || !asked)
+      const open = putCardFor(caller, questionId);
+      if (decision?.decidedBy !== "user" || (!open && !closedByUser.has(questionId)))
         return {
           answered: false,
           reason: `${label} is set to Ask me for this thread, so the user decides. Put the question to the user with ${PUT_QUESTION_TOOL} first. ${nothing}`,
         };
-      if (asked.state === "open")
+      if (open)
         return {
           answered: false,
           reason: `Your card about this question is still open: the user has not answered it. Their pick is passed on without you. ${nothing}`,
@@ -600,7 +632,7 @@ export function createWorkflowOwner(
         reason: `The lead did not take the answer: ${message}. Nothing was answered. Try again.`,
       };
     }
-    userCards.delete(questionId);
+    closedByUser.delete(questionId);
     const heading = splitQuestionTitle(card.title).heading;
     const type = cardDecisionType(card);
     const runsWorkflow = host
@@ -855,6 +887,7 @@ export function createWorkflowOwner(
     },
     hasWorkflow,
     relayQuestions,
+    restoredCardsShown,
     closeStaleUserCards,
     putQuestion,
     settleUserCard,

@@ -21,13 +21,11 @@ The system SHALL give each closed question one outcome: the option the user pick
 
 - **WHEN** questions are closed by picking an option, by Confirm, by Cancel on a confirmation, by a close without an answer, by a reply in text on a card that names a subtask and a thread, by the extension aborting its own question, and by a timeout
 - **THEN** their outcomes are, in order: that option, "Confirm", "Cancel", not answered, answered in text, and not answered for the last two; the record of the card with the reply keeps the subtask and the thread it names, live and after a reload; and the extension's confirm call returns false for Cancel
-- **Verified by:** `pnpm --filter @pi-gui/session-driver run build && pnpm --filter @pi-gui/pi-sdk-driver run build && node --test --test-name-pattern "each way a question ends has its outcome" packages/pi-sdk-driver/test/question-records.test.mts`
 
 #### Scenario: Open when the session closes
 
 - **WHEN** a thread with a saved conversation asks to choose, the user does not answer, the transcript is read, and then the session is closed and opened again
 - **THEN** while the session is open the record has no outcome, and after it is opened again the same record reads not answered
-- **Verified by:** `pnpm --filter @pi-gui/session-driver run build && pnpm --filter @pi-gui/pi-sdk-driver run build && node --test --test-name-pattern "a question left open when the session closes reads not answered" packages/pi-sdk-driver/test/question-records.test.mts`
 
 ### Requirement: The first answer to a card wins
 
@@ -48,7 +46,6 @@ Main SHALL let only the first answer to an open question card act, from a window
 - **THEN** the phone gets `ok` false with "the driver refused it", the card is still open, and a window send of "SQLite" then answers it
 - **WHEN** a card is closed by Stop and the phone then answers it
 - **THEN** the phone gets `ok` false with "This card is already closed."
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/card-answer-race.spec.ts -g "the first answer wins and a later one changes nothing"`
 
 ## REMOVED Requirements
 

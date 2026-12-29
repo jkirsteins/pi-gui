@@ -698,6 +698,67 @@ function lifecycle(
       );
   }
 
+  // The answer to a merge card shown again after the app stopped arrives as a message from the
+  // app. It acts as the live card would, with no note.
+  pi.on("message_end", async (event, ctx) => {
+    if (assignment.kind !== "role" || assignment.role !== "lead") return;
+    const message = event.message as unknown as {
+      role?: string;
+      customType?: string;
+      details?: {
+        appSender?: { kind?: string };
+        restoredAnswer?: { title?: unknown; option?: unknown };
+      };
+    };
+    if (message.role !== "custom" || message.customType !== THREAD_MESSAGE_TYPE) return;
+    const answer = message.details?.restoredAnswer;
+    if (message.details?.appSender?.kind !== "pi-gui" || !answer) return;
+    if (typeof answer.title !== "string" || typeof answer.option !== "string") return;
+    const found = /^PR #(\d+) is ready\. Merge it\?$/.exec(answer.title.split("\n")[0] ?? "");
+    if (!found) return;
+    const number = Number(found[1]);
+    place ??= await locate(ctx);
+    if (!place?.active) return;
+    const root = place.checkout.root;
+    const latest = readState(root);
+    if (latest?.stage !== "monitor") return;
+    if (answer.option === "Not yet") {
+      if (latest.mergeApproval) {
+        const { mergeApproval: _approval, ...rest } = latest;
+        writeState(root, rest);
+      }
+      return;
+    }
+    if (answer.option !== "Merge and archive" && answer.option !== "Merge, keep open") return;
+    if (latest.mergeApproval?.pr === number && latest.mergeApproval.by !== "lead") return;
+    const result = await exec("gh", ["pr", "view", "--json", "number,state,url,baseRefName"], {
+      cwd: root,
+      timeoutMs: 30_000,
+    });
+    type ViewedPr = { number?: unknown; state?: unknown; url?: unknown; baseRefName?: unknown };
+    const pr = ((): ViewedPr | undefined => {
+      try {
+        return result.code === 0 ? (JSON.parse(result.stdout) as ViewedPr) : undefined;
+      } catch {
+        return undefined;
+      }
+    })();
+    if (!pr || pr.state !== "OPEN" || pr.number !== number) return;
+    const current = readState(root);
+    if (current?.stage !== "monitor") return;
+    joinMergeQueue(
+      ctx,
+      root,
+      current,
+      {
+        number,
+        ...(typeof pr.url === "string" ? { url: pr.url } : {}),
+        ...(typeof pr.baseRefName === "string" ? { base: pr.baseRefName } : {}),
+      },
+      { archive: answer.option === "Merge and archive", origin: "card" },
+    );
+  });
+
   // The app pushes the thread's pull requests; the cards link the task's one.
   let pushedPrs: PullRequestLink[] = [];
   let ownSessionId: string | undefined;
@@ -2066,7 +2127,9 @@ function lifecycle(
       const shown = readContractTexts(snapshot, change);
       const fingerprint = specFingerprint(snapshot, change);
       if (fingerprint === state.approvedSpec)
-        return refused("The specs and the review bar match the approved ones: nothing to amend.");
+        return refused(
+          "The specs, the review bar and the scenario checks match the approved ones: nothing to amend.",
+        );
       const report: string[] = [];
       const script = await designToBuild(snapshot, change, exec, { reviewBar: false });
       report.push(gateText("Script gate", script));

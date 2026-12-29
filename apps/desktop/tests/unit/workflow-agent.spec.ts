@@ -41,7 +41,6 @@ test("the workflow agent instructions load only in workflow threads", async () =
     changeWorkflow: async () => ({ saved: false, reason: "unused" }),
     answerQuestion: async () => ({ answered: false, reason: "unused" }),
     putQuestion: () => ({ put: false, reason: "unused" }),
-    settleUserCard: async () => ({ passed: false }),
     decisionValues: () =>
       resolvedValues(
         withDecisionDefault(EMPTY_LEAD_DECISION_SETTINGS, "project", "design", "lead"),

@@ -19,7 +19,6 @@ The shared client core (`crates/pi-client-core/src/viewport.rs`) SHALL decide, f
 - **AND** after the view follows again, the button is hidden, and after it stops following again 300 from the bottom with no new row, the button shows as "latest"
 - **AND** after the surface opens another thread and that view is 300 from the bottom and not following, the button shows as "latest"
 - **AND** `node scripts/check-client-core-suite.mjs` lists the case on both surfaces and both runs pass
-- **Verified by:** `node scripts/check-client-core-suite.mjs`
 
 #### Scenario: An own send brings the view to the bottom and follows again
 
@@ -29,7 +28,6 @@ The shared client core (`crates/pi-client-core/src/viewport.rs`) SHALL decide, f
 - **AND WHEN** the host adds a row with no send from the surface
 - **THEN** the surface asked to go to the bottom no more times
 - **AND** the owner guard passes, so no file under `apps/desktop/src` and no `contracts/client-core.ts` has more decisions or React state hooks than its entry in `scripts/client-core-ratchet.json`
-- **Verified by:** `node scripts/check-client-core-suite.mjs && node scripts/check-client-core-owner.mjs`
 
 #### Scenario: A size change while the user scrolls never pins the view to the bottom
 
@@ -37,7 +35,6 @@ The shared client core (`crates/pi-client-core/src/viewport.rs`) SHALL decide, f
 - **THEN** only the first change and the last change ask to go to the bottom
 - **AND** after each change that did not ask, the view does not follow and the button shows
 - **AND** on the desktop, small upward wheel input while an answer streams moves the view up on every step and never back down
-- **Verified by:** `cargo test -p pi-client-core --test viewport && PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/timeline-viewport.spec.ts -g "small upward wheel input escapes bottom while typing and streaming overlap"`
 
 ### Requirement: The desktop timeline follows the core's decisions
 
@@ -56,7 +53,6 @@ The desktop timeline SHALL show the button the core decides, inside the timeline
 - **AND WHEN** the view is scrolled 900 px up, the user selects another thread and comes back
 - **THEN** the button reads "Jump to latest" without any further scroll
 - **AND** a thread with 3 short messages, an empty thread, and a thread whose transcript failed to load show no button
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/timeline-jump.spec.ts -g "the jump button shows away from the bottom and hides at the bottom"`
 
 #### Scenario: A desktop send, queue, steer or card answer brings the view to the bottom
 
@@ -70,7 +66,6 @@ The desktop timeline SHALL show the button the core decides, inside the timeline
 - **THEN** the view is 2 px or less from the bottom
 - **AND WHEN** the view is scrolled 900 px up and a user message "from elsewhere" arrives through a session event, not from this composer
 - **THEN** the view stays more than 300 px from the bottom
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/timeline-jump.spec.ts -g "an own send, queue, steer or card answer brings the view to the bottom"`
 
 ### Requirement: The phone transcript follows the core's decisions
 
@@ -84,7 +79,6 @@ The phone transcript SHALL report its geometry and scroll phase to the core, and
 - **AND** a user entry the desktop adds leaves `scroll.to_bottom` as it was
 - **AND** `JumpToLatest` raises `scroll.to_bottom` by one
 - **AND** a `TranscriptGeometry` event equal to the last one renders nothing
-- **Verified by:** `cargo test -p pi-remote-core --test scroll`
 
 #### Scenario: On the simulator, the button works, a drag during a stream stays, and a send lands at the bottom
 
@@ -100,7 +94,6 @@ The phone transcript SHALL report its geometry and scroll phase to the core, and
 - **THEN** the line "Streamed 60" is hittable and the button goes away
 - **AND WHEN** the test swipes the transcript down twice and sends "after scroll"
 - **THEN** the text "after scroll" is hittable and no `jump-to-latest` button exists
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app jumps to the latest, keeps a drag during a stream and lands a send at the bottom"`
 
 #### Scenario: On the simulator, the end of the transcript stays just above the composer
 
@@ -115,4 +108,3 @@ The phone transcript SHALL report its geometry and scroll phase to the core, and
 - **AND WHEN** the app sends "card" and a project tool of the desktop opens a card with two options of two lines each
 - **THEN** with the keyboard open, the bottom edge of `card-options` is 0 to 60 points above the top edge of `composer`
 - **AND** the XCUITest run exits with code 0
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/production/ios-app.spec.ts -g "the simulator app keeps the end of the transcript just above the composer"`

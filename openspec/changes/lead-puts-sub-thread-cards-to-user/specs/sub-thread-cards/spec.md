@@ -39,15 +39,14 @@ pi-gui SHALL offer threads the tool `put_subtask_question_to_user` (question id,
 - **AND** after the user selects the workflow thread again, ticks "Pick Allow once" and clicks the send button, IH's pending dialogs are empty, IH's transcript gets a reply that contains "staged-notes", `git diff --cached --name-only` in TASK-1.2's worktree lists notes.md, and the workflow thread's question record "About: Allow a forced git command?" has the outcome "Pick Allow once", the subtask label "TASK-1.2 Second" and the label of IH
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "a helper's forced git card in an epic reaches the user as the workflow lead's own card"`
 
-#### Scenario: The put tool shows the lead's own card, returns at once and records the pick that was passed on
+#### Scenario: The put tool shows the lead's own card with the answers to pass on, and returns at once
 
-- **WHEN** the tool runs over a fake main process that accepts the card with the title "Which database do we keep?", a blank line and "Body", the labels "Keep Postgres (recommended)" and "Move to SQLite", the decision type `question`, the subtask TASK-1.2 "Second" and the label "Implementer", and over a fake card that stays open until the test answers it; and the tool is called with the question id "q1", that question, the context "Body" and those labels with the answers "Postgres" and "SQLite", the second label with blanks around it
+- **WHEN** the tool runs over a fake main process that accepts the card with the title "Which database do we keep?", a blank line and "Body", the labels "Keep Postgres (recommended)" and "Move to SQLite", the decision type `question`, the subtask TASK-1.2 "Second", the label "Implementer", the thread it is about and the answers "Postgres" and "SQLite" for the card "q1"; over a fake card that never closes; and the tool is called with the question id "q1", that question, the context "Body" and those labels with those answers, the second label with blanks around it
 - **THEN** a call with a blank question id, and a call in a thread that cannot show a card, each reply "Nothing was shown" and ask main for nothing
-- **AND** the good call returns "The card is open for the user. It is about subtask TASK-1.2 (Second). Do not wait for the answer: pi-gui sends the user's pick to that thread by itself and records it here. Go on with other work or end your turn." while the card is still open; main got the question id, the question, the context and the options with trimmed labels; and the card was opened with that title, those labels and the options `askUser`, the decision type `question`, the subtask and the label "Implementer"
-- **AND** after the test picks "Move to SQLite", main is asked to settle "q1" with that pick, and one `workflow-answer` message is recorded: "Answered a question from TASK-1.2 (Second): Which database?", "Answer: SQLite", "Decided by: the user" and "Reason: The user picked it on your card."
-- **AND** a second call with an `ask_reason` passes it to main, and after the test closes that card with no pick, main is asked to settle "q1" with no pick and no further message is recorded
+- **AND** the good call returns "The card is open for the user. It is about subtask TASK-1.2 (Second). Do not wait for the answer: pi-gui sends the user's pick to that thread by itself and records it here. Go on with other work or end your turn." while the card is still open; main got the question id, the question, the context and the options with trimmed labels; and the card was opened with that title, those labels and the options `askUser`, the decision type `question`, the subtask, the label "Implementer", the thread it is about, and the card "q1" with its answers to pass on
+- **AND** a second call with an `ask_reason` passes it to main
 - **AND** when main refuses the card with "No open card. Nothing was shown.", the call returns that text and opens no card
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-questions.spec.ts -g "the put tool shows the lead's own card, returns at once and records the pick that was passed on"`
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-questions.spec.ts -g "the put tool shows the lead's own card with the answers to pass on, and returns at once"`
 
 ### Requirement: A reply in text to the agent's card goes to the agent
 
@@ -74,7 +73,6 @@ A sub-thread card SHALL have the decision type the `lead-decisions` capability g
 - **AND** R's transcript gets a reply that contains "staged-notes", and `git diff --cached --name-only` in R's worktree lists notes.md
 - **AND** T's transcript has one `[data-testid="timeline-decision"]` element with `data-decided-by` "lead" that contains "Decided by the lead", "Other questions", "Allow a forced git command?", "Allow once", "Reviewer", "The review log must be staged.", "None." and "The log is committed."
 - **AND** T's transcript has no `[data-testid="question-record"]` element, T shows no `[data-question-card]`, and R's transcript has a `[data-testid="timeline-decision"]` element that contains "Decided by the lead" and "Allow once"
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sub-thread-cards.spec.ts -g "on lead decides the task lead answers a worker's forced git card"`
 
 #### Scenario: Sub-thread cards are relayed once and answered only from their entry point
 
@@ -90,15 +88,15 @@ A sub-thread card SHALL have the decision type the `lead-decisions` capability g
 
 ### Requirement: A sub-thread card open at a restart reaches the entry point again
 
-When pi-gui stops while a sub-thread's choice or confirmation is open, after the next start the sub-thread SHALL be asked to ask again, and the card it opens SHALL go to its entry point's agent like any new card. The record of the card that agent wrote before the restart SHALL read "Not answered".
+When pi-gui stops while a sub-thread's choice or confirmation is open and its entry point shows its own card about it, both cards SHALL be shown again after the next start, with no run. The user's pick on the entry point's card SHALL then go on to the sub-thread's card, and the entry point's agent SHALL get no message for it. A sub-thread card shown again whose entry point shows no card about it SHALL be sent to the entry point's agent, once every card that was open is shown again.
 
 #### Scenario: A worker's card open at a restart shows in the lead again
 
-- **WHEN** in the desktop app a task lead T has a reviewer R, R's scripted model runs the bash command `git add -f notes.md && echo staged-notes` on its brief and runs it again when it gets the note that the app stopped while it waited, T's scripted model puts each card it is sent to the user as "May the reviewer commit a file that git ignores?" with the first option "Allow it once (recommended)" (answer "Allow once"), T shows that card, and then the app quits and starts again with the same user data
-- **THEN** after the restart, when the user selects T, T shows one `[data-question-card]` that contains T's question and whose `[data-testid="question-card-from"]` reads "Reviewer"
-- **AND** T's first question record of that question has the outcome "Not answered", and its last one is open
-- **AND** after the user ticks "Allow it once (recommended)" and clicks the send button in T, `git diff --cached --name-only` in R's worktree lists notes.md, and T shows no `[data-question-card]`
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sub-thread-cards.spec.ts -g "a worker's card open at a restart reaches the lead and the user again"`
+- **WHEN** in the desktop app a task lead T has a reviewer R, R's scripted model runs the bash command `git add -f notes.md && echo staged-notes` on its brief and runs it again when it gets the answer to a card that was still open when the app stopped, T's scripted model puts the card it is sent to the user as "May the reviewer commit a file that git ignores?" with the first option "Allow it once (recommended)" (answer "Allow once") and ends its turn, T shows that card, and then the app quits and starts again with the same user data
+- **THEN** after the restart, when the user selects T, T shows one `[data-question-card]` that contains T's question and whose `[data-testid="question-card-from"]` reads "Reviewer", T has exactly one question record of that question, and it is open, and R has one pending card
+- **AND** after the user ticks "Allow it once (recommended)" and clicks the send button in T, T shows no `[data-question-card]`, T's record has the outcome "Allow it once (recommended)", `git diff --cached --name-only` in R's worktree lists notes.md, and R has no pending card
+- **AND** no model request of T after the restart holds a new message with "Question id:" or "still open when the app stopped"
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sub-thread-cards.spec.ts -g "a worker's card open at a restart shows in the lead again, and the pick still reaches the worker"`
 
 ## REMOVED Requirements
 

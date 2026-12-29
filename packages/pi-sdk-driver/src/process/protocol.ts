@@ -86,6 +86,7 @@ export const SESSION_METHODS = [
   "navigateSessionTree",
   "getSessionCommands",
   "respondToHostUiRequest",
+  "restoreQuestions",
   "closeSession",
   "closeSessions",
   "getTranscript",

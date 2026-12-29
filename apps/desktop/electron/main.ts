@@ -1337,8 +1337,6 @@ app
         answerQuestion: (caller, input) =>
           store.answerWorkflowQuestion(caller, input.questionId, input.answer, input.decision),
         putQuestion: (caller, input) => store.putWorkflowQuestion(caller, input),
-        settleUserCard: (caller, input) =>
-          store.settleWorkflowUserCard(caller, input.questionId, input.pick),
         approve: (caller, workflow) => store.addWorkflow(caller, workflow),
       },
       workspaceOfCaller: (caller) =>
@@ -2051,7 +2049,7 @@ async function askToPauseThreads(quittingStore: DesktopAppStore): Promise<void> 
   const window = mainWindow && canPublishToWindow(mainWindow) ? mainWindow : undefined;
   const options = {
     type: "question" as const,
-    message: runningThreadsQuitMessage(quittingStore.runningThreadCount()),
+    message: runningThreadsQuitMessage(quittingStore.workingThreadCount()),
     detail:
       "Running threads will finish their current step and be paused. You can resume them after restart.",
     buttons: ["Pause and quit", "Quit now", "Cancel"],
@@ -2155,7 +2153,7 @@ app.on("before-quit", (event) => {
     event.preventDefault();
     return;
   }
-  if (store && quitThreads === "idle" && store.runningThreadCount() > 0) {
+  if (store && quitThreads === "idle" && store.workingThreadCount() > 0) {
     event.preventDefault();
     quitThreads = "asking";
     askToPauseThreads(store).catch((error: unknown) => {

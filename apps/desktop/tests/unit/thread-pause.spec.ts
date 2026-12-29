@@ -861,3 +861,34 @@ test("a critical level during the user's Resume leaves the resume alone", async 
   expect(host.stopped.map((entry) => entry.id)).toEqual(["A"]);
   expect(owner.isPaused(ref("A"))).toBe(false);
 });
+
+test("pause and quit pauses working trees only, and a card thread is not continued", async () => {
+  const dir = await userDataDir();
+  const host = new FakeHost();
+  host.topologyValue = { childLinks: [link("A", "C")], workflows: [] };
+  for (const name of ["A", "C", "B"]) host.running.add(key(ref(name)));
+  const owner = new ThreadPauseOwner(host, new ThreadPauseStore(dir));
+  await owner.load();
+  await owner.pauseAll([ref("A"), ref("C")]);
+  expect(owner.viewOf(ref("A"))?.state).toBe("pausing");
+  expect(owner.isPaused(ref("B"))).toBe(false);
+  expect(host.requested).not.toContain("B");
+  await owner.flush();
+
+  // As after a quit: a new owner loads the saved file while A and C still run.
+  const after = new FakeHost();
+  after.topologyValue = host.topologyValue;
+  for (const name of ["A", "C"]) after.running.add(key(ref(name)));
+  const reloaded = new ThreadPauseOwner(after, new ThreadPauseStore(dir));
+  await reloaded.load();
+  reloaded.forget(ref("C"));
+  await reloaded.flush();
+  const saved = await savedTrees(dir);
+  expect(
+    saved.trees.flatMap((tree) => ids(tree.threads.map((thread) => ref(thread.sessionId)))),
+  ).toEqual(["A"]);
+  expect(reloaded.isPaused(ref("A"))).toBe(true);
+  after.running.clear();
+  await reloaded.resume(ref("A"));
+  expect(after.resumed).toEqual([{ id: "A", text: CUT_NOTE.text }]);
+});

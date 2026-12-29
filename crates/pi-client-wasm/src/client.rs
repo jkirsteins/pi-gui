@@ -637,6 +637,11 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
     }
 
     fn restore(&mut self, thread: &str, seq: u32, text: &str) -> Out {
+        // The composer shows another thread now: the text is not its draft. Main hands a failed
+        // send's text back to its own thread's draft.
+        if self.drafts.selected_key() != thread {
+            return Out::default();
+        }
         let current = self.drafts.text();
         let count = self.drafts.edit_count();
         if !self.outgoing.may_restore(thread, seq, text, current, count) {

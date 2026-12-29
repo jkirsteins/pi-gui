@@ -41,7 +41,7 @@ const isLifecycleNote = (content: string) =>
 
 const bash = (command: string) => ({ tool: "bash", args: { command } }) as const;
 
-/** The reviewer runs each command in turn, then ends; a note that the app stopped repeats the last one. */
+/** The reviewer runs each command in turn, then ends; the answer to a card shown again after a restart repeats the first one. */
 async function reviewerScript(
   commands: readonly string[],
   request: ScriptedChatRequest,
@@ -53,7 +53,9 @@ async function reviewerScript(
   const last = request.messages.at(-1);
   const results = request.messages.filter((message) => message.role === "tool").length;
   if (
-    lastUser?.content.includes("The app stopped while this thread waited") &&
+    lastUser?.content.includes(
+      "The user answered a card that was still open when the app stopped",
+    ) &&
     last?.role !== "tool"
   )
     return bash(commands[0]!);
@@ -413,7 +415,7 @@ test("on lead decides the task lead answers a worker's forced git card", async (
   }
 });
 
-test("a worker's card open at a restart reaches the lead and the user again", async () => {
+test("a worker's card open at a restart shows in the lead again, and the pick still reaches the worker", async () => {
   test.setTimeout(400_000);
   const project = await makeProject("sub-cards-restart");
   const reply = replyFor([NOTES], leadPutsToUser);
@@ -422,12 +424,23 @@ test("a worker's card open at a restart reaches the lead and the user again", as
   const path = await worktreeOf(first.window, leadRef);
   await writeFile(join(path, "notes.md"), "notes\n");
   let userDataDir: string;
+  let reviewer: SessionRef;
+  /** How many user messages the lead's model had seen before the restart. */
+  let leadMessages: number;
   try {
-    await childOfLead(first, leadRef, "Role: reviewer | Effort: low | Task: Review");
+    reviewer = await childOfLead(first, leadRef, "Role: reviewer | Effort: low | Task: Review");
     await tab(first.window, "Lead").click();
     await expect(first.window.locator("[data-question-card]")).toContainText(OWN, {
       timeout: 60_000,
     });
+    await expect(first.window.locator(".timeline-item--assistant").last()).toContainText(
+      "I put the reviewer's request to you.",
+    );
+    leadMessages = Math.max(
+      ...first.server.requests
+        .filter((request) => !(userMessages(request)[0] ?? "").startsWith("Role: reviewer"))
+        .map((request) => userMessages(request).length),
+    );
     userDataDir = first.userDataDir;
   } finally {
     await first.close();
@@ -438,16 +451,28 @@ test("a worker's card open at a restart reaches the lead and the user again", as
   try {
     await rowOf(window, leadRef).click();
     const card = window.locator("[data-question-card]");
+    // Both cards are shown again as they were: the lead's own card, and the reviewer's under it.
     await expect(card).toHaveCount(1, { timeout: 120_000 });
     await expect(card).toContainText(OWN);
     await expect(card.getByTestId("question-card-from")).toHaveText("Reviewer");
-    await expect(ownRecords(window).first().getByTestId("question-record-outcome")).toHaveText(
-      "Not answered",
-    );
-    await expect(ownRecords(window).last()).toHaveAttribute("data-open", "true");
+    await expect(ownRecords(window)).toHaveCount(1);
+    await expect(ownRecords(window)).toHaveAttribute("data-open", "true");
+    await expect.poll(() => pendingDialogs(window, reviewer)).toHaveLength(1);
+
     await answerCard(window, ALLOW);
-    await expect.poll(() => staged(path), { timeout: 60_000 }).toContain("notes.md");
     await expect(card).toHaveCount(0);
+    await expect(ownRecords(window).getByTestId("question-record-outcome")).toHaveText(ALLOW);
+    await expect.poll(() => staged(path), { timeout: 90_000 }).toContain("notes.md");
+    await expect.poll(() => pendingDialogs(window, reviewer)).toHaveLength(0);
+    // The app passed the pick on by itself: the lead was sent neither the card nor its answer again.
+    const sentToLead = second.server.requests
+      .filter((request) => !(userMessages(request)[0] ?? "").startsWith("Role: reviewer"))
+      .flatMap((request) => userMessages(request).slice(leadMessages));
+    expect(
+      sentToLead.filter(
+        (text) => text.includes("Question id:") || text.includes("still open when the app stopped"),
+      ),
+    ).toEqual([]);
   } finally {
     await second.close();
   }

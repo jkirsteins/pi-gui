@@ -20,7 +20,6 @@ The task state SHALL hold `stageEnteredAt`, the time the current stage started, 
 - **AND** after the two failed calls the state has exactly 2 entries in `gateTries` and the same `stageEnteredAt` as after entering build
 - **AND** after the passing call the stage is pr, `gateTries` is absent, and `stageEnteredAt` is not earlier than the start of that call
 - **AND** every ledger run the passing call recorded has an `at` not earlier than the start of that call
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-progress.test.ts "gate tries are counted in the stage and reset when the stage changes"`
 
 ### Requirement: The progress line states the task's facts
 
@@ -34,14 +33,12 @@ The task state SHALL hold `stageEnteredAt`, the time the current stage started, 
 - **THEN** the build line is exactly `Stage: Build 2h 05m | Scenarios 2/4 pass, 1 not checked (12m ago) | Last commit 40m ago | Gate tries 2 | Quiet 12m`
 - **AND** the design line has no part starting with `Scenarios`
 - **AND** durations of 59 seconds, 61 minutes and 26 hours read `0m`, `1h 01m` and `1d 2h`
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/progress.test.ts "the progress line shows time in stage, scenarios, last commit, gate tries and quiet time"`
 
 #### Scenario: A task without recorded times shows what is known
 
 - **WHEN** a Spec task in build has a state without `stageEnteredAt` and `gateTries`, and a ledger whose runs on the current code have no `at`
 - **THEN** the line starts with `Stage: Build | ` and its scenarios part ends with `(age not known)`
 - **AND** the line has `Gate tries 0`, and its quiet time equals the age of the last commit
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/progress.test.ts "a task without recorded times shows what is known"`
 
 ### Requirement: Scenarios count only runs on the current code
 
@@ -52,7 +49,6 @@ The current code SHALL be the tree of `HEAD`, also with uncommitted changes. A l
 - **WHEN** a Spec task in build has a ledger whose only passing run for each scenario's command is on an older tree that differs from `HEAD` outside `openspec/`
 - **THEN** its scenarios part is `Scenarios not known yet`
 - **AND** after a passing run is recorded for one command on a tree that differs from `HEAD` only under `openspec/`, and the worktree gets an uncommitted change, the scenarios part starts with `Scenarios 1/`
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/progress.test.ts "runs on other code do not count"`
 
 ### Requirement: A check that keeps failing on new code is named
 
@@ -65,7 +61,6 @@ When the runs of a scenario check command since its last pass (or all its runs, 
 - **AND** check C failed on t1 and t2 only
 - **THEN** the line ends with `Failed on 3 code versions, no pass since: <scenario of A>`
 - **AND** when check A then passes on t4, the line has no part starting with `Failed on`
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/progress.test.ts "a check that failed on three code versions is named, one that passed since is not"`
 
 ### Requirement: The thread's status line shows the progress line and refreshes it
 
@@ -85,7 +80,6 @@ A thread of an active lifecycle task SHALL show the progress line in its status 
 - **AND** after `session_shutdown` and the two ticks no new status is set
 - **AND** with the usage warning set, the latest status starts with the warning followed by ` | Stage: Build`
 - **AND** no system prompt and no "Task state" message contains `Gate tries`
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-progress.test.ts "the status line refreshes each minute and after a gate, and stops at shutdown"`
 
 #### Scenario: Showing progress runs no check, calls no model and sends no message
 
@@ -93,4 +87,3 @@ A thread of an active lifecycle task SHALL show the progress line in its status 
 - **AND** the thread's status line refreshes 5 times on the timer
 - **THEN** the marker file does not exist
 - **AND** the fake model registry got no call, and the thread sent no message
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-progress.test.ts "showing progress runs no check, calls no model and sends no message"`

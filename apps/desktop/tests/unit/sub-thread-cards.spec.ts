@@ -481,20 +481,29 @@ test("sub-thread cards are relayed once and answered only from their entry point
       'Asked for the Reviewer thread of this task. Its own question: "Allow a forced git command?"',
     ),
   });
-  expect(await owner.settleUserCard(Uref, "s3", "Allow it once (recommended)")).toMatchObject({
-    passed: true,
-    answer: "Allow once",
-    result: { answered: true, from: "Reviewer" },
-  });
+  if (!put.put) throw new Error(put.reason);
+  expect(put.passOn).toEqual({ card: "s3", answers: ["Allow once", "Refuse"] });
+  await owner.settleUserCard(
+    Uref,
+    { requestId: "own-s3", options: [...put.labels], passOn: put.passOn },
+    "Allow it once (recommended)",
+  );
   expect(responded.at(-1)).toEqual({
     ref: { workspaceId: U, sessionId: "RU" },
     response: { requestId: "s3", value: "Allow once" },
   });
-  expect(notes.at(-1)).toMatchObject({
-    ref: { workspaceId: U, sessionId: "RU" },
-    customType: "workflow-answer",
-    text: "Decided by the user, passed on by the task lead: Allow once",
-  });
+  expect(notes.slice(-2)).toMatchObject([
+    {
+      ref: { workspaceId: U, sessionId: "RU" },
+      customType: "workflow-answer",
+      text: "Decided by the user, passed on by the task lead: Allow once",
+    },
+    {
+      ref: Uref,
+      customType: "workflow-answer",
+      text: expect.stringContaining("Answered a card from the Reviewer thread: Allow a forced"),
+    },
+  ]);
 
   settings = withThreadDecision(settings, `${U}:U`, "merge", "lead");
   const fourth = await owner.answerQuestion(Uref, "m3", "Allow once", full);

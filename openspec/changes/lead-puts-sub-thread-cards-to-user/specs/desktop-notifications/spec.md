@@ -9,7 +9,6 @@
 - **WHEN** a `ThreadNotifier` with a recording desktop sink and a recording phone sink gets these events in order: for thread A (`w1:a`, no role) a normal `runCompleted`, an `info` notice, a `runFailed`, a `confirm` dialog and a `warning` notice; for a muted thread W a `runFailed` and a `select` dialog; for thread V, which the viewed check reports as viewed, a `runFailed`; for a workflow subtask lead L a `confirm` card of its subtask, which goes to the agent of the workflow thread F (`w1:f`) and notifies nobody, and a text prompt, whose target is F; and then, with the "Needs input or approval" preference off, a `confirm` dialog for A
 - **THEN** the desktop sink gets exactly four notifications, for A, A, A and F in this order
 - **AND** the phone sink gets exactly four pushes, with the thread ids `w1:a`, `w1:a`, `w1:a` and `w1:f` in this order, and each push's title and body equal the title and body of the desktop notification at the same position
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-notifier.spec.ts -g "the phone push follows the desktop notification decision"`
 
 #### Scenario: A pick reaches the running bridge process as a push input
 
@@ -17,7 +16,6 @@
 - **THEN** the fake process gets exactly one message after the start message: `{"type":"input","input":{"type":"push","content":{"thread":"w1:a","title":<title>,"body":<body>}}}`, where `<title>` and `<body>` are the title and body of the desktop notification for that `runFailed`
 - **WHEN** a second `ThreadNotifier` gets `phonePushSink(() => undefined)`, as while phone access is off, and gets a `runFailed` for thread A
 - **THEN** it throws nothing and its desktop sink still gets the notification
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-notifier.spec.ts -g "a pick reaches the running bridge process as a push input"`
 
 ### Requirement: The phone push carries the quick answer of a card the sidebar would answer
 
@@ -36,4 +34,3 @@ For a card it notifies, `ThreadNotifier` SHALL add `quick` to the phone push whe
 - **AND** push 1 has thread `w1:a` and `quick` equal to `{"thread":"w1:a","card":"r1","options":["Merge and archive","Merge, keep open","Not yet"]}`; pushes 2 to 5 have no `quick` key
 - **WHEN** a `ThreadNotifier` gets `phonePushSink(() => owner)` as its phone sink, where `owner` is a `RemoteBridgeOwner` that runs a fake bridge process, and it gets event 1 with its state
 - **THEN** the fake process gets exactly one message after the start message: `{"type":"input","input":{"type":"push","content":{"thread":"w1:a","title":<title>,"body":"PR #21 is ready. Merge it?","quick":{"thread":"w1:a","card":"r1","options":["Merge and archive","Merge, keep open","Not yet"]}}}}`, where `<title>` is the title of the desktop notification for that event
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-notifier.spec.ts -g "the phone push carries the quick answer exactly when the sidebar rule gives the card"`

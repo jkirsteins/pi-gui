@@ -405,6 +405,8 @@ export type HostUiRequest =
       /** The lead decision type this card covers, set by the lifecycle plugin. */
       readonly decisionType?: string;
       readonly defaultValue?: boolean;
+      /** Shown again after pi-gui stopped, from its record. */
+      readonly restored?: boolean;
       readonly timeoutMs?: number;
     }
   | {
@@ -436,11 +438,15 @@ export type HostUiRequest =
       /**
        * Set on a card an entry point's agent wrote about a card of a thread under it. `subtask` and
        * `from` label the card's record. `aboutThread` is that thread, as workspace id and session
-       * id: the open card gets its labels from it.
+       * id: the open card gets its labels from it. `passOn` names that thread's card and, for each
+       * option of this card in order, the answer pi-gui sends to it when the user picks the option.
        */
       readonly subtask?: { readonly taskId: string; readonly title: string };
       readonly from?: string;
       readonly aboutThread?: readonly [workspaceId: string, sessionId: string];
+      readonly passOn?: { readonly card: string; readonly answers: readonly string[] };
+      /** Shown again after pi-gui stopped, from its record. */
+      readonly restored?: boolean;
       readonly timeoutMs?: number;
     }
   | {
@@ -625,6 +631,14 @@ export interface SessionDriver {
     sessionRef: SessionRef,
   ): Promise<readonly import("./runtime-types.js").RuntimeCommandRecord[]>;
   respondToHostUiRequest(sessionRef: SessionRef, response: HostUiResponse): Promise<void>;
+  /**
+   * Shows again the marked questions of the thread that no user message follows, from their
+   * records, and clears the other marks. Returns the ids shown again.
+   */
+  restoreQuestions(
+    sessionRef: SessionRef,
+    requestIds: readonly string[],
+  ): Promise<readonly string[]>;
   subscribe(sessionRef: SessionRef, listener: SessionEventListener): Unsubscribe;
   closeSession(sessionRef: SessionRef): Promise<void>;
 }

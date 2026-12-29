@@ -19,7 +19,6 @@ Every open card of a sub-thread SHALL also show in its entry point. A sub-thread
 - **AND** the cards shown in W are l1 owned by L with the subtask "TASK-1.2 Second" and no label, then ih1 owned by IH with the subtask "TASK-1.2 Second" and the label "Read the docs"; the cards shown in L and I are none; the cards shown in IH are exactly ih1
 - **AND** after T pins `question` to "lead", the cards shown in T are t1 and r2 only, and R still shows r1 and r2
 - **AND** after W pins `question` to "lead" and L pins `question` to "ask", W shows no card, and IH still shows ih1
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/sub-thread-cards.spec.ts -g "a sub-thread card shows at its entry point"`
 
 ### Requirement: An answer at the entry point answers the sub-thread's card once
 
@@ -36,7 +35,6 @@ The user's answer to a copy in the entry point SHALL answer the sub-thread's car
 - **WHEN** R's scripted model then runs the bash command `git add -f other.md && echo staged-other`, R shows the card "Allow a forced git command?" for it, and the user, still on R, ticks "Refuse" on R's card, which answers it at once because R is read-only and has no send button
 - **THEN** R's transcript gets a tool result that contains "The user refused this forced git command", and `git diff --cached --name-only` does not list other.md
 - **AND** after the user selects T, T shows no `[data-question-card]`, T's sidebar row does not have `data-sidebar-indicator` "waiting", and T's second question record "Allow a forced git command?" has the outcome "Refuse" and the label "Reviewer"
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sub-thread-cards.spec.ts -g "a worker's forced git card is answered in the lead thread"`
 
 #### Scenario: A helper's forced git card in an epic is answered in the workflow thread
 
@@ -44,7 +42,6 @@ The user's answer to a copy in the entry point SHALL answer the sub-thread's car
 - **THEN** the workflow thread shows one `[data-question-card]` that contains "Allow a forced git command?", whose `[data-testid="question-card-subtask"]` reads "TASK-1.2 Second" and whose `[data-testid="question-card-from"]` reads IH's thread title as the sidebar shows it
 - **AND** while the card is open, L's thread, when selected, shows no `[data-question-card]`, and the workflow thread's sidebar row has `data-sidebar-indicator` "waiting"
 - **AND** after the user selects the workflow thread again, ticks "Allow once" and clicks the send button, IH's pending dialogs are empty, IH's transcript gets a reply that contains "staged-notes", `git diff --cached --name-only` in TASK-1.2's worktree lists notes.md, and the workflow thread's question record "Allow a forced git command?" has the outcome "Allow once", the subtask label "TASK-1.2 Second" and the label of IH
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/epic-workflow.spec.ts -g "a helper's forced git card in an epic is answered in the workflow thread"`
 
 ### Requirement: On Lead decides the entry point's agent answers sub-thread cards
 
@@ -57,7 +54,6 @@ A sub-thread card SHALL have the decision type the `lead-decisions` capability g
 - **AND** R's transcript gets a reply that contains "staged-notes", and `git diff --cached --name-only` in R's worktree lists notes.md
 - **AND** T's transcript has one `[data-testid="timeline-decision"]` element with `data-decided-by` "lead" that contains "Decided by the lead", "Other questions", "Allow a forced git command?", "Allow once", "Reviewer", "The review log must be staged.", "None." and "The log is committed."
 - **AND** T's transcript has no `[data-testid="question-record"]` element, T shows no `[data-question-card]`, and R's transcript has a `[data-testid="timeline-decision"]` element that contains "Decided by the lead" and "Allow once"
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sub-thread-cards.spec.ts -g "on lead decides the task lead answers a worker's forced git card"`
 
 #### Scenario: Sub-thread cards are relayed once and answered only from their entry point
 
@@ -68,7 +64,6 @@ A sub-thread card SHALL have the decision type the `lead-decisions` capability g
 - **AND** answering s1 from W with "Allow once", `decided_by` "workflow", a reason, a cost and an impact answers I's card s1 with the value "Allow once", returns a decision entry of type `question` with the label "Other questions", decided by "workflow-lead", with the subtask TASK-1.2 and a what that contains "Implementer", and notes I's thread with that entry
 - **AND** answering s2 from T the same way answers R's card s2 and returns an entry of type `question` decided by "lead" with no subtask; answering c1 from W with "Confirm" answers I's card c1 with confirmed true
 - **AND** after U pins `merge` to "lead" and the relay runs twice, U got exactly one message, it contains m3 and "Otherwise ask the user with ask_user first", and four messages were sent in all; answering m3 from U the same way returns a decision entry of type `merge` with the label "Merge", decided by "lead", whose text contains "Reviewer"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/sub-thread-cards.spec.ts -g "sub-thread cards are relayed once and answered only from their entry point"`
 
 ### Requirement: A sub-thread card open at a restart reaches the entry point again
 
@@ -80,4 +75,3 @@ When pi-gui stops while a sub-thread's choice or confirmation is open, after the
 - **THEN** after the restart, when the user selects T, T shows one `[data-question-card]` that contains "Allow a forced git command?" and whose `[data-testid="question-card-from"]` reads "Reviewer"
 - **AND** T's transcript has two question records "Allow a forced git command?": the first has the outcome "Not answered", the second is open
 - **AND** after the user ticks "Allow once" and clicks the send button in T, R's transcript gets a reply that contains "staged-notes", and `git diff --cached --name-only` in R's worktree lists notes.md
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sub-thread-cards.spec.ts -g "a worker's card open at a restart shows in the lead again"`

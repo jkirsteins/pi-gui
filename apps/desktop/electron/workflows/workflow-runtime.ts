@@ -8,13 +8,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import type { SessionRef } from "@pi-gui/session-driver";
 import type { BacklogTaskList } from "../../contracts/backlog";
-import type {
-  AnswerDecision,
-  AnswerResult,
-  PutResult,
-  SettleResult,
-  UserQuestion,
-} from "./app-store-workflows";
+import type { AnswerDecision, AnswerResult, PutResult, UserQuestion } from "./app-store-workflows";
 import {
   decisionEntryMessage,
   type DecisionTexts,
@@ -84,12 +78,6 @@ export interface WorkflowRuntimeBridge {
     input: UserQuestion,
     ctx: ExtensionContext,
   ) => PutResult | Promise<PutResult>;
-  /** Takes the user's answer to such a card: a pick goes to the asking thread. */
-  readonly settleUserCard: (
-    caller: SessionRef,
-    input: { questionId: string; pick?: string },
-    ctx: ExtensionContext,
-  ) => Promise<SettleResult>;
   /** Saves the approved workflow; the caller's thread becomes its workflow thread. */
   readonly approve: (
     caller: SessionRef,
@@ -661,7 +649,6 @@ const USER_QUESTION_CONTEXT = [
 
 export function createPutSubtaskQuestionToUserTool(
   deps: WorkflowToolDeps,
-  record: (message: AnswerMessage) => void,
 ): ToolDefinition<any, object> {
   return {
     name: putSubtaskQuestionToUserToolName,
@@ -734,7 +721,8 @@ export function createPutSubtaskQuestionToUserTool(
         ctx,
       );
       if (!put.put) return refused(put.reason);
-      // Not awaited: the card outlives the call, so the thread stays free for other cards.
+      // Not awaited: the card outlives the call, so the thread stays free for other cards. The app
+      // passes the user's pick on by the card's `passOn`, also for a card shown again after a restart.
       void ctx.ui
         .select(put.title, [...put.labels], {
           askUser: true,
@@ -742,21 +730,10 @@ export function createPutSubtaskQuestionToUserTool(
           ...(put.subtask ? { subtask: put.subtask } : {}),
           ...(put.from ? { from: put.from } : {}),
           aboutThread: put.aboutThread,
+          passOn: put.passOn,
         } as ExtensionUIDialogOptions)
-        .then((pick) => deps.settleUserCard(caller, { questionId, ...(pick ? { pick } : {}) }, ctx))
-        .then((settled) => {
-          if (!settled.passed || !settled.result.answered) return;
-          record({
-            customType: "workflow-answer",
-            content: answerRecord(
-              settled.result,
-              settled.answer,
-              "The user picked it on your card.",
-            ),
-          });
-        })
         .catch((error: unknown) =>
-          console.error("[workflows] could not settle a card put to the user", error),
+          console.error("[workflows] the card put to the user failed", error),
         );
       return reply(
         `The card is open for the user. It is about ${put.where}. Do not wait for the answer: pi-gui sends the user's pick to that thread by itself and records it here. Go on with other work or end your turn.`,
@@ -771,7 +748,7 @@ export function createWorkflowRuntimeExtension(deps: WorkflowToolDeps): Extensio
     pi.registerTool(createProposeEpicPlanTool(deps));
     pi.registerTool(createUpdateEpicPlanTool(deps));
     pi.registerTool(createAnswerSubtaskQuestionTool(deps, record));
-    pi.registerTool(createPutSubtaskQuestionToUserTool(deps, record));
+    pi.registerTool(createPutSubtaskQuestionToUserTool(deps));
     pi.on("before_agent_start", async (event, ctx) => {
       const caller = deps.callerOf(ctx);
       if (!caller) return undefined;

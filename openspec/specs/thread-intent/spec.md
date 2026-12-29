@@ -19,7 +19,6 @@ The side panel SHALL show an "Intent" tab first in every thread. The user cannot
 - **AND** the Intent tab shows the message with "dark mode" in bold and no "Not confirmed yet." note
 - **AND** after "Add tab", the chooser has no button named "Intent"
 - **AND** the scripted provider got no request: showing the intent called no model
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/thread-intent.spec.ts -g "a thread with no saved layout opens on the intent tab"`
 
 #### Scenario: A saved layout keeps its selection and gains the Intent tab
 
@@ -27,7 +26,6 @@ The side panel SHALL show an "Intent" tab first in every thread. The user cannot
 - **THEN** after the restart and the toggle, the panel's tabs read "Intent" and "Files", in this order, and Files is selected
 - **AND** after Delete the tabs still read "Intent" and "Files"
 - **AND** after "Close Files tab", the only tab reads "Intent", it is selected and shows the intent, and no chooser shows
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/thread-intent.spec.ts -g "a saved layout keeps its selection and gains the intent tab"`
 
 #### Scenario: Closing a tab moves to Intent only when nothing else is left
 
@@ -35,7 +33,6 @@ The side panel SHALL show an "Intent" tab first in every thread. The user cannot
 - **THEN** in the first two cases the Intent tab is selected and is the only tab left besides Workflow
 - **AND** in the third case Workflow stays selected
 - **AND** trying to close the Intent tab changes nothing
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workbench-state.spec.ts -g "layout rules put the intent tab first"`
 
 ### Requirement: The Intent tab shows what the thread is trying to achieve
 
@@ -46,7 +43,6 @@ Every thread of a lifecycle task, the lead and its workers alike, SHALL show the
 - **WHEN** a project holds the seeded thread "Intent empty" that has one assistant message "Hello." and no user message; the user selects it and clicks "Toggle side panel"
 - **THEN** the Intent tab reads "No intent yet. It shows the first message once there is one."
 - **AND** the panel shows no error
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/thread-intent.spec.ts -g "a thread with no user message shows the empty line"`
 
 #### Scenario: Only a lifecycle task shows the task's intent
 
@@ -54,7 +50,6 @@ Every thread of a lifecycle task, the lead and its workers alike, SHALL show the
 - **THEN** L and W both show "L goal" as not confirmed yet
 - **AND** P shows "P goal" and PC shows "PC brief", both without the note
 - **AND** the thread that does not exist shows the empty line, also after L's understanding is confirmed
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-intent.spec.ts -g "only a lifecycle task state makes a thread a task thread"`
 
 #### Scenario: A lifecycle task shows its first message, then the confirmed understanding live, in the lead and its worker
 
@@ -62,7 +57,6 @@ Every thread of a lifecycle task, the lead and its workers alike, SHALL show the
 - **THEN** while the card is open, the Intent tab shows the note "Not confirmed yet." and "Show what the thread wants."
 - **AND** after the answer, without a reselect, it shows the heading "Understanding", "goal" in bold and the drawn diagram, and no note
 - **AND** in the worker's thread, the Intent tab is selected and shows the same content as the lead's
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/thread-intent.spec.ts -g "a lifecycle task shows its first message, then the confirmed understanding live, in the lead and its worker"`
 
 ### Requirement: An open Intent tab stays current
 
@@ -74,11 +68,9 @@ An open Intent tab SHALL follow every change to its task's state, also when the 
 - **THEN** before the change, the tab shows the first message as not confirmed yet
 - **AND** after the change, without a reselect, it shows the heading "Written", and the thread's title is the same as before
 - **AND** after the removal it shows the first message as not confirmed yet again
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/thread-intent.spec.ts -g "an open intent tab follows task state writes that change no title"`
 
 #### Scenario: A cancelled quit does not stop the updates
 
 - **WHEN** in the desktop app a lifecycle task's thread is running and its Intent tab is open, not confirmed yet; the user quits and answers "Cancel" in the quit prompt; then the task's state gets the understanding "## After cancel"
 - **THEN** the app and the thread are still running
 - **AND** the open Intent tab shows the heading "After cancel"
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/thread-intent.spec.ts -g "a cancelled quit keeps the intent following the task state file"`

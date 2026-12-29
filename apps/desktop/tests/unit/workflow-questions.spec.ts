@@ -208,7 +208,6 @@ test("answer_subtask_question answers through main and records the answer, and r
         return result;
       },
       putQuestion: () => ({ put: false, reason: "unused" }),
-      settleUserCard: async () => ({ passed: false }),
       approve: async () => true,
     },
     (message) => records.push(message),
@@ -287,11 +286,8 @@ test("answer_subtask_question answers through main and records the answer, and r
   expect(records).toHaveLength(2);
 });
 
-test("the put tool shows the lead's own card, returns at once and records the pick that was passed on", async () => {
-  const records: AnswerMessage[] = [];
+test("the put tool shows the lead's own card with the answers to pass on, and returns at once", async () => {
   const puts: unknown[] = [];
-  const settles: unknown[] = [];
-  let pick!: (value: string | undefined) => void;
   const shown: { title: string; options: string[]; opts: unknown }[] = [];
   let put: PutResult = {
     put: true,
@@ -302,41 +298,24 @@ test("the put tool shows the lead's own card, returns at once and records the pi
     subtask: { taskId: "TASK-1.2", title: "Second" },
     from: "Implementer",
     aboutThread: ["ws", "I"],
+    passOn: { card: "q1", answers: ["Postgres", "SQLite"] },
   };
-  const tool = createPutSubtaskQuestionToUserTool(
-    {
-      callerOf: () => ref("wf-1"),
-      workflowOf: () => null,
-      loadBacklog: async () => {
-        throw new Error("unused");
-      },
-      changeWorkflow: async () => ({ saved: false, reason: "unused" }),
-      decidesPlanChanges: () => false,
-      decisionValues: () => resolvedValues(undefined, { rootWorkspaceId: "" }),
-      answerQuestion: async () => ({ answered: false, reason: "unused" }),
-      putQuestion: (_caller, input) => {
-        puts.push(input);
-        return put;
-      },
-      settleUserCard: async (_caller, input) => {
-        settles.push(input);
-        return input.pick
-          ? {
-              passed: true,
-              answer: "SQLite",
-              result: {
-                answered: true,
-                taskId: "TASK-1.2",
-                title: "Second",
-                question: "Which database?",
-              },
-            }
-          : { passed: false };
-      },
-      approve: async () => true,
+  const tool = createPutSubtaskQuestionToUserTool({
+    callerOf: () => ref("wf-1"),
+    workflowOf: () => null,
+    loadBacklog: async () => {
+      throw new Error("unused");
     },
-    (message) => records.push(message),
-  );
+    changeWorkflow: async () => ({ saved: false, reason: "unused" }),
+    decidesPlanChanges: () => false,
+    decisionValues: () => resolvedValues(undefined, { rootWorkspaceId: "" }),
+    answerQuestion: async () => ({ answered: false, reason: "unused" }),
+    putQuestion: (_caller, input) => {
+      puts.push(input);
+      return put;
+    },
+    approve: async () => true,
+  });
   for (const text of [
     "as your own card in your own words",
     "Use it for every card whose decision type is set to Ask me for this thread: the user decides it and you do not.",
@@ -347,9 +326,10 @@ test("the put tool shows the lead's own card, returns at once and records the pi
   const ctx = {
     hasUI: true,
     ui: {
+      // The card never closes here: the call must not wait for it.
       select: (title: string, options: string[], opts: unknown) => {
         shown.push({ title, options, opts });
-        return new Promise<string | undefined>((resolve) => (pick = resolve));
+        return new Promise<string | undefined>(() => undefined);
       },
     },
   };
@@ -395,30 +375,13 @@ test("the put tool shows the lead's own card, returns at once and records the pi
         subtask: { taskId: "TASK-1.2", title: "Second" },
         from: "Implementer",
         aboutThread: ["ws", "I"],
+        passOn: { card: "q1", answers: ["Postgres", "SQLite"] },
       },
     },
   ]);
-  expect(settles).toEqual([]);
-
-  pick("Move to SQLite");
-  await expect.poll(() => records.length).toBe(1);
-  expect(settles).toEqual([{ questionId: "q1", pick: "Move to SQLite" }]);
-  expect(records[0]).toEqual({
-    customType: "workflow-answer",
-    content: [
-      "Answered a question from TASK-1.2 (Second): Which database?",
-      "Answer: SQLite",
-      "Decided by: the user",
-      "Reason: The user picked it on your card.",
-    ].join("\n"),
-  });
 
   await run({ ...good, ask_reason: " It is  a matter of taste. " });
   expect(puts[1]).toMatchObject({ askReason: "It is  a matter of taste." });
-  pick(undefined);
-  await expect.poll(() => settles.length).toBe(2);
-  expect(settles[1]).toEqual({ questionId: "q1" });
-  expect(records).toHaveLength(1);
 
   put = { put: false, reason: "No open card. Nothing was shown." };
   expect(await run(good)).toBe("No open card. Nothing was shown.");
@@ -492,7 +455,7 @@ test("every choice and confirmation of a lead goes to the workflow lead, which d
           ),
     ...cardRoutingFake({
       workflows: () => records,
-      openThreads: () => [ref("L1")],
+      openThreads: () => [ref("L1"), ref("wf-1")],
       workspaces: () => [
         workspace(
           "ws",
@@ -642,32 +605,66 @@ test("every choice and confirmation of a lead goes to the workflow lead, which d
     where: "subtask TASK-1.2 (Title TASK-1.2) of the epic workflow for EPIC-W1",
     subtask: { taskId: "TASK-1.2", title: "Title TASK-1.2" },
     aboutThread: ["ws", "L1"],
+    passOn: { card: "q1", answers: ["Postgres", "SQLite. Remove the Postgres code."] },
+  });
+  // The app shows the card in the workflow thread. A pick on it goes on to the lead's card.
+  type Shown = Extract<SessionExtensionDialogRecord, { kind: "select" }> & {
+    passOn: { card: string; answers: readonly string[] };
+  };
+  const show = (result: PutResult): Shown => {
+    if (!result.put) throw new Error(result.reason);
+    const shown: Shown = {
+      kind: "select",
+      requestId: `own-${result.passOn.card}`,
+      title: result.title,
+      options: [...result.labels],
+      passOn: result.passOn,
+    };
+    own = [...own, shown];
+    return shown;
+  };
+  /** The user answers the card, or closes it with no pick, as the app's answer path does. */
+  const settle = async (shown: Shown, pick?: string) => {
+    own = own.filter((entry) => entry.requestId !== shown.requestId);
+    await owner.settleUserCard(wf, shown, pick);
+  };
+  const q1 = show(put);
+  expect(q1.passOn).toEqual({
+    card: "q1",
+    answers: ["Postgres", "SQLite. Remove the Postgres code."],
   });
   await refusedPut(card, "Your card about this question is still open.");
   expect(await owner.answerQuestion(wf, "q1", "SQLite", fromUser)).toMatchObject({
     answered: false,
     reason: expect.stringContaining("Your card about this question is still open"),
   });
-  expect(await owner.settleUserCard(wf, "q1", "Move to SQLite")).toMatchObject({
-    passed: true,
-    answer: "SQLite. Remove the Postgres code.",
-    result: { answered: true, taskId: "TASK-1.2", question: "Which database?" },
-  });
+  await settle(q1, "Move to SQLite");
   expect(responded.at(-1)).toEqual({
     ref: ref("L1"),
     response: { requestId: "q1", value: "SQLite. Remove the Postgres code." },
   });
-  expect(notes.at(-1)).toMatchObject({
-    ref: ref("L1"),
-    customType: "workflow-answer",
-    text: "Decided by the user, passed on by the workflow thread: SQLite. Remove the Postgres code.",
-  });
-  expect(await owner.settleUserCard(wf, "q1", "Move to SQLite")).toEqual({ passed: false });
+  expect(notes.slice(-2)).toMatchObject([
+    {
+      ref: ref("L1"),
+      customType: "workflow-answer",
+      text: "Decided by the user, passed on by the workflow thread: SQLite. Remove the Postgres code.",
+    },
+    {
+      ref: wf,
+      customType: "workflow-answer",
+      text: [
+        "Answered a question from TASK-1.2 (Title TASK-1.2): Which database?",
+        "Answer: SQLite. Remove the Postgres code.",
+        "Decided by: the user",
+        "Reason: The user picked it on your card.",
+      ].join("\n"),
+    },
+  ]);
 
   // A reply in text closes the card with no pick: the lead is told, and may then pass it on.
   const before = delivered.length;
-  expect(owner.putQuestion(wf, { ...card, questionId: "n1" })).toMatchObject({ put: true });
-  expect(await owner.settleUserCard(wf, "n1", undefined)).toEqual({ passed: false });
+  const n1 = show(owner.putQuestion(wf, { ...card, questionId: "n1" }));
+  await settle(n1);
   expect(delivered).toHaveLength(before + 1);
   expect(delivered.at(-1)).toMatchObject({
     ref: wf,
@@ -683,7 +680,7 @@ test("every choice and confirmation of a lead goes to the workflow lead, which d
   });
 
   // A confirmation takes Confirm or Decline, and a Lead decides type needs a reason to ask.
-  expect(
+  const x1 = show(
     owner.putQuestion(wf, {
       ...card,
       questionId: "x1",
@@ -692,8 +689,8 @@ test("every choice and confirmation of a lead goes to the workflow lead, which d
         { label: "Send it back", answer: "Decline" },
       ],
     }),
-  ).toMatchObject({ put: true });
-  expect(await owner.settleUserCard(wf, "x1", "Send it back")).toMatchObject({ passed: true });
+  );
+  await settle(x1, "Send it back");
   expect(responded.at(-1)).toEqual({
     ref: ref("L1"),
     response: { requestId: "x1", confirmed: false },
@@ -710,22 +707,21 @@ test("every choice and confirmation of a lead goes to the workflow lead, which d
     ),
   });
 
-  // A card whose own card closed elsewhere is taken down, and nobody is told.
-  const stale = owner.putQuestion(wf, { ...card, questionId: "g1" });
-  own = [
-    { kind: "select", requestId: "own-1", title: (stale as { title: string }).title, options: [] },
-    { kind: "select", requestId: "own-2", title: "Another card", options: [] },
-  ];
+  // A card whose own card closed elsewhere is taken down, and nobody is told. One shown again
+  // after a restart stays: the card it is about may come back after it.
+  const g1 = show(owner.putQuestion(wf, { ...card, questionId: "g1" }));
+  const gone: Shown = { ...g1, requestId: "own-gone", passOn: { ...g1.passOn, card: "gone" } };
+  own = [...own, { ...gone, restored: true }];
   await owner.closeStaleUserCards();
   expect(responded.filter((entry) => entry.ref.sessionId === "wf-1")).toEqual([]);
   responded.push({ ref: ref("L1"), response: { requestId: "g1", value: "Refuse" } });
   const told = delivered.length;
   await owner.closeStaleUserCards();
-  await owner.closeStaleUserCards();
   expect(responded.filter((entry) => entry.ref.sessionId === "wf-1")).toEqual([
-    { ref: wf, response: { requestId: "own-1", cancelled: true } },
+    { ref: wf, response: { requestId: "own-g1", cancelled: true } },
   ]);
-  expect(await owner.settleUserCard(wf, "g1", undefined)).toEqual({ passed: false });
+  // The app's answer path settles the card it closed: that tells nobody.
+  await settle(g1);
   expect(delivered).toHaveLength(told);
 
   // A new card of a type moved to Ask me is sent once, with the Ask me rule.
@@ -742,4 +738,101 @@ test("every choice and confirmation of a lead goes to the workflow lead, which d
   expect(relayed("d2")).toHaveLength(1);
   expect(relayed("d2")[0]!.text).toContain("Design and plan approval is set to Ask me");
   expect(forUser()).toEqual(["m1", "i1", "d2"]);
+});
+
+test("a lead's card shown again after a launch is sent only when its entry point shows no card about it", async () => {
+  const workflows = [workflow("W1", "wf-1", [lead("TASK-1.2", 1, "L1")])];
+  const held: SessionExtensionDialogRecord[] = [
+    { ...ask("q1"), restored: true },
+    {
+      kind: "confirm",
+      requestId: "d1",
+      title: "Approve design: A",
+      message: "Design A",
+      decisionType: "design",
+      restored: true,
+    },
+  ];
+  // The workflow lead's own card about d1, which it wrote before the app stopped.
+  const own: SessionExtensionDialogRecord = {
+    kind: "select",
+    requestId: "own-d1",
+    title: "Is design A what we want?",
+    options: ["Approve (recommended)", "Send it back"],
+    passOn: { card: "d1", answers: ["Confirm", "Decline"] },
+    restored: true,
+  };
+  const delivered: string[] = [];
+  const responded: { ref: SessionRef; response: HostUiResponse }[] = [];
+  const host: WorkflowOwnerHost = {
+    workflows: () => workflows,
+    saveWorkflows: async () => undefined,
+    workspacePath: () => undefined,
+    isArchived: () => false,
+    isArchiving: () => false,
+    isRunning: () => false,
+    archiveLead: async () => undefined,
+    publishWorkflows: () => undefined,
+    threadTitle: () => "Epic thread",
+    startLead: async () => {
+      throw new Error("not expected");
+    },
+    deliver: async (_to, text) => {
+      delivered.push(text);
+    },
+    pendingDialogs: (of) =>
+      (of.sessionId === "L1" ? held : [own]).filter(
+        (dialog) => !responded.some((entry) => entry.response.requestId === dialog.requestId),
+      ),
+    ...cardRoutingFake({
+      workflows: () => workflows,
+      openThreads: () => [ref("L1"), ref("wf-1")],
+      workspaces: () => [
+        workspace(
+          "ws",
+          "primary",
+          ["wf-1", "L1"].map((id) => session(id)),
+        ),
+      ],
+      settings: () =>
+        withDecisionDefault(EMPTY_LEAD_DECISION_SETTINGS, "project", "question", "lead"),
+    }),
+    appendNote: async () => undefined,
+    appendNoteOnce: async () => true,
+    respond: async (of, response) => {
+      responded.push({ ref: of, response });
+    },
+  };
+  const owner = createWorkflowOwner(host);
+
+  // Until every card is back, none is sent: the lead's own card may come back later.
+  await owner.relayQuestions();
+  await owner.relayQuestions();
+  expect(delivered).toEqual([]);
+
+  await owner.restoredCardsShown();
+  await owner.relayQuestions();
+  expect(delivered).toHaveLength(1);
+  expect(delivered[0]).toContain("Question id: q1");
+  // A card shown again is never closed as stale.
+  await owner.closeStaleUserCards();
+  expect(responded).toEqual([]);
+
+  const answered = await owner.answerQuestion(ref("wf-1"), "q1", "Postgres");
+  expect(answered.answered).toBe(true);
+  expect(responded).toEqual([{ ref: ref("L1"), response: { requestId: "q1", value: "Postgres" } }]);
+
+  // The user's pick on the card shown again goes on to the lead's card, with no message.
+  await owner.settleUserCard(
+    ref("wf-1"),
+    own as Extract<typeof own, { kind: "select" }> & {
+      passOn: { card: string; answers: string[] };
+    },
+    "Approve (recommended)",
+  );
+  expect(responded.at(-1)).toEqual({
+    ref: ref("L1"),
+    response: { requestId: "d1", confirmed: true },
+  });
+  expect(delivered).toHaveLength(1);
 });

@@ -30,7 +30,6 @@ The projection SHALL come from `buildThreadSidebarModel(state)`. Each `recencyOr
 - **AND** `needs_you` is true for the thread with the card, for the parent of the child with the card and for the workflow thread, and false for the Done thread and for the lead thread
 - **WHEN** the projection is built from a state with 400 primary workspaces, each named with 120 four-byte characters and holding one thread
 - **THEN** the JSON of the projects is at most 16384 bytes, they are the first workspaces in sidebar order, all 400 threads are listed, and every message of the snapshot is at most 65519 bytes as UTF-8 JSON
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "the projection lists projects and threads with the mvp fields"`
 
 ### Requirement: The phone gets the open thread's card and question records
 
@@ -45,7 +44,6 @@ For the open thread, main SHALL send the card the window draws (its first questi
 - **AND** W's card has W's id as thread and the subtask "TASK-9 Lead task", and W's open record carries the same subtask
 - **AND** L and M have no card, L's own open record is left out, and M has no question entry
 - **AND** Q has one card, for the older choice, and both of Q's records are open
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "the open thread's card and question records are projected as the window draws them"`
 
 #### Scenario: A phone reads an approval in full and answers it, and the needs-you mark follows
 
@@ -56,7 +54,6 @@ For the open thread, main SHALL send the card the window draws (its first questi
 - **WHEN** the phone sends `answer` for the card with option 0 and the text "ship it"
 - **THEN** it decrypts a `command_result` with `ok` true, the tool's log holds exactly one entry, approved, and the model's next request holds the tool result followed by the user message "ship it"
 - **AND** the phone decrypts a `state_change` with `cards` as an empty list, the question entry with the outcome "Confirm", and Alpha with `needs_you` false, and the window shows no question card
-- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/phone-cards.spec.ts -g "a phone reads an approval in full and answers it, and the needs-you mark follows"`
 
 ### Requirement: The projection marks task members and lists a lead's pills
 
@@ -70,7 +67,6 @@ A task's workers and helpers SHALL carry `task_lead`. A task's lead SHALL carry 
 - **AND** the pill of D has `needs_you` true, the pill of I has status "running", and the pill of L has status "idle" and `needs_you` false
 - **AND** L's own `needs_you` is true, from D's text prompt
 - **AND** D, I, H1, H2, P and C have no `task_threads`
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "task members name their lead and the lead lists its pills"`
 
 ### Requirement: The projection marks workflow subtask leads, lists a workflow's pills and flags rolled-up running
 
@@ -87,7 +83,6 @@ A thread SHALL carry `workflow_thread`, the workflow thread's key, exactly when 
 - **AND** in the same state without D2's text prompt, F has `needs_you` false and `rolled_up_running` true
 - **AND** in the same state with S2 pinned, S2 still has `workflow_thread` F, and F's `workflow_threads` ids are still F, S1, S2, with S2's pill `needs_you` true
 - **AND** S1 still has `task_threads` with I1, and I1 has `task_lead` S1
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-projection.spec.ts -g "a workflow lists its subtask leads as pills and rows flag rolled-up running"`
 
 ### Requirement: No phone gets a Sub-thread cards row, and every phone gets the raising thread's label
 
@@ -101,7 +96,6 @@ The desktop SHALL send no `subthread_card` row in `thread_decisions` and `projec
 - **AND** T's transcript for the phone has two entries of kind `decision`, with the types `subtask_question` and `subthread_card`, the second with the label "Sub-thread cards" and `decided_by` `lead`, and a question entry for r1 whose `from` is "Reviewer"; and T's cards are one card r1 whose `thread` is T and whose `from` is "Reviewer"
 - **WHEN** the same is done for a phone at version 14
 - **THEN** the rows and the command result are the same; T's transcript for the phone has exactly one entry of kind `decision`, of type `subtask_question`, and every other entry the same as at version 15; and the card r1 and its question entry still carry `from` "Reviewer"
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-decisions.spec.ts -g "no phone gets a sub-thread cards row, and every phone gets the raising thread's label"`
 
 ## REMOVED Requirements
 
