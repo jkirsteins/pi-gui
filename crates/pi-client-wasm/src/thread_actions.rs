@@ -1,0 +1,488 @@
+//! The JSON mapping of the thread and project action rules.
+//!
+//! A thread is `[workspace, session]`. A selection is `selectedWorkspaceId`, `selectedSessionId`
+//! and `activeView`, as the window's state names them. A call with input that does not parse
+//! throws.
+
+#![allow(
+    clippy::missing_errors_doc,
+    reason = "every call that reads JSON fails the same way: see the module docs"
+)]
+
+use pi_client_core::thread_actions::{
+    self as rules, Action, Candidate, Change, Edit, Field, Folder, Follow, Live, MenuEntry,
+    PinTime, Question, Selection, Set, ThreadFlags,
+};
+use pi_client_core::thread_tree::ThreadRef;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use wasm_bindgen::JsError;
+use wasm_bindgen::prelude::wasm_bindgen;
+
+use crate::json;
+
+fn parse<T: DeserializeOwned>(call: &str, input: &str) -> Result<T, JsError> {
+    serde_json::from_str(input)
+        .map_err(|error| JsError::new(&format!("{call}: the facts do not parse: {error}")))
+}
+
+type RefText = (String, String);
+
+fn thread_ref((workspace, session): RefText) -> ThreadRef {
+    ThreadRef { workspace, session }
+}
+
+fn thread_refs(threads: Vec<RefText>) -> Vec<ThreadRef> {
+    threads.into_iter().map(thread_ref).collect()
+}
+
+fn pair(thread: &ThreadRef) -> RefText {
+    (thread.workspace.clone(), thread.session.clone())
+}
+
+// ---------------------------------------------------------------- small rules
+
+/// Whether a thread's run can be stopped.
+#[wasm_bindgen(js_name = canStop)]
+#[must_use]
+pub fn can_stop(running: bool, led: bool) -> bool {
+    rules::can_stop(running, led)
+}
+
+/// Whether a thread can be forked.
+#[wasm_bindgen(js_name = canFork)]
+#[must_use]
+pub fn can_fork(running: bool) -> bool {
+    rules::can_fork(running)
+}
+
+/// Whether a trimmed name is a change.
+#[wasm_bindgen(js_name = nameChanges)]
+#[must_use]
+pub fn name_changes(current: &str, next: &str) -> bool {
+    rules::name_changes(current, next)
+}
+
+/// The text of a question about the thing called `name`.
+#[wasm_bindgen]
+pub fn question(kind: &str, name: &str) -> Result<String, JsError> {
+    let kind = match kind {
+        "archive" => Question::Archive,
+        "removeWorktree" => Question::RemoveWorktree,
+        "removeFromSidebar" => Question::RemoveFromSidebar,
+        "removeFromApp" => Question::RemoveFromApp,
+        _ => return Err(JsError::new(&format!("question: no question {kind}"))),
+    };
+    Ok(rules::question(kind, name))
+}
+
+/// The pinned order after `key` is pinned or unpinned.
+#[wasm_bindgen(js_name = pinnedOrder)]
+#[must_use]
+pub fn pinned_order(order: Vec<String>, key: &str, pinned: bool) -> Vec<String> {
+    rules::pinned_order(order, key, pinned)
+}
+
+// ---------------------------------------------------------------- the menu
+
+fn entry_name(entry: MenuEntry) -> String {
+    match entry {
+        MenuEntry::Rename => "rename",
+        MenuEntry::Restore => "restore",
+        MenuEntry::Pin => "pin",
+        MenuEntry::Unpin => "unpin",
+        MenuEntry::Archive => "archive",
+        MenuEntry::MarkRead => "markRead",
+        MenuEntry::AddScheduledTask => "addScheduledTask",
+        MenuEntry::EditScheduledTask => "editScheduledTask",
+        MenuEntry::CopyId => "copyId",
+    }
+    .to_owned()
+}
+
+/// The entries of a thread's menu, in order. The bits of `flags` are: archived, pinned, unseen,
+/// task member, worktree removed, scheduled.
+#[wasm_bindgen(js_name = threadMenu)]
+#[must_use]
+pub fn thread_menu(flags: u32) -> Vec<String> {
+    let flag = |bit: u32| flags & (1 << bit) != 0;
+    rules::thread_menu(ThreadFlags {
+        archived: flag(0),
+        pinned: flag(1),
+        unseen: flag(2),
+        task_member: flag(3),
+        worktree_removed: flag(4),
+        scheduled: flag(5),
+    })
+    .into_iter()
+    .map(entry_name)
+    .collect()
+}
+
+/// The archive or restore button of a thread's row, or undefined for none.
+#[wasm_bindgen(js_name = rowButton)]
+#[must_use]
+pub fn row_button(archived: bool, worktree_removed: bool) -> Option<String> {
+    rules::row_button(archived, worktree_removed).map(entry_name)
+}
+
+// ---------------------------------------------------------------- the selection
+
+#[derive(Deserialize, Serialize, Default, Clone)]
+#[serde(rename_all = "camelCase", default)]
+struct SelectionJson {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    selected_workspace_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    selected_session_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    active_view: Option<String>,
+}
+
+impl From<SelectionJson> for Selection {
+    fn from(input: SelectionJson) -> Self {
+        Self {
+            workspace: input.selected_workspace_id,
+            session: input.selected_session_id,
+            view: input.active_view,
+        }
+    }
+}
+
+impl From<&Selection> for SelectionJson {
+    fn from(selection: &Selection) -> Self {
+        Self {
+            selected_workspace_id: selection.workspace.clone(),
+            selected_session_id: selection.session.clone(),
+            active_view: selection.view.clone(),
+        }
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct CandidateInput {
+    id: String,
+    gone: bool,
+    updated: u32,
+    title: u32,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct FolderInput {
+    id: String,
+    worktree: bool,
+    root: Option<String>,
+    sessions: Vec<CandidateInput>,
+}
+
+fn folders(input: Vec<FolderInput>) -> Vec<Folder> {
+    input
+        .into_iter()
+        .map(|folder| Folder {
+            id: folder.id,
+            worktree: folder.worktree,
+            root: folder.root,
+            sessions: folder
+                .sessions
+                .into_iter()
+                .map(|session| Candidate {
+                    id: session.id,
+                    gone: session.gone,
+                    updated: session.updated,
+                    title: session.title,
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct FamilyInput {
+    current: SelectionJson,
+    threads: Vec<RefText>,
+    root: String,
+}
+
+/// Where the window goes after the user archives a thread and its family.
+#[wasm_bindgen(js_name = selectionAfterFamily)]
+pub fn selection_after_family(input: &str) -> Result<String, JsError> {
+    let input: FamilyInput = parse("selectionAfterFamily", input)?;
+    let next = rules::selection_after_family(
+        &input.current.into(),
+        &thread_refs(input.threads),
+        &input.root,
+    );
+    Ok(json(&SelectionJson::from(&next)))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct ArchiveInput {
+    current: SelectionJson,
+    current_start: Option<String>,
+    before: SelectionJson,
+    before_start: Option<String>,
+    folders: Vec<FolderInput>,
+    target: RefText,
+    family: Vec<RefText>,
+}
+
+/// Where the window goes after one thread, with no family, is archived.
+#[wasm_bindgen(js_name = selectionAfterArchiving)]
+pub fn selection_after_archiving(input: &str) -> Result<String, JsError> {
+    let input: ArchiveInput = parse("selectionAfterArchiving", input)?;
+    let next = rules::selection_after_archiving(
+        &input.current.into(),
+        &folders(input.folders),
+        &thread_ref(input.target),
+    );
+    Ok(json(&SelectionJson::from(&next)))
+}
+
+/// Where the window goes when a thread and its family are archived.
+#[wasm_bindgen(js_name = selectionAfterArchive)]
+pub fn selection_after_archive(input: &str) -> Result<String, JsError> {
+    let input: ArchiveInput = parse("selectionAfterArchive", input)?;
+    let next = rules::selection_after_archive(
+        &input.current.into(),
+        &folders(input.folders),
+        &thread_ref(input.target),
+        &thread_refs(input.family),
+    );
+    Ok(json(&SelectionJson::from(&next)))
+}
+
+/// Like `selectionAfterArchive`, but `null` when the window moved while the archive was held.
+#[wasm_bindgen(js_name = selectionAfterHeldArchive)]
+pub fn selection_after_held_archive(input: &str) -> Result<String, JsError> {
+    let input: ArchiveInput = parse("selectionAfterHeldArchive", input)?;
+    let next = rules::selection_after_held_archive(
+        &input.before.into(),
+        input.before_start.as_deref(),
+        &input.current.into(),
+        input.current_start.as_deref(),
+        &folders(input.folders),
+        &thread_ref(input.target),
+        &thread_refs(input.family),
+    );
+    Ok(json(&next.as_ref().map(SelectionJson::from)))
+}
+
+// ---------------------------------------------------------------- what shows early
+
+#[derive(Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+enum ActionInput {
+    Archive {
+        threads: Vec<RefText>,
+        #[serde(default)]
+        before: Option<SelectionJson>,
+        #[serde(default)]
+        next: Option<SelectionJson>,
+    },
+    Restore {
+        thread: RefText,
+    },
+    MarkRead {
+        thread: RefText,
+    },
+    Pin {
+        thread: RefText,
+        pinned: bool,
+    },
+    Fork {
+        thread: RefText,
+    },
+    RenameThread {
+        thread: RefText,
+    },
+    RenameProject {
+        project: String,
+    },
+    RemoveProject {
+        project: String,
+    },
+    RemoveWorktree {
+        project: String,
+    },
+    Stop {
+        thread: RefText,
+    },
+}
+
+#[derive(Deserialize, Serialize, Clone, Copy)]
+#[serde(rename_all = "camelCase")]
+enum FieldName {
+    Title,
+    ProjectName,
+    Pin,
+    Unpin,
+    ArchivePending,
+    NotArchived,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum FollowJson {
+    Move {
+        before: SelectionJson,
+        next: SelectionJson,
+    },
+    Open {
+        thread: RefText,
+    },
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ChangeOut {
+    threads: Vec<RefText>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    project: Option<String>,
+    field: FieldName,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    follow: Option<FollowJson>,
+}
+
+/// What an action shows before the desktop answers, or `null` for nothing.
+#[wasm_bindgen(js_name = changeOf)]
+pub fn change_of(input: &str) -> Result<String, JsError> {
+    let action = match parse("changeOf", input)? {
+        ActionInput::Archive {
+            threads,
+            before,
+            next,
+        } => Action::Archive {
+            threads: thread_refs(threads),
+            selection: before
+                .zip(next)
+                .map(|(before, next)| (before.into(), next.into())),
+        },
+        ActionInput::Restore { thread } => Action::Restore(thread_ref(thread)),
+        ActionInput::MarkRead { thread } => Action::MarkRead(thread_ref(thread)),
+        ActionInput::Pin { thread, pinned } => Action::Pin {
+            thread: thread_ref(thread),
+            pinned,
+        },
+        ActionInput::Fork { thread } => Action::Fork(thread_ref(thread)),
+        ActionInput::RenameThread { thread } => Action::RenameThread(thread_ref(thread)),
+        ActionInput::RenameProject { project } => Action::RenameProject(project),
+        ActionInput::RemoveProject { project } => Action::RemoveProject(project),
+        ActionInput::RemoveWorktree { project } => Action::RemoveWorktree(project),
+        ActionInput::Stop { thread } => Action::Stop(thread_ref(thread)),
+    };
+    Ok(json(&rules::change_of(action).map(change_out)))
+}
+
+fn change_out(change: Change) -> ChangeOut {
+    ChangeOut {
+        threads: change.threads.iter().map(pair).collect(),
+        project: change.project,
+        field: match change.field {
+            Field::Title => FieldName::Title,
+            Field::ProjectName => FieldName::ProjectName,
+            Field::Pin { pinned: true } => FieldName::Pin,
+            Field::Pin { pinned: false } => FieldName::Unpin,
+            Field::ArchivePending => FieldName::ArchivePending,
+            Field::NotArchived => FieldName::NotArchived,
+        },
+        follow: change.follow.map(|follow| match follow {
+            Follow::Move { before, next } => FollowJson::Move {
+                before: (&before).into(),
+                next: (&next).into(),
+            },
+            Follow::Open(thread) => FollowJson::Open {
+                thread: pair(&thread),
+            },
+        }),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EditInput {
+    field: FieldName,
+    #[serde(default)]
+    follow: Option<FollowJson>,
+    #[serde(flatten)]
+    selection: SelectionJson,
+    present: bool,
+    #[serde(default)]
+    pinned: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EditOut {
+    set: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    time: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    first: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    selection: Option<SelectionJson>,
+    clear_composer: bool,
+}
+
+fn edit_out(edit: &Edit) -> EditOut {
+    let (set, time, first) = match edit.set {
+        Set::Title => ("title", None, None),
+        Set::ProjectName => ("projectName", None, None),
+        Set::Pin { time, first } => {
+            let time = match time {
+                PinTime::Keep => "keep",
+                PinTime::New => "new",
+                PinTime::Clear => "clear",
+            };
+            ("pin", Some(time), Some(first))
+        }
+        Set::ArchivePending => ("archivePending", None, None),
+        Set::NotArchived => ("notArchived", None, None),
+    };
+    EditOut {
+        set,
+        time,
+        first,
+        selection: edit.selection.as_ref().map(SelectionJson::from),
+        clear_composer: edit.clear_composer,
+    }
+}
+
+/// What a pending change does to one pushed state, or `null` to leave it as it is. The input
+/// names no thread the change touches, so its size does not grow with them.
+#[wasm_bindgen]
+pub fn edit(input: &str) -> Result<String, JsError> {
+    let input: EditInput = parse("edit", input)?;
+    let change = Change {
+        threads: Vec::new(),
+        project: None,
+        field: match input.field {
+            FieldName::Title => Field::Title,
+            FieldName::ProjectName => Field::ProjectName,
+            FieldName::Pin => Field::Pin { pinned: true },
+            FieldName::Unpin => Field::Pin { pinned: false },
+            FieldName::ArchivePending => Field::ArchivePending,
+            FieldName::NotArchived => Field::NotArchived,
+        },
+        follow: input.follow.map(|follow| match follow {
+            FollowJson::Move { before, next } => Follow::Move {
+                before: before.into(),
+                next: next.into(),
+            },
+            FollowJson::Open { thread } => Follow::Open(thread_ref(thread)),
+        }),
+    };
+    let live = Live {
+        selection: input.selection.into(),
+        present: input.present,
+        pinned: input.pinned,
+    };
+    Ok(json(&rules::edit(&change, &live).as_ref().map(edit_out)))
+}

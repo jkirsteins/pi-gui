@@ -10,9 +10,9 @@
 
 ## 2. The rules in Rust
 
-- [ ] 2.1 `crates/pi-client-core/src/thread_actions.rs`: `Action`, `Change`, `change_of`, `edit`, `thread_menu`, `can_stop`, `can_fork`, `name_changes`, `archive_asks`, `question`, `pinned_order` and the selection rules. Add `archive_family` to `ThreadTree`. No new dependency.
-- [ ] 2.2 `crates/pi-client-core/tests/thread_actions.rs`: truth tables for the small rules, the exact question texts, and that `change_of` answers `None` for mark read, fork, remove project, remove worktree and Stop.
-- [ ] 2.3 `crates/pi-client-wasm/src/thread_actions.rs`: the JSON types and exports. Input that does not parse throws, as in `thread_list.rs`.
+- [x] 2.1 `crates/pi-client-core/src/thread_actions.rs`: `Action`, `Change`, `change_of`, `edit`, `thread_menu`, `can_stop`, `can_fork`, `name_changes`, `archive_asks`, `question`, `pinned_order` and the selection rules. Add `archive_family` to `ThreadTree`. No new dependency.
+- [x] 2.2 `crates/pi-client-core/tests/thread_actions.rs`: truth tables for the small rules, the exact question texts, and that `change_of` answers `None` for mark read, fork, remove project, remove worktree and Stop.
+- [x] 2.3 `crates/pi-client-wasm/src/thread_actions.rs`: the JSON types and exports. Input that does not parse throws, as in `thread_list.rs`.
 
 ## 3. The desktop calls the core
 
