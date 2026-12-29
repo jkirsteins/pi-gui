@@ -5042,6 +5042,12 @@ async function moveSessionToId(
     .join("");
   try {
     await writeFile(file, lines, { flag: "wx" });
+  } catch (error) {
+    // A partial write must not stay under the chosen id. With EEXIST the file is not ours.
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+      await unlink(file).catch(() => undefined);
+    }
+    throw error;
   } finally {
     await removeIntermediateForkSession(oldFile, undefined);
   }

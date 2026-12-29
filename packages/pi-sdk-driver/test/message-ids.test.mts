@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
+import fsPromises, { mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -394,6 +395,49 @@ await test("a fork takes the chosen session id and leaves no other session file"
     );
     await reopened.closeSession(fork.snapshot.ref);
   }
+  await driver.closeSession(ref);
+});
+
+await test("a fork whose session file cannot be written leaves no session file", async (t) => {
+  const { workspace, makeDriver } = await setup(t);
+  const driver = makeDriver((model) => reply(model, "ok"));
+  const ref = await create(driver, workspace);
+  const done = completed(driver, ref);
+  await driver.sendUserMessage(ref, { text: "first" });
+  await done;
+  const answer = (await driver.getTranscript(ref)).find(
+    (item) => item.kind === "message" && item.role === "assistant",
+  );
+  assert.ok(answer?.kind === "message");
+  const agentDir = process.env.PI_CODING_AGENT_DIR!;
+  const sessionFiles = async () =>
+    (await readdir(join(agentDir, "sessions"), { recursive: true }))
+      .filter((file) => file.endsWith(".jsonl"))
+      .sort();
+
+  const before = await sessionFiles();
+  const sessionId = randomUUID();
+  const write = fsPromises.writeFile;
+  const full = t.mock.method(fsPromises, "writeFile", (async (file, data, options) => {
+    if (!String(file).includes(sessionId)) return write(file, data, options);
+    await write(file, String(data).slice(0, 20), options);
+    throw Object.assign(new Error("file too large"), { code: "EFBIG" });
+  }) as typeof write);
+  syncBuiltinESMExports();
+  t.after(() => {
+    full.mock.restore();
+    syncBuiltinESMExports();
+  });
+  await assert.rejects(
+    driver.forkSession(ref, {
+      targetWorkspace: workspace,
+      sourceMessageId: answer.sourceMessageId!,
+      position: "after",
+      sessionId,
+    }),
+    /file too large/,
+  );
+  assert.deepEqual(await sessionFiles(), before);
   await driver.closeSession(ref);
 });
 
