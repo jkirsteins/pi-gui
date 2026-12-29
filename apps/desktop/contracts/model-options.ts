@@ -74,7 +74,7 @@ export interface ModelSelection {
 }
 
 /** One line of the model pickers: a model and, for Anthropic and OpenAI, how it is billed. */
-export interface ModelChoice {
+export interface ModelPickerChoice {
   readonly providerId: string;
   readonly modelId: string;
   /** Set for Anthropic and OpenAI models only. */
@@ -155,7 +155,7 @@ function sourceRecords(
   );
 }
 
-function billedChoice(model: RuntimeModelRecord, billing: BillingType): ModelChoice {
+function billedChoice(model: RuntimeModelRecord, billing: BillingType): ModelPickerChoice {
   const maker = MAKERS[model.providerId]!;
   const name = shortModelName(model.label);
   return {
@@ -168,7 +168,7 @@ function billedChoice(model: RuntimeModelRecord, billing: BillingType): ModelCho
   };
 }
 
-function billedChoices(runtime: RuntimeSnapshot, current?: ModelSelection): ModelChoice[] {
+function billedChoices(runtime: RuntimeSnapshot, current?: ModelSelection): ModelPickerChoice[] {
   return (["Anthropic", "OpenAI"] as const).flatMap((maker) => {
     const plan = planSource(runtime, maker);
     const lines = new Map(
@@ -187,7 +187,7 @@ function billedChoices(runtime: RuntimeSnapshot, current?: ModelSelection): Mode
     const api = billingReady(runtime, apiProvider, "api")
       ? sourceRecords(runtime, apiProvider).filter(enabled)
       : [];
-    const sorted = (choices: ModelChoice[]) =>
+    const sorted = (choices: ModelPickerChoice[]) =>
       choices.sort((left, right) => left.name.localeCompare(right.name));
     return [
       ...sorted([...lines.values()].map((model) => billedChoice(model, "plan"))),
@@ -204,7 +204,7 @@ function otherName(model: RuntimeModelRecord): string {
 export function modelChoices(
   runtime: RuntimeSnapshot | undefined,
   current?: ModelSelection,
-): readonly ModelChoice[] {
+): readonly ModelPickerChoice[] {
   if (!runtime) {
     return [];
   }
@@ -247,7 +247,7 @@ export function pickerModels(
   runtime: RuntimeSnapshot | undefined,
   current?: ModelSelection,
 ): readonly PickerModel[] {
-  const byModel = new Map<string, ModelChoice>();
+  const byModel = new Map<string, ModelPickerChoice>();
   for (const choice of modelChoices(runtime, current)) {
     const key = `${choice.providerId}:${choice.modelId}`;
     const wanted =
