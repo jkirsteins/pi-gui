@@ -7,7 +7,7 @@ The user wants a thread that waits for an answer to still wait after a restart, 
 ## What Changes
 
 - **A card open when pi-gui stopped is shown again** after launch (quit, kill or crash), with the same id and content and no run. Its mark stays in the catalog until the card is answered or closed, so it comes back once on every launch.
-- **The answer goes to the thread** as one message from pi-gui. Only then does the thread work. Messages that reach the thread meanwhile wait in its queue.
+- **The answer goes to the thread** as one message from pi-gui. Only then does the thread work. Messages from other threads, agents, schedules and the app that reach the thread meanwhile wait in its queue, behind the answer. The user's own message, from the window or the phone, is a reply as for a live card: it closes the restored card without an answer and reaches the thread.
 - **The same card asked again takes that answer once**, with no second card. So a lead whose `set_stage` asked "Approve design" calls `set_stage` again and moves on.
 - **A restored merge card** puts the pull request in the merge queue on a Merge answer, as the live card does.
 - **Task leads (jk's "continue cut-off leads")**: a lead that shows a card again gets only the card, no "The app stopped while this thread was working" message. A lead cut off mid-step with no card keeps that message.
