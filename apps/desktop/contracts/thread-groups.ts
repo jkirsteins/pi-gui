@@ -434,6 +434,7 @@ function listFacts(state: DesktopAppState, nowMs: number): string {
       nextRun: task.nextRunAt,
     })),
     merging: [...mergeStatusByThread(state.mergeQueue).keys()],
+    mcpWaiting: Object.keys(state.mcpWaitsBySession),
     starting: state.threadStarts.map((start) => start.id),
     runs: runs.map((run) =>
       item(run.workspaceId, scriptRunActivityAt(run), run.scriptName, Boolean(run.archivedAt)),

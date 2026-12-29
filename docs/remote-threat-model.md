@@ -60,6 +60,7 @@ Who: someone who holds the user's phone.
 - A revoked key stays refused, even with a new valid pairing secret. Test: `crates/pi-remote-protocol/tests/pairing.rs` `unknown_or_revoked_device_is_refused`.
 - A revoked phone deletes its saved credentials and stops retrying. Test: `crates/pi-remote-core/tests/pairing.rs` `ending_answers_stop_retrying`.
 - Credentials copied off the phone do not work elsewhere: the relay needs an assertion by the App Attest key, which stays in the phone's Secure Enclave. Test: `apps/relay/test/relay.test.mjs` `missing, invalid, replayed and unpaired proofs are refused with their own reasons`.
+- The redirect of an MCP sign-in, which holds an authorization code, is not in the debug text of a message. Test: `crates/pi-remote-protocol/tests/mcp_waits.rs` `the_debug_text_of_a_message_hides_the_redirect`.
 
 ### Residual risks
 
@@ -67,6 +68,7 @@ Who: someone who holds the user's phone.
 - Anyone who can unlock the phone can drive the desktop until the user revokes it, because the app has no lock of its own.
 - The keys are stored in the Keychain with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` (`apps/ios/Pi/Shell/Keychain.swift`). No automated test checks this.
 - The phone keeps showing its last view while offline.
+- A paired phone can sign the desktop in to an MCP account of its choice, because it sends the address the sign-in page redirected to. The desktop delivers a redirect only to the running sign-in's own loopback address, and desktop unit tests check this (`apps/desktop/tests/unit/mcp-phone-sign-in.spec.ts`).
 
 ## Leaked pairing QR code
 

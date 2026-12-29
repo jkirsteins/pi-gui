@@ -6,7 +6,7 @@ use crate::view::{
 };
 use pi_client_core::thread_marks::{Facts, Mark, has_top_row, thread_mark};
 use pi_remote_protocol::{
-    Card, EntryKind, IntentKind, LimitLine, MergeLane, Project, QueuedMessage, QuietKind,
+    Card, EntryKind, IntentKind, LimitLine, McpWait, MergeLane, Project, QueuedMessage, QuietKind,
     QuietMark, SectionPage, StateChange, StateSnapshot, TaskThread, ThreadIntent, ThreadStatus,
     ThreadSummary, TranscriptEntry, WorkflowBoard,
 };
@@ -59,6 +59,8 @@ pub(crate) struct Mirror {
     cache: ThreadCache<(u32, Vec<Row>)>,
     pub replies: HashMap<u32, CachedReply>,
     pub cards: Vec<Card>,
+    /// The open thread's MCP waits, from its newest snapshot or change.
+    pub mcp_waits: Vec<McpWait>,
     /// The open thread's queued messages, from its newest snapshot or change.
     pub queue: Vec<QueuedMessage>,
     /// The lanes of the merge queue, from the newest snapshot or change.
@@ -93,6 +95,7 @@ impl Default for Mirror {
             cache: ThreadCache::new(RECENT_THREADS),
             replies: HashMap::new(),
             cards: Vec::new(),
+            mcp_waits: Vec::new(),
             queue: Vec::new(),
             merge_queue: Vec::new(),
             limits: Vec::new(),
@@ -145,6 +148,7 @@ impl Mirror {
             self.cache.put(&left, (start, rows));
         }
         self.cards.clear();
+        self.mcp_waits.clear();
         self.queue.clear();
         self.intent = None;
         self.workflow = None;
@@ -170,6 +174,7 @@ impl Mirror {
         self.fresh = true;
         self.resync_sent = false;
         self.cards = snapshot.cards;
+        self.mcp_waits = snapshot.mcp_waits;
         self.queue = snapshot.queue;
         self.merge_queue = snapshot.merge_queue;
         self.limits = snapshot.limits;
@@ -219,6 +224,9 @@ impl Mirror {
         }
         if let Some(cards) = change.cards.filter(|_| self.open_snapshot_seen) {
             self.cards = cards;
+        }
+        if let Some(waits) = change.mcp_waits.filter(|_| self.open_snapshot_seen) {
+            self.mcp_waits = waits;
         }
         if let Some(queue) = change.queue.filter(|_| self.open_snapshot_seen) {
             self.queue = queue;

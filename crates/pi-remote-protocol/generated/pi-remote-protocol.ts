@@ -1,3 +1,9 @@
+/**
+ * The address a sign-in page redirected to. It holds an authorization code, so its debug text
+ * does not show it.
+ */
+export type RedirectUrl = string;
+
 /** A comment on a task. Needs protocol version 10. */
 export interface BacklogComment {
 	/** The comment's markdown. */
@@ -374,6 +380,44 @@ export interface LimitLine {
 	title: string;
 	/** The detail text. */
 	detail: string;
+}
+
+/** The sign-in page of an MCP server and the loopback address it redirects to. */
+export interface McpSignInLink {
+	/** The page to open. */
+	url: string;
+	/** The address whose request the phone catches. */
+	redirect: string;
+}
+
+/** Where a wait for an MCP server stands. */
+export enum McpWaitState {
+	/** The server needs a sign-in. */
+	NeedsSignIn = "needs_sign_in",
+	/** A sign-in is starting. */
+	Starting = "starting",
+	/** A sign-in started on the phone waits for the redirect. */
+	SignInOpen = "sign_in_open",
+	/** A sign-in is open on the desktop. */
+	OnMac = "on_mac",
+	/** The server failed to connect. */
+	Failed = "failed",
+	/** The desktop is connecting to the server. */
+	Checking = "checking",
+}
+
+/** An MCP server that a thread's run waits for. */
+export interface McpWait {
+	/** The id an action names the wait by. */
+	id: string;
+	/** The name of the server. */
+	server: string;
+	/** Where the wait stands. */
+	state: McpWaitState;
+	/** The last thing that went wrong. */
+	error?: string;
+	/** The sign-in page, while a sign-in started on the phone is open. */
+	sign_in?: McpSignInLink;
 }
 
 /** One task of a merge queue lane. Needs protocol version 14. */
@@ -771,6 +815,11 @@ export interface StateChange {
 	transcript?: TranscriptPage;
 	/** The new card list of the subscribed thread, when it changed; empty once the card closed. */
 	cards?: Card[];
+	/**
+	 * The new MCP waits of the subscribed thread, when they changed; empty once none is left.
+	 * Needs protocol version 17.
+	 */
+	mcp_waits?: McpWait[];
 	/** The new queue of the subscribed thread, when it changed; empty once it is empty. */
 	queue?: QueuedMessage[];
 	/** The new lanes of the merge queue, when they changed; empty once there are none. Needs protocol version 14. */
@@ -795,6 +844,8 @@ export interface StateSnapshot {
 	transcript?: TranscriptPage;
 	/** The open card of the subscribed thread, if any. */
 	cards?: Card[];
+	/** The MCP servers the subscribed thread's run waits for. Needs protocol version 17. */
+	mcp_waits?: McpWait[];
 	/** The queued messages of the subscribed thread, in queue order. */
 	queue?: QueuedMessage[];
 	/** The lanes of the merge queue. Needs protocol version 14. */
@@ -831,6 +882,22 @@ export type HelloReply =
 }}
 	/** The desktop refused the phone. */
 	| { type: "refused", content?: undefined };
+
+/** What the phone does about a wait for an MCP server. */
+export type McpWaitAction = 
+	/** Start a sign-in for the phone. */
+	| { type: "sign_in", content?: undefined }
+	/** Stop the running sign-in. */
+	| { type: "cancel_sign_in", content?: undefined }
+	/** Give the desktop the address the sign-in page redirected to. */
+	| { type: "finish_sign_in", content: {
+	/** The address, with the authorization code. */
+	redirect: RedirectUrl;
+}}
+	/** Connect to the server again. */
+	| { type: "check_again", content?: undefined }
+	/** Let the run continue without the server. */
+	| { type: "skip", content?: undefined };
 
 /** A message sent through an open session. */
 export type Message = 
@@ -1205,6 +1272,13 @@ export type ThreadAction =
 }}
 	/** Archive the thread and the threads it started, like the sidebar's Archive. Needs protocol version 9. */
 	| { type: "archive", content?: undefined }
+	/** Act on an MCP server the thread's run waits for. Needs protocol version 17. */
+	| { type: "mcp", content: {
+	/** The id of the wait. */
+	wait: string;
+	/** What to do. */
+	action: McpWaitAction;
+}}
 	/** Change the thread's model. Needs protocol version 7. */
 	| { type: "set_model", content: {
 	/** The provider id. */

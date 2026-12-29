@@ -21,6 +21,7 @@ final class CoreShell: ObservableObject {
     }()
     private var broken: Set<String> = []
     private var answerWaiters: [String: @MainActor (String?) -> Void] = [:]
+    private var signInPage: SignInPage?
     private lazy var publisher = ViewPublisher<ViewModel>(
         decode: { try? ViewModel.bincodeDeserialize(input: $0) },
         apply: { [weak self] in self?.view = $0 }
@@ -89,6 +90,8 @@ final class CoreShell: ObservableObject {
             store(operation)
         case .notificationOutcome(let outcome):
             answerWaiters.removeValue(forKey: outcome.id)?(outcome.error)
+        case .signInPage(let operation):
+            showSignInPage(operation, id: id)
         case .attest(let operation):
             Task {
                 let output = await AppAttest.perform(operation)
@@ -107,6 +110,20 @@ final class CoreShell: ObservableObject {
             answer(id) { try prefsOutput(for: operation).bincodeSerialize() }
         default:
             break
+        }
+    }
+
+    private func showSignInPage(_ operation: SignInPageOperation, id: UInt32) {
+        signInPage?.close()
+        signInPage = nil
+        guard case .open(let url, let redirect) = operation else { return }
+        let page = SignInPage()
+        signInPage = page
+        page.open(url: url, redirect: redirect) { [weak self] output in
+            // Later, so that a page closed while an effect runs does not call back into the core from there.
+            Task {
+                if let bytes = try? output.bincodeSerialize() { self?.resolve(id, bytes) }
+            }
         }
     }
 

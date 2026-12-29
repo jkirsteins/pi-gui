@@ -14,7 +14,7 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { promisify } from "node:util";
 import { deflateSync } from "node:zlib";
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { _electron as electron, type ElectronApplication } from "playwright";
 import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
 import type { PiDesktopApi } from "../../contracts/ipc";
@@ -300,7 +300,10 @@ function createDesktopHarness(electronApp: ElectronApplication): DesktopHarness 
   let reachedWillQuit = false;
   electronApp.process().stderr?.on("data", (chunk: Buffer) => {
     const text = chunk.toString("utf8");
-    if (text.includes(WILL_QUIT_MARKER)) reachedWillQuit = true;
+    if (!reachedWillQuit && text.includes(WILL_QUIT_MARKER)) {
+      reachedWillQuit = true;
+      allowElectronTeardown();
+    }
     outputTail.push(...text.split("\n").filter(Boolean));
     outputTail.splice(0, Math.max(0, outputTail.length - APP_OUTPUT_TAIL_LINES));
   });
@@ -432,6 +435,22 @@ function createDesktopHarness(electronApp: ElectronApplication): DesktopHarness 
       );
     },
   };
+}
+
+/**
+ * Gives the running test the time the harness itself allows Electron's teardown, once the app
+ * reached will-quit. The app's own work is done there, and the harness still kills the app and
+ * fails at its own bound, so the test's time covers only what the test itself does.
+ */
+function allowElectronTeardown(): void {
+  let info: ReturnType<typeof test.info>;
+  try {
+    info = test.info();
+  } catch {
+    // The app quits outside a test, for example in a worker fixture.
+    return;
+  }
+  if (info.timeout > 0) info.setTimeout(info.timeout + APP_EXIT_TIMEOUT_MS + APP_TEARDOWN_GRACE_MS);
 }
 
 async function processGroupListing(groupId: number | undefined): Promise<string> {

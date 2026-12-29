@@ -809,3 +809,79 @@ test("a command to a starting thread is refused", () => {
   });
   expect(calls).toEqual([]);
 });
+
+test("each MCP action reaches the waiting server, and a closed wait refuses", async () => {
+  const calls: unknown[] = [];
+  const { host: base } = fakeConversation();
+  const host: PhoneCommandHost = {
+    ...base,
+    snapshot: () =>
+      stateOf([session("L", "Lead"), session("H", "Helper")], {
+        childThreadLinks: [
+          {
+            id: "h",
+            parentWorkspaceId: "ws",
+            parentSessionId: "L",
+            childWorkspaceId: "ws",
+            childSessionId: "H",
+            title: "H",
+            status: "running",
+            role: "designer",
+          },
+        ],
+        mcpWaitsBySession: {
+          "ws:H": [{ id: "m1", server: "srv", state: "needs-sign-in" }],
+        },
+      }),
+    mcpWait: async (target, server, action) => {
+      calls.push([target.sessionId, server, action]);
+      if (action.type === "finish_sign_in" && action.content.redirect.includes("state=bad")) {
+        throw new Error("This sign-in is no longer running. Try again.");
+      }
+    },
+  };
+  let commands = 0;
+  const send = (thread: string, wait: string, action: unknown) =>
+    handlePhoneCommand(
+      {
+        id: `c${++commands}`,
+        thread: `ws:${thread}`,
+        action: { type: "mcp", content: { wait, action } },
+      },
+      host,
+    );
+  const redirect = "http://127.0.0.1:5000/callback?code=c0de&state=s1";
+  const actions = [
+    { type: "sign_in" },
+    { type: "finish_sign_in", content: { redirect } },
+    { type: "cancel_sign_in" },
+    { type: "check_again" },
+    { type: "skip" },
+  ];
+  for (const action of actions) {
+    expect(await send("H", "m1", action)).toEqual({
+      type: "command_result",
+      content: { id: `c${commands}`, ok: true },
+    });
+  }
+  expect(calls).toEqual(actions.map((action) => ["H", "srv", action]));
+
+  const refused = await send("H", "m1", {
+    type: "finish_sign_in",
+    content: { redirect: "http://127.0.0.1:5000/callback?state=bad" },
+  });
+  expect(refused).toMatchObject({
+    content: { ok: false, error: "This sign-in is no longer running. Try again." },
+  });
+
+  calls.length = 0;
+  for (const [thread, wait] of [
+    ["H", "m2"],
+    ["L", "m1"],
+  ] as const) {
+    expect(await send(thread, wait, { type: "skip" })).toMatchObject({
+      content: { ok: false, error: "This card is closed." },
+    });
+  }
+  expect(calls).toEqual([]);
+});

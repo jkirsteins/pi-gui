@@ -42,15 +42,20 @@ import {
   writeUiState,
 } from "../helpers/remote-bridge";
 import {
+  childOf,
+  childRef,
   createChild,
   endsWithToolResult,
   firstUser,
   selectedRef,
+  sessionOf,
   startStopWorkRig,
   userMessages,
   type StopWorkRig,
 } from "../helpers/stop-work-rig";
+import { startOAuthMcpServer } from "../helpers/oauth-mcp-server";
 import type { ScriptedChatRequest } from "../helpers/scripted-openai-server";
+import { createStubBrowser } from "../helpers/stub-browser";
 
 const repoRoot = resolve(__dirname, "..", "..", "..", "..");
 const iosScript = resolve(repoRoot, "apps", "ios", "scripts", "ios.mjs");
@@ -1534,5 +1539,119 @@ test("the simulator app answers a worker's card in its lead and shows the worker
   } finally {
     if (child && child.exitCode === null) child.kill("SIGINT");
     await rig.close().catch(() => undefined);
+  }
+});
+
+test("the simulator app continues a helper's run without an MCP server", async () => {
+  test.setTimeout(900_000);
+
+  const built = spawnSync("node", [iosScript, "build"], { cwd: repoRoot, encoding: "utf8" });
+  if (built.status !== 0) {
+    throw new Error(`ios.mjs build failed:\n${`${built.stdout}${built.stderr}`.slice(-4000)}`);
+  }
+
+  const prompt = "Use the srv server";
+  const run = promisify(execFile);
+  const oauth = await startOAuthMcpServer();
+  const stub = await createStubBrowser("approve");
+  const relay = await startLocalRelay();
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeGitWorkspace("ios-mcp-card");
+  await mkdir(join(workspacePath, "openspec"), { recursive: true });
+  await writeFile(join(workspacePath, "openspec", "config.yaml"), "schema: spec-driven\n");
+  await run("git", ["add", "-A"], { cwd: workspacePath });
+  await run("git", ["commit", "-m", "Use OpenSpec"], { cwd: workspacePath });
+  await writeUiState(userDataDir, { version: 19, remoteRelayUrl: relay.url });
+  const rig = await startStopWorkRig({
+    workspacePath,
+    userDataDir,
+    envOverrides: stub.env,
+    seed: (agentDir) =>
+      writeFile(
+        join(agentDir, "mcp.json"),
+        JSON.stringify({ mcpServers: { srv: { url: oauth.url, exposure: "deferred" } } }),
+      ),
+    reply: (request) => {
+      if (firstUser(request) !== prompt) return { text: "Done." };
+      return request.messages.some((message) => message.role === "tool")
+        ? { text: "Answered without srv" }
+        : { tool: "tool_search", args: { query: "srv echo" } };
+    },
+  });
+  let child: ReturnType<typeof spawn> | undefined;
+  let output = "";
+  try {
+    await waitForWorkspaceByPath(rig.window, workspacePath);
+    await startThreadFromSurface(rig.window, { environment: "worktree", prompt: "Ship it" });
+    await expect(rig.window.locator(".timeline-item--assistant")).toHaveCount(1, {
+      timeout: 60_000,
+    });
+    const lead = await selectedRef(rig.window);
+    await rig.window.evaluate(
+      (target) => globalThis.window.piApp.renameSession(target, "Lead"),
+      lead,
+    );
+    const created = await createChild(rig.harness, lead, prompt);
+    const helper = childRef(
+      await childOf(rig.window, lead, String(created.details?.childSessionId)),
+    );
+    const helperId = `${helper.workspaceId}:${helper.sessionId}`;
+    await expect
+      .poll(
+        async () =>
+          (await getDesktopState(rig.window)).mcpWaitsBySession[helperId]?.map(
+            (wait) => wait.server,
+          ),
+        { timeout: 60_000 },
+      )
+      .toEqual(["srv"]);
+    await turnOnPhoneAccess(rig.window);
+    const payload = await createRemotePairing(rig.harness);
+
+    child = spawn(
+      "node",
+      [
+        iosScript,
+        "test",
+        "--no-build",
+        "--only",
+        "PiUITests/DesktopE2ETests/testContinuesAHelpersRunWithoutAnMcpServer",
+        "--env",
+        `PI_E2E_PAYLOAD=${payload}`,
+        "--env",
+        `PI_E2E_HELPER=${helperId}`,
+      ],
+      { cwd: repoRoot },
+    );
+    child.stdout?.on("data", (chunk) => (output += chunk));
+    child.stderr?.on("data", (chunk) => (output += chunk));
+    const exit = new Promise<number | null>((done) => {
+      child?.on("close", (code) => done(code));
+      child?.on("error", () => done(-1));
+    });
+
+    const dialog = rig.window.getByRole("dialog", { name: "Allow this phone?" });
+    await expect(dialog).toBeVisible({ timeout: 180_000 });
+    await dialog.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect(dialog).toHaveCount(0, { timeout: 15_000 });
+
+    const code = await Promise.race([
+      exit,
+      new Promise<"timeout">((done) => setTimeout(() => done("timeout"), 420_000)),
+    ]);
+    if (code !== 0) {
+      throw new Error(`The XCUITest run ended with ${String(code)}:\n${output.slice(-4000)}`);
+    }
+    await expect
+      .poll(async () => {
+        const session = await sessionOf(rig.window, helper);
+        return [session?.status, session?.preview];
+      })
+      .toEqual(["idle", "Answered without srv"]);
+    expect(oauth.toolCalls).toEqual([]);
+  } finally {
+    if (child && child.exitCode === null) child.kill("SIGINT");
+    await rig.close().catch(() => undefined);
+    await oauth.close();
   }
 });

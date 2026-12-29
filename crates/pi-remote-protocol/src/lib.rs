@@ -14,12 +14,12 @@ pub use envelope::{
     BacklogProject, BacklogTask, BacklogTaskDetail, BaseFolder, BoardApproval, BoardAttention,
     BoardNodeKind, BoardRow, BoardStep, Card, CardClose, DecidedBy, DecisionEntry, DecisionPick,
     DecisionRow, DecisionType, DecisionValue, EntryKind, Hello, HelloReply, ImagePage, ImageSource,
-    IntentKind, LimitLine, LimitTone, MergeActivity, MergeEntry, MergeLane, Message, ModelChoice,
-    ModelRef, Project, ProjectAction, QuestionEntry, QueuedMessage, QuietKind, QuietMark,
-    RunOutput, RunState, Script, ScriptGroup, ScriptList, SectionPage, StartEnvironment, StartKind,
-    StateChange, StateSnapshot, TaskThread, ThreadAction, ThreadIntent, ThreadStatus,
-    ThreadSummary, ToolCall, TranscriptEntry, TranscriptPage, UploadKind, VersionRange,
-    WorkflowBoard,
+    IntentKind, LimitLine, LimitTone, McpSignInLink, McpWait, McpWaitAction, McpWaitState,
+    MergeActivity, MergeEntry, MergeLane, Message, ModelChoice, ModelRef, Project, ProjectAction,
+    QuestionEntry, QueuedMessage, QuietKind, QuietMark, RedirectUrl, RunOutput, RunState, Script,
+    ScriptGroup, ScriptList, SectionPage, StartEnvironment, StartKind, StateChange, StateSnapshot,
+    TaskThread, ThreadAction, ThreadIntent, ThreadStatus, ThreadSummary, ToolCall, TranscriptEntry,
+    TranscriptPage, UploadKind, VersionRange, WorkflowBoard,
 };
 pub use handshake::{
     Accepted, Incompatible, Initiator, InitiatorError, Refusal, Response, initiate,
@@ -35,7 +35,7 @@ pub use registry::DeviceRegistry;
 pub use session::{FrameError, Session};
 
 /// The protocol versions this build supports.
-pub const SUPPORTED_VERSIONS: VersionRange = VersionRange { min: 1, max: 16 };
+pub const SUPPORTED_VERSIONS: VersionRange = VersionRange { min: 1, max: 17 };
 
 /// The first protocol version that has image messages.
 pub const IMAGES_SINCE_VERSION: u16 = 2;
@@ -86,6 +86,9 @@ pub const SUBTHREAD_CARDS_SINCE_VERSION: u16 = 15;
 /// The first protocol version whose command id of a send, steer or queue is the message id, and
 /// whose transcript entries carry it.
 pub const MESSAGE_ID_SINCE_VERSION: u16 = 16;
+
+/// The first protocol version that has MCP waits and their actions.
+pub const MCP_WAITS_SINCE_VERSION: u16 = 17;
 
 /// The most bytes of one uploaded attachment.
 pub const MAX_UPLOAD_BYTES: u32 = 26_214_400;

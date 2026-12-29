@@ -148,6 +148,6 @@ fn decision_messages_have_the_documented_json() {
         assert_eq!(json(&decision_type), format!("\"{name}\""));
     }
 
-    assert_eq!(SUPPORTED_VERSIONS, VersionRange { min: 1, max: 16 });
+    assert_eq!(SUPPORTED_VERSIONS, VersionRange { min: 1, max: 17 });
     assert_eq!(DECISIONS_SINCE_VERSION, 13);
 }
