@@ -108,11 +108,11 @@ test("a held model change shows at once and can be replaced, and a failed thinki
     const composer = window.getByTestId("composer");
     const footer = window.locator(".composer__bar");
     const chip = footer.locator(".model-selector__badge").first();
-    await expect(chip).toHaveText("openai:gpt-5");
+    await expect(chip).toHaveText("OpenAI - GPT-5 - API key");
     await hold(harness, desktopIpc.setSessionModel);
 
     await chip.click();
-    const modelShown = await timeToShow(chip, "openai:gpt-4o");
+    const modelShown = await timeToShow(chip, "OpenAI - GPT-4o - API key");
     await footer.getByRole("button", { name: "GPT-4o" }).click();
     expect(await modelShown()).toBeLessThan(150);
     await expect(chip).toBeEnabled();
@@ -125,7 +125,7 @@ test("a held model change shows at once and can be replaced, and a failed thinki
 
     await composer.fill("/model");
     const stopRecording = await recordShown(chip);
-    const second = await timeToShow(chip, "openai:gpt-5");
+    const second = await timeToShow(chip, "OpenAI - GPT-5 - API key");
     await window
       .getByTestId("slash-options-menu")
       .getByRole("button", { name: /GPT-5(?![-.\w])/ })
@@ -136,10 +136,12 @@ test("a held model change shows at once and can be replaced, and a failed thinki
     await release(harness, desktopIpc.setSessionModel);
     await expect(chip).not.toHaveAttribute("aria-busy", "true");
     const shown = await stopRecording();
-    expect(shown.slice(shown.indexOf("openai:gpt-5")).filter((v) => v !== "openai:gpt-5")).toEqual(
-      [],
-    );
-    expect(shown).toContain("openai:gpt-5");
+    expect(
+      shown
+        .slice(shown.indexOf("OpenAI - GPT-5 - API key"))
+        .filter((v) => v !== "OpenAI - GPT-5 - API key"),
+    ).toEqual([]);
+    expect(shown).toContain("OpenAI - GPT-5 - API key");
     expect(await readMainIpcCalls(harness, desktopIpc.setSessionModel)).toBe(2);
     await expect
       .poll(async () => {

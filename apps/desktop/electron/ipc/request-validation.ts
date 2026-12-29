@@ -1,3 +1,4 @@
+import type { BillingType } from "@pi-gui/session-driver/billing";
 import { isAbsolute } from "node:path";
 import { isMessageId } from "../../contracts/message-id";
 import {
@@ -14,6 +15,7 @@ import {
   type HostUiResponse,
 } from "@pi-gui/session-driver";
 import type {
+  McpWaitAction,
   Message,
   ThreadAction,
 } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
@@ -307,6 +309,7 @@ export function expectStartThreadInput(value: unknown): StartThreadInput {
         : expectComposerAttachments(record.attachments, "input.attachments"),
     provider: expectOptionalNonEmptyString(record.provider, "input.provider"),
     modelId: expectOptionalNonEmptyString(record.modelId, "input.modelId"),
+    billing: expectOptionalBilling(record.billing, "input.billing"),
     thinkingLevel: expectOptionalString(record.thinkingLevel, "input.thinkingLevel"),
     extensionFlags:
       record.extensionFlags === undefined
@@ -316,6 +319,11 @@ export function expectStartThreadInput(value: unknown): StartThreadInput {
       ? {}
       : { freeform: expectBoolean(record.freeform, "input.freeform") }),
   };
+}
+
+export function expectOptionalBilling(value: unknown, label: string): BillingType | undefined {
+  if (value === undefined || value === "plan" || value === "api") return value;
+  throw new TypeError(`${label} must be plan or api`);
 }
 
 /** Flag values keyed by flag name; which names and types are valid is checked against the runtime in main. */
@@ -800,6 +808,26 @@ export function expectPhoneCreateProject(value: unknown): PhoneCreateProjectInpu
   };
 }
 
+/** The redirect holds an authorization code, so no error here may repeat a value. */
+function expectMcpWaitAction(value: unknown): McpWaitAction {
+  const record = expectRecord(value, "action");
+  switch (record.type) {
+    case "sign_in":
+    case "cancel_sign_in":
+    case "check_again":
+    case "skip":
+      return { type: record.type };
+    case "finish_sign_in": {
+      const content = expectRecord(record.content, "action.content");
+      const redirect = expectString(content.redirect, "redirect");
+      if (redirect === "") throw new TypeError("redirect must not be empty");
+      return { type: record.type, content: { redirect } };
+    }
+    default:
+      throw new TypeError("Unknown MCP action");
+  }
+}
+
 export function expectPhoneCommand(value: unknown): PhoneCommandInput {
   const record = expectRecord(value, "command");
   const action = expectRecord(record.action, "command.action");
@@ -849,6 +877,19 @@ export function expectPhoneCommand(value: unknown): PhoneCommandInput {
             card,
             ...(option !== undefined ? { option: option as number } : {}),
             ...(text !== undefined ? { text } : {}),
+          },
+        },
+      };
+    }
+    case "mcp": {
+      const content = expectRecord(action.content, "command.action.content");
+      return {
+        ...base,
+        action: {
+          type: "mcp",
+          content: {
+            wait: expectNonEmptyString(content.wait, "wait"),
+            action: expectMcpWaitAction(content.action),
           },
         },
       };

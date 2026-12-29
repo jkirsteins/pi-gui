@@ -56,7 +56,7 @@
       "compares": 1
     },
     "apps/desktop/src/app/App.tsx": {
-      "decisions": 210,
+      "decisions": 208,
       "state": 17
     },
     "apps/desktop/src/app/actions/action-feedback.tsx": {
@@ -200,7 +200,7 @@
       "state": 1
     },
     "apps/desktop/src/features/command-palette/command-palette-surface.tsx": {
-      "decisions": 32,
+      "decisions": 31,
       "state": 3
     },
     "apps/desktop/src/features/command-palette/command-palette.tsx": {
@@ -348,7 +348,7 @@
       "state": 4
     },
     "apps/desktop/src/features/conversation/model-selector.tsx": {
-      "decisions": 38,
+      "decisions": 37,
       "state": 3
     },
     "apps/desktop/src/features/conversation/plan-limit-estimate.ts": {
@@ -576,7 +576,7 @@
       "state": 0
     },
     "apps/desktop/src/features/settings/model-onboarding.ts": {
-      "decisions": 16,
+      "decisions": 14,
       "state": 0
     },
     "apps/desktop/src/features/settings/model-settings.ts": {
@@ -616,7 +616,7 @@
       "state": 11
     },
     "apps/desktop/src/features/settings/settings-models-section.tsx": {
-      "decisions": 29,
+      "decisions": 26,
       "state": 2
     },
     "apps/desktop/src/features/settings/settings-notifications-section.tsx": {
@@ -689,7 +689,7 @@
     },
     "apps/desktop/src/features/threads/hooks/use-new-thread-controller.tsx": {
       "decisions": 68,
-      "state": 15
+      "state": 14
     },
     "apps/desktop/src/features/threads/hooks/use-open-in-editor.ts": {
       "decisions": 20,

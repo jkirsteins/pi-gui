@@ -1,5 +1,9 @@
+import type { BillingType } from "@pi-gui/session-driver/billing";
 import { sessionKey, type SessionRef } from "@pi-gui/session-driver";
-import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
+import type {
+  McpWaitAction,
+  Message,
+} from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type {
   ComposerAttachment,
   DesktopAppState,
@@ -75,7 +79,14 @@ export interface PhoneCommandHost {
   /** True when main's thread links make this thread a sub-thread (not top-level). */
   isSubThread(sessionRef: SessionRef): boolean;
   answerCard(sessionRef: SessionRef, answer: PhoneCardAnswer): Promise<CardAnswerResult>;
-  setModel(sessionRef: SessionRef, provider: string, modelId: string): Promise<unknown>;
+  /** One button of the phone's card for a run that waits for an MCP server. */
+  mcpWait(sessionRef: SessionRef, server: string, action: McpWaitAction): Promise<unknown>;
+  setModel(
+    sessionRef: SessionRef,
+    provider: string,
+    modelId: string,
+    billing?: BillingType,
+  ): Promise<unknown>;
   setThinkingLevel(sessionRef: SessionRef, level: string): Promise<unknown>;
   /** Pins or resets one lead decision type of a thread, like the Decisions control. */
   setThreadDecision(
@@ -250,6 +261,18 @@ function actOnCommand(
       },
     );
   }
+  if (action.type === "mcp") {
+    const wait = state.mcpWaitsBySession[sessionKey(found.ref)]?.find(
+      (entry) => entry.id === action.content.wait,
+    );
+    if (!wait) return commandResult(id, "This card is closed.");
+    // Nothing is logged here: the action and a failure's cause can hold the authorization code.
+    return host.mcpWait(found.ref, wait.server, action.content.action).then(
+      () => commandResult(id),
+      (error: unknown) =>
+        commandResult(id, error instanceof Error ? error.message : "The change failed."),
+    );
+  }
   if (action.type === "set_decision") {
     if (!hasDecisionsControl(state, found.ref))
       return commandResult(id, "This thread has no Decisions control.");
@@ -302,10 +325,11 @@ function actOnCommand(
     let change: (() => Promise<unknown>) | undefined;
     if (action.type === "set_model") {
       const { provider, model } = action.content;
-      const offered = pickerModels(getEffectiveModelRuntime(state, workspace)).some(
+      const runtime = getEffectiveModelRuntime(state, workspace);
+      const offered = pickerModels(runtime, found.session.config).find(
         (entry) => entry.providerId === provider && entry.modelId === model,
       );
-      if (offered) change = () => host.setModel(found.ref, provider, model);
+      if (offered) change = () => host.setModel(found.ref, provider, model, offered.billing);
     } else {
       const { level } = action.content;
       if (THINKING_OPTIONS.some((option) => option.value === level)) {

@@ -1,3 +1,4 @@
+import type { BillingType } from "@pi-gui/session-driver/billing";
 import { applyTranscriptPatch } from "./client-core";
 import type { MergeQueueLaneView, MergeQueueMergedRecord } from "./merge-queue";
 import type { WorkflowView } from "./workflows";
@@ -570,6 +571,8 @@ export type StartThreadInput = {
   readonly attachments?: readonly ComposerAttachment[];
   readonly provider?: string;
   readonly modelId?: string;
+  /** The picked billing type; unset leaves the default rule to the first send. */
+  readonly billing?: BillingType;
   readonly thinkingLevel?: string;
   /**
    * The flag values chosen for this thread, `false` and empty strings included so
@@ -655,6 +658,17 @@ export interface PhonePairingCode {
   readonly id: string;
 }
 
+/** One server a thread's run waits for on its MCP card. */
+export interface DesktopMcpWait {
+  /** `mcp-wait:<uuid>`, made when the thread starts to wait for this server. */
+  readonly id: string;
+  readonly server: string;
+  readonly state: "needs-sign-in" | "starting" | "sign-in-open" | "on-mac" | "failed" | "checking";
+  readonly error?: string;
+  /** Only in state `sign-in-open`. */
+  readonly signIn?: { readonly url: string; readonly redirect: string };
+}
+
 export interface DesktopAppState {
   readonly workspaces: readonly WorkspaceRecord[];
   readonly worktreesByWorkspace: Readonly<Record<string, readonly WorktreeRecord[]>>;
@@ -717,6 +731,8 @@ export interface DesktopAppState {
   readonly lastViewedAtBySession: Readonly<Record<string, string>>;
   readonly lastInteractedAtBySession: Readonly<Record<string, string>>;
   readonly pinnedAtBySession: Readonly<Record<string, string>>;
+  /** The MCP servers each thread's run waits for; a thread that waits for none has no key. */
+  readonly mcpWaitsBySession: Readonly<Record<string, readonly DesktopMcpWait[]>>;
   readonly pinnedSessionOrder: readonly string[];
   readonly workspaceOrder: readonly string[];
   readonly modelSettingsScopeMode: ModelSettingsScopeMode;
@@ -810,6 +826,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     lastViewedAtBySession: {},
     lastInteractedAtBySession: {},
     pinnedAtBySession: {},
+    mcpWaitsBySession: {},
     pinnedSessionOrder: [],
     workspaceOrder: [],
     modelSettingsScopeMode: "app-global",

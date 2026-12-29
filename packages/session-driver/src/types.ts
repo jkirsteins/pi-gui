@@ -1,3 +1,4 @@
+import type { BillingType } from "./billing.js";
 import type { SessionUsageSnapshot } from "./usage.js";
 import type { ThreadMessageDetails } from "./thread-message.js";
 import type {
@@ -89,6 +90,8 @@ export interface SessionConfig {
   readonly provider?: string;
   readonly modelId?: string;
   readonly thinkingLevel?: string;
+  /** The thread's billing type, when one is stored for its current provider. */
+  readonly billing?: BillingType;
 }
 
 export type SessionTreeNodeKind =
@@ -142,6 +145,7 @@ export interface NavigateSessionTreeResult {
 export interface SessionModelSelection {
   readonly provider: string;
   readonly modelId: string;
+  readonly billing?: BillingType;
 }
 
 export interface SessionMessageInput {
@@ -505,6 +509,12 @@ export interface MergeQueueEjectedEvent extends SessionEventBase {
   readonly reason: string;
 }
 
+/** A thread's run started to wait for MCP servers it did not wait for before. */
+export interface McpWaitStartedEvent extends SessionEventBase {
+  readonly type: "mcpWaitStarted";
+  readonly servers: readonly string[];
+}
+
 export type SessionDriverEvent =
   | SessionOpenedEvent
   | SessionUpdatedEvent
@@ -522,6 +532,7 @@ export type SessionDriverEvent =
   | ExtensionCompatibilityIssueEvent
   | ProviderLimitEvent
   | MergeQueueEjectedEvent
+  | McpWaitStartedEvent
   | SessionClosedEvent;
 
 export type SessionEventListener = (event: SessionDriverEvent) => void | Promise<void>;

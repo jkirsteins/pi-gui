@@ -117,14 +117,14 @@ fn screen_and_banner_follow_the_connection() {
     // incompatible, in both directions
     for (min, max, detail) in [
         (
-            17,
-            17,
-            "Update this app. It speaks protocol 1 to 16, and the desktop speaks 17 to 17.",
+            18,
+            18,
+            "Update this app. It speaks protocol 1 to 17, and the desktop speaks 18 to 18.",
         ),
         (
             0,
             0,
-            "Update the desktop app on your Mac. This app speaks protocol 1 to 16, and the desktop speaks 0 to 0.",
+            "Update the desktop app on your Mac. This app speaks protocol 1 to 17, and the desktop speaks 0 to 0.",
         ),
     ] {
         let mut desktop = FakeDesktop::new();
@@ -222,7 +222,7 @@ fn saved_messages_are_counted_until_the_first_snapshot() {
         &shell,
         "Update needed",
         Some(
-            "Update the desktop app on your Mac. This app speaks protocol 1 to 16, and the desktop speaks 0 to 0. 2 messages send when connected.",
+            "Update the desktop app on your Mac. This app speaks protocol 1 to 17, and the desktop speaks 0 to 0. 2 messages send when connected.",
         ),
         BannerTone::Error,
     );

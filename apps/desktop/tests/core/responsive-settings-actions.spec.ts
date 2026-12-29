@@ -371,7 +371,10 @@ test("every other setting shows its new value at once and goes back on failure",
       window.locator(".settings-row", { has: reasoning }),
       { from: "medium", to: "high", act: () => reasoning.selectOption("high") },
     );
-    const modelSwitch = window.getByRole("switch", { name: "Enable openai/gpt-4o", exact: true });
+    const modelSwitch = window.getByRole("switch", {
+      name: "Enable GPT-4o (OpenAI - API key)",
+      exact: true,
+    });
     await changeAndFail(
       harness,
       desktopIpc.setScopedModelPatterns,
@@ -447,9 +450,9 @@ test("two quick changes to the enabled models keep both", async () => {
   try {
     await openSettingsSection(window, "Models");
     const modelSwitch = (model: string) =>
-      window.getByRole("switch", { name: `Enable openai/${model}`, exact: true });
-    const first = modelSwitch("gpt-5");
-    const second = modelSwitch("gpt-4o");
+      window.getByRole("switch", { name: `Enable ${model} (OpenAI - API key)`, exact: true });
+    const first = modelSwitch("GPT-5");
+    const second = modelSwitch("GPT-4o");
     await expect(first).toBeChecked();
     await expect(second).toBeChecked();
 

@@ -184,3 +184,34 @@ test("quit now in the quit prompt exits within 5 s and pauses nothing", async ()
     await server.close();
   }
 });
+
+test("a slow Electron teardown after will-quit does not use up the test's own time", async () => {
+  // The app's own quit ends at will-quit; past it only Electron tears down. Under heavy load that
+  // alone was measured at 40 s or more, longer than a short test has left. Here the teardown is
+  // made slow on purpose, so it outlasts the test's own time.
+  test.setTimeout(30_000);
+  const userDataDir = await makeUserDataDir();
+  const workspace = await makeWorkspace("app-quit-slow-teardown-workspace");
+  const harness = await launchDesktop(userDataDir, {
+    initialWorkspaces: [workspace],
+    testMode: "background",
+  });
+  const expectNormalQuit = watchQuit(harness);
+  let closed = false;
+  try {
+    await harness.firstWindow();
+    await harness.electronApp.evaluate(() => {
+      process.on("exit", () => {
+        const end = Date.now() + 35_000;
+        while (Date.now() < end) {
+          // Busy, as a starved teardown is: nothing else runs in the main process.
+        }
+      });
+    });
+    closed = true;
+    await harness.close();
+  } finally {
+    if (!closed) await harness.close();
+  }
+  expectNormalQuit();
+});
