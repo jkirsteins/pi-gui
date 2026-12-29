@@ -7,6 +7,7 @@ struct ReplyView: View {
 
     var body: some View {
         BlocksView(blocks: blocks)
+            .environment(\.imageEntry, index)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("message-\(index)")
     }

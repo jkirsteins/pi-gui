@@ -116,6 +116,7 @@ private struct PlaceholderBox: View {
 /// A local image of the transcript: the picture, a placeholder while it loads, or its source when it fails.
 struct TranscriptImage: View {
     @EnvironmentObject var core: CoreShell
+    @Environment(\.imageEntry) private var entry
     let key: String
     let alt: String
     let source: String
@@ -146,14 +147,21 @@ struct TranscriptImage: View {
                 ImagePlaceholder(
                     key: key,
                     size: thumbnail.map { CGSize(width: $0, height: $0) } ?? CGSize(width: 120, height: 80),
-                    hidesUntilSized: named)
+                    hidesUntilSized: named
+                )
+                .onTapGesture(perform: open)
             }
         }
         .accessibilityElement(children: image == nil && !failed ? .contain : .ignore)
         .accessibilityLabel(fallback)
         .accessibilityValue(image != nil ? "loaded" : failed ? "failed" : isHeld(state) ? "held" : "loading")
         .accessibilityIdentifier("image-\(key)")
+        .accessibilityAction(.default, open)
         .loadsImage(key)
+    }
+
+    private func open() {
+        if let entry { core.send(.openImage(entry: entry, key: key)) }
     }
 
     private func isFailed(_ state: ImageStateView?) -> Bool {
@@ -185,10 +193,14 @@ struct TranscriptImage: View {
                 .frame(width: side, height: side)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.xl))
                 .overlay(RoundedRectangle(cornerRadius: Theme.Radius.xl).stroke(Theme.Palette.line, lineWidth: 1))
+                .contentShape(Rectangle())
+                .onTapGesture(perform: open)
         } else {
             drawn(image, fills: false)
                 .frame(maxWidth: image.size.width, maxHeight: min(maxHeight, image.size.height))
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md))
+                .contentShape(Rectangle())
+                .onTapGesture(perform: open)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
     }

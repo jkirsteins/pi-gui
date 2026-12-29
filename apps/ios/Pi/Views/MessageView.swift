@@ -23,6 +23,7 @@ struct MessageView: View {
                 }
                 BlocksView(blocks: blocks)
             }
+            .environment(\.imageEntry, index)
             .padding(.horizontal, Theme.Space.lg)
             .padding(.vertical, Theme.Space.md)
             .background(RoundedRectangle(cornerRadius: Theme.Radius.xl).fill(Theme.Palette.accent.opacity(0.16)))
