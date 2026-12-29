@@ -213,7 +213,7 @@ pub struct Model {
     /// The connection made for the waiting notification answers.
     pub(crate) answer_conn: Option<u32>,
     pub(crate) header: Header,
-    pub(crate) archiving: Vec<crate::archive::PendingArchive>,
+    pub(crate) early: Vec<crate::archive::EarlyChange>,
     pub(crate) run_menu: Option<RunMenu>,
     pub(crate) run: Option<OpenRun>,
     pub(crate) backlog: Option<OpenBacklog>,
@@ -467,6 +467,7 @@ impl Model {
     }
 
     fn new_thread_view(&self) -> NewThreadView {
+        let shown = self.shown_projects();
         let options = self
             .new_thread_options
             .as_ref()
@@ -513,9 +514,7 @@ impl Model {
             default_thinking_level: options
                 .and_then(|options| options.default_thinking_level.clone()),
             available: self.can_start(),
-            projects: self
-                .mirror
-                .projects
+            projects: shown
                 .iter()
                 .map(|project| NewThreadProjectView {
                     id: project.id.clone(),
@@ -531,9 +530,9 @@ impl Model {
                 .header
                 .new_thread_project
                 .iter()
-                .find(|id| self.mirror.projects.iter().any(|p| &p.id == *id))
+                .find(|id| shown.iter().any(|p| &p.id == *id))
                 .cloned()
-                .or_else(|| self.mirror.projects.first().map(|p| p.id.clone())),
+                .or_else(|| shown.first().map(|p| p.id.clone())),
         }
     }
 
@@ -563,7 +562,7 @@ impl Model {
             self.start_error = Some(NEW_THREAD_ATTACH_UNSUPPORTED.into());
             return Command::done();
         }
-        let Some(project) = self.mirror.projects.iter().find(|p| p.id == project) else {
+        let Some(project) = self.shown_projects().into_iter().find(|p| p.id == project) else {
             return Command::done();
         };
         let worktree = worktree && project.offers_worktree;
@@ -996,7 +995,7 @@ impl Model {
                 }
                 self.confirm_shown_picks();
                 self.merge_error = None;
-                self.forget_taken_archives();
+                self.forget_taken();
                 self.end_lost_edit();
                 let restart = self.restart_image();
                 let retry = if std::mem::take(&mut self.mirror.page_missing) {
@@ -1407,7 +1406,7 @@ impl Model {
         let merge_changed = change.merge_queue.is_some();
         let outcome = self.mirror.apply_change(change);
         self.confirm_shown_picks();
-        self.forget_archived();
+        self.forget_settled();
         if merge_changed && outcome == ChangeOutcome::Applied {
             self.merge_error = None;
         }

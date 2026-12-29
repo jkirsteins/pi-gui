@@ -310,7 +310,7 @@ impl Model {
         self.end_project_commands();
         self.end_merge_commands();
         self.end_notification_answers();
-        self.end_archives();
+        self.end_early();
     }
 
     /// The socket is gone or given up: wait, then try again (or stop after a one-try).

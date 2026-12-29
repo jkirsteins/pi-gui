@@ -1,6 +1,7 @@
 //! The project header: folding, the "+" choice, the header menu and its commands.
 
 use crate::app::{Cmd, Model};
+use crate::archive::{EarlyChange, project_change};
 use crate::connection::NOT_CONFIRMED;
 use crate::effects::{Event, HeaderAction, PrefsOperation, PrefsOutput};
 use crate::view::{ConfirmView, ProjectMenuView, ProjectView, ThreadIndicatorView};
@@ -93,10 +94,9 @@ impl Model {
     }
 
     /// A project the phone's list shows: it has at least one thread.
-    pub(crate) fn listed_project(&self, id: &str) -> Option<&Project> {
-        self.mirror
-            .projects
-            .iter()
+    pub(crate) fn listed_project(&self, id: &str) -> Option<Project> {
+        self.shown_projects()
+            .into_iter()
             .find(|p| p.id == id)
             .filter(|p| self.mirror.threads.iter().any(|t| t.project_id == p.id))
     }
@@ -104,20 +104,25 @@ impl Model {
     pub(crate) fn project_views(&self) -> Vec<ProjectView> {
         let can = self.can_header();
         let can_archive = self.can_archive();
+        let shown = self.shown_projects();
         self.mirror
             .projects_view()
             .into_iter()
-            .map(|mut view| {
+            .filter_map(|view| {
+                let project = shown.iter().find(|p| p.id == view.id)?;
+                Some((view, project))
+            })
+            .map(|(mut view, project)| {
+                view.name.clone_from(&project.name);
                 view.threads.retain(|row| !self.is_archiving(&row.id));
-                let project = self.mirror.projects.iter().find(|p| p.id == view.id);
-                view.icon = project.and_then(|p| self.icon_key(p));
+                view.icon = self.icon_key(project);
                 view.folded = self.header.folded.contains(&view.id);
                 if view.folded {
                     view.active =
                         folder_activity(view.threads.iter().map(|t| mark_of(t.indicator))).count;
                     view.threads.clear();
                 }
-                view.menu = project.filter(|_| can).map(|p| ProjectMenuView {
+                view.menu = Some(project).filter(|_| can).map(|p| ProjectMenuView {
                     hide_icon: p.icon.is_some(),
                     remove_worktree: p.offers_remove_worktree,
                     run: p.offers_run,
@@ -127,7 +132,10 @@ impl Model {
                     row.archive_asks = archive_asks(crate::archive::finished(row));
                 }
                 view.can_decide = can && self.offers_decisions();
-                view.pending = self.header.is_pending(&view.id);
+                // A command whose result shows at once needs no spinner.
+                view.pending = self.header.pending.iter().any(|c| {
+                    c.project == view.id && !self.early.iter().any(|early| early.id == c.id)
+                });
                 view.error = self.header.errors.get(&view.id).cloned();
                 view
             })
@@ -176,7 +184,7 @@ impl Model {
 
     pub(crate) fn rename_project(&mut self, project: &str, name: &str) -> Cmd {
         let name = name.trim();
-        let current = self.listed_project(project).map(|p| p.name.as_str());
+        let current = self.listed_project(project).map(|p| p.name);
         if current.is_none_or(|current| !name_changes(current.as_bytes(), name.as_bytes())) {
             return Command::done();
         }
@@ -262,6 +270,8 @@ impl Model {
             ProjectAction::StopRun { run } => Some(run.clone()),
             _ => None,
         };
+        let early = project_change(project, &action);
+        let was = self.listed_project(project).map(|p| p.name);
         let result = self.transmit(&Message::ProjectCommand {
             id: id.clone(),
             project: project.to_owned(),
@@ -272,6 +282,16 @@ impl Model {
         };
         self.command_counter += 1;
         self.clear_origin_error(project, origin, run.as_deref());
+        if let (Some((change, name)), Some(was)) = (early, was) {
+            self.early.push(EarlyChange {
+                id: id.clone(),
+                change,
+                project: project.to_owned(),
+                taken: false,
+                name,
+                was,
+            });
+        }
         self.header.pending.push(PendingProjectCommand {
             id,
             project: project.to_owned(),
@@ -364,6 +384,7 @@ impl Model {
         }
         let at = self.header.pending.iter().position(|c| c.id == id)?;
         let pending = self.header.pending.remove(at);
+        self.answer_early(id, ok);
         if !ok {
             let error = error.unwrap_or_else(|| "The desktop refused the command.".to_owned());
             self.show_answer_error(&pending, error);

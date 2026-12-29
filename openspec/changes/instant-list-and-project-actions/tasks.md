@@ -27,8 +27,8 @@
 
 ## 4. The phone core
 
-- [ ] 4.1 `archive.rs`, `header.rs`, `app.rs`, `runs.rs`: the early change and the one function for shown projects, as design Decision 5 says.
-- [ ] 4.2 `tests/project_header.rs`: the new test, and the changed lines of `header_actions_send_one_command_per_project_and_show_the_answer`.
+- [x] 4.1 `archive.rs`, `header.rs`, `app.rs`, `runs.rs`: the early change and the one function for shown projects, as design Decision 5 says.
+- [x] 4.2 `tests/project_header.rs`: the new test, and the changed lines of `header_actions_send_one_command_per_project_and_show_the_answer`.
 
 ## 5. Checks
 
