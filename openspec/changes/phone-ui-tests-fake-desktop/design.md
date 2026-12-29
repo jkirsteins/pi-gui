@@ -61,6 +61,22 @@ The three draft UI tests passed together in 53 seconds on a very busy Mac. Each 
 
 A screen recording of spike 2 shows the new bubble fading in at its final place. No frame shows it moving. A likely cause is that `.transition` in `MessageView.swift` is on a view inside the row, and not on the row that is inserted, so SwiftUI uses its default fade. This is one recording on a busy Mac, and the cause is not tested. It is not fixed here.
 
+## Review bar
+
+The checks prove:
+
+- The program runs during a test run and is gone after it, for a run that passes, fails and is killed. `xcodebuild` is a fake there.
+- The default run does not leave the new tests out.
+- The subtitle, the title's shrink and a sent message, in the normal debug app on a simulator, over the real encrypted connection.
+- The app and its core hold no fake desktop code and no new test switch.
+
+The checks leave out:
+
+- The motion of a new message (spike 2). Only its place is checked.
+- The real desktop's behavior. The program is a stand-in; `DesktopE2ETests` still test against the real desktop.
+- The relay's rules, such as its check of the phone's proof.
+- GitHub CI. The UI tests run on a developer's Mac only, as all UI tests do today.
+
 ## Risks
 
 - The first `ios.mjs test` in a worktree also builds the program: 20 to 45 seconds on a busy Mac, then under a second.
