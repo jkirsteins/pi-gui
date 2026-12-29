@@ -544,3 +544,32 @@ test("a failed send keeps its text when its earlier draft save is still on the w
     await harness.close();
   }
 });
+
+test("an emoji inserted as two halves stays whole", async () => {
+  test.setTimeout(60_000);
+  const harness = await launchDesktop(await makeUserDataDir(), {
+    initialWorkspaces: [await makeWorkspace("composer-split-emoji")],
+    testMode: "background",
+  });
+
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Split emoji");
+    const composer = window.getByTestId("composer");
+    await composer.fill("hi ");
+    await composer.evaluate(async (element: HTMLTextAreaElement) => {
+      element.focus();
+      for (const half of ["\ud83d", "\ude00"]) {
+        document.execCommand("insertText", false, half);
+        await new Promise((resolve) => globalThis.window.setTimeout(resolve, 0));
+      }
+    });
+
+    await expect(composer).toHaveValue("hi \u{1f600}");
+    await expect
+      .poll(async () => (await getDesktopState(window)).composerDraft)
+      .toBe("hi \u{1f600}");
+  } finally {
+    await harness.close();
+  }
+});
