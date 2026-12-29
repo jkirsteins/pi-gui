@@ -287,3 +287,62 @@ Test: in `crates/pi-remote-core/tests/viewer.rs`, add `a_section_a_snapshot_drop
 3. Answer it with a text that names `/tmp/r.png`. Expect `r.png` in the viewer's list.
 
 It fails before the fix: no second request is sent after step 2.
+
+## Review fix round 2
+
+Review of PR #304 at `ea13542bb`. All three findings are on lines that round 1 changed. All three are accepted. Each fix is small and gets a regression test. No scenario changes, and every `Verified by` command stays. Spikes are in the scratch folder under `fix4`.
+
+### Finding A: copying the file into the temp folder has no time limit (accepted, rule 2)
+
+Evidence: `writeCheckedSource` in `phone-image-copy.ts` streams the whole file with `pipeline` before the first `sips` run. Only the two `execFile` calls have the 10 second `timeout`. Decision 1 says the original goes when making the copy takes over 10 seconds. A file on a slow mounted volume, or one whose reads stall, keeps `imageAnswer` waiting with no limit, and no page of the original goes out.
+
+Fix:
+- Give `PhoneImageCopies` a constructor parameter `constructor(private readonly timeoutMs = TIMEOUT_MS)`. Pass it to `heicCopy(source, timeoutMs)`, which uses it for both `sips` runs and passes it to `writeCheckedSource(input, source, timeoutMs)`.
+- In `writeCheckedSource`, for a `FileHandle`:
+  - Create an `AbortController`, and start `setTimeout(() => stop.abort(new Error("the copy source took too long")), timeoutMs)`.
+  - Pass `{ signal: stop.signal }` as the last argument of `pipeline`.
+  - Call `clearTimeout` in a `finally`.
+  - Do not use `AbortSignal.timeout`. Its timer does not keep the process alive, so a test process can exit before it fires (spike `fix4/abort.mjs`).
+- The abort rejects the pipeline. The existing catch in `get` then gives `undefined`, so the original goes in ranged pages.
+- The read stream has `autoClose: false`, so the abort leaves the handle open, and `withImageFile` closes it as now. Spike: a stream that never ends was aborted after 209 ms with a 200 ms limit, and the stream was destroyed.
+
+Test: in `apps/desktop/tests/unit/phone-image-copy.spec.ts`, add `a copy whose source does not finish in time gives the original`. It runs on every platform, because the step before `sips` does not depend on it.
+- Use `new PhoneImageCopies(200)`.
+- The source is `{ createReadStream: () => new Readable({ read() {} }) } as unknown as FileHandle`.
+- Race `get("k", source, 1_000_000)` against a 3 second timer. Expect `undefined` from `get` before the timer.
+
+It fails before the fix: `get` never settles, so the timer wins.
+
+### Finding B: a POSIX path `/C:/...` is read as a Windows drive path (accepted, rule 1)
+
+Evidence: the reviewer's `posix-paths` exits 101. Since round 1, `drive_form` drops the leading `/` of every path. On macOS and Linux, `/C:/shots/step.png` is a real absolute path. It is a different file from the source `C:/shots/step.png`, but the two dedupe as one image.
+
+Fix: drop the leading `/` only when the source was a `file://` URL, as in `file:///C:/...`. That is the case that finding 6 was about. A raw path keeps its `/`. In `crates/pi-client-core/src/image_paths.rs`:
+- `decoded_path` keeps whether `file_url_rest(src)` matched, as `url: bool`.
+- It calls `drive_form(display_source(path), url)`.
+- `drive_form` strips the `/` only when `url` is true. It still turns `\` into `/` for a drive path.
+
+Spike `fix4/check`: the three pairs of finding 6 still dedupe. `C:/shots/step.png` embedded and `/C:/shots/step.png` named gives `["/C:/shots/step.png"]`. `/C:/x.png`, `/tmp/a%20b.png` and `file:///tmp/x.png` decode as `/C:/x.png`, `/tmp/a b.png` and `/tmp/x.png`. A `file:///C:/...` URL on a POSIX desktop still dedupes with `C:/...`. The rule cannot know the desktop's platform, and that case needs a folder named `C:`.
+
+Test: in `crates/pi-client-core/tests/image_paths.rs`, add `a_posix_path_that_looks_like_a_drive_stays_its_own_image`. It holds the reviewer's case, and asserts `decoded_path("/C:/x.png") == "/C:/x.png"`. It fails before the fix with `[]`. The test of finding 6 must still pass.
+
+### Finding C: a swipe that lands on an image that failed stays there (accepted, rule 2)
+
+Evidence:
+1. The user swipes from `a` towards `b`, and `b` fails before the swipe ends.
+2. `apply` stores the list without `b` and returns `.none`, because a swipe is running.
+3. The swipe completes on `b`. `showImage(b)` is ignored by the core, because `b` is not in its list.
+4. `swipeEnded(completed: true, shown: "b")` returns `.reset`, which sets `b` again with no neighbours.
+5. The core's viewer does not change, so nothing moves the page. The user sees a placeholder that never loads, with nothing to swipe to.
+
+Fix: in `swipeEnded` in `apps/ios/Pi/Views/ViewerPageSync.swift`, show the core's place in one more case.
+- The shown page is no longer in `last.images`, whether the swipe completed or not.
+- So the condition becomes: `last` exists, `shown != last.current`, and either `!completed` or `last.images` has no image with the id `shown`. Then return `.show(last.current)`. Otherwise return `.reset`.
+- `Coordinator` does not change.
+
+Test: in `apps/ios/PiUITests/ViewerPageSyncTests.swift`, add `testASwipeThatLandsOnAFailedImageShowsTheCoresPlace`:
+1. Apply a viewer with images `a`, `b` and `c` and current `a`, with `shown` nil. Expect `.show("a")`, then call `shown("a")`.
+2. Call `swipeBegan()`. Apply a viewer with images `a` and `c` and current `a`, with `shown` `a`. Expect `.none`.
+3. Call `swipeEnded(completed: true, shown: "b")`. Expect `.show("a")`.
+
+It fails before the fix with `.reset`. The two round 1 tests must still pass. In `testACompletedSwipeKeepsItsPage`, `b` is still in the list, so it gives `.reset`.
