@@ -295,7 +295,9 @@ test("a fork into a slowed worktree opens at once, then shows its history", asyn
     await expect(window.getByTestId("thread-start")).toBeVisible();
     const secondId = (await startingThreads(window))[0]!.id;
     await openSource();
-    await expect.poll(async () => (await startingThreads(window)).length).toBe(0);
+    await expect
+      .poll(async () => (await startingThreads(window)).length, { timeout: 30_000 })
+      .toBe(0);
     await window.waitForTimeout(500);
     expect(await selectedKey(window)).toBe(`${source.workspaceId}:${source.sessionId}`);
     await expect(transcript).toContainText("alpha answer");

@@ -32,6 +32,6 @@
 
 ## 5. Checks
 
-- [ ] 5.1 Run `node scripts/check-client-core-owner.mjs --area ratchet`. Lower counts with `--write`, and check in the diff that no count went up.
-- [ ] 5.2 Run these Core lane specs once, because CI does not run them: `responsive-actions`, `remaining-responsive-actions`, `visible-action-progress`, `fork-from-message`, `new-thread-start`, `slow-work-outside-queue`, `worktrees`, `worktree-cleanup`, `runtime-process`, `project-runs`, `scheduled-tasks`, `workspace-menu`, `thread-menu`, `unread-state`. Compare any red test with `jk` and list it in the pull request.
-- [ ] 5.3 Run every `Verified by` command, `pnpm check`, `pnpm check:rust` and `cargo test --locked -p pi-client-core -p pi-client-wasm -p pi-remote-core`.
+- [x] 5.1 Run `node scripts/check-client-core-owner.mjs --area ratchet`. Lower counts with `--write`, and check in the diff that no count went up.
+- [x] 5.2 Run these Core lane specs once, because CI does not run them: `responsive-actions`, `remaining-responsive-actions`, `visible-action-progress`, `fork-from-message`, `new-thread-start`, `slow-work-outside-queue`, `worktrees`, `worktree-cleanup`, `runtime-process`, `project-runs`, `scheduled-tasks`, `workspace-menu`, `thread-menu`, `unread-state`. Compare any red test with `jk` and list it in the pull request.
+- [x] 5.3 Run every `Verified by` command, `pnpm check`, `pnpm check:rust` and `cargo test --locked -p pi-client-core -p pi-client-wasm -p pi-remote-core`.
