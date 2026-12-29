@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T22:08:05Z'
-updated_date: '2026-12-29T21:46:52Z'
+updated_date: '2026-12-29T21:57:17Z'
 labels:
   - desktop
   - tests
@@ -38,4 +38,6 @@ Related tasks: TASK-281.8
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-29: epic TASK-281 was closed. This is a test-reliability bug, not a performance task, so it stays open on its own. The backlog tools cannot change its parent, so it is still listed under TASK-281.
+
+2026-12-29: closed as won't do, by the user's decision, after epic TASK-281 was closed.
 <!-- SECTION:NOTES:END -->
