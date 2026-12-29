@@ -48,3 +48,40 @@ No scenario or requirement changes. Write each test first and see it fail.
 - [x] R1.7 (note 2, fix) A click on the Default line in a running thread always applies the default, also when the picker is already on Default. In `model-selector.tsx`, let the two Default lines call `onPick` when they are active. The other lines stay as they are. On New thread the click changes nothing.
   - Test: at the end of `picker-default.spec.ts`, with both pickers on Default, change the default effort setting to `low` through the app's IPC call. The Default line still shows `medium`. Choose Default in the effort picker, and the line shows `low`.
 - [x] R1.8 Run the typecheck, `picker-default`, `model-scope-toggle`, `new-thread-composer`, `new-thread-notice-slot`, `model-change-keeps-draft`, `model-picker-billing`, `epic-workflow`, the unit tests `thread-picks` and `thread-default`, `pnpm --filter @pi-gui/pi-sdk-driver test`, and `cargo test -p pi-client-core`. Look for tests that count on no effort picker on New thread.
+
+## Review fix round 2
+
+No scenario or requirement changes. One change becomes one driver call, and the queue in main goes away. Write each test first and see it fail.
+
+- [ ] R2.1 (findings 3 and 5) Driver, in `packages/pi-sdk-driver/src/session-supervisor.ts`:
+  - `setSessionModel(ref, selection, options?: { fallbacks?: readonly SessionModelSelection[]; thinkingLevel?: string }): Promise<SessionConfig>`. In `applyModelPick`, move the checks (`requireSessionModel`, the billing type, the credential check) into one function. Try `[selection, ...fallbacks]` with it, and throw the last refusal when all are refused. Only the checks count as a refusal: an error after the model is set is thrown and no fallback is tried. Then set the model once, with `options.thinkingLevel ?? previousThinkingLevel`. Return `record.config`.
+  - `setSessionThinkingLevel(ref, level: string | undefined): Promise<string>`. Without a level use `settingsManager.getModelThinkingLevel(provider, id) ?? getDefaultThinkingLevel() ?? DEFAULT_SESSION_THINKING_LEVEL`, as pi's `sdk.js` does for a new thread. Return `session.thinkingLevel` after the change.
+  - `inPickOrder` becomes generic in its result. Its order rules stay.
+  - Change the same two signatures in `packages/session-driver/src/types.ts`, `pi-sdk-driver.ts` and `apps/desktop/electron/runtime/runtime-driver.ts`. The runtime host, client and protocol pass parameters and results through and need no change.
+  - Tests in `packages/pi-sdk-driver/test/thread-pick-order.test.mts`, with a held refusal of the `broken` model:
+    - Call `broken` with the fallback `slow`, then pick `fast`, then send a message. The message runs on `fast` and the thread stays on `fast`. The first call returns `slow`.
+    - Every model refused, with a `thinkingLevel`: the call fails, and the model and the effort stay as they were.
+    - From a model without thinking levels to one with them, with `thinkingLevel: "low"`: the effort is `low`.
+    - A level the model does not support returns the lower level that was set.
+    - No level, with `modelThinkingLevels` set to `high` for the model and no `defaultThinkingLevel`: returns `high`. Without the setting for the model: returns `medium`.
+    - Add a scripted model with `reasoning: true` for the effort cases.
+- [ ] R2.2 (findings 1 and 3) Main, in `apps/desktop/electron/conversation/app-store-composer.ts`. Delete `pendingChanges`, `inChangeOrder`, `pendingChange`, `applyFirstModel`, the `Promise.all` in `applyModel`, its billing calculation, and every wait for `pendingChange` before `driver.sendUserMessage`.
+  - `applyModel` makes one `setSessionModel` call with the fallbacks and `picksOf(sessionRef).effort`, stores the returned config in `sessionConfigBySession`, and returns the name of the model in it.
+  - A user's model pick and the Default for the model still write their record right after the call returns. The driver ends the calls in order, so the records are written in order.
+  - One function changes the effort, for a pick and for Default. It writes the record before the call. When the call fails and the record still has that value, it puts the earlier value back.
+  - Tests in `tests/unit/thread-picks.spec.ts`: hold the effort call `low`, pick a model, and check that the model call has `thinkingLevel: "low"`. The same with an effort put on Default while `low` was picked: the model call has no `thinkingLevel`. A refused effort leaves the earlier pick.
+- [ ] R2.3 (finding 4) Default for the effort stores and shows the level the driver returns, in the config and in the line `Thinking set to Default (<effort>)`. The value and line after a user's own effort pick stay as they are on `jk`.
+  - Test in `tests/unit/thread-default.spec.ts`: a default of `xhigh`, and a fake driver that returns `high`. The config and the line say `high`.
+- [ ] R2.4 (finding 5) `ThreadDefault.thinkingLevel` is optional again. `threadDefault` gives the settings' effort or none, without `medium`, and main passes it on as it is.
+  - Test: change "with no default effort set, Default gives a helper medium" to expect no level. The driver test in R2.1 proves the value.
+- [ ] R2.5 Round 1 tests:
+  - Keep `model-scope-toggle` (R1.1, R1.6), `picker-default` (R1.7) and the Rust test (R1.4) as they are.
+  - Keep "a model change keeps a picked effort" with a fake driver that uses the new `thinkingLevel` option.
+  - Keep "each kind of thread has its own default". Its fake driver tries the fallbacks and returns the config.
+  - Delete "a later model pick and a message wait for Default to finish" and the parts of its fake that only it uses. The first driver test in R2.1 replaces it, on the real driver.
+- [ ] R2.6 Run the typecheck, `pnpm --filter @pi-gui/pi-sdk-driver test`, the unit tests `thread-picks`, `thread-default` and `phone-thread-model`, and the Electron tests `picker-default`, `model-scope-toggle`, `composer-controls`, `model-picker-billing`, `slow-work-outside-queue` and `epic-workflow`.
+
+Not fixed here, because `jk` behaves the same once the queue in main is gone (lines are from `origin/jk` at `403739a7c`):
+
+- Finding 1, a pick that never ends: `session-supervisor.ts:1490` and `:1513` make a message wait for the pick, `:2727` waits for the extension's `model_select` handler, and `app-store-composer.ts:1912` clears the draft before `:1932` sends.
+- Finding 2, a queued message at turn start: `session-supervisor.ts:2313` calls `sendReadyMessage` without waiting for `pickChains`. The app sends queued messages through `replaceQueuedMessages` (`app-store-composer.ts:1133`), which does not wait either.

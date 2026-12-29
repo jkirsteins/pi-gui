@@ -35,7 +35,7 @@ pi must not get the two flags any more. The plugin stops registering them, and p
 
 ### 3. All user picks go through two functions
 
-In `app-store-composer.ts`, `changeSessionModel` already serves the picker, the palette, the phone and `/model`. A new `changeSessionThinking` does the same for the effort, and `applySessionThinkingLevel` and the `/thinking` branch both call it. After the driver accepts the value, each function records the pick through a new store function `recordPick(sessionRef, picker, value | undefined)`. It updates the map and the state, and schedules the save. A refused pick records nothing.
+In `app-store-composer.ts`, `changeSessionModel` already serves the picker, the palette, the phone and `/model`. A new `changeSessionThinking` does the same for the effort, and `applySessionThinkingLevel` and the `/thinking` branch both call it. Each function records the pick through a new store function `recordPick(sessionRef, picker, value | undefined)`. It updates the map and the state, and schedules the save. A model is recorded after the driver accepts it. An effort is recorded when its call goes out and put back when the call fails, so that a model change right after it already sends the new effort. A refused pick leaves no record.
 
 The plugin and pi change values inside the runtime, not through these functions. So their changes never count as a pick.
 
@@ -53,11 +53,18 @@ New file `apps/desktop/electron/orchestration/thread-default.ts` with one pure f
 - "Runs an epic workflow" is `workflowOf(ref) !== null`. A workflow exists only after the user approved its plan.
 - The values come from `plugins/lifecycle/roles.json` through `resolveRole`, so there is one table.
 - Each model carries `defaultBillingOf(runtime, provider)`. Without it the driver keeps the thread's billing type when the provider stays the same, and a thread moved from `API key` to Default would go on billing to the key.
-- "Any other thread" uses `newThreadDefaults`. It reads the effective settings (`getEffectiveModelRuntime`), so a worktree gets its repo's settings. With no default model there, the thread keeps its model and only the record is removed. With no default effort, the effort is `medium`, which is what pi starts a new thread on.
+- "Any other thread" uses `newThreadDefaults`. It reads the effective settings (`getEffectiveModelRuntime`), so a worktree gets its repo's settings. With no default model there, the thread keeps its model and only the record is removed. With no default effort, main gives none, and the driver uses what pi starts a new thread on: the model's own effort setting, else `medium`.
 
 No case costs much more than the others: all are rows of one function.
 
-A new IPC call `setSessionDefault(workspaceId, sessionId, "model" | "effort")` goes to main's conversation owner in `app-store-composer.ts`. It tries the models in order through the driver (or sets the effort), then removes the record. When every model is refused, the error is shown and the pick stays. The transcript line is `Model set to Default (<model name>)` or `Thinking set to Default (<effort>)`. A model change sets a picked effort again, because the driver takes the default effort after a model without thinking levels. A thread's model, effort and Default changes run one after another, each until its record is written, and a message waits for them.
+A new IPC call `setSessionDefault(workspaceId, sessionId, "model" | "effort")` goes to main's conversation owner in `app-store-composer.ts`. It makes one driver call, then removes the record (for the effort, as section 3 says). When every model is refused, the error is shown and the pick stays. The transcript line is `Model set to Default (<model name>)` or `Thinking set to Default (<effort>)`.
+
+Each change is one driver call, so the driver's own pick order is the only queue:
+
+- `setSessionModel(ref, selection, { fallbacks, thinkingLevel })` tries the models in order inside one pick. It goes to the next model only when one is refused before it is set. It then sets the model and the picked effort together. The picked effort is sent because the driver otherwise takes the default effort after a model without thinking levels. It returns the thread's `SessionConfig`.
+- `setSessionThinkingLevel(ref, level | undefined)` returns the level it really set, which can be lower than the asked one. With no level it uses pi's start effort for the model.
+- A later pick, or a message sent to an idle thread, already waits for the picks before it in the driver. Main stores what the driver returns.
+- Rejected: a second queue in main. It cannot make two driver calls succeed or fail as one, and a call that never ends would block it too.
 
 - Rejected: a hidden plugin command that sets the value. The app would still need its own path for threads with no role, and the two paths could disagree.
 
