@@ -1249,3 +1249,78 @@ test("a cut failure summary keeps whole characters", async () => {
   );
   view.dispose();
 });
+
+test("a phone from version 17 gets the MCP waits, and an older phone does not", async () => {
+  const sessions = [idle("A", "a", 13)];
+  const needsSignIn = {
+    id: "mcp-wait:1",
+    server: "srv",
+    state: "needs-sign-in" as const,
+    error: "The user denied access",
+  };
+  const link = { url: "https://a.test/authorize", redirect: "http://127.0.0.1:5000/callback" };
+  const signInOpen = {
+    id: "mcp-wait:1",
+    server: "srv",
+    state: "sign-in-open" as const,
+    signIn: link,
+  };
+
+  const run = async (phoneVersion: number) => {
+    const time = fakeClock();
+    let revision = 1;
+    const state = (waits: DesktopAppState["mcpWaitsBySession"][string]) =>
+      stateOf(sessions, {
+        revision: revision++,
+        mcpWaitsBySession: waits.length > 0 ? { "ws:a": waits } : {},
+      });
+    const fake = fakeHost(state([]), time.at);
+    const view = new PhoneView({ ...fake.host, phoneVersion }, time.clock);
+    const settle = async () => {
+      await flush();
+      time.advanceTo(time.at() + 100);
+      await flush();
+    };
+    const subscribe: Message = { type: "subscribe", content: { thread: "ws:a" } };
+    view.receive(subscribe);
+    await settle();
+    for (const waits of [[needsSignIn], [signInOpen]]) {
+      fake.setState(state(waits));
+      await settle();
+    }
+    view.receive(subscribe);
+    await settle();
+    fake.setState(state([]));
+    await settle();
+    view.dispose();
+    return fake.sent.map((entry) => entry.message);
+  };
+
+  const wired = { id: "mcp-wait:1", server: "srv" };
+  const needs = { ...wired, state: "needs_sign_in", error: "The user denied access" };
+  const open = { ...wired, state: "sign_in_open", sign_in: link };
+  const waitsOf = (message: Message) =>
+    message.type === "state_change" || message.type === "state_snapshot"
+      ? message.content.mcp_waits
+      : undefined;
+  const needsYou = (messages: Message[]) =>
+    messages.flatMap((message) =>
+      message.type === "state_change" || message.type === "state_snapshot"
+        ? (message.content.threads ?? []).map((thread) => thread.needs_you)
+        : [],
+    );
+
+  const newer = await run(17);
+  expect(newer.map((message) => [message.type, waitsOf(message)])).toEqual([
+    ["state_snapshot", undefined],
+    ["state_change", [needs]],
+    ["state_change", [open]],
+    ["state_snapshot", [open]],
+    ["state_change", []],
+  ]);
+  expect(needsYou(newer)).toEqual([false, true, true, false]);
+
+  const older = await run(16);
+  expect(JSON.stringify(older)).not.toContain("mcp_waits");
+  expect(needsYou(older)).toEqual([false, true, true, false]);
+});

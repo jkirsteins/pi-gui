@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
+import type { DesktopMcpWait } from "../../contracts/desktop-state";
 import type { McpWorkspaceStatus } from "../../contracts/ipc";
 import type { TimelineMcpCard, TranscriptMessage } from "../../contracts/timeline-types";
 import {
@@ -35,6 +36,10 @@ function setUp(statuses: Record<string, Partial<McpWorkspaceStatus>> = {}) {
   const published: string[] = [];
   const signIns: string[] = [];
   const refreshes: string[] = [];
+  const waits = new Map<string, readonly DesktopMcpWait[]>();
+  const waitLog: (DesktopMcpWait | undefined)[] = [];
+  const waitStarts: { readonly servers: readonly string[]; readonly listed: readonly string[] }[] =
+    [];
   const state = {
     statuses,
     replies: new Map<string, "ok" | "fail" | "throw">(),
@@ -74,11 +79,32 @@ function setUp(statuses: Record<string, Partial<McpWorkspaceStatus>> = {}) {
     },
     descriptions: async () => state.descriptions,
     now: () => "2026-01-01T00:00:00.000Z",
+    waitsChanged: (sessionRef, next) => {
+      waits.set(sessionRef.sessionId, next);
+      if (sessionRef.sessionId === "a") waitLog.push(next.find((wait) => wait.server === "srv"));
+    },
+    waitStarted: (sessionRef, servers) => {
+      waitStarts.push({
+        servers,
+        listed: (waits.get(sessionRef.sessionId) ?? []).map((wait) => wait.server),
+      });
+    },
   };
   const sessions = new Map<string, McpSessionCards>();
   const cards = new McpThreadCards(host, sessions);
   holder.cards = cards;
-  return { cards, sessions, commands, published, signIns, refreshes, state };
+  return {
+    cards,
+    sessions,
+    commands,
+    published,
+    signIns,
+    refreshes,
+    state,
+    waits,
+    waitLog,
+    waitStarts,
+  };
 }
 
 const warning = (
@@ -673,6 +699,8 @@ test("request_mcp_server gives the same answer before and after the folder's ser
       publish: () => undefined,
       descriptions: async () => new Map(),
       now: () => "2026-01-01T00:00:00.000Z",
+      waitsChanged: () => undefined,
+      waitStarted: () => undefined,
     },
     new Map(),
   );
@@ -695,4 +723,93 @@ test("request_mcp_server gives the same answer before and after the folder's ser
   expect((await cards.holdForRequest(sessionA, "works", signal)).text).toBe(expected("works"));
   expect((await cards.holdForRequest(sessionA, "nope", signal)).text).toBe(expected("nope"));
   owner.dispose();
+});
+
+test("a wait starts once, follows its row and ends with its hold", async () => {
+  const listed = (
+    state: "needs-auth" | "connected" | "failed",
+    extra: { readonly usesOAuth?: boolean; readonly error?: string } = {},
+  ) => ({
+    name: "srv",
+    scope: "project" as const,
+    state,
+    toolCount: 0,
+    usesOAuth: true,
+    ...extra,
+  });
+  const plain = {
+    name: "plain",
+    scope: "project" as const,
+    state: "needs-auth" as const,
+    toolCount: 0,
+    usesOAuth: false,
+  };
+  const { cards, state, waits, waitLog, waitStarts } = setUp({
+    w1: { servers: [listed("needs-auth"), plain] },
+  });
+  const status = (patch: Partial<McpWorkspaceStatus>) => {
+    state.statuses.w1 = { servers: [listed("needs-auth"), plain], ...patch };
+    cards.statusChanged({ workspaceId: "w1", checking: false, signIns: [] });
+  };
+  cards.acceptWarning(
+    sessionA,
+    warning(
+      { name: "srv", kind: "needs-auth" },
+      { name: "down", kind: "failed", error: "refused" },
+      { name: "plain", kind: "needs-auth" },
+    ),
+    "start",
+  );
+  const signal = new AbortController().signal;
+  const call = () => cards.holdForUse(sessionA, "tool_search", { query: "srv" }, signal);
+  const both = Promise.all([call(), call()]);
+  const current = () => waits.get("a") ?? [];
+
+  status({ signIns: [{ name: "srv", phase: "starting" }] });
+  status({ servers: [listed("needs-auth", { error: "The user denied access" }), plain] });
+  status({ signIns: [{ name: "srv", phase: "starting", onPhone: true }] });
+  const url =
+    "https://auth.test/authorize?state=s1&redirect_uri=http%3A%2F%2F127.0.0.1%3A5000%2Fcallback";
+  status({ signIns: [{ name: "srv", phase: "waiting", url, onPhone: true }] });
+  status({ servers: [listed("connected"), plain] });
+  await both;
+  expect(current()).toEqual([]);
+
+  const seen = waitLog.filter((wait): wait is DesktopMcpWait => wait !== undefined);
+  const distinct = seen.filter(
+    (wait, index) => JSON.stringify(wait) !== JSON.stringify(seen[index - 1]),
+  );
+  const { id } = distinct[0]!;
+  expect(id).toMatch(/^mcp-wait:/);
+  expect(distinct).toEqual([
+    { id, server: "srv", state: "needs-sign-in" },
+    { id, server: "srv", state: "on-mac" },
+    { id, server: "srv", state: "needs-sign-in", error: "The user denied access" },
+    { id, server: "srv", state: "starting" },
+    {
+      id,
+      server: "srv",
+      state: "sign-in-open",
+      signIn: { url, redirect: "http://127.0.0.1:5000/callback" },
+    },
+    { id, server: "srv", state: "checking" },
+  ]);
+  expect(waitStarts).toEqual([{ servers: ["srv"], listed: ["srv"] }]);
+
+  const down = cards.holdForUse(sessionA, "tool_search", { query: "down" }, signal);
+  expect(current()).toEqual([
+    { id: expect.stringMatching(/^mcp-wait:/), server: "down", state: "failed", error: "refused" },
+  ]);
+  await cards.run(sessionA, "down", "skip");
+  await down;
+  expect(current()).toEqual([]);
+
+  const run = new AbortController();
+  const third = cards.holdForUse(sessionA, "tool_search", { query: "plain" }, run.signal);
+  expect(current()).toEqual([
+    { id: expect.stringMatching(/^mcp-wait:/), server: "plain", state: "failed" },
+  ]);
+  run.abort();
+  await third;
+  expect(current()).toEqual([]);
 });

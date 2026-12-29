@@ -90,6 +90,8 @@ pub(crate) struct PendingCommand {
     pub card: Option<String>,
     /// Set for an answer sent by `Event::ApproveDesigns`; its error shows in the designs block.
     pub approval: bool,
+    /// The MCP wait an action is for; its result shows on that card.
+    pub mcp: Option<String>,
 }
 
 /// The state of the app. Only the core changes it.
@@ -132,6 +134,8 @@ pub struct Model {
     pub(crate) session: Option<Session>,
     pub(crate) mirror: Mirror,
     pub(crate) commands: Vec<PendingCommand>,
+    /// The MCP card and its sign-in page.
+    pub(crate) mcp: crate::mcp_waits::McpCard,
     /// Model and thinking picks shown before the desktop's state has them, per thread; the id is the command's.
     pub(crate) picks: PendingValues<(String, PickKind), String, String>,
     pub(crate) waiting_send: Option<WaitingSend>,
@@ -705,7 +709,10 @@ impl Model {
 
     /// Whether a command or a send for `open` waits for the desktop.
     pub(crate) fn command_pending(&self, open: &str) -> bool {
-        self.commands.iter().any(|c| c.open == open)
+        // A command of the MCP card leaves the message box usable.
+        self.commands
+            .iter()
+            .any(|c| c.open == open && c.mcp.is_none())
             || self.outgoing.is_pending(open)
             || self.waiting_send.as_ref().is_some_and(|w| w.thread == open)
     }
@@ -1006,7 +1013,8 @@ impl Model {
                     .and(retry)
                     .and(self.auto_sections())
                     .and(self.ask_new_thread_options())
-                    .and(self.ask_thread_model_options());
+                    .and(self.ask_thread_model_options())
+                    .and(self.send_held());
             }
             Message::StateChange(change) => {
                 let resync = self.on_change(change);
@@ -1139,7 +1147,9 @@ impl Model {
                 let error = (!ok).then(|| {
                     error.unwrap_or_else(|| "The desktop refused the command.".to_owned())
                 });
-                if pending.approval {
+                if let Some(wait) = pending.mcp {
+                    self.on_mcp_result(&id, wait, error);
+                } else if pending.approval {
                     if error.is_some() {
                         self.approval_error = error;
                     }
@@ -1337,7 +1347,7 @@ impl Model {
         frame
     }
 
-    fn send_command_as(
+    pub(crate) fn send_command_as(
         &mut self,
         id: &str,
         open: &str,
@@ -1375,6 +1385,10 @@ impl Model {
                 open,
                 card,
                 approval,
+                mcp: match &action {
+                    ThreadAction::Mcp { wait, .. } => Some(wait.clone()),
+                    _ => None,
+                },
             }),
         }
         self.transmit(&Message::Command {
@@ -1420,6 +1434,7 @@ impl Model {
             | ThreadAction::RemoveQueued { .. }
             | ThreadAction::SetDecision { .. }
             | ThreadAction::Archive
+            | ThreadAction::Mcp { .. }
             | ThreadAction::LeaveMergeQueue => (false, None),
         };
         let attaching = text.is_some() && !self.uploads.view().is_empty();
@@ -1832,6 +1847,10 @@ impl Model {
             Event::StopRun { project, run } => self.stop_run(&project, run),
             Event::StopOpenRun => self.stop_open_run(),
             Event::CloseRun => self.close_run(),
+            Event::McpSignIn => self.mcp_sign_in(),
+            Event::McpCheckAgain => self.mcp_check_again(),
+            Event::McpSkip => self.mcp_skip(),
+            Event::SignInPageDone { page, output } => self.on_sign_in_page(page, output),
             _ => Command::done(),
         }
     }
@@ -1861,7 +1880,7 @@ impl App for RemoteCore {
         );
         let before = (model.viewport.to_bottom(), model.viewport.last_button());
         let command = model.handle(event);
-        let command = command.and(model.pump_waiting());
+        let command = command.and(model.sync_mcp()).and(model.pump_waiting());
         model.drop_ended_attachments();
         // Saved first, so a message is stored as sent before its frame goes out.
         let command = model.save_waiting().and(command);
@@ -1879,6 +1898,7 @@ impl App for RemoteCore {
         }
     }
 
+    #[allow(clippy::too_many_lines, reason = "one field per part of the view")]
     fn view(&self, model: &Model) -> ViewModel {
         let stale = model.stale();
         let thread = model.mirror.open_summary().map(|summary| {
@@ -1911,6 +1931,7 @@ impl App for RemoteCore {
                 intent: intent_view(&model.mirror),
                 workflow: workflow_view(model),
                 card: model.card_view(),
+                mcp_card: model.mcp_card_view(),
             }
         });
         ViewModel {
