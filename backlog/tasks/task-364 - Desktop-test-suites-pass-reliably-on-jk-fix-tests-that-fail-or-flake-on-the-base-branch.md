@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T17:42:17Z'
-updated_date: '2026-12-29T15:41:40Z'
+updated_date: '2026-12-29T19:50:57Z'
 labels:
   - desktop
   - testing
@@ -125,4 +125,6 @@ Seen while building TASK-423.9 (29 Dec 2026). The implementer reports that these
 - new-thread-process: the test that archives a finished task.
 - epic-workflow 'a task worktree thread runs its project's epic as a workflow': TASK-522.
 - new-thread-composer: the slash commands and image previews test failed on base and passed on a later run. The double-Enter test failed once on the TASK-423.9 branch, then passed three times.
+
+2026-12-29 from TASK-473.22: remote-api.spec.ts "a phone archives a thread with the thread it started..." still fails on jk 403739a7c. After the phone archives the thread open on the desktop, the desktop stays on the thread view instead of showing New thread. The other 11 tests in the file pass. It already failed on 2026-12-28 (reported by TASK-473.3), before PR #308 (TASK-473.16) merged, so that PR is not the cause. Decide whether the desktop should leave an archived thread (app bug) or the test is out of date.
 <!-- SECTION:NOTES:END -->
