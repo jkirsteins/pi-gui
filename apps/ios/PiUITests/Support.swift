@@ -18,8 +18,7 @@ extension XCTestCase {
 
 extension XCTestCase {
     /// Launches `app` paired with the test pairing of `sealed-notice.json`, whose relay never answers,
-    /// and waits until the threads screen shows "Connecting" or "Reconnecting". The test's teardown forgets
-    /// the pairing again, so later tests in the same run start unpaired.
+    /// and waits until the threads screen shows "Connecting" or "Reconnecting".
     @MainActor
     func launchUnreachable(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) throws {
         let url = try XCTUnwrap(
@@ -27,15 +26,7 @@ extension XCTestCase {
         let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
         app.launchEnvironment["PI_TEST_SEAMS"] = "1"
         app.launchEnvironment["PI_TEST_LEGACY_PAIRING"] = try XCTUnwrap(fixture["pairing"] as? String)
-        addTeardownBlock { @MainActor in
-            let clean = XCUIApplication()
-            clean.terminate()
-            clean.launchEnvironment["PI_TEST_SEAMS"] = "1"
-            clean.launchEnvironment["PI_TEST_LEGACY_PAIRING"] = ""
-            clean.launch()
-            _ = clean.textFields["Pairing code"].waitForExistence(timeout: 20)
-            clean.terminate()
-        }
+        forgetPairingAfterTest()
         app.launch()
         let banner = app.staticTexts["banner-title"]
         let deadline = Date().addingTimeInterval(20)
@@ -45,6 +36,22 @@ extension XCTestCase {
         }
         let last = banner.exists ? banner.label : "(missing)"
         XCTFail("Expected Connecting or Reconnecting, last was \"\(last)\"", file: file, line: line)
+    }
+}
+
+extension XCTestCase {
+    /// Makes the test's teardown forget the pairing that a launch seeded, so later tests start unpaired.
+    @MainActor
+    func forgetPairingAfterTest() {
+        addTeardownBlock { @MainActor in
+            let clean = XCUIApplication()
+            clean.terminate()
+            clean.launchEnvironment["PI_TEST_SEAMS"] = "1"
+            clean.launchEnvironment["PI_TEST_LEGACY_PAIRING"] = ""
+            clean.launch()
+            _ = clean.textFields["Pairing code"].waitForExistence(timeout: 20)
+            clean.terminate()
+        }
     }
 }
 
