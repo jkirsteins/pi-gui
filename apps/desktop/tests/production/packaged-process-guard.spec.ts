@@ -2,7 +2,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { makeUserDataDir, makeWorkspace } from "../helpers/electron-app";
+import { makeUserDataDir, makeWorkspace, resolvePackagedAppBundle } from "../helpers/electron-app";
 import {
   disconnectApps,
   expectGone,
@@ -12,7 +12,6 @@ import {
   selectNewThread,
   startStrayProcess,
 } from "../helpers/macos-app-launch";
-import { resolvePackagedAppBundle } from "../helpers/packaged-app";
 
 test.skip(process.platform !== "darwin", "macOS coalitions only");
 test.afterEach(disconnectApps);
