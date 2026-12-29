@@ -68,6 +68,7 @@ Who: someone who holds the user's phone.
 - Anyone who can unlock the phone can drive the desktop until the user revokes it, because the app has no lock of its own.
 - The keys are stored in the Keychain with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` (`apps/ios/Pi/Shell/Keychain.swift`). No automated test checks this.
 - The phone keeps showing its last view while offline.
+- Images that the desktop sends are temporary files on the phone. The folder is not in backups, the thread's images go when the thread closes, and the folder is emptied when the app starts. Test: `apps/ios/PiUITests/ImageFilesTests.swift`.
 - A paired phone can sign the desktop in to an MCP account of its choice, because it sends the address the sign-in page redirected to. The desktop delivers a redirect only to the running sign-in's own loopback address, and desktop unit tests check this (`apps/desktop/tests/unit/mcp-phone-sign-in.spec.ts`).
 
 ## Leaked pairing QR code

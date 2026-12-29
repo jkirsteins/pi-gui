@@ -12,6 +12,7 @@ private func stateTag(_ state: ImageStateView?) -> String {
     switch state {
     case nil: "none"
     case .loading: "loading"
+    case .held: "held"
     case .ready: "ready"
     case .failed: "failed"
     }
@@ -26,11 +27,11 @@ private struct LoadsImage: ViewModifier {
         let state = core.imageState(key)
         content.task(id: "\(key)|\(core.imageVersion)|\(stateTag(state))") {
             switch state {
-            case .loading, .failed: return
+            case .loading, .failed, .held: return
             default: break
             }
             let redraw = key.hasPrefix("mermaid:") && state == nil
-            if (core.image(key) == nil && !core.isBroken(key)) || redraw {
+            if core.image(key) == nil || redraw {
                 core.send(.loadImage(key: key))
             }
         }
@@ -43,14 +44,72 @@ extension View {
     }
 }
 
+/// An image that is not there yet: how far it is, or its size and the tap that loads it.
 struct ImagePlaceholder: View {
+    @EnvironmentObject var core: CoreShell
+    let key: String
     var size = CGSize(width: 120, height: 80)
+    /// A named image takes no room until its size is known.
+    var hidesUntilSized = false
 
     var body: some View {
+        PlaceholderBox(
+            progress: core.imageFiles.progress(key), state: core.imageState(key), size: size,
+            hidesUntilSized: hidesUntilSized, load: { core.send(.loadLargeImage(key: key)) })
+    }
+}
+
+private func megabytes(_ bytes: Int) -> String {
+    String(format: "%.1f", Double(bytes) / 1_000_000)
+}
+
+private struct PlaceholderBox: View {
+    @ObservedObject var progress: ImageProgress
+    let state: ImageStateView?
+    let size: CGSize
+    let hidesUntilSized: Bool
+    let load: () -> Void
+
+    var body: some View {
+        if case .held(let bytes) = state {
+            box {
+                VStack(spacing: Theme.Space.xs) {
+                    Text(verbatim: "\(megabytes(Int(bytes))) MB")
+                    Text("Tap to load")
+                }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture(perform: load)
+            .accessibilityAddTraits(.isButton)
+        } else if let part = progress.part, let fraction = progress.fraction {
+            box {
+                VStack(spacing: Theme.Space.xs) {
+                    ProgressView(value: fraction)
+                        .progressViewStyle(.linear)
+                        .accessibilityIdentifier("image-progress")
+                    Text(verbatim: "\(megabytes(part.received)) of \(megabytes(part.total)) MB")
+                        .accessibilityIdentifier("image-progress-text")
+                }
+                .padding(.horizontal, Theme.Space.sm)
+            }
+        } else if hidesUntilSized {
+            Color.clear.frame(width: 0, height: 0)
+        } else {
+            box { ProgressView().controlSize(.small) }
+        }
+    }
+
+    private func box(@ViewBuilder _ content: () -> some View) -> some View {
         RoundedRectangle(cornerRadius: Theme.Radius.md)
             .fill(Theme.Palette.surfaceMuted)
             .frame(width: size.width, height: size.height)
-            .overlay { ProgressView().controlSize(.small) }
+            .overlay {
+                content()
+                    .font(.caption)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .foregroundStyle(Theme.Palette.mutedStrong)
+            }
     }
 }
 
@@ -62,29 +121,37 @@ struct TranscriptImage: View {
     let source: String
     var maxHeight: CGFloat = 360
     var thumbnail: CGFloat?
+    /// An image that the text names by its path.
+    var named = false
 
     private var fallback: String { alt.isEmpty ? source : "\(alt) \(source)" }
 
     var body: some View {
         let state = core.imageState(key)
         let image = core.image(key)
-        let failed = image == nil && (core.isBroken(key) || isFailed(state))
+        let failed = image == nil && isFailed(state)
         Group {
             if let image {
                 picture(image)
             } else if failed {
-                Text(verbatim: fallback)
-                    .font(.system(.footnote, design: .monospaced))
-                    .foregroundStyle(Theme.Palette.muted)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                if named {
+                    Color.clear.frame(width: 0, height: 0)
+                } else {
+                    Text(verbatim: fallback)
+                        .font(.system(.footnote, design: .monospaced))
+                        .foregroundStyle(Theme.Palette.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             } else {
                 ImagePlaceholder(
-                    size: thumbnail.map { CGSize(width: $0, height: $0) } ?? CGSize(width: 120, height: 80))
+                    key: key,
+                    size: thumbnail.map { CGSize(width: $0, height: $0) } ?? CGSize(width: 120, height: 80),
+                    hidesUntilSized: named)
             }
         }
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: image == nil && !failed ? .contain : .ignore)
         .accessibilityLabel(fallback)
-        .accessibilityValue(image != nil ? "loaded" : failed ? "failed" : "loading")
+        .accessibilityValue(image != nil ? "loaded" : failed ? "failed" : isHeld(state) ? "held" : "loading")
         .accessibilityIdentifier("image-\(key)")
         .loadsImage(key)
     }
@@ -94,19 +161,32 @@ struct TranscriptImage: View {
         return false
     }
 
+    private func isHeld(_ state: ImageStateView?) -> Bool {
+        if case .held = state { return true }
+        return false
+    }
+
+    @ViewBuilder
+    private func drawn(_ image: UIImage, fills: Bool) -> some View {
+        if let file = core.imageFiles.animatedFile(key) {
+            AnimatedImage(file: file, fills: fills)
+                .aspectRatio(image.size, contentMode: fills ? .fill : .fit)
+        } else {
+            Image(uiImage: image)
+                .resizable()
+                .aspectRatio(contentMode: fills ? .fill : .fit)
+        }
+    }
+
     @ViewBuilder
     private func picture(_ image: UIImage) -> some View {
         if let side = thumbnail {
-            Image(uiImage: image)
-                .resizable()
-                .scaledToFill()
+            drawn(image, fills: true)
                 .frame(width: side, height: side)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.xl))
                 .overlay(RoundedRectangle(cornerRadius: Theme.Radius.xl).stroke(Theme.Palette.line, lineWidth: 1))
         } else {
-            Image(uiImage: image)
-                .resizable()
-                .scaledToFit()
+            drawn(image, fills: false)
                 .frame(maxWidth: image.size.width, maxHeight: min(maxHeight, image.size.height))
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md))
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -148,7 +228,7 @@ struct DiagramView: View {
                 .accessibilityValue("loaded")
                 .accessibilityIdentifier("diagram-\(key)")
             } else {
-                ImagePlaceholder()
+                ImagePlaceholder(key: key)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Diagram")
                     .accessibilityValue("loading")

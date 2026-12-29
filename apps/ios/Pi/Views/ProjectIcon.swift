@@ -16,6 +16,7 @@ struct ProjectIcon: View {
         switch state(key) {
         case nil: "none"
         case .loading: "loading"
+        case .held: "held"
         case .ready: "ready"
         case .failed: "failed"
         }
@@ -42,10 +43,10 @@ struct ProjectIcon: View {
         .task(id: "\(key ?? "")|\(core.imageVersion)|\(key.map(stateTag) ?? "")") {
             guard let key else { return }
             switch state(key) {
-            case .loading, .failed: return
+            case .loading, .failed, .held: return
             default: break
             }
-            if core.image(key) == nil, !core.isBroken(key) {
+            if core.image(key) == nil {
                 core.send(.loadImage(key: key))
             }
         }
