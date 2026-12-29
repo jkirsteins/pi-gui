@@ -1,4 +1,4 @@
-//! The window's client: the shared core's parts joined, generic over the transcript row type so native tests can run it.
+//! The window's client: the shared core's parts joined.
 
 use pi_client_core::composer::Composer;
 use pi_client_core::drafts::{
@@ -114,8 +114,6 @@ pub enum DesktopEffect {
     ShowAttachments,
     /// Give back the annotations the send took.
     UndoAnnotations,
-    /// Ask the host for the whole transcript.
-    ResendTranscript,
     /// Bring the transcript view to the bottom.
     JumpToLatest,
 }
@@ -245,8 +243,7 @@ pub struct Shown<C> {
 }
 
 /// The window's client state. `C` is an opaque handle of a transcript record, `V` of a picked value.
-pub struct DesktopClient<R, C, V> {
-    transcript: Transcript<R>,
+pub struct DesktopClient<C, V> {
     records: ThreadCache<C>,
     drafts: DraftSync,
     outgoing: Outgoing,
@@ -258,18 +255,17 @@ pub struct DesktopClient<R, C, V> {
     read_backs: u32,
 }
 
-impl<R, C: Clone, V: Clone> Default for DesktopClient<R, C, V> {
+impl<C: Clone, V: Clone> Default for DesktopClient<C, V> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<R, C: Clone, V: Clone> DesktopClient<R, C, V> {
+impl<C: Clone, V: Clone> DesktopClient<C, V> {
     /// A client with nothing open.
     #[must_use]
     pub fn new() -> Self {
         Self {
-            transcript: Transcript::default(),
             records: ThreadCache::new(RECENT_THREADS + 1),
             drafts: DraftSync::default(),
             outgoing: Outgoing::new(SendFailure::RestoreText),
@@ -317,11 +313,6 @@ impl<R, C: Clone, V: Clone> DesktopClient<R, C, V> {
         self.values.shown(&key.to_owned()).cloned().unwrap_or(live)
     }
 
-    /// Opens the transcript of a thread, or closes it.
-    pub fn open_thread(&mut self, thread: Option<String>) {
-        self.transcript.open(thread);
-    }
-
     /// Keeps the record main pushed for a thread; nothing when either id is missing.
     pub fn remember_transcript(
         &mut self,
@@ -358,30 +349,6 @@ impl<R, C: Clone, V: Clone> DesktopClient<R, C, V> {
             loading: record.is_none(),
             record,
         }
-    }
-
-    /// The rows held.
-    #[must_use]
-    pub fn rows(&self) -> &[R] {
-        self.transcript.rows()
-    }
-
-    /// Takes the whole transcript the host pushed.
-    pub fn replace_record(&mut self, thread: &str, rows: Vec<R>) -> bool {
-        self.transcript.replace_all(thread, rows)
-    }
-
-    /// Applies a patch the host pushed.
-    pub fn apply_patch(
-        &mut self,
-        thread: &str,
-        base_len: usize,
-        start: usize,
-        delete: usize,
-        rows: Vec<R>,
-    ) -> Splice {
-        self.transcript
-            .splice(thread, base_len, start, delete, rows)
     }
 
     /// What to do with a pushed transcript. `fits` says whether a patch fits the record held.
@@ -737,12 +704,6 @@ impl<R, C: Clone, V: Clone> DesktopClient<R, C, V> {
     pub fn clear_composer_error(&mut self, workspace: &str, session: &str) -> bool {
         self.composer.clear_for(&key(workspace, session))
     }
-
-    /// Whether a transcript request is still wanted (a whole transcript asked for).
-    #[must_use]
-    pub fn resend_requested(&self) -> bool {
-        self.resend_requested
-    }
 }
 
 /// The tokens of a record after a patch: a token below `record_len` names a row of the record held, a token from `record_len` on names row `token - record_len` of the patch. None when the patch does not fit.
@@ -757,15 +718,15 @@ pub fn patch_tokens(
     patch_len: u32,
 ) -> Option<Vec<u32>> {
     let held = record_thread?;
-    let mut client = DesktopClient::<u32, (), ()>::new();
-    client.open_thread(Some(held.to_owned()));
-    client.replace_record(held, (0..record_len).collect());
-    let fitted = client.apply_patch(
+    let mut transcript = Transcript::<u32>::default();
+    transcript.open(Some(held.to_owned()));
+    transcript.replace_all(held, (0..record_len).collect());
+    let fitted = transcript.splice(
         patch_thread,
         base_len as usize,
         start as usize,
         delete as usize,
         (record_len..record_len + patch_len).collect(),
     );
-    (fitted == Splice::Fits).then(|| client.rows().to_vec())
+    (fitted == Splice::Fits).then(|| transcript.rows().to_vec())
 }

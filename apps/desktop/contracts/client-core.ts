@@ -120,7 +120,6 @@ export type DesktopEffect =
   | { readonly kind: "hide-attachments"; readonly ids: readonly string[] }
   | { readonly kind: "show-attachments" }
   | { readonly kind: "undo-annotations" }
-  | { readonly kind: "resend-transcript" }
   | { readonly kind: "jump-to-latest" };
 
 /** What the jump-to-latest button shows. */

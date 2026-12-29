@@ -124,7 +124,7 @@ pub fn thread_cost_rows(billing: Option<String>, subscription: bool, dollars: &s
 /// The client core of one window.
 #[wasm_bindgen]
 pub struct ClientCore {
-    client: DesktopClient<u32, JsValue, JsValue>,
+    client: DesktopClient<JsValue, JsValue>,
     merge_queue: MergeQueueRow,
 }
 
