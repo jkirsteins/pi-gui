@@ -4,7 +4,7 @@ title: 'Epic: pi-gui feels local - instant, honest feedback on desktop and phone
 status: To Do
 assignee: []
 created_date: '2026-12-24T10:06:41Z'
-updated_date: '2026-12-26T12:26:34Z'
+updated_date: '2026-12-29T12:32:27Z'
 labels:
   - epic
   - ux
@@ -71,4 +71,6 @@ Related but not moved: TASK-281 (performance epic; measured lag), TASK-360 (iOS 
 2026-12-26 reshape (user decisions): desktop and phone share one client core and behave the same; no subtask merges with one surface done. Foundation TASK-473.17. Merged and archived as duplicates: TASK-473.4 -> 473.7; TASK-473.11, TASK-281.27, TASK-457 -> 473.8; TASK-348, TASK-360.47 -> 473.9. TASK-473.5 now retires demo mode entirely. Dropped from the epic: TASK-450, TASK-461, TASK-462. New from the follow-up audit: 473.16 archive, 473.18 model/thinking/settings, 473.19 thread list and project actions incl. fork, 473.20 app-wide action queue, 473.22 Stop, 473.23 queue/attachments/card answers. User request: 473.21 remove user-facing pi-gui references.
 
 P12 (user rule, 2026-12-26): new client features go into the shared Rust core; never extend client logic or state specifically in TypeScript. The desktop window is a thin view over the core. Every subtask after TASK-473.17 follows this; TASK-473.17 records it in the specs with a check where possible. TASK-473.17 scope also includes the thread list and thread actions.
+
+2026-12-29 user rule: "don't do any work that is useful for Linux or windows since we will remove those." No subtask builds, fixes or tests anything only for Linux or Windows. Dropping them is TASK-544.
 <!-- SECTION:NOTES:END -->
