@@ -10,7 +10,7 @@
       "state": 0
     },
     "apps/desktop/contracts/lead-decisions.ts": {
-      "decisions": 19,
+      "decisions": 18,
       "state": 0
     },
     "apps/desktop/contracts/stage-title.ts": {
@@ -34,7 +34,7 @@
       "state": 0
     },
     "apps/desktop/contracts/workflow-cards.ts": {
-      "decisions": 18,
+      "decisions": 17,
       "state": 0
     },
     "apps/desktop/contracts/workflow-order.ts": {

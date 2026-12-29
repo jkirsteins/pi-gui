@@ -54,12 +54,11 @@ const finished = new Map<ThreadStage, boolean>();
 
 export function isFinishedStage(stage: ThreadStage | undefined): boolean {
   if (!stage) return false;
-  let known = finished.get(stage);
-  if (known === undefined) {
-    known = coreIsFinishedStage(stage);
-    finished.set(stage, known);
-  }
-  return known;
+  const known = finished.get(stage);
+  if (known !== undefined) return known;
+  const result = coreIsFinishedStage(stage);
+  finished.set(stage, result);
+  return result;
 }
 
 /** A stage as a row shows it: a title tag, or "Queued" while the task is in the merge queue. */

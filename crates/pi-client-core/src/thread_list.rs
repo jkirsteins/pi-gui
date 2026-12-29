@@ -778,6 +778,12 @@ pub fn flatten(rows: &[Drawn], roots: &[usize], all: bool) -> Vec<usize> {
     result
 }
 
+/// Whether a folder or section has more rows than its preview shows.
+#[must_use]
+pub fn preview_overflows(count: usize) -> bool {
+    count > HISTORY_PREVIEW_LIMIT
+}
+
 /// How many of `count` rows a folder or section shows.
 #[must_use]
 pub fn preview_len(count: usize, expanded: bool) -> usize {

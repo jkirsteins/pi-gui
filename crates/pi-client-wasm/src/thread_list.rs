@@ -1,7 +1,12 @@
 //! The JSON mapping of the thread list, its marks, lookups, cards and workflow order.
 //!
 //! The window sends facts and gets back places in its own lists. A thread is `[workspace,
-//! session]`. A call with input that does not parse answers for an empty input.
+//! session]`. A call with input that does not parse throws.
+
+#![allow(
+    clippy::missing_errors_doc,
+    reason = "every call that reads JSON fails the same way: see the module docs"
+)]
 
 use std::collections::{HashMap, HashSet};
 
@@ -20,12 +25,14 @@ use pi_client_core::thread_tree::{
 use pi_client_core::workflow_order::{self, Node, NodeKind, NodeStatus};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::json;
 
-fn parse<T: DeserializeOwned + Default>(input: &str) -> T {
-    serde_json::from_str(input).unwrap_or_default()
+fn parse<T: DeserializeOwned>(call: &str, input: &str) -> Result<T, JsError> {
+    serde_json::from_str(input)
+        .map_err(|error| JsError::new(&format!("{call}: the facts do not parse: {error}")))
 }
 
 fn number(value: usize) -> u32 {
@@ -55,7 +62,6 @@ fn flat(threads: Vec<ThreadRef>) -> Vec<String> {
 #[serde(rename_all = "camelCase", default)]
 struct SessionInput {
     id: String,
-    title: String,
     archived: bool,
     at: u32,
     title_rank: u32,
@@ -88,7 +94,6 @@ struct LinkInput {
     parent: RefInput,
     child: RefInput,
     role: Option<usize>,
-    title: String,
 }
 
 #[derive(Deserialize, Default, Clone)]
@@ -99,7 +104,6 @@ struct NodeInput {
     ordinal: f64,
     waits_on: Vec<String>,
     status: String,
-    title: String,
     lead: Option<RefInput>,
 }
 
@@ -201,7 +205,6 @@ fn node(input: NodeInput) -> WorkflowNode {
             waits_on: input.waits_on,
             status: status(&input.status),
         },
-        title: input.title,
         lead: input.lead.map(thread_ref),
     }
 }
@@ -223,7 +226,6 @@ fn tree(input: TreeInput) -> Tree {
                 .into_iter()
                 .map(|session| Session {
                     id: session.id,
-                    title: session.title,
                     archived: session.archived,
                 })
                 .collect(),
@@ -236,7 +238,6 @@ fn tree(input: TreeInput) -> Tree {
             parent: thread_ref(link.parent),
             child: thread_ref(link.child),
             role: link.role,
-            title: link.title,
         })
         .collect();
     let workflows = input
@@ -344,10 +345,9 @@ pub fn folder_activity(marks: &[u8]) -> Vec<u32> {
 
 /// The earliest of some times, given as a JSON list.
 #[wasm_bindgen(js_name = earliestTime)]
-#[must_use]
-pub fn earliest_time(times: &str) -> Option<String> {
-    let times: Vec<String> = parse(times);
-    thread_marks::earliest(times.iter().map(String::as_str)).map(str::to_owned)
+pub fn earliest_time(times: &str) -> Result<Option<String>, JsError> {
+    let times: Vec<String> = parse("earliestTime", times)?;
+    Ok(thread_marks::earliest(times.iter().map(String::as_str)).map(str::to_owned))
 }
 
 #[derive(Deserialize, Default)]
@@ -377,11 +377,13 @@ fn worker(input: WorkerInput) -> Worker {
 
 /// Names who works under a row.
 #[wasm_bindgen(js_name = rolledUpWorkers)]
-#[must_use]
-pub fn rolled_up_workers(input: &str) -> Option<String> {
-    let input: WorkersInput = parse(input);
+pub fn rolled_up_workers(input: &str) -> Result<Option<String>, JsError> {
+    let input: WorkersInput = parse("rolledUpWorkers", input)?;
     let workers: Vec<Worker> = input.workers.into_iter().map(worker).collect();
-    thread_marks::rolled_up_workers(&workers, &input.role_labels)
+    Ok(thread_marks::rolled_up_workers(
+        &workers,
+        &input.role_labels,
+    ))
 }
 
 // ---------------------------------------------------------------- decisions
@@ -423,11 +425,11 @@ struct SourceOut {
     #[serde(skip_serializing_if = "Option::is_none")]
     role: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    title: Option<String>,
+    title: Option<usize>,
 }
 
-fn source(source: Source) -> SourceOut {
-    match source {
+fn source(source: &Source) -> SourceOut {
+    match *source {
         Source::Role(role) => SourceOut {
             role: Some(role),
             title: None,
@@ -476,11 +478,10 @@ pub struct ThreadTree {
 impl ThreadTree {
     /// Indexes the workspaces, links and workflows of `input`.
     #[wasm_bindgen(constructor)]
-    #[must_use]
-    pub fn new(input: &str) -> ThreadTree {
-        ThreadTree {
-            tree: tree(parse(input)),
-        }
+    pub fn new(input: &str) -> Result<ThreadTree, JsError> {
+        Ok(ThreadTree {
+            tree: tree(parse("ThreadTree", input)?),
+        })
     }
 
     /// The places of the workflow and subtask a thread leads.
@@ -580,9 +581,8 @@ impl ThreadTree {
     }
 
     /// The cards drawn in a thread's view, as JSON.
-    #[must_use]
-    pub fn cards(&self, workspace: &str, session: &str, input: &str) -> String {
-        let (dialogs, settings) = cards_input(parse(input));
+    pub fn cards(&self, workspace: &str, session: &str, input: &str) -> Result<String, JsError> {
+        let (dialogs, settings) = cards_input(parse("cards", input)?);
         let routing = Routing {
             tree: &self.tree,
             settings: &settings,
@@ -594,73 +594,72 @@ impl ThreadTree {
                 owner: pair(&card.owner),
                 dialog: card.dialog,
                 subtask: card.subtask.map(subtask),
-                from: card.from.clone().map(source),
+                from: card.from.as_ref().map(source),
             })
             .collect();
-        json(&cards)
+        Ok(json(&cards))
     }
 
     /// Where an open card goes besides its own thread, as JSON, or undefined.
-    #[must_use]
     pub fn route(
         &self,
         workspace: &str,
         session: &str,
         card: &str,
         settings_input: &str,
-    ) -> Option<String> {
-        let settings = settings(parse(settings_input));
+    ) -> Result<Option<String>, JsError> {
+        let settings = settings(parse("route", settings_input)?);
         let routing = Routing {
             tree: &self.tree,
             settings: &settings,
         };
         let owner = ThreadRef::new(workspace, session);
-        routing.route(&owner, dialog(&parse(card))).map(|route| {
+        let card = dialog(&parse("route", card)?);
+        Ok(routing.route(&owner, card).map(|route| {
             json(&RouteOut {
                 entry: pair(&route.entry),
                 to_agent: route.to_agent,
                 subtask: route.subtask.map(subtask),
-                from: route.from.clone().map(source),
+                from: route.from.as_ref().map(source),
                 entry_asks_user: route.entry_asks_user,
             })
-        })
+        }))
     }
 
     /// The thread a notification for a card names and opens.
     #[wasm_bindgen(js_name = notificationTarget)]
-    #[must_use]
     pub fn notification_target(
         &self,
         workspace: &str,
         session: &str,
         card: &str,
         settings_input: &str,
-    ) -> Option<Vec<String>> {
-        let settings = settings(parse(settings_input));
+    ) -> Result<Option<Vec<String>>, JsError> {
+        let settings = settings(parse("notificationTarget", settings_input)?);
         let routing = Routing {
             tree: &self.tree,
             settings: &settings,
         };
-        routing
-            .notification_target(&ThreadRef::new(workspace, session), dialog(&parse(card)))
-            .map(|thread| flat(vec![thread]))
+        let card = dialog(&parse("notificationTarget", card)?);
+        Ok(routing
+            .notification_target(&ThreadRef::new(workspace, session), card)
+            .map(|thread| flat(vec![thread])))
     }
 
     /// Whether the thread changes its own workflow's plan by itself.
     #[wasm_bindgen(js_name = decidesPlanChanges)]
-    #[must_use]
     pub fn decides_plan_changes(
         &self,
         workspace: &str,
         session: &str,
         settings_input: &str,
-    ) -> bool {
-        let settings = settings(parse(settings_input));
-        Routing {
+    ) -> Result<bool, JsError> {
+        let settings = settings(parse("decidesPlanChanges", settings_input)?);
+        Ok(Routing {
             tree: &self.tree,
             settings: &settings,
         }
-        .decides_plan_changes(&ThreadRef::new(workspace, session))
+        .decides_plan_changes(&ThreadRef::new(workspace, session)))
     }
 }
 
@@ -675,22 +674,21 @@ struct LeadCardsInput {
 
 /// The places of a lead's open cards that wait for the user.
 #[wasm_bindgen(js_name = leadCardsForUser)]
-#[must_use]
-pub fn lead_cards_for_user(input: &str) -> Vec<u32> {
-    let input: LeadCardsInput = parse(input);
+pub fn lead_cards_for_user(input: &str) -> Result<Vec<u32>, JsError> {
+    let input: LeadCardsInput = parse("leadCardsForUser", input)?;
     let tree = tree(TreeInput {
         workflows: input.workflows,
         ..TreeInput::default()
     });
     let (dialogs, settings) = cards_input(input.cards);
-    Routing {
+    Ok(Routing {
         tree: &tree,
         settings: &settings,
     }
     .lead_cards_for_user(&thread_ref(input.lead), &dialogs)
     .into_iter()
     .map(number)
-    .collect()
+    .collect())
 }
 
 // ---------------------------------------------------------------- workflow order
@@ -717,8 +715,8 @@ pub struct Plan {
     nodes: Vec<Node>,
 }
 
-fn one(input: &str) -> Node {
-    node(parse(input)).node
+fn one(call: &str, input: &str) -> Result<Node, JsError> {
+    Ok(node(parse(call, input)?).node)
 }
 
 #[derive(Serialize)]
@@ -732,11 +730,10 @@ struct RelatedOut {
 impl Plan {
     /// Reads the subtasks, a JSON list.
     #[wasm_bindgen(constructor)]
-    #[must_use]
-    pub fn new(input: &str) -> Plan {
-        Plan {
-            nodes: nodes(parse(input)),
-        }
+    pub fn new(input: &str) -> Result<Plan, JsError> {
+        Ok(Plan {
+            nodes: nodes(parse("Plan", input)?),
+        })
     }
 
     /// The steps of the plan: JSON lists of places.
@@ -746,34 +743,35 @@ impl Plan {
     }
 
     /// The places in the subtask's `waitsOn` of the dependencies that are not merged.
-    #[must_use]
-    pub fn blocking(&self, subtask: &str) -> Vec<u32> {
-        indices(workflow_order::blocking(
-            &one(subtask).waits_on,
+    pub fn blocking(&self, subtask: &str) -> Result<Vec<u32>, JsError> {
+        Ok(indices(workflow_order::blocking(
+            &one("blocking", subtask)?.waits_on,
             &self.nodes,
-        ))
+        )))
     }
 
     /// The direct blockers of a subtask, as a JSON list of IDs.
     #[wasm_bindgen(js_name = directBlockers)]
-    #[must_use]
-    pub fn direct_blockers(&self, subtask: &str) -> String {
-        json(&workflow_order::direct_blockers(&one(subtask), &self.nodes))
+    pub fn direct_blockers(&self, subtask: &str) -> Result<String, JsError> {
+        let subtask = one("directBlockers", subtask)?;
+        Ok(json(&workflow_order::direct_blockers(
+            &subtask,
+            &self.nodes,
+        )))
     }
 
     /// Whether a subtask is ready to start.
     #[wasm_bindgen(js_name = isQueued)]
-    #[must_use]
-    pub fn is_queued(&self, subtask: &str) -> bool {
-        workflow_order::is_queued(&one(subtask), &self.nodes)
+    pub fn is_queued(&self, subtask: &str) -> Result<bool, JsError> {
+        let subtask = one("isQueued", subtask)?;
+        Ok(workflow_order::is_queued(&subtask, &self.nodes))
     }
 
     /// The blockers that every blocked subtask of `step` has, as a JSON list of IDs.
     #[wasm_bindgen(js_name = sharedBlockers)]
-    #[must_use]
-    pub fn shared_blockers(&self, step: &str) -> String {
-        let step = nodes(parse(step));
-        json(&workflow_order::shared_blockers(&step, &self.nodes))
+    pub fn shared_blockers(&self, step: &str) -> Result<String, JsError> {
+        let step = nodes(parse("sharedBlockers", step)?);
+        Ok(json(&workflow_order::shared_blockers(&step, &self.nodes)))
     }
 
     /// What a subtask waits on and what waits on it, as JSON.
@@ -790,24 +788,26 @@ impl Plan {
     /// The kind of a subtask, as its place among done, failed, needs you, running, queued,
     /// waiting.
     #[wasm_bindgen(js_name = nodeKind)]
-    #[must_use]
-    pub fn node_kind(&self, subtask: &str, lead_waits: bool) -> u32 {
-        let kind = workflow_order::node_kind(&one(subtask), &self.nodes, lead_waits);
-        number(
+    pub fn node_kind(&self, subtask: &str, lead_waits: bool) -> Result<u32, JsError> {
+        let subtask = one("nodeKind", subtask)?;
+        let kind = workflow_order::node_kind(&subtask, &self.nodes, lead_waits);
+        Ok(number(
             KINDS
                 .iter()
                 .position(|&known| known == kind)
                 .unwrap_or_default(),
-        )
+        ))
     }
 }
 
 /// The name of step `index + 1`, with the saved names as a JSON list or `null`.
 #[wasm_bindgen(js_name = milestoneName)]
-#[must_use]
-pub fn milestone_name(milestones: &str, index: u32) -> String {
-    let milestones: Option<Vec<String>> = parse(milestones);
-    workflow_order::milestone_name(milestones.as_deref(), index as usize)
+pub fn milestone_name(milestones: &str, index: u32) -> Result<String, JsError> {
+    let milestones: Option<Vec<String>> = parse("milestoneName", milestones)?;
+    Ok(workflow_order::milestone_name(
+        milestones.as_deref(),
+        index as usize,
+    ))
 }
 
 #[derive(Deserialize, Default)]
@@ -848,25 +848,25 @@ fn milestones_out(result: Result<Option<Vec<String>>, String>) -> String {
 
 /// The cleaned milestone names of `after`, or why they are refused, as JSON.
 #[wasm_bindgen(js_name = checkMilestones)]
-#[must_use]
-pub fn check_milestones(input: &str) -> String {
-    let input: MilestonesInput = parse(input);
+pub fn check_milestones(input: &str) -> Result<String, JsError> {
+    let input: MilestonesInput = parse("checkMilestones", input)?;
     let given = input.given.unwrap_or_default().names;
-    milestones_out(workflow_order::check_milestones(&nodes(input.after), &given).map(Some))
+    Ok(milestones_out(
+        workflow_order::check_milestones(&nodes(input.after), &given).map(Some),
+    ))
 }
 
 /// The names a plan change would save, or why it is refused, as JSON.
 #[wasm_bindgen(js_name = nextMilestones)]
-#[must_use]
-pub fn next_milestones(input: &str) -> String {
-    let input: MilestonesInput = parse(input);
+pub fn next_milestones(input: &str) -> Result<String, JsError> {
+    let input: MilestonesInput = parse("nextMilestones", input)?;
     let given = input.given.map(|given| given.names);
-    milestones_out(workflow_order::next_milestones(
+    Ok(milestones_out(workflow_order::next_milestones(
         &nodes(input.before),
         &nodes(input.after),
         input.stored.as_deref(),
         given.as_ref(),
-    ))
+    )))
 }
 
 const KINDS: [NodeKind; 6] = [
@@ -963,6 +963,13 @@ pub fn recency_bucket(today: f64, week: f64, month: f64, at_ms: f64) -> u32 {
     ))
 }
 
+/// Whether a folder or section has more rows than its preview shows.
+#[wasm_bindgen(js_name = previewOverflows)]
+#[must_use]
+pub fn preview_overflows(count: u32) -> bool {
+    thread_list::preview_overflows(count as usize)
+}
+
 /// How many of `count` rows a folder or section shows.
 #[wasm_bindgen(js_name = previewLength)]
 #[must_use]
@@ -1010,21 +1017,19 @@ fn drawn(rows: Vec<DrawnInput>) -> Vec<Drawn> {
 
 /// The rows a tree shows from its roots: places in `rows`.
 #[wasm_bindgen(js_name = flattenRows)]
-#[must_use]
-pub fn flatten_rows(input: &str) -> Vec<u32> {
-    let input: DrawInput = parse(input);
-    indices(thread_list::flatten(
+pub fn flatten_rows(input: &str) -> Result<Vec<u32>, JsError> {
+    let input: DrawInput = parse("flattenRows", input)?;
+    Ok(indices(thread_list::flatten(
         &drawn(input.rows),
         &input.roots,
         input.all,
-    ))
+    )))
 }
 
 /// The threads on screen, in shortcut order: places in `rows`.
 #[wasm_bindgen(js_name = shortcutOrder)]
-#[must_use]
-pub fn shortcut_order(input: &str) -> Vec<u32> {
-    let input: DrawInput = parse(input);
+pub fn shortcut_order(input: &str) -> Result<Vec<u32>, JsError> {
+    let input: DrawInput = parse("shortcutOrder", input)?;
     let shown: Vec<Shown> = input
         .shown
         .into_iter()
@@ -1034,12 +1039,12 @@ pub fn shortcut_order(input: &str) -> Vec<u32> {
             rows: group.rows,
         })
         .collect();
-    indices(thread_list::shortcut_order(
+    Ok(indices(thread_list::shortcut_order(
         &drawn(input.rows),
         &input.pinned,
         &shown,
         &input.archived,
-    ))
+    )))
 }
 
 fn stamp(at: u32, title: u32) -> Stamp {
@@ -1247,8 +1252,7 @@ fn list_out(list: &List) -> ListOut<'_> {
 
 /// The thread list for the facts in `input`, as JSON.
 #[wasm_bindgen(js_name = buildThreadList)]
-#[must_use]
-pub fn build_thread_list(input: &str) -> String {
-    let list = thread_list::build(&list_facts(parse(input)));
-    json(&list_out(&list))
+pub fn build_thread_list(input: &str) -> Result<String, JsError> {
+    let list = thread_list::build(&list_facts(parse("buildThreadList", input)?));
+    Ok(json(&list_out(&list)))
 }

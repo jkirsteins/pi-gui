@@ -16,6 +16,7 @@ import {
   refOf,
   refsFrom,
   threadTree,
+  treeTitles,
   WORKER_ROLES,
   workflowFacts,
   type Ref,
@@ -127,7 +128,7 @@ export function leadCardsForUser(
 
 interface Source {
   readonly role?: number;
-  readonly title?: string;
+  readonly title?: number;
 }
 
 interface Subtask {
@@ -141,15 +142,14 @@ const subtaskOf = (state: CardState, { workflow, node }: Subtask) => {
 };
 
 /** The label of a worker or helper: its role label, else its thread's title. */
-const labelOf = ({ role, title }: Source): string =>
-  role === undefined ? (title ?? "") : WORKER_ROLE_LABELS[WORKER_ROLES[role]!];
+const labelOf = (titles: readonly string[], { role, title }: Source): string =>
+  role === undefined ? titles[title!]! : WORKER_ROLE_LABELS[WORKER_ROLES[role]!];
 
-const cardTree = (state: CardState) =>
-  threadTree({
-    workflows: state.workflows,
-    workspaces: state.workspaces,
-    links: state.childThreadLinks,
-  });
+const cardSource = (state: CardState) => ({
+  workflows: state.workflows,
+  workspaces: state.workspaces,
+  links: state.childThreadLinks,
+});
 
 /**
  * Where an open card of `owner` goes besides its own thread, or undefined when it stays there.
@@ -161,7 +161,7 @@ export function cardRoute(
   owner: ThreadRef,
   dialog: SessionExtensionDialogRecord | HostUiRequest,
 ): CardRoute | undefined {
-  const found = cardTree(state).route(
+  const found = threadTree(cardSource(state)).route(
     owner.workspaceId,
     owner.sessionId,
     JSON.stringify(dialogFacts(dialog)),
@@ -179,7 +179,7 @@ export function cardRoute(
     entry: { workspaceId: route.entry[0], sessionId: route.entry[1] },
     toAgent: route.toAgent,
     ...(route.subtask ? { subtask: subtaskOf(state, route.subtask) } : {}),
-    ...(route.from ? { from: labelOf(route.from) } : {}),
+    ...(route.from ? { from: labelOf(treeTitles(cardSource(state)), route.from) } : {}),
     entryAsksUser: route.entryAsksUser,
   };
 }
@@ -189,7 +189,9 @@ export function threadCards(state: CardState, ref: ThreadRef): ThreadCard[] {
   const input = cardInput(state.sessionExtensionUiBySession, state.leadDecisions);
   // With no open card anywhere there is nothing to route.
   if (Object.keys(input.dialogs).length === 0) return [];
-  const cards = JSON.parse(cardTree(state).cards(ref.workspaceId, ref.sessionId, input.text)) as {
+  const cards = JSON.parse(
+    threadTree(cardSource(state)).cards(ref.workspaceId, ref.sessionId, input.text),
+  ) as {
     readonly owner: Ref;
     readonly dialog: number;
     readonly subtask: Subtask | null;
@@ -197,7 +199,7 @@ export function threadCards(state: CardState, ref: ThreadRef): ThreadCard[] {
   }[];
   return cards.map((card) => {
     const owner = { workspaceId: card.owner[0], sessionId: card.owner[1] };
-    const from = card.from ? labelOf(card.from) : "";
+    const from = card.from ? labelOf(treeTitles(cardSource(state)), card.from) : "";
     return {
       owner,
       dialog: dialogsOf(state, owner)[card.dialog]!,
@@ -224,7 +226,7 @@ export function notificationTarget(
   ref: ThreadRef,
   request: HostUiRequest,
 ): ThreadRef | undefined {
-  const target = cardTree(state).notificationTarget(
+  const target = threadTree(cardSource(state)).notificationTarget(
     ref.workspaceId,
     ref.sessionId,
     JSON.stringify(dialogFacts(request)),

@@ -6,6 +6,7 @@ import {
   folderActivity as coreFolderActivity,
   markFacts,
   previewLength,
+  previewOverflows,
   rolledUpWorkers as coreRolledUpWorkers,
   shortcutOrder as coreShortcutOrder,
   threadMark,
@@ -296,8 +297,6 @@ function rowTitle(row: ScriptRunListEntry | ThreadStartListEntry): string {
   return row.kind === "start" ? THREAD_START_TITLE : row.run.scriptName;
 }
 
-export const THREAD_HISTORY_PREVIEW_LIMIT = 5;
-
 export function threadHistoryPreview<T>(
   threads: readonly T[],
   expanded: boolean,
@@ -305,7 +304,7 @@ export function threadHistoryPreview<T>(
   const length = previewLength(threads.length, expanded);
   return {
     visible: length < threads.length ? threads.slice(0, length) : threads,
-    overflow: threads.length > THREAD_HISTORY_PREVIEW_LIMIT,
+    overflow: previewOverflows(threads.length),
   };
 }
 
@@ -420,14 +419,8 @@ function listFacts(state: DesktopAppState, nowMs: number): string {
         };
       }),
     })),
-    // The list build names no thread by its title.
-    links: linkFacts(copyOfLinks(state.childThreadLinks), WORKER_ROLES).map(
-      ({ parent, child, role }) => ({ parent, child, role }),
-    ),
-    workflows: workflowFacts(state.workflows).map(({ nodes, ...workflow }) => ({
-      ...workflow,
-      nodes: nodes.map(({ title: _title, ...node }) => node),
-    })),
+    links: linkFacts(copyOfLinks(state.childThreadLinks), WORKER_ROLES),
+    workflows: workflowFacts(state.workflows),
     dialogs: cards.dialogs,
     settings: state.leadDecisions ?? {},
     workspaceOrder: state.workspaceOrder,
@@ -457,12 +450,12 @@ let lastList: { readonly facts: string; readonly answer: ListAnswer } | undefine
 /** The core's list for the state. Unchanged facts reuse the last answer without a call. */
 function listAnswer(state: DesktopAppState, nowMs: number): ListAnswer {
   const facts = listFacts(state, nowMs);
-  if (lastList?.facts !== facts) {
-    threadListCounters.coreCalls += 1;
-    threadListCounters.factsBytes = facts.length;
-    lastList = { facts, answer: JSON.parse(buildThreadList(facts)) as ListAnswer };
-  }
-  return lastList.answer;
+  if (lastList?.facts === facts) return lastList.answer;
+  threadListCounters.coreCalls += 1;
+  threadListCounters.factsBytes = facts.length;
+  const answer = JSON.parse(buildThreadList(facts)) as ListAnswer;
+  lastList = { facts, answer };
+  return answer;
 }
 
 /** The app's own objects at the places of one answered row. */

@@ -1,5 +1,6 @@
 //! The row mark rules.
 
+use pi_client_core::thread_list::{preview_len, preview_overflows};
 use pi_client_core::thread_marks::{
     Activity, Facts, Mark, RowMark, Worker, folder_activity, has_top_row, is_finished_stage,
     rolled_up_workers, thread_mark,
@@ -135,4 +136,13 @@ fn rolled_up_work_is_named_by_subtask_role_and_helper_count() {
         Some("TASK-1.2, TASK-1.10, Designer, Implementer, 2 helpers")
     );
     assert_eq!(rolled_up_workers(&[Worker::default()], &labels), None);
+}
+
+#[test]
+fn preview_overflows_only_past_the_limit() {
+    assert!(!preview_overflows(5));
+    assert!(preview_overflows(6));
+    for count in 0..=12 {
+        assert_eq!(preview_overflows(count), preview_len(count, false) < count);
+    }
 }

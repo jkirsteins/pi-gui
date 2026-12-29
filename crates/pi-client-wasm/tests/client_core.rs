@@ -76,7 +76,8 @@ fn list(threads: &[ListThread]) -> Vec<ListRow> {
         "workspaceOrder": [WORKSPACE],
         "days": [0, 0, 0],
     });
-    let answer: Value = serde_json::from_str(&build_thread_list(&input.to_string())).unwrap();
+    let answer: Value =
+        serde_json::from_str(&build_thread_list(&input.to_string()).unwrap()).unwrap();
     let place = |value: &Value| usize::try_from(value.as_u64().unwrap()).unwrap();
     let thread_at = |entry: usize| &threads[place(&answer["entries"][entry]["session"])];
     answer["groups"][0]["rows"]

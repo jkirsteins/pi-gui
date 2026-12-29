@@ -129,9 +129,9 @@ export function resolvedValues(
   settings: LeadDecisionSettings | undefined,
   ref: DecisionRef,
 ): Record<LeadDecisionType, LeadDecisionValue> {
-  const values = {} as Record<LeadDecisionType, LeadDecisionValue>;
-  for (const row of resolveDecisions(settings, ref)) values[row.type] = row.value;
-  return values;
+  return Object.fromEntries(
+    resolveDecisions(settings, ref).map((row) => [row.type, row.value]),
+  ) as Record<LeadDecisionType, LeadDecisionValue>;
 }
 
 export function withDecisionDefault(

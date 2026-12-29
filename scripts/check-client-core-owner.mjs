@@ -338,22 +338,52 @@ function topLevelFunctions(source) {
   return functions;
 }
 
-function usesResultOf(body, backed) {
-  let found = false;
-  const visit = (node) => {
-    if (
-      (ts.isCallExpression(node) || ts.isNewExpression(node)) &&
-      ts.isIdentifier(node.expression) &&
-      backed.has(node.expression.text) &&
-      !ts.isExpressionStatement(node.parent) &&
-      !ts.isVoidExpression(node.parent)
-    ) {
-      found = true;
-    }
-    ts.forEachChild(node, visit);
+// Whether the node, or a node below it, is a call or `new` of a name in `backed`.
+function holdsBackedCall(node, backed) {
+  if (
+    (ts.isCallExpression(node) || ts.isNewExpression(node)) &&
+    ts.isIdentifier(node.expression) &&
+    backed.has(node.expression.text)
+  )
+    return true;
+  return ts.forEachChild(node, (child) => holdsBackedCall(child, backed) || undefined) ?? false;
+}
+
+function namesAny(node, names) {
+  if (ts.isIdentifier(node)) return names.has(node.text);
+  if (ts.isPropertyAccessExpression(node)) return namesAny(node.expression, names);
+  if (ts.isPropertyAssignment(node)) return namesAny(node.initializer, names);
+  return ts.forEachChild(node, (child) => namesAny(child, names) || undefined) ?? false;
+}
+
+// Whether a core result reaches the body's return value, directly or through local bindings.
+function returnsResultOf(body, backed) {
+  if (!ts.isBlock(body)) return holdsBackedCall(body, backed);
+  const bindings = [];
+  const returns = [];
+  const visit = (node, ownReturns) => {
+    if (ts.isVariableDeclaration(node) && node.initializer) bindings.push(node);
+    if (ownReturns && ts.isReturnStatement(node) && node.expression) returns.push(node.expression);
+    const inner = ts.isFunctionLike(node);
+    ts.forEachChild(node, (child) => visit(child, ownReturns && !inner));
   };
-  visit(body);
-  return found;
+  visit(body, true);
+  const tainted = new Set();
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const { name, initializer } of bindings) {
+      if (!holdsBackedCall(initializer, backed) && !namesAny(initializer, tainted)) continue;
+      for (const bound of bindingNames(name, [])) {
+        if (tainted.has(bound)) continue;
+        tainted.add(bound);
+        grew = true;
+      }
+    }
+  }
+  return returns.some(
+    (expression) => holdsBackedCall(expression, backed) || namesAny(expression, tainted),
+  );
 }
 
 // The names of a file's functions whose result comes from the core, directly or through another.
@@ -364,7 +394,7 @@ function coreBacked(source, imports) {
   while (grew) {
     grew = false;
     for (const [name, body] of functions) {
-      if (!backed.has(name) && usesResultOf(body, backed)) {
+      if (!backed.has(name) && returnsResultOf(body, backed)) {
         backed.add(name);
         grew = true;
       }
@@ -501,6 +531,37 @@ function rustCallErrors(root, calls) {
     .map((call) => `${REMOTE_SRC}: does not call ${call}; ${REMEDY}.`);
 }
 
+// Every phone function that gives a mark asks the shared order before it decides anything.
+function rustMarkOrderErrors(root) {
+  const errors = [];
+  for (const file of rustFiles(root, REMOTE_SRC)) {
+    const text = rustSource(root, file);
+    const found = [
+      ...text.matchAll(/\bfn\s+(\w+)\s*(?:<[^>]*>)?\s*\([^)]*\)\s*->\s*ThreadIndicatorView\s*\{/g),
+    ];
+    const shared = ["thread_mark", ...found.map((match) => match[1])];
+    for (const match of found) {
+      const open = match.index + match[0].length - 1;
+      let depth = 0;
+      let end = open;
+      for (; end < text.length; end += 1) {
+        if (text[end] === "{") depth += 1;
+        else if (text[end] === "}" && --depth === 0) break;
+      }
+      const body = text.slice(open + 1, end);
+      const first = body.search(new RegExp(`\\b(?:${shared.join("|")})\\(`));
+      if (first < 0) {
+        errors.push(`${file}: ${match[1]} does not call the shared thread_mark; ${REMEDY}.`);
+      } else if (/\breturn\b|\bThreadIndicatorView::/.test(body.slice(0, first))) {
+        errors.push(
+          `${file}: ${match[1]} decides a mark before the shared thread_mark call; ${REMEDY}.`,
+        );
+      }
+    }
+  }
+  return errors;
+}
+
 // ---------------------------------------------------------------- areas
 
 const areas = {
@@ -571,6 +632,8 @@ const areas = {
 
 areas["thread-list"] = (root) => [
   ...threadListWrapperErrors(root),
+  ...tsAbsentErrors(root, `${CONTRACTS}/thread-groups.ts`, ["THREAD_HISTORY_PREVIEW_LIMIT"]),
+  ...rustMarkOrderErrors(root),
   ...rustFnErrors(root, ["quiet_indicator", "pill_indicator"]),
   ...rustCallErrors(root, [
     "thread_mark(",

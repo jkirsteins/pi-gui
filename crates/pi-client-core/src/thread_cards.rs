@@ -107,8 +107,8 @@ pub fn goes_to_entry_agent(dialog: Dialog, values: &[Resolved; DECISION_TYPES]) 
 pub enum Source {
     /// A worker role, as a place in the list of role labels.
     Role(usize),
-    /// A thread title, which may be empty.
-    Title(String),
+    /// A thread title, by its place: see [`ThreadTree::title_place`].
+    Title(usize),
 }
 
 /// Where an open card goes besides its own thread.
@@ -160,18 +160,11 @@ impl Routing<'_> {
     }
 
     /// The label of a worker or helper.
-    fn source_of(&self, thread: &ThreadRef) -> Source {
-        let link = self.tree.link_to(thread);
-        if let Some(role) = link.and_then(|link| link.role) {
-            return Source::Role(role);
+    fn source_of(&self, thread: &ThreadRef) -> Option<Source> {
+        if let Some(role) = self.tree.link_to(thread).and_then(|link| link.role) {
+            return Some(Source::Role(role));
         }
-        Source::Title(
-            self.tree
-                .session(thread)
-                .map(|session| session.title.clone())
-                .or_else(|| link.map(|link| link.title.clone()))
-                .unwrap_or_default(),
-        )
+        self.tree.title_place(thread).map(Source::Title)
     }
 
     /// Whether the thread changes its own workflow's plan by itself: "Design and plan approval"
@@ -235,7 +228,7 @@ impl Routing<'_> {
             entry,
             to_agent: goes_to_entry_agent(dialog, &values),
             subtask,
-            from: Some(self.source_of(owner)),
+            from: self.source_of(owner),
             entry_asks_user: !values[QUESTION_TYPE].lead,
         })
     }

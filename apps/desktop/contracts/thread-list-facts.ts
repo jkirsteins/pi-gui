@@ -74,7 +74,6 @@ export function nodeFacts(
     ordinal: ordinalRank.get(node.ordinal ?? 0) ?? 0,
     waitsOn: node.waitsOn ?? [],
     status: node.status,
-    title: node.title ?? "",
     lead: node.lead ? refOf(node.lead) : undefined,
   }));
 }
@@ -128,7 +127,6 @@ export function workspaceFacts(workspace: WorkspaceRecord) {
     ...folderFacts(workspace),
     sessions: workspace.sessions.map((session) => ({
       id: session.id,
-      title: session.title,
       archived: Boolean(session.archivedAt),
     })),
   };
@@ -141,7 +139,6 @@ export function linkFacts(links: readonly TreeLink[], roles: readonly string[]) 
       parent: [link.parentWorkspaceId, link.parentSessionId],
       child: [link.childWorkspaceId, link.childSessionId],
       role: role < 0 ? undefined : role,
-      title: link.title ?? "",
     };
   });
 }
@@ -156,7 +153,12 @@ export interface TreeSource {
 export const WORKER_ROLES = ["designer", "implementer", "reviewer", "babysitter"] as const;
 
 const KEPT_TREES = 4;
-const trees: { readonly source: TreeSource; readonly tree: ThreadTree }[] = [];
+interface KeptTree {
+  readonly source: TreeSource;
+  readonly tree: ThreadTree;
+  titles?: readonly string[];
+}
+const trees: KeptTree[] = [];
 
 const linkCopies = new WeakMap<readonly TreeLink[], readonly TreeLink[]>();
 
@@ -175,13 +177,28 @@ export function copyOfLinks<Link extends TreeLink>(links: readonly Link[]): read
  * identity says whether its tree is still right. A list that a lookup does not read is left out.
  */
 export function threadTree(source: TreeSource): ThreadTree {
+  return keptTree(source).tree;
+}
+
+/** The titles of a tree's own lists, in the order of the title places the core answers with. */
+export function treeTitles(source: TreeSource): readonly string[] {
+  const kept = keptTree(source);
+  const { workspaces = [], links = [] } = kept.source;
+  kept.titles ??= [
+    ...workspaces.flatMap((workspace) => workspace.sessions.map((session) => session.title)),
+    ...copyOfLinks(links).map((link) => link.title ?? ""),
+  ];
+  return kept.titles;
+}
+
+function keptTree(source: TreeSource): KeptTree {
   const known = trees.find(
     ({ source: kept }) =>
       (!source.links || kept.links === source.links) &&
       (!source.workflows || kept.workflows === source.workflows) &&
       (!source.workspaces || kept.workspaces === source.workspaces),
   );
-  if (known) return known.tree;
+  if (known) return known;
   threadListCounters.treeBuilds += 1;
   const tree = new ThreadTree(
     JSON.stringify({
@@ -190,9 +207,10 @@ export function threadTree(source: TreeSource): ThreadTree {
       workflows: workflowFacts(source.workflows ?? []),
     }),
   );
-  trees.unshift({ source, tree });
+  const kept: KeptTree = { source, tree };
+  trees.unshift(kept);
   while (trees.length > KEPT_TREES) trees.pop()!.tree.free();
-  return tree;
+  return kept;
 }
 
 let lastDecisionInput:
@@ -241,11 +259,10 @@ const plans = new WeakMap<readonly NodeInput[], Plan>();
 
 /** The core's plan for a subtask list, read once: plan changes replace the list. */
 export function planOf(nodes: readonly NodeInput[]): Plan {
-  let plan = plans.get(nodes);
-  if (!plan) {
-    plan = new Plan(JSON.stringify(nodeFacts(nodes)));
-    plans.set(nodes, plan);
-  }
+  const known = plans.get(nodes);
+  if (known) return known;
+  const plan = new Plan(JSON.stringify(nodeFacts(nodes)));
+  plans.set(nodes, plan);
   return plan;
 }
 

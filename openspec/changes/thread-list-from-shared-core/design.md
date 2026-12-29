@@ -46,6 +46,8 @@ JSON parsing stays in `pi-client-wasm`. `pi-client-core` gets plain Rust types a
 
 Today's order uses `localeCompare`. TypeScript sorts the distinct titles and times with the platform's collator and sends each one's rank; texts that compare equal get equal ranks. Rust compares numbers. Task ids get their rank from `localeCompare(…, "en", { numeric: true })` in the same way. This keeps today's order exactly and needs no Unicode library in the core.
 
+No free text goes to the core where a rank or a place does the job. Titles are not facts: the core orders by title ranks, and for a card label it returns the place of the title in the app's own lists. A JSON input that does not parse makes the call throw. It never answers as if the input were empty.
+
 TypeScript also sends the three local day limits (today, 7 and 30 days back) and each time in milliseconds, because the time zone belongs to the platform. A time that does not parse is sent as absent, and the core puts it in `older`.
 
 ### 3. Marks are a call with numbers

@@ -43,8 +43,6 @@ pub const WORKER_ROLES: usize = 4;
 pub struct Session {
     /// The session ID.
     pub id: String,
-    /// The title.
-    pub title: String,
     /// The user archived it.
     pub archived: bool,
 }
@@ -71,8 +69,6 @@ pub struct Link {
     pub child: ThreadRef,
     /// The worker role, when the link names one.
     pub role: Option<usize>,
-    /// The title the link was made with.
-    pub title: String,
 }
 
 /// A subtask of a workflow and the thread that leads it.
@@ -80,8 +76,6 @@ pub struct Link {
 pub struct WorkflowNode {
     /// The subtask.
     pub node: Node,
-    /// Its title.
-    pub title: String,
     /// The lead, once one started.
     pub lead: Option<ThreadRef>,
 }
@@ -98,7 +92,7 @@ pub struct Workflow {
 }
 
 impl Workflow {
-    /// The subtasks without their leads and titles.
+    /// The subtasks without their leads.
     #[must_use]
     pub fn plan(&self) -> Vec<Node> {
         self.nodes.iter().map(|node| node.node.clone()).collect()
@@ -221,6 +215,30 @@ impl ThreadTree {
         self.first_link_of
             .get(thread)
             .map(|&index| &self.links[index])
+    }
+
+    /// Where the thread's title stands: its place among the sessions of all workspaces in order,
+    /// else the number of sessions plus the place of the link that started it.
+    #[must_use]
+    pub fn title_place(&self, thread: &ThreadRef) -> Option<usize> {
+        let sessions = |workspaces: &[Workspace]| -> usize {
+            workspaces.iter().map(|one| one.sessions.len()).sum()
+        };
+        let own = self
+            .workspace_index
+            .get(&thread.workspace)
+            .and_then(|&index| {
+                self.workspaces[index]
+                    .sessions
+                    .iter()
+                    .position(|session| session.id == thread.session)
+                    .map(|place| sessions(&self.workspaces[..index]) + place)
+            });
+        own.or_else(|| {
+            self.first_link_of
+                .get(thread)
+                .map(|&link| sessions(&self.workspaces) + link)
+        })
     }
 
     /// The places of the workflow and subtask that `thread` leads, whatever the subtask's status.
