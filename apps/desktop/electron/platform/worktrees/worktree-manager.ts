@@ -192,22 +192,31 @@ export class GitWorktreeManager {
       await runGit(["-C", repoRoot, "worktree", "add", worktreePath, branch ?? startPoint]);
       return await this.catalogCreatedWorktree(workspace, worktreePath, input.displayName);
     } catch (error) {
-      await this.releaseClaims(repoRoot, await canonicalPath(worktreePath), branch);
+      await this.releaseClaims(workspace, repoRoot, await canonicalPath(worktreePath), branch);
       await this.refreshWorktrees(workspace).catch(() => undefined);
       throw error;
     }
   }
 
   /** Removes what a failed `createWorktree` claimed. Never throws. */
-  private async releaseClaims(repoRoot: string, path: string, branch: string | undefined) {
+  private async releaseClaims(
+    workspace: WorkspaceRef,
+    repoRoot: string,
+    path: string,
+    branch: string | undefined,
+  ) {
     // Another creator may have used the claimed folder: a checkout is ours only on our branch.
     const checkout = (await confirmPathMissing(join(path, ".git")).catch(() => true))
       ? undefined
       : await inspectLinkedWorktree(path).catch(() => undefined);
     if (checkout && checkout.branchName === branch) {
-      await runGit(["-C", repoRoot, "worktree", "remove", "--force", "--force", path]).catch(
-        () => undefined,
-      );
+      await this.removeAppWorktree({
+        projectPath: workspace.path,
+        path,
+        branchName: branch,
+        force: Boolean(branch?.startsWith("pi/")),
+        forceDirty: true,
+      }).catch(() => undefined);
     } else {
       await rmdir(path).catch(() => undefined);
     }
