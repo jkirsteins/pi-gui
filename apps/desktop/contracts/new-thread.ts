@@ -35,6 +35,33 @@ export function lifecycleBlock({
   return on ? undefined : "off";
 }
 
+export interface ProcessButton {
+  readonly process: ThreadProcess;
+  readonly label: string;
+  readonly pressed: boolean;
+  readonly disabled: boolean;
+}
+
+/** The Lifecycle and Freeform buttons of New thread, and why Lifecycle is disabled when it is. */
+export function processChoice(
+  block: LifecycleBlock | undefined,
+  picked: ThreadProcess,
+): { readonly reason: string | undefined; readonly buttons: readonly ProcessButton[] } {
+  const pressed = block ? "freeform" : picked;
+  return {
+    reason: block && LIFECYCLE_BLOCK_TEXT[block],
+    buttons: [
+      {
+        process: "lifecycle",
+        label: "Lifecycle",
+        pressed: pressed === "lifecycle",
+        disabled: block !== undefined,
+      },
+      { process: "freeform", label: "Freeform", pressed: pressed === "freeform", disabled: false },
+    ],
+  };
+}
+
 /** The workspace's default model when it is enabled, and its default thinking level. */
 export function newThreadDefaults(runtime: RuntimeSnapshot | undefined): {
   readonly provider?: string;

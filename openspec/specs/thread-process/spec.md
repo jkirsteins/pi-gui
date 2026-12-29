@@ -28,6 +28,12 @@ New thread SHALL always show the buttons "Lifecycle" and "Freeform". Lifecycle S
 - **THEN** the first two are not blocked, and the others are blocked with "local", "no-openspec" and "off"
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/process-choice.spec.ts -g "Lifecycle is blocked for Local, without OpenSpec and with the lifecycle off, and not while the runtime is not loaded"`
 
+#### Scenario: The buttons of a blocked and of a free choice
+
+- **WHEN** the buttons are asked for with Lifecycle not blocked and Lifecycle picked, with Lifecycle not blocked and Freeform picked, and with Lifecycle blocked by each reason while Lifecycle is picked
+- **THEN** a free choice has both buttons enabled, the picked one pressed and no reason; a blocked one has "Lifecycle" disabled and not pressed, "Freeform" enabled and pressed, and the reason text of its block
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/process-choice.spec.ts -g "a blocked Lifecycle is a disabled button next to a pressed Freeform, with the reason"`
+
 #### Scenario: The phone is offered the choice before the desktop has loaded the project's runtime
 
 - **WHEN** the projection is built from a state with no loaded runtime and the projects P1 (git, OpenSpec), P2 (git, no OpenSpec) and P3 (not git)

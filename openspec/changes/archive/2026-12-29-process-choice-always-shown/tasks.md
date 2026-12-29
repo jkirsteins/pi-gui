@@ -7,7 +7,7 @@
 
 ## 2. The desktop surface
 
-- [x] 2.1 `new-thread-view.tsx` always shows both buttons, disables "Lifecycle" when blocked and puts the reason on the group.
+- [x] 2.1 `processChoice` in `apps/desktop/contracts/new-thread.ts` gives the two buttons and the reason; `new-thread-view.tsx` draws them, so the view holds no rule.
 - [x] 2.2 `core/new-thread-process.spec.ts` checks the disabled state and the reason for Local and for a project without OpenSpec.
 
 ## 3. The phone sheet

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
-import { lifecycleBlock } from "../../contracts/new-thread";
+import { lifecycleBlock, processChoice } from "../../contracts/new-thread";
 
 function runtimeWith(enabled: boolean): RuntimeSnapshot {
   return {
@@ -31,4 +31,31 @@ test("Lifecycle is blocked for Local, without OpenSpec and with the lifecycle of
   expect(
     lifecycleBlock({ environment: "worktree", usesOpenSpec: true, runtime: runtimeWith(false) }),
   ).toBe("off");
+});
+
+test("a blocked Lifecycle is a disabled button next to a pressed Freeform, with the reason", () => {
+  const flags = (choice: ReturnType<typeof processChoice>) =>
+    choice.buttons.map((button) => [button.label, button.pressed, button.disabled]);
+  const open = processChoice(undefined, "lifecycle");
+  expect(open.reason).toBe(undefined);
+  expect(flags(open)).toEqual([
+    ["Lifecycle", true, false],
+    ["Freeform", false, false],
+  ]);
+  expect(flags(processChoice(undefined, "freeform"))).toEqual([
+    ["Lifecycle", false, false],
+    ["Freeform", true, false],
+  ]);
+  const blocked = processChoice("no-openspec", "lifecycle");
+  expect(blocked.reason).toBe("Lifecycle needs OpenSpec in this project.");
+  expect(flags(blocked)).toEqual([
+    ["Lifecycle", false, true],
+    ["Freeform", true, false],
+  ]);
+  expect(processChoice("local", "lifecycle").reason).toBe(
+    "Lifecycle runs only in a Worktree thread.",
+  );
+  expect(processChoice("off", "lifecycle").reason).toBe(
+    "The lifecycle is switched off in Settings.",
+  );
 });

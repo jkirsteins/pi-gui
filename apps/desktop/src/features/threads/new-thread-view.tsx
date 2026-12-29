@@ -35,7 +35,7 @@ import type { usePromptRefine } from "./hooks/use-prompt-refine";
 import { ModelSelector } from "../conversation/model-selector";
 import { ExtensionFlagsSelector } from "./extension-flags-selector";
 import {
-  LIFECYCLE_BLOCK_TEXT,
+  processChoice,
   type LifecycleBlock,
   type ThreadProcess,
 } from "../../../contracts/new-thread";
@@ -408,6 +408,7 @@ function NewThreadComposerFooter({
   starting,
   actionStatuses,
 }: NewThreadComposerFooterProps) {
+  const choice = processChoice(lifecycleBlocked, threadProcess);
   return (
     <>
       <div className="composer__footer">
@@ -449,23 +450,20 @@ function NewThreadComposerFooter({
             <div
               className="new-thread__environment-group"
               data-testid="process-choice"
-              title={lifecycleBlocked ? LIFECYCLE_BLOCK_TEXT[lifecycleBlocked] : undefined}
+              title={choice.reason}
             >
-              {(["lifecycle", "freeform"] as const).map((process) => {
-                const pressed = (lifecycleBlocked ? "freeform" : threadProcess) === process;
-                return (
-                  <button
-                    key={process}
-                    aria-pressed={pressed}
-                    className={`new-thread__environment ${pressed ? "new-thread__environment--active" : ""}`}
-                    type="button"
-                    disabled={process === "lifecycle" && lifecycleBlocked !== undefined}
-                    onClick={() => onSelectProcess(process)}
-                  >
-                    <span>{process === "lifecycle" ? "Lifecycle" : "Freeform"}</span>
-                  </button>
-                );
-              })}
+              {choice.buttons.map((button) => (
+                <button
+                  key={button.process}
+                  aria-pressed={button.pressed}
+                  className={`new-thread__environment ${button.pressed ? "new-thread__environment--active" : ""}`}
+                  type="button"
+                  disabled={button.disabled}
+                  onClick={() => onSelectProcess(button.process)}
+                >
+                  <span>{button.label}</span>
+                </button>
+              ))}
             </div>
             <ExtensionFlagsSelector
               runtime={runtime}
