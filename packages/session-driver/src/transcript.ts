@@ -1,3 +1,4 @@
+import type { DecisionDetails } from "./decision.js";
 import type { ThreadMessageDetails } from "./thread-message.js";
 import type { ExtensionAction } from "./extension-actions.js";
 import type { HostUiRequest, HostUiTab } from "./types.js";
@@ -36,6 +37,8 @@ export interface SessionTranscriptMessage {
   readonly sourceMessageId?: string;
   /** Set on a user message the paired phone sent. */
   readonly sentFrom?: "phone";
+  /** Set on a user message with the sender's id for it. */
+  readonly messageId?: string;
 }
 
 export interface SessionTranscriptToolCall {
@@ -64,6 +67,10 @@ export interface SessionTranscriptCustomMessage {
   readonly text: string;
   /** Who sent it; set only for a `pi-gui.thread-message` with readable details. */
   readonly threadMessage?: ThreadMessageDetails;
+  /** Set for a `pi-gui.decision` entry with readable details: a lead's own decision. */
+  readonly decision?: DecisionDetails;
+  /** The tool call that wrote this answer entry; set only for an answer. */
+  readonly toolCallId?: string;
 }
 
 /** The custom entry type an extension writes with `pi.appendEntry` to show a card in pi-gui. */
@@ -158,12 +165,14 @@ export type QuestionRecordQuestion =
       readonly title: string;
       readonly options: readonly string[];
       readonly askUser?: true;
+      readonly decisionType?: string;
     }
   | {
       readonly kind: "confirm";
       readonly title: string;
       readonly message: string;
       readonly tabs?: readonly HostUiTab[];
+      readonly decisionType?: string;
     };
 
 /** The subtask a mirrored question belongs to, shown over its record. */
@@ -178,6 +187,8 @@ export type QuestionRecordWrite =
       readonly requestId: string;
       readonly question: QuestionRecordQuestion;
       readonly subtask?: QuestionRecordSubtask;
+      /** The label of the worker or helper thread that raised the card. */
+      readonly from?: string;
     }
   | { readonly requestId: string; readonly outcome: QuestionRecordOutcome };
 
@@ -193,7 +204,14 @@ export interface SessionTranscriptQuestion {
   readonly createdAt: string;
   readonly question: QuestionRecordQuestion;
   readonly subtask?: QuestionRecordSubtask;
+  /** The label of the worker or helper thread that raised the card, when it is not this thread. */
+  readonly from?: string;
   readonly outcome?: QuestionRecordOutcome;
+}
+
+/** A non-empty decision type, kept on a question record so a restored card routes like the live one. */
+export function decisionTypeOf(value: unknown): { readonly decisionType?: string } {
+  return typeof value === "string" && value !== "" ? { decisionType: value } : {};
 }
 
 /** The only definition of a question card: a request the user answers by picking or confirming. */
@@ -205,6 +223,7 @@ export function questionOf(request: HostUiRequest): QuestionRecordQuestion | und
         title: request.title,
         message: request.message,
         ...(request.tabs && request.tabs.length > 0 ? { tabs: request.tabs } : {}),
+        ...decisionTypeOf(request.decisionType),
       };
     case "select":
       return {
@@ -212,6 +231,7 @@ export function questionOf(request: HostUiRequest): QuestionRecordQuestion | und
         title: request.title,
         options: [...request.options],
         ...(request.askUser === true ? { askUser: true as const } : {}),
+        ...decisionTypeOf(request.decisionType),
       };
     case "input":
     case "editor":

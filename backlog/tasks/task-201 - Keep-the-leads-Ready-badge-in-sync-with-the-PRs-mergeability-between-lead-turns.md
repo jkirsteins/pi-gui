@@ -3,10 +3,10 @@ id: TASK-201
 title: >-
   Keep the lead's Ready badge in sync with the PR's mergeability between lead
   turns
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-07T09:03:11Z'
-updated_date: '2026-12-13T18:42:12Z'
+updated_date: '2026-12-24T23:32:54Z'
 labels:
   - lifecycle
   - monitor
@@ -69,4 +69,12 @@ Running app: release build started 2026-12-11 20:22 (state still in `.pi/task/`)
 - Why that one check said not ready is unknown: the plugin logs neither the `gh` exit code nor its output. Likely `gh` was slow and GitHub returned UNKNOWN mergeability for the fresh merge commit, or `gh` failed.
 - Contrast: ragetetris PR #5 at 17:01Z, same app, card shown ~1 s after the turn ended.
 Takeaways for the fix: (1) a single check per lead turn is not enough even when the PR becomes ready right before the turn ends; retry while in monitor; (2) log each readiness result (exit code, state, mergeable, pending checks) so the next miss is diagnosable; (3) keep the check off the settle path (TASK-120 part).
+
+Picked up as OpenSpec change refresh-merge-state-on-babysitter-turn (task "Fresh CI state"). Scope: AC #1-#3 (refresh on the PR Babysitter's turn end, lead title and merge card follow it). The TASK-120 part (do not block settle on gh) and per-result logging stay open.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #250: https://github.com/jkirsteins/pi-gui/pull/250
+<!-- SECTION:FINAL_SUMMARY:END -->

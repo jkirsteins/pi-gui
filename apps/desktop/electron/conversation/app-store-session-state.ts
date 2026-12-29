@@ -4,9 +4,10 @@ import type {
   DesktopAppState,
   SessionRecord,
   TranscriptMessage,
+  WorkspaceRecord,
 } from "../../contracts/desktop-state";
 import { hasUnseenSessionUpdate, previewFromTranscript } from "../application/app-store-utils";
-import { NEW_THREAD_PLACEHOLDER_TITLE } from "./thread-title-constants";
+import { placeholderStageTag } from "./thread-title-constants";
 
 export function applySessionEventState(
   state: DesktopAppState,
@@ -33,7 +34,7 @@ export function applySessionEventState(
               session.id === event.sessionRef.sessionId
                 ? updateSessionRecord(session, {
                     snapshot: snapshotForEvent(event),
-                    status: statusForEvent(session.status, event),
+                    status: statusOfEvent(event) ?? session.status,
                     transcript,
                     preview,
                     runningSince: runningSinceBySession.get(key),
@@ -46,6 +47,39 @@ export function applySessionEventState(
     ),
     revision: state.revision + 1,
   };
+}
+
+export function withLiveSessionStatus(
+  workspaces: readonly WorkspaceRecord[],
+  live: {
+    readonly liveStatusOf: (key: string) => SessionRecord["status"] | undefined;
+    readonly runningSinceBySession: ReadonlyMap<string, string>;
+    readonly transcriptCache: ReadonlyMap<string, readonly TranscriptMessage[]>;
+    readonly lastViewedAtBySession: ReadonlyMap<string, string>;
+  },
+): WorkspaceRecord[] {
+  return workspaces.map((workspace) => {
+    let changed = false;
+    const sessions = workspace.sessions.map((session) => {
+      const key = sessionKey({ workspaceId: workspace.id, sessionId: session.id });
+      const status = live.liveStatusOf(key) ?? session.status;
+      const runningSince = live.runningSinceBySession.get(key);
+      if (status === session.status && runningSince === session.runningSince) return session;
+      changed = true;
+      return {
+        ...session,
+        status,
+        runningSince,
+        hasUnseenUpdate: hasUnseenSessionUpdate(
+          status,
+          session.updatedAt,
+          live.lastViewedAtBySession.get(key),
+          live.transcriptCache.get(key) ?? [],
+        ),
+      };
+    });
+    return changed ? { ...workspace, sessions } : workspace;
+  });
 }
 
 export function updateSessionRecord(
@@ -66,7 +100,8 @@ export function updateSessionRecord(
   const snapshotTitle = options.snapshot?.title;
   // Queued session events may predate a rename; the placeholder must not replace a resolved title.
   const title =
-    snapshotTitle === NEW_THREAD_PLACEHOLDER_TITLE && session.title !== NEW_THREAD_PLACEHOLDER_TITLE
+    placeholderStageTag(snapshotTitle) !== undefined &&
+    placeholderStageTag(session.title) === undefined
       ? session.title
       : (snapshotTitle ?? session.title);
   return {
@@ -99,10 +134,7 @@ function snapshotForEvent(event: SessionDriverEvent) {
   }
 }
 
-function statusForEvent(
-  sessionStatus: SessionRecord["status"],
-  event: SessionDriverEvent,
-): SessionRecord["status"] {
+export function statusOfEvent(event: SessionDriverEvent): SessionRecord["status"] | undefined {
   switch (event.type) {
     case "sessionOpened":
     case "sessionUpdated":
@@ -113,6 +145,6 @@ function statusForEvent(
     case "sessionClosed":
       return "idle";
     default:
-      return sessionStatus;
+      return undefined;
   }
 }

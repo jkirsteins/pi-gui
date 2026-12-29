@@ -47,7 +47,11 @@ const expectedPerUserBlock = [
 // read as line breaks (form feed, vertical tab) are refused, so the result never depends on the mode.
 function activeInstructions(script) {
   const control = /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.exec(script);
-  assert.equal(control, null, `multiUser.nsh holds control character ${JSON.stringify(control?.[0])}`);
+  assert.equal(
+    control,
+    null,
+    `multiUser.nsh holds control character ${JSON.stringify(control?.[0])}`,
+  );
   const lines = [];
   let pending = null;
   for (const physical of script.replace(/^\uFEFF/, "").split(/\r\n|\n\r|\r|\n/)) {
@@ -109,7 +113,10 @@ function activeInstructions(script) {
 }
 
 test("the nsis per-user install keeps the known folder path", () => {
-  const template = readFileSync(path.join(appBuilderLibDir, "templates", "nsis", "multiUser.nsh"), "utf8");
+  const template = readFileSync(
+    path.join(appBuilderLibDir, "templates", "nsis", "multiUser.nsh"),
+    "utf8",
+  );
   const instructions = activeInstructions(template);
   const start = instructions.indexOf(expectedPerUserBlock[0]);
   assert.ok(start >= 0, "no active per-user install block in multiUser.nsh");

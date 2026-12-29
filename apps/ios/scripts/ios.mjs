@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds, guards, lints and tests the iOS app. Usage: ios.mjs build | signing | record-app-attest | guardrails | lint | test [options] | generate | testflight | testflight-status. See apps/ios/README.md.
+// Builds, guards, lints and tests the iOS app. Usage: ios.mjs build | signing | record-app-attest | guardrails | lint | test [options] | simulator | prune-simulators | generate | view-cost | testflight | testflight-status. See apps/ios/README.md.
 import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -23,6 +23,13 @@ function fail(message) {
 }
 
 const stopSignal = "SIGTERM";
+// The descriptor of the iOS test lock while a test run holds it; its children inherit it as fd 3.
+let testLockFd;
+
+// The 3 stdio entries, plus the test lock as fd 3 while a test run holds it.
+function lockedStdio(stdio) {
+  return testLockFd === undefined ? stdio : [...stdio, testLockFd];
+}
 const children = new Set();
 
 function killChildren() {
@@ -34,13 +41,28 @@ function killChildren() {
 // without having exited (xcodebuild sometimes hangs after the test summary). `stuck` is true only when
 // the watchdog fired and the child ended by exactly the signal the watchdog sent. A child that exits with
 // its own code, or ends by another signal (a crash), keeps a failing result.
-function run(command, args, { cwd = repoRoot, extraEnv = {}, quiet = false, finish = null } = {}) {
+function run(
+  command,
+  args,
+  { cwd = repoRoot, extraEnv = {}, quiet = false, finish = null, timeoutMs = 0 } = {},
+) {
   return new Promise((resolve) => {
-    const child = spawn(command, args, { cwd, env: { ...env, ...extraEnv } });
+    const child = spawn(command, args, {
+      cwd,
+      env: { ...env, ...extraEnv },
+      stdio: lockedStdio(["pipe", "pipe", "pipe"]),
+    });
     children.add(child);
     let output = "";
     let stopped = false;
     let timer = null;
+    let timedOut = false;
+    const limit = timeoutMs
+      ? setTimeout(() => {
+          timedOut = true;
+          child.kill("SIGKILL");
+        }, timeoutMs)
+      : null;
     const onData = (chunk) => {
       output += chunk;
       if (!quiet) process.stdout.write(chunk);
@@ -61,7 +83,8 @@ function run(command, args, { cwd = repoRoot, extraEnv = {}, quiet = false, fini
     child.on("close", (code, signal) => {
       children.delete(child);
       clearTimeout(timer);
-      resolve({ code: code ?? 1, output, stuck: stopped && signal === stopSignal });
+      clearTimeout(limit);
+      resolve({ code: code ?? 1, output, stuck: stopped && signal === stopSignal, timedOut });
     });
   });
 }
@@ -75,12 +98,31 @@ async function must(command, args, options) {
 function swiftWarningPattern(projectDir) {
   const dirs = new Set([projectDir, fs.realpathSync(projectDir)]);
   const escaped = [...dirs].map((dir) => dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  return new RegExp(`^(?:${escaped.join("|")})/(?:Pi|PiUITests)/.+\\.swift:\\d+:\\d+: warning:`);
+  return new RegExp(
+    `^(?:${escaped.join("|")})/(?:Pi|PiNotifications|PiUITests)/.+\\.swift:\\d+:\\d+: warning:`,
+  );
+}
+
+// The first 7 characters of the commit being built: Xcode Cloud's CI_COMMIT, or else HEAD.
+function gitCommit() {
+  const full =
+    process.env.CI_COMMIT ||
+    spawnSync("git", ["rev-parse", "HEAD"], { cwd: repoRoot, encoding: "utf8" }).stdout.trim();
+  return full.slice(0, 7);
+}
+
+// Writes generated/BuildInfo.xcconfig, which project.yml reads for the PiGitCommit Info.plist key.
+// XcodeGen refuses a missing config file, so every xcodegen run needs it first.
+export function writeBuildInfo(projectDir = iosDir) {
+  const generated = path.join(projectDir, "generated");
+  fs.mkdirSync(generated, { recursive: true });
+  fs.writeFileSync(path.join(generated, "BuildInfo.xcconfig"), `PI_GIT_COMMIT = ${gitCommit()}\n`);
 }
 
 // Generates the Xcode project and builds the app and its UI tests for the simulator.
 // Fails when xcodebuild fails and when the compiler warns about a Swift file of the app or its tests.
 export async function buildApp(projectDir, derivedDataPath) {
+  writeBuildInfo(projectDir);
   await must("xcodegen", ["generate", "--quiet"], { cwd: projectDir });
   const result = await run("xcodebuild", [
     "build-for-testing",
@@ -143,14 +185,76 @@ async function generateCore() {
   ]);
   await must(boltffi, ["pack", "apple", "--release"], {
     cwd: path.join(repoRoot, "crates", "pi-remote-core"),
-    extraEnv: { IPHONEOS_DEPLOYMENT_TARGET: "18.0" },
+    extraEnv: { IPHONEOS_DEPLOYMENT_TARGET: "26.0" },
   });
+}
+
+// Streams a 50-entry thread through the core and prints what a view costs, in Rust and in Swift.
+async function viewCost() {
+  const out = path.join("target", "ios", "view-cost");
+  await must(
+    "cargo",
+    [
+      "test",
+      "--locked",
+      "--release",
+      "-p",
+      "pi-remote-core",
+      "--test",
+      "view_cost",
+      "--",
+      "--exact",
+      "view_cost",
+      "--nocapture",
+    ],
+    { extraEnv: { VIEW_COST_OUT: path.join(repoRoot, out, "view.bin") } },
+  );
+  await must("cargo", [
+    "run",
+    "--locked",
+    "-p",
+    "pi-remote-core",
+    "--bin",
+    "codegen",
+    "--features",
+    "facet_typegen",
+    "--",
+    out,
+  ]);
+  await must("swift", [
+    "run",
+    "-c",
+    "release",
+    "--package-path",
+    path.join("apps", "ios", "tools", "view-cost"),
+    "--scratch-path",
+    path.join(out, "build"),
+    "ViewCost",
+    path.join(out, "view.bin"),
+  ]);
 }
 
 // Makes the core, its bindings and the Xcode project (also run by Xcode Cloud after the clone).
 async function generate() {
   await generateCore();
+  writeBuildInfo();
   await must("xcodegen", ["generate", "--quiet"], { cwd: iosDir });
+}
+
+// Fails unless the built Info.plist at `plist` declares the remote-notification background mode.
+export function requireBackgroundMode(plist) {
+  const modes = spawnSync("plutil", ["-extract", "UIBackgroundModes", "json", "-o", "-", plist], {
+    encoding: "utf8",
+  });
+  let parsed;
+  try {
+    parsed = JSON.parse(modes.stdout);
+  } catch {
+    parsed = undefined;
+  }
+  if (!Array.isArray(parsed) || !parsed.includes("remote-notification")) {
+    fail("The built app does not declare the remote-notification background mode.");
+  }
 }
 
 async function build() {
@@ -175,12 +279,20 @@ async function build() {
     fail("The built app's bundle id is not me.kirsteins.pi.");
   if (read("NSCameraUsageDescription") === "")
     fail("The built app has no NSCameraUsageDescription.");
+  requireBackgroundMode(plist);
+  const commit = spawnSync("git", ["rev-parse", "HEAD"], {
+    cwd: repoRoot,
+    encoding: "utf8",
+  }).stdout.trim();
+  if (read("PiGitCommit") !== commit.slice(0, 7))
+    fail(`The built app's PiGitCommit is "${read("PiGitCommit")}", not ${commit.slice(0, 7)}.`);
   process.stdout.write("ok: the app and its UI tests build\n");
 }
 
 // Generates the project and checks that only `Pi` signs, with the team and the App Attest entitlement.
 async function signing() {
   if (!fs.existsSync(path.join(iosDir, "generated", "PiRemoteCore"))) await generateCore();
+  writeBuildInfo();
   await must("xcodegen", ["generate", "--quiet"], { cwd: iosDir });
   const settings = async (target, configuration) => {
     const { output } = await must(
@@ -198,45 +310,78 @@ async function signing() {
     );
     return (key) => output.match(new RegExp(`^\\s+${key} = (.*)$`, "m"))?.[1] ?? "";
   };
+  const shared = "$(AppIdentifierPrefix)me.kirsteins.pi.shared";
   const expected = {
     Pi: {
       DEVELOPMENT_TEAM: "FN5YR78T7X",
       CODE_SIGN_STYLE: "Automatic",
       PRODUCT_BUNDLE_IDENTIFIER: "me.kirsteins.pi",
     },
+    PiNotifications: {
+      DEVELOPMENT_TEAM: "FN5YR78T7X",
+      CODE_SIGN_STYLE: "Automatic",
+      PRODUCT_BUNDLE_IDENTIFIER: "me.kirsteins.pi.notifications",
+    },
     PiUITests: { DEVELOPMENT_TEAM: "" },
   };
-  const entitlementFiles = { Debug: "Pi/Pi.entitlements", Release: "Pi/PiRelease.entitlements" };
+  const entitlementFiles = {
+    Pi: { Debug: "Pi/Pi.entitlements", Release: "Pi/PiRelease.entitlements" },
+    PiNotifications: {
+      Debug: "PiNotifications/PiNotifications.entitlements",
+      Release: "PiNotifications/PiNotifications.entitlements",
+    },
+  };
   for (const [target, values] of Object.entries(expected)) {
     for (const configuration of ["Debug", "Release"]) {
       const read = await settings(target, configuration);
-      const wantedValues =
-        target === "Pi"
-          ? { ...values, CODE_SIGN_ENTITLEMENTS: entitlementFiles[configuration] }
-          : values;
+      const file = entitlementFiles[target]?.[configuration];
+      const wantedValues = file ? { ...values, CODE_SIGN_ENTITLEMENTS: file } : values;
       for (const [key, value] of Object.entries(wantedValues)) {
         if (read(key) !== value)
           fail(`${target} ${configuration}: ${key} is "${read(key)}", expected "${value}".`);
       }
     }
   }
-  for (const [file, environment] of [
-    ["Pi.entitlements", "development"],
-    ["PiRelease.entitlements", "production"],
+  for (const [file, wanted] of [
+    [
+      "Pi/Pi.entitlements",
+      {
+        "aps-environment": "development",
+        "com.apple.developer.devicecheck.appattest-environment": "development",
+        "keychain-access-groups": [shared],
+      },
+    ],
+    [
+      "Pi/PiRelease.entitlements",
+      {
+        "aps-environment": "production",
+        "com.apple.developer.devicecheck.appattest-environment": "production",
+        "keychain-access-groups": [shared],
+      },
+    ],
+    ["PiNotifications/PiNotifications.entitlements", { "keychain-access-groups": [shared] }],
   ]) {
-    const entitlements = path.join(iosDir, "Pi", file);
-    if (!fs.existsSync(entitlements)) fail(`apps/ios/Pi/${file} does not exist.`);
+    const entitlements = path.join(iosDir, file);
+    if (!fs.existsSync(entitlements)) fail(`apps/ios/${file} does not exist.`);
     const json = spawnSync("plutil", ["-convert", "json", "-o", "-", entitlements], {
       encoding: "utf8",
     });
     if (json.status !== 0) fail(`${file} is not a property list: ${json.stderr}`);
-    const found = JSON.stringify(JSON.parse(json.stdout));
-    const wanted = JSON.stringify({
-      "com.apple.developer.devicecheck.appattest-environment": environment,
-    });
-    if (found !== wanted) fail(`${file} holds ${found}, expected ${wanted}.`);
+    const parsed = JSON.parse(json.stdout);
+    const sorted = (object) =>
+      JSON.stringify(
+        Object.fromEntries(
+          Object.keys(object)
+            .sort()
+            .map((key) => [key, object[key]]),
+        ),
+      );
+    if (sorted(parsed) !== sorted(wanted))
+      fail(`${file} holds ${sorted(parsed)}, expected ${sorted(wanted)}.`);
   }
-  process.stdout.write("ok: only Pi signs, with team FN5YR78T7X and the App Attest entitlement\n");
+  process.stdout.write(
+    "ok: Pi and PiNotifications sign with team FN5YR78T7X and the shared keychain group, and Pi has the App Attest and push entitlements\n",
+  );
 }
 
 const bundleId = "me.kirsteins.pi";
@@ -302,6 +447,7 @@ async function recordAppAttest(argv) {
     }
     const startedAt = Date.now();
     await generateCore();
+    writeBuildInfo();
     await must("xcodegen", ["generate", "--quiet"], { cwd: iosDir });
     const derived = path.join(repoRoot, "target", "ios-device");
     await must("xcodebuild", [
@@ -407,7 +553,7 @@ async function guardrails() {
     SWIFT_TREAT_WARNINGS_AS_ERRORS: "YES",
     GCC_TREAT_WARNINGS_AS_ERRORS: "YES",
   };
-  for (const target of ["Pi", "PiUITests"]) {
+  for (const target of ["Pi", "PiNotifications", "PiUITests"]) {
     for (const configuration of ["Debug", "Release"]) {
       const { output } = await must(
         "xcodebuild",
@@ -429,11 +575,11 @@ async function guardrails() {
       }
     }
   }
-  process.stdout.write("ok: the build settings of both targets and both configurations\n");
+  process.stdout.write("ok: the build settings of the three targets and both configurations\n");
 
   const temp = fs.mkdtempSync(path.join(tmpdir(), "pi-ios-guardrails-"));
   try {
-    for (const name of ["project.yml", "Pi", "PiUITests"]) {
+    for (const name of ["project.yml", "Pi", "PiNotifications", "PiUITests"]) {
       fs.cpSync(path.join(iosDir, name), path.join(temp, name), { recursive: true });
     }
     fs.symlinkSync(path.join(iosDir, "generated"), path.join(temp, "generated"));
@@ -441,6 +587,7 @@ async function guardrails() {
     const unused = "func guardrailProbe() { let unused = 1 }\n";
     const probes = [
       ["Pi", unused],
+      ["PiNotifications", unused],
       ["PiUITests", unused],
       ["PiUITests", "import XCTest\nfunc guardrailProbe() { _ = XCUIApplication() }\n"],
     ];
@@ -471,7 +618,7 @@ async function lint(appFolder) {
   const { swiftlint, swiftFormat } = await ensureSwiftTools();
   process.stdout.write(`SwiftLint ${swiftlintVersion} (${swiftlint})\n`);
   process.stdout.write(`swift-format ${swiftFormatVersion} (${swiftFormat})\n`);
-  const sources = [path.join(folder, "Pi"), path.join(folder, "PiUITests")];
+  const sources = ["Pi", "PiNotifications", "PiUITests"].map((name) => path.join(folder, name));
   const lintResult = await run(swiftlint, [
     "lint",
     "--strict",
@@ -489,12 +636,23 @@ async function lint(appFolder) {
     path.join(folder, ".swift-format"),
     ...sources,
   ]);
-  if (lintResult.code !== 0 || formatResult.code !== 0) process.exit(1);
+  const skipped = [
+    ...new Set(
+      [...lintResult.output.matchAll(/Skipping enabled rule '([^']+)'/g)].map((m) => m[1]),
+    ),
+  ];
+  if (skipped.length > 0) {
+    process.stderr.write(`error: SwiftLint skipped enabled rules: ${skipped.join(", ")}\n`);
+  }
+  if (lintResult.code !== 0 || formatResult.code !== 0 || skipped.length > 0) process.exit(1);
   process.stdout.write("ok: SwiftLint and swift-format found nothing\n");
 }
 
-function newestPhone() {
-  const { stdout } = spawnSync("xcrun", ["simctl", "list", "runtimes", "-j"], { encoding: "utf8" });
+function newestRuntime() {
+  const { stdout } = spawnSync("xcrun", ["simctl", "list", "runtimes", "-j"], {
+    encoding: "utf8",
+    stdio: lockedStdio(["ignore", "pipe", "pipe"]),
+  });
   const version = (r) => r.version.split(".").map(Number);
   const usable = JSON.parse(stdout).runtimes.filter((r) => r.isAvailable && r.platform === "iOS");
   usable.sort((a, b) => {
@@ -504,98 +662,258 @@ function newestPhone() {
     }
     return 0;
   });
-  const runtime = usable[0];
-  const phone = runtime?.supportedDeviceTypes.find((d) => d.productFamily === "iPhone");
-  if (!runtime || !phone) fail("No iOS runtime with an iPhone device type is installed.");
-  return { runtime: runtime.identifier, deviceType: phone.identifier };
+  return usable[0];
 }
 
-async function test(argv) {
-  let noBuild = false;
-  let only = null;
-  const testEnv = {};
+function runtimeFor(version) {
+  if (!version) return newestRuntime();
+  const { stdout } = spawnSync("xcrun", ["simctl", "list", "runtimes", "-j"], {
+    encoding: "utf8",
+    stdio: lockedStdio(["ignore", "pipe", "pipe"]),
+  });
+  const found = JSON.parse(stdout).runtimes.find(
+    (r) =>
+      r.isAvailable &&
+      r.platform === "iOS" &&
+      (r.version === version || r.version.startsWith(`${version}.`)),
+  );
+  if (!found) fail(`No iOS ${version} simulator runtime is installed.`);
+  return found;
+}
+
+function newestDevice(version, family) {
+  const runtime = runtimeFor(version);
+  const device = runtime?.supportedDeviceTypes.find((d) => d.productFamily === family);
+  if (!runtime || !device) fail(`No iOS runtime with an ${family} device type is installed.`);
+  return { runtime: runtime.identifier, deviceType: device.identifier };
+}
+
+function parseTestArgs(argv) {
+  const options = { noBuild: false, only: null, runtime: null, ipad: false, testEnv: {} };
   for (let i = 0; i < argv.length; i += 1) {
-    if (argv[i] === "--no-build") noBuild = true;
-    else if (argv[i] === "--only") only = argv[++i];
+    if (argv[i] === "--no-build") options.noBuild = true;
+    else if (argv[i] === "--ipad") options.ipad = true;
+    else if (argv[i] === "--only") options.only = argv[++i];
+    else if (argv[i] === "--runtime")
+      options.runtime = argv[++i] ?? fail("--runtime needs a version");
     else if (argv[i] === "--env") {
       const [name, ...rest] = (argv[++i] ?? "").split("=");
       if (!name) fail("--env needs NAME=VALUE");
-      testEnv[`TEST_RUNNER_${name}`] = rest.join("=");
+      options.testEnv[`TEST_RUNNER_${name}`] = rest.join("=");
     } else fail(`Unknown option ${argv[i]}`);
   }
-  if (!noBuild) await build();
+  return options;
+}
 
-  const { runtime, deviceType } = newestPhone();
-  const name = `pi-ios-test-${process.pid}`;
-  const created = spawnSync("xcrun", ["simctl", "create", name, deviceType, runtime], {
-    encoding: "utf8",
-  });
-  const udid = created.stdout.trim();
-  if (created.status !== 0 || !udid) fail(`Could not create a simulator: ${created.stderr}`);
-  let deleted = null;
-  const cleanup = () => {
-    if (deleted !== null) return deleted;
-    spawnSync("xcrun", ["simctl", "shutdown", udid]);
-    spawnSync("xcrun", ["simctl", "delete", udid]);
-    const list = spawnSync("xcrun", ["simctl", "list", "devices", "-j"], { encoding: "utf8" });
-    deleted = list.status === 0 && !list.stdout.includes(udid);
-    if (!deleted) process.stderr.write(`The simulator ${udid} was not deleted.\n`);
-    return deleted;
-  };
+function simulatorNameFor(runtime, ipad = false) {
+  const parts = ["pi-ios-test", ...(ipad ? ["@ipad"] : []), ...(runtime ? [`@${runtime}`] : [])];
+  return `${parts.join("")} ${repoRoot}`;
+}
+let simulatorHooks = false;
+
+function installSimulatorHooks() {
+  if (simulatorHooks) return;
+  simulatorHooks = true;
   const onSignal = (signal) => {
     killChildren();
-    cleanup();
     process.exit(signal === "SIGINT" ? 130 : 143);
   };
   process.on("exit", killChildren);
-  process.on("exit", cleanup);
   process.on("SIGINT", onSignal);
   process.on("SIGTERM", onSignal);
+}
 
-  let code = 1;
-  try {
-    spawnSync("xcrun", ["simctl", "boot", udid], { stdio: "inherit" });
-    await must("xcrun", ["simctl", "bootstatus", udid, "-b"], { quiet: true });
-    const result = await run(
-      "xcodebuild",
-      [
-        "test-without-building",
-        "-project",
-        path.join(iosDir, "Pi.xcodeproj"),
-        "-scheme",
-        "Pi",
-        "-destination",
-        `id=${udid}`,
-        "-derivedDataPath",
-        path.join(repoRoot, "target", "ios"),
-        only ? `-only-testing:${only}` : "-skip-testing:PiUITests/DesktopE2ETests",
-      ],
-      {
-        extraEnv: testEnv,
-        finish: {
-          pattern: /Test Suite 'Selected tests' (passed|failed)/,
-          ms: Number(process.env.PI_IOS_FINISH_MS) || 120_000,
-        },
-      },
-    );
-    code = result.code;
-    if (result.stuck) {
-      process.stderr.write("xcodebuild did not exit after the test summary and was stopped.\n");
-      const passed = /Test Suite 'Selected tests' passed/.test(result.output);
-      const failed =
-        /\*\* TEST EXECUTE FAILED \*\*|Test Suite '[^']+' failed|Test Case '[^']+' failed/.test(
-          result.output,
-        );
-      code = passed && !failed ? 0 : 1;
-    }
-    if (code === 0 && !/Executed [1-9]\d* tests?/.test(result.output)) {
-      process.stderr.write("xcodebuild ran no test.\n");
-      code = 1;
-    }
-  } finally {
-    if (!cleanup()) code = 1;
+function listDevices() {
+  const list = spawnSync("xcrun", ["simctl", "list", "devices", "-j"], {
+    encoding: "utf8",
+    stdio: lockedStdio(["ignore", "pipe", "pipe"]),
+  });
+  if (list.status !== 0) fail(`Could not list simulators: ${list.stderr}`);
+  return Object.values(JSON.parse(list.stdout).devices).flat();
+}
+
+// Finds this worktree's simulator by name, or creates it, and boots it when it is not booted.
+async function ensureSimulator(runtimeVersion = null, ipad = false) {
+  const simulatorName = simulatorNameFor(runtimeVersion, ipad);
+  let device = listDevices().find((d) => d.name === simulatorName && d.isAvailable !== false);
+  let udid = device?.udid;
+  if (!udid) {
+    const { runtime, deviceType } = newestDevice(runtimeVersion, ipad ? "iPad" : "iPhone");
+    const created = spawnSync("xcrun", ["simctl", "create", simulatorName, deviceType, runtime], {
+      encoding: "utf8",
+      stdio: lockedStdio(["ignore", "pipe", "pipe"]),
+    });
+    udid = created.stdout.trim();
+    if (created.status !== 0 || !udid) fail(`Could not create a simulator: ${created.stderr}`);
+    device = { state: "Shutdown" };
   }
-  process.exit(code);
+  if (device.state !== "Booted") {
+    spawnSync("xcrun", ["simctl", "boot", udid], {
+      stdio: lockedStdio(["inherit", "inherit", "inherit"]),
+    });
+    await must("xcrun", ["simctl", "bootstatus", udid, "-b"], { quiet: true });
+  }
+  return udid;
+}
+
+// Removes the app and its keychain items, so each run starts unpaired. Returns false when the simulator
+// did not answer: a simulator that stays booted for days can wedge, and every simctl call then hangs.
+async function resetApp(udid) {
+  const limit = { quiet: true, timeoutMs: Number(process.env.PI_IOS_SIMCTL_MS) || 60_000 };
+  const steps = [
+    ["terminate", bundleId],
+    ["uninstall", bundleId],
+    ["keychain", "reset"],
+  ];
+  for (const [command, arg] of steps) {
+    const result = await run("xcrun", ["simctl", command, udid, arg], limit);
+    if (result.timedOut) return false;
+    if (command === "keychain" && result.code !== 0) {
+      fail(`xcrun simctl keychain ${udid} reset failed with exit code ${result.code}`);
+    }
+  }
+  return true;
+}
+
+// Deletes the worktree's simulator, so the next `ensureSimulator` creates a fresh one.
+async function discardSimulator(udid) {
+  process.stderr.write("The test simulator did not answer; replacing it.\n");
+  await run("xcrun", ["simctl", "shutdown", udid], { quiet: true, timeoutMs: 30_000 });
+  const deleted = await run("xcrun", ["simctl", "delete", udid], {
+    quiet: true,
+    timeoutMs: 60_000,
+  });
+  if (deleted.timedOut || deleted.code !== 0) {
+    fail(
+      `Could not delete the test simulator ${udid}. Delete it with: xcrun simctl delete ${udid}`,
+    );
+  }
+}
+
+// Runs the UI tests on the worktree's simulator, which stays for the next run. Resolves with the exit code.
+async function runOnSimulator({ only, runtime, ipad, testEnv }) {
+  installSimulatorHooks();
+  let udid = await ensureSimulator(runtime, ipad);
+  if (!(await resetApp(udid))) {
+    await discardSimulator(udid);
+    udid = await ensureSimulator(runtime, ipad);
+    if (!(await resetApp(udid))) fail("The new test simulator did not answer either.");
+  }
+  const result = await run(
+    "xcodebuild",
+    [
+      "test-without-building",
+      "-project",
+      path.join(iosDir, "Pi.xcodeproj"),
+      "-scheme",
+      "Pi",
+      "-destination",
+      `id=${udid}`,
+      "-derivedDataPath",
+      path.join(repoRoot, "target", "ios"),
+      // Without --only, --ipad runs only the iPad test; the others find tabs as tab bar buttons.
+      ...(only
+        ? [`-only-testing:${only}`]
+        : ipad
+          ? ["-only-testing:PiUITests/GlassTests/testTabsAndSplitOnIPad"]
+          : [
+              "-skip-testing:PiUITests/DesktopE2ETests",
+              "-skip-testing:PiUITests/GlassTests/testTabsAndSplitOnIPad",
+            ]),
+    ],
+    {
+      extraEnv: testEnv,
+      finish: {
+        pattern: /Test Suite 'Selected tests' (passed|failed)/,
+        ms: Number(process.env.PI_IOS_FINISH_MS) || 120_000,
+      },
+    },
+  );
+  let code = result.code;
+  if (result.stuck) {
+    process.stderr.write("xcodebuild did not exit after the test summary and was stopped.\n");
+    const passed = /Test Suite 'Selected tests' passed/.test(result.output);
+    const failed =
+      /\*\* TEST EXECUTE FAILED \*\*|Test Suite '[^']+' failed|Test Case '[^']+' failed/.test(
+        result.output,
+      );
+    code = passed && !failed ? 0 : 1;
+  }
+  if (code === 0 && !/Executed [1-9]\d* tests?/.test(result.output)) {
+    process.stderr.write("xcodebuild ran no test.\n");
+    code = 1;
+  }
+  return code;
+}
+
+// Deletes the test simulators of worktrees that no longer exist. Every test run does this first, so
+// a removed worktree's simulators go with the next run of any worktree; then a failed delete is
+// only reported.
+async function pruneSimulators({ strict = true } = {}) {
+  const pattern = /^pi-ios-test(?:@[^ ]+)? (\/.*)$/;
+  let failed = false;
+  for (const device of listDevices()) {
+    const match = pattern.exec(device.name);
+    if (!match) continue;
+    if (fs.existsSync(match[1])) continue;
+    spawnSync("xcrun", ["simctl", "shutdown", device.udid]);
+    const deleted = spawnSync("xcrun", ["simctl", "delete", device.udid]);
+    if (deleted.status === 0) process.stdout.write(`deleted ${device.name}\n`);
+    else {
+      process.stderr.write(`Could not delete ${device.name}\n`);
+      failed = true;
+    }
+  }
+  if (failed && strict) process.exit(1);
+}
+
+// One worktree has one simulator and one derived data folder, so test runs of the worktree take turns.
+// The lock is a kernel flock on a descriptor of this process, which every child of the run inherits as
+// fd 3. It is free only when the last of them ends, also when this process is killed.
+async function lockTests() {
+  const lockFile = process.env.PI_IOS_TEST_LOCK || path.join(repoRoot, "target", "ios-test.flock");
+  fs.mkdirSync(path.dirname(lockFile), { recursive: true });
+  testLockFd = fs.openSync(lockFile, "a");
+  const stdio = ["ignore", "ignore", "inherit", testLockFd];
+  if (spawnSync("/usr/bin/lockf", ["-s", "-t", "0", "3"], { stdio }).status !== 0) {
+    process.stderr.write("Another iOS test run of this worktree is going; waiting for it.\n");
+    const waited = spawnSync("/usr/bin/lockf", ["-s", "3"], { stdio });
+    if (waited.status !== 0) {
+      fail(`Could not take the iOS test lock: lockf exited with ${waited.status}`);
+    }
+  }
+  const release = () => {
+    if (testLockFd === undefined) return;
+    fs.closeSync(testLockFd);
+    testLockFd = undefined;
+  };
+  process.on("exit", release);
+  return release;
+}
+
+async function test(argv) {
+  const { noBuild, only, runtime, ipad, testEnv } = parseTestArgs(argv);
+  const release = await lockTests();
+  try {
+    await pruneSimulators({ strict: false });
+    if (!noBuild) await build();
+    process.exitCode = await runOnSimulator({ only, runtime, ipad, testEnv });
+  } finally {
+    release();
+  }
+  process.exit(process.exitCode);
+}
+
+// Makes sure the simulator exists and is booted, and prints its UDID.
+async function simulator(argv) {
+  let runtime = null;
+  let ipad = false;
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === "--runtime") runtime = argv[++i] ?? fail("--runtime needs a version");
+    else if (argv[i] === "--ipad") ipad = true;
+    else fail(`Unknown option ${argv[i]}`);
+  }
+  process.stdout.write(`${await ensureSimulator(runtime, ipad)}\n`);
 }
 
 const ascAppId = "6848133447";
@@ -882,12 +1200,15 @@ async function main() {
   else if (command === "guardrails") await guardrails();
   else if (command === "lint") await lint(rest[0]);
   else if (command === "test") await test(rest);
+  else if (command === "simulator") await simulator(rest);
+  else if (command === "prune-simulators") await pruneSimulators();
   else if (command === "generate") await generate();
+  else if (command === "view-cost") await viewCost();
   else if (command === "testflight") await testflight();
   else if (command === "testflight-status") await testflightStatus();
   else
     fail(
-      "usage: ios.mjs build | signing | record-app-attest --device <udid> | guardrails | lint [<app folder>] | test [--no-build] [--only <Target/Class/test>] [--env NAME=VALUE]... | generate | testflight | testflight-status",
+      "usage: ios.mjs build | signing | record-app-attest --device <udid> | guardrails | lint [<app folder>] | test [--no-build] [--only <Target/Class/test>] [--runtime <version>] [--ipad] [--env NAME=VALUE]... | simulator [--runtime <version>] [--ipad] | prune-simulators | generate | view-cost | testflight | testflight-status",
     );
 }
 

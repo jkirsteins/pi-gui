@@ -6,7 +6,8 @@
 )]
 
 use crate::effects::{
-    AttestOperation, RandomOperation, SocketOperation, StoreOperation, TimerOperation,
+    AttestOperation, ImageOperation, NotificationOutcome, PrefsOperation, RandomOperation,
+    SignInPageOperation, SocketOperation, StoreOperation, TimerOperation, WaitingStoreOperation,
 };
 use crux_core::{macros::effect, render::RenderOperation};
 
@@ -20,10 +21,20 @@ pub enum Effect {
     Socket(SocketOperation),
     /// Do a secure store operation.
     Store(StoreOperation),
+    /// Do an operation on the store of the waiting messages.
+    WaitingStore(WaitingStoreOperation),
+    /// Do a preference store operation.
+    Prefs(PrefsOperation),
     /// Get random bytes.
     Random(RandomOperation),
     /// Start a timer.
     Timer(TimerOperation),
     /// Attest a key or assert with it.
     Attest(AttestOperation),
+    /// Hand the bytes of an image to the shell.
+    Image(ImageOperation),
+    /// Report whether a notification answer landed.
+    NotificationOutcome(NotificationOutcome),
+    /// Open or close the sign-in page of an MCP server.
+    SignInPage(SignInPageOperation),
 }

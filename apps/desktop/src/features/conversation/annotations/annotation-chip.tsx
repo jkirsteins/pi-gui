@@ -1,5 +1,5 @@
 import { ChatIcon, CloseIcon } from "../../../ui/icons";
-import type { TranscriptAnnotation } from "./annotation-prompt";
+import type { TranscriptAnnotation } from "../../../../contracts/annotation-prompt";
 
 /** "N annotations" above the composer; hovering or focusing it lists each quote and comment. */
 export function AnnotationChip({

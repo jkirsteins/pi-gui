@@ -44,6 +44,26 @@ test("every preset keeps text readable in both variants", () => {
   }
 });
 
+test("event box text is readable in every preset", () => {
+  const backgrounds = ["thread", "decision", "question", "system"] as const;
+  for (const preset of themePresets) {
+    for (const variant of variants) {
+      const tokens = themeTokensFor(preset.id, variant);
+      const label = `${preset.id} ${variant}`;
+      const values = backgrounds.map((kind) => tokens[`--event-${kind}-bg`]!);
+      expect(new Set(values).size, label).toBe(backgrounds.length);
+      for (const background of values) {
+        for (const ink of ["--text-strong", "--muted-strong"] as const) {
+          expect(
+            contrastRatio(tokens[ink]!, background),
+            `${label} ${ink} on ${background}`,
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+  }
+});
+
 test("the Default seed reproduces the hand-tuned Default palette", () => {
   const light = themeTokensFor("default", "light");
   expect(light["--main"]).toBe("#ffffff");

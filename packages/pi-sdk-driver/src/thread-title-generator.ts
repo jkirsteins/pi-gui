@@ -1,3 +1,4 @@
+import type { ProviderApiKeyLookup } from "./billing-credentials.js";
 import type { SessionModelSelection, WorkspaceRef } from "@pi-gui/session-driver";
 import { runSmallModelPrompt } from "./small-model-session.js";
 import { THREAD_TITLE_INSTRUCTION, THREAD_TITLE_SYSTEM_PROMPT } from "./thread-title-prompt.js";
@@ -11,6 +12,7 @@ export interface GenerateThreadTitleOptions {
 
 interface ThreadTitleGeneratorDeps {
   readonly agentDir: string;
+  readonly providerApiKey?: ProviderApiKeyLookup;
 }
 
 const MAX_THREAD_TITLE_LENGTH = 36;

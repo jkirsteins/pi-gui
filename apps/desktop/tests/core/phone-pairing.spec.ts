@@ -553,6 +553,79 @@ test("a newly paired phone takes over the room and a revoked phone is dropped at
   }
 });
 
+async function pairAndLeave(
+  session: { harness: DesktopHarness; window: Page },
+  identity: TestPhoneIdentity,
+  name: string,
+): Promise<string> {
+  const payload = await createRemotePairing(session.harness);
+  const phone = await startInteractivePhone({ payload, identity, pair: true, name });
+  await allowAwaitingPhone(session.window);
+  phone.send({ type: "subscribe", content: {} });
+  await phone.next((message) => message.type === "state_snapshot");
+  await openPhoneAccessRow(session.window);
+  await expect(phoneRow(session.window, name)).toContainText("Connected");
+  await phone.close();
+  await expect(phoneRow(session.window, name)).toContainText("Last seen", { timeout: 15_000 });
+  return payload;
+}
+
+async function unpairedPhone(payload: string, identity: TestPhoneIdentity): Promise<string> {
+  const phone = await startTestPhone({ payload, identity, unpair: true, timeoutMs: 15_000 });
+  return (await phone.done).stdout;
+}
+
+test("a phone that unpairs while the desktop is connected disappears from settings at once", async () => {
+  test.setTimeout(240_000);
+  const { userDataDir } = await profileWithRelay();
+  const identity = newTestPhoneIdentity();
+  const session = await launch(userDataDir);
+  try {
+    await openConnected(session.window);
+    const payload = await pairAndLeave(session, identity, "Phone A");
+    expect(await unpairedPhone(payload, identity)).toContain(
+      "PHONE_FAIL relay closed 4410 dropped",
+    );
+    await expect(session.window.getByText("No phone paired")).toBeVisible({ timeout: 5_000 });
+    await expect
+      .poll(async () => {
+        const saved = (await remotePhonesFile(userDataDir)).saved;
+        return [saved.phone, saved.awaiting];
+      })
+      .toEqual([undefined, undefined]);
+    const refused = await startTestPhone({ payload, identity, timeoutMs: 15_000 });
+    expect((await refused.done).stdout).toContain("PHONE_FAIL relay closed 4447 not paired");
+  } finally {
+    await session.harness.close();
+  }
+});
+
+test("a phone that unpairs while the desktop is offline is forgotten on the next start", async () => {
+  test.setTimeout(240_000);
+  const { userDataDir } = await profileWithRelay();
+  const identity = newTestPhoneIdentity();
+  let session = await launch(userDataDir);
+  try {
+    await openConnected(session.window);
+    const payload = await pairAndLeave(session, identity, "Phone A");
+    await session.harness.close();
+    expect(await unpairedPhone(payload, identity)).toContain(
+      "PHONE_FAIL relay closed 4410 dropped",
+    );
+    session = await launch(userDataDir);
+    await openConnected(session.window);
+    await expect(session.window.getByText("No phone paired")).toBeVisible({ timeout: 15_000 });
+    await expect
+      .poll(async () => {
+        const saved = (await remotePhonesFile(userDataDir)).saved;
+        return [saved.phone, saved.awaiting];
+      })
+      .toEqual([undefined, undefined]);
+  } finally {
+    await session.harness.close();
+  }
+});
+
 test("a relay without handover support shows out of date and still pairs when the room is free", async () => {
   test.setTimeout(240_000);
   const relay = await startLocalRelay({ dir: RELAY_WITHOUT_HANDOVER });

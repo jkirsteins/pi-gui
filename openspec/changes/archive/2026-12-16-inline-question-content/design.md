@@ -76,7 +76,7 @@ Styles: the `question-card__tab-row`, `question-card__tabs`, `question-card__tab
 
 ### 4. The card holds only the answer controls
 
-`QuestionCard` loses its body and `QuestionTabs`. It gains a prop `onShow?: () => void` and a ghost button "Show in transcript" (test id `question-card-show`) on the title row, at the right. `PendingQuestionCard` gains `onShow?: (card: ThreadCard) => void`. `App.tsx` passes `(card) => viewport.scrollToItem(\`question:${card.dialog.requestId}\`)`. `scrollToItem` already anchors the row's top at the top of the view and does nothing when the row is not in the layout. Everything else on the card stays: subtask label, heading, options, Dismiss or Cancel, pending and error feedback, and the height limit, so a long option list scrolls inside the card. The text field and the send button stay in the message box, as `jk` has them.
+`QuestionCard` loses its body and `QuestionTabs`. It gains a prop `onShow?: () => void` and a ghost button "Show in transcript" (test id `question-card-show`) on the title row, at the right. `PendingQuestionCard` gains `onShow?: (card: ThreadCard) => void`. `App.tsx` passes `(card) => viewport.scrollToItem(\`question:${card.dialog.requestId}\`)`. `scrollToItem`already anchors the row's top at the top of the view and does nothing when the row is not in the layout. Everything else on the card stays: subtask label, heading, options, Dismiss or Cancel, pending and error feedback, and the height limit, so a long option list scrolls inside the card. The text field and the send button stay in the message box, as`jk` has them.
 
 ### 5. Records keep tabs and may name a subtask
 

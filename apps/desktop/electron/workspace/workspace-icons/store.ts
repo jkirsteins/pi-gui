@@ -62,7 +62,7 @@ export class WorkspaceIconStore {
 
   setIcon(workspaceId: string, icon: NormalizedIcon, sourcePath: string): Promise<void> {
     return this.mutate(async () => {
-      const file = `${digest(workspaceId)}-${digest(icon.bytes)}.${icon.extension}`;
+      const file = `${iconFileVersion(workspaceId, icon.bytes)}.${icon.extension}`;
       await mkdir(this.iconsDirectory, { recursive: true });
       const target = join(this.iconsDirectory, file);
       const temporary = `${target}.${process.pid}.tmp`;
@@ -174,6 +174,10 @@ function decodeEntry(raw: unknown): WorkspaceIconEntry {
     ...(typeof raw.file === "string" ? { file: raw.file } : {}),
     ...(typeof raw.sourcePath === "string" ? { sourcePath: raw.sourcePath } : {}),
   };
+}
+
+export function iconFileVersion(workspaceId: string, bytes: Buffer): string {
+  return `${digest(workspaceId)}-${digest(bytes)}`;
 }
 
 function digest(value: string | Buffer): string {

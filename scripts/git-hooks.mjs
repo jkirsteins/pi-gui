@@ -13,8 +13,14 @@ const env = {
 };
 const isSwift = (file) => /^apps\/ios\/(Pi|PiUITests)\/.+\.swift$/.test(file);
 const isRust = (file) => file.endsWith(".rs");
-const swiftConfigs = ["apps/ios/.swiftlint.yml", "apps/ios/.swift-format"];
-const cargoFiles = ["Cargo.toml", "Cargo.lock"];
+const isRatchetInput = (file) =>
+  /^apps\/desktop\/src\/.+\.tsx?$/.test(file) ||
+  [
+    "apps/desktop/contracts/client-core.ts",
+    "scripts/client-core-ratchet.json",
+    "scripts/check-client-core-owner.mjs",
+  ].includes(file);
+const prettierBin = "node_modules/prettier/bin/prettier.cjs";
 
 class HookError extends Error {}
 
@@ -185,8 +191,8 @@ function cargoMetadata() {
 
 function prePush(remoteName) {
   const input = fs.readFileSync(0, "utf8");
-  let ios = false;
-  let rust = false;
+  let ratchet = false;
+  const pushed = new Set();
   for (const line of input.split("\n")) {
     const [, localOid] = line.trim().split(/\s+/);
     if (!localOid || /^0+$/.test(localOid)) continue;
@@ -204,18 +210,36 @@ function prePush(remoteName) {
       .split("\0")
       .filter(Boolean);
     for (const file of files) {
-      if (isSwift(file) || swiftConfigs.includes(file)) ios = true;
-      if (
-        isRust(file) ||
-        cargoFiles.includes(path.basename(file)) ||
-        file === "rust-toolchain.toml"
-      )
-        rust = true;
+      pushed.add(file);
+      if (isRatchetInput(file)) ratchet = true;
     }
   }
+  const prettierFiles = [...pushed].filter((file) => fs.existsSync(file));
   const checks = [];
-  if (ios) checks.push(["pnpm check:ios", ["apps/ios/scripts/ios.mjs", "lint"]]);
-  if (rust) checks.push(["pnpm check:rust", ["scripts/check-rust.mjs"]]);
+  if (prettierFiles.length > 0) {
+    if (!fs.existsSync(prettierBin)) {
+      process.stderr.write(
+        "pre-push: blocked because Prettier is not installed; run pnpm install.\n",
+      );
+      return 1;
+    }
+    checks.push([
+      "Prettier (pnpm format:check)",
+      [
+        prettierBin,
+        "--check",
+        "--ignore-unknown",
+        "--no-error-on-unmatched-pattern",
+        "--",
+        ...prettierFiles,
+      ],
+    ]);
+  }
+  if (ratchet)
+    checks.push([
+      "the client-core ratchet",
+      ["scripts/check-client-core-owner.mjs", "--area", "ratchet"],
+    ]);
   for (const [label, args] of checks) {
     const result = spawnSync("node", args, { env, stdio: "inherit" });
     if (result.status !== 0) {

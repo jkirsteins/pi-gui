@@ -15,6 +15,7 @@ import type {
   ComposerAttachment,
   QueuedComposerMessage,
   SessionExtensionDialogRecord,
+  SessionRecord,
   SessionExtensionNoticeRecord,
   SessionExtensionUiStateRecord,
   TranscriptMessage,
@@ -37,6 +38,10 @@ export interface QueuedComposerEditState {
   readonly messageId: string;
   readonly restoreDraft: string;
   readonly restoreAttachments: readonly ComposerAttachment[];
+  readonly queuedText: string;
+  readonly queuedAttachmentIds: readonly string[];
+  /** The message was delivered while this edit was open. */
+  readonly overtaken?: true;
 }
 
 /**
@@ -59,6 +64,8 @@ export class SessionStateMap {
   /** Thread messages the driver holds for a thread's next run; never shown. */
   readonly heldThreadMessagesBySession = new Map<string, SessionQueuedMessage[]>();
   readonly queuedComposerEditsBySession = new Map<string, QueuedComposerEditState>();
+  /** The last edit of each thread that ended without the user's own action. */
+  readonly endedComposerEditsBySession = new Map<string, QueuedComposerEditState>();
   readonly sessionConfigBySession = new Map<string, SessionConfig>();
   readonly lastViewedAtBySession = new Map<string, string>();
   readonly lastInteractedAtBySession = new Map<string, string>();
@@ -71,6 +78,8 @@ export class SessionStateMap {
   readonly activeAssistantMessageBySession = new Map<string, string>();
   readonly pendingAssistantMessageBySession = new Map<string, string>();
   readonly runningSinceBySession = new Map<string, string>();
+  /** Status from each session's newest event since main last started listening to it. */
+  readonly liveStatusBySession = new Map<string, SessionRecord["status"]>();
   readonly runMetricsBySession = new Map<string, RunMetrics>();
   readonly sessionCommandsBySession = new Map<string, RuntimeCommandRecord[]>();
   readonly sessionUsageBySession = new Map<string, SessionUsageSnapshot>();
@@ -80,6 +89,11 @@ export class SessionStateMap {
   readonly pendingAutoTitleBySession = new Map<string, PendingAutoTitle>();
   readonly mcpCardsBySession = new Map<string, McpSessionCards>();
   readonly loadedTranscriptKeys = new Set<string>();
+
+  /** The kept event status, only while main still listens to the session. */
+  liveStatusOf(key: string): SessionRecord["status"] | undefined {
+    return this.sessionSubscriptions.has(key) ? this.liveStatusBySession.get(key) : undefined;
+  }
 
   /**
    * Remove all per-session state for keys that are no longer active. Pruning is
@@ -110,6 +124,7 @@ export class SessionStateMap {
       this.queuedComposerMessagesBySession,
       this.heldThreadMessagesBySession,
       this.queuedComposerEditsBySession,
+      this.endedComposerEditsBySession,
       this.sessionConfigBySession,
       this.lastViewedAtBySession,
       this.lastInteractedAtBySession,
@@ -120,6 +135,7 @@ export class SessionStateMap {
       this.activeAssistantMessageBySession,
       this.pendingAssistantMessageBySession,
       this.runningSinceBySession,
+      this.liveStatusBySession,
       this.runMetricsBySession,
       this.sessionCommandsBySession,
       this.sessionUsageBySession,
@@ -174,12 +190,14 @@ export class SessionStateMap {
     this.activeAssistantMessageBySession.delete(key);
     this.pendingAssistantMessageBySession.delete(key);
     this.runningSinceBySession.delete(key);
+    this.liveStatusBySession.delete(key);
     this.runMetricsBySession.delete(key);
     this.composerDraftsBySession.delete(key);
     this.composerAttachmentsBySession.delete(key);
     this.queuedComposerMessagesBySession.delete(key);
     this.heldThreadMessagesBySession.delete(key);
     this.queuedComposerEditsBySession.delete(key);
+    this.endedComposerEditsBySession.delete(key);
     this.sessionConfigBySession.delete(key);
     this.lastViewedAtBySession.delete(key);
     this.lastInteractedAtBySession.delete(key);

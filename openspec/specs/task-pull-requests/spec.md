@@ -107,5 +107,5 @@ When a thread's session starts and at the end of every run, the app's orchestrat
 - **WHEN** the desktop app opens a task worktree in the monitor stage with summary "Ships it.", the real lifecycle plugin, a scripted model, and a fake `gh` first on `PATH`
 - **AND** the fake `gh` answers `gh pr list` with `[{"number":21,"url":"https://github.com/acme/widgets/pull/21","state":"OPEN","isDraft":false}]` and every other call with a ready pull request numbered 21
 - **AND** the user starts a lead thread, the test waits until the lead's record from `window.piApp.getState()` has `pullRequests` with that pull request, and the user sends one more message
-- **THEN** after the reply to that message, the merge card "PR #21 is ready. Merge it?" shows in its body a link with the text "#21" and the address "https://github.com/acme/widgets/pull/21", and the text "Ships it."
+- **THEN** after the reply to that message, the merge card "PR #21 is ready. Merge it?" shows, and the open question record "PR #21 is ready. Merge it?" in the transcript shows in its body a link with the text "#21" and the address "https://github.com/acme/widgets/pull/21", and the text "Ships it."
 - **Verified by:** `pnpm --filter @pi-gui/desktop run test:e2e:runner -- apps/desktop/tests/core/merge-card.spec.ts -g "the merge card shows the pull request the app tracks"`

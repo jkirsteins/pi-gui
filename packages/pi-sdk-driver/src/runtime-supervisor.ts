@@ -1,3 +1,11 @@
+import {
+  SECURE_API_KEY_PROVIDER_IDS,
+  createBillingCredentials,
+  hasApiKey,
+  hasPlanSignIn,
+  type ProviderApiKeyLookup,
+} from "./billing-credentials.js";
+import { createPiAuthStorage } from "./pi-auth-storage.js";
 import { readdir, readFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
@@ -134,6 +142,10 @@ export interface RuntimeSupervisorOptions {
   readonly onSharedMcpServersLost?: SharedMcpServersLost;
   /** Skill folders the app provides to every session, after the user's own. */
   readonly additionalSkillPaths?: readonly string[];
+  /** The API keys the app keeps in secure storage, by provider id. */
+  readonly providerApiKey?: ProviderApiKeyLookup;
+  /** Whether the installed Claude Code can serve the bridge's models. Default yes. */
+  readonly claudeCodeReady?: () => boolean;
 }
 
 type ResourceScope = "user" | "project";
@@ -167,7 +179,12 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
     this.bundledMcpServers = options.bundledMcpServers;
     this.sharedMcpServer = options.sharedMcpServer;
     this.additionalSkillPaths = options.additionalSkillPaths ?? [];
+    this.providerApiKey = options.providerApiKey ?? (() => undefined);
+    this.claudeCodeReady = options.claudeCodeReady ?? (() => true);
   }
+
+  private readonly providerApiKey: ProviderApiKeyLookup;
+  private readonly claudeCodeReady: () => boolean;
 
   /** What each extension last registered, by its resolved path. See drainExtensionProviders. */
   private readonly lastExtensionProviders = new Map<
@@ -229,6 +246,9 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
     }
     if (!providerSupportsDesktopApiKeySetup(providerId)) {
       throw new Error(`API key setup is not supported for ${providerId}.`);
+    }
+    if (SECURE_API_KEY_PROVIDER_IDS.has(providerId)) {
+      throw new Error(`API keys for ${providerId} are saved by the app.`);
     }
     // Persist through login, not setRuntimeApiKey: the latter is an in-memory
     // overlay, and reloadResources builds a fresh ModelRuntime from auth.json.
@@ -397,7 +417,7 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
   runMcpCli(
     workspace: WorkspaceRef,
     args: readonly string[],
-    options: Pick<RunMcpCliOptions, "signal" | "onStdout"> = {},
+    options: Pick<RunMcpCliOptions, "signal" | "onStdout" | "env"> = {},
   ): Promise<McpCliResult> {
     return runMcpCli(args, {
       ...options,
@@ -794,7 +814,11 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
     readonly acceptedNative: ExtensionNativeProviderRegistration[];
   }> {
     const runtime = await ModelRuntime.create({
-      authPath: this.authPath,
+      credentials: createBillingCredentials(
+        await createPiAuthStorage(this.authPath),
+        this.providerApiKey,
+        () => undefined,
+      ),
       modelsPath: this.modelsJsonPath,
       refreshOnCreate: false,
     });
@@ -928,8 +952,45 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
           authSource: inferProviderAuthSource(storedType, providerAuthStatus, apiKeySetupSupported),
           oauthSupported: Boolean(oauthProvider),
           apiKeySetupSupported,
+          ...apiKeyLast4Of(this.providerApiKey(providerId)),
+          ...this.billingReadiness(providerId),
         };
       });
+  }
+
+  /** Which billing types a send could use. "Sign in with ChatGPT" on openai is never a plan. */
+  private billingReadiness(providerId: string): Pick<RuntimeProviderRecord, "billing"> {
+    switch (providerId) {
+      case "anthropic":
+        return {
+          billing: {
+            plan: hasPlanSignIn(providerId, this.authPath),
+            api: hasApiKey(providerId, this.authPath, this.providerApiKey),
+          },
+        };
+      case "openai":
+        return {
+          billing: {
+            plan: false,
+            api: hasApiKey(providerId, this.authPath, this.providerApiKey),
+          },
+        };
+      case "openai-codex":
+        return { billing: { plan: hasPlanSignIn(providerId, this.authPath), api: false } };
+      case "claude-bridge":
+        // Claude Code bills these environment credentials instead of its sign-in, and the bridge's `claude` inherits this process's environment.
+        return {
+          billing: {
+            plan:
+              this.claudeCodeReady() &&
+              !process.env.ANTHROPIC_API_KEY &&
+              !process.env.ANTHROPIC_AUTH_TOKEN,
+            api: false,
+          },
+        };
+      default:
+        return {};
+    }
   }
 
   private async buildModelRecords(context: RuntimeContext): Promise<readonly RuntimeModelRecord[]> {
@@ -1499,6 +1560,7 @@ async function readPackageMetadata(packageRoot: string): Promise<PackageMetadata
 }
 
 const DESKTOP_API_KEY_PROVIDER_IDS = new Set([
+  "anthropic",
   "azure",
   "cerebras",
   "google",
@@ -1516,6 +1578,10 @@ const DESKTOP_API_KEY_PROVIDER_IDS = new Set([
   "xai",
   "zai",
 ]);
+
+function apiKeyLast4Of(key: string | undefined): { apiKeyLast4?: string } {
+  return key ? { apiKeyLast4: key.slice(-4) } : {};
+}
 
 function providerSupportsDesktopApiKeySetup(providerId: string): boolean {
   return DESKTOP_API_KEY_PROVIDER_IDS.has(providerId);

@@ -1,3 +1,4 @@
+import type { BillingType } from "@pi-gui/session-driver/billing";
 import {
   useEffect,
   useRef,
@@ -33,7 +34,11 @@ import { RefineQuestionCard } from "./refine-question-card";
 import type { usePromptRefine } from "./hooks/use-prompt-refine";
 import { ModelSelector } from "../conversation/model-selector";
 import { ExtensionFlagsSelector } from "./extension-flags-selector";
-import type { TaskKind } from "./task-kind-choice";
+import {
+  processChoice,
+  type LifecycleBlock,
+  type ThreadProcess,
+} from "../../../contracts/new-thread";
 import { ProjectPickerMenu } from "./project-picker-menu";
 import {
   composerAuthKey,
@@ -63,6 +68,7 @@ interface NewThreadViewProps {
   readonly promptRefine: PromptRefineControls;
   readonly provider: string | undefined;
   readonly modelId: string | undefined;
+  readonly billing: BillingType | undefined;
   readonly thinkingLevel: string | undefined;
   readonly modelOnboarding: ModelOnboardingState;
   readonly composerRef: RefObject<HTMLTextAreaElement | null>;
@@ -83,13 +89,14 @@ interface NewThreadViewProps {
   readonly onSelectEnvironment: (environment: NewThreadEnvironment) => void;
   readonly onSelectWorkspace: (workspaceId: string) => void;
   readonly onAddFolder: () => void;
-  readonly onSetModel: (provider: string, modelId: string) => void;
+  readonly onNewProject: () => void;
+  readonly onSetModel: (provider: string, modelId: string, billing?: BillingType) => void;
   readonly onSetThinking: (level: string) => void;
   readonly extensionFlags: ExtensionFlagValues;
   readonly onSetExtensionFlag: (name: string, value: boolean | string) => void;
-  readonly showTaskKindChoice: boolean;
-  readonly taskKind: TaskKind;
-  readonly onSelectTaskKind: (kind: TaskKind) => void;
+  readonly lifecycleBlocked: LifecycleBlock | undefined;
+  readonly threadProcess: ThreadProcess;
+  readonly onSelectProcess: (process: ThreadProcess) => void;
   readonly onOpenModelSettings: (section: ModelOnboardingSettingsSection) => void;
   readonly onComposerKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
   readonly onComposerPaste: (event: ClipboardEvent<HTMLDivElement>) => void;
@@ -119,6 +126,7 @@ export function NewThreadView({
   promptRefine,
   provider,
   modelId,
+  billing,
   thinkingLevel,
   modelOnboarding,
   composerRef,
@@ -139,13 +147,14 @@ export function NewThreadView({
   onSelectEnvironment,
   onSelectWorkspace,
   onAddFolder,
+  onNewProject,
   onSetModel,
   onSetThinking,
   extensionFlags,
   onSetExtensionFlag,
-  showTaskKindChoice,
-  taskKind,
-  onSelectTaskKind,
+  lifecycleBlocked,
+  threadProcess,
+  onSelectProcess,
   onOpenModelSettings,
   onComposerKeyDown,
   onComposerPaste,
@@ -212,6 +221,7 @@ export function NewThreadView({
             selectedId={workspace.id}
             onSelect={onSelectWorkspace}
             onAddFolder={onAddFolder}
+            onNewProject={onNewProject}
           />
         </div>
 
@@ -231,16 +241,18 @@ export function NewThreadView({
               activeSlashCommand={activeSlashCommand}
               activeSlashCommandMeta={activeSlashCommandMeta}
               topNotice={
-                modelOnboarding.waitingForPi ? (
-                  <div className="runtime-status" role="status" data-testid="runtime-status">
-                    <span className="runtime-status__text">{t("runtime.starting")}</span>
-                  </div>
-                ) : (
-                  <ModelOnboardingNoticeBanner
-                    notice={modelOnboarding.notice}
-                    onOpenSettings={onOpenModelSettings}
-                  />
-                )
+                <div className="new-thread__notice-slot" data-testid="new-thread-notice-slot">
+                  {modelOnboarding.waitingForPi ? (
+                    <div className="runtime-status" role="status" data-testid="runtime-status">
+                      <span className="runtime-status__text">{t("runtime.starting")}</span>
+                    </div>
+                  ) : (
+                    <ModelOnboardingNoticeBanner
+                      notice={modelOnboarding.notice}
+                      onOpenSettings={onOpenModelSettings}
+                    />
+                  )}
+                </div>
               }
               queuedMessages={[]}
               composerDraft={prompt}
@@ -282,6 +294,7 @@ export function NewThreadView({
                   canUseWorktree={canUseWorktree}
                   provider={provider}
                   modelId={modelId}
+                  billing={billing}
                   thinkingLevel={thinkingLevel}
                   modelOnboarding={modelOnboarding}
                   hasContent={Boolean(prompt.trim() || attachments.length > 0)}
@@ -293,9 +306,9 @@ export function NewThreadView({
                   onSetThinking={onSetThinking}
                   extensionFlags={extensionFlags}
                   onSetExtensionFlag={onSetExtensionFlag}
-                  showTaskKindChoice={showTaskKindChoice}
-                  taskKind={taskKind}
-                  onSelectTaskKind={onSelectTaskKind}
+                  lifecycleBlocked={lifecycleBlocked}
+                  threadProcess={threadProcess}
+                  onSelectProcess={onSelectProcess}
                   onAddAttachments={onAddAttachments}
                   onSubmit={onSubmit}
                   starting={starting}
@@ -348,6 +361,7 @@ interface NewThreadComposerFooterProps {
   readonly canUseWorktree: boolean;
   readonly provider: string | undefined;
   readonly modelId: string | undefined;
+  readonly billing: BillingType | undefined;
   readonly thinkingLevel: string | undefined;
   readonly modelOnboarding: ModelOnboardingState;
   readonly hasContent: boolean;
@@ -355,13 +369,13 @@ interface NewThreadComposerFooterProps {
   readonly canRefine: boolean;
   readonly fileInputRef: RefObject<HTMLInputElement | null>;
   readonly onSelectEnvironment: (environment: NewThreadEnvironment) => void;
-  readonly onSetModel: (provider: string, modelId: string) => void;
+  readonly onSetModel: (provider: string, modelId: string, billing?: BillingType) => void;
   readonly onSetThinking: (level: string) => void;
   readonly extensionFlags: ExtensionFlagValues;
   readonly onSetExtensionFlag: (name: string, value: boolean | string) => void;
-  readonly showTaskKindChoice: boolean;
-  readonly taskKind: TaskKind;
-  readonly onSelectTaskKind: (kind: TaskKind) => void;
+  readonly lifecycleBlocked: LifecycleBlock | undefined;
+  readonly threadProcess: ThreadProcess;
+  readonly onSelectProcess: (process: ThreadProcess) => void;
   readonly onAddAttachments: (files: File[]) => void;
   readonly onSubmit: () => void;
   readonly starting: boolean;
@@ -374,6 +388,7 @@ function NewThreadComposerFooter({
   canUseWorktree,
   provider,
   modelId,
+  billing,
   thinkingLevel,
   modelOnboarding,
   hasContent,
@@ -385,14 +400,15 @@ function NewThreadComposerFooter({
   onSetThinking,
   extensionFlags,
   onSetExtensionFlag,
-  showTaskKindChoice,
-  taskKind,
-  onSelectTaskKind,
+  lifecycleBlocked,
+  threadProcess,
+  onSelectProcess,
   onAddAttachments,
   onSubmit,
   starting,
   actionStatuses,
 }: NewThreadComposerFooterProps) {
+  const choice = processChoice(lifecycleBlocked, threadProcess);
   return (
     <>
       <div className="composer__footer">
@@ -420,6 +436,7 @@ function NewThreadComposerFooter({
               runtime={runtime}
               provider={provider}
               modelId={modelId}
+              billing={billing}
               thinkingLevel={thinkingLevel}
               dropdownPlacement="below"
               showEmptyModelControl
@@ -430,21 +447,24 @@ function NewThreadComposerFooter({
               onSetThinking={onSetThinking}
             />
             <ActionPendingIndicator statuses={actionStatuses} />
-            {showTaskKindChoice ? (
-              <div className="new-thread__environment-group" data-testid="task-kind-choice">
-                {(["spec", "plan"] as const).map((kind) => (
-                  <button
-                    key={kind}
-                    aria-pressed={taskKind === kind}
-                    className={`new-thread__environment ${taskKind === kind ? "new-thread__environment--active" : ""}`}
-                    type="button"
-                    onClick={() => onSelectTaskKind(kind)}
-                  >
-                    <span>{kind === "spec" ? "Spec" : "Plan"}</span>
-                  </button>
-                ))}
-              </div>
-            ) : null}
+            <div
+              className="new-thread__environment-group"
+              data-testid="process-choice"
+              title={choice.reason}
+            >
+              {choice.buttons.map((button) => (
+                <button
+                  key={button.process}
+                  aria-pressed={button.pressed}
+                  className={`new-thread__environment ${button.pressed ? "new-thread__environment--active" : ""}`}
+                  type="button"
+                  disabled={button.disabled}
+                  onClick={() => onSelectProcess(button.process)}
+                >
+                  <span>{button.label}</span>
+                </button>
+              ))}
+            </div>
             <ExtensionFlagsSelector
               runtime={runtime}
               values={extensionFlags}

@@ -1,6 +1,8 @@
 import {
   PiSdkDriver,
   type BundledMcpServers,
+  type McpServerRequestAnswer,
+  type McpUseAnswer,
   type SharedMcpServerAddress,
   createRemoteCatalogStorage,
   createRuntimeViewHost,
@@ -57,9 +59,21 @@ startRuntimeHost({
       turnCaptureTimeoutMs: config.turnCaptureTimeoutMs,
       builtinExtensions: buildRuntimeBuiltins(config, services),
       isBuiltinExtensionEnabled: services.config.isBuiltinEnabled,
+      providerApiKey: services.config.providerApiKey,
+      claudeCodeReady: services.config.claudeCodeReady,
       bundledMcpServers: () => services.config.bundledMcpServers() as ReturnType<BundledMcpServers>,
       extensionFlagValuesForSession: (ref) => services.config.extensionFlagValuesFor(ref),
       // Shared MCP servers run in main's hub; main gives their addresses and refuses the rest.
+      mcpAttention: {
+        wait: (request, signal) =>
+          services.callMain("mcpUse.wait", [request], { signal }) as Promise<McpUseAnswer>,
+        hint: (sessionRef) =>
+          services.callMain("mcpUse.hint", [sessionRef]) as Promise<string | undefined>,
+        request: (request, signal) =>
+          services.callMain("mcpUse.request", [request], {
+            signal,
+          }) as Promise<McpServerRequestAnswer>,
+      },
       sharedMcpServer: (request) =>
         services.callMain("mcpHub.server", [request]) as Promise<SharedMcpServerAddress>,
       onSharedMcpServersLost: services.config.onSharedMcpServersLost,
@@ -72,6 +86,7 @@ startRuntimeHost({
         release: (sessionRef, messageId) =>
           services.notifyMain("turnGate.release", [sessionRef, messageId]),
       },
+      onSlowEndOfRunStep: (step) => services.notifyMain("endOfRun.slowStep", [step]),
       onTurnCaptureBoundary: async (boundary, signal) => {
         await services.callMain("turnCapture.boundary", [boundary], { signal });
       },

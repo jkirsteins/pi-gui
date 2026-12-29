@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import type { Exec, ExecResult } from "./exec.ts";
+import { killGroup, type Exec, type ExecResult } from "./exec.ts";
 import { codeState, passedOnSameCode, recordRun } from "./ledger.ts";
 import { parseChange, reviewBar, specFiles, type Scenario } from "./spec.ts";
-import { TASK_FOLDER, planPath, taskDir } from "./state.ts";
+import { TASK_FOLDER, taskDir } from "./state.ts";
 
 export interface GateResult {
   ok: boolean;
@@ -125,16 +125,6 @@ export async function designToBuild(
   return result(failures);
 }
 
-/** A Plan task needs a plan file with something in it. Nothing else about it is checked. */
-export function planToBuild(root: string): GateResult {
-  const path = planPath(root);
-  const name = relative(root, path);
-  if (!existsSync(path)) return result([`There is no plan file at ${name}.`]);
-  if (readFileSync(path, "utf8").trim() === "")
-    return result([`The plan file ${name} is blank. Write the plan in it.`]);
-  return result([]);
-}
-
 /** Work never sits only on this machine: clean tree, branch on the remote, pull request open. */
 export async function pushedState(root: string, exec: Exec): Promise<GateResult> {
   const failures: string[] = [];
@@ -174,7 +164,11 @@ export const CHECK_TIMEOUT_MS = 30 * 60 * 1000;
 export interface GateRun {
   signal?: AbortSignal;
   onProgress?: (text: string) => void;
+  /** True once the user waived the scenario checks; no command starts and a running one is killed. */
+  waived?: () => boolean;
 }
+
+const WAIVER_POLL_MS = 500;
 
 /**
  * Runs each distinct check command once and returns one failure per failing scenario. A command
@@ -186,10 +180,12 @@ export async function runChecks(
   exec: Exec,
   run: GateRun = {},
 ): Promise<string[]> {
+  if (run.waived?.()) return [];
   const failures: string[] = [];
   const seen = new Map<string, ExecResult>();
   const commands = new Set(scenarios.filter((s) => s.verifiedBy).map((s) => s.verifiedBy));
   for (const s of scenarios) {
+    if (run.waived?.()) return [];
     if (run.signal?.aborted) return failures;
     if (!s.verifiedBy) {
       failures.push(`${s.file}:${s.line} scenario "${s.name}" has no check.`);
@@ -202,18 +198,39 @@ export async function runChecks(
       if (before && (await passedOnSameCode(root, s.verifiedBy, before.tree, exec))) {
         result = { code: 0, stdout: "", stderr: "" };
       } else {
-        result = await exec("bash", ["-lc", s.verifiedBy], {
-          cwd: root,
-          timeoutMs: CHECK_TIMEOUT_MS,
-          signal: run.signal,
-        });
+        if (run.waived?.()) return [];
+        const waiver = new AbortController();
+        const poll = run.waived
+          ? setInterval(() => {
+              if (run.waived?.()) waiver.abort();
+            }, WAIVER_POLL_MS)
+          : undefined;
+        try {
+          result = await exec("bash", ["-lc", s.verifiedBy], {
+            cwd: root,
+            timeoutMs: CHECK_TIMEOUT_MS,
+            signal: run.signal ? AbortSignal.any([run.signal, waiver.signal]) : waiver.signal,
+          });
+        } finally {
+          clearInterval(poll);
+        }
+        if (run.waived?.()) {
+          if (result.group !== undefined) killGroup(result.group);
+          return [];
+        }
         if (result.killed === "abort" || run.signal?.aborted) {
           failures.push(`Scenario "${s.name}" fails: \`${s.verifiedBy}\` was stopped.`);
           return failures;
         }
         const after = before ? await codeState(root, exec) : undefined;
+        if (run.waived?.()) return [];
         if (before && after && after.tree === before.tree)
-          recordRun(root, { command: s.verifiedBy, exitCode: result.code, tree: before.tree });
+          recordRun(root, {
+            command: s.verifiedBy,
+            exitCode: result.code,
+            tree: before.tree,
+            at: Date.now(),
+          });
       }
       seen.set(s.verifiedBy, result);
     }

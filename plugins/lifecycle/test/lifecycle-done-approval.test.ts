@@ -14,6 +14,12 @@ import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 import type { Stage } from "../src/stages.ts";
 import { readState, writeState, type TaskState } from "../src/state.ts";
+import { answerScript, writeReplies } from "./support/checks.ts";
+
+const withoutTries = (state: TaskState | undefined) => {
+  const { gateTries: _tries, ...rest } = state ?? ({} as TaskState);
+  return rest;
+};
 
 type Handler = (event: unknown, ctx: unknown) => unknown;
 type SelectOptions = { signal?: AbortSignal; quickAnswer?: boolean; onNote?: (n: string) => void };
@@ -76,11 +82,12 @@ async function setUp(
 
   const bin = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-done-gh-")));
   const setGh = (reply: string) => {
+    if (reply !== "none") writeReplies(bin, reply);
     writeFileSync(
       join(bin, "gh"),
       reply === "none"
         ? `#!/bin/sh\necho 'no pull requests found for branch "pi/ship"' >&2\nexit 1\n`
-        : `#!/bin/sh\necho '${reply}'\n`,
+        : `#!/bin/sh\n${answerScript(bin)}`,
     );
     chmodSync(join(bin, "gh"), 0o755);
   };
@@ -119,6 +126,7 @@ async function setUp(
     registerTool: (tool: { name: string; execute: (...args: unknown[]) => Promise<unknown> }) =>
       tools.set(tool.name, tool),
     registerFlag: () => {},
+    registerCommand: () => {},
     getFlag: (flag: string) => options.flags?.[flag],
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
@@ -214,6 +222,7 @@ async function setUp(
     },
     name: () => name,
     archives: () => emitted.filter((entry) => entry.channel === "pi-gui:archive-task"),
+    pendings: () => emitted.filter((entry) => entry.channel === "pi-gui:archive-task-pending"),
     taskDone: () => emitted.filter((entry) => entry.channel === "pi-gui:task-done"),
     restore: () => {
       process.env.PATH = oldPath;
@@ -255,6 +264,55 @@ test("a merged pull request without a recorded approval shows the Done card", as
   }
 });
 
+test("archive options emit the pending event and keep-open options do not", async () => {
+  const data = { sessionId: "s" };
+  for (const [answer, pendings] of [
+    ["Done and archive", 1],
+    ["Done, keep open", 0],
+  ] as const) {
+    const t = await setUp({ answerDone: answer });
+    try {
+      t.setPhase("set_stage");
+      await t.call({ stage: "done", summary: "Ships it." });
+      const events = t.pendings();
+      assert.equal(events.length, pendings, answer);
+      for (const event of events) {
+        assert.deepEqual(event.data, data);
+        assert.equal(event.phase, "set_stage");
+      }
+    } finally {
+      t.restore();
+    }
+  }
+
+  for (const [choice, pendings] of [
+    ["Merge and archive", 1],
+    ["Merge, keep open", 0],
+  ] as const) {
+    const t = await setUp({ reply: prJson("OPEN", 21), answerDone: "Done, keep open" });
+    try {
+      await t.fire("agent_settled");
+      t.setPhase("merge-card");
+      t.selects[0]?.answer(choice);
+      await tick();
+      t.setGh(prJson("MERGED", 21));
+      t.setPhase("set_stage");
+      await t.call({ stage: "done", summary: "Ships it." });
+      const events = t.pendings();
+      assert.equal(events.length, pendings, choice);
+      for (const event of events) assert.deepEqual(event.data, data);
+      if (pendings) {
+        assert.deepEqual(
+          events.map((event) => event.phase),
+          ["set_stage"],
+        );
+      }
+    } finally {
+      t.restore();
+    }
+  }
+});
+
 test("a closed Done card approves nothing", async () => {
   const cases = [
     { setup: { answerDone: undefined }, params: { stage: "done", summary: "Ships it." } },
@@ -270,7 +328,7 @@ test("a closed Done card approves nothing", async () => {
       const nameBefore = t.name();
       const reply = await t.call(c.params);
       assert.equal(t.selects.length, 1, reply);
-      assert.deepEqual(readState(t.wt), before);
+      assert.deepEqual(withoutTries(readState(t.wt)), before);
       assert.equal(t.name(), nameBefore);
       assert.equal(t.taskDone().length, 0);
       assert.match(reply, /did not approve/);
@@ -333,7 +391,7 @@ test("a workflow lead's automatic merge approves Done and its other endings ask 
   try {
     await automatic.fire("agent_settled");
     assert.equal(automatic.sent.length, 1);
-    assert.equal(automatic.sent[0]?.message.customType, "merge-approved");
+    assert.equal(automatic.sent[0]?.message.customType, "merge-queued");
     assert.deepEqual(readState(automatic.wt)?.mergeApproval, { pr: 21, archive: false });
     automatic.setGh(prJson("MERGED", 21));
     await automatic.call({ stage: "done", summary: "Ships it." });
@@ -376,19 +434,37 @@ const waitFor = async (file: string) => {
   assert.ok(existsSync(file));
 };
 
+test("a second open merge card for an approved pull request sends nothing and keeps the first choice", async () => {
+  const t = await setUp({ reply: prJson("OPEN", 21) });
+  try {
+    const other = await t.secondLead();
+    await other.fire("agent_settled");
+    await t.fire("agent_settled");
+    assert.equal(t.selects.length, 2);
+    t.selects[1]?.answer("Merge and archive");
+    await tick();
+    t.selects[0]?.answer("Merge, keep open", "bump the version");
+    await tick();
+    assert.equal(t.sent.filter((m) => m.message.customType === "merge-queued").length, 1);
+    assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: true });
+  } finally {
+    t.restore();
+  }
+});
+
 test("a merge approval revoked while set_stage runs is not used", { timeout: 10000 }, async () => {
   const t = await setUp({ reply: prJson("OPEN", 21) });
   const entered = join(t.wt, "gate-entered");
   const release = join(t.wt, "gate-release");
   let stale: Promise<string> | undefined;
   try {
-    await t.fire("agent_settled");
-    t.selects[0]?.answer("Merge and archive");
-    await tick();
-    assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: true });
     const other = await t.secondLead();
     await other.fire("agent_settled");
+    await t.fire("agent_settled");
     assert.equal(t.selects.length, 2);
+    t.selects[1]?.answer("Merge and archive");
+    await tick();
+    assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: true });
     const gh = join(process.env.PATH!.split(delimiter)[0]!, "gh");
     writeFileSync(
       gh,
@@ -403,7 +479,7 @@ printf '%s\n' '{"state":"MERGED","number":21}'
     );
     stale = t.call({ stage: "done", summary: "Ships it." });
     await waitFor(entered);
-    t.selects[1]?.answer("Not yet");
+    t.selects[0]?.answer("Not yet");
     await tick();
     assert.equal(readState(t.wt)?.mergeApproval, undefined);
     writeFileSync(release, "go");
@@ -460,6 +536,134 @@ printf '%s\n' '{"state":"CLOSED"}'
   } finally {
     writeFileSync(release, "go");
     await stale?.catch(() => undefined);
+    t.restore();
+  }
+});
+
+const mergeNotices = (t: { emitted: { channel: string; data: unknown }[] }) =>
+  t.emitted.filter((entry) => entry.channel === "pi-gui:merge-notice");
+
+test("a lead-decided merge puts its merge line in the first Done card", async () => {
+  const t = await setUp({ answerDone: undefined });
+  try {
+    writeState(t.wt, {
+      stage: "monitor",
+      taskName: "ship it",
+      mergeApproval: { pr: 21, archive: false, by: "lead" },
+    });
+    const params = { stage: "done", summary: "Ships it.\nMore detail." };
+    await t.call(params);
+    await t.call(params);
+    const other = await t.secondLead();
+    await other.call(params);
+    assert.equal(mergeNotices(t).length, 0);
+    assert.equal(t.selects.length, 3);
+    const [first, second, third] = t.selects;
+    assert.equal(
+      first?.title.split("\n")[0],
+      "PR #21 merged into main by the lead's decision. Ships it. Mark ship it done?",
+    );
+    assert.equal((first?.opts as { alwaysNotify?: boolean }).alwaysNotify, true);
+    for (const card of [second, third]) {
+      assert.equal(card?.title.split("\n")[0], "PR #21 merged. Mark ship it done?");
+      assert.equal((card?.opts as { alwaysNotify?: boolean }).alwaysNotify, undefined);
+    }
+  } finally {
+    t.restore();
+  }
+});
+
+test("a workflow merge sends one merge notice", async () => {
+  const passed = { status: "COMPLETED", conclusion: "SUCCESS" };
+  const t = await setUp({
+    flags: { "pi-gui-workflow-lead": "wf-1" },
+    reply: prJson("OPEN", 21, { statusCheckRollup: [passed] }),
+    reviewLog: "- [x] BLOCKING: fixed\n",
+  });
+  try {
+    await t.fire("agent_settled");
+    assert.deepEqual(readState(t.wt)?.mergeApproval, { pr: 21, archive: false });
+    assert.equal(mergeNotices(t).length, 0);
+    t.setGh(prJson("MERGED", 21));
+    await t.call({ stage: "done", summary: "Ships it." });
+    assert.equal(t.selects.length, 0);
+    assert.deepEqual(
+      mergeNotices(t).map((entry) => entry.data),
+      [
+        {
+          sessionId: "s",
+          body: "PR #21 merged into main on the workflow's standing approval. Ships it.",
+        },
+      ],
+    );
+  } finally {
+    t.restore();
+  }
+});
+
+test("a merge the user approved is not announced", async () => {
+  const first = await setUp({ reply: prJson("OPEN", 21) });
+  try {
+    await first.fire("agent_settled");
+    first.selects[0]?.answer("Merge, keep open");
+    await tick();
+    first.setGh(prJson("MERGED", 21));
+    await first.call({ stage: "done", summary: "Ships it." });
+    assert.equal(mergeNotices(first).length, 0);
+  } finally {
+    first.restore();
+  }
+
+  const second = await setUp({ answerDone: "Done, keep open" });
+  try {
+    await second.call({ stage: "done", summary: "Ships it." });
+    assert.equal(mergeNotices(second).length, 0);
+    assert.equal(second.selects[0]?.title.split("\n")[0], "PR #21 merged. Mark ship it done?");
+    assert.equal((second.selects[0]?.opts as { alwaysNotify?: boolean }).alwaysNotify, undefined);
+  } finally {
+    second.restore();
+  }
+});
+
+test("concurrent leads announce a merge once", async () => {
+  const t = await setUp({ answerDone: undefined });
+  try {
+    writeState(t.wt, {
+      stage: "monitor",
+      taskName: "ship it",
+      mergeApproval: { pr: 21, archive: false, by: "lead" },
+    });
+    const other = await t.secondLead();
+    const params = { stage: "done", summary: "Ships it." };
+    await Promise.all([t.call(params), other.call(params)]);
+    assert.equal(t.selects.length, 2);
+    const marked = t.selects.filter(
+      (card) => (card.opts as { alwaysNotify?: boolean }).alwaysNotify === true,
+    );
+    assert.equal(marked.length, 1);
+    assert.equal(mergeNotices(t).length, 0);
+  } finally {
+    t.restore();
+  }
+});
+
+test("concurrent leads announce a merge once after Done", async () => {
+  const t = await setUp({ answerDone: "Done, keep open" });
+  try {
+    writeState(t.wt, {
+      stage: "monitor",
+      taskName: "ship it",
+      mergeApproval: { pr: 21, archive: false, by: "lead" },
+    });
+    const other = await t.secondLead();
+    const params = { stage: "done", summary: "Ships it." };
+    await Promise.all([t.call(params), other.call(params)]);
+    const marked = t.selects.filter(
+      (card) => (card.opts as { alwaysNotify?: boolean }).alwaysNotify === true,
+    );
+    assert.equal(marked.length, 1);
+    assert.equal(mergeNotices(t).length, 0);
+  } finally {
     t.restore();
   }
 });

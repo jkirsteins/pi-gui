@@ -48,6 +48,7 @@ async function helper(stage: "design" | "build") {
     registerTool: (tool: { name: string; execute: (...args: unknown[]) => Promise<unknown> }) =>
       tools.set(tool.name, tool),
     registerFlag: () => {},
+    registerCommand: () => {},
     getFlag: (flag: string) => (flag === "pi-gui-parent-session" ? "parent-1" : undefined),
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
@@ -122,13 +123,12 @@ test("a helper thread cannot edit or write inside the worktree but can write out
   }
 });
 
-test("a helper thread cannot change the stage, amend the contract or switch the task kind", async () => {
+test("a helper thread cannot change the stage or amend the contract", async () => {
   const h = await helper("build");
   const before = readFileSync(join(h.wt, ...STATE), "utf8");
   for (const [name, params] of [
     ["set_stage", { stage: "pr" }],
     ["amend_contract", { reason: "x" }],
-    ["switch_task_kind", { kind: "plan", reason: "x" }],
   ] as const) {
     assert.match(await h.runTool(name, params), /Only the task lead/);
   }

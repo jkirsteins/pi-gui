@@ -355,3 +355,86 @@ test("an image that is still loading when the viewer opens is not in its group",
     await harness.close();
   }
 });
+
+test("an image path in a message shows the image once below its text", async () => {
+  test.setTimeout(90_000);
+  const dir = await imageFolder();
+  await writeSolidPng(join(dir, "card.png"), 120, 80, [180, 60, 160]);
+  const text = [
+    `Saved to ${dir}/steps.png.`,
+    `- \`${dir}/with space.png\`\n- [the board](<${dir}/board.png>)`,
+    `Gone: ${dir}/gone.png`,
+    `\`\`\`\n${dir}/wide.png\n\`\`\``,
+    `Again ${dir}/steps.png`,
+    `![Big](${dir}/big.png)`,
+    `\`${dir}/big.png\``,
+  ].join("\n\n");
+  const { harness, window, sessionRef } = await launchWithAssistantMessage(
+    "inline-images-paths",
+    text,
+  );
+  try {
+    const message = window.locator(".timeline-item--assistant", {
+      has: window.getByTestId("inline-image").first(),
+    });
+    const images = message.locator("[data-testid=inline-image] img");
+    await expect(images).toHaveCount(4);
+    for (const index of [0, 1, 2, 3]) {
+      await expect.poll(() => naturalWidth(images.nth(index))).toBeGreaterThan(0);
+      await expect(images.nth(index)).toBeVisible();
+    }
+    await expect(message.locator("img")).toHaveCount(4);
+    await expect(message.getByTestId("inline-image-missing")).toHaveCount(0);
+
+    const content = message.locator(".message__content");
+    const names = (selector: string) =>
+      content
+        .locator(`${selector} [data-testid=inline-image]`)
+        .evaluateAll((buttons) => buttons.map((button) => button.getAttribute("data-image-name")));
+    expect(await names(":scope > p:first-child")).toEqual(["steps.png"]);
+    expect(await names("li:nth-child(1)")).toEqual(["with space.png"]);
+    expect(await names("li:nth-child(2)")).toEqual(["board.png"]);
+    await expect(message.getByRole("img", { name: "Big" })).toBeVisible();
+    for (const shown of [
+      `Saved to ${dir}/steps.png.`,
+      `${dir}/with space.png`,
+      "the board",
+      `Gone: ${dir}/gone.png`,
+      `${dir}/wide.png`,
+      `Again ${dir}/steps.png`,
+      `${dir}/big.png`,
+    ]) {
+      await expect(content).toContainText(shown);
+    }
+    await shot(window, "message-path-images.png");
+
+    await message.getByRole("button", { name: "View steps.png" }).click();
+    await window.getByTestId("image-viewer").getByRole("button", { name: "Next image" }).click();
+    await expect(window.getByTestId("image-viewer-name")).toHaveText("with space.png");
+    await window.keyboard.press("Escape");
+
+    await askSelect(harness, sessionRef, `Look at ${dir}/card.png and pick.`);
+    await expect(
+      window.getByTestId("question-record-body").getByRole("button", { name: "View card.png" }),
+    ).toBeVisible();
+
+    const createdAt = new Date().toISOString();
+    await emitTestSessionEvent(harness, {
+      type: "queuedMessageStarted",
+      sessionRef,
+      timestamp: createdAt,
+      message: {
+        id: "user-path-image",
+        mode: "followUp",
+        text: `Here is ${dir}/card.png`,
+        createdAt,
+        updatedAt: createdAt,
+      },
+    });
+    await expect(
+      window.locator(".timeline-item--user").getByRole("button", { name: "View card.png" }),
+    ).toBeVisible();
+  } finally {
+    await harness.close();
+  }
+});

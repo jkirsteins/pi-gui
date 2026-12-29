@@ -10,6 +10,11 @@ export type {
   ForkSessionResult,
   ExtensionCompatibilityIssue,
   ExtensionCompatibilityIssueEvent,
+  MergeQueueEjectedEvent,
+  McpWaitStartedEvent,
+  LimitBilling,
+  ProviderLimitEvent,
+  ProviderLimitState,
   HostUiResponse,
   NavigateSessionTreeOptions,
   NavigateSessionTreeResult,
@@ -34,6 +39,7 @@ export type {
   SessionEventListener,
   SessionId,
   SessionMessageDeliveryMode,
+  SendMessageOptions,
   SessionMessageInput,
   SessionModelSelection,
   SessionOpenedEvent,
@@ -106,12 +112,15 @@ export {
   isCardEntryItem,
   QUESTION_RECORD_CUSTOM_TYPE,
   SENT_FROM_CUSTOM_TYPE,
+  decisionTypeOf,
   questionOf,
 } from "./transcript.js";
 export type { ExtensionAction, ExtensionActionType } from "./extension-actions.js";
 export { parseExtensionAction, parseExtensionUrl } from "./extension-actions.js";
 export type { AppSender, ThreadMessageDetails } from "./thread-message.js";
 export { THREAD_MESSAGE_CUSTOM_TYPE, readThreadMessageDetails } from "./thread-message.js";
+export { DECISION_CUSTOM_TYPE, readDecisionDetails } from "./decision.js";
+export type { DecisionDetails } from "./decision.js";
 export { sessionKey } from "./identity.js";
 export { SESSION_BUSY_ERROR_CODE, isSessionBusyError } from "./session-busy.js";
 export type { ParsedShellCommand, ShellDraftMode } from "./shell-command.js";
@@ -123,6 +132,7 @@ export type {
   TurnCaptureObserver,
 } from "./turn-capture.js";
 export type {
+  ResponseBilling,
   SessionContextUsage,
   SessionPlanLimit,
   SessionPlanLimits,
@@ -130,3 +140,6 @@ export type {
   SessionTokenCounts,
   SessionUsageSnapshot,
 } from "./usage.js";
+export { SLOW_END_OF_RUN_STEP_MS } from "./end-of-run.js";
+export type { SlowEndOfRunStep } from "./end-of-run.js";
+export { QUEUED_MESSAGE_GONE_ERROR } from "./types.js";

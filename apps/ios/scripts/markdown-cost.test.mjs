@@ -7,7 +7,9 @@ import { test } from "node:test";
 const readme = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "README.md");
 
 function row(section, label, unit) {
-  const match = section.match(new RegExp(`^\\|\\s*${label}\\s*\\|\\s*([0-9]+(?:\\.[0-9]+)?)\\s*${unit}\\s*\\|\\s*$`, "m"));
+  const match = section.match(
+    new RegExp(`^\\|\\s*${label}\\s*\\|\\s*([0-9]+(?:\\.[0-9]+)?)\\s*${unit}\\s*\\|\\s*$`, "m"),
+  );
   if (!match) throw new Error(`The row "${label}" with a number in ${unit} is missing.`);
   const value = Number(match[1]);
   if (!(value > 0)) throw new Error(`The row "${label}" must hold a positive number.`);
@@ -27,7 +29,9 @@ export function readCost(markdown) {
   const date = section.match(/^Measured on (\d{4}-\d{2}-\d{2})\b/m)?.[1];
   if (!date) throw new Error('A line starting "Measured on" with a date YYYY-MM-DD is missing.');
   if (Math.abs(added - (after - before)) > 0.01) {
-    throw new Error(`Added (${added}) must equal after - before (${after - before}) within 0.01 MB.`);
+    throw new Error(
+      `Added (${added}) must equal after - before (${after - before}) within 0.01 MB.`,
+    );
   }
   return { before, after, added, renderMs, date };
 }
@@ -56,7 +60,13 @@ test("the README records the size and time numbers", () => {
 });
 
 test("a complete section passes", () => {
-  assert.deepEqual(readCost(fixture), { before: 1.2, after: 2.8, added: 1.6, renderMs: 63, date: "2026-12-16" });
+  assert.deepEqual(readCost(fixture), {
+    before: 1.2,
+    after: 2.8,
+    added: 1.6,
+    renderMs: 63,
+    date: "2026-12-16",
+  });
 });
 
 test("a missing section, row, number or date throws", () => {

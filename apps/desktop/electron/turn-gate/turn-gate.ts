@@ -1,9 +1,10 @@
 import type { TurnSlotSettings } from "../../contracts/desktop-state";
 import { DEFAULT_TURN_SLOT_SETTINGS } from "../../contracts/desktop-state";
+import type { DiskLevel } from "./disk-monitor";
 
 export type TurnStarter = "user" | "agent" | "schedule";
 type Priority = "user" | "normal" | "low";
-export type TurnWaitReason = "slot" | "load";
+export type TurnWaitReason = "slot" | "load" | "disk-low" | "disk-critical";
 
 export interface TurnGateFacts {
   isRunning(key: string): boolean;
@@ -31,6 +32,7 @@ interface StartRequest {
   readonly order: number;
   priority: Priority;
   readonly exempt: boolean;
+  forced: boolean;
   readonly resolve: () => void;
   readonly reject: (error: Error) => void;
 }
@@ -44,6 +46,7 @@ const MAX_NOTED_MESSAGES = 1000;
 export class TurnGate {
   private settings: TurnSlotSettings = DEFAULT_TURN_SLOT_SETTINGS;
   private loadHigh = false;
+  private diskLevel: DiskLevel = "normal";
   private nextOrder = 0;
   private requests: StartRequest[] = [];
   /** Thread key -> the driver message of the grant, undefined for a main grant. */
@@ -124,6 +127,7 @@ export class TurnGate {
     }
     for (const request of own) {
       request.priority = "user";
+      request.forced = true;
     }
     this.walk();
     this.onChange();
@@ -189,6 +193,15 @@ export class TurnGate {
     this.onChange();
   }
 
+  setDiskLevel(level: DiskLevel): void {
+    if (this.diskLevel === level) {
+      return;
+    }
+    this.diskLevel = level;
+    this.walk();
+    this.onChange();
+  }
+
   /** Re-reads the facts and grants what can start. Never calls `onChange`. */
   update(): void {
     this.walk();
@@ -214,6 +227,7 @@ export class TurnGate {
       order: this.nextOrder++,
       priority,
       exempt: this.facts.isViewed(key),
+      forced: false,
       resolve,
       reject,
       ...(messageId !== undefined ? { messageId } : {}),
@@ -324,6 +338,19 @@ export class TurnGate {
         continue;
       }
       if (this.reservations.has(request.key)) {
+        continue;
+      }
+      if (this.diskLevel === "critical" && !request.forced) {
+        reasons.set(request.key, "disk-critical");
+        continue;
+      }
+      if (
+        this.diskLevel === "low" &&
+        !request.forced &&
+        !request.exempt &&
+        request.priority === "low"
+      ) {
+        reasons.set(request.key, "disk-low");
         continue;
       }
       if (

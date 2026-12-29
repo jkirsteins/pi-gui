@@ -1,0 +1,215 @@
+.merge-queue {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 8px 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-size: 12px;
+}
+
+.merge-queue__heading {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.merge-queue__toggle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: var(--muted-soft);
+  cursor: pointer;
+}
+
+.merge-queue__chevron {
+  display: inline-flex;
+  flex: none;
+}
+
+.merge-queue__title {
+  flex: none;
+  text-transform: uppercase;
+}
+
+/* The summary goes to a second line when the sidebar is too narrow for one. */
+.merge-queue__summary {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--muted-strong);
+}
+
+/* A chip: an icon and a count. Its color says what it counts. */
+.merge-queue__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--muted);
+}
+
+.merge-queue__chip svg {
+  width: 13px;
+  height: 13px;
+}
+
+.merge-queue__chip[data-kind="paused"],
+.merge-queue__chip[data-kind="fixing"] {
+  color: var(--warning);
+}
+
+.merge-queue__chip[data-kind="merging"] {
+  color: var(--accent);
+}
+
+.merge-queue-entry__task {
+  color: var(--muted-soft);
+}
+
+.merge-queue-entry__open--gone {
+  cursor: default;
+}
+
+.merge-lane {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.merge-lane__head,
+.merge-lane__paused {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  color: var(--muted-strong);
+}
+
+.merge-lane__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.merge-lane__activity {
+  flex: none;
+  font-size: 11px;
+  color: var(--muted-soft);
+}
+
+.merge-lane__activity--active {
+  color: var(--accent);
+}
+
+.merge-queue-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.merge-queue-entry__open {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+
+.merge-queue-entry__title,
+.merge-queue-entry__step {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.merge-queue-entry__step {
+  font-size: 11px;
+  color: var(--muted-soft);
+}
+
+.merge-queue-entry__error,
+.merge-lane__error {
+  grid-column: 1 / -1;
+}
+
+.session-row__stage--queued {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-color: var(--accent);
+}
+
+.session-row__merge-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--accent);
+}
+
+.session-row__merge-mark svg {
+  width: 12px;
+  height: 12px;
+}
+
+.session-row__merge-mark[data-attention="true"] {
+  color: var(--warning);
+}
+
+.merge-queue-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  width: min(768px, calc(100% - 48px));
+  margin: 0 auto 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--surface-muted);
+  color: var(--muted-strong);
+  font-size: 13px;
+}
+
+.merge-queue-status__lane {
+  font-weight: 600;
+}
+
+.merge-queue-status__head {
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--accent-contrast, #fff);
+  font-size: 11px;
+}
+
+.merge-queue-status__elapsed {
+  margin-right: auto;
+  color: var(--muted-soft);
+}

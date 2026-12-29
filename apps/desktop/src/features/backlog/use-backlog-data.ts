@@ -3,21 +3,21 @@ import type {
   BacklogErrorKind,
   BacklogRepository,
   BacklogResult,
-  BacklogTaskDetail,
+  BacklogTaskFull,
   BacklogTaskList,
 } from "../../../contracts/backlog";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 
-export interface BacklogProblem {
+export interface BacklogLoadProblem {
   readonly kind: BacklogErrorKind;
   readonly message: string;
 }
 
-function problemOf(result: Extract<BacklogResult<unknown>, { ok: false }>): BacklogProblem {
+function problemOf(result: Extract<BacklogResult<unknown>, { ok: false }>): BacklogLoadProblem {
   return { kind: result.kind, message: result.message };
 }
 
-function problemFromError(error: unknown): BacklogProblem {
+function problemFromError(error: unknown): BacklogLoadProblem {
   return { kind: "cli-error", message: error instanceof Error ? error.message : String(error) };
 }
 
@@ -72,7 +72,11 @@ export function useBacklogRepositories(
 export type BacklogListState =
   | { readonly repositoryId: string; readonly status: "loading" }
   | { readonly repositoryId: string; readonly status: "ready"; readonly list: BacklogTaskList }
-  | { readonly repositoryId: string; readonly status: "error"; readonly problem: BacklogProblem };
+  | {
+      readonly repositoryId: string;
+      readonly status: "error";
+      readonly problem: BacklogLoadProblem;
+    };
 
 /**
  * One repository's tasks, kept fresh while mounted: main watches the repository's `backlog/`
@@ -142,8 +146,8 @@ export function useBacklogTasks(
 
 export type BacklogDetailState =
   | { readonly taskId: string; readonly status: "loading" }
-  | { readonly taskId: string; readonly status: "ready"; readonly task: BacklogTaskDetail }
-  | { readonly taskId: string; readonly status: "error"; readonly problem: BacklogProblem };
+  | { readonly taskId: string; readonly status: "ready"; readonly task: BacklogTaskFull }
+  | { readonly taskId: string; readonly status: "error"; readonly problem: BacklogLoadProblem };
 
 /** The selected task's full record; read again whenever the list reloads. */
 export function useBacklogTask(

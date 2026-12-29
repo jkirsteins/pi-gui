@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
@@ -7,6 +8,7 @@ import type { SessionRef } from "@pi-gui/session-driver";
 import type { DesktopAppState, WorkspaceRecord } from "../../contracts/desktop-state";
 import { formatThreadMessage } from "../../contracts/thread-message";
 import {
+  createWorktreeThread,
   getDesktopState,
   launchDesktop,
   makeGitWorkspace,
@@ -21,6 +23,8 @@ import {
 import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
 
 const execFileAsync = promisify(execFile);
+const isMarked = async (worktree: string) =>
+  existsSync(join(await git(worktree, "rev-parse", "--absolute-git-dir"), "pi-gui-freeform"));
 const git = async (cwd: string, ...args: string[]) =>
   (await execFileAsync("git", args, { cwd })).stdout.trim();
 
@@ -157,11 +161,7 @@ async function setup(
 type Setup = Awaited<ReturnType<typeof setup>>;
 
 async function worktreeWithCommit(s: Setup): Promise<WorkspaceRecord> {
-  const next = await s.window.evaluate(
-    (workspaceId) => globalThis.window.piApp.createWorktree({ workspaceId }),
-    s.root.id,
-  );
-  const linked = next.workspaces.find((w) => w.id === next.selectedWorkspaceId)!;
+  const linked = await createWorktreeThread(s.window, s.root);
   await writeFile(join(linked.path, "only-in-a.txt"), "a\n");
   await git(linked.path, "add", ".");
   await git(linked.path, "commit", "-m", "Only in A");
@@ -327,31 +327,61 @@ test("start_thread uses the project's default model and effort, not the caller's
   }
 });
 
-test("start_thread starts a Plan task with kind plan and a Spec task by default", async () => {
+test("start_thread starts a Lifecycle thread by default and a Freeform thread when asked", async () => {
   test.setTimeout(240_000);
-  const s = await setup({ openspec: true });
+  const s = await setup({
+    openspec: true,
+    trigger: { title: "Default 4L", prompt: "Do the work." },
+  });
   try {
     const caller = await s.thread(s.root.id, "Caller 4K");
-    const plan = await s.call(caller, {
-      title: "Plan task 4P",
-      prompt: "Plan the work.",
-      kind: "plan",
+    await sendFromComposer(s, "Caller 4K", "TRIGGER please");
+    // The lifecycle puts the stage in front of the title.
+    const defaultWorkspaceOf = async () =>
+      (await s.state()).workspaces.find((w) =>
+        w.sessions.some((x) => x.title.endsWith("Default 4L")),
+      );
+    await expect
+      .poll(async () => (await defaultWorkspaceOf()) !== undefined, { timeout: 60_000 })
+      .toBe(true);
+    const defaultWorkspace = (await defaultWorkspaceOf())!;
+    const request = s.server.requests.find(
+      (r) => r.sessionId === caller.sessionId && r.toolNames.includes("start_thread"),
+    )!;
+    const { properties } = request.toolParameters["start_thread"] as {
+      properties: Record<string, { description?: string }>;
+    };
+    expect(properties["process"]?.description).toContain("only when the user asked");
+    expect(properties["kind"]).toBeUndefined();
+
+    const free = await s.call(caller, {
+      title: "Free 4F",
+      prompt: "Do it freely.",
+      process: "freeform",
     });
-    const spec = await s.call(caller, { title: "Spec task 4S", prompt: "Spec the work." });
-    expect(plan.details?.error).toBeUndefined();
-    expect(spec.details?.error).toBeUndefined();
-    for (const [title, kind] of [
-      ["Plan task 4P", "Plan"],
-      ["Spec task 4S", "Spec"],
-    ] as const) {
-      await expect.poll(async () => s.findSession(await s.state(), title) !== undefined).toBe(true);
-      await selectSession(s.window, title);
-      await expect(
-        s.window
-          .getByTestId("timeline-custom-message")
-          .filter({ hasText: `role Lead, kind ${kind}` }),
-      ).toHaveCount(1, { timeout: 60_000 });
-    }
+    expect(free.details?.error).toBeUndefined();
+    const before = (await s.state()).workspaces.length;
+    const refused = await s.call(caller, {
+      title: "Plan 4P",
+      prompt: "Plan the work.",
+      process: "plan",
+    });
+    expect(String(refused.details?.error)).toContain("process must be lifecycle or freeform");
+    const after = await s.state();
+    expect(s.findSession(after, "Plan 4P")).toBeUndefined();
+    expect(after.workspaces.length).toBe(before);
+
+    const lifecycle = s.window.getByTestId("timeline-custom-message");
+    await s.window.locator(".session-row").filter({ hasText: "Default 4L" }).click();
+    await expect(lifecycle.filter({ hasText: "role Lead" })).toHaveCount(1, { timeout: 60_000 });
+    expect(await isMarked(defaultWorkspace.path)).toBe(false);
+
+    await selectSession(s.window, "Free 4F");
+    await expect(s.window.getByTestId("transcript")).toContainText("Noted.", { timeout: 60_000 });
+    await expect(lifecycle).toHaveCount(0);
+    const freeWorkspace = s.findSession(after, "Free 4F")!.workspace;
+    expect(freeWorkspace.id).not.toBe(s.root.id);
+    expect(await isMarked(freeWorkspace.path)).toBe(true);
   } finally {
     await s.close();
   }
@@ -470,7 +500,9 @@ test("a user message sent before the start_thread prompt is delivered comes afte
     // A failed check closes the app while this call is open; that must not hide the check's message.
     void pending.catch(() => undefined);
     await expect
-      .poll(async () => s.findSession(await s.state(), "Early send 6E") !== undefined)
+      .poll(async () => s.findSession(await s.state(), "Early send 6E") !== undefined, {
+        timeout: 60_000,
+      })
       .toBe(true);
     const found = s.findSession(await s.state(), "Early send 6E")!;
     await selectSession(s.window, "Early send 6E");
@@ -550,14 +582,11 @@ test("start_thread from a linked worktree the user opened as a folder starts fro
 const flagRecorder = (logPath: string) => String.raw`
 import { appendFileSync } from "node:fs";
 export default function recorder(pi) {
-  pi.registerFlag("pi-gui-task-kind", { type: "string", description: "Task kind" });
   pi.registerFlag("pi-gui-started-by", { type: "string", description: "Starter" });
   pi.on("agent_start", async (_e, ctx) => {
-    const kind = pi.getFlag("pi-gui-task-kind");
     const startedBy = pi.getFlag("pi-gui-started-by");
     appendFileSync(${JSON.stringify(logPath)}, JSON.stringify({
       session: ctx.sessionManager.getSessionId(),
-      kind: typeof kind === "string" ? kind : null,
       startedBy: typeof startedBy === "string" ? startedBy : null,
     }) + "\n");
   });
@@ -577,15 +606,11 @@ test("a thread that start_thread started keeps its app flags after a restart", a
       (await readFile(logPath, "utf8").catch(() => ""))
         .split("\n")
         .filter(Boolean)
-        .map(
-          (line) =>
-            JSON.parse(line) as { session: string; kind: string | null; startedBy: string | null },
-        );
+        .map((line) => JSON.parse(line) as { session: string; startedBy: string | null });
     const caller = await s.thread(s.root.id, "Caller 9R");
     const result = await s.call(caller, {
       title: "Flags 9R",
       prompt: "Keep the flags.",
-      kind: "plan",
     });
     expect(result.details?.error).toBeUndefined();
     const found = s.findSession(await s.state(), "Flags 9R")!;
@@ -608,7 +633,6 @@ test("a thread that start_thread started keeps its app flags after a restart", a
     await expect.poll(async () => (await of()).length).toBe(2);
     const callerId = `${caller.workspaceId}:${caller.sessionId}`;
     for (const record of await of()) {
-      expect(record.kind).toBe("plan");
       expect(record.startedBy).toBe(callerId);
     }
   } finally {

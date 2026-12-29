@@ -50,7 +50,7 @@ test("The packaged app loads the bundled lifecycle and its skills", async () => 
     await window.getByRole("tab", { name: /Extensions/ }).click();
     const extensions = window.getByTestId("extensions-list");
     const piGuiTools = extensions.locator("section", {
-      has: window.getByRole("heading", { name: /pi-gui tools/ }),
+      has: window.getByRole("heading", { name: /Built-in tools/ }),
     });
     await expect(piGuiTools.getByRole("switch", { name: "Enable Task lifecycle" })).toBeChecked();
     await expect(extensions.getByRole("switch", { name: /lifecycle/i })).toHaveCount(1);
@@ -58,7 +58,7 @@ test("The packaged app loads the bundled lifecycle and its skills", async () => 
     await window.getByRole("tab", { name: /Skills/ }).click();
     const skills = window.getByTestId("skills-list");
     const section = skills.locator("section", {
-      has: window.getByRole("heading", { name: /pi-gui skills/ }),
+      has: window.getByRole("heading", { name: /Built-in skills/ }),
     });
     await expect(section).toBeVisible();
     const more = section.getByRole("button", { name: /Show \d+ more/ });

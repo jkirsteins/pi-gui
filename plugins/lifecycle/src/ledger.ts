@@ -6,6 +6,8 @@ export interface CheckRun {
   command: string;
   exitCode: number;
   tree: string;
+  /** Epoch ms when the run ended. Runs recorded before this field existed have none. */
+  at?: number;
 }
 
 /** Unreadable ledger JSON counts as empty. */
@@ -15,12 +17,17 @@ export function readLedger(root: string): CheckRun[] {
   try {
     const runs = (JSON.parse(readFileSync(path, "utf8")) as { runs?: unknown }).runs;
     if (!Array.isArray(runs)) return [];
-    return runs.filter(
-      (r): r is CheckRun =>
-        typeof r?.command === "string" &&
-        typeof r.exitCode === "number" &&
-        typeof r.tree === "string",
-    );
+    return runs
+      .filter(
+        (r): r is CheckRun =>
+          typeof r?.command === "string" &&
+          typeof r.exitCode === "number" &&
+          typeof r.tree === "string",
+      )
+      .map((r) => {
+        const { at, ...rest } = r;
+        return typeof at === "number" && Number.isFinite(at) ? { ...rest, at } : rest;
+      });
   } catch {
     return [];
   }
