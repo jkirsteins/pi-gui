@@ -301,6 +301,7 @@ test("the put tool shows the lead's own card, returns at once and records the pi
     where: "subtask TASK-1.2 (Second)",
     subtask: { taskId: "TASK-1.2", title: "Second" },
     from: "Implementer",
+    aboutThread: ["ws", "I"],
   };
   const tool = createPutSubtaskQuestionToUserTool(
     {
@@ -393,6 +394,7 @@ test("the put tool shows the lead's own card, returns at once and records the pi
         decisionType: "question",
         subtask: { taskId: "TASK-1.2", title: "Second" },
         from: "Implementer",
+        aboutThread: ["ws", "I"],
       },
     },
   ]);
@@ -639,6 +641,7 @@ test("every choice and confirmation of a lead goes to the workflow lead, which d
     decisionType: "question",
     where: "subtask TASK-1.2 (Title TASK-1.2) of the epic workflow for EPIC-W1",
     subtask: { taskId: "TASK-1.2", title: "Title TASK-1.2" },
+    aboutThread: ["ws", "L1"],
   });
   await refusedPut(card, "Your card about this question is still open.");
   expect(await owner.answerQuestion(wf, "q1", "SQLite", fromUser)).toMatchObject({

@@ -199,15 +199,11 @@ export function threadCards(state: CardState, ref: ThreadRef): ThreadCard[] {
   }[];
   return cards.map((card) => {
     const owner = { workspaceId: card.owner[0], sessionId: card.owner[1] };
-    const dialog = dialogsOf(state, owner)[card.dialog]!;
-    // A card an entry point's agent wrote for the user names the thread it is about itself.
-    const about = dialog.kind === "select" ? dialog : undefined;
-    const subtask = card.subtask ? subtaskOf(state, card.subtask) : about?.subtask;
-    const from = card.from ? labelOf(treeTitles(cardSource(state)), card.from) : about?.from;
+    const from = card.from ? labelOf(treeTitles(cardSource(state)), card.from) : "";
     return {
       owner,
-      dialog,
-      ...(subtask ? { subtask } : {}),
+      dialog: dialogsOf(state, owner)[card.dialog]!,
+      ...(card.subtask ? { subtask: subtaskOf(state, card.subtask) } : {}),
       ...(from ? { from } : {}),
     };
   });

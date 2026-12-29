@@ -235,6 +235,18 @@ impl Routing<'_> {
         })
     }
 
+    /// The labels of a card that `thread`'s entry point wrote about a card of `thread`: the
+    /// subtask and the raising thread, as a copy of that card would carry them.
+    #[must_use]
+    pub fn labels_about(&self, thread: &ThreadRef) -> (Option<(usize, usize)>, Option<Source>) {
+        let asked = Dialog {
+            answerable: true,
+            decision_type: QUESTION_TYPE,
+        };
+        self.route(thread, asked)
+            .map_or((None, None), |route| (route.subtask, route.from))
+    }
+
     /// The cards drawn in a thread's view, in order.
     #[must_use]
     pub fn cards(&self, thread: &ThreadRef, dialogs: &Dialogs) -> Vec<Card> {

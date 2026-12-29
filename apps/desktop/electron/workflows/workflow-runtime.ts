@@ -741,6 +741,7 @@ export function createPutSubtaskQuestionToUserTool(
           decisionType: put.decisionType,
           ...(put.subtask ? { subtask: put.subtask } : {}),
           ...(put.from ? { from: put.from } : {}),
+          aboutThread: put.aboutThread,
         } as ExtensionUIDialogOptions)
         .then((pick) => deps.settleUserCard(caller, { questionId, ...(pick ? { pick } : {}) }, ctx))
         .then((settled) => {

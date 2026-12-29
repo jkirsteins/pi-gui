@@ -124,9 +124,11 @@ export type PutResult =
       readonly decisionType: LeadDecisionType;
       /** The asking thread, as the agent is told. */
       readonly where: string;
-      /** The asking thread, as the card's labels name it. */
+      /** The asking thread, as the record of the card names it. */
       readonly subtask?: { readonly taskId: string; readonly title: string };
       readonly from?: string;
+      /** The asking thread itself. The open card gets its labels from it. */
+      readonly aboutThread: readonly [workspaceId: string, sessionId: string];
     }
   | { readonly put: false; readonly reason: string };
 
@@ -405,7 +407,7 @@ export function createWorkflowOwner(
     return undefined;
   }
   const noCard = (questionId: string, nothing: string) =>
-    `No open card sent to this thread has the id ${questionId}. Use the question id from the message. When pi-gui started again meanwhile, the thread asks again and you get a new message with a new id. ${nothing}`;
+    `No open card sent to this thread has the id ${questionId}. Use the question id from the message. When the app started again meanwhile, the thread asks again and you get a new message with a new id. ${nothing}`;
 
   interface UserCard {
     readonly entry: SessionRef;
@@ -423,7 +425,7 @@ export function createWorkflowOwner(
     const refuse = (reason: string): PutResult => ({ put: false, reason: `${reason} ${nothing}` });
     const found = cardFor(caller, input.questionId);
     if (!found) return { put: false, reason: noCard(input.questionId, nothing) };
-    const { dialog, route } = found;
+    const { owner, dialog, route } = found;
     if (!route.toAgent || (dialog.kind !== "select" && dialog.kind !== "confirm"))
       return refuse("The user sees this card in this thread already and answers it there.");
     if (answering.has(input.questionId))
@@ -475,6 +477,7 @@ export function createWorkflowOwner(
       where,
       ...(route.subtask ? { subtask: route.subtask } : {}),
       ...(route.from ? { from: route.from } : {}),
+      aboutThread: [owner.workspaceId, owner.sessionId],
     };
   }
 
@@ -556,7 +559,7 @@ export function createWorkflowOwner(
       if (asked.state === "open")
         return {
           answered: false,
-          reason: `Your card about this question is still open: the user has not answered it. pi-gui passes their pick on by itself. ${nothing}`,
+          reason: `Your card about this question is still open: the user has not answered it. Their pick is passed on without you. ${nothing}`,
         };
     }
     const card: RelayedCard = dialog;

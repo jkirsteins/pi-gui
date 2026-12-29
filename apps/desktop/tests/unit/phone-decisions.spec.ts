@@ -294,7 +294,7 @@ test("no phone gets a sub-thread cards row, and every phone gets the raising thr
     title: "May the reviewer stage an ignored file?",
     options: ["Allow once", "Refuse"],
     // The lead wrote this card for the user about its reviewer's card.
-    from: "Reviewer",
+    aboutThread: ["W", "R"],
   };
   const state = {
     ...createEmptyDesktopAppState(),

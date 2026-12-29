@@ -48,7 +48,8 @@ export class CardClaims {
 export function lostMessage(claim: CardClaim | undefined): string {
   if (!claim) return "This card is already closed.";
   const place = claim.by === "desktop" ? "the desktop" : "the phone";
-  return claim.outcome.type === "picked"
-    ? `Answered on ${place}: ${claim.outcome.option}`
+  if (claim.outcome.type === "picked") return `Answered on ${place}: ${claim.outcome.option}`;
+  return claim.outcome.type === "replied"
+    ? `Answered on ${place} in text.`
     : `Closed on ${place} without an answer.`;
 }

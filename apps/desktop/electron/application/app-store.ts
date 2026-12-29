@@ -5698,11 +5698,13 @@ export class DesktopAppStore {
       sessionRef,
     );
     this.emit();
+    this.closeStaleUserCardsInBackground();
     await Promise.all(
       pendingDialogs.map((dialog) =>
         this.driver.respondToHostUiRequest(sessionRef, {
           requestId: dialog.requestId,
           cancelled: true,
+          ...(options.questions ? { replied: true as const } : {}),
         } satisfies HostUiResponse),
       ),
     );
@@ -6208,7 +6210,15 @@ export class DesktopAppStore {
       sessionRef,
     );
     this.emit();
+    this.closeStaleUserCardsInBackground();
     return true;
+  }
+
+  /** A card a lead wrote for the user closes once the card it is about is no longer open. */
+  private closeStaleUserCardsInBackground(): void {
+    this.workflowOwner.closeStaleUserCards().catch((error: unknown) => {
+      console.error("[app-store] closeStaleUserCards failed", error);
+    });
   }
 
   /** Notices share the dialog timer map, so session reset and close clear both. */
@@ -7486,6 +7496,7 @@ export class DesktopAppStore {
       );
     }
     this.emit();
+    this.closeStaleUserCardsInBackground();
   }
 
   /** The turn a crashed runtime was running is over: the thread is idle, its queue kept. */

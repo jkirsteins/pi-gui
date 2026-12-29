@@ -168,25 +168,17 @@ export type QuestionRecordQuestion =
       readonly tabs?: readonly HostUiTab[];
     };
 
-/** The subtask a mirrored question belongs to, shown over its record. */
+/** The subtask a question is about, shown over its record. */
 export interface QuestionRecordSubtask {
   readonly taskId: string;
   readonly title: string;
 }
 
-/** One half of a question's record written into a thread that did not ask it. */
-export type QuestionRecordWrite =
-  | {
-      readonly requestId: string;
-      readonly question: QuestionRecordQuestion;
-      readonly subtask?: QuestionRecordSubtask;
-      /** The label of the worker or helper thread that raised the card. */
-      readonly from?: string;
-    }
-  | { readonly requestId: string; readonly outcome: QuestionRecordOutcome };
-
 export type QuestionRecordOutcome =
-  { readonly type: "picked"; readonly option: string } | { readonly type: "closed" };
+  | { readonly type: "picked"; readonly option: string }
+  /** The user answered in text and picked nothing. */
+  | { readonly type: "replied" }
+  | { readonly type: "closed" };
 
 /** A question card kept in the transcript. It has no outcome while the card is still open. */
 export interface SessionTranscriptQuestion {

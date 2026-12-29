@@ -595,7 +595,7 @@ test("every message fits the plaintext limit", async () => {
         requestId: "big",
         title: `${long600}\nlater lines`,
         options: Array.from({ length: 100 }, (_, index) => `${index}${long600}`),
-        subtask: { taskId: "TASK-9", title: long600 },
+        aboutThread: ["ws", "l"],
       }),
     },
   });
@@ -706,9 +706,7 @@ test("the open thread's card and question records are projected as the window dr
         tabs,
       }),
       "ws:l": dialogs(choice("hidden", "The lead's own card")),
-      "ws:w": dialogs(
-        choice("l1", "Lead question", { subtask: { taskId: "TASK-9", title: "Lead task" } }),
-      ),
+      "ws:w": dialogs(choice("l1", "Lead question", { aboutThread: ["ws", "l"] })),
       "ws:m": dialogs(
         { kind: "input", requestId: "m1", title: "Name?" },
         { kind: "editor", requestId: "m2", title: "Edit" },

@@ -79,11 +79,35 @@ export default async (pi: any) => {
           question: scene.card?.question ?? "",
         };
       },
+      putQuestion: none,
+      settleUserCard: none,
       loadBacklog: none,
       changeWorkflow: none,
       approve: none,
     })(pi);
   }
+  // Print mode cannot show the lead's own card either. Every type is the lead's here, so the
+  // card opens only with a reason, as in the desktop.
+  pi.on("tool_result", (event: any) => {
+    const said = (event.content ?? []).map((part: any) => part.text ?? "").join("");
+    if (
+      event.toolName !== "put_subtask_question_to_user" ||
+      !said.includes("This thread cannot show a card")
+    )
+      return undefined;
+    log({ tool: "put_subtask_question_to_user", params: event.input });
+    const reason = String(event.input?.ask_reason ?? "").trim();
+    return {
+      content: [
+        {
+          type: "text",
+          text: reason
+            ? "The card is open for the user. Do not wait for the answer: pi-gui sends the user's pick to that thread by itself and records it here. Go on with other work or end your turn."
+            : "Other questions is set to Lead decides for this thread, so you decide: answer with answer_subtask_question, decided_by workflow. Only when the answer is the user's own to give, call this tool again with ask_reason. Nothing was shown.",
+        },
+      ],
+    };
+  });
   // Print mode has no window, so the card cannot show: the user's answer comes back in its place.
   pi.on("tool_result", (event: any) => {
     const said = (event.content ?? []).map((part: any) => part.text ?? "").join("");

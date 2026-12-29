@@ -74,7 +74,6 @@ import type {
   QuestionRecordOutcome,
   QuestionRecordQuestion,
   QuestionRecordSubtask,
-  QuestionRecordWrite,
 } from "@pi-gui/session-driver";
 import type { ParsedShellCommand, ThreadMessageDetails } from "@pi-gui/session-driver";
 import {
@@ -167,7 +166,6 @@ import {
   truncate,
   workspaceToRef,
   type RunOutcome,
-  isQuestionRecordEntry,
 } from "./session-supervisor-utils.js";
 import { forcePersistPiSession } from "./compat/pi-session-persistence.js";
 import { timeEndOfRunHandlers } from "./compat/pi-end-of-run-timing.js";
@@ -578,6 +576,15 @@ function cardOriginOf(opts: unknown): { subtask?: QuestionRecordSubtask; from?: 
       : {}),
     ...(typeof from === "string" && from ? { from } : {}),
   };
+}
+
+function aboutThreadOf(opts: unknown): { aboutThread?: readonly [string, string] } {
+  const about = (opts as { aboutThread?: unknown } | undefined)?.aboutThread;
+  return Array.isArray(about) &&
+    about.length === 2 &&
+    about.every((part) => typeof part === "string" && part)
+    ? { aboutThread: [about[0] as string, about[1] as string] }
+    : {};
 }
 
 function decisionTypeOf(opts: unknown): { decisionType?: string } {
@@ -2606,50 +2613,6 @@ export class SessionSupervisor {
   }
 
   /**
-   * Writes one half of a question's record into a thread that did not ask it. It never marks
-   * the question open, so the thread is not told to ask it again after a restart.
-   */
-  async appendQuestionRecord(sessionRef: SessionRef, write: QuestionRecordWrite): Promise<void> {
-    const record = await this.ensureRecord(sessionRef);
-    const manager = this.requireSession(record).sessionManager;
-    if ("question" in write) {
-      this.recordQuestion(record, manager, write.requestId, write.question, nowIso(), undefined, {
-        ...(write.subtask ? { subtask: write.subtask } : {}),
-        ...(write.from ? { from: write.from } : {}),
-        markOpen: false,
-      });
-      return;
-    }
-    const asked = manager
-      .getEntries()
-      .map((entry) => (isQuestionRecordEntry(entry) ? entry : undefined))
-      .find(
-        (entry) =>
-          (entry?.data as { requestId?: unknown } | undefined)?.requestId === write.requestId &&
-          (entry?.data as { question?: unknown }).question !== undefined,
-      );
-    if (!asked) return;
-    const data = asked.data as {
-      question: QuestionRecordQuestion;
-      subtask?: QuestionRecordSubtask;
-      from?: string;
-    };
-    this.recordQuestion(
-      record,
-      manager,
-      write.requestId,
-      data.question,
-      asked.timestamp,
-      write.outcome,
-      {
-        ...(data.subtask ? { subtask: data.subtask } : {}),
-        ...(data.from ? { from: data.from } : {}),
-        markOpen: false,
-      },
-    );
-  }
-
-  /**
    * Holds thread messages out of sight until the thread's next run, which carries them after its
    * first message. Nothing is shown, saved or sent until then.
    */
@@ -3699,6 +3662,7 @@ export class SessionSupervisor {
               : {}),
             ...decisionTypeOf(opts),
             ...cardOriginOf(opts),
+            ...aboutThreadOf(opts),
             ...(typeof onNote === "function" ? { takesNote: true } : {}),
             ...(opts?.timeout ? { timeoutMs: opts.timeout } : {}),
           }),
@@ -3979,6 +3943,7 @@ export class SessionSupervisor {
         if (!recorded) return;
         try {
           this.recordQuestion(record, manager, requestId, question, askedAt, outcome, {
+            ...origin,
             markOpen: true,
           });
         } catch (error) {

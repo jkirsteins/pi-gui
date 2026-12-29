@@ -75,7 +75,6 @@ export const SESSION_METHODS = [
   "resumeAfterPause",
   "appendThreadNote",
   "appendThreadNoteOnce",
-  "appendQuestionRecord",
   "holdThreadMessagesForNextRun",
   "setSessionModel",
   "setSessionThinkingLevel",

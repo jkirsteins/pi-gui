@@ -432,7 +432,7 @@ export function questionOutcome(response: HostUiResponse): QuestionRecordOutcome
   if ("confirmed" in response) {
     return { type: "picked", option: response.confirmed ? "Confirm" : "Cancel" };
   }
-  return { type: "closed" };
+  return response.replied ? { type: "replied" } : { type: "closed" };
 }
 
 export function isQuestionRecordEntry(entry: { readonly type: string }): entry is CustomEntry {
@@ -476,7 +476,7 @@ function parseQuestionRecordOutcome(value: unknown): QuestionRecordOutcome | und
   if (value.type === "picked") {
     return typeof value.option === "string" ? { type: "picked", option: value.option } : undefined;
   }
-  return value.type === "closed" ? { type: "closed" } : undefined;
+  return value.type === "closed" || value.type === "replied" ? { type: value.type } : undefined;
 }
 
 export function transcriptFromMessages(

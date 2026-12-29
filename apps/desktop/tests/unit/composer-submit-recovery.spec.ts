@@ -153,6 +153,7 @@ test("idle card text is sent to the driver as literal", async () => {
   expect(calls.find((call) => call.kind === "respond")?.response).toEqual({
     requestId: "r",
     cancelled: true,
+    replied: true,
   });
   const sends = calls.filter((call) => call.kind === "send");
   expect(sends).toHaveLength(1);

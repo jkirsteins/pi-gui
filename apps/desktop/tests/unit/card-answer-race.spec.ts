@@ -163,7 +163,7 @@ test("the first answer wins and a later one changes nothing", async () => {
   await new Promise((resolve) => setImmediate(resolve));
   expect(await text.owner.answerCardFromPhone(ref, { requestId: "c3", option: 0 })).toEqual({
     ok: false,
-    error: "Closed on the desktop without an answer.",
+    error: "Answered on the desktop in text.",
   });
   textHeld.release();
   await deskText;

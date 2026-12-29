@@ -340,6 +340,8 @@ export type HostUiResponse =
   | {
       readonly requestId: string;
       readonly cancelled: true;
+      /** The user answered in text, which reaches the thread as a message. */
+      readonly replied?: true;
     };
 
 export interface HostUiTab {
@@ -431,10 +433,14 @@ export type HostUiRequest =
       readonly askUser?: boolean;
       /** The lead decision type this card covers, set by the lifecycle plugin. */
       readonly decisionType?: string;
-      /** The subtask whose card this card puts to the user, for a card an entry point's agent wrote. */
+      /**
+       * Set on a card an entry point's agent wrote about a card of a thread under it. `subtask` and
+       * `from` label the card's record. `aboutThread` is that thread, as workspace id and session
+       * id: the open card gets its labels from it.
+       */
       readonly subtask?: { readonly taskId: string; readonly title: string };
-      /** The label of the worker or helper thread whose card this card puts to the user. */
       readonly from?: string;
+      readonly aboutThread?: readonly [workspaceId: string, sessionId: string];
       readonly timeoutMs?: number;
     }
   | {
