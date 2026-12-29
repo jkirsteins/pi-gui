@@ -603,8 +603,15 @@ impl ClientCore {
     /// Whether the thread runs and the user pressed Stop.
     #[wasm_bindgen]
     #[must_use]
-    pub fn stopping(&self, workspace_id: &str, session_id: &str, running: bool) -> bool {
-        self.client.stopping(workspace_id, session_id, running)
+    pub fn stopping(
+        &self,
+        workspace_id: Option<String>,
+        session_id: Option<String>,
+        running: bool,
+    ) -> bool {
+        workspace_id
+            .zip(session_id)
+            .is_some_and(|(workspace, session)| self.client.stopping(&workspace, &session, running))
     }
 
     /// The user picked `value` for the setting `key`, in the request `id`. Ignores an undefined value.

@@ -111,6 +111,8 @@ interface ComposerPanelProps {
   readonly onOpenModelSettings: (section: ModelOnboardingSettingsSection) => void;
   readonly onSubmit: () => void;
   readonly onStop: () => void;
+  /** The thread's run is being stopped, so no Stop button takes a click. */
+  readonly stopping: boolean;
   readonly showMentionMenu: boolean;
   readonly mentionOptions: readonly MentionOption[];
   readonly selectedMentionIndex: number;
@@ -215,6 +217,7 @@ export function ComposerPanel({
   taskQuietMarks,
   taskMarks,
   onSelectThread,
+  stopping,
 }: ComposerPanelProps) {
   useRenderSection("render:composer");
   useRenderCount("composer");
@@ -436,7 +439,7 @@ export function ComposerPanel({
                       disabled={
                         cardPending ||
                         (primaryActionIsStop
-                          ? stopPending
+                          ? stopping
                           : questionAnswer
                             ? !hasSendInput
                             : sendPending ||
@@ -475,6 +478,7 @@ export function ComposerPanel({
               aria-label="Stop run"
               className="button button--primary button--cta-icon"
               data-testid="stop-while-preparing-task"
+              disabled={stopping}
               onClick={onStop}
               type="button"
             >

@@ -130,7 +130,7 @@ import { useSessionComposer } from "../features/conversation/hooks/use-session-c
 import { useTranscriptAnnotations } from "../features/conversation/annotations/use-transcript-annotations";
 import { SidebarDrawerBackdrop, useNarrowSidebarDrawer } from "../features/threads/sidebar-drawer";
 import { WorkspaceEmptyPanel } from "../features/threads/workspace-empty-panel";
-import { canFork, windowCore } from "../../contracts/client-core";
+import { canFork, runningText, windowCore } from "../../contracts/client-core";
 
 export default function App() {
   const desktop = useDesktopAppState();
@@ -657,6 +657,7 @@ export default function App() {
     handleComposerDrop,
     handlePastedClipboardImage,
     handleComposerKeyDown,
+    stopping,
   } = useSessionComposer({
     api,
     desktop,
@@ -1055,7 +1056,8 @@ export default function App() {
               actions={selectedThreadActions}
               session={selectedSession}
               threadMenu={threadMenu}
-              {...{ snapshot, api, runStateAction, runningLabel }}
+              runningLabel={runningText(stopping, runningLabel)}
+              {...{ snapshot, api, runStateAction }}
             />
           ) : null}
           <TaskSummary
@@ -1166,6 +1168,7 @@ export default function App() {
                     key={selectedSessionKey}
                     transcript={pins.timeline}
                     running={selectedSessionRunning}
+                    stopping={stopping}
                     isTranscriptLoading={isTranscriptLoading}
                     transcriptFailed={transcriptFailed}
                     onRetryTranscript={desktop.retry}
@@ -1199,6 +1202,7 @@ export default function App() {
               <ComposerPanel
                 key={selectedSessionKey}
                 workspaceId={selectedWorkspace.id}
+                stopping={stopping}
                 preparingTaskDraft={extensionHostActions.preparingTaskDraft}
                 switchingThread={desktop.selectionPending}
                 activeSlashCommand={slashMenu.activeSlashFlow?.command}

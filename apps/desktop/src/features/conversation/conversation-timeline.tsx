@@ -24,7 +24,7 @@ import type { TranscriptAnnotations } from "./annotations/use-transcript-annotat
 import { ThreadSearchBar } from "./thread-search";
 import type { RunExtensionAction } from "./extension-card";
 import type { RunMcpCardAction } from "./mcp-card";
-import { TimelineItem } from "./timeline-item";
+import { StoppingContext, TimelineItem } from "./timeline-item";
 import { sameRowContent, type TimelineRow } from "./timeline-layout";
 import type { OpenTurnChange } from "./turn-changes-card";
 import type { WorkspaceFileLine } from "./workspace-file-line";
@@ -44,6 +44,7 @@ interface ConversationTimelineProps {
   readonly transcript: readonly TimelineTranscriptItem[];
   /** A run with nothing in the transcript yet still shows its Working line, not the empty state. */
   readonly running: boolean;
+  readonly stopping: boolean;
   readonly isTranscriptLoading: boolean;
   readonly transcriptFailed?: { readonly retrying: boolean } | null;
   readonly onRetryTranscript?: () => void;
@@ -71,7 +72,11 @@ export function ConversationTimeline(props: ConversationTimelineProps) {
   const viewport = useStableProps(props.viewport);
   const threadSearch = useStableProps(props.threadSearch);
   const stable = useStableProps({ ...props, viewport, threadSearch });
-  return <ConversationTimelineBody {...stable} />;
+  return (
+    <StoppingContext.Provider value={props.stopping}>
+      <ConversationTimelineBody {...stable} />
+    </StoppingContext.Provider>
+  );
 }
 
 const ConversationTimelineBody = memo(function ConversationTimelineBody({

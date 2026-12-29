@@ -439,10 +439,7 @@ test("thread action rules", () => {
   );
   assertNames(
     run({
-      [COMPOSER_HOOK]: replaced(
-        '!canStop(selectedSession.status === "running", Boolean(selectedSession.subThread))',
-        'selectedSession.status !== "running"',
-      ),
+      [COMPOSER_HOOK]: replaced("windowCore.stopBegin(", "beginStopInTheWindow("),
     }),
     COMPOSER_HOOK,
   );
