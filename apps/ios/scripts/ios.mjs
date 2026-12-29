@@ -895,10 +895,8 @@ async function lockTests() {
 // Starts the fake desktop of the FakeDesktop UI tests and resolves with its pairing. It ends when its
 // stdin closes, so also when this process is killed. It does not get the test lock.
 async function startFakeDesktop() {
-  const args = ["--locked", "-p", "pi-remote-node", "--example", "fake_desktop"];
-  await must("cargo", ["build", ...args]);
-  const program = path.join(repoRoot, "target", "debug", "examples", "fake_desktop");
-  const child = spawn(program, { stdio: ["pipe", "pipe", "inherit"] });
+  const args = ["run", "--locked", "-p", "pi-remote-node", "--example", "fake_desktop"];
+  const child = spawn("cargo", args, { cwd: repoRoot, env, stdio: ["pipe", "pipe", "inherit"] });
   child.on("exit", () => fail("The fake desktop ended."));
   const [line] = await once(child.stdout, "data");
   return String(line).trim();

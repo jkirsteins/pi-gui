@@ -34,6 +34,28 @@ function connects(port) {
   });
 }
 
+function childrenOf(pid) {
+  // A busy Mac's process list is larger than spawnSync's default 1 MB buffer.
+  const list = spawnSync("ps", ["-A", "-ww", "-o", "pid=,ppid=,command="], {
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  return list.stdout
+    .split("\n")
+    .map((line) => line.match(/^\s*(\d+)\s+(\d+)\s+(.*)$/))
+    .filter((match) => match && Number(match[2]) === pid)
+    .map((match) => ({ pid: Number(match[1]), command: match[3] }));
+}
+
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function until(check, ms, what) {
   const end = Date.now() + ms;
   while (!(await check())) {
@@ -43,6 +65,9 @@ async function until(check, ms, what) {
 }
 
 test("the fake desktop lives as long as the test run", needsLockf, async () => {
+  const cargoTarget = path.resolve(root, process.env.CARGO_TARGET_DIR || "target");
+  fs.mkdirSync(cargoTarget, { recursive: true });
+  const startLimit = Date.now() + 600_000;
   for (const [exit, killed] of [
     ["0", false],
     ["1", false],
@@ -51,6 +76,9 @@ test("the fake desktop lives as long as the test run", needsLockf, async () => {
     const dir = fs.mkdtempSync(path.join(tmpdir(), "fake-desktop-"));
     fs.writeFileSync(path.join(dir, "xcrun"), fakeXcrun, { mode: 0o755 });
     fs.writeFileSync(path.join(dir, "xcodebuild"), fakeXcodebuild, { mode: 0o755 });
+    // Another path to the same folder: Cargo builds nothing twice, and the program must come from this path.
+    const linked = path.join(dir, "target");
+    fs.symlinkSync(cargoTarget, linked);
     const run = spawn("node", [script, "test", "--no-build"], {
       env: {
         ...process.env,
@@ -58,18 +86,22 @@ test("the fake desktop lives as long as the test run", needsLockf, async () => {
         FAKE_DIR: dir,
         FAKE_EXIT: exit,
         PI_IOS_TEST_LOCK: path.join(dir, "lock"),
+        CARGO_TARGET_DIR: linked,
       },
       stdio: ["ignore", "pipe", "pipe"],
     });
     // Piped, so a program that outlives the run cannot hold the test runner's output open.
     run.stdout.pipe(process.stderr, { end: false });
     run.stderr.pipe(process.stderr, { end: false });
-    const ended = new Promise((resolve) => run.on("exit", resolve));
+    const ended = () => run.exitCode !== null || run.signalCode !== null;
     try {
       const args = path.join(dir, "args");
       await until(
-        () => fs.existsSync(args) && fs.readFileSync(args, "utf8").endsWith("\n"),
-        600_000,
+        () => {
+          assert.ok(!ended(), "the run ended before xcodebuild started");
+          return fs.existsSync(args) && fs.readFileSync(args, "utf8").endsWith("\n");
+        },
+        startLimit - Date.now(),
         "xcodebuild starts",
       );
       const pairing = JSON.parse(
@@ -79,12 +111,23 @@ test("the fake desktop lives as long as the test run", needsLockf, async () => {
       assert.equal(url.hostname, "127.0.0.1");
       const port = Number(url.port);
       assert.ok(await connects(port), "the program listens during the run");
+      const program = childrenOf(run.pid).find(({ command }) => command.endsWith("fake_desktop"));
+      assert.equal(program?.command, path.join(linked, "debug", "examples", "fake_desktop"));
       const given = fs.readFileSync(args, "utf8");
-      assert.doesNotMatch(given, /-only-testing:|-skip-testing:\S*FakeDesktop/);
+      assert.doesNotMatch(given, /-only-testing/);
+      for (const skip of given.match(/-skip-testing\S*/g) ?? []) {
+        assert.match(skip, /^-skip-testing:PiUITests\/(?!FakeDesktop)\w/);
+      }
       if (killed) run.kill("SIGKILL");
       else fs.writeFileSync(path.join(dir, "go"), "");
-      assert.equal(await ended, killed ? null : Number(exit));
-      await until(async () => !(await connects(port)), 5_000, "the program ends with the run");
+      await until(ended, 60_000, "the run ends");
+      assert.equal(run.exitCode, killed ? null : Number(exit));
+      await until(() => !alive(program.pid), 5_000, "the program's process ends with the run");
+      await until(
+        async () => !(await connects(port)),
+        5_000,
+        "the program's port closes with the run",
+      );
     } finally {
       fs.writeFileSync(path.join(dir, "go"), "");
       run.kill("SIGKILL");

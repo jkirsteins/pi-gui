@@ -58,6 +58,7 @@ final class FakeDesktopTests: XCTestCase {
         XCTAssertTrue(message.staticTexts["from my phone"].exists)
         XCTAssertGreaterThanOrEqual(message.frame.minY, last.frame.maxY, "it is the last message")
         XCTAssertLessThanOrEqual(message.frame.maxY, app.element("composer").frame.minY, "it is above the composer")
-        XCTAssertNotEqual(field.value as? String, "from my phone", "the composer is empty")
+        let left = try XCTUnwrap(field.value as? String, "the composer's text is readable")
+        XCTAssertTrue(left.isEmpty || left == field.placeholderValue, "the composer is empty, not \"\(left)\"")
     }
 }
