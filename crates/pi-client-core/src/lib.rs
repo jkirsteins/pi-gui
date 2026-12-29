@@ -9,6 +9,7 @@ pub mod merge_queue;
 pub mod message_id;
 pub mod outgoing;
 pub mod pending_values;
+pub mod picker;
 pub mod stops;
 pub mod thread_actions;
 pub mod thread_cache;

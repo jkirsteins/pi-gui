@@ -18,6 +18,8 @@ import type {
   SessionDriver,
   SessionEventListener,
   SessionModelSelection,
+  SessionConfig,
+  SessionModelPickOptions,
   SessionRef,
   SessionSnapshot,
   SendMessageOptions,
@@ -161,11 +163,18 @@ export class PiSdkDriver implements SessionDriver {
     return this.supervisor.holdThreadMessagesForNextRun(sessionRef, messages);
   }
 
-  setSessionModel(sessionRef: SessionRef, selection: SessionModelSelection): Promise<void> {
-    return this.supervisor.setSessionModel(sessionRef, selection);
+  setSessionModel(
+    sessionRef: SessionRef,
+    selection: SessionModelSelection,
+    options?: SessionModelPickOptions,
+  ): Promise<SessionConfig> {
+    return this.supervisor.setSessionModel(sessionRef, selection, options);
   }
 
-  setSessionThinkingLevel(sessionRef: SessionRef, thinkingLevel: string): Promise<void> {
+  setSessionThinkingLevel(
+    sessionRef: SessionRef,
+    thinkingLevel: string | undefined,
+  ): Promise<string> {
     return this.supervisor.setSessionThinkingLevel(sessionRef, thinkingLevel);
   }
 
@@ -208,6 +217,14 @@ export class PiSdkDriver implements SessionDriver {
 
   respondToHostUiRequest(sessionRef: SessionRef, response: HostUiResponse): Promise<void> {
     return this.supervisor.respondToHostUiRequest(sessionRef, response);
+  }
+
+  /** Shows marked questions again from their records; see SessionSupervisor.restoreQuestions. */
+  restoreQuestions(
+    sessionRef: SessionRef,
+    requestIds: readonly string[],
+  ): Promise<readonly string[]> {
+    return this.supervisor.restoreQuestions(sessionRef, requestIds);
   }
 
   subscribe(sessionRef: SessionRef, listener: SessionEventListener): Unsubscribe {

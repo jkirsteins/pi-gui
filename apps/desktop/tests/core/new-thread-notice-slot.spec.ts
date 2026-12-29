@@ -68,7 +68,9 @@ test("the Start thread button stays put from screen open until pi is ready", asy
     await startSampling(window);
     await rm(startGate);
     await expect(window.getByTestId("runtime-status")).toHaveCount(0, { timeout: 30_000 });
-    await expect(window.getByText("scripted-test:scripted")).toBeVisible();
+    await expect(window.locator(".new-thread__hint .model-selector__badge").first()).toHaveText(
+      "Default",
+    );
     await window.waitForTimeout(300);
     const boxes = await stopSampling(window);
     console.log("ready boxes", JSON.stringify([...new Set(boxes.map((b) => JSON.stringify(b)))]));
@@ -141,7 +143,9 @@ test("a click pressed while pi starts and released once pi is ready starts the t
     await window.mouse.down();
     await rm(startGate);
     await expect(window.getByTestId("runtime-status")).toHaveCount(0, { timeout: 30_000 });
-    await expect(window.getByText("scripted-test:scripted")).toBeVisible();
+    await expect(window.locator(".new-thread__hint .model-selector__badge").first()).toHaveText(
+      "Default",
+    );
     await window.mouse.up();
     await expect(window.locator(".timeline-item--user")).toContainText("Say hi", {
       timeout: 30_000,

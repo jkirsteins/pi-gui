@@ -609,3 +609,32 @@ fn a_failed_send_is_kept_when_its_text_cannot_go_back() {
 fn utf16(text: &str) -> Vec<u16> {
     text.encode_utf16().collect()
 }
+
+#[test]
+fn a_send_that_settles_after_a_thread_switch_leaves_the_shown_composer_alone() {
+    let mut client = DesktopClient::<Vec<String>, String>::new();
+    client.draft_select(Some((WORKSPACE, "e")), "", 1, Some("selection"));
+    client.draft_edit("unrelated 6");
+    client.draft_clear_for_submit();
+    let (send, _) = client.send_begin(
+        WORKSPACE,
+        "e",
+        "unrelated 6",
+        "unrelated 6",
+        Vec::new(),
+        false,
+        None,
+        [7; 16],
+    );
+    // The user opens thread a before the send to e settles.
+    client.draft_select(Some((WORKSPACE, "a")), "", 2, Some("selection"));
+    client.draft_host_snapshot("", 2, Some("selection"));
+    // The send to e fails with no state (as when the app quits during it).
+    let out = client.send_settled(send, None, None, "unrelated 6", false);
+    assert_eq!(out.show, None);
+    assert_eq!(client.draft_text(), "");
+    assert!(
+        client.draft_timer_fired().effects.is_empty(),
+        "nothing of e is saved as a's draft"
+    );
+}

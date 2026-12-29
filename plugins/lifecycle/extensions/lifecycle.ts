@@ -153,8 +153,6 @@ const THREAD_MESSAGE_TYPE = "pi-gui.thread-message";
 const TASK_STATE_TYPE = "lifecycle-task-state";
 const WORKFLOW_LEAD_FLAG = "pi-gui-workflow-lead";
 const STARTED_BY_FLAG = "pi-gui-started-by";
-const MODEL_PICKED_FLAG = "pi-gui-model-picked";
-const EFFORT_PICKED_FLAG = "pi-gui-effort-picked";
 
 interface Place {
   checkout: Checkout;
@@ -243,14 +241,6 @@ function lifecycle(
   });
   pi.registerFlag(STARTED_BY_FLAG, {
     description: "Thread id of the thread whose start_thread call started this one. Set by pi-gui.",
-    type: "string",
-  });
-  pi.registerFlag(MODEL_PICKED_FLAG, {
-    description: "True when the user picked a model in New thread. Set by pi-gui.",
-    type: "boolean",
-  });
-  pi.registerFlag(EFFORT_PICKED_FLAG, {
-    description: "The effort the user picked in New thread. Set by pi-gui.",
     type: "string",
   });
   const hasFlag = (name: string): boolean => {
@@ -708,6 +698,67 @@ function lifecycle(
       );
   }
 
+  // The answer to a merge card shown again after the app stopped arrives as a message from the
+  // app. It acts as the live card would, with no note.
+  pi.on("message_end", async (event, ctx) => {
+    if (assignment.kind !== "role" || assignment.role !== "lead") return;
+    const message = event.message as unknown as {
+      role?: string;
+      customType?: string;
+      details?: {
+        appSender?: { kind?: string };
+        restoredAnswer?: { title?: unknown; option?: unknown };
+      };
+    };
+    if (message.role !== "custom" || message.customType !== THREAD_MESSAGE_TYPE) return;
+    const answer = message.details?.restoredAnswer;
+    if (message.details?.appSender?.kind !== "pi-gui" || !answer) return;
+    if (typeof answer.title !== "string" || typeof answer.option !== "string") return;
+    const found = /^PR #(\d+) is ready\. Merge it\?$/.exec(answer.title.split("\n")[0] ?? "");
+    if (!found) return;
+    const number = Number(found[1]);
+    place ??= await locate(ctx);
+    if (!place?.active) return;
+    const root = place.checkout.root;
+    const latest = readState(root);
+    if (latest?.stage !== "monitor") return;
+    if (answer.option === "Not yet") {
+      if (latest.mergeApproval) {
+        const { mergeApproval: _approval, ...rest } = latest;
+        writeState(root, rest);
+      }
+      return;
+    }
+    if (answer.option !== "Merge and archive" && answer.option !== "Merge, keep open") return;
+    if (latest.mergeApproval?.pr === number && latest.mergeApproval.by !== "lead") return;
+    const result = await exec("gh", ["pr", "view", "--json", "number,state,url,baseRefName"], {
+      cwd: root,
+      timeoutMs: 30_000,
+    });
+    type ViewedPr = { number?: unknown; state?: unknown; url?: unknown; baseRefName?: unknown };
+    const pr = ((): ViewedPr | undefined => {
+      try {
+        return result.code === 0 ? (JSON.parse(result.stdout) as ViewedPr) : undefined;
+      } catch {
+        return undefined;
+      }
+    })();
+    if (!pr || pr.state !== "OPEN" || pr.number !== number) return;
+    const current = readState(root);
+    if (current?.stage !== "monitor") return;
+    joinMergeQueue(
+      ctx,
+      root,
+      current,
+      {
+        number,
+        ...(typeof pr.url === "string" ? { url: pr.url } : {}),
+        ...(typeof pr.baseRefName === "string" ? { base: pr.baseRefName } : {}),
+      },
+      { archive: answer.option === "Merge and archive", origin: "card" },
+    );
+  });
+
   // The app pushes the thread's pull requests; the cards link the task's one.
   let pushedPrs: PullRequestLink[] = [];
   let ownSessionId: string | undefined;
@@ -855,13 +906,15 @@ function lifecycle(
     mergeCard = undefined;
   });
 
-  /** Sets the table's lead model and effort, except for what the user picked in New thread. */
+  /** The effort the user picked for the thread, when it is one pi knows. */
+  const knownEffort = (effort: string | undefined) => EFFORTS.find((known) => known === effort);
+
+  /** Sets the table's lead model and effort, except for what the user picked. */
   async function applyLeadModel(ctx: ExtensionContext): Promise<void> {
     const target = resolveRole("lead", roleTable);
-    const modelPicked = pi.getFlag(MODEL_PICKED_FLAG) === true;
-    const picked = pi.getFlag(EFFORT_PICKED_FLAG);
-    const effort = (EFFORTS as readonly unknown[]).includes(picked) ? picked : target.effort;
-    if (!modelPicked) {
+    const { picks } = await askPolicy(pi.events, ctx.sessionManager.getSessionId());
+    const effort = knownEffort(picks.effort) ?? target.effort;
+    if (!picks.model) {
       const model = ctx.modelRegistry.find(target.provider, target.modelId);
       if (!model || !(await pi.setModel(model))) {
         const primary = `${target.provider}/${target.modelId}`;
@@ -1382,19 +1435,17 @@ function lifecycle(
       if (!place?.active) return;
       const approved =
         (event.details as { workflowApproved?: unknown } | undefined)?.workflowApproved === true;
+      const policy = await askPolicy(pi.events, ctx.sessionManager.getSessionId());
       if (
         approved &&
         !event.isError &&
         assignment.kind === "role" &&
         assignment.role === "lead" &&
-        !(EFFORTS as readonly unknown[]).includes(pi.getFlag(EFFORT_PICKED_FLAG))
+        !knownEffort(policy.picks.effort)
       ) {
         pi.setThinkingLevel("high" as never);
       }
-      nameLead(
-        place,
-        (await askPolicy(pi.events, ctx.sessionManager.getSessionId())).workflowThread,
-      );
+      nameLead(place, policy.workflowThread);
       return;
     }
     if (event.toolName === "create_child_thread") {

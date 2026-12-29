@@ -11,9 +11,11 @@ import {
   makeWorkspace,
   openNewThread,
   seedAgentDir,
+  seedGpt5Model,
   selectSession,
   startThreadViaIpc,
   waitForWorkspaceByPath,
+  expectDefaultLine,
 } from "../helpers/electron-app";
 
 test("switches between app-global and per-repo model scope while worktrees inherit root repo settings", async () => {
@@ -26,6 +28,7 @@ test("switches between app-global and per-repo model scope while worktrees inher
   await initGitRepo(workspaceA);
   await commitAllInGitRepo(workspaceA, "init");
   await seedAgentDir(agentDir);
+  await seedGpt5Model(agentDir);
 
   const harness = await launchDesktop(userDataDir, {
     agentDir,
@@ -111,17 +114,34 @@ test("switches between app-global and per-repo model scope while worktrees inher
     await openNewThread(window);
     await expect(window.getByTestId("new-thread-project-picker")).toHaveText(rootWorkspaceA.name);
     await expectNewThreadModelState(window, {
-      activeModel: "OpenAI - GPT-4o - API key",
       visibleModelLabels: ["GPT-4o", "GPT-4.1"],
       hiddenModelLabels: ["GPT-5"],
     });
     const { selectedSessionId } = await getDesktopState(window);
+    // A shell command starts the thread without sending a model request.
+    await window.getByRole("button", { name: "Local", exact: true }).click();
+    await window.getByTestId("new-thread-composer").fill("!true");
+    await window.getByTestId("new-thread-composer").press("Enter");
+    await expect(window.getByTestId("new-thread-composer")).toHaveCount(0);
+    await expectDefaultLine(window, "OpenAI - GPT-4o - API key");
     await window
       .locator(`.sidebar .session-row[data-session-id="${selectedSessionId}"] .session-row__select`)
       .first()
       .click();
     await expect(window.getByTestId("new-thread-composer")).toHaveCount(0);
 
+    await selectComposerModel(window, "GPT-4.1");
+    await expect(
+      window.getByRole("button", { name: "OpenAI - GPT-4.1 - API key" }).first(),
+    ).toBeVisible();
+
+    // The worktree's Default is repo A's default, not the global one.
+    await window.locator(".composer__bar .model-selector__badge").first().click();
+    await window
+      .locator(".composer__bar .model-selector__dropdown .model-selector__item")
+      .first()
+      .click();
+    await expectDefaultLine(window, "OpenAI - GPT-4o - API key");
     await selectComposerModel(window, "GPT-4.1");
     await expect(
       window.getByRole("button", { name: "OpenAI - GPT-4.1 - API key" }).first(),
@@ -208,9 +228,7 @@ async function expectComposerModelState(
     readonly hiddenModelLabels: readonly string[];
   },
 ): Promise<void> {
-  await expect(
-    window.getByRole("button", { name: expectations.activeModel }).first(),
-  ).toBeVisible();
+  await expectDefaultLine(window, expectations.activeModel);
   await expectModelOptions(window, ".composer__bar", expectations);
 }
 
@@ -227,14 +245,13 @@ async function expectComposerModelOptions(
 async function expectNewThreadModelState(
   window: Page,
   expectations: {
-    readonly activeModel: string;
     readonly visibleModelLabels: readonly string[];
     readonly hiddenModelLabels: readonly string[];
   },
 ): Promise<void> {
-  await expect(
-    window.getByRole("button", { name: expectations.activeModel }).first(),
-  ).toBeVisible();
+  await expect(window.locator(".new-thread__hint .model-selector__badge").first()).toHaveText(
+    "Default",
+  );
   await expectModelOptions(window, ".new-thread__hint", expectations);
 }
 

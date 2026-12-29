@@ -449,3 +449,39 @@ await test("a workspace sync keeps the stored status of known threads and starts
     );
   });
 });
+
+await test("marks of threads the catalog no longer has are removed when listed", async () => {
+  await withTempDir(async (dir) => {
+    const catalogFilePath = join(dir, "catalogs.json");
+    const store = new JsonCatalogStore({ catalogFilePath });
+    for (const [workspaceId, sessionId] of [
+      ["W1", "S1"],
+      ["W2", "S2"],
+    ] as const) {
+      await store.workspaces.upsertWorkspace({
+        workspaceId,
+        path: join(dir, workspaceId),
+        displayName: workspaceId,
+        lastOpenedAt: timestamp,
+        sortOrder: 0,
+      });
+      await store.sessions.upsertSession({
+        sessionRef: { workspaceId, sessionId },
+        workspaceId,
+        title: sessionId,
+        updatedAt: timestamp,
+        status: "idle",
+      });
+      await store.sessions.setQuestionOpen({ workspaceId, sessionId }, `q-${sessionId}`, true);
+    }
+    await store.workspaces.deleteWorkspace("W2");
+    const only = [{ sessionRef: { workspaceId: "W1", sessionId: "S1" }, requestIds: ["q-S1"] }];
+    assert.deepEqual(await store.sessions.listOpenQuestions(), only);
+    const reopened = new JsonCatalogStore({ catalogFilePath });
+    assert.deepEqual(await reopened.sessions.listOpenQuestions(), only);
+    const saved = JSON.parse(await readFile(catalogFilePath, "utf8")) as {
+      openQuestions: Record<string, unknown>;
+    };
+    assert.deepEqual(Object.keys(saved.openQuestions), ["W1:S1"]);
+  });
+});
