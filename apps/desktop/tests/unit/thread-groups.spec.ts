@@ -25,6 +25,7 @@ import {
 import { readOnlyEntryOf, taskLeadOf, taskThreadsOf } from "../../contracts/task-threads";
 import type { ScheduledTaskRecord } from "../../contracts/scheduled-tasks";
 import { quietMarkTitle } from "../../contracts/quiet-mark-title";
+import { waitingThreadCount } from "../../electron/remote/phone-badge";
 
 const now = new Date(2026, 8, 21, 15, 0, 0);
 const nowMs = now.getTime();
@@ -1706,4 +1707,77 @@ test("a workflow row names its running subtasks by backlog id", () => {
     .flatMap((group) => group.threads)
     .find((entry) => entry.session.id === "W")!;
   expect(rolledUpWorkers(workflow)).toBe("TASK-9, TASK-12, TASK-14");
+});
+
+test("a thread waiting for an MCP server has the waiting mark and so do its parents", () => {
+  const at = { updatedAt: isoDaysAgo(0) };
+  const worktree = (id: string, sessions: readonly SessionRecord[]) =>
+    workspace(id, id, sessions, {
+      kind: "worktree",
+      rootWorkspaceId: "main",
+      branchName: id,
+      usesOpenSpec: true,
+    });
+  const worktreeRecord = (id: string): WorktreeRecord => ({
+    id: `rec-${id}`,
+    rootWorkspaceId: "main",
+    linkedWorkspaceId: id,
+    name: id,
+    path: `/tmp/${id}`,
+    status: "ready",
+    branchName: id,
+    updatedAt: at.updatedAt,
+  });
+  const wait = (name: string) => [
+    { id: `mcp-wait:${name}`, server: name, state: "needs-sign-in" as const },
+  ];
+  const input = state(
+    [
+      workspace("main", "Main", [session("F", "Workflow", at), session("A", "Plain thread", at)]),
+      worktree("task", [session("T", "Task lead", at), session("R", "Reviewer", at)]),
+      worktree("sub", [session("L", "Subtask lead", at)]),
+    ],
+    {
+      worktreesByWorkspace: { main: [worktreeRecord("task"), worktreeRecord("sub")] },
+      childThreadLinks: [{ ...link("r", "T", "R", "task", "task"), role: "reviewer" }],
+      workflows: [
+        {
+          id: "wf",
+          workspaceId: "main",
+          sessionId: "F",
+          parentTask: "TASK-1",
+          parentTitle: "Epic",
+          concurrency: 1,
+          nodes: [
+            {
+              taskId: "TASK-1.1",
+              title: "Subtask",
+              ordinal: 1,
+              waitsOn: [],
+              status: "running",
+              lead: { workspaceId: "sub", sessionId: "L" },
+            },
+          ],
+        },
+      ],
+      mcpWaitsBySession: { "task:R": wait("github"), "sub:L": wait("linear"), "main:A": wait("x") },
+    },
+  );
+  const marks = (value: DesktopAppState) => {
+    const model = buildThreadSidebarModel(value, nowMs);
+    const entries = flattenThreadTrees(model.workspaceGroups.flatMap((group) => group.threads));
+    return {
+      waiting: entries
+        .filter((entry) => threadIndicator(entry) === "waiting")
+        .map((entry) => entry.session.id)
+        .sort(),
+      quick: entries.filter((entry) => entry.quickAnswer).map((entry) => entry.session.id),
+    };
+  };
+
+  expect(marks(input)).toEqual({ waiting: ["A", "F", "L", "R", "T"], quick: [] });
+  expect(waitingThreadCount(input)).toBe(3);
+  const without = { ...input, mcpWaitsBySession: {} };
+  expect(marks(without)).toEqual({ waiting: [], quick: [] });
+  expect(waitingThreadCount(without)).toBe(0);
 });
