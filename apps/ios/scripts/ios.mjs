@@ -2,6 +2,7 @@
 // Builds, guards, lints and tests the iOS app. Usage: ios.mjs build | signing | record-app-attest | guardrails | lint | test [options] | simulator | prune-simulators | generate | view-cost | testflight | testflight-status. See apps/ios/README.md.
 import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
+import { once } from "node:events";
 import fs from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
@@ -891,12 +892,25 @@ async function lockTests() {
   return release;
 }
 
+// Starts the fake desktop of the FakeDesktop UI tests and resolves with its pairing. It ends when its
+// stdin closes, so also when this process is killed. It does not get the test lock.
+async function startFakeDesktop() {
+  const args = ["run", "--locked", "-p", "pi-remote-node", "--example", "fake_desktop"];
+  const child = spawn("cargo", args, { cwd: repoRoot, env, stdio: ["pipe", "pipe", "inherit"] });
+  child.on("exit", () => fail("The fake desktop ended."));
+  const [line] = await once(child.stdout, "data");
+  return String(line).trim();
+}
+
 async function test(argv) {
   const { noBuild, only, runtime, ipad, testEnv } = parseTestArgs(argv);
   const release = await lockTests();
   try {
     await pruneSimulators({ strict: false });
     if (!noBuild) await build();
+    if (only ? /^PiUITests(\/FakeDesktop|$)/.test(only) : !ipad) {
+      testEnv.TEST_RUNNER_PI_FAKE_DESKTOP_PAIRING = await startFakeDesktop();
+    }
     process.exitCode = await runOnSimulator({ only, runtime, ipad, testEnv });
   } finally {
     release();

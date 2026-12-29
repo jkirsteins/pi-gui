@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-27T21:07:56Z'
+updated_date: '2026-12-29T19:55:57Z'
 labels:
   - desktop
   - testing
@@ -31,4 +32,11 @@ Related tasks: TASK-473.33 (composer send test seed), TASK-473.12.
 <!-- AC:BEGIN -->
 - [ ] #1 pnpm check passes when run from an agent shell inside pi-gui with no variables unset by hand
 - [ ] #2 An e2e test started from an agent shell uses its own seeded model, not the agent's
+- [ ] #3 pnpm check does not fail on the local lifecycle review log while a task is in review
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-29 from TASK-473.31: another false pnpm check failure inside pi-gui threads. The local review log .pi-gui/bundled-plugins/lifecycle/review-log.md is excluded from git only through .git/info/exclude, which Prettier does not read, and .prettierignore does not list the folder. So format:check fails on it for any task in review. Likely fix: one line in .prettierignore for .pi-gui/bundled-plugins/lifecycle/.
+<!-- SECTION:NOTES:END -->

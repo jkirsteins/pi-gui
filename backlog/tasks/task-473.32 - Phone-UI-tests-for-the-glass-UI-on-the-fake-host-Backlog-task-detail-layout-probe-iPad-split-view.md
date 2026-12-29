@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-27T00:54:46Z'
-updated_date: '2026-12-27T12:10:08Z'
+updated_date: '2026-12-29T16:48:19Z'
 labels:
   - ios
   - testing
@@ -35,4 +35,6 @@ Waits on TASK-473.31 and on PR #260 being merged into jk (not a TASK-473 subtask
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-27: PR #260 merged into jk (merge commit 34bc03e02), so this task can run. Tab identifiers: tab-threads, tab-backlog, tab-settings, new-thread. On iOS 26 a tab shown more than once loses its identifier, so find New thread as the tab bar button "New thread".
+
+2026-12-29: TASK-473.31 builds the fake desktop as a program on the Mac, without backlog data. This task adds the backlog content its tests need to that program.
 <!-- SECTION:NOTES:END -->

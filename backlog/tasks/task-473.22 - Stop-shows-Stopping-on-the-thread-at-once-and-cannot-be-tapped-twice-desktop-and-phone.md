@@ -3,10 +3,10 @@ id: TASK-473.22
 title: >-
   Stop shows "Stopping" on the thread at once and cannot be tapped twice
   (desktop and phone)
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-26T03:55:05Z'
-updated_date: '2026-12-26T03:57:29Z'
+updated_date: '2026-12-29T16:37:24Z'
 labels:
   - desktop
   - ios
@@ -30,3 +30,9 @@ Scope: an optimistic "Stopping" thread state in the shared client core until the
 <!-- AC:BEGIN -->
 - [ ] #1 With the status change held, the thread shows Stopping within 100 ms of Stop and Stop is disabled, on desktop and phone
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: stop-shows-stopping. Confirmed scope: the open thread's working line, header and phone composer say Stopping; not the thread list, sub-threads or a stop made on the other device. The phone also gets the real result of a stop.
+<!-- SECTION:NOTES:END -->
