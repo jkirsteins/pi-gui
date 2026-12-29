@@ -1760,7 +1760,7 @@ async function applyDefault(
   let line: string | undefined;
   if (picker === "model" && value.models.length > 0) {
     line = `Model set to Default (${await applyFirstModel(store, sessionRef, value.models)})`;
-  } else if (picker === "effort" && value.thinkingLevel) {
+  } else if (picker === "effort") {
     await store.driver.setSessionThinkingLevel(sessionRef, value.thinkingLevel);
     syncSessionConfig(store, key, { thinkingLevel: value.thinkingLevel });
     line = `Thinking set to Default (${value.thinkingLevel})`;

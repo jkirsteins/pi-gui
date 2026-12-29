@@ -188,3 +188,13 @@ test("a later model pick and a message wait for Default to finish", async () => 
   ]);
   expect(owned.picked()).toBe(true);
 });
+
+test("with no default effort set, Default gives a helper medium", () => {
+  const settings = { ...runtime.settings, defaultThinkingLevel: undefined };
+  const value = threadDefault({
+    ...base,
+    childGoal: "Look into x",
+    runtime: { ...runtime, settings },
+  });
+  expect(value.thinkingLevel).toBe("medium");
+});

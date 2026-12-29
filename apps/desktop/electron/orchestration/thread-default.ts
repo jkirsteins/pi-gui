@@ -12,8 +12,7 @@ import { workerRoleOfBrief } from "./worker-role";
 export interface ThreadDefault {
   /** The models to try, in order; none keeps the thread's model. */
   readonly models: readonly SessionModelSelection[];
-  /** Absent keeps the thread's effort. */
-  readonly thinkingLevel?: string;
+  readonly thinkingLevel: string;
 }
 
 export function threadDefault(facts: {
@@ -49,6 +48,7 @@ export function threadDefault(facts: {
   const { provider, modelId, thinkingLevel } = newThreadDefaults(runtime);
   return {
     models: provider && modelId ? [billed({ provider, modelId })] : [],
-    ...(thinkingLevel ? { thinkingLevel } : {}),
+    // pi's own default, which New thread starts on when the settings have none.
+    thinkingLevel: thinkingLevel ?? "medium",
   };
 }
