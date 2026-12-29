@@ -5753,8 +5753,9 @@ export class DesktopAppStore {
     sessionRef: SessionRef,
     provider: string,
     modelId: string,
+    billing?: BillingType,
   ): Promise<DesktopAppState> {
-    return this.conversationOwner.setSessionModelFromPhone(sessionRef, provider, modelId);
+    return this.conversationOwner.setSessionModelFromPhone(sessionRef, provider, modelId, billing);
   }
 
   async setSessionThinkingLevelFromPhone(

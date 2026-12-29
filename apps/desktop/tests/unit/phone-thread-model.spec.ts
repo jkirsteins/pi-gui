@@ -188,7 +188,9 @@ test("a phone pick changes the thread, and a pick the desktop picker would not a
     { type: "command_result", content: { id: "c1", ok: true } },
     { type: "command_result", content: { id: "c2", ok: true } },
   ]);
-  expect(r.fake.modelChanges).toEqual([{ ref, provider: "anthropic", modelId: "claude-b" }]);
+  expect(r.fake.modelChanges).toEqual([
+    { ref, provider: "anthropic", modelId: "claude-b", billing: "api" },
+  ]);
   expect(r.fake.thinkingChanges).toEqual([{ ref, level: "high" }]);
 
   const notEnabled = "This model is not enabled on the desktop.";
@@ -245,7 +247,8 @@ test("a pick the runtime refuses answers with the runtime's reason", async () =>
   const commands = {
     ...fakeHost(stateOf()).host.commands,
     snapshot: () => stateOf(),
-    setModel: (ref, provider, modelId) => owner.setSessionModelFromPhone(ref, provider, modelId),
+    setModel: (ref, provider, modelId, billing) =>
+      owner.setSessionModelFromPhone(ref, provider, modelId, billing),
     setThinkingLevel: (ref, level) => owner.setSessionThinkingLevelFromPhone(ref, level),
   } as Parameters<typeof handlePhoneCommand>[1];
   const send = (id: string, action: unknown) =>
@@ -279,7 +282,9 @@ test("the phone gets one named entry per model", async () => {
   r.view.receive({ type: "new_thread_options_request", content: { project: "W0" } } as never);
   r.view.receive({ type: "thread_model_options_request", content: { thread: "W1:s1" } });
   const labelsOf = (type: string) => {
-    const message = r.fake.sent.map((entry) => entry.message).find((entry) => entry.type === type);
+    const message = r.fake.sent
+      .map((entry) => entry.message)
+      .findLast((entry) => entry.type === type);
     return (message as Extract<Message, { type: "thread_model_options" }>).content.models
       ?.filter((entry) => entry.provider === "anthropic")
       .map((entry) => entry.label);
@@ -290,11 +295,25 @@ test("the phone gets one named entry per model", async () => {
     "Anthropic - X - API key",
   ]);
 
-  await r.command("c1", "W1:s1", {
-    type: "set_model",
-    content: { provider: "anthropic", model: "claude-b" },
-  });
+  const pick = (id: string, model: string) =>
+    r.command(id, "W1:s1", { type: "set_model", content: { provider: "anthropic", model } });
+  const ref = { workspaceId: "W1", sessionId: "s1" };
+  await pick("c1", "claude-b");
   expect(r.fake.modelChanges).toStrictEqual([
-    { ref: { workspaceId: "W1", sessionId: "s1" }, provider: "anthropic", modelId: "claude-b" },
+    { ref, provider: "anthropic", modelId: "claude-b", billing: "api" },
   ]);
+
+  Object.assign(anthropic, { billing: { plan: true, api: false } });
+  r.view.receive({ type: "thread_model_options_request", content: { thread: "W1:s1" } });
+  expect(labelsOf("thread_model_options")).toEqual([
+    "Anthropic - B - Plan",
+    "Anthropic - X - Plan",
+  ]);
+  await pick("c2", "claude-x");
+  expect(r.fake.modelChanges.at(-1)).toStrictEqual({
+    ref,
+    provider: "anthropic",
+    modelId: "claude-x",
+    billing: "plan",
+  });
 });

@@ -10,6 +10,7 @@ export interface PickerModel {
   readonly providerId: string;
   readonly modelId: string;
   readonly label: string;
+  readonly billing?: BillingType;
 }
 
 export interface ThinkingOption {
@@ -248,18 +249,25 @@ export function pickerModels(
   current?: ModelSelection,
 ): readonly PickerModel[] {
   const byModel = new Map<string, ModelPickerChoice>();
-  for (const choice of modelChoices(runtime, current)) {
+  const choices = modelChoices(runtime, current);
+  for (const choice of choices) {
     const key = `${choice.providerId}:${choice.modelId}`;
+    const keepsBilling =
+      current?.provider === choice.providerId &&
+      choices.some(
+        (other) => other.providerId === choice.providerId && other.billing === current.billing,
+      );
     const wanted =
-      current?.provider === choice.providerId && current.billing
+      keepsBilling && current.billing
         ? current.billing
         : defaultBillingOf(runtime, choice.providerId);
     if (!byModel.has(key) || choice.billing === wanted) byModel.set(key, choice);
   }
-  return [...byModel.values()].map(({ providerId, modelId, label }) => ({
+  return [...byModel.values()].map(({ providerId, modelId, label, billing }) => ({
     providerId,
     modelId,
     label,
+    ...(billing ? { billing } : {}),
   }));
 }
 

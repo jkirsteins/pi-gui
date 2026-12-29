@@ -264,6 +264,7 @@ export interface ConversationOwner {
     sessionRef: SessionRef,
     provider: string,
     modelId: string,
+    billing?: BillingType,
   ): Promise<DesktopAppState>;
   /** Rejects when the runtime refuses the change. */
   setSessionThinkingLevelFromPhone(
@@ -362,8 +363,8 @@ export function createConversationOwner(store: ConversationOwnerHost): Conversat
       answerQuestionCard(store, sessionRef, answer, attachmentsFrom),
     closeQuestionCard: (sessionRef, response) => closeQuestionCard(store, sessionRef, response),
     answerCardFromPhone: (sessionRef, answer) => answerCardFromPhone(store, sessionRef, answer),
-    setSessionModelFromPhone: (sessionRef, provider, modelId) =>
-      setSessionModelFromPhone(store, sessionRef, provider, modelId),
+    setSessionModelFromPhone: (sessionRef, provider, modelId, billing) =>
+      setSessionModelFromPhone(store, sessionRef, provider, modelId, billing),
     setSessionThinkingLevelFromPhone: (sessionRef, thinkingLevel) =>
       setSessionThinkingLevelFromPhone(store, sessionRef, thinkingLevel),
     composerSubmitNeedsSenderView: (sessionRef, text) =>
@@ -1624,9 +1625,10 @@ async function setSessionModelFromPhone(
   sessionRef: SessionRef,
   provider: string,
   modelId: string,
+  billing: BillingType | undefined,
 ): Promise<DesktopAppState> {
   await store.initialize();
-  return applySessionModel(store, sessionRef, provider, modelId);
+  return applySessionModel(store, sessionRef, provider, modelId, billing);
 }
 
 async function applySessionModel(

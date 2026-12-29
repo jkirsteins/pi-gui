@@ -58,11 +58,12 @@ The desktop SHALL name an Anthropic or OpenAI model `<maker> - <model> - <billin
 
 ### Requirement: The phone's model lists use the same names without a billing choice
 
-The model lists the desktop sends to the phone SHALL have one entry per provider and model, with the desktop's name. The billing type in the name SHALL be the one a phone pick gives: the thread's own when the provider stays the same, else the default. A phone pick SHALL NOT carry a billing type.
+The model lists the desktop sends to the phone SHALL have one entry per provider and model, with the desktop's name. The billing type in the name SHALL be the thread's own when the provider stays the same and that billing type is offered, else the default. The phone SHALL send no billing type. When the phone picks a model for a thread, the desktop SHALL set the billing type that the entry's name shows.
 
 #### Scenario: The phone gets one named entry per model
 
-- **WHEN** a plan and an API key are ready on `anthropic`, and the phone asks for the New thread options of the project, for the model options of a thread that bills `anthropic` to the API key, and then picks another `anthropic` model for that thread
+- **WHEN** a plan and an API key are ready on `anthropic`, and the phone asks for the New thread options of the project, for the model options of a thread that bills `anthropic` to the API key, and then picks another `anthropic` model for that thread; then the API key is removed, and the phone asks for that thread's model options again and picks a model
 - **THEN** each list has every `anthropic` model once; the New thread labels end in ` - Plan` and the thread's labels end in ` - API key`
-- **AND** the desktop sets the picked model without a billing type
+- **AND** the desktop sets the first picked model with billing `api`
+- **AND** after the key is removed, the thread's labels end in ` - Plan`, and the desktop sets the second picked model with billing `plan`
 - **Verified by:** `pnpm build:shared && pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/phone-thread-model.spec.ts -g "the phone gets one named entry per model"`

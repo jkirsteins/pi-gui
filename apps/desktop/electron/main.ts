@@ -1578,8 +1578,8 @@ app
               leaveMergeQueue: (sessionRef) => store.leaveMergeQueue(sessionRef),
               isSubThread: (sessionRef) => store.isSubThread(sessionRef),
               answerCard: (sessionRef, answer) => store.answerCardFromPhone(sessionRef, answer),
-              setModel: (sessionRef, provider, modelId) =>
-                store.setSessionModelFromPhone(sessionRef, provider, modelId),
+              setModel: (sessionRef, provider, modelId, billing) =>
+                store.setSessionModelFromPhone(sessionRef, provider, modelId, billing),
               setThinkingLevel: (sessionRef, level) =>
                 store.setSessionThinkingLevelFromPhone(sessionRef, level),
               setThreadDecision: (sessionRef, type, pick) =>

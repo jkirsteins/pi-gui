@@ -1,3 +1,4 @@
+import type { BillingType } from "@pi-gui/session-driver/billing";
 import { sessionKey, type SessionRef } from "@pi-gui/session-driver";
 import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type {
@@ -75,7 +76,12 @@ export interface PhoneCommandHost {
   /** True when main's thread links make this thread a sub-thread (not top-level). */
   isSubThread(sessionRef: SessionRef): boolean;
   answerCard(sessionRef: SessionRef, answer: PhoneCardAnswer): Promise<CardAnswerResult>;
-  setModel(sessionRef: SessionRef, provider: string, modelId: string): Promise<unknown>;
+  setModel(
+    sessionRef: SessionRef,
+    provider: string,
+    modelId: string,
+    billing?: BillingType,
+  ): Promise<unknown>;
   setThinkingLevel(sessionRef: SessionRef, level: string): Promise<unknown>;
   /** Pins or resets one lead decision type of a thread, like the Decisions control. */
   setThreadDecision(
@@ -303,10 +309,10 @@ function actOnCommand(
     if (action.type === "set_model") {
       const { provider, model } = action.content;
       const runtime = getEffectiveModelRuntime(state, workspace);
-      const offered = pickerModels(runtime, found.session.config).some(
+      const offered = pickerModels(runtime, found.session.config).find(
         (entry) => entry.providerId === provider && entry.modelId === model,
       );
-      if (offered) change = () => host.setModel(found.ref, provider, model);
+      if (offered) change = () => host.setModel(found.ref, provider, model, offered.billing);
     } else {
       const { level } = action.content;
       if (THINKING_OPTIONS.some((option) => option.value === level)) {
