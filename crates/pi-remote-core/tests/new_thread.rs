@@ -253,6 +253,7 @@ fn icon_requests(desktop: &mut FakeDesktop, shell: &Shell) -> Vec<(ImageSource, 
                 image,
                 offset,
                 attempt,
+                ..
             } => {
                 assert_eq!(thread, "");
                 Some((image, offset, attempt))
@@ -323,9 +324,13 @@ fn project_icons_load_in_pages_and_survive_thread_switches() {
         &mut desktop,
         &icon_page("P1", "aaa", 48_000, 60_000, &bytes[48_000..]),
     );
-    assert_eq!(shell.images.len(), 1);
-    assert_eq!(shell.images[0].key, "icon:P1:aaa");
-    assert_eq!(shell.images[0].bytes, bytes);
+    assert!(shell.images.iter().all(|piece| piece.key == "icon:P1:aaa"));
+    let pieces: Vec<u8> = shell
+        .images
+        .iter()
+        .flat_map(|piece| piece.bytes.clone())
+        .collect();
+    assert_eq!(pieces, bytes);
     assert_eq!(
         icon_state(&shell, "icon:P1:aaa"),
         Some(ImageStateView::Ready)
@@ -950,7 +955,7 @@ fn a_pending_start_is_given_up_when_the_core_stops_reconnecting_or_the_desktop_i
     let mut desktop = FakeDesktop::new();
     let (mut shell, _) = pending_start(&mut desktop);
     shell.presence(false);
-    desktop.versions = VersionRange { min: 18, max: 18 };
+    desktop.versions = VersionRange { min: 19, max: 19 };
     shell.presence(true);
     assert!(shell.handshake(&mut desktop).is_err());
     assert!(matches!(shell.state(), ConnectionView::Incompatible { .. }));

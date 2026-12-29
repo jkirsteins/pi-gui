@@ -277,7 +277,9 @@ function TimelineMessage({
               </div>
             ) : null}
             {annotated ? <SentAnnotations annotations={annotated.annotations} /> : null}
-            {annotated && !body.trim() ? null : <MessageMarkdown annotationRoot text={body} />}
+            {annotated && !body.trim() ? null : (
+              <MessageMarkdown annotationRoot pathImages text={body} />
+            )}
           </div>
         </div>
         {markers}
@@ -303,6 +305,7 @@ function TimelineMessage({
     <article className="timeline-item timeline-item--assistant" ref={articleRef}>
       <MessageMarkdown
         annotationRoot
+        pathImages
         onOpenWorkspaceFileLine={onOpenWorkspaceFileLine}
         text={item.text}
         workspacePath={workspacePath}

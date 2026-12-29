@@ -91,11 +91,14 @@ targets:
     deploymentTarget: "26.0"
     sources:
       - path: PiUITests
+      - path: Pi/Shell/AnimatedImage.swift
       - path: Pi/Shell/AttachmentReader.swift
+      - path: Pi/Shell/ImageFiles.swift
       - path: Pi/Shell/PushRouting.swift
       - path: Pi/Shell/Sockets.swift
       - path: Pi/Shell/ViewPublisher.swift
       - path: Pi/Views/QuietMarkText.swift
+      - path: Pi/Views/ViewerPageSync.swift
       - path: PiNotifications/NoticeOpener.swift
     dependencies:
       - target: Pi
