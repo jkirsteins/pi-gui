@@ -26,7 +26,7 @@ The keys are fixed test keys. They open nothing but this program.
 
 ### 3. The program ends when its stdin closes
 
-`ios.mjs test` starts it with a pipe as stdin and keeps the other end. The kernel closes the pipe when the run ends in any way, SIGKILL included. So there is no cleanup code to forget. The program is not given fd 3, so it can never hold the test lock.
+`ios.mjs test` starts it with `cargo run`, with a pipe as stdin, and keeps the other end. Cargo picks its own output folder and then becomes the program, in the same process. The kernel closes the pipe when the run ends in any way, SIGKILL included. So there is no cleanup code to forget. The program is not given fd 3, so it can never hold the test lock.
 
 If the program ends before the run does, the run fails with a clear error.
 
