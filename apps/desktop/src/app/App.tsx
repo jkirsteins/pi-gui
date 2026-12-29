@@ -15,6 +15,7 @@ import { useDesktopAppState } from "./desktop-app-state";
 import { composerAuthKey, threadComposerScope } from "./actions/action-keys";
 import { useAppActions } from "./use-app-actions";
 import { logUnexpectedActionError, useStateActionRunner } from "./actions/use-desktop-actions";
+import { useShownSessionPicks } from "./actions/pending-values";
 import { useNavigation } from "./actions/view-switch";
 import { WindowActionErrorAlert } from "./actions/window-action-error";
 import { DesktopStartupSurface, toStartupSurfaceState } from "./desktop-recovery";
@@ -223,23 +224,19 @@ export default function App() {
     ? linkedWorktreeByWorkspaceId.get(selectedWorkspace.id)
     : undefined;
   const selectedModelOptions = buildModelOptions(selectedModelRuntime);
+  const settings = selectedModelRuntime?.settings;
   const selectedDefaultEnabled = selectedModelOptions.some(
-    (m) =>
-      m.providerId === selectedModelRuntime?.settings.defaultProvider &&
-      m.modelId === selectedModelRuntime?.settings.defaultModelId,
+    (m) => m.providerId === settings?.defaultProvider && m.modelId === settings?.defaultModelId,
   );
-  const resolvedSessionProvider =
-    selectedSession?.config?.provider ??
-    (selectedDefaultEnabled ? selectedModelRuntime?.settings.defaultProvider : undefined);
-  const resolvedSessionModelId =
-    selectedSession?.config?.modelId ??
-    (selectedDefaultEnabled ? selectedModelRuntime?.settings.defaultModelId : undefined);
-  const resolvedSessionThinkingLevel =
-    selectedSession?.config?.thinkingLevel ?? selectedModelRuntime?.settings.defaultThinkingLevel;
-  const selectedSessionModelOnboarding = deriveModelOnboardingState(selectedModelRuntime, {
-    provider: resolvedSessionProvider,
-    modelId: resolvedSessionModelId,
-  });
+  const defaults = selectedDefaultEnabled ? settings : undefined;
+  const config = selectedSession?.config;
+  const picks = {
+    provider: config?.provider ?? defaults?.defaultProvider,
+    modelId: config?.modelId ?? defaults?.defaultModelId,
+    thinkingLevel: config?.thinkingLevel ?? settings?.defaultThinkingLevel,
+  };
+  const shownPicks = useShownSessionPicks(selectedWorkspace?.id, selectedSession?.id, picks);
+  const selectedSessionModelOnboarding = deriveModelOnboardingState(selectedModelRuntime, picks);
   const queuedComposerMessages = snapshot?.queuedComposerMessages ?? [];
   const editingQueuedMessageId = snapshot?.editingQueuedMessageId;
   const runningLabel = useRunningLabel(
@@ -914,8 +911,8 @@ export default function App() {
           selectedThreadTarget
             ? {
                 options: selectedModelOptions,
-                currentProvider: resolvedSessionProvider,
-                currentModelId: resolvedSessionModelId,
+                currentProvider: shownPicks.provider,
+                currentModelId: shownPicks.modelId,
               }
             : undefined
         }
@@ -1220,9 +1217,9 @@ export default function App() {
                     : undefined
                 }
                 extensionFlags={snapshot.extensionFlagsBySession[selectedSessionKey]}
-                provider={resolvedSessionProvider}
-                modelId={resolvedSessionModelId}
-                thinkingLevel={resolvedSessionThinkingLevel}
+                provider={shownPicks.provider}
+                modelId={shownPicks.modelId}
+                thinkingLevel={shownPicks.thinkingLevel}
                 onClearSlashCommand={slashMenu.resetSlashUi}
                 onComposerKeyDown={handleComposerKeyDown}
                 onComposerPaste={handleComposerPaste}

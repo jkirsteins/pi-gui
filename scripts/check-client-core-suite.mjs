@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 
 const required = [
+  "suite_newest_pick_shows_until_its_answer",
   "suite_held_send_stays_pending_until_released",
   "suite_delayed_send_ends_pending_after_the_delay",
   "suite_failed_send_ends_pending_with_the_surface_outcome",
@@ -45,7 +46,7 @@ const lists = surfaces.map((surface) => {
   }
   return result.stdout
     .split("\n")
-    .filter((line) => line.endsWith(": test"))
+    .filter((line) => line.startsWith("suite_") && line.endsWith(": test"))
     .map((line) => line.slice(0, -": test".length))
     .sort();
 });
