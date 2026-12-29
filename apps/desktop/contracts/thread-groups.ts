@@ -416,7 +416,6 @@ function listFacts(state: DesktopAppState, nowMs: number): string {
           pinnedAt: session.pinnedAt ? pinTimes(session.pinnedAt) : undefined,
           archivePending: session.archivePending ? true : undefined,
           ciPending: splitStageTitle(session.title).ciPending ? true : undefined,
-          mcpWaiting: state.mcpWaitsBySession[`${workspace.id}:${session.id}`] ? true : undefined,
         };
       }),
     })),
@@ -435,6 +434,7 @@ function listFacts(state: DesktopAppState, nowMs: number): string {
       nextRun: task.nextRunAt,
     })),
     merging: [...mergeStatusByThread(state.mergeQueue).keys()],
+    mcpWaiting: Object.keys(state.mcpWaitsBySession),
     starting: state.threadStarts.map((start) => start.id),
     runs: runs.map((run) =>
       item(run.workspaceId, scriptRunActivityAt(run), run.scriptName, Boolean(run.archivedAt)),

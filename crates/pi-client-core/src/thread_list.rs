@@ -35,10 +35,6 @@ impl Stamp {
 
 /// List facts of one thread.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "each flag is a separate fact about the thread"
-)]
 pub struct SessionFacts {
     /// Its order.
     pub stamp: Stamp,
@@ -50,8 +46,6 @@ pub struct SessionFacts {
     pub archive_pending: bool,
     /// Its title says that it waits on CI.
     pub ci_pending: bool,
-    /// A run in it waits for an MCP server.
-    pub mcp_waiting: bool,
 }
 
 /// List facts of one workspace, in step with the same workspace of the tree.
@@ -112,6 +106,8 @@ pub struct ListFacts {
     pub wakes: Vec<Wake>,
     /// The keys of the threads in the merge queue.
     pub merging: HashSet<String>,
+    /// The keys of the threads with a run that waits for an MCP server.
+    pub mcp_waiting: HashSet<String>,
     /// The keys of the threads that are still starting and show only as their start.
     pub starting: HashSet<String>,
     /// The script runs.
@@ -370,8 +366,7 @@ fn describe(facts: &ListFacts, entries: &mut [Entry], threads: &[ThreadRef]) {
     let mut pending: HashMap<ThreadRef, bool> = HashMap::new();
     for (entry, thread) in entries.iter_mut().zip(threads) {
         let cards = routing.cards(thread, &facts.dialogs);
-        entry.awaiting = !cards.is_empty()
-            || facts.workspaces[entry.workspace].sessions[entry.session].mcp_waiting;
+        entry.awaiting = !cards.is_empty() || facts.mcp_waiting.contains(&thread.key());
         if cards
             .iter()
             .all(|card| card.owner.session == thread.session)

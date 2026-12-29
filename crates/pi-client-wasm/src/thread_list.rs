@@ -60,10 +60,6 @@ fn flat(threads: Vec<ThreadRef>) -> Vec<String> {
 
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "each flag is a separate fact about the thread"
-)]
 struct SessionInput {
     id: String,
     archived: bool,
@@ -73,7 +69,6 @@ struct SessionInput {
     pinned_at: Option<u32>,
     archive_pending: bool,
     ci_pending: bool,
-    mcp_waiting: bool,
 }
 
 #[allow(
@@ -178,6 +173,7 @@ struct ListInput {
     pinned_order: Vec<String>,
     wakes: Vec<WakeInput>,
     merging: HashSet<String>,
+    mcp_waiting: HashSet<String>,
     starting: HashSet<String>,
     runs: Vec<ItemInput>,
     starts: Vec<ItemInput>,
@@ -1084,7 +1080,6 @@ fn list_facts(mut input: ListInput) -> ListFacts {
                     pinned_at: session.pinned_at,
                     archive_pending: session.archive_pending,
                     ci_pending: session.ci_pending,
-                    mcp_waiting: session.mcp_waiting,
                 })
                 .collect(),
         })
@@ -1107,6 +1102,7 @@ fn list_facts(mut input: ListInput) -> ListFacts {
             })
             .collect(),
         merging: input.merging,
+        mcp_waiting: input.mcp_waiting,
         starting: input.starting,
         runs: input.runs.into_iter().map(item).collect(),
         starts: input.starts.into_iter().map(item).collect(),
