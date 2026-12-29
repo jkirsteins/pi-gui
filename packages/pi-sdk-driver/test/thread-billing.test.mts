@@ -367,3 +367,36 @@ await test("a thread with a stored plan on openai sends nothing until a model is
   }
   await finish(env);
 });
+
+await test("a thread title request uses the thread's billing credential", async () => {
+  const cases = [
+    { maker: "anthropic", billing: "api" },
+    { maker: "openai", billing: "api" },
+    { maker: "openai", billing: undefined },
+  ] as const;
+  for (const { maker, billing } of cases) {
+    const env = await setup({
+      anthropic: oauth(PLAN_ANTHROPIC),
+      openai: oauth(PLAN_OPENAI),
+    });
+    env.keys.set("anthropic", KEY_ANTHROPIC);
+    env.keys.set("openai", KEY_OPENAI);
+    try {
+      await env.driver.generateThreadTitle(env.workspace, {
+        prompt: "hello",
+        model: { ...MODELS[maker], ...(billing ? { billing } : {}) },
+      });
+      assert.ok(env.requests.length > 0);
+      for (const request of env.requests) {
+        if (maker === "anthropic") {
+          assert.equal(request.xApiKey, KEY_ANTHROPIC);
+          assert.equal(request.authorization, undefined);
+        } else {
+          assert.equal(request.authorization, `Bearer ${KEY_OPENAI}`);
+        }
+      }
+    } finally {
+      await finish(env);
+    }
+  }
+});

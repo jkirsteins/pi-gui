@@ -167,7 +167,11 @@ async function createThreadSession(
         (await store.buildCreateSessionOptions(targetWorkspace.workspaceId)) ?? {};
       initialModel =
         input.provider && input.modelId
-          ? { provider: input.provider, modelId: input.modelId }
+          ? {
+              provider: input.provider,
+              modelId: input.modelId,
+              ...(input.billing ? { billing: input.billing } : {}),
+            }
           : createOptions.initialModel;
       initialThinkingLevel = input.thinkingLevel ?? createOptions.initialThinkingLevel;
       session = await store.driver.createSession(targetWorkspace, {

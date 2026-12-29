@@ -51,7 +51,11 @@ export async function runSmallModelPrompt(
     retry: { enabled: false },
   });
   const resourceLoader = createResourceLoader(options.systemPrompt);
-  const modelRuntime = await createSmallModelRuntime(deps.agentDir, deps.providerApiKey);
+  const modelRuntime = await createSmallModelRuntime(
+    deps.agentDir,
+    deps.providerApiKey,
+    options.model,
+  );
 
   const titleModel = await resolveSmallModel(modelRuntime, options.model);
   if (!titleModel) {
@@ -98,12 +102,13 @@ export async function runSmallModelPrompt(
 async function createSmallModelRuntime(
   agentDir: string,
   providerApiKey: ProviderApiKeyLookup = () => undefined,
+  model?: SessionModelSelection,
 ): Promise<ModelRuntime> {
   const modelRuntime = await ModelRuntime.create({
     credentials: createBillingCredentials(
       await createPiAuthStorage(join(agentDir, "auth.json")),
       providerApiKey,
-      () => undefined,
+      (providerId) => (providerId === model?.provider ? model.billing : undefined),
     ),
     modelsPath: join(agentDir, "models.json"),
     refreshOnCreate: false,
