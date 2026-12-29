@@ -140,7 +140,7 @@ In a real claude-bridge thread that runs the lifecycle plugin, the first turn of
 
 ### Requirement: A lead cut off by pi-gui stopping continues after launch
 
-When pi-gui launches, the system SHALL send one thread message from pi-gui to each thread that the catalog lists as running and that is the lead of a task. The message SHALL say that the app stopped during the thread's turn and that a running tool call has no result, and SHALL tell the agent to check the state of the work and continue. A lead with a cut-off question to ask again SHALL get only the message about that question. Any other thread SHALL get no message for its cut-off turn.
+When pi-gui launches, the system SHALL send one thread message from pi-gui to each thread that the catalog lists as running and that is the lead of a task. The message SHALL say that the app stopped during the thread's turn and that a running tool call has no result, and SHALL tell the agent to check the state of the work and continue. A lead that shows a card again after the launch (see `user-questions`) SHALL get no message. Any other thread SHALL get no message for its cut-off turn.
 
 #### Scenario: Killed while a lead and a Freeform thread are working
 
@@ -157,6 +157,6 @@ When pi-gui launches, the system SHALL send one thread message from pi-gui to ea
 
 #### Scenario: A question to ask again comes first
 
-- **WHEN** the message for a thread after a launch is chosen for: a lead that was running and has no cut-off question; a lead that was running and has one cut-off question; a thread that was not a running lead and has one cut-off question; and a thread that was not a running lead and has none
-- **THEN** the first gets the cut-off turn message, the second and third get the message about the question, and the fourth gets no message
-- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/cut-off-questions.spec.ts -g "a cut-off lead is told to continue, and a question to ask again comes first"`
+- **WHEN** the message for a thread after a launch is chosen for: a lead that was running and shows no card again; a lead that was running and shows a card again; a thread that was not a running lead and shows a card again; and a thread that was not a running lead and shows none
+- **THEN** the first gets the cut-off turn message, and the other three get no message
+- **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/cut-off-questions.spec.ts -g "a cut-off lead is told to continue unless it shows a card again"`
