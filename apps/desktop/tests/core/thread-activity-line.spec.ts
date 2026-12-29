@@ -4,6 +4,7 @@ import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
 import { WORKFLOWS_FILE_VERSION, type WorkflowRecord } from "../../contracts/workflows";
 import { writeWorkflowsFile } from "../../electron/workflows/workflow-store";
 import {
+  addWorkspaceViaIpc,
   emitTestSessionEvent,
   launchDesktop,
   makeUserDataDir,
@@ -152,9 +153,9 @@ test("a removed and re-added thread shows no stale line", async () => {
     await emit({ type: "runCompleted", snapshot: snapshot("idle") });
     await expect(activity).toHaveText("Waiting for 2 subtasks");
 
-    await window.evaluate((id) => window.piApp!.removeWorkspace(id), workspacePath);
+    await window.evaluate((id) => globalThis.window.piApp!.removeWorkspace(id), workspacePath);
     await expect(row).toHaveCount(0);
-    await window.evaluate((path) => window.piApp!.addWorkspacePath(path), workspacePath);
+    await addWorkspaceViaIpc(window, workspacePath);
     await expect(row).toHaveCount(1);
     await expect(row.locator(".session-row__activity")).toHaveCount(0);
   } finally {
