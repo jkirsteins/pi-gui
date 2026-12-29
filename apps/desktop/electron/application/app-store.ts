@@ -7,7 +7,6 @@ import { ProviderLimitTracker } from "../conversation/provider-limits";
 import type { ProviderLimitStatus } from "../../contracts/limit-status";
 import { shareEqualRuntimeParts } from "./runtime-sharing";
 import { cutOffNotice } from "../conversation/cut-off-questions";
-import { restoredAnswerText } from "../conversation/restored-cards";
 import { workingThreadRefs } from "./working-threads";
 import {
   section,
@@ -123,7 +122,6 @@ import {
   type SendChildThreadFollowUpInput,
   type SetChildSupervisionLoopInput,
   type SelectedTranscriptRecord,
-  type SessionExtensionDialogRecord,
   type SessionExtensionNoticeRecord,
   type SessionExtensionUiUpdate,
   type StartThreadInput,
@@ -5678,11 +5676,10 @@ export class DesktopAppStore {
     this.emit();
     await Promise.all(
       pendingDialogs.map((dialog) =>
-        this.respondToCard(
-          sessionRef,
-          { requestId: dialog.requestId, cancelled: true } satisfies HostUiResponse,
-          dialog,
-        ),
+        this.respondToCard(sessionRef, {
+          requestId: dialog.requestId,
+          cancelled: true,
+        } satisfies HostUiResponse),
       ),
     );
   }
@@ -5715,47 +5712,13 @@ export class DesktopAppStore {
   }
 
   /**
-   * Every card answer goes through here. It takes the card down, answers it in the runtime, and,
-   * for a card shown again after the app stopped, sends the answer to the thread as one message
-   * from the app. Closing such a card sends nothing. `known` is a dialog the caller already took
-   * down.
+   * Every card answer goes through here: it takes the card down and answers it in the runtime.
+   * The runtime itself sends the answer to a card shown again to its thread.
    */
-  private async respondToCard(
-    sessionRef: SessionRef,
-    response: HostUiResponse,
-    known?: SessionExtensionDialogRecord,
-  ): Promise<void> {
-    const dialog =
-      known ??
-      this.sessionState.extensionUiBySession
-        .get(sessionKey(sessionRef))
-        ?.pendingDialogs.find((entry) => entry.requestId === response.requestId);
+  private async respondToCard(sessionRef: SessionRef, response: HostUiResponse): Promise<void> {
     this.removePendingExtensionDialog(sessionRef, response.requestId);
     this.clearExtensionDialogTimeout(sessionRef, response.requestId);
     await this.driver.respondToHostUiRequest(sessionRef, response);
-    if (!dialog || !("restored" in dialog) || dialog.restored !== true) return;
-    const option =
-      "value" in response
-        ? response.value
-        : "confirmed" in response
-          ? response.confirmed
-            ? "Confirm"
-            : "Cancel"
-          : undefined;
-    if (option === undefined) return;
-    await this.conversationOwner.deliverBackgroundInstruction(
-      sessionRef,
-      restoredAnswerText(dialog.title, option),
-      {
-        startedBy: "user",
-        threadMessage: {
-          id: randomUUID(),
-          kind: "message",
-          appSender: { kind: "pi-gui" },
-          restoredAnswer: { title: dialog.title, option },
-        },
-      },
-    );
   }
 
   /**

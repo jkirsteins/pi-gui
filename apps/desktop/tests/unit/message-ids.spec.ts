@@ -37,6 +37,8 @@ function conversation(
     queueWriteMs?: number;
     /** The extension command `/handoff` turns out to need a terminal. */
     blockedCommand?: boolean;
+    /** The thread shows a card again after a launch. */
+    restoredCard?: boolean;
   } = {},
 ) {
   let status: "idle" | "running" = "idle";
@@ -44,6 +46,7 @@ function conversation(
   const sends: Held[] = [];
   const writes: HeldWrite[] = [];
   const renames: string[] = [];
+  const queueWrites: SessionQueuedMessage[][] = [];
   const errors = new Map<string, { message: string }>();
   const host = {
     initialize: async () => undefined,
@@ -68,6 +71,7 @@ function conversation(
           sends.push({ input, accept: () => options?.onAccepted?.(), resolve, reject }),
         ),
       replaceQueuedMessages: async (_ref: SessionRef, messages: SessionQueuedMessage[]) => {
+        queueWrites.push(messages);
         if (faults.queueWriteMs) {
           await new Promise((resolve) => setTimeout(resolve, faults.queueWriteMs));
         }
@@ -88,7 +92,7 @@ function conversation(
     waitForStartingPrompt: async () => undefined,
     consumeInterruptedRun: () => false,
     isThreadPaused: () => false,
-    hasRestoredCard: () => false,
+    hasRestoredCard: () => faults.restoredCard === true,
     diskLevel: () => "ok",
     hasPendingQuestion: () => false,
     getQueuedComposerMessages: () => queue,
@@ -149,6 +153,7 @@ function conversation(
       status = next;
     },
     sends,
+    queueWrites,
     renames,
     errors,
     queue: () => queue,
@@ -323,4 +328,25 @@ test("an extension command that needs a terminal is not counted as taken", async
   await outcome;
   await ran.submit("/handoff", id("b"));
   expect(ran.sends).toHaveLength(1);
+});
+
+test("a phone message to an idle thread with a card shown again is queued, not sent", async () => {
+  const thread = conversation({ restoredCard: true });
+  const submitted = Promise.resolve(
+    (
+      thread.phone as unknown as {
+        submit: (
+          t: SessionRef,
+          text: string,
+          d: undefined,
+          a: readonly ComposerAttachment[],
+          m: string,
+        ) => Promise<unknown>;
+      }
+    ).submit(ref, "from the phone", undefined, [], id("p")),
+  );
+  await submitted;
+  expect(thread.queueWrites).toHaveLength(1);
+  expect(thread.queueWrites[0]!.map((message) => message.text)).toEqual(["from the phone"]);
+  expect(thread.sends).toHaveLength(0);
 });

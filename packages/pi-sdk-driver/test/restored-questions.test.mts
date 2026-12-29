@@ -13,11 +13,13 @@ import type {
 import { sessionKey } from "@pi-gui/session-driver";
 import type {
   HostUiRequest,
+  SessionQueuedMessage,
   SessionDriverEvent,
   SessionRef,
   SessionTranscriptQuestion,
 } from "@pi-gui/session-driver";
 import { PiSdkDriver } from "../dist/pi-sdk-driver.js";
+import type { QueuedStartGate } from "../dist/session-supervisor.js";
 import { createAgentSessionRuntimeWithNpmFallback } from "../dist/npm-package-fallback.js";
 
 type StreamFunction = AgentSessionRuntime["session"]["agent"]["streamFunction"];
@@ -91,12 +93,15 @@ async function fixture(t: TestContext) {
   );
 
   let modelRequests = 0;
-  const open = async (ref?: SessionRef) => {
+  /** The text of each message of each model request, in order. */
+  const requestTexts: string[][] = [];
+  const open = async (ref?: SessionRef, options: { queuedStartGate?: QueuedStartGate } = {}) => {
     let ui!: ExtensionUIContext;
     const events: SessionDriverEvent[] = [];
     const driver = new PiSdkDriver({
       agentDir,
       catalogFilePath: join(root, "catalogs.json"),
+      ...(options.queuedStartGate ? { queuedStartGate: options.queuedStartGate } : {}),
       createAgentSessionRuntimeImpl: async (runtimeOptions) => {
         const runtime = await createAgentSessionRuntimeWithNpmFallback({
           ...runtimeOptions,
@@ -112,8 +117,22 @@ async function fixture(t: TestContext) {
             ],
           },
         });
-        runtime.session.agent.streamFunction = (model) => {
+        runtime.session.agent.streamFunction = (model, context) => {
           modelRequests += 1;
+          requestTexts.push(
+            context.messages.map((message) => {
+              const content = (message as { content?: unknown }).content;
+              return typeof content === "string"
+                ? content
+                : Array.isArray(content)
+                  ? content
+                      .map((part: { type?: string; text?: string }) =>
+                        part.type === "text" ? (part.text ?? "") : "",
+                      )
+                      .join("")
+                  : "";
+            }),
+          );
           return reply(model, `reply ${modelRequests}`);
         };
         return runtime;
@@ -152,10 +171,21 @@ async function fixture(t: TestContext) {
       }
       throw new Error(`timed out waiting for ${what}`);
     };
+    const runs = () => events.filter((event) => event.type === "runCompleted").length;
+    /** The driver's queue as its newest snapshot reports it. */
+    const queue = () => {
+      for (let index = events.length - 1; index >= 0; index -= 1) {
+        const event = events[index]!;
+        if (event.type === "sessionUpdated") return event.snapshot.queuedMessages ?? [];
+      }
+      return [];
+    };
     return {
       driver,
       ref: subscribed,
       events,
+      runs,
+      queue,
       ui: () => ui,
       requests,
       until,
@@ -190,7 +220,7 @@ async function fixture(t: TestContext) {
     }
     throw new Error(`timed out waiting for ${what}`);
   };
-  return { open, marks, untilMarks, modelRequests: () => modelRequests };
+  return { open, marks, untilMarks, modelRequests: () => modelRequests, requestTexts };
 }
 
 const stripped = (request: HostUiRequest) => {
@@ -291,6 +321,12 @@ await test("a card shown again comes from its record and keeps its mark until it
     requestId: design.requestId,
     confirmed: true,
   });
+  // The answer starts exactly one run, whose last message carries the card and the answer.
+  await third.until("the answer's run", () => third.runs() >= 1);
+  assert.equal(f.modelRequests(), requestsBefore + 1);
+  const last = f.requestTexts.at(-1)!.at(-1)!;
+  assert.ok(last.includes("Approve design: R"), last);
+  assert.ok(last.includes("Confirm"), last);
   await f.untilMarks(third.ref, "no marks", (ids) => ids.length === 0);
   const done = await third.questions();
   assert.deepEqual(
@@ -301,7 +337,6 @@ await test("a card shown again comes from its record and keeps its mark until it
       [design.requestId, { type: "picked", option: "Confirm" }],
     ],
   );
-  assert.equal(f.modelRequests(), requestsBefore);
 });
 
 await test("the same card asked again takes the answer given to the card shown again once", async (t) => {
@@ -381,4 +416,92 @@ await test("the same card asked again takes the answer given to the card shown a
     cancelled: true,
   });
   assert.equal(await secondAsk, false);
+});
+
+/** A start gate that never grants, as main's turn gate does for a paused tree. */
+const holdingGate: QueuedStartGate = {
+  acquire: (_request, signal) =>
+    new Promise<void>((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(new Error("withdrawn")));
+    }),
+  release: () => undefined,
+};
+
+const heldNote = (): SessionQueuedMessage => {
+  const now = new Date().toISOString();
+  return {
+    id: "q-held-2h",
+    mode: "steer",
+    text: "Held 2H",
+    threadMessage: {
+      id: "tm-held-2h",
+      kind: "message",
+      senderWorkspaceId: "restored-workspace",
+      senderSessionId: "other",
+      project: "project",
+    },
+    createdAt: now,
+    updatedAt: now,
+  };
+};
+
+await test("the answer to a card shown again goes first and is queued again until it is in the thread", async (t) => {
+  const f = await fixture(t);
+  const first = await f.open();
+  await first.run("first");
+  void first
+    .ui()
+    .confirm("Approve design: R", "Summary", { tabs } as ExtensionUIDialogOptions)
+    .catch(() => {});
+  await first.until("the card", () => first.requests().length === 1);
+  const [design] = first.requests() as [HostUiRequest];
+  await f.untilMarks(first.ref, "a mark", (ids) => ids.length === 1);
+  await first.driver.closeSession(first.ref);
+
+  // A driver whose gate holds every queued start.
+  const second = await f.open(first.ref, { queuedStartGate: holdingGate });
+  await second.driver.restoreQuestions(second.ref, await f.marks(second.ref));
+  await second.until("the card again", () => second.requests().length === 1);
+  await second.driver.replaceQueuedMessages(second.ref, [heldNote()]);
+  await second.driver.respondToHostUiRequest(second.ref, {
+    requestId: design.requestId,
+    confirmed: true,
+  });
+  const answerOf = (message: SessionQueuedMessage) =>
+    message.threadMessage?.restoredAnswer?.requestId === design.requestId;
+  await second.until("the answer queued", () => second.queue().some(answerOf));
+  const queued = second.queue();
+  assert.equal(queued.length, 2);
+  assert.ok(answerOf(queued[0]!), "the answer goes first");
+  assert.equal(queued[1]!.text, "Held 2H");
+  assert.deepEqual(await f.marks(second.ref), [design.requestId]);
+  const before = f.modelRequests();
+  await second.driver.closeSession(second.ref);
+
+  // A new driver whose gate lets starts through.
+  const third = await f.open(first.ref);
+  const restored = await third.driver.restoreQuestions(third.ref, await f.marks(third.ref));
+  assert.deepEqual(restored, [design.requestId]);
+  assert.equal(third.requests().length, 0, "no card is shown again");
+  await third.driver.replaceQueuedMessages(third.ref, [heldNote()]);
+  await third.until("both delivered", () =>
+    f.requestTexts.slice(before).some((texts) => texts.some((text) => text.includes("Held 2H"))),
+  );
+  const fresh = f.requestTexts.slice(before);
+  const answers = fresh[0]!.filter((text) => text.includes("The user answered a card"));
+  assert.equal(answers.length, 1);
+  assert.ok(fresh[0]!.at(-1)!.includes("The user answered a card"));
+  assert.ok(!fresh[0]!.some((text) => text.includes("Held 2H")));
+  const later = fresh.find((texts) => texts.some((text) => text.includes("Held 2H")))!;
+  assert.equal(later.filter((text) => text.includes("Held 2H")).length, 1);
+  await f.untilMarks(third.ref, "no marks", (ids) => ids.length === 0);
+  await third.until("runs settle", () => third.runs() >= 1);
+  await third.driver.closeSession(third.ref);
+
+  const fourth = await f.open(first.ref);
+  const again = await fourth.driver.restoreQuestions(fourth.ref, [design.requestId]);
+  assert.deepEqual(again, []);
+  assert.equal(fourth.requests().length, 0);
+  await sleep(100);
+  assert.equal(fourth.queue().filter((message) => message.threadMessage?.restoredAnswer).length, 0);
 });

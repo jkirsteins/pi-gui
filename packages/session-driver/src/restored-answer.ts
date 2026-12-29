@@ -1,8 +1,6 @@
-import { splitQuestionTitle } from "../../contracts/question-dialogs";
-
 /** The message that carries the user's answer to a card shown again after the app stopped. */
 export function restoredAnswerText(title: string, option: string): string {
-  const heading = splitQuestionTitle(title).heading;
+  const heading = title.trim().split("\n")[0]?.trim() ?? "";
   return [
     "The user answered a card that was still open when the app stopped.",
     `Card: ${JSON.stringify(heading)}`,

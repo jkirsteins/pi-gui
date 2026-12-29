@@ -65,6 +65,7 @@ import {
   SENT_FROM_CUSTOM_TYPE,
   questionOf,
   readThreadMessageDetails,
+  restoredAnswerText,
   SESSION_BUSY_ERROR_CODE,
   sessionKey,
   THREAD_MESSAGE_CUSTOM_TYPE,
@@ -150,6 +151,7 @@ import {
   persistedToolOutput,
   questionOutcome,
   restorableQuestionIds,
+  pendingRestoredAnswers,
   askedQuestionOf,
   restoredAnswerOption,
   previewFromSessionInfo,
@@ -1147,8 +1149,28 @@ export class SessionSupervisor {
     const record = await this.ensureRecord(sessionRef);
     const branch = this.requireSession(record).sessionManager.getBranch();
     const picked = restorableQuestionIds(branch, requestIds);
+    // An answer given before the app stopped that is not in the session yet is queued again.
+    const answers = pendingRestoredAnswers(branch, requestIds).filter(
+      (answer) => !picked.includes(answer.requestId),
+    );
+    const holds = (requestId: string) =>
+      [...record.queuedMessages, ...record.heldThreadMessages].some(
+        (message) => message.threadMessage?.restoredAnswer?.requestId === requestId,
+      );
+    const queued = answers.filter((answer) => !holds(answer.requestId));
+    if (queued.length > 0) {
+      record.queuedMessages = [
+        ...queued.map((answer) =>
+          restoredAnswerMessage(answer.requestId, answer.title, answer.option),
+        ),
+        ...record.queuedMessages,
+      ];
+      record.updatedAt = nowIso();
+      this.queueDriverEvents(record, [sessionUpdatedEvent(record)]);
+    }
+    const answered = answers.map((answer) => answer.requestId);
     for (const requestId of requestIds) {
-      if (picked.includes(requestId)) continue;
+      if (picked.includes(requestId) || answered.includes(requestId)) continue;
       void this.catalogs.sessions
         .setQuestionOpen(record.ref, requestId, false)
         .catch((error: unknown) => console.warn("[pi-sdk-driver] question mark failed:", error));
@@ -1187,7 +1209,8 @@ export class SessionSupervisor {
       });
       this.emitHostUiRequest(record, request);
     }
-    return picked;
+    if (queued.length > 0) this.startQueuedMessageWhenIdle(record);
+    return [...picked, ...answered];
   }
 
   /** Answers a card the user already answered when it was shown again; writes both halves of its record. */
@@ -1243,7 +1266,9 @@ export class SessionSupervisor {
     record.pendingHostUiRequests.delete(requestId);
     record.restoredRequestIds.delete(requestId);
     const outcome = questionOutcome(response);
+    const picked = outcome.type === "picked";
     try {
+      // An answer keeps the card's mark until its message is in the session.
       this.recordQuestion(
         record,
         this.requireSession(record).sessionManager,
@@ -1251,10 +1276,19 @@ export class SessionSupervisor {
         question,
         nowIso(),
         outcome,
-        { markOpen: true, restored: outcome.type === "picked" },
+        { markOpen: !picked, restored: picked },
       );
     } catch (error) {
       console.warn("[pi-sdk-driver] question record failed:", error);
+    }
+    if (outcome.type === "picked") {
+      // The answer goes before every message that waited behind the card.
+      record.queuedMessages = [
+        restoredAnswerMessage(requestId, question.title, outcome.option),
+        ...record.queuedMessages,
+      ];
+      record.updatedAt = nowIso();
+      this.queueDriverEvents(record, [sessionUpdatedEvent(record)]);
     }
     this.startQueuedMessageWhenIdle(record);
   }
@@ -2216,8 +2250,16 @@ export class SessionSupervisor {
           }
           record.archivedAt ??= archivedAt;
         };
+        // A queued answer to a card shown again cannot be removed by the app.
+        const nextIds = new Set(next.map((message) => message.id));
+        const keptAnswers = previous.filter(
+          (message) =>
+            message.threadMessage?.restoredAnswer !== undefined &&
+            !nextIds.has(message.id) &&
+            !record.startedQueuedMessageIds.has(message.id),
+        );
         record.queuedMessages = threadMessagesBeforeShell(
-          next.map((message) => cloneQueuedMessage(message)),
+          [...keptAnswers, ...next].map((message) => cloneQueuedMessage(message)),
         );
         record.queuedStartFailed = false;
         // A newly queued message from the user brings the thread back from the archive, as a
@@ -2447,6 +2489,14 @@ export class SessionSupervisor {
         const starting = first;
         try {
           await sent;
+          const answer = starting.threadMessage?.restoredAnswer;
+          if (answer) {
+            await this.catalogs.sessions
+              .setQuestionOpen(record.ref, answer.requestId, false)
+              .catch((error: unknown) =>
+                console.warn("[pi-sdk-driver] question mark failed:", error),
+              );
+          }
         } catch (error) {
           const neverStarted = record.startingQueuedMessage === starting;
           if (neverStarted && granted && candidate) gate?.release(record.ref, candidate.id);
@@ -5671,6 +5721,28 @@ function takeUnstartedThreadMessages(record: ManagedSessionRecord): SessionQueue
   record.queuedMessages = [];
   record.taken = [];
   return taken;
+}
+
+/** The thread message that carries the user's answer to a card shown again. */
+function restoredAnswerMessage(
+  requestId: string,
+  title: string,
+  option: string,
+): SessionQueuedMessage {
+  const at = nowIso();
+  return {
+    id: crypto.randomUUID(),
+    mode: "steer",
+    text: restoredAnswerText(title, option),
+    threadMessage: {
+      id: crypto.randomUUID(),
+      kind: "message",
+      appSender: { kind: "pi-gui" },
+      restoredAnswer: { requestId, title, option },
+    },
+    createdAt: at,
+    updatedAt: at,
+  };
 }
 
 function threadCustomMessage(text: string, details: ThreadMessageDetails) {

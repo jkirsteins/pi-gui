@@ -231,3 +231,15 @@ The scenario checks prove:
 - Unit: the cut-off lead message is chosen only for a running lead that shows no card; a child that shows a card is left out of the launch report and reported once when its next run ends; working threads exclude any thread with an open dialog; Pause-all for given threads pauses only their trees; a forgotten thread is not continued on Resume; the workflow owner neither relays nor records a restored card and still answers and records its outcome; a restored merge answer joins the queue or removes the approval, and nothing else does.
 
 Not verified (accepted risk): the wiring in `main.ts` of the working count into the prompt and `pauseForQuit` beyond the "no prompt" check; the launch wiring that feeds the restored set into the lead notice and the child report; a real lifecycle lead through a real `set_stage` (a project tool stands in); restored cards on the workflow board; desktop notifications.
+
+## Review fix round 1
+
+All five blocking findings were checked against the code at b8489da92 and accepted. The fix plan is in `tasks.md`, section "Review fix round 1".
+
+- Findings 1 and 2 change Decisions 3 and 5. The driver makes the answer message in `closeRestored`, puts it first in the queue in the same step that records the outcome, and keeps the catalog mark until the message is in the session. `restoreQuestions` queues an answer again at a launch when the session does not hold it yet. The app no longer delivers the answer. This removes the race (a held message started by the released hold, or a paused queue with the answer appended last) and the loss (outcome saved, mark cleared, send failed).
+- Finding 3: a message the app would send directly to an idle thread with a restored card is queued instead, so the driver's hold covers every path.
+- Finding 4 changes Decision 1: `listOpenQuestions` removes marks of threads the catalog no longer has.
+- Finding 5: the stale-draft fix from b8489da92 joins the contract as a `shared-client-core` requirement.
+
+Accepted risk: a queued answer message cannot be removed from the queue by the user; it goes with the thread's next run.
+

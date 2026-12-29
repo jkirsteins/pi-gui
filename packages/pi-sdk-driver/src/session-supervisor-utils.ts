@@ -1295,3 +1295,45 @@ export function restoredAnswerOption(
   }
   return undefined;
 }
+
+/**
+ * The marked questions whose answer, given on a card shown again, is not in the session yet: the
+ * last outcome entry is a restored pick and no thread message with that answer follows it.
+ */
+export function pendingRestoredAnswers(
+  branch: readonly BranchEntry[],
+  requestIds: readonly string[],
+): { requestId: string; title: string; option: string }[] {
+  const found: { requestId: string; title: string; option: string }[] = [];
+  for (const requestId of requestIds) {
+    let answerAt = -1;
+    let option: string | undefined;
+    for (const [index, entry] of branch.entries()) {
+      if (!isQuestionRecordEntry(entry)) continue;
+      const data: unknown = entry.data;
+      if (!isRecord(data) || data.requestId !== requestId || data.outcome === undefined) continue;
+      const outcome = parseQuestionRecordOutcome(data.outcome);
+      if (data.restored === true && outcome?.type === "picked") {
+        answerAt = index;
+        option = outcome.option;
+      } else {
+        answerAt = -1;
+        option = undefined;
+      }
+    }
+    if (answerAt < 0 || option === undefined) continue;
+    const delivered = branch.slice(answerAt + 1).some((entry) => {
+      const custom = entry as { type?: string; customType?: string; details?: unknown };
+      return (
+        custom.type === "custom_message" &&
+        custom.customType === THREAD_MESSAGE_CUSTOM_TYPE &&
+        readThreadMessageDetails(custom.details)?.restoredAnswer?.requestId === requestId
+      );
+    });
+    if (delivered) continue;
+    const question = askedQuestionOf(branch, requestId);
+    if (!question) continue;
+    found.push({ requestId, title: question.title, option });
+  }
+  return found;
+}

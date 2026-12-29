@@ -995,7 +995,11 @@ async function sendComposerSubmit(
   }
   let isRunning = selectedSession?.status === "running";
   // A paused tree starts nothing before Resume: every message waits in the queue.
-  let paused = store.isThreadPaused(sessionRef) || store.diskLevel() === "critical";
+  // A card shown again holds every message behind it: the driver's queue keeps it until then.
+  let paused =
+    store.isThreadPaused(sessionRef) ||
+    store.diskLevel() === "critical" ||
+    store.hasRestoredCard(sessionRef);
   // An agent's start of an idle thread waits for its turn at the gate; the thread is untouched meanwhile.
   let passedTurnGate = false;
   if (
