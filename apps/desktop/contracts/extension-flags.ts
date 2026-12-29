@@ -23,6 +23,19 @@ export interface SessionPicks {
   readonly effort?: string;
 }
 
+export type PickerKind = "model" | "effort";
+
+/** The flags with one picker's pick set, or removed when `value` is undefined. */
+export function withPick(
+  flags: Readonly<Record<string, boolean | string>> | undefined,
+  picker: PickerKind,
+  value: boolean | string | undefined,
+): Record<string, boolean | string> {
+  const name = picker === "model" ? MODEL_PICKED_FLAG : EFFORT_PICKED_FLAG;
+  const { [name]: _previous, ...rest } = flags ?? {};
+  return value === undefined ? rest : { ...rest, [name]: value };
+}
+
 /** The picks a thread's saved start flags record. */
 export function picksOf(
   flags: Readonly<Record<string, boolean | string>> | undefined,

@@ -257,7 +257,8 @@ import {
   selectionAfterArchive,
   workflowTreeOf,
 } from "../../contracts/archive-family";
-import { picksOf } from "../../contracts/extension-flags";
+import { picksOf, withPick, type PickerKind } from "../../contracts/extension-flags";
+import { threadDefault, type ThreadDefault } from "../orchestration/thread-default";
 import { resolveExtensionFlags, type ResolvedExtensionFlags } from "../workspace/extension-flags";
 import {
   createConversationOwner,
@@ -957,6 +958,8 @@ export class DesktopAppStore {
           : this.cancelPendingDialogsForSession(sessionRef, { questions: true }),
       closeQuestionsForStop: (sessionRef) =>
         this.cancelPendingDialogsForSession(sessionRef, { questions: true }),
+      recordPick: (sessionRef, picker, value) => this.recordPick(sessionRef, picker, value),
+      threadDefault: (sessionRef) => this.threadDefaultOf(sessionRef),
       refreshState: (refreshOptions) => this.refreshState(refreshOptions),
       emit: () => this.emit(),
       withError: (error) => this.withError(error),
@@ -6555,6 +6558,42 @@ export class DesktopAppStore {
       if (Object.keys(chosen).length > 0) this.extensionFlagsByWorkspace.set(workspaceId, chosen);
       else this.extensionFlagsByWorkspace.delete(workspaceId);
     }
+    this.schedulePersistUiState();
+  }
+
+  private threadDefaultOf(ref: SessionRef): ThreadDefault {
+    return threadDefault({
+      workspace: this.state.workspaces.find((workspace) => workspace.id === ref.workspaceId),
+      lifecycleEnabled: this.isBuiltinExtensionEnabled(LIFECYCLE_BUILTIN),
+      childGoal: this.state.orchestrationChildren.find(
+        (child) =>
+          child.childWorkspaceId === ref.workspaceId && child.childSessionId === ref.sessionId,
+      )?.goal,
+      runsWorkflow: this.workflowOf(ref) !== null,
+      runtime: this.runtimeByWorkspace.get(ref.workspaceId),
+    });
+  }
+
+  async setSessionDefault(
+    target: WorkspaceSessionTarget,
+    picker: PickerKind,
+  ): Promise<DesktopAppState> {
+    return this.conversationOwner.setSessionDefault(target, picker);
+  }
+
+  private recordPick(
+    sessionRef: SessionRef,
+    picker: PickerKind,
+    value: boolean | string | undefined,
+  ): void {
+    const key = sessionKey(sessionRef);
+    const flags = withPick(this.sessionState.extensionFlagsBySession.get(key), picker, value);
+    if (Object.keys(flags).length > 0) this.sessionState.extensionFlagsBySession.set(key, flags);
+    else this.sessionState.extensionFlagsBySession.delete(key);
+    this.state = {
+      ...this.state,
+      extensionFlagsBySession: mapToRecord(this.sessionState.extensionFlagsBySession),
+    };
     this.schedulePersistUiState();
   }
 

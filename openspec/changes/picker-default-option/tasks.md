@@ -7,9 +7,9 @@
 
 ## 2. Picks and Default in a running thread
 
-- [ ] 2.1 Write the "each way to pick" test and the "thread from before this change" test in `apps/desktop/tests/unit/thread-picks.spec.ts`. The second one reads a fixed `ui-state.json` text, not one the new code wrote. Then add `recordPick` and `changeSessionThinking`, and record each pick after the driver accepts it (design decision 3).
-- [ ] 2.2 Write `apps/desktop/tests/unit/thread-default.spec.ts`. Then add `electron/orchestration/thread-default.ts` (design decision 4). The test also covers the fallback model and the refused default, with a fake driver, for task 2.3.
-- [ ] 2.3 Add the IPC call `setSessionDefault` in the contract, the preload, the registration and the conversation owner.
+- [x] 2.1 Write the "each way to pick" test and the "thread from before this change" test in `apps/desktop/tests/unit/thread-picks.spec.ts`. The second one reads a fixed `ui-state.json` text, not one the new code wrote. Then add `recordPick` and `changeSessionThinking`, and record each pick after the driver accepts it (design decision 3).
+- [x] 2.2 Write `apps/desktop/tests/unit/thread-default.spec.ts`. Then add `electron/orchestration/thread-default.ts` (design decision 4). The test also covers the fallback model and the refused default, with a fake driver, for task 2.3.
+- [x] 2.3 Add the IPC call `setSessionDefault` in the contract, the preload, the registration and the conversation owner.
 
 ## 3. The pickers
 

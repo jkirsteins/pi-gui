@@ -1,3 +1,4 @@
+import type { SessionModelSelection } from "@pi-gui/session-driver";
 import type { BillingType } from "@pi-gui/session-driver/billing";
 import { modelLabel } from "../../contracts/model-options";
 import { randomUUID } from "node:crypto";
@@ -27,6 +28,8 @@ import type {
   WorkspaceSessionTarget,
 } from "../../contracts/desktop-state";
 import { toSessionRef } from "../application/app-store-utils";
+import type { PickerKind } from "../../contracts/extension-flags";
+import type { ThreadDefault } from "../orchestration/thread-default";
 import { assertComposerAttachmentsAccepted } from "../../contracts/composer-attachments";
 import { composerDelivery, isQuestionDialog } from "../../contracts/question-dialogs";
 import type { CardAnswerResult, PhoneCardAnswer } from "../remote/phone-commands";
@@ -159,6 +162,10 @@ interface ConversationOwnerHost {
     attachments: readonly ComposerAttachment[],
   ): Promise<void>;
   schedulePersistUiState(): void;
+  /** What "Default" means for this thread now. */
+  threadDefault(sessionRef: SessionRef): ThreadDefault;
+  /** Saves the user's pick of one picker; `undefined` puts that picker back on Default. */
+  recordPick(sessionRef: SessionRef, picker: PickerKind, value: boolean | string | undefined): void;
   recordUserMessageRecency(sessionRef: SessionRef): boolean;
   getQueuedComposerMessages(sessionRef: SessionRef): readonly QueuedComposerMessage[];
   setQueuedComposerEditState(
@@ -307,6 +314,8 @@ export interface ConversationOwner {
     billing?: BillingType,
   ): Promise<DesktopAppState>;
   setSessionThinkingLevel(sessionRef: SessionRef, thinkingLevel: string): Promise<DesktopAppState>;
+  /** Puts one picker back on Default and sets the value pi-gui would use for the thread now. */
+  setSessionDefault(target: WorkspaceSessionTarget, picker: PickerKind): Promise<DesktopAppState>;
   cancelCurrentRun(sessionRef: SessionRef | undefined): Promise<DesktopAppState>;
   sendMessageToSession(
     sessionRef: SessionRef,
@@ -383,6 +392,7 @@ export function createConversationOwner(store: ConversationOwnerHost): Conversat
       setSessionModel(store, target, provider, modelId, billing),
     setSessionThinkingLevel: (sessionRef, thinkingLevel) =>
       setSessionThinkingLevel(store, sessionRef, thinkingLevel),
+    setSessionDefault: (target, picker) => setSessionDefault(store, target, picker),
     cancelCurrentRun: (sessionRef) => cancelCurrentRun(store, sessionRef),
     sendMessageToSession: (sessionRef, text, attachments, options) =>
       sendMessageToSession(store, sessionRef, text, attachments, options),
@@ -1643,8 +1653,20 @@ async function applySessionModel(
   return finishSessionChange(store, sessionRef, key, `Model set to ${label}`);
 }
 
-/** Sets the model, records the billing type the driver stores, and returns the model's name. */
+/** Sets the model the user picked and returns its name. */
 async function changeSessionModel(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  model: { provider: string; modelId: string },
+  billing: BillingType | undefined,
+): Promise<string> {
+  const label = await applyModel(store, sessionRef, model, billing);
+  store.recordPick(sessionRef, "model", true);
+  return label;
+}
+
+/** Sets the model, records the billing type the driver stores, and returns the model's name. */
+async function applyModel(
   store: ComposerStore,
   sessionRef: SessionRef,
   model: { provider: string; modelId: string },
@@ -1674,6 +1696,47 @@ async function setSessionThinkingLevel(
   return store.withErrorHandling(() => applySessionThinkingLevel(store, sessionRef, thinkingLevel));
 }
 
+async function setSessionDefault(
+  store: ComposerStore,
+  target: WorkspaceSessionTarget,
+  picker: PickerKind,
+): Promise<DesktopAppState> {
+  await store.initialize();
+  const sessionRef = toSessionRef(target);
+  return store.withErrorHandling(async () => {
+    const value = store.threadDefault(sessionRef);
+    const key = sessionKey(sessionRef);
+    let line: string | undefined;
+    if (picker === "model" && value.models.length > 0) {
+      line = `Model set to Default (${await applyFirstModel(store, sessionRef, value.models)})`;
+    } else if (picker === "effort" && value.thinkingLevel) {
+      await store.driver.setSessionThinkingLevel(sessionRef, value.thinkingLevel);
+      syncSessionConfig(store, key, { thinkingLevel: value.thinkingLevel });
+      line = `Thinking set to Default (${value.thinkingLevel})`;
+    }
+    store.recordPick(sessionRef, picker, undefined);
+    if (line) return finishSessionChange(store, sessionRef, key, line);
+    return store.emit();
+  });
+}
+
+/** Sets the first model the driver accepts; throws its last refusal when it accepts none. */
+async function applyFirstModel(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  models: readonly SessionModelSelection[],
+): Promise<string> {
+  let refusal: unknown;
+  for (const { billing, ...model } of models) {
+    try {
+      return await applyModel(store, sessionRef, model, billing);
+    } catch (error) {
+      refusal = error;
+    }
+  }
+  throw refusal;
+}
+
 async function setSessionThinkingLevelFromPhone(
   store: ComposerStore,
   sessionRef: SessionRef,
@@ -1689,9 +1752,19 @@ async function applySessionThinkingLevel(
   thinkingLevel: string,
 ): Promise<DesktopAppState> {
   const key = sessionKey(sessionRef);
-  await store.driver.setSessionThinkingLevel(sessionRef, thinkingLevel);
-  syncSessionConfig(store, key, { thinkingLevel });
+  await changeSessionThinking(store, sessionRef, thinkingLevel);
   return finishSessionChange(store, sessionRef, key, `Thinking set to ${thinkingLevel}`);
+}
+
+/** Sets the effort the user picked. */
+async function changeSessionThinking(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  thinkingLevel: string,
+): Promise<void> {
+  await store.driver.setSessionThinkingLevel(sessionRef, thinkingLevel);
+  store.recordPick(sessionRef, "effort", thinkingLevel);
+  syncSessionConfig(store, sessionKey(sessionRef), { thinkingLevel });
 }
 
 async function cancelCurrentRun(
@@ -2041,8 +2114,7 @@ async function runComposerCommand(
   }
 
   if (parsed.type === "thinking") {
-    await store.driver.setSessionThinkingLevel(sessionRef, parsed.thinkingLevel);
-    syncSessionConfig(store, key, { thinkingLevel: parsed.thinkingLevel });
+    await changeSessionThinking(store, sessionRef, parsed.thinkingLevel);
     return finishComposerCommand(
       store,
       sessionRef,
