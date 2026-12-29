@@ -4,6 +4,7 @@ title: 'Desktop e2e: fix four tests that fail on jk and one flaky quit-now test'
 status: To Do
 assignee: []
 created_date: '2026-12-29T01:20:45Z'
+updated_date: '2026-12-29T23:22:15Z'
 labels: []
 dependencies: []
 priority: medium
@@ -30,4 +31,11 @@ Related tasks: TASK-530.
 <!-- AC:BEGIN -->
 - [ ] #1 The four listed tests pass on jk
 - [ ] #2 thread-pause "quit now during the wait" passes reliably in repeated runs
+- [ ] #3 extension-continuation "keeps no-tool continuation replies separate and completes only after settlement" passes on jk
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-30 from TASK-473.33 (change seed-usable-test-model): one more test fails on jk, with and without the test model repair of that task. apps/desktop/tests/core/extension-continuation.spec.ts, "keeps no-tool continuation replies separate and completes only after settlement": the thread's sidebar row shows "unseen" where the test does not expect it. extension-custom-messages in this task shows the same sign, so the cause may be shared (not verified). Seen on commit 79efa467f. The user chose to add it here.
+<!-- SECTION:NOTES:END -->
