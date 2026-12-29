@@ -226,7 +226,7 @@ export function endingNotice(
             decidesPlan
               ? "Design and plan approval is set to Lead decides, so decide what to do. Then call update_epic_plan with lead_decisions.design (why, cost and impact)"
               : "Ask the user with ask_user what to do before you act. Then call update_epic_plan"
-          }: satisfied counts it as done so the subtasks waiting on it may start, and drop and edges change the rest of the plan.`,
+          }: satisfied counts it as done so the subtasks waiting on it may start, skip leaves it out of this run without counting it as done and also unblocks them, and drop and edges change the rest of the plan.`,
         ]),
   ].join("\n");
 }

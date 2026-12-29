@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import { createEmptyDesktopAppState } from "../../contracts/desktop-state";
+import { defaultDecisionValues } from "../../contracts/lead-decisions";
 import {
   changePlan,
   type PlanChange,
@@ -24,6 +25,7 @@ import {
   createWorkflowOwner,
   type WorkflowOwnerHost,
 } from "../../electron/workflows/app-store-workflows";
+import { workflowAgentInstructions } from "../../electron/workflows/workflow-agent-prompt";
 import { fakeHost, git, makeRepo, node, record } from "../helpers/workflow-runner-fixture";
 
 const ref = (sessionId: string): SessionRef => ({ workspaceId: "ws", sessionId });
@@ -456,4 +458,95 @@ test("an added subtask starts once its dependencies are merged", async () => {
   expect(byId("TASK-1.4").status).toBe("waiting");
   expect(byId("TASK-1.4").lead).toBeUndefined();
   expect(leads).toBe(1);
+});
+
+test("a skipped subtask stays skipped over later runs and its dependents start", async () => {
+  const { project } = makeRepo();
+  const messages: string[] = [];
+  const archived: SessionRef[] = [];
+  const overrides: Partial<WorkflowOwnerHost> = {
+    startLead: async () => ({ ref: ref("new-lead"), path: leadWith({ stage: "discuss" }).path }),
+    deliver: async (to, text) => {
+      if (to.sessionId === "wf") messages.push(text);
+    },
+    archiveLead: async (lead) => {
+      archived.push(lead);
+    },
+  };
+  const failed = {
+    ...started("TASK-1.2", 1, { stage: "done", outcome: "closed" }),
+    status: "failed" as const,
+    error: "closed",
+  };
+  const first = fakeHost([record([failed, node("TASK-1.3", 2, ["TASK-1.2"])])], project, overrides);
+  const owner = createWorkflowOwner(first.host);
+  const change = {
+    satisfied: [],
+    drop: [],
+    skip: ["TASK-1.2"],
+    seen: { "TASK-1.2": "failed", "TASK-1.3": "waiting" } as const,
+  };
+  const after = changePlan(first.state.workflows[0]!.nodes, change) as WorkflowNode[];
+  expect(
+    await owner.changeWorkflow(ref("wf"), { ...change, shown: planShape(after, undefined) }),
+  ).toEqual({ saved: true });
+  const expectSkipped = (state: { workflows: readonly WorkflowRecord[] }) => {
+    const [skipped, dependent] = state.workflows[0]!.nodes;
+    expect(skipped).toMatchObject({ status: "skipped", lead: failed.lead });
+    expect(skipped!.leadArchived).toBeUndefined();
+    expect(dependent!.lead).toBeDefined();
+  };
+  await owner.tick();
+  expectSkipped(first.state);
+
+  writeFileSync(
+    join(failed.lead!.path, ".pi-gui", "bundled-plugins", "lifecycle", "state.json"),
+    JSON.stringify({ stage: "done", outcome: "completed" }),
+  );
+  await owner.tick();
+  expectSkipped(first.state);
+  const second = fakeHost(structuredClone(first.state.workflows), project, overrides);
+  await createWorkflowOwner(second.host).tick();
+  expectSkipped(second.state);
+  expect(archived).toEqual([]);
+  expect(messages.filter((text) => text.includes("TASK-1.2"))).toEqual([]);
+});
+
+test("the workflow thread is told that it can skip a subtask", async () => {
+  const { project } = makeRepo();
+  const message = async (decides: boolean) => {
+    const messages: string[] = [];
+    const fake = fakeHost(
+      [record([started("TASK-1.2", 1, { stage: "done", outcome: "closed" })])],
+      project,
+      {
+        decidesPlanChanges: () => decides,
+        deliver: async (to, text) => {
+          if (to.sessionId === "wf") messages.push(text);
+        },
+      },
+    );
+    await createWorkflowOwner(fake.host).tick();
+    expect(messages).toHaveLength(1);
+    return messages[0]!;
+  };
+  const asks = await message(false);
+  const decides = await message(true);
+  for (const text of [asks, decides]) {
+    expect(text).toContain("satisfied");
+    expect(text).toContain("skip");
+  }
+  expect(asks).toContain("ask_user");
+  expect(decides).not.toContain("ask_user");
+
+  const lines = workflowAgentInstructions(
+    { parentTask: "TASK-1", parentTitle: "Epic" },
+    defaultDecisionValues(),
+    false,
+  ).split("\n");
+  expect(
+    lines.filter((line) =>
+      ["skip", "update_epic_plan", "ask_user"].every((word) => line.includes(word)),
+    ),
+  ).toHaveLength(1);
 });
