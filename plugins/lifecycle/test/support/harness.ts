@@ -19,7 +19,8 @@ import { readState, writeState, type TaskState } from "../../src/state.ts";
 import { writeWorkers } from "../../src/workers.ts";
 
 type Handler = (event: unknown, ctx: unknown) => unknown;
-type Tool = { execute: (...args: unknown[]) => Promise<{ content: { text: string }[] }> };
+type ToolResult = { content: { text: string }[]; details?: { error?: string } };
+type Tool = { execute: (...args: unknown[]) => Promise<ToolResult> };
 
 export interface Options {
   /** Runs every command the plugin runs, in place of the real one. */
@@ -312,6 +313,13 @@ export function harness(options: Options = {}) {
     },
     openspecCalls: () => (existsSync(openspecLog) ? readFileSync(openspecLog, "utf8") : ""),
     state: () => withoutTimes(readState(root)),
+    /** Runs the tool and returns its whole result. */
+    async result(name: string, params: unknown) {
+      await start();
+      return withPath(() =>
+        tools.get(name)!.execute("call", params, new AbortController().signal, undefined, ctx),
+      );
+    },
     /** Runs the tool and returns its reply text. */
     async call(
       name: string,

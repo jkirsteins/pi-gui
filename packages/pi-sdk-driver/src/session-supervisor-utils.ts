@@ -703,6 +703,10 @@ export function customMessageTranscriptItem(
       : undefined;
   const decision =
     message.customType === DECISION_CUSTOM_TYPE ? readDecisionDetails(message.details) : undefined;
+  const toolCallId =
+    message.customType === DECISION_CUSTOM_TYPE || message.customType === "workflow-answer"
+      ? (message.details as { toolCallId?: unknown } | undefined)?.toolCallId
+      : undefined;
   return {
     kind: "custom",
     id,
@@ -711,6 +715,7 @@ export function customMessageTranscriptItem(
     text,
     ...(threadMessage ? { threadMessage } : {}),
     ...(decision ? { decision } : {}),
+    ...(typeof toolCallId === "string" ? { toolCallId } : {}),
   };
 }
 

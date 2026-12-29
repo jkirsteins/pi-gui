@@ -276,6 +276,7 @@ test("on lead decides the task lead answers a worker's forced git card", async (
     const decision = window.getByTestId("timeline-decision");
     await expect(decision).toHaveCount(1, { timeout: 60_000 });
     await expect(decision).toHaveAttribute("data-decided-by", "lead");
+    await decision.getByTestId("event-box-toggle").click();
     for (const part of [
       "Decided by the lead",
       "Other questions",

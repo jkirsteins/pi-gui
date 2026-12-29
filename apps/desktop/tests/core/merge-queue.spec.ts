@@ -94,9 +94,7 @@ async function piGuiMessages(window: Page): Promise<string[]> {
 }
 
 const customMessages = (window: Page, type: string): Locator =>
-  window.getByTestId("timeline-custom-message").filter({
-    has: window.locator(".timeline-item__custom-type", { hasText: type }),
-  });
+  window.locator(`[data-custom-type="${type}"]`);
 
 const queueToggle = (window: Page) => window.getByTestId("merge-queue-toggle");
 const queueSummary = (window: Page) => window.getByTestId("merge-queue-summary");
