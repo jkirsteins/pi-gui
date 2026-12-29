@@ -8,6 +8,7 @@ import {
   makeWorkspace,
   startThreadFromSurface,
   openNewThread,
+  type PiAppWindow,
 } from "../helpers/electron-app";
 import { seedScriptedModelAgentDir } from "../helpers/scripted-model";
 import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
@@ -138,6 +139,16 @@ test("the user picks values and goes back to Default", async () => {
     await expect(badges(window)).toHaveText(["Default", "Default"]);
     await expectDefaultLine(window, "model", SCRIPTED);
     await expectDefaultLine(window, "effort", "medium");
+
+    // A changed default reaches the thread only when Default is chosen again.
+    await window.evaluate(async () => {
+      const app = (window as PiAppWindow).piApp!;
+      const { selectedWorkspaceId } = await app.getState();
+      await app.setDefaultThinkingLevel(selectedWorkspaceId, "low");
+    });
+    await expectDefaultLine(window, "effort", "medium");
+    await chooseDefault(window, "effort");
+    await expectDefaultLine(window, "effort", "low");
   } finally {
     await harness.close();
     await server.close();

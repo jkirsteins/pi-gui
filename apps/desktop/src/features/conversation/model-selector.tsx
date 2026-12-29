@@ -187,6 +187,7 @@ export function ModelSelector({
                         key={`${option.providerId}:${option.value}`}
                         label={option.label}
                         isActive={isActive}
+                        ignoresClick={isActive}
                         meta={isActive ? "active" : null}
                         onPick={() => onSetModel(option.providerId, option.modelId, option.billing)}
                         onClose={close}
@@ -231,16 +232,20 @@ export function ModelSelector({
                 onPick={onSetThinkingDefault}
                 onClose={close}
               />
-              {THINKING_OPTIONS.map((option) => (
-                <PickerLine
-                  key={option.value}
-                  label={option.label}
-                  isActive={!thinking.isDefault && option.value === thinkingLevel}
-                  meta={option.description}
-                  onPick={() => onSetThinking(option.value)}
-                  onClose={close}
-                />
-              ))}
+              {THINKING_OPTIONS.map((option) => {
+                const isActive = !thinking.isDefault && option.value === thinkingLevel;
+                return (
+                  <PickerLine
+                    key={option.value}
+                    label={option.label}
+                    isActive={isActive}
+                    ignoresClick={isActive}
+                    meta={option.description}
+                    onPick={() => onSetThinking(option.value)}
+                    onClose={close}
+                  />
+                );
+              })}
             </div>
           ) : null}
         </span>
@@ -249,16 +254,21 @@ export function ModelSelector({
   );
 }
 
-/** One line of an open picker. A click on the active line changes nothing. */
+/**
+ * One line of an open picker. An active value line ignores a click. A Default line never does:
+ * a running thread then takes the default as it is now.
+ */
 function PickerLine({
   label,
   isActive,
+  ignoresClick,
   meta,
   onPick,
   onClose,
 }: {
   readonly label: string;
   readonly isActive: boolean;
+  readonly ignoresClick?: boolean;
   readonly meta: string | null;
   readonly onPick: () => void;
   readonly onClose: () => void;
@@ -268,7 +278,7 @@ function PickerLine({
       className={`model-selector__item${isActive ? " model-selector__item--active" : ""}`}
       type="button"
       onClick={() => {
-        if (!isActive) {
+        if (!ignoresClick) {
           onPick();
         }
         onClose();
