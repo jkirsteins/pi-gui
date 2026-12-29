@@ -1,10 +1,10 @@
 ---
 id: TASK-281
 title: 'Epic: pi-gui stays responsive (lag and performance improvements)'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-09T17:23:27Z'
-updated_date: '2026-12-12T21:59:37Z'
+updated_date: '2026-12-29T21:48:15Z'
 labels:
   - desktop
   - performance
@@ -67,11 +67,19 @@ Running as an epic workflow (TASK-219): the workflow runs this task's subtasks. 
 <!-- AC:BEGIN -->
 - [ ] #1 Every linked task is done or closed
 - [ ] #2 A real session recorded with the lag probe on jk after the last linked task shows a median slow keydown in the composer under 100 ms and no main-process stall over 500 ms on a calm machine
-- [ ] #3 Each new large source of lag found by a re-measurement has its own task linked here
+- [x] #3 Each new large source of lag found by a re-measurement has its own task linked here
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-12: dependency links to the 28 original tasks removed. They are subtasks of this epic since the re-parenting (commits c98718e8, b4a3dc30, c60a561f), so the links were redundant and made the board show the epic as blocked. Status set to In Progress: the epic runs as an epic workflow from the workflow thread. Note for the description: since TASK-290, a subtask that ends completed with nothing to merge counts as merged in the workflow, and TASK-270 is not a blocker (user's investigation). New subtasks filed after the plan was approved (TASK-281.x) are not in the running workflow (TASK-300).
+
+2026-12-29: the user closed this epic now, on the Dec 15 numbers. On a copy of the user's data, jk had 0 slow composer keydowns out of 150 and 2 slow hovers out of 72 (272 and 120 ms). On the code from before commit 64d05be5, the median slow keydown was 2.6 to 2.7 s. AC #2 is not met as written: no measurement on a calm machine or with threads streaming was made after the last subtask, and jk has taken in about 2,600 commits since Dec 15. AC #1: TASK-281.25 and TASK-281.38 (test-reliability bugs, not performance) stay open as To Do, because the backlog tools cannot move them out of this epic. Closed without merging, then archived: TASK-281.41 (PR #157 closed), TASK-281.42, TASK-281.43, TASK-281.36, TASK-281.37. TASK-281.40 and TASK-340 ended as completed with nothing to merge.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The typing and hover lag the user reported is gone on jk as of 2026-12-15. A real-use recording (TASK-281.39, with a new hover probe) found 1.5 s typing delays. They came from IPC replies that carried about 30 MB of child thread records, and commit 64d05be5 fixed that. An automated measurement on a copy of the user's data then showed 0 slow keydowns out of 150. The epic also delivered delta state pushes, cheaper state copies, coalesced driver stream events, window-owned composer errors, thread selection outside the window queue, faster quit and startup probes. The user closed the epic on 2026-12-29 without the final re-measure (AC #2 not met). TASK-281.25 and TASK-281.38 remain open as standalone test bugs.
+<!-- SECTION:FINAL_SUMMARY:END -->
