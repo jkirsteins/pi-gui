@@ -12,11 +12,11 @@
 
 ## 3. The UI tests
 
-- [ ] 3.1 Move the "forget the pairing" teardown of `launchUnreachable` into a shared helper in `Support.swift` (Decision 5).
-- [ ] 3.2 Write `apps/ios/PiUITests/FakeDesktopTests.swift` with the three tests of the spec.
-- [ ] 3.3 See each test fail, and undo it: a wrong subtitle in `ThreadScreen.swift`; `.inline` in place of `.large` in `RootView.swift`; the program does not add the sent message.
+- [x] 3.1 Move the "forget the pairing" teardown of `launchUnreachable` into a shared helper in `Support.swift` (Decision 5).
+- [x] 3.2 Write `apps/ios/PiUITests/FakeDesktopTests.swift` with the three tests of the spec.
+- [x] 3.3 See each test fail, and undo it: a wrong subtitle in `ThreadScreen.swift`; `.inline` in place of `.large` in `RootView.swift`; the program does not add the sent message.
 
 ## 4. Finish
 
-- [ ] 4.1 Update the `test` row and the debug switches part of `apps/ios/README.md`.
+- [x] 4.1 Update the `test` row and the debug switches part of `apps/ios/README.md`.
 - [ ] 4.2 Run every `Verified by` command, a full `ios.mjs test`, `pnpm check`, `pnpm check:ios` and `pnpm check:rust`.
