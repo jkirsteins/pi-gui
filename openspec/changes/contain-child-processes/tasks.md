@@ -25,8 +25,8 @@ Read design.md first. Work in this order. Until task 1 passes, start the desktop
 
 ## 4. Packaged app
 
-- [ ] 4.1 Add the script `test:prod:packaged-process-guard` to `apps/desktop/package.json`, in the form of `test:prod:packaged-terminal`. Write `apps/desktop/tests/production/packaged-process-guard.spec.ts` with the test "the packaged app contains its processes". It opens the bundle from `resolvePackagedAppBundle()`, and it checks that the watchdog's path is inside that bundle's `Contents/MacOS` folder. Run it and see it fail, because the helper is not in the bundle
-- [ ] 4.2 Add the helper to `mac.extraFiles` in `apps/desktop/electron-builder.yml`, next to the notification helper, and check for it in `apps/desktop/scripts/assert-packaged-runtime-deps.mjs` as for the notification helper. Run the script from 4.1 and see it pass. Commit and push
+- [x] 4.1 Add the script `test:prod:packaged-process-guard` to `apps/desktop/package.json`, in the form of `test:prod:packaged-terminal`. Write `apps/desktop/tests/production/packaged-process-guard.spec.ts` with the test "the packaged app contains its processes". It opens the bundle from `resolvePackagedAppBundle()`, and it checks that the watchdog's path is inside that bundle's `Contents/MacOS` folder. Run it and see it fail, because the helper is not in the bundle
+- [x] 4.2 Add the helper to `mac.extraFiles` in `apps/desktop/electron-builder.yml`, next to the notification helper, and check for it in `apps/desktop/scripts/assert-packaged-runtime-deps.mjs` as for the notification helper. Run the script from 4.1 and see it pass. Commit and push
 
 ## 5. Checks
 

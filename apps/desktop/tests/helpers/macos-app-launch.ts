@@ -8,6 +8,7 @@ import { chromium, type Browser } from "playwright";
 import {
   buildDesktopLaunchEnv,
   seedAgentDir,
+  waitForWorkspaceByPath,
   type LaunchDesktopOptions,
   type PiAppWindow,
 } from "./electron-app";
@@ -119,6 +120,18 @@ export async function connectToApp(userDataDir: string): Promise<MacosApp> {
 export async function lockPid(userDataDir: string): Promise<number> {
   const target = await readlink(join(userDataDir, "SingletonLock"));
   return Number(target.split("-").pop());
+}
+
+/** Creates and selects a thread in the workspace, so that the composer shows. */
+export async function selectNewThread(app: MacosApp, workspace: string): Promise<string> {
+  const { id } = await waitForWorkspaceByPath(app.window, workspace);
+  await app.window.evaluate(
+    (workspaceId) =>
+      (globalThis.window as PiAppWindow).piApp?.createSession({ workspaceId, title: "guard" }),
+    id,
+  );
+  await expect(app.window.getByTestId("composer")).toBeVisible();
+  return id;
 }
 
 export type StrayKind = "stubborn" | "tidy";

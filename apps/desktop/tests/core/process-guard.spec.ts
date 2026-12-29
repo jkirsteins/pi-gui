@@ -6,12 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { EDITOR_CATALOG } from "../../electron/platform/editors/editor-catalog";
-import {
-  makeUserDataDir,
-  makeWorkspace,
-  waitForWorkspaceByPath,
-  type PiAppWindow,
-} from "../helpers/electron-app";
+import { makeUserDataDir, makeWorkspace, type PiAppWindow } from "../helpers/electron-app";
 import {
   connectToApp,
   delay,
@@ -29,6 +24,7 @@ import {
   type MacosApp,
   readPid,
   requestQuit,
+  selectNewThread,
   shellQuote,
   startStrayProcess,
   watchdogPid,
@@ -46,17 +42,6 @@ async function openApp(userDataDir: string, workspace: string, home: string) {
     options: { initialWorkspaces: [workspace], envOverrides: { HOME: home } },
   });
   return { ...app, workspaceId: await selectNewThread(app, workspace) };
-}
-
-async function selectNewThread(app: MacosApp, workspace: string): Promise<string> {
-  const { id } = await waitForWorkspaceByPath(app.window, workspace);
-  await app.window.evaluate(
-    (workspaceId) =>
-      (globalThis.window as PiAppWindow).piApp?.createSession({ workspaceId, title: "guard" }),
-    id,
-  );
-  await expect(app.window.getByTestId("composer")).toBeVisible();
-  return id;
 }
 
 async function makeAppFixture() {
