@@ -90,11 +90,27 @@ test("app-owned flags saved in workspace defaults are dropped on read, but kept 
       ws: { "pi-gui-parent-session": "abc", env: "staging" },
       only: { "pi-gui-parent-session": "abc" },
     },
-    extensionFlagsBySession: { "ws:sess": { "pi-gui-task-kind": "plan" } },
+    extensionFlagsBySession: { "ws:sess": { "pi-gui-parent-session": "abc" } },
   });
   const decoded = await readPersistedUiState(path);
   expect(decoded.extensionFlagsByWorkspace).toEqual({ ws: { env: "staging" } });
-  expect(decoded.extensionFlagsBySession).toEqual({ "ws:sess": { "pi-gui-task-kind": "plan" } });
+  expect(decoded.extensionFlagsBySession).toEqual({
+    "ws:sess": { "pi-gui-parent-session": "abc" },
+  });
+});
+
+test("a thread's saved Plan flag is dropped on read", async () => {
+  const path = join(await mkdtemp(join(tmpdir(), "ui-state-plan-")), "ui-state.json");
+  await writePersistedUiState(path, {
+    extensionFlagsBySession: {
+      "ws:sess": { "pi-gui-task-kind": "plan", "pi-gui-parent-session": "abc" },
+      "ws:only": { "pi-gui-task-kind": "plan" },
+    },
+  });
+  const decoded = await readPersistedUiState(path);
+  expect(decoded.extensionFlagsBySession).toEqual({
+    "ws:sess": { "pi-gui-parent-session": "abc" },
+  });
 });
 
 test("reads ui-state without folded folders and writes the collapsed ids", async () => {

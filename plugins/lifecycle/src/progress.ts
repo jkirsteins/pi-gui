@@ -69,7 +69,7 @@ export async function readProgressFacts(
   const ledger = readLedger(root);
   facts.newestRunAt = max(ledger.map((r) => r.at));
 
-  if (state.kind === "plan" || !state.change) return facts;
+  if (!state.change) return facts;
   if (STAGES.indexOf(state.stage) < STAGES.indexOf("build")) return facts;
   const dir = findChangeDir(root, state.change);
   if (!dir) return facts;

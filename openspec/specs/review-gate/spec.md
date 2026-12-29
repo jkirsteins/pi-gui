@@ -87,7 +87,7 @@ The system SHALL refuse to enter the monitor stage while a Spec task's delta spe
 
 ### Requirement: Monitor runs every check on the final code
 
-Before a Spec task enters the monitor stage, the system SHALL run the check of every scenario of the change, skipping a command that passed on the same code by the rule of the build gate. A command shared by several scenarios SHALL run once. The gate SHALL fail when a check fails, naming the scenario and showing the output. A Plan task SHALL run no checks.
+Before a task enters the monitor stage, the system SHALL run the check of every scenario of the change, skipping a command that passed on the same code by the rule of the build gate. A command shared by several scenarios SHALL run once. The gate SHALL fail when a check fails, naming the scenario and showing the output.
 
 #### Scenario: A code change since the pr gate runs every check again
 

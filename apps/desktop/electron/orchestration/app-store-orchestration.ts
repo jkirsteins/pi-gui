@@ -1,3 +1,4 @@
+import type { ThreadProcess } from "../../contracts/new-thread";
 import { parentFlag } from "./child-parent-flag";
 import { section } from "../diagnostics/lag-probe-active";
 import { randomUUID } from "node:crypto";
@@ -152,7 +153,7 @@ interface OrchestrationOwnerHost {
     readonly rootWorkspaceId: string;
     readonly environment: "worktree" | "local";
     readonly title: string;
-    readonly kind?: "plan";
+    readonly freeform?: boolean;
     readonly startedBy: string;
     readonly startPoint?: string;
   }): Promise<{ readonly ref: SessionRef; readonly promptDelivered: () => void }>;
@@ -239,7 +240,7 @@ export interface OrchestrationOwner {
   ): Promise<AgentToolResult<CreateChildThreadToolDetails>>;
   startThreadToolResult(
     callerRef: SessionRef,
-    input: { readonly title: string; readonly prompt: string; readonly kind?: "spec" | "plan" },
+    input: { readonly title: string; readonly prompt: string; readonly process?: ThreadProcess },
   ): Promise<AgentToolResult<StartThreadToolDetails>>;
   listThreadsToolResult(
     parentRef: SessionRef,
@@ -1078,7 +1079,7 @@ async function readThreadToolResult(
 async function startThreadToolResult(
   store: OrchestrationOwnerHost,
   callerRef: SessionRef,
-  input: { readonly title: string; readonly prompt: string; readonly kind?: "spec" | "plan" },
+  input: { readonly title: string; readonly prompt: string; readonly process?: ThreadProcess },
 ): Promise<AgentToolResult<StartThreadToolDetails>> {
   const fail = (
     error: string,
@@ -1130,7 +1131,7 @@ async function startThreadToolResult(
       title: input.title,
       startedBy: sessionKey(callerRef),
       ...(startPoint ? { startPoint } : {}),
-      ...(input.kind === "plan" ? { kind: "plan" as const } : {}),
+      ...(input.process === "freeform" ? { freeform: true } : {}),
     });
   } catch (error) {
     return fail(errorMessage(error));

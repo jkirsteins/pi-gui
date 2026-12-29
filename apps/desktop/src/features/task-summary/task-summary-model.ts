@@ -1,3 +1,4 @@
+import { isTaskWorkspace } from "../../../contracts/task-threads";
 import type {
   ChildThreadLink,
   SessionRecord,
@@ -89,7 +90,7 @@ export function deriveTaskSummary(input: TaskSummaryInput): TaskSummary {
     cost: costText(input.usage),
     turns,
   };
-  if (!isWorktree || !selectedWorkspace.usesOpenSpec) return summary;
+  if (!isTaskWorkspace(selectedWorkspace)) return summary;
   const lead = findTaskLead(input);
   const parts = lead ? splitStageTitle(lead.title) : undefined;
   return {

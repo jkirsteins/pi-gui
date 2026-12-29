@@ -332,7 +332,7 @@ pub enum Event {
         /// Whether the user chose a worktree.
         worktree: bool,
         /// Whether the user chose Plan.
-        plan: bool,
+        freeform: bool,
         /// The first message.
         text: String,
         /// The provider of the picked model.
