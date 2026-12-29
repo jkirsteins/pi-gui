@@ -1,10 +1,10 @@
 ---
 id: TASK-473.18
 title: Model, thinking and settings changes show at once (desktop and phone)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-26T03:54:01Z'
-updated_date: '2026-12-28T17:11:52Z'
+updated_date: '2026-12-29T02:20:28Z'
 labels:
   - desktop
   - ios
@@ -39,3 +39,9 @@ Scope: one shared optimistic setting/selection mechanism in the shared client co
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: instant-model-thinking-settings. Workflow chose one new shared pending-value mechanism in the shared Rust client core (over reusing the desktop TS optimistic patches).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #295: https://github.com/jkirsteins/pi-gui/pull/295
+<!-- SECTION:FINAL_SUMMARY:END -->

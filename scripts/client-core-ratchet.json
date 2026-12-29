@@ -1,9 +1,59 @@
 {
   "version": 1,
   "files": {
+    "apps/desktop/contracts/archive-family.ts": {
+      "decisions": 37,
+      "state": 0,
+      "compares": 1
+    },
     "apps/desktop/contracts/client-core.ts": {
       "decisions": 6,
       "state": 0
+    },
+    "apps/desktop/contracts/lead-decisions.ts": {
+      "decisions": 18,
+      "state": 0,
+      "compares": 1
+    },
+    "apps/desktop/contracts/stage-title.ts": {
+      "decisions": 21,
+      "state": 0,
+      "compares": 0
+    },
+    "apps/desktop/contracts/task-threads.ts": {
+      "decisions": 11,
+      "state": 0,
+      "compares": 0
+    },
+    "apps/desktop/contracts/thread-groups.ts": {
+      "decisions": 127,
+      "state": 0,
+      "compares": 2
+    },
+    "apps/desktop/contracts/thread-list-facts.ts": {
+      "decisions": 35,
+      "state": 0,
+      "compares": 4
+    },
+    "apps/desktop/contracts/thread-recency.ts": {
+      "decisions": 2,
+      "state": 0,
+      "compares": 0
+    },
+    "apps/desktop/contracts/workflow-cards.ts": {
+      "decisions": 17,
+      "state": 0,
+      "compares": 0
+    },
+    "apps/desktop/contracts/workflow-order.ts": {
+      "decisions": 9,
+      "state": 0,
+      "compares": 0
+    },
+    "apps/desktop/contracts/workflow-progress.ts": {
+      "decisions": 2,
+      "state": 0,
+      "compares": 1
     },
     "apps/desktop/src/app/App.tsx": {
       "decisions": 208,

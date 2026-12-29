@@ -6,6 +6,31 @@ import {
   threadCostRows as coreThreadCostRows,
   transcriptPatchTokens,
   usageCostText as coreUsageCostText,
+  buildThreadList,
+  checkMilestones,
+  compareByRecency,
+  comparePinnedThreads,
+  compareWorkflowNodes,
+  earliestTime,
+  flattenRows,
+  folderActivity,
+  isFinishedStage,
+  isTaskWorkspace,
+  leadCardsForUser,
+  markFacts,
+  milestoneName,
+  nextMilestones,
+  Plan,
+  previewLength,
+  previewOverflows,
+  recencyBucket,
+  resolveDecisions,
+  rolledUpWorkers,
+  shortcutOrder,
+  threadMark,
+  ThreadTree,
+  workflowCounts,
+  workflowProgressText,
 } from "../../../crates/pi-client-wasm/pkg/pi_client_wasm.js";
 import { bytes } from "../../../crates/pi-client-wasm/pkg/pi_client_wasm_bytes.js";
 import type { SessionUsageSnapshot } from "@pi-gui/session-driver";
@@ -20,6 +45,35 @@ import type { MergeQueueLaneView, MergeQueueMergedRecord, MergeQueuePlace } from
 import type { TranscriptMessage } from "./timeline-types";
 
 initSync({ module: bytes });
+
+/** The thread list rules, which take and give numbers, places and JSON text. */
+export {
+  buildThreadList,
+  checkMilestones,
+  compareByRecency,
+  comparePinnedThreads,
+  compareWorkflowNodes,
+  earliestTime,
+  flattenRows,
+  folderActivity,
+  isFinishedStage,
+  isTaskWorkspace,
+  leadCardsForUser,
+  markFacts,
+  milestoneName,
+  nextMilestones,
+  Plan,
+  previewLength,
+  previewOverflows,
+  recencyBucket,
+  resolveDecisions,
+  rolledUpWorkers,
+  shortcutOrder,
+  threadMark,
+  ThreadTree,
+  workflowCounts,
+  workflowProgressText,
+};
 
 /** What the window's shell must do after a call into the core. It runs these and decides nothing. */
 export type DesktopEffect =
