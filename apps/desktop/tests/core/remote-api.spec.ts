@@ -1,6 +1,7 @@
 import { rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import type { RuntimeClient } from "@pi-gui/pi-sdk-driver";
 import type { Message } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import {
   createNamedThread,
@@ -457,6 +458,80 @@ test("phone commands drive a thread and invalid ones change nothing", async () =
     );
   } finally {
     release();
+    await phone?.close();
+    await rig.close();
+  }
+});
+
+test("a phone stop is answered when it is done, and a failed one says why", async () => {
+  test.setTimeout(180_000);
+  const { rig, harness, window } = await launchPhoneApp({
+    workspaceName: "remote-api-stop",
+    reply: () => ({ hang: true }),
+  });
+  let phone: InteractivePhone | undefined;
+  try {
+    await createNamedThread(window, "Alpha");
+    const alpha = await threadContext(window, "Alpha");
+    const alphaId = `${alpha.sessionRef.workspaceId}:${alpha.sessionRef.sessionId}`;
+    const alphaStatus = async () =>
+      (await getDesktopState(window)).workspaces
+        .flatMap((workspace) => workspace.sessions)
+        .find((session) => session.id === alpha.sessionRef.sessionId)?.status;
+    phone = await pairInteractive(harness, window);
+    phone.send({ type: "subscribe", content: {} });
+    await phone.next(isSnapshot);
+    phone.send(sendCommand("c1", alphaId, say("send", "phone hang")));
+    expect((await resultOf(phone, "c1")).content.ok).toBe(true);
+    await expect.poll(alphaStatus).toBe("running");
+
+    // The first cancel call is held until the test fails it; later ones run for real.
+    await harness.electronApp.evaluate(async (_electron, entry) => {
+      const { createRequire } = process.getBuiltinModule("module");
+      const { RuntimeClient: Client } = createRequire(entry)("@pi-gui/pi-sdk-driver") as {
+        RuntimeClient: typeof RuntimeClient;
+      };
+      const forwardRequest = Client.prototype.request;
+      let held = false;
+      Client.prototype.request = function (this: unknown, method, params, options) {
+        if (method === "cancelCurrentRun" && !held) {
+          held = true;
+          return new Promise<never>((_resolve, reject) => {
+            (globalThis as { __failTestStop?: () => void }).__failTestStop = () =>
+              reject(new Error("forced stop failure"));
+          });
+        }
+        return forwardRequest.call(this as RuntimeClient, method, params, options);
+      } as typeof forwardRequest;
+    }, resolve("apps/desktop/out/main/main.js"));
+    phone.send(sendCommand("c2", alphaId, { type: "stop" }));
+    await expect
+      .poll(() =>
+        harness.electronApp.evaluate(() =>
+          Boolean((globalThis as { __failTestStop?: () => void }).__failTestStop),
+        ),
+      )
+      .toBe(true);
+    phone.send(sendCommand("c3", alphaId, say("queue", "phone queue")));
+    expect((await resultOf(phone, "c3")).content.ok).toBe(true);
+    const stopAnswers = () =>
+      phone!.received.filter(
+        (message) => message.type === "command_result" && message.content.id === "c2",
+      );
+    expect(stopAnswers()).toEqual([]);
+
+    await harness.electronApp.evaluate(() =>
+      (globalThis as { __failTestStop?: () => void }).__failTestStop!(),
+    );
+    const failed = (await resultOf(phone, "c2")).content;
+    expect(failed.ok).toBe(false);
+    expect(failed.error).toContain("forced stop failure");
+
+    phone.send(sendCommand("c4", alphaId, { type: "stop" }));
+    expect((await resultOf(phone, "c4")).content).toEqual({ id: "c4", ok: true });
+    await expect.poll(alphaStatus).not.toBe("running");
+    expect(stopAnswers()).toHaveLength(1);
+  } finally {
     await phone?.close();
     await rig.close();
   }
