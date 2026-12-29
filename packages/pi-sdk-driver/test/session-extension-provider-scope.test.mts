@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentSessionRuntime } from "@earendil-works/pi-coding-agent";
@@ -296,5 +296,64 @@ await test("a reopened thread keeps its model from a provider an extension regis
   await after.driver.openSession(created.ref);
   const model = after.lastSession().model;
   assert.equal(`${model?.provider}/${model?.id}`, "ext-id/model-e");
+  await after.driver.closeSession(created.ref);
+});
+
+await test("a reopened thread goes back to its chosen model after a reply from another model", async () => {
+  const { root, agentDir } = await makeAgentDir();
+  await writeFile(
+    join(agentDir, "auth.json"),
+    JSON.stringify({ anthropic: { type: "api_key", key: KEY_B } }),
+  );
+  const path = await makeWorkspaceDir(
+    root,
+    "workspace",
+    lateProviderExtensionSource("ext-id", "model-e"),
+  );
+  const before = makeDriver(root, agentDir);
+  const { workspace } = await before.driver.syncWorkspace(path);
+  const created = await before.driver.createSession(workspace, {
+    initialModel: { provider: "ext-id", modelId: "model-e" },
+  });
+  const sessionFile = before.lastSession().sessionManager.getSessionFile();
+  assert.ok(sessionFile);
+  await before.driver.closeSession(created.ref);
+
+  // A reply that pi's own pick gave before, with no recorded change of the model.
+  const entries = (await readFile(sessionFile, "utf8")).trim().split("\n");
+  const parentId = (JSON.parse(entries.at(-1)!) as { id: string }).id;
+  await appendFile(
+    sessionFile,
+    `${JSON.stringify({
+      type: "message",
+      id: "reply-1",
+      parentId,
+      timestamp: new Date().toISOString(),
+      message: {
+        role: "assistant",
+        content: [{ type: "text", text: "From another model." }],
+        api: "anthropic-messages",
+        provider: "anthropic",
+        model: "claude-opus-5-5",
+        usage: {
+          input: 1,
+          output: 1,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 2,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+        stopReason: "stop",
+        timestamp: Date.now(),
+      },
+    })}\n`,
+  );
+
+  const after = makeDriver(root, agentDir);
+  await after.driver.syncWorkspace(path);
+  const reopened = await after.driver.openSession(created.ref);
+  const model = after.lastSession().model;
+  assert.equal(`${model?.provider}/${model?.id}`, "ext-id/model-e");
+  assert.equal(`${reopened.config?.provider}/${reopened.config?.modelId}`, "ext-id/model-e");
   await after.driver.closeSession(created.ref);
 });
