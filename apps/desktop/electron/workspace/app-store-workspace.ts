@@ -99,9 +99,10 @@ export interface WorkspaceOwnerHost {
   runSlowStep<T>(lane: string, work: () => Promise<T>): Promise<T>;
   /** Marks a thread whose archive has started, so the workflow loop counts it as archived. */
   beginArchiving(sessionRef: SessionRef): void;
-  /** Drops the mark of a Done-path archive that waits for the lead's run to end. */
   markArchiving(target: WorkspaceSessionTarget, family: readonly WorkspaceSessionTarget[]): void;
+  /** Drops the mark of a Done-path archive that waits for the lead's run to end. */
   clearArchivePending(target: WorkspaceSessionTarget): void;
+  noteArchived(threads: readonly SessionRef[]): void;
   endArchiving(sessionRef: SessionRef): void;
   /** Called after a thread's archive write: removes the worktree it owns, if any. */
   retireOwnedWorktree(sessionRef: SessionRef): void;
@@ -440,13 +441,24 @@ async function archiveSession(
         activeView: before.activeView,
       };
       store.markArchiving(target, [...children]);
+      const archived: SessionRef[] = [];
+      const refresh = async (options?: RefreshStateOptions) => {
+        try {
+          return await store.refreshState(options);
+        } catch (error) {
+          store.noteArchived(archived);
+          throw error;
+        }
+      };
       try {
         await store.runSlowStep(target.workspaceId, () =>
-          archiveThreads(store, [...[...children].reverse(), target], target),
+          archiveThreads(store, [...[...children].reverse(), target], target, archived),
         );
       } catch (error) {
         // Publishes what was archived before the mark goes, so no archived thread looks active.
-        await store.refreshState();
+        await refresh().catch((refreshError: unknown) => {
+          console.error("[app-store] refreshing after a failed archive failed", refreshError);
+        });
         throw error;
       }
       const selection = selectionAfterHeldArchive(
@@ -455,7 +467,7 @@ async function archiveSession(
         target,
         children,
       );
-      return await store.refreshState({ ...selection, clearLastError: true });
+      return await refresh({ ...selection, clearLastError: true });
     } finally {
       store.clearArchivePending(target);
       store.endArchiving(target);
@@ -469,8 +481,8 @@ async function archiveThreads(
   store: WorkspaceOwnerHost,
   threads: readonly WorkspaceSessionTarget[],
   notified?: WorkspaceSessionTarget,
+  archived: SessionRef[] = [],
 ): Promise<void> {
-  const archived: SessionRef[] = [];
   try {
     for (const thread of threads) {
       const sessionRef = toSessionRef(thread);

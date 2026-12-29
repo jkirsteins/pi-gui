@@ -153,6 +153,7 @@ import {
   statusOfEvent,
   withLiveSessionStatus,
   updateSessionRecord,
+  withArchivedSessions,
 } from "../conversation/app-store-session-state";
 import { StreamingUiPublisher } from "../conversation/streaming-ui-publisher";
 import type { RefreshStateOptions } from "./refresh-state-options";
@@ -1116,6 +1117,16 @@ export class DesktopAppStore {
       endArchiving: (sessionRef) => void this.archivingThreads.delete(sessionKey(sessionRef)),
       markArchiving: (target, family) => this.markArchiving(target, family),
       clearArchivePending: (target) => this.clearArchivePending(target),
+      noteArchived: (threads) => {
+        this.state = {
+          ...this.state,
+          workspaces: withArchivedSessions(
+            this.state.workspaces,
+            threads,
+            new Date().toISOString(),
+          ),
+        };
+      },
       withError: (error) => this.withError(error),
       withErrorHandling: (fn) => this.withErrorHandling(fn),
       selectSessionFast: (target) => this.selectSessionFast(target),
