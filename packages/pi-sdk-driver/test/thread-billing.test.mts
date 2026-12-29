@@ -417,7 +417,7 @@ await test("picking the API key recovers a stopped openai thread when models.jso
     const pickApi = () =>
       env.driver.setSessionModel(thread.ref, { ...MODELS.openai, billing: "api" });
 
-    await assert.rejects(pickApi(), /openai/);
+    await assert.rejects(pickApi(), /no OpenAI API key is set/);
     assert.equal((await env.driver.openSession(thread.ref)).config?.billing, "plan");
 
     env.keys.set("openai", KEY_OPENAI);
@@ -437,6 +437,69 @@ await test("a title request with a billing type sends nothing when that credenti
       model: { ...MODELS.openai, billing: "api" },
     });
     assert.equal(env.requests.length, 0);
+  } finally {
+    await finish(env);
+  }
+});
+
+/** The supervisor's live session runtime, to hold one auth check open. */
+interface HeldRuntime {
+  getAuth: (target: { id: string } | string, ...rest: unknown[]) => Promise<unknown>;
+}
+
+await test("a pending billing pick does not change the credential of a send", async () => {
+  const env = await setup({ anthropic: oauth(PLAN_ANTHROPIC) });
+  try {
+    env.keys.set("anthropic", KEY_ANTHROPIC);
+    const thread = await env.driver.createSession(env.workspace, {
+      initialModel: MODELS.anthropic,
+      billing: "plan",
+    });
+    const { supervisor } = env.driver as unknown as {
+      supervisor: { records: Map<string, { session: { modelRuntime: HeldRuntime } }> };
+    };
+    const [record] = supervisor.records.values();
+    assert.ok(record);
+    const runtime = record.session.modelRuntime;
+    const getAuth = runtime.getAuth.bind(runtime);
+    let paused!: () => void;
+    let release!: () => void;
+    const started = new Promise<"held">((resolve) => (paused = () => resolve("held")));
+    const hold = new Promise<void>((resolve) => (release = resolve));
+    runtime.getAuth = async (target, ...rest) => {
+      if (typeof target === "object" && target.id === "claude-sonnet-4-6") {
+        paused();
+        await hold;
+        throw new Error("simulated auth check failure");
+      }
+      return getAuth(target, ...rest);
+    };
+    const config = async () => (await env.driver.openSession(thread.ref)).config;
+    const pick = env.driver
+      .setSessionModel(thread.ref, {
+        provider: "anthropic",
+        modelId: "claude-sonnet-4-6",
+        billing: "api",
+      })
+      .then(
+        () => "picked" as const,
+        () => "rejected" as const,
+      );
+
+    if ((await Promise.race([started, pick])) === "held") {
+      try {
+        const [request] = await sendRecording(env, thread.ref);
+        assert.equal(request?.authorization, `Bearer ${PLAN_ANTHROPIC}`);
+        assert.equal(request?.xApiKey, undefined);
+      } finally {
+        release();
+      }
+      assert.equal(await pick, "rejected");
+      assert.equal((await config())?.billing, "plan");
+    } else {
+      assert.equal(await pick, "picked");
+      assert.equal((await config())?.billing, "api");
+    }
   } finally {
     await finish(env);
   }

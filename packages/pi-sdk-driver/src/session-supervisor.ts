@@ -683,14 +683,18 @@ export class SessionSupervisor {
       });
     }
     const billing = record.billingHolder.billing?.billing;
+    if (billing) this.requireBillingCredential(model.provider, billing);
+  }
+
+  /** Reads the credential files only, never a live session's view. */
+  private requireBillingCredential(provider: string, billing: BillingType): void {
     if (
-      (billing === "plan" &&
-        (model.provider === "openai" || !hasPlanSignIn(model.provider, this.authPath))) ||
+      (billing === "plan" && (provider === "openai" || !hasPlanSignIn(provider, this.authPath))) ||
       (billing === "api" &&
-        SECURE_API_KEY_PROVIDER_IDS.has(model.provider) &&
-        !hasApiKey(model.provider, this.authPath, this.providerApiKey))
+        SECURE_API_KEY_PROVIDER_IDS.has(provider) &&
+        !hasApiKey(provider, this.authPath, this.providerApiKey))
     ) {
-      throw new Error(missingCredentialMessage(model.provider, billing));
+      throw new Error(missingCredentialMessage(provider, billing));
     }
   }
 
@@ -2640,13 +2644,12 @@ export class SessionSupervisor {
       billing && BILLING_PROVIDER_IDS.has(model.provider)
         ? { provider: model.provider, billing }
         : undefined;
-    // The auth check reads the credential view, so it must see the picked billing type.
-    if (picked) record.billingHolder.billing = picked;
-    const registry = new ModelRegistry(session.modelRuntime);
-    const auth = await registry.getApiKeyAndHeaders(model);
-    if (!auth.ok) {
-      record.billingHolder.billing = stored;
-      throw new Error(auth.error);
+    // A send during this call must keep the stored billing type, so the pick is not put in the holder to check it.
+    if (picked) {
+      this.requireBillingCredential(picked.provider, picked.billing);
+    } else {
+      const auth = await new ModelRegistry(session.modelRuntime).getApiKeyAndHeaders(model);
+      if (!auth.ok) throw new Error(auth.error);
     }
 
     const previousModel = session.model;
