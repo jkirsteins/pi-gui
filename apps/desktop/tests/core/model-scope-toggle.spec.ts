@@ -11,6 +11,7 @@ import {
   makeWorkspace,
   openNewThread,
   seedAgentDir,
+  seedGpt5Model,
   selectSession,
   startThreadViaIpc,
   waitForWorkspaceByPath,
@@ -27,6 +28,7 @@ test("switches between app-global and per-repo model scope while worktrees inher
   await initGitRepo(workspaceA);
   await commitAllInGitRepo(workspaceA, "init");
   await seedAgentDir(agentDir);
+  await seedGpt5Model(agentDir);
 
   const harness = await launchDesktop(userDataDir, {
     agentDir,
@@ -123,6 +125,18 @@ test("switches between app-global and per-repo model scope while worktrees inher
       .click();
     await expect(window.getByTestId("new-thread-composer")).toHaveCount(0);
 
+    await selectComposerModel(window, "GPT-4.1");
+    await expect(
+      window.getByRole("button", { name: "OpenAI - GPT-4.1 - API key" }).first(),
+    ).toBeVisible();
+
+    // The worktree's Default is repo A's default, not the global one.
+    await window.locator(".composer__bar .model-selector__badge").first().click();
+    await window
+      .locator(".composer__bar .model-selector__dropdown .model-selector__item")
+      .first()
+      .click();
+    await expectDefaultLine(window, "OpenAI - GPT-4o - API key");
     await selectComposerModel(window, "GPT-4.1");
     await expect(
       window.getByRole("button", { name: "OpenAI - GPT-4.1 - API key" }).first(),

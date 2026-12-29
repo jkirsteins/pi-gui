@@ -1,4 +1,5 @@
 import type { BillingType } from "@pi-gui/session-driver/billing";
+import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
 import type { ThreadProcess } from "../../contracts/new-thread";
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
 import type { ProviderApiKeyStore } from "../providers/provider-api-keys";
@@ -6562,15 +6563,16 @@ export class DesktopAppStore {
   }
 
   private threadDefaultOf(ref: SessionRef): ThreadDefault {
+    const workspace = this.state.workspaces.find((entry) => entry.id === ref.workspaceId);
     return threadDefault({
-      workspace: this.state.workspaces.find((workspace) => workspace.id === ref.workspaceId),
+      workspace,
       lifecycleEnabled: this.isBuiltinExtensionEnabled(LIFECYCLE_BUILTIN),
       childGoal: this.state.orchestrationChildren.find(
         (child) =>
           child.childWorkspaceId === ref.workspaceId && child.childSessionId === ref.sessionId,
       )?.goal,
       runsWorkflow: this.workflowOf(ref) !== null,
-      runtime: this.runtimeByWorkspace.get(ref.workspaceId),
+      runtime: getEffectiveModelRuntime(this.state, workspace),
     });
   }
 
