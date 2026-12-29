@@ -12,12 +12,7 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  canStop,
-  windowCore,
-  type CoreResult,
-  type DesktopEffect,
-} from "../../../../contracts/client-core";
+import { windowCore, type CoreResult, type DesktopEffect } from "../../../../contracts/client-core";
 import { earlyPatch } from "../../../app/actions/state-patches";
 import {
   type ComposerImageAttachment,
@@ -184,23 +179,40 @@ export function useSessionComposer(params: UseSessionComposerParams) {
 
   const stopCurrentRun = () => {
     const sessionTarget = target();
-    if (
-      !api ||
-      !sessionTarget ||
-      !selectedSession ||
-      !canStop(selectedSession.status === "running", Boolean(selectedSession.subThread))
-    ) {
+    if (!api || !sessionTarget || !selectedSession) {
       return;
     }
+    const stop = windowCore.stopBegin(
+      sessionTarget.workspaceId,
+      sessionTarget.sessionId,
+      selectedSession.status === "running",
+      Boolean(selectedSession.subThread),
+    );
+    if (stop === undefined) {
+      return;
+    }
+    renderAgain();
     void runStateAction({
       key: composerStopKey(sessionTarget.workspaceId, sessionTarget.sessionId),
       label: "Stopping...",
+      // The core sends one stop per run, so an earlier one still pending belongs to an ended run.
+      replacePending: true,
       run: () => api.cancelCurrentRun(),
       optimistic: earlyPatch({
         kind: "stop",
         thread: [sessionTarget.workspaceId, sessionTarget.sessionId],
       }),
-    }).catch(logUnexpectedActionError);
+    })
+      .then((outcome) => {
+        windowCore.stopSettled(stop, outcome.kind === "succeeded").effects.forEach((timer) => {
+          window.setTimeout(() => {
+            windowCore.stopExpired(timer.stop);
+            renderAgain();
+          }, timer.ms);
+        });
+        renderAgain();
+      })
+      .catch(logUnexpectedActionError);
   };
 
   const submitComposerDraft = (options: { readonly deliverAs?: "steer" | "followUp" } = {}) => {

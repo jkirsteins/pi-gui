@@ -25,6 +25,7 @@ const required = [
   "suite_a_thread_that_is_not_done_asks_before_it_archives",
   "suite_an_empty_or_unchanged_project_name_sends_nothing",
   "suite_stop_needs_a_running_thread_that_no_other_thread_leads",
+  "suite_a_stop_shows_until_its_run_ends",
 ];
 const surfaces = ["pi-remote-core", "pi-client-wasm"];
 const env = {

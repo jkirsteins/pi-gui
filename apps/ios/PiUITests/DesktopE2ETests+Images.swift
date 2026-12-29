@@ -109,7 +109,7 @@ extension DesktopE2ETests {
     }
 
     /// Asks the harness for a step, and waits until it has done it.
-    private func ask(_ step: String, _ path: String) {
+    func ask(_ step: String, _ path: String) {
         XCTAssertTrue(FileManager.default.createFile(atPath: path, contents: Data(step.utf8)))
         let deadline = Date().addingTimeInterval(180)
         while FileManager.default.fileExists(atPath: path), Date() < deadline {
