@@ -8,7 +8,7 @@ import type {
   ImageSource,
   Message,
 } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
-import { PhoneImageCopies } from "../../electron/remote/phone-image-copy";
+import { isAnimated, PhoneImageCopies } from "../../electron/remote/phone-image-copy";
 import { PhoneView } from "../../electron/remote/phone-view";
 import type { TranscriptMessage } from "../../contracts/timeline-types";
 import { fakeClock, fakeHost, session, stateOf } from "./phone-fake-host";
@@ -302,4 +302,17 @@ test("a copy is made from the file that was checked, and only while it is an ima
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
+});
+
+test("a PNG with acTL after more than 1000 chunks counts as animated", async () => {
+  const bytes = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", Buffer.alloc(13)),
+    ...Array.from({ length: 1001 }, () => chunk("tEXt", Buffer.alloc(4))),
+    chunk("acTL", Buffer.alloc(8)),
+    chunk("IDAT", Buffer.alloc(1)),
+  ]);
+  const read = async (position: number, length: number) =>
+    bytes.subarray(position, position + length);
+  expect(await isAnimated("image/png", read)).toBe(true);
 });

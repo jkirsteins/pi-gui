@@ -34,7 +34,8 @@ export async function isAnimated(type: string, read: ImageBytes): Promise<boolea
     if (name === "IDAT") return false;
     position += header.readUInt32BE(0) + 12;
   }
-  return false;
+  // Not known after 1000 chunks: the original goes.
+  return true;
 }
 
 /** `sips` reads only this private copy, so what it converts is what was checked. */
