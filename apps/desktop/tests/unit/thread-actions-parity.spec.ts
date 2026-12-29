@@ -69,9 +69,7 @@ function changes(before: DesktopAppState, after: DesktopAppState): unknown {
   keys.delete("workspaces");
   const fields = [...keys]
     .sort()
-    .filter(
-      (key) => before[key as keyof DesktopAppState] !== after[key as keyof DesktopAppState],
-    )
+    .filter((key) => before[key as keyof DesktopAppState] !== after[key as keyof DesktopAppState])
     .map((key) => {
       const value = after[key as keyof DesktopAppState];
       return [key, value === undefined ? "<undefined>" : value];
