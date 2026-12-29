@@ -237,3 +237,30 @@ All three findings are accepted. Paths are under `plugins/lifecycle/` unless the
   - `t.write("src/a.ts", "ok again\n")`, `t.commit("code")`, `t.pr.draft = false`. Assert `monitorEntry(t.root, t.exec, { change: "x" })` deep-equals `{ ok: true, failures: [] }`. Assert `t.runs` deep-equals `["grep -q ok src/a.ts"]`.
   - `t.write("src/a.ts", "broken\n")`, `t.commit("break")`. Assert `monitorEntry` gives `ok: false` with exactly one failure, and that it matches `/Scenario "still holds" fails/`.
   - With the reviewer's mutation (`monitorEntry` passes no scenarios for an archived change), both the `t.runs` assertion and the last assertion fail.
+
+## Review fix round 2
+
+The finding is accepted. Paths are under `plugins/lifecycle/` unless they start with `openspec/`.
+
+- [x] R2.1 Finding 1 (BLOCKING rule 2): since round 1, the fingerprint compares each mapped command exactly. The amendment comparison in `src/design-changes.ts` still treats two scenario texts as equal when they match after squashing whitespace (`same`). Each scenario's outline text ends with its `- **Check:**` line. So a whitespace edit inside a quoted argument changes the fingerprint and the command's result, but `amendmentChanges` returns no `checked` scenario, and the card says "No requirement or scenario changed since you approved it". That breaks the requirement "The lead amends the contract in review": a scenario whose mapped check changed counts as changed, and its check runs before the card. The designer's spike in the task scratch folder (`round2/`) reproduced it, using `test "ready  now" = "ready  now"` before and `test "ready now" = "ready  now"` after. The fix: a check line counts as unchanged only when it is exactly equal. Everything else stays whitespace-insensitive.
+  - Test first, in `test/design-changes.test.ts`, add the test "a whitespace change inside a mapped command marks its scenario as changed":
+    - `root = mkdtempSync(join(tmpdir(), "lifecycle-check-ws-"))`. Write the same spec to `join(approvedCopyDir(root, "greeting"), "specs/greeting/spec.md")` and `join(changeDir(root, "greeting"), "specs/greeting/spec.md")`: `## ADDED Requirements`, `### Requirement: Greet`, `The system SHALL greet.`, then `#### Scenario: Ready` with the lines `- **WHEN** x` and `- **THEN** y`, separated by blank lines as usual. Import `approvedCopyDir` from `../src/design-changes.ts` and `changeDir` from `../src/gates.ts`.
+    - Write `tasks.md` in both folders as `## Scenario checks`, `### greeting`, `#### Greet`, then the mapping line for `Ready`. The approved copy maps it to `test "ready  now" = "ready  now"`, with two spaces in both quoted strings. The change maps it to `test "ready now" = "ready  now"`, with one space in the first string.
+    - Let `current = changeDir(root, "greeting")`. Assert `amendmentChanges(root, "greeting", current).checked.map((s) => s.name)` deep-equals `["Ready"]`.
+    - Let `md = changesMarkdown(approvedCopyDir(root, "greeting"), current)`. Assert `md` contains `Changed scenario: Ready`. Assert it has a line that starts with optional spaces, then `-- **Check:** ` and contains `"ready  now" = "ready  now"`. Assert it has a line that starts with optional spaces, then `+- **Check:** ` and contains `"ready now" = "ready  now"`.
+    - Then write the change's spec again with `- **WHEN** x` replaced by `- **WHEN**    x  `, and write its `tasks.md` again with the approved command. Assert `amendmentChanges(...).checked` is empty and `changesMarkdown(...)` equals `No requirement or scenario changed since you approved it.`
+    - Before the fix, the first `checked` assertion fails: the list is empty.
+  - Fix in `src/design-changes.ts`, right after `const same = ...`, add:
+
+    ```text
+    const CHECK_LINE = /^- \*\*Check:\*\* /;
+    const checkLines = (text: string) => text.split("\n").filter((line) => CHECK_LINE.test(line));
+    /** Like same, but check lines must match exactly: whitespace inside a command can change its result. */
+    const sameText = (a: string, b: string) =>
+      same(a, b) && checkLines(a).join("\n") === checkLines(b).join("\n");
+    ```
+
+    Then replace `same` with `sameText` in exactly three places: the two line comparisons in `diffBlock` (the `lcs[i]![j] = ...` line and the `if (i < a.length && j < b.length && ...)` line), and the scenario comparison in `compare` (`else if (!same(was.markdown, scenario.markdown))`). Leave every other `same` call as it is. `amendmentChanges` in `src/amend.ts` needs no change, because it reads the badges that `compare` sets.
+
+  - The designer's spike ran `node --test` on `test/design-changes.test.ts`, `test/lifecycle-amend.test.ts`, `test/ask.test.ts`, `test/gates.test.ts` and `test/lifecycle-rework.test.ts` against a patched copy of `src/`: 78 of 78 passed. Run `node --test "test/**/*.test.ts"` in `plugins/lifecycle`, and then `pnpm check` at the repository root.
+  - No contract change. The scenario texts and their `Verified by` commands stay the same. Commit `tasks.md` with the fix.

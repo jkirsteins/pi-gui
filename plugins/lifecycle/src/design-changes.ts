@@ -131,6 +131,11 @@ export function snapshotChange(root: string, change: string): string {
 
 const squash = (text: string) => text.replace(/\s+/g, " ").trim();
 const same = (a: string, b: string) => squash(a) === squash(b);
+const CHECK_LINE = /^- \*\*Check:\*\* /;
+const checkLines = (text: string) => text.split("\n").filter((line) => CHECK_LINE.test(line));
+/** Like same, but check lines must match exactly: whitespace inside a command can change its result. */
+const sameText = (a: string, b: string) =>
+  same(a, b) && checkLines(a).join("\n") === checkLines(b).join("\n");
 
 function diffBlock(oldText: string, newText: string, indent = ""): string {
   const a = oldText.split("\n");
@@ -145,7 +150,7 @@ function diffBlock(oldText: string, newText: string, indent = ""): string {
   );
   for (let i = a.length - 1; i >= 0; i--)
     for (let j = b.length - 1; j >= 0; j--)
-      lcs[i]![j] = same(a[i]!, b[j]!)
+      lcs[i]![j] = sameText(a[i]!, b[j]!)
         ? lcs[i + 1]![j + 1]! + 1
         : Math.max(lcs[i + 1]![j]!, lcs[i]![j + 1]!);
   const body: string[] = [];
@@ -159,7 +164,7 @@ function diffBlock(oldText: string, newText: string, indent = ""): string {
     added = [];
   };
   while (i < a.length || j < b.length) {
-    if (i < a.length && j < b.length && same(a[i]!, b[j]!)) {
+    if (i < a.length && j < b.length && sameText(a[i]!, b[j]!)) {
       flush();
       body.push(` ${b[j]}`);
       i++;
@@ -239,7 +244,7 @@ function compare(approvedDir: string, current: string): Compared {
       const changed: Change[] = [];
       for (const [scenario, was] of scenarios.current) {
         if (!was) changed.push(whole("Added")(scenario));
-        else if (!same(was.markdown, scenario.markdown))
+        else if (!sameText(was.markdown, scenario.markdown))
           changed.push({
             kind: "Changed",
             title: scenario.title,
