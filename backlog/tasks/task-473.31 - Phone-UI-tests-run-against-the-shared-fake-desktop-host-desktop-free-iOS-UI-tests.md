@@ -3,10 +3,10 @@ id: TASK-473.31
 title: >-
   Phone UI tests run against the shared fake desktop host (desktop-free iOS UI
   tests)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-27T00:54:35Z'
-updated_date: '2026-12-29T20:28:08Z'
+updated_date: '2026-12-29T20:28:26Z'
 labels:
   - ios
   - testing
@@ -41,3 +41,9 @@ Not in scope: tests that need PR #260's tab bar, Backlog tab and headers; those 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-29: OpenSpec change phone-ui-tests-fake-desktop. Confirmed in the workflow thread: the fake desktop is a program on the Mac that the app reaches through the existing DEBUG pairing seam, not a fake inside the app. Dropped from the acceptance criteria: serving a backlog (no test here uses it, TASK-473.32 adds it), and delay, hold and fail plans in UI tests (back with the first UI test that needs a waiting or failed state, for example for TASK-473.7). The slide-in motion is tested only if it can be measured reliably.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in PR #312 (OpenSpec change phone-ui-tests-fake-desktop). `ios.mjs test` now runs a fake desktop program on the Mac (crates/pi-remote-node/examples/fake_desktop.rs), and the normal debug app connects to it over its normal encrypted connection. FakeDesktopTests covers the "Running" and "Needs you" subtitle, the shrinking "Threads" title and a sent message. Script checks prove that the program ends with the run and that the app holds no part of it. Not covered: the slide-in motion of a sent message (see TASK-473.7) and backlog data (TASK-473.32).
+<!-- SECTION:FINAL_SUMMARY:END -->
