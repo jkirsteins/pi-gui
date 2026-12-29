@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-10T13:05:35Z'
-updated_date: '2026-12-29T21:49:02Z'
+updated_date: '2026-12-29T21:50:00Z'
 labels:
   - lifecycle
 dependencies: []
@@ -47,4 +47,6 @@ Related: TASK-172 (smallest viable change).
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-29: attempt stopped in discuss, nothing built. The user narrowed TASK-305 to TASK-305.14, 305.16, 305.18 and 305.19, so this subtask is dropped for now.
+
+Lifecycle task "Designer records existing capabilities" was dropped: The user narrowed epic TASK-305 to TASK-305.14, 305.16, 305.18 and 305.19, so TASK-305.2 is dropped for now. Stopped in discuss; nothing was built and no pull request was opened.
 <!-- SECTION:NOTES:END -->
