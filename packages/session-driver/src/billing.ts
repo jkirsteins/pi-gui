@@ -17,7 +17,7 @@ export function missingCredentialMessage(provider: string, billing: BillingType)
     return `This thread bills to an API key, but no ${API_KEY_NAMES[provider]} API key is set. Add one under Settings > Providers.`;
   }
   if (provider === "openai") {
-    return 'This thread uses "Sign in with ChatGPT", and pi-gui cannot confirm how that is billed. Pick a model again to choose the billing.';
+    return 'This thread uses "Sign in with ChatGPT", and this app cannot confirm how that is billed. Pick a model again to choose the billing.';
   }
   return `This thread bills to your ${PLAN_NAMES[provider]} plan, but you are not signed in to it. Sign in under Settings > Providers.`;
 }

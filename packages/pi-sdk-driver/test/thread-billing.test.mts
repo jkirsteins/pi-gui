@@ -351,7 +351,7 @@ await test("a thread with a stored plan on openai sends nothing until a model is
   const first = await create();
   const second = await create();
   const refusal = new Error(
-    'This thread uses "Sign in with ChatGPT", and pi-gui cannot confirm how that is billed. Pick a model again to choose the billing.',
+    'This thread uses "Sign in with ChatGPT", and this app cannot confirm how that is billed. Pick a model again to choose the billing.',
   );
   for (const thread of [first, second]) {
     await assert.rejects(send(env, thread.ref), refusal);

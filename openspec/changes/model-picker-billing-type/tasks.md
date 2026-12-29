@@ -40,5 +40,5 @@
 ## 6. Existing tests
 
 - [x] 6.1 Update the old names, and only those, in these core tests: `remaining-responsive-actions`, `sidebar-model-mark`, `provider-settings`, `new-thread-composer`, `model-change-keeps-draft`, `workbench-tabs`, `model-scope-toggle`, `enabled-model-globs`, `new-thread-notice-slot`. Run each changed file, and `provider-api-keys.spec.ts` and `claude-code-check.spec.ts`, with `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- <file>`.
-- [ ] 6.2 Run the unit tests `model-options`, `phone-start`, `phone-thread-model` and `phone-projection`, and the baseline checks of `docs/ci-baseline.md`.
+- [x] 6.2 Run the unit tests `model-options`, `phone-start`, `phone-thread-model` and `phone-projection`, and the baseline checks of `docs/ci-baseline.md`.
 - [x] 6.3 Run `node scripts/check-client-core-owner.mjs`. No count in `scripts/client-core-ratchet.json` may rise (Decision 10).

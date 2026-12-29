@@ -54,7 +54,7 @@ When a thread sends to `anthropic`, `openai` or `openai-codex` with no billing t
 
 ### Requirement: A thread with a stored plan on openai is stopped until the user picks a model
 
-A thread with billing `plan` stored for `openai` SHALL refuse to send, also when an `openai` API key is set, with `This thread uses "Sign in with ChatGPT", and pi-gui cannot confirm how that is billed. Pick a model again to choose the billing.` No request SHALL go out. The thread SHALL keep its history, model and billing type until a model pick. A pick on `openai` without a billing type SHALL set `api`.
+A thread with billing `plan` stored for `openai` SHALL refuse to send, also when an `openai` API key is set, with `This thread uses "Sign in with ChatGPT", and this app cannot confirm how that is billed. Pick a model again to choose the billing.` No request SHALL go out. The thread SHALL keep its history, model and billing type until a model pick. A pick on `openai` without a billing type SHALL set `api`.
 
 #### Scenario: A thread with a stored plan on openai sends nothing until a model is picked again
 
