@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T17:42:17Z'
-updated_date: '2026-12-29T08:16:54Z'
+updated_date: '2026-12-29T11:56:59Z'
 labels:
   - desktop
   - testing
@@ -115,4 +115,6 @@ Found by the implementer of TASK-300 (PR #117, https://github.com/jkirsteins/pi-
 2026-12-28 from TASK-473.25: task-pills.spec.ts:151 "the pills follow the task's live threads" fails on jk (2 of 2 runs). It expects pills for two helper threads, which are missing. Likely cause (not confirmed): helper threads are archived on their own after they report back (TASK-437.1), so the test is out of date. Otherwise the app hides pills it should show. Check together with TASK-505 (same file).
 
 2026-12-29 from TASK-473.26, more evidence for the slow-quit item (TASK-78/111/190): thread-menu, "open first folder shows progress" and "a restored thread is listed at once" each failed once because the app did not exit within 120 s after the test, at load average above 100. All three pass alone on the branch and on jk.
+
+2026-12-29 from TASK-473.29 (run https://github.com/jkirsteins/pi-gui/actions/runs/52506454569, current jk, four Core jobs on GitHub Linux): 1016 passed, 125 failed. About 35 are probably the old test model (TASK-473.33). About 90 have no known cause (crash recovery, API key settings, extension dialogs, task pills, and more), some possibly Linux-only. 20 of the 125 also failed on 2026-12-22, before the client core. No failure output mentions the client core. The jobs took 30 to 41 minutes against a 20 minute limit; the core build is about 2.5 minutes of that. Next step: after TASK-473.33 merges, run the Core jobs again, group what still fails by cause, and look at the time limit (see TASK-35 for which jobs run on PRs into jk).
 <!-- SECTION:NOTES:END -->
