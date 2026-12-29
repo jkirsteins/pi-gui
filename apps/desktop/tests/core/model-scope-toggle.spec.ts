@@ -114,11 +114,16 @@ test("switches between app-global and per-repo model scope while worktrees inher
     await openNewThread(window);
     await expect(window.getByTestId("new-thread-project-picker")).toHaveText(rootWorkspaceA.name);
     await expectNewThreadModelState(window, {
-      defaultModelId: "gpt-4o",
       visibleModelLabels: ["GPT-4o", "GPT-4.1"],
       hiddenModelLabels: ["GPT-5"],
     });
     const { selectedSessionId } = await getDesktopState(window);
+    // A shell command starts the thread without sending a model request.
+    await window.getByRole("button", { name: "Local", exact: true }).click();
+    await window.getByTestId("new-thread-composer").fill("!true");
+    await window.getByTestId("new-thread-composer").press("Enter");
+    await expect(window.getByTestId("new-thread-composer")).toHaveCount(0);
+    await expectDefaultLine(window, "OpenAI - GPT-4o - API key");
     await window
       .locator(`.sidebar .session-row[data-session-id="${selectedSessionId}"] .session-row__select`)
       .first()
@@ -240,23 +245,13 @@ async function expectComposerModelOptions(
 async function expectNewThreadModelState(
   window: Page,
   expectations: {
-    readonly defaultModelId: string;
     readonly visibleModelLabels: readonly string[];
     readonly hiddenModelLabels: readonly string[];
   },
 ): Promise<void> {
-  // New thread's Default line names no value, so read the default from the app state.
   await expect(window.locator(".new-thread__hint .model-selector__badge").first()).toHaveText(
     "Default",
   );
-  await expect
-    .poll(async () => {
-      const state = await getDesktopState(window);
-      const workspace = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId)!;
-      const rootId = workspace.rootWorkspaceId ?? workspace.id;
-      return state.runtimeByWorkspace[rootId]?.settings.defaultModelId;
-    })
-    .toBe(expectations.defaultModelId);
   await expectModelOptions(window, ".new-thread__hint", expectations);
 }
 
