@@ -79,7 +79,7 @@ No scenario or requirement changes. One change becomes one driver call, and the 
   - Keep "a model change keeps a picked effort" with a fake driver that uses the new `thinkingLevel` option.
   - Keep "each kind of thread has its own default". Its fake driver tries the fallbacks and returns the config.
   - Delete "a later model pick and a message wait for Default to finish" and the parts of its fake that only it uses. The first driver test in R2.1 replaces it, on the real driver.
-- [ ] R2.6 Run the typecheck, `pnpm --filter @pi-gui/pi-sdk-driver test`, the unit tests `thread-picks`, `thread-default` and `phone-thread-model`, and the Electron tests `picker-default`, `model-scope-toggle`, `composer-controls`, `model-picker-billing`, `slow-work-outside-queue` and `epic-workflow`.
+- [x] R2.6 Run the typecheck, `pnpm --filter @pi-gui/pi-sdk-driver test`, the unit tests `thread-picks`, `thread-default` and `phone-thread-model`, and the Electron tests `picker-default`, `model-scope-toggle`, `composer-controls`, `model-picker-billing`, `slow-work-outside-queue` and `epic-workflow`.
 
 Not fixed here, because `jk` behaves the same once the queue in main is gone (lines are from `origin/jk` at `403739a7c`):
 
