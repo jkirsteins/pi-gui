@@ -106,6 +106,8 @@ pub struct ListFacts {
     pub wakes: Vec<Wake>,
     /// The keys of the threads in the merge queue.
     pub merging: HashSet<String>,
+    /// The keys of the threads with a run that waits for an MCP server.
+    pub mcp_waiting: HashSet<String>,
     /// The keys of the threads that are still starting and show only as their start.
     pub starting: HashSet<String>,
     /// The script runs.
@@ -364,7 +366,7 @@ fn describe(facts: &ListFacts, entries: &mut [Entry], threads: &[ThreadRef]) {
     let mut pending: HashMap<ThreadRef, bool> = HashMap::new();
     for (entry, thread) in entries.iter_mut().zip(threads) {
         let cards = routing.cards(thread, &facts.dialogs);
-        entry.awaiting = !cards.is_empty();
+        entry.awaiting = !cards.is_empty() || facts.mcp_waiting.contains(&thread.key());
         if cards
             .iter()
             .all(|card| card.owner.session == thread.session)

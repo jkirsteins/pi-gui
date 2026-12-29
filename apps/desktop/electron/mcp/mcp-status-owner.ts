@@ -1,5 +1,12 @@
 import { redactUrlsInText } from "@pi-gui/pi-sdk-driver/mcp-redact";
 import { mcpNamespace } from "./bundled-mcp-servers";
+import {
+  deliverRedirect,
+  noBrowserPath,
+  phoneSignInLink,
+  redirectToDeliver,
+  withoutValues,
+} from "./phone-sign-in";
 import type {
   McpConnectionState,
   McpRefreshMode,
@@ -15,7 +22,11 @@ export interface McpStatusHost {
   readonly runMcp: (
     workspaceId: string,
     args: readonly string[],
-    options: { readonly signal?: AbortSignal; readonly onStdout?: (chunk: string) => void },
+    options: {
+      readonly signal?: AbortSignal;
+      readonly onStdout?: (chunk: string) => void;
+      readonly env?: Readonly<Record<string, string>>;
+    },
   ) => Promise<{
     readonly stdout: string;
     readonly stderr: string;
@@ -61,7 +72,11 @@ export interface BundledMcpHost {
   readonly signIn: (
     workspaceId: string,
     name: string,
-    options: { readonly signal: AbortSignal; readonly onUrl: (url: string) => void },
+    options: {
+      readonly signal: AbortSignal;
+      readonly onUrl: (url: string) => void;
+      readonly openBrowser: boolean;
+    },
   ) => Promise<void>;
   readonly signOut: (workspaceId: string, name: string) => Promise<void>;
 }
@@ -87,6 +102,12 @@ interface RunningSignIn {
   phase: "starting" | "waiting";
   url?: string;
   cancelled: boolean;
+  /** The phone catches the redirect, and the Mac opens no browser. */
+  readonly onPhone: boolean;
+  /** Settles once pi's own sign-in has ended. */
+  ended?: Promise<void>;
+  /** The authorization codes the phone gave this sign-in; no error of it shows them. */
+  readonly submitted: string[];
 }
 
 interface WorkspaceEntry {
@@ -99,6 +120,12 @@ interface WorkspaceEntry {
   /** Why the last sign-in or sign-out of a server failed, by server name. */
   actionErrors: Map<string, string>;
 }
+
+const PHONE_UNSUPPORTED = "This server's sign-in works only on the Mac.";
+const NOT_RUNNING = "This sign-in is no longer running. Try again.";
+const UNEXPECTED_REDIRECT = "The sign-in page returned an unexpected address. Try again.";
+const NOT_FINISHED = "The Mac could not finish the sign-in. Try again.";
+const DELIVER_TIMEOUT_MS = 10_000;
 
 const CONNECTION_STATES: readonly string[] = ["connected", "needs-auth", "failed", "disabled"];
 
@@ -152,11 +179,25 @@ export class McpStatusOwner {
     return this.status(workspaceId);
   }
 
-  /** Starts `pi mcp login`; returns at once, with later progress published. */
-  signIn(workspaceId: string, scope: McpServerScope, name: string): McpWorkspaceStatus {
+  /**
+   * Starts `pi mcp login`; returns at once, with later progress published. A sign-in started on
+   * the phone takes over from one that is open on the Mac.
+   */
+  signIn(
+    workspaceId: string,
+    scope: McpServerScope,
+    name: string,
+    options: { readonly onPhone?: boolean } = {},
+  ): McpWorkspaceStatus {
     const server = this.requireOAuthServer(workspaceId, scope, name);
     const key = signInKey(workspaceId, server.scope, server.name);
-    if (!this.signIns.has(key)) {
+    const running = this.signIns.get(key);
+    const takesOver = options.onPhone === true && running?.onPhone === false;
+    if (takesOver) {
+      running.cancelled = true;
+      running.controller.abort();
+    }
+    if (!running || takesOver) {
       this.entry(workspaceId).actionErrors.delete(name);
       const signIn: RunningSignIn = {
         workspaceId,
@@ -166,18 +207,52 @@ export class McpStatusOwner {
         controller: new AbortController(),
         phase: "starting",
         cancelled: false,
+        onPhone: options.onPhone === true,
+        submitted: [],
       };
       this.signIns.set(key, signIn);
       this.publishAffected(signIn);
-      this.runSignIn(signIn, key).catch((error: unknown) =>
+      this.runSignIn(signIn, key, running?.ended).catch((error: unknown) =>
         console.error("[mcp] sign-in failed", error),
       );
     }
     return this.status(workspaceId);
   }
 
-  cancelSignIn(workspaceId: string, name: string): McpWorkspaceStatus {
+  /**
+   * Gives the redirect that the phone caught to the running phone sign-in. It rejects with the
+   * text to show; the sign-in's own result arrives as for any sign-in. `redirected` holds the
+   * authorization code, so it goes into no log and no error.
+   */
+  async finishSignIn(
+    workspaceId: string,
+    scope: McpServerScope,
+    name: string,
+    redirected: string,
+  ): Promise<void> {
+    const signIn = this.signIns.get(signInKey(workspaceId, scope, name));
+    const link =
+      signIn?.onPhone && !signIn.cancelled && signIn.url ? phoneSignInLink(signIn.url) : undefined;
+    if (!signIn || !link) throw new Error(NOT_RUNNING);
+    const target = redirectToDeliver(link, redirected);
+    if (!target) throw new Error(UNEXPECTED_REDIRECT);
+    signIn.submitted.push(...target.searchParams.getAll("code"));
+    try {
+      await deliverRedirect(target, DELIVER_TIMEOUT_MS);
+    } catch {
+      // The cause can hold the URL, so it is not kept.
+      throw new Error(NOT_FINISHED);
+    }
+  }
+
+  /** Ends the sign-ins of `name`. A cancel from the phone ends only a sign-in started there. */
+  cancelSignIn(
+    workspaceId: string,
+    name: string,
+    options: { readonly onPhone?: boolean } = {},
+  ): McpWorkspaceStatus {
     for (const signIn of this.signIns.values()) {
+      if (options.onPhone && !signIn.onPhone) continue;
       if (signIn.name === name && this.isVisibleIn(signIn, workspaceId)) {
         signIn.cancelled = true;
         signIn.controller.abort();
@@ -226,12 +301,13 @@ export class McpStatusOwner {
     }
   }
 
-  private async runSignIn(signIn: RunningSignIn, key: string): Promise<void> {
-    if (signIn.origin === "bundled") {
-      await this.runBundledSignIn(signIn, key);
-    } else {
-      await this.runCliSignIn(signIn, key);
-    }
+  private async runSignIn(
+    signIn: RunningSignIn,
+    key: string,
+    previous: Promise<void> | undefined,
+  ): Promise<void> {
+    signIn.ended = this.runLogin(signIn, key, previous);
+    await signIn.ended;
     if (this.disposed) return;
     this.markOthersStale(signIn.workspaceId);
     await this.readAfterChange(signIn.workspaceId);
@@ -247,61 +323,96 @@ export class McpStatusOwner {
     });
   }
 
+  /** Runs pi's sign-in, once the sign-in it takes over from has ended. */
+  private async runLogin(
+    signIn: RunningSignIn,
+    key: string,
+    previous: Promise<void> | undefined,
+  ): Promise<void> {
+    try {
+      if (previous) await previous;
+      if (signIn.cancelled) return;
+      if (signIn.origin === "bundled") await this.runBundledSignIn(signIn);
+      else await this.runCliSignIn(signIn);
+    } finally {
+      if (this.signIns.get(key) === signIn) this.signIns.delete(key);
+    }
+  }
+
+  private linkKnown(signIn: RunningSignIn, url: string): void {
+    if (signIn.url !== undefined) return;
+    if (signIn.onPhone) {
+      if (signIn.cancelled) return;
+      if (!phoneSignInLink(url)) {
+        signIn.cancelled = true;
+        this.entry(signIn.workspaceId).actionErrors.set(signIn.name, PHONE_UNSUPPORTED);
+        signIn.controller.abort();
+        return;
+      }
+    }
+    signIn.url = url;
+    signIn.phase = "waiting";
+    this.publishAffected(signIn);
+  }
+
   /** Runs `pi mcp login`; the link is published once pi prints it. */
-  private async runCliSignIn(signIn: RunningSignIn, key: string): Promise<void> {
+  private async runCliSignIn(signIn: RunningSignIn): Promise<void> {
     let output = "";
     try {
+      const env = signIn.onPhone ? { PATH: await noBrowserPath() } : undefined;
       const result = await this.host.runMcp(
         signIn.workspaceId,
         loginArgs("login", signIn.scope, signIn.name),
         {
           signal: signIn.controller.signal,
+          ...(env ? { env } : {}),
           onStdout: (chunk) => {
             output += chunk;
             const url = signInUrl(output);
-            if (url && signIn.url === undefined) {
-              signIn.url = url;
-              signIn.phase = "waiting";
-              this.publishAffected(signIn);
-            }
+            if (url) this.linkKnown(signIn, url);
           },
         },
       );
       if (!signIn.cancelled && result.exitCode !== 0) {
         this.entry(signIn.workspaceId).actionErrors.set(
           signIn.name,
-          lastLine(result.stderr) ?? `Sign-in failed (${result.exitCode})`,
+          this.signInError(
+            signIn,
+            lastLine(result.stderr) ?? `Sign-in failed (${result.exitCode})`,
+          ),
         );
       }
     } catch (error) {
       this.entry(signIn.workspaceId).actionErrors.set(
         signIn.name,
-        redactUrlsInText(error instanceof Error ? error.message : String(error)),
+        this.signInError(
+          signIn,
+          redactUrlsInText(error instanceof Error ? error.message : String(error)),
+        ),
       );
-    } finally {
-      this.signIns.delete(key);
     }
   }
 
   /** Signs in to a bundled server in-process; the link is published as soon as pi makes it. */
-  private async runBundledSignIn(signIn: RunningSignIn, key: string): Promise<void> {
+  private async runBundledSignIn(signIn: RunningSignIn): Promise<void> {
     try {
       await this.requireBundled().signIn(signIn.workspaceId, signIn.name, {
         signal: signIn.controller.signal,
-        onUrl: (url) => {
-          if (signIn.url !== undefined) return;
-          signIn.url = url;
-          signIn.phase = "waiting";
-          this.publishAffected(signIn);
-        },
+        onUrl: (url) => this.linkKnown(signIn, url),
+        openBrowser: !signIn.onPhone,
       });
     } catch (error) {
       if (!signIn.cancelled) {
-        this.entry(signIn.workspaceId).actionErrors.set(signIn.name, errorText(error));
+        this.entry(signIn.workspaceId).actionErrors.set(
+          signIn.name,
+          this.signInError(signIn, errorText(error)),
+        );
       }
-    } finally {
-      this.signIns.delete(key);
     }
+  }
+
+  private signInError(signIn: RunningSignIn, text: string): string {
+    return withoutValues(text, signIn.submitted);
   }
 
   private requireBundled(): BundledMcpHost {
@@ -352,6 +463,7 @@ export class McpStatusOwner {
         name: signIn.name,
         phase: signIn.phase,
         ...(signIn.url ? { url: signIn.url } : {}),
+        ...(signIn.onPhone ? { onPhone: true as const } : {}),
       }));
     return {
       workspaceId,
