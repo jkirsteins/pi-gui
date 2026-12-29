@@ -10,9 +10,9 @@ Run `pnpm install --frozen-lockfile` once first. Commit and push after each grou
 
 ## 2. The Rust job in the fork CI (design decisions 2 and 3)
 
-- [ ] 2.1 In `scripts/fork-ci.test.mjs`, add `"rust check"` to `CHECKS`, and add to the workflow test: the job id `rust-check`, the runner `ubuntu-latest`, and the `run` commands `pnpm install --frozen-lockfile` and `pnpm check:rust`. Rename the three tests to the names in the delta spec. In the ruleset test, compare the required checks with the job names of the workflow on `jk`, not with `CHECKS`. Read that workflow with `gh("api", "-H", "Accept: application/vnd.github.raw", "repos/jkirsteins/pi-gui/contents/.github/workflows/fork-ci.yml?ref=jk")` and parse it with `parse`. The workflow test fails.
-- [ ] 2.2 Add the job from design decision 2 to the end of `.github/workflows/fork-ci.yml`. The workflow test passes, and so does `node --test scripts/workflow-action-policy.test.mjs`.
-- [ ] 2.3 Push, and wait for the five checks on the draft pull request. All five must pass, as in the spike (design, "The job on GitHub's runner"). Then run the check of the scenario "This branch's pull request passed the fork CI checks".
+- [x] 2.1 In `scripts/fork-ci.test.mjs`, add `"rust check"` to `CHECKS`, and add to the workflow test: the job id `rust-check`, the runner `ubuntu-latest`, and the `run` commands `pnpm install --frozen-lockfile` and `pnpm check:rust`. Rename the three tests to the names in the delta spec. In the ruleset test, compare the required checks with the job names of the workflow on `jk`, not with `CHECKS`. Read that workflow with `gh("api", "-H", "Accept: application/vnd.github.raw", "repos/jkirsteins/pi-gui/contents/.github/workflows/fork-ci.yml?ref=jk")` and parse it with `parse`. The workflow test fails.
+- [x] 2.2 Add the job from design decision 2 to the end of `.github/workflows/fork-ci.yml`. The workflow test passes, and so does `node --test scripts/workflow-action-policy.test.mjs`.
+- [x] 2.3 Push, and wait for the five checks on the draft pull request. All five must pass, as in the spike (design, "The job on GitHub's runner"). Then run the check of the scenario "This branch's pull request passed the fork CI checks".
 
 ## Workflow follow-up
 
