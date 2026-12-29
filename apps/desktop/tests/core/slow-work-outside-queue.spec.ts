@@ -172,6 +172,7 @@ test("fork, skill toggle, worktree removal and runtime reload leave the queue fr
     const duringHold = async (
       start: (page: Page) => Promise<void>,
       finish: () => Promise<void>,
+      whileHeld: () => Promise<void> = async () => undefined,
     ) => {
       await callHook(harness, "holdSlowSteps");
       await start();
@@ -192,6 +193,7 @@ test("fork, skill toggle, worktree removal and runtime reload leave the queue fr
         return answer === "timeout" ? "timeout" : "answered";
       }, source);
       expect(pick).toBe("answered");
+      await whileHeld();
       expect(await callHook<boolean>(harness, "slowStepHeld")).toBe(true);
       await callHook(harness, "releaseSlowSteps");
       await finish();
@@ -211,11 +213,18 @@ test("fork, skill toggle, worktree removal and runtime reload leave the queue fr
           (globalThis as unknown as { pending: Promise<unknown> }).pending =
             globalThis.window.piApp.forkThread(input);
         }, forkInput),
+      async () => undefined,
+      // The fork answers before its slow part ends.
       async () => {
-        const answered = await window.evaluate(
-          () => (globalThis as unknown as { pending: Promise<DesktopAppState> }).pending,
+        const starts = await window.evaluate(() =>
+          Promise.race([
+            (globalThis as unknown as { pending: Promise<DesktopAppState> }).pending.then((state) =>
+              state.threadStarts.map((entry) => entry.status),
+            ),
+            new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), 2000)),
+          ]),
         );
-        expect(answered.threadStarts.map((entry) => entry.status)).toEqual(["running"]);
+        expect(starts).toEqual(["running"]);
       },
     );
     // The fork finishes on its own after the hold is released.
