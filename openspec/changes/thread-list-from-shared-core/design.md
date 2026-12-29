@@ -122,7 +122,7 @@ The scenario checks prove:
 - The core returns what the TypeScript rules returned, for 200 stored random states and for every existing rule test.
 - The phone and the window run the same mark, row and activity cases, and the phone's existing row, pill, folding and archive tests pass.
 - The list makes one core call or none per build, its facts stay small, and single lookups do not build one object per thread.
-- The guard refuses a moved rule that comes back in TypeScript or in the phone core.
+- The guard refuses a moved rule that comes back as a new branch or a new comparison in the moved TypeScript files, or as a mark that a phone mark function picks outside a plain mapping of the shared result.
 - The real window still draws rolled-up marks, sections, card rows and pills in the Core lane.
 
 They leave out:
@@ -131,6 +131,7 @@ They leave out:
 - Titles with characters whose order differs between ICU versions.
 - The rest of the Core lane. CI on `jk` pull requests does not run it, so the implementer runs the sidebar, pill and epic workflow specs once and lists every red test in the pull request.
 - New files in `contracts/`, which the ratchet does not count.
+- A moved rule that comes back with no new branch, comparison or mark value, for example as arithmetic, a lookup table, or a changed fact that the phone hands to the shared mark. A static guard cannot see these. The parity test, the unit tests and the phone tests catch a changed result.
 - The iOS app's drawing. The view the phone core gives it does not change.
 
 A reviewer should block on: a behaviour difference on either surface, a second copy of a moved rule, a changed or deleted existing test, a lost row identity, or a raised ratchet count outside the moved files. A reviewer should not block on names, on the exact shape of the facts, or on rules that design Decision 5 leaves as facts.

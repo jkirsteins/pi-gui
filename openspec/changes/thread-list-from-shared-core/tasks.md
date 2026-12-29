@@ -78,3 +78,34 @@
 - [x] R1.4 Run `pnpm build:shared`, all `Verified by` commands, `apps/desktop/tests/unit/thread-list-text.spec.ts`, `cargo test --locked -p pi-client-core -p pi-client-wasm -p pi-remote-core` and `pnpm check`. Commit with message "Review fix round 1: titles are not facts, one preview limit, guard follows the result", and push.
 
 No finding was refuted. The NOTE about `isTaskWorkspace` calls on the cached path is out of this round.
+
+## Review fix round 2
+
+- [x] R2.1 Phone mark functions have a fixed shape (finding, BLOCKING rule 3: a check gap shown by a run). The round 1 check reads only the text before the first shared call, so an override after `let found = thread_mark(own, nested);` passes. Replace that check with a rule on the whole body. In `scripts/check-client-core-owner.mjs`, rewrite `rustMarkOrderErrors(root)`. Keep its file loop, its regex for `fn <name>(...) -> ThreadIndicatorView {` and its brace counting for the body. Then sort each function into one of two allowed shapes, and report everything else.
+  - **Shape 1, a delegating function** (today `row_mark` and `pill_mark`). The trimmed body starts with `<mark fn>(`, where `<mark fn>` is another function the regex found in the same file. The parenthesis it opens closes at the last character of the trimmed body. The body holds no `return`, `if` or `match` as words, and no `ThreadIndicatorView::` or `Mark::`.
+  - **Shape 2, the mapping function** (today `shown_mark`). Split the body at its last `match` keyword that stands at depth 0. Count `{` `}` `(` `)` `[` `]` for depth, and a closure without braces counts as depth 0. Call the text before that keyword the head, and the rest the final match.
+    - The final match's block, from its first depth-0 `{` to the matching `}`, ends at the last character of the trimmed body.
+    - The head holds no `return` as a word, and no `ThreadIndicatorView::` or `Mark::`.
+    - The head binds the shared result exactly once, with `let <id> = thread_mark(` (no `mut`). The scrutinee, the text between `match` and `{`, names `<id>` as a word or holds `thread_mark(`.
+    - Split the block at depth-0 commas and drop empty parts. Every arm then matches `/^([\s\S]*?)=>\s*ThreadIndicatorView::\w+$/`, and its pattern part (group 1) holds no `if` as a word.
+  - Match `Mark::` and `ThreadIndicatorView::` with a word boundary in front (`/\bMark::/`), so `QuietMark` or `MarkFacts` never match.
+  - Error texts: `${file}: ${name} must only map the shared thread_mark result to a view; ${REMEDY}.` for a function that fits neither shape, and `${file}: ${name} does not call the shared thread_mark; ${REMEDY}.` when no function in `pi-remote-core` has shape 2.
+  - This closes the whole class "the phone picks a mark itself": a view value can only appear in the arms of the one match over the shared result, with no guard. Fact building in the head (the `quiet` closure and the `Facts` flags) stays allowed. That is the guard's limit, now written in the review bar.
+
+- [x] R2.2 Comparisons count in the moved TypeScript files (same finding). The ratchet counts `if`, `?:`, `case`, loops, `catch`, `&&`, `||` and `??`, but not `<`, `>`, `<=` or `>=`. So `overflow: threads.length > 4` adds a rule with no counted decision. Count comparisons as a third ratchet number for the moved files.
+  - `countLogic` also returns `compares`: the number of binary expressions whose operator is `<`, `>`, `<=` or `>=`.
+  - `currentCounts` keeps `compares` only for files in `THREAD_LIST_FILES`, and deletes it from every other entry. The JSON of other files keeps its shape.
+  - `ratchetErrors` also reports when `before.compares !== now.compares`. Add `comparisons ${before.compares} -> ${now.compares}` to the existing message.
+  - Run `node scripts/check-client-core-owner.mjs --area ratchet --write` once. The diff of `scripts/client-core-ratchet.json` must add only `compares` keys, to the files of `THREAD_LIST_FILES`, and change no `decisions` or `state` number. On head they are: `archive-family` 1, `lead-decisions` 1, `stage-title` 0, `task-threads` 0, `thread-groups` 2, `thread-list-facts` 4, `thread-recency` 0, `workflow-cards` 0, `workflow-order` 0, `workflow-progress` 1.
+  - This closes the class "a moved TypeScript wrapper compares again", which a length check is part of. The `THREAD_HISTORY_PREVIEW_LIMIT` ban from round 1 stays.
+
+- [x] R2.3 Test. In `scripts/check-client-core-owner.test.mjs`, add a test named "thread list rules: a late phone mark or a TypeScript comparison fails". Use the `files`, `fails` and `replaced` helpers, and move `replaced` to the top level next to `fails`. Fixtures:
+  - `mirror.rs`: replace `let found = thread_mark(own, nested);` with `let found = thread_mark(own, nested);\n    if facts.needs_you {\n        return ThreadIndicatorView::Waiting;\n    }`. This is the reviewer's case.
+  - `mirror.rs`: replace `(Mark::Waiting, _) => ThreadIndicatorView::Waiting,` with `(Mark::Waiting, _) => ThreadIndicatorView::Waiting,\n        (_, _) if facts.needs_you => ThreadIndicatorView::Waiting,`.
+  - `mirror.rs`: replace `let found = thread_mark(own, nested);` with `let mut found = thread_mark(own, nested);\n    found.mark = Mark::Waiting;`.
+  - `thread-groups.ts`: replace `overflow: previewOverflows(threads.length),` with `overflow: threads.length > 4,`. This is the reviewer's case.
+  - Each fixture must fail with an error that names its file. The unedited tree must pass, and `checkClientCoreOwner(repo, { area: "thread-list" })` must give no errors. See the first and the last fixture pass on head before the fix.
+
+- [x] R2.4 Run `node --test scripts/check-client-core-owner.test.mjs`, `node scripts/check-client-core-owner.mjs` and `pnpm check`. Commit the guard, the test, the ratchet and the edited `design.md` review bar with the message "Review fix round 2: phone marks only map the shared result, comparisons count", and push.
+
+No part of the finding is refuted.

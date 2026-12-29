@@ -531,15 +531,73 @@ function rustCallErrors(root, calls) {
     .map((call) => `${REMOTE_SRC}: does not call ${call}; ${REMEDY}.`);
 }
 
-// Every phone function that gives a mark asks the shared order before it decides anything.
+// The place of each character of `text` in the nesting of brackets; a bracket is outside itself.
+function bracketDepths(text) {
+  const depths = [];
+  let depth = 0;
+  for (const char of text) {
+    if ("})]".includes(char)) depth -= 1;
+    depths.push(depth);
+    if ("{([".includes(char)) depth += 1;
+  }
+  return depths;
+}
+
+// The place of the bracket that closes the one at `open`.
+function closingPlace(depths, open) {
+  return depths.findIndex((depth, place) => place > open && depth === depths[open]);
+}
+
+const PICKS_A_VIEW = /\bThreadIndicatorView::|\bMark::/;
+
+// A body that is one call of another mark function and nothing else.
+function delegates(body, others) {
+  const call = body.match(/^(\w+)\s*\(/);
+  if (!call || !others.includes(call[1])) return false;
+  if (closingPlace(bracketDepths(body), call[0].length - 1) !== body.length - 1) return false;
+  return !/\b(?:return|if|match)\b/.test(body) && !PICKS_A_VIEW.test(body);
+}
+
+// A body that builds facts and then only maps the shared result to a view, arm by arm.
+function mapsSharedMark(body) {
+  const depths = bracketDepths(body);
+  const last = [...body.matchAll(/\bmatch\b/g)].filter((found) => depths[found.index] === 0).pop();
+  if (!last) return false;
+  const open = [...body].findIndex(
+    (char, place) => place > last.index && char === "{" && depths[place] === 0,
+  );
+  if (open < 0 || closingPlace(depths, open) !== body.length - 1) return false;
+  const head = body.slice(0, last.index);
+  if (/\breturn\b/.test(head) || PICKS_A_VIEW.test(head)) return false;
+  const bound = [...head.matchAll(/\blet\s+(\w+)\s*=\s*thread_mark\s*\(/g)];
+  if (bound.length !== 1) return false;
+  const scrutinee = body.slice(last.index + "match".length, open);
+  if (!new RegExp(`\\b${bound[0][1]}\\b|\\bthread_mark\\(`).test(scrutinee)) return false;
+  const arms = [];
+  let from = open + 1;
+  for (let place = open + 1; place < body.length; place += 1) {
+    const ends = place === body.length - 1;
+    if (ends || (body[place] === "," && depths[place] === 1)) {
+      arms.push(body.slice(from, place).trim());
+      from = place + 1;
+    }
+  }
+  return arms.filter(Boolean).every((arm) => {
+    const mapped = arm.match(/^([\s\S]*?)=>\s*ThreadIndicatorView::\w+$/);
+    return mapped !== null && !/\bif\b/.test(mapped[1]);
+  });
+}
+
+// A phone function that gives a mark only maps the shared result, or calls one that does.
 function rustMarkOrderErrors(root) {
   const errors = [];
+  const marks = [];
+  let mapping = 0;
   for (const file of rustFiles(root, REMOTE_SRC)) {
     const text = rustSource(root, file);
     const found = [
       ...text.matchAll(/\bfn\s+(\w+)\s*(?:<[^>]*>)?\s*\([^)]*\)\s*->\s*ThreadIndicatorView\s*\{/g),
     ];
-    const shared = ["thread_mark", ...found.map((match) => match[1])];
     for (const match of found) {
       const open = match.index + match[0].length - 1;
       let depth = 0;
@@ -548,16 +606,25 @@ function rustMarkOrderErrors(root) {
         if (text[end] === "{") depth += 1;
         else if (text[end] === "}" && --depth === 0) break;
       }
-      const body = text.slice(open + 1, end);
-      const first = body.search(new RegExp(`\\b(?:${shared.join("|")})\\(`));
-      if (first < 0) {
-        errors.push(`${file}: ${match[1]} does not call the shared thread_mark; ${REMEDY}.`);
-      } else if (/\breturn\b|\bThreadIndicatorView::/.test(body.slice(0, first))) {
+      const body = text.slice(open + 1, end).trim();
+      const others = found.map((other) => other[1]).filter((name) => name !== match[1]);
+      marks.push({ file, name: match[1] });
+      if (mapsSharedMark(body)) mapping += 1;
+      else if (!delegates(body, others)) {
         errors.push(
-          `${file}: ${match[1]} decides a mark before the shared thread_mark call; ${REMEDY}.`,
+          `${file}: ${match[1]} must only map the shared thread_mark result to a view; ${REMEDY}.`,
         );
       }
     }
+  }
+  if (mapping === 0) {
+    errors.push(
+      ...marks.map(
+        ({ file, name }) => `${file}: ${name} does not call the shared thread_mark; ${REMEDY}.`,
+      ),
+    );
+    if (!marks.length)
+      errors.push(`${REMOTE_SRC}: does not call the shared thread_mark; ${REMEDY}.`);
   }
   return errors;
 }
@@ -654,6 +721,12 @@ const DECISION_OPERATORS = new Set([
   ts.SyntaxKind.QuestionQuestionEqualsToken,
 ]);
 const STATE_HOOKS = new Set(["useState", "useReducer", "useRef"]);
+const COMPARISONS = new Set([
+  ts.SyntaxKind.LessThanToken,
+  ts.SyntaxKind.GreaterThanToken,
+  ts.SyntaxKind.LessThanEqualsToken,
+  ts.SyntaxKind.GreaterThanEqualsToken,
+]);
 
 export function countLogic(text, file) {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kindOf(file));
@@ -694,6 +767,7 @@ export function countLogic(text, file) {
   bind(source);
   let decisions = 0;
   let state = 0;
+  let compares = 0;
   const visit = (node) => {
     if (
       ts.isIfStatement(node) ||
@@ -709,6 +783,7 @@ export function countLogic(text, file) {
     ) {
       decisions += 1;
     }
+    if (ts.isBinaryExpression(node) && COMPARISONS.has(node.operatorToken.kind)) compares += 1;
     if (ts.isCallExpression(node)) {
       const callee = node.expression;
       if (
@@ -721,7 +796,7 @@ export function countLogic(text, file) {
     ts.forEachChild(node, visit);
   };
   visit(source);
-  return { decisions, state };
+  return { decisions, state, compares };
 }
 
 function guardedFiles(root) {
@@ -743,10 +818,12 @@ function guardedFiles(root) {
 
 export function currentCounts(root) {
   return Object.fromEntries(
-    guardedFiles(root).map((file) => [
-      file,
-      countLogic(readFileSync(path.join(root, file), "utf8"), file),
-    ]),
+    guardedFiles(root).map((file) => {
+      const counts = countLogic(readFileSync(path.join(root, file), "utf8"), file);
+      // Only the moved files must not compare again.
+      if (!THREAD_LIST_FILES.includes(file)) delete counts.compares;
+      return [file, counts];
+    }),
   );
 }
 
@@ -768,9 +845,13 @@ function ratchetErrors(root, only) {
     const before = baseline[file];
     if (!before) {
       errors.push(`${file}: has no entry in ${RATCHET_FILE}; ${REMEDY}.`);
-    } else if (before.decisions !== now.decisions || before.state !== now.state) {
+    } else if (
+      before.decisions !== now.decisions ||
+      before.state !== now.state ||
+      before.compares !== now.compares
+    ) {
       errors.push(
-        `${file}: decisions ${before.decisions} -> ${now.decisions}, React state hooks ${before.state} -> ${now.state}; ${REMEDY}. A count that went down is lowered in ${RATCHET_FILE} with --write.`,
+        `${file}: decisions ${before.decisions} -> ${now.decisions}, React state hooks ${before.state} -> ${now.state}, comparisons ${before.compares} -> ${now.compares}; ${REMEDY}. A count that went down is lowered in ${RATCHET_FILE} with --write.`,
       );
     }
   }
