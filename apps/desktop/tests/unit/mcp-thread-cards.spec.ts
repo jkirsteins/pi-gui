@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
-import type { McpWait } from "../../contracts/desktop-state";
+import type { DesktopMcpWait } from "../../contracts/desktop-state";
 import type { McpWorkspaceStatus } from "../../contracts/ipc";
 import type { TimelineMcpCard, TranscriptMessage } from "../../contracts/timeline-types";
 import {
@@ -36,8 +36,8 @@ function setUp(statuses: Record<string, Partial<McpWorkspaceStatus>> = {}) {
   const published: string[] = [];
   const signIns: string[] = [];
   const refreshes: string[] = [];
-  const waits = new Map<string, readonly McpWait[]>();
-  const waitLog: (McpWait | undefined)[] = [];
+  const waits = new Map<string, readonly DesktopMcpWait[]>();
+  const waitLog: (DesktopMcpWait | undefined)[] = [];
   const waitStarts: { readonly servers: readonly string[]; readonly listed: readonly string[] }[] =
     [];
   const state = {
@@ -775,7 +775,7 @@ test("a wait starts once, follows its row and ends with its hold", async () => {
   await both;
   expect(current()).toEqual([]);
 
-  const seen = waitLog.filter((wait): wait is McpWait => wait !== undefined);
+  const seen = waitLog.filter((wait): wait is DesktopMcpWait => wait !== undefined);
   const distinct = seen.filter(
     (wait, index) => JSON.stringify(wait) !== JSON.stringify(seen[index - 1]),
   );

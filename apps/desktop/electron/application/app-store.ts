@@ -137,7 +137,7 @@ import {
   type CreateScheduledTaskInput,
   type ScheduledTaskRecord,
   type UpdateScheduledTaskInput,
-  type McpWait,
+  type DesktopMcpWait,
 } from "../../contracts/desktop-state";
 import type { PromptRefineResult } from "../../contracts/prompt-refine";
 import type { PullRequestRecord } from "../../contracts/pull-requests";
@@ -4133,7 +4133,7 @@ export class DesktopAppStore {
     }
   }
 
-  private setMcpWaits(sessionRef: SessionRef, waits: readonly McpWait[]): void {
+  private setMcpWaits(sessionRef: SessionRef, waits: readonly DesktopMcpWait[]): void {
     const key = sessionKey(sessionRef);
     if (isDeepStrictEqual(this.state.mcpWaitsBySession[key] ?? [], waits)) return;
     this.state = {

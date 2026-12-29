@@ -659,7 +659,7 @@ export interface PhonePairingCode {
 }
 
 /** One server a thread's run waits for on its MCP card. */
-export interface McpWait {
+export interface DesktopMcpWait {
   /** `mcp-wait:<uuid>`, made when the thread starts to wait for this server. */
   readonly id: string;
   readonly server: string;
@@ -732,7 +732,7 @@ export interface DesktopAppState {
   readonly lastInteractedAtBySession: Readonly<Record<string, string>>;
   readonly pinnedAtBySession: Readonly<Record<string, string>>;
   /** The MCP servers each thread's run waits for; a thread that waits for none has no key. */
-  readonly mcpWaitsBySession: Readonly<Record<string, readonly McpWait[]>>;
+  readonly mcpWaitsBySession: Readonly<Record<string, readonly DesktopMcpWait[]>>;
   readonly pinnedSessionOrder: readonly string[];
   readonly workspaceOrder: readonly string[];
   readonly modelSettingsScopeMode: ModelSettingsScopeMode;

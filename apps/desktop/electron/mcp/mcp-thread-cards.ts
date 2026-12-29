@@ -17,7 +17,7 @@ import { mcpNamespace } from "./bundled-mcp-servers";
 import { callNamesServer, mcpAttentionHint, NO_MCP_ATTENTION_TEXT } from "./mcp-use";
 import type { McpSignInResult } from "./mcp-status-owner";
 import type { McpAttentionWarning } from "./mcp-attention-warning";
-import type { McpWait } from "../../contracts/desktop-state";
+import type { DesktopMcpWait } from "../../contracts/desktop-state";
 import { phoneSignInLink } from "./phone-sign-in";
 
 /** What the cards need from the app: shared MCP state, pi's commands, and a transcript publish. */
@@ -51,7 +51,7 @@ export interface McpThreadCardsHost {
   readonly descriptions: (workspaceId: string) => Promise<ReadonlyMap<string, string>>;
   readonly now: () => string;
   /** Every server the thread's run waits for now; empty once it waits for none. */
-  readonly waitsChanged: (sessionRef: SessionRef, waits: readonly McpWait[]) => void;
+  readonly waitsChanged: (sessionRef: SessionRef, waits: readonly DesktopMcpWait[]) => void;
   /** The thread's run started to wait for servers it did not wait for before. */
   readonly waitStarted: (sessionRef: SessionRef, servers: readonly string[]) => void;
 }
@@ -357,8 +357,8 @@ export class McpThreadCards {
   }
 
   /** One wait for each server that a call of the thread still waits for. */
-  private waitsOf(session: McpSessionCards): McpWait[] {
-    const waits: McpWait[] = [];
+  private waitsOf(session: McpSessionCards): DesktopMcpWait[] {
+    const waits: DesktopMcpWait[] = [];
     const held = new Set(session.holds.flatMap((hold) => hold.names));
     for (const name of held) {
       const wait = this.waitFor(session, name);
@@ -370,7 +370,7 @@ export class McpThreadCards {
     return waits;
   }
 
-  private waitFor(session: McpSessionCards, name: string): McpWait | undefined {
+  private waitFor(session: McpSessionCards, name: string): DesktopMcpWait | undefined {
     const row = session.cards.flatMap((card) => card.rows).find((each) => each.name === name);
     if (!row || row.skipped || row.reconnected) return undefined;
     const view = this.rowState(session.ref, row);
