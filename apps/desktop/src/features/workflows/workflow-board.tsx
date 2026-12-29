@@ -247,10 +247,20 @@ function WorkflowBoard({
           done
         </span>
         <ProgressBar label="Workflow progress" now={merged} max={nodes.length} />
-        {needsYou > 0 ? <span>{needsYou} needs you</span> : null}
-        {running > 0 ? <span>{running} running</span> : null}
-        {failed > 0 ? <span>{failed} failed</span> : null}
-        {skipped > 0 ? <span>{skipped} skipped</span> : null}
+        {(
+          [
+            [needsYou, "needs you"],
+            [running, "running"],
+            [failed, "failed"],
+            [skipped, "skipped"],
+          ] as const
+        ).map(([count, label]) =>
+          count > 0 ? (
+            <span key={label}>
+              {count} {label}
+            </span>
+          ) : null,
+        )}
         <span className="workflow-board__slots">
           {slots} of {workflow.concurrency} slots in use
         </span>
