@@ -1654,6 +1654,12 @@ async function applySessionModel(
   return finishSessionChange(store, sessionRef, key, `Model set to ${label}`);
 }
 
+/** Each thread's effort asked last, while its driver call is pending; no `effort` is Default. */
+const askedEfforts = new Map<string, Pick<SessionPicks, "effort">>();
+
+/** Each thread's last model Default that made no driver call; a pick started before it is not recorded. */
+const uncalledDefaults = new Map<string, symbol>();
+
 /** Sets the model the user picked and returns its name. */
 async function changeSessionModel(
   store: ComposerStore,
@@ -1661,10 +1667,12 @@ async function changeSessionModel(
   model: { provider: string; modelId: string },
   billing: BillingType | undefined,
 ): Promise<string> {
+  const key = sessionKey(sessionRef);
+  const before = uncalledDefaults.get(key);
   const label = await applyModel(store, sessionRef, [
     { ...model, ...(billing ? { billing } : {}) },
   ]);
-  store.recordPick(sessionRef, "model", true);
+  if (uncalledDefaults.get(key) === before) store.recordPick(sessionRef, "model", true);
   return label;
 }
 
@@ -1680,7 +1688,7 @@ async function applyModel(
   const [selection, ...fallbacks] = models as [SessionModelSelection, ...SessionModelSelection[]];
   const config = await store.driver.setSessionModel(sessionRef, selection, {
     fallbacks,
-    thinkingLevel: store.picksOf(sessionRef).effort,
+    thinkingLevel: (askedEfforts.get(sessionKey(sessionRef)) ?? store.picksOf(sessionRef)).effort,
   });
   store.conversationState.sessionConfigBySession.set(sessionKey(sessionRef), config);
   return modelLabel(store.runtimeForWorkspace(sessionRef.workspaceId), {
@@ -1715,6 +1723,8 @@ async function setSessionDefault(
       const { models } = store.threadDefault(sessionRef);
       if (models.length > 0) {
         line = `Model set to Default (${await applyModel(store, sessionRef, models)})`;
+      } else {
+        uncalledDefaults.set(key, Symbol());
       }
       store.recordPick(sessionRef, "model", undefined);
     }
@@ -1744,7 +1754,7 @@ async function applySessionThinkingLevel(
 
 /**
  * Changes the effort to the user's pick, or without one to Default, and returns the level now
- * shown. The record is written before the call, so that a model change right after sends it.
+ * shown. The driver ends a thread's calls in order, so the last one it accepts is recorded last.
  */
 async function changeSessionThinking(
   store: ComposerStore,
@@ -1752,19 +1762,18 @@ async function changeSessionThinking(
   pick: string | undefined,
 ): Promise<string> {
   const level = pick ?? store.threadDefault(sessionRef).thinkingLevel;
-  const earlier = store.picksOf(sessionRef).effort;
-  store.recordPick(sessionRef, "effort", pick);
+  const key = sessionKey(sessionRef);
+  const asked = { effort: pick };
+  askedEfforts.set(key, asked);
   let set: string;
   try {
     set = await store.driver.setSessionThinkingLevel(sessionRef, level);
-  } catch (error) {
-    if (store.picksOf(sessionRef).effort === pick) {
-      store.recordPick(sessionRef, "effort", earlier);
-    }
-    throw error;
+  } finally {
+    if (askedEfforts.get(key) === asked) askedEfforts.delete(key);
   }
+  store.recordPick(sessionRef, "effort", pick);
   const shown = pick ?? set;
-  syncSessionConfig(store, sessionKey(sessionRef), { thinkingLevel: shown });
+  syncSessionConfig(store, key, { thinkingLevel: shown });
   return shown;
 }
 

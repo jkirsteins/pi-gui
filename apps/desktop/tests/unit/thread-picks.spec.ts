@@ -8,7 +8,7 @@ import { picksOf, withPick, type PickerKind } from "../../contracts/extension-fl
 import { createConversationOwner } from "../../electron/conversation/app-store-composer";
 import { readPersistedUiState } from "../../electron/persistence/app-store-persistence";
 
-function pickHost(driver: Record<string, unknown> = {}) {
+function pickHost(driver: Record<string, unknown> = {}, defaults: object = {}) {
   const flags = new Map<string, Record<string, boolean | string>>();
   const host = {
     initialize: async () => undefined,
@@ -32,6 +32,7 @@ function pickHost(driver: Record<string, unknown> = {}) {
     threadDefault: () => ({
       models: [{ provider: "anthropic", modelId: "claude-default" }],
       thinkingLevel: "high",
+      ...defaults,
     }),
     recordPick: (ref: SessionRef, picker: PickerKind, value: boolean | string | undefined) => {
       flags.set(sessionKey(ref), withPick(flags.get(sessionKey(ref)), picker, value));
@@ -208,30 +209,130 @@ test("a model change sends no effort after the effort went to Default", async ()
   await Promise.all(changes);
 });
 
-test("the last of an effort pick and Default is the one recorded", async () => {
-  for (const lastIsPick of [true, false]) {
-    const { owner, picks, calls, release } = heldEffort();
-    const changes = [
-      () => owner.setSessionDefault(ref, "effort"),
-      () => owner.setSessionThinkingLevel(ref, "low"),
-    ];
-    const made = (lastIsPick ? changes : changes.reverse()).map((change) => change());
-    await sent();
-    expect(calls).toHaveLength(2);
-    const last = lastIsPick ? { model: false, effort: "low" } : { model: false };
-    expect(picks(ref)).toEqual(last);
-    release();
-    await Promise.all(made);
-    expect(picks(ref)).toEqual(last);
-  }
-});
+type Change = "low" | "high" | "a" | "b" | "Default";
+// The two changes in the order they start, and the record after each pair of results.
+// "start" is the record from before both changes.
+type Row = readonly [
+  PickerKind,
+  boolean,
+  Change,
+  Change,
+  Record<"ok ok" | "ok fail" | "fail ok" | "fail fail", string>,
+];
+const ORDERS: readonly Row[] = [
+  [
+    "effort",
+    true,
+    "low",
+    "high",
+    { "ok ok": "high", "ok fail": "low", "fail ok": "high", "fail fail": "start" },
+  ],
+  [
+    "effort",
+    true,
+    "low",
+    "low",
+    { "ok ok": "low", "ok fail": "low", "fail ok": "low", "fail fail": "start" },
+  ],
+  [
+    "effort",
+    true,
+    "low",
+    "Default",
+    { "ok ok": "Default", "ok fail": "low", "fail ok": "Default", "fail fail": "start" },
+  ],
+  [
+    "effort",
+    true,
+    "Default",
+    "low",
+    { "ok ok": "low", "ok fail": "Default", "fail ok": "low", "fail fail": "start" },
+  ],
+  [
+    "model",
+    true,
+    "a",
+    "b",
+    { "ok ok": "picked", "ok fail": "picked", "fail ok": "picked", "fail fail": "start" },
+  ],
+  [
+    "model",
+    true,
+    "a",
+    "Default",
+    { "ok ok": "Default", "ok fail": "picked", "fail ok": "Default", "fail fail": "start" },
+  ],
+  [
+    "model",
+    true,
+    "Default",
+    "a",
+    { "ok ok": "picked", "ok fail": "Default", "fail ok": "picked", "fail fail": "start" },
+  ],
+  // With no usable default model, Default makes no driver call and cannot fail.
+  [
+    "model",
+    false,
+    "a",
+    "Default",
+    { "ok ok": "Default", "ok fail": "-", "fail ok": "Default", "fail fail": "-" },
+  ],
+  [
+    "model",
+    false,
+    "Default",
+    "a",
+    { "ok ok": "picked", "ok fail": "Default", "fail ok": "-", "fail fail": "-" },
+  ],
+];
 
-test("a refused effort leaves the earlier pick", async () => {
-  const { owner, picks, release } = heldEffort();
-  const refused = owner.setSessionThinkingLevel(ref, "low");
-  await sent();
-  expect(picks(ref)).toEqual({ model: false, effort: "low" });
-  release(new Error("refused"));
-  await expect(refused).rejects.toThrow("refused");
-  expect(picks(ref)).toEqual({ model: false });
+test("two changes of one picker leave the last accepted one recorded", async () => {
+  for (const [picker, hasDefault, first, second, ends] of ORDERS) {
+    for (const [results, end] of Object.entries(ends)) {
+      if (end === "-") continue;
+      for (const start of ["Default", picker === "model" ? "picked" : "medium"]) {
+        const row = `${picker}${hasDefault ? "" : " (no default model)"}: ${first} then ${second}, ${results}, from ${start}`;
+        const held: ((fails: boolean) => void)[] = [];
+        let holding = false;
+        const call = <T>(value: T) =>
+          holding
+            ? new Promise<T>((done, fail) => {
+                held.push((fails) => (fails ? fail(new Error("refused")) : done(value)));
+              })
+            : Promise.resolve(value);
+        const { owner, picks } = pickHost(
+          {
+            setSessionModel: (_ref: SessionRef, selection: object) => call(selection),
+            setSessionThinkingLevel: (_ref: SessionRef, level: string) => call(level),
+          },
+          hasDefault ? undefined : { models: [] },
+        );
+        const change = (value: string) =>
+          value === "Default"
+            ? owner.setSessionDefault(ref, picker)
+            : picker === "model"
+              ? owner.setSessionModel(ref, "anthropic", value)
+              : owner.setSessionThinkingLevel(ref, value);
+        const record = () => {
+          const { model, effort } = picks(ref);
+          return picker === "model" ? (model ? "picked" : "Default") : (effort ?? "Default");
+        };
+        if (start !== "Default") await change(start);
+        holding = true;
+        const made = Promise.allSettled([change(first), change(second)]);
+        await sent();
+        const outcomes = results.split(" ");
+        const calls = hasDefault
+          ? outcomes
+          : outcomes.filter((_, i) => [first, second][i] !== "Default");
+        expect(held).toHaveLength(calls.length);
+        for (const [index, outcome] of calls.entries()) {
+          held[index]!(outcome === "fail");
+          await sent();
+        }
+        await made;
+        expect(record(), row).toBe(end === "start" ? start : end);
+      }
+    }
+  }
 });
