@@ -221,6 +221,7 @@ test("a lead whose start resolves while the workflow archive is in progress is a
     runSlowStep: <T>(_lane: string, work: () => Promise<T>) => work(),
     beginArchiving: (target: SessionRef) => archiving.add(key(target)),
     endArchiving: (target: SessionRef) => archiving.delete(key(target)),
+    markArchiving: () => undefined,
     clearArchivePending: () => undefined,
     clearPendingAutoTitle: () => undefined,
     settleQuickAnswer: () => undefined,

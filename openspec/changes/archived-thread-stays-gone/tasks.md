@@ -14,6 +14,6 @@
 
 ## 3. Final checks
 
-- [ ] 3.1 Run every `Verified by` command of this change.
-- [ ] 3.2 Run the Core specs `archive`, `archive-finished-task`, `responsive-actions`, `slow-work-outside-queue` and `sidebar-quick-answers`. On 2026-12-29 "merge from the sidebar joins the merge queue and closes the card" failed before this change too. TASK-533 tracks it, so do not fix it here.
-- [ ] 3.3 Run `pnpm check`.
+- [x] 3.1 Run every `Verified by` command of this change.
+- [x] 3.2 Run the Core specs `archive`, `archive-finished-task`, `responsive-actions`, `slow-work-outside-queue` and `sidebar-quick-answers`. On 2026-12-29 "merge from the sidebar joins the merge queue and closes the card" failed before this change too. TASK-533 tracks it, so do not fix it here.
+- [x] 3.3 Run `pnpm check`.
