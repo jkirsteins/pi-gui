@@ -59,12 +59,44 @@ pub fn question(kind: Question, name: &str) -> String {
     }
 }
 
+/// A change to an ordered list of keys: drop every entry equal to `drop`, then insert `insert`
+/// at `at`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OrderEdit {
+    /// The key that leaves the list.
+    pub drop: String,
+    /// Where the keys go in what is left.
+    pub at: usize,
+    /// The keys that go in.
+    pub insert: Vec<String>,
+}
+
+/// A pinned thread goes first in the pinned order; an unpinned one leaves it.
+#[must_use]
+pub fn pin_order_edit(key: &str, pinned: bool) -> OrderEdit {
+    OrderEdit {
+        drop: key.to_owned(),
+        at: 0,
+        insert: pinned.then(|| key.to_owned()).into_iter().collect(),
+    }
+}
+
+/// The list after `edit`.
+#[must_use]
+pub fn apply_order_edit(order: Vec<String>, edit: &OrderEdit) -> Vec<String> {
+    let mut kept: Vec<String> = order
+        .into_iter()
+        .filter(|entry| *entry != edit.drop)
+        .collect();
+    let at = edit.at.min(kept.len());
+    kept.splice(at..at, edit.insert.iter().cloned());
+    kept
+}
+
 /// The pinned order after `key` is pinned or unpinned: a pinned thread goes first.
 #[must_use]
 pub fn pinned_order(order: Vec<String>, key: &str, pinned: bool) -> Vec<String> {
-    let mut next: Vec<String> = pinned.then(|| key.to_owned()).into_iter().collect();
-    next.extend(order.into_iter().filter(|entry| entry != key));
-    next
+    apply_order_edit(order, &pin_order_edit(key, pinned))
 }
 
 // ---------------------------------------------------------------- the menu
@@ -467,8 +499,6 @@ pub struct Live {
     pub present: bool,
     /// Whether the thread is pinned.
     pub pinned: bool,
-    /// The pinned order of the pushed state, as thread keys `workspace:session`.
-    pub pinned_order: Vec<String>,
 }
 
 /// What the new pin time is.
@@ -493,8 +523,8 @@ pub enum Set {
     Pin {
         /// The time.
         time: PinTime,
-        /// The pinned order after the change.
-        order: Vec<String>,
+        /// The change to the pinned order.
+        order: OrderEdit,
     },
     /// The thread is being archived.
     ArchivePending,
@@ -521,6 +551,7 @@ pub fn edit(change: &Change, live: &Live) -> Option<Edit> {
         return None;
     }
     let (selection, clear_composer) = follow(change.follow.as_ref(), &live.selection);
+    let pin_thread = change.threads.first();
     let set = match change.field {
         Field::Title => Set::Title,
         Field::ProjectName => Set::ProjectName,
@@ -530,10 +561,7 @@ pub fn edit(change: &Change, live: &Live) -> Option<Edit> {
                 (true, true) => PinTime::Keep,
                 (true, false) => PinTime::New,
             },
-            order: change.threads.first().map_or_else(
-                || live.pinned_order.clone(),
-                |thread| pinned_order(live.pinned_order.clone(), &thread.key(), pinned),
-            ),
+            order: pin_order_edit(&pin_thread?.key(), pinned),
         },
         Field::ArchivePending => Set::ArchivePending,
         Field::NotArchived => Set::NotArchived,

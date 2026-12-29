@@ -3,6 +3,7 @@ import {
   changeOf,
   editOf,
   type ListAction,
+  applyOrderEdit,
   type ThreadChange,
   type ThreadEdit,
 } from "../../../contracts/thread-action-facts";
@@ -103,7 +104,8 @@ function applyEdit(
         ...fields(session, edit, values),
       }))(next);
     }
-    if (edit.set === "pin") next = { ...next, pinnedSessionOrder: [...edit.order!] };
+    if (edit.set === "pin")
+      next = { ...next, pinnedSessionOrder: applyOrderEdit(next.pinnedSessionOrder, edit.order!) };
   }
   if (!edit.selection) return next;
   return {
@@ -121,7 +123,6 @@ function changePatch(change: ThreadChange, values: ChangeValues = {}): StatePatc
     const edit = editOf(change, state, {
       present: sessionId === undefined ? Boolean(workspace) : Boolean(session),
       pinned: session?.pinnedAt != null,
-      pinnedOrder: state.pinnedSessionOrder,
     });
     return edit ? applyEdit(state, change, edit, values) : state;
   };

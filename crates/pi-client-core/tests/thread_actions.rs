@@ -1,9 +1,9 @@
 //! The rules of the thread and project actions.
 
 use pi_client_core::thread_actions::{
-    Action, Candidate, Field, Folder, Live, MenuEntry, Question, Selection, Set, ThreadFlags,
-    archive_asks, can_fork, can_stop, change_of, edit, name_changes, pinned_order, question,
-    row_button, selection_after_archive, thread_menu,
+    Action, Candidate, Change, Field, Folder, Live, MenuEntry, OrderEdit, Question, Selection, Set,
+    ThreadFlags, apply_order_edit, archive_asks, can_fork, can_stop, change_of, edit, name_changes,
+    pinned_order, question, row_button, selection_after_archive, thread_menu,
 };
 use pi_client_core::thread_tree::ThreadRef;
 
@@ -173,7 +173,11 @@ fn the_archived_thread_on_screen_gives_way_to_the_next_of_its_project() {
 
 #[test]
 fn a_pin_edit_gives_the_pinned_order_of_the_core() {
-    for (pinned, expected) in [(true, &["w:c", "w:a"][..]), (false, &["w:a"][..])] {
+    let cases = [
+        (true, &["w:c"][..], &["w:c", "w:a"][..]),
+        (false, &[][..], &["w:a"][..]),
+    ];
+    for (pinned, insert, expected) in cases {
         let change = change_of(Action::Pin {
             thread: ThreadRef::new("w", "c"),
             pinned,
@@ -183,11 +187,25 @@ fn a_pin_edit_gives_the_pinned_order_of_the_core() {
             selection: Selection::default(),
             present: true,
             pinned: !pinned,
-            pinned_order: vec!["w:a".to_owned(), "w:c".to_owned()],
         };
         let Some(Set::Pin { order, .. }) = edit(&change, &live).map(|edit| edit.set) else {
             panic!("a pin edit");
         };
-        assert_eq!(order, expected);
+        assert_eq!(
+            order,
+            OrderEdit {
+                drop: "w:c".to_owned(),
+                at: 0,
+                insert: insert.iter().map(|key| (*key).to_owned()).collect(),
+            }
+        );
+        let before = vec!["w:a".to_owned(), "w:c".to_owned()];
+        assert_eq!(apply_order_edit(before, &order), expected);
+
+        let no_thread = Change {
+            threads: Vec::new(),
+            ..change
+        };
+        assert_eq!(edit(&no_thread, &live), None);
     }
 }

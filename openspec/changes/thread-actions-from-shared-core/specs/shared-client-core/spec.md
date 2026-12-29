@@ -54,9 +54,10 @@ While an action is pending, each pushed state SHALL cost at most one core call f
 
 #### Scenario: 100 pushed states with three pending actions
 
-- **WHEN** the cost test takes a state of 1,000 threads, starts an archive that takes 10 other threads along, a pin and a rename, and then applies all three to 100 pushed states
+- **WHEN** the cost test takes a state of 1,000 threads of which 25 are pinned, starts an archive that takes 10 other threads along, a pin and a rename, and then applies all three to 100 pushed states
 - **THEN** the core gets at most 300 calls, and each call sends at most 1,024 bytes
-- **AND** the same test with 100 threads sends calls of the same size
+- **AND** the same test with 100 threads and no pinned thread sends calls of the same size
+- **AND** the pinned thread goes first in the pinned order, before the 25 that were pinned
 - **AND** in every result all rows except the archived, pinned and renamed ones are the same objects as in the pushed state
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-actions-cost.spec.ts`
 

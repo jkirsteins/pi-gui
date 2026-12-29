@@ -11,7 +11,7 @@
 
 use pi_client_core::thread_actions::{
     self as rules, Action, Candidate, Change, Edit, Field, Folder, Follow, Live, MenuEntry,
-    PinTime, Question, Selection, Set, ThreadFlags,
+    OrderEdit, PinTime, Question, Selection, Set, ThreadFlags,
 };
 use pi_client_core::thread_tree::ThreadRef;
 use serde::de::DeserializeOwned;
@@ -424,9 +424,24 @@ struct EditInput {
     #[serde(default)]
     pinned: bool,
     #[serde(default)]
-    pinned_order: Vec<String>,
-    #[serde(default)]
     thread: Option<(String, String)>,
+}
+
+#[derive(Serialize)]
+struct OrderEditJson {
+    drop: String,
+    at: usize,
+    insert: Vec<String>,
+}
+
+impl From<&OrderEdit> for OrderEditJson {
+    fn from(edit: &OrderEdit) -> Self {
+        Self {
+            drop: edit.drop.clone(),
+            at: edit.at,
+            insert: edit.insert.clone(),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -436,7 +451,7 @@ struct EditOut {
     #[serde(skip_serializing_if = "Option::is_none")]
     time: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    order: Option<Vec<String>>,
+    order: Option<OrderEditJson>,
     #[serde(skip_serializing_if = "Option::is_none")]
     selection: Option<SelectionJson>,
     clear_composer: bool,
@@ -452,7 +467,7 @@ fn edit_out(edit: &Edit) -> EditOut {
                 PinTime::New => "new",
                 PinTime::Clear => "clear",
             };
-            ("pin", Some(time), Some(order.clone()))
+            ("pin", Some(time), Some(OrderEditJson::from(order)))
         }
         Set::ArchivePending => ("archivePending", None, None),
         Set::NotArchived => ("notArchived", None, None),
@@ -498,7 +513,6 @@ pub fn edit(input: &str) -> Result<String, JsError> {
         selection: input.selection.into(),
         present: input.present,
         pinned: input.pinned,
-        pinned_order: input.pinned_order,
     };
     Ok(json(&rules::edit(&change, &live).as_ref().map(edit_out)))
 }

@@ -70,3 +70,33 @@
 Refuted:
 
 - Finding 1, `question` part (closest: rule 2, no material consequence). The text goes only into `window.confirm` and the phone's question title. It is never saved or sent. A lone surrogate cannot be drawn as itself, so it shows as U+FFFD both ways. The name used for the action does not pass through `question`.
+
+## Review fix round 2
+
+- [x] R2.1 (Finding: every pending patch sends the whole pinned order on every push. Rule 1, reproduced: 41,153 bytes per call with 1,000 pins. Rule 3 too: the cost check missed it because its state has no pinned thread.) The R1.2 plan caused this. Fix it so that the core needs no part of the live pinned order. The core decides the pin's change to the order at the click, as data: "drop this key, insert these keys at this place". TypeScript applies that data to its own array with no decision. Each call then has a fixed size, there is still one core call per pushed state, and no pin-only branch is added. The rule (where the pinned thread goes, and that it leaves the order when unpinned) lives only in the core.
+  - `crates/pi-client-core/src/thread_actions.rs`:
+    - Add `#[derive(Clone, Debug, PartialEq, Eq)] pub struct OrderEdit { pub drop: String, pub at: usize, pub insert: Vec<String> }`, with the doc "A change to an ordered list of keys: drop every entry equal to `drop`, then insert `insert` at `at`." Give each field a doc line.
+    - Add `#[must_use] pub fn pin_order_edit(key: &str, pinned: bool) -> OrderEdit { OrderEdit { drop: key.to_owned(), at: 0, insert: pinned.then(|| key.to_owned()).into_iter().collect() } }`, with the doc "A pinned thread goes first in the pinned order; an unpinned one leaves it."
+    - Add `#[must_use] pub fn apply_order_edit(order: Vec<String>, edit: &OrderEdit) -> Vec<String>`: keep the entries `!= edit.drop`, then `let at = edit.at.min(kept.len());` and `kept.splice(at..at, edit.insert.iter().cloned());`, then return `kept`.
+    - Rewrite `pinned_order(order, key, pinned)` as `apply_order_edit(order, &pin_order_edit(key, pinned))`. Its signature stays, so main and the wasm export `pinnedOrder` do not change.
+    - Remove `pinned_order` from `Live` (added in R1.2).
+    - In `Set::Pin`, change `order: Vec<String>` to `order: OrderEdit`, with the doc "The change to the pinned order."
+    - In `edit`, put `let pin_thread = change.threads.first();` above the `match change.field`. In the `Field::Pin { pinned }` arm, set `order: pin_order_edit(&pin_thread?.key(), pinned)`. The `?` returns `None` from `edit` when the change has no thread.
+  - `crates/pi-client-wasm/src/thread_actions.rs`:
+    - Remove `pinned_order` from `EditInput` and from the `Live` it builds.
+    - `edit_out`: for `Set::Pin`, write `order` as an object `{ "drop": string, "at": number, "insert": string[] }`. Add a `#[derive(Serialize)] struct OrderEditJson { drop: String, at: usize, insert: Vec<String> }` built from `OrderEdit`, and make the `order` field `Option<OrderEditJson>`.
+    - Keep the `thread` input from R1.2.
+  - `apps/desktop/contracts/thread-action-facts.ts`:
+    - Add `export interface OrderEdit { readonly drop: string; readonly at: number; readonly insert: readonly string[] }`. `ThreadEdit.order` becomes `order?: OrderEdit`.
+    - Add `/** Applies a change to an ordered list that the core decided. */ export function applyOrderEdit(order: readonly string[], edit: OrderEdit): string[] { const kept = order.filter((entry) => entry !== edit.drop); return [...kept.slice(0, edit.at), ...edit.insert, ...kept.slice(edit.at)]; }`. It has no `if`, no ternary and no `&&`, `||` or `??`.
+    - Remove `pinnedOrder` from the `target` argument of `editOf`.
+  - `apps/desktop/src/app/actions/state-patches.ts`:
+    - In `changePatch`, remove `pinnedOrder: state.pinnedSessionOrder`.
+    - In `applyEdit`, the existing pin line becomes `if (edit.set === "pin") next = { ...next, pinnedSessionOrder: applyOrderEdit(next.pinnedSessionOrder, edit.order!) };`. It is the same `if` as today, so no branch is added.
+  - Run `node scripts/check-client-core-owner.mjs --area ratchet`. If a count went down, run it with `--write` and check in the diff that no count went up.
+  - Tests:
+    - `crates/pi-client-core/tests/thread_actions.rs`: rewrite `a_pin_edit_gives_the_pinned_order_of_the_core` (added in R1.2, which this round replaces). `Live` has no `pinned_order`. For a pin of `w:c`, assert the edit's `order == OrderEdit { drop: "w:c", at: 0, insert: vec!["w:c"] }`, and `apply_order_edit(vec!["w:a", "w:c"], &order) == ["w:c", "w:a"]`. For an unpin, assert `insert` is empty and the result is `["w:a"]`. Also assert that `edit` of a pin change with `threads: Vec::new()` returns `None`. Keep `a_pinned_thread_goes_first_in_the_pinned_order` unchanged; it proves `pinned_order` is the same.
+    - `apps/desktop/tests/unit/thread-action-pin.spec.ts` (R1.2) stays unchanged and must pass. It proves the window path gives the same order.
+    - `apps/desktop/tests/unit/thread-actions-cost.spec.ts`, as the reworded cost scenario says. `stateOf(threads, pins)` sets `pinnedSessionOrder` to `pins` keys `P:t100` to `P:t124` (`Array.from({ length: pins }, (_, index) => \`P:t${100 + index}\`)`). `run(1000, 25)` is the large run, and `run(100, 0)` is the small one. The existing asserts stay: at most `3 * PUSHES` calls, `largestCallBytes <= 1024`, and `small.counted` equals `large.counted`. Add: in every large result, `shown.pinnedSessionOrder` equals `["P:t50", ...the 25 keys]`. On today's code (16403e916) this test fails. Each call sends the 25 keys, so `small.counted` differs from `large.counted` and the rename call grows by about 1,000 bytes, as the reviewer measured.
+    - The parity test stays unchanged and must pass.
+  - Commit the spec edit (the reworded cost scenario in `specs/shared-client-core/spec.md`) with this fix.

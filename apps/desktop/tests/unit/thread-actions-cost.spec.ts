@@ -15,9 +15,13 @@ const ARCHIVED = Array.from({ length: FAMILY + 1 }, (_, index) => `t${index}`);
 
 const at = (sessionId: string) => ({ workspaceId: "P", sessionId });
 
-function stateOf(threads: number): DesktopAppState {
+const pinnedKeys = (pins: number) =>
+  Array.from({ length: pins }, (_, index) => `P:t${100 + index}`);
+
+function stateOf(threads: number, pins: number): DesktopAppState {
   return {
     ...createEmptyDesktopAppState(),
+    pinnedSessionOrder: pinnedKeys(pins),
     selectedWorkspaceId: "P",
     selectedSessionId: "t0",
     workspaces: [
@@ -46,8 +50,8 @@ function stateOf(threads: number): DesktopAppState {
 }
 
 /** Starts the three actions, applies them to the pushed states, and counts the core calls. */
-function run(threads: number) {
-  const pushed = stateOf(threads);
+function run(threads: number, pins: number) {
+  const pushed = stateOf(threads, pins);
   const patches = [
     archiveSessionPatch(pushed, at("t0")),
     pinSessionPatch(at(PINNED), true),
@@ -63,15 +67,16 @@ function run(threads: number) {
 }
 
 test("100 pushed states with three pending actions make small calls and keep row identity", () => {
-  const large = run(1000);
+  const large = run(1000, 25);
   expect(large.counted.coreCalls).toBeLessThanOrEqual(3 * PUSHES);
   expect(large.counted.largestCallBytes).toBeLessThanOrEqual(1024);
 
-  const small = run(100);
+  const small = run(100, 0);
   expect(small.counted).toEqual(large.counted);
 
   const touched = new Set([...ARCHIVED, PINNED, RENAMED]);
   for (const { pushed, shown } of large.results) {
+    expect(shown.pinnedSessionOrder).toEqual([`P:${PINNED}`, ...pinnedKeys(25)]);
     const before = pushed.workspaces[0]!.sessions;
     const after = shown.workspaces[0]!.sessions;
     expect(after).toHaveLength(before.length);

@@ -93,10 +93,22 @@ export interface ThreadChange {
     | { readonly kind: "open"; readonly thread: Ref };
 }
 
+export interface OrderEdit {
+  readonly drop: string;
+  readonly at: number;
+  readonly insert: readonly string[];
+}
+
+/** Applies a change to an ordered list that the core decided. */
+export function applyOrderEdit(order: readonly string[], edit: OrderEdit): string[] {
+  const kept = order.filter((entry) => entry !== edit.drop);
+  return [...kept.slice(0, edit.at), ...edit.insert, ...kept.slice(edit.at)];
+}
+
 export interface ThreadEdit {
   readonly set: "title" | "projectName" | "pin" | "archivePending" | "notArchived";
   readonly time?: "keep" | "new" | "clear";
-  readonly order?: readonly string[];
+  readonly order?: OrderEdit;
   readonly selection?: ActionSelection;
   readonly clearComposer: boolean;
 }
@@ -133,7 +145,6 @@ export function editOf(
   target: {
     readonly present: boolean;
     readonly pinned?: boolean;
-    readonly pinnedOrder: readonly string[];
   },
 ): ThreadEdit | null {
   const facts = {
