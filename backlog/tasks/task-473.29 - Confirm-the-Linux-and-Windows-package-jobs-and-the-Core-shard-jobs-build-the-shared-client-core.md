@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-26T20:40:47Z'
-updated_date: '2026-12-29T12:29:14Z'
+updated_date: '2026-12-29T15:03:01Z'
 labels:
   - ci
   - desktop
@@ -25,7 +25,7 @@ From the review of PR #270 (TASK-473.17, change shared-client-core, slice A of t
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 The Linux package, Windows package and four Core shard jobs are shown to build the shared client core on GitHub
-- [ ] #2 The packaged app check takes the expected pi version from the desktop app's own dependency, passes on a Mac package and fails on another pi version
+- [x] #2 The packaged app check takes the expected pi version from the desktop app's own dependency, passes on a Mac package and fails on another pi version
 <!-- AC:END -->
 
 ## Implementation Notes
