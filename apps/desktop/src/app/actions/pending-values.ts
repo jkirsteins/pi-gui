@@ -27,6 +27,11 @@ export function confirmReadValues(): void {
   changed();
 }
 
+/** Changes each time a change asks for its values to be read again. */
+export function useReadBacks(): number {
+  return useSyncExternalStore(subscribe, () => windowCore.valueReadBacks());
+}
+
 /** The picked value while one is held for the key, else `live`. */
 export function useShownValue<T>(key: string, live: T): T {
   // The snapshot is only the held value: a `live` object is new on every render, and a snapshot

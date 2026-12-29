@@ -255,6 +255,7 @@ pub struct DesktopClient<R, C, V> {
     next_send: u32,
     resend_requested: bool,
     values: PendingValues<String, u32, V>,
+    read_backs: u32,
 }
 
 impl<R, C: Clone, V: Clone> Default for DesktopClient<R, C, V> {
@@ -277,6 +278,7 @@ impl<R, C: Clone, V: Clone> DesktopClient<R, C, V> {
             next_send: 0,
             resend_requested: false,
             values: PendingValues::default(),
+            read_backs: 0,
         }
     }
 
@@ -289,12 +291,19 @@ impl<R, C: Clone, V: Clone> DesktopClient<R, C, V> {
     pub fn value_settle(&mut self, key: &str, id: u32, ok: bool, read_back: bool) {
         if read_back {
             self.values.accept(&id);
+            self.read_backs = self.read_backs.wrapping_add(1);
         } else if ok {
             self.values.accept(&id);
             self.values.confirm(&key.to_owned());
         } else {
             self.values.fail(&id);
         }
+    }
+
+    /// How many changes so far asked for their values to be read again.
+    #[must_use]
+    pub fn value_read_backs(&self) -> u32 {
+        self.read_backs
     }
 
     /// The window read the desktop's values again.

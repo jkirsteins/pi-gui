@@ -24,7 +24,7 @@ import {
   isActionBusy,
 } from "../../app/actions/action-feedback";
 import type { ActionStatus } from "../../app/actions/action-tracker";
-import { confirmReadValues, useShownValue } from "../../app/actions/pending-values";
+import { confirmReadValues, useReadBacks, useShownValue } from "../../app/actions/pending-values";
 import {
   logUnexpectedActionError,
   runAction,
@@ -70,6 +70,7 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
   // pi in the terminal may have edited mcp.json while the app was in the background.
   useEffect(() => window.piApp?.onWindowFocused(() => setReloadKey((key) => key + 1)), []);
 
+  const readBacks = useReadBacks();
   useEffect(() => {
     const api = window.piApp;
     if (!api) return;
@@ -89,7 +90,7 @@ export function SettingsMcpSection({ workspaceId, actions }: SettingsMcpSectionP
     return () => {
       cancelled = true;
     };
-  }, [workspaceId, reloadKey]);
+  }, [workspaceId, reloadKey, readBacks]);
 
   const { status, checkAgain, refreshAfterChange } = useMcpStatus(workspaceId, {
     isSelectedFolder: true,

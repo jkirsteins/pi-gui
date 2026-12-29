@@ -411,6 +411,32 @@ test("an mcp switch does not flip back before its list is read again", async () 
   }
 });
 
+test("an mcp switch that fails after leaving and coming back shows the saved value", async () => {
+  test.setTimeout(90_000);
+  const { harness, window } = await seededHarness("responsive-mcp-remount", ["openai/gpt-5"]);
+  try {
+    await openSettingsSection(window, "MCP servers");
+    const row = window.locator('[data-testid="mcp-server-row"][data-server-name="existing"]');
+    const control = row.getByRole("switch", { name: "Enable existing" });
+    await expect(control).toBeChecked();
+
+    await hold(harness, desktopIpc.setMcpServerEnabled, "forced mcp failure");
+    await control.click();
+    await waitForMainIpcCalls(harness, desktopIpc.setMcpServerEnabled, 1);
+    await expect(control).not.toBeChecked();
+    await window.getByRole("button", { name: "General", exact: true }).click();
+    await window.getByRole("button", { name: "MCP servers", exact: true }).click();
+    await expect(row).toBeVisible();
+    await expect(control).not.toBeChecked();
+
+    await releaseMainIpc(harness, desktopIpc.setMcpServerEnabled);
+    await expect(control).toBeChecked();
+    await expect(alertUnder(row)).toContainText("forced mcp failure");
+  } finally {
+    await harness.close();
+  }
+});
+
 test("two quick changes to the enabled models keep both", async () => {
   test.setTimeout(90_000);
   const { harness, window } = await seededHarness("responsive-enabled", [

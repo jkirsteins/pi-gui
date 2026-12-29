@@ -517,6 +517,13 @@ impl ClientCore {
         self.client.value_settle(key, id, ok, read_back);
     }
 
+    /// How many changes so far asked for their values to be read again.
+    #[wasm_bindgen(js_name = valueReadBacks)]
+    #[must_use]
+    pub fn value_read_backs(&self) -> u32 {
+        self.client.value_read_backs()
+    }
+
     /// The window read the desktop's values again.
     #[wasm_bindgen(js_name = valueConfirmAll)]
     pub fn value_confirm_all(&mut self) {

@@ -387,6 +387,10 @@ class WindowCore {
     this.core.valueSettle(key, id, ok, readBack);
   }
 
+  valueReadBacks(): number {
+    return this.core.valueReadBacks();
+  }
+
   valueConfirmAll(): void {
     this.core.valueConfirmAll();
   }
