@@ -65,7 +65,16 @@ pub fn decoded_path(src: &str) -> String {
         Some(rest) => rest.strip_prefix("localhost").unwrap_or(rest),
         None => src,
     };
-    display_source(path)
+    drive_form(display_source(path))
+}
+
+/// A Windows drive path in one form: no leading `/`, and `/` between its parts.
+fn drive_form(path: String) -> String {
+    let bare = path.strip_prefix('/').unwrap_or(&path);
+    match bare.as_bytes() {
+        [letter, b':', b'/' | b'\\', ..] if letter.is_ascii_alphabetic() => bare.replace('\\', "/"),
+        _ => path,
+    }
 }
 
 fn file_url_rest(src: &str) -> Option<&str> {
