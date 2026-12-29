@@ -10,7 +10,13 @@ import type { TranscriptMessage } from "../../contracts/timeline-types";
 import type { IntentOfThread } from "../../contracts/thread-intent";
 import { PushScheduler, type PushSchedulerOptions } from "../windows/push-scheduler";
 import { openQuestionIds } from "./phone-questions";
-import { imageMessage, projectIconMessage } from "./phone-images";
+import {
+  imageAnswer,
+  LARGE_IMAGES_SINCE_VERSION,
+  projectIconMessage,
+  type ImageAnswer,
+} from "./phone-images";
+import { PhoneImageCopies } from "./phone-image-copy";
 import { handlePhoneCommand, type PhoneCommandHost } from "./phone-commands";
 import {
   handlePhoneProjectCommand,
@@ -180,6 +186,94 @@ type Clock = Pick<
 
 const LIMIT_REFRESH_MS = 60_000;
 
+const PAGE_BURST = 32;
+const PAGES_PER_SECOND = 30;
+
+/**
+ * The image answers of one phone. The answers of one image go in the order asked; reading and
+ * sending is one at a time, paced so that the relay's budget keeps room for everything else.
+ */
+class PhoneImageQueue {
+  private readonly preparing = new Map<string, Promise<void>>();
+  private readonly answers: ImageAnswer[] = [];
+  private tokens = PAGE_BURST;
+  private filled: number;
+  private sending = false;
+  private timer: unknown;
+  private disposed = false;
+
+  constructor(
+    private readonly send: (message: Message) => void,
+    private readonly clock: {
+      readonly now: () => number;
+      readonly setTimer: (callback: () => void, ms: number) => unknown;
+      readonly clearTimer: (handle: unknown) => void;
+    },
+  ) {
+    this.filled = clock.now();
+  }
+
+  /** `prepare` runs outside the queue, so a slow copy holds up no other image. */
+  add(image: string, prepare: () => Promise<ImageAnswer | undefined>): void {
+    const next: Promise<void> = (this.preparing.get(image) ?? Promise.resolve())
+      .then(prepare)
+      .then((answer) => {
+        if (answer) this.answers.push(answer);
+        this.kick();
+      })
+      .catch((error: unknown) => console.error("[phone] image failed", error))
+      .finally(() => {
+        if (this.preparing.get(image) === next) this.preparing.delete(image);
+      });
+    this.preparing.set(image, next);
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.answers.length = 0;
+    if (this.timer !== undefined) this.clock.clearTimer(this.timer);
+  }
+
+  private kick(): void {
+    this.drain().catch((error: unknown) => console.error("[phone] image failed", error));
+  }
+
+  private async drain(): Promise<void> {
+    if (this.sending || this.timer !== undefined || this.disposed) return;
+    this.sending = true;
+    try {
+      while (this.answers.length > 0 && !this.disposed) {
+        const now = this.clock.now();
+        this.tokens = Math.min(
+          PAGE_BURST,
+          this.tokens + ((now - this.filled) * PAGES_PER_SECOND) / 1000,
+        );
+        this.filled = now;
+        if (this.tokens < 1) {
+          this.timer = this.clock.setTimer(
+            () => {
+              this.timer = undefined;
+              this.kick();
+            },
+            Math.ceil(((1 - this.tokens) * 1000) / PAGES_PER_SECOND),
+          );
+          return;
+        }
+        this.tokens -= 1;
+        const answer = this.answers.shift();
+        if (!answer) break;
+        try {
+          this.send(await answer());
+        } catch (error) {
+          console.error("[phone] image failed", error);
+        }
+      }
+    } finally {
+      this.sending = false;
+    }
+  }
+}
+
 /** One phone's view of main's state: a snapshot for every subscribe, then numbered changes. */
 export class PhoneView {
   private readonly scheduler: PushScheduler<PhoneProjection, PhoneDiff>;
@@ -191,6 +285,8 @@ export class PhoneView {
   private readonly uploads: PhoneUploads;
   private readonly runWatch: PhoneRunWatch;
   private readonly backlog: PhoneBacklog;
+  private readonly imageCopies = new PhoneImageCopies();
+  private readonly images: PhoneImageQueue;
   private disposed = false;
   private limitTimer: unknown;
   private readonly wallNow: () => number;
@@ -223,6 +319,16 @@ export class PhoneView {
         if (!this.disposed) host.send(message);
       },
     });
+    this.images = new PhoneImageQueue(
+      (message) => {
+        if (!this.disposed) host.send(message);
+      },
+      {
+        now: clock.now ?? (() => performance.now()),
+        setTimer: this.setTimer,
+        clearTimer: this.clearTimer,
+      },
+    );
     this.runWatch = new PhoneRunWatch(host.runs, (message) => host.send(message), {
       now: clock.now ?? (() => performance.now()),
       setTimer: this.setTimer,
@@ -272,23 +378,28 @@ export class PhoneView {
         return;
       }
       case "image_request": {
-        const { thread, image, offset, attempt } = message.content;
-        const answered =
+        const { thread, image, offset, attempt, large } = message.content;
+        const projection = this.lastProjection;
+        const prepare: () => Promise<ImageAnswer | undefined> =
           image.type === "project_icon"
-            ? projectIconMessage(
-                this.host.snapshot(),
-                thread,
-                image.content,
-                offset,
-                attempt,
-                this.host.readProjectIcon,
-              )
-            : imageMessage(this.lastProjection, thread, image, offset, attempt);
-        answered
-          .then((answer) => {
-            if (answer && !this.disposed) this.host.send(answer);
-          })
-          .catch((error: unknown) => console.error("[phone] image failed", error));
+            ? async () => {
+                const answer = await projectIconMessage(
+                  this.host.snapshot(),
+                  thread,
+                  image.content,
+                  offset,
+                  attempt,
+                  this.host.readProjectIcon,
+                );
+                return async () => answer;
+              }
+            : () =>
+                imageAnswer(projection, thread, image, offset, attempt, {
+                  version: this.host.phoneVersion ?? LARGE_IMAGES_SINCE_VERSION,
+                  large: large === true,
+                  copies: this.imageCopies,
+                });
+        this.images.add(JSON.stringify([thread, image]), prepare);
         return;
       }
       case "upload_start":
@@ -407,6 +518,7 @@ export class PhoneView {
     this.stopLimitTimer();
     this.runWatch.dispose();
     this.backlog.dispose();
+    this.images.dispose();
     for (const unsubscribe of this.unsubscribers) unsubscribe();
     this.scheduler.dispose();
     this.uploads
