@@ -786,17 +786,11 @@ impl Model {
             .cloned()
     }
 
-    /// The summary values behind the held picks, to compare after a state update.
-    fn picked_summaries(&self) -> Vec<((String, PickKind), Option<String>)> {
-        self.picks
-            .keys()
-            .map(|key| (key.clone(), self.summary_value(key)))
-            .collect()
-    }
-
-    fn confirm_changed_picks(&mut self, before: Vec<((String, PickKind), Option<String>)>) {
-        for (key, was) in before {
-            if self.summary_value(&key) != was {
+    /// Stops holding each accepted pick that the desktop's state now has.
+    fn confirm_shown_picks(&mut self) {
+        let keys: Vec<_> = self.picks.keys().cloned().collect();
+        for key in keys {
+            if self.summary_value(&key).as_ref() == self.picks.shown(&key) {
                 self.picks.confirm(&key);
             }
         }
@@ -983,12 +977,11 @@ impl Model {
     pub(crate) fn handle_message(&mut self, message: Message) -> Cmd {
         match message {
             Message::StateSnapshot(snapshot) => {
-                let picked = self.picked_summaries();
                 self.had_snapshot = true;
                 if !self.mirror.apply_snapshot(snapshot) {
                     return Command::done();
                 }
-                self.confirm_changed_picks(picked);
+                self.confirm_shown_picks();
                 self.merge_error = None;
                 self.forget_taken_archives();
                 self.end_lost_edit();
@@ -1392,9 +1385,8 @@ impl Model {
 
     fn on_change(&mut self, change: StateChange) -> Cmd {
         let merge_changed = change.merge_queue.is_some();
-        let picked = self.picked_summaries();
         let outcome = self.mirror.apply_change(change);
-        self.confirm_changed_picks(picked);
+        self.confirm_shown_picks();
         self.forget_archived();
         if merge_changed && outcome == ChangeOutcome::Applied {
             self.merge_error = None;

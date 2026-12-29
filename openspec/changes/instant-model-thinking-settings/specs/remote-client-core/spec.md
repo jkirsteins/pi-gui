@@ -21,7 +21,7 @@ The user SHALL be able to pick only when the composer lists options, the view is
 
 ### Requirement: An accepted pick never flips back
 
-When the desktop accepts a pick, the core SHALL keep showing it until the thread's state has that value or another new value. The core SHALL stop holding an accepted pick after 2 seconds, so a pick that the desktop adjusted to the current value cannot stay on screen.
+When the desktop accepts a pick, the core SHALL keep showing it until the thread's state has that value. A state with another value SHALL NOT end it, because that state can come from an older pick. The core SHALL stop holding an accepted pick after 2 seconds, so a pick that the desktop adjusted, or a change made elsewhere, shows within 2 seconds.
 
 #### Scenario: The chip keeps the pick when the answer comes before the state change
 
@@ -34,6 +34,10 @@ When the desktop accepts a pick, the core SHALL keep showing it until the thread
 - **THEN** the composer shows "anthropic:claude-b" and then "anthropic:claude-x"
 - **WHEN** the shell picks the thinking level "high", the desktop answers `ok` true, and 2 seconds pass with no state change
 - **THEN** the composer shows "high" until then, and "low" after
+- **WHEN** the shell picks the thinking level "medium" and then "high", the desktop answers `ok` true to both, and then sends a state change with "medium"
+- **THEN** the composer still shows "high"
+- **WHEN** the state change with "high" arrives, and later one with "low"
+- **THEN** the composer shows "high" and then "low"
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core thread_model an_accepted_pick_never_flips_back_before_the_state_change`
 
 ## MODIFIED Requirements

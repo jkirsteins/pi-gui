@@ -284,4 +284,21 @@ fn an_accepted_pick_never_flips_back_before_the_state_change() {
     assert_eq!(shown(&shell), values("claude-x", "high"));
     shell.advance(1);
     assert_eq!(shown(&shell), values("claude-x", "low"));
+    shell.send(pick_thinking("medium"));
+    shell.send(pick_thinking("high"));
+    shell.deliver(&mut desktop, &result("c3", None));
+    shell.deliver(&mut desktop, &result("c4", None));
+    for (seq, level, expected) in [
+        (5, "medium", "high"),
+        (6, "high", "high"),
+        (7, "low", "low"),
+    ] {
+        publish(
+            &mut desktop,
+            &mut shell,
+            seq,
+            summary("New title", "claude-x", level),
+        );
+        assert_eq!(shown(&shell), values("claude-x", expected));
+    }
 }
