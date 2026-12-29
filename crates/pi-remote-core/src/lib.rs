@@ -33,6 +33,7 @@ mod queue;
 mod runs;
 mod uploads;
 mod view;
+mod viewer;
 mod waiting;
 
 pub use app::{Model, RemoteCore};

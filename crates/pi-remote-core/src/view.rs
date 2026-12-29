@@ -821,6 +821,8 @@ pub struct ThreadView {
     pub read_only: Option<ReadOnlyView>,
     /// The state of every image the shell asked for, sorted by key.
     pub images: Vec<ImageStatusView>,
+    /// The full-screen image viewer, while it is open.
+    pub viewer: Option<ViewerView>,
     /// The thread's intent; the empty intent when the desktop sent none.
     pub intent: IntentView,
     /// The board of the thread, when it is a workflow thread and the desktop sent one.
@@ -835,6 +837,28 @@ pub struct ThreadView {
     pub merge_queue: Option<MergePlaceView>,
     /// Where the transcript view goes.
     pub scroll: TranscriptScrollView,
+}
+
+/// The full-screen viewer over the thread's images.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ViewerView {
+    /// The images of the loaded transcript, in order.
+    pub images: Vec<ViewerImageView>,
+    /// The id of the image that shows.
+    pub current: String,
+    /// Whether older entries are loading for images before these.
+    pub loading_older: bool,
+}
+
+/// One image of the viewer.
+#[derive(Facet, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ViewerImageView {
+    /// Its place in the transcript: one file can be named in two messages.
+    pub id: String,
+    /// The key to load the image with.
+    pub key: String,
+    /// The file name.
+    pub name: String,
 }
 
 /// What a merge queue lane is doing.

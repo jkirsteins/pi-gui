@@ -68,6 +68,10 @@ impl Images {
         self.status(|key| !key.starts_with(ICON_PREFIX))
     }
 
+    pub fn failed(&self, key: &str) -> bool {
+        matches!(self.states.get(key), Some(ImageState::Failed(_)))
+    }
+
     pub fn icons(&self) -> Vec<ImageStatusView> {
         self.status(|key| key.starts_with(ICON_PREFIX))
     }
@@ -199,6 +203,26 @@ impl Model {
             .states
             .insert(key.to_owned(), ImageState::Loading);
         self.images.queue.push_back(key.to_owned());
+        self.pump_images()
+    }
+
+    /// Asks for these images, in this order, before the ones already waiting; held and failed ones stay.
+    pub(crate) fn load_images_first(&mut self, keys: &[String]) -> Cmd {
+        for key in keys.iter().rev() {
+            match self.images.states.get(key) {
+                None => {
+                    self.images.states.insert(key.clone(), ImageState::Loading);
+                }
+                Some(ImageState::Loading) => {
+                    let Some(at) = self.images.queue.iter().position(|k| k == key) else {
+                        continue;
+                    };
+                    self.images.queue.remove(at);
+                }
+                _ => continue,
+            }
+            self.images.queue.push_front(key.clone());
+        }
         self.pump_images()
     }
 
@@ -454,6 +478,7 @@ impl Model {
 
     /// Drops the thread's images; project icons and an icon in flight stay.
     pub(crate) fn forget_images(&mut self) {
+        self.viewer = None;
         let old = std::mem::take(&mut self.images);
         let current = old
             .current

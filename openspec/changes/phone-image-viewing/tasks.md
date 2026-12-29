@@ -35,7 +35,7 @@
 
 ## 6. Full-screen viewer (Decisions 6 to 8)
 
-- [ ] 6.1 Write `crates/pi-remote-core/tests/viewer.rs` with its two scenarios. Add `viewer.rs`, the events and the view.
+- [x] 6.1 Write `crates/pi-remote-core/tests/viewer.rs` with its two scenarios. Add `viewer.rs`, the events and the view.
 - [ ] 6.2 Add `ImageViewer.swift`, with the same `ImagePlaceholder` for an image that is not loaded, and open it from `TranscriptImage.swift`. Pass the entry index from the reply, message and question views.
 - [ ] 6.3 Write the simulator scenario in `apps/desktop/tests/production/ios-app.spec.ts` and `apps/ios/PiUITests/DesktopE2ETests+Images.swift`. Make the first page end early with long replies, not with many messages.
   - Hold the GIF's transfer in the test, not in product code. Before the phone pairs, use `electronApp.evaluate` to wrap `read` on the prototype of a `FileHandle` from `process.getBuiltinModule("fs/promises")`. A read waits while its position is at or after the hold and the file has 5000000 bytes. Start the hold at 1975500.

@@ -668,6 +668,20 @@ pub enum Event {
         /// The key of the image.
         key: String,
     },
+    /// The user taps an image of the transcript.
+    OpenImage {
+        /// The index of the entry that shows it.
+        entry: u32,
+        /// The key of the image.
+        key: String,
+    },
+    /// The viewer's user swiped to an image.
+    ShowImage {
+        /// The id of the image.
+        id: String,
+    },
+    /// The viewer was closed.
+    CloseViewer,
     /// The user added an attachment to the composer.
     Attach {
         /// The thread the pick was made in.
