@@ -25,7 +25,7 @@
 
 All five findings are accepted. No scenario text and no `Verified by` command changes. Every code block below was run in a clone at `5719f9bf9`, and every break was seen to fail there. Make each break, see the check fail, and undo it.
 
-- [ ] R1.1 (BLOCKING, rule 1) The runner ignores Cargo's output folder. In `apps/ios/scripts/ios.mjs`, function `startFakeDesktop`, replace the lines from `const args` to `const child` with the two lines below. Keep the rest. `cargo run` builds the program, finds it, and then becomes it in the same process, so stdin still ends it.
+- [x] R1.1 (BLOCKING, rule 1) The runner ignores Cargo's output folder. In `apps/ios/scripts/ios.mjs`, function `startFakeDesktop`, replace the lines from `const args` to `const child` with the two lines below. Keep the rest. `cargo run` builds the program, finds it, and then becomes it in the same process, so stdin still ends it.
 
   ```js
   const args = ["run", "--locked", "-p", "pi-remote-node", "--example", "fake_desktop"];
@@ -70,7 +70,7 @@ All five findings are accepted. No scenario text and no `Verified by` command ch
 
   Break: put the old three lines of `startFakeDesktop` back. The test fails because the program comes from `<repository>/target`.
 
-- [ ] R1.2 (BLOCKING, rule 3) The check misses that the whole UI test target is skipped. In the same test, replace the `assert.doesNotMatch(given, ...)` line. Now every skip must name a class, and no `FakeDesktop` class:
+- [x] R1.2 (BLOCKING, rule 3) The check misses that the whole UI test target is skipped. In the same test, replace the `assert.doesNotMatch(given, ...)` line. Now every skip must name a class, and no `FakeDesktop` class:
 
   ```js
   assert.doesNotMatch(given, /-only-testing/);
@@ -81,7 +81,7 @@ All five findings are accepted. No scenario text and no `Verified by` command ch
 
   Break: in `ios.mjs`, change `-skip-testing:PiUITests/DesktopE2ETests` to `-skip-testing:PiUITests`.
 
-- [ ] R1.3 (BLOCKING, rule 3) The check sees the port close, not the program end. Keep the port check, because the scenario names it. Before it, add the line below. Change the port check's message to "the program's port closes with the run".
+- [x] R1.3 (BLOCKING, rule 3) The check sees the port close, not the program end. Keep the port check, because the scenario names it. Before it, add the line below. Change the port check's message to "the program's port closes with the run".
 
   ```js
   await until(() => !alive(program.pid), 5_000, "the program's process ends with the run");
@@ -102,7 +102,7 @@ All five findings are accepted. No scenario text and no `Verified by` command ch
 
   Break: in `fake_desktop.rs`, add this line at the end of `main`. It closes the port and keeps the process for 30 seconds: `std::os::unix::process::CommandExt::exec(std::process::Command::new("sleep").arg("30"));`
 
-- [ ] R1.4 (NOTE, the user chose to fix it) The life check can wait 10 minutes after the run already failed, and forever when the run hangs. In the same test, replace `const ended = new Promise(...)` with:
+- [x] R1.4 (NOTE, the user chose to fix it) The life check can wait 10 minutes after the run already failed, and forever when the run hangs. In the same test, replace `const ended = new Promise(...)` with:
 
   ```js
   const ended = () => run.exitCode !== null || run.signalCode !== null;
@@ -132,7 +132,7 @@ All five findings are accepted. No scenario text and no `Verified by` command ch
 
   Break 1: change `"fake_desktop"` in the `cargo run` arguments to `"no_such"`. The check fails in seconds with "the run ended before xcodebuild started". Break 2: add `await new Promise((r) => setTimeout(r, 300_000));` before the `process.exit(process.exitCode);` of `test()`. The check fails after 60 seconds with "the run ends".
 
-- [ ] R1.5 (NOTE, the user chose to fix it) The test checks that the sent text is gone, not that the composer is empty. In `testASentMessageShowsInTheThread` of `apps/ios/PiUITests/FakeDesktopTests.swift`, replace the last line, `XCTAssertNotEqual(...)`, with:
+- [x] R1.5 (NOTE, the user chose to fix it) The test checks that the sent text is gone, not that the composer is empty. In `testASentMessageShowsInTheThread` of `apps/ios/PiUITests/FakeDesktopTests.swift`, replace the last line, `XCTAssertNotEqual(...)`, with:
 
   ```swift
   let left = try XCTUnwrap(field.value as? String, "the composer's text is readable")
@@ -143,4 +143,4 @@ All five findings are accepted. No scenario text and no `Verified by` command ch
 
   Break: in `submit` of `apps/ios/Pi/Views/ComposerBar.swift`, change `text = ""` to `text = "left over"`. The new check fails with `the composer is empty, not "left over"`. The old line passes, because "left over" is not "from my phone".
 
-- [ ] R1.6 Run both `Verified by` commands of `fake-desktop.test.mjs`, the three of `FakeDesktopTests`, `node --test apps/ios/scripts/ios.test.mjs`, `pnpm check` and `pnpm check:ios`. Commit and push.
+- [x] R1.6 Run both `Verified by` commands of `fake-desktop.test.mjs`, the three of `FakeDesktopTests`, `node --test apps/ios/scripts/ios.test.mjs`, `pnpm check` and `pnpm check:ios`. Commit and push.
