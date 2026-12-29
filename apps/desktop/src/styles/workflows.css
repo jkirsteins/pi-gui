@@ -286,7 +286,9 @@
 }
 
 .workflow-board__row[data-status="done"] .workflow-board__id,
-.workflow-board__row[data-status="done"] .workflow-board__name {
+.workflow-board__row[data-status="done"] .workflow-board__name,
+.workflow-board__row[data-status="skipped"] .workflow-board__id,
+.workflow-board__row[data-status="skipped"] .workflow-board__name {
   color: var(--muted);
 }
 

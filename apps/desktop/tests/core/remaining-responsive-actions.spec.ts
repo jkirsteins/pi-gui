@@ -14,18 +14,22 @@ import {
   readMainIpcCalls,
   releaseMainIpc,
   seedAgentDir,
+  seedGpt5Model,
   slowMainIpc,
   stubNextOpenDialog,
   waitForMainIpcCalls,
   waitForWorkspaceByPath,
   type DesktopHarness,
+  expectDefaultLine,
 } from "../helpers/electron-app";
 import { answerCard } from "../helpers/question-cards";
+import { recordShown, timeToShow } from "../helpers/shown-timing";
 
 async function launchSeeded(name: string) {
   const userDataDir = await makeUserDataDir();
   const agentDir = join(userDataDir, "agent");
   await seedAgentDir(agentDir);
+  await seedGpt5Model(agentDir);
   const harness = await launchDesktop(userDataDir, {
     agentDir,
     initialWorkspaces: [await makeWorkspace(name)],
@@ -97,79 +101,79 @@ test("a held start shows its progress and a second submit calls main once", asyn
   }
 });
 
-test("a held model change runs once across the picker and /model, and a failed thinking change shows its error under the composer", async () => {
+test("a held model change shows at once and can be replaced, and a failed thinking change goes back", async () => {
   test.setTimeout(90_000);
   const { harness, window } = await launchSeeded("remaining-model");
   try {
     await createNamedThread(window, "Model thread");
     const composer = window.getByTestId("composer");
     const footer = window.locator(".composer__bar");
+    const chip = footer.locator(".model-selector__badge").first();
+    await expectDefaultLine(window, "OpenAI - GPT-5 - API key");
     await hold(harness, desktopIpc.setSessionModel);
 
-    await footer.getByRole("button", { name: "openai:gpt-5" }).click();
+    await chip.click();
+    const modelShown = await timeToShow(chip, "OpenAI - GPT-4o - API key");
     await footer.getByRole("button", { name: "GPT-4o" }).click();
-    await waitForMainIpcCalls(harness, desktopIpc.setSessionModel, 1);
-    const badge = footer.getByRole("button", { name: "openai:gpt-5" });
-    await expect(badge).toBeDisabled();
-    await expect(badge).toHaveAttribute("aria-busy", "true");
+    expect(await modelShown()).toBeLessThan(150);
+    await expect(chip).toBeEnabled();
+    await expect(chip).toHaveAttribute("aria-busy", "true");
     await expect(
       window.locator("footer.composer").getByRole("status", { name: /^Changing model/ }),
     ).toBeVisible();
+    await composer.fill("still typing");
+    await expect(window.getByTestId("send")).toBeEnabled();
 
     await composer.fill("/model");
-    await expect(
-      window
-        .getByTestId("slash-options-menu")
-        .getByRole("button", { name: /GPT-4o/ })
-        .first(),
-    ).toBeDisabled();
-    await composer.press("Enter");
-    await window.waitForTimeout(300);
-    await expect(composer).toHaveValue("/model");
-
-    const firstOption = window
-      .getByTestId("slash-options-menu")
-      .getByRole("button", { name: /GPT-4o/ })
-      .first();
-    await composer.fill("Keep this prose /model");
-    await expect(firstOption).toBeDisabled();
-    await composer.press("Enter");
-    await window.waitForTimeout(300);
-    await expect(composer).toHaveValue("Keep this prose /model");
-
-    await composer.fill("/mode");
-    await composer.press("Tab");
-    await expect(window.getByTestId("slash-options-menu")).toBeVisible();
-    await expect(firstOption).toBeDisabled();
-    await composer.press("Enter");
-    await window.waitForTimeout(300);
-    await expect(composer).toHaveValue("");
-
-    expect(await readMainIpcCalls(harness, desktopIpc.setSessionModel)).toBe(1);
-    await composer.fill("");
-
-    await release(harness, desktopIpc.setSessionModel);
-    await expect(footer.getByRole("button", { name: "openai:gpt-4o" })).toBeVisible();
-    expect(await readMainIpcCalls(harness, desktopIpc.setSessionModel)).toBe(1);
-
-    const thinkingBadge = footer.locator(".model-selector__badge").nth(1);
-    const initialThinking = (await thinkingBadge.textContent())?.trim();
-    const nextThinking = initialThinking === "high" ? "Low" : "High";
-    await hold(harness, desktopIpc.setSessionThinkingLevel, "forced thinking failure");
-    await composer.fill("/thinking");
+    const stopRecording = await recordShown(chip);
+    const second = await timeToShow(chip, "OpenAI - GPT-5 - API key");
     await window
       .getByTestId("slash-options-menu")
-      .getByRole("button", { name: new RegExp(`^${nextThinking}`) })
+      .getByRole("button", { name: /GPT-5(?![-.\w])/ })
       .first()
       .click();
+    expect(await second()).toBeLessThan(150);
+    await waitForMainIpcCalls(harness, desktopIpc.setSessionModel, 2);
+    await release(harness, desktopIpc.setSessionModel);
+    await expect(chip).not.toHaveAttribute("aria-busy", "true");
+    const shown = await stopRecording();
+    expect(
+      shown
+        .slice(shown.indexOf("OpenAI - GPT-5 - API key"))
+        .filter((v) => v !== "OpenAI - GPT-5 - API key"),
+    ).toEqual([]);
+    expect(shown).toContain("OpenAI - GPT-5 - API key");
+    expect(await readMainIpcCalls(harness, desktopIpc.setSessionModel)).toBe(2);
+    await expect
+      .poll(async () => {
+        const state = await getDesktopState(window);
+        return state.workspaces
+          .flatMap((workspace) => workspace.sessions)
+          .find((session) => session.id === state.selectedSessionId)?.config?.modelId;
+      })
+      .toBe("gpt-5");
+
+    const thinkingChip = footer.locator(".model-selector__badge").nth(1);
+    await expectDefaultLine(window, "medium", "effort");
+    const next = "high";
+    await hold(harness, desktopIpc.setSessionThinkingLevel, "forced thinking failure");
+    await composer.fill("/thinking");
+    const thinkingShown = await timeToShow(thinkingChip, next);
+    await window
+      .getByTestId("slash-options-menu")
+      .getByRole("button", { name: new RegExp(`^${next}`, "i") })
+      .first()
+      .click();
+    expect(await thinkingShown()).toBeLessThan(150);
     await waitForMainIpcCalls(harness, desktopIpc.setSessionThinkingLevel, 1);
     await release(harness, desktopIpc.setSessionThinkingLevel);
-    const thinkingAlert = window
-      .getByTestId("composer-action-errors")
-      .getByRole("alert")
-      .filter({ hasText: "forced thinking failure" });
-    await expect(thinkingAlert).toBeVisible();
-    await expect(thinkingBadge).toHaveText(initialThinking ?? "");
+    await expect(
+      window
+        .getByTestId("composer-action-errors")
+        .getByRole("alert")
+        .filter({ hasText: "forced thinking failure" }),
+    ).toBeVisible();
+    await expect(thinkingChip).toHaveText("Default");
   } finally {
     await harness.close();
   }
@@ -417,9 +421,10 @@ test("a held quick answer runs once and a failure shows under its group", async 
       options: ["Yes", "No"],
       quickAnswer: true,
     });
-    await window.evaluate(() => {
-      localStorage.setItem("pi-gui:sidebar-quick-answers", "on");
-      globalThis.window.dispatchEvent(new Event("pi-gui:sidebar-quick-answers-change"));
+    await window.evaluate(async () => {
+      const app = globalThis.window.piApp;
+      if (!app) throw new Error("piApp IPC bridge is unavailable");
+      await app.setQuickAnswers(true);
     });
     await openNewThread(window);
     const group = window.locator(".sidebar").getByRole("group", { name: "Ship it?" });

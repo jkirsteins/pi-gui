@@ -1,9 +1,10 @@
 ---
 id: TASK-431.5
 title: Designs choose cheap scenario checks, and expensive ones need the user's yes
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-17T11:15:32Z'
+updated_date: '2026-12-17T11:21:04Z'
 labels:
   - lifecycle
 dependencies: []
@@ -30,3 +31,9 @@ Related: TASK-305.18 (specs are concise behavioural contracts), TASK-305.16 (sce
 - [ ] #3 A design with an expensive check (a device or appearance matrix, pixel checks, a full UI suite, or a check the project marks as expensive) shows each one on the design approval card, and the design is approved only with the user's explicit yes to them
 - [ ] #4 The plugin contains nothing specific to pi-gui, iOS or its suites; the project names what counts as expensive
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: cheap-scenario-checks
+<!-- SECTION:NOTES:END -->

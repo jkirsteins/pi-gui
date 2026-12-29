@@ -29,6 +29,7 @@ test("start and wait decisions", () => {
   expect(starts([node("A", "running"), node("B", "waiting", ["A"])])).toEqual([]);
   expect(starts([node("A", "merged"), node("B", "waiting", ["A"])])).toEqual(["B"]);
   expect(starts([node("A", "failed"), node("B", "waiting", ["A"])])).toEqual([]);
+  expect(starts([node("A", "skipped"), node("B", "waiting", ["A"])])).toEqual(["B"]);
   expect(starts([node("A", "merged"), node("B", "waiting", ["A"])])).toEqual(["B"]);
   expect(
     nextStarts(
@@ -57,6 +58,9 @@ test("a subtask's result comes from its lead's task state", () => {
     subtaskResult("failed", { stage: "done" }),
     subtaskResult("failed", { stage: "discuss" }),
     subtaskResult("failed", undefined),
+    subtaskResult("skipped", undefined),
+    subtaskResult("skipped", { stage: "done", outcome: "closed" }),
+    subtaskResult("skipped", { stage: "done", outcome: "completed" }),
   ]).toEqual([
     "running",
     "merged",
@@ -68,5 +72,8 @@ test("a subtask's result comes from its lead's task state", () => {
     "merged",
     "failed",
     "failed",
+    "skipped",
+    "skipped",
+    "skipped",
   ]);
 });

@@ -3,6 +3,7 @@ import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test, type Page } from "@playwright/test";
+import { graphqlAnswer } from "../../../../plugins/lifecycle/test/support/checks";
 import {
   getDesktopState,
   launchDesktop,
@@ -18,7 +19,8 @@ import { selectedRef, sessionOf } from "../helpers/stop-work-rig";
 
 const run = promisify(execFile);
 const QUESTION = "PR #21 is ready. Merge it?";
-const APPROVAL = "The user approved merging PR #21 from the merge card. Merge it now.";
+const APPROVAL =
+  "The user approved merging PR #21 from the merge card. It is in the merge queue for acme/widgets into jk. Do not merge until pi-gui tells you this task is at the head of the merge queue.";
 const HELD_PROMPT = "Hold this reply";
 
 // Only model streaming is scripted; the app's built-in lifecycle plugin runs in the thread. Each
@@ -112,14 +114,23 @@ async function launchMonitorTask(options: { summary?: string } = {}) {
   // plugin's readiness check sees it ready.
   const bin = join(userDataDir, "bin");
   await mkdir(bin, { recursive: true });
-  const pr = { number: 21, state: "OPEN", isDraft: false, mergeable: "MERGEABLE" };
+  const pr = {
+    number: 21,
+    state: "OPEN",
+    isDraft: false,
+    mergeable: "MERGEABLE",
+    url: PR_URL,
+    baseRefName: "jk",
+  };
   const list = [{ number: 21, url: PR_URL, state: "OPEN", isDraft: false }];
   await writeFile(
     join(bin, "gh"),
     [
       "#!/bin/sh",
       'case "$*" in',
+      `  "api repos/"*) exit 1 ;;`,
       `  "pr list"*) echo '${JSON.stringify(list)}' ;;`,
+      `  "api graphql"*) echo '${graphqlAnswer(JSON.stringify({ ...pr, statusCheckRollup: [] }))}' ;;`,
       `  *) echo '${JSON.stringify({ ...pr, statusCheckRollup: [] })}' ;;`,
       "esac",
       "",
@@ -180,7 +191,7 @@ async function pendingQuestionCount(window: Page): Promise<number> {
 const assistantReplies = (window: Page) =>
   window.locator(".timeline-item--assistant .message__content");
 
-test("a ready monitor lead is offered the merge card, and a Merge option with a note sends merge-approved", async () => {
+test("a ready monitor lead is offered the merge card, and a Merge option with a note sends merge-queued", async () => {
   test.setTimeout(120_000);
   const { harness, window, card, modelInputs } = await launchMonitorTask();
   try {
@@ -201,9 +212,7 @@ test("a ready monitor lead is offered the merge card, and a Merge option with a 
 
     await answerCard(window, "Merge, keep open", "bump the version", card);
 
-    const approval = window.getByTestId("timeline-custom-message").filter({
-      has: window.locator(".timeline-item__custom-type", { hasText: "merge-approved" }),
-    });
+    const approval = window.locator('[data-custom-type="merge-queued"]');
     await expect(approval).toHaveCount(1);
     await expect(approval).toContainText(APPROVAL);
     await expect(assistantReplies(window)).toHaveText(["Reply 1.", "Reply 2."]);
@@ -225,11 +234,7 @@ test("text alone on the merge card closes it and reaches the lead as a reply", a
 
     await expect(assistantReplies(window)).toHaveText(["Reply 1.", "Reply 2."]);
     expect((await modelInputs()).at(1)).toEqual({ role: "user", text: "wait for QA" });
-    await expect(
-      window.getByTestId("timeline-custom-message").filter({
-        has: window.locator(".timeline-item__custom-type", { hasText: "merge-approved" }),
-      }),
-    ).toHaveCount(0);
+    await expect(window.locator('[data-custom-type="merge-queued"]')).toHaveCount(0);
     await expect(card).toHaveCount(1);
     await expect.poll(() => pendingQuestionCount(window)).toBe(1);
   } finally {
@@ -270,8 +275,10 @@ test("the merge card shows the pull request the app tracks", async () => {
     await sendMessage(window, "Any news?");
     await expect(assistantReplies(window)).toHaveText(["Reply 1.", "Reply 2."]);
     await expect(card).toBeVisible();
-    await expect(card.getByRole("link", { name: "#21" })).toHaveAttribute("href", PR_URL);
-    await expect(card).toContainText("Ships it.");
+    const record = window.locator('[data-testid="question-record"][data-open="true"]');
+    await expect(record.getByTestId("question-record-heading")).toHaveText(QUESTION);
+    await expect(record.getByRole("link", { name: "#21" })).toHaveAttribute("href", PR_URL);
+    await expect(record.getByTestId("question-record-body")).toContainText("Ships it.");
   } finally {
     await harness.close();
   }

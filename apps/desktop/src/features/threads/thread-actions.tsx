@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { SessionRecord } from "../../../contracts/desktop-state";
 import { formatShortcut } from "../../../contracts/ipc";
+import { threadMenu, type ThreadMenuName } from "../../../contracts/thread-action-facts";
 import {
   threadArchiveKey,
   threadPinKey,
@@ -46,6 +47,10 @@ export interface ThreadMenuAction {
 export interface ThreadActionSubject {
   readonly workspaceId: string;
   readonly session: SessionRecord;
+  /** The thread is a task's worker or helper, which has no sidebar row to rename. */
+  readonly taskMember?: boolean;
+  /** The thread's worktree was removed: it is read-only and cannot be restored. */
+  readonly worktreeRemoved?: boolean;
 }
 
 export interface ThreadActionHandlers {
@@ -68,75 +73,89 @@ export function archiveThreadShortcut(platform: NodeJS.Platform): string {
   return formatShortcut(platform, "A", { shift: true });
 }
 
+type MenuEntry = (subject: ThreadActionSubject, handlers: ThreadActionHandlers) => ThreadMenuAction;
+
+const threadKey = (
+  key: (workspaceId: string, sessionId: string) => string,
+  { workspaceId, session }: ThreadActionSubject,
+) => key(workspaceId, session.id);
+
+const pinEntry =
+  (pinned: boolean): MenuEntry =>
+  (subject, handlers) => ({
+    id: "pin-thread",
+    title: pinned ? "Unpin thread" : "Pin thread",
+    icon: <PinIcon filled={pinned} />,
+    busyKey: threadKey(threadPinKey, subject),
+    run: () => handlers.setPinned(subject, !pinned),
+  });
+
+const scheduledEntry =
+  (title: string): MenuEntry =>
+  (subject, handlers) => ({
+    id: "scheduled-task",
+    title,
+    icon: <ClockIcon />,
+    run: () => handlers.openScheduledTask(subject),
+  });
+
+/** What each entry that the core names shows and does. */
+const MENU_ENTRIES: Record<ThreadMenuName, MenuEntry> = {
+  rename: (subject, handlers) => ({
+    id: "rename-thread",
+    title: "Rename thread",
+    icon: <PencilIcon />,
+    hint: renameThreadShortcut(handlers.platform),
+    busyKey: threadKey(threadRenameKey, subject),
+    run: () => handlers.startRename(subject),
+  }),
+  restore: (subject, handlers) => ({
+    id: "restore-thread",
+    title: "Restore thread",
+    icon: <RestoreIcon />,
+    busyKey: threadKey(threadArchiveKey, subject),
+    run: () => handlers.restore(subject),
+  }),
+  pin: pinEntry(false),
+  unpin: pinEntry(true),
+  archive: (subject, handlers) => ({
+    id: "archive-thread",
+    title: "Archive thread",
+    icon: <ArchiveIcon />,
+    hint: archiveThreadShortcut(handlers.platform),
+    busyKey: threadKey(threadArchiveKey, subject),
+    run: () => handlers.archive(subject),
+  }),
+  markRead: (subject, handlers) => ({
+    id: "mark-read",
+    title: "Mark as read",
+    icon: <CheckIcon />,
+    busyKey: threadKey(threadReadKey, subject),
+    run: () => handlers.markRead(subject),
+  }),
+  addScheduledTask: scheduledEntry("Add scheduled task…"),
+  editScheduledTask: scheduledEntry("Edit scheduled task…"),
+  copyId: (subject, handlers) => ({
+    id: "copy-session-id",
+    title: "Copy session ID",
+    icon: <CopyIcon />,
+    run: () => handlers.copySessionId(subject),
+  }),
+};
+
 export function buildThreadActions(
   subject: ThreadActionSubject,
   handlers: ThreadActionHandlers,
 ): readonly ThreadMenuAction[] {
   const { session } = subject;
-  const archived = Boolean(session.archivedAt);
-  const pinned = Boolean(session.pinnedAt);
-  const id = { workspace: subject.workspaceId, session: session.id };
-  const actions: ThreadMenuAction[] = [
-    {
-      id: "rename-thread",
-      title: "Rename thread",
-      icon: <PencilIcon />,
-      hint: renameThreadShortcut(handlers.platform),
-      busyKey: threadRenameKey(id.workspace, id.session),
-      run: () => handlers.startRename(subject),
-    },
-  ];
-  if (archived) {
-    actions.push({
-      id: "restore-thread",
-      title: "Restore thread",
-      icon: <RestoreIcon />,
-      busyKey: threadArchiveKey(id.workspace, id.session),
-      run: () => handlers.restore(subject),
-    });
-  } else {
-    actions.push(
-      {
-        id: "pin-thread",
-        title: pinned ? "Unpin thread" : "Pin thread",
-        icon: <PinIcon filled={pinned} />,
-        busyKey: threadPinKey(id.workspace, id.session),
-        run: () => handlers.setPinned(subject, !pinned),
-      },
-      {
-        id: "archive-thread",
-        title: "Archive thread",
-        icon: <ArchiveIcon />,
-        hint: archiveThreadShortcut(handlers.platform),
-        busyKey: threadArchiveKey(id.workspace, id.session),
-        run: () => handlers.archive(subject),
-      },
-    );
-  }
-  if (session.hasUnseenUpdate) {
-    actions.push({
-      id: "mark-read",
-      title: "Mark as read",
-      icon: <CheckIcon />,
-      busyKey: threadReadKey(id.workspace, id.session),
-      run: () => handlers.markRead(subject),
-    });
-  }
-  actions.push(
-    {
-      id: "scheduled-task",
-      title: handlers.hasScheduledTask(subject) ? "Edit scheduled task…" : "Add scheduled task…",
-      icon: <ClockIcon />,
-      run: () => handlers.openScheduledTask(subject),
-    },
-    {
-      id: "copy-session-id",
-      title: "Copy session ID",
-      icon: <CopyIcon />,
-      run: () => handlers.copySessionId(subject),
-    },
-  );
-  return actions;
+  return threadMenu({
+    archived: Boolean(session.archivedAt),
+    pinned: Boolean(session.pinnedAt),
+    unseen: Boolean(session.hasUnseenUpdate),
+    taskMember: Boolean(subject.taskMember),
+    worktreeRemoved: Boolean(subject.worktreeRemoved),
+    scheduled: handlers.hasScheduledTask(subject),
+  }).map((name) => MENU_ENTRIES[name](subject, handlers));
 }
 
 interface ThreadActionsMenuProps {

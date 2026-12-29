@@ -1,9 +1,11 @@
+import type { BillingType } from "@pi-gui/session-driver/billing";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import type { WorkspaceRecord, WorkspaceSessionTarget } from "../../../contracts/desktop-state";
 import type { PiDesktopApi } from "../../../contracts/ipc";
 import { sessionLastInteractedAt } from "../../../contracts/thread-recency";
 import { formatRelativeTime } from "../../lib/string-utils";
 import { ChatIcon, FileIcon, FolderIcon, ModelIcon } from "../../ui/icons";
+import { isSelectedLine } from "../../../contracts/model-options";
 import type { ComposerModelOption } from "../conversation/composer-commands";
 import type { ThreadListEntry } from "../../../contracts/thread-groups";
 import { CommandPalette, type PaletteSection } from "./command-palette";
@@ -30,6 +32,7 @@ export interface PaletteModelScope {
   readonly options: readonly ComposerModelOption[];
   readonly currentProvider?: string;
   readonly currentModelId?: string;
+  readonly currentBilling?: BillingType;
 }
 
 /** Mount one per mode (key it by mode) so each list starts with an empty query. */
@@ -49,7 +52,7 @@ interface CommandPaletteSurfaceProps {
   readonly onOpenThread: (target: WorkspaceSessionTarget) => void;
   readonly onOpenWorkspace: (workspaceId: string) => void;
   readonly onOpenFile: (path: string) => void;
-  readonly onSelectModel: (provider: string, modelId: string) => void;
+  readonly onSelectModel: (provider: string, modelId: string, billing?: BillingType) => void;
 }
 
 type FileListing =
@@ -195,17 +198,19 @@ export function CommandPaletteSurface({
       label: "Models",
       query,
       candidates: (modelScope?.options ?? []).map((option) => ({
-        id: `model:${option.providerId}/${option.modelId}`,
+        id: `model:${option.providerId}/${option.value}`,
         title: option.label,
         icon: <ModelIcon />,
-        hint:
-          option.providerId === modelScope?.currentProvider &&
-          option.modelId === modelScope.currentModelId
-            ? "Current"
-            : undefined,
+        hint: isSelectedLine(option, {
+          provider: modelScope?.currentProvider,
+          modelId: modelScope?.currentModelId,
+          billing: modelScope?.currentBilling,
+        })
+          ? "Current"
+          : undefined,
         run: () => {
           onClose();
-          onSelectModel(option.providerId, option.modelId);
+          onSelectModel(option.providerId, option.modelId, option.billing);
         },
       })),
     });

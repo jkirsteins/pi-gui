@@ -1,3 +1,4 @@
+import type { ProviderApiKeyLookup } from "./billing-credentials.js";
 import { PROMPT_REFINE_INSTRUCTION, PROMPT_REFINE_SYSTEM_PROMPT } from "./prompt-refine-prompt.js";
 import { completeWithFallbackModel } from "./small-model-session.js";
 
@@ -19,7 +20,7 @@ const MAX_QUESTIONS = 3;
 /** Sends only the draft and the guidance to the first cheap model with credentials. */
 export async function refinePrompt(
   options: { readonly draft: string },
-  deps: { readonly agentDir: string },
+  deps: { readonly agentDir: string; readonly providerApiKey?: ProviderApiKeyLookup },
 ): Promise<PromptRefineResult> {
   const completion = await completeWithFallbackModel(
     {

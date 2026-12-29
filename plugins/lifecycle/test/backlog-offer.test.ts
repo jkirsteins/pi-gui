@@ -315,7 +315,7 @@ test("the backlog task card comes before the understanding card and its decline 
     [SKIP],
     () => {
       cardsSeen += 1;
-      if (cardsSeen === 2) writeState(switched, { ...state(switched), kind: "plan" });
+      if (cardsSeen === 2) writeState(switched, { ...state(switched), change: "other" });
     },
     ["No, needs changes"],
   );
@@ -323,6 +323,6 @@ test("the backlog task card comes before the understanding card and its decline 
   await other.setStage({ stage: "discuss", task_name: "Fix pnpm check" });
   await other.setStage({ stage: "design", change: "fix-x", understanding: UNDERSTANDING });
   assert.equal(cardsSeen, 2);
-  assert.equal(state(switched).kind, "plan");
+  assert.equal(state(switched).change, "other");
   assert.equal("backlogOffer" in state(switched), false);
 });

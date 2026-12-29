@@ -1,13 +1,15 @@
 import { expect, test } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
+import type { DesktopMcpWait } from "../../contracts/desktop-state";
 import type { McpWorkspaceStatus } from "../../contracts/ipc";
 import type { TimelineMcpCard, TranscriptMessage } from "../../contracts/timeline-types";
 import {
   McpThreadCards,
-  MCP_SEND_BLOCKED_MESSAGE,
   type McpSessionCards,
   type McpThreadCardsHost,
 } from "../../electron/mcp/mcp-thread-cards";
+import { NO_MCP_ATTENTION_TEXT } from "../../electron/mcp/mcp-use";
+import { McpStatusOwner } from "../../electron/mcp/mcp-status-owner";
 
 const sessionA: SessionRef = { workspaceId: "w1", sessionId: "a" };
 const sessionB: SessionRef = { workspaceId: "w1", sessionId: "b" };
@@ -34,7 +36,16 @@ function setUp(statuses: Record<string, Partial<McpWorkspaceStatus>> = {}) {
   const published: string[] = [];
   const signIns: string[] = [];
   const refreshes: string[] = [];
-  const state = { statuses, replies: new Map<string, "ok" | "fail" | "throw">() };
+  const waits = new Map<string, readonly DesktopMcpWait[]>();
+  const waitLog: (DesktopMcpWait | undefined)[] = [];
+  const waitStarts: { readonly servers: readonly string[]; readonly listed: readonly string[] }[] =
+    [];
+  const state = {
+    statuses,
+    replies: new Map<string, "ok" | "fail" | "throw">(),
+    descriptions: new Map<string, string>(),
+    throwMessage: "could not run it",
+  };
   const holder: { cards?: McpThreadCards } = {};
   const host: McpThreadCardsHost = {
     status: (workspaceId) => {
@@ -51,7 +62,7 @@ function setUp(statuses: Record<string, Partial<McpWorkspaceStatus>> = {}) {
     runCommand: async (sessionRef, command) => {
       commands.push(`${sessionRef.sessionId}:${command}`);
       const reply = state.replies.get(sessionRef.sessionId) ?? "ok";
-      if (reply === "throw") throw new Error("could not run it");
+      if (reply === "throw") throw new Error(state.throwMessage);
       // pi answers while the command runs, and the app's queue delivers it right after.
       const name = command.replace("/mcp reconnect ", "");
       queueMicrotask(() =>
@@ -66,12 +77,34 @@ function setUp(statuses: Record<string, Partial<McpWorkspaceStatus>> = {}) {
     publish: (sessionRef) => {
       published.push(sessionRef.sessionId);
     },
+    descriptions: async () => state.descriptions,
     now: () => "2026-01-01T00:00:00.000Z",
+    waitsChanged: (sessionRef, next) => {
+      waits.set(sessionRef.sessionId, next);
+      if (sessionRef.sessionId === "a") waitLog.push(next.find((wait) => wait.server === "srv"));
+    },
+    waitStarted: (sessionRef, servers) => {
+      waitStarts.push({
+        servers,
+        listed: (waits.get(sessionRef.sessionId) ?? []).map((wait) => wait.server),
+      });
+    },
   };
   const sessions = new Map<string, McpSessionCards>();
   const cards = new McpThreadCards(host, sessions);
   holder.cards = cards;
-  return { cards, sessions, commands, published, signIns, refreshes, state };
+  return {
+    cards,
+    sessions,
+    commands,
+    published,
+    signIns,
+    refreshes,
+    state,
+    waits,
+    waitLog,
+    waitStarts,
+  };
 }
 
 const warning = (
@@ -222,7 +255,99 @@ test("a second warning joins the open card, and starts a new one after the card 
   expect(all[1]?.rows.map((row) => row.name)).toEqual(["z"]);
 });
 
-test("a thread is blocked until each row is connected or skipped", async () => {
+/** Whether the thread's card is resolved; undefined when it has none. */
+function resolvedOf(cards: McpThreadCards, sessionRef: SessionRef): boolean | undefined {
+  return cardsIn(cards.placeInto(sessionRef, [], true))[0]?.resolved;
+}
+
+test("a thread's hint lists only its open rows with their descriptions", async () => {
+  const { cards, state } = setUp();
+  state.descriptions.set("oauth", "First line.\nSecond line.");
+  cards.acceptWarning(
+    sessionA,
+    warning(
+      { name: "oauth", kind: "needs-auth" },
+      { name: "down", kind: "failed" },
+      { name: "gone", kind: "failed" },
+    ),
+    "start",
+  );
+  await cards.run(sessionA, "gone", "skip");
+  const hint = await cards.hint(sessionA);
+  expect(hint).toContain("- oauth (needs sign-in): First line.");
+  expect(hint).not.toContain("Second line");
+  expect(hint).toContain("- down (failed to connect)\n");
+  expect(hint).not.toContain("gone");
+  expect(hint).not.toContain("down (failed to connect):");
+  expect(hint).toContain("request_mcp_server");
+
+  await cards.run(sessionA, "oauth", "skip");
+  await cards.run(sessionA, "down", "skip");
+  expect(await cards.hint(sessionA)).toBeUndefined();
+  expect(await cards.hint(sessionB)).toBeUndefined();
+});
+
+test("a thread whose own reconnect fails after a sign-in shows the error, and check again settles its hold", async () => {
+  const { cards, state } = setUp({
+    w1: {
+      servers: [
+        { name: "srv", scope: "project", state: "needs-auth", toolCount: 0, usesOAuth: true },
+      ],
+    },
+  });
+  state.throwMessage = "connection closed";
+  state.replies.set("a", "throw");
+  cards.acceptWarning(sessionA, warning({ name: "srv", kind: "needs-auth" }), "start");
+  let outcome: unknown = "pending";
+  const hold = cards
+    .holdForUse(sessionA, "tool_search", { query: "srv echo" }, new AbortController().signal)
+    .then((answer) => {
+      outcome = answer;
+    });
+  state.statuses.w1 = {
+    servers: [{ name: "srv", scope: "project", state: "connected", toolCount: 1, usesOAuth: true }],
+  };
+  cards.statusChanged({ workspaceId: "w1", checking: false, signIns: [] });
+  cards.signInFinished({ workspaceId: "w1", scope: "project", name: "srv", connected: true });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const card = () => cardsIn(cards.placeInto(sessionA, [], true))[0]!;
+  expect(card().rows[0]).toMatchObject({
+    state: "failed",
+    error: "connection closed",
+    holding: true,
+  });
+  expect(card().resolved).toBe(false);
+  expect(outcome).toBe("pending");
+
+  state.replies.set("a", "ok");
+  await cards.run(sessionA, "srv", "check-again");
+  await hold;
+  expect(outcome).toEqual({});
+  expect(card().rows[0]!.state).toBe("connected");
+});
+
+test("a thread's hint reports a row whose own reconnect failed as failed to connect", async () => {
+  const { cards, state } = setUp({
+    w1: {
+      servers: [
+        { name: "srv", scope: "project", state: "needs-auth", toolCount: 0, usesOAuth: true },
+      ],
+    },
+  });
+  state.throwMessage = "connection closed";
+  state.replies.set("a", "throw");
+  cards.acceptWarning(sessionA, warning({ name: "srv", kind: "needs-auth" }), "start");
+  state.statuses.w1 = {
+    servers: [{ name: "srv", scope: "project", state: "connected", toolCount: 1, usesOAuth: true }],
+  };
+  cards.signInFinished({ workspaceId: "w1", scope: "project", name: "srv", connected: true });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const hint = await cards.hint(sessionA);
+  expect(hint).toContain("srv (failed to connect)");
+  expect(hint).not.toContain("needs sign-in");
+});
+
+test("a card is resolved once each row is connected or skipped", async () => {
   const { cards, state } = setUp({
     w1: {
       servers: [
@@ -230,28 +355,28 @@ test("a thread is blocked until each row is connected or skipped", async () => {
       ],
     },
   });
-  expect(cards.sendBlock(sessionA)).toBeUndefined();
+  expect(resolvedOf(cards, sessionA) ?? true).toBe(true);
   cards.acceptWarning(
     sessionA,
     warning({ name: "auth", kind: "needs-auth" }, { name: "down", kind: "failed" }),
     "start",
   );
-  expect(cards.sendBlock(sessionA)).toBe(MCP_SEND_BLOCKED_MESSAGE);
+  expect(resolvedOf(cards, sessionA)).toBe(false);
 
   await cards.run(sessionA, "down", "skip");
-  expect(cards.sendBlock(sessionA)).toBe(MCP_SEND_BLOCKED_MESSAGE);
+  expect(resolvedOf(cards, sessionA)).toBe(false);
 
   state.statuses.w1 = {
     servers: [{ name: "auth", scope: "global", state: "connected", toolCount: 1, usesOAuth: true }],
   };
-  expect(cards.sendBlock(sessionA)).toBeUndefined();
+  expect(resolvedOf(cards, sessionA) ?? true).toBe(true);
   const [card] = cardsIn(cards.placeInto(sessionA, [], true));
   expect(card?.resolved).toBe(true);
   expect(card?.rows.map((row) => row.state)).toEqual(["connected", "skipped"]);
 
   // Only the config lines: nothing to resolve.
   cards.acceptWarning(sessionB, { configLines: ["config: bad"], servers: [] }, "start");
-  expect(cards.sendBlock(sessionB)).toBeUndefined();
+  expect(resolvedOf(cards, sessionB) ?? true).toBe(true);
 });
 
 test("a needs-sign-in row follows the folder's sign-in, error and OAuth support", () => {
@@ -395,7 +520,7 @@ test("a failed check keeps the row failed with pi's error and reaches no other t
   await cards.run(sessionA, "late", "check-again");
   const row = cardsIn(cards.placeInto(sessionA, [], true))[0]!.rows[0]!;
   expect(row).toMatchObject({ state: "failed", error: "boom: still down" });
-  expect(cards.sendBlock(sessionA)).toBe(MCP_SEND_BLOCKED_MESSAGE);
+  expect(resolvedOf(cards, sessionA)).toBe(false);
   expect(commands).toEqual(["a:/mcp reconnect late"]);
 
   state.replies.set("a", "throw");
@@ -455,7 +580,7 @@ test("a thread's cards are forgotten with the thread", () => {
   expect(sessions.size).toBe(1);
   cards.forget("w1:a");
   expect(sessions.size).toBe(0);
-  expect(cards.sendBlock(sessionA)).toBeUndefined();
+  expect(resolvedOf(cards, sessionA) ?? true).toBe(true);
 });
 
 test("a folder's status change publishes the threads in that folder", () => {
@@ -467,7 +592,7 @@ test("a folder's status change publishes the threads in that folder", () => {
   expect(published).toEqual(["c"]);
 });
 
-test("a server switched off in Settings no longer blocks the thread", () => {
+test("a server switched off in Settings resolves its row", () => {
   const { cards, state } = setUp({
     w1: {
       servers: [
@@ -481,7 +606,7 @@ test("a server switched off in Settings no longer blocks the thread", () => {
     warning({ name: "vercel", kind: "needs-auth" }, { name: "down", kind: "failed" }),
     "start",
   );
-  expect(cards.sendBlock(sessionA)).toBe(MCP_SEND_BLOCKED_MESSAGE);
+  expect(resolvedOf(cards, sessionA)).toBe(false);
 
   state.statuses.w1 = {
     servers: [
@@ -497,7 +622,194 @@ test("a server switched off in Settings no longer blocks the thread", () => {
       { name: "down", scope: "global", state: "disabled", toolCount: 0, usesOAuth: false },
     ],
   };
-  expect(cards.sendBlock(sessionA)).toBeUndefined();
+  expect(resolvedOf(cards, sessionA) ?? true).toBe(true);
   const [card] = cardsIn(cards.placeInto(sessionA, [], true));
   expect(card?.resolved).toBe(true);
+});
+
+test("request_mcp_server for a server with no open row or an unknown name answers at once with the current list", async () => {
+  const { cards } = setUp({
+    w1: {
+      servers: [
+        { name: "oauth", scope: "project", state: "needs-auth", toolCount: 0, usesOAuth: true },
+        { name: "works", scope: "project", state: "connected", toolCount: 2, usesOAuth: false },
+      ],
+    },
+  });
+  cards.acceptWarning(sessionA, warning({ name: "oauth", kind: "needs-auth" }), "start");
+  const signal = new AbortController().signal;
+
+  const connected = await cards.holdForRequest(sessionA, "works", signal);
+  expect(connected.text).toMatch(
+    /^MCP server "works" does not need sign-in or a reconnect in this thread\.\n\n/,
+  );
+  expect(connected.text).toContain("- oauth (needs sign-in)");
+  expect(connected.text).toContain("request_mcp_server");
+
+  const unknown = await cards.holdForRequest(sessionA, "nope", signal);
+  expect(unknown.text).toMatch(
+    /^MCP server "nope" does not need sign-in or a reconnect in this thread\.\n\n/,
+  );
+  expect(unknown.text).toContain("- oauth (needs sign-in)");
+  expect(unknown.text).toBe(connected.text.replace('MCP server "works"', 'MCP server "nope"'));
+  for (const text of [connected.text, unknown.text]) {
+    expect(text).not.toMatch(/\bconnected\b/);
+    expect(text).not.toContain("no MCP server named");
+  }
+
+  const noCard = await cards.holdForRequest(sessionB, "works", signal);
+  expect(noCard.text).toBe(
+    `MCP server "works" does not need sign-in or a reconnect in this thread.\n\n${NO_MCP_ATTENTION_TEXT}`,
+  );
+});
+
+test("request_mcp_server for a skipped server says it is not available and gives the current list", async () => {
+  const { cards } = setUp();
+  cards.acceptWarning(
+    sessionA,
+    warning({ name: "gone", kind: "needs-auth" }, { name: "oauth", kind: "needs-auth" }),
+    "start",
+  );
+  await cards.run(sessionA, "gone", "skip");
+  const result = await cards.holdForRequest(sessionA, "gone", new AbortController().signal);
+  expect(result.text).toContain('MCP server "gone" is not available in this thread');
+  expect(result.text).toContain("- oauth (needs sign-in)");
+  expect(result.text).not.toContain("- gone");
+});
+
+test("request_mcp_server gives the same answer before and after the folder's server list is read", async () => {
+  const listing = Promise.withResolvers<{ stdout: string; stderr: string; exitCode: number }>();
+  const owner = new McpStatusOwner(
+    {
+      runMcp: () => listing.promise,
+      hasEnabledServers: () => true,
+      oauthServers: () => [],
+      publish: () => undefined,
+      now: () => 1,
+    },
+    { staleAfterMs: 30_000 },
+  );
+  const cards = new McpThreadCards(
+    {
+      status: (workspaceId) => owner.get(workspaceId),
+      refresh: (workspaceId, mode) => owner.refresh(workspaceId, mode),
+      signIn: () => undefined,
+      cancelSignIn: () => undefined,
+      runCommand: async () => undefined,
+      publish: () => undefined,
+      descriptions: async () => new Map(),
+      now: () => "2026-01-01T00:00:00.000Z",
+      waitsChanged: () => undefined,
+      waitStarted: () => undefined,
+    },
+    new Map(),
+  );
+  const signal = new AbortController().signal;
+  const expected = (name: string) =>
+    `MCP server "${name}" does not need sign-in or a reconnect in this thread.\n\n${NO_MCP_ATTENTION_TEXT}`;
+  expect((await cards.holdForRequest(sessionA, "works", signal)).text).toBe(expected("works"));
+  expect((await cards.holdForRequest(sessionA, "nope", signal)).text).toBe(expected("nope"));
+  listing.resolve({
+    stdout: JSON.stringify({
+      servers: [
+        { name: "works", scope: "project", state: "connected", enabled: true, tools: ["echo"] },
+      ],
+      errors: [],
+    }),
+    stderr: "",
+    exitCode: 0,
+  });
+  await owner.refresh(sessionA.workspaceId, "folder-shown");
+  expect((await cards.holdForRequest(sessionA, "works", signal)).text).toBe(expected("works"));
+  expect((await cards.holdForRequest(sessionA, "nope", signal)).text).toBe(expected("nope"));
+  owner.dispose();
+});
+
+test("a wait starts once, follows its row and ends with its hold", async () => {
+  const listed = (
+    state: "needs-auth" | "connected" | "failed",
+    extra: { readonly usesOAuth?: boolean; readonly error?: string } = {},
+  ) => ({
+    name: "srv",
+    scope: "project" as const,
+    state,
+    toolCount: 0,
+    usesOAuth: true,
+    ...extra,
+  });
+  const plain = {
+    name: "plain",
+    scope: "project" as const,
+    state: "needs-auth" as const,
+    toolCount: 0,
+    usesOAuth: false,
+  };
+  const { cards, state, waits, waitLog, waitStarts } = setUp({
+    w1: { servers: [listed("needs-auth"), plain] },
+  });
+  const status = (patch: Partial<McpWorkspaceStatus>) => {
+    state.statuses.w1 = { servers: [listed("needs-auth"), plain], ...patch };
+    cards.statusChanged({ workspaceId: "w1", checking: false, signIns: [] });
+  };
+  cards.acceptWarning(
+    sessionA,
+    warning(
+      { name: "srv", kind: "needs-auth" },
+      { name: "down", kind: "failed", error: "refused" },
+      { name: "plain", kind: "needs-auth" },
+    ),
+    "start",
+  );
+  const signal = new AbortController().signal;
+  const call = () => cards.holdForUse(sessionA, "tool_search", { query: "srv" }, signal);
+  const both = Promise.all([call(), call()]);
+  const current = () => waits.get("a") ?? [];
+
+  status({ signIns: [{ name: "srv", phase: "starting" }] });
+  status({ servers: [listed("needs-auth", { error: "The user denied access" }), plain] });
+  status({ signIns: [{ name: "srv", phase: "starting", onPhone: true }] });
+  const url =
+    "https://auth.test/authorize?state=s1&redirect_uri=http%3A%2F%2F127.0.0.1%3A5000%2Fcallback";
+  status({ signIns: [{ name: "srv", phase: "waiting", url, onPhone: true }] });
+  status({ servers: [listed("connected"), plain] });
+  await both;
+  expect(current()).toEqual([]);
+
+  const seen = waitLog.filter((wait): wait is DesktopMcpWait => wait !== undefined);
+  const distinct = seen.filter(
+    (wait, index) => JSON.stringify(wait) !== JSON.stringify(seen[index - 1]),
+  );
+  const { id } = distinct[0]!;
+  expect(id).toMatch(/^mcp-wait:/);
+  expect(distinct).toEqual([
+    { id, server: "srv", state: "needs-sign-in" },
+    { id, server: "srv", state: "on-mac" },
+    { id, server: "srv", state: "needs-sign-in", error: "The user denied access" },
+    { id, server: "srv", state: "starting" },
+    {
+      id,
+      server: "srv",
+      state: "sign-in-open",
+      signIn: { url, redirect: "http://127.0.0.1:5000/callback" },
+    },
+    { id, server: "srv", state: "checking" },
+  ]);
+  expect(waitStarts).toEqual([{ servers: ["srv"], listed: ["srv"] }]);
+
+  const down = cards.holdForUse(sessionA, "tool_search", { query: "down" }, signal);
+  expect(current()).toEqual([
+    { id: expect.stringMatching(/^mcp-wait:/), server: "down", state: "failed", error: "refused" },
+  ]);
+  await cards.run(sessionA, "down", "skip");
+  await down;
+  expect(current()).toEqual([]);
+
+  const run = new AbortController();
+  const third = cards.holdForUse(sessionA, "tool_search", { query: "plain" }, run.signal);
+  expect(current()).toEqual([
+    { id: expect.stringMatching(/^mcp-wait:/), server: "plain", state: "failed" },
+  ]);
+  run.abort();
+  await third;
+  expect(current()).toEqual([]);
 });

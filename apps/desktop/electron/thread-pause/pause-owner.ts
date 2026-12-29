@@ -17,6 +17,10 @@ export const CUT_NOTE = {
   customType: "pi-gui:pause-cut",
   text: "Paused: the current step was stopped before it finished.",
 } as const;
+export const DISK_NOTE = {
+  customType: "pi-gui:disk-resumed",
+  text: "Resumed after the disk was almost full: the current step was stopped before it finished.",
+} as const;
 
 /** What the owner needs from the app; the app store wires these. */
 export interface ThreadPauseHost {
@@ -45,6 +49,7 @@ interface ListedThread {
 interface PausedTree {
   readonly root: ThreadRef;
   readonly pausedAt: string;
+  readonly cause: "user" | "disk";
   stopping: boolean;
   resuming: boolean;
   readonly threads: Map<string, ListedThread>;
@@ -52,6 +57,7 @@ interface PausedTree {
 
 export interface ThreadPauseView {
   readonly state: "pausing" | "paused";
+  readonly cause: "user" | "disk";
   /** The top-level thread, for a thread that is not the root. */
   readonly root?: ThreadRef;
 }
@@ -66,6 +72,7 @@ export class ThreadPauseOwner {
   /** Threads whose saved queue the driver does not hold yet. */
   private readonly unhanded = new Set<string>();
   private resumeInProgress: Promise<unknown> = Promise.resolve();
+  private diskCritical = false;
   private treesSaveFailed = false;
   private readonly queueSaveFailed = new Map<string, ThreadRef>();
 
@@ -82,6 +89,7 @@ export class ThreadPauseOwner {
       this.trees.set(sessionKey(saved.root), {
         root: saved.root,
         pausedAt: saved.pausedAt,
+        cause: saved.cause ?? "user",
         stopping: false,
         resuming: false,
         threads: new Map(
@@ -153,14 +161,14 @@ export class ThreadPauseOwner {
     // its tree runs; another thread is paused as soon as its own run has ended, or at once.
     const running = isRoot ? this.isTreeRunning(tree) : this.host.isRunning(ref);
     const state = running ? "pausing" : "paused";
-    return isRoot ? { state } : { state, root: tree.root };
+    return isRoot ? { state, cause: tree.cause } : { state, cause: tree.cause, root: tree.root };
   }
 
-  /** The top-level threads whose tree runs and is not paused. */
-  private pausableRoots(): ThreadRef[] {
+  /** The top-level threads whose tree runs and is not paused; with `threads`, only theirs. */
+  private pausableRoots(threads?: readonly ThreadRef[]): ThreadRef[] {
     const topology = this.host.topology();
     const roots = new Map<string, ThreadRef>();
-    for (const running of this.host.runningThreads()) {
+    for (const running of threads ?? this.host.runningThreads()) {
       const root = pauseRootOf(topology, running);
       if (!this.trees.has(sessionKey(root))) roots.set(sessionKey(root), root);
     }
@@ -196,7 +204,7 @@ export class ThreadPauseOwner {
     return [...this.trees.values()].filter((tree) => !this.isTreeRunning(tree)).length;
   }
 
-  async pause(root: ThreadRef): Promise<void> {
+  async pause(root: ThreadRef, cause: "user" | "disk" = "user"): Promise<void> {
     this.store.assertWritable();
     const topology = this.host.topology();
     if (!isTopLevel(topology, root)) {
@@ -206,6 +214,7 @@ export class ThreadPauseOwner {
     const tree: PausedTree = {
       root: { workspaceId: root.workspaceId, sessionId: root.sessionId },
       pausedAt: new Date().toISOString(),
+      cause,
       stopping: false,
       resuming: false,
       threads: new Map(),
@@ -232,11 +241,25 @@ export class ThreadPauseOwner {
     }
   }
 
-  /** Pauses every top-level tree that runs and is not paused; returns the trees it paused. */
-  async pauseAll(): Promise<ThreadRef[]> {
-    const roots = this.pausableRoots();
+  /**
+   * Pauses every top-level tree that runs and is not paused; returns the trees it paused. With
+   * `threads`, only the trees of those threads are paused.
+   */
+  async pauseAll(threads?: readonly ThreadRef[]): Promise<ThreadRef[]> {
+    const roots = this.pausableRoots(threads);
     await Promise.all(roots.map((root) => this.pause(root)));
     return roots;
+  }
+
+  /**
+   * The thread waits on a card, so Resume must not continue it with a note. Its tree stays
+   * paused; the answer to the card reaches it on Resume like any queued message.
+   */
+  forget(ref: ThreadRef): void {
+    const tree = this.treeOf(ref);
+    if (!tree || !tree.threads.delete(sessionKey(ref))) return;
+    this.saveTrees().catch(() => undefined);
+    this.host.changed();
   }
 
   /** A run started: one granted just before a pause is asked to pause at once. */
@@ -261,6 +284,20 @@ export class ThreadPauseOwner {
     else if (!tree.stopping) tree.threads.delete(key);
     this.saveTrees().catch(() => undefined);
     this.host.changed();
+  }
+
+  /** Only the change into critical stops threads; nothing continues on its own when it ends. */
+  async setDiskCritical(critical: boolean): Promise<void> {
+    const was = this.diskCritical;
+    this.diskCritical = critical;
+    if (!critical || was) return;
+    // pause() adds its tree before it awaits, so the stop does not wait for the steps to end.
+    const pausing = this.pausableRoots().map((root) => this.pause(root, "disk"));
+    // A Resume in progress is the user's: the critical change leaves it alone.
+    const stopping = [...this.trees.values()]
+      .filter((tree) => !tree.resuming && this.isTreeRunning(tree))
+      .map((tree) => this.stopNow(tree.root));
+    await Promise.all([...pausing, ...stopping]);
   }
 
   /** Runtime processes ended: their threads stay in the tree as they were, and need their queue again. */
@@ -347,7 +384,10 @@ export class ThreadPauseOwner {
     const resumed: ThreadRef[] = [];
     for (const listed of tree.threads.values()) {
       try {
-        await this.host.resumeAfterPause(listed.ref, listed.cut ? CUT_NOTE : RESUMED_NOTE);
+        await this.host.resumeAfterPause(
+          listed.ref,
+          listed.cut ? (tree.cause === "disk" ? DISK_NOTE : CUT_NOTE) : RESUMED_NOTE,
+        );
         resumed.push(listed.ref);
       } catch (error) {
         firstError ??= error;
@@ -426,6 +466,7 @@ export class ThreadPauseOwner {
     return [...this.trees.values()].map((tree) => ({
       root: tree.root,
       pausedAt: tree.pausedAt,
+      ...(tree.cause === "disk" ? { cause: "disk" as const } : {}),
       threads: [...tree.threads.values()].map((listed) => ({
         workspaceId: listed.ref.workspaceId,
         sessionId: listed.ref.sessionId,

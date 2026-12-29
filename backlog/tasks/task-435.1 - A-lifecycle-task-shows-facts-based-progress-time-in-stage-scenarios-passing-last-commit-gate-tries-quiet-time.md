@@ -3,10 +3,10 @@ id: TASK-435.1
 title: >-
   A lifecycle task shows facts-based progress: time in stage, scenarios passing,
   last commit, gate tries, quiet time
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-17T10:00:14Z'
-updated_date: '2026-12-17T10:18:03Z'
+updated_date: '2026-12-17T11:20:09Z'
 labels:
   - lifecycle
   - progress
@@ -39,3 +39,9 @@ First slice of TASK-435. Today a task in Build shows only its stage. The most tr
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: task-progress-facts. Decided 2026-12-17: build on the check ledger as it is (gate runs only until TASK-431.1 lands); add timestamps to ledger runs; show 'not known yet' before the first recorded run and the age of the result. Worker run recording stays in TASK-431.1.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #179: https://github.com/jkirsteins/pi-gui/pull/179
+<!-- SECTION:FINAL_SUMMARY:END -->

@@ -71,6 +71,17 @@ export class StatePushScheduler extends PushScheduler<DesktopAppState, DesktopDe
     };
   }
 
+  /**
+   * Sends a pending state now when a queued message left the queue, so the window drops it
+   * before the transcript push adds its row.
+   */
+  flushDelivered(): void {
+    const held = new Set(this.pending?.queuedComposerMessages.map((message) => message.id));
+    if (this.pending && this.lastSent?.queuedComposerMessages.some(({ id }) => !held.has(id))) {
+      this.flush();
+    }
+  }
+
   override requestFull(afterSeq?: number): void {
     if (afterSeq !== undefined && this.lastFullSeq > afterSeq) {
       return;

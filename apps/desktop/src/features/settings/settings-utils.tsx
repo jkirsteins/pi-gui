@@ -1,4 +1,5 @@
 import { useMemo, type ReactNode } from "react";
+import type { SettingsModelRow } from "../../../contracts/model-options";
 import type {
   RuntimeSettingsSnapshot,
   RuntimeSnapshot,
@@ -56,16 +57,16 @@ export function filterProviders(
 }
 
 export function filterModels(
-  models: readonly RuntimeSnapshot["models"][number][],
+  rows: readonly SettingsModelRow[],
   query: string,
-): readonly RuntimeSnapshot["models"][number][] {
+): readonly SettingsModelRow[] {
   const normalized = query.trim().toLowerCase();
   if (!normalized) {
-    return models;
+    return rows;
   }
-  return models.filter((model) =>
-    [model.providerId, model.providerName, model.modelId, model.label].some((value) =>
-      value.toLowerCase().includes(normalized),
+  return rows.filter(({ record, title, detail }) =>
+    [record.providerId, record.providerName, record.modelId, record.label, title, detail].some(
+      (value) => value.toLowerCase().includes(normalized),
     ),
   );
 }
@@ -175,7 +176,28 @@ export function ProviderRow({
   );
 }
 
+type Flag = "true" | "false";
+const flag = (value: boolean): Flag => String(value) as Flag;
+
+/** A saved API key shows its last 4 characters, after the sign-in state when there is one. */
 function describeProviderStatus(
+  provider: RuntimeSnapshot["providers"][number],
+  t: Translate,
+): string {
+  const ending = t("settings.provider.status.apiKeyEnding", {
+    last4: String(provider.apiKeyLast4),
+  });
+  const lead = {
+    true: `${t("settings.provider.status.oauth")} · `,
+    false: "",
+  }[flag(provider.authSource === "oauth")];
+  return {
+    true: `${lead}${ending}`,
+    false: describeProviderConnection(provider, t),
+  }[flag(provider.apiKeyLast4 !== undefined)];
+}
+
+function describeProviderConnection(
   provider: RuntimeSnapshot["providers"][number],
   t: Translate,
 ): string {
@@ -220,12 +242,23 @@ function resolveProviderActions(
   onConfigureApiKey: (provider: RuntimeSnapshot["providers"][number]) => void,
 ): readonly ProviderAction[] {
   if (provider.authSource === "oauth") {
+    const keyLabel = {
+      true: t("settings.provider.action.manage"),
+      false: t("settings.provider.action.setApiKey"),
+    }[flag(provider.apiKeyLast4 !== undefined)];
     return [
       {
         disabled: false,
         label: t("settings.provider.action.logout"),
         onClick: () => onLogoutProvider(provider.id),
       },
+      ...[provider]
+        .filter((entry) => entry.apiKeySetupSupported)
+        .map((entry) => ({
+          disabled: false,
+          label: keyLabel,
+          onClick: () => onConfigureApiKey(entry),
+        })),
     ];
   }
 

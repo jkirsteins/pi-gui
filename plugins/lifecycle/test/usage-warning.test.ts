@@ -25,7 +25,7 @@ function harness() {
   const ctx = {
     hasUI: true,
     sessionManager: { getSessionId: () => sessionId },
-    model: { provider: "claude-bridge", id: "claude-opus-5-5" },
+    model: { provider: "anthropic", id: "claude-opus-5-5", name: "Claude Opus 5.5" },
     ui: {
       setStatus: (_key: string, text: string | undefined) => statuses.push(text),
       notify: (text: string, level: string) => notices.push({ text, level }),
@@ -38,22 +38,15 @@ function harness() {
   };
 }
 
-test("a response billed to extra usage shows a lasting warning and one notice naming the model", () => {
-  const h = harness();
-  h.respond(extra);
-  assert.match(h.statuses.at(-1) ?? "", /WARNING: extra usage is being billed/);
-  assert.equal(h.notices.length, 1);
-  assert.equal(h.notices[0].level, "error");
-  assert.match(h.notices[0].text, /extra usage/i);
-  assert.match(h.notices[0].text, /claude-bridge\/claude-opus-5-5/);
-});
-
-test("further extra-usage responses keep the warning without repeating the notice", () => {
+test("a response billed to extra usage shows a lasting warning and raises no notice", () => {
   const h = harness();
   h.respond(extra);
   h.respond(extra);
-  assert.equal(h.notices.length, 1);
-  assert.match(h.statuses.at(-1) ?? "", /WARNING/);
+  assert.equal(
+    h.statuses.at(-1),
+    "WARNING: Anthropic extra usage is being billed (Claude Opus 5.5)",
+  );
+  assert.deepEqual(h.notices, []);
 });
 
 test("responses counted against the plan show no warning", () => {
@@ -68,5 +61,5 @@ test("the warning clears when responses are counted against the plan again", () 
   h.respond(extra);
   h.respond(plan);
   assert.equal(h.statuses.at(-1), undefined);
-  assert.equal(h.notices.at(-1)?.level, "info");
+  assert.deepEqual(h.notices, []);
 });

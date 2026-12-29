@@ -117,6 +117,7 @@ async function startThread(cwd: string, options: { hasUI?: boolean; confirm?: bo
     sendMessage: () => {},
     registerTool: (tool: Tool) => tools.set(tool.name, tool),
     registerFlag: () => {},
+    registerCommand: () => {},
     setModel: async () => true,
     getThinkingLevel: () => "medium",
     setThinkingLevel: () => {},

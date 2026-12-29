@@ -1,7 +1,10 @@
 use crate::view::{AlignView, BlockView, CellView, RunView, SpanView, TokenView};
+use pi_client_core::image_paths::{
+    NamedImages, PathText, decoded_path, display_source, local_image,
+};
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
 use std::sync::LazyLock;
 use syntect::easy::HighlightLines;
@@ -25,16 +28,44 @@ pub fn render_count() -> u64 {
 /// Parses markdown text into blocks. A streaming text is not highlighted.
 #[must_use]
 pub fn render(text: &str, streaming: bool) -> Vec<BlockView> {
+    render_with(text, streaming, true, false)
+}
+
+/// Like [`render`], for the text of an entry or a question: an image path in it adds an image block.
+#[must_use]
+pub fn render_entry(text: &str, streaming: bool) -> Vec<BlockView> {
+    render_with(text, streaming, true, true)
+}
+
+/// Parses the text of a backlog task: an image becomes text, and a mermaid fence becomes a code block.
+#[must_use]
+pub fn render_text(text: &str) -> Vec<BlockView> {
+    render_with(text, false, false, false)
+}
+
+fn render_with(text: &str, streaming: bool, media: bool, named: bool) -> Vec<BlockView> {
     RENDERS.with(|c| c.set(c.get() + 1));
     let options = Options::ENABLE_TABLES
         | Options::ENABLE_STRIKETHROUGH
         | Options::ENABLE_TASKLISTS
         | Options::ENABLE_FOOTNOTES;
-    let mut builder = Builder::new(text, streaming);
+    let mut builder = Builder::new(text, streaming, media);
+    builder.paths = named.then(Paths::default);
     for (event, range) in Parser::new_ext(text, options).into_offset_iter() {
         builder.event(event, range);
     }
     builder.finish()
+}
+
+/// The image paths of a text that names them.
+#[derive(Default)]
+struct Paths {
+    /// The link targets of the block that is being built.
+    links: Vec<String>,
+    /// The paths that have their named block.
+    named: NamedImages,
+    /// The decoded paths of the images the text embeds.
+    embedded: HashSet<String>,
 }
 
 struct ItemHead {
@@ -68,6 +99,7 @@ struct Frame {
 struct Builder<'a> {
     source: &'a str,
     streaming: bool,
+    media: bool,
     blocks: Vec<BlockView>,
     spans: Vec<SpanView>,
     bold: u32,
@@ -82,18 +114,24 @@ struct Builder<'a> {
     code: Option<(String, String)>,
     table: Option<TableState>,
     skip: Option<Skip>,
+    paths: Option<Paths>,
 }
 
 enum Skip {
-    Image(usize),
+    Image {
+        depth: usize,
+        alt: String,
+        source: String,
+    },
     Html,
 }
 
 impl<'a> Builder<'a> {
-    fn new(source: &'a str, streaming: bool) -> Self {
+    fn new(source: &'a str, streaming: bool, media: bool) -> Self {
         Self {
             source,
             streaming,
+            media,
             blocks: Vec::new(),
             spans: Vec::new(),
             bold: 0,
@@ -108,11 +146,20 @@ impl<'a> Builder<'a> {
             code: None,
             table: None,
             skip: None,
+            paths: None,
         }
     }
 
     fn finish(mut self) -> Vec<BlockView> {
         self.flush_loose();
+        if let Some(paths) = &self.paths {
+            self.blocks.retain(|block| {
+                !matches!(block, BlockView::Image { key, named: true, .. }
+                    if key
+                        .strip_prefix("file:")
+                        .is_some_and(|source| paths.embedded.contains(&decoded_path(source))))
+            });
+        }
         self.blocks
     }
 
@@ -129,11 +176,63 @@ impl<'a> Builder<'a> {
         !self.heading && self.frames.last().is_some_and(|f| f.quote == self.quote)
     }
 
+    /// Emits a block, followed by the images its text names.
     fn emit(&mut self, block: BlockView) {
+        let named = self.named_images(&block);
+        self.put(block);
+        for image in named {
+            self.put(image);
+        }
+    }
+
+    fn put(&mut self, block: BlockView) {
         match self.frames.last_mut() {
             Some(frame) => frame.after.push(block),
             None => self.blocks.push(block),
         }
+    }
+
+    fn named_images(&mut self, block: &BlockView) -> Vec<BlockView> {
+        let Some(paths) = self.paths.as_mut() else {
+            return Vec::new();
+        };
+        let spans: Vec<&SpanView> = match block {
+            BlockView::Paragraph { spans }
+            | BlockView::Quote { spans }
+            | BlockView::Heading { spans, .. }
+            | BlockView::ListItem { spans, .. }
+            | BlockView::Footnote { spans, .. } => spans.iter().collect(),
+            BlockView::Table { head, rows, .. } => head
+                .iter()
+                .chain(rows.iter().flatten())
+                .flat_map(|cell| &cell.spans)
+                .collect(),
+            _ => return Vec::new(),
+        };
+        let links = std::mem::take(&mut paths.links);
+        let strings: Vec<(PathText, &str)> = spans
+            .into_iter()
+            .map(|span| {
+                let kind = if span.code {
+                    PathText::Code
+                } else {
+                    PathText::Text
+                };
+                (kind, span.text.as_str())
+            })
+            .chain(links.iter().map(|link| (PathText::Link, link.as_str())))
+            .collect();
+        paths
+            .named
+            .block(&strings)
+            .into_iter()
+            .map(|source| BlockView::Image {
+                key: format!("file:{source}"),
+                alt: String::new(),
+                source: display_source(source),
+                named: true,
+            })
+            .collect()
     }
 
     fn plain(text: &str) -> SpanView {
@@ -235,17 +334,59 @@ impl<'a> Builder<'a> {
         }
     }
 
+    fn finish_image(&mut self) {
+        let Some(Skip::Image { alt, source, .. }) = self.skip.take() else {
+            return;
+        };
+        let local = local_image(&source);
+        if local && self.media && self.table.is_none() && !self.heading {
+            let block = BlockView::Image {
+                key: format!("file:{source}"),
+                alt,
+                source: display_source(&source),
+                named: false,
+            };
+            if let Some(paths) = self.paths.as_mut() {
+                paths.embedded.insert(decoded_path(&source));
+            }
+            if self.frame_owns_text() {
+                if let Some(frame) = self.frames.last_mut() {
+                    frame.after.push(block);
+                }
+            } else {
+                self.flush_loose();
+                self.emit(block);
+            }
+            return;
+        }
+        if !alt.is_empty() {
+            self.push(&alt, false, true);
+            self.push(" ", false, true);
+        }
+        let shown = if local {
+            display_source(&source)
+        } else {
+            source
+        };
+        self.push(&shown, true, false);
+    }
+
     fn event(&mut self, event: Event<'_>, range: std::ops::Range<usize>) {
         match self.skip {
-            Some(Skip::Image(ref mut depth)) => {
+            Some(Skip::Image {
+                ref mut depth,
+                ref mut alt,
+                ..
+            }) => {
                 match event {
                     Event::Start(Tag::Image { .. }) => *depth += 1,
                     Event::End(TagEnd::Image) => {
                         *depth -= 1;
                         if *depth == 0 {
-                            self.skip = None;
+                            self.finish_image();
                         }
                     }
+                    Event::Text(text) | Event::Code(text) => alt.push_str(&text),
                     _ => {}
                 }
                 return;
@@ -311,18 +452,24 @@ impl<'a> Builder<'a> {
             Tag::Emphasis => self.italic += 1,
             Tag::Strikethrough => self.strike += 1,
             Tag::Link { dest_url, .. } => {
+                if let Some(paths) = self.paths.as_mut() {
+                    paths.links.push(dest_url.to_string());
+                }
                 let lower = dest_url.to_ascii_lowercase();
                 self.link = (lower.starts_with("http://") || lower.starts_with("https://"))
                     .then(|| dest_url.to_string());
             }
-            Tag::Image { .. } => {
-                self.push(&self.source[range], false, true);
-                self.skip = Some(Skip::Image(1));
+            Tag::Image { dest_url, .. } => {
+                self.skip = Some(Skip::Image {
+                    depth: 1,
+                    alt: String::new(),
+                    source: dest_url.to_string(),
+                });
             }
             Tag::HtmlBlock => {
                 self.flush_loose();
                 let source = self.source[range].trim_end_matches(['\n', '\r']);
-                self.emit(BlockView::Paragraph {
+                self.put(BlockView::Paragraph {
                     spans: vec![Self::plain(source)],
                 });
                 self.skip = Some(Skip::Html);
@@ -393,9 +540,7 @@ impl<'a> Builder<'a> {
     fn end(&mut self, tag: TagEnd) {
         match tag {
             TagEnd::Paragraph if self.table.is_none() && !self.frame_owns_text() => {
-                let spans = std::mem::take(&mut self.spans);
-                let block = self.text_block(spans);
-                self.emit(block);
+                self.flush_loose();
             }
             TagEnd::Heading(level) => {
                 self.heading = false;
@@ -426,6 +571,14 @@ impl<'a> Builder<'a> {
             }
             TagEnd::CodeBlock => {
                 if let Some((language, code)) = self.code.take() {
+                    if language == "mermaid" && !self.streaming && self.media {
+                        let source = code.strip_suffix('\n').unwrap_or(&code).to_owned();
+                        self.emit(BlockView::Diagram {
+                            key: crate::diagram::key(&source),
+                            source,
+                        });
+                        return;
+                    }
                     let lines = highlight(&language, &code, self.streaming);
                     self.emit(BlockView::Code { language, lines });
                 }

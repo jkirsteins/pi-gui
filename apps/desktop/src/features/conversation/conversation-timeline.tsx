@@ -64,6 +64,7 @@ interface ConversationTimelineProps {
   readonly platform: NodeJS.Platform;
 }
 const NO_MARKERS: readonly AnnotationMarker[] = [];
+const JUMP_LABELS = { latest: "Jump to latest", "new-activity": "New activity below" } as const;
 
 /** App rebuilds its callbacks on every render; the body sees forwarders and re-renders only when data changes. */
 export function ConversationTimeline(props: ConversationTimelineProps) {
@@ -116,23 +117,10 @@ const ConversationTimelineBody = memo(function ConversationTimelineBody({
     });
     return markers;
   }, [annotationList]);
-  const [expandedToolCallIds, setExpandedToolCallIds] = useState<Set<string>>(() => new Set());
-  const toggleToolCall = useCallback(
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+  const toggleExpanded = useCallback(
     (id: string) =>
-      setExpandedToolCallIds((current) => {
-        const next = new Set(current);
-        if (next.has(id)) next.delete(id);
-        else next.add(id);
-        return next;
-      }),
-    [],
-  );
-  const [expandedThreadMessageIds, setExpandedThreadMessageIds] = useState<Set<string>>(
-    () => new Set(),
-  );
-  const toggleThreadMessage = useCallback(
-    (id: string) =>
-      setExpandedThreadMessageIds((current) => {
+      setExpandedIds((current) => {
         const next = new Set(current);
         if (next.has(id)) next.delete(id);
         else next.add(id);
@@ -141,10 +129,8 @@ const ConversationTimelineBody = memo(function ConversationTimelineBody({
     [],
   );
   useLayoutEffect(() => {
-    const available = new Set(
-      transcript.filter((item) => item.kind === "tool").map((item) => item.callId),
-    );
-    setExpandedToolCallIds((current) => {
+    const available = new Set(transcript.map((item) => item.id));
+    setExpandedIds((current) => {
       if ([...current].every((id) => available.has(id))) return current;
       return new Set([...current].filter((id) => available.has(id)));
     });
@@ -207,10 +193,8 @@ const ConversationTimelineBody = memo(function ConversationTimelineBody({
                     className="timeline__virtual-row"
                     onHeightChange={viewport.measureRow}
                     generation={viewport.layoutGeneration}
-                    expandedToolCallIds={expandedToolCallIds}
-                    onToggleToolCall={toggleToolCall}
-                    expandedThreadMessageIds={expandedThreadMessageIds}
-                    onToggleThreadMessage={toggleThreadMessage}
+                    expandedIds={expandedIds}
+                    onToggleExpanded={toggleExpanded}
                     openableThreadIds={openableThreadIds}
                     onOpenThread={onOpenThread}
                     onViewFileInDiff={onViewFileInDiff}
@@ -236,14 +220,14 @@ const ConversationTimelineBody = memo(function ConversationTimelineBody({
                 ))}
               </div>
             )}
-            {!transcriptFailed && viewport.showJumpToLatest ? (
+            {!transcriptFailed && viewport.jumpButton !== "hidden" ? (
               <button
                 className="timeline-jump"
                 data-testid="timeline-jump"
                 type="button"
                 onClick={viewport.jumpToLatest}
               >
-                New activity below
+                {JUMP_LABELS[viewport.jumpButton]}
               </button>
             ) : null}
           </div>
@@ -327,10 +311,8 @@ interface MeasuredTimelineItemProps {
   readonly height: number;
   readonly onHeightChange: (id: string, height: number, generation: number) => void;
   readonly generation: number;
-  readonly expandedToolCallIds: ReadonlySet<string>;
-  readonly onToggleToolCall: (callId: string) => void;
-  readonly expandedThreadMessageIds: ReadonlySet<string>;
-  readonly onToggleThreadMessage: (id: string) => void;
+  readonly expandedIds: ReadonlySet<string>;
+  readonly onToggleExpanded: (id: string) => void;
   readonly openableThreadIds?: ReadonlySet<string>;
   readonly onOpenThread?: (threadId: string) => void;
   readonly onViewFileInDiff?: (path: string) => void;
@@ -353,10 +335,8 @@ function MeasuredTimelineItemBase({
   height,
   onHeightChange,
   generation,
-  expandedToolCallIds,
-  onToggleToolCall,
-  expandedThreadMessageIds,
-  onToggleThreadMessage,
+  expandedIds,
+  onToggleExpanded,
   openableThreadIds,
   onOpenThread,
   onViewFileInDiff,
@@ -406,10 +386,8 @@ function MeasuredTimelineItemBase({
       <div className="timeline__virtual-row-content" ref={rowRef}>
         <TimelineItem
           item={item}
-          expandedToolCallIds={expandedToolCallIds}
-          onToggleToolCall={onToggleToolCall}
-          expandedThreadMessageIds={expandedThreadMessageIds}
-          onToggleThreadMessage={onToggleThreadMessage}
+          expandedIds={expandedIds}
+          onToggleExpanded={onToggleExpanded}
           openableThreadIds={openableThreadIds}
           onOpenThread={onOpenThread}
           onViewFileInDiff={onViewFileInDiff}
@@ -509,10 +487,8 @@ function areMeasuredTimelineItemPropsEqual(
     prev.height === next.height &&
     prev.generation === next.generation &&
     prev.onHeightChange === next.onHeightChange &&
-    prev.expandedToolCallIds === next.expandedToolCallIds &&
-    prev.onToggleToolCall === next.onToggleToolCall &&
-    prev.expandedThreadMessageIds === next.expandedThreadMessageIds &&
-    prev.onToggleThreadMessage === next.onToggleThreadMessage &&
+    prev.expandedIds === next.expandedIds &&
+    prev.onToggleExpanded === next.onToggleExpanded &&
     prev.openableThreadIds === next.openableThreadIds &&
     prev.onOpenThread === next.onOpenThread &&
     prev.onViewFileInDiff === next.onViewFileInDiff &&

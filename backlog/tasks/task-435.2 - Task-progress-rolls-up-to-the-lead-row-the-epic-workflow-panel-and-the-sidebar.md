@@ -3,10 +3,10 @@ id: TASK-435.2
 title: >-
   Task progress rolls up to the lead row, the epic workflow panel and the
   sidebar
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-17T10:00:42Z'
-updated_date: '2026-12-17T10:04:06Z'
+updated_date: '2026-12-17T11:47:31Z'
 labels:
   - lifecycle
   - progress
@@ -30,3 +30,9 @@ Second slice of TASK-435. The facts-based progress from TASK-435.1 is only usefu
 - [ ] #2 The epic workflow panel shows the progress line for each running subtask instead of only Running
 - [ ] #3 A task whose loop signal is on is visibly marked in the sidebar and the epic panel
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+OpenSpec change: task-progress-rollup
+<!-- SECTION:NOTES:END -->

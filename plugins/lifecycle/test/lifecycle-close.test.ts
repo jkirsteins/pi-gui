@@ -65,15 +65,19 @@ async function setup(gh: GhReply, taskName = "drop it") {
     },
     appendEntry: () => {},
     registerFlag: () => {},
+    registerCommand: () => {},
     registerTool: (tool: { name: string; execute: (...args: unknown[]) => Promise<unknown> }) =>
       tools.set(tool.name, tool),
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
     registerFlag: () => {},
+    registerCommand: () => {},
     getFlag: () => undefined,
     events: {
       on: () => () => {},
-      emit: (channel: string, data: unknown) => emitted.push({ channel, data }),
+      emit: (channel: string, data: unknown) => {
+        if (channel !== "pi-gui:decision-policy") emitted.push({ channel, data });
+      },
     },
   };
   const ctx = {

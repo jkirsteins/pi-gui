@@ -3,9 +3,10 @@ id: TASK-438
 title: >-
   Decisions the workflow lead makes on its own stand out from answers passed on
   from the user
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-17T10:29:24Z'
+updated_date: '2026-12-26T08:12:53Z'
 labels:
   - workflow
 dependencies: []
@@ -24,6 +25,12 @@ Related tasks: TASK-435, TASK-435.2 (epic panel roll-up).
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 In the workflow thread, an answer the workflow lead decided itself looks visibly different from one passed on from the user
-- [ ] #2 The subtask lead's thread says whether the user or the workflow lead decided the answer
+- [x] #1 In the workflow thread, an answer the workflow lead decided itself looks visibly different from one passed on from the user
+- [x] #2 The subtask lead's thread says whether the user or the workflow lead decided the answer
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Covered by OpenSpec change lead-autonomous-decisions (PR #256, merged). A workflow lead's self-made answer now shows as a distinct "Decided by the workflow lead" decision entry with What, Why, Cost and Impact; a passed-on user answer shows as a separate workflow-answer message. The subtask lead's thread gets a note saying whether the user or the workflow lead decided.
+<!-- SECTION:FINAL_SUMMARY:END -->

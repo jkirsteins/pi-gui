@@ -1,3 +1,4 @@
+import type { BillingType } from "@pi-gui/session-driver/billing";
 import { useStableCallback } from "../../../lib/use-stable-callback";
 import { useEffect, useState, type Dispatch, type KeyboardEvent, type SetStateAction } from "react";
 import {
@@ -5,8 +6,8 @@ import {
   sessionModelKey,
   sessionThinkingKey,
 } from "../../../app/actions/action-keys";
+import type { HeldModel, HeldThinking } from "../../../app/actions/pending-values";
 import {
-  isActionPending,
   logUnexpectedActionError,
   usePendingKeys,
   type RunStateAction,
@@ -24,11 +25,14 @@ import {
   flattenSlashSections,
   slashOptionEmptyState,
   slashOptionsForCommand,
+  type ComposerModelOption,
   type ComposerSlashCommand,
   type ComposerSlashCommandSection,
   type ComposerSlashOptionEmptyState,
   type ComposerSlashOption,
 } from "../composer-commands";
+import { slashArgument } from "../../../../contracts/model-options";
+import { windowCore } from "../../../../contracts/client-core";
 import type { PiDesktopApi } from "../../../../contracts/ipc";
 import { deriveModelOnboardingState } from "../../settings/model-onboarding";
 import type { SettingsSection } from "../../settings/settings-view";
@@ -87,7 +91,7 @@ interface UseSlashMenuParams {
   readonly allowTreeCommand?: boolean;
   readonly immediateCommandMode?: "submit" | "prefill";
   readonly onRunTreeCommand?: () => void;
-  readonly onSelectModelOption?: (provider: string, modelId: string) => void;
+  readonly onSelectModelOption?: (provider: string, modelId: string, billing?: BillingType) => void;
   readonly onSelectThinkingOption?: (level: string) => void;
   readonly onSelectLoginProvider?: (providerId: string) => void;
   readonly onSelectLogoutProvider?: (providerId: string) => void;
@@ -165,19 +169,10 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
     activeSlashFlow?.command ??
     (exactSlashCommand?.submitMode === "pick-option" ? exactSlashCommand : undefined);
   const slashOptionKind = activeSlashOptionCommand?.kind;
-  const slashOptionActionKey: string | undefined =
-    slashOptionKind === "model" && !onSelectModelOption && selectedWorkspace && selectedSession
-      ? sessionModelKey(selectedWorkspace.id, selectedSession.id)
-      : slashOptionKind === "thinking" &&
-          !onSelectThinkingOption &&
-          selectedWorkspace &&
-          selectedSession
-        ? sessionThinkingKey(selectedWorkspace.id, selectedSession.id)
-        : slashOptionKind === "login" || slashOptionKind === "logout"
-          ? authActionKey
-          : undefined;
   const slashOptionsDisabled =
-    usePendingKeys(slashOptionActionKey ? [slashOptionActionKey] : []).size > 0;
+    usePendingKeys(
+      slashOptionKind === "login" || slashOptionKind === "logout" ? [authActionKey] : [],
+    ).size > 0;
   const showSlashMenu =
     !isRunning &&
     Boolean(activeSlashQuery) &&
@@ -189,7 +184,7 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
     : undefined;
   const slashOptions =
     activeSlashOptionCommand?.kind === "model"
-      ? buildModelOptions(selectedModelRuntime)
+      ? buildModelOptions(selectedModelRuntime, selectedSession?.config)
       : slashOptionsForCommand(activeSlashOptionCommand, selectedRuntime);
   const activeSlashOptionEmptyState = slashOptionEmptyState(
     activeSlashOptionCommand,
@@ -320,13 +315,15 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
 
     if (submitMode === "immediate") {
       if (mode === "enter" && immediateCommandMode === "submit") {
-        if (!api || !selectedWorkspace || !selectedSession) {
+        // The core gives no target while a selection waits for main: the command waits too.
+        const target = windowCore.actionTarget(selectedWorkspace?.id, selectedSession?.id);
+        if (!api || !target) {
           return;
         }
         resetSlashUi();
         setComposerDraft(command.command);
         void runStateAction({
-          key: composerSendKey(selectedWorkspace.id, selectedSession.id),
+          key: composerSendKey(target.workspaceId, target.sessionId),
           label: "Sending...",
           run: () => api.submitComposer(command.command),
         })
@@ -353,75 +350,96 @@ export function useSlashMenu(params: UseSlashMenuParams): SlashMenuState {
       return;
     }
 
-    if (slashOptionActionKey && isActionPending(slashOptionActionKey)) {
+    // A model or thinking pick replaces a pending one; only sign-in and sign-out wait.
+    if (slashOptionsDisabled) {
       return;
     }
 
     if (!activeSlashQuery?.isPrimary) {
       closeSlashOptionMenu();
-      fillComposerFromSlash(`${activeSlashOptionCommand.command} ${option.value}`, {
+      fillComposerFromSlash(`${activeSlashOptionCommand.command} ${slashArgument(option)}`, {
         suppressMenu: true,
       });
       return;
     }
 
     if (activeSlashOptionCommand.kind === "model") {
-      const modelOption = option as Extract<ComposerSlashOption, { value: string }> & {
-        providerId?: string;
-      };
-      const providerId = modelOption.providerId;
+      const { providerId, modelId, billing } = option as Partial<ComposerModelOption>;
       if (!providerId) {
+        return;
+      }
+      if (onSelectModelOption) {
+        resetSlashUi();
+        setComposerDraft("");
+        onSelectModelOption(providerId, modelId!, billing);
+        return;
+      }
+      // Refuse before clearing, as the immediate command does: a refused pick changes nothing.
+      const target = windowCore.actionTarget(selectedWorkspace?.id, selectedSession?.id);
+      if (!target || !api) {
         return;
       }
       resetSlashUi();
       setComposerDraft("");
-      if (onSelectModelOption) {
-        onSelectModelOption(providerId, option.value);
-        return;
-      }
-      if (!selectedWorkspace || !selectedSession || !api) {
-        return;
-      }
-      const target = { workspaceId: selectedWorkspace.id, sessionId: selectedSession.id };
       // The pick consumed the command text: save the cleared draft now rather than after the
       // debounce, so quitting right away cannot bring "/model" back.
       void runStateAction({
         key: sessionModelKey(target.workspaceId, target.sessionId),
         label: "Changing model...",
+        value: {
+          provider: providerId,
+          modelId: modelId!,
+          billing,
+          modelIsDefault: false,
+        } satisfies HeldModel,
+        replacePending: true,
+        // Both are sent now, so a newer pick cannot reach main before this one.
         run: async () => {
-          await api.updateComposerDraft("", target);
-          return api.setSessionModel(
-            target.workspaceId,
-            target.sessionId,
-            providerId,
-            option.value,
-          );
+          const [, state] = await Promise.all([
+            api.updateComposerDraft("", target),
+            api.setSessionModel(
+              target.workspaceId,
+              target.sessionId,
+              providerId,
+              modelId!,
+              billing,
+            ),
+          ]);
+          return state;
         },
       }).catch(logUnexpectedActionError);
       return;
     }
 
     if (activeSlashOptionCommand.kind === "thinking") {
-      resetSlashUi();
-      setComposerDraft("");
       if (onSelectThinkingOption) {
+        resetSlashUi();
+        setComposerDraft("");
         onSelectThinkingOption(option.value);
         return;
       }
-      if (!selectedWorkspace || !selectedSession || !api) {
+      // Refuse before clearing, as the immediate command does: a refused pick changes nothing.
+      const target = windowCore.actionTarget(selectedWorkspace?.id, selectedSession?.id);
+      if (!target || !api) {
         return;
       }
-      const target = { workspaceId: selectedWorkspace.id, sessionId: selectedSession.id };
+      resetSlashUi();
+      setComposerDraft("");
       void runStateAction({
         key: sessionThinkingKey(target.workspaceId, target.sessionId),
         label: "Changing thinking level...",
+        value: { thinkingLevel: option.value, thinkingIsDefault: false } satisfies HeldThinking,
+        replacePending: true,
         run: async () => {
-          await api.updateComposerDraft("", target);
-          return api.setSessionThinkingLevel(
-            target.workspaceId,
-            target.sessionId,
-            option.value as NonNullable<RuntimeSnapshot["settings"]["defaultThinkingLevel"]>,
-          );
+          const [, state] = await Promise.all([
+            api.updateComposerDraft("", target),
+            api.setSessionThinkingLevel(
+              target.workspaceId,
+              target.sessionId,
+              option.value as NonNullable<RuntimeSnapshot["settings"]["defaultThinkingLevel"]>,
+            ),
+          ]);
+          return state;
         },
       }).catch(logUnexpectedActionError);
       return;

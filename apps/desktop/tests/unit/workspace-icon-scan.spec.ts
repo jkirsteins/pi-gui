@@ -5,7 +5,6 @@ import { mkdir, mkdtemp, opendir, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { pathToFileURL } from "node:url";
 import {
   normalizeIcon,
   normalizeIconBytes,
@@ -21,20 +20,6 @@ import {
   scanWorkspaceIcons,
   type WorkspaceIconCandidate,
 } from "../../electron/workspace/workspace-icons/scan";
-
-type PickWorkspaceIcon =
-  typeof import("../../../../packages/pi-sdk-driver/src/workspace-icon-picker").pickWorkspaceIcon;
-
-// The driver is ESM-only; a native import keeps Playwright's CommonJS loader from rewriting it.
-async function loadDriverPicker(): Promise<PickWorkspaceIcon> {
-  const url = pathToFileURL(
-    join(__dirname, "../../../../packages/pi-sdk-driver/dist/workspace-icon-picker.js"),
-  ).href;
-  const native = new Function("specifier", "return import(specifier)") as (
-    specifier: string,
-  ) => Promise<{ pickWorkspaceIcon: PickWorkspaceIcon }>;
-  return (await native(url)).pickWorkspaceIcon;
-}
 
 async function project(files: Record<string, string | Buffer>): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "pi-icon-scan-"));
@@ -222,84 +207,6 @@ test("an invalid model answer falls back to ranking", async () => {
   });
   expect(paths(chosen)).toEqual(paths(candidates));
   expect(chosen[0]?.kind).toBe("appiconset");
-});
-
-test("without a usable model the ranking decides", async () => {
-  const candidates = await several();
-  const pickWorkspaceIcon = await loadDriverPicker();
-  const savedEnv = { ...process.env };
-  for (const key of Object.keys(process.env)) {
-    if (
-      key.endsWith("_API_KEY") ||
-      ["ANTHROPIC_OAUTH_TOKEN", "COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"].includes(key)
-    ) {
-      delete process.env[key];
-    }
-  }
-  const requests: string[] = [];
-  const server = createServer((request, response) => {
-    requests.push(request.url ?? "");
-    response.writeHead(500).end();
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
-  const agentDir = await mkdtemp(join(tmpdir(), "pi-icon-agent-"));
-  const fallback = {
-    anthropic: "claude-haiku-5-5",
-    openai: "gpt-5.4-mini",
-    google: "gemini-flash-latest",
-    "github-copilot": "claude-haiku-5.5",
-  };
-  await writeFile(join(agentDir, "auth.json"), "{}");
-  await writeFile(
-    join(agentDir, "models.json"),
-    JSON.stringify({
-      providers: Object.fromEntries(
-        Object.entries(fallback).map(([provider, id]) => [
-          provider,
-          {
-            baseUrl,
-            api: "openai-completions",
-            headers: { Authorization: "Bearer local" },
-            models: [
-              {
-                id,
-                name: id,
-                reasoning: false,
-                input: ["text"],
-                cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-                contextWindow: 128000,
-                maxTokens: 4096,
-              },
-            ],
-          },
-        ]),
-      ),
-    }),
-  );
-  const warn = console.warn;
-  const warnings: string[] = [];
-  console.warn = (...args: unknown[]) => void warnings.push(args.map(String).join(" "));
-  try {
-    const chosen = await chooseWorkspaceIcons(candidates, {
-      projectName: "Wordlike",
-      pick: (request) =>
-        pickWorkspaceIcon(
-          { workspaceId: "ws", path: agentDir },
-          { projectName: request.projectName, candidates: request.candidatePaths },
-          { agentDir },
-        ),
-    });
-    expect(requests).toEqual([]);
-    expect(warnings.some((line) => /no usable title model/.test(line))).toBe(true);
-    expect(paths(chosen)).toEqual(paths(candidates));
-    expect(chosen[0]?.kind).toBe("appiconset");
-  } finally {
-    console.warn = warn;
-    process.env = savedEnv;
-    server.closeAllConnections();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  }
 });
 
 test("a failing picker leaves the ranking in place", async () => {

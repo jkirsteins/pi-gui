@@ -29,13 +29,21 @@ const SPEC = `## ADDED Requirements
 
 - **WHEN** a
 - **THEN** b
-- **Verified by:** \`check-A\`
 
 #### Scenario: Beta scenario
 
 - **WHEN** a
 - **THEN** b
-- **Verified by:** \`check-B\`
+`;
+
+const CHECKS = `## Scenario checks
+
+### x
+
+#### Roll up
+
+- Alpha scenario: \`check-A\`
+- Beta scenario: \`check-B\`
 `;
 
 async function git(cwd: string, args: string[], secondsAgo = 0) {
@@ -64,6 +72,7 @@ async function launch() {
   const lead = await makeGitWorkspace("rollup-lead");
   const done = await makeGitWorkspace("rollup-done");
   await writeIn(lead, "openspec/changes/roll-up/specs/x/spec.md", SPEC);
+  await writeIn(lead, "openspec/changes/roll-up/tasks.md", CHECKS);
   await git(lead, ["add", "-A"], 40 * 60);
   await git(lead, ["commit", "-m", "spec"], 40 * 60);
   const tree = await git(lead, ["rev-parse", "HEAD^{tree}"]);

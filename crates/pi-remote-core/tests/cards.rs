@@ -10,6 +10,7 @@ fn card(id: &str, heading: &str, options: &[&str], close: CardClose) -> Card {
         id: id.into(),
         thread: "L".into(),
         subtask: Some("TASK-9 Lead".into()),
+        from: None,
         heading: heading.into(),
         options: options.iter().map(|o| (*o).to_owned()).collect(),
         close,
@@ -25,9 +26,15 @@ fn question(index: u32, id: &str, outcome: Option<&str>, sections: &[&str]) -> T
         question: Some(QuestionEntry {
             id: id.into(),
             subtask: Some("TASK-9 Lead".into()),
+            from: None,
             outcome: outcome.map(str::to_owned),
             sections: sections.iter().map(|s| (*s).to_owned()).collect(),
         }),
+        images: Vec::new(),
+        tool: None,
+        worked_ms: None,
+        decision: None,
+        message_id: None,
     }
 }
 
@@ -42,6 +49,12 @@ fn snapshot_with(seq: u32, entries: Vec<TranscriptEntry>, cards: Vec<Card>) -> M
         ],
         transcript: Some(page("w", start, entries)),
         cards,
+        mcp_waits: Vec::new(),
+        queue: Vec::new(),
+        merge_queue: Vec::new(),
+        limits: Vec::new(),
+        intent: None,
+        workflow: None,
     })
 }
 
@@ -122,12 +135,15 @@ fn card_and_question_records_follow_the_desktop_and_sections_load_page_by_page()
     assert_eq!(
         view.card,
         Some(CardView {
+            id: "K".into(),
             subtask: Some("TASK-9 Lead".into()),
+            from: None,
             heading: "Which database?".into(),
             options: vec!["Postgres".into(), "SQLite".into()],
             ticked: None,
             close_label: "Dismiss".into(),
             pending: false,
+            context: None,
         })
     );
     assert_eq!(view.items.len(), 3);
@@ -286,11 +302,34 @@ fn card_change(seq: u32, base: u32, cards: Vec<Card>) -> Message {
     Message::StateChange(c)
 }
 
+#[test]
+fn card_view_id_follows_the_card_when_the_heading_repeats() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    open(&mut shell, &mut desktop, "w");
+    let same = |id| card(id, "Approve the design", &["Confirm"], CardClose::Cancel);
+    shell.deliver(
+        &mut desktop,
+        &snapshot_with(
+            1,
+            vec![entry(0, EntryKind::User, "go", false)],
+            vec![same("c1")],
+        ),
+    );
+    assert_eq!(thread_view(&shell).card.unwrap().id, "c1");
+    shell.deliver(&mut desktop, &card_change(2, 1, vec![same("c2")]));
+    let view = thread_view(&shell).card.unwrap();
+    assert_eq!(view.id, "c2");
+    assert_eq!(view.heading, "Approve the design");
+}
+
 fn result(id: &str, ok: bool, error: Option<&str>) -> Message {
     Message::CommandResult {
         id: id.into(),
         ok,
         error: error.map(str::to_owned),
+        thread: None,
+        run: None,
     }
 }
 
@@ -440,4 +479,163 @@ fn the_card_answers_with_an_option_text_or_both_and_dismisses() {
     shell.send(Event::DismissCard);
     assert!(shell.view().stale);
     assert!(desktop.read(&shell).is_empty());
+}
+
+#[test]
+fn a_sub_thread_card_and_its_record_show_the_raising_threads_label() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    open(&mut shell, &mut desktop, "w");
+    let raised = Card {
+        id: "q1".into(),
+        thread: "r".into(),
+        subtask: None,
+        from: Some("Reviewer".into()),
+        heading: "Allow a forced git command?".into(),
+        options: vec!["Allow once".into(), "Refuse".into()],
+        close: CardClose::Dismiss,
+    };
+    let labelled = |id: &str, from: Option<&str>| TranscriptEntry {
+        index: if id == "q1" { 11 } else { 12 },
+        kind: EntryKind::Question,
+        text: "Allow a forced git command?".into(),
+        streaming: false,
+        question: Some(QuestionEntry {
+            id: id.into(),
+            subtask: None,
+            from: from.map(str::to_owned),
+            outcome: None,
+            sections: vec![],
+        }),
+        images: Vec::new(),
+        tool: None,
+        worked_ms: None,
+        decision: None,
+        message_id: None,
+    };
+    shell.deliver(
+        &mut desktop,
+        &snapshot_with(
+            1,
+            vec![
+                entry(10, EntryKind::User, "go", false),
+                labelled("q1", Some("Reviewer")),
+            ],
+            vec![raised],
+        ),
+    );
+    let view = thread_view(&shell);
+    let card = view.card.expect("a card");
+    assert_eq!(card.id, "q1");
+    assert_eq!(card.from.as_deref(), Some("Reviewer"));
+    assert_eq!(card.subtask, None);
+    assert!(matches!(
+        &view.items[1],
+        ItemView::Question { index: 11, from: Some(from), .. } if from == "Reviewer"
+    ));
+    desktop.read(&shell);
+
+    shell.send(Event::TickOption { index: 0 });
+    shell.send(Event::Send {
+        text: String::new(),
+    });
+    assert_eq!(
+        desktop.read(&shell),
+        vec![cmd(
+            "c1",
+            "r",
+            ThreadAction::Answer {
+                card: "q1".into(),
+                option: Some(0),
+                text: None
+            }
+        )]
+    );
+    shell.deliver(&mut desktop, &result("c1", true, None));
+
+    let mut next = change(2, 1);
+    next.cards = Some(vec![Card {
+        from: None,
+        id: "q2".into(),
+        ..card_for("q2")
+    }]);
+    next.transcript = Some(page(
+        "w",
+        10,
+        vec![
+            entry(10, EntryKind::User, "go", false),
+            labelled("q1", Some("Reviewer")),
+            labelled("q2", None),
+        ],
+    ));
+    shell.deliver(&mut desktop, &Message::StateChange(next));
+    let view = thread_view(&shell);
+    assert_eq!(view.card.expect("a card").from, None);
+    assert!(matches!(
+        &view.items[2],
+        ItemView::Question {
+            index: 12,
+            from: None,
+            ..
+        }
+    ));
+}
+
+fn card_for(id: &str) -> Card {
+    card(
+        id,
+        "Allow a forced git command?",
+        &["Allow once"],
+        CardClose::Dismiss,
+    )
+}
+
+fn fifty() -> Vec<TranscriptEntry> {
+    (0..50)
+        .map(|i| entry(i, EntryKind::Assistant, "text", false))
+        .collect()
+}
+
+fn geometry(shell: &mut Shell, top: u32, bottom: u32, content: u32) {
+    shell.send(Event::TranscriptGeometry {
+        top,
+        bottom,
+        content,
+    });
+}
+
+#[test]
+fn the_card_points_at_its_record_and_show_context_leaves_the_bottom() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    open(&mut shell, &mut desktop, "w");
+    shell.deliver(&mut desktop, &snapshot_with(1, fifty(), Vec::new()));
+    geometry(&mut shell, 1200, 2000, 2000);
+
+    let c1 = card("c1", "Which database?", &["Postgres"], CardClose::Dismiss);
+    let mut update = change(2, 1);
+    update.transcript = Some(page("w", 50, vec![question(50, "c1", None, &[""])]));
+    update.cards = Some(vec![c1.clone()]);
+    shell.deliver(&mut desktop, &Message::StateChange(update));
+    assert_eq!(thread_view(&shell).card.unwrap().context, Some(50));
+
+    let before = thread_view(&shell).scroll;
+    shell.send(Event::ShowCardContext);
+    let after = thread_view(&shell).scroll;
+    assert_eq!(after.to_context, before.to_context + 1);
+    geometry(&mut shell, 1200, 2000, 2400);
+    assert_eq!(thread_view(&shell).scroll.to_bottom, before.to_bottom);
+
+    let mut bare = fifty();
+    bare.push(question(50, "c1", None, &[]));
+    shell.deliver(&mut desktop, &snapshot_with(3, bare, vec![c1.clone()]));
+    assert_eq!(thread_view(&shell).card.unwrap().context, None);
+    let held = thread_view(&shell).scroll.to_context;
+    shell.send(Event::ShowCardContext);
+    assert_eq!(thread_view(&shell).scroll.to_context, held);
+
+    let mut other = fifty();
+    other.push(question(50, "c2", None, &[""]));
+    shell.deliver(&mut desktop, &snapshot_with(4, other, vec![c1]));
+    assert_eq!(thread_view(&shell).card.unwrap().context, None);
 }

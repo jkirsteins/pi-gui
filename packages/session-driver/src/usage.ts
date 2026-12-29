@@ -46,6 +46,9 @@ export interface SessionPlanLimits {
   readonly reportedAt: Timestamp;
 }
 
+/** How the provider billed a response, from its own headers. */
+export type ResponseBilling = "plan" | "extra_usage" | "api_key" | "unknown";
+
 /** Context, cache and usage for one session, read from pi at turn boundaries. */
 export interface SessionUsageSnapshot {
   readonly context?: SessionContextUsage;
@@ -57,4 +60,6 @@ export interface SessionUsageSnapshot {
   /** True when the provider bills through a subscription, so `totals.cost` is not money spent. */
   readonly subscription: boolean;
   readonly planLimits?: SessionPlanLimits;
+  /** Billing of the latest response; present only for anthropic, openai and openai-codex. */
+  readonly billing?: ResponseBilling;
 }

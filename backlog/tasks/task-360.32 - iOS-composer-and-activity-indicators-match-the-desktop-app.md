@@ -1,10 +1,10 @@
 ---
 id: TASK-360.32
 title: iOS composer and activity indicators match the desktop app
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-16T23:32:40Z'
-updated_date: '2026-12-17T06:24:44Z'
+updated_date: '2026-12-17T17:33:39Z'
 labels:
   - ios
   - remote
@@ -35,13 +35,23 @@ Related tasks: TASK-360.31, TASK-360.33, TASK-360.11
 <!-- AC:BEGIN -->
 - [ ] #1 The composer matches the desktop composer's look and behaviour where it fits the phone: multi-line text, Send, steer or queue while a thread runs, Stop, and disabled or stale states
 - [ ] #2 Activity is always visible: a running thread, a streaming reply, a sending command or answer, loading of older pages, and the connection state
-- [ ] #3 UI tests against the demo host cover both criteria above, and simulator screenshots of the composer and activity states are shown next to the matching desktop screens for the user's approval
-- [ ] #4 The composer looks the same as the desktop composer: one rounded framed box holding the card row, the multi-line field, the model and effort chips, the activity spinner, the + button and the rounded Send button with an up arrow
-- [ ] #5 Every tappable control in the composer and activity area has a phone-sized touch target of at least 44 by 44 points, checked by a UI test
+- [ ] #3 The composer looks the same as the desktop composer: one rounded framed box holding the card row, the multi-line field, the model and effort chips, the activity spinner, the + button and the rounded Send button with an up arrow
+- [ ] #4 Every tappable control in the composer and activity area uses the shared 44-by-44-point minimum touch size from the theme
+- [ ] #5 The app builds and the iOS guardrails pass (`pnpm check:ios`); screen work is checked by focused UI tests run one at a time with `ios.mjs test --only`, on a reused per-worktree simulator, never the whole UI or e2e suite (user rule of 2026-12-17); the user also checks the TestFlight build
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 Added by the user on 2026-12-17: 'I want the text entry/card form to be the same looking as in the electron app, AND I want the touch targets to be appropriately sized for phone'. The user's reference (desktop composer, dark): one rounded framed box with a light border. Inside it, at the top, the card row as a rounded inset bar (e.g. 'Stage: Build' with a chevron to open and an x to dismiss). Below it the multi-line text field with the placeholder 'Ask pi to inspect the repo, run a fix, or continue the current thread...'. At the bottom, a row of rounded chips (model 'claude-bridge:claude-opus-5-5', effort 'medium'), a small spinner while running, and on the right a '+' button and a square rounded Send button with an up arrow.
+
+Decided by the user on 2026-12-17, for every future task in this epic: no end-to-end tests. Scenario checks are only focused tests on what the task changed: cargo tests, desktop unit tests, and Workers-runtime tests for the relay. No Electron e2e runs, no iOS simulator UI tests, no real-desktop or live-relay runs, and no screenshot checks. iOS visual work is checked by the user on the TestFlight build that every push to `jk` produces. If an existing e2e test fails, it is handled separately, not inside the task. Leads decline any design that needs an e2e check.
+
+2026-12-17: the user changed the iOS test rule (via the epic workflow): focused UI tests on a reused simulator are allowed, and the whole suite is never run. AC #3 was reworded to match. This task also makes `ios.mjs test` reuse one simulator per worktree, and adds `ios.mjs prune-simulators`.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #189: https://github.com/jkirsteins/pi-gui/pull/189
+<!-- SECTION:FINAL_SUMMARY:END -->

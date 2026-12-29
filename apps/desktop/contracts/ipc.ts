@@ -1,3 +1,6 @@
+import type { BillingType } from "@pi-gui/session-driver/billing";
+import type { PickerKind } from "./extension-flags";
+import type { LeadDecisionPick, LeadDecisionType, LeadDecisionValue } from "./lead-decisions";
 import type {
   ExtensionViewOpenFile,
   DesktopExtensionViewInfo,
@@ -18,7 +21,7 @@ import type {
   BacklogChange,
   BacklogRepository,
   BacklogResult,
-  BacklogTaskDetail,
+  BacklogTaskFull,
   BacklogTaskList,
 } from "./backlog";
 import type { ClipboardImageRead } from "./composer-attachments";
@@ -30,6 +33,7 @@ import type {
   ScriptRunOutputSnapshot,
 } from "./project-runs";
 import type { SessionRef } from "@pi-gui/session-driver/types";
+import type { IntentOfThread } from "./thread-intent";
 import type { SaveTaskWorkbenchTemplateInput, TaskWorkbenchTemplate } from "./workbench";
 import type {
   TurnChangesInput,
@@ -49,7 +53,6 @@ import type {
   AppView,
   ComposerAttachment,
   CreateSessionInput,
-  CreateWorktreeInput,
   DesktopAppState,
   PhonePairingCode,
   ForkThreadInput,
@@ -63,6 +66,8 @@ import type {
   SelectedTranscriptRecord,
   SessionExtensionUiUpdate,
   StartThreadInput,
+  NewProjectTarget,
+  CreateProjectInput,
   ThemePresetId,
   ThreadGrouping,
   WorkspaceSessionTarget,
@@ -177,6 +182,8 @@ export interface McpSignInProgress {
   readonly phase: "starting" | "waiting";
   /** The authorization link, once pi printed it. */
   readonly url?: string;
+  /** The phone started it, so the Mac opens no browser and the phone catches the redirect. */
+  readonly onPhone?: true;
 }
 
 /** What a button on a thread's MCP card asks for. */
@@ -196,7 +203,7 @@ export interface McpWorkspaceStatus {
   readonly checking: boolean;
   /** Undefined until the first read finishes. */
   readonly servers?: readonly McpServerStatus[];
-  /** Why the last read failed, when it did; no servers are listed then. */
+  /** Why part of the last read failed, when it did; `servers` lists what the other part read. */
   readonly readError?: string;
   readonly signIns: readonly McpSignInProgress[];
 }
@@ -230,6 +237,7 @@ export const desktopIpc = {
   lagProbeBatch: "pi-gui:lag-probe-batch",
   getTaskWorkbenchTemplate: "pi-gui:get-task-workbench-template",
   saveTaskWorkbenchTemplate: "pi-gui:save-task-workbench-template",
+  getThreadIntent: "pi-gui:get-thread-intent",
   selectedTranscriptRequest: "pi-gui:selected-transcript-request",
   selectedTranscriptChanged: "pi-gui:selected-transcript-changed",
   selectedTranscriptResend: "pi-gui:selected-transcript-resend",
@@ -251,7 +259,6 @@ export const desktopIpc = {
   listEditors: "pi-gui:list-editors",
   setPreferredEditor: "pi-gui:set-preferred-editor",
   openWorkspaceInEditor: "pi-gui:open-workspace-in-editor",
-  createWorktree: "pi-gui:create-worktree",
   removeWorktree: "pi-gui:remove-worktree",
   openSkillInFinder: "pi-gui:open-skill-in-finder",
   openExtensionInFinder: "pi-gui:open-extension-in-finder",
@@ -263,6 +270,10 @@ export const desktopIpc = {
   setSessionPinned: "pi-gui:set-session-pinned",
   createSession: "pi-gui:create-session",
   startThread: "pi-gui:start-thread",
+  getNewProjectDefaults: "pi-gui:get-new-project-defaults",
+  inspectNewProjectTarget: "pi-gui:inspect-new-project-target",
+  pickNewProjectBaseFolder: "pi-gui:pick-new-project-base-folder",
+  createProject: "pi-gui:create-project",
   forkThread: "pi-gui:fork-thread",
   sendChildThreadFollowUp: "pi-gui:send-child-thread-follow-up",
   setChildSupervisionLoop: "pi-gui:set-child-supervision-loop",
@@ -275,6 +286,8 @@ export const desktopIpc = {
   stopScriptRun: "pi-gui:stop-script-run",
   setScriptRunArchived: "pi-gui:set-script-run-archived",
   selectScriptRun: "pi-gui:select-script-run",
+  selectThreadStart: "pi-gui:select-thread-start",
+  dismissThreadStart: "pi-gui:dismiss-thread-start",
   setProjectScriptPinned: "pi-gui:set-project-script-pinned",
   getScriptRunOutput: "pi-gui:get-script-run-output",
   scriptRunOutput: "pi-gui:script-run-output",
@@ -291,9 +304,11 @@ export const desktopIpc = {
   setDefaultThinkingLevel: "pi-gui:set-default-thinking-level",
   setSessionModel: "pi-gui:set-session-model",
   setSessionThinkingLevel: "pi-gui:set-session-thinking-level",
+  setSessionDefault: "pi-gui:set-session-default",
   loginProvider: "pi-gui:login-provider",
   logoutProvider: "pi-gui:logout-provider",
   setProviderApiKey: "pi-gui:set-provider-api-key",
+  removeProviderApiKey: "pi-gui:remove-provider-api-key",
   listCustomProviders: "pi-gui:list-custom-providers",
   setCustomProvider: "pi-gui:set-custom-provider",
   deleteCustomProvider: "pi-gui:delete-custom-provider",
@@ -328,9 +343,14 @@ export const desktopIpc = {
   resumeThread: "pi-gui:resume-thread",
   pauseAllThreads: "pi-gui:pause-all-threads",
   resumeAllThreads: "pi-gui:resume-all-threads",
+  leaveMergeQueue: "pi-gui:leave-merge-queue",
+  resumeMergeLane: "pi-gui:resume-merge-lane",
   quitNow: "pi-gui:quit-now",
   setIntegratedTerminalShell: "pi-gui:set-integrated-terminal-shell",
   setEnableTransparency: "pi-gui:set-enable-transparency",
+  setQuickAnswers: "pi-gui:set-quick-answers",
+  setLeadDecisionDefault: "pi-gui:set-lead-decision-default",
+  setThreadLeadDecision: "pi-gui:set-thread-lead-decision",
   setPhoneAccessEnabled: "pi-gui:set-phone-access-enabled",
   setRemoteRelayUrl: "pi-gui:set-remote-relay-url",
   createPhonePairing: "pi-gui:create-phone-pairing",
@@ -901,6 +921,7 @@ export interface PiDesktopApi {
   getState(): Promise<DesktopAppState>;
   getTaskWorkbenchTemplate(target: SessionRef): Promise<TaskWorkbenchTemplate | null>;
   saveTaskWorkbenchTemplate(input: SaveTaskWorkbenchTemplateInput): Promise<void>;
+  getThreadIntent(target: SessionRef): Promise<IntentOfThread>;
   onStateChanged(listener: PiDesktopStateListener): () => void;
   /** Ask main for a full state push after a change that did not fit the last push. */
   resendState(afterSeq: number): void;
@@ -926,7 +947,6 @@ export interface PiDesktopApi {
   listEditors(): Promise<DesktopEditorList>;
   setPreferredEditor(editorId: string): Promise<DesktopEditorList>;
   openWorkspaceInEditor(workspaceId: string, editorId: string): Promise<DesktopEditorList>;
-  createWorktree(input: CreateWorktreeInput): Promise<DesktopAppState>;
   removeWorktree(input: RemoveWorktreeInput): Promise<DesktopAppState>;
   openSkillInFinder(workspaceId: string, filePath: string): Promise<void>;
   openExtensionInFinder(workspaceId: string, filePath: string): Promise<void>;
@@ -938,6 +958,10 @@ export interface PiDesktopApi {
   setSessionPinned(target: WorkspaceSessionTarget, pinned: boolean): Promise<DesktopAppState>;
   createSession(input: CreateSessionInput): Promise<DesktopAppState>;
   startThread(input: StartThreadInput): Promise<DesktopAppState>;
+  getNewProjectDefaults(): Promise<{ readonly baseFolder: string }>;
+  inspectNewProjectTarget(baseFolder: string, name: string): Promise<NewProjectTarget>;
+  pickNewProjectBaseFolder(): Promise<string | undefined>;
+  createProject(input: CreateProjectInput): Promise<DesktopAppState>;
   forkThread(input: ForkThreadInput): Promise<DesktopAppState>;
   sendChildThreadFollowUp(input: SendChildThreadFollowUpInput): Promise<DesktopAppState>;
   setChildSupervisionLoop(input: SetChildSupervisionLoopInput): Promise<DesktopAppState>;
@@ -950,6 +974,8 @@ export interface PiDesktopApi {
   stopScriptRun(runId: string): Promise<DesktopAppState>;
   setScriptRunArchived(runId: string, archived: boolean): Promise<DesktopAppState>;
   selectScriptRun(runId: string): Promise<DesktopAppState>;
+  selectThreadStart(startId: string): Promise<DesktopAppState>;
+  dismissThreadStart(startId: string): Promise<DesktopAppState>;
   setProjectScriptPinned(
     workspaceId: string,
     scriptId: string,
@@ -977,11 +1003,18 @@ export interface PiDesktopApi {
     sessionId: string,
     provider: string,
     modelId: string,
+    billing?: BillingType,
   ): Promise<DesktopAppState>;
   setSessionThinkingLevel(
     workspaceId: string,
     sessionId: string,
     thinkingLevel: NonNullable<RuntimeSettingsSnapshot["defaultThinkingLevel"]>,
+  ): Promise<DesktopAppState>;
+  /** Puts one picker back on Default and sets the value pi-gui would use for the thread now. */
+  setSessionDefault(
+    workspaceId: string,
+    sessionId: string,
+    picker: PickerKind,
   ): Promise<DesktopAppState>;
   loginProvider(workspaceId: string, providerId: string): Promise<DesktopAppState>;
   logoutProvider(workspaceId: string, providerId: string): Promise<DesktopAppState>;
@@ -990,6 +1023,7 @@ export interface PiDesktopApi {
     providerId: string,
     apiKey: string,
   ): Promise<DesktopAppState>;
+  removeProviderApiKey(workspaceId: string, providerId: string): Promise<DesktopAppState>;
   listCustomProviders(): Promise<readonly CustomProviderConfig[]>;
   setCustomProvider(workspaceId: string, config: CustomProviderConfig): Promise<DesktopAppState>;
   deleteCustomProvider(workspaceId: string, providerId: string): Promise<DesktopAppState>;
@@ -1082,10 +1116,27 @@ export interface PiDesktopApi {
   resumeThread(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
   pauseAllThreads(): Promise<DesktopAppState>;
   resumeAllThreads(): Promise<DesktopAppState>;
+  /** Removes the task from the merge queue; its lead clears the approval. */
+  leaveMergeQueue(target: WorkspaceSessionTarget): Promise<DesktopAppState>;
+  /** Resumes a paused merge lane, by its id `<repository>:<base>`. */
+  resumeMergeLane(laneId: string): Promise<DesktopAppState>;
   /** Ends the quit wait: the app quits now and leaves the threads still running cut off. */
   quitNow(): Promise<void>;
   setIntegratedTerminalShell(shell: string): Promise<DesktopAppState>;
   setEnableTransparency(enabled: boolean): Promise<DesktopAppState>;
+  setQuickAnswers(on: boolean): Promise<DesktopAppState>;
+  /** Sets a project's default for one lead decision type. */
+  setLeadDecisionDefault(
+    workspaceId: string,
+    type: LeadDecisionType,
+    value: LeadDecisionValue,
+  ): Promise<DesktopAppState>;
+  /** Pins a lead decision type for one thread, or removes the pin with "default". */
+  setThreadLeadDecision(
+    target: SessionRef,
+    type: LeadDecisionType,
+    pick: LeadDecisionPick,
+  ): Promise<DesktopAppState>;
   /** Turns the remote bridge for the phone on or off; main saves the switch. */
   setPhoneAccessEnabled(enabled: boolean): Promise<DesktopAppState>;
   /** Saves the relay phone access uses and restarts a running bridge. Main rejects other than wss:// URLs, or ws:// for this Mac. */
@@ -1145,7 +1196,12 @@ export interface PiDesktopApi {
     readonly draft: string;
   }): Promise<void>;
   /** Saves the draft typed in `target`, even if another task is selected by the time it lands. */
-  updateComposerDraft(composerDraft: string, target: SessionRef): Promise<DesktopAppState>;
+  /** `editedMessageId` is the queued message the draft was typed as an edit of. */
+  updateComposerDraft(
+    composerDraft: string,
+    target: SessionRef,
+    editedMessageId?: string,
+  ): Promise<DesktopAppState>;
   /** Clears a thread's draft after its text was sent as a card answer, only while main still holds that text. */
   clearAnsweredComposerDraft(target: SessionRef, sentDraft: string): Promise<DesktopAppState>;
   /**
@@ -1155,7 +1211,11 @@ export interface PiDesktopApi {
   onPendingComposerDraftFlush(handler: () => Promise<void>): () => void;
   submitComposer(
     text: string,
-    options?: { readonly deliverAs?: "steer" | "followUp" },
+    options?: {
+      readonly deliverAs?: "steer" | "followUp";
+      readonly messageId?: string;
+      readonly editedMessageId?: string;
+    },
   ): Promise<DesktopAppState>;
   getSessionTree(target: WorkspaceSessionTarget): Promise<SessionTreeSnapshot>;
   navigateSessionTree(
@@ -1190,7 +1250,7 @@ export interface PiDesktopApi {
   getBacklogTask(input: {
     readonly repositoryId: string;
     readonly taskId: string;
-  }): Promise<BacklogResult<BacklogTaskDetail>>;
+  }): Promise<BacklogResult<BacklogTaskFull>>;
   /** Watches one repository's `backlog/` folder for this window; null stops watching. */
   watchBacklog(input: { readonly repositoryId: string | null }): Promise<void>;
   onBacklogChanged(listener: (event: BacklogChange) => void): () => void;

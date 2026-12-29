@@ -22,11 +22,12 @@ test("a workflow lead gets the workflow rules, and other leads do not", async ()
     "You lead a subtask of an epic workflow",
     "counts as the user's answer",
     "standing approval to merge",
-    "merge-approved",
+    "merge queue",
     "send_message_to_thread",
   ]) {
     assert.ok(withFlag.systemPrompt.includes(text), `system prompt has: ${text}`);
   }
+  assert.ok(!withFlag.systemPrompt.includes("merge-approved"));
   assert.ok(withFlag.taskState.includes("- Workflow thread: session id wf-1"));
   assert.equal(
     withFlag.reply,
@@ -38,6 +39,9 @@ test("a workflow lead gets the workflow rules, and other leads do not", async ()
   assert.ok(!without.systemPrompt.includes("You lead a subtask of an epic workflow"));
   assert.ok(!without.taskState.includes("Workflow thread: session id"));
   assert.ok(!without.systemPrompt.includes("Workflow thread: session id"));
-  assert.equal(without.reply, `The user answered "Which way?" with: Lazy picker. ${ANSWER_FIRST_RULE}`);
+  assert.equal(
+    without.reply,
+    `The user answered "Which way?" with: Lazy picker. ${ANSWER_FIRST_RULE}`,
+  );
   assert.equal(without.selected[0]?.opts?.askUser, true);
 });

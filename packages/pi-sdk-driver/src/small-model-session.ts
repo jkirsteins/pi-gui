@@ -1,3 +1,5 @@
+import { createBillingCredentials, type ProviderApiKeyLookup } from "./billing-credentials.js";
+import { createPiAuthStorage } from "./pi-auth-storage.js";
 import { join } from "node:path";
 import {
   SessionManager,
@@ -38,7 +40,7 @@ type SmallModel = NonNullable<ReturnType<ModelRuntime["getModel"]>>;
 export async function runSmallModelPrompt(
   workspace: WorkspaceRef,
   options: SmallModelPromptOptions,
-  deps: { readonly agentDir: string },
+  deps: { readonly agentDir: string; readonly providerApiKey?: ProviderApiKeyLookup },
 ): Promise<string | null> {
   if (options.signal?.aborted) {
     return null;
@@ -49,9 +51,14 @@ export async function runSmallModelPrompt(
     retry: { enabled: false },
   });
   const resourceLoader = createResourceLoader(options.systemPrompt);
-  const modelRuntime = await createSmallModelRuntime(deps.agentDir);
+  const modelRuntime = await createSmallModelRuntime(
+    deps.agentDir,
+    deps.providerApiKey,
+    options.model,
+  );
 
-  const titleModel = await resolveSmallModel(modelRuntime, options.model);
+  const allowFallback = options.model?.billing === undefined;
+  const titleModel = await resolveSmallModel(modelRuntime, options.model, allowFallback);
   if (!titleModel) {
     const selected = options.model ? `${options.model.provider}/${options.model.modelId}` : "none";
     console.warn(`${options.skippedLabel} skipped: no usable title model (selected: ${selected}).`);
@@ -93,9 +100,17 @@ export async function runSmallModelPrompt(
   }
 }
 
-async function createSmallModelRuntime(agentDir: string): Promise<ModelRuntime> {
+async function createSmallModelRuntime(
+  agentDir: string,
+  providerApiKey: ProviderApiKeyLookup = () => undefined,
+  model?: SessionModelSelection,
+): Promise<ModelRuntime> {
   const modelRuntime = await ModelRuntime.create({
-    authPath: join(agentDir, "auth.json"),
+    credentials: createBillingCredentials(
+      await createPiAuthStorage(join(agentDir, "auth.json")),
+      providerApiKey,
+      (providerId) => (providerId === model?.provider ? model.billing : undefined),
+    ),
     modelsPath: join(agentDir, "models.json"),
     refreshOnCreate: false,
   });
@@ -115,10 +130,10 @@ export async function completeWithFallbackModel(
     readonly userPrompt: string;
     readonly skippedLabel: string;
   },
-  deps: { readonly agentDir: string },
+  deps: { readonly agentDir: string; readonly providerApiKey?: ProviderApiKeyLookup },
 ): Promise<SmallModelCompletion> {
-  const modelRuntime = await createSmallModelRuntime(deps.agentDir);
-  const resolved = await resolveSmallModel(modelRuntime, undefined);
+  const modelRuntime = await createSmallModelRuntime(deps.agentDir, deps.providerApiKey);
+  const resolved = await resolveSmallModel(modelRuntime, undefined, true);
   if (!resolved) {
     console.warn(`${options.skippedLabel} skipped: no usable title model (selected: none).`);
     return { status: "no-model" };
@@ -143,10 +158,11 @@ export async function completeWithFallbackModel(
 async function resolveSmallModel(
   modelRuntime: ModelRuntime,
   selected: SessionModelSelection | undefined,
+  allowFallback: boolean,
 ): Promise<{ readonly model: SmallModel; readonly isFallback: boolean } | undefined> {
   const candidates = [
     ...(selected ? [{ selection: selected, isFallback: false }] : []),
-    ...FALLBACK_MODELS.map((selection) => ({ selection, isFallback: true })),
+    ...(allowFallback ? FALLBACK_MODELS : []).map((selection) => ({ selection, isFallback: true })),
   ];
   for (const { selection, isFallback } of candidates) {
     const model = modelRuntime.getModel(selection.provider, selection.modelId);

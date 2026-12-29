@@ -6,6 +6,7 @@ import { expect, test } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
 import { formatThreadMessage, parseThreadMessage } from "../../contracts/thread-message";
 import {
+  createWorktreeThread,
   getDesktopState,
   launchDesktop,
   makeGitWorkspace,
@@ -15,6 +16,7 @@ import {
   seedAgentDir,
   selectSession,
   waitForTimelineLayout,
+  acceptNextDialog,
 } from "../helpers/electron-app";
 import { startScriptedOpenAiServer } from "../helpers/scripted-openai-server";
 
@@ -93,16 +95,9 @@ async function setup(options: { readonly otherProject?: boolean } = {}) {
   });
   const window = await harness.firstWindow();
 
-  const rootId = (await getDesktopState(window)).workspaces.find((w) => w.path === home)!.id;
-  const makeWorktree = async () => {
-    const state = await window.evaluate(
-      (workspaceId) => globalThis.window.piApp.createWorktree({ workspaceId }),
-      rootId,
-    );
-    const linked = state.workspaces.find((w) => w.id === state.selectedWorkspaceId)!;
-    expect(linked.rootWorkspaceId).toBe(rootId);
-    return linked;
-  };
+  const root = (await getDesktopState(window)).workspaces.find((w) => w.path === home)!;
+  const rootId = root.id;
+  const makeWorktree = () => createWorktreeThread(window, root);
   const worktreeA = await makeWorktree();
   const worktreeB = await makeWorktree();
   const thread = async (workspaceId: string, title: string): Promise<SessionRef> => {
@@ -121,6 +116,7 @@ async function setup(options: { readonly otherProject?: boolean } = {}) {
       .filter({ has: window.getByLabel(`Archive ${title}`) })
       .first();
     await row.hover();
+    acceptNextDialog(window);
     await row.getByLabel(`Archive ${title}`).click();
   };
   const otherId = other
@@ -332,7 +328,7 @@ test("listing every project puts sibling worktrees before other projects", async
     expect(last("other_worktree")).toBeLessThan(first("other_project"));
     expect(
       threads
-        .filter((t) => t.relationship === "other_worktree")
+        .filter((t) => t.relationship === "other_worktree" && t.title !== "New thread")
         .map((t) => t.title)
         .sort(),
     ).toEqual([RECEIVER_TITLE, "Primary thread"].sort());
@@ -481,8 +477,7 @@ test("a parent and its child message each other with the origin header", async (
     const child = listed(await tool(s.harness, parent, "list_threads", {})).find(
       (t) => t.relationship === "child",
     )!;
-    const before = await getDesktopState(s.window);
-    const record = before.orchestrationChildren[0]!;
+    const record = (await getDesktopState(s.window)).childThreadLinks[0]!;
     const childRef = { workspaceId: record.childWorkspaceId, sessionId: record.childSessionId };
     const sent = await tool(s.harness, parent, "send_message_to_thread", {
       thread_id: child.threadId,
