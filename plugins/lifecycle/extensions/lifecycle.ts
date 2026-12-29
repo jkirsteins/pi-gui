@@ -846,8 +846,7 @@ function lifecycle(
   });
 
   /** The effort the user picked for the thread, when it is one pi knows. */
-  const knownEffort = (effort: string | undefined) =>
-    EFFORTS.find((known) => known === effort);
+  const knownEffort = (effort: string | undefined) => EFFORTS.find((known) => known === effort);
 
   /** Sets the table's lead model and effort, except for what the user picked. */
   async function applyLeadModel(ctx: ExtensionContext): Promise<void> {
