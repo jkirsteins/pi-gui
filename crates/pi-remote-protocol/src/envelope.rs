@@ -1589,6 +1589,9 @@ pub enum Message {
         offset: u32,
         /// The attempt of the request; the answer echoes it.
         attempt: u32,
+        /// Asks for the pages of an image over `MAX_IMAGE_BYTES`. Needs protocol version 18.
+        #[serde(default, skip_serializing_if = "is_false")]
+        large: bool,
     },
     /// A page of an image.
     ImagePage(ImagePage),

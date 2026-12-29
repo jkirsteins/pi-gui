@@ -35,12 +35,13 @@ pub use registry::DeviceRegistry;
 pub use session::{FrameError, Session};
 
 /// The protocol versions this build supports.
-pub const SUPPORTED_VERSIONS: VersionRange = VersionRange { min: 1, max: 17 };
+pub const SUPPORTED_VERSIONS: VersionRange = VersionRange { min: 1, max: 18 };
 
 /// The first protocol version that has image messages.
 pub const IMAGES_SINCE_VERSION: u16 = 2;
 
-/// The most bytes of one image the desktop sends.
+/// The most bytes of one image the desktop sends without being asked with `large`; below version 18
+/// the most it sends at all.
 pub const MAX_IMAGE_BYTES: u32 = 4_194_304;
 
 /// The first protocol version that has upload messages and attachment ids.
@@ -89,6 +90,10 @@ pub const MESSAGE_ID_SINCE_VERSION: u16 = 16;
 
 /// The first protocol version that has MCP waits and their actions.
 pub const MCP_WAITS_SINCE_VERSION: u16 = 17;
+
+/// The first protocol version whose desktop sends an image over `MAX_IMAGE_BYTES` only when asked
+/// with `large`, sends phone-sized copies and takes several page requests of one image at once.
+pub const LARGE_IMAGES_SINCE_VERSION: u16 = 18;
 
 /// The most bytes of one uploaded attachment.
 pub const MAX_UPLOAD_BYTES: u32 = 26_214_400;

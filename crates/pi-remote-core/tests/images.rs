@@ -25,6 +25,7 @@ fn requests(desktop: &mut FakeDesktop, shell: &Shell) -> Vec<(ImageSource, u32, 
                 image,
                 offset,
                 attempt,
+                ..
             } => {
                 assert_eq!(thread, "T");
                 Some((image, offset, attempt))

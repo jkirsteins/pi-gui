@@ -210,6 +210,7 @@ impl Model {
             image,
             offset,
             attempt,
+            large: false,
         })
         .unwrap_or_else(|_| Command::done())
     }

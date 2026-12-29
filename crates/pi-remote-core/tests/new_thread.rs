@@ -253,6 +253,7 @@ fn icon_requests(desktop: &mut FakeDesktop, shell: &Shell) -> Vec<(ImageSource, 
                 image,
                 offset,
                 attempt,
+                ..
             } => {
                 assert_eq!(thread, "");
                 Some((image, offset, attempt))

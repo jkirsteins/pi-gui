@@ -287,6 +287,7 @@ fn image_messages_and_entry_fields_have_the_documented_json() {
         image: attachment,
         offset: 0,
         attempt: 1,
+        large: false,
     };
     let json = r#"{"type":"image_request","content":{"thread":"t","image":{"type":"attachment","content":{"entry":0,"index":0}},"offset":0,"attempt":1}}"#;
     assert_eq!(serde_json::to_string(&request).unwrap(), json);
@@ -297,6 +298,7 @@ fn image_messages_and_entry_fields_have_the_documented_json() {
         image: file(),
         offset: 48_000,
         attempt: 2,
+        large: false,
     };
     let json = r#"{"type":"image_request","content":{"thread":"t","image":{"type":"file","content":{"path":"/tmp/a.png"}},"offset":48000,"attempt":2}}"#;
     assert_eq!(serde_json::to_string(&request).unwrap(), json);
