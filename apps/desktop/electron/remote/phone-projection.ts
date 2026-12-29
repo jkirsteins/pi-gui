@@ -33,7 +33,8 @@ import type {
 } from "../../contracts/desktop-state";
 import {
   THREAD_START_STEP_LABELS,
-  THREAD_START_TITLE,
+  threadStartPrompts,
+  threadStartTitle,
   type ThreadStartRecord,
 } from "../../contracts/thread-start";
 import type { IntentOfThread } from "../../contracts/thread-intent";
@@ -398,7 +399,7 @@ export function projectThreads(
     threads.push({
       id: start.id,
       project_id: start.rootWorkspaceId,
-      title: THREAD_START_TITLE,
+      title: threadStartTitle(start),
       status: start.status === "running" ? ThreadStatus.Running : ThreadStatus.Failed,
       needs_you: false,
     });
@@ -450,15 +451,13 @@ export function projectThreads(
 
 /** What a starting thread shows: the prompt, then one tool row per setup step. */
 export function threadStartTranscript(start: ThreadStartRecord): TimelineTranscriptItem[] {
-  const items: TimelineTranscriptItem[] = [
-    {
-      kind: "message",
-      id: `${start.id}:prompt`,
-      role: "user",
-      text: start.prompt,
-      createdAt: start.createdAt,
-    },
-  ];
+  const items: TimelineTranscriptItem[] = threadStartPrompts(start).map((text) => ({
+    kind: "message",
+    id: `${start.id}:prompt`,
+    role: "user",
+    text,
+    createdAt: start.createdAt,
+  }));
   for (const step of start.steps) {
     const label = THREAD_START_STEP_LABELS[step.id];
     items.push({

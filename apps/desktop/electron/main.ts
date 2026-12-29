@@ -1718,6 +1718,7 @@ app
           failNextRuntimeAnswer: (message: string) => store.failNextRuntimeAnswerForTest(message),
           failArchive: (sessionId: string, message: string) =>
             store.failArchiveForTest(sessionId, message),
+          failNextFork: (message: string) => store.failNextForkForTest(message),
           holdHubRestarts: () => {
             hubRestartGate = new Promise<void>((resolve) => {
               releaseHubRestarts = () => {

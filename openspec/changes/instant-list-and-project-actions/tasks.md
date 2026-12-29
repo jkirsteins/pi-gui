@@ -19,11 +19,11 @@
 ## 3. The fork
 
 - [x] 3.1 Driver: `sessionId` in `ForkSessionOptions` and in `forkSession`, as design Decision 4 says. Add a driver test for the same folder, another folder and an empty fork: chosen id, history, and no extra session file.
-- [ ] 3.2 `app-store-worktree.ts`: split `beginThreadStart` into the shared runner, share the worktree part, and build `forkThread` on them. `thread-start.spec.ts` must pass unchanged.
-- [ ] 3.3 `ThreadStartRecord.title`, the step "Reading thread", and an empty prompt left out in the window and in `phone-projection.ts`.
-- [ ] 3.4 `use-tree-fork-modals.tsx`: focus the composer when the fork opens, not when the dialog closes.
-- [ ] 3.5 The test hook `failNextFork`, written like `failArchiveForTest`.
-- [ ] 3.6 Tests: `fork-from-message.spec.ts` and `slow-work-outside-queue.spec.ts` as the scenarios say, with a second fork that the user moves away from. In `runtime-process.spec.ts` and `worktree-cleanup.spec.ts`, wait until the fork is no longer starting, and keep every assertion.
+- [x] 3.2 `app-store-worktree.ts`: split `beginThreadStart` into the shared runner, share the worktree part, and build `forkThread` on them. `thread-start.spec.ts` must pass unchanged.
+- [x] 3.3 `ThreadStartRecord.title`, the step "Reading thread", and an empty prompt left out in the window and in `phone-projection.ts`.
+- [x] 3.4 `use-tree-fork-modals.tsx`: focus the composer when the fork opens, not when the dialog closes.
+- [x] 3.5 The test hook `failNextFork`, written like `failArchiveForTest`.
+- [x] 3.6 Tests: `fork-from-message.spec.ts` and `slow-work-outside-queue.spec.ts` as the scenarios say, with a second fork that the user moves away from. In `runtime-process.spec.ts` and `worktree-cleanup.spec.ts`, wait until the fork is no longer starting, and keep every assertion.
 
 ## 4. The phone core
 

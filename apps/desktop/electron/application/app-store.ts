@@ -1071,6 +1071,8 @@ export class DesktopAppStore {
         childThreadLinks: structuredClone(this.state.childThreadLinks),
         workflows: this.state.workflows,
       }),
+      setComposerDraftForSession: (sessionRef, draft, source) =>
+        this.setComposerDraftForSession(sessionRef, draft, source),
       setActiveSession: (sessionRef) => {
         this.state = {
           ...this.state,
@@ -7537,6 +7539,16 @@ export class DesktopAppStore {
     const archive = driver.archiveSession.bind(driver);
     driver.archiveSession = (sessionRef) =>
       sessionRef.sessionId === sessionId ? Promise.reject(new Error(message)) : archive(sessionRef);
+  }
+
+  /** Test mode: the next fork call to the pi driver fails with this message. */
+  failNextForkForTest(message: string): void {
+    const driver = this.driver;
+    const fork = driver.forkSession.bind(driver);
+    driver.forkSession = () => {
+      driver.forkSession = fork;
+      return Promise.reject(new Error(message));
+    };
   }
 
   pendingAutoTitleCountForTest(): number {

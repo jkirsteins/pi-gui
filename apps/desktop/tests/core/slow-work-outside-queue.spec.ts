@@ -215,9 +215,14 @@ test("fork, skill toggle, worktree removal and runtime reload leave the queue fr
         const answered = await window.evaluate(
           () => (globalThis as unknown as { pending: Promise<DesktopAppState> }).pending,
         );
-        expect(answered.selectedSessionId).not.toBe(source.sessionId);
+        expect(answered.threadStarts.map((entry) => entry.status)).toEqual(["running"]);
       },
     );
+    // The fork finishes on its own after the hold is released.
+    await expect
+      .poll(async () => (await getDesktopState(window)).threadStarts.length, { timeout: 30_000 })
+      .toBe(0);
+    await expect.poll(async () => (await selectedRef(window)).sessionId).not.toBe(source.sessionId);
     const forked = await selectedRef(window);
     const worktree = (await getDesktopState(window)).workspaces.find(
       (workspace) => workspace.id === forked.workspaceId,
