@@ -2629,9 +2629,23 @@ export class SessionSupervisor {
       selection.provider,
       selection.modelId,
     );
+    // A pick without a billing type, from the phone, must not leave an openai thread stopped.
+    const stored = record.billingHolder.billing;
+    const billing =
+      selection.billing ??
+      (model.provider === "openai" && stored?.provider === "openai" && stored.billing === "plan"
+        ? "api"
+        : undefined);
+    const picked =
+      billing && BILLING_PROVIDER_IDS.has(model.provider)
+        ? { provider: model.provider, billing }
+        : undefined;
+    // The auth check reads the credential view, so it must see the picked billing type.
+    if (picked) record.billingHolder.billing = picked;
     const registry = new ModelRegistry(session.modelRuntime);
     const auth = await registry.getApiKeyAndHeaders(model);
     if (!auth.ok) {
+      record.billingHolder.billing = stored;
       throw new Error(auth.error);
     }
 
@@ -2642,16 +2656,7 @@ export class SessionSupervisor {
 
     session.agent.state.model = model;
     session.sessionManager.appendModelChange(model.provider, model.id);
-    // A pick without a billing type, from the phone, must not leave an openai thread stopped.
-    const stored = record.billingHolder.billing;
-    const billing =
-      selection.billing ??
-      (model.provider === "openai" && stored?.provider === "openai" && stored.billing === "plan"
-        ? "api"
-        : undefined);
-    if (billing && BILLING_PROVIDER_IDS.has(model.provider)) {
-      this.storeBilling(record, { provider: model.provider, billing });
-    }
+    if (picked) this.storeBilling(record, picked);
     this.applySessionThinkingLevel(session, previousThinkingLevel);
     await this.emitModelSelection(session, model, previousModel);
     forcePersistPiSession(session.sessionManager);

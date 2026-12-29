@@ -400,3 +400,29 @@ await test("a thread title request uses the thread's billing credential", async 
     }
   }
 });
+
+await test("picking the API key recovers a stopped openai thread when models.json sets authHeader", async () => {
+  const env = await setup({ openai: oauth(PLAN_OPENAI) });
+  try {
+    const modelsPath = join(dirname(env.authPath), "models.json");
+    const models = JSON.parse(await readFile(modelsPath, "utf8"));
+    models.providers.openai.authHeader = true;
+    await writeFile(modelsPath, JSON.stringify(models));
+    const thread = await env.driver.createSession(env.workspace, {
+      initialModel: MODELS.openai,
+      billing: "plan",
+    });
+    const pickApi = () =>
+      env.driver.setSessionModel(thread.ref, { ...MODELS.openai, billing: "api" });
+
+    await assert.rejects(pickApi(), /openai/);
+    assert.equal((await env.driver.openSession(thread.ref)).config?.billing, "plan");
+
+    env.keys.set("openai", KEY_OPENAI);
+    await pickApi();
+    const [request] = await sendRecording(env, thread.ref);
+    assert.equal(request?.authorization, `Bearer ${KEY_OPENAI}`);
+  } finally {
+    await finish(env);
+  }
+});
