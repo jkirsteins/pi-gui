@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-27T21:05:48Z'
-updated_date: '2026-12-28T22:18:10Z'
+updated_date: '2026-12-29T12:51:50Z'
 labels:
   - desktop
   - testing
@@ -40,4 +40,6 @@ Scope: make the test's seeded model match one the app offers (or seed it so the 
 2026-12-28 from TASK-349 (PR #289): with the seeded model changed to gpt-6.2-sol in apps/desktop/tests/helpers/electron-app.ts, these five pass: composer-draft-sync (2), composer-draft-flush "extension card button...", model-change-keeps-draft, extension-draft-actions. model-change-keeps-draft also needs its own names changed (the gpt-5 buttons and the /GPT-5/ menu entry). For AC #2: the helper already deletes PI_MODEL and PI_PROVIDER (INHERITED_APP_ENV_VARS), so they do not reach the test app. The edit was local and is not committed.
 
 2026-12-28 from TASK-473.18 (PR #295): root cause confirmed. pi 1.12 no longer lists openai/gpt-5, which the shared fixture seeds. 16 more core tests fail for it: composer-controls, composer-responsive-actions, enabled-model-globs, extensions and model-scope-toggle. All 16 pass when the model is seeded. Likely fix: seed the model in the shared helper (call a seedGpt5Model helper inside seedAgentDir), or seed a model pi 1.12 lists. Run all five files plus the ones named above.
+
+2026-12-29 from TASK-473.1: composer-draft-sync.spec.ts "a slow send that fails keeps its text and its error" and "a failed send keeps its text when its earlier draft save is still on the way" fail on jk: they time out waiting for Send to be enabled, likely because no usable model is set up. Same root cause as this task; include them in the fix and the run.
 <!-- SECTION:NOTES:END -->
