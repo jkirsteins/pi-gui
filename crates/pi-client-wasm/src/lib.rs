@@ -6,8 +6,10 @@
 mod client;
 mod events;
 mod merge_queue;
+mod thread_actions;
 mod thread_list;
 
+pub use thread_actions::{archive_asks, can_stop, change_of, edit, name_changes, question};
 pub use thread_list::{build_thread_list, folder_activity, mark_facts, thread_mark};
 
 pub use client::{DesktopClient, DesktopEffect, Flush, Out, PayloadDecision, Shown, patch_tokens};
