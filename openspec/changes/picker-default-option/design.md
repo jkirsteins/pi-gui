@@ -35,7 +35,14 @@ pi must not get the two flags any more. The plugin stops registering them, and p
 
 ### 3. All user picks go through two functions
 
-In `app-store-composer.ts`, `changeSessionModel` already serves the picker, the palette, the phone and `/model`. A new `changeSessionThinking` does the same for the effort, and `applySessionThinkingLevel` and the `/thinking` branch both call it. Each function records the pick through a new store function `recordPick(sessionRef, picker, value | undefined)`. It updates the map and the state, and schedules the save. A model is recorded after the driver accepts it. An effort is recorded when its call goes out and put back when the call fails, so that a model change right after it already sends the new effort. A refused pick leaves no record.
+In `app-store-composer.ts`, `changeSessionModel` already serves the picker, the palette, the phone and `/model`. A new `changeSessionThinking` does the same for the effort, and `applySessionThinkingLevel` and the `/thinking` branch both call it. Each function records the pick through a new store function `recordPick(sessionRef, picker, value | undefined)`. It updates the map and the state, and schedules the save.
+
+One rule holds for both pickers: a change writes its record when it succeeds, and a failed change writes nothing. The driver ends a thread's calls in the order main sent them, so the last accepted change is the last one recorded. Two small values in memory complete the rule:
+
+- The effort asked last, while its driver call is pending. A model change right after it sends this effort. It is not the record, so nothing has to be put back when the call fails.
+- A mark for a model Default that made no driver call, because there is no usable default model. It succeeds at once, before older picks end. A model pick that started before the mark does not write its record.
+
+Rejected: a number for every change of a picker. The driver already gives the order for every change that makes a call, so only the Default without a call needs a mark.
 
 The plugin and pi change values inside the runtime, not through these functions. So their changes never count as a pick.
 
@@ -57,7 +64,7 @@ New file `apps/desktop/electron/orchestration/thread-default.ts` with one pure f
 
 No case costs much more than the others: all are rows of one function.
 
-A new IPC call `setSessionDefault(workspaceId, sessionId, "model" | "effort")` goes to main's conversation owner in `app-store-composer.ts`. It makes one driver call, then removes the record (for the effort, as section 3 says). When every model is refused, the error is shown and the pick stays. The transcript line is `Model set to Default (<model name>)` or `Thinking set to Default (<effort>)`.
+A new IPC call `setSessionDefault(workspaceId, sessionId, "model" | "effort")` goes to main's conversation owner in `app-store-composer.ts`. It makes one driver call, then removes the record. When every model is refused, the error is shown and the pick stays. The transcript line is `Model set to Default (<model name>)` or `Thinking set to Default (<effort>)`.
 
 Each change is one driver call, so the driver's own pick order is the only queue:
 

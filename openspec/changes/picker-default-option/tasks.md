@@ -85,3 +85,35 @@ Not fixed here, because `jk` behaves the same once the queue in main is gone (li
 
 - Finding 1, a pick that never ends: `session-supervisor.ts:1490` and `:1513` make a message wait for the pick, `:2727` waits for the extension's `model_select` handler, and `app-store-composer.ts:1912` clears the draft before `:1932` sends.
 - Finding 2, a queued message at turn start: `session-supervisor.ts:2313` calls `sendReadyMessage` without waiting for `pickChains`. The app sends queued messages through `replaceQueuedMessages` (`app-store-composer.ts:1133`), which does not wait either.
+
+## Review fix round 3
+
+No scenario or requirement changes. Both findings are accepted under rule 1: the test in R3.1 reproduces them. All product edits are in `apps/desktop/electron/conversation/app-store-composer.ts`.
+
+The record after two changes of one picker, in the order they start. "Start" is the record from before both changes. The end record is always the last accepted change:
+
+| Picker | Changes | both succeed | only the first succeeds | only the second succeeds | both fail |
+| --- | --- | --- | --- | --- | --- |
+| Effort | `low`, `high` | `high` | `low` | `high` | start |
+| Effort | `low`, `low` | `low` | `low` | `low` | start |
+| Effort | `low`, Default | Default | `low` | Default | start |
+| Effort | Default, `low` | `low` | Default | `low` | start |
+| Model | pick, pick | picked | picked | picked | start |
+| Model | pick, Default | Default | picked | Default | start |
+| Model | Default, pick | picked | Default | picked | start |
+| Model, no default model | pick, Default | Default | not possible | Default | not possible |
+| Model, no default model | Default, pick | picked | Default | not possible | not possible |
+
+- [ ] R3.1 Write the table as one test in `tests/unit/thread-picks.spec.ts`: "two changes of one picker leave the last accepted one recorded". Loop over the rows. Run each row from a start on Default and from a start with a pick (`medium` for the effort). Start both changes, then end the held driver calls one by one in call order. Name the row in the `expect` message. Give `pickHost` a second parameter that overrides its `threadDefault`, for the rows with no default model. Without the fix the test fails at `low`, `high`, both fail.
+  - Delete "the last of an effort pick and Default is the one recorded" and "a refused effort leaves the earlier pick". They expect the record before the call ends, and the table covers what they protect.
+  - Keep the two tests "a model change sends ...". They prove that a model change sends the effort asked last.
+- [ ] R3.2 (finding 1) In `changeSessionThinking`, delete `earlier`, the `recordPick` before the call and the whole `catch`. Add a module-level `askedEfforts = new Map<string, Pick<SessionPicks, "effort">>()`, by session key.
+  - Before the call, set the entry to a new object `asked = { effort: pick }`. In a `finally`, delete the entry when it is still that same object. Compare the object, not the value. After the `try`, call `recordPick(sessionRef, "effort", pick)`.
+  - In `applyModel`, send `(askedEfforts.get(key) ?? store.picksOf(sessionRef)).effort`. An entry without an effort means Default, so do not fall back to the record then.
+- [ ] R3.3 (finding 2) Add a module-level `uncalledDefaults = new Map<string, symbol>()`, by session key. In `setSessionDefault`, when there is no default model, set the entry to a new `Symbol()` before the record is removed. In `changeSessionModel`, read the entry before the driver call, and record the pick only when the entry is the same after it.
+- [ ] R3.4 Run the typecheck and the unit tests `thread-picks`, `thread-default` and `phone-thread-model`, and the Electron test `picker-default`.
+
+Notes, not fixed, because neither fix is free:
+
+- Note `:1683`, a model change can send an effort that is refused later: the model call is already sent when the refusal comes.
+- Note `:1766`, `off` can be lost after a later snapshot: `deriveSessionConfig` in the driver leaves out `off`, also on `jk`.
