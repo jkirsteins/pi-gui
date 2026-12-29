@@ -290,7 +290,7 @@ The core SHALL give each thread row one status mark, first match wins: needs you
 
 ### Requirement: The composer view carries the model, the thinking level, the run state and staleness
 
-`ComposerView` SHALL have `model` and `thinking_level`, copied from the open thread's summary, `running`, true when the open thread runs and the view is not stale, and `stale`, equal to the view model's `stale`.
+`ComposerView` SHALL have `model` and `thinking_level`: the open thread's held pick when there is one, else the value of its summary. It SHALL have `running`, true when the open thread runs and the view is not stale, and `stale`, equal to the view model's `stale`.
 
 #### Scenario: The composer view follows the summary, the run state and the connection
 
@@ -917,24 +917,6 @@ When a thread opens on version 7 or higher, the core SHALL ask for its model opt
 - **WHEN** the core reconnects to a desktop of version 6 with T2 open
 - **THEN** it sends no `thread_model_options_request`, and the composer lists no models and no thinking levels and the user cannot pick
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core thread_model thread_model_options_follow_the_open_thread`
-
-### Requirement: A pick sends a command like the desktop picker allows
-
-The user SHALL be able to pick only when the composer lists options, the view is current, the thread is not running and no command of the open thread waits for its answer. A pick SHALL send `set_model` or `set_thinking_level` for the open thread as a command. A refused pick SHALL show the desktop's reason in the composer. Details are in design.md, decision 4.
-
-#### Scenario: A pick sends its command and waits for the desktop's answer
-
-- **WHEN** the core holds the options of the scenario above for the open idle thread T1, and the shell picks the model "anthropic" / "claude-b"
-- **THEN** the core sends `command` "c1" for T1 with `set_model` "anthropic" / "claude-b", the composer is pending and the user cannot pick
-- **WHEN** the shell picks the thinking level "high" before the answer comes
-- **THEN** the core sends nothing
-- **WHEN** the desktop answers `command_result` "c1" `ok` true, and the shell picks the thinking level "high"
-- **THEN** the core sends `command` "c2" for T1 with `set_thinking_level` "high"
-- **WHEN** the desktop answers `command_result` "c2" `ok` false with "Unknown thinking level."
-- **THEN** the composer shows the error "Unknown thinking level." and the user can pick again
-- **WHEN** the desktop sends a change that makes T1 running
-- **THEN** the user cannot pick, and a pick sends nothing
-- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core thread_model a_pick_sends_its_command_and_waits_for_the_desktops_answer`
 
 ### Requirement: An answer chosen on a notification goes to the desktop over a fresh session
 
@@ -1635,3 +1617,43 @@ A message with attachments that is sent without a connection, or is unanswered w
 - **WHEN**, separately, "look" waits in T with "a.png", U is open, the upload starts after the snapshot, and before its `upload_result` with `ok` true a new snapshot does not list T
 - **THEN** no command goes out, and after T is listed again T's composer holds "look" with the error "Not sent: the desktop does not list the thread."
 - **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core uploads a_message_with_attachments_waits_and_uploads_again_after_a_loss`
+
+### Requirement: A pick shows at once and sends a command
+
+The user SHALL be able to pick only when the composer lists options, the view is current, the thread is not running and no other command of the open thread waits for its answer. A pick SHALL show at once and send `set_model` or `set_thinking_level`. It SHALL NOT block another pick, a message or a queue change. A refused pick SHALL show the old value and the desktop's reason. A lost connection SHALL drop each unanswered pick in the same way.
+
+#### Scenario: A pick shows at once, and a refused pick shows the old value and the reason
+
+- **GIVEN** the core holds the options of the scenario "Thread model options follow the open thread" for the open idle thread T1, whose summary has the model "anthropic:claude-x" and the thinking level "low"
+- **WHEN** the shell picks the model "anthropic" / "claude-b"
+- **THEN** the core sends `command` "c1" for T1 with `set_model` "anthropic" / "claude-b", the composer shows the model "anthropic:claude-b", is not pending, and the user can pick
+- **WHEN** the shell picks the thinking level "high" before the answer comes
+- **THEN** the core sends `command` "c2" for T1 with `set_thinking_level` "high", and the composer shows "high"
+- **WHEN** the desktop answers `command_result` "c2" `ok` false with "Unknown thinking level."
+- **THEN** the composer shows the thinking level "low", the model "anthropic:claude-b" and the error "Unknown thinking level."
+- **WHEN** the connection closes before the answer to "c1"
+- **THEN** the composer shows the model "anthropic:claude-x" and the error "Not confirmed: the connection was lost."
+- **WHEN** the core is online again and the desktop sends a change that makes T1 running
+- **THEN** the user cannot pick, and a pick sends nothing
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core thread_model a_pick_shows_at_once_and_a_refused_pick_shows_the_old_value`
+
+### Requirement: An accepted pick never flips back
+
+When the desktop accepts a pick, the core SHALL keep showing it until the thread's state has that value. A state with another value SHALL NOT end it, because that state can come from an older pick. The core SHALL stop holding an accepted pick after 2 seconds, so a pick that the desktop adjusted, or a change made elsewhere, shows within 2 seconds.
+
+#### Scenario: The chip keeps the pick when the answer comes before the state change
+
+- **GIVEN** T1 is open and idle with the model "anthropic:claude-x" and the thinking level "low"
+- **WHEN** the shell picks the model "anthropic" / "claude-b", and the desktop answers `ok` true before it sends a state change
+- **THEN** the composer still shows "anthropic:claude-b"
+- **WHEN** a state change for T1 arrives that has a new title and still the model "anthropic:claude-x"
+- **THEN** the composer still shows "anthropic:claude-b"
+- **WHEN** the state change with "anthropic:claude-b" arrives, and later one with "anthropic:claude-x"
+- **THEN** the composer shows "anthropic:claude-b" and then "anthropic:claude-x"
+- **WHEN** the shell picks the thinking level "high", the desktop answers `ok` true, and 2 seconds pass with no state change
+- **THEN** the composer shows "high" until then, and "low" after
+- **WHEN** the shell picks the thinking level "medium" and then "high", the desktop answers `ok` true to both, and then sends a state change with "medium"
+- **THEN** the composer still shows "high"
+- **WHEN** the state change with "high" arrives, and later one with "low"
+- **THEN** the composer shows "high" and then "low"
+- **Verified by:** `node scripts/check-cargo-test.mjs pi-remote-core thread_model an_accepted_pick_never_flips_back_before_the_state_change`
