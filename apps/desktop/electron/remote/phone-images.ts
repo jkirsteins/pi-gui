@@ -103,7 +103,7 @@ export interface PhoneImageRequest {
 /** A copy is made for a still image that does not fit one page. */
 async function phoneCopy(
   key: string,
-  source: string | Buffer,
+  source: FileHandle | Buffer,
   size: number,
   read: ImageBytes,
   room: number,
@@ -163,7 +163,7 @@ async function outgoingImage(
     if (!sniffImageType(await read(0, 12))) return undefined;
     const copy = await phoneCopy(
       JSON.stringify([filePath, stat.mtimeMs, stat.size]),
-      filePath,
+      handle,
       stat.size,
       read,
       room,

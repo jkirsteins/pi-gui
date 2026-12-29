@@ -1,8 +1,11 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createWriteStream } from "node:fs";
+import { mkdtemp, open, readFile, rm, writeFile, type FileHandle } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
+import { sniffImageType } from "../conversation/local-images";
 
 const run = promisify(execFile);
 const SIPS = "/usr/bin/sips";
@@ -34,17 +37,38 @@ export async function isAnimated(type: string, read: ImageBytes): Promise<boolea
   return false;
 }
 
+/** `sips` reads only this private copy, so what it converts is what was checked. */
+async function writeCheckedSource(input: string, source: FileHandle | Buffer): Promise<void> {
+  if (Buffer.isBuffer(source)) {
+    await writeFile(input, source);
+  } else {
+    await pipeline(
+      source.createReadStream({ start: 0, autoClose: false }),
+      createWriteStream(input, { flags: "wx" }),
+    );
+  }
+  const handle = await open(input, "r");
+  try {
+    const read: ImageBytes = async (position, length) => {
+      const bytes = Buffer.alloc(length);
+      const { bytesRead } = await handle.read(bytes, 0, length, position);
+      return bytes.subarray(0, bytesRead);
+    };
+    const type = sniffImageType(await read(0, 12));
+    if (!type || (await isAnimated(type, read))) {
+      throw new Error("the copy source is not a still image");
+    }
+  } finally {
+    await handle.close();
+  }
+}
+
 /** A HEIC copy with a short side of at most 1320 pixels, made by `sips`; macOS only. */
-async function heicCopy(source: string | Buffer): Promise<Buffer> {
+async function heicCopy(source: FileHandle | Buffer): Promise<Buffer> {
   const folder = await mkdtemp(path.join(os.tmpdir(), "pi-phone-copy-"));
   try {
-    let input: string;
-    if (typeof source === "string") {
-      input = source;
-    } else {
-      input = path.join(folder, "source");
-      await writeFile(input, source);
-    }
+    const input = path.join(folder, "source");
+    await writeCheckedSource(input, source);
     const { stdout } = await run(SIPS, ["-g", "pixelWidth", "-g", "pixelHeight", input], {
       timeout: TIMEOUT_MS,
     });
@@ -71,7 +95,7 @@ async function heicCopy(source: string | Buffer): Promise<Buffer> {
 export class PhoneImageCopies {
   private readonly kept = new Map<string, Promise<Buffer | undefined>>();
 
-  get(key: string, source: string | Buffer, size: number): Promise<Buffer | undefined> {
+  get(key: string, source: FileHandle | Buffer, size: number): Promise<Buffer | undefined> {
     let copy = this.kept.get(key);
     if (copy) {
       this.kept.delete(key);

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { deflateSync, crc32 } from "node:zlib";
@@ -8,6 +8,7 @@ import type {
   ImageSource,
   Message,
 } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
+import { PhoneImageCopies } from "../../electron/remote/phone-image-copy";
 import { PhoneView } from "../../electron/remote/phone-view";
 import type { TranscriptMessage } from "../../contracts/timeline-types";
 import { fakeClock, fakeHost, session, stateOf } from "./phone-fake-host";
@@ -260,6 +261,44 @@ test("still images go as smaller copies and animated images go unchanged", async
       expect(sipsValue(file("clear.png.heic"), "hasAlpha")).toBe("yes");
     }
     view.dispose();
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("a copy is made from the file that was checked, and only while it is an image", async () => {
+  test.skip(process.platform !== "darwin", "copies are made by sips");
+  test.setTimeout(120_000);
+  const folder = await mkdtemp(path.join(os.tmpdir(), "phone-copy-"));
+  try {
+    const file = (name: string) => path.join(folder, name);
+    await writeFile(file("small.png"), pngImage(200, 100));
+    execFileSync(SIPS, ["-s", "format", "tiff", file("small.png"), "--out", file("small.tiff")]);
+    const tiff = await readFile(file("small.tiff"));
+    const bytes = pngImage(3000, 2000, { noise: true });
+    const copies = new PhoneImageCopies();
+
+    await writeFile(file("a.png"), bytes);
+    const replaced = await open(file("a.png"), "r");
+    try {
+      await rename(file("small.tiff"), file("a.png"));
+      const copy = await copies.get("k1", replaced, bytes.length);
+      expect(copy).toBeDefined();
+      await writeFile(file("copy.heic"), copy as Buffer);
+      expect(sipsValue(file("copy.heic"), "pixelWidth")).toBe("1980");
+      expect(sipsValue(file("copy.heic"), "pixelHeight")).toBe("1320");
+    } finally {
+      await replaced.close();
+    }
+
+    await writeFile(file("c.png"), bytes);
+    const overwritten = await open(file("c.png"), "r");
+    try {
+      await writeFile(file("c.png"), tiff);
+      expect(await copies.get("k2", overwritten, bytes.length)).toBeUndefined();
+    } finally {
+      await overwritten.close();
+    }
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
