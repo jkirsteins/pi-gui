@@ -978,7 +978,16 @@ export class RuntimeSupervisor implements RuntimeResourceDriver {
       case "openai-codex":
         return { billing: { plan: hasPlanSignIn(providerId, this.authPath), api: false } };
       case "claude-bridge":
-        return { billing: { plan: this.claudeCodeReady(), api: false } };
+        // Claude Code bills these environment credentials instead of its sign-in, and the bridge's `claude` inherits this process's environment.
+        return {
+          billing: {
+            plan:
+              this.claudeCodeReady() &&
+              !process.env.ANTHROPIC_API_KEY &&
+              !process.env.ANTHROPIC_AUTH_TOKEN,
+            api: false,
+          },
+        };
       default:
         return {};
     }
