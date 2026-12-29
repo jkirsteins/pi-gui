@@ -6,7 +6,10 @@ While a thread runs, the main process SHALL keep a one-line activity text for it
 
 #### Scenario: The text comes from the newest output
 
+<!-- prettier-ignore-start -->
 - **WHEN** the text helper gets these transcripts: (a) an assistant message "Plan:\n\n  Run the   tests  " followed by a running tool call labelled "Ran pnpm test"; (b) the same assistant message followed by the same tool call, finished; (c) only a user message; (d) an assistant message of 120 letters "a"
+<!-- prettier-ignore-end -->
+
 - **THEN** the texts are, in order: "Ran pnpm test"; "Run the tests"; no text; 77 letters "a" followed by "..."
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-activity.spec.ts --grep "activity text comes from the newest output"`
 
@@ -22,7 +25,10 @@ The main process SHALL ask the small model (`completeWithFallbackModel`) for a o
 
 #### Scenario: The end-of-run summary stays after the run
 
+<!-- prettier-ignore-start -->
 - **WHEN** a running thread with the model-free text "Ran pnpm test" from a running "bash" tool call ends its run, the summary stub answers "  Fixed the\nflaky sidebar test.  ", 10 minutes pass with no run, a new run starts, its first tick runs, and then the new run adds the assistant text "Looking at the next bug" and the next tick runs
+<!-- prettier-ignore-end -->
+
 - **THEN** right after the run ends the summary stub is called once with an excerpt that contains "Tool: bash" and does not contain "Ran pnpm test"; once the answer arrives the activity is "Fixed the flaky sidebar test." with source "summary"; it is still that after the 10 minutes and after the new run's first tick; and after the tick that follows the new text it is "Looking at the next bug" with source "output"
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-activity.spec.ts --grep "end-of-run summary stays after the run"`
 
@@ -58,7 +64,10 @@ When the summary request answers with no text, answers with only whitespace, or 
 
 #### Scenario: Null, empty and rejected summaries keep the line
 
+<!-- prettier-ignore-start -->
 - **WHEN** three threads with the model-free text "Ran pnpm test" end their runs, and the summary stub answers null for the first, "   " for the second, and rejects with an error for the third
+<!-- prettier-ignore-end -->
+
 - **THEN** after the answers settle each thread's activity is still "Ran pnpm test" with source "output", no call to the owner throws, and no unhandled rejection is reported
 - **Verified by:** `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/thread-activity.spec.ts --grep "null, empty and rejected summaries keep the line"`
 
