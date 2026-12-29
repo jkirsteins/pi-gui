@@ -1,0 +1,34 @@
+# Tasks
+
+Read design.md first. Work in this order. Until task 1 passes, start the desktop app only through the stand-in terminal. An error in the leader test could otherwise end the pi-gui you run in. Never run the helper by hand with the pid of an app you did not open for the test.
+
+## 1. The helper, and pi-gui started from a terminal
+
+- [x] 1.1 Copy `design-spike/process-guard.c` from the task's scratch folder to `apps/desktop/resources/process-guard.c`. Keep the leader test as it is. In `apps/desktop/scripts/build-notification-status-helper.mjs`, also build it to `build/native/pi-gui-process-guard` with `xcrun clang -O2 -Wall -Wextra -mmacosx-version-min=11.0`. Run `pnpm --dir apps/desktop run build:notification-helper` and see it build without warnings
+- [x] 1.2 Write `apps/desktop/tests/helpers/macos-app-launch.ts` and `apps/desktop/tests/helpers/stray-process.pl` (design.md decision 6), and export `buildDesktopLaunchEnv` from `electron-app.ts`. Create `apps/desktop/tests/core/process-guard.spec.ts`, skipped when the platform is not `darwin`, with the test "the terminal that started pi-gui and its other processes keep running". The stand-in terminal's script starts `sleep 600`, then the Electron binary with the desktop folder and `--remote-debugging-port=0`, then `sleep 599`, writes the pids to files, and waits. Run it. It passes already, because nothing is guarded yet
+- [x] 1.3 Write `apps/desktop/electron/platform/process-guard.ts` (design.md decision 2, without the second start and without `ready`, which come in 2.3) and start it from `apps/desktop/electron/main.ts`. Run the test from 1.2 and see it pass
+- [x] 1.4 Prove that the test can fail: in a scratch edit, make `owned_coalition` in the C file return the coalition without the parent and age tests. Run only the test from 1.2, which runs in its own coalition, and see it fail. Revert the edit, build again and see it pass. Commit with the change folder and push
+
+## 2. Crash and next launch
+
+- [ ] 2.1 Write the test "a killed app leaves no stray process". Run it once with the start of the watchdog in `main.ts` commented out, and see it fail. Restore the line and see it pass. Then set `GRACE_SECONDS` in the C file to 0 in a scratch edit, build, and see it fail because the tidy process could not write its file. Revert, build and see it pass
+- [ ] 2.2 Write the test "the next launch ends what an earlier run left". Prove that it can fail: in a scratch edit, remove the loop over the records in the C file, and see the test fail. Revert, build and see it pass
+
+- [ ] 2.3 Write the test "a watchdog that dies at its start leaves no gap" with a stand-in shell script (design.md decision 2, `PI_APP_TEST_PROCESS_GUARD`). Run it and see it fail. Add the second start and the wait for `ready` in `main.ts`, and see it pass. Commit and push
+
+## 3. Normal quit and restart
+
+- [ ] 3.1 Write the test "a normal quit ends stray processes and keeps the editor". Check the stray process at once when main is gone. Run it and see it fail, because the watchdog needs 2 s more
+- [ ] 3.2 Add `endOtherProcesses` and call it in the `before-quit` handler (design.md decision 3). Run the test and see it pass
+- [ ] 3.3 Write the test "a restarted app is guarded too". Run it and see it fail
+- [ ] 3.4 Add `relaunchOptions` and the `will-quit` handler (design.md decision 4). Run the test, `apps/desktop/tests/core/app-quit.spec.ts` and `apps/desktop/tests/core/hydrate-recovery.spec.ts`, and see them pass. Commit and push
+
+## 4. Packaged app
+
+- [ ] 4.1 Add the script `test:prod:packaged-process-guard` to `apps/desktop/package.json`, in the form of `test:prod:packaged-terminal`. Write `apps/desktop/tests/production/packaged-process-guard.spec.ts` with the test "the packaged app contains its processes". It opens the bundle from `resolvePackagedAppBundle()`, and it checks that the watchdog's path is inside that bundle's `Contents/MacOS` folder. Run it and see it fail, because the helper is not in the bundle
+- [ ] 4.2 Add the helper to `mac.extraFiles` in `apps/desktop/electron-builder.yml`, next to the notification helper, and check for it in `apps/desktop/scripts/assert-packaged-runtime-deps.mjs` as for the notification helper. Run the script from 4.1 and see it pass. Commit and push
+
+## 5. Checks
+
+- [ ] 5.1 Run `openspec validate contain-child-processes --strict` and `pnpm check`, and see both pass
+- [ ] 5.2 Run every scenario's Verified by command from `openspec/changes/contain-child-processes/specs/process-containment/spec.md`, and see each pass. After the last one, check with `ps` that no test app, stray process or `pi-gui-process-guard` of the test runs is left

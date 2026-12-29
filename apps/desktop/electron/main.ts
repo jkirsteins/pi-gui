@@ -52,6 +52,7 @@ import { RemoteBridgeOwner } from "./remote/remote-bridge-owner";
 import { loadOrCreateRemoteIdentity, readRemoteIdentity } from "./remote/remote-identity";
 import { projectOf } from "./mcp/project-dir";
 import { SharedMcpServers } from "./mcp/shared-mcp-servers";
+import { startProcessGuard } from "./platform/process-guard";
 import { installPupSkills } from "./skills/pup-skills";
 import { PendingComposerDraftFlusher } from "./windows/pending-draft-flush";
 import { windowChromeArguments, windowChromeOptions } from "./windows/window-chrome";
@@ -1068,6 +1069,15 @@ if (!hasSingleInstanceLock) {
   // app.quit() before ready can leave a windowless macOS process alive.
   // Duplicate instances have no store or windows, so exit immediately.
   app.exit(0);
+}
+
+if (hasSingleInstanceLock && process.platform === "darwin") {
+  startProcessGuard({
+    helperPath: app.isPackaged
+      ? path.join(process.resourcesPath, "..", "MacOS", "pi-gui-process-guard")
+      : path.join(app.getAppPath(), "build", "native", "pi-gui-process-guard"),
+    recordsDir: path.join(configuredUserDataDir, "process-guard"),
+  });
 }
 
 // The pinned openspec and backlog stay out of tests, which keep the stand-ins on their PATH, unless one asks for them.
