@@ -1,5 +1,7 @@
 //! Which paths in a message's text name an image, the same in the desktop window and on the phone.
 
+use std::collections::HashSet;
+
 const EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
 const OPENERS: [char; 9] = ['"', '\'', '(', '[', '{', '<', '“', '‘', '«'];
 const CLOSERS: [char; 14] = [
@@ -114,5 +116,53 @@ pub fn image_paths(text: &str, kind: PathText) -> Vec<&str> {
                 words
             }
         }
+    }
+}
+
+/// The images a text has for the paths it names: each path once, and none for an embedded image.
+#[derive(Debug, Default)]
+pub struct NamedImages {
+    shown: HashSet<String>,
+}
+
+impl NamedImages {
+    /// The text embeds this image, so naming its path adds nothing.
+    pub fn embedded(&mut self, src: &str) {
+        self.shown.insert(decoded_path(src));
+    }
+
+    /// The new images of one block, from its strings: those of its text first, then its link targets.
+    pub fn block<'a>(&mut self, strings: &[(PathText, &'a str)]) -> Vec<&'a str> {
+        let links = |link: bool| {
+            strings
+                .iter()
+                .filter(move |(kind, _)| (*kind == PathText::Link) == link)
+        };
+        links(false)
+            .chain(links(true))
+            .flat_map(|(kind, text)| image_paths(text, *kind))
+            .filter(|source| self.shown.insert(decoded_path(source)))
+            .collect()
+    }
+}
+
+/// What a markdown image draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageShow {
+    /// The image.
+    Image,
+    /// Its alt text and source.
+    Missing,
+    /// Nothing: the text already names the path.
+    Nothing,
+}
+
+/// What an image draws, from its source, whether it failed, and whether the text names it by path.
+#[must_use]
+pub fn image_show(src: &str, failed: bool, named: bool) -> ImageShow {
+    match (local_image(src) && !failed, named) {
+        (true, _) => ImageShow::Image,
+        (false, true) => ImageShow::Nothing,
+        (false, false) => ImageShow::Missing,
     }
 }

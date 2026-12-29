@@ -1,37 +1,37 @@
 ## 0. Start
 
-- [ ] 0.1 Run `git fetch origin jk && git merge origin/jk`. Never rebase. If `SUPPORTED_VERSIONS` there is above 17, use the next free number instead of 18 in the code, the specs and `design.md`, and tell the lead.
-- [ ] 0.2 Read `design.md` first. It has the names, numbers and file paths. Use them as written.
-- [ ] 0.3 Run `pnpm install` once in the worktree if it has no `node_modules`. Commit after each scenario that passes. Open a draft pull request with `--base jk` at the first push.
+- [x] 0.1 Run `git fetch origin jk && git merge origin/jk`. Never rebase. If `SUPPORTED_VERSIONS` there is above 17, use the next free number instead of 18 in the code, the specs and `design.md`, and tell the lead.
+- [x] 0.2 Read `design.md` first. It has the names, numbers and file paths. Use them as written.
+- [x] 0.3 Run `pnpm install` once in the worktree if it has no `node_modules`. Commit after each scenario that passes. Open a draft pull request with `--base jk` at the first push.
 
 ## 1. Protocol (Decisions 2 and 3)
 
-- [ ] 1.1 In `crates/pi-remote-protocol/tests/large_images.rs`, write the scenario of `specs/remote-protocol/spec.md` and see it fail. Add `large`, `LARGE_IMAGES_SINCE_VERSION` and version 18. Change the checks for version 17 in `tests/versions.rs`, `mcp_waits.rs`, `message_ids.rs`, `subthread_cards.rs` and `decisions.rs`, and run `scripts/remote-protocol-types.test.mjs`. Generate the TypeScript and Swift types again. Update the README. Run both `Verified by` commands of the spec.
+- [x] 1.1 In `crates/pi-remote-protocol/tests/large_images.rs`, write the scenario of `specs/remote-protocol/spec.md` and see it fail. Add `large`, `LARGE_IMAGES_SINCE_VERSION` and version 18. Change the checks for version 17 in `tests/versions.rs`, `mcp_waits.rs`, `message_ids.rs`, `subthread_cards.rs` and `decisions.rs`, and run `scripts/remote-protocol-types.test.mjs`. Generate the TypeScript and Swift types again. Update the README. Run both `Verified by` commands of the spec.
 
 ## 2. Desktop sends copies and large images (Decisions 1 to 3)
 
-- [ ] 2.1 Write `apps/desktop/tests/unit/phone-image-copy.spec.ts` with its scenario. Add `phone-image-copy.ts`. Make the HEIC checks with `sips -g`.
-- [ ] 2.2 In `apps/desktop/tests/unit/phone-images.spec.ts`, set the existing test to version 17 and write the large image scenario. Pass the phone's version and `large` through `phone-view.ts` and `phone-images.ts`.
-- [ ] 2.3 Write the pacing scenario. Add the queue and the bucket to `phone-view.ts`. Run the whole `phone-images`, `phone-icons` and `phone-view` spec files.
+- [x] 2.1 Write `apps/desktop/tests/unit/phone-image-copy.spec.ts` with its scenario. Add `phone-image-copy.ts`. Make the HEIC checks with `sips -g`.
+- [x] 2.2 In `apps/desktop/tests/unit/phone-images.spec.ts`, set the existing test to version 17 and write the large image scenario. Pass the phone's version and `large` through `phone-view.ts` and `phone-images.ts`.
+- [x] 2.3 Write the pacing scenario. Add the queue and the bucket to `phone-view.ts`. Run the whole `phone-images`, `phone-icons` and `phone-view` spec files.
 
 ## 3. Phone core loads faster (Decisions 2 to 4)
 
-- [ ] 3.1 Change `ImageOperation` to pieces. Update the two modified scenarios of `specs/remote-client-core/spec.md` in `crates/pi-remote-core/tests/images.rs` and `tests/new_thread.rs`.
-- [ ] 3.2 Write the two scenarios on several pages and on held images. Add the window, the continue after a snapshot, `Held`, `LoadLargeImage`, the second place and `ImageBroken` to `images.rs`.
-- [ ] 3.3 Generate the app's types again.
+- [x] 3.1 Change `ImageOperation` to pieces. Update the two modified scenarios of `specs/remote-client-core/spec.md` in `crates/pi-remote-core/tests/images.rs` and `tests/new_thread.rs`.
+- [x] 3.2 Write the two scenarios on several pages and on held images. Add the window, the continue after a snapshot, `Held`, `LoadLargeImage`, the second place and `ImageBroken` to `images.rs`.
+- [x] 3.3 Generate the app's types again.
 
 ## 4. App: files, progress and GIFs (Decisions 4 and 7)
 
-- [ ] 4.1 Write `apps/ios/PiUITests/ImageFilesTests.swift` with its scenario. Add `ImageFiles.swift` and use it in `CoreShell.swift`.
-- [ ] 4.2 Write `apps/ios/PiUITests/AnimatedImageTests.swift` with its scenario. Add `AnimatedImage.swift`.
-- [ ] 4.3 Draw the bar, its text, "Tap to load" and named images in `TranscriptImage.swift`, with the names for tests from Decision 7. Task 6.3 checks them on the screen.
-- [ ] 4.4 Add a line on the temporary image files to `docs/remote-threat-model.md`.
+- [x] 4.1 Write `apps/ios/PiUITests/ImageFilesTests.swift` with its scenario. Add `ImageFiles.swift` and use it in `CoreShell.swift`.
+- [x] 4.2 Write `apps/ios/PiUITests/AnimatedImageTests.swift` with its scenario. Add `AnimatedImage.swift`.
+- [x] 4.3 Draw the bar, its text, "Tap to load" and named images in `TranscriptImage.swift`, with the names for tests from Decision 7. Task 6.3 checks them on the screen.
+- [x] 4.4 Add a line on the temporary image files to `docs/remote-threat-model.md`.
 
 ## 5. Images for paths in text (Decision 5)
 
-- [ ] 5.1 Write `crates/pi-client-core/tests/image_paths.rs` with its scenario. Add `image_paths.rs`, move `local_image` and `display_source` there, and add the binding and the export.
-- [ ] 5.2 Write the phone's scenario in `crates/pi-remote-core/tests/markdown.rs`. Add named images to `markdown.rs` and `mirror.rs`.
-- [ ] 5.3 Write the window's scenario in `apps/desktop/tests/core/inline-images.spec.ts`. Add `path-images.ts`, the `pathImages` prop and the style. Run the whole spec file and the workspace file link and annotation specs.
+- [x] 5.1 Write `crates/pi-client-core/tests/image_paths.rs` with its scenario. Add `image_paths.rs`, move `local_image` and `display_source` there, and add the binding and the export.
+- [x] 5.2 Write the phone's scenario in `crates/pi-remote-core/tests/markdown.rs`. Add named images to `markdown.rs` and `mirror.rs`.
+- [x] 5.3 Write the window's scenario in `apps/desktop/tests/core/inline-images.spec.ts`. Add `path-images.ts`, the `pathImages` prop and the style. Run the whole spec file and the workspace file link and annotation specs.
 
 ## 6. Full-screen viewer (Decisions 6 to 8)
 

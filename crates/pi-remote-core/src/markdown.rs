@@ -1,6 +1,6 @@
 use crate::view::{AlignView, BlockView, CellView, RunView, SpanView, TokenView};
 use pi_client_core::image_paths::{
-    PathText, decoded_path, display_source, image_paths, local_image,
+    NamedImages, PathText, decoded_path, display_source, local_image,
 };
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use std::cell::Cell;
@@ -62,8 +62,8 @@ fn render_with(text: &str, streaming: bool, media: bool, named: bool) -> Vec<Blo
 struct Paths {
     /// The link targets of the block that is being built.
     links: Vec<String>,
-    /// The decoded paths that have their named block.
-    named: HashSet<String>,
+    /// The paths that have their named block.
+    named: NamedImages,
     /// The decoded paths of the images the text embeds.
     embedded: HashSet<String>,
 }
@@ -210,22 +210,22 @@ impl<'a> Builder<'a> {
             _ => return Vec::new(),
         };
         let links = std::mem::take(&mut paths.links);
-        spans
+        let strings: Vec<(PathText, &str)> = spans
             .into_iter()
-            .flat_map(|span| {
+            .map(|span| {
                 let kind = if span.code {
                     PathText::Code
                 } else {
                     PathText::Text
                 };
-                image_paths(&span.text, kind)
+                (kind, span.text.as_str())
             })
-            .chain(
-                links
-                    .iter()
-                    .flat_map(|link| image_paths(link, PathText::Link)),
-            )
-            .filter(|source| paths.named.insert(decoded_path(source)))
+            .chain(links.iter().map(|link| (PathText::Link, link.as_str())))
+            .collect();
+        paths
+            .named
+            .block(&strings)
+            .into_iter()
             .map(|source| BlockView::Image {
                 key: format!("file:{source}"),
                 alt: String::new(),

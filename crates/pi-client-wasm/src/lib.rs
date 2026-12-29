@@ -11,7 +11,7 @@ pub use thread_list::{build_thread_list, folder_activity, mark_facts, thread_mar
 
 pub use client::{DesktopClient, DesktopEffect, Flush, Out, PayloadDecision, Shown, patch_tokens};
 
-use pi_client_core::image_paths::PathText;
+use pi_client_core::image_paths::{ImageShow, NamedImages, PathText};
 use pi_client_core::merge_queue::MergeQueueRow;
 use pi_client_core::viewport::JumpButton;
 use serde::Serialize;
@@ -64,19 +64,48 @@ pub fn should_adopt_composer_snapshot(source: Option<String>, local_edit_pending
     pi_client_core::drafts::should_adopt_composer_snapshot(source.as_deref(), local_edit_pending)
 }
 
-/// The image paths that a text node (`text`), inline code (`code`) or a link target (`link`) names.
-#[wasm_bindgen(js_name = imagePaths)]
+/// The images each block of a text gets for the paths it names. `blocks` is JSON: per block a list
+/// of `[kind, string]`, where the kind is `text`, `inlineCode` or `link`; `embedded` is a JSON list
+/// of the embedded sources. Gives per block its new sources.
+#[wasm_bindgen(js_name = namedImages)]
 #[must_use]
-pub fn image_paths(text: &str, kind: &str) -> Vec<String> {
-    let kind = match kind {
-        "code" => PathText::Code,
-        "link" => PathText::Link,
-        _ => PathText::Text,
-    };
-    pi_client_core::image_paths::image_paths(text, kind)
-        .into_iter()
-        .map(str::to_owned)
-        .collect()
+pub fn named_images(blocks: &str, embedded: &str) -> String {
+    let blocks: Vec<Vec<(String, String)>> = serde_json::from_str(blocks).unwrap_or_default();
+    let mut named = NamedImages::default();
+    let embedded: Vec<String> = serde_json::from_str(embedded).unwrap_or_default();
+    for source in &embedded {
+        named.embedded(source);
+    }
+    let images: Vec<Vec<&str>> = blocks
+        .iter()
+        .map(|strings| {
+            let strings: Vec<(PathText, &str)> = strings
+                .iter()
+                .map(|(kind, text)| {
+                    let kind = match kind.as_str() {
+                        "inlineCode" => PathText::Code,
+                        "link" => PathText::Link,
+                        _ => PathText::Text,
+                    };
+                    (kind, text.as_str())
+                })
+                .collect();
+            named.block(&strings)
+        })
+        .collect();
+    serde_json::to_string(&images).unwrap_or_default()
+}
+
+/// What a markdown image draws: `image`, `missing` or `nothing`.
+#[wasm_bindgen(js_name = imageShow)]
+#[must_use]
+pub fn image_show(src: &str, failed: bool, named: bool) -> String {
+    match pi_client_core::image_paths::image_show(src, failed, named) {
+        ImageShow::Image => "image",
+        ImageShow::Missing => "missing",
+        ImageShow::Nothing => "nothing",
+    }
+    .to_owned()
 }
 
 /// The stage badge of a thread row, as JSON: its label and its queue mark.

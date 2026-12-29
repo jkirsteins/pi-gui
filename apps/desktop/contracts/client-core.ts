@@ -1,7 +1,9 @@
 import {
   ClientCore,
   initSync,
+  imageShow as coreImageShow,
   mergeQueueStageBadge as coreMergeQueueStageBadge,
+  namedImages as coreNamedImages,
   shouldAdoptComposerSnapshot as coreShouldAdoptComposerSnapshot,
   threadCostRows as coreThreadCostRows,
   transcriptPatchTokens,
@@ -45,6 +47,24 @@ import type { MergeQueueLaneView, MergeQueueMergedRecord, MergeQueuePlace } from
 import type { TranscriptMessage } from "./timeline-types";
 
 initSync({ module: bytes });
+
+/** The images each block gets for the paths its `[node type, string]` pairs name. */
+export function namedImages(
+  blocks: readonly (readonly (readonly [string, string])[])[],
+  embedded: string[],
+): string[][] {
+  return JSON.parse(
+    coreNamedImages(JSON.stringify(blocks), JSON.stringify(embedded)),
+  ) as string[][];
+}
+
+export function imageShow(
+  src: string,
+  failed: boolean,
+  named: boolean,
+): "image" | "missing" | "nothing" {
+  return coreImageShow(src, failed, named) as "image" | "missing" | "nothing";
+}
 
 /** The thread list rules, which take and give numbers, places and JSON text. */
 export {
