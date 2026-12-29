@@ -32,6 +32,7 @@ use pi_client_core::merge_queue::MergeQueueRow;
 use pi_client_core::message_id::message_id;
 use pi_client_core::outgoing::Outgoing;
 use pi_client_core::pending_values::PendingValues;
+use pi_client_core::stops::Stops;
 use pi_client_core::thread_actions::can_stop;
 use pi_client_core::viewport::{Geometry, JumpButton, ScrollPhase, Viewport};
 use pi_remote_protocol::{
@@ -90,6 +91,8 @@ pub(crate) struct PendingCommand {
     pub card: Option<String>,
     /// Set for an answer sent by `Event::ApproveDesigns`; its error shows in the designs block.
     pub approval: bool,
+    /// Set for a stop, which leaves the composer usable.
+    pub stop: bool,
     /// The MCP wait an action is for; its result shows on that card.
     pub mcp: Option<String>,
 }
@@ -138,6 +141,8 @@ pub struct Model {
     pub(crate) mcp: crate::mcp_waits::McpCard,
     /// Model and thinking picks shown before the desktop's state has them, per thread; the id is the command's.
     pub(crate) picks: PendingValues<(String, PickKind), String, String>,
+    /// The stops held until their run ends, per thread; the id is the command's.
+    pub(crate) stops: Stops<String, String>,
     pub(crate) waiting_send: Option<WaitingSend>,
     /// Merge queue commands sent and not answered yet.
     pub(crate) merge_pending: Vec<PendingMergeCommand>,
@@ -289,6 +294,7 @@ impl Model {
             can_steer,
             can_queue,
             can_stop,
+            stopping: self.stopping(summary),
             pending: self.command_pending(open) || self.uploads.sending_from(Some(open)),
             error: self.composer.error(open).map(str::to_owned),
             model: self.picked_or(open, PickKind::Model, summary.model.as_ref()),
@@ -297,7 +303,7 @@ impl Model {
                 PickKind::Thinking,
                 summary.thinking_level.as_ref(),
             ),
-            running: summary.status == ThreadStatus::Running && !stale,
+            running: self.shows_running(summary),
             stale,
             can_attach: self.can_attach(),
             attachments: self.uploads.view(),
@@ -713,7 +719,7 @@ impl Model {
         // A command of the MCP card leaves the message box usable.
         self.commands
             .iter()
-            .any(|c| c.open == open && c.mcp.is_none())
+            .any(|c| c.open == open && c.mcp.is_none() && !c.stop)
             || self.outgoing.is_pending(open)
             || self.waiting_send.as_ref().is_some_and(|w| w.thread == open)
     }
@@ -802,6 +808,36 @@ impl Model {
             if self.summary_value(&key).as_ref() == self.picks.shown(&key) {
                 self.picks.confirm(&key);
             }
+        }
+    }
+
+    /// Whether the view shows the thread running.
+    fn shows_running(&self, summary: &pi_remote_protocol::ThreadSummary) -> bool {
+        summary.status == ThreadStatus::Running && !self.stale()
+    }
+
+    /// Whether the view shows that the thread is stopping.
+    pub(crate) fn stopping(&self, summary: &pi_remote_protocol::ThreadSummary) -> bool {
+        self.stops
+            .is_stopping(&summary.id, self.shows_running(summary))
+    }
+
+    /// Ends the stop of each thread that no longer runs.
+    fn follow_stops(&mut self) {
+        let held: Vec<_> = self.stops.threads().cloned().collect();
+        for thread in held {
+            let summary = self.mirror.summary(&thread);
+            let running = summary.is_some_and(|s| s.status == ThreadStatus::Running);
+            self.stops.thread_status(&thread, running);
+        }
+    }
+
+    /// Takes the answer of a held stop: an accepted one is held a short time more.
+    fn settle_stop(&mut self, id: String, ok: bool) -> Cmd {
+        match self.stops.settled(&id, ok) {
+            Some(ms) => Command::request_from_shell(TimerOperation { ms })
+                .then_send(move |()| Event::StopExpired(id)),
+            None => Command::done(),
         }
     }
 
@@ -995,6 +1031,7 @@ impl Model {
                     return Command::done();
                 }
                 self.confirm_shown_picks();
+                self.follow_stops();
                 self.merge_error = None;
                 self.forget_taken_archives();
                 self.end_lost_edit();
@@ -1142,8 +1179,9 @@ impl Model {
                     return Command::done();
                 };
                 let pending = self.commands.remove(at);
+                let hold = self.settle_stop(id.clone(), ok);
                 if self.mirror.open() != Some(pending.open.as_str()) {
-                    return Command::done();
+                    return hold;
                 }
                 let error = (!ok).then(|| {
                     error.unwrap_or_else(|| "The desktop refused the command.".to_owned())
@@ -1157,6 +1195,7 @@ impl Model {
                 } else {
                     self.composer.set_result(&pending.open, error);
                 }
+                return hold;
             }
             _ => {}
         }
@@ -1386,6 +1425,7 @@ impl Model {
                 open,
                 card,
                 approval,
+                stop: matches!(action, ThreadAction::Stop),
                 mcp: match &action {
                     ThreadAction::Mcp { wait, .. } => Some(wait.clone()),
                     _ => None,
@@ -1407,6 +1447,7 @@ impl Model {
         let merge_changed = change.merge_queue.is_some();
         let outcome = self.mirror.apply_change(change);
         self.confirm_shown_picks();
+        self.follow_stops();
         self.forget_archived();
         if merge_changed && outcome == ChangeOutcome::Applied {
             self.merge_error = None;
@@ -1470,7 +1511,30 @@ impl Model {
         if attaching {
             return self.start_send_upload(thread, action, drafts, None);
         }
+        if matches!(action, ThreadAction::Stop) {
+            return self.send_stop(thread);
+        }
         self.send_command(thread, None, action)
+    }
+
+    /// Sends a stop and holds it, unless one is held already.
+    fn send_stop(&mut self, thread: String) -> Cmd {
+        let id = format!("c{}", self.command_counter + 1);
+        let running = self
+            .mirror
+            .open_summary()
+            .is_some_and(|s| self.shows_running(s));
+        if !self.stops.begin(thread.clone(), id.clone(), running, false) {
+            return Command::done();
+        }
+        let open = thread.clone();
+        let (frame, accepted) = self.send_command_as(&id, &open, thread, None, ThreadAction::Stop);
+        if accepted {
+            self.command_counter += 1;
+        } else {
+            self.stops.settled(&id, false);
+        }
+        frame
     }
 
     fn on_message_id(&mut self, bytes: &[u8]) -> Cmd {
@@ -1686,6 +1750,10 @@ impl Model {
             Event::TranscriptRetryDue(number) => self.on_transcript_retry(number),
             Event::PickExpired(id) => {
                 self.picks.expire(&id);
+                Command::done()
+            }
+            Event::StopExpired(id) => {
+                self.stops.expired(&id);
                 Command::done()
             }
             Event::Send { text } if self.shown_card().is_some() => self.answer(&text),

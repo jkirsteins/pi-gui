@@ -34,6 +34,10 @@ struct Window {
     /// The archives not answered yet, by request: the thread and the change the window shows.
     archiving: HashMap<u64, (String, Value)>,
     asked: Option<String>,
+    running: bool,
+    stops: HashMap<u64, u32>,
+    now: u64,
+    stop_timers: Vec<(u64, u32)>,
 }
 
 fn window() -> Window {
@@ -56,6 +60,10 @@ fn window() -> Window {
         threads: Vec::new(),
         archiving: HashMap::new(),
         asked: None,
+        running: false,
+        stops: HashMap::new(),
+        now: 0,
+        stop_timers: Vec::new(),
     }
 }
 
@@ -215,6 +223,55 @@ impl Window {
 }
 
 impl Surface for Window {
+    fn open_running(&mut self, thread: &str) {
+        self.open(thread);
+        self.running = true;
+    }
+
+    // Like the window's hook: the core names the threads whose status it waits for.
+    fn set_running(&mut self, thread: &str, running: bool) {
+        self.running = running;
+        let status = if running { "running" } else { "idle" };
+        for (workspace, session) in self.client.release_watch() {
+            if session == thread {
+                self.client
+                    .thread_status(&workspace, &session, Some(status));
+            }
+        }
+    }
+
+    fn press_stop(&mut self) {
+        let (workspace, session) = self.ask();
+        if let Some(stop) = self
+            .client
+            .stop_begin(&workspace, &session, self.running, false)
+        {
+            let id = self.request(RequestKind::Stop, &session, None);
+            self.stops.insert(id, stop);
+        }
+    }
+
+    fn stopping(&self) -> bool {
+        let (workspace, session) = self.ask();
+        self.client.stopping(&workspace, &session, self.running)
+    }
+
+    fn stop_offered(&self) -> bool {
+        can_stop(self.running, false) && !self.stopping()
+    }
+
+    fn pass(&mut self, ms: u64) {
+        self.now += ms;
+        let now = self.now;
+        for (at, stop) in std::mem::take(&mut self.stop_timers) {
+            if at <= now {
+                self.client.stop_expired(stop);
+            } else {
+                self.stop_timers.push((at, stop));
+            }
+        }
+    }
+
     fn open(&mut self, thread: &str) {
         self.open = Some(thread.to_owned());
         self.client.draft_select(
@@ -278,7 +335,7 @@ impl Surface for Window {
             &text,
             &text,
             Vec::new(),
-            false,
+            self.running,
             None,
             [0; 16],
         );
@@ -306,6 +363,21 @@ impl Surface for Window {
         {
             // The window drops the pending change when main answers.
             self.archiving.remove(&request.id);
+            return;
+        }
+        if let Reply::Answer(request) | Reply::Failure(request, _) = &reply
+            && request.kind == RequestKind::Stop
+        {
+            let ok = matches!(reply, Reply::Answer(_));
+            for effect in self
+                .client
+                .stop_settled(self.stops[&request.id], ok)
+                .effects
+            {
+                if let DesktopEffect::ArmStopTimer { stop, ms } = effect {
+                    self.stop_timers.push((self.now + u64::from(ms), stop));
+                }
+            }
             return;
         }
         match reply {

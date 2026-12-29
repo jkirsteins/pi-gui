@@ -7,6 +7,7 @@ use pi_client_core::drafts::{
 use pi_client_core::message_id::message_id;
 use pi_client_core::outgoing::{Failed, Outgoing, SendFailure};
 use pi_client_core::pending_values::PendingValues;
+use pi_client_core::stops::Stops;
 use pi_client_core::thread_cache::{RECENT_THREADS, ThreadCache};
 use pi_client_core::transcript::{Splice, Transcript};
 use pi_client_core::viewport::{JumpButton, Viewport};
@@ -116,6 +117,13 @@ pub enum DesktopEffect {
     UndoAnnotations,
     /// Bring the transcript view to the bottom.
     JumpToLatest,
+    /// Call `stopExpired` after the delay.
+    ArmStopTimer {
+        /// The id of the stop.
+        stop: u32,
+        /// The delay in milliseconds.
+        ms: u32,
+    },
 }
 
 /// The answer to a call: the composer text to show, when it changed, and the effects to run.
@@ -253,6 +261,8 @@ pub struct DesktopClient<C, V> {
     resend_requested: bool,
     values: PendingValues<String, u32, V>,
     read_backs: u32,
+    stops: Stops<(String, String), u32>,
+    next_stop: u32,
 }
 
 impl<C: Clone, V: Clone> Default for DesktopClient<C, V> {
@@ -275,7 +285,51 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
             resend_requested: false,
             values: PendingValues::default(),
             read_backs: 0,
+            stops: Stops::default(),
+            next_stop: 0,
         }
+    }
+
+    /// The user pressed Stop. The id of the stop to send, or None when it must not be sent.
+    pub fn stop_begin(
+        &mut self,
+        workspace: &str,
+        session: &str,
+        running: bool,
+        led: bool,
+    ) -> Option<u32> {
+        let id = self.next_stop + 1;
+        let thread = (workspace.to_owned(), session.to_owned());
+        if !self.stops.begin(thread, id, running, led) {
+            return None;
+        }
+        self.next_stop = id;
+        Some(id)
+    }
+
+    /// The host answered the stop `id`.
+    pub fn stop_settled(&mut self, id: u32, ok: bool) -> Out {
+        Out {
+            show: None,
+            effects: self
+                .stops
+                .settled(&id, ok)
+                .map(|ms| DesktopEffect::ArmStopTimer { stop: id, ms })
+                .into_iter()
+                .collect(),
+        }
+    }
+
+    /// The timer of an answered stop fired.
+    pub fn stop_expired(&mut self, id: u32) {
+        self.stops.expired(&id);
+    }
+
+    /// Whether the thread runs and the user pressed Stop.
+    #[must_use]
+    pub fn stopping(&self, workspace: &str, session: &str, running: bool) -> bool {
+        let thread = (workspace.to_owned(), session.to_owned());
+        self.stops.is_stopping(&thread, running)
     }
 
     /// The user picked `value` for the setting `key`, in the request `id`.
@@ -654,15 +708,24 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
         self.outgoing.is_pending(&key(workspace, session))
     }
 
-    /// The threads whose sends wait for them to run.
+    /// The threads whose status the core waits for: sends wait for them to run, stops for them to end.
     #[must_use]
     pub fn release_watch(&self) -> Vec<(String, String)> {
-        self.outgoing.watched()
+        let mut threads = self.outgoing.watched();
+        for thread in self.stops.threads() {
+            if !threads.contains(thread) {
+                threads.push(thread.clone());
+            }
+        }
+        threads
     }
 
     /// The thread's status is known: sends to a thread that runs now end early.
     pub fn thread_status(&mut self, workspace: &str, session: &str, status: Option<&str>) -> Out {
-        if status != Some("running") {
+        let running = status == Some("running");
+        self.stops
+            .thread_status(&(workspace.to_owned(), session.to_owned()), running);
+        if !running {
             return Out::default();
         }
         let effects = self

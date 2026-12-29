@@ -100,6 +100,18 @@ pub trait Surface {
     fn rename_project(&mut self, typed: &str);
     /// Whether Stop is offered when `thread`, one of `threads`, is open.
     fn offers_stop(&mut self, threads: &[ListThread], thread: &str) -> bool;
+    /// Opens `thread` while it runs.
+    fn open_running(&mut self, thread: &str);
+    /// The host publishes whether `thread` runs.
+    fn set_running(&mut self, thread: &str, running: bool);
+    /// The user presses Stop on the open thread, which makes a `RequestKind::Stop` request.
+    fn press_stop(&mut self);
+    /// Whether the open thread shows that it is stopping.
+    fn stopping(&self) -> bool;
+    /// Whether Stop is offered for the open thread.
+    fn stop_offered(&self) -> bool;
+    /// Moves the surface's clock on.
+    fn pass(&mut self, ms: u64);
 }
 
 fn rows(of: &[&str]) -> Vec<String> {
@@ -596,6 +608,10 @@ macro_rules! client_core_suite {
         fn suite_stop_needs_a_running_thread_that_no_other_thread_leads() {
             $crate::testing::suite::stop_needs_a_running_thread_that_no_other_thread_leads(&mut $make());
         }
+        #[test]
+        fn suite_a_stop_shows_until_its_run_ends() {
+            $crate::testing::suite::a_stop_shows_until_its_run_ends(&mut $make());
+        }
     };
 }
 
@@ -678,4 +694,59 @@ pub fn stop_needs_a_running_thread_that_no_other_thread_leads(surface: &mut impl
     assert!(surface.offers_stop(&threads, "a"), "a running thread");
     assert!(!surface.offers_stop(&threads, "b"), "an idle thread");
     assert!(!surface.offers_stop(&threads, "c"), "a task member");
+}
+
+/// Presses Stop and hands the request to the host, which holds it; returns its id.
+fn stop_held(surface: &mut impl Surface, host: &mut FakeHost) -> u64 {
+    surface.press_stop();
+    let asked = requests_of(surface, RequestKind::Stop);
+    assert_eq!(asked.len(), 1, "one stop request");
+    let id = asked[0].id;
+    host.receive(asked[0].clone());
+    id
+}
+
+/// A stop shows until its run ends, and a failed one gives Stop back.
+pub fn a_stop_shows_until_its_run_ends(surface: &mut impl Surface) {
+    let mut host = FakeHost::new();
+    host.plan(RequestKind::Stop, Plan::Hold);
+    surface.open_running("t1");
+    let _ = surface.take_requests();
+    surface.press_stop();
+    assert!(surface.stopping(), "right after the press");
+    surface.press_stop();
+    let asked = requests_of(surface, RequestKind::Stop);
+    assert_eq!(asked.len(), 1, "one stop request");
+    let first = asked[0].id;
+    host.receive(asked[0].clone());
+
+    surface.type_text("hello");
+    surface.submit();
+    assert_eq!(requests_of(surface, RequestKind::Send).len(), 1, "sends");
+    assert!(surface.stopping());
+
+    surface.reply(host.refuse(first, "refused").expect("held stop"));
+    assert!(!surface.stopping(), "a failed stop");
+    assert!(surface.stop_offered());
+
+    let id = stop_held(surface, &mut host);
+    surface.reply(host.release(id).expect("held stop"));
+    assert!(surface.stopping(), "answered, still running");
+    surface.set_running("t1", false);
+    surface.set_running("t1", true);
+    assert!(!surface.stopping(), "a new run");
+    assert!(surface.stop_offered());
+
+    let id = stop_held(surface, &mut host);
+    surface.set_running("t1", false);
+    surface.set_running("t1", true);
+    assert!(!surface.stopping(), "a new run before the answer");
+    surface.reply(host.release(id).expect("held stop"));
+    assert!(!surface.stopping(), "a late answer");
+
+    let id = stop_held(surface, &mut host);
+    surface.reply(host.release(id).expect("held stop"));
+    surface.pass(2000);
+    assert!(!surface.stopping(), "the hold ran out");
+    assert!(surface.stop_offered());
 }

@@ -295,6 +295,7 @@ impl Model {
         }
         self.handshake = None;
         self.mirror.end_session();
+        self.stops.end_session();
         let dropped = self.picks.drop_unanswered();
         if let Some(open) = self.mirror.open().map(str::to_owned)
             && (self.commands.iter().any(|c| c.open == open)

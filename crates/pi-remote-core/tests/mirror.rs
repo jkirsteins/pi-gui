@@ -676,10 +676,9 @@ fn sends_steers_queues_and_stops(version: u16) {
         assert!(shell.view().thread.unwrap().composer.pending);
         shell.deliver(&mut desktop, &result(id, true, None));
     }
-    assert!(
-        shell.view().thread.unwrap().composer.pending,
-        "the stop is still waiting"
-    );
+    let composer = shell.view().thread.unwrap().composer;
+    assert!(!composer.pending, "a waiting stop is not pending");
+    assert!(composer.stopping);
     shell.deliver(&mut desktop, &result(stop, false, Some("Thread busy")));
     let composer = shell.view().thread.unwrap().composer;
     assert!(!composer.pending);
@@ -957,12 +956,37 @@ fn commands(shell: &Shell, desktop: &mut FakeDesktop) -> Vec<Message> {
 }
 
 #[test]
+fn a_stop_waiting_at_a_connection_loss_gives_way_to_the_real_state() {
+    let running = stale_case_snapshot(ThreadStatus::Running, false, false, false);
+    let (mut shell, mut desktop) = stale_case(&running);
+    shell.send(Event::Stop);
+    let c = shell.view().thread.unwrap().composer;
+    assert!(c.stopping && c.running && !c.pending && !c.can_stop);
+    assert!(c.can_steer && c.can_queue);
+    assert_eq!(commands(&shell, &mut desktop).len(), 1);
+
+    shell.closed(1006);
+    let c = shell.view().thread.unwrap().composer;
+    assert!(!c.stopping);
+    assert_eq!(
+        c.error.as_deref(),
+        Some("Not confirmed: the connection was lost.")
+    );
+
+    let mut desktop = reconnect_stale(&mut shell, &mut desktop, false);
+    shell.deliver(&mut desktop, &running);
+    let c = shell.view().thread.unwrap().composer;
+    assert!(c.running && !c.stopping && c.can_stop);
+    assert!(commands(&shell, &mut desktop).is_empty(), "no second stop");
+}
+
+#[test]
 fn unreachable_desktop_keeps_a_stale_view_that_allows_only_send() {
     let running = stale_case_snapshot(ThreadStatus::Running, false, false, false);
     for offline in [true, false] {
         let (mut shell, mut desktop) = stale_case(&running);
         shell.send(Event::Stop);
-        assert!(shell.view().thread.unwrap().composer.pending);
+        assert!(shell.view().thread.unwrap().composer.stopping);
         let mut before = shell.view();
         before.projects.iter_mut().for_each(|p| {
             p.menu = None;
