@@ -128,27 +128,6 @@ Pre-commit SHALL format the staged content of staged iOS Swift and `.rs` files w
 - **THEN** it exits non-zero, its output does not contain `formatted`, and the staged content and the working tree file are unchanged
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs scripts/git-hooks.test.mjs "pre-commit blocks a commit on a SwiftLint or clippy finding"`
 
-### Requirement: Pre-push runs the iOS and Rust checks only for the languages the pushed commits touch
-
-Pre-push SHALL list the files of every pushed commit the remote does not have yet, unquoted and with both sides of each rename. It SHALL run the iOS check (`pnpm check:ios`) when they touch iOS Swift files or the Swift lint configs, and the Rust check (`pnpm check:rust`) when they touch `.rs` files, `Cargo.toml`, `Cargo.lock` or `rust-toolchain.toml` (design.md Decision 8). It SHALL block the push when a check fails, and run no check otherwise.
-
-#### Scenario: Each push runs only the checks it needs
-
-- **GIVEN** a throwaway repository with a bare remote, the hooks installed, and stub check scripts at `apps/ios/scripts/ios.mjs` and `scripts/check-rust.mjs` that record their call
-- **WHEN** a new branch with one commit that changes only a `.ts` file is pushed
-- **THEN** the push succeeds and no check ran
-- **WHEN** two commits are pushed together, the first changing `apps/ios/Pi/A.swift` and the second a `.ts` file
-- **THEN** only the iOS check ran
-- **WHEN** a commit that adds a Swift file under `apps/ios/Pi/` whose base name is the letter U+00C4 (A with diaeresis) is pushed, a name git quotes by default
-- **THEN** only the iOS check ran
-- **WHEN** a commit that only renames that file to `nonSwift.txt` is pushed
-- **THEN** only the iOS check ran
-- **WHEN** a commit changing a `.rs` file is pushed
-- **THEN** only the Rust check ran
-- **WHEN** a commit changing a `.rs` file is pushed while the Rust stub exits 1
-- **THEN** the push fails, and the remote branch still points at the commit it had before
-- **Verified by:** `node plugins/lifecycle/bin/check.mjs scripts/git-hooks.test.mjs "pre-push runs only the checks for the languages the pushed commits touch"`
-
 ### Requirement: The iOS README documents every guardrail
 
 `apps/ios/README.md` SHALL have a `## Guardrails` section that lists every guardrail of this capability and the compiler settings, gives the pinned versions of SwiftLint, swift-format and Rust, and says how to install and run each. It SHALL say that moving to a newer Rust is a deliberate change of the version in `rust-toolchain.toml` and `rust-version`.
@@ -183,3 +162,23 @@ Pre-push SHALL list the files of every pushed commit the remote does not have ye
 - **THEN** it exits non-zero, and its output names `statement_position`
 - **AND** with a fake `swiftlint` that prints nothing for a lint, it exits 0
 - **Verified by:** `node plugins/lifecycle/bin/check.mjs apps/ios/scripts/swift-tools.test.mjs "a SwiftLint run that skips a rule fails the iOS lint"`
+
+### Requirement: Pre-push runs only the quick checks
+
+Pre-push SHALL run Prettier on the files of every pushed commit the remote does not have yet, and the client-core ratchet when those files include its inputs. It SHALL block the push when one of them fails. It SHALL NOT run the full Rust check (`pnpm check:rust`) or the full iOS check (`pnpm check:ios`).
+
+#### Scenario: A push with Rust and Swift changes runs no full check
+
+- **GIVEN** a throwaway repository with a bare remote, the hooks installed, and stubs for Prettier, the ratchet, the Rust check and the iOS check that record their call
+- **WHEN** a branch with a commit that changes a `.rs` file and a commit that changes an `apps/ios/Pi/` Swift file is pushed
+- **THEN** the push succeeds, and only Prettier ran
+- **WHEN** the base branch gets commits that change `Cargo.toml`, a Swift file and an `apps/desktop/src/` file, the branch merges the base branch, and the branch is pushed
+- **THEN** the push succeeds, and only Prettier and the ratchet ran
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs scripts/git-hooks.test.mjs "a push with Rust and Swift changes runs only Prettier and the ratchet"`
+
+#### Scenario: A push that breaks Prettier or the ratchet is blocked
+
+- **GIVEN** the same throwaway repository, with a pushed branch
+- **WHEN** a commit that changes an `apps/desktop/src/` file is pushed while the Prettier stub fails, and again while the ratchet stub fails
+- **THEN** each push fails, and the remote branch still points at the commit it had before
+- **Verified by:** `node plugins/lifecycle/bin/check.mjs scripts/git-hooks.test.mjs "pre-push blocks a push that breaks Prettier or the client-core ratchet"`
