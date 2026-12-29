@@ -6,7 +6,7 @@ import type { ThreadStartRecord } from "../../contracts/thread-start";
 import { ProviderLimitTracker } from "../conversation/provider-limits";
 import type { ProviderLimitStatus } from "../../contracts/limit-status";
 import { shareEqualRuntimeParts } from "./runtime-sharing";
-import { cutOffQuestions, cutOffQuestionsNotice } from "../conversation/cut-off-questions";
+import { cutOffNotice, cutOffQuestions } from "../conversation/cut-off-questions";
 import {
   section,
   tagMethodGroupsWhenProbed,
@@ -270,7 +270,7 @@ import {
   startedByFlag,
   workflowLeadFlag,
 } from "../orchestration/child-parent-flag";
-import { workflowLeadOf } from "../../contracts/task-threads";
+import { taskLeadOf, workflowLeadOf } from "../../contracts/task-threads";
 import { cardRoute, decidesPlanChanges } from "../../contracts/workflow-cards";
 import * as orchestration from "../orchestration/app-store-orchestration";
 import { workerRoleOfChild } from "../orchestration/worker-role";
@@ -4562,11 +4562,10 @@ export class DesktopAppStore {
       };
       // No runtime runs at launch, so a thread the catalog lists as running was interrupted.
       const { sessions: savedSessions } = await this.catalogStore.sessions.listSessions();
-      await this.markCatalogIdle(
-        savedSessions
-          .filter((entry) => entry.status === "running")
-          .map((entry) => entry.sessionRef),
-      );
+      const wasRunning = savedSessions
+        .filter((entry) => entry.status === "running")
+        .map((entry) => entry.sessionRef);
+      await this.markCatalogIdle(wasRunning);
       const cutOff = await this.catalogStore.sessions
         .takeOpenQuestions()
         .catch((error: unknown) => {
@@ -4619,8 +4618,12 @@ export class DesktopAppStore {
       void this.orchestrationOwner.reportInterruptedChildRuns().catch((error: unknown) => {
         console.error("[app-store] reporting interrupted child runs failed", error);
       });
-      void this.reaskCutOffQuestions(cutOff).catch((error: unknown) => {
-        console.error("[app-store] asking cut-off questions again failed", error);
+      const cutOffLeads = wasRunning.filter((ref) => {
+        const lead = taskLeadOf(this.state, ref);
+        return lead !== undefined && sessionKey(lead) === sessionKey(ref);
+      });
+      void this.tellCutOffThreads(cutOff, cutOffLeads).catch((error: unknown) => {
+        console.error("[app-store] telling cut-off threads failed", error);
       });
       this.publishStartupDiagnostics(startupDiagnostics);
     } catch (error) {
@@ -5165,38 +5168,44 @@ export class DesktopAppStore {
    * Catalog status `running` is written only by a live runtime: main resets it to idle when no
    * runtime can be running the thread (at launch, and after its process was lost).
    */
-  /** The marks were cleared before this runs, so a kill loses a message instead of sending it twice. */
-  private async reaskCutOffQuestions(
+  /**
+   * Tells each thread about the questions, or else the lead's turn, that the app's stop cut off.
+   * The marks and the running status were cleared before this runs, so a kill loses a message
+   * instead of sending it twice.
+   */
+  private async tellCutOffThreads(
     marks: readonly { sessionRef: SessionRef; requestIds: readonly string[] }[],
+    leads: readonly SessionRef[],
   ): Promise<void> {
+    const marked = new Set(marks.map((mark) => sessionKey(mark.sessionRef)));
+    const leadKeys = new Set(leads.map(sessionKey));
+    const threads = [
+      ...marks,
+      ...leads
+        .filter((sessionRef) => !marked.has(sessionKey(sessionRef)))
+        .map((sessionRef) => ({ sessionRef, requestIds: [] })),
+    ];
     await Promise.all(
-      marks.map(async ({ sessionRef, requestIds }) => {
+      threads.map(async ({ sessionRef, requestIds }) => {
         try {
           await this.ensureSessionReady(sessionRef);
-          const picked = cutOffQuestions(
-            this.sessionState.transcriptCache.get(sessionKey(sessionRef)) ?? [],
-            requestIds,
-          );
-          if (picked.length === 0) return;
-          await this.conversationOwner.deliverBackgroundInstruction(
-            sessionRef,
-            cutOffQuestionsNotice(picked),
-            {
-              alwaysQueue: true,
-              threadMessage: {
-                id: randomUUID(),
-                kind: "message",
-                appSender: { kind: "pi-gui" },
-              },
-              stillWanted: () =>
-                cutOffQuestions(
-                  this.sessionState.transcriptCache.get(sessionKey(sessionRef)) ?? [],
-                  requestIds,
-                ).length > 0,
+          const key = sessionKey(sessionRef);
+          const questions = () =>
+            cutOffQuestions(this.sessionState.transcriptCache.get(key) ?? [], requestIds);
+          const picked = questions();
+          const notice = cutOffNotice(picked, leadKeys.has(key));
+          if (!notice) return;
+          await this.conversationOwner.deliverBackgroundInstruction(sessionRef, notice, {
+            alwaysQueue: true,
+            threadMessage: {
+              id: randomUUID(),
+              kind: "message",
+              appSender: { kind: "pi-gui" },
             },
-          );
+            stillWanted: () => picked.length === 0 || questions().length > 0,
+          });
         } catch (error) {
-          console.error("[app-store] asking cut-off questions again failed", error);
+          console.error("[app-store] telling a cut-off thread failed", error);
         }
       }),
     );
