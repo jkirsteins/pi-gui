@@ -6,7 +6,8 @@ import type {
   ImageSource,
   Message,
 } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
-import { readImagePage } from "../../electron/remote/phone-images";
+import { readImagePage, type ImageAnswer } from "../../electron/remote/phone-images";
+import { PhoneImageQueue } from "../../electron/remote/phone-image-queue";
 import { PhoneView } from "../../electron/remote/phone-view";
 import type { TranscriptMessage } from "../../contracts/timeline-types";
 import { fakeClock, fakeHost, session, stateOf } from "./phone-fake-host";
@@ -318,4 +319,45 @@ test("page 0 is the bytes whose signature was checked", async () => {
   };
   const page = await readImagePage(handle as never, 0, 3000);
   expect(page?.bytes.subarray(0, 8)).toEqual(Buffer.from(signature));
+});
+
+test("a page read that waits lets no more than 32 pages out at once", async () => {
+  const time = fakeClock();
+  const sent: number[] = [];
+  const queue = new PhoneImageQueue((message) => {
+    if (message.type === "image_page") sent.push(message.content.offset);
+  }, time.clock);
+  let release = () => {};
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  for (let index = 0; index < 40; index += 1) {
+    const answer: ImageAnswer = async () => {
+      if (index === 0) await waiting;
+      return {
+        type: "image_page",
+        content: {
+          thread: "ws:t",
+          image: fileImage("/tmp/a.png"),
+          offset: index,
+          total: 40,
+          data: "",
+          attempt: 1,
+        },
+      };
+    };
+    queue.add("a", async () => answer);
+  }
+  for (let turn = 0; turn < 5; turn += 1) await flush();
+  time.advanceTo(2000);
+  release();
+  for (let turn = 0; turn < 5; turn += 1) await flush();
+  const upTo = (count: number) => Array.from({ length: count }, (_, index) => index);
+  expect(sent).toEqual(upTo(32));
+
+  time.advanceTo(3000);
+  for (let turn = 0; turn < 5; turn += 1) await flush();
+  expect(sent.length).toBeLessThanOrEqual(62);
+  expect(sent).toEqual(upTo(sent.length));
+  queue.dispose();
 });
