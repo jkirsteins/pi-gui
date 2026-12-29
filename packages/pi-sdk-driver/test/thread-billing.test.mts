@@ -405,7 +405,9 @@ await test("picking the API key recovers a stopped openai thread when models.jso
   const env = await setup({ openai: oauth(PLAN_OPENAI) });
   try {
     const modelsPath = join(dirname(env.authPath), "models.json");
-    const models = JSON.parse(await readFile(modelsPath, "utf8"));
+    const models = JSON.parse(await readFile(modelsPath, "utf8")) as {
+      providers: { openai: { authHeader?: boolean } };
+    };
     models.providers.openai.authHeader = true;
     await writeFile(modelsPath, JSON.stringify(models));
     const thread = await env.driver.createSession(env.workspace, {
