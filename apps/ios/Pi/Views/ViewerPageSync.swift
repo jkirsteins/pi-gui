@@ -36,8 +36,11 @@ struct ViewerPageSync {
 
     mutating func swipeEnded(completed: Bool, shown: String?) -> ViewerPageStep {
         swiping = false
-        // A cancelled swipe stays on its page, which the core may have left meanwhile.
-        if !completed, let last, shown != last.current {
+        // The core may have left the page meanwhile: a cancelled swipe stays on it, and a swipe may
+        // land on an image that failed.
+        if let last, shown != last.current,
+            !completed || !last.images.contains(where: { $0.id == shown })
+        {
             return .show(last.current)
         }
         return .reset

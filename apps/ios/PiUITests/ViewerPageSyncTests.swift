@@ -28,4 +28,11 @@ final class ViewerPageSyncTests: XCTestCase {
         sync.swipeBegan()
         XCTAssertEqual(sync.swipeEnded(completed: true, shown: "b"), .reset)
     }
+
+    func testASwipeThatLandsOnAFailedImageShowsTheCoresPlace() {
+        var sync = opened()
+        sync.swipeBegan()
+        XCTAssertEqual(sync.apply(viewer(["a", "c"], current: "a"), shown: "a"), .none)
+        XCTAssertEqual(sync.swipeEnded(completed: true, shown: "b"), .show("a"))
+    }
 }
