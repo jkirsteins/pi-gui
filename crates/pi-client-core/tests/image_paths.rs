@@ -42,3 +42,12 @@ fn a_windows_file_url_and_its_drive_path_are_one_image() {
     assert_eq!(decoded_path("file:///tmp/x.png"), "/tmp/x.png");
     assert_eq!(decoded_path("/C/x.png"), "/C/x.png");
 }
+
+#[test]
+fn a_posix_path_that_looks_like_a_drive_stays_its_own_image() {
+    let mut images = NamedImages::default();
+    images.embedded("C:/shots/step.png");
+    let named = images.block(&[(PathText::Code, "/C:/shots/step.png")]);
+    assert_eq!(named, ["/C:/shots/step.png"]);
+    assert_eq!(decoded_path("/C:/x.png"), "/C:/x.png");
+}

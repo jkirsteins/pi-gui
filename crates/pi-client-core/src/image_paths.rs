@@ -61,16 +61,19 @@ pub fn display_source(src: &str) -> String {
 /// The decoded path a local source names; two sources with the same one are the same image.
 #[must_use]
 pub fn decoded_path(src: &str) -> String {
-    let path = match file_url_rest(src) {
-        Some(rest) => rest.strip_prefix("localhost").unwrap_or(rest),
-        None => src,
-    };
-    drive_form(display_source(path))
+    let rest = file_url_rest(src);
+    let url = rest.is_some();
+    let path = rest.map_or(src, |rest| rest.strip_prefix("localhost").unwrap_or(rest));
+    drive_form(display_source(path), url)
 }
 
-/// A Windows drive path in one form: no leading `/`, and `/` between its parts.
-fn drive_form(path: String) -> String {
-    let bare = path.strip_prefix('/').unwrap_or(&path);
+/// A Windows drive path in one form, with `/` between its parts. Only a `file://` URL puts a `/`
+/// before the drive: a path written that way is a POSIX path.
+fn drive_form(path: String, url: bool) -> String {
+    let bare = match path.strip_prefix('/') {
+        Some(rest) if url => rest,
+        _ => &path,
+    };
     match bare.as_bytes() {
         [letter, b':', b'/' | b'\\', ..] if letter.is_ascii_alphabetic() => bare.replace('\\', "/"),
         _ => path,
