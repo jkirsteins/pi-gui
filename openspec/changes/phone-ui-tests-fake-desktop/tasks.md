@@ -2,13 +2,13 @@
 
 ## 1. The program
 
-- [ ] 1.1 Write `crates/pi-remote-node/examples/fake_desktop.rs` as design Decisions 1 to 3 say. No new dependency. A connection that closes early must not print a panic.
+- [x] 1.1 Write `crates/pi-remote-node/examples/fake_desktop.rs` as design Decisions 1 to 3 say. No new dependency. A connection that closes early must not print a panic.
 
 ## 2. The test command
 
-- [ ] 2.1 `ios.mjs test` builds and starts the program as Decisions 3 and 4 say, and passes the pairing. The run fails when the program ends early.
-- [ ] 2.2 Write `apps/ios/scripts/fake-desktop.test.mjs` with the two checks of the spec. Add it to `test:guards` in `package.json`, with the life check skipped where `/usr/bin/lockf` is missing. Check that CI's guard job has Cargo; if not, skip the dependency part there with a message.
-- [ ] 2.3 See the life check fail when the program ignores the end of stdin, and undo it.
+- [x] 2.1 `ios.mjs test` builds and starts the program as Decisions 3 and 4 say, and passes the pairing. The run fails when the program ends early.
+- [x] 2.2 Write `apps/ios/scripts/fake-desktop.test.mjs` with the two checks of the spec. Add it to `test:guards` in `package.json`, with the life check skipped where `/usr/bin/lockf` is missing. Check that CI's guard job has Cargo; if not, skip the dependency part there with a message.
+- [x] 2.3 See the life check fail when the program ignores the end of stdin, and undo it.
 
 ## 3. The UI tests
 

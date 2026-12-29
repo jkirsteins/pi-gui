@@ -1,0 +1,199 @@
+//! A fake desktop for the iPhone UI tests: relay and desktop in one, over plain `ws://` on 127.0.0.1.
+//!
+//! It prints one line, the pairing for `PI_TEST_LEGACY_PAIRING`, and ends when its stdin closes.
+//! Every connection starts from the same threads, so a test never sees what another test sent.
+
+use data_encoding::{BASE64, BASE64URL_NOPAD};
+use pi_remote_protocol::{
+    DeviceRegistry, EntryKind, Message, Project, SUPPORTED_VERSIONS, Session, StateSnapshot,
+    StaticKeypair, ThreadAction, ThreadStatus, ThreadSummary, TranscriptEntry, TranscriptPage,
+    respond,
+};
+use std::io::Read;
+use std::net::{TcpListener, TcpStream};
+use tungstenite::{Message as Frame, WebSocket};
+
+const DESKTOP_KEY: [u8; 32] = [9; 32];
+const PHONE_KEY: [u8; 32] = [7; 32];
+
+fn main() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
+    let port = listener.local_addr().expect("the listener is bound").port();
+    let pairing = serde_json::json!({
+        "relay_url": format!("ws://127.0.0.1:{port}"),
+        "room_id": "fake-desktop",
+        "phone_id": "fake-phone",
+        "desktop_key": StaticKeypair::from_private(DESKTOP_KEY).public,
+        "phone_key": BASE64URL_NOPAD.encode(&PHONE_KEY),
+        "relay_key": "Dev",
+    });
+    println!("{}", BASE64.encode(pairing.to_string().as_bytes()));
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            std::thread::spawn(move || {
+                if let Err(e) = serve(stream) {
+                    eprintln!("closed: {e}");
+                }
+            });
+        }
+    });
+    std::io::stdin().read_to_end(&mut Vec::new()).ok();
+}
+
+fn serve(stream: TcpStream) -> Result<(), tungstenite::Error> {
+    // A connection that closes before the WebSocket handshake is only a probe.
+    let Ok(mut socket) = tungstenite::accept(stream) else {
+        return Ok(());
+    };
+    socket.send(Frame::text(r#"{"type":"challenge","nonce":"n"}"#))?;
+    let mut desktop = Desktop::new();
+    let mut session = None;
+    loop {
+        match socket.read()? {
+            Frame::Text(text) if text.as_str() == "ping" => socket.send(Frame::text("pong"))?,
+            // The only other text is the phone's proof, which this program does not check.
+            Frame::Text(_) => {
+                socket.send(Frame::text(r#"{"type":"presence","desktop":"online"}"#))?;
+            }
+            Frame::Binary(bytes) => match &mut session {
+                None => session = Some(handshake(&mut socket, &bytes)?),
+                Some(session) => {
+                    let message = session.decrypt(&bytes).expect("a frame of the phone");
+                    for answer in desktop.answer(message) {
+                        socket.send(Frame::binary(session.encrypt(&answer).expect("encrypts")))?;
+                    }
+                }
+            },
+            _ => {}
+        }
+    }
+}
+
+fn handshake(
+    socket: &mut WebSocket<TcpStream>,
+    first: &[u8],
+) -> Result<Session, tungstenite::Error> {
+    let phone = StaticKeypair::from_private(PHONE_KEY).public;
+    let mut registry: DeviceRegistry = serde_json::from_value(
+        serde_json::json!({ "known": [phone], "revoked": [], "pairings": [] }),
+    )
+    .expect("a registry with the phone");
+    let mut seed = [0; 32];
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut seed))
+        .expect("randomness");
+    let response = respond(
+        &StaticKeypair::from_private(DESKTOP_KEY),
+        SUPPORTED_VERSIONS,
+        &mut registry,
+        0,
+        seed,
+        first,
+    );
+    socket.send(Frame::binary(response.reply.expect("a handshake reply")))?;
+    Ok(response.outcome.expect("the phone is known").session)
+}
+
+struct Desktop {
+    seq: u32,
+    open: Option<String>,
+    transcript: Vec<TranscriptEntry>,
+}
+
+impl Desktop {
+    fn new() -> Self {
+        let mut transcript = Vec::new();
+        for i in 0..6 {
+            let (kind, text) = if i % 2 == 0 {
+                (EntryKind::User, "Question")
+            } else {
+                (EntryKind::Assistant, "Answer")
+            };
+            transcript.push(entry(i, kind, &format!("{text} {i}"), None));
+        }
+        Self {
+            seq: 0,
+            open: None,
+            transcript,
+        }
+    }
+
+    fn answer(&mut self, message: Message) -> Vec<Message> {
+        match message {
+            Message::Subscribe { thread } => {
+                self.open = thread;
+                vec![self.snapshot()]
+            }
+            Message::Command {
+                id,
+                action: ThreadAction::Send { .. },
+                ..
+            } => {
+                let result = Message::CommandResult {
+                    id,
+                    ok: true,
+                    error: None,
+                    thread: None,
+                    run: None,
+                };
+                vec![result, self.snapshot()]
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn snapshot(&mut self) -> Message {
+        self.seq += 1;
+        let mut threads = vec![
+            thread("running", "Running thread"),
+            thread("waiting", "Waiting thread"),
+        ];
+        threads[0].status = ThreadStatus::Running;
+        threads[1].needs_you = true;
+        threads.extend((1..=30).map(|i| thread(&format!("idle-{i}"), &format!("Thread {i}"))));
+        Message::StateSnapshot(StateSnapshot {
+            seq: self.seq,
+            projects: vec![Project {
+                id: "project".into(),
+                name: "Project".into(),
+                offers_worktree: false,
+                offers_process: false,
+                icon: None,
+                offers_run: false,
+                offers_remove_worktree: false,
+            }],
+            threads,
+            transcript: self.open.clone().map(|thread| TranscriptPage {
+                thread,
+                start: 0,
+                entries: self.transcript.clone(),
+            }),
+            cards: Vec::new(),
+            mcp_waits: Vec::new(),
+            queue: Vec::new(),
+            merge_queue: Vec::new(),
+            limits: Vec::new(),
+            intent: None,
+            workflow: None,
+        })
+    }
+}
+
+fn thread(id: &str, title: &str) -> ThreadSummary {
+    serde_json::from_value(serde_json::json!({ "id": id, "project_id": "project", "title": title, "status": "idle", "needs_you": false })).expect("a thread")
+}
+
+fn entry(index: u32, kind: EntryKind, text: &str, message_id: Option<String>) -> TranscriptEntry {
+    TranscriptEntry {
+        index,
+        kind,
+        text: text.into(),
+        streaming: false,
+        question: None,
+        images: Vec::new(),
+        tool: None,
+        worked_ms: None,
+        decision: None,
+        message_id,
+    }
+}
