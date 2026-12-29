@@ -115,4 +115,4 @@ function readLockedPiCodingAgentVersion() {
 
 ## 3. Mac package
 
-- [ ] 3.1 Run the scenario "A freshly packaged macOS app passes the dependency check" with its "Verified by" command. It must exit 0.
+- [x] 3.1 Run the scenario "A freshly packaged macOS app passes the dependency check" with its "Verified by" command. It must exit 0.
