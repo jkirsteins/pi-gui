@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-15T17:41:49Z'
+updated_date: '2026-12-29T21:42:54Z'
 labels:
   - desktop
   - performance
@@ -51,3 +52,9 @@ Related tasks: TASK-281.39 (the first measurement, 83 min of real use: slow keyd
 - [ ] #2 Untagged main time during active use is under 20%
 - [ ] #3 Every remaining source that blocks main or the renderer over 200 ms is fixed or has its own TASK-281 subtask with its numbers
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-29: the user closed epic TASK-281 now, on the Dec 15 numbers: on a copy of their data, jk had 0 slow composer keydowns out of 150 and 2 slow hovers out of 72 (before commit 64d05be5 the median slow keydown was 2.6 s). This work is no longer wanted. It never started.
+<!-- SECTION:NOTES:END -->
