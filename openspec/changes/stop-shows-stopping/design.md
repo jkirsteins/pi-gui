@@ -110,7 +110,7 @@ The checks leave out:
 
 ## Review fix round 1
 
-Review of PR #311 at `0d6ab8378`. The designer checked each finding against the code at that head, and tried the fixes for 1, 3 and 4 in the scratch folder, under `fix-round-1`. Accepted: 1, 3, 4. Refuted: 2. No scenario changes: every text and every `Verified by` command stays as it is.
+Review of PR #311 at `0d6ab8378`. The designer checked each finding against the code at that head, and tried the fixes for 1, 3 and 4 in the scratch folder, under `fix-round-1`. Accepted: 1, 3, 4. Closed by the user with no code change: 2. No scenario changes: every text and every `Verified by` command stays as it is.
 
 ### Finding 1: an old stop's success clears a newer stop's error (accepted, rule 1)
 
@@ -132,17 +132,11 @@ Test: in `crates/pi-remote-core/tests/mirror.rs`, add `a_late_success_keeps_a_ne
 
 It fails on the PR's code at step 3. With only the stop part of the fix it still fails, at the message's answer, so it needs both parts.
 
-### Finding 2: an answer before a child's cancel is done (refuted)
+### Finding 2: an answer before a child's cancel is done (real but rare, accepted by the user, no code change)
 
-The probe makes the close of a question fail while the cancel of the same thread waits. The real app does not give that combination:
+The path that the reviewer found is real. A runtime that was suspended can lose a child's session lease to another writer. `refreshHeldLeases` in `session-supervisor.ts` then starts `closeSession`, which marks the record as closed and waits for the abort. Until that close is done, the close of a question goes through `ensureRecord`, which tries to open the thread again and fails with `SESSION_LEASED`. The cancel can still wait for the abort at that time, so the phone gets the failure before the cancel is done.
 
-- `cancelPendingDialogsForSession` sends a close only for a question that is open. The driver's `respondToHostUiRequest` returns the thread's live record at once, and then only resolves a promise. It can fail only when the thread has no live record, and closing a record also ends its open questions.
-- Both calls go to the same runtime process. When that process exits, both fail together, and the run is over.
-- The other steps of a stop do not throw: `conversationOwner.cancelCurrentRun` catches its errors, and `dropChildNotice` only changes state. So one thread's failure does not end the wait for the other threads in `stopTree`.
-
-The `Promise.all` is older than this change (`cf0b1479d`, already in `jk`). It is also the better choice here. A tool that waits for an open question keeps its run alive, so if a close did fail, the cancel might never end. Waiting for both would then leave the phone on "Stopping..." without an error. The fast failure gives Stop back with the reason, which is what the user asked for.
-
-No code change.
+The user closed the finding and accepts this early failure. Waiting for both calls could leave Stop hanging with no error. The early failure gives Stop back with the reason. The `Promise.all` that causes it is older than this change (`cf0b1479d`, already in `jk`).
 
 ### Finding 3: the check does not prove the 2 seconds (accepted, rule 3)
 
