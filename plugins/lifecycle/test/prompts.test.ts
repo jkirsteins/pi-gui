@@ -316,6 +316,26 @@ test("the babysitter merges the base only for the merge queue's update, with no 
   assert.match(line("- After anything you push"), /except the merge queue's update/);
 });
 
+test("the lead asks only for the archive and ready when the review is over", () => {
+  const text = read("lead.md");
+  const review = text.slice(text.indexOf("## Review"), text.indexOf("## Findings in scope"));
+  const line = review.split("\n").find((entry) => entry.includes("gh pr ready"))!;
+  assert.match(line, /Ask for nothing else in that message\./);
+  assert.match(
+    line,
+    /Do not have the base branch merged in, also when it moved, when the pull request shows a conflict, or when the base was merged in earlier in this task/,
+  );
+  assert.match(line, /Do not ask for another run of the checks: the `set_stage` call runs them\./);
+  const rule = read("always.md")
+    .split("\n")
+    .find((entry) => entry.startsWith("7. "))!;
+  assert.match(
+    rule,
+    /Once the pull request is open, that happens only when the merge queue asks for it/,
+  );
+  assert.doesNotMatch(rule, /Bring a branch up to date/);
+});
+
 test("the lead has the base merged only on the merge queue's update message, with no local checks", () => {
   const text = read("lead.md");
   const merge = text.slice(text.indexOf("## Merge"));
