@@ -19,4 +19,4 @@
 ## 4. Finish
 
 - [x] 4.1 Update the `test` row and the debug switches part of `apps/ios/README.md`.
-- [ ] 4.2 Run every `Verified by` command, a full `ios.mjs test`, `pnpm check`, `pnpm check:ios` and `pnpm check:rust`.
+- [x] 4.2 Run every `Verified by` command, a full `ios.mjs test`, `pnpm check`, `pnpm check:ios` and `pnpm check:rust`.
