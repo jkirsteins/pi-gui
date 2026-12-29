@@ -1336,6 +1336,9 @@ app
         decidesPlanChanges: (caller) => store.decidesPlanChanges(caller),
         answerQuestion: (caller, input) =>
           store.answerWorkflowQuestion(caller, input.questionId, input.answer, input.decision),
+        putQuestion: (caller, input) => store.putWorkflowQuestion(caller, input),
+        settleUserCard: (caller, input) =>
+          store.settleWorkflowUserCard(caller, input.questionId, input.pick),
         approve: (caller, workflow) => store.addWorkflow(caller, workflow),
       },
       workspaceOfCaller: (caller) =>

@@ -299,6 +299,9 @@ import {
   createWorkflowOwner,
   type AnswerDecision,
   type AnswerResult,
+  type PutResult,
+  type SettleResult,
+  type UserQuestion,
 } from "../workflows/app-store-workflows";
 import { ThreadPauseOwner, type ThreadPauseView } from "../thread-pause/pause-owner";
 import { isTopLevel, subThreadKeys, type PauseTopology } from "../thread-pause/pause-tree";
@@ -1350,10 +1353,6 @@ export class DesktopAppStore {
       appendNoteOnce: async (ref, id, note) => {
         await this.ensureSessionReady(ref, { refreshCommands: false });
         return this.driver.appendThreadNoteOnce(ref, id, note);
-      },
-      appendQuestionRecord: async (ref, write) => {
-        await this.ensureSessionReady(ref, { refreshCommands: false });
-        await this.driver.appendQuestionRecord(ref, write);
       },
       respond: (ref, response) => this.answerDialog(ref, response),
       startLead: ({ projectWorkspaceId, title, startPoint, workflowSessionId }) => {
@@ -2558,6 +2557,20 @@ export class DesktopAppStore {
   ): Promise<AnswerResult> {
     await this.initialize();
     return this.workflowOwner.answerQuestion(caller, questionId, answer, decision);
+  }
+
+  async putWorkflowQuestion(caller: SessionRef, input: UserQuestion): Promise<PutResult> {
+    await this.initialize();
+    return this.workflowOwner.putQuestion(caller, input);
+  }
+
+  async settleWorkflowUserCard(
+    caller: SessionRef,
+    questionId: string,
+    pick: string | undefined,
+  ): Promise<SettleResult> {
+    await this.initialize();
+    return this.workflowOwner.settleUserCard(caller, questionId, pick);
   }
 
   tickWorkflows(): Promise<void> {
@@ -6143,9 +6156,6 @@ export class DesktopAppStore {
           this.workflowOwner.relayQuestions().catch((error: unknown) => {
             console.error("[app-store] relayQuestions failed", error);
           });
-          this.workflowOwner.mirrorQuestions().catch((error: unknown) => {
-            console.error("[app-store] mirrorQuestions failed", error);
-          });
         }
         break;
     }
@@ -6262,17 +6272,6 @@ export class DesktopAppStore {
       )
     ) {
       this.tickMergeQueueInBackground();
-    }
-    if (
-      event.type === "transcriptItemAppended" &&
-      event.item.kind === "question" &&
-      event.item.outcome
-    ) {
-      this.workflowOwner
-        .mirrorOutcome(event.item.requestId, event.item.outcome)
-        .catch((error: unknown) => {
-          console.error("[app-store] mirrorOutcome failed", error);
-        });
     }
     if (subscriptionKey !== key) {
       this.migrateSessionSubscriptionKey(subscriptionKey, key);

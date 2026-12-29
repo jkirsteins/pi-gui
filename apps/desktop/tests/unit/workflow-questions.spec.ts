@@ -5,10 +5,13 @@ import type { WorkflowNode, WorkflowRecord } from "../../contracts/workflows";
 import {
   createWorkflowOwner,
   type AnswerResult,
+  type PutResult,
+  type UserQuestion,
   type WorkflowOwnerHost,
 } from "../../electron/workflows/app-store-workflows";
 import {
   createAnswerSubtaskQuestionTool,
+  createPutSubtaskQuestionToUserTool,
   type AnswerMessage,
 } from "../../electron/workflows/workflow-runtime";
 import type { DesktopAppState } from "../../contracts/desktop-state";
@@ -56,7 +59,7 @@ const ask = (requestId: string): SessionExtensionDialogRecord => ({
   askUser: true,
 });
 
-test("only the workflow's own lead questions are relayed and answered, once each", async () => {
+test("every card of the workflow's own leads is relayed, once each, and answered as its type allows", async () => {
   const workflows = [
     workflow("W1", "wf-1", [lead("TASK-1.2", 1, "L1"), lead("TASK-1.3", 2, "L2")]),
     workflow("W2", "wf-2", [lead("TASK-2.2", 1, "L3")]),
@@ -120,7 +123,6 @@ test("only the workflow's own lead questions are relayed and answered, once each
     }),
     appendNote: async () => undefined,
     appendNoteOnce: async () => true,
-    appendQuestionRecord: async () => undefined,
     respond: async (of, response) => {
       if (rejectNext) {
         rejectNext = false;
@@ -136,18 +138,31 @@ test("only the workflow's own lead questions are relayed and answered, once each
   await owner.relayQuestions();
 
   const to = (id: string) => delivered.filter((entry) => entry.ref.sessionId === id);
-  expect(to("wf-1")).toHaveLength(1);
-  expect(to("wf-1")[0]!.text).toContain("q1");
-  expect(to("wf-1")[0]!.text).toContain("TASK-1.2");
+  const sent = (thread: string, id: string) =>
+    to(thread).filter((entry) => entry.text.includes(`Question id: ${id}`));
+  expect(to("wf-1")).toHaveLength(3);
+  expect(sent("wf-1", "q1")[0]!.text).toContain("TASK-1.2");
+  expect(sent("wf-1", "q1")[0]!.text).toContain(
+    "Other questions is set to Lead decides for this thread, so you decide.",
+  );
+  expect(sent("wf-1", "d1")[0]!.text).toContain(
+    "Design and plan approval is set to Ask me for this thread, so the user decides and you do not. Put it to the user with put_subtask_question_to_user and this question id. Do not copy the card:",
+  );
+  expect(sent("wf-1", "m1")[0]!.text).toContain("TASK-1.3");
+  expect(sent("wf-1", "m1")[0]!.text).toContain("Merge is set to Ask me for this thread");
   expect(to("wf-2")).toHaveLength(1);
   expect(to("wf-2")[0]!.text).toContain("q3");
-  for (const id of ["d1", "m1", "q9"])
-    expect(delivered.some((entry) => entry.text.includes(id))).toBe(false);
+  expect(delivered.some((entry) => entry.text.includes("q9"))).toBe(false);
 
   for (const id of ["d1", "m1", "q3", "q9"]) {
-    const result = await owner.answerQuestion(ref("wf-1"), id, "Postgres");
+    const result = await owner.answerQuestion(ref("wf-1"), id, "Confirm");
     expect(result.answered, id).toBe(false);
   }
+  expect(await owner.answerQuestion(ref("wf-1"), "d1", "Confirm")).toMatchObject({
+    reason: expect.stringContaining(
+      "Design and plan approval is set to Ask me for this thread, so the user decides. Put the question to the user with put_subtask_question_to_user first.",
+    ),
+  });
   expect(responded).toEqual([]);
 
   rejectNext = true;
@@ -192,18 +207,22 @@ test("answer_subtask_question answers through main and records the answer, and r
         asked.push(input);
         return result;
       },
+      putQuestion: () => ({ put: false, reason: "unused" }),
+      settleUserCard: async () => ({ passed: false }),
       approve: async () => true,
     },
     (message) => records.push(message),
   );
   expect(tool.description).toContain(
-    "a card of a thread under this thread (a subtask lead of the epic workflow this thread runs, a worker or a helper) whose decision type is set to Lead decides for this thread",
+    "a card of a thread under this thread (a subtask lead of the epic workflow this thread runs, a worker or a helper). Use it when the card's decision type is set to Lead decides for this thread",
   );
   expect(tool.description).toContain(
     "A card with no type of its own has the type Other questions.",
   );
-  expect(tool.description).not.toContain("Sub-thread cards");
-  expect(tool.description).not.toContain("ask the user with ask_user first");
+  expect(tool.description).toContain(
+    "When the type is set to Ask me, the user decides: put the question to them with put_subtask_question_to_user.",
+  );
+  expect(tool.description).not.toContain("ask_user");
   const run = async (params: Record<string, unknown>) =>
     (await tool.execute("c", params, undefined, undefined, {} as never)).content
       .map((part) => (part as { text: string }).text)
@@ -268,7 +287,143 @@ test("answer_subtask_question answers through main and records the answer, and r
   expect(records).toHaveLength(2);
 });
 
-test("a lead's card goes to the workflow lead only when the workflow thread lets it decide", async () => {
+test("the put tool shows the lead's own card, returns at once and records the pick that was passed on", async () => {
+  const records: AnswerMessage[] = [];
+  const puts: unknown[] = [];
+  const settles: unknown[] = [];
+  let pick!: (value: string | undefined) => void;
+  const shown: { title: string; options: string[]; opts: unknown }[] = [];
+  let put: PutResult = {
+    put: true,
+    title: "Which database do we keep?\n\nBody",
+    labels: ["Keep Postgres (recommended)", "Move to SQLite"],
+    decisionType: "question",
+    where: "subtask TASK-1.2 (Second)",
+    subtask: { taskId: "TASK-1.2", title: "Second" },
+    from: "Implementer",
+  };
+  const tool = createPutSubtaskQuestionToUserTool(
+    {
+      callerOf: () => ref("wf-1"),
+      workflowOf: () => null,
+      loadBacklog: async () => {
+        throw new Error("unused");
+      },
+      changeWorkflow: async () => ({ saved: false, reason: "unused" }),
+      decidesPlanChanges: () => false,
+      decisionValues: () => resolvedValues(undefined, { rootWorkspaceId: "" }),
+      answerQuestion: async () => ({ answered: false, reason: "unused" }),
+      putQuestion: (_caller, input) => {
+        puts.push(input);
+        return put;
+      },
+      settleUserCard: async (_caller, input) => {
+        settles.push(input);
+        return input.pick
+          ? {
+              passed: true,
+              answer: "SQLite",
+              result: {
+                answered: true,
+                taskId: "TASK-1.2",
+                title: "Second",
+                question: "Which database?",
+              },
+            }
+          : { passed: false };
+      },
+      approve: async () => true,
+    },
+    (message) => records.push(message),
+  );
+  for (const text of [
+    "as your own card in your own words",
+    "Use it for every card whose decision type is set to Ask me for this thread: the user decides it and you do not.",
+    "The call returns at once and the card stays open.",
+    "When the user picks an option, pi-gui sends that option's answer to the asking thread",
+  ])
+    expect(tool.description).toContain(text);
+  const ctx = {
+    hasUI: true,
+    ui: {
+      select: (title: string, options: string[], opts: unknown) => {
+        shown.push({ title, options, opts });
+        return new Promise<string | undefined>((resolve) => (pick = resolve));
+      },
+    },
+  };
+  const run = async (params: Record<string, unknown>, context: unknown = ctx) =>
+    (await tool.execute("c", params, undefined, undefined, context as never)).content
+      .map((part) => (part as { text: string }).text)
+      .join("\n");
+  const good = {
+    question_id: "q1",
+    question: "Which database do we keep?",
+    context: "Body",
+    options: [
+      { label: "Keep Postgres (recommended)", answer: "Postgres" },
+      { label: " Move to SQLite ", answer: "SQLite" },
+    ],
+  };
+
+  expect(await run({ ...good, question_id: " " })).toContain("Nothing was shown");
+  expect(await run(good, { hasUI: false })).toContain("Nothing was shown");
+  expect(puts).toEqual([]);
+
+  expect(await run(good)).toBe(
+    "The card is open for the user. It is about subtask TASK-1.2 (Second). Do not wait for the answer: pi-gui sends the user's pick to that thread by itself and records it here. Go on with other work or end your turn.",
+  );
+  expect(puts).toEqual([
+    {
+      questionId: "q1",
+      question: "Which database do we keep?",
+      context: "Body",
+      options: [
+        { label: "Keep Postgres (recommended)", answer: "Postgres" },
+        { label: "Move to SQLite", answer: "SQLite" },
+      ],
+    },
+  ]);
+  expect(shown).toEqual([
+    {
+      title: "Which database do we keep?\n\nBody",
+      options: ["Keep Postgres (recommended)", "Move to SQLite"],
+      opts: {
+        askUser: true,
+        decisionType: "question",
+        subtask: { taskId: "TASK-1.2", title: "Second" },
+        from: "Implementer",
+      },
+    },
+  ]);
+  expect(settles).toEqual([]);
+
+  pick("Move to SQLite");
+  await expect.poll(() => records.length).toBe(1);
+  expect(settles).toEqual([{ questionId: "q1", pick: "Move to SQLite" }]);
+  expect(records[0]).toEqual({
+    customType: "workflow-answer",
+    content: [
+      "Answered a question from TASK-1.2 (Second): Which database?",
+      "Answer: SQLite",
+      "Decided by: the user",
+      "Reason: The user picked it on your card.",
+    ].join("\n"),
+  });
+
+  await run({ ...good, ask_reason: " It is  a matter of taste. " });
+  expect(puts[1]).toMatchObject({ askReason: "It is  a matter of taste." });
+  pick(undefined);
+  await expect.poll(() => settles.length).toBe(2);
+  expect(settles[1]).toEqual({ questionId: "q1" });
+  expect(records).toHaveLength(1);
+
+  put = { put: false, reason: "No open card. Nothing was shown." };
+  expect(await run(good)).toBe("No open card. Nothing was shown.");
+  expect(shown).toHaveLength(2);
+});
+
+test("every choice and confirmation of a lead goes to the workflow lead, which decides only the types set to Lead decides", async () => {
   let settings = [
     ["design", "lead"],
     ["backlog", "lead"],
@@ -306,6 +461,8 @@ test("a lead's card goes to the workflow lead only when the workflow thread lets
     },
     { kind: "input", requestId: "i1", title: "Name it" },
   ];
+  /** The cards the workflow thread shows for the user, as the put tool opened them. */
+  let own: SessionExtensionDialogRecord[] = [];
   const delivered: { ref: SessionRef; text: string }[] = [];
   const responded: { ref: SessionRef; response: HostUiResponse }[] = [];
   const notes: { ref: SessionRef; customType: string; text: string }[] = [];
@@ -325,8 +482,12 @@ test("a lead's card goes to the workflow lead only when the workflow thread lets
     deliver: async (to, text) => {
       delivered.push({ ref: to, text });
     },
-    pendingDialogs: () =>
-      dialogs.filter((dialog) => !responded.some((r) => r.response.requestId === dialog.requestId)),
+    pendingDialogs: (of) =>
+      of.sessionId === "wf-1"
+        ? own
+        : dialogs.filter(
+            (dialog) => !responded.some((r) => r.response.requestId === dialog.requestId),
+          ),
     ...cardRoutingFake({
       workflows: () => records,
       openThreads: () => [ref("L1")],
@@ -343,7 +504,6 @@ test("a lead's card goes to the workflow lead only when the workflow thread lets
     appendNote: async (to, note) => {
       notes.push({ ref: to, customType: note.customType, text: note.text });
     },
-    appendQuestionRecord: async () => undefined,
     respond: async (of, response) => {
       responded.push({ ref: of, response });
     },
@@ -364,42 +524,208 @@ test("a lead's card goes to the workflow lead only when the workflow thread lets
     leadDecisions: settings,
   });
   const forUser = () => leadCardsForUser(state(), ref("L1")).map((dialog) => dialog.requestId);
+  const wf = ref("wf-1");
 
   await owner.relayQuestions();
   await owner.relayQuestions();
   const relayed = (id: string) =>
     delivered.filter((entry) => entry.text.includes(`Question id: ${id}`));
-  expect(delivered).toHaveLength(2);
-  expect(delivered[0]!.ref).toEqual(ref("wf-1"));
-  for (const text of ["d1", "Approve design: A", "Confirm", "Decline"])
-    expect(delivered[0]!.text).toContain(text);
-  expect(relayed("o1")).toHaveLength(1);
-  const waiting = ["q1", "m1", "x1", "n1", "g1", "i1"];
-  for (const id of waiting) expect(relayed(id), id).toHaveLength(0);
-  expect(forUser()).toEqual(waiting);
+  expect(delivered).toHaveLength(7);
+  expect(delivered.every((entry) => entry.ref.sessionId === "wf-1")).toBe(true);
+  const userDecides = ["q1", "m1", "x1", "n1", "g1"];
+  for (const id of ["d1", "o1", ...userDecides]) expect(relayed(id), id).toHaveLength(1);
+  expect(relayed("i1")).toHaveLength(0);
+  for (const text of ["Approve design: A", "Answers: Confirm | Decline"])
+    expect(relayed("d1")[0]!.text).toContain(text);
+  expect(relayed("d1")[0]!.text).toContain(
+    "Design and plan approval is set to Lead decides for this thread, so you decide. Answer it with answer_subtask_question, decided_by workflow, with a reason, a cost and an impact. The answer is Confirm or Decline.",
+  );
+  expect(relayed("o1")[0]!.text).toContain(
+    "Only when the answer is the user's own to give, put it to them with put_subtask_question_to_user and ask_reason.",
+  );
+  expect(relayed("g1")[0]!.text).toContain("Options: Allow once | Refuse");
+  expect(relayed("g1")[0]!.text).toContain("shows this card. Its lead waits for the answer.");
+  expect(relayed("q1")[0]!.text).toContain("asks this with ask_user");
+  for (const id of userDecides) {
+    expect(relayed(id)[0]!.text, id).toContain("so the user decides and you do not.");
+    expect(relayed(id)[0]!.text, id).not.toContain("decided_by workflow");
+  }
+  expect(relayed("m1")[0]!.text).toContain("Done is set to Ask me for this thread");
+  // The board still counts the cards the user decides, and the text prompt.
+  expect(forUser()).toEqual([...userDecides, "i1"]);
 
-  for (const id of waiting)
-    expect((await owner.answerQuestion(ref("wf-1"), id, "Confirm")).answered, id).toBe(false);
-  const own = {
+  const mine = {
     decidedBy: "workflow" as const,
     reason: "It matches the epic.",
+    cost: "None.",
     impact: "It starts.",
   };
-  expect(
-    (await owner.answerQuestion(ref("wf-1"), "d1", "Confirm", { ...own, cost: " " })).answered,
-  ).toBe(false);
+  const fromUser = { decidedBy: "user" as const, reason: "The user said so." };
+  for (const id of [...userDecides, "i1"]) {
+    expect((await owner.answerQuestion(wf, id, "Confirm")).answered, id).toBe(false);
+    expect((await owner.answerQuestion(wf, id, "Confirm", mine)).answered, id).toBe(false);
+    expect((await owner.answerQuestion(wf, id, "Confirm", fromUser)).answered, id).toBe(false);
+  }
+  expect(await owner.answerQuestion(wf, "q1", "Postgres", mine)).toMatchObject({
+    reason:
+      "Other questions is set to Ask me for this thread, so the user decides. Put the question to the user with put_subtask_question_to_user first. Nothing was answered.",
+  });
+  expect((await owner.answerQuestion(wf, "d1", "Confirm", { ...mine, cost: " " })).answered).toBe(
+    false,
+  );
   expect(responded).toEqual([]);
 
-  const answered = await owner.answerQuestion(ref("wf-1"), "d1", "Confirm", {
-    ...own,
-    cost: "None.",
-  });
+  const answered = await owner.answerQuestion(wf, "d1", "Confirm", mine);
   expect(answered).toMatchObject({ answered: true, taskId: "TASK-1.2" });
   expect(responded).toEqual([{ ref: ref("L1"), response: { requestId: "d1", confirmed: true } }]);
   expect(notes).toHaveLength(1);
   expect(notes[0]!.customType).toBe("pi-gui.decision");
   expect(notes[0]!.text).toContain("Decided by the workflow lead");
 
+  // The workflow lead puts a card of an Ask me type to the user in its own words.
+  const card = {
+    questionId: "q1",
+    question: " Which database\n do we keep? ",
+    context: " Postgres is what the epic names. ",
+    options: [
+      { label: "Keep Postgres (recommended)", answer: "Postgres" },
+      { label: "Move to SQLite", answer: "SQLite. Remove the Postgres code." },
+    ],
+  };
+  const refusedPut = async (input: UserQuestion, text: string) => {
+    const result = await owner.putQuestion(wf, input);
+    expect(result, text).toMatchObject({ put: false, reason: expect.stringContaining(text) });
+    expect((result as { reason: string }).reason).toContain("Nothing was shown.");
+  };
+  await refusedPut({ ...card, questionId: "nope" }, "No open card sent to this thread has the id");
+  await refusedPut({ ...card, questionId: "i1" }, "The user sees this card in this thread already");
+  await refusedPut({ ...card, options: [card.options[0]!] }, "Give 2 to 4 options.");
+  await refusedPut(
+    { ...card, options: [card.options[0]!, { label: "Other", answer: " " }] },
+    "Every option needs a label and an answer.",
+  );
+  await refusedPut(
+    {
+      ...card,
+      options: [card.options[0]!, { ...card.options[1]!, label: "keep postgres (RECOMMENDED)" }],
+    },
+    "Two options have the same label.",
+  );
+  await refusedPut({ ...card, context: " " }, "Give the question and the context.");
+  await refusedPut(
+    { ...card, questionId: "x1" },
+    'This is a confirmation card. The answer of each option is "Confirm" or "Decline".',
+  );
+  await refusedPut(
+    { ...card, questionId: "o1" },
+    "Backlog and out-of-scope findings is set to Lead decides for this thread, so you decide: answer with answer_subtask_question, decided_by workflow. Only when the answer is the user's own to give, call this tool again with ask_reason.",
+  );
+
+  const put = owner.putQuestion(wf, card);
+  expect(put).toEqual({
+    put: true,
+    title: [
+      "Which database do we keep?",
+      "Postgres is what the epic names.",
+      "---",
+      'Asked for subtask TASK-1.2 (Title TASK-1.2) of the epic workflow for EPIC-W1. Its own question: "Which database?"',
+      [
+        "Your pick sends this answer there:",
+        '- Keep Postgres (recommended): "Postgres"',
+        '- Move to SQLite: "SQLite. Remove the Postgres code."',
+      ].join("\n"),
+    ].join("\n\n"),
+    labels: ["Keep Postgres (recommended)", "Move to SQLite"],
+    decisionType: "question",
+    where: "subtask TASK-1.2 (Title TASK-1.2) of the epic workflow for EPIC-W1",
+    subtask: { taskId: "TASK-1.2", title: "Title TASK-1.2" },
+  });
+  await refusedPut(card, "Your card about this question is still open.");
+  expect(await owner.answerQuestion(wf, "q1", "SQLite", fromUser)).toMatchObject({
+    answered: false,
+    reason: expect.stringContaining("Your card about this question is still open"),
+  });
+  expect(await owner.settleUserCard(wf, "q1", "Move to SQLite")).toMatchObject({
+    passed: true,
+    answer: "SQLite. Remove the Postgres code.",
+    result: { answered: true, taskId: "TASK-1.2", question: "Which database?" },
+  });
+  expect(responded.at(-1)).toEqual({
+    ref: ref("L1"),
+    response: { requestId: "q1", value: "SQLite. Remove the Postgres code." },
+  });
+  expect(notes.at(-1)).toMatchObject({
+    ref: ref("L1"),
+    customType: "workflow-answer",
+    text: "Decided by the user, passed on by the workflow thread: SQLite. Remove the Postgres code.",
+  });
+  expect(await owner.settleUserCard(wf, "q1", "Move to SQLite")).toEqual({ passed: false });
+
+  // A reply in text closes the card with no pick: the lead is told, and may then pass it on.
+  const before = delivered.length;
+  expect(owner.putQuestion(wf, { ...card, questionId: "n1" })).toMatchObject({ put: true });
+  expect(await owner.settleUserCard(wf, "n1", undefined)).toEqual({ passed: false });
+  expect(delivered).toHaveLength(before + 1);
+  expect(delivered.at(-1)).toMatchObject({
+    ref: wf,
+    text: expect.stringContaining(
+      "The user closed your card about question n1 without a pick. When they replied in text, their message is in this thread: answer what they asked from what you know.",
+    ),
+  });
+  expect((await owner.answerQuestion(wf, "n1", "MySQL", mine)).answered).toBe(false);
+  expect(await owner.answerQuestion(wf, "n1", "MySQL", fromUser)).toMatchObject({ answered: true });
+  expect(responded.at(-1)).toEqual({
+    ref: ref("L1"),
+    response: { requestId: "n1", value: "MySQL" },
+  });
+
+  // A confirmation takes Confirm or Decline, and a Lead decides type needs a reason to ask.
+  expect(
+    owner.putQuestion(wf, {
+      ...card,
+      questionId: "x1",
+      options: [
+        { label: "Approve (recommended)", answer: "Confirm" },
+        { label: "Send it back", answer: "Decline" },
+      ],
+    }),
+  ).toMatchObject({ put: true });
+  expect(await owner.settleUserCard(wf, "x1", "Send it back")).toMatchObject({ passed: true });
+  expect(responded.at(-1)).toEqual({
+    ref: ref("L1"),
+    response: { requestId: "x1", confirmed: false },
+  });
+  const reasoned = owner.putQuestion(wf, {
+    ...card,
+    questionId: "o1",
+    askReason: " The user said\n they want to pick. ",
+  });
+  expect(reasoned).toMatchObject({
+    put: true,
+    title: expect.stringContaining(
+      "**Why you are asked:** The user said they want to pick. (Backlog and out-of-scope findings is set to Lead decides.)\n\nPostgres is what the epic names.",
+    ),
+  });
+
+  // A card whose own card closed elsewhere is taken down, and nobody is told.
+  const stale = owner.putQuestion(wf, { ...card, questionId: "g1" });
+  own = [
+    { kind: "select", requestId: "own-1", title: (stale as { title: string }).title, options: [] },
+    { kind: "select", requestId: "own-2", title: "Another card", options: [] },
+  ];
+  await owner.closeStaleUserCards();
+  expect(responded.filter((entry) => entry.ref.sessionId === "wf-1")).toEqual([]);
+  responded.push({ ref: ref("L1"), response: { requestId: "g1", value: "Refuse" } });
+  const told = delivered.length;
+  await owner.closeStaleUserCards();
+  await owner.closeStaleUserCards();
+  expect(responded.filter((entry) => entry.ref.sessionId === "wf-1")).toEqual([
+    { ref: wf, response: { requestId: "own-1", cancelled: true } },
+  ]);
+  expect(await owner.settleUserCard(wf, "g1", undefined)).toEqual({ passed: false });
+  expect(delivered).toHaveLength(told);
+
+  // A new card of a type moved to Ask me is sent once, with the Ask me rule.
   settings = withDecisionDefault(settings, "project", "design", "ask");
   dialogs.push({
     kind: "confirm",
@@ -409,174 +735,8 @@ test("a lead's card goes to the workflow lead only when the workflow thread lets
     decisionType: "design",
   });
   await owner.relayQuestions();
-  expect(delivered).toHaveLength(2);
-  expect(forUser()).toContain("d2");
-
-  settings = withDecisionDefault(settings, "project", "question", "lead");
   await owner.relayQuestions();
-  await owner.relayQuestions();
-  for (const id of ["q1", "n1", "x1", "g1"]) expect(relayed(id), id).toHaveLength(1);
-  expect(delivered).toHaveLength(6);
-  expect(relayed("x1")[0]!.text).toContain("Answers: Confirm | Decline");
-  expect(relayed("g1")[0]!.text).toContain("Options: Allow once | Refuse");
-  expect(relayed("g1")[0]!.text).toContain("shows this card. Its lead waits for the answer.");
-  expect(relayed("g1")[0]!.text).not.toContain("ask_user");
-  expect(relayed("q1")[0]!.text).toContain("asks this with ask_user");
-  expect(relayed("q1")[0]!.text).toContain(
-    "Answer it with answer_subtask_question, decided_by workflow, with a reason, a cost and an impact. The answer can be one of the options or your own text.",
-  );
-  expect(relayed("q1")[0]!.text).not.toContain("ask the user");
+  expect(relayed("d2")).toHaveLength(1);
+  expect(relayed("d2")[0]!.text).toContain("Design and plan approval is set to Ask me");
   expect(forUser()).toEqual(["m1", "i1", "d2"]);
-  expect((await owner.answerQuestion(ref("wf-1"), "i1", "x")).answered).toBe(false);
-
-  const question = await owner.answerQuestion(ref("wf-1"), "q1", "Postgres", {
-    ...own,
-    cost: "None.",
-  });
-  expect(question).toMatchObject({
-    answered: true,
-    entry: { details: { type: "question", label: "Other questions" } },
-  });
-  expect(responded.at(-1)).toEqual({
-    ref: ref("L1"),
-    response: { requestId: "q1", value: "Postgres" },
-  });
-  expect(
-    (await owner.answerQuestion(ref("wf-1"), "q1", "SQLite", { ...own, cost: "None." })).answered,
-  ).toBe(false);
-  const untyped = await owner.answerQuestion(ref("wf-1"), "x1", "Confirm", {
-    ...own,
-    cost: "None.",
-  });
-  expect(untyped).toMatchObject({
-    answered: true,
-    entry: { details: { type: "question", decidedBy: "workflow-lead" } },
-  });
-  expect(responded.at(-1)).toEqual({
-    ref: ref("L1"),
-    response: { requestId: "x1", confirmed: true },
-  });
-});
-
-test("a lead question still pending after its outcome is not recorded again", async () => {
-  const workflows = [workflow("W1", "wf-1", [lead("TASK-1.2", 1, "L1")])];
-  const confirm = (requestId: string, title: string): SessionExtensionDialogRecord => ({
-    kind: "confirm",
-    requestId,
-    title,
-    message: "m",
-  });
-  let held: SessionExtensionDialogRecord[] = [confirm("first", "First")];
-  const writes: [string, string, string][] = [];
-  const host: WorkflowOwnerHost = {
-    workflows: () => workflows,
-    saveWorkflows: async () => undefined,
-    workspacePath: () => undefined,
-    isArchived: () => false,
-    isArchiving: () => false,
-    isRunning: () => false,
-    archiveLead: async () => undefined,
-    publishWorkflows: () => undefined,
-    threadTitle: () => "Epic thread",
-    startLead: async () => {
-      throw new Error("not expected");
-    },
-    deliver: async () => undefined,
-    pendingDialogs: () => held,
-    ...cardRoutingFake({
-      workflows: () => workflows,
-      openThreads: () => [ref("L1")],
-      workspaces: () => [
-        workspace(
-          "ws",
-          "primary",
-          ["wf-1", "L1"].map((id) => session(id)),
-        ),
-      ],
-    }),
-    appendNote: async () => undefined,
-    appendNoteOnce: async () => true,
-    appendQuestionRecord: async (to, write) => {
-      writes.push([
-        to.sessionId,
-        write.requestId,
-        "outcome" in write ? write.outcome.type : "asked",
-      ]);
-    },
-    respond: async () => undefined,
-  };
-  const owner = createWorkflowOwner(host);
-
-  await owner.mirrorQuestions();
-  await owner.mirrorOutcome("first", { type: "closed" });
-  held = [confirm("first", "First"), confirm("second", "Second")];
-  await owner.mirrorQuestions();
-
-  expect(writes).toEqual([
-    ["wf-1", "first", "asked"],
-    ["wf-1", "first", "closed"],
-    ["wf-1", "second", "asked"],
-  ]);
-});
-
-test("a lead question's outcome is recorded once", async () => {
-  const workflows = [workflow("W1", "wf-1", [lead("TASK-1.2", 1, "L1")])];
-  const held: SessionExtensionDialogRecord[] = [
-    { kind: "confirm", requestId: "first", title: "First", message: "m" },
-    { kind: "confirm", requestId: "second", title: "Second", message: "m" },
-  ];
-  const writes: [string, string, string][] = [];
-  const host: WorkflowOwnerHost = {
-    workflows: () => workflows,
-    saveWorkflows: async () => undefined,
-    workspacePath: () => undefined,
-    isArchived: () => false,
-    isArchiving: () => false,
-    isRunning: () => false,
-    archiveLead: async () => undefined,
-    publishWorkflows: () => undefined,
-    threadTitle: () => "Epic thread",
-    startLead: async () => {
-      throw new Error("not expected");
-    },
-    deliver: async () => undefined,
-    pendingDialogs: () => held,
-    ...cardRoutingFake({
-      workflows: () => workflows,
-      openThreads: () => [ref("L1")],
-      workspaces: () => [
-        workspace(
-          "ws",
-          "primary",
-          ["wf-1", "L1"].map((id) => session(id)),
-        ),
-      ],
-    }),
-    appendNote: async () => undefined,
-    appendNoteOnce: async () => true,
-    appendQuestionRecord: async (to, write) => {
-      writes.push([
-        to.sessionId,
-        write.requestId,
-        "outcome" in write ? write.outcome.type : "asked",
-      ]);
-    },
-    respond: async () => undefined,
-  };
-  const owner = createWorkflowOwner(host);
-
-  await owner.mirrorQuestions();
-  await Promise.all([
-    owner.mirrorOutcome("first", { type: "closed" }),
-    owner.mirrorOutcome("first", { type: "closed" }),
-    owner.mirrorOutcome("first", { type: "closed" }),
-  ]);
-  await owner.mirrorOutcome("second", { type: "closed" });
-
-  expect(writes).toEqual([
-    ["wf-1", "first", "asked"],
-    ["wf-1", "second", "asked"],
-    ["wf-1", "first", "closed"],
-    ["wf-1", "second", "closed"],
-  ]);
 });

@@ -431,6 +431,10 @@ export type HostUiRequest =
       readonly askUser?: boolean;
       /** The lead decision type this card covers, set by the lifecycle plugin. */
       readonly decisionType?: string;
+      /** The subtask whose card this card puts to the user, for a card an entry point's agent wrote. */
+      readonly subtask?: { readonly taskId: string; readonly title: string };
+      /** The label of the worker or helper thread whose card this card puts to the user. */
+      readonly from?: string;
       readonly timeoutMs?: number;
     }
   | {

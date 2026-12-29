@@ -448,9 +448,9 @@ fn source(source: &Source) -> SourceOut {
 struct RouteOut<'a> {
     entry: [&'a str; 2],
     to_agent: bool,
+    agent_decides: bool,
     subtask: Option<SubtaskOut>,
     from: Option<SourceOut>,
-    entry_asks_user: bool,
 }
 
 #[derive(Serialize)]
@@ -631,9 +631,9 @@ impl ThreadTree {
             json(&RouteOut {
                 entry: pair(&route.entry),
                 to_agent: route.to_agent,
+                agent_decides: route.agent_decides,
                 subtask: route.subtask.map(subtask),
                 from: route.from.as_ref().map(source),
-                entry_asks_user: route.entry_asks_user,
             })
         }))
     }

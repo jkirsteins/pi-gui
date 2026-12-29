@@ -568,6 +568,18 @@ interface SkillAdapter {
   readonly source?: string;
 }
 
+/** The thread a card is about, as an entry point's agent names it when it puts that thread's card to the user. */
+function cardOriginOf(opts: unknown): { subtask?: QuestionRecordSubtask; from?: string } {
+  const { subtask, from } = (opts ?? {}) as { subtask?: unknown; from?: unknown };
+  const { taskId, title } = (subtask ?? {}) as { taskId?: unknown; title?: unknown };
+  return {
+    ...(typeof taskId === "string" && taskId && typeof title === "string" && title
+      ? { subtask: { taskId, title } }
+      : {}),
+    ...(typeof from === "string" && from ? { from } : {}),
+  };
+}
+
 function decisionTypeOf(opts: unknown): { decisionType?: string } {
   const type = (opts as { decisionType?: unknown } | undefined)?.decisionType;
   return typeof type === "string" && type ? { decisionType: type } : {};
@@ -3610,7 +3622,9 @@ export class SessionSupervisor {
       const requestId = crypto.randomUUID();
       const request = createRequest(requestId);
       const question = questionOf(request);
-      const recorder = question ? this.questionRecorder(record, requestId, question) : undefined;
+      const recorder = question
+        ? this.questionRecorder(record, requestId, question, cardOriginOf(request))
+        : undefined;
       return new Promise((resolve, reject) => {
         let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
@@ -3684,6 +3698,7 @@ export class SessionSupervisor {
               ? { askUser: true }
               : {}),
             ...decisionTypeOf(opts),
+            ...cardOriginOf(opts),
             ...(typeof onNote === "function" ? { takesNote: true } : {}),
             ...(opts?.timeout ? { timeoutMs: opts.timeout } : {}),
           }),
@@ -3942,6 +3957,7 @@ export class SessionSupervisor {
     record: ManagedSessionRecord,
     requestId: string,
     question: QuestionRecordQuestion,
+    origin: ReturnType<typeof cardOriginOf>,
   ): { asked(): void; closed(outcome: QuestionRecordOutcome): void } {
     const manager = this.requireSession(record).sessionManager;
     let askedAt = nowIso();
@@ -3951,6 +3967,7 @@ export class SessionSupervisor {
         try {
           askedAt =
             this.recordQuestion(record, manager, requestId, question, askedAt, undefined, {
+              ...origin,
               markOpen: true,
             }) ?? askedAt;
           recorded = true;

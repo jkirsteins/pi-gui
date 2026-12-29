@@ -1,17 +1,15 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
-import {
-  questionOf,
-  type AppSender,
-  type HostUiResponse,
-  type QuestionRecordOutcome,
-  type QuestionRecordWrite,
-  type SessionRef,
-} from "@pi-gui/session-driver";
+import { type AppSender, type HostUiResponse, type SessionRef } from "@pi-gui/session-driver";
 import type { SessionExtensionDialogRecord } from "../../contracts/desktop-state";
-import { isQuestionDialog, splitQuestionTitle } from "../../contracts/question-dialogs";
-import { decisionEntryMessage, type DecisionEntryMessage } from "../../contracts/lead-decisions";
+import { splitQuestionTitle } from "../../contracts/question-dialogs";
+import {
+  DECISION_LABELS,
+  decisionEntryMessage,
+  type DecisionEntryMessage,
+  type LeadDecisionType,
+} from "../../contracts/lead-decisions";
 import { cardDecisionType, type CardRoute } from "../../contracts/workflow-cards";
 import { nextMilestones, planShape } from "../../contracts/workflow-order";
 import {
@@ -81,8 +79,6 @@ export interface WorkflowOwnerHost {
     id: string,
     note: { readonly customType: string; readonly text: string; readonly details?: unknown },
   ): Promise<boolean>;
-  /** Writes one half of a question's record into a thread's session. */
-  appendQuestionRecord(ref: SessionRef, write: QuestionRecordWrite): Promise<void>;
   /** Answers a thread's open card, as the user's click does. */
   respond(ref: SessionRef, response: HostUiResponse): Promise<void>;
 }
@@ -109,13 +105,87 @@ export type AnswerResult =
     }
   | { readonly answered: false; readonly reason: string };
 
+/** A card the entry point's agent writes for the user about a card sent to it. */
+export interface UserQuestion {
+  readonly questionId: string;
+  readonly question: string;
+  readonly context: string;
+  /** What the user picks, and the answer that goes to the asking thread for it. */
+  readonly options: readonly { readonly label: string; readonly answer: string }[];
+  /** Why the user is asked although the type is the agent's to decide. */
+  readonly askReason?: string;
+}
+
+export type PutResult =
+  | {
+      readonly put: true;
+      readonly title: string;
+      readonly labels: readonly string[];
+      readonly decisionType: LeadDecisionType;
+      /** The asking thread, as the agent is told. */
+      readonly where: string;
+      /** The asking thread, as the card's labels name it. */
+      readonly subtask?: { readonly taskId: string; readonly title: string };
+      readonly from?: string;
+    }
+  | { readonly put: false; readonly reason: string };
+
+/** What became of the user's pick on a card the agent wrote: `answer` went to the asking thread. */
+export type SettleResult =
+  | { readonly passed: true; readonly answer: string; readonly result: AnswerResult }
+  | { readonly passed: false };
+
 type RelayedCard = Extract<SessionExtensionDialogRecord, { kind: "select" | "confirm" }>;
+
+export const PUT_QUESTION_TOOL = "put_subtask_question_to_user";
+
+const oneLine = (text: string) => text.trim().replace(/\s+/g, " ");
+
+/** What the entry point's agent does with a card sent to it. */
+function cardInstruction(dialog: RelayedCard, agentDecides: boolean): string {
+  const label = DECISION_LABELS[cardDecisionType(dialog)];
+  if (!agentDecides)
+    return `${label} is set to Ask me for this thread, so the user decides and you do not. Put it to the user with ${PUT_QUESTION_TOOL} and this question id. Do not copy the card: say in your own words what is decided, what each option gives and costs for the user's goal, and which option you recommend.`;
+  const answers =
+    dialog.kind === "select"
+      ? "The answer can be one of the options or your own text."
+      : "The answer is Confirm or Decline.";
+  return `${label} is set to Lead decides for this thread, so you decide. Answer it with answer_subtask_question, decided_by workflow, with a reason, a cost and an impact. ${answers} When what you know does not make the answer clear, pick the answer that can be undone. Only when the answer is the user's own to give, put it to them with ${PUT_QUESTION_TOOL} and ask_reason.`;
+}
+
+/** The asking thread of a card, as an agent and the user read it. */
+function askerOf(route: CardRoute, parentTask?: string): string {
+  const subtask = route.subtask
+    ? `subtask ${route.subtask.taskId} (${route.subtask.title})${parentTask ? ` of the epic workflow for ${parentTask}` : ""}`
+    : "this task";
+  return route.from ? `the ${route.from} thread of ${subtask}` : subtask;
+}
+
+/** The card the user sees: the agent's words, then where the question comes from and what each pick sends there. */
+export function userCardTitle(
+  input: Pick<UserQuestion, "question" | "context" | "options">,
+  origin: { readonly where: string; readonly heading: string },
+  asked?: { readonly label: string; readonly reason: string },
+): string {
+  const why = asked
+    ? `**Why you are asked:** ${asked.reason} (${asked.label} is set to Lead decides.)\n\n`
+    : "";
+  const sends = input.options.map((option) => `- ${option.label}: "${oneLine(option.answer)}"`);
+  return [
+    oneLine(input.question),
+    `${why}${input.context.trim()}`,
+    "---",
+    `Asked for ${origin.where}. Its own question: "${origin.heading}"`,
+    ["Your pick sends this answer there:", ...sends].join("\n"),
+  ].join("\n\n");
+}
 
 /** The message that sends a lead's confirmation card to the workflow thread. */
 export function cardNotice(
   workflow: WorkflowRecord,
   node: WorkflowNode,
   dialog: Extract<SessionExtensionDialogRecord, { kind: "confirm" }>,
+  agentDecides: boolean,
 ): string {
   const { heading } = splitQuestionTitle(dialog.title);
   const message = dialog.message.trim();
@@ -127,7 +197,7 @@ export function cardNotice(
       : []),
     "Answers: Confirm | Decline",
     `Question id: ${dialog.requestId}`,
-    "Answer it with answer_subtask_question, decided_by workflow, with a reason, a cost and an impact. The answer is Confirm or Decline.",
+    cardInstruction(dialog, agentDecides),
   ].join("\n");
 }
 
@@ -136,6 +206,7 @@ export function questionNotice(
   workflow: WorkflowRecord,
   node: WorkflowNode,
   dialog: Extract<SessionExtensionDialogRecord, { kind: "select" }>,
+  agentDecides: boolean,
 ): string {
   const { heading, context } = splitQuestionTitle(dialog.title);
   return [
@@ -144,7 +215,7 @@ export function questionNotice(
     ...(context ? ["Context:", context] : []),
     `Options: ${dialog.options.join(" | ")}`,
     `Question id: ${dialog.requestId}`,
-    "Answer it with answer_subtask_question, decided_by workflow, with a reason, a cost and an impact. The answer can be one of the options or your own text.",
+    cardInstruction(dialog, agentDecides),
   ].join("\n");
 }
 
@@ -156,12 +227,9 @@ export function subThreadCardNotice(
 ): string {
   const split = splitQuestionTitle(dialog.title);
   const context = dialog.kind === "select" ? split.context : dialog.message.trim();
-  const where = route.subtask
-    ? `subtask ${route.subtask.taskId} (${route.subtask.title}) of the epic workflow for ${parentTask}`
-    : "this task";
   return [
     `Card: ${split.heading}`,
-    `The ${route.from} thread of ${where} shows this card. It waits for the answer.`,
+    `This card is shown by ${askerOf(route, parentTask)}. It waits for the answer.`,
     ...(context
       ? ["Context:", context.length > 1500 ? `${context.slice(0, 1500)} ...` : context]
       : []),
@@ -169,9 +237,7 @@ export function subThreadCardNotice(
       ? `Options: ${dialog.options.join(" | ")}`
       : "Answers: Confirm | Decline",
     `Question id: ${dialog.requestId}`,
-    route.entryAsksUser
-      ? "Answer it with answer_subtask_question. Decide yourself only when what you know makes the answer clear: decided_by workflow, with a reason, a cost and an impact. Otherwise ask the user with ask_user first, then pass on their answer with decided_by user."
-      : "Answer it with answer_subtask_question, decided_by workflow, with a reason, a cost and an impact. Other questions is set to Lead decides for this thread, so you decide. When what you know does not make the answer clear, pick the answer that can be undone. Only when the answer is the user's own to give, ask them first with ask_user and ask_reason, then pass on their answer with decided_by user.",
+    cardInstruction(dialog, route.agentDecides),
   ].join("\n");
 }
 
@@ -303,8 +369,8 @@ export function createWorkflowOwner(
             ? subThreadCardNotice(route, dialog, workflow?.parentTask)
             : workflow && node
               ? dialog.kind === "select"
-                ? questionNotice(workflow, node, dialog)
-                : cardNotice(workflow, node, dialog)
+                ? questionNotice(workflow, node, dialog, route.agentDecides)
+                : cardNotice(workflow, node, dialog, route.agentDecides)
               : undefined;
           if (text === undefined) continue;
           await send(route.entry, text, {
@@ -322,59 +388,9 @@ export function createWorkflowOwner(
     }
   }
 
-  const mirrored = new Map<string, SessionRef>();
-  const outcomeMirrored = new Set<string>();
-  let mirrors: Promise<void> = Promise.resolve();
-  /** Every mirror write goes in call order, so an outcome never overtakes its question. */
-  function mirror(ref: SessionRef, write: QuestionRecordWrite): Promise<void> {
-    const next = mirrors.then(() => host.appendQuestionRecord(ref, write));
-    mirrors = next.catch(() => undefined);
-    return next;
-  }
-
-  /** Records each open choice or confirmation meant for the user in its entry point, once. */
-  async function mirrorQuestions(): Promise<void> {
-    const writes: Promise<void>[] = [];
-    for (const owner of host.openDialogThreads()) {
-      for (const dialog of host.pendingDialogs(owner)) {
-        if (!isQuestionDialog(dialog) || mirrored.has(dialog.requestId)) continue;
-        const route = host.cardRoute(owner, dialog);
-        if (!route || route.toAgent) continue;
-        const question = questionOf(dialog);
-        if (!question) continue;
-        mirrored.set(dialog.requestId, route.entry);
-        writes.push(
-          mirror(route.entry, {
-            requestId: dialog.requestId,
-            question,
-            ...(route.subtask ? { subtask: route.subtask } : {}),
-            ...(route.from ? { from: route.from } : {}),
-          }).catch((error: unknown) => {
-            mirrored.delete(dialog.requestId);
-            console.error("[workflows] could not record a card", error);
-          }),
-        );
-      }
-    }
-    await Promise.all(writes);
-  }
-
-  /** Records how a mirrored question ended in its entry point. */
-  function mirrorOutcome(requestId: string, outcome: QuestionRecordOutcome): Promise<void> {
-    const thread = mirrored.get(requestId);
-    if (!thread || outcomeMirrored.has(requestId)) return Promise.resolve();
-    outcomeMirrored.add(requestId);
-    return mirror(thread, { requestId, outcome });
-  }
-
-  async function answerQuestion(
-    caller: SessionRef,
-    questionId: string,
-    answer: string,
-    decision?: AnswerDecision,
-  ): Promise<AnswerResult> {
-    let found:
-      { owner: SessionRef; dialog: SessionExtensionDialogRecord; route: CardRoute } | undefined;
+  type FoundCard = { owner: SessionRef; dialog: SessionExtensionDialogRecord; route: CardRoute };
+  /** The open card with this id that goes to the caller, as its entry point. */
+  function cardFor(caller: SessionRef, questionId: string): FoundCard | undefined {
     for (const owner of host.openDialogThreads()) {
       const dialog = host.pendingDialogs(owner).find((entry) => entry.requestId === questionId);
       const route = dialog && host.cardRoute(owner, dialog);
@@ -383,23 +399,166 @@ export function createWorkflowOwner(
         route &&
         route.entry.workspaceId === caller.workspaceId &&
         route.entry.sessionId === caller.sessionId
-      ) {
-        found = { owner, dialog, route };
-        break;
-      }
+      )
+        return { owner, dialog, route };
     }
-    if (!found)
-      return {
-        answered: false,
-        reason: `No open card sent to this thread has the id ${questionId}. Use the question id from the message. Nothing was answered.`,
-      };
+    return undefined;
+  }
+  const noCard = (questionId: string, nothing: string) =>
+    `No open card sent to this thread has the id ${questionId}. Use the question id from the message. When pi-gui started again meanwhile, the thread asks again and you get a new message with a new id. ${nothing}`;
+
+  interface UserCard {
+    readonly entry: SessionRef;
+    readonly title: string;
+    readonly options: UserQuestion["options"];
+    /** Open: the user has not answered. Closed: the user closed it with no pick. */
+    state: "open" | "closed";
+  }
+  /** The cards entry point agents wrote for the user, by the id of the card each is about. */
+  const userCards = new Map<string, UserCard>();
+
+  /** Checks a card an agent wants to put to the user and names what to show. Nothing is shown here. */
+  function putQuestion(caller: SessionRef, input: UserQuestion): PutResult {
+    const nothing = "Nothing was shown.";
+    const refuse = (reason: string): PutResult => ({ put: false, reason: `${reason} ${nothing}` });
+    const found = cardFor(caller, input.questionId);
+    if (!found) return { put: false, reason: noCard(input.questionId, nothing) };
+    const { dialog, route } = found;
+    if (!route.toAgent || (dialog.kind !== "select" && dialog.kind !== "confirm"))
+      return refuse("The user sees this card in this thread already and answers it there.");
+    if (answering.has(input.questionId))
+      return refuse("This question already has an answer on its way to its thread.");
+    if (userCards.get(input.questionId)?.state === "open")
+      return refuse("Your card about this question is still open. The user has not answered it.");
+    const type = cardDecisionType(dialog);
+    const label = DECISION_LABELS[type];
+    const askReason = oneLine(input.askReason ?? "");
+    if (route.agentDecides && !askReason)
+      return refuse(
+        `${label} is set to Lead decides for this thread, so you decide: answer with answer_subtask_question, decided_by workflow. Only when the answer is the user's own to give, call this tool again with ask_reason.`,
+      );
+    const options = input.options.map((option) => ({
+      label: option.label.trim(),
+      answer: option.answer.trim(),
+    }));
+    if (options.length < 2 || options.length > 4) return refuse("Give 2 to 4 options.");
+    if (options.some((option) => !option.label || !option.answer))
+      return refuse("Every option needs a label and an answer.");
+    if (new Set(options.map((option) => option.label.toLowerCase())).size !== options.length)
+      return refuse("Two options have the same label. Give different options.");
+    if (
+      dialog.kind === "confirm" &&
+      options.some((option) => option.answer !== "Confirm" && option.answer !== "Decline")
+    )
+      return refuse(
+        'This is a confirmation card. The answer of each option is "Confirm" or "Decline".',
+      );
+    if (!input.question.trim() || !input.context.trim())
+      return refuse("Give the question and the context.");
+    const workflow = host
+      .workflows()
+      .find(
+        (entry) => entry.workspaceId === caller.workspaceId && entry.sessionId === caller.sessionId,
+      );
+    const where = askerOf(route, workflow?.parentTask);
+    const title = userCardTitle(
+      { ...input, options },
+      { where, heading: splitQuestionTitle(dialog.title).heading },
+      route.agentDecides ? { label, reason: askReason } : undefined,
+    );
+    userCards.set(input.questionId, { entry: caller, title, options, state: "open" });
+    return {
+      put: true,
+      title,
+      labels: options.map((option) => option.label),
+      decisionType: type,
+      where,
+      ...(route.subtask ? { subtask: route.subtask } : {}),
+      ...(route.from ? { from: route.from } : {}),
+    };
+  }
+
+  /**
+   * Takes the user's answer to a card an agent wrote. A pick goes to the asking thread as it is.
+   * With no pick the agent is told, so that it acts on the user's reply.
+   */
+  async function settleUserCard(
+    caller: SessionRef,
+    questionId: string,
+    pick: string | undefined,
+  ): Promise<SettleResult> {
+    const card = userCards.get(questionId);
+    if (!card) return { passed: false };
+    card.state = "closed";
+    const tell = (text: string) =>
+      send(caller, text, { appSender: { kind: "pi-gui" } }).catch((error: unknown) =>
+        console.error("[workflows] could not tell a thread about its card", error),
+      );
+    const option = card.options.find((entry) => entry.label === pick);
+    if (!option) {
+      await tell(
+        `The user closed your card about question ${questionId} without a pick. When they replied in text, their message is in this thread: answer what they asked from what you know. Then pass their decision on with answer_subtask_question, decided_by user, in their words, or put the question to them again with ${PUT_QUESTION_TOOL}.`,
+      );
+      return { passed: false };
+    }
+    const result = await answerQuestion(
+      caller,
+      questionId,
+      option.answer,
+      { decidedBy: "user", reason: `The user picked "${option.label}".` },
+      true,
+    );
+    if (result.answered) return { passed: true, answer: option.answer, result };
+    await tell(
+      `The user picked "${option.label}" on your card about question ${questionId}, but the answer did not reach its thread. ${result.reason}`,
+    );
+    return { passed: false };
+  }
+
+  /** Closes each card an agent wrote for the user whose own card is no longer open. */
+  async function closeStaleUserCards(): Promise<void> {
+    for (const [questionId, card] of [...userCards]) {
+      if (card.state !== "open" || cardFor(card.entry, questionId)) continue;
+      userCards.delete(questionId);
+      const shown = host.pendingDialogs(card.entry).find((entry) => entry.title === card.title);
+      if (!shown) continue;
+      await host
+        .respond(card.entry, { requestId: shown.requestId, cancelled: true })
+        .catch((error: unknown) => console.error("[workflows] could not close a card", error));
+    }
+  }
+
+  async function answerQuestion(
+    caller: SessionRef,
+    questionId: string,
+    answer: string,
+    decision?: AnswerDecision,
+    /** The user picked this answer on a card the caller wrote. */
+    picked = false,
+  ): Promise<AnswerResult> {
+    const nothing = "Nothing was answered.";
+    const found = cardFor(caller, questionId);
+    if (!found) return { answered: false, reason: noCard(questionId, nothing) };
     const { owner, dialog, route } = found;
     if (!route.toAgent || (dialog.kind !== "select" && dialog.kind !== "confirm"))
       return {
         answered: false,
-        reason:
-          "This card waits for the user, not for you. The user answers it in this thread. Nothing was answered.",
+        reason: `This card waits for the user, not for you. The user answers it in this thread. ${nothing}`,
       };
+    if (!route.agentDecides && !picked) {
+      const label = DECISION_LABELS[cardDecisionType(dialog)];
+      const asked = userCards.get(questionId);
+      if (decision?.decidedBy !== "user" || !asked)
+        return {
+          answered: false,
+          reason: `${label} is set to Ask me for this thread, so the user decides. Put the question to the user with ${PUT_QUESTION_TOOL} first. ${nothing}`,
+        };
+      if (asked.state === "open")
+        return {
+          answered: false,
+          reason: `Your card about this question is still open: the user has not answered it. pi-gui passes their pick on by itself. ${nothing}`,
+        };
+    }
     const card: RelayedCard = dialog;
     if (card.kind === "confirm" && answer !== "Confirm" && answer !== "Decline")
       return {
@@ -438,6 +597,7 @@ export function createWorkflowOwner(
         reason: `The lead did not take the answer: ${message}. Nothing was answered. Try again.`,
       };
     }
+    userCards.delete(questionId);
     const heading = splitQuestionTitle(card.title).heading;
     const type = cardDecisionType(card);
     const runsWorkflow = host
@@ -667,7 +827,7 @@ export function createWorkflowOwner(
       await startLeads(id);
     }
     await relayQuestions();
-    await mirrorQuestions();
+    await closeStaleUserCards();
   }
 
   const hasWorkflow = (ref: SessionRef) =>
@@ -692,9 +852,15 @@ export function createWorkflowOwner(
     },
     hasWorkflow,
     relayQuestions,
-    mirrorQuestions,
-    mirrorOutcome,
-    answerQuestion,
+    closeStaleUserCards,
+    putQuestion,
+    settleUserCard,
+    answerQuestion: (
+      caller: SessionRef,
+      questionId: string,
+      answer: string,
+      decision?: AnswerDecision,
+    ) => answerQuestion(caller, questionId, answer, decision),
     /** Checks and saves the change in one synchronous step, against the workflow as it is now. */
     changeWorkflow(ref: SessionRef, change: PlanChange): Promise<PlanChangeResult> {
       const workflow = host
