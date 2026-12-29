@@ -24,12 +24,13 @@ Phone: the phone core (`crates/pi-remote-core/src/app.rs`) keeps drafts in `pi_c
 
 ## Decisions
 
-1. **Guard by the sent text, not by time or by the send reply.** `DraftSync` gets a field `sent: Option<(String, String)>` holding the thread key and the text the send took. `clear_for_submit` sets it. `host_snapshot` skips adoption when the source is "persist", "state" or "command", the thread is the one shown, and the host draft equals the sent text. It still records the nonce, so the update is handled once.
+1. **Guard by the sent text, not by time or by the send reply.** `DraftSync` gets a field `sent: Option<(String, String)>` holding the thread key and the text the send took. `clear_for_submit` sets it. `host_snapshot` does not adopt the text when the source is "persist", "state" or "command", the thread is the one shown, and the host draft equals the sent text. It still records the nonce, so the update is handled once. See decision 4 for how it does not adopt it.
    - Why: a late update can carry only text that was typed before the send. Comparing text needs no timing assumption about pushes and IPC replies, and no new call from TypeScript.
    - Rejected: end the guard when the send reply arrives. That needs a new call from the shell and assumes the push always arrives before the reply.
    - Rejected: make main publish the cleared draft with a new nonce. That is a main change in TypeScript, and the core guard alone already fixes the bug.
 2. **The guard ends when the text changes.** `edit` sets `sent` to None. After that the old adoption rules apply. A thread change does not need to end it: the guard checks the thread key, so it never affects another thread.
 3. **Same sources as `should_adopt_composer_snapshot`:** "persist", "state" and "command". Other sources are not guarded. The bound test uses "extension-editor-text" as the example.
+4. **An echo of the sent text counts as an empty draft, it is not skipped** (review round 1). The core still runs its normal flow with the host draft "" instead. So a pending open of the sending thread still settles, and its typed text is kept.
 
 ## Spikes
 
@@ -42,7 +43,7 @@ All spikes ran in a scratch checkout of `origin/jk` (5fd1216ad) outside the work
   |---|---|---|
   | `a_draft_save_from_before_a_send_does_not_bring_the_sent_text_back` | fails | passes |
   | `typing_after_a_send_lets_host_drafts_in_again` | passes | passes |
-  | `the_sent_text_is_still_taken_in_another_thread_and_from_other_sources` | passes | passes |
+  | `the_guard_takes_only_the_sent_text_of_the_sending_thread` (renamed in review round 1) | passes | passes |
 
   The last two pass before the fix because today's code adopts everything. They guard the bounds of the fix. Mutation check: a fix without the thread key check, and a fix that guards every source, each make the bound test fail.
 - **Full suites with the fix.** `cargo test -p pi-client-core -p pi-client-wasm -p pi-remote-core --all-features` passed in full.

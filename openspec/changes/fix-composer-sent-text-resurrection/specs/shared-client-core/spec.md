@@ -18,12 +18,12 @@ After a send, the core SHALL NOT adopt a host draft update of the source "persis
 - **THEN** the composer shows "sent text"
 - **Verified by:** `cargo test -p pi-client-core --test draft_submit -- --exact typing_after_a_send_lets_host_drafts_in_again`
 
-#### Scenario: The guard does not reach another thread or another source
+#### Scenario: The guard does not reach another thread, another source or another text
 
 - **GIVEN** the user sent "sent text" in thread A
-- **WHEN** the composer shows thread B and the host pushes the draft "sent text" for B (new nonce, source "persist"), or, still in thread A, the host pushes "sent text" with the source "extension-editor-text"
-- **THEN** the composer shows "sent text" in both cases
-- **Verified by:** `cargo test -p pi-client-core --test draft_submit -- --exact the_sent_text_is_still_taken_in_another_thread_and_from_other_sources`
+- **WHEN** the composer shows thread B and the host pushes the draft "sent text" for B (new nonce, source "persist"), or, still in thread A, the host pushes "sent text" with the source "extension-editor-text", or, still in thread A, the host pushes "different draft" (new nonce) with the source "persist", "state" or "command"
+- **THEN** the composer shows the pushed text in every case
+- **Verified by:** `cargo test -p pi-client-core --test draft_submit -- --exact the_guard_takes_only_the_sent_text_of_the_sending_thread`
 
 #### Scenario: Existing core draft behaviour still works
 

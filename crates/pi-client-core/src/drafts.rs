@@ -490,9 +490,9 @@ impl DraftSync {
                     .sent
                     .as_ref()
                     .is_some_and(|(key, text)| *key == self.selected_key() && text == host_draft);
-            if sent_before {
-                // Saved before the send: the composer stays as it is.
-            } else if let Some(awaiting) = self.awaiting.take() {
+            // Text saved before the send counts as the empty draft the send left.
+            let host_draft = if sent_before { "" } else { host_draft };
+            if let Some(awaiting) = self.awaiting.take() {
                 outcome.show = self.resolve(&awaiting, host_draft);
             } else if should_adopt_composer_snapshot(source, local_edit_pending) {
                 self.acknowledged = self.edits;

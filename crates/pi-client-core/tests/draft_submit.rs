@@ -71,7 +71,7 @@ fn typing_after_a_send_lets_host_drafts_in_again() {
 }
 
 #[test]
-fn the_sent_text_is_still_taken_in_another_thread_and_from_other_sources() {
+fn the_guard_takes_only_the_sent_text_of_the_sending_thread() {
     let mut sync = sent();
     sync.set_selected(Some(thread("b")));
     sync.select("", 2, None);
@@ -81,4 +81,31 @@ fn the_sent_text_is_still_taken_in_another_thread_and_from_other_sources() {
     let mut sync = sent();
     sync.host_snapshot("sent text", 2, Some("extension-editor-text"));
     assert_eq!(sync.text(), "sent text");
+
+    for source in SOURCES {
+        let mut sync = sent();
+        let outcome = sync.host_snapshot("different draft", 2, Some(source));
+        assert_eq!(outcome.show.as_deref(), Some("different draft"), "{source}");
+        assert_eq!(sync.text(), "different draft", "{source}");
+    }
+}
+
+#[test]
+fn an_echo_of_the_sent_text_still_ends_an_open_of_the_sending_thread() {
+    let mut sync = sent();
+    sync.set_selected(Some(thread("b")));
+    sync.select("", 3, Some("selection"));
+    sync.set_selected(Some(thread("a")));
+    sync.select("", u64::from(u32::MAX), Some("pending-selection"));
+    assert!(sync.awaits_host());
+    sync.host_snapshot("sent text", 4, Some("state"));
+    assert_eq!(sync.text(), "");
+    assert!(!sync.awaits_host());
+    sync.host_snapshot("", 4, Some("state"));
+    sync.edit("next");
+    assert!(
+        sync.timer_fired()
+            .iter()
+            .any(|effect| matches!(effect, DraftEffect::Save(_)))
+    );
 }
