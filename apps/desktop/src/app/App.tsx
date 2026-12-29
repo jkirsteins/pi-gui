@@ -18,7 +18,7 @@ import { composerAuthKey, threadComposerScope } from "./actions/action-keys";
 import { useAppActions } from "./use-app-actions";
 import { logUnexpectedActionError, useStateActionRunner } from "./actions/use-desktop-actions";
 import { useShownSessionPicks } from "./actions/pending-values";
-import { picksOf } from "../../contracts/extension-flags";
+import { pickerDefaultsOf } from "../../contracts/extension-flags";
 import { useNavigation } from "./actions/view-switch";
 import { WindowActionErrorAlert } from "./actions/window-action-error";
 import { DesktopStartupSurface, toStartupSurfaceState } from "./desktop-recovery";
@@ -234,15 +234,9 @@ export default function App() {
     modelId: config?.modelId ?? sessionDefaults.modelId,
     billing: config?.billing,
     thinkingLevel: config?.thinkingLevel ?? sessionDefaults.thinkingLevel,
+    ...pickerDefaultsOf(snapshot, selectedWorkspace?.id, selectedSession?.id),
   };
-  const userPicks = picksOf(
-    snapshot?.extensionFlagsBySession[`${selectedWorkspace?.id}:${selectedSession?.id}`],
-  );
-  const shownPicks = useShownSessionPicks(selectedWorkspace?.id, selectedSession?.id, {
-    ...picks,
-    modelIsDefault: !userPicks.model,
-    thinkingIsDefault: userPicks.effort === undefined,
-  });
+  const shownPicks = useShownSessionPicks(selectedWorkspace?.id, selectedSession?.id, picks);
   const selectedSessionModelOnboarding = deriveModelOnboardingState(selectedModelRuntime, picks);
   const queuedComposerMessages = snapshot?.queuedComposerMessages ?? [];
   const editingQueuedMessageId = snapshot?.editingQueuedMessageId;
@@ -1142,10 +1136,7 @@ export default function App() {
                 onNewProject={commands.newProject}
                 onSetModel={newThread.setModel}
                 onSetThinking={newThread.setThinkingLevel}
-                modelIsDefault={newThread.modelIsDefault}
-                thinkingIsDefault={newThread.thinkingIsDefault}
-                onSetModelDefault={newThread.setModelDefault}
-                onSetThinkingDefault={newThread.setThinkingDefault}
+                {...newThread.defaultControls}
                 {...newThread.flagControls}
                 onOpenModelSettings={(section) => openSettings(newThread.workspace?.id, section)}
                 onComposerKeyDown={newThread.handleComposerKeyDown}

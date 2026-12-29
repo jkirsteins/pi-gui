@@ -150,10 +150,15 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
     billing,
   });
 
-  const modelIsDefault = modelId === undefined;
-  const thinkingIsDefault = thinkingLevel === undefined;
-  const setModelDefault = useCallback(() => setPicked({}), []);
-  const setThinkingDefault = useCallback(() => setThinkingLevel(undefined), []);
+  const defaultControls = useMemo(
+    () => ({
+      modelIsDefault: modelId === undefined,
+      thinkingIsDefault: thinkingLevel === undefined,
+      onSetModelDefault: () => setPicked({}),
+      onSetThinkingDefault: () => setThinkingLevel(undefined),
+    }),
+    [modelId, thinkingLevel],
+  );
 
   const focusComposer = useCallback(() => {
     window.requestAnimationFrame(() => {
@@ -556,10 +561,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       billing,
       setModel,
       setThinkingLevel,
-      modelIsDefault,
-      thinkingIsDefault,
-      setModelDefault,
-      setThinkingDefault,
+      defaultControls,
       setPendingWorkspaceId,
       selectWorkspace,
       addAttachments,
@@ -587,10 +589,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
       resolvedProvider,
       resolvedModelId,
       resolvedThinkingLevel,
-      modelIsDefault,
-      thinkingIsDefault,
-      setModelDefault,
-      setThinkingDefault,
+      defaultControls,
       flagControls,
       modelOnboarding,
       slashMenu,

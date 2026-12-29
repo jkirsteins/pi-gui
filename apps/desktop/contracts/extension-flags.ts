@@ -1,3 +1,5 @@
+import type { DesktopAppState } from "./desktop-state";
+
 /** Flags the app sets itself: they reach pi but are never listed for the user or remembered as defaults. */
 export const APP_OWNED_FLAG_PREFIX = "pi-gui-";
 
@@ -45,6 +47,16 @@ export function picksOf(
     model: flags?.[MODEL_PICKED_FLAG] === true,
     ...(typeof effort === "string" ? { effort } : {}),
   };
+}
+
+/** Which of a thread's pickers are on Default. */
+export function pickerDefaultsOf(
+  state: Pick<DesktopAppState, "extensionFlagsBySession"> | null | undefined,
+  workspaceId: string | undefined,
+  sessionId: string | undefined,
+) {
+  const picks = picksOf(state?.extensionFlagsBySession[`${workspaceId}:${sessionId}`]);
+  return { modelIsDefault: !picks.model, thinkingIsDefault: picks.effort === undefined };
 }
 
 /** The flags without the picks: no extension registers them, so pi must never receive them. */
