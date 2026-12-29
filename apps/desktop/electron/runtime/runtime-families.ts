@@ -495,6 +495,7 @@ export class RuntimeRouter {
       instance.lastConfig = signature;
       if (config.disabledBuiltins) update.disabledBuiltins = config.disabledBuiltins;
       if (config.providerApiKeys) update.providerApiKeys = config.providerApiKeys;
+      if (config.claudeCodeReady !== undefined) update.claudeCodeReady = config.claudeCodeReady;
       if (config.bundledMcpServers) update.bundledMcpServers = config.bundledMcpServers;
     }
     const flagRefs = refs === undefined ? [] : "sessionId" in refs ? [refs] : refs;
@@ -624,6 +625,9 @@ export class RuntimeRouter {
         instance.client.sendConfig({
           ...(config.disabledBuiltins ? { disabledBuiltins: config.disabledBuiltins } : {}),
           ...(config.providerApiKeys ? { providerApiKeys: config.providerApiKeys } : {}),
+          ...(config.claudeCodeReady !== undefined
+            ? { claudeCodeReady: config.claudeCodeReady }
+            : {}),
           ...(config.bundledMcpServers ? { bundledMcpServers: config.bundledMcpServers } : {}),
         });
         this.scheduleHeartbeat(family, instance);

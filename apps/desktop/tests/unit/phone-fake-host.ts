@@ -99,7 +99,12 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
   const queues = new Map<string, readonly QueuedComposerMessage[]>();
   const sent: { at: number; message: Message }[] = [];
   const submitted: { ref: SessionRef; text: string; deliverAs: string | undefined }[] = [];
-  const modelChanges: { ref: SessionRef; provider: string; modelId: string }[] = [];
+  const modelChanges: {
+    ref: SessionRef;
+    provider: string;
+    modelId: string;
+    billing: string | undefined;
+  }[] = [];
   const thinkingChanges: { ref: SessionRef; level: string }[] = [];
   const mergeLeaves: SessionRef[] = [];
   const lanesResumed: string[] = [];
@@ -211,8 +216,8 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
         mergeLeaves.push(ref);
         return mergeQueueRoutes.leave?.(ref);
       },
-      setModel: async (ref, provider, modelId) => {
-        modelChanges.push({ ref, provider, modelId });
+      setModel: async (ref, provider, modelId, billing) => {
+        modelChanges.push({ ref, provider, modelId, billing });
       },
       setThinkingLevel: async (ref, level) => {
         thinkingChanges.push({ ref, level });

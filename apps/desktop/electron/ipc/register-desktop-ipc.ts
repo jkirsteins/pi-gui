@@ -75,6 +75,7 @@ import {
   expectSessionTarget,
   expectRecord,
   expectSetChildSupervisionLoopInput,
+  expectOptionalBilling,
   expectStartThreadInput,
   expectCreateProjectInput,
   expectNewProjectTargetRequest,
@@ -655,6 +656,7 @@ export function registerDesktopIpc({
       rawSessionId: unknown,
       rawProvider: unknown,
       rawModel: unknown,
+      rawBilling: unknown,
     ) =>
       immediate(event, () =>
         owners.conversation.setSessionModel(
@@ -664,6 +666,7 @@ export function registerDesktopIpc({
           },
           expectNonEmptyString(rawProvider, "provider"),
           expectNonEmptyString(rawModel, "modelId"),
+          expectOptionalBilling(rawBilling, "billing"),
         ),
       ),
   );

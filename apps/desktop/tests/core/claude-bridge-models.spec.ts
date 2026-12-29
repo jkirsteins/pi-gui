@@ -21,33 +21,52 @@ test("the composer offers Opus 5.6 and Sonnet 5.6 on the Claude bridge", async (
   const bin = join(userDataDir, "bin");
   await mkdir(bin, { recursive: true });
   const claude = join(bin, "claude");
-  await writeFile(claude, `#!/bin/sh\necho '{"loggedIn": true}'\nexit 0\n`);
+  const reportLogin = (loggedIn: boolean) =>
+    writeFile(claude, `#!/bin/sh\necho '{"loggedIn": ${loggedIn}}'\nexit 0\n`);
+  await reportLogin(true);
   await chmod(claude, 0o755);
-  const harness = await launchDesktop(userDataDir, {
-    agentDir,
-    initialWorkspaces: [workspacePath],
-    scrubProviderEnv: true,
-    testMode: "background",
-    envOverrides: {
-      PATH: `${bin}${delimiter}/usr/bin${delimiter}/bin`,
-      PI_APP_TEST_EXACT_PATH: "1",
-      PI_APP_TEST_CLAUDE_BRIDGE: "1",
-    },
-  });
+  const launch = () =>
+    launchDesktop(userDataDir, {
+      agentDir,
+      initialWorkspaces: [workspacePath],
+      scrubProviderEnv: true,
+      testMode: "background",
+      envOverrides: {
+        PATH: `${bin}${delimiter}/usr/bin${delimiter}/bin`,
+        PI_APP_TEST_EXACT_PATH: "1",
+        PI_APP_TEST_CLAUDE_BRIDGE: "1",
+      },
+    });
+  let harness = await launch();
   try {
-    const window = await harness.firstWindow();
+    let window = await harness.firstWindow();
     await waitForWorkspaceByPath(window, workspacePath);
     await openNewThread(window);
-    const scope = window.locator(".new-thread__hint").first();
-    await scope.locator(".model-selector__badge").first().click();
-    const dropdown = scope.locator(".model-selector__dropdown").first();
-    await expect(dropdown).toBeVisible();
-    await expect(dropdown).toContainText("Claude Opus 5.6");
-    await expect(dropdown).toContainText("Claude Sonnet 5.6");
-    await dropdown.getByRole("button", { name: /Claude Opus 5\.6/ }).click();
-    await expect(
-      window.getByRole("button", { name: "claude-bridge:claude-opus-5-6" }).first(),
-    ).toBeVisible();
+    const badge = () => window.locator(".new-thread__hint .model-selector__badge").first();
+    const dropdown = () => window.locator(".new-thread__hint .model-selector__dropdown").first();
+    const planGroup = () =>
+      dropdown().locator("> div", {
+        has: window.getByText("Anthropic - Plan", { exact: true }),
+      });
+    await badge().click();
+    await expect(planGroup().getByRole("button", { name: /Opus 5\.6/ })).toBeVisible();
+    await expect(planGroup().getByRole("button", { name: /Sonnet 5\.6/ })).toBeVisible();
+    await planGroup()
+      .getByRole("button", { name: /Opus 5\.6/ })
+      .click();
+    await expect(badge()).toHaveText("Anthropic - Opus 5.6 - Plan");
+
+    await harness.close();
+    await reportLogin(false);
+    harness = await launch();
+    window = await harness.firstWindow();
+    await waitForWorkspaceByPath(window, workspacePath);
+    await openNewThread(window);
+    // The login check runs after the window opens.
+    await expect(badge()).toHaveText("No models available", { timeout: 30_000 });
+    await badge().click();
+    await expect(dropdown()).toBeVisible();
+    await expect(dropdown()).not.toContainText("Anthropic - Plan");
   } finally {
     await harness.close();
   }

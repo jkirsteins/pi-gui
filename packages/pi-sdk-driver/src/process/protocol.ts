@@ -35,6 +35,8 @@ export interface RuntimeConfigUpdate {
   disabledBuiltins?: readonly string[];
   /** The API keys of the app's secure storage, by provider id. A push carries the full map. */
   providerApiKeys?: Readonly<Record<string, string>>;
+  /** Whether the installed Claude Code can serve the bridge's models. */
+  claudeCodeReady?: boolean;
   bundledMcpServers?: readonly {
     readonly name: string;
     readonly config: unknown;

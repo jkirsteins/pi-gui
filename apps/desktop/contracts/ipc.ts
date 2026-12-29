@@ -1,3 +1,4 @@
+import type { BillingType } from "@pi-gui/session-driver/billing";
 import type { LeadDecisionPick, LeadDecisionType, LeadDecisionValue } from "./lead-decisions";
 import type {
   ExtensionViewOpenFile,
@@ -998,6 +999,7 @@ export interface PiDesktopApi {
     sessionId: string,
     provider: string,
     modelId: string,
+    billing?: BillingType,
   ): Promise<DesktopAppState>;
   setSessionThinkingLevel(
     workspaceId: string,

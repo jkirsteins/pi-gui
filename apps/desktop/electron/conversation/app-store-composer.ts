@@ -1,3 +1,5 @@
+import type { BillingType } from "@pi-gui/session-driver/billing";
+import { modelLabel } from "../../contracts/model-options";
 import { randomUUID } from "node:crypto";
 import {
   isSessionBusyError,
@@ -262,6 +264,7 @@ export interface ConversationOwner {
     sessionRef: SessionRef,
     provider: string,
     modelId: string,
+    billing?: BillingType,
   ): Promise<DesktopAppState>;
   /** Rejects when the runtime refuses the change. */
   setSessionThinkingLevelFromPhone(
@@ -301,6 +304,7 @@ export interface ConversationOwner {
     target: WorkspaceSessionTarget,
     provider: string,
     modelId: string,
+    billing?: BillingType,
   ): Promise<DesktopAppState>;
   setSessionThinkingLevel(sessionRef: SessionRef, thinkingLevel: string): Promise<DesktopAppState>;
   cancelCurrentRun(sessionRef: SessionRef | undefined): Promise<DesktopAppState>;
@@ -359,8 +363,8 @@ export function createConversationOwner(store: ConversationOwnerHost): Conversat
       answerQuestionCard(store, sessionRef, answer, attachmentsFrom),
     closeQuestionCard: (sessionRef, response) => closeQuestionCard(store, sessionRef, response),
     answerCardFromPhone: (sessionRef, answer) => answerCardFromPhone(store, sessionRef, answer),
-    setSessionModelFromPhone: (sessionRef, provider, modelId) =>
-      setSessionModelFromPhone(store, sessionRef, provider, modelId),
+    setSessionModelFromPhone: (sessionRef, provider, modelId, billing) =>
+      setSessionModelFromPhone(store, sessionRef, provider, modelId, billing),
     setSessionThinkingLevelFromPhone: (sessionRef, thinkingLevel) =>
       setSessionThinkingLevelFromPhone(store, sessionRef, thinkingLevel),
     composerSubmitNeedsSenderView: (sessionRef, text) =>
@@ -375,8 +379,8 @@ export function createConversationOwner(store: ConversationOwnerHost): Conversat
       submitPhoneMessage(store, sessionRef, text, deliverAs, attachments, messageId),
     submitComposerToSession: (sessionRef, text, attachments, options) =>
       submitComposerToSession(store, sessionRef, text, attachments, options),
-    setSessionModel: (target, provider, modelId) =>
-      setSessionModel(store, target, provider, modelId),
+    setSessionModel: (target, provider, modelId, billing) =>
+      setSessionModel(store, target, provider, modelId, billing),
     setSessionThinkingLevel: (sessionRef, thinkingLevel) =>
       setSessionThinkingLevel(store, sessionRef, thinkingLevel),
     cancelCurrentRun: (sessionRef) => cancelCurrentRun(store, sessionRef),
@@ -1608,10 +1612,11 @@ async function setSessionModel(
   target: WorkspaceSessionTarget,
   provider: string,
   modelId: string,
+  billing: BillingType | undefined,
 ): Promise<DesktopAppState> {
   await store.initialize();
   return store.withErrorHandling(() =>
-    applySessionModel(store, toSessionRef(target), provider, modelId),
+    applySessionModel(store, toSessionRef(target), provider, modelId, billing),
   );
 }
 
@@ -1620,9 +1625,10 @@ async function setSessionModelFromPhone(
   sessionRef: SessionRef,
   provider: string,
   modelId: string,
+  billing: BillingType | undefined,
 ): Promise<DesktopAppState> {
   await store.initialize();
-  return applySessionModel(store, sessionRef, provider, modelId);
+  return applySessionModel(store, sessionRef, provider, modelId, billing);
 }
 
 async function applySessionModel(
@@ -1630,11 +1636,33 @@ async function applySessionModel(
   sessionRef: SessionRef,
   provider: string,
   modelId: string,
+  billing?: BillingType,
 ): Promise<DesktopAppState> {
   const key = sessionKey(sessionRef);
-  await store.driver.setSessionModel(sessionRef, { provider, modelId });
-  syncSessionConfig(store, key, { provider, modelId });
-  return finishSessionChange(store, sessionRef, key, `Model set to ${provider}:${modelId}`);
+  const label = await changeSessionModel(store, sessionRef, { provider, modelId }, billing);
+  return finishSessionChange(store, sessionRef, key, `Model set to ${label}`);
+}
+
+/** Sets the model, records the billing type the driver stores, and returns the model's name. */
+async function changeSessionModel(
+  store: ComposerStore,
+  sessionRef: SessionRef,
+  model: { provider: string; modelId: string },
+  billing: BillingType | undefined,
+): Promise<string> {
+  const key = sessionKey(sessionRef);
+  await store.driver.setSessionModel(sessionRef, { ...model, ...(billing ? { billing } : {}) });
+  const current = store.conversationState.sessionConfigBySession.get(key);
+  // The driver keeps the type for the same provider, except a stopped openai thread's plan.
+  const kept = current?.provider === model.provider ? current.billing : undefined;
+  const next =
+    model.provider === "claude-bridge"
+      ? undefined
+      : (billing ?? (model.provider === "openai" && kept === "plan" ? "api" : kept));
+  const { billing: _previous, ...rest } = current ?? {};
+  const selection = { ...model, ...(next ? { billing: next } : {}) };
+  store.conversationState.sessionConfigBySession.set(key, { ...rest, ...selection });
+  return modelLabel(store.runtimeForWorkspace(sessionRef.workspaceId), selection);
 }
 
 async function setSessionThinkingLevel(
@@ -2003,18 +2031,13 @@ async function runComposerCommand(
   const key = sessionKey(sessionRef);
 
   if (parsed.type === "model") {
-    await store.driver.setSessionModel(sessionRef, {
-      provider: parsed.provider,
-      modelId: parsed.modelId,
-    });
-    syncSessionConfig(store, key, { provider: parsed.provider, modelId: parsed.modelId });
-    return finishComposerCommand(
+    const label = await changeSessionModel(
       store,
       sessionRef,
-      key,
-      editedMessageId,
-      `Model set to ${parsed.provider}:${parsed.modelId}`,
+      { provider: parsed.provider, modelId: parsed.modelId },
+      undefined,
     );
+    return finishComposerCommand(store, sessionRef, key, editedMessageId, `Model set to ${label}`);
   }
 
   if (parsed.type === "thinking") {
@@ -2035,7 +2058,10 @@ async function runComposerCommand(
       sessionRef,
       key,
       editedMessageId,
-      formatSessionConfigStatus(store.conversationState.sessionConfigBySession.get(key)),
+      formatSessionConfigStatus(
+        store.conversationState.sessionConfigBySession.get(key),
+        store.runtimeForWorkspace(sessionRef.workspaceId),
+      ),
     );
   }
 

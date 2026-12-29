@@ -60,6 +60,7 @@ startRuntimeHost({
       builtinExtensions: buildRuntimeBuiltins(config, services),
       isBuiltinExtensionEnabled: services.config.isBuiltinEnabled,
       providerApiKey: services.config.providerApiKey,
+      claudeCodeReady: services.config.claudeCodeReady,
       bundledMcpServers: () => services.config.bundledMcpServers() as ReturnType<BundledMcpServers>,
       extensionFlagValuesForSession: (ref) => services.config.extensionFlagValuesFor(ref),
       // Shared MCP servers run in main's hub; main gives their addresses and refuses the rest.
