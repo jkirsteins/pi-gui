@@ -73,7 +73,7 @@ export interface ArchiveSelection {
 type Threaded<Kind> = { readonly kind: Kind; readonly thread: Ref };
 type Projected<Kind> = { readonly kind: Kind; readonly project: string };
 
-export type ThreadAction =
+export type ListAction =
   | {
       readonly kind: "archive";
       readonly threads: readonly Ref[];
@@ -122,7 +122,7 @@ const selectionFacts = ({
 }: ActionSelection): ActionSelection => ({ selectedWorkspaceId, selectedSessionId, activeView });
 
 /** What an action shows before the desktop answers; null for nothing. */
-export function changeOf(action: ThreadAction): ThreadChange | null {
+export function changeOf(action: ListAction): ThreadChange | null {
   return answered(coreChangeOf(sent(action)));
 }
 

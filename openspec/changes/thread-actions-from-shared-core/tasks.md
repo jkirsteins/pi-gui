@@ -34,5 +34,5 @@
 
 ## 6. Checks
 
-- [ ] 6.1 Run these Core lane specs once, because CI does not run them: `archive`, `thread-hierarchy-archive`, `sidebar-archive-confirm`, `thread-menu`, `responsive-actions`, `visible-action-progress`, `unread-state`, `thread-stop`, `fork-from-message`, `worktrees`, `worktree-cleanup`. Compare any red test with `jk` and list it in the pull request.
-- [ ] 6.2 Run every `Verified by` command, `pnpm check`, `pnpm check:rust` and `cargo test --locked -p pi-client-core -p pi-client-wasm -p pi-remote-core`.
+- [x] 6.1 Run these Core lane specs once, because CI does not run them: `archive`, `thread-hierarchy-archive`, `sidebar-archive-confirm`, `thread-menu`, `responsive-actions`, `visible-action-progress`, `unread-state`, `thread-stop`, `fork-from-message`, `worktrees`, `worktree-cleanup`. Compare any red test with `jk` and list it in the pull request.
+- [x] 6.2 Run every `Verified by` command, `pnpm check`, `pnpm check:rust` and `cargo test --locked -p pi-client-core -p pi-client-wasm -p pi-remote-core`.

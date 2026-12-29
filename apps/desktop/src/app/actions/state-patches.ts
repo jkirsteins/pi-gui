@@ -2,7 +2,7 @@ import { archiveFamilyOf, selectionAfterArchive } from "../../../contracts/archi
 import {
   changeOf,
   editOf,
-  type ThreadAction,
+  type ListAction,
   type ThreadChange,
   type ThreadEdit,
 } from "../../../contracts/thread-action-facts";
@@ -132,7 +132,7 @@ function changePatch(change: ThreadChange, values: ChangeValues = {}): StatePatc
 }
 
 /** The early result of an action, if it has one. */
-export function earlyPatch(action: ThreadAction): StatePatch | undefined {
+export function earlyPatch(action: ListAction): StatePatch | undefined {
   const change = changeOf(action);
   return change ? changePatch(change) : undefined;
 }
