@@ -85,7 +85,7 @@
       "state": 0
     },
     "apps/desktop/src/app/actions/state-patches.ts": {
-      "decisions": 28,
+      "decisions": 27,
       "state": 0
     },
     "apps/desktop/src/app/actions/use-desktop-actions.ts": {

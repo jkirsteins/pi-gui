@@ -423,6 +423,10 @@ struct EditInput {
     present: bool,
     #[serde(default)]
     pinned: bool,
+    #[serde(default)]
+    pinned_order: Vec<String>,
+    #[serde(default)]
+    thread: Option<(String, String)>,
 }
 
 #[derive(Serialize)]
@@ -432,23 +436,23 @@ struct EditOut {
     #[serde(skip_serializing_if = "Option::is_none")]
     time: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    first: Option<bool>,
+    order: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     selection: Option<SelectionJson>,
     clear_composer: bool,
 }
 
 fn edit_out(edit: &Edit) -> EditOut {
-    let (set, time, first) = match edit.set {
+    let (set, time, order) = match &edit.set {
         Set::Title => ("title", None, None),
         Set::ProjectName => ("projectName", None, None),
-        Set::Pin { time, first } => {
+        Set::Pin { time, order } => {
             let time = match time {
                 PinTime::Keep => "keep",
                 PinTime::New => "new",
                 PinTime::Clear => "clear",
             };
-            ("pin", Some(time), Some(first))
+            ("pin", Some(time), Some(order.clone()))
         }
         Set::ArchivePending => ("archivePending", None, None),
         Set::NotArchived => ("notArchived", None, None),
@@ -456,19 +460,23 @@ fn edit_out(edit: &Edit) -> EditOut {
     EditOut {
         set,
         time,
-        first,
+        order,
         selection: edit.selection.as_ref().map(SelectionJson::from),
         clear_composer: edit.clear_composer,
     }
 }
 
 /// What a pending change does to one pushed state, or `null` to leave it as it is. The input
-/// names no thread the change touches, so its size does not grow with them.
+/// names one touched thread at most, so its size does not grow with them.
 #[wasm_bindgen]
 pub fn edit(input: &str) -> Result<String, JsError> {
     let input: EditInput = parse("edit", input)?;
     let change = Change {
-        threads: Vec::new(),
+        threads: input
+            .thread
+            .into_iter()
+            .map(|(workspace, session)| ThreadRef::new(workspace, session))
+            .collect(),
         project: None,
         field: match input.field {
             FieldName::Title => Field::Title,
@@ -490,6 +498,7 @@ pub fn edit(input: &str) -> Result<String, JsError> {
         selection: input.selection.into(),
         present: input.present,
         pinned: input.pinned,
+        pinned_order: input.pinned_order,
     };
     Ok(json(&rules::edit(&change, &live).as_ref().map(edit_out)))
 }

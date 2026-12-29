@@ -1,9 +1,9 @@
 //! The rules of the thread and project actions.
 
 use pi_client_core::thread_actions::{
-    Action, Candidate, Field, Folder, MenuEntry, Question, Selection, ThreadFlags, archive_asks,
-    can_fork, can_stop, change_of, name_changes, pinned_order, question, row_button,
-    selection_after_archive, thread_menu,
+    Action, Candidate, Field, Folder, Live, MenuEntry, Question, Selection, Set, ThreadFlags,
+    archive_asks, can_fork, can_stop, change_of, edit, name_changes, pinned_order, question,
+    row_button, selection_after_archive, thread_menu,
 };
 use pi_client_core::thread_tree::ThreadRef;
 
@@ -169,4 +169,25 @@ fn the_archived_thread_on_screen_gives_way_to_the_next_of_its_project() {
     // The same folder first, then the later update, then the earlier title.
     let next = selection_after_archive(&on, &folders, &thread(), &[]);
     assert_eq!(next.session.as_deref(), Some("a"));
+}
+
+#[test]
+fn a_pin_edit_gives_the_pinned_order_of_the_core() {
+    for (pinned, expected) in [(true, &["w:c", "w:a"][..]), (false, &["w:a"][..])] {
+        let change = change_of(Action::Pin {
+            thread: ThreadRef::new("w", "c"),
+            pinned,
+        })
+        .expect("a pin shows early");
+        let live = Live {
+            selection: Selection::default(),
+            present: true,
+            pinned: !pinned,
+            pinned_order: vec!["w:a".to_owned(), "w:c".to_owned()],
+        };
+        let Some(Set::Pin { order, .. }) = edit(&change, &live).map(|edit| edit.set) else {
+            panic!("a pin edit");
+        };
+        assert_eq!(order, expected);
+    }
 }

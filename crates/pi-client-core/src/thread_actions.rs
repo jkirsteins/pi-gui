@@ -467,6 +467,8 @@ pub struct Live {
     pub present: bool,
     /// Whether the thread is pinned.
     pub pinned: bool,
+    /// The pinned order of the pushed state, as thread keys `workspace:session`.
+    pub pinned_order: Vec<String>,
 }
 
 /// What the new pin time is.
@@ -481,7 +483,7 @@ pub enum PinTime {
 }
 
 /// What to set on the thread or project.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Set {
     /// The typed title.
     Title,
@@ -491,8 +493,8 @@ pub enum Set {
     Pin {
         /// The time.
         time: PinTime,
-        /// First in the order, or out of it.
-        first: bool,
+        /// The pinned order after the change.
+        order: Vec<String>,
     },
     /// The thread is being archived.
     ArchivePending,
@@ -528,7 +530,10 @@ pub fn edit(change: &Change, live: &Live) -> Option<Edit> {
                 (true, true) => PinTime::Keep,
                 (true, false) => PinTime::New,
             },
-            first: pinned,
+            order: change.threads.first().map_or_else(
+                || live.pinned_order.clone(),
+                |thread| pinned_order(live.pinned_order.clone(), &thread.key(), pinned),
+            ),
         },
         Field::ArchivePending => Set::ArchivePending,
         Field::NotArchived => Set::NotArchived,

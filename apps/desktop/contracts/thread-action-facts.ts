@@ -96,7 +96,7 @@ export interface ThreadChange {
 export interface ThreadEdit {
   readonly set: "title" | "projectName" | "pin" | "archivePending" | "notArchived";
   readonly time?: "keep" | "new" | "clear";
-  readonly first?: boolean;
+  readonly order?: readonly string[];
   readonly selection?: ActionSelection;
   readonly clearComposer: boolean;
 }
@@ -126,15 +126,20 @@ export function changeOf(action: ListAction): ThreadChange | null {
   return answered(coreChangeOf(sent(action)));
 }
 
-/** What a pending change does to a pushed state; null leaves it. The call names no touched thread. */
+/** What a pending change does to a pushed state; null leaves it. The call names one touched thread at most. */
 export function editOf(
   change: ThreadChange,
   live: ActionSelection,
-  target: { readonly present: boolean; readonly pinned?: boolean },
+  target: {
+    readonly present: boolean;
+    readonly pinned?: boolean;
+    readonly pinnedOrder: readonly string[];
+  },
 ): ThreadEdit | null {
   const facts = {
     field: change.field,
     follow: change.follow,
+    thread: change.threads[0],
     ...selectionFacts(live),
     ...target,
   };
