@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T22:08:05Z'
+updated_date: '2026-12-29T21:46:52Z'
 labels:
   - desktop
   - tests
@@ -32,3 +33,9 @@ Related tasks: TASK-281.8
 <!-- AC:BEGIN -->
 - [ ] #1 When the restored-title assertion in relaunchWithThreads fails, the runtime start gate is removed and the relaunched Electron app and scripted model server are closed
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-29: epic TASK-281 was closed. This is a test-reliability bug, not a performance task, so it stays open on its own. The backlog tools cannot change its parent, so it is still listed under TASK-281.
+<!-- SECTION:NOTES:END -->
