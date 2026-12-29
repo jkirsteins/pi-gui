@@ -1185,6 +1185,75 @@ test("the simulator app shows the merge queue from a real desktop, opens a threa
   }
 });
 
+test("the simulator app shows Stopping while the desktop holds the stop", async () => {
+  test.setTimeout(900_000);
+
+  const built = spawnSync("node", [iosScript, "build"], { cwd: repoRoot, encoding: "utf8" });
+  if (built.status !== 0) {
+    throw new Error(`ios.mjs build failed:\n${`${built.stdout}${built.stderr}`.slice(-4000)}`);
+  }
+
+  const relay = await startLocalRelay();
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeWorkspace("ios-stop");
+  await writeUiState(userDataDir, { version: 19, remoteRelayUrl: relay.url });
+  const rig = await startStopWorkRig({ workspacePath, userDataDir, reply: () => ({ hang: true }) });
+  let child: ReturnType<typeof spawn> | undefined;
+  let output = "";
+  try {
+    await createNamedThread(rig.window, "Alpha");
+    const alpha = await selectedRef(rig.window);
+    await turnOnPhoneAccess(rig.window);
+    const payload = await createRemotePairing(rig.harness);
+
+    child = spawn(
+      "node",
+      [
+        iosScript,
+        "test",
+        "--no-build",
+        "--only",
+        "PiUITests/DesktopE2ETests/testStopShowsStoppingAtOnce",
+        "--env",
+        `PI_E2E_PAYLOAD=${payload}`,
+      ],
+      { cwd: repoRoot },
+    );
+    child.stdout?.on("data", (chunk) => (output += chunk));
+    child.stderr?.on("data", (chunk) => (output += chunk));
+    const exit = new Promise<number | null>((done) => {
+      child?.on("close", (code) => done(code));
+      child?.on("error", () => done(-1));
+    });
+
+    const dialog = rig.window.getByRole("dialog", { name: "Allow this phone?" });
+    await expect(dialog).toBeVisible({ timeout: 180_000 });
+    await dialog.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect(dialog).toHaveCount(0, { timeout: 15_000 });
+
+    // The phone's own message starts the run, so Alpha is open on the phone when the hold starts.
+    await expect.poll(() => rig.server.pendingRequestCount(), { timeout: 240_000 }).toBe(1);
+    await holdPhoneCommands(rig.harness);
+    await expect.poll(() => heldPhoneCommands(rig.harness), { timeout: 120_000 }).toBe(1);
+    // Long enough for the phone to check its view and to tap a second time.
+    await new Promise((done) => setTimeout(done, 12_000));
+    expect(await heldPhoneCommands(rig.harness)).toBe(1);
+    await releasePhoneCommands(rig.harness);
+
+    const code = await Promise.race([
+      exit,
+      new Promise<"timeout">((done) => setTimeout(() => done("timeout"), 300_000)),
+    ]);
+    if (code !== 0) {
+      throw new Error(`The XCUITest run ended with ${String(code)}:\n${output.slice(-4000)}`);
+    }
+    await expect.poll(async () => (await sessionOf(rig.window, alpha))?.status).not.toBe("running");
+  } finally {
+    if (child && child.exitCode === null) child.kill("SIGINT");
+    await rig.close().catch(() => undefined);
+  }
+});
+
 // Threads whose first message starts with "a" are Alpha, with "b" Bravo. Each reply holds a 60-line
 // code block, then a line of its own: ALPHA-END for Alpha's eighth reply, else a numbered marker.
 function codeReply(request: ScriptedChatRequest): { text: string } {
