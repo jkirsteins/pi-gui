@@ -884,7 +884,7 @@
       "state": 2
     },
     "apps/desktop/src/features/workflows/workflow-board.tsx": {
-      "decisions": 49,
+      "decisions": 48,
       "state": 4
     },
     "apps/desktop/src/global.d.ts": {

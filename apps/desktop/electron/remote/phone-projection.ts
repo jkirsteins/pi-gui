@@ -203,6 +203,8 @@ const BOARD_KINDS: Record<WorkflowNodeKind, BoardNodeKind> = {
   running: BoardNodeKind.Running,
   queued: BoardNodeKind.Queued,
   waiting: BoardNodeKind.Waiting,
+  // An installed phone app cannot read an unknown kind, so the row label alone says it.
+  skipped: BoardNodeKind.Waiting,
 };
 
 /** The open thread's board, or undefined when it runs no workflow or its board cannot fit. */

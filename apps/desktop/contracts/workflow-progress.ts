@@ -10,7 +10,8 @@ import { leadCardsForUser } from "./workflow-cards";
 
 export type UiBySession = Readonly<Record<string, SessionExtensionUiStateRecord>>;
 
-export type WorkflowNodeKind = "done" | "failed" | "needs-you" | "running" | "queued" | "waiting";
+export type WorkflowNodeKind =
+  "done" | "failed" | "needs-you" | "running" | "queued" | "waiting" | "skipped";
 
 /** The kinds, in the core's order. */
 const KINDS: readonly WorkflowNodeKind[] = [
@@ -20,6 +21,7 @@ const KINDS: readonly WorkflowNodeKind[] = [
   "running",
   "queued",
   "waiting",
+  "skipped",
 ];
 
 /** `leadDecisions` are the saved settings: a card the workflow lead decides does not wait for the user. */
@@ -45,6 +47,7 @@ export interface WorkflowCounts {
   readonly needsYou: number;
   readonly failed: number;
   readonly running: number;
+  readonly skipped: number;
 }
 
 export function workflowCounts(
@@ -55,13 +58,16 @@ export function workflowCounts(
   const kinds = workflow.nodes.map((node) =>
     KINDS.indexOf(workflowNodeKind(node, workflow, ui, leadDecisions)),
   );
-  const [total, merged, needsYou, failed, running] = coreWorkflowCounts(Uint8Array.from(kinds));
+  const [total, merged, needsYou, failed, running, skipped] = coreWorkflowCounts(
+    Uint8Array.from(kinds),
+  );
   return {
     total: total!,
     merged: merged!,
     needsYou: needsYou!,
     failed: failed!,
     running: running!,
+    skipped: skipped!,
   };
 }
 
@@ -72,5 +78,6 @@ export function workflowProgressText(counts: WorkflowCounts): string {
     counts.needsYou,
     counts.failed,
     counts.running,
+    counts.skipped,
   );
 }

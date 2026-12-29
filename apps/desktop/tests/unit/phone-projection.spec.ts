@@ -33,6 +33,7 @@ import {
   projectCards,
   projectThreads,
   projectTranscript,
+  projectWorkflow,
   projectQuestionSections,
 } from "../../electron/remote/phone-projection";
 import { openQuestionIds } from "../../electron/remote/phone-questions";
@@ -1815,4 +1816,27 @@ test("a workflow thread carries the sidebar's progress text", () => {
   const after = summaries(merged).get("main:F");
   expect(after?.workflow_progress).toBe("2 of 4 merged - 1 failed");
   expect(after?.workflow_progress).toBe(textOf(merged));
+});
+
+test("a skipped subtask reaches the phone as a waiting row that reads Skipped", () => {
+  const base = fixtureState();
+  const node = (taskId: string, ordinal: number, status: "merged" | "skipped") => ({
+    taskId,
+    title: taskId,
+    ordinal,
+    waitsOn: [],
+    status,
+  });
+  const state: DesktopAppState = {
+    ...base,
+    workflows: [
+      {
+        ...base.workflows[0]!,
+        nodes: [node("TASK-1.1", 1, "merged"), node("TASK-1.2", 2, "skipped")],
+      },
+    ],
+  };
+  const board = projectWorkflow(state, { workspaceId: "p1", sessionId: "wf" }, new Set())!;
+  expect(board).toMatchObject({ merged: 1, failed: 0 });
+  expect(board.steps[0]!.rows[1]).toMatchObject({ kind: "waiting", label: "Skipped" });
 });
