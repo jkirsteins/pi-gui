@@ -1,10 +1,10 @@
 ---
 id: TASK-473.1
 title: Sent text never comes back into the composer (desktop and phone)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-24T10:07:49Z'
-updated_date: '2026-12-26T03:35:04Z'
+updated_date: '2026-12-29T14:38:18Z'
 labels:
   - desktop
   - composer
@@ -36,3 +36,9 @@ OpenSpec change: fix-composer-sent-text-resurrection. Scope decided: desktop fix
 
 2026-12-26 reshape: Covers the desktop and the phone with the same code in the shared client core (TASK-473.17), as the user decided on 2026-12-26. No subtask merges with only one surface done. The desktop race (late persist push after Enter) is fixed in the shared core's draft handling, and the same rule holds on the phone.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #307: https://github.com/jkirsteins/pi-gui/pull/307
+<!-- SECTION:FINAL_SUMMARY:END -->
