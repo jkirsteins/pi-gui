@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, truncate, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
@@ -6,7 +6,8 @@ import type {
   ImageSource,
   Message,
 } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
-import { readImagePage } from "../../electron/remote/phone-images";
+import { readImagePage, type ImageAnswer } from "../../electron/remote/phone-images";
+import { PhoneImageQueue } from "../../electron/remote/phone-image-queue";
 import { PhoneView } from "../../electron/remote/phone-view";
 import type { TranscriptMessage } from "../../contracts/timeline-types";
 import { fakeClock, fakeHost, session, stateOf } from "./phone-fake-host";
@@ -82,7 +83,7 @@ test("image requests get pages of the open thread's images and image_missing for
       time.at,
     );
     fake.transcripts.set("ws:t", transcript);
-    const view = new PhoneView(fake.host, time.clock);
+    const view = new PhoneView({ ...fake.host, phoneVersion: 17 }, time.clock);
     view.receive({ type: "subscribe", content: { thread: "ws:t" } });
     await flush();
     let attempts = 0;
@@ -156,6 +157,153 @@ test("image requests get pages of the open thread's images and image_missing for
   }
 });
 
+type PageContent = Extract<Message, { type: "image_page" }>["content"];
+
+/** A phone at version 18 subscribed to a thread whose reply is `text`. */
+async function openThread(text: string) {
+  const time = fakeClock();
+  const fake = fakeHost(stateOf([session("t", "T")]), time.at);
+  fake.transcripts.set("ws:t", [row("message", { role: "assistant", text })]);
+  const view = new PhoneView({ ...fake.host, phoneVersion: 18 }, time.clock);
+  view.receive({ type: "subscribe", content: { thread: "ws:t" } });
+  await flush();
+  let attempts = 0;
+  const request = (image: ImageSource, offset: number, large = false) => {
+    attempts += 1;
+    view.receive({
+      type: "image_request",
+      content: {
+        thread: "ws:t",
+        image,
+        offset,
+        attempt: attempts,
+        ...(large ? { large: true } : {}),
+      },
+    });
+  };
+  const ask = async (image: ImageSource, offset: number, large = false): Promise<Message> => {
+    const before = fake.sent.length;
+    request(image, offset, large);
+    await expect
+      .poll(
+        () => {
+          time.advanceTo(time.at() + 100);
+          return fake.sent.length > before;
+        },
+        { intervals: [1] },
+      )
+      .toBe(true);
+    expect(fake.sent.length).toBe(before + 1);
+    return (fake.sent[before] as { message: Message }).message;
+  };
+  const askPage = async (image: ImageSource, offset: number, large = false) => {
+    const answer = await ask(image, offset, large);
+    if (answer.type !== "image_page") throw new Error(`expected a page, got ${answer.type}`);
+    return answer.content as PageContent;
+  };
+  return { time, fake, view, request, ask, askPage };
+}
+
+const fileImage = (filePath: string): ImageSource => ({
+  type: "file",
+  content: { path: filePath },
+});
+
+const gif = (size: number): Buffer => {
+  const bytes = Buffer.alloc(size, 9);
+  bytes.write("GIF89a");
+  return bytes;
+};
+
+test("a large image sends its size first and its pages when asked", async () => {
+  const folder = await mkdtemp(path.join(os.tmpdir(), "phone-images-"));
+  try {
+    const animation = gif(5_000_000);
+    const moving = path.join(folder, "moving.gif");
+    const huge = path.join(folder, "huge.gif");
+    const unnamed = path.join(folder, "unnamed.gif");
+    await writeFile(moving, animation);
+    await writeFile(unnamed, animation);
+    await writeFile(huge, gif(6));
+    await truncate(huge, 3 * 1024 ** 3);
+    const phone = await openThread(`![a](${moving}) ![b](${huge})`);
+
+    for (const [file, total] of [
+      [moving, animation.length],
+      [huge, 3 * 1024 ** 3],
+    ] as const) {
+      const page = await phone.askPage(fileImage(file), 0);
+      expect(page).toMatchObject({ offset: 0, total, data: "" });
+    }
+
+    const parts: Buffer[] = [];
+    let offset = 0;
+    while (offset < animation.length) {
+      const page = await phone.askPage(fileImage(moving), offset, true);
+      expect(page).toMatchObject({ offset, total: animation.length });
+      const bytes = Buffer.from(page.data, "base64");
+      parts.push(bytes);
+      offset += bytes.length;
+    }
+    expect(Buffer.concat(parts).equals(animation)).toBe(true);
+    expect(new Set(parts.slice(0, -1).map((part) => part.length)).size).toBe(1);
+
+    const started = Date.now();
+    const far = await phone.askPage(fileImage(huge), 3_000_000_000, true);
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(far.total).toBe(3 * 1024 ** 3);
+    expect(Buffer.from(far.data, "base64").length).toBe(parts[0]?.length);
+
+    expect((await phone.ask(fileImage(unnamed), 0, true)).type).toBe("image_missing");
+    phone.view.dispose();
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("forty page requests are answered in order while a state change goes out at once", async () => {
+  const folder = await mkdtemp(path.join(os.tmpdir(), "phone-images-"));
+  try {
+    const file = path.join(folder, "moving.gif");
+    await writeFile(file, gif(3_000_000));
+    const phone = await openThread(`![a](${file})`);
+    const image = fileImage(file);
+    const room = Buffer.from((await phone.askPage(image, 0)).data, "base64").length;
+    // Fill the bucket again, then stop the clock.
+    phone.time.advanceTo(phone.time.at() + 10_000);
+    const before = phone.fake.sent.length;
+    const sent = () => phone.fake.sent.slice(before).map((entry) => entry.message);
+    const offsets = () =>
+      sent().flatMap((message) => (message.type === "image_page" ? [message.content.offset] : []));
+    const wanted = Array.from({ length: 40 }, (_, page) => page * room);
+    for (const offset of wanted) phone.request(image, offset);
+    await expect.poll(() => offsets().length).toBe(32);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(offsets()).toEqual(wanted.slice(0, 32));
+
+    phone.fake.setState(stateOf([session("t", "Renamed")]));
+    // Less than the 33 ms of one more page.
+    phone.time.advanceTo(phone.time.at() + 20);
+    await expect.poll(() => sent().some((message) => message.type === "state_change")).toBe(true);
+    expect(offsets()).toHaveLength(32);
+
+    const paced = phone.time.at();
+    for (let elapsed = 0; elapsed < 500 && offsets().length < 40; elapsed += 10) {
+      phone.time.advanceTo(phone.time.at() + 10);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      // Never more than the clock has earned, however slow the reads are; 20 ms were earned before.
+      const earned = Math.floor(((phone.time.at() - paced + 20) * 30) / 1000);
+      expect(offsets().length - 32).toBeLessThanOrEqual(earned);
+    }
+    expect(offsets()).toEqual(wanted);
+    // 8 pages at 30 a second, less the 20 ms already earned.
+    expect(phone.time.at() - paced).toBeGreaterThanOrEqual(240);
+    phone.view.dispose();
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
 test("page 0 is the bytes whose signature was checked", async () => {
   const signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
   let reads = 0;
@@ -171,4 +319,45 @@ test("page 0 is the bytes whose signature was checked", async () => {
   };
   const page = await readImagePage(handle as never, 0, 3000);
   expect(page?.bytes.subarray(0, 8)).toEqual(Buffer.from(signature));
+});
+
+test("a page read that waits lets no more than 32 pages out at once", async () => {
+  const time = fakeClock();
+  const sent: number[] = [];
+  const queue = new PhoneImageQueue((message) => {
+    if (message.type === "image_page") sent.push(message.content.offset);
+  }, time.clock);
+  let release = () => {};
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  for (let index = 0; index < 40; index += 1) {
+    const answer: ImageAnswer = async () => {
+      if (index === 0) await waiting;
+      return {
+        type: "image_page",
+        content: {
+          thread: "ws:t",
+          image: fileImage("/tmp/a.png"),
+          offset: index,
+          total: 40,
+          data: "",
+          attempt: 1,
+        },
+      };
+    };
+    queue.add("a", async () => answer);
+  }
+  for (let turn = 0; turn < 5; turn += 1) await flush();
+  time.advanceTo(2000);
+  release();
+  for (let turn = 0; turn < 5; turn += 1) await flush();
+  const upTo = (count: number) => Array.from({ length: count }, (_, index) => index);
+  expect(sent).toEqual(upTo(32));
+
+  time.advanceTo(3000);
+  for (let turn = 0; turn < 5; turn += 1) await flush();
+  expect(sent.length).toBeLessThanOrEqual(62);
+  expect(sent).toEqual(upTo(sent.length));
+  queue.dispose();
 });

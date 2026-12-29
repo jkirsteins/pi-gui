@@ -349,12 +349,16 @@
       "state": 0
     },
     "apps/desktop/src/features/conversation/message-markdown.tsx": {
-      "decisions": 24,
+      "decisions": 20,
       "state": 4
     },
     "apps/desktop/src/features/conversation/model-selector.tsx": {
       "decisions": 37,
       "state": 3
+    },
+    "apps/desktop/src/features/conversation/path-images.ts": {
+      "decisions": 0,
+      "state": 0
     },
     "apps/desktop/src/features/conversation/plan-limit-estimate.ts": {
       "decisions": 13,

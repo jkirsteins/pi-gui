@@ -14,17 +14,12 @@ final class CoreShell: ObservableObject {
     /// Counts notification taps that open a thread, so the root view can select Threads every time.
     @Published private(set) var threadOpens = 0
     private let core = CoreFfi()
-    private let images: NSCache<NSString, UIImage> = {
-        let cache = NSCache<NSString, UIImage>()
-        cache.totalCostLimit = 64 * 1024 * 1024
-        return cache
-    }()
-    private var broken: Set<String> = []
+    let imageFiles = ImageFiles()
     private var answerWaiters: [String: @MainActor (String?) -> Void] = [:]
     private var signInPage: SignInPage?
     private lazy var publisher = ViewPublisher<ViewModel>(
         decode: { try? ViewModel.bincodeDeserialize(input: $0) },
-        apply: { [weak self] in self?.view = $0 }
+        apply: { [weak self] in self?.show($0) }
     )
     private lazy var sockets = Sockets { [weak self] request, event in
         guard let bytes = try? event.bincodeSerialize() else { return }
@@ -53,11 +48,12 @@ final class CoreShell: ObservableObject {
     }
 
     func image(_ key: String) -> UIImage? {
-        images.object(forKey: key as NSString)
+        imageFiles.picture(key)
     }
 
-    func isBroken(_ key: String) -> Bool {
-        broken.contains(key)
+    private func show(_ next: ViewModel) {
+        if next.thread?.id != view.thread?.id { imageFiles.closeThread() }
+        view = next
     }
 
     private func resolve(_ id: UInt32, _ bytes: [UInt8]) {
@@ -143,11 +139,13 @@ final class CoreShell: ObservableObject {
     }
 
     private func store(_ operation: ImageOperation) {
-        if let image = UIImage(data: Data(operation.bytes)) {
-            images.setObject(image, forKey: operation.key as NSString, cost: operation.bytes.count)
-            broken.remove(operation.key)
-        } else {
-            broken.insert(operation.key)
+        let done = imageFiles.add(
+            key: operation.key, offset: Int(operation.offset), total: Int(operation.total),
+            bytes: Data(operation.bytes))
+        guard done else { return }
+        // Later, so that the core is not called back while its effects run.
+        if image(operation.key) == nil {
+            Task { send(.imageBroken(key: operation.key)) }
         }
         imageVersion += 1
     }

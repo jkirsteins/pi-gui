@@ -2,9 +2,10 @@ import { execFile, spawn, spawnSync } from "node:child_process";
 import { promisify } from "node:util";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
+import { crc32, deflateSync } from "node:zlib";
 import { expect, test } from "@playwright/test";
 import {
   clickSession,
@@ -16,6 +17,7 @@ import {
   makeUserDataDir,
   seedAgentDir,
   startThreadFromSurface,
+  stubNextOpenDialog,
   waitForWorkspaceByPath,
   makeWorkspace,
   writeProjectExtension,
@@ -1651,5 +1653,154 @@ test("the simulator app continues a helper's run without an MCP server", async (
     if (child && child.exitCode === null) child.kill("SIGINT");
     await rig.close().catch(() => undefined);
     await oauth.close();
+  }
+});
+
+const GIF_BYTES = 5_000_000;
+
+/** A plain PNG of one grey, large enough to see. */
+function plainPng(grey: number): Buffer {
+  const [width, height] = [400, 300];
+  const chunk = (name: string, data: Buffer) => {
+    const out = Buffer.alloc(data.length + 12);
+    out.writeUInt32BE(data.length, 0);
+    out.write(name, 4, "latin1");
+    data.copy(out, 8);
+    out.writeUInt32BE(crc32(out.subarray(4, data.length + 8)), data.length + 8);
+    return out;
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 0], 8);
+  const rows = Buffer.alloc((width + 1) * height, grey);
+  for (let y = 0; y < height; y += 1) rows[y * (width + 1)] = 0;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(rows)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+/** Makes the desktop's reads of the GIF wait from `from` on, until the hold moves. */
+async function holdGifReads(rig: StopWorkRig, from: number): Promise<void> {
+  await rig.harness.electronApp.evaluate(
+    async (_electron, { from, size }) => {
+      const held = globalThis as typeof globalThis & { piGifHold?: number };
+      const first = held.piGifHold === undefined;
+      held.piGifHold = from;
+      if (!first) return;
+      const fs = process.getBuiltinModule("fs/promises");
+      const handle = await fs.open(process.execPath, "r");
+      type Read = (this: typeof handle, ...args: unknown[]) => Promise<unknown>;
+      const prototype = Object.getPrototypeOf(handle) as { read: Read };
+      await handle.close();
+      const read = prototype.read;
+      prototype.read = async function (...args) {
+        const position = args[3];
+        if (typeof position === "number" && (await this.stat()).size === size) {
+          while (position >= held.piGifHold!) await new Promise((done) => setTimeout(done, 100));
+        }
+        return read.apply(this, args);
+      };
+    },
+    { from, size: GIF_BYTES },
+  );
+}
+
+test("the simulator app shows a large image's progress after a tap, and shows and swipes the thread's images", async () => {
+  test.setTimeout(1_800_000);
+
+  const built = spawnSync("node", [iosScript, "build"], { cwd: repoRoot, encoding: "utf8" });
+  if (built.status !== 0) {
+    throw new Error(`ios.mjs build failed:\n${`${built.stdout}${built.stderr}`.slice(-4000)}`);
+  }
+
+  const relay = await startLocalRelay();
+  const userDataDir = await makeUserDataDir();
+  const workspacePath = await makeWorkspace("ios-images");
+  const images = join(workspacePath, "shots");
+  await mkdir(images);
+  const [first, second, last, gif] = ["first.png", "second.png", "last.png", "moving.gif"].map(
+    (name) => join(images, name),
+  ) as [string, string, string, string];
+  await writeFile(first, plainPng(60));
+  await writeFile(second, plainPng(130));
+  await writeFile(last, plainPng(200));
+  await promisify(execFile)("/usr/bin/sips", ["-s", "format", "gif", first, "--out", gif]);
+  const picture = await readFile(gif);
+  await writeFile(gif, Buffer.concat([picture, Buffer.alloc(GIF_BYTES - picture.length)]));
+  const want = join(userDataDir, "want-step");
+
+  await writeUiState(userDataDir, { version: 19, remoteRelayUrl: relay.url });
+  const rig = await startStopWorkRig({
+    workspacePath,
+    userDataDir,
+    reply: (request) => {
+      const prompt = JSON.stringify(userMessages(request).at(-1));
+      const long = /long (\d+)/.exec(prompt)?.[1];
+      if (long) return { text: `${"A long reply. ".repeat(560)}LONG-END-${long}` };
+      if (prompt.includes("show second")) return { text: `![Second](${second})\n\nSECOND-END` };
+      if (prompt.includes("name the animation")) return { text: `It is ${gif}\n\nGIF-END` };
+      if (prompt.includes("one more")) return { text: `![](${second})\n\nARRIVED` };
+      return { text: prompt.includes("the last one") ? "LAST-END" : "FIRST-END" };
+    },
+  });
+  let run: ReturnType<typeof runXcuiTest> | undefined;
+  try {
+    await createNamedThread(rig.window, "Alpha");
+    await sendAndWait(rig, `see ${first}`, "FIRST-END");
+    for (let n = 1; n <= 10; n += 1) await sendAndWait(rig, `long ${n}`, `LONG-END-${n}`);
+    await sendAndWait(rig, "show second", "SECOND-END");
+    await sendAndWait(rig, "name the animation", "GIF-END");
+    await stubNextOpenDialog(rig.harness, [last]);
+    await rig.window.getByRole("button", { name: "Attach files" }).click();
+    await expect(rig.window.locator(".composer-attachment")).toHaveCount(1);
+    await sendAndWait(rig, "the last one", "LAST-END");
+
+    await holdGifReads(rig, 1_975_500);
+    await turnOnPhoneAccess(rig.window);
+    const payload = await createRemotePairing(rig.harness);
+    run = runXcuiTest("testShowsLargeImageProgressAndSwipesImages", payload, [
+      "--env",
+      `PI_E2E_WANT_FILE=${want}`,
+      "--env",
+      `PI_E2E_GIF=${gif}`,
+    ]);
+
+    const dialog = rig.window.getByRole("dialog", { name: "Allow this phone?" });
+    await Promise.race([expect(dialog).toBeVisible({ timeout: 420_000 }), failsEarly(run)]);
+    await dialog.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect(dialog).toHaveCount(0, { timeout: 15_000 });
+
+    // The XCUITest writes the step it wants; removing the file tells it the step is done.
+    const step = async (wanted: string, act: () => Promise<void>) => {
+      await expect
+        .poll(() => readFile(want, "utf8").catch(() => ""), { timeout: 600_000 })
+        .toBe(wanted);
+      await act();
+      await rm(want);
+    };
+    const steps = async () => {
+      await step("further", () => holdGifReads(rig, 3_975_500));
+      await step("release", () => holdGifReads(rig, Number.MAX_SAFE_INTEGER));
+      await step("reply", () => sendAndWait(rig, "one more", "ARRIVED"));
+    };
+    await Promise.race([steps(), failsEarly(run)]);
+
+    const code = await Promise.race([
+      run.exit,
+      new Promise<"timeout">((done) => setTimeout(() => done("timeout"), 600_000)),
+    ]);
+    if (code !== 0) {
+      throw new Error(`The XCUITest run ended with ${String(code)}\n${xcuiReport(run)}`);
+    }
+  } catch (error) {
+    throw new Error(`${String(error)}\n${xcuiReport(run)}`);
+  } finally {
+    await holdGifReads(rig, Number.MAX_SAFE_INTEGER).catch(() => undefined);
+    run?.stop();
+    await rig.close().catch(() => undefined);
   }
 });
