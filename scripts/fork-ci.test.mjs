@@ -29,7 +29,7 @@ const gh = (...args) => {
 const ghJson = (...args) => JSON.parse(gh(...args));
 
 test("the fork CI workflow runs its checks on pull requests into jk and pushes to jk", () => {
-  const { on, jobs, concurrency } = workflow();
+  const { on, jobs, concurrency, defaults } = workflow();
   assert.deepEqual(on, { pull_request: { branches: ["jk"] }, push: { branches: ["jk"] } });
   assert.deepEqual(concurrency, {
     group: "fork-ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}",
@@ -80,6 +80,9 @@ test("the fork CI workflow runs its checks on pull requests into jk and pushes t
     "pnpm install --frozen-lockfile",
     "pnpm check:rust",
   ]);
+  assert.equal(defaults, undefined);
+  assert.equal(jobs["rust-check"].defaults, undefined);
+  for (const step of jobs["rust-check"].steps) assert.equal(step["working-directory"], undefined);
 });
 
 test(
