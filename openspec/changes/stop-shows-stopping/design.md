@@ -107,3 +107,58 @@ The checks leave out:
 - The 2 second timer in the running apps. The core suite covers the rule.
 - An older desktop or phone app in a real pairing.
 - Colours and layout. The implementer looks at screenshots.
+
+## Review fix round 1
+
+Review of PR #311 at `0d6ab8378`. The designer checked each finding against the code at that head, and tried the fixes for 1, 3 and 4 in the scratch folder, under `fix-round-1`. Accepted: 1, 3, 4. Refuted: 2. No scenario changes: every text and every `Verified by` command stays as it is.
+
+### Finding 1: an old stop's success clears a newer stop's error (accepted, rule 1)
+
+Evidence: in `app.rs`, the `CommandResult` handler ends in `self.composer.set_result(&pending.open, error)`. With `ok`, that clears the thread's error, whichever command it came from. The success of a message does the same a few lines above, through `self.outgoing.settle`. So a message that the user sends while the thread is stopping can also clear the failed stop's error. Before this change the composer was pending while a stop waited, so this order of answers could not occur.
+
+The window does not have this fault: its action tracker lets only the newest stop settle the key.
+
+Fix, in `crates/pi-remote-core/src/app.rs` only: the user's next action clears the error, and a success does not.
+
+- In `act`, call `self.composer.clear_for(&thread)` directly after the check that returns for an action that is not allowed. Remove the same call before `self.waiting_send = Some(...)`, which is now a repeat.
+- In the `self.outgoing.settle` branch, only a failure touches the composer: `if !ok && self.mirror.open() == Some(...)`, then `self.composer.set_error(&settled.thread, &error)` with the same default text as now.
+- In the last branch, skip the success of a stop: `} else if !(pending.stop && ok) {`. Other commands keep `set_result`.
+
+Test: in `crates/pi-remote-core/tests/mirror.rs`, add `a_late_success_keeps_a_newer_stops_error`.
+1. Alpha runs. Send `Stop` and keep its id. Push idle, then running.
+2. Send a `Queue` message, then `Stop` again. Answer the second stop with "Stop failed". Expect that error.
+3. Answer the first stop with `ok`. Expect the same error. Answer the message with `ok`. Expect the same error.
+4. Send `Stop` again. Expect no error.
+
+It fails on the PR's code at step 3. With only the stop part of the fix it still fails, at the message's answer, so it needs both parts.
+
+### Finding 2: an answer before a child's cancel is done (refuted)
+
+The probe makes the close of a question fail while the cancel of the same thread waits. The real app does not give that combination:
+
+- `cancelPendingDialogsForSession` sends a close only for a question that is open. The driver's `respondToHostUiRequest` returns the thread's live record at once, and then only resolves a promise. It can fail only when the thread has no live record, and closing a record also ends its open questions.
+- Both calls go to the same runtime process. When that process exits, both fail together, and the run is over.
+- The other steps of a stop do not throw: `conversationOwner.cancelCurrentRun` catches its errors, and `dropChildNotice` only changes state. So one thread's failure does not end the wait for the other threads in `stopTree`.
+
+The `Promise.all` is older than this change (`cf0b1479d`, already in `jk`). It is also the better choice here. A tool that waits for an open question keeps its run alive, so if a close did fail, the cancel might never end. Waiting for both would then leave the phone on "Stopping..." without an error. The fast failure gives Stop back with the reason, which is what the user asked for.
+
+No code change.
+
+### Finding 3: the check does not prove the 2 seconds (accepted, rule 3)
+
+Evidence: the case looks directly after the `ok` and again after 2000 ms, so any shorter time passes.
+
+Fix, in `crates/pi-client-core/src/testing/suite.rs` only: replace `surface.pass(2000)` and its assertion with `surface.pass(1999)`, an assertion that the thread is still stopping, `surface.pass(1)`, and the assertion that it is not. Tried with `STOP_HOLD_MS` at 1, 1998 and 2001: the case fails on both surfaces for each value, and passes at 2000.
+
+### Finding 4: the simulator check waits on the clock (accepted, rule 5)
+
+Evidence: the XCUITest sleeps 8 seconds before the first tap, and the desktop sleeps 12 seconds before it counts and releases. Neither side knows what the other has done.
+
+Fix: use the step file that the large image test already has. The XCUITest writes the step it wants, the desktop does it and removes the file.
+
+- `ios-app.spec.ts`: move the `step` helper of the large image test to a function in the file, `xcuiStep(want, wanted, act)`, and use it in both tests. The stop test starts its run with `runXcuiTest` and passes `PI_E2E_WANT_FILE`. Race the waits with `failsEarly(run)`, as the large image test does. Remove the 12 second sleep and the test's own `spawn`.
+- Step `hold`: wait until the server has one pending request, then `holdPhoneCommands`. Step `release`: expect one held command, then `releasePhoneCommands`.
+- `DesktopE2ETests+Stop.swift`: `ask("hold", want)` replaces the 8 second sleep. `ask("release", want)` comes directly after the second tap.
+- `DesktopE2ETests+Images.swift`: `ask` is no longer `private`.
+
+The draft is `fix-round-1/simulator.diff` in the scratch folder. The stop test passed with it, one run on the simulator in 1.2 minutes. The large image test was not run with the moved helper. The held count could still miss a second command that is on its way at that moment; the core suite proves that a second press sends nothing.

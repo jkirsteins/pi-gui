@@ -1166,11 +1166,10 @@ impl Model {
                     return Command::done();
                 }
                 if let Some(settled) = self.outgoing.settle(&id, ok, error.clone()) {
-                    if self.mirror.open() == Some(settled.thread.as_str()) {
-                        let error = (!ok).then(|| {
-                            error.unwrap_or_else(|| "The desktop refused the command.".to_owned())
-                        });
-                        self.composer.set_result(&settled.thread, error);
+                    if !ok && self.mirror.open() == Some(settled.thread.as_str()) {
+                        let error =
+                            error.unwrap_or_else(|| "The desktop refused the command.".to_owned());
+                        self.composer.set_error(&settled.thread, &error);
                     }
                     self.put_back_failed();
                     return Command::done();
@@ -1192,7 +1191,7 @@ impl Model {
                     if error.is_some() {
                         self.approval_error = error;
                     }
-                } else {
+                } else if !(pending.stop && ok) {
                     self.composer.set_result(&pending.open, error);
                 }
                 return hold;
@@ -1487,6 +1486,8 @@ impl Model {
         if !allowed || blank || (attaching && !self.stale() && !self.can_attach()) {
             return Command::done();
         }
+        // The user's next action clears the thread's error; a command's success does not.
+        self.composer.clear_for(&thread);
         if text.is_some() {
             self.drafts.clear(&thread);
             self.viewport.follow();
@@ -1499,7 +1500,6 @@ impl Model {
         if text.is_some()
             && (self.peer_version >= Some(MESSAGE_ID_SINCE_VERSION) || self.must_wait(&thread))
         {
-            self.composer.clear_for(&thread);
             self.waiting_send = Some(WaitingSend {
                 thread,
                 action,

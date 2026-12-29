@@ -981,6 +981,46 @@ fn a_stop_waiting_at_a_connection_loss_gives_way_to_the_real_state() {
 }
 
 #[test]
+fn a_late_success_keeps_a_newer_stops_error() {
+    let running = stale_case_snapshot(ThreadStatus::Running, false, false, false);
+    let (mut shell, mut desktop) = stale_case(&running);
+    let sent = |shell: &Shell, desktop: &mut FakeDesktop| {
+        let frames = commands(shell, desktop);
+        let [Message::Command { id, .. }] = frames.as_slice() else {
+            panic!("expected one command");
+        };
+        id.clone()
+    };
+    let error = |shell: &Shell| shell.view().thread.unwrap().composer.error;
+    let status = |shell: &mut Shell, desktop: &mut FakeDesktop, seq, status| {
+        let mut next = change(seq, seq - 1);
+        next.threads = vec![thread("t", "p", "T", status)];
+        shell.deliver(desktop, &Message::StateChange(next));
+    };
+
+    shell.send(Event::Stop);
+    let first = sent(&shell, &mut desktop);
+    status(&mut shell, &mut desktop, 2, ThreadStatus::Idle);
+    status(&mut shell, &mut desktop, 3, ThreadStatus::Running);
+    shell.send(Event::Queue {
+        text: "Then Y".into(),
+    });
+    let queued = sent(&shell, &mut desktop);
+    shell.send(Event::Stop);
+    let second = sent(&shell, &mut desktop);
+    shell.deliver(&mut desktop, &result(&second, false, Some("Stop failed")));
+    assert_eq!(error(&shell).as_deref(), Some("Stop failed"));
+
+    shell.deliver(&mut desktop, &result(&first, true, None));
+    assert_eq!(error(&shell).as_deref(), Some("Stop failed"));
+    shell.deliver(&mut desktop, &result(&queued, true, None));
+    assert_eq!(error(&shell).as_deref(), Some("Stop failed"));
+
+    shell.send(Event::Stop);
+    assert_eq!(error(&shell), None);
+}
+
+#[test]
 fn unreachable_desktop_keeps_a_stale_view_that_allows_only_send() {
     let running = stale_case_snapshot(ThreadStatus::Running, false, false, false);
     for offline in [true, false] {
