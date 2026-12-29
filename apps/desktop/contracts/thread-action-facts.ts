@@ -184,16 +184,15 @@ export function changeOf(action: ListAction): ThreadChange | null {
 }
 
 /** The threads a removal can select, so the call does not grow with the threads. */
-function removalCandidates(sessions: readonly SessionRecord[], selected: string) {
-  const isGone = (session: SessionRecord) => Boolean(session.archivedAt || session.archivePending);
+function removalCandidates(sessions: readonly SessionRecord[], selected: string | undefined) {
   const picked = new Set([
     sessions[0],
     sessions.find((session) => !isGone(session)),
     sessions.find((session) => session.id === selected),
   ]);
-  return [...picked].flatMap((session) =>
-    session ? [{ id: session.id, gone: isGone(session) }] : [],
-  );
+  return [...picked]
+    .filter((session) => session !== undefined)
+    .map((session) => ({ id: session.id, gone: isGone(session) }));
 }
 
 /** What removing a project or worktree takes out; null when nothing shows early. */
@@ -237,6 +236,9 @@ export interface ArchiveFactsState extends ActionSelection {
   readonly workspaces: DesktopAppState["workspaces"];
 }
 
+/** Archived, or being archived. */
+const isGone = (session: SessionRecord) => Boolean(session.archivedAt || session.archivePending);
+
 /** The folders of the target's project, with the places of their threads' times and titles. */
 function folderCandidates(state: ArchiveFactsState, target: WorkspaceSessionTarget) {
   const own = state.workspaces.find((workspace) => workspace.id === target.workspaceId);
@@ -253,7 +255,7 @@ function folderCandidates(state: ArchiveFactsState, target: WorkspaceSessionTarg
     root: workspace.rootWorkspaceId,
     sessions: workspace.sessions.map((session) => ({
       id: session.id,
-      gone: Boolean(session.archivedAt || session.archivePending),
+      gone: isGone(session),
       updated: updated(session.updatedAt),
       title: title(session.title),
     })),
