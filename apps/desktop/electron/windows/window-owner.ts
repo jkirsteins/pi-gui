@@ -10,7 +10,7 @@ import type {
 } from "../../contracts/desktop-state";
 import { selectedTranscriptPatch } from "../../contracts/desktop-state";
 import { desktopIpc } from "../../contracts/ipc";
-import { SerializedActionQueue } from "./action-queue";
+import { SerializedActionQueue, type ActionQueueHooks } from "./action-queue";
 import { section } from "../diagnostics/lag-probe-active";
 import { StatePushScheduler } from "./state-push-scheduler";
 
@@ -19,6 +19,7 @@ interface WindowViewState {
   readonly selectedSessionId: string;
   readonly activeView: AppView;
   readonly selectedRunId: string;
+  readonly selectedStartId: string;
   readonly sidebarCollapsed: boolean;
 }
 
@@ -59,6 +60,7 @@ function viewFromState(state: DesktopAppState): WindowViewState {
     selectedSessionId: state.selectedSessionId,
     activeView: state.activeView,
     selectedRunId: state.selectedRunId,
+    selectedStartId: state.selectedStartId,
     sidebarCollapsed: state.sidebarCollapsed,
   };
 }
@@ -212,7 +214,7 @@ export class WindowOwner {
   windowForSender(sender: WebContents): BrowserWindow {
     const window = BrowserWindow.fromWebContents(sender);
     if (!window || !this.windows.has(window) || !canPublishToWindow(window)) {
-      throw new Error("IPC sender is not an active pi-gui window");
+      throw new Error("IPC sender is not an active app window");
     }
     return window;
   }
@@ -283,6 +285,18 @@ export class WindowOwner {
     return keys;
   }
 
+  /** Windows whose view shows the starting thread. */
+  windowsShowingThreadStart(startId: string): BrowserWindow[] {
+    return [...this.windows].filter((window) => {
+      const view = this.views.get(window.webContents.id);
+      return (
+        canPublishToWindow(window) &&
+        view?.activeView === "thread-start" &&
+        view.selectedStartId === startId
+      );
+    });
+  }
+
   windowShowingSession(sessionRef: SessionRef): BrowserWindow | null {
     for (const window of this.windows) {
       const view = this.views.get(window.webContents.id);
@@ -314,18 +328,29 @@ export class WindowOwner {
     action: () => Promise<DesktopAppState>,
     options: WindowActionOptions = {},
   ): Promise<DesktopAppState> {
-    return this.enqueueAction(async () => {
-      const context = this.beginAction(window, options);
-      try {
-        const state = await action();
-        if (!context.window || context.webContentsId === undefined) {
-          return state;
+    let context!: ReturnType<WindowOwner["beginAction"]>;
+    return this.enqueueAction(
+      async () => {
+        context = this.beginAction(window, options);
+        try {
+          const state = await action();
+          if (!context.window || context.webContentsId === undefined) {
+            return state;
+          }
+          return this.finishStateAction(context.window, state);
+        } finally {
+          this.endAction(context.webContentsId, context.previousActionWebContentsId);
         }
-        return this.finishStateAction(context.window, state);
-      } finally {
-        this.endAction(context.webContentsId, context.previousActionWebContentsId);
-      }
-    });
+      },
+      this.pauseHooks(
+        () => context,
+        (next) => {
+          context = next;
+        },
+        window,
+        options,
+      ),
+    );
   }
 
   async runStateResultAction<T extends { readonly state: DesktopAppState }>(
@@ -333,19 +358,30 @@ export class WindowOwner {
     action: () => Promise<T>,
     options: WindowActionOptions = {},
   ): Promise<T> {
-    return this.enqueueAction(async () => {
-      const context = this.beginAction(window, options);
-      try {
-        const result = await action();
-        if (!context.window || context.webContentsId === undefined) {
-          return result;
+    let context!: ReturnType<WindowOwner["beginAction"]>;
+    return this.enqueueAction(
+      async () => {
+        context = this.beginAction(window, options);
+        try {
+          const result = await action();
+          if (!context.window || context.webContentsId === undefined) {
+            return result;
+          }
+          const state = this.finishStateAction(context.window, result.state);
+          return { ...result, state };
+        } finally {
+          this.endAction(context.webContentsId, context.previousActionWebContentsId);
         }
-        const state = this.finishStateAction(context.window, result.state);
-        return { ...result, state };
-      } finally {
-        this.endAction(context.webContentsId, context.previousActionWebContentsId);
-      }
-    });
+      },
+      this.pauseHooks(
+        () => context,
+        (next) => {
+          context = next;
+        },
+        window,
+        options,
+      ),
+    );
   }
 
   async runUnscopedStateAction(
@@ -502,6 +538,7 @@ export class WindowOwner {
       if (patch && patch.deleteCount === 0 && patch.rows.length === 0) {
         return;
       }
+      this.schedulers.get(webContentsId)?.flushDelivered();
       window.webContents.send(desktopIpc.selectedTranscriptChanged, patch ?? payload);
     });
   }
@@ -577,8 +614,23 @@ export class WindowOwner {
     this.stateOwner.emit();
   }
 
-  private enqueueAction<T>(action: () => Promise<T>): Promise<T> {
-    return this.actionQueue.run(action);
+  private enqueueAction<T>(action: () => Promise<T>, hooks: ActionQueueHooks): Promise<T> {
+    return this.actionQueue.run(action, hooks);
+  }
+
+  private pauseHooks(
+    current: () => ReturnType<WindowOwner["beginAction"]>,
+    set: (context: ReturnType<WindowOwner["beginAction"]>) => void,
+    window: BrowserWindow | null | undefined,
+    options: WindowActionOptions,
+  ): ActionQueueHooks {
+    return {
+      onPause: () => {
+        const context = current();
+        this.endAction(context.webContentsId, context.previousActionWebContentsId);
+      },
+      onResume: () => set(this.beginAction(window, options)),
+    };
   }
 
   private beginAction(window: BrowserWindow | null | undefined, options: WindowActionOptions) {

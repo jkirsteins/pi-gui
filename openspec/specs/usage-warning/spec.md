@@ -35,30 +35,6 @@ The system SHALL read Anthropic's plan-usage headers from a provider response an
 - **WHEN** a response carries no plan-usage headers
 - **THEN** nothing is reported
 
-### Requirement: Extra usage is visible in the UI
-
-The system SHALL show a lasting warning while responses are billed to extra usage, SHALL raise one notice naming the model when that starts, and SHALL remove the warning when responses are counted against the plan again.
-
-#### Scenario: Warning appears
-
-- **WHEN** a response is billed to extra usage
-- **THEN** a warning status is shown and one error-level notice names the model
-
-#### Scenario: Notice is not repeated
-
-- **WHEN** a second response in a row is billed to extra usage
-- **THEN** the warning stays and no second notice is raised
-
-#### Scenario: No warning on the plan
-
-- **WHEN** responses are counted against the plan
-- **THEN** no warning and no notice is shown
-
-#### Scenario: Warning clears
-
-- **WHEN** a response counted against the plan follows one billed to extra usage
-- **THEN** the warning status is removed
-
 ### Requirement: The warning leads the status line
 
 The system SHALL show a thread's stage and its extra-usage warning in one status line with the warning first, SHALL show the stage alone when there is no warning, and SHALL keep each thread's status line separate.
@@ -82,3 +58,22 @@ The system SHALL show a thread's stage and its extra-usage warning in one status
 
 - **WHEN** the warning is cleared
 - **THEN** the stage remains, and another thread's status line is unaffected
+
+### Requirement: Extra usage shows in the status line
+
+The system SHALL show a lasting warning in the thread's status line while responses are billed to extra usage, and SHALL remove it when responses are counted against the plan again. The warning SHALL name the maker ("Anthropic" for `anthropic` and `claude-bridge`, "OpenAI" for `openai` and `openai-codex`, else the provider id) and the model's display name, or its id when the name is empty. The lifecycle plugin SHALL raise no notice for extra usage.
+
+#### Scenario: Warning appears without a notice
+
+- **WHEN** a thread on provider `anthropic` with model name "Claude Opus 5.5" gets a response billed to extra usage, and then a second one
+- **THEN** the status reads "WARNING: Anthropic extra usage is being billed (Claude Opus 5.5)" and stays, and no notice is raised
+
+#### Scenario: No warning on the plan
+
+- **WHEN** responses are counted against the plan
+- **THEN** no warning and no notice is shown
+
+#### Scenario: Warning clears without a notice
+
+- **WHEN** a response counted against the plan follows one billed to extra usage
+- **THEN** the warning status is removed and no notice is raised

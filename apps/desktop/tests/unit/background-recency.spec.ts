@@ -32,6 +32,8 @@ function deliveryHost(status: "idle" | "running") {
     getQueuedComposerMessages: () => [],
     passTurnGate: () => Promise.resolve(),
     isThreadPaused: () => false,
+    hasRestoredCard: () => false,
+    diskLevel: () => "normal" as const,
     releaseTurn: () => undefined,
     consumeInterruptedRun: () => false,
     noteQueuedTurn: () => undefined,

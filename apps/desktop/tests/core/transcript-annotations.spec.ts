@@ -18,7 +18,7 @@ import {
 } from "../helpers/electron-app";
 import { dragSelect } from "../helpers/annotations";
 import { appendMessagesToSessionFile, sessionFilePathFromCatalog } from "../helpers/session-file";
-import { formatAnnotatedPrompt } from "../../src/features/conversation/annotations/annotation-prompt";
+import { formatAnnotatedPrompt } from "../../contracts/annotation-prompt";
 
 const REPLY =
   "I wouldn't hold up the reply for TN stamps. Your I-94 is the official admission record.";

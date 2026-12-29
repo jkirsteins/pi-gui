@@ -195,7 +195,7 @@ test("a workspace without its own skills lists the bundled OpenSpec skills once"
 
     const list = window.getByTestId("skills-list");
     const section = list.locator("section", {
-      has: window.getByRole("heading", { name: /pi-gui skills/ }),
+      has: window.getByRole("heading", { name: /Built-in skills/ }),
     });
     await expect(section).toBeVisible();
     const more = section.getByRole("button", { name: /Show \d+ more/ });

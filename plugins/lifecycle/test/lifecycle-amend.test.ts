@@ -4,13 +4,12 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { approvedPlanPath } from "../src/amend.ts";
 import { designChanges, approvedCopyDir } from "../src/design-changes.ts";
 import { folderFingerprint, specFingerprint } from "../src/gates.ts";
 import { readLedger } from "../src/ledger.ts";
 import { checksPath, writeState, type TaskState } from "../src/state.ts";
 import { splitChecks } from "./support/scenario-checks.ts";
-import { goodPlan, harness, PASS, type Options } from "./support/harness.ts";
+import { harness, PASS, type Options } from "./support/harness.ts";
 
 const REPLACED = "Replaced";
 const scenario = (name: string, when: string, check: string) =>
@@ -270,55 +269,6 @@ test("an amendment is refused for another role, another stage, or a missing or e
   expectUnchanged(atReview);
 });
 
-test("a Plan task amendment shows only the plan diff", async () => {
-  const answers = [true, false, true];
-  let refuse = true;
-  const h = harness({
-    state: { stage: "design", taskName: "Fix flaky tests", kind: "plan" },
-    plan: goodPlan(),
-    confirm: () => {
-      if (refuse) {
-        refuse = false;
-        writeState(h.root, { ...h.state()!, stage: "build" });
-        return true;
-      }
-      return answers.shift() ?? true;
-    },
-  });
-  assert.match(
-    await h.call("set_stage", { stage: "build" }),
-    /The task changed while this call was running/,
-  );
-  assert.ok(!existsSync(approvedPlanPath(h.root)));
-  writeState(h.root, { ...h.state()!, stage: "design" });
-  assert.match(await h.call("set_stage", { stage: "build" }), /Stage is now build/);
-  writeState(h.root, { ...h.state()!, stage: "review" });
-  const planFile = join(h.root, ".pi-gui/bundled-plugins/lifecycle/plan.md");
-  writeFileSync(
-    planFile,
-    `${readFileSync(planFile, "utf8").replace("Parallelise the slow files.", "Split the slow files into shards.")}\n## Review fix round 1\n\n- [ ] RF1.1 Fix the retry.\n`,
-  );
-  const prompts = h.prompts.length;
-  const declined = await h.call("amend_contract", { reason: "Shard the files" });
-  assert.match(declined, /did not approve/);
-  assert.equal(h.state()!.stage, "review");
-  await h.call("amend_contract", { reason: "Shard the files" });
-  const again = await h.call("amend_contract", { reason: "Shard the files" });
-  assert.match(again, /nothing to amend/i);
-
-  assert.equal(h.asked.length, 4);
-  for (const card of h.asked.slice(2)) {
-    assert.equal(card.title, "Approve plan change: Fix flaky tests?");
-    assert.ok(card.message.includes("Shard the files"));
-    assert.ok(card.message.includes("-Parallelise the slow files."));
-    assert.ok(card.message.includes("+Split the slow files into shards."));
-    assert.ok(!card.message.includes("The unit suite takes too long."));
-    assert.ok(!card.message.includes("Review fix round"));
-  }
-  assert.equal(h.prompts.length, prompts);
-  assert.equal(h.state()!.stage, "review");
-});
-
 test("an amendment that changes only the review bar shows its diff and records it", async () => {
   const h = await approved([scenario("Hello on arrival", "a guest arrives", "true")]);
   assert.equal(copyFp(h.root), h.state()!.approvedSpec);
@@ -335,47 +285,4 @@ test("an amendment that changes only the review bar shows its diff and records i
   assert.equal(h.state()!.approvedSpec, specFingerprint(h.root, "greeting"));
   assert.equal(copyFp(h.root), h.state()!.approvedSpec);
   assert.equal(h.state()!.stage, "review");
-});
-
-test("a Plan task amendment card carries the plan change as a Changes tab", async () => {
-  const h = harness({
-    state: { stage: "design", taskName: "Fix flaky tests", kind: "plan" },
-    plan: goodPlan(),
-  });
-  assert.match(await h.call("set_stage", { stage: "build" }), /Stage is now build/);
-  writeState(h.root, { ...h.state()!, stage: "review" });
-  const planFile = join(h.root, ".pi-gui/bundled-plugins/lifecycle/plan.md");
-  writeFileSync(
-    planFile,
-    `${readFileSync(planFile, "utf8").replace("Parallelise the slow files.", "Split the slow files into shards.")}\n## Review fix round 1\n\n- [ ] RF1.1 Fix the retry.\n`,
-  );
-  await h.call("amend_contract", { reason: "Shard the files" });
-  const card = h.asked.at(-1)!;
-  type Group = {
-    title: string;
-    markdown: string;
-    change?: { before: string; after: string };
-    items: unknown[];
-  };
-  const tabs = (
-    card.options as { tabs: { label: string; markdown: string; outline: { groups: Group[] } }[] }
-  ).tabs;
-  assert.equal(tabs.length, 1);
-  assert.equal(tabs[0]!.label, "Changes");
-  assert.equal(tabs[0]!.markdown, card.message);
-  const [why, plan] = tabs[0]!.outline.groups;
-  assert.equal(tabs[0]!.outline.groups.length, 2);
-  assert.equal(why!.title, "Why it changes");
-  assert.equal(why!.markdown, "Shard the files");
-  assert.deepEqual(why!.items, []);
-  assert.equal(plan!.title, "Plan");
-  assert.deepEqual(plan!.items, []);
-  assert.match(plan!.markdown, /^`{3,}diff\n/);
-  assert.ok(plan!.markdown.split("\n").includes("-Parallelise the slow files."));
-  assert.ok(plan!.markdown.split("\n").includes("+Split the slow files into shards."));
-  assert.equal(plan!.change!.before, goodPlan());
-  assert.equal(
-    plan!.change!.after,
-    goodPlan().replace("Parallelise the slow files.", "Split the slow files into shards."),
-  );
 });

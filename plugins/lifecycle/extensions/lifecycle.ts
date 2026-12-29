@@ -10,7 +10,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import {
   answerText,
-  ANSWER_REPLY_FIRST,
+  answerReplyFirst,
   askError,
   designSummary,
   designTabs,
@@ -20,17 +20,9 @@ import {
 } from "../src/ask.ts";
 import { changeLockError, nextAssignment, toAssignment, type Assignment } from "../src/assign.ts";
 import { finishBacklogTask, hasBacklog, setUpBacklog } from "../src/backlog.ts";
+import { mergeLine } from "../src/merge-notice.ts";
 import { DESIGN_APPROVAL_TITLE_PREFIX } from "../src/approval-title.ts";
-import {
-  amendmentChanges,
-  amendmentFiles,
-  approvedPlanPath,
-  planChangesTab,
-  planDiff,
-  snapshotApprovedCopy,
-  saveApprovedPlan,
-  withoutFixRounds,
-} from "../src/amend.ts";
+import { amendmentChanges, amendmentFiles, snapshotApprovedCopy } from "../src/amend.ts";
 import {
   approvedCopyDir,
   designChanges,
@@ -40,10 +32,28 @@ import {
   snapshotChange,
 } from "../src/design-changes.ts";
 import { PROGRESS_REFRESH_MS, progressLine, readProgressFacts } from "../src/progress.ts";
+import {
+  askDecisionType,
+  askPolicy,
+  askReasonOf,
+  decisionMessage,
+  leadDecision,
+  leadDecisionsSchema,
+  youDecideLine,
+  type DecisionResult,
+  type DecisionTexts,
+  type DecisionType,
+  type Policy,
+  ASK_POLICY,
+  ASK_REASON_HINT,
+  DECISION_LABELS,
+} from "../src/decisions.ts";
 import { DOCK_STATUS_KEY, dockStage, dockText, setDockStage } from "../src/dock.ts";
 import { nodeExec, withTools, type Exec, type Tools } from "../src/exec.ts";
+import { isFreeform } from "../src/freeform.ts";
 import { notificationDecision } from "../src/notifications.ts";
 import { refreshMergeReady } from "../src/merge-ready.ts";
+import { scratchLine } from "../src/scratch.ts";
 import { runGateCheck, type GateFile, type GateKind, type Verdict } from "../src/gate-agent.ts";
 import {
   buildToPr,
@@ -54,7 +64,6 @@ import {
   merged,
   monitorEntry,
   pushedState,
-  planToBuild,
   reviewClear,
   reviewEntry,
   runChecks,
@@ -118,7 +127,6 @@ import { isStage, stageLabel, STAGES, transitionError, type Stage } from "../src
 import {
   findCheckout,
   TASK_FOLDER,
-  planPath,
   readBase,
   readState,
   writeState,
@@ -143,15 +151,12 @@ const WORKER_ROLE_NAMES = ["designer", "implementer", "reviewer", "babysitter"] 
 const PARENT_FLAG = "pi-gui-parent-session";
 const THREAD_MESSAGE_TYPE = "pi-gui.thread-message";
 const TASK_STATE_TYPE = "lifecycle-task-state";
-const TASK_KIND_FLAG = "pi-gui-task-kind";
 const WORKFLOW_LEAD_FLAG = "pi-gui-workflow-lead";
 const STARTED_BY_FLAG = "pi-gui-started-by";
-const MODEL_PICKED_FLAG = "pi-gui-model-picked";
-const EFFORT_PICKED_FLAG = "pi-gui-effort-picked";
 
 interface Place {
   checkout: Checkout;
-  /** The lifecycle applies: a task worktree of a repository that uses OpenSpec. */
+  /** The lifecycle applies: a task worktree of a repository that uses OpenSpec, not marked Freeform. */
   active: boolean;
   /** Branch pull requests target, when it can be told. */
   base: string | undefined;
@@ -173,8 +178,15 @@ function text(value: string) {
   return { content: [{ type: "text" as const, text: value }], details: {} };
 }
 
+/** A reply for a call that did not do its work; the transcript marks it. */
+function refused(value: string) {
+  return { ...text(value), details: { error: value } };
+}
+
 /** Longest `summary` set_stage stores, counted after trimming. */
 const SUMMARY_LIMIT = 800;
+
+const WAIVED_LINE = "Scenario checks were waived by the user and were not run.";
 
 function gateText(title: string, gate: GateResult): string {
   return gate.ok
@@ -210,8 +222,6 @@ function showStatus(ctx: ExtensionContext, status: string | undefined): void {
   ctx.ui.setStatus(DOCK_STATUS_KEY, dockText(sessionId));
 }
 
-const kindLabel = (state: TaskState) => (state.kind === "plan" ? "Plan" : "Spec");
-
 const hasOpenSpec = (dir: string) => existsSync(join(dir, "openspec", "config.yaml"));
 
 function lifecycle(
@@ -224,11 +234,6 @@ function lifecycle(
     description: "Session id of the thread that started this one. Set by pi-gui for child threads.",
     type: "string",
   });
-  pi.registerFlag(TASK_KIND_FLAG, {
-    description:
-      'Kind of the task a new thread starts: "plan", or anything else for a Spec task. Set by pi-gui.',
-    type: "string",
-  });
   pi.registerFlag(WORKFLOW_LEAD_FLAG, {
     description:
       "Session id of the epic workflow thread whose subtask this lead runs. Set by pi-gui.",
@@ -236,14 +241,6 @@ function lifecycle(
   });
   pi.registerFlag(STARTED_BY_FLAG, {
     description: "Thread id of the thread whose start_thread call started this one. Set by pi-gui.",
-    type: "string",
-  });
-  pi.registerFlag(MODEL_PICKED_FLAG, {
-    description: "True when the user picked a model in New thread. Set by pi-gui.",
-    type: "boolean",
-  });
-  pi.registerFlag(EFFORT_PICKED_FLAG, {
-    description: "The effort the user picked in New thread. Set by pi-gui.",
     type: "string",
   });
   const hasFlag = (name: string): boolean => {
@@ -263,15 +260,58 @@ function lifecycle(
       : undefined;
   };
   const workflowLead = () => workflowThread() !== undefined;
+  /**
+   * The thread's decision settings now, and whether this thread decides by them: a task lead
+   * outside an epic, or a thread pi-gui says runs a workflow. Asked for each call, never cached.
+   */
+  async function decider(ctx: ExtensionContext) {
+    const policy = await askPolicy(pi.events, ctx.sessionManager.getSessionId());
+    const decides =
+      !workflowLead() &&
+      ((assignment.kind === "role" && assignment.role === "lead") || policy.workflowThread);
+    return {
+      policy,
+      decides,
+      decide: (type: DecisionType, input: unknown, options?: readonly string[]): DecisionResult =>
+        leadDecision(type, policy, decides, input, options),
+      /** Puts the decision in the transcript. */
+      post: (type: DecisionType, what: string, texts: DecisionTexts) =>
+        pi.sendMessage(
+          decisionMessage(type, policy.workflowThread ? "workflow-lead" : "lead", what, texts),
+        ),
+    };
+  }
+  type Decider = Awaited<ReturnType<typeof decider>>;
+  const picked = (choice: string | undefined, question: string) =>
+    `Picked "${choice}" on "${oneLine(question)}"`;
+  const approvedWhat = (title: string) => `Approved: ${oneLine(title)}`;
+  /** The settings the last run started with, for the Task state block. */
+  let taskStatePolicy: { policy: Policy; decides: boolean } = {
+    policy: ASK_POLICY,
+    decides: false,
+  };
+  const leadInput = (params: unknown): unknown =>
+    (params as { lead_decisions?: unknown })?.lead_decisions;
   let announced = false;
   let backlogRegistered = false;
   /** The open merge card, aborted when a new run starts. */
   let mergeCard: AbortController | undefined;
   /** Counts runs, so a settle whose `gh` call outlived it does not raise a card in a newer run. */
   let runs = 0;
+  /** Counts monitor refreshes, so an older one that finishes late changes nothing. */
+  let refreshes = 0;
   let typedInputs = 0;
   let replyAwaited = false;
   let replyRun: number | undefined;
+  let lastCard: { question: string; option?: string; typedBefore: number } | undefined;
+  let awaitedQuestion = "";
+  const armReply = (
+    run: number,
+    card: { question: string; option?: string; typedBefore: number },
+  ) => {
+    if (replyRun !== run) lastCard = card;
+    replyRun = run;
+  };
   /** Roles of create_child_thread calls allowed but not yet answered, by tool call id. */
   const reserved = new Map<string, WorkerRole>();
   /** The setup is offered only before a thread's first run. */
@@ -341,7 +381,8 @@ function lifecycle(
     const head = await exec("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
       cwd: checkout.primary,
     });
-    const active = checkout.isTaskWorktree && hasOpenSpec(checkout.root);
+    const active =
+      checkout.isTaskWorktree && hasOpenSpec(checkout.root) && !isFreeform(checkout.root);
     return {
       checkout,
       active,
@@ -505,28 +546,90 @@ function lifecycle(
     pi.appendEntry(ROLE_ENTRY, next);
   }
 
-  function nameLead(p: Place): void {
+  function nameLead(p: Place, workflowThread: boolean): void {
     if (assignment.kind !== "role" || assignment.role !== "lead") return;
     const state = stateOf(p);
-    if (!state.taskName) return;
+    if (!state.taskName) {
+      if (state.stage !== "discuss") return;
+      const current = pi.getSessionName()?.trim();
+      if (current && !current.startsWith("[Discuss] ")) pi.setSessionName(`[Discuss] ${current}`);
+      return;
+    }
     const wanted = sessionName(
       "lead",
       state.taskName,
-      state.stage,
+      workflowThread && state.stage !== "done" ? undefined : state.stage,
       state.backlogTask,
       state.mergeReady,
       state.outcome,
+      state.ciPending,
     );
     if (pi.getSessionName() !== wanted) pi.setSessionName(wanted);
   }
 
+  const repositoryOf = (url: string | undefined): string | undefined =>
+    url ? /^https?:\/\/[^/]+\/([^/]+\/[^/]+)\/pull\/\d+/.exec(url)?.[1] : undefined;
+
+  /** Records the approval, tells pi-gui to queue the pull request and tells the lead. */
+  function joinMergeQueue(
+    ctx: ExtensionContext,
+    root: string,
+    latest: TaskState,
+    pr: { number: number; url?: string; base?: string },
+    options: {
+      archive: boolean;
+      origin: "card" | "workflow" | "lead";
+      by?: "lead";
+      note?: string;
+    },
+  ): void {
+    const { mergeDeclined: _declined, ...undeclined } = latest;
+    writeState(root, {
+      ...undeclined,
+      mergeApproval: {
+        pr: pr.number,
+        archive: options.archive,
+        ...(options.by ? { by: options.by } : {}),
+      },
+    });
+    pi.events.emit(MERGE_QUEUE_JOIN_EVENT, {
+      sessionId: ctx.sessionManager.getSessionId(),
+      pr: pr.number,
+      url: pr.url ?? "",
+      base: pr.base ?? "",
+    });
+    const lane = `${repositoryOf(pr.url) ?? "its repository"} into ${pr.base ?? "its base branch"}`;
+    const who =
+      options.origin === "card"
+        ? `The user approved merging PR #${pr.number} from the merge card.`
+        : options.origin === "lead"
+          ? `Merging PR #${pr.number} is your decision, and you approved it.`
+          : `The epic workflow approved merging PR #${pr.number} on the user's standing approval.`;
+    pi.sendMessage(
+      {
+        customType: "merge-queued",
+        content:
+          `${who} It is in the merge queue for ${lane}. Do not merge until pi-gui tells you this task is at the head of the merge queue.` +
+          (options.note ? `\n\nThe user added: ${options.note}` : ""),
+        display: true,
+      },
+      { triggerTurn: options.note !== undefined },
+    );
+  }
+
   /**
    * Asks the user whether to merge, without waiting: awaiting would keep the lead's run going
-   * until the card is answered. A Merge option records the user's approval of Done for this pull
-   * request and starts a turn with a visible `merge-approved` message. The card takes a note,
-   * which is not awaited either, so the app hands the typed text to the card itself.
+   * until the card is answered. A Merge option records the user's approval, puts the pull request
+   * in the merge queue and adds a visible `merge-queued` message, which starts a turn only with a
+   * note. The card takes a note, which is not awaited either, so the app hands the typed text to
+   * the card itself.
    */
-  function offerMerge(ctx: ExtensionContext, number: number, body: string): void {
+  function offerMerge(
+    ctx: ExtensionContext,
+    number: number,
+    body: string,
+    located: { url?: string; base?: string },
+  ): void {
     const heading = `PR #${number} is ready. Merge it?`;
     const card = new AbortController();
     mergeCard = card;
@@ -535,8 +638,10 @@ function lifecycle(
       quickAnswer: true;
       quickAnswerProgress: Record<string, string>;
       onNote: (text: string) => void;
+      decisionType: DecisionType;
     } = {
       signal: card.signal,
+      decisionType: "merge",
       quickAnswer: true,
       quickAnswerProgress: {
         "Merge and archive": "Merging and archiving...",
@@ -559,21 +664,14 @@ function lifecycle(
           if (card.signal.aborted) return;
           if (choice === "Merge and archive" || choice === "Merge, keep open") {
             const latest = root ? readState(root) : undefined;
-            if (root && latest) {
-              writeState(root, {
-                ...latest,
-                mergeApproval: { pr: number, archive: choice === "Merge and archive" },
-              });
-            }
-            pi.sendMessage(
-              {
-                customType: "merge-approved",
-                content:
-                  `The user approved merging PR #${number} from the merge card. Merge it now.` +
-                  (note ? `\n\nThe user added: ${note}` : ""),
-                display: true,
-              },
-              { triggerTurn: true },
+            if (latest?.mergeApproval?.pr === number && latest.mergeApproval.by !== "lead") return;
+            if (!root || !latest) return;
+            joinMergeQueue(
+              ctx,
+              root,
+              latest,
+              { number, ...located },
+              { archive: choice === "Merge and archive", origin: "card", note },
             );
           } else if (choice === "Not yet") {
             const latest = root ? readState(root) : undefined;
@@ -600,6 +698,67 @@ function lifecycle(
       );
   }
 
+  // The answer to a merge card shown again after the app stopped arrives as a message from the
+  // app. It acts as the live card would, with no note.
+  pi.on("message_end", async (event, ctx) => {
+    if (assignment.kind !== "role" || assignment.role !== "lead") return;
+    const message = event.message as unknown as {
+      role?: string;
+      customType?: string;
+      details?: {
+        appSender?: { kind?: string };
+        restoredAnswer?: { title?: unknown; option?: unknown };
+      };
+    };
+    if (message.role !== "custom" || message.customType !== THREAD_MESSAGE_TYPE) return;
+    const answer = message.details?.restoredAnswer;
+    if (message.details?.appSender?.kind !== "pi-gui" || !answer) return;
+    if (typeof answer.title !== "string" || typeof answer.option !== "string") return;
+    const found = /^PR #(\d+) is ready\. Merge it\?$/.exec(answer.title.split("\n")[0] ?? "");
+    if (!found) return;
+    const number = Number(found[1]);
+    place ??= await locate(ctx);
+    if (!place?.active) return;
+    const root = place.checkout.root;
+    const latest = readState(root);
+    if (latest?.stage !== "monitor") return;
+    if (answer.option === "Not yet") {
+      if (latest.mergeApproval) {
+        const { mergeApproval: _approval, ...rest } = latest;
+        writeState(root, rest);
+      }
+      return;
+    }
+    if (answer.option !== "Merge and archive" && answer.option !== "Merge, keep open") return;
+    if (latest.mergeApproval?.pr === number && latest.mergeApproval.by !== "lead") return;
+    const result = await exec("gh", ["pr", "view", "--json", "number,state,url,baseRefName"], {
+      cwd: root,
+      timeoutMs: 30_000,
+    });
+    type ViewedPr = { number?: unknown; state?: unknown; url?: unknown; baseRefName?: unknown };
+    const pr = ((): ViewedPr | undefined => {
+      try {
+        return result.code === 0 ? (JSON.parse(result.stdout) as ViewedPr) : undefined;
+      } catch {
+        return undefined;
+      }
+    })();
+    if (!pr || pr.state !== "OPEN" || pr.number !== number) return;
+    const current = readState(root);
+    if (current?.stage !== "monitor") return;
+    joinMergeQueue(
+      ctx,
+      root,
+      current,
+      {
+        number,
+        ...(typeof pr.url === "string" ? { url: pr.url } : {}),
+        ...(typeof pr.baseRefName === "string" ? { base: pr.baseRefName } : {}),
+      },
+      { archive: answer.option === "Merge and archive", origin: "card" },
+    );
+  });
+
   // The app pushes the thread's pull requests; the cards link the task's one.
   let pushedPrs: PullRequestLink[] = [];
   let ownSessionId: string | undefined;
@@ -623,44 +782,122 @@ function lifecycle(
 
   pi.on("agent_settled" as never, async (_event: unknown, ctx: ExtensionContext) => {
     place ??= await locate(ctx);
+    if (
+      place?.active &&
+      assignment.kind === "role" &&
+      assignment.role === "babysitter" &&
+      stateOf(place).stage === "monitor"
+    ) {
+      pi.events.emit("pi-gui:parent-command", {
+        sessionId: ctx.sessionManager.getSessionId(),
+        command: "/lifecycle-merge-check",
+      });
+      return;
+    }
+    await settleMonitor(ctx);
+  });
+
+  pi.registerCommand("lifecycle-merge-check", {
+    description: "Re-check the task's pull request: CI and Ready marks and the merge card.",
+    handler: async (_args, ctx) => {
+      if (!ctx.isIdle()) return;
+      await settleMonitor(ctx);
+    },
+  });
+
+  pi.registerCommand("lifecycle-merge-queue-left", {
+    description:
+      "pi-gui tells the lead that its task left the merge queue: the approval is cleared and the merge card comes back when the pull request is ready.",
+    handler: async (args, ctx) => {
+      place ??= await locate(ctx);
+      if (!place?.active || assignment.kind !== "role" || assignment.role !== "lead") return;
+      const root = place.checkout.root;
+      const latest = readState(root);
+      const approval = latest?.mergeApproval;
+      if (!latest || !approval) return;
+      const { mergeApproval: _approval, ...rest } = latest;
+      const [kind, ...reason] = args.trim().split(/\s+/);
+      writeState(root, { ...rest, mergeDeclined: approval.pr });
+      const why = reason.join(" ");
+      const content =
+        kind === "off"
+          ? `PR #${approval.pr} could not join the merge queue: ${why} Do not merge it. The merge card comes back when the pull request is ready.`
+          : `The user removed PR #${approval.pr} from the merge queue. Do not merge it. The merge card comes back when the pull request is ready. If the user tells you to merge it again, call join_merge_queue.`;
+      pi.sendMessage(
+        { customType: "merge-queue-left", content, display: true },
+        ctx.isIdle() ? { triggerTurn: true } : { triggerTurn: true, deliverAs: "steer" },
+      );
+    },
+  });
+  const leadMergeSafe = (number: number) =>
+    `PR #${number} is open, not a draft and has no open blocking finding. The merge queue merges it only when every required check passed on a commit that holds the latest base.`;
+
+  async function settleMonitor(ctx: ExtensionContext): Promise<void> {
+    place ??= await locate(ctx);
     if (!place?.active || assignment.kind !== "role" || assignment.role !== "lead") return;
     const state = stateOf(place);
     if (state.stage !== "monitor" || !state.taskName) return;
+    // Read before the refresh generation: nothing after the refresh awaits, so the newest refresh wins.
+    const lead = workflowLead() ? undefined : await decider(ctx);
     const run = runs;
-    const { name, ready, number } = await refreshMergeReady(
+    const refresh = ++refreshes;
+    const current = () => refresh === refreshes;
+    const { name, ready, open, number, url, base } = await refreshMergeReady(
       place.checkout.root,
       state.taskName,
       state.stage,
       exec,
+      current,
     );
+    if (!current()) return;
     if (pi.getSessionName() !== name) pi.setSessionName(name);
     const root = place.checkout.root;
     const latest = readState(root);
-    if (!ready && latest?.autoMergeSent !== undefined) {
-      const { autoMergeSent: _sent, ...rest } = latest;
-      writeState(root, rest);
-    }
-    if (!ready || number === undefined || run !== runs) return;
+    if (latest?.stage !== "monitor") return;
+    if (number === undefined || run !== runs) return;
+    // An approval stands while the task is in the queue, also after an eject.
+    if (latest.mergeApproval?.pr === number && latest.mergeApproval.by !== "lead") return;
+    const declined = latest.mergeDeclined === number;
+    // A merge that is approved already waits in the queue for its checks: the queue looks every
+    // 30 seconds, a lead only when a turn ends.
     if (workflowLead()) {
-      if (latest && latest.autoMergeSent !== number && reviewClear(root).ok) {
-        writeState(root, {
-          ...latest,
-          autoMergeSent: number,
-          mergeApproval: { pr: number, archive: false },
+      if (open && !declined && reviewClear(root).ok)
+        joinMergeQueue(
+          ctx,
+          root,
+          latest,
+          { number, url, base },
+          { archive: false, origin: "workflow" },
+        );
+    } else if (lead?.decides && lead.policy.values.merge === "lead" && !declined) {
+      if (open && latest.mergeApproval?.pr !== number && reviewClear(root).ok) {
+        lead.post("merge", `Approved PR #${number} for merge by the lead's decision`, {
+          why: leadMergeSafe(number),
+          cost: "The user does not review the final diff before the merge.",
+          impact: `The work lands on ${place.base ?? "the base branch"}.`,
         });
-        pi.sendMessage(
-          {
-            customType: "merge-approved",
-            content: `The epic workflow merges this task's pull request on the user's standing approval. PR #${number} is open and ready, has no conflicts, every check passed, and the review log has no open blocking finding. Merge it now.`,
-            display: true,
-          },
-          { triggerTurn: true },
+        joinMergeQueue(
+          ctx,
+          root,
+          latest,
+          { number, url, base },
+          { archive: false, origin: "lead", by: "lead" },
         );
       }
-    } else if (ctx.hasUI && !mergeCard) {
-      offerMerge(ctx, number, cardBody(pushedPrs, (latest ?? state).summary, number));
+    } else if (ready && ctx.hasUI && !mergeCard) {
+      offerMerge(
+        ctx,
+        number,
+        cardBody(
+          pushedPrs,
+          (latest ?? state).summary,
+          number,
+          (latest ?? state).checksWaived?.stage,
+        ),
+        { url, base },
+      );
     }
-  });
+  }
 
   // A new run in this thread (the user's message, a worker's report) closes an open merge card.
   pi.on("agent_start", async () => {
@@ -669,13 +906,15 @@ function lifecycle(
     mergeCard = undefined;
   });
 
-  /** Sets the table's lead model and effort, except for what the user picked in New thread. */
+  /** The effort the user picked for the thread, when it is one pi knows. */
+  const knownEffort = (effort: string | undefined) => EFFORTS.find((known) => known === effort);
+
+  /** Sets the table's lead model and effort, except for what the user picked. */
   async function applyLeadModel(ctx: ExtensionContext): Promise<void> {
     const target = resolveRole("lead", roleTable);
-    const modelPicked = pi.getFlag(MODEL_PICKED_FLAG) === true;
-    const picked = pi.getFlag(EFFORT_PICKED_FLAG);
-    const effort = (EFFORTS as readonly unknown[]).includes(picked) ? picked : target.effort;
-    if (!modelPicked) {
+    const { picks } = await askPolicy(pi.events, ctx.sessionManager.getSessionId());
+    const effort = knownEffort(picks.effort) ?? target.effort;
+    if (!picks.model) {
       const model = ctx.modelRegistry.find(target.provider, target.modelId);
       if (!model || !(await pi.setModel(model))) {
         const primary = `${target.provider}/${target.modelId}`;
@@ -757,7 +996,6 @@ function lifecycle(
         writeState(p.checkout.root, {
           stage: "discuss",
           stageEnteredAt: Date.now(),
-          ...(pi.getFlag(TASK_KIND_FLAG) === "plan" ? { kind: "plan" as const } : {}),
         });
       await applyLeadModel(ctx);
     }
@@ -769,7 +1007,10 @@ function lifecycle(
       typedInputs += 1;
       if (replyAwaited) {
         replyAwaited = false;
-        replyRun = event.streamingBehavior ? runs : runs + 1;
+        armReply(event.streamingBehavior ? runs : runs + 1, {
+          question: awaitedQuestion,
+          typedBefore: typedInputs - 1,
+        });
       }
     }
     place ??= await locate(ctx);
@@ -920,14 +1161,18 @@ function lifecycle(
       "# Task state",
       `- Stage: ${state.stage}`,
       `- Task: ${task ?? "(not named yet)"}`,
-      `- Kind: ${kindLabel(state)}`,
-      state.kind === "plan"
-        ? `- Plan file: ${planPath(p.checkout.root)}`
-        : `- OpenSpec change: ${state.change ? `openspec/changes/${state.change}/` : "(not created yet)"}`,
+      ...(state.checksWaived
+        ? [
+            `- Scenario checks: waived by the user in stage ${state.checksWaived.stage}. Run no tests locally. GitHub CI still runs them.`,
+          ]
+        : []),
+      `- OpenSpec change: ${state.change ? `openspec/changes/${state.change}/` : "(not created yet)"}`,
       `- Worktree: ${p.checkout.root}`,
       `- Primary checkout: ${p.checkout.primary}`,
+      ...[scratchLine(p.checkout.root) ?? []].flat(),
       workersLine(p.checkout.root),
       ...(workflowLead() ? [`- Workflow thread: session id ${workflowThread()}`] : []),
+      ...(taskStatePolicy.decides ? [youDecideLine(taskStatePolicy.policy) ?? []].flat() : []),
       p.base
         ? `- Pull requests target base branch \`${p.base}\` of the repository \`gh repo set-default --view\` prints. Always pass \`--base ${p.base}\`.`
         : "- The base branch for pull requests could not be determined. Ask the user which branch to target before opening one.",
@@ -988,6 +1233,10 @@ function lifecycle(
       await assignRole(ctx, place, firstUserText(ctx) ?? customMessageText(event.message.content));
     }
     await applyModelSwitch(ctx, place);
+    {
+      const { policy, decides } = await decider(ctx);
+      taskStatePolicy = { policy, decides };
+    }
     const sections: string[] = [];
     const files: string[] = [];
     const add = (name: string) => {
@@ -1058,18 +1307,12 @@ function lifecycle(
         message = `Lifecycle: ${assignment.error} This thread kept its current model and has no role.`;
       } else if (assignment.kind === "role" && !announced) {
         const model = ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : "unknown model";
-        message = `Lifecycle: role ${roleLabel(assignment.role)}, kind ${kindLabel(state)}, model ${model}, effort ${ctx.thinkingLevel ?? "default"}, stage ${stageLabel(state.stage)}. Instructions in force: ${files.join(", ")}.`;
+        message = `Lifecycle: role ${roleLabel(assignment.role)}, model ${model}, effort ${ctx.thinkingLevel ?? "default"}, stage ${stageLabel(state.stage)}. Instructions in force: ${files.join(", ")}.`;
         announced = true;
       }
-      nameLead(place);
+      nameLead(place, taskStatePolicy.policy.workflowThread);
       if (setupFailure) showStatus(ctx, failedStatus(setupFailure.report));
       else showStage(ctx, state.stage);
-    } else if (
-      !place.checkout.isTaskWorktree &&
-      existsSync(join(place.checkout.root, "openspec", "config.yaml"))
-    ) {
-      add("passive");
-      add(backlogPrompt);
     } else {
       if (place.noOpenSpec) add("no-lifecycle");
       add(backlogPrompt);
@@ -1131,6 +1374,15 @@ function lifecycle(
       if (decision.kind === "allow") reserved.set(event.toolCallId, decision.role);
       return;
     }
+    if (event.toolName === "propose_epic_plan") {
+      place ??= await locate(ctx);
+      if (!place?.active || stateOf(place).understanding?.trim()) return;
+      return {
+        block: true,
+        reason:
+          'Confirm the epic\'s understanding first: call set_stage with stage "discuss", a task_name and the understanding. The user confirms it on a card. Then call propose_epic_plan again.',
+      };
+    }
     if (event.toolName === "bash") {
       // No thread of a task pushes to a branch whose pull request is merged or closed.
       const command = (event.input as { command?: unknown } | undefined)?.command;
@@ -1145,7 +1397,7 @@ function lifecycle(
     if (!place?.active) return;
     const path = (event.input as { path?: unknown } | undefined)?.path;
     if (typeof path !== "string") return;
-    const { stage, kind } = stateOf(place);
+    const { stage } = stateOf(place);
     const target = resolve(ctx.cwd, path);
     const role =
       assignment.kind === "role"
@@ -1153,7 +1405,7 @@ function lifecycle(
         : assignment.kind === "helper"
           ? ("helper" as const)
           : undefined;
-    if (editAllowed(stage, target, place.checkout.root, role, kind)) return;
+    if (editAllowed(stage, target, place.checkout.root, role)) return;
     const rel = relative(place.checkout.root, target);
     const file = protectedTaskFile(rel);
     return {
@@ -1172,12 +1424,30 @@ function lifecycle(
                   : role === "designer" && isChangeSpec(rel)
                     ? "The user approved this change's specs. They change only in the review stage, where the lead records the change with amend_contract, or back in design. Report the spec change to the lead."
                     : role === "designer"
-                      ? `The designer edits only openspec/ ${kind === "plan" ? `and the plan file (${relative(place.checkout.root, planPath(place.checkout.root))}) ` : ""}in the worktree. Files outside the worktree can be used for spikes. Anything else is for the implementer.`
+                      ? "The designer edits only openspec/ in the worktree. Files outside the worktree can be used for spikes. Anything else is for the implementer."
                       : `Stage is ${stage}: only openspec/, backlog/ and ${TASK_FOLDER} can be edited before the design is approved. Finish the design, then call set_stage with stage "build".`,
     };
   });
 
   pi.on("tool_result", async (event, ctx) => {
+    if (event.toolName === "propose_epic_plan") {
+      place ??= await locate(ctx);
+      if (!place?.active) return;
+      const approved =
+        (event.details as { workflowApproved?: unknown } | undefined)?.workflowApproved === true;
+      const policy = await askPolicy(pi.events, ctx.sessionManager.getSessionId());
+      if (
+        approved &&
+        !event.isError &&
+        assignment.kind === "role" &&
+        assignment.role === "lead" &&
+        !knownEffort(policy.picks.effort)
+      ) {
+        pi.setThinkingLevel("high" as never);
+      }
+      nameLead(place, policy.workflowThread);
+      return;
+    }
     if (event.toolName === "create_child_thread") {
       const role = reserved.get(event.toolCallId);
       reserved.delete(event.toolCallId);
@@ -1258,24 +1528,29 @@ function lifecycle(
     );
   }
 
+  /** The waiver line for a reply about a gate whose scenario checks were skipped, or "". */
+  function waiverNote(p: Place, stage: Stage, state: TaskState): string {
+    const checked = stage === "pr" || stage === "monitor";
+    return checked && readState(p.checkout.root)?.checksWaived ? `\n${WAIVED_LINE}` : "";
+  }
+
   /** The script part of the gate into `stage`. Returns undefined when that step has no gate. */
   async function scriptGate(
     p: Place,
     stage: Stage,
     state: TaskState,
-    run: GateRun = {},
+    given: GateRun = {},
   ): Promise<GateResult | undefined> {
     const root = p.checkout.root;
+    const run: GateRun = { ...given, waived: () => readState(root)?.checksWaived !== undefined };
     const needChange = (): GateResult => ({
       ok: false,
       failures: ['No OpenSpec change is set. Pass "change" to set_stage.'],
     });
     switch (stage) {
       case "build":
-        if (state.kind === "plan") return planToBuild(root);
         return state.change ? designToBuild(root, state.change, exec) : needChange();
       case "pr":
-        if (state.kind === "plan") return pushedState(root, exec);
         return state.change
           ? buildToPr(root, state.change, exec, state.approvedSpec, run)
           : needChange();
@@ -1285,9 +1560,7 @@ function lifecycle(
         return monitorEntry(
           root,
           exec,
-          state.kind !== "plan" && state.change
-            ? { change: state.change, approvedSpec: state.approvedSpec }
-            : undefined,
+          state.change ? { change: state.change, approvedSpec: state.approvedSpec } : undefined,
           run,
         );
       case "done":
@@ -1417,15 +1690,29 @@ function lifecycle(
           description:
             "Your answer to what the user said in their reply to your last question. Required after the user replied to a question in this run. It is shown first on the card, before the context.",
         },
+        topic: {
+          type: "string",
+          enum: ["question", "out-of-scope"],
+          description:
+            'What the question is about: "out-of-scope" for a finding outside the current task, otherwise "question" (the default).',
+        },
+        lead_decisions: leadDecisionsSchema(["question", "understanding", "backlog"]),
+        ask_reason: {
+          type: "string",
+          description:
+            "Only when the question's decision type is set to Lead decides for this thread and you ask the user anyway: why the user must answer it themselves, in one sentence. The card then shows, with this reason on it. Use it only when the answer is the user's own to give: their taste, or something they said they want to decide or confirm themselves. Leave it out in every other case.",
+        },
       },
       required: ["question", "context", "options"],
     } as never,
     async execute(_id, params, signal, _onUpdate, ctx) {
-      const { question, context, options, answer_to_reply } = params as {
+      const { question, context, options, answer_to_reply, topic, ask_reason } = params as {
         question?: unknown;
         context?: unknown;
         options?: unknown;
         answer_to_reply?: unknown;
+        topic?: unknown;
+        ask_reason?: unknown;
       };
       place ??= await locate(ctx);
       if (!mayAskUser(place?.active === true, assignment))
@@ -1435,15 +1722,47 @@ function lifecycle(
       const answerToReply =
         typeof answer_to_reply === "string" && answer_to_reply.trim() ? answer_to_reply : undefined;
       if (!workflowLead() && replyRun === runs && answerToReply === undefined)
-        return text(ANSWER_REPLY_FIRST);
+        return text(
+          answerReplyFirst(
+            lastCard!.question,
+            lastCard!.option,
+            typedInputs !== lastCard!.typedBefore,
+          ),
+        );
       const error = askError(question, context, options);
       if (error) return text(error);
+      const labels = (options as string[]).map((option) => option.trim());
+      const decider_ = await decider(ctx);
+      const decisionType = askDecisionType(
+        topic,
+        place?.active === true && assignment.kind === "role" ? stateOf(place).stage : undefined,
+        decider_.policy.workflowThread,
+      );
+      const askReason = askReasonOf(decisionType, decider_.policy, decider_.decides, ask_reason);
+      const verdict: DecisionResult = askReason
+        ? { ask: true }
+        : decider_.decide(decisionType, leadInput(params), labels);
+      if ("refusal" in verdict) return text(`${verdict.refusal} ${ASK_REASON_HINT}`);
+      if ("decision" in verdict) {
+        decider_.post(
+          decisionType,
+          picked(verdict.decision.choice, question as string),
+          verdict.decision,
+        );
+        return text(
+          `You decided "${oneLine(question as string)}" with: ${verdict.decision.choice}. The decision is in the transcript.`,
+        );
+      }
       if (!ctx.hasUI)
         return text(
           "This thread cannot show a question card. Ask the question in your reply instead, listing the options, and end your turn.",
         );
-      const labels = (options as string[]).map((option) => option.trim());
-      const title = questionTitle(question as string, context as string, answerToReply);
+      const title = questionTitle(
+        question as string,
+        context as string,
+        answerToReply,
+        askReason ? { label: DECISION_LABELS[decisionType], reason: askReason } : undefined,
+      );
       if (!workflowLead()) {
         replyAwaited = false;
         replyRun = undefined;
@@ -1453,13 +1772,80 @@ function lifecycle(
       const answer = await ctx.ui.select(title, labels, {
         signal,
         askUser: true,
+        decisionType,
       } as ExtensionUIDialogOptions);
       if (!workflowLead()) {
-        if (answer !== undefined || typedInputs !== typedBefore) replyRun = runs;
-        else replyAwaited = true;
+        if (answer !== undefined || typedInputs !== typedBefore)
+          armReply(runs, { question: question as string, option: answer, typedBefore });
+        else {
+          awaitedQuestion = question as string;
+          replyAwaited = true;
+        }
       }
       return text(
         answerText(oneLine(question as string), answer, workflowLead() ? "workflow" : "user"),
+      );
+    },
+  });
+
+  pi.registerTool({
+    name: "join_merge_queue",
+    label: "Join merge queue",
+    description:
+      "Put the task's open pull request in the merge queue. Use it when the user types \"merge\" or asks to merge. Only the task lead may call it, and only in the monitor stage. It records the user's approval; pi-gui tells you when the task is at the head of the queue. Do not merge before that.",
+    parameters: {
+      type: "object",
+      properties: {
+        archive: {
+          type: "boolean",
+          description: "Archive the thread when the task is done. Default false.",
+        },
+      },
+    } as never,
+    async execute(_id, params, _signal, _onUpdate, ctx) {
+      place ??= await locate(ctx);
+      if (!place?.active) return text("The task lifecycle is not active in this folder.");
+      if (assignment.kind !== "role" || assignment.role !== "lead")
+        return text(
+          "Only the task lead joins the merge queue. Report to your parent thread instead. Nothing was changed.",
+        );
+      const root = place.checkout.root;
+      const state = stateOf(place);
+      if (state.stage !== "monitor")
+        return text(
+          `The merge queue is only for the monitor stage, and the stage is ${state.stage}. Nothing was changed.`,
+        );
+      const result = await exec("gh", ["pr", "view", "--json", "number,state,url,baseRefName"], {
+        cwd: root,
+        timeoutMs: 30_000,
+      });
+      let pr: { number?: unknown; state?: unknown; url?: unknown; baseRefName?: unknown } | null =
+        null;
+      try {
+        pr = result.code === 0 ? JSON.parse(result.stdout) : null;
+      } catch {
+        pr = null;
+      }
+      if (!pr || pr.state !== "OPEN" || typeof pr.number !== "number")
+        return text(
+          "The branch has no open pull request, so there is nothing to queue. Nothing was changed.",
+        );
+      const latest = readState(root);
+      if (latest?.stage !== "monitor")
+        return text("The task left the monitor stage meanwhile. Nothing was changed.");
+      const url = typeof pr.url === "string" ? pr.url : undefined;
+      const base = typeof pr.baseRefName === "string" ? pr.baseRefName : undefined;
+      const archive = (params as { archive?: unknown }).archive === true;
+      const { mergeDeclined: _declined, ...undeclined } = latest;
+      writeState(root, { ...undeclined, mergeApproval: { pr: pr.number, archive } });
+      pi.events.emit(MERGE_QUEUE_JOIN_EVENT, {
+        sessionId: ctx.sessionManager.getSessionId(),
+        pr: pr.number,
+        url: url ?? "",
+        base: base ?? "",
+      });
+      return text(
+        `PR #${pr.number} is in the merge queue for ${repositoryOf(url) ?? "its repository"} into ${base ?? "its base branch"}. Do not merge until pi-gui tells you this task is at the head.`,
       );
     },
   });
@@ -1484,8 +1870,9 @@ function lifecycle(
       if (signal?.aborted) return text("The run was stopped. The gate was not checked to the end.");
       refreshProgress(ctx);
       if (!gate) return text(`The step into ${stage} has no script gate.`);
+      const waived = waiverNote(place, stage, stateOf(place));
       return text(
-        `${gateText(`Gate into ${stage}`, gate)}\nThe independent checklist check and the user's approval run only in set_stage.`,
+        `${gateText(`Gate into ${stage}`, gate)}${waived}\nThe independent checklist check and the user's approval run only in set_stage.`,
       );
     },
   });
@@ -1507,8 +1894,7 @@ function lifecycle(
         },
         change: {
           type: "string",
-          description:
-            "OpenSpec change name (kebab-case folder under openspec/changes/). For Spec tasks only; a Plan task has no change.",
+          description: "OpenSpec change name (kebab-case folder under openspec/changes/).",
         },
         backlog_task: {
           type: "string",
@@ -1536,6 +1922,7 @@ function lifecycle(
           description:
             "Required when moving from discuss to design: your understanding summary, in markdown. The user confirms it on a card; only a yes moves the task to design, and the plugin gives the confirmed text to the designer.",
         },
+        lead_decisions: leadDecisionsSchema(["backlog", "understanding", "design", "done"]),
       },
       required: ["stage"],
     } as never,
@@ -1548,20 +1935,23 @@ function lifecycle(
   });
 
   pi.registerTool({
-    name: "switch_task_kind",
-    label: "Switch task kind",
+    name: "waive_checks",
+    label: "Waive scenario checks",
     description:
-      "Ask the user to switch this task to a Plan or back to a Spec, in discuss or design. Shows a confirm card with your reason. Only the user's confirmation switches the kind. The existing designer is reused. Only the task lead may call it.",
+      "Ask the user to stop running tests locally for this task, on a confirm card. Only the user's confirm records the waiver; it lasts for the rest of the task. Then no scenario check runs in any gate, in check_gate or in amend_contract, and the other gate parts still run. GitHub CI still runs. Use it only when the user asks to wrap up or to stop running tests locally. Only the task lead may call it.",
     parameters: {
       type: "object",
       properties: {
-        kind: { type: "string", enum: ["spec", "plan"], description: "The kind to switch to." },
-        reason: { type: "string", description: "Why the task should switch, shown to the user." },
+        reason: {
+          type: "string",
+          description: "Why the checks are waived, in the user's words. Shown to the user.",
+        },
+        lead_decisions: leadDecisionsSchema(["waive_checks"]),
       },
-      required: ["kind", "reason"],
+      required: ["reason"],
     } as never,
     execute(_id, params, signal, _onUpdate, ctx) {
-      const run = setStageQueue.then(() => switchTaskKind(params, signal, ctx));
+      const run = setStageQueue.then(() => waiveChecks(params, signal, ctx));
       setStageQueue = run.catch(() => undefined);
       return run;
     },
@@ -1586,6 +1976,7 @@ function lifecycle(
             "The model to switch to, as provider/model-id, for example claude-bridge/claude-opus-5-5.",
         },
         reason: { type: "string", description: "Why the worker should switch, shown to the user." },
+        lead_decisions: leadDecisionsSchema(["worker_model"]),
       },
       required: ["worker", "model", "reason"],
     } as never,
@@ -1629,30 +2020,38 @@ function lifecycle(
       return text(
         `Model \`${modelText}\` has no sign-in. The user can sign in with /login ${ref.provider}. Nothing changed.`,
       );
-    if (!ctx.hasUI)
+    const lead = await decider(ctx);
+    const verdict = lead.decide("worker_model", leadInput(params));
+    if ("refusal" in verdict) return text(verdict.refusal);
+    const deciding = "decision" in verdict;
+    if (!deciding && !ctx.hasUI)
       return text(
         "The user must confirm a model switch on a card, and no UI is available. Nothing changed.",
       );
     const label = roleLabel(role);
     const current = readWorkerModel(root, record.sessionId) ?? "unknown";
-    const approved = await ctx.ui.confirm(
-      `Switch the ${label} to ${modelText}?`,
-      [
-        `Worker: ${label} (session id ${record.sessionId})`,
-        `Current model: ${current}`,
-        `Proposed model: ${modelText}`,
-        `Reason: ${why}`,
-        "The worker keeps its role and task, and its effort where the new model supports it. The new model applies from its next run.",
-      ].join("\n"),
-      { signal },
-    );
+    const title = `Switch the ${label} to ${modelText}?`;
+    const approved = deciding
+      ? true
+      : await ctx.ui.confirm(
+          title,
+          [
+            `Worker: ${label} (session id ${record.sessionId})`,
+            `Current model: ${current}`,
+            `Proposed model: ${modelText}`,
+            `Reason: ${why}`,
+            "The worker keeps its role and task, and its effort where the new model supports it. The new model applies from its next run.",
+          ].join("\n"),
+          { signal, decisionType: "worker_model" } as ExtensionUIDialogOptions,
+        );
     if (!approved || signal?.aborted)
       return text(
         `The user declined the switch. The ${label} stays on ${current}. Nothing changed.`,
       );
     writePendingSwitch(root, record.sessionId, { model: modelText, reason: why });
+    if (deciding) lead.post("worker_model", approvedWhat(title), verdict.decision);
     return text(
-      `The user confirmed. The ${label} (session id ${record.sessionId}) runs on ${modelText} from its next run, with the same role and task, and the same effort where the new model supports it. If it is idle, send it a message with send_message_to_thread to start that run. Tell the user in this thread, and name this switch in the summary for the merge card.`,
+      `${deciding ? "You decided to switch." : "The user confirmed."} The ${label} (session id ${record.sessionId}) runs on ${modelText} from its next run, with the same role and task, and the same effort where the new model supports it. If it is idle, send it a message with send_message_to_thread to start that run. Tell the user in this thread, and name this switch in the summary for the merge card.`,
     );
   }
 
@@ -1660,7 +2059,7 @@ function lifecycle(
     name: "amend_contract",
     label: "Amend contract",
     description:
-      "Record a change to the approved contract during review, without leaving review. Only the task lead may call it, only in the review stage, after the implementer has pushed the fixes. In a Spec task it runs an independent check of the amendment and the checks of added and changed scenarios only, then asks the user on a card that shows only the changes since approval. In a Plan task it asks with the plan diff.",
+      "Record a change to the approved contract during review, without leaving review. Only the task lead may call it, only in the review stage, after the implementer has pushed the fixes. It runs an independent check of the amendment and the checks of added and changed scenarios only, then asks the user on a card that shows only the changes since approval.",
     parameters: {
       type: "object",
       properties: {
@@ -1668,6 +2067,7 @@ function lifecycle(
           type: "string",
           description: "Why the contract changes, in one or two sentences. Shown to the user.",
         },
+        lead_decisions: leadDecisionsSchema(["amendment"]),
       },
       required: ["reason"],
     } as never,
@@ -1684,79 +2084,56 @@ function lifecycle(
     ctx: ExtensionContext,
   ) {
     place ??= await locate(ctx);
-    if (!place?.active) return text("The task lifecycle is not active in this folder.");
+    if (!place?.active) return refused("The task lifecycle is not active in this folder.");
     if (assignment.kind !== "role" || assignment.role !== "lead")
-      return text("Only the task lead amends the contract. Report to your parent thread instead.");
+      return refused(
+        "Only the task lead amends the contract. Report to your parent thread instead.",
+      );
     const reason =
       typeof (params as { reason?: unknown }).reason === "string"
         ? (params as { reason: string }).reason.trim()
         : "";
     if (!reason)
-      return text('amend_contract needs a "reason": why the contract changes. Nothing changed.');
+      return refused('amend_contract needs a "reason": why the contract changes. Nothing changed.');
     const root = place.checkout.root;
     const state = stateOf(place);
     if (state.stage !== "review")
-      return text(
+      return refused(
         `The contract is amended only in the review stage. The stage is ${state.stage}. Nothing changed.`,
       );
     const fallback =
       'Call set_stage with stage "design" and a "reason" that tells the user why the approved contract must change, then build again.';
-    if (!ctx.hasUI)
-      return text("The user must approve the contract change on a card, and no UI is available.");
-    const taskName = state.taskName ?? "task";
-
-    if (state.kind === "plan") {
-      const copyPath = approvedPlanPath(root);
-      if (!existsSync(copyPath))
-        return text(`There is no saved copy of the approved plan. ${fallback} Nothing changed.`);
-      const now = readFileSync(planPath(root), "utf8");
-      const before = `${withoutFixRounds(readFileSync(copyPath, "utf8")).trimEnd()}\n`;
-      const after = `${withoutFixRounds(now).trimEnd()}\n`;
-      if (before === after) return text("The plan matches the approved one: nothing to amend.");
-      const diff = await planDiff(before, after, exec);
-      const planOptions: ExtensionUIDialogOptions & { tabs: unknown } = {
-        signal,
-        tabs: [planChangesTab(reason, before, after, diff)],
-      };
-      const approvedChange = await ctx.ui.confirm(
-        `Approve plan change: ${taskName}?`,
-        `${reason}\n\n${diff}`,
-        planOptions,
+    const lead = await decider(ctx);
+    const decided = lead.decide("amendment", leadInput(params));
+    if ("refusal" in decided) return refused(decided.refusal);
+    const deciding = "decision" in decided;
+    if (!deciding && !ctx.hasUI)
+      return refused(
+        "The user must approve the contract change on a card, and no UI is available.",
       );
-      if (!approvedChange)
-        return text(
-          "The user did not approve the contract change. The stage stays review. If a reply from them follows as a message, act on it. Otherwise ask what to change.",
-        );
-      if (readFileSync(planPath(root), "utf8") !== now)
-        return text(
-          "The plan changed while the card was open. Nothing changed. Call amend_contract again.",
-        );
-      if (signal?.aborted) return text("The run was stopped. Nothing changed.");
-      saveApprovedPlan(root, now);
-      return text("The user approved the plan change. The stage stays review.");
-    }
+    const taskName = state.taskName ?? "task";
 
     const change = state.change;
     if (!change || state.approvedSpec === undefined)
-      return text(`The task has no approved design to amend. ${fallback} Nothing changed.`);
+      return refused(`The task has no approved design to amend. ${fallback} Nothing changed.`);
     const snapshot = snapshotChange(root, change);
     try {
       snapshotApprovedCopy(root, change, snapshot);
       if (folderFingerprint(approvedCopyDir(snapshot, change)) !== state.approvedSpec)
-        return text(
+        return refused(
           `The saved copy of the approved specs is missing or does not match what the user approved, so the changes cannot be trusted. ${fallback} Nothing changed.`,
         );
       const shownDir = changeDir(snapshot, change);
       const shown = readContractTexts(snapshot, change);
       const fingerprint = specFingerprint(snapshot, change);
       if (fingerprint === state.approvedSpec)
-        return text(
+        return refused(
           "The specs, the review bar and the scenario checks match the approved ones: nothing to amend.",
         );
       const report: string[] = [];
       const script = await designToBuild(snapshot, change, exec, { reviewBar: false });
       report.push(gateText("Script gate", script));
-      if (!script.ok) return text(`${report.join("\n")}\nNothing changed.`);
+      if (!script.ok) return refused(`${report.join("\n")}\nNothing changed.`);
       const amendment = amendmentChanges(snapshot, change, shownDir);
       const verdict = await gateAgent(
         ctx,
@@ -1764,30 +2141,33 @@ function lifecycle(
         amendmentFiles(snapshot, change, shownDir, amendment.gateText),
       );
       report.push(verdictText("Independent amendment check", verdict));
-      if (!verdict.pass) return text(`${report.join("\n")}\nNothing changed.`);
-      const failures = await runChecks(root, amendment.checked, exec);
+      if (!verdict.pass) return refused(`${report.join("\n")}\nNothing changed.`);
+      const failures = await runChecks(root, amendment.checked, exec, {
+        waived: () => readState(root)?.checksWaived !== undefined,
+      });
+      if (readState(root)?.checksWaived) report.push(WAIVED_LINE);
       if (failures.length)
-        return text(`${report.join("\n")}\n${failures.join("\n")}\nNothing changed.`);
+        return refused(`${report.join("\n")}\n${failures.join("\n")}\nNothing changed.`);
       const changes = designChanges(snapshot, change, reason, shownDir);
       if (!changes)
-        return text(
+        return refused(
           `The saved copy of the approved specs cannot be read. ${fallback} Nothing changed.`,
         );
-      const options: ExtensionUIDialogOptions & { tabs: unknown } = {
+      const options: ExtensionUIDialogOptions & { tabs: unknown; decisionType: string } = {
         signal,
         tabs: [changes.tab],
+        decisionType: "amendment",
       };
-      const approved = await ctx.ui.confirm(
-        `${DESIGN_APPROVAL_TITLE_PREFIX}${taskName} (changed since approval)`,
-        changes.tab.markdown,
-        options,
-      );
+      const amendTitle = `${DESIGN_APPROVAL_TITLE_PREFIX}${taskName} (changed since approval)`;
+      const approved = deciding
+        ? true
+        : await ctx.ui.confirm(amendTitle, changes.tab.markdown, options);
       if (!approved)
-        return text(
+        return refused(
           `${report.join("\n")}\nThe user did not approve the contract change. The stage stays review. If a reply from them follows as a message, act on it. Otherwise ask what to change.`,
         );
       if (!sameTexts(readContractTexts(root, change), shown))
-        return text(
+        return refused(
           `${report.join("\n")}\nThe specs changed while the card was open. Nothing changed. Call amend_contract again.`,
         );
       const latest = stateOf(place);
@@ -1797,14 +2177,14 @@ function lifecycle(
         latest.change !== state.change ||
         latest.approvedSpec !== state.approvedSpec
       )
-        return text(
+        return refused(
           `${report.join("\n")}\nThe task changed or the run was stopped while this call was running. Nothing changed. Read Task state and call amend_contract again if it is still needed.`,
         );
       try {
         saveApprovedCopy(root, change, shown);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        return text(
+        return refused(
           `${report.join("\n")}\nThe approved copy of the specs could not be saved: ${message}. Nothing was written. The amendment is not recorded. Fix the cause and call amend_contract again.`,
         );
       }
@@ -1821,18 +2201,21 @@ function lifecycle(
             restoreError instanceof Error ? restoreError.message : String(restoreError);
           restored = `The earlier approved copy could not be put back: ${restoreMessage}.`;
         }
-        return text(
+        return refused(
           `${report.join("\n")}\nThe task state could not be written: ${message}. ${restored} The amendment is not recorded. Fix the cause and call amend_contract again.`,
         );
       }
-      report.push("The user approved the contract change. The stage stays review.");
+      if (deciding) lead.post("amendment", approvedWhat(amendTitle), decided.decision);
+      report.push(
+        `${deciding ? "You decided to approve" : "The user approved"} the contract change. The stage stays review.`,
+      );
       return text(report.join("\n"));
     } finally {
       rmSync(snapshot, { recursive: true, force: true });
     }
   }
 
-  async function switchTaskKind(
+  async function waiveChecks(
     params: unknown,
     signal: AbortSignal | undefined,
     ctx: ExtensionContext,
@@ -1841,61 +2224,44 @@ function lifecycle(
     if (!place?.active) return text("The task lifecycle is not active in this folder.");
     if (assignment.kind !== "role" || assignment.role !== "lead")
       return text(
-        "Only the task lead asks to switch the kind. Report to your parent thread instead.",
+        "Only the task lead waives the checks. Report to your parent thread instead. The task state is unchanged.",
       );
-    const { kind, reason } = params as { kind?: unknown; reason?: unknown };
-    if (kind !== "spec" && kind !== "plan")
-      return text("The kind must be `spec` or `plan`. The task state is unchanged.");
+    const reason =
+      typeof (params as { reason?: unknown }).reason === "string"
+        ? (params as { reason: string }).reason.trim()
+        : "";
+    if (!reason) return text('A waiver needs a "reason". The task state is unchanged.');
+    const lead = await decider(ctx);
+    const verdict = lead.decide("waive_checks", leadInput(params));
+    if ("refusal" in verdict) return text(verdict.refusal);
+    const deciding = "decision" in verdict;
+    if (!deciding && !ctx.hasUI)
+      return text(
+        "Waiving the checks needs the user's confirmation in the app, and this thread has no UI. The task state is unchanged.",
+      );
     const root = place.checkout.root;
-    const current = stateOf(place);
-    const toPlan = kind === "plan";
-    const label = (plan: boolean) => (plan ? "Plan" : "Spec");
-    if ((current.kind === "plan") === toPlan)
-      return text(`The task is already a ${label(toPlan)}. The task state is unchanged.`);
-    const beforeBuild = (stage: Stage) => stage === "discuss" || stage === "design";
-    if (!beforeBuild(current.stage))
-      return text(
-        `The design is already approved (stage ${current.stage}), so the kind can no longer change. The task state is unchanged.`,
-      );
-    const why = typeof reason === "string" ? reason.trim() : "";
-    if (!why) return text('A switch needs a "reason". The task state is unchanged.');
-    if (!ctx.hasUI)
-      return text(
-        "Switching the kind needs the user's confirmation in the app, and this thread has no UI. The task state is unchanged.",
-      );
-    const meaning = toPlan
-      ? `A Plan task has no OpenSpec change and nothing goes to \`openspec/specs\`.${current.change ? ` The draft in \`openspec/changes/${current.change}/\` will be folded into the plan and deleted.` : ""}`
-      : "A Spec task gets an OpenSpec change whose specs are merged into `openspec/specs`. The plan file stays on disk as input only.";
-    const approved = await ctx.ui.confirm(
-      `Switch this task to a ${label(toPlan)}?`,
-      `${why}\n\n${meaning}`,
-      { signal },
-    );
-    const stays = label(!toPlan);
+    const task = stateOf(place).taskName ?? assignment.task ?? "this task";
+    const title = `Stop running tests locally for ${task}?`;
+    const approved = deciding
+      ? true
+      : await ctx.ui.confirm(
+          title,
+          `${reason}\n\nNo scenario check will run on this machine for the rest of the task: not in the gates, not in check_gate, not in amend_contract. A check that is running now is stopped. GitHub CI still runs the tests and still has to pass before the merge.`,
+          { signal, decisionType: "waive_checks" } as ExtensionUIDialogOptions,
+        );
     if (!approved || signal?.aborted)
       return text(
-        `The user did not switch the task: it stays a ${stays}. Do not ask again unless the user asks you to.`,
+        "The user did not waive the checks. They keep running. Do not ask again unless the user asks you to.",
       );
     // The card can stay open for a while, so the state is read again.
     const latest = stateOf(place);
-    if ((latest.kind === "plan") !== !toPlan || !beforeBuild(latest.stage))
-      return text("The task changed while the card was open. The task state is unchanged.");
-    const {
-      change: _change,
-      approvedSpec: _spec,
-      reworkReason: _reason,
-      kind: _kind,
-      ...kept
-    } = latest;
-    writeState(root, toPlan ? { ...kept, kind: "plan" } : kept);
-    const designer = readWorkers(root).designer;
-    const reuse = designer
-      ? `The existing designer is session id ${designer.sessionId}. Send the switch to it with send_message_to_thread and do not start a second designer.`
-      : "There is no designer yet; start one if the work needs it.";
+    writeState(root, {
+      ...latest,
+      checksWaived: { by: deciding ? "lead" : "user", stage: latest.stage, at: Date.now() },
+    });
+    if (deciding) lead.post("waive_checks", approvedWhat(title), verdict.decision);
     return text(
-      toPlan
-        ? `The user confirmed: the task is now a Plan. The plan file is ${planPath(root)}. ${reuse} The designer writes the plan and deletes the draft change folder. Then call set_stage with stage build.`
-        : `The user confirmed: the task is now a Spec. Call set_stage at the current stage (${latest.stage}) with a \`change\` name. ${reuse} The designer writes the OpenSpec change from the plan, using the plan only as input; the plan file stays on disk and no gate uses it.`,
+      `${deciding ? "You decided" : "The user confirmed"}: the scenario checks are waived for the rest of the task. No gate, check_gate or amend_contract runs them. Tell every running worker with send_message_to_thread: run no tests locally. Then go on with the normal steps.`,
     );
   }
 
@@ -1906,10 +2272,10 @@ function lifecycle(
     onUpdate?: ProgressUpdate,
   ) {
     place ??= await locate(ctx);
-    if (!place?.active) return text("The task lifecycle is not active in this folder.");
+    if (!place?.active) return refused("The task lifecycle is not active in this folder.");
     const onProgress = progressTo(onUpdate);
     if (assignment.kind !== "role" || assignment.role !== "lead")
-      return text("Only the task lead changes the stage. Report to your parent thread instead.");
+      return refused("Only the task lead changes the stage. Report to your parent thread instead.");
     const input = params as {
       stage?: unknown;
       task_name?: unknown;
@@ -1920,7 +2286,7 @@ function lifecycle(
       summary?: unknown;
       understanding?: unknown;
     };
-    if (!isStage(input.stage)) return text(`Unknown stage. Stages: ${STAGES.join(", ")}.`);
+    if (!isStage(input.stage)) return refused(`Unknown stage. Stages: ${STAGES.join(", ")}.`);
     const target = input.stage;
     const root = place.checkout.root;
     const current = stateOf(place);
@@ -1930,15 +2296,11 @@ function lifecycle(
       typeof input.backlog_task === "string" ? input.backlog_task.trim() : undefined;
     const backlogTask = requestedBacklogTask ? parseBacklogTask(requestedBacklogTask) : undefined;
     if (requestedBacklogTask && !backlogTask)
-      return text(
+      return refused(
         `"${requestedBacklogTask}" is not a backlog task ID. Expected <PREFIX>-<number>, for example TASK-77 or TASK-87.1. The task state is unchanged.`,
       );
-    if (input.change !== undefined && current.kind === "plan")
-      return text(
-        'A Plan task has no OpenSpec change, so "change" is not accepted. The task state is unchanged. To use an OpenSpec change, ask the user to switch the task to a Spec with switch_task_kind.',
-      );
     const locked = changeLockError(current, requestedChange);
-    if (locked) return text(locked);
+    if (locked) return refused(locked);
     const next: TaskState = {
       ...current,
       ...(typeof input.task_name === "string" && input.task_name.trim()
@@ -1947,16 +2309,16 @@ function lifecycle(
       ...(requestedChange ? { change: requestedChange } : {}),
       ...(backlogTask ? { backlogTask } : {}),
     };
-    if (!next.taskName) return text('The task has no name yet. Pass "task_name".');
+    if (!next.taskName) return refused('The task has no name yet. Pass "task_name".');
 
     const summary = typeof input.summary === "string" ? input.summary.trim() : "";
     const entering = (target === "monitor" || target === "done") && target !== current.stage;
     if (entering && !summary)
-      return text(
+      return refused(
         `Stage "${target}" needs a "summary": what was achieved, the backlog task and the backlog changes. The task state is unchanged.`,
       );
     if (summary.length > SUMMARY_LIMIT)
-      return text(
+      return refused(
         `The summary is ${summary.length} characters long; the limit is ${SUMMARY_LIMIT}. The task state is unchanged.`,
       );
     if (summary) next.summary = summary;
@@ -1965,23 +2327,14 @@ function lifecycle(
     let endingReason: string | undefined;
     if (closing) {
       if (input.outcome !== "closed" && input.outcome !== "completed")
-        return text('Unknown outcome. The outcomes are "completed" and "closed".');
+        return refused('Unknown outcome. The outcomes are "completed" and "closed".');
       if (target !== "done")
-        return text('An outcome goes only with stage "done". The task state is unchanged.');
+        return refused('An outcome goes only with stage "done". The task state is unchanged.');
       const reason = typeof input.reason === "string" ? input.reason.trim() : "";
-      if (!reason) return text('An outcome needs a "reason". The task state is unchanged.');
-      const gate = await closable(root, exec);
-      if (!gate.ok) return text(`${gateText("Close gate", gate)}\nStage stays ${current.stage}.`);
-      if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
-      next.outcome = input.outcome;
-      next.reason = reason;
+      if (!reason) return refused('An outcome needs a "reason". The task state is unchanged.');
       endingReason = reason;
-    } else {
-      const skip = transitionError(current.stage, target);
-      if (skip) return text(skip);
-      delete next.outcome;
-      delete next.reason;
     }
+    const skip = closing ? undefined : transitionError(current.stage, target);
 
     if (
       !closing &&
@@ -1990,7 +2343,7 @@ function lifecycle(
     ) {
       const reason = typeof input.reason === "string" ? input.reason.trim() : "";
       if (!reason)
-        return text(
+        return refused(
           `The user approved this spec. Going back to ${target} needs a "reason": why the approved spec must change. The user sees it on the next approval card. The task state is unchanged.`,
         );
       next.reworkReason = reason;
@@ -2004,20 +2357,139 @@ function lifecycle(
     let mergedNumber: number | undefined;
     let approvedChange: string | undefined;
     let approvedTexts: Map<string, string> | undefined;
-    let approvedPlan: string | undefined;
     const leavingDiscuss = forward && current.stage === "discuss" && target === "design";
     const understanding = typeof input.understanding === "string" ? input.understanding.trim() : "";
+    const confirmingInDiscuss =
+      !closing && current.stage === "discuss" && target === "discuss" && understanding !== "";
     if (leavingDiscuss && !understanding)
-      return text(
+      return refused(
         'Leaving discuss needs an "understanding": the summary the user confirms on a card. The task state is unchanged.',
       );
-    if (leavingDiscuss && !ctx.hasUI)
-      return text(
+    // Every decision this call needs is checked before any gate runs.
+    const lead = await decider(ctx);
+    const leadInputs = leadInput(params);
+    const doneEnding = closing ? input.outcome : "merged";
+    const doneBefore = current.stage === "done" ? (current.outcome ?? "merged") : undefined;
+    const doneChoices =
+      doneBefore !== undefined
+        ? [CHANGE_ENDING_OPTION]
+        : workflowLead()
+          ? [MARK_DONE_OPTION]
+          : [DONE_ARCHIVE_OPTION, DONE_KEEP_OPTION];
+    const mayShowBacklogCard =
+      forward &&
+      current.stage === "discuss" &&
+      target === "design" &&
+      !next.backlogTask &&
+      current.backlogOffer !== "declined" &&
+      hasBacklog(place.checkout.primary);
+    // A saved user merge approval may cover Done; only the merged gate knows which pull request merged, so the Done branch after the gates checks it.
+    const mayShowDoneCard =
+      target === "done" &&
+      doneBefore !== doneEnding &&
+      !(
+        doneEnding === "merged" &&
+        doneBefore === undefined &&
+        current.mergeApproval !== undefined &&
+        current.mergeApproval.by !== "lead"
+      );
+    const queuedRefusal = async () =>
+      (await askPolicy(pi.events, ctx.sessionManager.getSessionId())).queued
+        ? `A queued message waits for you in this thread. The Done card was not shown and stage stays ${current.stage}. End your turn now. Handle the queued message when it comes, then call set_stage with stage "done" again.`
+        : undefined;
+    const waiting = mayShowDoneCard ? await queuedRefusal() : undefined;
+    if (waiting) return refused(waiting);
+    const needed: [DecisionType, readonly string[] | undefined][] = [];
+    if (mayShowBacklogCard) needed.push(["backlog", [BACKLOG_FILE_OPTION, BACKLOG_SKIP_OPTION]]);
+    if (leavingDiscuss || confirmingInDiscuss)
+      needed.push(["understanding", [UNDERSTANDING_YES, UNDERSTANDING_NO]]);
+    if (forward && target === "build" && next.change) needed.push(["design", undefined]);
+    if (mayShowDoneCard) needed.push(["done", doneChoices]);
+    for (const [type, options] of needed) {
+      const verdict = lead.decide(type, leadInputs, options);
+      if ("refusal" in verdict) return refused(verdict.refusal);
+    }
+    if (
+      (leavingDiscuss || confirmingInDiscuss) &&
+      !ctx.hasUI &&
+      "ask" in lead.decide("understanding", leadInputs)
+    )
+      return refused(
         "Leaving discuss needs the user's confirmation of the understanding in the app, and this thread has no UI. The task state is unchanged.",
       );
+    // The close and merged gates run only once every decision this call needs is known.
+    if (closing) {
+      const gate = await closable(root, exec);
+      if (!gate.ok)
+        return refused(`${gateText("Close gate", gate)}\nStage stays ${current.stage}.`);
+      if (signal?.aborted) return refused(`The run was stopped. Stage stays ${current.stage}.`);
+      next.outcome = input.outcome as "closed" | "completed";
+      next.reason = endingReason;
+    } else {
+      const mergedEarly =
+        skip !== undefined &&
+        target === "done" &&
+        (current.stage === "review" || current.stage === "pr") &&
+        (await merged(root, exec)).ok;
+      if (skip && !mergedEarly) return refused(skip);
+      delete next.outcome;
+      delete next.reason;
+    }
+    /** The decisions taken in this call; they are posted once the stage has changed. */
+    const taken: (() => void)[] = [];
+    const checkout = place;
+    const confirmUnderstanding = async (): Promise<ReturnType<typeof refused> | undefined> => {
+      const understandingTitle = "Does this capture what you want?";
+      const decided = lead.decide("understanding", leadInputs, [
+        UNDERSTANDING_YES,
+        UNDERSTANDING_NO,
+      ]);
+      const answer =
+        "decision" in decided
+          ? decided.decision.choice
+          : await ctx.ui.select(
+              questionTitle(understandingTitle, understanding),
+              [UNDERSTANDING_YES, UNDERSTANDING_NO],
+              { signal, decisionType: "understanding" } as ExtensionUIDialogOptions,
+            );
+      if ("decision" in decided) {
+        const post = () =>
+          lead.post("understanding", picked(answer, understandingTitle), decided.decision);
+        if (answer === UNDERSTANDING_YES) taken.push(post);
+        else post();
+      }
+      if (answer !== UNDERSTANDING_YES) {
+        for (const post of taken) post();
+        const latest = stateOf(checkout);
+        if (
+          next.backlogOffer === "declined" &&
+          current.backlogOffer !== "declined" &&
+          !signal?.aborted &&
+          latest.stage === current.stage &&
+          latest.change === current.change &&
+          latest.backlogTask === current.backlogTask &&
+          latest.approvedSpec === current.approvedSpec
+        )
+          writeState(root, { ...latest, backlogOffer: "declined" });
+        return refused(
+          `${report.join("\n")}\n${"decision" in decided ? "You decided that the understanding needs changes." : "The user did not confirm the understanding."} Stage stays ${current.stage}. If a reply from them follows as a message, act on it. Revise the summary with what they said and call set_stage again with the new "understanding".`,
+        );
+      }
+      next.understanding = understanding;
+      report.push(
+        "decision" in decided
+          ? "You decided that the understanding is right."
+          : "The user confirmed the understanding.",
+      );
+      return undefined;
+    };
+    if (confirmingInDiscuss) {
+      const unconfirmed = await confirmUnderstanding();
+      if (unconfirmed) return unconfirmed;
+    }
     if (forward) {
       const gate = await scriptGate(place, target, next, { signal, onProgress });
-      if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
+      if (signal?.aborted) return refused(`The run was stopped. Stage stays ${current.stage}.`);
       try {
         const tried = stateOf(place);
         if (tried.stage === current.stage && tried.stageEnteredAt === current.stageEnteredAt)
@@ -2029,29 +2501,38 @@ function lifecycle(
       if (gate) {
         mergedNumber = (gate as MergedResult).number;
         report.push(gateText(`Script gate into ${target}`, gate));
-        if (!gate.ok) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
+        if (gate.ok) {
+          const waived = waiverNote(place, target, next).trim();
+          if (waived) report.push(waived);
+        }
+        if (!gate.ok) return refused(`${report.join("\n")}\nStage stays ${current.stage}.`);
       }
-      if (
-        current.stage === "discuss" &&
-        target === "design" &&
-        !next.backlogTask &&
-        current.backlogOffer !== "declined" &&
-        hasBacklog(place.checkout.primary)
-      ) {
-        const answer = await ctx.ui.select(
-          questionTitle(
-            `File a backlog task for "${next.taskName}"?`,
-            "This work has no backlog task. If you file one, the lead creates it with the context from the conversation and links it to related tasks.",
-          ),
-          [BACKLOG_FILE_OPTION, BACKLOG_SKIP_OPTION],
-          { signal },
-        );
+      if (mayShowBacklogCard) {
+        const backlogTitle = `File a backlog task for "${next.taskName}"?`;
+        const backlogOptions = [BACKLOG_FILE_OPTION, BACKLOG_SKIP_OPTION];
+        const decided = lead.decide("backlog", leadInputs, backlogOptions);
+        const answer =
+          "decision" in decided
+            ? decided.decision.choice
+            : await ctx.ui.select(
+                questionTitle(
+                  backlogTitle,
+                  "This work has no backlog task. If you file one, the lead creates it with the context from the conversation and links it to related tasks.",
+                ),
+                backlogOptions,
+                { signal, decisionType: "backlog" } as ExtensionUIDialogOptions,
+              );
+        if ("decision" in decided) {
+          const post = () => lead.post("backlog", picked(answer, backlogTitle), decided.decision);
+          if (answer === BACKLOG_FILE_OPTION) post();
+          else taken.push(post);
+        }
         if (answer === undefined)
-          return text(
+          return refused(
             `${report.join("\n")}\nThe user closed the backlog task card without an answer. Stage stays ${current.stage}. If a reply from them follows as a message, act on that reply. If none follows, end your turn and wait for them.`,
           );
         if (answer === BACKLOG_FILE_OPTION)
-          return text(
+          return refused(
             [
               ...report,
               `The user wants a backlog task for this work. Stage stays ${current.stage}. Nothing was written.`,
@@ -2063,47 +2544,17 @@ function lifecycle(
             ].join("\n"),
           );
         next.backlogOffer = "declined";
-        report.push("The user continued without a backlog task.");
+        report.push(
+          "decision" in decided
+            ? "You decided to continue without a backlog task."
+            : "The user continued without a backlog task.",
+        );
       }
       if (leavingDiscuss) {
-        const answer = await ctx.ui.select(
-          questionTitle("Does this capture what you want?", understanding),
-          ["Yes, that's right", "No, needs changes"],
-          { signal },
-        );
-        if (answer !== "Yes, that's right") {
-          const latest = stateOf(place);
-          if (
-            next.backlogOffer === "declined" &&
-            current.backlogOffer !== "declined" &&
-            !signal?.aborted &&
-            latest.stage === current.stage &&
-            latest.kind === current.kind &&
-            latest.change === current.change &&
-            latest.backlogTask === current.backlogTask &&
-            latest.approvedSpec === current.approvedSpec
-          )
-            writeState(root, { ...latest, backlogOffer: "declined" });
-          return text(
-            `${report.join("\n")}\nThe user did not confirm the understanding. Stage stays ${current.stage}. If a reply from them follows as a message, act on it. Revise the summary with what they said and call set_stage again with the new "understanding".`,
-          );
-        }
-        next.understanding = understanding;
-        report.push("The user confirmed the understanding.");
+        const unconfirmed = await confirmUnderstanding();
+        if (unconfirmed) return unconfirmed;
       }
-      if (target === "build" && next.kind === "plan") {
-        // The whole plan is the card's message; the card scrolls, so no tabs and no model check.
-        const shown = readFileSync(planPath(root), "utf8");
-        const approved = await ctx.ui.confirm(`Execute this plan: ${next.taskName}?`, shown, {
-          signal,
-        });
-        if (!approved)
-          return text(
-            `${report.join("\n")}\nThe user did not approve the plan. Stage stays ${current.stage}. If a reply from them follows as a message, act on it. Otherwise ask what to change.`,
-          );
-        approvedPlan = shown;
-        report.push("The user approved the plan.");
-      } else if (target === "build" && next.change) {
+      if (target === "build" && next.change) {
         // One reading of the change feeds the fingerprint, the design check, the card and the
         // saved copy, so what the user approves is exactly what was checked and what is kept.
         const snapshot = snapshotChange(root, next.change);
@@ -2113,42 +2564,52 @@ function lifecycle(
           const shown = readContractTexts(snapshot, next.change);
           onProgress("Independent design check");
           const verdict = await gateAgent(ctx, "design", readTree(shownDir, snapshot), signal);
-          if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
+          if (signal?.aborted) return refused(`The run was stopped. Stage stays ${current.stage}.`);
           report.push(verdictText("Independent design check", verdict));
-          if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
+          if (!verdict.pass) return refused(`${report.join("\n")}\nStage stays ${current.stage}.`);
           // The signal closes the card when the run is stopped. pi passes the options through to
           // the host as they are, so pi-gui draws the tabs and the terminal shows the summary.
           const changes = designChanges(root, next.change, next.reworkReason, shownDir);
           const tabs = designTabs(shownDir);
-          const options: ExtensionUIDialogOptions & { tabs: unknown } = {
+          const options: ExtensionUIDialogOptions & { tabs: unknown; decisionType: string } = {
             signal,
             tabs: changes ? [changes.tab, ...tabs] : tabs,
+            decisionType: "design",
           };
-          const approved = await ctx.ui.confirm(
-            changes
-              ? `${DESIGN_APPROVAL_TITLE_PREFIX}${next.taskName} (changed since approval)`
-              : `${DESIGN_APPROVAL_TITLE_PREFIX}${next.taskName}`,
-            changes ? changes.message : designSummary(shownDir, next.change),
-            options,
-          );
+          const designTitle = changes
+            ? `${DESIGN_APPROVAL_TITLE_PREFIX}${next.taskName} (changed since approval)`
+            : `${DESIGN_APPROVAL_TITLE_PREFIX}${next.taskName}`;
+          const decided = lead.decide("design", leadInputs);
+          const approved =
+            "decision" in decided
+              ? true
+              : await ctx.ui.confirm(
+                  designTitle,
+                  changes ? changes.message : designSummary(shownDir, next.change),
+                  options,
+                );
+          if ("decision" in decided)
+            taken.push(() => lead.post("design", approvedWhat(designTitle), decided.decision));
           if (!approved)
-            return text(
+            return refused(
               `${report.join("\n")}\nThe user did not approve the design. Stage stays ${current.stage}. If a reply from them follows as a message, act on it. Otherwise ask what to change.`,
             );
           if (!sameTexts(readContractTexts(root, next.change), shown))
-            return text(
+            return refused(
               `${report.join("\n")}\nThe specs changed while the design was being approved. Stage stays ${current.stage}. Call set_stage again.`,
             );
           next.approvedSpec = fingerprint;
           delete next.reworkReason;
           approvedChange = next.change;
           approvedTexts = shown;
-          report.push("The user approved the design.");
+          report.push(
+            "decision" in decided ? "You approved the design." : "The user approved the design.",
+          );
         } finally {
           rmSync(snapshot, { recursive: true, force: true });
         }
       }
-      if (target === "pr" && next.kind !== "plan" && next.change) {
+      if (target === "pr" && next.change) {
         const diff = await exec(
           "git",
           ["diff", "--stat", `origin/${place.base ?? "HEAD"}...HEAD`],
@@ -2164,30 +2625,84 @@ function lifecycle(
         ];
         onProgress("Independent scope check");
         const verdict = await gateAgent(ctx, "scope", files, signal);
-        if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
+        if (signal?.aborted) return refused(`The run was stopped. Stage stays ${current.stage}.`);
         report.push(verdictText("Independent scope check", verdict));
-        if (!verdict.pass) return text(`${report.join("\n")}\nStage stays ${current.stage}.`);
+        if (!verdict.pass) return refused(`${report.join("\n")}\nStage stays ${current.stage}.`);
       }
     }
     // Back in discuss or design the spec is open again, so the old approval no longer stands.
     if (target === "discuss" || target === "design") delete next.approvedSpec;
+    // The queue drops a task that left monitor, so its approval would never be offered or queued again.
+    if (current.stage === "monitor" && target !== "monitor" && target !== "done")
+      delete next.mergeApproval;
     let archiveOnSettle = false;
     if (target === "done") {
       const ending = next.outcome ?? "merged";
       const before = current.stage === "done" ? (current.outcome ?? "merged") : undefined;
       const approval = current.mergeApproval;
+      const noticePr =
+        before === undefined &&
+        ending === "merged" &&
+        mergedNumber !== undefined &&
+        approval?.pr === mergedNumber &&
+        (approval.by === "lead" || workflowLead())
+          ? mergedNumber
+          : undefined;
+      const claimMergeNotice = (): boolean => {
+        if (noticePr === undefined || !place) return false;
+        const saved = stateOf(place);
+        if (
+          saved.stage !== current.stage ||
+          saved.mergeApproval?.pr !== noticePr ||
+          saved.mergeApproval.by !== approval?.by ||
+          saved.mergeNoticeSent === noticePr
+        )
+          return false;
+        try {
+          writeState(place.checkout.root, { ...saved, mergeNoticeSent: noticePr });
+        } catch {
+          // A failed write must not fail the call.
+        }
+        return true;
+      };
+      const mergeText = (doneTask?: string) =>
+        mergeLine({
+          pr: noticePr ?? 0,
+          base: place?.base ?? "the base branch",
+          workflow: workflowLead(),
+          summary: next.summary,
+          doneTask,
+        });
+      const emitMergeNotice = () => {
+        if (claimMergeNotice())
+          pi.events.emit(MERGE_NOTICE_EVENT, {
+            sessionId: ctx.sessionManager.getSessionId(),
+            body: mergeText(),
+          });
+      };
       if (before === ending) {
         // The same ending again: the summary or the reason is updated.
       } else if (
         ending === "merged" &&
         before === undefined &&
         approval !== undefined &&
+        approval.by !== "lead" &&
         approval.pr === mergedNumber
       ) {
         archiveOnSettle = approval.archive;
         report.push("Done was approved on the merge card.");
+        emitMergeNotice();
       } else {
+        // A message can be queued while the gates run.
+        const queuedSince = await queuedRefusal();
+        if (queuedSince) return refused([...report, queuedSince].join("\n"));
         const task = next.taskName;
+        const choices = doneChoices;
+        const decided = lead.decide("done", leadInputs, choices);
+        if ("refusal" in decided) return refused(decided.refusal);
+        let combined = false;
+        if ("decision" in decided) emitMergeNotice();
+        else combined = claimMergeNotice();
         const heading =
           before !== undefined
             ? `Change how ${task} ended?`
@@ -2195,41 +2710,41 @@ function lifecycle(
               ? `End ${task} as completed?`
               : ending === "closed"
                 ? `Close ${task}?`
-                : mergedNumber !== undefined
-                  ? `PR #${mergedNumber} merged. Mark ${task} done?`
-                  : `The pull request is merged. Mark ${task} done?`;
+                : combined
+                  ? mergeText(task)
+                  : mergedNumber !== undefined
+                    ? `PR #${mergedNumber} merged. Mark ${task} done?`
+                    : `The pull request is merged. Mark ${task} done?`;
         const cardText =
           before !== undefined
             ? [`From ${before} to ${ending}.`, endingReason].filter(Boolean).join("\n\n")
             : ending === "merged"
-              ? cardBody(pushedPrs, next.summary, mergedNumber)
+              ? cardBody(pushedPrs, next.summary, mergedNumber, stateOf(place).checksWaived?.stage)
               : [endingReason, next.summary].filter(Boolean).join("\n\n");
-        const choices =
-          before !== undefined
-            ? [CHANGE_ENDING_OPTION]
-            : workflowLead()
-              ? [MARK_DONE_OPTION]
-              : [DONE_ARCHIVE_OPTION, DONE_KEEP_OPTION];
-        const answer = await ctx.ui.select(
-          cardText ? questionTitle(heading, cardText) : heading,
-          choices,
-          { signal },
-        );
+        const answer =
+          "decision" in decided
+            ? decided.decision.choice
+            : await ctx.ui.select(cardText ? questionTitle(heading, cardText) : heading, choices, {
+                signal,
+                decisionType: "done",
+                ...(combined ? { alwaysNotify: true } : {}),
+              } as ExtensionUIDialogOptions);
+        if ("decision" in decided)
+          taken.push(() => lead.post("done", picked(answer, heading), decided.decision));
         if (answer === undefined || !choices.includes(answer))
-          return text(
+          return refused(
             `${report.join("\n")}\nThe user did not approve moving the task to done. Stage stays ${current.stage}. Nothing was written. If a reply from them follows as a message, act on it. Otherwise end your turn and wait for them.`.trimStart(),
           );
         archiveOnSettle = answer === DONE_ARCHIVE_OPTION && !workflowLead();
-        report.push("The user approved Done.");
+        report.push("decision" in decided ? "You approved Done." : "The user approved Done.");
       }
       delete next.mergeApproval;
     }
-    if (signal?.aborted) return text(`The run was stopped. Stage stays ${current.stage}.`);
+    if (signal?.aborted) return refused(`The run was stopped. Stage stays ${current.stage}.`);
     // Another session may have changed the task while a gate or card was open.
     const latest = stateOf(place);
     if (
       latest.stage !== current.stage ||
-      latest.kind !== current.kind ||
       latest.change !== current.change ||
       latest.backlogTask !== current.backlogTask ||
       latest.approvedSpec !== current.approvedSpec ||
@@ -2238,31 +2753,26 @@ function lifecycle(
           latest.mergeApproval?.pr !== current.mergeApproval?.pr ||
           latest.mergeApproval?.archive !== current.mergeApproval?.archive))
     )
-      return text(
-        `The task changed while this call was running (stage ${latest.stage}, kind ${kindLabel(latest)}). Nothing was written. Stage stays ${latest.stage}. Read Task state and call set_stage again if it is still needed.`,
+      return refused(
+        `The task changed while this call was running (stage ${latest.stage}). Nothing was written. Stage stays ${latest.stage}. Read Task state and call set_stage again if it is still needed.`,
       );
     if (approvedChange) {
       try {
         saveApprovedCopy(root, approvedChange, approvedTexts);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        return text(
+        return refused(
           `${report.join("\n")}\nThe approved copy of the specs could not be saved: ${message}. Nothing was written. Stage stays ${current.stage}. Fix the cause and call set_stage again; the user is asked again.`,
         );
       }
     }
-    if (approvedPlan !== undefined) {
-      try {
-        rmSync(approvedPlanPath(root), { force: true });
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        return text(
-          `${report.join("\n")}\nThe old approved copy of the plan could not be removed: ${message}. Nothing was written. Stage stays ${current.stage}. Fix the cause and call set_stage again; the user is asked again.`,
-        );
-      }
-    }
     try {
-      const { gateTries: _tries, stageEnteredAt: _entered, ...rest } = next;
+      const { gateTries: _tries, stageEnteredAt: _entered, ...kept } = next;
+      // A waiver the user gave while the gate ran is not in `next`.
+      const rest =
+        kept.checksWaived || !latest.checksWaived
+          ? kept
+          : { ...kept, checksWaived: latest.checksWaived };
       writeState(
         root,
         target !== current.stage
@@ -2289,22 +2799,16 @@ function lifecycle(
           restored = ` The earlier approved copy could not be put back: ${restoreMessage}.`;
         }
       }
-      return text(
+      return refused(
         `${report.join("\n")}\nThe task state could not be written: ${message}.${restored} Stage stays ${current.stage}. Fix the cause and call set_stage again; the user is asked again.`,
       );
     }
-    if (approvedPlan !== undefined) {
-      try {
-        saveApprovedPlan(root, approvedPlan);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        report.push(
-          `The approved copy of the plan could not be saved: ${message}. amend_contract refuses in review until the plan is approved again.`,
-        );
-      }
+    if (archiveOnSettle) {
+      archiveAfterRun = true;
+      pi.events.emit(ARCHIVE_PENDING_EVENT, { sessionId: ctx.sessionManager.getSessionId() });
     }
-    if (archiveOnSettle) archiveAfterRun = true;
-    nameLead(place);
+    for (const post of taken) post();
+    nameLead(place, lead.policy.workflowThread);
     showStage(ctx, target);
     report.push(`Stage is now ${target}.`);
     if (endingReason) report.push(`Ended as ${next.outcome}: ${endingReason}`);
@@ -2336,12 +2840,17 @@ function lifecycle(
   }
 }
 
+const ARCHIVE_PENDING_EVENT = "pi-gui:archive-task-pending";
+const MERGE_QUEUE_JOIN_EVENT = "pi-gui:merge-queue-join";
+const MERGE_NOTICE_EVENT = "pi-gui:merge-notice";
 const DONE_ARCHIVE_OPTION = "Done and archive";
 const DONE_KEEP_OPTION = "Done, keep open";
 const MARK_DONE_OPTION = "Mark done";
 const CHANGE_ENDING_OPTION = "Change ending";
 const BACKLOG_FILE_OPTION = "File a backlog task";
 const BACKLOG_SKIP_OPTION = "Continue without one";
+const UNDERSTANDING_YES = "Yes, that's right";
+const UNDERSTANDING_NO = "No, needs changes";
 function sameTexts(a: Map<string, string>, b: Map<string, string>): boolean {
   return JSON.stringify([...a]) === JSON.stringify([...b]);
 }

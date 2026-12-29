@@ -215,3 +215,12 @@ After any setup failure, the thread SHALL show "Lifecycle setup failed: " and wh
 
 - **WHEN** the desktop app opens a thread in a task worktree whose primary checkout has a pre-commit hook that exits 1, the user chooses the setup on the first-run card, presses Stop on the recovery card, sends a second message, and chooses "Continue without the lifecycle"
 - **THEN** the recovery card shows "Retry setup", "Commit without hooks", "Continue without the lifecycle", the status dock reads "Lifecycle setup failed: " before the opt-out, no assistant reply appears before the opt-out, the second message shows the recovery card again, and after the opt-out the scripted reply appears, the dock reads "Lifecycle off: no OpenSpec in this project", and the primary checkout's `HEAD` is unchanged
+
+### Requirement: The lifecycle section binds only Lifecycle tasks
+
+The lifecycle section that the setup writes into the root `AGENTS.md` SHALL say that its rules hold only in a pi-gui Lifecycle task, and that a Freeform thread changes code directly. It SHALL NOT say that its rules hold outside the task lifecycle. A project that already has an older section keeps it; nothing migrates it.
+
+#### Scenario: The section binds only Lifecycle tasks
+
+- **WHEN** `LIFECYCLE_SECTION` in `plugins/lifecycle/src/setup.ts` is read
+- **THEN** it has the line `- These rules hold only in a pi-gui Lifecycle task. A Freeform thread changes code directly.` word for word, it contains "`openspec/changes/`", "approved" and "`openspec/specs/`", and it does not contain "inside or outside the task lifecycle"

@@ -81,9 +81,18 @@ The system SHALL refuse every `edit` and `write` call from the lead, at every st
 - **WHEN** a thread started without a brief calls `edit` on a file under `openspec/` while the stage is design, and calls `write` on a file under `src/` while the stage is build
 - **THEN** both tool calls are blocked, and each reason names the designer and the implementer
 
-### Requirement: The designer edits only the spec
+### Requirement: A helper edits nothing in the worktree
 
-The system SHALL let the designer edit files under `openspec/` in the worktree and files outside it, and refuse its edits to every other file in the worktree. In a Plan task, the designer SHALL also be allowed to edit the plan file in the lifecycle's task folder. From build onwards, except in review, the system SHALL refuse the designer's edits to a change's delta specs (`openspec/changes/<name>/specs/`), because the user approved them.
+The system SHALL refuse every `edit` and `write` call from a helper thread to a path inside the task worktree, at every stage. The refusal reason SHALL name the helper and say that scratch files go outside the worktree. The system SHALL allow a helper's `edit` and `write` calls to paths outside the worktree.
+
+#### Scenario: Helper edit rules
+
+- **WHEN** a helper thread calls `edit` and `write` on `src/a.ts`, `openspec/changes/x/proposal.md` and `backlog/tasks/t.md` in the worktree, and `write` on a file in a temporary folder outside the worktree, once at stage design and once at stage build
+- **THEN** every call inside the worktree is blocked with a reason that contains "helper" and "outside the worktree", and both calls outside the worktree are not blocked
+
+### Requirement: The designer edits only openspec/ and files outside the worktree
+
+The system SHALL let the designer edit files under `openspec/` in the worktree and files outside it, and refuse its edits to every other file in the worktree. From build onwards, except in review, the system SHALL refuse the designer's edits to a change's delta specs (`openspec/changes/<name>/specs/`), because the user approved them.
 
 #### Scenario: Designer edit rules
 
@@ -95,28 +104,9 @@ The system SHALL let the designer edit files under `openspec/` in the worktree a
 - **WHEN** a thread started with a designer brief calls `edit` on a file under `openspec/` and then on a file under `src/` while the stage is design
 - **THEN** the first call is not blocked, and the second is blocked with a reason that names `openspec/`
 
-#### Scenario: Plan file rules for the designer
-
-- **WHEN** the designer edits the plan file and the review log in the task folder at the design stage, once in a Plan task and once in a Spec task
-- **THEN** in the Plan task the plan file is allowed and the review log is not; in the Spec task neither is allowed
-
-#### Scenario: A designer thread writes the plan
-
-- **WHEN** a thread started with a designer brief calls `write` on the plan file and then `edit` on a file under `src/` while the task is a Plan in stage design
-- **THEN** the first call is not blocked, and the second is blocked with a reason that names `openspec/` and the plan file
-
 #### Scenario: Approved specs are frozen for the designer
 
 - **WHEN** the designer edits `openspec/changes/x/specs/a/spec.md` at each stage from discuss to done
 - **THEN** the edit is allowed at discuss, design and review, and refused at build, pr, monitor and done
-- **AND** at every stage from build to done, the designer may edit `openspec/changes/x/tasks.md`, `openspec/changes/x/design.md` and `openspec/changes/archive/2026-01-01-x/specs/a/spec.md`, and in a Plan task the plan file
+- **AND** at every stage from build to done, the designer may edit `openspec/changes/x/tasks.md`, `openspec/changes/x/design.md` and `openspec/changes/archive/2026-01-01-x/specs/a/spec.md`
 - **AND** at review, the implementer, the reviewer, the babysitter and a thread with no role may still edit `openspec/changes/x/specs/a/spec.md`
-
-### Requirement: A helper edits nothing in the worktree
-
-The system SHALL refuse every `edit` and `write` call from a helper thread to a path inside the task worktree, at every stage. The refusal reason SHALL name the helper and say that scratch files go outside the worktree. The system SHALL allow a helper's `edit` and `write` calls to paths outside the worktree.
-
-#### Scenario: Helper edit rules
-
-- **WHEN** a helper thread calls `edit` and `write` on `src/a.ts`, `openspec/changes/x/proposal.md` and `backlog/tasks/t.md` in the worktree, and `write` on a file in a temporary folder outside the worktree, once at stage design and once at stage build
-- **THEN** every call inside the worktree is blocked with a reason that contains "helper" and "outside the worktree", and both calls outside the worktree are not blocked

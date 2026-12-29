@@ -1,3 +1,12 @@
+import { archiveFamilyOf, selectionAfterArchive } from "../../../contracts/archive-family";
+import {
+  changeOf,
+  editOf,
+  type ListAction,
+  applyOrderEdit,
+  type ThreadChange,
+  type ThreadEdit,
+} from "../../../contracts/thread-action-facts";
 import type {
   AppView,
   DesktopAppState,
@@ -53,33 +62,95 @@ export function patchWorkspace(
   };
 }
 
+/** The typed texts and the click's pin time: what the core never holds. */
+interface ChangeValues {
+  readonly title?: string;
+  readonly name?: string;
+  readonly pinnedAt?: string;
+}
+
+/** The field of the app's own object that each answer of the core sets. */
+const SESSION_FIELDS = {
+  title: (_session, _edit, values) => ({ title: values.title! }),
+  pin: (session, edit, values) => ({
+    pinnedAt:
+      edit.time === "keep" ? session.pinnedAt : edit.time === "new" ? values.pinnedAt : undefined,
+  }),
+  archivePending: () => ({ archivePending: true as const }),
+  notArchived: () => ({ archivedAt: undefined }),
+} satisfies Record<
+  Exclude<ThreadEdit["set"], "projectName">,
+  (session: SessionRecord, edit: ThreadEdit, values: ChangeValues) => Partial<SessionRecord>
+>;
+
+/** Applies what the core says a pending change does to a pushed state. */
+function applyEdit(
+  state: DesktopAppState,
+  change: ThreadChange,
+  edit: ThreadEdit,
+  values: ChangeValues,
+): DesktopAppState {
+  let next = state;
+  if (edit.set === "projectName") {
+    next = patchWorkspace(change.project!, (workspace) => ({
+      ...workspace,
+      name: values.name!,
+    }))(next);
+  } else {
+    const fields = SESSION_FIELDS[edit.set];
+    for (const [workspaceId, sessionId] of change.threads) {
+      next = patchSession({ workspaceId, sessionId }, (session) => ({
+        ...session,
+        ...fields(session, edit, values),
+      }))(next);
+    }
+    if (edit.set === "pin")
+      next = { ...next, pinnedSessionOrder: applyOrderEdit(next.pinnedSessionOrder, edit.order!) };
+  }
+  if (!edit.selection) return next;
+  return {
+    ...(edit.clearComposer ? clearedThreadFields(next) : next),
+    ...(edit.selection as Partial<DesktopAppState>),
+  };
+}
+
+/** The early result of a change the core made at the click; it runs again on every pushed state. */
+function changePatch(change: ThreadChange, values: ChangeValues = {}): StatePatch {
+  return (state) => {
+    const [workspaceId, sessionId] = change.threads[0] ?? [change.project, undefined];
+    const workspace = state.workspaces.find((entry) => entry.id === workspaceId);
+    const session = workspace?.sessions.find((entry) => entry.id === sessionId);
+    const edit = editOf(change, state, {
+      present: sessionId === undefined ? Boolean(workspace) : Boolean(session),
+      pinned: session?.pinnedAt != null,
+    });
+    return edit ? applyEdit(state, change, edit, values) : state;
+  };
+}
+
+/** The early result of an action, if it has one. */
+export function earlyPatch(action: ListAction): StatePatch | undefined {
+  const change = changeOf(action);
+  return change ? changePatch(change) : undefined;
+}
+
+const threadOf = (target: WorkspaceSessionTarget) =>
+  [target.workspaceId, target.sessionId] as const;
+
 export function renameSessionPatch(target: WorkspaceSessionTarget, title: string): StatePatch {
-  return patchSession(target, (session) => ({ ...session, title }));
+  const change = changeOf({ kind: "renameThread", thread: threadOf(target) })!;
+  return changePatch(change, { title });
 }
 
 /** Mirrors main: a pinned thread goes first in the pinned order. */
 export function pinSessionPatch(target: WorkspaceSessionTarget, pinned: boolean): StatePatch {
-  const key = `${target.workspaceId}:${target.sessionId}`;
-  const fallbackPinnedAt = new Date().toISOString();
-  const setPinnedAt = patchSession(target, (session) => ({
-    ...session,
-    pinnedAt: pinned ? (session.pinnedAt ?? fallbackPinnedAt) : undefined,
-  }));
-  return (state) => {
-    const next = setPinnedAt(state);
-    if (next === state) {
-      return state;
-    }
-    const others = state.pinnedSessionOrder.filter((entry) => entry !== key);
-    return {
-      ...next,
-      pinnedSessionOrder: pinned ? [key, ...others] : others,
-    };
-  };
+  const change = changeOf({ kind: "pin", thread: threadOf(target), pinned })!;
+  return changePatch(change, { pinnedAt: new Date().toISOString() });
 }
 
 export function renameWorkspacePatch(workspaceId: string, name: string): StatePatch {
-  return patchWorkspace(workspaceId, (workspace) => ({ ...workspace, name }));
+  const change = changeOf({ kind: "renameProject", project: workspaceId })!;
+  return changePatch(change, { name });
 }
 
 export function activeViewPatch(view: AppView): StatePatch {
@@ -94,10 +165,11 @@ function clearedThreadFields(state: DesktopAppState): DesktopAppState {
     ...state,
     composerDraft: "",
     composerDraftSyncNonce: OPTIMISTIC_DRAFT_SYNC_NONCE,
-    composerDraftSyncSource: "selection",
+    composerDraftSyncSource: "pending-selection",
     composerAttachments: [],
     queuedComposerMessages: [],
     editingQueuedMessageId: undefined,
+    overtakenQueuedEdit: undefined,
     lastError: undefined,
   };
 }
@@ -141,6 +213,35 @@ export function selectWorkspacePatch(workspaceId: string): StatePatch {
       activeView: "threads",
     };
   };
+}
+
+/**
+ * Mirrors main's archive: the thread and its family leave every list, and the selection moves
+ * where main will move it. The family and the selection are fixed at the click, because main's
+ * pushed states show a half-archived family while it works.
+ */
+export function archiveSessionPatch(
+  state: DesktopAppState,
+  target: WorkspaceSessionTarget,
+): StatePatch {
+  const family = archiveFamilyOf(state, target);
+  const change = changeOf({
+    kind: "archive",
+    threads: [target, ...family].map(threadOf),
+    before: {
+      selectedWorkspaceId: state.selectedWorkspaceId,
+      selectedSessionId: state.selectedSessionId,
+      activeView: state.activeView,
+    },
+    next: selectionAfterArchive(state, target, family),
+  })!;
+  return changePatch(change);
+}
+
+/** Mirrors main's restore: the thread is no longer archived, and it opens when the project has none open. */
+export function restoreSessionPatch(target: WorkspaceSessionTarget): StatePatch {
+  const change = changeOf({ kind: "restore", thread: threadOf(target) })!;
+  return changePatch(change);
 }
 
 export function sidebarCollapsedPatch(collapsed: boolean): StatePatch {

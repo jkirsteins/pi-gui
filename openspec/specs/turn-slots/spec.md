@@ -38,9 +38,16 @@ A turn that an agent, an epic workflow, a scheduled task or a child completion n
 - **AND** the sidebar row of "Slot skip 8S" never has `data-sidebar-indicator="slot"`
 - **AND** when the user then selects "Slot skip 8S" and sends "User's later message" from its composer, a later model request of the new session holds that message, and the first model request of the new session does not
 
+#### Scenario: Follow-ups held at the gate all arrive in order
+
+- **WHEN** the limit is 1, the user's message in thread A gets a reply that the test holds open, the test runs `create_child_thread` for A with a brief whose reply the test also holds open, and then runs `send_message_to_thread` from A to that child six times, with "Burst one" to "Burst six"
+- **THEN** `create_child_thread` returns the initial prompt status `waiting` and each `send_message_to_thread` returns the status `waiting`
+- **AND** after A's reply is released, the child's turn starts, and main's queue of the child, read through the main-process test hook, ends with the message "Burst six" while the child's reply is still held
+- **AND** after the child's reply is released, the child goes idle within 30 s, and its user messages, counting each thread message by its body, are exactly the brief followed by "Burst one" to "Burst six" in that order
+
 ### Requirement: A turn waiting for the user holds no slot
 
-The gate SHALL NOT count a running turn toward the limit while its thread has a question or prompt open for the user. This includes the `ask_user` question of an epic workflow's subtask lead, which the workflow thread answers. When the question closes, the turn SHALL go on without waiting and count again.
+The gate SHALL NOT count a running turn toward the limit while its thread has a question or prompt open for the user. This includes the `ask_user` question of an epic workflow's subtask lead, which the user answers in the workflow thread or the workflow lead answers. When the question closes, the turn SHALL go on without waiting and count again.
 
 #### Scenario: A turn with an open question frees its slot
 

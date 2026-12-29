@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-13T18:31:47Z'
-updated_date: '2026-12-17T11:09:08Z'
+updated_date: '2026-12-17T12:20:04Z'
 labels:
   - lifecycle
 dependencies:
@@ -49,4 +49,6 @@ Related tasks: TASK-305 (parent epic), TASK-38 (archived: CI never ran check-spe
 
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: move-scenario-checks-to-tasks. Scope widened by the user (2026-12-17): also delete every existing Verified by line in openspec/specs.
+
+2026-12-17: TASK-431.1 (change record-worker-check-runs) adds a worker tool run_check that accepts only the task's scenario check commands (plus suites in openspec/lifecycle.json), read through the same reader the gates use. When this task moves the commands to tasks.md, run_check must read them from there too. Expect a small merge conflict in the gate code (src/gates.ts, src/spec.ts) with whichever lands second.
 <!-- SECTION:NOTES:END -->

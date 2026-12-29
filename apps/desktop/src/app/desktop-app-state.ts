@@ -14,6 +14,7 @@ import {
   type SelectedTranscriptRecord,
   type SessionExtensionUiUpdate,
 } from "../../contracts/desktop-state";
+import { windowCore } from "../../contracts/client-core";
 import { applyDesktopStateDelta } from "../../contracts/desktop-state-delta";
 import type { PiDesktopApi, PiDesktopStatePush } from "../../contracts/ipc";
 
@@ -164,11 +165,14 @@ function mergeLiveSnapshot(
   return current && incoming.revision < current.revision ? current : incoming;
 }
 
-function withoutActionError(state: DesktopAppState): DesktopAppState {
-  if (state.actionError === undefined) {
+// Fields that answer one request and are never kept as state.
+const REQUEST_ONLY = ["actionError", "sendError"] as const;
+
+function withoutRequestFields(state: DesktopAppState): DesktopAppState {
+  if (REQUEST_ONLY.every((field) => state[field] === undefined)) {
     return state;
   }
-  const { actionError: _dropped, ...rest } = state;
+  const { actionError: _dropped, sendError: _unsent, ...rest } = state;
   return rest;
 }
 
@@ -323,7 +327,7 @@ export function reduceDesktopHydration(
       if (!event.state) {
         return { ...current, optimistic };
       }
-      const answer = withoutActionError(event.state);
+      const answer = withoutRequestFields(event.state);
       return {
         ...withLiveSnapshot(current, mergeLiveSnapshot(current.liveSnapshot, answer)),
         optimistic,
@@ -504,6 +508,7 @@ export function useDesktopAppState(): DesktopAppSession {
       apply({ type: "transcript-pull-started", attemptId });
       void api.getSelectedTranscript().then(
         (record) => {
+          windowCore.rememberTranscript(record);
           apply({ type: "transcript-pull-succeeded", attemptId, record });
         },
         (error: unknown) => {
@@ -539,27 +544,28 @@ export function useDesktopAppState(): DesktopAppSession {
       }
       apply({ type: "state-pushed", push });
     });
-    let resendRequested = false;
     const unsubscribeTranscript = api.onSelectedTranscriptChanged((payload) => {
       if (!active) {
         return;
       }
-      if (payload && "rows" in payload) {
-        // A patch only fits the record main last pushed, not one this window pulled itself.
-        const current = modelRef.current;
-        const record = current.receivedPushedTranscript
-          ? applySelectedTranscriptPatch(current.transcriptRecord, payload)
-          : undefined;
-        if (record) {
-          apply({ type: "transcript-pushed", record });
-        } else if (!resendRequested) {
-          resendRequested = true;
-          api.resendSelectedTranscript();
-        }
-        return;
+      // A patch only fits the record main last pushed, not one this window pulled itself.
+      const current = modelRef.current;
+      const patch = payload && "rows" in payload ? payload : undefined;
+      const patched = current.receivedPushedTranscript
+        ? patch && applySelectedTranscriptPatch(current.transcriptRecord, patch)
+        : undefined;
+      const decision = windowCore.transcriptPayload(
+        patch !== undefined,
+        current.receivedPushedTranscript,
+        patched !== undefined && patched !== null,
+      );
+      const next = patch ? patched : (payload as SelectedTranscriptRecord | null);
+      if (decision === "apply" && next !== undefined) {
+        windowCore.rememberTranscript(next);
+        apply({ type: "transcript-pushed", record: next });
+      } else if (decision === "resend") {
+        api.resendSelectedTranscript();
       }
-      resendRequested = false;
-      apply({ type: "transcript-pushed", record: payload });
     });
     const unsubscribeExtensionUi = api.onExtensionUiChanged((update) => {
       if (active) {
@@ -661,6 +667,6 @@ export function applySnapshotIfNewer(
   setSnapshot: Dispatch<SetStateAction<DesktopAppState | null>>,
   incoming: DesktopAppState,
 ): void {
-  const answer = withoutActionError(incoming);
+  const answer = withoutRequestFields(incoming);
   setSnapshot((current) => (current && answer.revision < current.revision ? current : answer));
 }

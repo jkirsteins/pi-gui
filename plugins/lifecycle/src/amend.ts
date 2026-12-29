@@ -1,12 +1,9 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import type { DesignOutline, DesignTab } from "./ask.ts";
+import type { DesignOutline } from "./ask.ts";
 import { approvedCopyDir, specChanges } from "./design-changes.ts";
-import type { Exec } from "./exec.ts";
 import type { GateFile } from "./gate-agent.ts";
 import { parseChange, specFiles, type Scenario } from "./spec.ts";
-import { taskDir } from "./state.ts";
 
 type Groups = DesignOutline["groups"];
 
@@ -86,67 +83,4 @@ export function snapshotApprovedCopy(root: string, change: string, snapshot: str
     if (existsSync(file))
       writeFileSync(join(approvedCopyDir(snapshot, change), name), readFileSync(file, "utf8"));
   }
-}
-
-export function approvedPlanPath(root: string): string {
-  return join(taskDir(root), "approved-plan.md");
-}
-
-export function saveApprovedPlan(root: string, text: string): void {
-  writeFileSync(approvedPlanPath(root), text);
-}
-
-/** The plan without its review fix rounds, which hold work the plan does not promise. */
-export function withoutFixRounds(text: string): string {
-  const kept: string[] = [];
-  let skipping = false;
-  for (const line of text.split("\n")) {
-    if (/^## Review fix round\b/.test(line)) skipping = true;
-    else if (/^## /.test(line)) skipping = false;
-    if (!skipping) kept.push(line);
-  }
-  return kept.join("\n");
-}
-
-/** A unified diff of two plan texts in a fenced `diff` block, from `git diff --no-index`. */
-export async function planDiff(before: string, after: string, exec: Exec): Promise<string> {
-  const dir = mkdtempSync(join(tmpdir(), "pi-lifecycle-plan-"));
-  try {
-    writeFileSync(join(dir, "approved.md"), before);
-    writeFileSync(join(dir, "plan.md"), after);
-    const run = await exec(
-      "git",
-      ["diff", "--no-index", "--no-color", "--unified=3", "approved.md", "plan.md"],
-      { cwd: dir },
-    );
-    const start = run.stdout.indexOf("@@");
-    const diff = (start < 0 ? run.stdout : run.stdout.slice(start))
-      .replace(/^(@@ [^@]*@@).*$/gm, "$1")
-      .trimEnd();
-    const longest = Math.max(2, ...[...diff.matchAll(/`+/g)].map((m) => m[0].length));
-    const fence = "`".repeat(longest + 1);
-    return `${fence}diff\n${diff}\n${fence}`;
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-/** The Changes tab of the Plan amendment card: the reason, and the plan's diff with its old and new text. */
-export function planChangesTab(
-  reason: string,
-  before: string,
-  after: string,
-  diff: string,
-): DesignTab {
-  return {
-    label: "Changes",
-    markdown: `${reason}\n\n${diff}`,
-    outline: {
-      detailNoun: { one: "change", other: "changes" },
-      groups: [
-        { title: "Why it changes", markdown: reason, items: [] },
-        { title: "Plan", markdown: diff, change: { before, after }, items: [] },
-      ],
-    },
-  };
 }

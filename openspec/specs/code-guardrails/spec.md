@@ -117,26 +117,6 @@ Pre-commit SHALL format the staged content of staged iOS Swift and `.rs` files w
 - **WHEN** instead a badly indented `.rs` edit is staged, the index is locked (the file that `git rev-parse --git-path index.lock` names exists), and `git hook run pre-commit` runs
 - **THEN** it exits non-zero, its output does not contain `formatted`, and the staged content and the working tree file are unchanged
 
-### Requirement: Pre-push runs the iOS and Rust checks only for the languages the pushed commits touch
-
-Pre-push SHALL list the files of every pushed commit the remote does not have yet, unquoted and with both sides of each rename. It SHALL run the iOS check (`pnpm check:ios`) when they touch iOS Swift files or the Swift lint configs, and the Rust check (`pnpm check:rust`) when they touch `.rs` files, `Cargo.toml`, `Cargo.lock` or `rust-toolchain.toml` (design.md Decision 8). It SHALL block the push when a check fails, and run no check otherwise.
-
-#### Scenario: Each push runs only the checks it needs
-
-- **GIVEN** a throwaway repository with a bare remote, the hooks installed, and stub check scripts at `apps/ios/scripts/ios.mjs` and `scripts/check-rust.mjs` that record their call
-- **WHEN** a new branch with one commit that changes only a `.ts` file is pushed
-- **THEN** the push succeeds and no check ran
-- **WHEN** two commits are pushed together, the first changing `apps/ios/Pi/A.swift` and the second a `.ts` file
-- **THEN** only the iOS check ran
-- **WHEN** a commit that adds a Swift file under `apps/ios/Pi/` whose base name is the letter U+00C4 (A with diaeresis) is pushed, a name git quotes by default
-- **THEN** only the iOS check ran
-- **WHEN** a commit that only renames that file to `nonSwift.txt` is pushed
-- **THEN** only the iOS check ran
-- **WHEN** a commit changing a `.rs` file is pushed
-- **THEN** only the Rust check ran
-- **WHEN** a commit changing a `.rs` file is pushed while the Rust stub exits 1
-- **THEN** the push fails, and the remote branch still points at the commit it had before
-
 ### Requirement: The iOS README documents every guardrail
 
 `apps/ios/README.md` SHALL have a `## Guardrails` section that lists every guardrail of this capability and the compiler settings, gives the pinned versions of SwiftLint, swift-format and Rust, and says how to install and run each. It SHALL say that moving to a newer Rust is a deliberate change of the version in `rust-toolchain.toml` and `rust-version`.
@@ -145,3 +125,44 @@ Pre-push SHALL list the files of every pushed commit the remote does not have ye
 
 - **WHEN** the test reads `apps/ios/README.md`, the SwiftLint and swift-format versions exported by `apps/ios/scripts/swift-tools.mjs`, and the channel in `rust-toolchain.toml`
 - **THEN** the `## Guardrails` section contains those three versions and the strings `SWIFT_TREAT_WARNINGS_AS_ERRORS`, `.swiftlint.yml`, `.swift-format`, `pnpm check:ios`, `pnpm check:rust`, `rust-toolchain.toml`, `rust-version`, `[workspace.lints]`, `unsafe_code`, `missing_docs`, `pedantic`, `pre-commit`, `pre-push`, `pnpm install` and `PI_GUI_TOOLS_DIR`
+
+### Requirement: The pinned iOS tools are chosen per platform
+
+`apps/ios/scripts/swift-tools.mjs` SHALL pin one SwiftLint 0.65.1 release zip by SHA-256 for macOS and one for Linux x64, and SHALL fail on any other platform. The default tools folder SHALL stay `~/Library/Caches/pi-gui/tools` on macOS and SHALL follow the XDG cache folder on Linux. `PI_GUI_TOOLS_DIR` SHALL override it.
+
+#### Scenario: The SwiftLint pin and the tools folder follow the platform
+
+- **WHEN** the test asks `swiftlintPin` and `toolsDir` for `darwin` with `arm64` and with `x64`, for `linux` with `x64`, and for `linux` with `arm64` and `win32` with `x64`
+- **THEN** both `darwin` cases get `portable_swiftlint.zip` with SHA-256 `c1e429b0599cf1b516f369a2d9ec04eaf0e436f3c12b637df8851fa52ff694d0` and the folder `<home>/Library/Caches/pi-gui/tools`
+- **AND** `linux` with `x64` gets `swiftlint_linux_amd64.zip` with SHA-256 `caeed6f4a679c35539ffaf124f6c4ab4a8416917f7d8796279dc52b74026059d`, the folder `<XDG_CACHE_HOME>/pi-gui/tools` when that variable is `/xdg`, and `<home>/.cache/pi-gui/tools` when it is unset or relative
+- **AND** the other two cases throw "SwiftLint is not pinned for linux-arm64" and "SwiftLint is not pinned for win32-x64"
+- **AND** `PI_GUI_TOOLS_DIR` set to `/tools` gives `/tools` on both platforms
+
+### Requirement: A SwiftLint run that skips a rule fails the iOS lint
+
+`node apps/ios/scripts/ios.mjs lint` SHALL exit non-zero when SwiftLint's output has a line "Skipping enabled rule '<rule>'", even when SwiftLint itself exits 0. It SHALL name each skipped rule. SwiftLint prints this line when it cannot load SourceKit, so a Linux machine without a usable SourceKit cannot pass the check with fewer rules.
+
+#### Scenario: A skipped rule fails the lint
+
+- **GIVEN** a temporary `PI_GUI_TOOLS_DIR` with a fake `swiftlint` and a fake `swift-format` at the folders that `swift-tools.mjs` uses. Both print their pinned versions. The fake `swiftlint` prints `warning: Skipping enabled rule 'statement_position' because it requires SourceKit and SourceKit access is prohibited.` for a lint and exits 0. The fake `swift-format` exits 0
+- **WHEN** `node apps/ios/scripts/ios.mjs lint` runs with that tools folder
+- **THEN** it exits non-zero, and its output names `statement_position`
+- **AND** with a fake `swiftlint` that prints nothing for a lint, it exits 0
+
+### Requirement: Pre-push runs only the quick checks
+
+Pre-push SHALL run Prettier on the files of every pushed commit the remote does not have yet, and the client-core ratchet when those files include its inputs. It SHALL block the push when one of them fails. It SHALL NOT run the full Rust check (`pnpm check:rust`) or the full iOS check (`pnpm check:ios`).
+
+#### Scenario: A push with Rust and Swift changes runs no full check
+
+- **GIVEN** a throwaway repository with a bare remote, the hooks installed, and stubs for Prettier, the ratchet, the Rust check and the iOS check that record their call
+- **WHEN** a branch with a commit that changes a `.rs` file and a commit that changes an `apps/ios/Pi/` Swift file is pushed
+- **THEN** the push succeeds, and only Prettier ran
+- **WHEN** the base branch gets commits that change `Cargo.toml`, a Swift file and an `apps/desktop/src/` file, the branch merges the base branch, and the branch is pushed
+- **THEN** the push succeeds, and only Prettier and the ratchet ran
+
+#### Scenario: A push that breaks Prettier or the ratchet is blocked
+
+- **GIVEN** the same throwaway repository, with a pushed branch
+- **WHEN** a commit that changes an `apps/desktop/src/` file is pushed while the Prettier stub fails, and again while the ratchet stub fails
+- **THEN** each push fails, and the remote branch still points at the commit it had before

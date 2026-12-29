@@ -139,40 +139,6 @@ The system SHALL refuse a brief whose effort is above its role's default effort 
 - **WHEN** the `Reason:` line after the header of an implementer brief at `high` is wrapped in backticks, bold markers or after a quote mark
 - **THEN** the thread is an implementer with effort `high`
 
-### Requirement: The reviewer falls back to Opus when its model cannot be used
-
-The system SHALL give the reviewer role the fallback model `claude-bridge/claude-opus-5-5` and no other role a fallback. When a thread takes the reviewer role and its model is unknown or cannot be set (for example because the provider has no sign-in), the system SHALL set the fallback model instead, keep the effort, assign the role, and show a message in that thread that names the reviewer model and the fallback model. The fallback is decided only when the role is assigned.
-
-#### Scenario: Only the reviewer has a fallback
-
-- **WHEN** the role table is read
-- **THEN** the reviewer's fallback is `claude-bridge/claude-opus-5-5` and no other role has a fallback
-
-#### Scenario: Reviewer model has no sign-in
-
-- **WHEN** a thread in a task worktree receives the brief `Role: reviewer | Effort: high | Task: Ship it` and setting `openai-codex/gpt-6.2-sol` is refused
-- **THEN** the model set last is `claude-bridge/claude-opus-5-5`, the effort is high, the thread is named "Reviewer: Ship it", its saved role is reviewer, and the thread shows one displayed message that names both `openai-codex/gpt-6.2-sol` and `claude-bridge/claude-opus-5-5`
-
-#### Scenario: Reviewer model is unknown
-
-- **WHEN** a thread receives a reviewer brief and the model registry does not know `openai-codex/gpt-6.2-sol`
-- **THEN** the thread runs on `claude-bridge/claude-opus-5-5` with the reviewer role and shows the fallback message
-
-#### Scenario: Reviewer model is available
-
-- **WHEN** a thread receives a reviewer brief and `openai-codex/gpt-6.2-sol` can be set
-- **THEN** the only model set is `openai-codex/gpt-6.2-sol` and the thread shows no fallback message
-
-#### Scenario: Neither model can be used
-
-- **WHEN** a thread receives a reviewer brief and neither `openai-codex/gpt-6.2-sol` nor `claude-bridge/claude-opus-5-5` can be set
-- **THEN** the thread is blocked without a role, and the saved error names both models
-
-#### Scenario: Other roles do not fall back
-
-- **WHEN** a thread receives an implementer brief and its model cannot be set
-- **THEN** the thread is blocked as before and no other model is tried
-
 ### Requirement: A child thread is a worker or a helper, never the lead
 
 A thread that pi-gui started for a parent thread (its `pi-gui-parent-session` flag is set) SHALL NOT be a lead. When it next receives a message, its role SHALL come from the brief in its first saved message, also when its saved role is lead. With no brief there, it SHALL become a helper: its saved role entry SHALL be `{ "kind": "helper" }`, and the plugin SHALL NOT change its model, thinking level or session name. A thread without the flag SHALL be assigned as before.
@@ -199,7 +165,7 @@ A thread that pi-gui started for a parent thread (its `pi-gui-parent-session` fl
 
 ### Requirement: A helper stays a helper and cannot change the task
 
-A helper SHALL stay a helper for the life of the thread, also after a restart and whatever later messages say. A helper SHALL be refused `set_stage`, `amend_contract` and `switch_task_kind`, and the task state SHALL NOT change.
+A helper SHALL stay a helper for the life of the thread, also after a restart and whatever later messages say. A helper SHALL be refused `set_stage` and `amend_contract`, and the task state SHALL NOT change.
 
 #### Scenario: A helper stays a helper
 
@@ -208,26 +174,26 @@ A helper SHALL stay a helper for the life of the thread, also after a restart an
 
 #### Scenario: A helper cannot change the task
 
-- **WHEN** a helper thread in a task worktree at stage build calls `set_stage` with stage pr, `amend_contract` with a reason, and `switch_task_kind` with kind plan
+- **WHEN** a helper thread in a task worktree at stage build calls `set_stage` with stage pr and `amend_contract` with a reason
 - **THEN** each result contains "Only the task lead", and the task state file is byte for byte the same as before the calls
 
 ### Requirement: Role models and default efforts
 
-The role table SHALL hold exactly the lead, designer, implementer, reviewer, babysitter and gate. Lead, designer and gate SHALL run on `claude-bridge/claude-opus-5-5` at medium. Implementer and babysitter SHALL run on `claude-bridge/claude-sonnet-5-5` at medium. The reviewer SHALL run on `openai-codex/gpt-6.2-sol` at high. A brief's effort SHALL replace the default effort but never the model.
+The role table SHALL hold exactly the lead, designer, implementer, reviewer, babysitter and gate. Lead, designer and gate SHALL run on `claude-bridge/claude-opus-5-6` at medium. Implementer and babysitter SHALL run on `claude-bridge/claude-sonnet-5-6` at medium. The reviewer SHALL run on `openai-codex/gpt-6.2-sol` at high. A brief's effort SHALL replace the default effort but never the model.
 
 #### Scenario: The designer and the lead default to Opus at medium
 
 - **WHEN** the designer and the lead are resolved without an explicit effort, and the designer is resolved with effort `high`
-- **THEN** both resolve to provider `claude-bridge`, model `claude-opus-5-5` and effort `medium`, and the designer at `high` resolves to `claude-opus-5-5` with effort `high`
+- **THEN** both resolve to provider `claude-bridge`, model `claude-opus-5-6` and effort `medium`, and the designer at `high` resolves to `claude-opus-5-6` with effort `high`
 
 #### Scenario: The babysitter runs on Sonnet and the other roles keep their models
 
 - **WHEN** the role table is read and every role in it is resolved without an explicit effort
-- **THEN** the table has exactly the entries lead, designer, implementer, reviewer, babysitter and gate; the babysitter and the implementer resolve to provider `claude-bridge`, model `claude-sonnet-5-5` and effort `medium`; the gate resolves to `claude-bridge`, `claude-opus-5-5` and `medium`; and the reviewer resolves to `openai-codex`, `gpt-6.2-sol` and `high`
+- **THEN** the table has exactly the entries lead, designer, implementer, reviewer, babysitter and gate; the babysitter and the implementer resolve to provider `claude-bridge`, model `claude-sonnet-5-6` and effort `medium`; the gate resolves to `claude-bridge`, `claude-opus-5-6` and `medium`; and the reviewer resolves to `openai-codex`, `gpt-6.2-sol` and `high`
 
 ### Requirement: A designer brief starts a designer at medium by default
 
-The system SHALL give a thread whose brief starts with `Role: designer | Effort: <effort> | Task: <task>` the designer role, name it `Designer: <task>`, give it the designer instructions, and run it on `claude-bridge/claude-opus-5-5` at medium effort unless the brief chooses another. A designer brief above medium SHALL need a `Reason:` line right after the header, as for any raised effort.
+The system SHALL give a thread whose brief starts with `Role: designer | Effort: <effort> | Task: <task>` the designer role, name it `Designer: <task>`, give it the designer instructions, and run it on `claude-bridge/claude-opus-5-6` at medium effort unless the brief chooses another. A designer brief above medium SHALL need a `Reason:` line right after the header, as for any raised effort.
 
 #### Scenario: A designer at high needs a reason
 
@@ -236,31 +202,31 @@ The system SHALL give a thread whose brief starts with `Role: designer | Effort:
 
 ### Requirement: A lead runs on the role table's lead model and effort
 
-When a thread becomes the task lead, the system SHALL set the role table's lead model unless the flag `pi-gui-model-picked` is on. It SHALL set the known effort the flag `pi-gui-effort-picked` holds, else the table's lead effort, also when pi lowered or reset the effort before. Default settings SHALL NOT count as a pick. The lifecycle plugin SHALL register `pi-gui-model-picked` as a boolean flag and `pi-gui-effort-picked` as a string flag.
+When a thread becomes the task lead, the system SHALL set the role table's lead model unless the user's pick holds the model at that moment. It SHALL set the known effort the user picked, else the table's lead effort, also when pi lowered or reset the effort before. The lifecycle plugin SHALL ask pi-gui for the thread's picks each time it needs them, in the answer to `pi-gui:decision-policy`. Default settings SHALL NOT count as a pick.
 
 #### Scenario: A lead with untouched pickers gets the table model and effort
 
-- **WHEN** a thread in a task worktree, with no picked flags, a current effort of `high` (the default effort setting), and a `pi` whose `setModel` resets the effort to `high`, receives the plain first message "Fix the sidebar"
-- **THEN** the only model set is `claude-bridge/claude-opus-5-5`, the thread ends at effort `medium`, its saved role is lead, and the plugin registered `pi-gui-model-picked` with type `boolean` and `pi-gui-effort-picked` with type `string`
+- **WHEN** a thread in a task worktree, with both pickers on Default, a current effort of `high` (the default effort setting), and a `pi` whose `setModel` resets the effort to `high`, receives the plain first message "Fix the sidebar"
+- **THEN** the only model set is `claude-bridge/claude-opus-5-6`, the thread ends at effort `medium` and its saved role is lead
 
 #### Scenario: A picked model is kept
 
-- **WHEN** a thread in a task worktree with `pi-gui-model-picked` on and a current effort of `high` receives the plain first message "Fix the sidebar"
+- **WHEN** a thread in a task worktree whose picks have the model, with a current effort of `high` receives the plain first message "Fix the sidebar"
 - **THEN** no model is set and the thread ends at effort `medium`
 
 #### Scenario: A picked effort is kept
 
-- **WHEN** a thread in a task worktree with `pi-gui-effort-picked` set to `low`, a current effort of `off` (pi lowered the pick at creation because the starting model has no reasoning), and a `pi` whose `setModel` resets the effort to `high`, receives the plain first message "Fix the sidebar"
-- **THEN** the only model set is `claude-bridge/claude-opus-5-5` and the thread ends at effort `low`
+- **WHEN** a thread in a task worktree whose picks have the effort `low`, with a current effort of `off` (pi lowered the pick at creation because the starting model has no reasoning), and a `pi` whose `setModel` resets the effort to `high`, receives the plain first message "Fix the sidebar"
+- **THEN** the only model set is `claude-bridge/claude-opus-5-6` and the thread ends at effort `low`
 
 #### Scenario: Workflow and start_thread leads get the table model and effort
 
 - **WHEN** one thread in a task worktree with `pi-gui-workflow-lead` set, and another with `pi-gui-started-by` set, each with a current effort of `high`, start a run on a `pi-gui.thread-message` custom message with plain text
-- **THEN** each thread is the lead, the only model set is `claude-bridge/claude-opus-5-5`, and each ends at effort `medium`
+- **THEN** each thread is the lead, the only model set is `claude-bridge/claude-opus-5-6`, and each ends at effort `medium`
 
 ### Requirement: A lead's model and effort are set once, only in the lifecycle
 
-The system SHALL set a lead's model and effort only when the role is assigned, never at a later message or after a restart. A thread that is not in a task worktree with OpenSpec SHALL keep its model and effort.
+The system SHALL set a lead's model and effort only when the role is assigned, never at a later message or after a restart. The one exception is the raise to `high` when the lead's epic plan is approved. A thread that is not in a task worktree with OpenSpec SHALL keep its model and effort.
 
 #### Scenario: A thread outside the lifecycle keeps its model and effort
 
@@ -278,8 +244,8 @@ When the table's lead model is unknown or cannot be set, the thread SHALL keep i
 
 #### Scenario: The table's lead model is not available
 
-- **WHEN** a thread in a task worktree with no picked flags and a current effort of `high` receives the plain first message "Fix the sidebar", once with a model registry that does not know `claude-bridge/claude-opus-5-5` and once with a `pi` that refuses to set it
-- **THEN** in both cases the thread keeps its model, its saved role is lead and not blocked, it ends at effort `medium`, and it shows one displayed message that names `claude-bridge/claude-opus-5-5`
+- **WHEN** a thread in a task worktree with no picked flags and a current effort of `high` receives the plain first message "Fix the sidebar", once with a model registry that does not know `claude-bridge/claude-opus-5-6` and once with a `pi` that refuses to set it
+- **THEN** in both cases the thread keeps its model, its saved role is lead and not blocked, it ends at effort `medium`, and it shows one displayed message that names `claude-bridge/claude-opus-5-6`
 
 ### Requirement: The New thread composer marks the pickers the user touched
 
@@ -289,3 +255,56 @@ When the user starts a thread from the New thread composer, the system SHALL sen
 
 - **WHEN** the picker flags are built for: no picks; a picked model only; a picked effort of `high` only; a picked model and a picked effort of `low`
 - **THEN** the flags are `{}`; `{ "pi-gui-model-picked": true }`; `{ "pi-gui-effort-picked": "high" }`; and `{ "pi-gui-model-picked": true, "pi-gui-effort-picked": "low" }`
+
+### Requirement: A lead whose epic plan is approved runs at high effort
+
+When a lifecycle task lead gets a `propose_epic_plan` result with `details.workflowApproved` equal to `true`, the lifecycle plugin SHALL set the thread's effort to `high`, unless the thread's picks hold a known effort at that moment. It SHALL do this only at that result. It SHALL set no effort for any other result, for a thread that is not the lead, or for a thread outside the lifecycle.
+
+#### Scenario: An approved epic plan raises the lead to high
+
+- **WHEN** a lead in a task worktree with both pickers on Default got effort `medium` at its first message "Fix the sidebar", and then gets a `propose_epic_plan` tool result with `details` `{ workflowApproved: true }`
+- **THEN** the plugin sets effort `high` once and the thread ends at effort `high`
+
+#### Scenario: A picked effort is kept at approval
+
+- **WHEN** a lead in a task worktree with both pickers on Default got effort `medium` at its first message, the user then picks the effort `low` in the thread, and the lead gets a `propose_epic_plan` tool result with `details` `{ workflowApproved: true }`
+- **THEN** the plugin sets no effort at the result and the thread is still at effort `low`
+
+#### Scenario: An effort set after approval is left alone
+
+- **WHEN** a lead was raised to `high` by an approved epic plan, the user then changes the effort to `low`, and the thread receives the message "Continue"
+- **THEN** the plugin sets no effort at "Continue" and the thread is still at effort `low`
+
+#### Scenario: Other results and other threads change no effort
+
+- **WHEN** a lead in a task worktree gets a `propose_epic_plan` result with `details` `{}` (a declined or refused plan); a thread in the primary checkout whose saved role is lead gets a result with `{ workflowApproved: true }`; and a thread whose saved role is designer gets a result with `{ workflowApproved: true }`
+- **THEN** the plugin sets no effort at any of these results
+
+### Requirement: The reviewer falls back to Opus 5.6 when its model cannot be used
+
+The system SHALL give the reviewer role the fallback model `claude-bridge/claude-opus-5-6` and no other role a fallback. When a thread takes the reviewer role and its model is unknown or cannot be set (for example because the provider has no sign-in), the system SHALL set the fallback model instead, keep the effort, assign the role, and show a message in that thread that names the reviewer model and the fallback model. The fallback is decided only when the role is assigned.
+
+#### Scenario: Only the reviewer has a fallback
+
+- **WHEN** the role table is read
+- **THEN** the reviewer's fallback is `claude-bridge/claude-opus-5-6` and no other role has a fallback
+
+#### Scenario: Reviewer model has no sign-in or is unknown
+
+- **WHEN** a thread in a task worktree receives the brief `Role: reviewer | Effort: high | Task: Ship it`, once when setting `openai-codex/gpt-6.2-sol` is refused and once when the model registry does not know `openai-codex/gpt-6.2-sol`
+- **THEN** in both cases the model set last is `claude-bridge/claude-opus-5-6`, the effort is high, the thread is named "Reviewer: Ship it", its saved role is reviewer, and the thread shows one displayed message that names both `openai-codex/gpt-6.2-sol` and `claude-bridge/claude-opus-5-6`
+
+#### Scenario: Reviewer model is available
+
+- **WHEN** a thread receives a reviewer brief and `openai-codex/gpt-6.2-sol` can be set
+- **THEN** the only model set is `openai-codex/gpt-6.2-sol` and the thread shows no fallback message
+
+#### Scenario: Neither model can be used
+
+- **WHEN** a thread receives a reviewer brief and neither `openai-codex/gpt-6.2-sol` nor `claude-bridge/claude-opus-5-6` can be set
+- **THEN** the thread is blocked without a role, and the saved error names both models
+
+#### Scenario: Other roles do not fall back
+
+- **WHEN** a thread receives an implementer brief and its model cannot be set
+- **THEN** the thread is blocked as before and no other model is tried

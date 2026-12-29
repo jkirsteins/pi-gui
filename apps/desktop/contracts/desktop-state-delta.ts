@@ -12,6 +12,7 @@ export const DESKTOP_STATE_RECORD_KEYS = [
   "lastViewedAtBySession",
   "lastInteractedAtBySession",
   "pinnedAtBySession",
+  "mcpWaitsBySession",
 ] as const;
 export type DesktopStateRecordKey = (typeof DESKTOP_STATE_RECORD_KEYS)[number];
 

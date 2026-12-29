@@ -89,6 +89,7 @@ export function SkillsTab({
           }
           backLabel="All skills"
           enabled={selected.enabled}
+          toggleKey={skillToggleKey(workspace.id, selected.filePath)}
           icon={<SkillIcon />}
           subtitle={selected.slashCommand}
           title={titleCase(selected.name)}
@@ -146,7 +147,7 @@ function groupSkills(
         title: titleCase(skill.name),
         description: skill.description,
         enabled: skill.enabled,
-        actionKeys: [skillToggleKey(workspaceId, skill.filePath)],
+        toggleKey: skillToggleKey(workspaceId, skill.filePath),
         ...(isPiGuiBuiltinSkill(skill)
           ? {}
           : { onToggle: (enabled: boolean) => onToggleSkill(skill.filePath, enabled) }),

@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T17:42:17Z'
-updated_date: '2026-12-16T09:18:48Z'
+updated_date: '2026-12-29T19:50:57Z'
 labels:
   - desktop
   - testing
@@ -105,4 +105,26 @@ Found 2026-12-11 in the review of PR #95 (TASK-204.4, instant thread and workspa
 
 ### TASK-358: Core e2e: fake backlog CLI cannot serve "mcp start", so an MCP card blocks sending
 Found by the implementer of TASK-300 (PR #117, https://github.com/jkirsteins/pi-gui/pull/117) on 2026-12-12. In the core Electron e2e lane (PI_APP_TEST_LANE=core), the lifecycle plugin registers a "backlog" MCP server. The tests use a fake backlog CLI from apps/desktop/tests/helpers/backlog-fixtures.ts. That fake does not support `mcp start`, so the server fails with "fake backlog: unsupported arguments: mcp start". The app then shows an MCP card that blocks sending a message until the user clicks Skip. The problem also happens on a clean origin/jk checkout: "the plan card makes the thread a workflow thread" in apps/desktop/tests/core/epic-workflow.spec.ts fails because of it. PR #117 worked around it with a `skipMcpCard` helper in epic-workflow.spec.ts. The helper clicks Skip if the card is shown, and the PR calls it in `approveWorkflow` and in that test. "a lead thread shows no card and no waiting mark" in the same file still fails, probably for the same reason. Fix it properly, either by making the fake backlog CLI serve `mcp start` or by having the core tests not register that MCP server. Then remove the `skipMcpCard` workaround.
+
+2026-12-28 from TASK-473.3 (all fail on jk without its change): composer-draft-flush "keeps a draft when an extension card button opens another thread" does not find the extension card button (cause unknown); remote-api.spec.ts "A phone archives a thread with the thread it started..." fails (cause unknown); runtime-process.spec.ts "a refused follow-up and the moved queue both stay in the composer after Restart pi" fails sometimes (2 of 30 runs on jk); runtime-process.spec.ts "a background process a shell command left behind ends when its family crashes" fails sometimes. The model-seed failures are tracked in TASK-473.33.
+
+2026-12-28 from TASK-349 (PR #289), more evidence for the TASK-190 item: queued-messages.spec.ts at 1-minute load 130 to 1020 on 10 cores. The tests at lines 221, 332 and 409 failed 6 of 15 on the branch and 6 of 15 on origin/jk f570885f8. The scenario "text typed just before the delivery stays in the composer" failed 2 of 20 on the branch. Every failure was in "Close context" (electronApp.close, electron-app.ts:394) after all test steps had passed. With DEBUG=pw:browser the gap between will-quit and exit was 29 s to about 2 min, exit code 0, so in those runs it was slow and not a permanent hang. The helper allows 30 s + 90 s after quit, which is as long as a whole 120 s test budget and longer than a 60 s one, so the test times out before the helper can report.
+
+2026-12-28 from TASK-473.13: the desktop e2e test that starts the real phone app in a simulator, pairs it with a real desktop and sends messages failed once and passed later on the same code. (1) Its 3 minute wait for "Allow this phone?" includes creating and booting the simulator, which took over 2 minutes on a busy Mac, so time ran out before the app was installed. (2) It throws away the phone side's output, so the failure does not say why. Fix: start the wait after the simulator is ready, and print the phone output on failure. Related: TASK-476.
+
+2026-12-28 from TASK-473.25: task-pills.spec.ts:151 "the pills follow the task's live threads" fails on jk (2 of 2 runs). It expects pills for two helper threads, which are missing. Likely cause (not confirmed): helper threads are archived on their own after they report back (TASK-437.1), so the test is out of date. Otherwise the app hides pills it should show. Check together with TASK-505 (same file).
+
+2026-12-29 from TASK-473.26, more evidence for the slow-quit item (TASK-78/111/190): thread-menu, "open first folder shows progress" and "a restored thread is listed at once" each failed once because the app did not exit within 120 s after the test, at load average above 100. All three pass alone on the branch and on jk.
+
+2026-12-29 from TASK-473.29 (run https://github.com/jkirsteins/pi-gui/actions/runs/52506454569, current jk, four Core jobs on GitHub Linux): 1016 passed, 125 failed. About 35 are probably the old test model (TASK-473.33). About 90 have no known cause (crash recovery, API key settings, extension dialogs, task pills, and more), some possibly Linux-only. 20 of the 125 also failed on 2026-12-22, before the client core. No failure output mentions the client core. The jobs took 30 to 41 minutes against a 20 minute limit; the core build is about 2.5 minutes of that. Next step: after TASK-473.33 merges, run the Core jobs again, group what still fails by cause, and look at the time limit (see TASK-35 for which jobs run on PRs into jk).
+
+Seen while building TASK-423.9 (29 Dec 2026). The implementer reports that these core Electron tests fail locally on base commit f045382a56 as well as on the TASK-423.9 branch:
+- model-change-keeps-draft, model-scope-toggle, enabled-model-globs and one sidebar-model-mark test: GPT-5 is missing from pi's catalog. With GPT-5 seeded temporarily, the first two and the sidebar-model-mark test pass; enabled-model-globs was not tried that way. Similar cause: TASK-473.33.
+- sidebar-model-mark 'centered' and 'hover and focus': sometimes cannot find the thread row.
+- task-pills: four tests, including the vendor mark test (see also TASK-505).
+- new-thread-process: the test that archives a finished task.
+- epic-workflow 'a task worktree thread runs its project's epic as a workflow': TASK-522.
+- new-thread-composer: the slash commands and image previews test failed on base and passed on a later run. The double-Enter test failed once on the TASK-423.9 branch, then passed three times.
+
+2026-12-29 from TASK-473.22: remote-api.spec.ts "a phone archives a thread with the thread it started..." still fails on jk 403739a7c. After the phone archives the thread open on the desktop, the desktop stays on the thread view instead of showing New thread. The other 11 tests in the file pass. It already failed on 2026-12-28 (reported by TASK-473.3), before PR #308 (TASK-473.16) merged, so that PR is not the cause. Decide whether the desktop should leave an archived thread (app bug) or the test is out of date.
 <!-- SECTION:NOTES:END -->

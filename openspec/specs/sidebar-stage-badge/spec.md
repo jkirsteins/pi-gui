@@ -141,3 +141,40 @@ The sidebar SHALL read a "[Merge] <title>" thread title like the other stage tag
 - **WHEN** threads titled "[Merge] Land the fix" and "[Monitor] Old watch" are shown in the sidebar with the default theme
 - **THEN** both rows show a `.session-row__stage--merge` badge whose text is exactly "Merge" and whose `title` and `aria-label` are "Stage: Merge"
 - **AND** no `.session-row__stage--monitor` badge exists, and neither row's title text contains "[Monitor]" or "[Merge]"
+
+### Requirement: The CI tag is shown as the Merge stage
+
+The sidebar SHALL read a "[CI] <title>" thread title as the Merge stage with the CI flag set: the stage is "Merge", the badge reads "Merge", and the tag is not shown in the title. Other titles SHALL NOT have the CI flag.
+
+#### Scenario: The CI tag is split off as Merge
+
+- **WHEN** the stage title parser is given "[CI] Ship it", "[CI] TASK-9: Ship it", "[Merge] Ship it" and "[CIX] Ship it"
+- **THEN** it returns `{ stage: "Merge", ciPending: true, title: "Ship it" }` for the first, the same plus the backlog task "TASK-9" for the second, `{ stage: "Merge", title: "Ship it" }` with no `ciPending` for the third, and `{ title: "[CIX] Ship it" }` for the fourth
+
+### Requirement: A merged pull request shows the Merged stage
+
+The sidebar SHALL show the Merged badge for a thread whose title stage is not Done, Merged or Closed and whose session lists at least one merged pull request. In every other case it SHALL show the title stage, as today. The title and the lifecycle stage SHALL not change.
+
+#### Scenario: The shown stage follows a merged pull request
+
+- **WHEN** `shownStage` is called with these title stages and pull request lists
+- **THEN** it returns "Merged" for "Merge", "Ready" and "Review" with a list holding one merged pull request, and "Merged" for "Merge" with a list holding a closed and a merged pull request
+- **AND** it returns "Merge" for "Merge" with an unknown list, an empty list, a list with one open, one draft, or one closed pull request
+- **AND** it returns "Done", "Merged" and "Closed" unchanged for those stages with a list holding one merged pull request
+- **AND** it returns no stage for no title stage with a list holding one merged pull request
+
+#### Scenario: The sidebar shows Merged for a lead whose pull request is merged
+
+- **WHEN** the real Electron app shows two lifecycle task worktrees, one with a thread titled "[Merge] Land the fix" whose branch `gh pr list` reports as one MERGED pull request, and one with a thread titled "[Merge] Keep the fix" whose branch `gh pr list` reports as one OPEN pull request
+- **THEN** the "Land the fix" row shows a `.session-row__stage--merged` badge reading "Merged" with `aria-label` "Stage: Merged", and no `.session-row__stage--merge` badge
+- **AND** the "Keep the fix" row shows a `.session-row__stage--merge` badge reading "Merge"
+- **AND** neither row's visible title text contains "[Merge]"
+
+### Requirement: Discuss badge text is legible in every theme
+
+The Discuss badge's text SHALL have a contrast of at least 4.5:1 against the background directly behind it in every theme preset, light and dark, selected or not.
+
+#### Scenario: Discuss badge text is legible
+
+- **WHEN** the thread titled "[Discuss] Shape the intake" is shown in the sidebar for each theme preset, in Light and in Dark appearance, both as the selected row and as an unselected row
+- **THEN** the contrast ratio between the Discuss badge's computed text color and the opaque background behind it is at least 4.5:1 in every case

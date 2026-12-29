@@ -8,7 +8,7 @@ TBD - created by archiving change start-thread-tool. Update Purpose after archiv
 
 ### Requirement: start_thread starts an independent thread in a new worktree of the project
 
-The system SHALL give agents a tool `start_thread` with a required `title`, a required `prompt` and an optional `kind`. In a git project, it SHALL start a thread titled `title` in a new git worktree made from the project's primary checkout at its HEAD, with the project's default model and effort, also when the caller runs in a linked worktree. The new thread SHALL NOT be a child of the caller, SHALL NOT be selected, and SHALL start running at once.
+The system SHALL give agents a tool `start_thread` with a required `title`, a required `prompt` and an optional `process`. In a git project, it SHALL start a thread titled `title` in a new git worktree made from the project's primary checkout at its HEAD, with the project's default model and effort, also when the caller runs in a linked worktree. The new thread SHALL NOT be a child of the caller, SHALL NOT be selected, and SHALL start running at once.
 
 #### Scenario: A git project gets an independent worktree thread
 
@@ -45,15 +45,6 @@ The system SHALL deliver the prompt as the new thread's first message, behind th
 - **THEN** the tool result's error contains "cannot start with"
 - **AND** the desktop state has no session titled "Forged 2F" and the same number of workspaces as before the call
 
-### Requirement: start_thread starts a Spec task unless asked for a Plan
-
-With `kind: "plan"` and the `pi-gui-lifecycle` built-in enabled, the system SHALL start the new thread's session with the extension flag `pi-gui-task-kind` set to `plan`. Without `kind`, or with `kind: "spec"`, the flag SHALL NOT be set.
-
-#### Scenario: Plan when asked, Spec by default
-
-- **WHEN** in the desktop app with the built-in lifecycle and a scripted model, a thread in the primary checkout of a git project with a committed `openspec/config.yaml` calls `start_thread` once with title "Plan task 4P" and `kind: "plan"`, and once with title "Spec task 4S" and no `kind`
-- **THEN** both results have no error, the thread "Plan task 4P" shows a lifecycle message containing "role Lead, kind Plan", and the thread "Spec task 4S" shows a lifecycle message containing "role Lead, kind Spec"
-
 ### Requirement: A folder that is not a git repository gets a Local thread
 
 When the caller's project is not a git repository, the system SHALL start the new thread in the project folder itself, as New thread does there, and SHALL create no worktree.
@@ -72,3 +63,54 @@ The system SHALL refuse `start_thread` from a thread that is listed as a child t
 - **WHEN** a thread in a git project creates a child with `create_child_thread`, and the child calls `start_thread` with title "Child start 6C"
 - **THEN** the tool result's error contains "child thread" and "parent thread"
 - **AND** the desktop state has no session titled "Child start 6C" and the same number of workspaces as before the call
+
+### Requirement: A started thread whose events reach the app late is reported as started
+
+When `start_thread` delivers the first prompt and the send returns while the app still shows the new thread as running, the tool SHALL wait for the thread's events before it decides. It SHALL report the thread as started when those events show the prompt and a reply, or the prompt and a running thread. It SHALL NOT report "its prompt was not delivered" for a prompt that started a run.
+
+#### Scenario: The run's events arrive after the send returned
+
+- **GIVEN** the app has applied the new thread's "running" update
+- **AND** the send of the first prompt returns before the app has applied the prompt's transcript item and the reply
+- **WHEN** those events then arrive
+- **THEN** the `start_thread` result has no error
+
+### Requirement: Real delivery failures are still reported
+
+`start_thread` SHALL still report "its prompt was not delivered" when the prompt never reached the thread or the run failed. A run that fails after the send returned SHALL be reported with the run's own error message.
+
+#### Scenario: A prompt that never reached the thread, or a run that failed, is reported as not delivered
+
+- **GIVEN** the send of the first prompt returns
+- **WHEN** the app does not show the thread as running and its transcript has no prompt
+- **THEN** the `start_thread` result's error says "its prompt was not delivered"
+- **WHEN** instead the thread is running and then its run fails with an error
+- **THEN** the `start_thread` result's error says "its prompt was not delivered" and contains the run's error message
+
+### Requirement: The real app reports its start_thread starts as started
+
+In the real app, with the real driver, runtime process and main event queue, every `start_thread` call in `apps/desktop/tests/core/start-thread-tool.spec.ts` whose thread starts a run SHALL be reported as started, across repeated whole-file runs. This holds only if the real event order matches what the delivery check relies on: main applies the thread's "running" update before pi starts the run, and main applies the run's last update after its transcript items.
+
+#### Scenario: Four whole-file runs of the real app report every start_thread start as started
+
+- **GIVEN** the start-thread e2e file runs four times in a row with one worker, on the real app and a scripted model
+- **WHEN** the run ends
+- **THEN** the run reached its result line
+- **AND** no `start_thread` result in it said "its prompt was not delivered"
+
+#### Scenario: The wait for a started thread to appear has the 60 s thread-start bound
+
+- **GIVEN** the test "a user message sent before the start_thread prompt is delivered comes after it" waits for the started thread "Early send 6E" to appear in the app state
+- **WHEN** that poll runs
+- **THEN** it waits up to 60 s, the same bound as the thread-start poll in the first test of the file, not the default 5 s
+
+### Requirement: start_thread starts Lifecycle unless asked for Freeform
+
+`start_thread` SHALL take an optional `process`, `lifecycle` or `freeform`, and SHALL have no `kind`. Its description SHALL say to choose `freeform` only when the user asked for it. Without `process`, or with `lifecycle`, the new worktree SHALL NOT be marked Freeform, so the new thread runs Lifecycle where it can run. With `freeform` in a git project, the system SHALL mark the new worktree Freeform before the thread's session starts. Any other value SHALL be refused before anything is created.
+
+#### Scenario: Lifecycle by default, Freeform when asked
+
+- **WHEN** in the desktop app with the built-in lifecycle and a scripted model, a thread in the primary checkout of a git project with a committed `openspec/config.yaml` calls `start_thread` with title "Default 4L" and no `process`, with title "Free 4F" and `process: "freeform"`, and with title "Plan 4P" and `process: "plan"`
+- **THEN** the caller's model request lists `start_thread` with a `process` parameter whose description contains "only when the user asked", and no `kind` parameter
+- **AND** the first two results have no error; the thread "Default 4L" shows a lifecycle message that contains "role Lead", and its worktree's git folder has no `pi-gui-freeform`; the thread "Free 4F" runs in a new worktree whose git folder holds `pi-gui-freeform`, and its transcript has no lifecycle message
+- **AND** the third result's error contains "process must be lifecycle or freeform", and the desktop state has no session titled "Plan 4P" and no new workspace for it

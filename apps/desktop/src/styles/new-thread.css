@@ -124,6 +124,11 @@
   color: var(--text-strong);
 }
 
+.new-thread__environment:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .new-thread__textarea {
   min-height: 100px;
   resize: vertical;
@@ -148,4 +153,78 @@
 
 .new-thread__hint-separator {
   color: var(--muted-soft);
+}
+
+.new-thread__notice-slot {
+  height: 34px;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+}
+
+.new-thread__notice-slot .runtime-status {
+  height: 100%;
+  box-sizing: border-box;
+  margin: 0 auto;
+}
+
+.new-thread__notice-slot .model-onboarding-notice {
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.new-thread__notice-slot .model-onboarding-notice__body {
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.new-thread__notice-slot .model-onboarding-notice__description {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.new-project {
+  display: grid;
+  gap: 24px;
+  width: min(520px, 100%);
+}
+
+.new-project__fields {
+  display: grid;
+  gap: 16px;
+}
+
+.new-project__location {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.new-project__location .settings-text-input,
+.new-project .settings-text-input {
+  width: 100%;
+}
+
+.new-project__description {
+  resize: vertical;
+}
+
+.new-project__target {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  word-break: break-all;
+}
+
+.new-project__error {
+  color: var(--status-error);
+  font-size: 13px;
+}
+
+.new-project__actions {
+  display: flex;
+  justify-content: flex-end;
 }

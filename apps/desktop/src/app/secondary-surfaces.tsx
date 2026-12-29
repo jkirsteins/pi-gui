@@ -14,6 +14,8 @@ import {
   SETTINGS_TERMINAL_SHELL_KEY,
   SETTINGS_THEME_MODE_KEY,
   SETTINGS_THEME_PRESET_KEY,
+  SETTINGS_QUICK_ANSWERS_KEY,
+  leadDecisionDefaultKey,
   SETTINGS_TRANSPARENCY_KEY,
   TURN_SLOT_SETTINGS_KEY,
   customProviderDeleteKey,
@@ -40,12 +42,13 @@ import {
   type ActionOutcome,
   type RunStateAction,
 } from "./actions/use-desktop-actions";
-import { getEffectiveModelRuntime } from "../features/settings/model-settings";
+import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
 import {
   type CustomProviderConfig,
   type DesktopNotificationPermissionStatus,
 } from "../../contracts/ipc";
 import { CustomizePage } from "../features/extensions/customize-page";
+import type { LeadDecisionType, LeadDecisionValue } from "../../contracts/lead-decisions";
 import { SettingsView, type SettingsSection } from "../features/settings/settings-view";
 import {
   CUSTOMIZE_SECTION_ID,
@@ -161,6 +164,8 @@ export function SecondarySurfaces({
     void runStateAction({
       key: settingsDefaultModelKey(settingsWorkspace.id),
       label: "Saving default model...",
+      value: { provider, modelId },
+      replacePending: true,
       run: () => api.setDefaultModel(settingsWorkspace.id, provider, modelId),
     }).catch(logUnexpectedActionError);
   };
@@ -174,6 +179,8 @@ export function SecondarySurfaces({
     void runStateAction({
       key: settingsThinkingLevelKey(settingsWorkspace.id),
       label: "Saving reasoning level...",
+      value: thinkingLevel,
+      replacePending: true,
       run: () => api.setDefaultThinkingLevel(settingsWorkspace.id, thinkingLevel),
     }).catch(logUnexpectedActionError);
   };
@@ -185,17 +192,24 @@ export function SecondarySurfaces({
     void runStateAction({
       key: settingsSkillCommandsKey(settingsWorkspace.id),
       label: "Saving skill commands...",
+      value: enabled,
+      replacePending: true,
       run: () => api.setEnableSkillCommands(settingsWorkspace.id, enabled),
     }).catch(logUnexpectedActionError);
   };
 
-  const handleSetScopedModelPatterns = (patterns: readonly string[]) => {
+  const handleSetScopedModelPatterns = (
+    patterns: readonly string[],
+    enabled: readonly string[],
+  ) => {
     if (!settingsWorkspace) {
       return;
     }
     void runStateAction({
       key: settingsModelPatternsKey(settingsWorkspace.id),
       label: "Saving enabled models...",
+      value: { patterns, enabled },
+      replacePending: true,
       run: () => api.setScopedModelPatterns(settingsWorkspace.id, patterns),
     }).catch(logUnexpectedActionError);
   };
@@ -204,6 +218,8 @@ export function SecondarySurfaces({
     void runStateAction({
       key: SETTINGS_MODEL_SCOPE_KEY,
       label: "Saving model scope...",
+      value: mode,
+      replacePending: true,
       run: () => api.setModelSettingsScopeMode(mode),
     }).catch(logUnexpectedActionError);
   };
@@ -247,7 +263,7 @@ export function SecondarySurfaces({
       ? runStateAction({
           key: providerApiKeyKey(providerId),
           label: "Removing API key...",
-          run: () => api.logoutProvider(settingsWorkspace.id, providerId),
+          run: () => api.removeProviderApiKey(settingsWorkspace.id, providerId),
         })
       : noWorkspaceOutcome();
 
@@ -291,6 +307,9 @@ export function SecondarySurfaces({
         ? runStateAction({
             key: mcpToggleKey(settingsWorkspace.id, scope, name),
             label: enabled ? "Turning server on..." : "Turning server off...",
+            value: enabled,
+            readBack: true,
+            replacePending: true,
             run: () => api.setMcpServerEnabled(settingsWorkspace.id, scope, name, enabled),
           })
         : noWorkspaceOutcome(),
@@ -299,6 +318,9 @@ export function SecondarySurfaces({
         ? runStateAction({
             key: mcpToggleKey(settingsWorkspace.id, "bundled", name),
             label: enabled ? "Turning server on..." : "Turning server off...",
+            value: enabled,
+            readBack: true,
+            replacePending: true,
             run: () => api.setBundledMcpServerEnabled(settingsWorkspace.id, name, enabled),
           })
         : noWorkspaceOutcome(),
@@ -307,6 +329,9 @@ export function SecondarySurfaces({
         ? runStateAction({
             key: mcpCodemodeKey(settingsWorkspace.id),
             label: "Saving code mode...",
+            value: alwaysOn,
+            readBack: true,
+            replacePending: true,
             run: () => api.setCodemodeAlwaysOn(settingsWorkspace.id, alwaysOn),
           })
         : noWorkspaceOutcome(),
@@ -319,6 +344,8 @@ export function SecondarySurfaces({
     void runStateAction({
       key: skillToggleKey(skillsWorkspace.id, filePath),
       label: enabled ? "Turning skill on..." : "Turning skill off...",
+      value: enabled,
+      replacePending: true,
       run: () => api.setSkillEnabled(skillsWorkspace.id, filePath, enabled),
     }).catch(logUnexpectedActionError);
   };
@@ -341,6 +368,8 @@ export function SecondarySurfaces({
     void runStateAction({
       key: extensionToggleKey(extensionsWorkspace.id, filePath),
       label: enabled ? "Turning extension on..." : "Turning extension off...",
+      value: enabled,
+      replacePending: true,
       run: () => api.setExtensionEnabled(extensionsWorkspace.id, filePath, enabled),
     }).catch(logUnexpectedActionError);
   };
@@ -383,10 +412,30 @@ export function SecondarySurfaces({
     }).catch(logUnexpectedActionError);
   };
 
+  const handleSetQuickAnswers = (on: boolean) => {
+    void runStateAction({
+      key: SETTINGS_QUICK_ANSWERS_KEY,
+      label: "Saving quick answers...",
+      optimistic: (state) => ({ ...state, quickAnswers: on }),
+      run: () => api.setQuickAnswers(on),
+    }).catch(logUnexpectedActionError);
+  };
+
+  const handleSetLeadDecisionDefault = (type: LeadDecisionType, value: LeadDecisionValue) => {
+    if (!settingsWorkspace) return;
+    void runStateAction({
+      key: leadDecisionDefaultKey(settingsWorkspace.id, type),
+      label: "Saving lead decision...",
+      run: () => api.setLeadDecisionDefault(settingsWorkspace.id, type, value),
+    }).catch(logUnexpectedActionError);
+  };
+
   const handleSetPhoneAccessEnabled = (enabled: boolean) => {
     void runStateAction({
       key: SETTINGS_PHONE_ACCESS_KEY,
       label: "Saving phone access...",
+      value: enabled,
+      replacePending: true,
       run: () => api.setPhoneAccessEnabled(enabled),
     }).catch(logUnexpectedActionError);
   };
@@ -568,6 +617,7 @@ export function SecondarySurfaces({
           headerAccessory={
             settingsSection === "providers" ||
             settingsSection === "mcp" ||
+            settingsSection === "lead-decisions" ||
             (settingsSection === "models" && snapshot.modelSettingsScopeMode === "per-repo")
               ? workspacePicker(settingsWorkspace, onSelectSettingsWorkspace)
               : undefined
@@ -579,9 +629,13 @@ export function SecondarySurfaces({
           notificationPermissionStatus={notificationPermissionStatus}
           modelSettingsScopeMode={snapshot.modelSettingsScopeMode}
           integratedTerminalShell={snapshot.integratedTerminalShell}
+          worktreeTotals={snapshot.worktreeTotals}
           themeMode={snapshot.themeMode}
           themePresetId={snapshot.themePresetId}
           enableTransparency={snapshot.enableTransparency}
+          quickAnswers={snapshot.quickAnswers}
+          leadDecisions={snapshot.leadDecisions}
+          onSetLeadDecisionDefault={handleSetLeadDecisionDefault}
           onLoginProvider={handleLoginProvider}
           onSelectSection={onSelectSettingsSection}
           onLogoutProvider={handleLogoutProvider}
@@ -604,6 +658,7 @@ export function SecondarySurfaces({
           onToggleSkillCommands={handleToggleSkillCommands}
           mcpActions={mcpActions}
           onSetEnableTransparency={handleSetEnableTransparency}
+          onSetQuickAnswers={handleSetQuickAnswers}
         />
       )}
     </SecondarySurface>

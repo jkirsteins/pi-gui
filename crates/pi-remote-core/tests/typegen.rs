@@ -39,11 +39,21 @@ fn shell_types_generate_swift() {
         "SocketEvent",
         "StoreOperation",
         "StoreOutput",
+        "WaitingStoreOperation",
+        "WaitingStoreOutput",
+        "PrefsOperation",
+        "PrefsOutput",
         "RandomOperation",
         "TimerOperation",
         "AttestOperation",
         "AttestOutput",
         "RenderOperation",
+        "NotificationOutcome",
+        "SignInPageOperation",
+        "SignInPageOutput",
+        "McpCardView",
+        "case mcpSkip",
+        "case notificationAnswer",
     ] {
         assert!(swift.contains(name), "the Swift types lack {name}");
     }
@@ -54,6 +64,10 @@ fn shell_types_generate_swift() {
     for internal in [
         "case loaded",
         "case storeDone",
+        "case waitingStored",
+        "case graceDue",
+        "case prefsLoaded",
+        "case prefsDone",
         "case phoneKey",
         "case phoneId",
         "case seed",
@@ -62,7 +76,8 @@ fn shell_types_generate_swift() {
         "case retryDue",
         "case heartbeatDue",
         "case proof",
-        "case demoTick",
+        "case answerDue",
+        "case signInPageDone",
     ] {
         assert!(!event.contains(internal), "the Swift Event has {internal}");
     }

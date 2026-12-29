@@ -18,12 +18,16 @@ import type {
   SessionDriver,
   SessionEventListener,
   SessionModelSelection,
+  SessionConfig,
+  SessionModelPickOptions,
   SessionRef,
   SessionSnapshot,
+  SendMessageOptions,
   SessionMessageInput,
   Unsubscribe,
   WorkspaceRef,
 } from "@pi-gui/session-driver";
+import type { ProviderApiKeyLookup } from "./billing-credentials.js";
 import {
   SessionSupervisor,
   type PiSdkDriverOptions,
@@ -39,6 +43,7 @@ export interface PiSdkDriverConfig extends PiSdkDriverOptions, RuntimeSupervisor
 export class PiSdkDriver implements SessionDriver {
   private readonly supervisor: SessionSupervisor;
   private readonly agentDir: string;
+  private readonly keyDeps: { readonly providerApiKey?: ProviderApiKeyLookup };
   private readonly generateThreadTitleOverride:
     | ((
         workspace: WorkspaceRef,
@@ -56,6 +61,7 @@ export class PiSdkDriver implements SessionDriver {
   constructor(options: PiSdkDriverConfig = {}) {
     const deps = createRuntimeDependencies(options);
     this.agentDir = deps.agentDir;
+    this.keyDeps = options.providerApiKey ? { providerApiKey: options.providerApiKey } : {};
     this.generateThreadTitleOverride = options.generateThreadTitleOverride;
     this.pickWorkspaceIconOverride = options.pickWorkspaceIconOverride;
 
@@ -91,14 +97,18 @@ export class PiSdkDriver implements SessionDriver {
     return this.supervisor.unarchiveSession(sessionRef);
   }
 
-  sendUserMessage(sessionRef: SessionRef, input: SessionMessageInput): Promise<void> {
-    return this.supervisor.sendUserMessage(sessionRef, input);
+  sendUserMessage(
+    sessionRef: SessionRef,
+    input: SessionMessageInput,
+    options?: SendMessageOptions,
+  ): Promise<void> {
+    return this.supervisor.sendUserMessage(sessionRef, input, options);
   }
 
   replaceQueuedMessages(
     sessionRef: SessionRef,
     messages: readonly SessionQueuedMessage[],
-    options?: { readonly restoresArchived?: boolean },
+    options?: { readonly restoresArchived?: boolean; readonly editedMessageId?: string },
   ): Promise<void> {
     return this.supervisor.replaceQueuedMessages(sessionRef, messages, options);
   }
@@ -126,9 +136,18 @@ export class PiSdkDriver implements SessionDriver {
   /** A note shown in the thread's transcript and read by its model, starting no turn. */
   appendThreadNote(
     sessionRef: SessionRef,
-    note: { readonly customType: string; readonly text: string },
+    note: { readonly customType: string; readonly text: string; readonly details?: unknown },
   ): Promise<void> {
     return this.supervisor.appendThreadNote(sessionRef, note);
+  }
+
+  /** `appendThreadNote` once per id; true when the thread's session has the note. */
+  appendThreadNoteOnce(
+    sessionRef: SessionRef,
+    id: string,
+    note: { readonly customType: string; readonly text: string; readonly details?: unknown },
+  ): Promise<boolean> {
+    return this.supervisor.appendThreadNoteOnce(sessionRef, id, note);
   }
 
   /** One half of a question's record written into a thread that did not ask it. */
@@ -144,16 +163,27 @@ export class PiSdkDriver implements SessionDriver {
     return this.supervisor.holdThreadMessagesForNextRun(sessionRef, messages);
   }
 
-  setSessionModel(sessionRef: SessionRef, selection: SessionModelSelection): Promise<void> {
-    return this.supervisor.setSessionModel(sessionRef, selection);
+  setSessionModel(
+    sessionRef: SessionRef,
+    selection: SessionModelSelection,
+    options?: SessionModelPickOptions,
+  ): Promise<SessionConfig> {
+    return this.supervisor.setSessionModel(sessionRef, selection, options);
   }
 
-  setSessionThinkingLevel(sessionRef: SessionRef, thinkingLevel: string): Promise<void> {
+  setSessionThinkingLevel(
+    sessionRef: SessionRef,
+    thinkingLevel: string | undefined,
+  ): Promise<string> {
     return this.supervisor.setSessionThinkingLevel(sessionRef, thinkingLevel);
   }
 
-  renameSession(sessionRef: SessionRef, title: string): Promise<void> {
-    return this.supervisor.renameSession(sessionRef, title);
+  renameSession(
+    sessionRef: SessionRef,
+    title: string,
+    options?: { readonly overPlaceholders?: readonly string[] },
+  ): Promise<void> {
+    return this.supervisor.renameSession(sessionRef, title, options);
   }
 
   compactSession(sessionRef: SessionRef, customInstructions?: string): Promise<void> {
@@ -187,6 +217,14 @@ export class PiSdkDriver implements SessionDriver {
 
   respondToHostUiRequest(sessionRef: SessionRef, response: HostUiResponse): Promise<void> {
     return this.supervisor.respondToHostUiRequest(sessionRef, response);
+  }
+
+  /** Shows marked questions again from their records; see SessionSupervisor.restoreQuestions. */
+  restoreQuestions(
+    sessionRef: SessionRef,
+    requestIds: readonly string[],
+  ): Promise<readonly string[]> {
+    return this.supervisor.restoreQuestions(sessionRef, requestIds);
   }
 
   subscribe(sessionRef: SessionRef, listener: SessionEventListener): Unsubscribe {
@@ -226,6 +264,10 @@ export class PiSdkDriver implements SessionDriver {
     this.runtimeSupervisor.removeWorkspace(workspaceId);
   }
 
+  hasUserMessage(sessionRef: SessionRef, messageId: string) {
+    return this.supervisor.hasUserMessage(sessionRef, messageId);
+  }
+
   getTranscript(sessionRef: SessionRef) {
     return this.supervisor.getTranscript(sessionRef);
   }
@@ -245,11 +287,13 @@ export class PiSdkDriver implements SessionDriver {
             ? override
             : generateThreadTitle(workspace, options, {
                 agentDir: this.agentDir,
+                ...this.keyDeps,
               }),
       );
     }
     return generateThreadTitle(workspace, options, {
       agentDir: this.agentDir,
+      ...this.keyDeps,
     });
   }
 
@@ -261,7 +305,7 @@ export class PiSdkDriver implements SessionDriver {
     if (override !== undefined) {
       return override;
     }
-    return pickWorkspaceIcon(workspace, options, { agentDir: this.agentDir });
+    return pickWorkspaceIcon(workspace, options, { agentDir: this.agentDir, ...this.keyDeps });
   }
 }
 

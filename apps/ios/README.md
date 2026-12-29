@@ -11,14 +11,17 @@ A SwiftUI app (bundle id `me.kirsteins.pi`) that follows and steers pi-gui deskt
 
 Run all of them from the repository root.
 
-| Command                                                                                              | What it does                                                                                                                                                                                                                                               |
-| ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `node apps/ios/scripts/ios.mjs build`                                                                | Regenerates `apps/ios/generated` (Swift types and the BoltFFI package of the core) and `apps/ios/Pi.xcodeproj`, then builds the app and its UI tests for the simulator. Fails unless the app's `Info.plist` has the bundle id and the camera usage string. |
-| `node apps/ios/scripts/ios.mjs test [--no-build] [--only <Target/Class/test>] [--env NAME=VALUE]...` | Builds (unless `--no-build`), makes a new simulator, runs the UI tests, and deletes the simulator, also on failure and on Ctrl-C. Without `--only` it skips `DesktopE2ETests`, which needs a real desktop. `--env` reaches the tests as `NAME`.            |
-| `node apps/ios/scripts/ios.mjs signing`                                                              | Generates the project and checks the signing settings of both targets and `Pi/Pi.entitlements`. Exits 1 with the first difference.                                                                                                                         |
-| `node apps/ios/scripts/ios.mjs record-app-attest --device <udid>`                                    | Builds, signs, installs and launches the app on that iPhone only, makes a real App Attest attestation and two assertions, and writes `apps/relay/test/fixtures/app-attest.json`. Exits 3 when the phone is locked.                                         |
-| `pnpm check:ios`                                                                                     | Runs SwiftLint and swift-format over the app and the UI tests, without changing a file. See Guardrails.                                                                                                                                                    |
-| `node apps/ios/scripts/ios.mjs guardrails`                                                           | Checks the build settings below and proves, with probe files in a temporary copy, that a warning fails the build.                                                                                                                                          |
+| Command                                                                                                                             | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `node apps/ios/scripts/ios.mjs build`                                                                                               | Regenerates `apps/ios/generated` (Swift types and the BoltFFI package of the core) and `apps/ios/Pi.xcodeproj`, then builds the app and its UI tests for the simulator. Fails unless the app's `Info.plist` has the bundle id and the camera usage string.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `node apps/ios/scripts/ios.mjs view-cost`                                                                                           | Streams 200 frames into a 50-entry thread and prints the view size, the core's view build time, the Swift decode time, the render requests and the changed views. See `docs/streaming-cost.md`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `node apps/ios/scripts/ios.mjs prune-simulators`                                                                                    | Deletes the test simulators of worktrees that no longer exist. Every `test` run does this first.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `node apps/ios/scripts/ios.mjs test [--no-build] [--only <Target/Class/test>] [--runtime <version>] [--ipad] [--env NAME=VALUE]...` | Builds (unless `--no-build`), reuses this worktree's simulator (named `pi-ios-test <worktree path>`, or `pi-ios-test@<version> <worktree path>` with `--runtime`, created and booted when missing), resets the app and the simulator's keychain, and runs the UI tests. The simulator stays for the next run. Without `--only` it skips `DesktopE2ETests`, which needs a real desktop. `--runtime 26.3` uses the installed iOS runtime with that version instead of the newest one. `--ipad` runs on an iPad simulator named `pi-ios-test@ipad <worktree path>` instead. With `--ipad` and no `--only`, it runs only `GlassTests/testTabsAndSplitOnIPad`. `--env` reaches the tests as `NAME`. A run that can include a `FakeDesktop` test class also builds and starts the fake desktop on the Mac (see Debug seams). |
+| `node apps/ios/scripts/ios.mjs simulator [--runtime <version>] [--ipad]`                                                            | Makes sure that simulator exists and is booted, and prints its UDID.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `node apps/ios/scripts/ios.mjs signing`                                                                                             | Generates the project and checks the signing settings of the three targets and `Pi/Pi.entitlements`. Exits 1 with the first difference.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `node apps/ios/scripts/ios.mjs record-app-attest --device <udid>`                                                                   | Builds, signs, installs and launches the app on that iPhone only, makes a real App Attest attestation and two assertions, and writes `apps/relay/test/fixtures/app-attest.json`. Exits 3 when the phone is locked.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `pnpm check:ios`                                                                                                                    | Runs SwiftLint and swift-format over the app and the UI tests, without changing a file. See Guardrails.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `node apps/ios/scripts/ios.mjs guardrails`                                                                                          | Checks the build settings below and proves, with probe files in a temporary copy, that a warning fails the build.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 Output goes to `target/ios` (the build and test products) and `target/ios-guardrails`. `apps/ios/generated` and `apps/ios/Pi.xcodeproj` are generated and not committed.
 
@@ -34,7 +37,7 @@ Every UI test class must be `@MainActor`. Plain strings from the view model show
 
 ### SwiftLint
 
-SwiftLint 0.65.1 runs in strict mode with `apps/ios/.swiftlint.yml`. The release zip is pinned by its SHA-256. Three layout rules are off because they reject what swift-format writes: `closure_parameter_position`, `opening_brace` and `trailing_comma`. All other default rules are on.
+SwiftLint 0.65.1 runs in strict mode with `apps/ios/.swiftlint.yml`. The release zip is pinned by its SHA-256 per platform: `portable_swiftlint.zip` on macOS and `swiftlint_linux_amd64.zip` on Linux x64. Other platforms are not supported. The lint fails when SwiftLint skips a rule, which happens when it cannot load SourceKit. Three layout rules are off because they reject what swift-format writes: `closure_parameter_position`, `opening_brace` and `trailing_comma`. All other default rules are on.
 
 ### swift-format
 
@@ -42,7 +45,7 @@ swift-format 604.0.0 checks the layout with `apps/ios/.swift-format` (4 spaces, 
 
 ### The tools cache
 
-Both tools live in `~/Library/Caches/pi-gui/tools`, outside the worktrees, so every worktree shares one copy. Set `PI_GUI_TOOLS_DIR` to use another folder. The scripts download or build what is missing and check the version before they use a tool.
+Both tools live outside the worktrees, so every worktree shares one copy: macOS uses `~/Library/Caches/pi-gui/tools`, and Linux uses `$XDG_CACHE_HOME/pi-gui/tools` or `~/.cache/pi-gui/tools`. `PI_GUI_TOOLS_DIR` overrides both. The scripts download or build what is missing and check the version before they use a tool.
 
 ### Rust toolchain
 
@@ -64,7 +67,7 @@ The root `Cargo.toml` has `[workspace.lints]`: `clippy::pedantic`, `unsafe_code`
 `pnpm install` installs a `pre-commit` and a `pre-push` hook into the hooks folder that all worktrees share. They hold no absolute path and run `scripts/git-hooks.mjs` of the checkout that commits or pushes.
 
 - `pre-commit` formats the staged Swift and Rust files with the pinned formatters and stages the result. Unstaged parts of a partly staged file stay out of the commit, and nothing is stashed. Only SwiftLint and clippy findings block the commit. A commit with no Swift or Rust file starts no tool.
-- `pre-push` runs `pnpm check:ios` when the pushed commits touch Swift and `pnpm check:rust` when they touch Rust. Both only read.
+- `pre-push` runs only quick checks: Prettier on the pushed files, and the client-core ratchet when they include its inputs. It only reads. GitHub CI runs `pnpm check:ios` and `pnpm check:rust` on every pull request into `jk`.
 
 `git commit --no-verify` and `git push --no-verify` skip the hooks.
 
@@ -74,7 +77,7 @@ Known limit: `pre-commit` checks the working copy path before it writes the form
 
 Simulator builds are signed to run locally (`CODE_SIGN_IDENTITY=-`, no team). Unsigned builds cannot use the Keychain (error -34018). Nothing there registers an App ID or touches an Apple developer account.
 
-The `Pi` target is signed for team `FN5YR78T7X` (automatic signing, bundle id `me.kirsteins.pi`) with the App Attest entitlement `com.apple.developer.devicecheck.appattest-environment`. Debug sets it to `development` (`Pi/Pi.entitlements`), Release to `production` (`Pi/PiRelease.entitlements`). `PiUITests` has no team, so no build registers another App ID. `node apps/ios/scripts/ios.mjs signing` checks all of this. Only `record-app-attest` signs for a real device, and only `Pi`. Never run it for any device but the one you name with `--device`.
+The `Pi` target is signed for team `FN5YR78T7X` (automatic signing, bundle id `me.kirsteins.pi`) with two entitlements: App Attest (`com.apple.developer.devicecheck.appattest-environment`) and push (`aps-environment`). Debug sets both to `development` (`Pi/Pi.entitlements`), Release both to `production` (`Pi/PiRelease.entitlements`). The App ID `me.kirsteins.pi` has the Push Notifications capability, and Xcode Cloud's managed profile carries `aps-environment`, so no profile or certificate needs a manual change. `PiUITests` has no team, so no build registers another App ID. `node apps/ios/scripts/ios.mjs signing` checks all of this. Only `record-app-attest` signs for a real device, and only `Pi`. Never run it for any device but the one you name with `--device`.
 
 ## Pair the simulator
 
@@ -88,7 +91,21 @@ Saved simulator pairings from before this change have no key. Pair again.
 
 ## Debug seams
 
-Only in debug builds: `PI_TEST_SCAN_RESULT` replaces the camera's result, and `PI_TEST_SEAMS=1` shows a "Simulate network change" button that feeds the same handler as the real network monitor.
+Only in debug builds: `PI_TEST_LEGACY_PAIRING` (standard base64 of pairing bytes) saves a pairing in the app's own keychain group before the core starts, as builds before the shared group did, and with `PI_TEST_SEAMS=1` the label `test-pairing-group` shows the keychain group of the stored pairing; `PI_TEST_SCAN_RESULT` replaces the camera's result, and `PI_TEST_SEAMS=1` keeps the notification permission prompt away and shows a "Simulate network change" button that feeds the same handler as the real network monitor.
+
+### Fake desktop
+
+The UI test classes whose name starts with `FakeDesktop` see projects and threads without a desktop app. `crates/pi-remote-node/examples/fake_desktop.rs` plays the relay and the desktop on `127.0.0.1` over the app's normal encrypted connection, and accepts a sent message. `ios.mjs test` builds and starts it when such a class can run (no `--only` and no `--ipad`, `--only PiUITests`, or `--only PiUITests/FakeDesktop...`). The tests get its pairing as `PI_FAKE_DESKTOP_PAIRING` and seed it with `PI_TEST_LEGACY_PAIRING`, so the app has no switch of its own for them. The program ends with the run. Without the pairing these tests fail, so they do not run from Xcode's test button.
+
+## Notification text and the shared keychain group
+
+The desktop seals a notification's thread title and reason for the paired phone (`crates/pi-remote-protocol/src/notice.rs`), and the relay passes the sealed value to APNs with `mutable-content`. The `PiNotifications` Notification Service Extension (bundle id `me.kirsteins.pi.notifications`, team `FN5YR78T7X`) opens it with CryptoKit (`PiNotifications/NoticeOpener.swift`) and shows the title and reason. When it cannot open the value, the generic text stays and a tap still opens the thread.
+
+The extension reads the pairing from the keychain group `$(AppIdentifierPrefix)me.kirsteins.pi.shared`, which both targets hold through their entitlements and the `PiKeychainGroup` Info.plist key. The app moves a pairing saved by an older build into that group the next time it loads it. Xcode Cloud's managed signing needs the App ID `me.kirsteins.pi.notifications`; if it is missing, register it through the App Store Connect API.
+
+`simctl push` never runs a Notification Service Extension, so no simulator test sees the extension's text. Its logic is tested on a fixture the Rust tests pin (`PiUITests/Fixtures/sealed-notice.json`), and the real text is checked on a TestFlight build.
+
+The notification tap test (`DesktopE2ETests.testNotificationTapOpensItsThread`, started by the Playwright test in `apps/desktop/tests/production/ios-app.spec.ts`) runs on the iOS 26.3 simulator (`--runtime 26.3`), because the iOS 27.0 simulator never shows the notification permission alert.
 
 ## Markdown cost
 
@@ -110,6 +127,28 @@ cp target/aarch64-apple-ios/release/libpi_remote_core.dylib /tmp/core.dylib && s
 
 # time: first render in a fresh release process, including the grammar load
 cargo run --release --locked -p pi-remote-core --example markdown_cost
+```
+
+## Mermaid cost
+
+Finished Mermaid fences in replies are drawn to PNG in the Rust core (`merman` with the Dagre layout and the bundled Inter font), with the repository's release profile: no LTO and no size profile. The cost:
+
+| Measure                  | Value    |
+| ------------------------ | -------- |
+| Stripped iOS core before | 3.34 MB  |
+| Stripped iOS core after  | 24.52 MB |
+| Added                    | 21.18 MB |
+| Added, `gzip -9`         | 9.26 MB  |
+
+Measured on 2026-12-17, MacBook Pro (Apple M1 Max), with the commands below, before being the base branch `jk` and after being this change. MB means 10^6 bytes. Size tuning (LTO, a smaller optimisation level for dependencies) is TASK-360.14.
+
+```sh
+# size: build from base branch `jk` and from this branch, then strip a copy
+IPHONEOS_DEPLOYMENT_TARGET=18.0 cargo build --release --locked -p pi-remote-core --target aarch64-apple-ios
+cp target/aarch64-apple-ios/release/libpi_remote_core.dylib /tmp/core.dylib && strip -x /tmp/core.dylib && stat -f %z /tmp/core.dylib
+
+# download size: the added bytes compress to
+gzip -9 -c /tmp/core.dylib | wc -c
 ```
 
 ## TestFlight release
@@ -136,8 +175,9 @@ What Xcode Cloud needs:
 | Xcode Cloud workflow (id in `xcode-cloud.json`) and its access to GitHub `jkirsteins/pi-gui`                      | App Store Connect                                                                         |
 | `Apple Development` certificate (Debug device builds, `record-app-attest`)                                        | The login keychain                                                                        |
 | App Attest environment                                                                                            | `Pi/Pi.entitlements` (Debug, development), `PiRelease.entitlements` (Release, production) |
+| Push (`aps-environment`): App ID capability Push Notifications; profile managed by Xcode Cloud                    | `Pi/Pi.entitlements` (Debug, development), `PiRelease.entitlements` (Release, production) |
 | Export compliance: `ITSAppUsesNonExemptEncryption` false, as in the user's other apps                             | `project.yml`                                                                             |
-| Privacy manifest (`C617.1` file timestamp reason)                                                                 | `Pi/PrivacyInfo.xcprivacy`                                                                |
+| Privacy manifest (`C617.1` file timestamps, `CA92.1` app-only UserDefaults preferences)                           | `Pi/PrivacyInfo.xcprivacy`                                                                |
 
 Upload errors show at `/v1/apps/6848133447/buildUploads`. The "Internal" beta group has access to every build.
 

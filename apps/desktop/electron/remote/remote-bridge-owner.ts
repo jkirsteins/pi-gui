@@ -4,6 +4,8 @@ import type {
   PhoneRecord,
   RelayStatus,
 } from "../../../../crates/pi-remote-node/generated/pi-remote-node";
+import type { PhonePush } from "../platform/thread-notifier";
+import type { PhoneBadgeUpdate } from "./phone-badge";
 import type { BridgeToMain } from "./bridge-messages";
 import type { BridgeProcess } from "./bridge-process";
 import type { RemoteIdentity } from "./remote-identity";
@@ -47,10 +49,17 @@ export interface RemoteBridgeOwnerOptions {
   readonly log?: (message: string, error?: unknown) => void;
   /** The phone's connection and its messages; `disconnected` also follows a stop or a crash. */
   readonly phone?: {
-    connected(): void;
+    connected(version: number | undefined): void;
     disconnected(): void;
     received(message: Message): void;
   };
+}
+
+/** The thread notifier's phone sink: pushes through the running bridge, if any. */
+export function phonePushSink(
+  owner: () => RemoteBridgeOwner | undefined,
+): (push: PhonePush) => void {
+  return (push) => owner()?.pushToPhone(push);
 }
 
 /**
@@ -65,6 +74,7 @@ export class RemoteBridgeOwner {
   private stopped = false;
   private disposed = false;
   private phoneConnected = false;
+  private badgeCount: number | undefined;
   private runningRelayUrl: string | undefined;
   private records: { phone?: PhoneRecord; awaiting?: PhoneRecord } | undefined;
   private saveQueue: Promise<void> = Promise.resolve();
@@ -118,6 +128,31 @@ export class RemoteBridgeOwner {
     this.child?.postMessage({
       type: "input",
       input: { type: "confirm", content: { device: key } },
+    });
+  }
+
+  /** Asks the bridge to push a notification for the thread to the confirmed phone. */
+  pushToPhone({ thread, title, body, quick }: PhonePush): void {
+    this.child?.postMessage({
+      type: "input",
+      input: {
+        type: "push",
+        content: {
+          thread,
+          title,
+          body,
+          ...(quick ? { quick: { ...quick, options: [...quick.options] } } : {}),
+        },
+      },
+    });
+  }
+
+  /** Tells the bridge the waiting count and the threads that stopped waiting. */
+  setBadge({ count, done }: PhoneBadgeUpdate): void {
+    this.badgeCount = count;
+    this.child?.postMessage({
+      type: "input",
+      input: { type: "badge", content: { count, done: [...done] } },
     });
   }
 
@@ -175,6 +210,12 @@ export class RemoteBridgeOwner {
             : { pairing_ttl_ms: this.options.pairingTtlMs }),
         },
       });
+      if (this.badgeCount !== undefined) {
+        child.postMessage({
+          type: "input",
+          input: { type: "badge", content: { count: this.badgeCount, done: [] } },
+        });
+      }
       this.publishPhones();
       this.options.setStatus("connecting");
     } catch (error) {
@@ -193,7 +234,7 @@ export class RemoteBridgeOwner {
         this.options.setStatus(RELAY_STATUS_TO_PHONE_ACCESS[output.content.status]);
         return;
       case "phone":
-        this.setPhoneConnected(output.content.connected);
+        this.setPhoneConnected(output.content.connected, output.content.version);
         return;
       case "saved":
         this.save(child, output.content.saved);
@@ -239,10 +280,10 @@ export class RemoteBridgeOwner {
     );
   }
 
-  private setPhoneConnected(connected: boolean): void {
+  private setPhoneConnected(connected: boolean, version?: number): void {
     this.phoneConnected = connected;
     this.publishPhones();
-    if (connected) this.options.phone?.connected();
+    if (connected) this.options.phone?.connected(version);
     else this.options.phone?.disconnected();
   }
 

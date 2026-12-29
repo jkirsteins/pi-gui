@@ -8,13 +8,18 @@ Defines what the packaged desktop app must carry: every production dependency at
 
 ### Requirement: Packaging keeps every required dependency version
 
-The system SHALL put every production dependency of the desktop app into the packaged app, including versions that sit in a nested `node_modules` folder of the hoisted pnpm install. In the packaged app, each package SHALL resolve each of its dependencies to a version that satisfies the range it declares.
+The system SHALL put every production dependency of the desktop app into the packaged app, including versions that sit in a nested `node_modules` folder of the hoisted pnpm install. In the packaged app, each package SHALL resolve each of its dependencies to a version that satisfies the range it declares. The packaged app SHALL hold the exact pi version that `pnpm-lock.yaml` gives for the desktop app.
 
 #### Scenario: A freshly packaged macOS app passes the dependency check
 
 - **WHEN** the macOS app is packaged from this repository with `package:dir`
 - **THEN** electron-builder logs no "dependency not found on disk" warning
 - **AND** `verify:packaged-runtime-deps` finds no version mismatch and exits 0
+
+#### Scenario: The dependency check rejects a pi version other than the locked one
+
+- **WHEN** the dependency check runs on a macOS app that holds pi 98.7.5, and the lockfile gives pi 98.7.6 for the desktop app
+- **THEN** the check exits non-zero and its error names both versions: 98.7.5 as packaged and 98.7.6 as expected
 
 ### Requirement: Packaging keeps the fixes of the removed app-builder-lib patch
 

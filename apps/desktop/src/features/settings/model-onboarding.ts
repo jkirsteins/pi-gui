@@ -1,5 +1,12 @@
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
-import { buildModelOptions } from "../conversation/composer-commands";
+import type { BillingType } from "@pi-gui/session-driver/billing";
+import {
+  connectedProviderCount,
+  missingBilling,
+  modelChoices,
+  modelLabel,
+  offersSelection,
+} from "../../../contracts/model-options";
 
 export type ModelOnboardingSettingsSection = "models" | "providers";
 
@@ -24,6 +31,7 @@ export interface ModelOnboardingState {
 interface ModelSelectionInput {
   readonly provider: string | undefined;
   readonly modelId: string | undefined;
+  readonly billing?: BillingType | undefined;
 }
 
 export function deriveModelOnboardingState(
@@ -40,21 +48,16 @@ export function deriveModelOnboardingState(
       emptyModelDescription: "",
     };
   }
-  const selectableModels = buildModelOptions(runtime);
-  const selectableSet = new Set(
-    selectableModels.map((model) => `${model.providerId}:${model.modelId}`),
-  );
-  const hasSelectableModels = selectableModels.length > 0;
-  const connectedProviderCount =
-    runtime?.providers.filter((provider) => provider.hasAuth).length ?? 0;
+  const hasSelectableModels = modelChoices(runtime, currentSelection).length > 0;
+  const connected = connectedProviderCount(runtime);
   const settingsDefault = {
-    provider: runtime?.settings.defaultProvider,
-    modelId: runtime?.settings.defaultModelId,
+    provider: runtime.settings.defaultProvider,
+    modelId: runtime.settings.defaultModelId,
   };
   const hasDefaultModel = Boolean(settingsDefault.provider && settingsDefault.modelId);
-  const defaultModelUsable = isUsableSelection(settingsDefault, selectableSet);
+  const defaultModelUsable = offersSelection(runtime, settingsDefault);
   const hasCurrentSelection = Boolean(currentSelection.provider && currentSelection.modelId);
-  const currentSelectionUsable = isUsableSelection(currentSelection, selectableSet);
+  const currentSelectionUsable = offersSelection(runtime, currentSelection);
 
   if (!hasSelectableModels) {
     return {
@@ -64,11 +67,11 @@ export function deriveModelOnboardingState(
       unselectedModelLabel: "No models available",
       emptyModelTitle: "No models available",
       emptyModelDescription:
-        connectedProviderCount > 0
+        connected > 0
           ? "Open Settings > Models to enable models."
           : "Open Settings > Providers to connect a provider and make models available.",
       notice:
-        connectedProviderCount > 0
+        connected > 0
           ? {
               title: "No models available",
               description:
@@ -83,6 +86,24 @@ export function deriveModelOnboardingState(
               actionLabel: "Open Settings > Providers",
               actionSection: "providers",
             },
+    };
+  }
+
+  const missing = missingBilling(runtime, currentSelection);
+  if (missing) {
+    return {
+      waitingForPi: false,
+      hasSelectableModels: true,
+      requiresModelSelection: false,
+      unselectedModelLabel: "Pick a model",
+      emptyModelTitle: "No models available",
+      emptyModelDescription: "Pick a model.",
+      notice: {
+        title: "Billing not available",
+        description: missing,
+        actionLabel: "Open Settings > Providers",
+        actionSection: "providers",
+      },
     };
   }
 
@@ -125,7 +146,10 @@ export function deriveModelOnboardingState(
   }
 
   if (!defaultModelUsable) {
-    const defaultLabel = `${settingsDefault.provider}:${settingsDefault.modelId}`;
+    const defaultLabel = modelLabel(runtime, {
+      provider: settingsDefault.provider!,
+      modelId: settingsDefault.modelId!,
+    });
     return {
       waitingForPi: false,
       hasSelectableModels: true,
@@ -152,15 +176,4 @@ export function deriveModelOnboardingState(
     emptyModelTitle: "No models available",
     emptyModelDescription: "Pick a model.",
   };
-}
-
-function isUsableSelection(
-  selection: ModelSelectionInput,
-  selectableSet: ReadonlySet<string>,
-): boolean {
-  return Boolean(
-    selection.provider &&
-    selection.modelId &&
-    selectableSet.has(`${selection.provider}:${selection.modelId}`),
-  );
 }

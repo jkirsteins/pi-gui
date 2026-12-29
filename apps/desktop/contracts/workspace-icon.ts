@@ -16,3 +16,13 @@ export function workspaceIdFromIconUrl(url: string): string | undefined {
     return undefined;
   }
 }
+
+/** The version (`v` query parameter) of a `pi-workspace-icon:` URL, or undefined. */
+export function iconVersionFromUrl(url: string): string | undefined {
+  if (workspaceIdFromIconUrl(url) === undefined) return undefined;
+  try {
+    return new URL(url).searchParams.get("v") || undefined;
+  } catch {
+    return undefined;
+  }
+}

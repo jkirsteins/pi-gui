@@ -327,12 +327,12 @@ The system SHALL give each closed question one outcome: the option the user pick
 
 ### Requirement: A record is drawn collapsed and read-only
 
-While a question is open, the system SHALL draw its record where it was asked, open: the first line, "Waiting for your answer", and the question's content (the rest of the title and the message as markdown, or the tabs). The open record SHALL have no toggle and no option list. Once the question closes, the record SHALL collapse to the first line and the outcome. Expanded, it SHALL show the content as asked and every option, with the chosen one marked. A record SHALL have no control that answers.
+A record SHALL be a box of the kind `question` (see transcript-event-boxes). While the question is open, it SHALL show the first line, "Waiting for your answer" and the content (the rest of the title and the message as markdown, or the tabs), with no toggle and no option list. Once closed, it SHALL collapse to the first line and the outcome. Expanded, it SHALL show the content as asked and every option, with the chosen one marked. A record SHALL have no control that answers.
 
 #### Scenario: Collapsed, expanded and after relaunch
 
 - **WHEN** a thread asks to choose between "Red" and "Blue" with a markdown context and the user picks "Blue", then asks to confirm with a markdown message and the two tabs "Proposal" and "Design" and the user clicks Cancel, then asks the same choice again and the user clicks Dismiss, and then the app is relaunched
-- **THEN** while each card is open, the newest record shows the question's first line, "Waiting for your answer", and the context, or for the confirmation the two tabs with "Proposal" selected and its text, and that record has no toggle and no option list
+- **THEN** while each card is open, the newest record shows the question's first line, "Waiting for your answer", and the context, or for the confirmation the two tabs with "Proposal" selected and its text, and that record has `data-event-kind` "question", no toggle and no option list
 - **AND** after each answer the record's heading is exactly the question's first line and its outcome is exactly "Blue", then "Cancel", then "Not answered", with no body shown
 - **AND** expanding the first record shows the context's heading and bold text formatted and both options with only "Blue" marked as chosen; expanding the confirmation record shows the tabs "Proposal" and "Design" with "Proposal" selected and its text, a click on "Design" shows the design text, and "Confirm" and "Cancel" are listed with only "Cancel" marked as chosen
 - **AND** no record has a button named after an option, "Confirm", "Cancel" or "Dismiss"
@@ -346,26 +346,6 @@ The system SHALL mark a question as open for its thread in the catalog when its 
 
 - **WHEN** after a first user message a thread asks a choice answered with an option, a confirmation answered with Confirm, a confirmation answered with Cancel, a choice closed without an answer, a choice the extension aborts, and a choice that times out, and then asks the choice "Left open" and its session is closed while it is open
 - **THEN** while each question is open the catalog marks its request id as open for the thread, after it closes the mark is gone, and after the session is closed the catalog marks exactly the request id of "Left open"
-
-### Requirement: A question cut off by pi-gui stopping is asked again after launch
-
-When pi-gui launches, the system SHALL send each thread one message about its marked questions that no user message follows. The message SHALL be a thread message from pi-gui, with no thread behind it. It SHALL name each question, say that the user did not answer or close it and that nothing was approved, and tell the agent to call the tool that asked it again (`set_stage` for an approval). The system SHALL NOT answer any card itself, and SHALL send at most one message per mark. A tick that was not sent SHALL NOT be kept.
-
-#### Scenario: Killed with a choice open
-
-- **WHEN** a thread's scripted model calls the project tool `pick_db`, which asks the choice "Which database?" with the options "Postgres" and "SQLite", the user ticks "SQLite" without sending, and while the card is open the app's process group is killed with SIGKILL and the app is launched again with the same profile, with no user input
-- **THEN** the scripted model receives exactly one request whose last message is a user message that contains "Which database?", "Postgres", "did not answer" and "set_stage"; the model calls `pick_db` again and the card "Which database?" is shown in the thread with no option ticked; and after the user ticks "Postgres" and clicks the send button the next model request ends with the tool result "picked Postgres"
-- **AND** with the thread selected, its transcript has a `thread-message-row` element whose `message-project-origin` element reads "From pi-gui", the expanded row has no `thread-message-open` button, and no `.timeline-item__bubble` element contains "did not answer"
-
-#### Scenario: Quit with an approval open
-
-- **WHEN** a thread's scripted model calls the project tool `approve_design`, which asks the confirmation "Approve design: Kept" and logs what the confirmation returned, the app quits normally while the card is open and is launched again, the model calls `approve_design` again on the message it gets, the user ticks "Confirm" on the new card and clicks Send, and then the app quits normally and is launched again and the user sends "say barrier" in the thread
-- **THEN** after the first launch the scripted model receives exactly one request whose last message is a user message that contains "Approve design: Kept" and "Nothing was approved"; the tool's log holds exactly two entries, not approved for the first card and approved for the second; and when "say barrier" is answered, the model has received exactly one request for the thread since the second launch, and it holds "say barrier"
-
-#### Scenario: A question the thread moved past is not asked again
-
-- **WHEN** a thread's transcript holds the user message "start", the question record q1, the user message "go on", the question record q2, and an assistant message, and the marks list q1, q2 and q3, where q3 has no record
-- **THEN** only q2 is picked to be asked again, and with no marks nothing is picked
 
 ### Requirement: A helper does not ask the user
 
@@ -482,7 +462,7 @@ The system SHALL keep the unchanged rows that are at most three rows away from a
 
 ### Requirement: An agent answers the user's reply before it asks again
 
-After the user replies to an `ask_user` card, the agent SHALL answer what they said before it puts a new card to them. It answers in plain text and ends its turn, or in the `answer_to_reply` parameter of its next `ask_user` call. Every reply to a card SHALL count the same, however it was sent. The new card SHALL show the answer first.
+After the user replies to an `ask_user` card, the agent SHALL answer what they said before it puts a new card to them. It answers in plain text and ends its turn, or in the `answer_to_reply` parameter of its next `ask_user` call. Every reply SHALL count the same, however it was sent. The new card SHALL show the answer first. A refusal of an early card SHALL name the reply.
 
 #### Scenario: The guidance says to answer first
 
@@ -496,8 +476,18 @@ After the user replies to an `ask_user` card, the agent SHALL answer what they s
 
 #### Scenario: Every reply requires an answer before the next card
 
-- **WHEN** the user replies to a card in any of these ways: ticks an option; ticks an option and adds text; types text on the card with no option; or types a message after the card closed, in the same run or in a later one. Then the agent calls `ask_user` in the run that received the reply without `answer_to_reply`, or with it blank
-- **THEN** in every case the tool shows no card and returns the same refusal, which tells the agent to answer in `answer_to_reply`, or in plain text and end its turn
+- **WHEN** the user replies to the card "Which way?" in any of these ways: ticks the option "Lazy picker"; ticks "Lazy picker" and adds text; ticks "Lazy picker" and then sends a message that waits until the run ends; types text on the card with no option; or types a message after the card closed, in the same run or in a later one. Then the agent calls `ask_user` in the run that received the reply without `answer_to_reply`, or with it blank
+- **THEN** in every case the tool shows no card and returns a refusal that tells the agent to answer in `answer_to_reply`, or in plain text and end its turn
+- **AND** the refusal does not contain "The user replied to your last question"
+- **AND** after a tick with no text, the refusal contains `the user picked "Lazy picker"`, the question "Which way?", "That pick is the whole reply." and "Nothing is missing."
+- **AND** after a tick with text, or a tick and then a message, the refusal contains `the user picked "Lazy picker"`, the question "Which way?", "also typed a message", "Nothing is missing." and "If the message is not in the thread yet, it reaches you when you end your turn."
+- **AND** after text with no tick, the refusal contains the question "Which way?", "got a reply: the user's message.", "Nothing is missing." and "If it is not in the thread yet, it reaches you when you end your turn.", and it does not contain "picked"
+
+#### Scenario: The refusal names the reply that armed it
+
+- **WHEN** the agent has two cards open at once, "First?" and "Second?", the user ticks "Lazy picker" on "First?" and then dismisses "Second?" with no text, and the agent calls `ask_user` again without `answer_to_reply`
+- **THEN** the tool shows no card, and the refusal contains `On your question "First?" the user picked "Lazy picker"` and "That pick is the whole reply.", and it does not contain "Second?"
+- **AND** when the run then ends and the user types a message that starts a new run, the next `ask_user` call without `answer_to_reply` shows no card, and its refusal contains `Your question "Second?" got a reply: the user's message.`, and it does not contain "First?" or "picked"
 
 #### Scenario: The answer is shown first on the next card
 
@@ -622,3 +612,61 @@ Main SHALL let only the first answer to an open question card act, from a window
 - **THEN** the phone gets `ok` false with "the driver refused it", the card is still open, and a window send of "SQLite" then answers it
 - **WHEN** a card is closed by Stop and the phone then answers it
 - **THEN** the phone gets `ok` false with "This card is already closed."
+
+### Requirement: A card open when pi-gui stopped is shown again
+
+At launch, the system SHALL show again, with no run and no message, each question marked open in the catalog that no user message follows in its thread. The card SHALL have the request id, content, `askUser` mark and `decisionType` of its record, and be marked `restored`. Other marks SHALL be removed. Its record SHALL read "Waiting for your answer" until it is answered or closed. Its mark SHALL stay until it is closed without an answer or its answer is in the thread.
+
+#### Scenario: Restored from its record, with its mark kept until it closes
+
+- **WHEN** in a thread with a saved conversation an extension asks the choice "Old?" with the options "A" and "B", the thread then gets the user message "go on" and its run ends; the extension then asks the choice "Which database?" with the options "Postgres" and "SQLite", marked `askUser` and with `decisionType` "question", and the confirmation "Approve design: R" with the message "Summary", the tabs "Proposal" and "Design" and `decisionType` "design"; the session is closed with all three open; and a new driver on the same files is asked to restore the three marked questions
+- **THEN** the new driver emits exactly two host requests, with the request ids, kinds, titles, options, message, tabs and `decisionType` of "Which database?" and "Approve design: R", the choice marked `askUser` and both marked `restored`; it returns those two request ids; the catalog marks exactly those two; and the transcript shows both records with no outcome and the record of "Old?" as not answered
+- **AND** after that session is closed and a third driver restores the two marks, it emits the same two host requests again
+- **AND** after the host closes "Which database?" without an answer and answers "Approve design: R" with Confirm, the model receives exactly one request, whose last message contains "Approve design: R" and "Confirm"; after that run ends, the catalog marks nothing, and the transcript shows "Which database?" as not answered and "Approve design: R" as "Confirm"
+
+### Requirement: The answer to a card shown again goes to its thread
+
+An answer to a card shown again (an option, Confirm or Cancel) SHALL reach its thread as one thread message from pi-gui that names the card and the answer, and tells the agent to call again any tool other than `ask_user` that asked it. A close without an answer SHALL send nothing.
+
+#### Scenario: Killed with a card open, launched twice, then answered
+
+- **WHEN** thread "Approve" runs the project tool `approve_design`, which asks the confirmation "Approve design: Kept" with the tabs "Proposal" and "Design" and logs what it returned; thread "Other" has one finished exchange; and the app's process group is killed with SIGKILL and the app is launched again with the same data, with no user input
+- **THEN** with "Approve" selected, the card "Approve design: Kept" is shown, its sidebar row has `data-sidebar-indicator="waiting"`, its transcript has exactly one question record for it, showing "Waiting for your answer", and no `thread-message-row` element
+- **AND** after the user sends "say barrier" in "Other" and its reply "said: barrier" shows, the scripted model has received no request for "Approve" since the kill
+- **AND** when the app is then asked to quit, it shows no quit prompt and exits with code 0; after it is launched again with the same data, "Approve" shows exactly one card "Approve design: Kept" and exactly one question record for it, and after a second "say barrier" in "Other" is answered, the model has still received no request for "Approve" since the kill
+- **AND** after the test runs `send_message_to_thread` from "Other" to "Approve" with "Held note 5N", whose tool result's status is "queued", and the user ticks "Confirm" on the card and clicks the send button, the next request for "Approve" ends with a message that contains "Approve design: Kept" and "Confirm", and the transcript shows a `thread-message-row` element whose `message-project-origin` element reads "From the app"
+- **AND** the model calls `approve_design` again, no card "Approve design: Kept" is shown, the tool's log holds exactly one entry, approved, and the next request holds the tool result "approved"
+- **AND** "Held note 5N" is in the requests for "Approve" after the message from the app, exactly once
+
+### Requirement: Only the user's own message passes a card shown again
+
+While a card shown again is open, messages for its thread that are not the user's own SHALL wait in its queue and start no run. The user's own message, from the window or the phone, SHALL be a reply as for a live card: it closes the card without an answer and reaches the thread.
+
+#### Scenario: The user's own phone message closes a card shown again as a reply
+
+- **WHEN** a fake conversation host holds an idle thread with an open choice marked `restored` and a pending question, and the phone sends the message "use files" to that thread
+- **THEN** the phone message is taken, the host recorded one queue write that holds "use files" and one response that closes the card without an answer, and no direct send
+
+### Requirement: The answer goes first and is kept until it is in the thread
+
+The answer message SHALL go first in the thread's queue, before every message that waited behind the card. The card's mark SHALL stay until the answer message is in the thread. An answer not yet in the thread at a launch SHALL be queued again, once.
+
+#### Scenario: The answer goes before held messages and is not lost before it reaches the thread
+
+- **WHEN** a driver restores the marked confirmation "Approve design: R", its start gate holds every queued start, the app queues the thread message "Held 2H" for the thread, and the host answers the card with Confirm
+- **THEN** the driver's queue holds the answer message first and "Held 2H" second, and the catalog still marks "Approve design: R"
+- **AND** after the session is closed with both still queued, a new driver whose gate lets starts through is asked to restore the mark: it emits no host request, returns the id, and its queue holds exactly one answer message for "Approve design: R"
+- **AND** after the app queues "Held 2H" again, the model's first request ends with the answer message and holds no "Held 2H", a later request holds "Held 2H" once, and the catalog then marks nothing
+- **AND** a third driver asked to restore the same request id emits no host request, queues nothing and returns no id
+
+### Requirement: The same card asked again takes the answer once
+
+When an extension asks a card with the same kind, title, options, message and tabs as a card shown again that the user answered, and no such card was asked in the thread since that answer, the driver SHALL answer it at once with that answer, record it with that outcome, and not show it or mark it open. Each answer SHALL answer at most one card. A card shown again that was closed without an answer SHALL answer nothing.
+
+#### Scenario: One identical card takes the answer, others are shown
+
+- **WHEN** a driver restores the marked choice "Which database?" with the options "Postgres" and "SQLite" and the marked confirmation "Approve design: R" with the message "Summary" and the tabs "Proposal" and "Design", and the host closes the choice without an answer and answers the confirmation with Confirm
+- **AND** the extension then asks "Which database?" again, and "Approve design: R" with the text of the "Design" tab changed, and the host closes both without an answer
+- **AND** the extension then asks "Approve design: R" with the first tabs twice
+- **THEN** the second "Which database?" and the changed "Approve design: R" each emit a host request
+- **AND** the first "Approve design: R" with the first tabs returns true with no host request, is recorded with the outcome "Confirm", and is not marked open; the second emits a host request
