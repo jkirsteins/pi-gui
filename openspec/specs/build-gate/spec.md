@@ -8,7 +8,7 @@ Defines what must hold before a pull request is marked ready: every scenario's c
 
 ### Requirement: Every check passes when run again
 
-The system SHALL run every scenario's "Verified by" command before a pull request is marked ready, and SHALL refuse when any command fails, naming the scenario and showing the output. A command SHALL NOT run again when the check ledger shows it passed on the same code: the worktree is clean, and HEAD's tree differs from the recorded tree only under `openspec/`.
+The system SHALL run the check command that the change's `tasks.md` maps to each scenario before a pull request is marked ready, and SHALL refuse when any command fails, naming the scenario and showing the output. A command SHALL NOT run again when the check ledger shows it passed on the same code: the worktree is clean, and HEAD's tree differs from the recorded tree only under `openspec/`.
 
 #### Scenario: All checks pass
 
@@ -67,16 +67,17 @@ The system SHALL refuse to leave the build stage when the task's change folder d
 
 ### Requirement: The approved spec is pinned
 
-The system SHALL record a fingerprint of the change's delta specs when the user approves the design, and SHALL refuse to leave the build stage when the specs no longer match it. Files of the change outside its delta specs SHALL NOT affect the fingerprint. Edits that only add, remove or change whitespace, including blank lines and line breaks, SHALL NOT affect the fingerprint. Any change to the words of a delta spec SHALL change it.
+The system SHALL record a fingerprint of the change's contract on design approval, and SHALL refuse to leave the build stage when the contract no longer matches it. The contract is the delta specs, the review bar and the mappings in `tasks.md`. The approved copy SHALL hold all three. An edit that only changes whitespace SHALL NOT change the fingerprint, unless it changes which command a scenario maps to. Any other change to the contract SHALL change it.
 
 #### Scenario: A check is weakened after approval
 
-- **WHEN** a scenario's "Verified by" command is edited after the design was approved
-- **THEN** the build gate fails and says the specs changed after approval
+- **WHEN** after approval the command that `tasks.md` maps to a scenario is edited, and nothing else changes
+- **AND** in a second case `tasks.md` has a mapping of a scenario and, separated by blank lines, an indented mapping of the same scenario that the gates do not read, and after approval only their indentation is swapped
+- **THEN** in both cases the fingerprint changes, and the build gate fails and says the specs changed after approval
 
 #### Scenario: Ticking off tasks does not break the approval
 
-- **WHEN** the change's tasks file is edited after approval
+- **WHEN** after approval a task in `tasks.md` is ticked, a task is added above the `## Scenario checks` section, and a `## Review fix round 1` section is added after it that holds a line in the form of a scenario mapping
 - **THEN** the fingerprint is unchanged
 
 #### Scenario: Formatting the spec does not break the approval
