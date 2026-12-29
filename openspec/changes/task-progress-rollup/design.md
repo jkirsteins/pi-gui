@@ -78,6 +78,8 @@ export class TaskProgressOwner {
   constructor(deps: TaskProgressDeps);
   /** One pass over all leads; resolves when done. A call during a pass returns that pass. */
   tick(): Promise<void>;
+  /** Waits for a running pass, then runs one that started after the call. Used by the test hook. */
+  refresh(): Promise<void>;
   progressFor(key: string): TaskProgressView | undefined;
 }
 ```
@@ -88,7 +90,7 @@ A pass, for each lead in order, one at a time: `readState(path)`; when it is und
 
 - `leads()` returns, without duplicates: every session whose title has a stage tag from `splitStageTitle` other than `Done`, `Merged` or `Closed`, with its workspace's path; and the lead of every workflow node with status `running`, with its workspace's path.
 - Start the pass at startup and every 60 seconds (`PROGRESS_REFRESH_MS` from `progress.ts`) with one interval, cleared where the store disposes its other timers. `changed` calls `this.emit()`.
-- Add `tickTaskProgress(): Promise<void>` that runs `owner.tick()`.
+- Add `tickTaskProgress(): Promise<void>` that runs `owner.refresh()`; the timer and startup call `owner.tick()`.
 - In `emit()`, add `withTaskProgress(state)` next to `withTurnWait`. It sets `taskProgress` on a record whose view differs (compare the four strings), removes it from a record the owner has none for, and keeps the identity of unchanged records and workspaces.
 
 ### 5. Test hook (`main.ts`)

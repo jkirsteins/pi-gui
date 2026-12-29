@@ -33,7 +33,10 @@ export function formatDuration(ms: number): string {
 /** Trees never change, so whether two of them differ only under openspec/ is cached. */
 const sameCodeCache = new Map<string, boolean>();
 
+const OBJECT_ID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+
 async function sameCode(root: string, a: string, b: string, exec: Exec): Promise<boolean> {
+  if (!OBJECT_ID.test(a) || !OBJECT_ID.test(b)) return false;
   if (a === b) return true;
   const key = `${a}:${b}`;
   const cached = sameCodeCache.get(key);

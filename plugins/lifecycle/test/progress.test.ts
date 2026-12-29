@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -158,7 +158,14 @@ test("the short forms and the loop text agree with the full line", () => {
   assert.equal(loopText(facts), undefined);
 
   const unknown = { ...facts, scenarios: { ...facts.scenarios!, known: false } };
-  assert.ok(progressShort(state, unknown, NOW, true).includes(" - not checked yet - "));
+  assert.equal(
+    progressShort(state, unknown, NOW, true),
+    "Build 2h 05m - not checked yet - commit 40m ago - quiet 12m",
+  );
+  assert.equal(
+    progressShort(state, unknown, NOW, false),
+    "2h 05m - not checked yet - commit 40m ago - quiet 12m",
+  );
 
   const design: ProgressFacts = {
     stageEnteredAt: NOW - 3 * MIN,
@@ -189,4 +196,14 @@ test("the short forms and the loop text agree with the full line", () => {
   assert.ok(last!.endsWith(" (+1 more)"));
   assert.ok(!progressShort(state, loop, NOW, true).includes("Failed"));
   assert.ok(!progressShort(state, loop, NOW, false).includes("Failed"));
+});
+
+test("a ledger tree that is not an object id runs no git and does not count", async () => {
+  const r = repo(["A", "B"]);
+  r.commit("src/a.ts", 40 * 60);
+  const marker = join(mkdtempSync(join(tmpdir(), "lifecycle-marker-")), "marker");
+  recordRun(r.root, { command: "check-A", exitCode: 0, tree: `--output=${marker}`, at: NOW });
+  const text = await line(r.root, r.state({ stageEnteredAt: NOW - 5 * MIN }));
+  assert.equal(existsSync(marker), false);
+  assert.ok(text.includes("Scenarios not known yet"));
 });

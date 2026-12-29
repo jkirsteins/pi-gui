@@ -251,7 +251,7 @@ import {
 import { createWorkflowOwner, type AnswerResult } from "../workflows/app-store-workflows";
 import { ThreadPauseOwner, type ThreadPauseView } from "../thread-pause/pause-owner";
 import { ThreadPauseStore } from "../thread-pause/pause-store";
-import { TaskProgressOwner } from "../workflows/task-progress-owner";
+import { TASK_PROGRESS_EXEC_TIMEOUT_MS, TaskProgressOwner } from "../workflows/task-progress-owner";
 import { readWorkflowsFile, writeWorkflowsFile } from "../workflows/workflow-store";
 import { cpus, loadavg } from "node:os";
 import { LoadMonitor } from "../turn-gate/load-monitor";
@@ -546,6 +546,7 @@ export class DesktopAppStore {
     this.taskProgress = new TaskProgressOwner({
       now: () => Date.now(),
       exec: nodeExec,
+      execTimeoutMs: TASK_PROGRESS_EXEC_TIMEOUT_MS,
       leads: () => this.taskProgressLeads(),
       changed: () => {
         this.emit();
@@ -2206,11 +2207,11 @@ export class DesktopAppStore {
   }
 
   tickTaskProgress(): Promise<void> {
-    return this.taskProgress.tick();
+    return this.taskProgress.refresh();
   }
 
   private tickTaskProgressInBackground(): void {
-    this.tickTaskProgress().catch((error: unknown) => {
+    this.taskProgress.tick().catch((error: unknown) => {
       console.error("[app-store] tickTaskProgress failed", error);
     });
   }
