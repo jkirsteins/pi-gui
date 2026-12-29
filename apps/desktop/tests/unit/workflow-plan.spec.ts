@@ -952,3 +952,79 @@ test("a decision entry is posted only after a write that has it", async () => {
   expect(durable[0]!.nodes.map((entry) => entry.taskId)).not.toContain("TASK-1.6");
   expect(durable[0]).not.toHaveProperty("unpostedDecisions");
 });
+
+test("an approved skip is saved", async () => {
+  const asked = changeSetup();
+  expect(asked.tool.description).toContain("skip waiting or failed subtasks");
+  const before = structuredClone(asked.state.workflows[0]!.nodes);
+  const reply = await asked.run({ skip: ["TASK-1.2", "TASK-1.6"] });
+  expect(reply).toContain("approved the change");
+  expect(asked.cards).toHaveLength(1);
+  expect(asked.cards[0]?.message).toContain("Skip: TASK-1.2, TASK-1.6.");
+  const nodes = asked.state.workflows[0]!.nodes;
+  const byId = (id: string) => nodes.find((entry) => entry.taskId === id)!;
+  expect(byId("TASK-1.2")).toMatchObject({ status: "skipped", lead: lead("l2") });
+  expect(byId("TASK-1.2").error).toBeUndefined();
+  expect(byId("TASK-1.6").status).toBe("skipped");
+  expect(byId("TASK-1.4").waitsOn).toEqual(["TASK-1.2"]);
+  const others = (list: readonly WorkflowNode[]) =>
+    list.filter((entry) => !["TASK-1.2", "TASK-1.6"].includes(entry.taskId));
+  expect(others(nodes)).toEqual(others(before));
+
+  const deciding = changeSetup(() => true);
+  await deciding.run({ skip: ["TASK-1.2", "TASK-1.6"], lead_decisions: { design } });
+  expect(deciding.cards).toHaveLength(0);
+  expect(deciding.state.workflows[0]!.nodes).toEqual(nodes);
+  expect(deciding.entries).toHaveLength(1);
+  expect(deciding.entries[0]).toMatchObject({
+    details: { what: expect.stringContaining("Skip: TASK-1.2, TASK-1.6.") },
+  });
+});
+
+test("skips that are refused, declined or out of date change nothing", async () => {
+  const { state, cards, run, setAnswer } = changeSetup();
+  const before = structuredClone(state.workflows);
+  expect([
+    await run({ skip: ["TASK-1.7"] }),
+    await run({ skip: ["TASK-1.1"] }),
+    await run({ skip: ["TASK-9"] }),
+    await run({ skip: ["TASK-1.2"], satisfied: ["TASK-1.2"] }),
+    await run({ skip: ["TASK-1.6"], drop: ["TASK-1.6"] }),
+  ]).toEqual([
+    "TASK-1.7 is running; only a waiting or failed subtask can be skipped. Nothing was changed.",
+    "TASK-1.1 is merged; only a waiting or failed subtask can be skipped. Nothing was changed.",
+    "TASK-9 is not a subtask of this workflow. Nothing was changed.",
+    "TASK-1.2 is named in both skip and satisfied. Nothing was changed.",
+    "TASK-1.6 is named in both skip and drop. Nothing was changed.",
+  ]);
+  expect(cards).toHaveLength(0);
+  expect(state.workflows).toEqual(before);
+
+  setAnswer(() => false);
+  expect(await run({ skip: ["TASK-1.2"] })).toContain("did not approve");
+  expect(cards).toHaveLength(1);
+  expect(state.workflows).toEqual(before);
+
+  setAnswer(() => {
+    state.workflows = state.workflows.map((workflow) => ({
+      ...workflow,
+      nodes: workflow.nodes.map((entry) =>
+        entry.taskId === "TASK-1.6" ? { ...entry, status: "running" as const } : entry,
+      ),
+    }));
+    return true;
+  });
+  expect(await run({ skip: ["TASK-1.6"] })).toContain("Nothing was changed");
+  expect(cards).toHaveLength(2);
+  const expected = structuredClone(before);
+  expected[0]!.nodes[5]!.status = "running";
+  expect(state.workflows).toEqual(expected);
+
+  setAnswer(() => true);
+  await run({ skip: ["TASK-1.2"] });
+  const saved = structuredClone(state.workflows);
+  expect(await run({ edges: [edge("TASK-1.2", "TASK-1.3")] })).toBe(
+    "TASK-1.2 is skipped, so it cannot wait on another subtask. Nothing was changed.",
+  );
+  expect(state.workflows).toEqual(saved);
+});

@@ -97,6 +97,8 @@ export interface PlanChange {
   readonly satisfied: readonly string[];
   /** Waiting subtasks to remove. */
   readonly drop: readonly string[];
+  /** Waiting or failed subtasks to leave out of this run. */
+  readonly skip?: readonly string[];
   /** Subtasks of the parent to add; each starts with no dependencies before the edges apply. */
   readonly add?: readonly AddedNode[];
   /** The full new edges of the subtasks that have not started; undefined keeps the current ones. */
@@ -130,7 +132,9 @@ export function changePlan<N extends WorkflowNodeView>(
   const all = [...nodes, ...added.map((entry) => ({ ...entry, waitsOn: [] }) as unknown as N)];
   const byId = new Map(all.map((node) => [node.taskId, node]));
   const edges = change.edges ?? [];
+  const skip = change.skip ?? [];
   for (const id of [
+    ...skip,
     ...change.satisfied,
     ...change.drop,
     ...edges.flatMap((edge) => [edge.task, edge.waitsOn]),
@@ -138,6 +142,13 @@ export function changePlan<N extends WorkflowNodeView>(
     if (!byId.has(id)) return `${id} is not a subtask of this workflow.`;
   for (const id of change.satisfied)
     if (change.drop.includes(id)) return `${id} is named in both satisfied and drop.`;
+  for (const id of skip) {
+    if (change.satisfied.includes(id)) return `${id} is named in both skip and satisfied.`;
+    if (change.drop.includes(id)) return `${id} is named in both skip and drop.`;
+    const status = byId.get(id)!.status;
+    if (status !== "waiting" && status !== "failed")
+      return `${id} is ${status}; only a waiting or failed subtask can be skipped.`;
+  }
   for (const id of change.satisfied) {
     const status = byId.get(id)!.status;
     if (status !== "failed")
@@ -151,6 +162,8 @@ export function changePlan<N extends WorkflowNodeView>(
     if (change.drop.includes(edge.task) || change.drop.includes(edge.waitsOn))
       return `The edge ${edge.task} waits on ${edge.waitsOn} names a dropped subtask.`;
   for (const edge of edges) {
+    if (skip.includes(edge.task) || byId.get(edge.task)!.status === "skipped")
+      return `${edge.task} is skipped, so it cannot wait on another subtask.`;
     if (!addedIds.has(edge.task) && byId.get(edge.task)!.status !== "waiting")
       return `${edge.task} has already started, so it cannot wait on another subtask.`;
   }
@@ -162,6 +175,9 @@ export function changePlan<N extends WorkflowNodeView>(
       if (change.satisfied.includes(node.taskId)) {
         const { error: _error, ...rest } = node;
         next = { ...rest, status: "merged" } as N;
+      } else if (skip.includes(node.taskId)) {
+        const { error: _error, ...rest } = node;
+        next = { ...rest, status: "skipped" } as N;
       }
       const waitsOn =
         change.edges && (next.status === "waiting" || addedIds.has(node.taskId))

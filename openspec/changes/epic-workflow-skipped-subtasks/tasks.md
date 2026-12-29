@@ -10,8 +10,8 @@
 
 ## 3. Plan change
 
-- [ ] 3.1 Write the tests "an approved skip is saved" and "skips that are refused, declined or out of date change nothing" in `workflow-plan.spec.ts`. See them fail. The first test also covers the tool description and a thread that decides its plan changes (`changeSetup(() => true)`).
-- [ ] 3.2 Add `skip` to `PlanChange`, `changePlan`, the tool, the card and the decision text (design 3 and 5).
+- [x] 3.1 Write the tests "an approved skip is saved" and "skips that are refused, declined or out of date change nothing" in `workflow-plan.spec.ts`. See them fail. The first test also covers the tool description and a thread that decides its plan changes (`changeSetup(() => true)`).
+- [x] 3.2 Add `skip` to `PlanChange`, `changePlan`, the tool, the card and the decision text (design 3 and 5).
 - [ ] 3.3 Write the test "a skipped subtask stays skipped over later runs and its dependents start" in `workflow-runner.spec.ts`. Make it pass.
 
 ## 4. Agent wording
