@@ -154,6 +154,7 @@ import {
   statusOfEvent,
   withLiveSessionStatus,
   updateSessionRecord,
+  withArchivedSessions,
 } from "../conversation/app-store-session-state";
 import { StreamingUiPublisher } from "../conversation/streaming-ui-publisher";
 import type { RefreshStateOptions } from "./refresh-state-options";
@@ -1121,7 +1122,18 @@ export class DesktopAppStore {
       beginArchiving: (sessionRef) =>
         void this.archivingThreads.set(sessionKey(sessionRef), sessionRef),
       endArchiving: (sessionRef) => void this.archivingThreads.delete(sessionKey(sessionRef)),
+      markArchiving: (target, family) => this.markArchiving(target, family),
       clearArchivePending: (target) => this.clearArchivePending(target),
+      noteArchived: (threads) => {
+        this.state = {
+          ...this.state,
+          workspaces: withArchivedSessions(
+            this.state.workspaces,
+            threads,
+            new Date().toISOString(),
+          ),
+        };
+      },
       withError: (error) => this.withError(error),
       withErrorHandling: (fn) => this.withErrorHandling(fn),
       selectSessionFast: (target) => this.selectSessionFast(target),
@@ -5805,6 +5817,22 @@ export class DesktopAppStore {
     });
   }
 
+  /** An archive starts: its threads leave every list before the slow work. */
+  private markArchiving(
+    target: WorkspaceSessionTarget,
+    family: readonly WorkspaceSessionTarget[],
+  ): void {
+    const key = sessionKey(target);
+    this.archivePending.announce(
+      key,
+      [target, ...family].map(sessionKey),
+      this.sessionFromState(target)?.status === "running",
+    );
+    // Without this the mark would go when the archive stops the run.
+    this.archivePending.noteRequested(key);
+    this.emit();
+  }
+
   clearArchivePending(target: WorkspaceSessionTarget): void {
     this.archivePending.clear(sessionKey(target));
   }
@@ -7258,7 +7286,7 @@ export class DesktopAppStore {
     };
   }
 
-  /** Projects the threads waiting for their archive onto their records; other rows keep their identity. */
+  /** Projects the threads waiting for or running their archive onto their records; other rows keep their identity. */
   private withArchivePending(input: DesktopAppState): DesktopAppState {
     const pending = this.archivePending.size > 0;
     if (!pending && !this.projectedArchivePending) {
@@ -7269,9 +7297,11 @@ export class DesktopAppStore {
     const workspaces = input.workspaces.map((workspace) => {
       let sessionsChanged = false;
       const sessions = workspace.sessions.map((session) => {
-        const marked = this.archivePending.isMarked(
-          sessionKey({ workspaceId: workspace.id, sessionId: session.id }),
-        );
+        const marked =
+          !session.archivedAt &&
+          this.archivePending.isMarked(
+            sessionKey({ workspaceId: workspace.id, sessionId: session.id }),
+          );
         if (marked === (session.archivePending === true)) {
           return session;
         }
@@ -7544,6 +7574,14 @@ export class DesktopAppStore {
       delete (driver as { respondToHostUiRequest?: unknown }).respondToHostUiRequest;
       return Promise.reject(new Error(message));
     };
+  }
+
+  /** Test mode: the runtime call that archives this thread fails with this message. */
+  failArchiveForTest(sessionId: string, message: string): void {
+    const driver = this.driver;
+    const archive = driver.archiveSession.bind(driver);
+    driver.archiveSession = (sessionRef) =>
+      sessionRef.sessionId === sessionId ? Promise.reject(new Error(message)) : archive(sessionRef);
   }
 
   pendingAutoTitleCountForTest(): number {
