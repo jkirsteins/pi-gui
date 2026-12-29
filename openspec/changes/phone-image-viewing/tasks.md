@@ -44,6 +44,6 @@
 
 ## 7. Finish
 
-- [ ] 7.1 Look at screenshots of the bar, "Tap to load" and the viewer, in light and dark, portrait and landscape, and of a path image on the desktop.
-- [ ] 7.2 Run `node scripts/check-client-core-owner.mjs`, `node apps/ios/scripts/ios.mjs guardrails` and the baseline checks in `docs/ci-baseline.md`. Fix what this change broke.
-- [ ] 7.3 Review the diff for unused code and duplicate paths. Commit and push.
+- [x] 7.1 Look at screenshots of the bar, "Tap to load" and the viewer, in light and dark, portrait and landscape, and of a path image on the desktop.
+- [x] 7.2 Run `node scripts/check-client-core-owner.mjs`, `node apps/ios/scripts/ios.mjs guardrails` and the baseline checks in `docs/ci-baseline.md`. Fix what this change broke.
+- [x] 7.3 Review the diff for unused code and duplicate paths. Commit and push.

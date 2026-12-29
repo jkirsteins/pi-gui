@@ -69,6 +69,8 @@ export interface SessionTranscriptCustomMessage {
   readonly threadMessage?: ThreadMessageDetails;
   /** Set for a `pi-gui.decision` entry with readable details: a lead's own decision. */
   readonly decision?: DecisionDetails;
+  /** The tool call that wrote this answer entry; set only for an answer. */
+  readonly toolCallId?: string;
 }
 
 /** The custom entry type an extension writes with `pi.appendEntry` to show a card in pi-gui. */

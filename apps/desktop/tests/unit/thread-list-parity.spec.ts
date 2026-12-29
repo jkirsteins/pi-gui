@@ -366,7 +366,8 @@ function results({ state }: GeneratedState, seed: number) {
         nextMilestones(nodes, nodes, ["a"], undefined),
         nextMilestones(nodes, after, undefined, names.slice(1)),
       ],
-      counts,
+      // The recorded digests predate the skipped count, and no generated state skips.
+      counts: { ...counts, skipped: undefined },
       progress: workflowProgressText(counts),
     };
   });

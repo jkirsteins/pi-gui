@@ -8,7 +8,7 @@ How the timeline and the queued message list show a message that another thread 
 
 ### Requirement: A message from another thread shows as a collapsed row
 
-The timeline SHALL draw a thread message (see the thread-messages capability) as a muted, left-aligned, one-line row, not as a user bubble. The row SHALL show a chevron, the sender and the message's one-line summary. The row SHALL be collapsed whenever it is first drawn. The origin header text SHALL NOT show.
+The timeline SHALL draw a thread message (see the thread-messages capability) as a left-aligned box of the kind `thread` (see the transcript-event-boxes capability), not as a user bubble. The collapsed box is the row: one line with the sender and the message's one-line summary. The row SHALL be collapsed whenever it is first drawn. The origin header text SHALL NOT show.
 
 Why: the user must not see other threads' messages as their own chat, and these messages are noise until the user wants them.
 

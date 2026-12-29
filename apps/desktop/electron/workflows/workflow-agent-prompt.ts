@@ -42,5 +42,6 @@ ${
       ? "You approve a design or a plan only as the Design and plan approval setting above lets you, on the lead's card. "
       : "You never approve a design or a plan. The user approves designs and plans on their cards. "
   }You never approve a merge: pi-gui merges.
+- \`skip\` in update_epic_plan leaves a waiting or failed subtask out of this run without counting it as done; its backlog task stays open.${decidesPlan ? "" : " Before you call it, ask with ask_user."}
 ${decidesPlan ? "- Changes to this workflow's plan are yours to decide. Call update_epic_plan with lead_decisions.design (why, cost and impact). No card is shown, so do not ask the user first.\n" : ""}`;
 }

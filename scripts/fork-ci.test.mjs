@@ -9,7 +9,7 @@ import { parse } from "yaml";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const REPO = "jkirsteins/pi-gui";
-const CHECKS = ["pnpm check", "lifecycle tests", "openspec validate", "ios lint"];
+const CHECKS = ["pnpm check", "lifecycle tests", "openspec validate", "ios lint", "rust check"];
 const UPSTREAM = [
   "ci.yml",
   "claude-code-review.yml",
@@ -28,8 +28,8 @@ const gh = (...args) => {
 };
 const ghJson = (...args) => JSON.parse(gh(...args));
 
-test("the fork CI workflow runs four checks on pull requests into jk and pushes to jk", () => {
-  const { on, jobs, concurrency } = workflow();
+test("the fork CI workflow runs its checks on pull requests into jk and pushes to jk", () => {
+  const { on, jobs, concurrency, defaults } = workflow();
   assert.deepEqual(on, { pull_request: { branches: ["jk"] }, push: { branches: ["jk"] } });
   assert.deepEqual(concurrency, {
     group: "fork-ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}",
@@ -48,6 +48,7 @@ test("the fork CI workflow runs four checks on pull requests into jk and pushes 
     "lifecycle-tests",
     "openspec-validate",
     "ios-lint",
+    "rust-check",
   ]);
   assert.deepEqual(
     Object.values(jobs).map((job) => job.name),
@@ -55,7 +56,7 @@ test("the fork CI workflow runs four checks on pull requests into jk and pushes 
   );
   assert.deepEqual(
     Object.values(jobs).map((job) => job["runs-on"]),
-    ["ubuntu-latest", "ubuntu-latest", "ubuntu-latest", "ubuntu-24.04"],
+    ["ubuntu-latest", "ubuntu-latest", "ubuntu-latest", "ubuntu-24.04", "ubuntu-latest"],
   );
   const version = JSON.parse(
     readFileSync(join(root, "apps/desktop/bundled-tools/package.json"), "utf8"),
@@ -75,6 +76,13 @@ test("the fork CI workflow runs four checks on pull requests into jk and pushes 
     `npx -y @fission-ai/openspec@${version} validate --all --no-interactive`,
   ]);
   assert.deepEqual(runsOf(jobs["ios-lint"]), ["node apps/ios/scripts/ios.mjs lint"]);
+  assert.deepEqual(runsOf(jobs["rust-check"]), [
+    "pnpm install --frozen-lockfile",
+    "pnpm check:rust",
+  ]);
+  assert.equal(defaults, undefined);
+  assert.equal(jobs["rust-check"].defaults, undefined);
+  for (const step of jobs["rust-check"].steps) assert.equal(step["working-directory"], undefined);
 });
 
 test(
@@ -124,7 +132,7 @@ test("the ios lint job's command fails on badly formatted Swift", { timeout: 900
   assert.equal(second.status, 0, second.stdout + second.stderr);
 });
 
-test("this branch's pull request passed the four fork CI checks", () => {
+test("this branch's pull request passed the fork CI checks", () => {
   const { headRefOid, statusCheckRollup } = ghJson(
     "pr",
     "view",
@@ -152,7 +160,7 @@ test("the inherited upstream workflows are disabled on the fork", () => {
   assert.equal(state("fork-ci.yml"), "active");
 });
 
-test("jk requires the four fork CI checks on an up-to-date branch", () => {
+test("jk requires every job of its fork CI workflow on an up-to-date branch", () => {
   const listed = ghJson("api", `repos/${REPO}/rulesets`).find(
     (entry) => entry.name === "jk required checks",
   );
@@ -167,12 +175,21 @@ test("jk requires the four fork CI checks on an up-to-date branch", () => {
   const rule = ruleset.rules.find((entry) => entry.type === "required_status_checks");
   assert.ok(rule);
   assert.equal(rule.parameters.strict_required_status_checks_policy, true);
+  const onJk = parse(
+    gh(
+      "api",
+      "-H",
+      "Accept: application/vnd.github.raw",
+      `repos/${REPO}/contents/.github/workflows/fork-ci.yml?ref=jk`,
+    ),
+  );
+  const names = Object.values(onJk.jobs).map((job) => job.name);
   const checks = [...rule.parameters.required_status_checks].sort((a, b) =>
     a.context.localeCompare(b.context),
   );
   assert.deepEqual(
     checks.map((entry) => entry.context),
-    [...CHECKS].sort((a, b) => a.localeCompare(b)),
+    names.sort((a, b) => a.localeCompare(b)),
   );
   for (const entry of checks) assert.equal(entry.integration_id, 15368);
 });

@@ -4,6 +4,7 @@
 //! TypeScript runs the effects and shows the text; it decides nothing.
 
 mod client;
+mod events;
 mod merge_queue;
 mod thread_list;
 
@@ -108,6 +109,20 @@ pub fn image_show(src: &str, failed: bool, named: bool) -> String {
     .to_owned()
 }
 
+/// Whether a tool's calls are drawn as event boxes.
+#[wasm_bindgen(js_name = isEventTool)]
+#[must_use]
+pub fn is_event_tool(tool_name: &str) -> bool {
+    pi_client_core::events::event_tool(tool_name).is_some()
+}
+
+/// What the event box of a transcript item shows, as JSON; `null` for an item that is not one.
+#[wasm_bindgen(js_name = eventView)]
+#[must_use]
+pub fn event_view(item: &str) -> String {
+    events::view_json(item).unwrap_or_else(|| "null".to_owned())
+}
+
 /// The stage badge of a thread row, as JSON: its label and its queue mark.
 #[wasm_bindgen(js_name = mergeQueueStageBadge)]
 #[must_use]
@@ -154,7 +169,7 @@ pub fn thread_cost_rows(billing: Option<String>, subscription: bool, dollars: &s
 /// The client core of one window.
 #[wasm_bindgen]
 pub struct ClientCore {
-    client: DesktopClient<u32, JsValue, JsValue>,
+    client: DesktopClient<JsValue, JsValue>,
     merge_queue: MergeQueueRow,
 }
 
