@@ -1,5 +1,5 @@
 import { sessionKey } from "@pi-gui/session-driver";
-import type { SessionDriverEvent, SessionSnapshot } from "@pi-gui/session-driver";
+import type { SessionDriverEvent, SessionRef, SessionSnapshot } from "@pi-gui/session-driver";
 import type {
   DesktopAppState,
   SessionRecord,
@@ -147,4 +147,22 @@ export function statusOfEvent(event: SessionDriverEvent): SessionRecord["status"
     default:
       return undefined;
   }
+}
+
+/** Stamps threads whose archive is saved; a record that already has the time keeps it. */
+export function withArchivedSessions(
+  workspaces: readonly WorkspaceRecord[],
+  threads: readonly SessionRef[],
+  archivedAt: string,
+): WorkspaceRecord[] {
+  const keys = new Set(threads.map(sessionKey));
+  return workspaces.map((workspace) => ({
+    ...workspace,
+    sessions: workspace.sessions.map((session) =>
+      !session.archivedAt &&
+      keys.has(sessionKey({ workspaceId: workspace.id, sessionId: session.id }))
+        ? { ...session, archivedAt }
+        : session,
+    ),
+  }));
 }
