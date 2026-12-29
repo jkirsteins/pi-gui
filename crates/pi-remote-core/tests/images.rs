@@ -474,3 +474,49 @@ fn a_held_image_loads_after_a_tap_and_steps_aside_for_a_small_one() {
     assert_eq!(state(&shell, GIF), Some(ImageStateView::Ready));
     assert_eq!(joined(&shell, GIF), gif);
 }
+
+#[test]
+fn a_resumed_image_that_became_shorter_starts_again() {
+    const KEY: &str = "file:/tmp/a.png";
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    open_empty(&mut desktop, &mut shell);
+
+    let image = picture(0)[..300_000].to_vec();
+    shell.send(Event::LoadImage { key: KEY.into() });
+    let first = asked(&mut desktop, &shell);
+    answer(&mut desktop, &mut shell, &first[0], &image);
+    let window = asked(&mut desktop, &shell);
+    answer(&mut desktop, &mut shell, &window[0], &image);
+    shell.closed(1006);
+    shell.advance(500);
+    let mut desktop = desktop.restarted();
+    assert_eq!(shell.connect_and_handshake(&mut desktop), Ok(false));
+    desktop.read(&shell);
+    open(&mut desktop, &mut shell, 1);
+    let resumed = asked(&mut desktop, &shell);
+    assert_eq!(resumed.len(), 1);
+    let (_, offset, attempt, _) = resumed[0];
+    assert_eq!(offset as usize, 2 * PAGE);
+
+    shell.deliver(
+        &mut desktop,
+        &Message::ImageMissing {
+            thread: "T".into(),
+            image: file("/tmp/a.png"),
+            offset,
+            attempt,
+        },
+    );
+    let again = asked(&mut desktop, &shell);
+    assert_eq!(again.len(), 1);
+    assert_eq!(again[0].1, 0);
+    assert_ne!(again[0].2, attempt);
+
+    let shorter = picture(1)[..20_000].to_vec();
+    answer(&mut desktop, &mut shell, &again[0], &shorter);
+    assert_eq!(state(&shell, KEY), Some(ImageStateView::Ready));
+    let last = shell.images.last().expect("an image piece");
+    assert_eq!((last.offset, last.total), (0, 20_000));
+    assert_eq!(joined(&shell, KEY), shorter);
+}

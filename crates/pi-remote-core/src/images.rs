@@ -438,13 +438,16 @@ impl Model {
         let Some(slot) = self.images.slot_of(thread, image, attempt) else {
             return Command::done();
         };
-        if self
-            .images
-            .slot(slot)
-            .as_ref()
-            .is_none_or(|transfer| transfer.received != offset)
-        {
+        let Some(transfer) = self.images.slot(slot).as_ref() else {
             return Command::done();
+        };
+        if transfer.received != offset {
+            return Command::done();
+        }
+        // The first request of a resumed attempt: the file may have become shorter.
+        if transfer.page.is_none() && transfer.received > 0 {
+            self.retry_transfer(slot, true);
+            return self.request_pages(slot);
         }
         self.end_transfer(slot, ImageState::Failed(String::new()))
     }

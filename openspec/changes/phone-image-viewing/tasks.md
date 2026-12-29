@@ -54,7 +54,7 @@ The plans, the evidence and the tests are in `design.md`, section "Review fix ro
 
 - [x] R1.1 (finding 1, rule 4) `sips` reads only a checked private copy made through the open handle: `phone-image-copy.ts`, `phone-images.ts`. Test `a copy is made from the file that was checked, and only while it is an image` in `phone-image-copy.spec.ts`.
 - [x] R1.3 (finding 3, rule 1) Move `PhoneImageQueue` to `phone-image-queue.ts`; read the answer before taking the token. Test `a page read that waits lets no more than 32 pages out at once` in `phone-images.spec.ts`.
-- [ ] R1.4 (finding 4, rule 2) A refused first request of a resumed attempt starts again from 0: `on_image_missing` in `images.rs`. Test `a_resumed_image_that_became_shorter_starts_again` in `crates/pi-remote-core/tests/images.rs`.
+- [x] R1.4 (finding 4, rule 2) A refused first request of a resumed attempt starts again from 0: `on_image_missing` in `images.rs`. Test `a_resumed_image_that_became_shorter_starts_again` in `crates/pi-remote-core/tests/images.rs`.
 - [ ] R1.5 (finding 5, rule 2) A PNG not known after 1000 chunks counts as animated: `isAnimated`. Test `a PNG with acTL after more than 1000 chunks counts as animated` in `phone-image-copy.spec.ts`.
 - [ ] R1.6 (finding 6, rule 1) Drive paths decode to one form: `decoded_path`. Test `a_windows_file_url_and_its_drive_path_are_one_image` in `crates/pi-client-core/tests/image_paths.rs`.
 - [ ] R1.7 (finding 7, rule 2) `ViewerPageSync` decides the page after a swipe; a cancelled swipe shows the core's place. Tests `ViewerPageSyncTests` (two tests); add the file to `PiUITests` in `project.yml`.
