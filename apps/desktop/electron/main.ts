@@ -52,7 +52,7 @@ import { RemoteBridgeOwner } from "./remote/remote-bridge-owner";
 import { loadOrCreateRemoteIdentity, readRemoteIdentity } from "./remote/remote-identity";
 import { projectOf } from "./mcp/project-dir";
 import { SharedMcpServers } from "./mcp/shared-mcp-servers";
-import { startProcessGuard } from "./platform/process-guard";
+import { startProcessGuard, type ProcessGuard } from "./platform/process-guard";
 import { installPupSkills } from "./skills/pup-skills";
 import { PendingComposerDraftFlusher } from "./windows/pending-draft-flush";
 import { windowChromeArguments, windowChromeOptions } from "./windows/window-chrome";
@@ -1071,11 +1071,15 @@ if (!hasSingleInstanceLock) {
   app.exit(0);
 }
 
+let processGuard: ProcessGuard | undefined;
 if (hasSingleInstanceLock && process.platform === "darwin") {
-  startProcessGuard({
-    helperPath: app.isPackaged
-      ? path.join(process.resourcesPath, "..", "MacOS", "pi-gui-process-guard")
-      : path.join(app.getAppPath(), "build", "native", "pi-gui-process-guard"),
+  const standIn = appTestMode ? process.env.PI_APP_TEST_PROCESS_GUARD : undefined;
+  processGuard = startProcessGuard({
+    helperPath:
+      standIn ||
+      (app.isPackaged
+        ? path.join(process.resourcesPath, "..", "MacOS", "pi-gui-process-guard")
+        : path.join(app.getAppPath(), "build", "native", "pi-gui-process-guard")),
     recordsDir: path.join(configuredUserDataDir, "process-guard"),
   });
 }
@@ -1121,6 +1125,8 @@ app
     if (!hasSingleInstanceLock) {
       return;
     }
+    // Nothing that could be left behind runs before the watchdog has recorded this run.
+    await processGuard?.ready;
     dockVisibleAtReady = app.dock?.isVisible();
     startLagProbe();
     milestone("app-ready");

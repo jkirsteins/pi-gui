@@ -1,26 +1,125 @@
-import { mkdtemp } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { chmod, mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { makeUserDataDir } from "../helpers/electron-app";
+import { EDITOR_CATALOG } from "../../electron/platform/editors/editor-catalog";
+import {
+  makeUserDataDir,
+  makeWorkspace,
+  waitForWorkspaceByPath,
+  type PiAppWindow,
+} from "../helpers/electron-app";
 import {
   connectToApp,
   delay,
   desktopDir,
+  disconnectApps,
+  electronBundle,
   expectGone,
   isAlive,
   killAll,
   macosLaunchEnv,
   makeScriptApp,
   openBundle,
+  openThroughMacos,
   readPid,
   requestQuit,
   shellQuote,
+  startStrayProcess,
   watchdogPid,
 } from "../helpers/macos-app-launch";
 
 test.skip(process.platform !== "darwin", "macOS coalitions only");
+test.afterEach(disconnectApps);
+
+/** The dev app opened through macOS with a test HOME, a workspace and a selected thread. */
+async function openApp(userDataDir: string, workspace: string, home: string) {
+  const app = await openThroughMacos({
+    appBundle: electronBundle(),
+    args: [desktopDir],
+    userDataDir,
+    options: { initialWorkspaces: [workspace], envOverrides: { HOME: home } },
+  });
+  const { id } = await waitForWorkspaceByPath(app.window, workspace);
+  await app.window.evaluate(
+    (workspaceId) =>
+      (globalThis.window as PiAppWindow).piApp?.createSession({ workspaceId, title: "guard" }),
+    id,
+  );
+  await expect(app.window.getByTestId("composer")).toBeVisible();
+  return { ...app, workspaceId: id };
+}
+
+async function makeAppFixture() {
+  const userDataDir = await makeUserDataDir();
+  const workspace = await makeWorkspace("process-guard");
+  const dir = await mkdtemp(join(tmpdir(), "pi-gui-guard-"));
+  const home = join(dir, "home");
+  await mkdir(join(home, "Applications"), { recursive: true });
+  return { userDataDir, workspace, dir, home };
+}
+
+/** Opens a stand-in editor through "Open in editor" and returns its pid. */
+async function openStandInEditor(
+  app: Awaited<ReturnType<typeof openApp>>,
+  fixture: { readonly dir: string; readonly home: string },
+): Promise<number> {
+  const pidFile = join(fixture.dir, "editor.pid");
+  await app.window.evaluate(
+    ({ workspaceId, editorId }) =>
+      (globalThis.window as PiAppWindow).piApp?.openWorkspaceInEditor(workspaceId, editorId),
+    { workspaceId: app.workspaceId, editorId: standInEditor().id },
+  );
+  return readPid(pidFile);
+}
+
+/** The first catalog editor this Mac does not have, so that no real editor opens. */
+function standInEditor() {
+  const editor = EDITOR_CATALOG.find(
+    (entry) => entry.macAppName && !existsSync(`/Applications/${entry.macAppName}.app`),
+  );
+  if (!editor?.macAppName) throw new Error("No free editor name for the stand-in");
+  return { id: editor.id, name: editor.macAppName };
+}
+
+async function installStandInEditor(fixture: { readonly dir: string; readonly home: string }) {
+  await makeScriptApp(
+    join(fixture.home, "Applications"),
+    standInEditor().name,
+    `#!/bin/sh
+echo $$ > ${shellQuote(join(fixture.dir, "editor.pid"))}
+exec sleep 600
+`,
+  );
+}
+
+test("a killed app leaves no stray process", async () => {
+  test.setTimeout(120_000);
+  const fixture = await makeAppFixture();
+  await installStandInEditor(fixture);
+  const pids: number[] = [];
+  try {
+    const app = await openApp(fixture.userDataDir, fixture.workspace, fixture.home);
+    pids.push(app.mainPid);
+    const stubborn = await startStrayProcess(app.window, fixture.dir, "stubborn");
+    const tidy = await startStrayProcess(app.window, fixture.dir, "tidy");
+    const editor = await openStandInEditor(app, fixture);
+    const watchdog = await watchdogPid(app.mainPid);
+    pids.push(stubborn.pid, tidy.pid, editor, ...(watchdog ? [watchdog] : []));
+
+    process.kill(app.mainPid, "SIGKILL");
+
+    await expectGone([stubborn.pid, tidy.pid, ...(watchdog ? [watchdog] : [])], 5_000);
+    expect(existsSync(tidy.doneFile), "the tidy process finished its cleanup").toBe(true);
+    expect(watchdog, "a watchdog ran").toBeDefined();
+    expect(isAlive(editor), "editor").toBe(true);
+  } finally {
+    killAll(pids);
+  }
+});
 
 test("the terminal that started pi-gui and its other processes keep running", async () => {
   test.setTimeout(120_000);
@@ -63,5 +162,72 @@ wait
     } finally {
       killAll(pids);
     }
+  }
+});
+
+test("the next launch ends what an earlier run left", async () => {
+  test.setTimeout(150_000);
+  const fixture = await makeAppFixture();
+  const pids: number[] = [];
+  try {
+    const app = await openApp(fixture.userDataDir, fixture.workspace, fixture.home);
+    pids.push(app.mainPid);
+    const stubborn = await startStrayProcess(app.window, fixture.dir, "stubborn");
+    pids.push(stubborn.pid);
+    const watchdog = await watchdogPid(app.mainPid);
+    expect(watchdog, "a watchdog ran").toBeDefined();
+    if (!watchdog) return;
+
+    process.kill(watchdog, "SIGKILL");
+    process.kill(app.mainPid, "SIGKILL");
+    await expectGone([watchdog, app.mainPid], 10_000);
+    await delay(1_000);
+    expect(isAlive(stubborn.pid), "the stray process survived without a watchdog").toBe(true);
+
+    const next = await openApp(fixture.userDataDir, fixture.workspace, fixture.home);
+    pids.push(next.mainPid);
+    const nextWatchdog = await watchdogPid(next.mainPid);
+    if (nextWatchdog) pids.push(nextWatchdog);
+
+    await expectGone([stubborn.pid], 5_000);
+    expect(isAlive(next.mainPid), "the new app").toBe(true);
+  } finally {
+    killAll(pids);
+  }
+});
+
+test("a watchdog that dies at its start leaves no gap", async () => {
+  test.setTimeout(120_000);
+  const fixture = await makeAppFixture();
+  const standIn = join(fixture.dir, "stand-in-guard");
+  const died = shellQuote(join(fixture.dir, "died"));
+  const helper = shellQuote(join(desktopDir, "build", "native", "pi-gui-process-guard"));
+  await writeFile(
+    standIn,
+    `#!/bin/sh
+if [ ! -e ${died} ]; then : > ${died}; kill -9 $$; fi
+sleep 5
+exec ${helper} "$@"
+`,
+  );
+  await chmod(standIn, 0o755);
+  const pids: number[] = [];
+  try {
+    const app = await openThroughMacos({
+      appBundle: electronBundle(),
+      args: [desktopDir],
+      userDataDir: fixture.userDataDir,
+      options: { envOverrides: { PI_APP_TEST_PROCESS_GUARD: standIn } },
+    });
+    pids.push(app.mainPid);
+    const boot = execFileSync("/usr/sbin/sysctl", ["-n", "kern.bootsessionuuid"]).toString().trim();
+    const records = await readdir(join(fixture.userDataDir, "process-guard"));
+    const watchdog = await watchdogPid(app.mainPid);
+    if (watchdog) pids.push(watchdog);
+
+    expect(records.filter((name) => name.startsWith(`${boot}-`))).toHaveLength(1);
+    expect(watchdog, "the watchdog runs").toBeDefined();
+  } finally {
+    killAll(pids);
   }
 });

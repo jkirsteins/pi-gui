@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { expect, type Page } from "@playwright/test";
-import { chromium } from "playwright";
+import { chromium, type Browser } from "playwright";
 import {
   buildDesktopLaunchEnv,
   seedAgentDir,
@@ -16,6 +16,13 @@ const execFileAsync = promisify(execFile);
 const require = createRequire(__filename);
 export const desktopDir = resolve(__dirname, "..", "..");
 const strayScript = resolve(__dirname, "stray-process.pl");
+
+const connections: Browser[] = [];
+
+/** Call after each test: a dead app's connection left open breaks the next test's tracing. */
+export async function disconnectApps(): Promise<void> {
+  await Promise.all(connections.splice(0).map((browser) => browser.close()));
+}
 
 export function electronBundle(): string {
   return resolve(require("electron") as string, "..", "..", "..");
@@ -89,6 +96,7 @@ export async function connectToApp(userDataDir: string): Promise<MacosApp> {
     )
     .not.toBe("");
   const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+  connections.push(browser);
   let window: Page | undefined;
   await expect
     .poll(

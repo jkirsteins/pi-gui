@@ -11,10 +11,10 @@ Read design.md first. Work in this order. Until task 1 passes, start the desktop
 
 ## 2. Crash and next launch
 
-- [ ] 2.1 Write the test "a killed app leaves no stray process". Run it once with the start of the watchdog in `main.ts` commented out, and see it fail. Restore the line and see it pass. Then set `GRACE_SECONDS` in the C file to 0 in a scratch edit, build, and see it fail because the tidy process could not write its file. Revert, build and see it pass
-- [ ] 2.2 Write the test "the next launch ends what an earlier run left". Prove that it can fail: in a scratch edit, remove the loop over the records in the C file, and see the test fail. Revert, build and see it pass
+- [x] 2.1 Write the test "a killed app leaves no stray process". Run it once with the start of the watchdog in `main.ts` commented out, and see it fail. Restore the line and see it pass. Then set `GRACE_SECONDS` in the C file to 0 in a scratch edit, build, and see it fail because the tidy process could not write its file. Revert, build and see it pass
+- [x] 2.2 Write the test "the next launch ends what an earlier run left". Prove that it can fail: in a scratch edit, remove the loop over the records in the C file, and see the test fail. Revert, build and see it pass
 
-- [ ] 2.3 Write the test "a watchdog that dies at its start leaves no gap" with a stand-in shell script (design.md decision 2, `PI_APP_TEST_PROCESS_GUARD`). Run it and see it fail. Add the second start and the wait for `ready` in `main.ts`, and see it pass. Commit and push
+- [x] 2.3 Write the test "a watchdog that dies at its start leaves no gap" with a stand-in shell script (design.md decision 2, `PI_APP_TEST_PROCESS_GUARD`). Run it and see it fail. Add the second start and the wait for `ready` in `main.ts`, and see it pass. Commit and push
 
 ## 3. Normal quit and restart
 
