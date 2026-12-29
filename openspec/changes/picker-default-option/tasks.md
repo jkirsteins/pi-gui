@@ -16,7 +16,7 @@
 - [x] 3.1 Write `apps/desktop/tests/core/picker-default.spec.ts` and see it fail. The command palette pick starts from Default, so the test fails when the palette pick is not recorded.
 - [x] 3.2 Add the Default line and button text to `ModelSelector`, and wire them in the composer, the read-only box and New thread (design decision 5).
 - [x] 3.3 Carry "is Default" in the held values of `use-app-actions.ts`, `use-slash-menu.tsx` and `pending-values.ts`.
-- [ ] 3.4 Write the restart test in `apps/desktop/tests/core/epic-workflow.spec.ts`. The scripted model needs `reasoning: true`, else pi turns each effort into `off`.
+- [x] 3.4 Write the restart test in `apps/desktop/tests/core/epic-workflow.spec.ts`. The scripted model needs `reasoning: true`, else pi turns each effort into `off`.
 
 ## 4. Existing tests that read a default value on a button
 
