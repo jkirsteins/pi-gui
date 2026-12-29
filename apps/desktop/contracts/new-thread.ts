@@ -6,8 +6,16 @@ import { EFFORT_PICKED_FLAG, MODEL_PICKED_FLAG, STARTED_BY_FLAG } from "./extens
 
 export type ThreadProcess = "lifecycle" | "freeform";
 
-/** The Lifecycle / Freeform choice is for worktree threads of OpenSpec projects while the lifecycle is on. */
-export function showsProcessChoice({
+export type LifecycleBlock = "local" | "no-openspec" | "off";
+
+export const LIFECYCLE_BLOCK_TEXT: Record<LifecycleBlock, string> = {
+  local: "Lifecycle runs only in a Worktree thread.",
+  "no-openspec": "Lifecycle needs OpenSpec in this project.",
+  off: "The lifecycle is switched off in Settings.",
+};
+
+/** Why a new thread cannot run Lifecycle, or undefined when it can. A runtime that is not loaded yet counts as on. */
+export function lifecycleBlock({
   environment,
   usesOpenSpec,
   runtime,
@@ -15,12 +23,43 @@ export function showsProcessChoice({
   readonly environment: NewThreadEnvironment;
   readonly usesOpenSpec: boolean;
   readonly runtime: RuntimeSnapshot | undefined;
-}): boolean {
-  if (environment !== "worktree" || !usesOpenSpec) return false;
-  return (runtime?.extensions ?? []).some(
-    (extension) =>
-      extension.enabled && extension.flagDetails.some((flag) => flag.name === STARTED_BY_FLAG),
-  );
+}): LifecycleBlock | undefined {
+  if (environment !== "worktree") return "local";
+  if (!usesOpenSpec) return "no-openspec";
+  const on =
+    !runtime ||
+    runtime.extensions.some(
+      (extension) =>
+        extension.enabled && extension.flagDetails.some((flag) => flag.name === STARTED_BY_FLAG),
+    );
+  return on ? undefined : "off";
+}
+
+export interface ProcessButton {
+  readonly process: ThreadProcess;
+  readonly label: string;
+  readonly pressed: boolean;
+  readonly disabled: boolean;
+}
+
+/** The Lifecycle and Freeform buttons of New thread, and why Lifecycle is disabled when it is. */
+export function processChoice(
+  block: LifecycleBlock | undefined,
+  picked: ThreadProcess,
+): { readonly reason: string | undefined; readonly buttons: readonly ProcessButton[] } {
+  const pressed = block ? "freeform" : picked;
+  return {
+    reason: block && LIFECYCLE_BLOCK_TEXT[block],
+    buttons: [
+      {
+        process: "lifecycle",
+        label: "Lifecycle",
+        pressed: pressed === "lifecycle",
+        disabled: block !== undefined,
+      },
+      { process: "freeform", label: "Freeform", pressed: pressed === "freeform", disabled: false },
+    ],
+  };
 }
 
 /** The workspace's default model when it is enabled, and its default thinking level. */

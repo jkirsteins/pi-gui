@@ -728,7 +728,7 @@
       "state": 0
     },
     "apps/desktop/src/features/threads/new-thread-view.tsx": {
-      "decisions": 25,
+      "decisions": 23,
       "state": 1
     },
     "apps/desktop/src/features/threads/open-in-editor-button.tsx": {
@@ -884,7 +884,7 @@
       "state": 2
     },
     "apps/desktop/src/features/workflows/workflow-board.tsx": {
-      "decisions": 49,
+      "decisions": 48,
       "state": 4
     },
     "apps/desktop/src/global.d.ts": {

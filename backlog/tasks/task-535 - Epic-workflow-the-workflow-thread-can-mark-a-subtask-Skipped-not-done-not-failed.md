@@ -3,10 +3,10 @@ id: TASK-535
 title: >-
   Epic workflow: the workflow thread can mark a subtask Skipped (not done, not
   failed)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-29T04:34:32Z'
-updated_date: '2026-12-29T04:40:08Z'
+updated_date: '2026-12-29T07:50:10Z'
 labels: []
 dependencies: []
 priority: medium
@@ -42,3 +42,9 @@ Related tasks: TASK-435.2 (task progress rolls up to the epic workflow panel and
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: epic-workflow-skipped-subtasks
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #300: https://github.com/jkirsteins/pi-gui/pull/300
+<!-- SECTION:FINAL_SUMMARY:END -->

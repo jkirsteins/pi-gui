@@ -41,7 +41,7 @@ import { diskSpaceLine } from "../../contracts/disk-space";
 import { summarizeFailure } from "../../contracts/failure-summary";
 import { limitStatusLines } from "../../contracts/limit-status";
 import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
-import { showsProcessChoice } from "../../contracts/new-thread";
+import { lifecycleBlock } from "../../contracts/new-thread";
 import { linkedWorktreeOf } from "../../contracts/workspace-roots";
 import { iconVersionFromUrl } from "../../contracts/workspace-icon";
 import { isQuestionDialog, questionOutcomeLabel } from "../../contracts/question-dialogs";
@@ -203,6 +203,8 @@ const BOARD_KINDS: Record<WorkflowNodeKind, BoardNodeKind> = {
   running: BoardNodeKind.Running,
   queued: BoardNodeKind.Queued,
   waiting: BoardNodeKind.Waiting,
+  // An installed phone app cannot read an unknown kind, so the row label alone says it.
+  skipped: BoardNodeKind.Waiting,
 };
 
 /** The open thread's board, or undefined when it runs no workflow or its board cannot fit. */
@@ -350,7 +352,7 @@ export function projectThreads(
   const threads: ThreadSummary[] = [];
   const allProjects = model.folders.map((folder): Project => {
     const icon = folder.iconUrl ? iconVersionFromUrl(folder.iconUrl) : undefined;
-    const offersProcess = showsProcessChoice({
+    const offersProcess = !lifecycleBlock({
       environment: "worktree",
       usesOpenSpec: folder.usesOpenSpec,
       runtime: getEffectiveModelRuntime(state, folder),

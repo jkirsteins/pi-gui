@@ -112,7 +112,8 @@ function cardMessage(
   nodes: readonly Pick<WorkflowNode, "taskId" | "title" | "status" | "waitsOn" | "ordinal">[],
   milestones: readonly string[] | undefined,
 ): string {
-  const open = nodes.filter((node) => node.status !== "merged");
+  const open = nodes.filter((node) => node.status !== "merged" && node.status !== "skipped");
+  const skipped = nodes.filter((node) => node.status === "skipped");
   const done = nodes.filter((node) => node.status === "merged");
   // Titles are free text, so they stay out of the table: only IDs go in cells.
   return [
@@ -138,6 +139,7 @@ function cardMessage(
     ...open.map((node) => `- ${node.taskId}: ${node.title.replace(/\s+/g, " ").trim()}`),
     "",
     `Done already: ${done.map((node) => node.taskId).join(", ") || "-"}.`,
+    ...(skipped.length ? [`Skipped: ${skipped.map((node) => node.taskId).join(", ")}.`] : []),
   ].join("\n");
 }
 
@@ -282,7 +284,12 @@ function planChangeText(
   parentTask: string,
   before: readonly Pick<WorkflowNode, "taskId" | "waitsOn">[],
   after: readonly Pick<WorkflowNode, "taskId" | "waitsOn">[],
-  change: { satisfied: readonly string[]; drop: readonly string[]; add: readonly string[] },
+  change: {
+    satisfied: readonly string[];
+    skip: readonly string[];
+    drop: readonly string[];
+    add: readonly string[];
+  },
   milestones: readonly string[] | undefined,
 ): string {
   const edgesOf = (node: Pick<WorkflowNode, "waitsOn">) => [...node.waitsOn].sort().join();
@@ -291,6 +298,7 @@ function planChangeText(
   return [
     `Changed the ${parentTask} workflow.`,
     ...(change.satisfied.length ? [`Count as done: ${change.satisfied.join(", ")}.`] : []),
+    ...(change.skip.length ? [`Skip: ${change.skip.join(", ")}.`] : []),
     ...(change.drop.length ? [`Drop: ${change.drop.join(", ")}.`] : []),
     ...(change.add.length ? [`Add: ${change.add.join(", ")}.`] : []),
     ...moved.map((node) => `${node.taskId} waits on ${node.waitsOn.join(", ") || "nothing"}.`),
@@ -303,7 +311,7 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
     name: updateEpicPlanToolName,
     label: "Update epic plan",
     description:
-      "Change the epic workflow this thread runs: count failed subtasks as done, drop waiting subtasks, add subtasks filed under the parent after the plan was approved, or change the dependencies of subtasks that have not started. Use it after a subtask ended without a merge or when the user asks to change the plan. When Design and plan approval is Ask me for this thread, always ask the user with ask_user first and do what they chose; never call it on your own, and the user approves the change on one card. When it is Lead decides, decide yourself and pass lead_decisions.design with why, cost and impact; no card is shown. Merged and running subtasks keep their state. milestones renames the steps; a change that moves subtasks between steps must give milestones again, named by outcome.",
+      "Change the epic workflow this thread runs: count failed subtasks as done, skip waiting or failed subtasks, drop waiting subtasks, add subtasks filed under the parent after the plan was approved, or change the dependencies of subtasks that have not started. Use it after a subtask ended without a merge or when the user asks to change the plan. When Design and plan approval is Ask me for this thread, always ask the user with ask_user first and do what they chose; never call it on your own, and the user approves the change on one card. When it is Lead decides, decide yourself and pass lead_decisions.design with why, cost and impact; no card is shown. Merged and running subtasks keep their state. milestones renames the steps; a change that moves subtasks between steps must give milestones again, named by outcome.",
     promptSnippet:
       "update_epic_plan: change this thread's epic workflow, as the Design and plan approval setting lets you.",
     parameters: {
@@ -314,6 +322,12 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
           items: { type: "string" },
           description:
             "Failed subtasks to count as done, so the subtasks waiting on them may start.",
+        },
+        skip: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Waiting or failed subtasks to leave out of this run. They stay on the board as Skipped, count as neither done nor failed, and no longer block. Their backlog tasks stay open.",
         },
         drop: {
           type: "array",
@@ -381,6 +395,8 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
       const input = (params ?? {}) as Record<string, unknown>;
       const satisfied = parseIds(input.satisfied, "satisfied");
       if (typeof satisfied === "string") return refused(satisfied);
+      const skip = parseIds(input.skip, "skip");
+      if (typeof skip === "string") return refused(skip);
       const drop = parseIds(input.drop, "drop");
       if (typeof drop === "string") return refused(drop);
       const add = parseIds(input.add, "add");
@@ -424,6 +440,7 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
       }
       const plan: Omit<PlanChange, "shown"> = {
         satisfied,
+        skip,
         drop,
         seen,
         ...(added.length ? { add: added } : {}),
@@ -447,7 +464,7 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
           workflow.parentTask,
           workflow.nodes,
           nodes,
-          { satisfied, drop, add },
+          { satisfied, skip, drop, add },
           change.milestones,
         );
         const result = await deps.changeWorkflow(
@@ -470,6 +487,7 @@ export function createUpdateEpicPlanTool(deps: WorkflowToolDeps): ToolDefinition
           cardMessage(workflow.concurrency, nodes, next.milestones),
           "",
           `Count as done: ${list(satisfied)}.`,
+          `Skip: ${list(skip)}.`,
           `Drop: ${list(drop)}.`,
           `Add: ${list(add)}.`,
         ].join("\n"),
