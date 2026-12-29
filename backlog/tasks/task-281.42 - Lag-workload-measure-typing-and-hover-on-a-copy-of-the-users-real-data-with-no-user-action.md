@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-15T17:41:46Z'
-updated_date: '2026-12-15T18:43:51Z'
+updated_date: '2026-12-29T21:41:48Z'
 labels:
   - desktop
   - performance
@@ -64,4 +64,6 @@ Related tasks: TASK-281.39 (manual real-use measurement), TASK-281.40, TASK-281.
 2026-12-15: started as Spec task, OpenSpec change lag-workload-real-data.
 
 2026-12-15: criterion #3 reworded with the user's agreement (via the workflow thread). Trial runs by the designer on the user's real data: current jk had 0 of 150 slow keydowns and 2 of 72 slow hovers (272 and 120 ms); the app before 64d05be5 (846d5b2a) had slow composer keydowns with a median of 2.6 to 2.7 s (9 to 29 slow keydowns). A literal check on current code would fail as fixes land, so #3 now uses a forced test-only freeze (PI_GUI_LAG_WORKLOAD_FREEZE_MS=300) to prove the input reaches a busy window and the probe records it; #4 proves the real data reproduces the real lag. Conditions: the freeze setting stays inside the workload test, is off by default, and the report says when it was on.
+
+2026-12-29: the user closed epic TASK-281 now, on the Dec 15 numbers: on a copy of their data, jk had 0 slow composer keydowns out of 150 and 2 slow hovers out of 72 (before commit 64d05be5 the median slow keydown was 2.6 s). This work is no longer wanted. Its lead could not run (its thread still failed on the Claude weekly quota), so the workflow thread closed it. The 4.2 GB data copy in /private/tmp/r40 was kept for this task and is still there.
 <!-- SECTION:NOTES:END -->
