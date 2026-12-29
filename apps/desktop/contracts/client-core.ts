@@ -8,6 +8,20 @@ import {
   threadCostRows as coreThreadCostRows,
   transcriptPatchTokens,
   usageCostText as coreUsageCostText,
+  archiveAsks,
+  canFork,
+  canStop,
+  changeOf,
+  edit,
+  nameChanges as coreNameChanges,
+  pinnedOrder,
+  question,
+  rowButton,
+  selectionAfterArchive,
+  selectionAfterArchiving,
+  selectionAfterFamily,
+  selectionAfterHeldArchive,
+  threadMenu,
   buildThreadList,
   checkMilestones,
   compareByRecency,
@@ -48,6 +62,23 @@ import type { TranscriptMessage } from "./timeline-types";
 
 initSync({ module: bytes });
 
+/** The thread and project action rules. */
+export {
+  archiveAsks,
+  canFork,
+  canStop,
+  changeOf,
+  edit,
+  pinnedOrder,
+  question,
+  rowButton,
+  selectionAfterArchive,
+  selectionAfterArchiving,
+  selectionAfterFamily,
+  selectionAfterHeldArchive,
+  threadMenu,
+};
+
 export { isEventTool };
 
 /** What the event box of a transcript item shows. */
@@ -65,6 +96,14 @@ export interface EventView {
 
 export function eventView(item: object): EventView | null {
   return JSON.parse(coreEventView(JSON.stringify(item))) as EventView | null;
+}
+
+const utf16 = (text: string): Uint16Array =>
+  Uint16Array.from({ length: text.length }, (_, index) => text.charCodeAt(index));
+
+/** Whether a trimmed name is a change; JavaScript strings go to the core as UTF-16 code units. */
+export function nameChanges(current: string, next: string): boolean {
+  return coreNameChanges(utf16(current), utf16(next));
 }
 
 /** The thread list rules, which take and give numbers, places and JSON text. */

@@ -21,6 +21,10 @@ const required = [
   "suite_the_cache_keeps_the_ten_threads_viewed_before_the_open_one",
   "suite_jump_button_shows_away_from_the_bottom_and_says_when_new_content_arrived",
   "suite_own_send_brings_the_view_to_the_bottom_and_follows_again",
+  "suite_an_archived_thread_leaves_the_list_and_returns_when_the_host_refuses",
+  "suite_a_thread_that_is_not_done_asks_before_it_archives",
+  "suite_an_empty_or_unchanged_project_name_sends_nothing",
+  "suite_stop_needs_a_running_thread_that_no_other_thread_leads",
 ];
 const surfaces = ["pi-remote-core", "pi-client-wasm"];
 const env = {

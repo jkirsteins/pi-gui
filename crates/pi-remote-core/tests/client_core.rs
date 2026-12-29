@@ -86,7 +86,11 @@ impl Phone {
                 };
                 let mut summary = thread(t.id, "P", t.id, status);
                 summary.needs_you = t.needs_you;
-                summary.stage = t.ready.then(|| "ready".to_owned());
+                summary.stage = match (t.done, t.ready) {
+                    (true, _) => Some("Done".to_owned()),
+                    (false, true) => Some("ready".to_owned()),
+                    (false, false) => None,
+                };
                 summary.task_lead = t.lead.map(str::to_owned);
                 // The desktop sends a lead with what runs under it.
                 summary.rolled_up_running =
@@ -143,6 +147,22 @@ impl Phone {
                     action: ThreadAction::SetThinkingLevel { level },
                 } => {
                     let request = self.request(RequestKind::Pick, &thread, Some(level));
+                    self.commands.insert(request, id);
+                }
+                Message::Command {
+                    id,
+                    thread,
+                    action: ThreadAction::Archive,
+                } => {
+                    let request = self.request(RequestKind::Archive, &thread, None);
+                    self.commands.insert(request, id);
+                }
+                Message::ProjectCommand {
+                    id,
+                    action: ProjectAction::Rename { name },
+                    ..
+                } => {
+                    let request = self.request(RequestKind::Rename, "", Some(name));
                     self.commands.insert(request, id);
                 }
                 _ => {}
@@ -425,6 +445,43 @@ impl Surface for Phone {
     fn assert_failed_send(&self, _text: &str, error: &str) {
         let shown = self.shell.view().thread.and_then(|t| t.composer.error);
         assert_eq!(shown.as_deref(), Some(error));
+    }
+
+    fn listed(&mut self) -> Vec<String> {
+        let mut ids: Vec<String> = self.shell.view().projects[0]
+            .threads
+            .iter()
+            .map(|row| row.id.clone())
+            .collect();
+        ids.sort();
+        ids
+    }
+
+    fn press_archive(&mut self, thread: &str) -> Option<String> {
+        self.shell.send(Event::ArchiveThread {
+            thread: thread.to_owned(),
+        });
+        self.collect();
+        self.shell.view().confirm.map(|confirm| confirm.title)
+    }
+
+    fn rename_project(&mut self, typed: &str) {
+        self.shell.send(Event::RenameProject {
+            project: "P".to_owned(),
+            name: typed.to_owned(),
+        });
+        self.collect();
+    }
+
+    fn offers_stop(&mut self, threads: &[ListThread], thread: &str) -> bool {
+        self.show(threads);
+        self.shell.send(Event::OpenThread {
+            thread: thread.to_owned(),
+        });
+        self.shell
+            .view()
+            .thread
+            .is_some_and(|t| t.composer.can_stop)
     }
 }
 

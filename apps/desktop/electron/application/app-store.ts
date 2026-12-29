@@ -24,6 +24,7 @@ import {
   type LeadDecisionValue,
   type LeadDecisionSettings,
 } from "../../contracts/lead-decisions";
+import { pinnedOrder } from "../../contracts/client-core";
 import { SLOW_END_OF_RUN_STEP_MS, sessionKey } from "@pi-gui/session-driver";
 import type { McpWaitAction } from "../../../../crates/pi-remote-protocol/generated/pi-remote-protocol";
 import type {
@@ -2039,16 +2040,14 @@ export class DesktopAppStore {
 
     if (nextPinnedAt) {
       this.sessionState.pinnedAtBySession.set(key, nextPinnedAt);
-      this.sessionState.pinnedSessionOrder = [
-        key,
-        ...this.sessionState.pinnedSessionOrder.filter((entry) => entry !== key),
-      ];
     } else {
       this.sessionState.pinnedAtBySession.delete(key);
-      this.sessionState.pinnedSessionOrder = this.sessionState.pinnedSessionOrder.filter(
-        (entry) => entry !== key,
-      );
     }
+    this.sessionState.pinnedSessionOrder = pinnedOrder(
+      this.sessionState.pinnedSessionOrder,
+      key,
+      nextPinnedAt !== undefined,
+    );
 
     const pinnedSessionOrder = reconcilePinnedSessionOrder(
       this.sessionState.pinnedAtBySession,

@@ -381,6 +381,24 @@ impl ThreadTree {
         tree
     }
 
+    /// The open threads archived with `target`: its descendants, then a workflow's leads and their
+    /// workers. A thread in both is listed twice.
+    #[must_use]
+    pub fn archive_family(&self, target: &ThreadRef) -> Vec<ThreadRef> {
+        let open = |thread: &ThreadRef| {
+            self.workspace(&thread.workspace).is_some_and(|workspace| {
+                workspace
+                    .sessions
+                    .iter()
+                    .any(|session| session.id == thread.session && !session.archived)
+            })
+        };
+        let mut family = self.descendants(target);
+        family.extend(self.workflow_tree_of(target));
+        family.retain(open);
+        family
+    }
+
     /// Every thread under `target`, each after the threads under it; `target` is left out.
     #[must_use]
     pub fn archive_order_under(&self, target: &ThreadRef) -> Vec<ThreadRef> {

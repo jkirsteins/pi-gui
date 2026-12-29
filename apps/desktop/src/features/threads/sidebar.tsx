@@ -87,7 +87,8 @@ import {
   type PiDesktopApi,
 } from "../../../contracts/ipc";
 import { RunMenuButton } from "../project-runs/run-menu";
-import { stageBadgeView } from "../../../contracts/client-core";
+import { archiveAsks, question, stageBadgeView } from "../../../contracts/client-core";
+import { rowButton } from "../../../contracts/thread-action-facts";
 import { MergeQueueSection } from "../merge-queue/merge-queue-section";
 import type {
   MergeQueueLaneView,
@@ -2430,7 +2431,7 @@ const ThreadSessionRow = memo(
                   <PinIcon filled={pinned} />
                 </button>
               ) : null}
-              {archived && thread.worktreeRemoved ? null : (
+              {rowButton(archived, thread.worktreeRemoved) ? (
                 <span className="shortcut-tooltip-wrap session-row__tooltip-wrap">
                   <button
                     aria-label={`${archived ? "Restore" : "Archive"} ${thread.session.title}${actionContext}`}
@@ -2443,8 +2444,8 @@ const ThreadSessionRow = memo(
                       event.stopPropagation();
                       if (
                         !archived &&
-                        !isFinishedStage(stageTitle.stage) &&
-                        !window.confirm(`Archive "${stageTitle.title}"? It is not done.`)
+                        archiveAsks(isFinishedStage(stageTitle.stage)) &&
+                        !window.confirm(question("archive", stageTitle.title))
                       ) {
                         return;
                       }
@@ -2460,7 +2461,7 @@ const ThreadSessionRow = memo(
                     </span>
                   ) : null}
                 </span>
-              )}
+              ) : null}
             </span>
             {threadMenu && menuOpen ? (
               <div className="session-row__menu-wrap" ref={threadMenu.menuWrapRef}>
