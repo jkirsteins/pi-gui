@@ -1049,11 +1049,17 @@ async function sendComposerSubmit(
   // The user's submit reopens a thread whose process was lost. Only a slash command also waits
   // for the session's commands from the runtime; other text shows in the thread at once.
   const failedId = options.keepsFailed === true ? options.messageId : undefined;
+  const listed = store.sessionFromState(sessionRef) !== undefined;
   /** Whether this send already took its text out of the saved draft. */
   let draftCleared = false;
   /** Keeps the message with its reason, and takes what it was sent from out of the composer. */
   const failMessage = async (id: string, error: unknown): Promise<DesktopAppState> => {
     const reason = describeStoreError(error);
+    // The thread was removed meanwhile, with its draft and its unsent messages.
+    if (listed && !store.sessionFromState(sessionRef)) {
+      attempt.failed(reason);
+      return store.emit();
+    }
     putUnsent(store.conversationState.unsentMessagesBySession, key, {
       id,
       text,

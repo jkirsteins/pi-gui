@@ -248,7 +248,13 @@ async function cleanupTempFile(filePath: string): Promise<void> {
   }
 }
 
-async function enqueueWrite(filePath: string, write: () => Promise<void>): Promise<void> {
+/** The files with a write or a removal that has not ended. */
+export function pathsBeingWritten(): string[] {
+  return [...writeQueueByPath.keys()];
+}
+
+/** Runs after the writes of this file that were asked before it, and before those asked later. */
+export async function enqueueWrite(filePath: string, write: () => Promise<void>): Promise<void> {
   const previous = writeQueueByPath.get(filePath) ?? Promise.resolve();
   const next = previous.catch(() => undefined).then(write);
   writeQueueByPath.set(filePath, next);

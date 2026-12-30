@@ -1,6 +1,11 @@
 import { readdir, unlink } from "node:fs/promises";
-import { join } from "node:path";
-import { readJsonWithBackup, writeFileAtomicQueued } from "./atomic-file-write";
+import { basename, dirname, join } from "node:path";
+import {
+  enqueueWrite,
+  pathsBeingWritten,
+  readJsonWithBackup,
+  writeFileAtomicQueued,
+} from "./atomic-file-write";
 import type { ComposerAttachment } from "../../contracts/desktop-state";
 
 export class AttachmentStore {
@@ -41,18 +46,26 @@ export class AttachmentStore {
     );
   }
 
+  /** Also the keys whose first write still runs, so a removal does not miss them. */
   async listKeys(): Promise<string[]> {
-    let entries: string[];
+    // Taken before the directory is read: a write that ends meanwhile is in one of the two.
+    const names = pathsBeingWritten()
+      .filter((path) => dirname(path) === this.rootDir)
+      .map((path) => basename(path));
     try {
-      entries = await readdir(this.rootDir);
+      names.push(...(await readdir(this.rootDir)));
     } catch (error) {
-      if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT")
-        return [];
-      throw error;
+      if (!(
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        error.code === "ENOENT"
+      ))
+        throw error;
     }
 
     const keys: string[] = [];
-    for (const name of entries) {
+    for (const name of new Set(names)) {
       if (!name.endsWith(".json")) {
         continue;
       }
@@ -71,15 +84,17 @@ export class AttachmentStore {
   }
 
   async remove(sessionKey: string): Promise<void> {
-    // Never prune an entry whose contents we cannot understand.
-    if ((await readJsonWithBackup(this.filePath(sessionKey))).corrupted) {
-      throw new Error(
-        `Cannot prune corrupt saved attachments at ${this.filePath(sessionKey)}; original data was retained.`,
-      );
-    }
-    await this.read(sessionKey);
-    await this.unlinkIfPresent(this.filePath(sessionKey));
-    await this.unlinkIfPresent(`${this.filePath(sessionKey)}.bak`);
+    await enqueueWrite(this.filePath(sessionKey), async () => {
+      // Never prune an entry whose contents we cannot understand.
+      if ((await readJsonWithBackup(this.filePath(sessionKey))).corrupted) {
+        throw new Error(
+          `Cannot prune corrupt saved attachments at ${this.filePath(sessionKey)}; original data was retained.`,
+        );
+      }
+      await this.read(sessionKey);
+      await this.unlinkIfPresent(this.filePath(sessionKey));
+      await this.unlinkIfPresent(`${this.filePath(sessionKey)}.bak`);
+    });
   }
 
   private async unlinkIfPresent(path: string): Promise<void> {

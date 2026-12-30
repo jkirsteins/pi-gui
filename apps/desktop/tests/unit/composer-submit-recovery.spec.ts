@@ -160,6 +160,27 @@ test("a refused message whose save fails is still a failed message with its imag
   expect(writes.filter((ids) => !ids.includes("i1"))).toEqual([]);
 });
 
+test("a failure after the thread was removed is not kept", async () => {
+  const { host } = deliveryHost({ archived: false, status: "idle" });
+  const { unsentMessagesBySession } = host.conversationState;
+  let writes = 0;
+  host.persistComposerAttachments = async () => {
+    writes += 1;
+    return undefined;
+  };
+  host.driver.sendUserMessage = async () => {
+    // What removing the thread does: it leaves the state, with its unsent messages.
+    host.sessionFromState = () => undefined as never;
+    unsentMessagesBySession.clear();
+    writes = 0;
+    throw new Error("The thread was removed");
+  };
+  const owner = createConversationOwner(host as never);
+  await owner.submitComposer(sessionRef, "too late", { messageId: `m-${"3".repeat(32)}` });
+  expect([...unsentMessagesBySession]).toEqual([]);
+  expect(writes).toBe(0);
+});
+
 test("a follow-up queued after a busy refusal keeps the streaming reply in one row", async () => {
   const { host, calls } = deliveryHost({ archived: false, status: "idle" });
   const { transcriptCache, activeAssistantMessageBySession } = host.conversationState;

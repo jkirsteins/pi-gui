@@ -199,6 +199,24 @@ test("a write that drops an image leaves it in no file", async () => {
   expect(await store.read("ws:s")).toEqual([image("kept")]);
 });
 
+test("a removal while the first save runs leaves no file", async () => {
+  const userDataDir = await mkdtemp(join(tmpdir(), "attachment-remove-"));
+  const store = new AttachmentStore(userDataDir);
+  const image = {
+    id: "i1",
+    kind: "image" as const,
+    name: "a.png",
+    mimeType: "image/png",
+    data: "AA==",
+  };
+  const save = store.write("ws:s", [image]);
+  const listed = await store.listKeys();
+  await Promise.all([save, store.remove("ws:s")]);
+
+  expect(listed).toEqual(["ws:s"]);
+  expect(await readdir(join(userDataDir, "attachments"))).toEqual([]);
+});
+
 test("unknown attachment fields survive rejected replacement and pruning", async () => {
   const dir = await mkdtemp(join(tmpdir(), "attachment-unknown-"));
   const store = new AttachmentStore(dir);
