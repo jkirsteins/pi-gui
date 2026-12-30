@@ -30,3 +30,4 @@ None.
 
 - `packages/pi-sdk-driver/src/session-supervisor.ts`: saves the switch and reports the chosen point. This is the only product file that changes.
 - Session files: one hidden entry per switch without a summary. Terminal pi reads such a file as before, and also opens it on the chosen branch.
+- `live-update-spike.patch` in this change folder: a saved copy of the dropped live update, for backlog task TASK-473.38. It is a reference document only. Nothing applies, builds or ships it.
