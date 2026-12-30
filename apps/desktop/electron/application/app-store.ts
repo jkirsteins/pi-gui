@@ -1086,8 +1086,7 @@ export class DesktopAppStore {
       persistComposerAttachments: (key, attachments) =>
         this.persistComposerAttachments(key, attachments),
       persistUiState: () => this.persistUiState(),
-      unsentMessageTaken: (sessionRef, messageId) =>
-        this.unsentMessageTaken(sessionRef, messageId),
+      unsentMessageTaken: (sessionRef, messageId) => this.unsentMessageTaken(sessionRef, messageId),
       schedulePersistUiState: () => this.schedulePersistUiState(),
       recordUserMessageRecency: (sessionRef) => this.recordUserMessageRecency(sessionRef),
       getQueuedComposerMessages: (sessionRef) => this.getQueuedComposerMessages(sessionRef),
