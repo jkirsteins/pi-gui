@@ -28,28 +28,23 @@ When the user switches a thread to another point with `/tree`, the app SHALL sho
 - **AND** the tree reports the chosen point as current after the first two switches
 - **AND** the switch with the label adds only pi's own label entry
 
-### Requirement: A switch by an extension is saved and shown
+### Requirement: A switch by an extension is saved
 
-When an extension's command switches the thread to another point, the app SHALL save the switch in the same way. The open thread SHALL show the chosen branch, also when the command then sends a message.
-
-#### Scenario: An extension switches the branch and sends a message
-
-- **GIVEN** an extension command that switches to the answer to "one" and then sends "from the extension"
-- **WHEN** the user runs the command in a thread with "one", "two" and their answers
-- **THEN** the transcript shows "one", its answer and the answer to "from the extension", each once, and not "two" or its answer
-- **AND** the model receives "one", its answer and "from the extension", without "two"
+When an extension's command switches the thread to another point, the app SHALL save the switch in the same way. The thread SHALL show the chosen branch the next time the app reads the thread again, and after a restart. The next message SHALL continue from the chosen point.
 
 #### Scenario: A switch by an extension survives a restart
 
-- **GIVEN** an extension command that switches to the answer to "one" and does nothing else
-- **WHEN** the user runs the command in a thread with "one", "two" and their answers
-- **THEN** the transcript no longer shows "two" or its answer
-- **WHEN** the app restarts and the user opens the thread
+- **GIVEN** a thread with "one", "two" and their answers, and an extension command that switches to the answer to "one"
+- **WHEN** the user runs the command, it ends, and the app window then gets the focus again
 - **THEN** the transcript shows the answer to "one", and not "two" or its answer
+- **WHEN** the app restarts and the user opens the thread
+- **THEN** the transcript shows the same
+- **WHEN** the user sends "three"
+- **THEN** the model receives "one", its answer and "three", and nothing else apart from the system prompt
 
 ### Requirement: The phone shows the switched branch
 
-When a thread switches to another point, a phone that has the thread open SHALL show the chosen branch.
+When the user switches a thread to another point with `/tree`, a phone that has the thread open SHALL show the chosen branch.
 
 #### Scenario: A phone with the thread open drops the old branch
 

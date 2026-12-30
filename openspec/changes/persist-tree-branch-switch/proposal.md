@@ -9,16 +9,18 @@ The user chose to save the switch over a fix of the reload only, because the res
 - A `/tree` switch without a summary adds one small hidden entry to the session file, at the chosen point. The file and pi's memory then agree.
 - The desktop shows the chosen branch within 150 ms, and still shows it after a thread switch and after a restart. The next message continues from it.
 - A phone that has the thread open drops the old branch too. The phone gets no change of its own.
-- A switch that an extension makes is saved in the same way, and the open thread shows it at once.
+- A switch that an extension makes is saved in the same way. The thread shows it the next time the app reads the thread again, and after a restart.
 - `/tree` still marks the chosen point as the current one. The hidden entry shows nowhere and never reaches the model.
 
-Not in this change: `/tree` on the phone, switches that were lost before this fix, switches with a summary (pi saves those), the look of the `/tree` window, and pi itself.
+Known gap, as today: after an extension's switch, the open thread and the phone can show the old branch until the app reads the thread again. In practice that happens when the user comes back to the app window. The next message already continues from the chosen branch. The live update is a separate backlog task.
+
+Not in this change: the live update after an extension's switch, `/tree` on the phone, switches that were lost before this fix, switches with a summary (pi saves those), the look of the `/tree` window, and pi itself.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `thread-branch-switch`: a switch to another branch of a thread is saved, and every surface shows it.
+- `thread-branch-switch`: a switch to another branch of a thread is saved, and the user's own switch shows on every surface.
 
 ### Modified Capabilities
 
@@ -26,7 +28,5 @@ None.
 
 ## Impact
 
-- `packages/pi-sdk-driver/src/session-supervisor.ts`: saves the switch and reports the chosen point.
-- `packages/session-driver/src/types.ts`: one optional field on `sessionUpdated`.
-- `apps/desktop/electron/application/app-store.ts`: uses that field.
+- `packages/pi-sdk-driver/src/session-supervisor.ts`: saves the switch and reports the chosen point. This is the only product file that changes.
 - Session files: one hidden entry per switch without a summary. Terminal pi reads such a file as before, and also opens it on the chosen branch.
