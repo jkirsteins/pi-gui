@@ -8,7 +8,7 @@
 - [x] 1.2 In the driver, treat `extra_usage` as `plan` in `createBillingCredentials` (`stored`) and in `requireBillingCredential`. `readBillingEntry` accepts it. Check the thread title path, so the title request of an `extra_usage` thread uses the plan sign-in. Extend the two existing tests named under "Scenario checks" first.
 - [x] 1.3 In `apps/desktop/electron/ipc/request-validation.ts`, `expectOptionalBilling` accepts `extra_usage`.
 - [x] 1.4 In `apps/desktop/contracts/model-options.ts`, use the shared `BILLING_LABELS`. In `billedChoices`, add the extra usage lines between the plan lines and the API key lines. They come from `sourceRecords` of `anthropic` or `openai-codex`, only when that provider's plan is ready, never from the bridge. `missingBilling` reads the provider's `plan` readiness for `extra_usage`. `defaultBillingOf`, `pickerModels` and `settingsModelRows` keep their results.
-- [ ] 1.5 Write the Electron test for the Extra usage pick in `model-picker-billing.spec.ts`. Let `setup` take an optional answer (status, headers, body), so the fake server can answer 200 with an event stream. Use `anthropic-ratelimit-unified-status: rejected`, `anthropic-ratelimit-unified-representative-claim: overage` and `anthropic-ratelimit-unified-overage-status: allowed` for extra usage.
+- [x] 1.5 Write the Electron test for the Extra usage pick in `model-picker-billing.spec.ts`. Let `setup` take an optional answer (status, headers, body), so the fake server can answer 200 with an event stream. Use `anthropic-ratelimit-unified-status: rejected`, `anthropic-ratelimit-unified-representative-claim: overage` and `anthropic-ratelimit-unified-overage-status: allowed` for extra usage.
 
 ## 2. The stop rules in the driver
 
