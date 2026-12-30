@@ -190,6 +190,8 @@ export interface GateRun {
   onProgress?: (text: string) => void;
   /** True once the user waived the scenario checks; no command starts and a running one is killed. */
   waived?: () => boolean;
+  /** Called when a check ran and failed or timed out, not when it is missing or was stopped. */
+  onCheckFailed?: () => void;
 }
 
 const WAIVER_POLL_MS = 500;
@@ -262,6 +264,7 @@ export async function runChecks(
       failures.push(`Scenario "${s.name}" fails: \`${s.verifiedBy}\` was stopped.`);
       return failures;
     }
+    if (result.killed === "timeout" || result.code !== 0) run.onCheckFailed?.();
     if (result.killed === "timeout") {
       failures.push(
         `Scenario "${s.name}" fails: \`${s.verifiedBy}\` timed out after ${CHECK_TIMEOUT_MS / 60000} minutes and was killed.\n${tail(result)}`,

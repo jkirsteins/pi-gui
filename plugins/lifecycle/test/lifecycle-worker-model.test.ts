@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 import { readPendingSwitch, readWorkerModel, writePendingSwitch } from "../src/model-switch.ts";
-import { writeState } from "../src/state.ts";
+import { readState, writeState } from "../src/state.ts";
 import { writeWorkers, type WorkerRole } from "../src/workers.ts";
 
 const SOL = "openai-codex/gpt-6.2-sol";
@@ -29,6 +29,7 @@ interface Opts {
   refused?: string[];
   throws?: string[];
   noThinking?: string[];
+  pickedEffort?: string;
 }
 
 function project(): string {
@@ -81,7 +82,14 @@ async function thread(root: string, opts: Opts) {
   const fakePi = {
     on: (event: string, handler: Handler) =>
       handlers.set(event, [...(handlers.get(event) ?? []), handler]),
-    events: { emit: () => true, on: () => () => {} },
+    events: {
+      emit: (channel: string, data: { reply?: (answer: Promise<unknown>) => void }) => {
+        if (channel === "pi-gui:decision-policy" && opts.pickedEffort)
+          data.reply?.(Promise.resolve({ values: {}, picks: { effort: opts.pickedEffort } }));
+        return true;
+      },
+      on: () => () => {},
+    },
     getSessionName: () => undefined,
     setSessionName: (value: string) => names.push(value),
     appendEntry: (customType: string, data: unknown) => saved.push({ customType, data }),
@@ -146,10 +154,14 @@ async function thread(root: string, opts: Opts) {
     calls,
     saved,
     names,
-    async call(name: string, params: unknown): Promise<string> {
+    async call(name: string, params: unknown, stopDuringCheck = false): Promise<string> {
       const execute = tools.get(name);
       if (!execute) throw new Error(`no tool ${name}`);
-      const reply = await execute("call", params, new AbortController().signal, undefined, ctx);
+      const stop = new AbortController();
+      const onUpdate = () => {
+        if (stopDuringCheck) setTimeout(() => stop.abort(), 200);
+      };
+      const reply = await execute("call", params, stop.signal, onUpdate, ctx);
       return reply.content.map((part) => part.text).join("\n");
     },
     async run(content: string) {
@@ -417,4 +429,94 @@ test("a worker whose new model cannot keep its effort names both efforts in the 
   assert.ok(!body.includes("effort are unchanged"));
   assert.ok(body.includes("Effort was high;"));
   assert.ok(body.includes("now runs at effort off."));
+});
+
+function change(root: string, check: string) {
+  const dir = join(root, "openspec", "changes", "x");
+  mkdirSync(join(dir, "specs", "a"), { recursive: true });
+  writeFileSync(
+    join(dir, "specs", "a", "spec.md"),
+    "## ADDED Requirements\n\n### Requirement: Greet\n\nIt SHALL greet.\n\n#### Scenario: Hello\n\n- **WHEN** opened\n- **THEN** it greets\n",
+  );
+  writeFileSync(
+    join(dir, "tasks.md"),
+    `## Scenario checks\n\n### a\n\n#### Greet\n\n- Hello: \`${check}\`\n`,
+  );
+}
+
+const raises = (messages: { customType?: string; content?: unknown }[]) =>
+  messages.filter((m) => m.customType === "lifecycle-effort-raise").map((m) => String(m.content));
+const implementerAt = (root: string, effort: string, pickedEffort?: string) =>
+  thread(root, { role: "implementer", sessionId: "implementer-session", effort, pickedEffort });
+
+test("a failed scenario check at either gate runs the implementer at high from its next run", async () => {
+  for (const [from, to] of [
+    ["build", "pr"],
+    ["review", "monitor"],
+  ] as const) {
+    const root = project();
+    workers(root, "implementer");
+    change(root, "exit 1");
+    writeState(root, { stage: from, taskName: "Ship it", change: "x" });
+    const lead = await thread(root, { role: "lead" });
+    const refused = await lead.call("set_stage", { stage: to, summary: "Ships." });
+    assert.match(refused, /Scenario "Hello" fails/);
+    assert.equal(readState(root)?.stage, from);
+    writePendingSwitch(root, "implementer-session", { model: OPUS, reason: REASON });
+
+    const implementer = await implementerAt(root, "low");
+    await implementer.run("fix it");
+    assert.equal(implementer.calls.at(-1), "level:high", to);
+    assert.equal(raises(implementer.messages).length, 1);
+    assert.match(raises(implementer.messages)[0]!, /from low to high.*scenario check failed/);
+    await implementer.run("more");
+    assert.equal(raises(implementer.messages).length, 1);
+
+    const restarted = await implementerAt(root, "low");
+    await restarted.run("after a restart");
+    assert.deepEqual(restarted.levelsSet, ["high"]);
+  }
+});
+
+test("a gate that fails for another reason, a stopped check and check_gate do not raise the implementer", async () => {
+  const cases = [
+    ["true", "set_stage", false, /not pushed|uncommitted|upstream|commit/i],
+    ["sleep 20", "set_stage", true, /was stopped/],
+    ["exit 1", "check_gate", false, /Scenario "Hello" fails/],
+  ] as const;
+  for (const [check, tool, stop, shown] of cases) {
+    const root = project();
+    workers(root, "implementer");
+    change(root, check);
+    writeState(root, { stage: "build", taskName: "Ship it", change: "x" });
+    const lead = await thread(root, { role: "lead" });
+    assert.match(await lead.call(tool, { stage: "pr" }, stop), shown);
+    assert.equal(readState(root)?.stage, "build");
+    const implementer = await implementerAt(root, "low");
+    await implementer.run("go on");
+    assert.deepEqual(implementer.levelsSet, [], check);
+    assert.deepEqual(raises(implementer.messages), []);
+  }
+});
+
+test("a failed scenario check leaves an effort the user picked and an effort of high or more", async () => {
+  const root = project();
+  workers(root, "implementer");
+  change(root, "exit 1");
+  writeState(root, { stage: "build", taskName: "Ship it", change: "x" });
+  const lead = await thread(root, { role: "lead" });
+  assert.match(await lead.call("set_stage", { stage: "pr" }), /Scenario "Hello" fails/);
+  for (const [effort, picked] of [
+    ["low", "low"],
+    ["high", undefined],
+    ["xhigh", undefined],
+  ] as const) {
+    const implementer = await implementerAt(root, effort, picked);
+    await implementer.run("fix it");
+    assert.deepEqual(implementer.levelsSet, [], effort);
+    assert.deepEqual(raises(implementer.messages), []);
+  }
+  const unpicked = await implementerAt(root, "low");
+  await unpicked.run("fix it");
+  assert.deepEqual(unpicked.levelsSet, ["high"]);
 });
