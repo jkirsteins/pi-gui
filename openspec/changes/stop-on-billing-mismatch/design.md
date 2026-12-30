@@ -51,7 +51,7 @@ The names `Plan`, `Extra usage` and `API key` move from `model-options.ts` to `p
 
 `sessionModelRuntime(holder)` wraps `streamSimple` of the runtime it creates. All requests of the thread's session pass it: turns, compaction, tree summaries and cache warming. A stopped thread is blocked first, for every provider. For the three providers the wrapper then does this:
 
-1. It stores the default billing type if the thread has none for this provider, so a first request from an extension is checked too. Then it notes the billing type. A pick during the request does not change what the reply is compared with. If there was such a pick, a mismatch stops only this run and saves no stop.
+1. It notes the thread's billing type, whatever provider that choice was made for. The credentials follow the same type for every provider. A thread with no choice yet has the default type of the request's provider, so a first request from an extension is checked too. The wrapper never stores a billing choice: only a send or a pick does. A pick during the request does not change what the reply is compared with. If there was such a pick, a mismatch stops only this run and saves no stop.
 2. It passes `maxRetries: 0` for `openai-codex`. pi's default is already 0. A user who set provider retries in pi loses them for this provider. The agent retry still works.
 3. In `onResponse` it classifies the response. On a stop it stores the stop, then calls the original `onResponse`, then throws the stop text.
 
@@ -122,6 +122,9 @@ The phone needs no new rule. It already keeps and shows a thread's own billing t
 - The request that makes a thread's title runs outside the thread's session. The rule does not cover it. It is one small request per new thread, and it uses the thread's own credential.
 - Headers of the real providers can change. -> Unknown billing does not stop a run.
 
+- An extension can move a thread to another billed provider with `setModel`. If the user then sends there, the thread gets that provider's default billing type, and the earlier choice (API key or Extra usage) is lost when the extension moves back. -> `jk` already does this. The change does not fix it and does not add a new way to lose the choice.
+- An extension can move an OpenAI API key thread to Anthropic and start a turn itself. That turn uses the Anthropic API key, as on `jk`, and matches the thread's type, so it does not stop. Until the user sends or picks, the thread's config names no billing type for Anthropic, and the picker falls back to the default type, which can be Plan.
+
 ## Migration Plan
 
 Old session files have only `plan` and `api` and stay valid. An older app version ignores an `extra_usage` entry and uses the entry before it, or the default.
@@ -139,22 +142,39 @@ The checks leave out these things, and the user accepts them as a risk:
 - Messages from schedules. They use the same delivery function as messages from other threads.
 - The look of the message, and the phone.
 
-Review fix round 1 adds six driver tests (see below). They are regression tests, not scenario checks. The desktop side of finding 4 has no test of its own: the driver test proves that the stop stays in the live snapshot, which is what the desktop reads.
+Review fix round 1 adds eight driver tests (see below). They are regression tests, not scenario checks. The desktop side of finding 4 has no test of its own: the driver test proves that the stop stays in the live snapshot, which is what the desktop reads.
 
 ## Review fix round 1
 
-Review of `ba5b6f78a`. All six findings are accepted. Each new test below failed on `ba5b6f78a` and passed with a prototype of the fix. The six cases of the reviewer also passed with the prototype.
+Review of `ba5b6f78a`. All six findings are accepted. The six tests in the table failed on `ba5b6f78a` and passed with a prototype of the fix. The six cases of the reviewer also passed with the prototype.
 
 The findings come from one weak rule: the stop was a field of the billing choice. So it was written with an old choice, followed the branch, and was checked only where the choice is checked. The corrected rule: **the stop belongs to the thread. It is saved apart from the billing choice, blocks every request, and only a user message or a changed pick clears it.**
 
 | # | Finding | Why it is accepted | Fix | Test in `billing-stop.test.mts` |
 | --- | --- | --- | --- | --- |
 | 1 | A late reply undoes a pick | `onStop` stores the billing choice from the start of the request | The stop never writes the billing choice. The holder counts changed picks. If the count moved since the request started, only that run fails and no stop is saved. | `a reply to a request from before a pick stops only its run` |
-| 2 | First turn from an extension is not checked | The default type is stored only on a user send | The wrapper stores the default type before it notes the type. It uses one shared function with `ensureSendBilling`. | `an extension's first turn on a default thread is checked` |
+| 2 | First turn from an extension is not checked | The default type is stored only on a user send | The wrapper compares with the thread's type, or with the default type when the thread has no choice. It stores nothing. See the correction below. | `an extension's first turn on a default thread is checked` |
 | 3 | Another provider passes the block | The provider check comes before the stop check | The stop check comes first. The provider list limits only the comparison. | `a stopped thread sends nothing on a provider an extension picked` |
 | 4 | Tree navigation drops the stop | The stop is read from the selected branch | The stop has its own entry, read from the whole file. The snapshot keeps it, so the desktop keeps the saved queue. No desktop change. | `a stop stays when the thread moves to an earlier reply` |
 | 5 | An extension command clears the stop | The clear runs for each send without `threadMessage`, before the checks | The clear moves into `sendReadyMessage`, after the checks that refuse a send, and only for a user message or a shell command. | `an extension command does not clear a stop` |
 | 6 | No notification after a retried 429 | The skipped limit report leaves `limitRefusedBy` set | For a mismatch, `recordProviderLimit` gets `undefined`, as for any reply that is not refused. This drops the mark and sends no refused event. | `a mismatch after a plain 429 is not reported as a provider limit` |
+
+**Correction of finding 2.** The first plan stored the default type in the wrapper. That was wrong: an extension's side request on another provider replaced the user's choice. A guard that stores only for the session's current provider was also tried. It still lost an API key or Extra usage choice when an extension switched the provider, ran a turn and switched back, which `jk` does not do. It also missed a mismatch behind a virtual model. The wrapper now only compares. Runs on `00406a609`:
+
+| Case | Guard | Compare only |
+| --- | --- | --- |
+| First extension turn on a default thread, extra usage reply | stops | stops |
+| Side request on another provider, then a send | choice kept | choice kept |
+| No choice yet, side request on `openai` first | stores `openai` / `api`, replaced at the next send | stores nothing |
+| Extension switches provider, runs a turn, switches back | choice lost | choice kept |
+| Plan thread on a virtual model that routes to `openai-codex`, extra usage reply | not stopped | stops |
+
+Two more tests stay in `billing-stop.test.mts`:
+
+- `a side request on another provider keeps the thread's billing choice`. It fails with the first plan and passes on `00406a609`, which has no fix for finding 2 yet.
+- `an extension's turn on another provider follows the thread's billing type`. It fails on `00406a609`.
+
+A side request with a known mismatch now also counts, on any of the three providers. During a run it stops the thread. On an idle thread the request fails, and the stop stays in memory only, as for cache warming.
 
 The scenarios, requirements and message texts do not change. The fixed code now does what they already say.
 

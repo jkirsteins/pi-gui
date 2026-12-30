@@ -378,23 +378,27 @@ interface BillingHolder {
 }
 
 /** Stops a run on a reply billed in another way than the thread's billing type. */
-function stopOnBilling(runtime: ModelRuntime, holder: BillingHolder): ModelRuntime {
+function stopOnBilling(
+  runtime: ModelRuntime,
+  holder: BillingHolder,
+  defaultOf: (provider: string) => BillingType,
+): ModelRuntime {
   const streamSimple = runtime.streamSimple.bind(runtime);
   runtime.streamSimple = (model, context, options) => {
     // Before the provider check: an extension can move a stopped thread to any provider.
     const stopped = holder.stop ?? (holder.active?.() ? undefined : holder.warmingStop);
     if (stopped) throw new Error(stopped);
     if (!BILLING_PROVIDER_IDS.has(model.provider)) return streamSimple(model, context, options);
-    const { billing, picks } = holder;
+    const { picks } = holder;
+    // The type the credentials follow, for any provider. Never stored here: only a send or a pick
+    // sets the thread's choice.
+    const billing = holder.billing?.billing ?? defaultOf(model.provider);
     return streamSimple(model, context, {
       ...options,
       // Codex repeats a request whose response callback threw.
       ...(model.provider === "openai-codex" ? { maxRetries: 0 } : {}),
       onResponse: async (response, responseModel) => {
-        const text =
-          billing?.provider === model.provider
-            ? billingStopMessage(model.provider, billing.billing, response.status, response.headers)
-            : undefined;
+        const text = billingStopMessage(model.provider, billing, response.status, response.headers);
         if (!text) return options?.onResponse?.(response, responseModel);
         if (holder.picks === picks) holder.onStop?.(text);
         holder.stoppingReply = response.status < 400;
@@ -763,7 +767,7 @@ export class SessionSupervisor {
       ),
       modelsPath: join(agentDir, "models.json"),
     });
-    return stopOnBilling(runtime, holder);
+    return stopOnBilling(runtime, holder, (provider) => defaultBilling(provider, this.authPath));
   }
 
   private storeBilling(record: ManagedSessionRecord, billing: ThreadBilling): void {
@@ -829,17 +833,16 @@ export class SessionSupervisor {
     };
   }
 
-  /** Sets the billing type by the default rule on a first request or a new provider. */
-  private ensureBillingChoice(record: ManagedSessionRecord, provider: string): void {
-    if (record.billingHolder.billing?.provider === provider) return;
-    this.storeBilling(record, { provider, billing: defaultBilling(provider, this.authPath) });
-  }
-
-  /** Refuses a send whose billing type has no credential. */
+  /** Sets the billing type by the default rule on a first send or a new provider, and refuses a plan thread without its sign-in. */
   private ensureSendBilling(record: ManagedSessionRecord): void {
     const model = this.requireSession(record).model;
     if (!model || !BILLING_PROVIDER_IDS.has(model.provider)) return;
-    this.ensureBillingChoice(record, model.provider);
+    if (record.billingHolder.billing?.provider !== model.provider) {
+      this.storeBilling(record, {
+        provider: model.provider,
+        billing: defaultBilling(model.provider, this.authPath),
+      });
+    }
     const billing = record.billingHolder.billing?.billing;
     if (billing) this.requireBillingCredential(model.provider, billing);
   }

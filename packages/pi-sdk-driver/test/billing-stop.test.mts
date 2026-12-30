@@ -354,7 +354,10 @@ await test("only a proven plan limit gives the plan limit message", async () => 
 });
 
 interface LiveSession {
-  readonly modelRuntime: { getModel(provider: string, id: string): unknown };
+  readonly modelRuntime: {
+    getModel(provider: string, id: string): unknown;
+    completeSimple(model: unknown, context: unknown): Promise<unknown>;
+  };
   setModel(model: unknown): Promise<void>;
   sendCustomMessage(
     message: { customType: string; content: string; display: boolean },
@@ -626,6 +629,63 @@ await test("a mismatch after a plain 429 is not reported as a provider limit", a
         : { status: 200, headers: ANTHROPIC.extraUsage };
     assert.equal(await send(env, ref), mismatch("Plan", "Anthropic", "Extra usage"));
     assert.deepEqual(seen, ["limit refused", "failed no limit"]);
+  } finally {
+    await env.close();
+  }
+});
+
+await test("an extension's first turn on a default thread is checked", async () => {
+  const env = await setup();
+  try {
+    const { ref } = await env.driver.createSession(env.workspace, {
+      initialModel: MODELS.anthropic,
+    });
+    const marker = join(env.workspacePath, "first-turn");
+    env.answer = toolOnce(ANTHROPIC.extraUsage, `touch '${marker}'`);
+    const ended = runEnd(env, ref);
+    await startExtensionTurn(env, ref);
+    assert.equal(await ended, mismatch("Plan", "Anthropic", "Extra usage"));
+    assert.equal(env.requests.length, 1);
+    assert.equal(await exists(marker), false, "the tool did not run");
+  } finally {
+    await env.close();
+  }
+});
+
+await test("a side request on another provider keeps the thread's billing choice", async () => {
+  const env = await setup();
+  try {
+    const { ref } = await env.create("anthropic", "api");
+    env.answer = async () => ({ status: 200, headers: ANTHROPIC.api });
+    const { modelRuntime } = liveSession(env, ref);
+    const other = modelRuntime.getModel(MODELS.openai.provider, MODELS.openai.modelId);
+    assert.ok(other);
+    env.answer = async () => ({ status: 200, headers: {} });
+    await modelRuntime.completeSimple(other, {
+      messages: [{ role: "user", content: "side", timestamp: 0 }],
+    });
+    assert.equal(env.requests.length, 1, "the side request went out");
+    env.answer = async () => ({ status: 200, headers: ANTHROPIC.api });
+    assert.equal(await send(env, ref), undefined);
+    assert.equal(await billingOf(env, ref), "api");
+  } finally {
+    await env.close();
+  }
+});
+
+await test("an extension's turn on another provider follows the thread's billing type", async () => {
+  const env = await setup();
+  try {
+    const { ref } = await env.create("anthropic", "plan");
+    const live = liveSession(env, ref);
+    const codexModel = live.modelRuntime.getModel(MODELS.codex.provider, MODELS.codex.modelId);
+    assert.ok(codexModel);
+    await live.setModel(codexModel);
+    env.answer = async () => ({ status: 200, headers: codex("100", "true") });
+    const ended = runEnd(env, ref);
+    await startExtensionTurn(env, ref);
+    assert.equal(await ended, mismatch("Plan", "OpenAI", "Extra usage"));
+    assert.equal(env.requests.length, 1);
   } finally {
     await env.close();
   }
