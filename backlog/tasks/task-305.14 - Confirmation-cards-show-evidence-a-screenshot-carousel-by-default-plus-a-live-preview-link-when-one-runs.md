@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-12T12:37:16Z'
-updated_date: '2026-12-30T06:22:17Z'
+updated_date: '2026-12-30T08:44:14Z'
 labels:
   - lifecycle
   - approval-card
@@ -54,11 +54,11 @@ Related: TASK-142 (merge card, Done), TASK-342 (unified card behavior), TASK-305
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The lead's instructions say: for work with a visible result, put screenshots of the final code in the merge summary as markdown images, each with a caption that says what it shows, which commit and when it was taken; optional for work without a visible result
-- [ ] #2 The lead's instructions say: when a live preview runs, check that it answers and add its link after the screenshots
-- [ ] #3 The instructions for the worker that takes the screenshots say when to take them, where to keep them and to report their paths to the lead
-- [ ] #4 Embedded images do not count toward the 800 character limit of the set_stage summary; longer text is still refused
-- [ ] #5 The merge card gets the summary with its screenshots and preview link unchanged
+- [x] #1 The lead's instructions say: for work with a visible result, put screenshots of the final code in the merge summary as markdown images, each with a caption that says what it shows, which commit and when it was taken; optional for work without a visible result
+- [x] #2 The lead's instructions say: when a live preview runs, check that it answers and add its link after the screenshots
+- [x] #3 The instructions for the worker that takes the screenshots say when to take them, where to keep them and to report their paths to the lead
+- [x] #4 Embedded images do not count toward the 800 character limit of the set_stage summary; longer text is still refused
+- [x] #5 The merge card gets the summary with its screenshots and preview link unchanged
 <!-- AC:END -->
 
 ## Implementation Notes
