@@ -80,14 +80,18 @@ export async function setupBillingApp(
   );
   await writeFile(
     join(agentDir, "auth.json"),
-    JSON.stringify(empty ? {} : {
-      anthropic: {
-        type: "oauth",
-        access: PLAN_TOKEN,
-        refresh: "refresh-unused",
-        expires: Date.now() + 86_400_000,
-      },
-    }),
+    JSON.stringify(
+      empty
+        ? {}
+        : {
+            anthropic: {
+              type: "oauth",
+              access: PLAN_TOKEN,
+              refresh: "refresh-unused",
+              expires: Date.now() + 86_400_000,
+            },
+          },
+    ),
   );
 
   let running: DesktopHarness | undefined;

@@ -29,7 +29,9 @@ test("a new user sets up Anthropic and starts a thread", async () => {
     const maker = (name: string) =>
       panel.locator("details", { has: window.locator("summary", { hasText: name }) });
     await panel.locator("summary", { hasText: "OpenAI" }).click();
-    await expect(maker("OpenAI").getByRole("button", { name: "Login", exact: true })).toHaveCount(1);
+    await expect(maker("OpenAI").getByRole("button", { name: "Login", exact: true })).toHaveCount(
+      1,
+    );
     await expect(maker("OpenAI").getByRole("button", { name: "Set API key" })).toHaveCount(1);
 
     await panel.locator("summary", { hasText: "Anthropic" }).click();
