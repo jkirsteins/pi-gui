@@ -1119,6 +1119,7 @@ export class SessionSupervisor {
         {
           ...sessionUpdatedEvent(record),
           transcript: this.liveTranscript(record, record.session),
+          switchedAt: nowIso(),
         },
       ],
       { persistSnapshot: false },

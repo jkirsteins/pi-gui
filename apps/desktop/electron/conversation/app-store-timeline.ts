@@ -76,6 +76,29 @@ export function timelineFromDriverTranscript(
   });
 }
 
+/**
+ * Replaces a thread's rows with the branch that a switch installed. The report can arrive after
+ * main has added rows of its own for the new branch, so those made since the switch stay.
+ * Replies, tools and summaries come only from driver events, which keep their order, so a late
+ * one from the old branch goes however late its row was made.
+ */
+export function applySwitchedBranch(
+  transcriptCache: Map<string, readonly TranscriptMessage[]>,
+  sessionRef: SessionRef,
+  branch: readonly TranscriptMessage[],
+  switchedAt: string,
+): void {
+  const key = sessionKey(sessionRef);
+  const branchIds = new Set(branch.map((row) => row.id));
+  const addedSince = (transcriptCache.get(key) ?? []).filter(
+    (row) =>
+      (row.kind === "activity" || (row.kind === "message" && row.role === "user")) &&
+      row.createdAt >= switchedAt &&
+      !branchIds.has(row.id),
+  );
+  transcriptCache.set(key, [...branch, ...addedSince]);
+}
+
 export function appendUserMessage(
   transcriptCache: Map<string, readonly TranscriptMessage[]>,
   sessionRef: SessionRef,

@@ -242,6 +242,8 @@ export interface SessionUpdatedEvent extends SessionEventBase {
   readonly snapshot: SessionSnapshot;
   /** The whole transcript, when an extension moved the thread to another branch. */
   readonly transcript?: readonly SessionTranscriptItem[];
+  /** When the branch was installed. Set together with `transcript`. */
+  readonly switchedAt?: string;
 }
 
 export interface AssistantDeltaEvent extends SessionEventBase {
