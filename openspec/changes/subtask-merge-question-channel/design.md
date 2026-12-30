@@ -5,7 +5,7 @@
 ## Decisions
 
 1. **Remove the branch, add no other.** `settleMonitor` always calls `decider(ctx)`. For a subtask lead it returns `decides: false`, so the code falls through to `offerMerge`.
-2. **The answer carries `byAgent?: true`.** The plugin must know who approved, because a user's approval covers Done and an agent's does not. `answerQuestion` sets the field when `decision?.decidedBy === "workflow"`. Rejected: reading the setting in the plugin when the answer arrives, because the setting can change and a user can answer on "Lead decides" too.
+2. **The answer carries `byAgent?: true`.** The plugin must know who approved, because a user's approval covers Done and an agent's does not. `answerQuestion` sets the field unless the user answered (see "Review fix round 1"). Rejected: reading the setting in the plugin when the answer arrives, because the setting can change and a user can answer on "Lead decides" too.
    - Live card: the driver calls the dialog option `onAgentAnswer()` before `select` returns, next to `onNote`.
    - Card shown again after a restart: the field is saved in the picked outcome and in `restoredAnswer`.
 3. **`mergeApproval.by` gets the value `"agent"`.** A helper `approvedByUser(approval)` (`by` is neither "lead" nor "agent") replaces the checks on `workflowLead()` and `by !== "lead"` around Done and the merge notice.
@@ -21,7 +21,7 @@
 
 ## Size
 
-The delta specs hold 19 scenarios. Four are new, and six are existing scenarios with new content. The other nine are copied unchanged, because a modified or replaced requirement lists all its scenarios. Keep it as one change: the merge card without the agent's mark would let the workflow lead's answer approve Done, and the mark without the card has no use.
+The delta specs hold 20 scenarios. Five are new, and six are existing scenarios with new content. The other nine are copied unchanged, because a modified or replaced requirement lists all its scenarios. Keep it as one change: the merge card without the agent's mark would let the workflow lead's answer approve Done, and the mark without the card has no use.
 
 ## Review bar
 
@@ -39,3 +39,24 @@ What they leave out (accepted risks):
 - A real merge on GitHub. The merge queue does not change.
 - The whole path over an app restart with the merge card open. Each part is checked alone.
 - The look of the cards.
+
+## Review fix round 1
+
+**Finding 1, the agent's claim is taken as proof: accepted.** On "Lead decides", `answerQuestion` accepts `decided_by: "user"` with no card put to the user. The answer then has no `byAgent`, so it skips Done and the merge notice.
+
+- Fix: main sets `byAgent` from what it saw, not from the claim. The mark is absent only when the user picked the answer (`picked`), or closed the agent's card about it with no pick (`closedByUser`) and the agent then passes it on as the user's. An answer the agent decides itself after a closed card has the mark. "Ask me" already uses this rule to accept a passed-on answer. It holds for every choice card, with no branch for merges.
+- The answer itself is still accepted on "Lead decides", so none is lost. If the user typed the merge in the workflow thread with no card open, it counts as the agent's: the Done card follows by its setting, and there is a merge notice. The same happens when the app restarts between the closed card and the answer, because `closedByUser` is in memory. Both only ask or tell the user more.
+- Accepted: closing a card with Dismiss also counts, as on "Ask me" today. pi-gui does not judge what a reply means; the workflow lead does.
+
+**Finding 2, a typed reply can approve: refuted.** A user who types a clear yes to the merge has answered. pi-gui asks the workflow lead to pass that answer on as the user's, and `join_merge_queue` treats a typed "merge" the same way. The answer reaches the merge card only after main saw the user close the card, so it is not a claim without a source. Free text that is no option still approves nothing.
+
+- The trace showed the opposite fault. The instructions say to pass the reply on "in their words", so "yes, merge it" is no option, approves nothing, and the user's yes is lost. Fix: both texts tell the agent to give the card's own answer when the reply means one, and the user's words otherwise.
+
+**Finding 3, an old answer approves a later card: accepted.** A driver run on the pull request's head confirmed it: after the answer was delivered and two more runs ended, the same card returned "Yes" and showed nothing.
+
+- It is older than this change, and ordinary leads have it too. Before this change the card that came back had the same text as the first one, so one restored Merge answer was enough.
+- `restoredAnswerOption` must not skip delivered answers. A delivered answer is its main use: the lead reads the answer to "Approve design", calls `set_stage` again, and the same card must take the answer. It also stops the merge card from returning right after a restored "Not yet".
+- Fix: the card says when the pull request left the queue. Each leave is a new question, so its text differs and the old answer does not match. The driver does not change. A card shown again after a restart keeps its text, so its own answer still works.
+- The time is a new optional field `mergeDeclinedAt`. `mergeDeclined` stays a number: a changed type would make a running task forget that the user removed its pull request.
+
+**Contract changes:** one new scenario (finding 1), and two extended ones: the workflow thread's instructions (finding 2) and leaving the queue (finding 3).

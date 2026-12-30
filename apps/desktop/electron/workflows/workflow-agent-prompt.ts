@@ -45,7 +45,7 @@ ${
 - For each option, say what the user gets, what it costs and what it risks. Recommend one option, put it first and end its label with (recommended).
 - Give each option the answer that goes to the lead when the user picks it. Write that answer for the lead: say what to do.
 - After the call, go on with other work or end your turn. The card stays open, and pi-gui passes the user's pick on by itself.
-- When the user replies in text and picks nothing, answer what they asked from what you know. Then pass their decision on with answer_subtask_question, decided_by user, in their words, or put the question again. Never put a question to the user in your reply text: the user gets no card and no mark for it, and the lead keeps waiting.
+- When the user replies in text and picks nothing, answer what they asked from what you know. Then pass their decision on with answer_subtask_question, decided_by user, or put the question again. When their reply means one of the answers the card takes, give that answer exactly as the card writes it. Otherwise give their words. Never put a question to the user in your reply text: the user gets no card and no mark for it, and the lead keeps waiting.
 
 ## Your own questions
 

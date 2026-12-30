@@ -43,6 +43,7 @@ See `design.md` for the decisions. Change existing tests where one covers the be
 #### A merge approval says when an agent gave it
 
 - The merge card records an agent's answer, and other text reaches the lead: `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/lifecycle-merge-card.test.ts "the merge card records an agent's answer, and other text reaches the lead"`
+- An answer counts as the user's only after the user answered or closed a card about it: `pnpm exec playwright test -c apps/desktop/playwright.config.ts apps/desktop/tests/unit/workflow-questions.spec.ts -g "an answer counts as the user's only after the user answered or closed a card about it"`
 
 #### A workflow lead follows the workflow's rules
 
@@ -91,3 +92,18 @@ See `design.md` for the decisions. Change existing tests where one covers the be
 - Babysitter branch step: `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the babysitter merges the base only for the merge queue's update, with no local checks"`
 - The lead has the base merged only on the queue's update message: `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "the lead has the base merged only on the merge queue's update message, with no local checks"`
 - A workflow lead is told when its task joins the merge queue: `node plugins/lifecycle/bin/check.mjs plugins/lifecycle/test/prompts.test.ts "a workflow lead is told that its task joins the merge queue only after a merge option"`
+
+## Review fix round 1
+
+The reasons are in `design.md`, "Review fix round 1".
+
+- [x] R1.1 Finding 1 (rule 2). In `answerQuestion` (`apps/desktop/electron/workflows/app-store-workflows.ts`), send `byAgent: true` on a choice's answer unless `picked`, or `closedByUser.has(questionId)` and `decision?.decidedBy === "user"`. This replaces the check on `decision?.decidedBy === "workflow"`. `closedByUser.delete` stays after the answer. Test: add "an answer counts as the user's only after the user answered or closed a card about it" to `apps/desktop/tests/unit/workflow-questions.spec.ts`, with the three cards of the scenario, and a fourth that the workflow lead answers with `decided_by: "workflow"` after the user closed its card (it has `byAgent: true`). It fails before the fix, because the first answer has no `byAgent`.
+- [x] R1.2 The user's typed yes must reach the card (found while checking finding 2). In the message of `settleUserCard` (same file) and in the bullet "When the user replies in text and picks nothing" of `workflow-agent-prompt.ts`, remove ", in their words". Directly after the sentence that ends with "or put the question again." (in the message: "or put the question to them again with put_subtask_question_to_user.") add: "When their reply means one of the answers the card takes, give that answer exactly as the card writes it. Otherwise give their words." Test: the new test of R1.1 checks the message. "the workflow agent is told that it stands between the user and the leads, and which types it decides" in `workflow-agent.spec.ts` checks the bullet. Both fail before the fix, because the texts say "in their words".
+- [ ] R1.3 Finding 3 (rule 1, reproduced). In `plugins/lifecycle/src/state.ts` add `mergeDeclinedAt?: string` to `TaskState` and read it in `readState` when it is a string. In `extensions/lifecycle.ts`, the `lifecycle-merge-queue-left` handler writes `mergeDeclinedAt: new Date().toISOString()` with `mergeDeclined`; `joinMergeQueue` and the tool `join_merge_queue` remove both fields; `settleMonitor` passes the time to `cardBody`. In `src/card-body.ts` add the last parameter `leftAt?: string`. With `leftQueue` and `leftAt`, the text after the sentence about the queue is " It left the queue at 2026-12-30 09:18:05 UTC." (the ISO time with a space for "T" and without the milliseconds). With no `leftAt` the sentence stays as it is. Do not change the driver. Test: extend the subtask lead part of "leaving the queue clears the approval, tells the lead, and the card comes back" in `lifecycle-merge-queue.test.ts` with the second leave, with `Date` mocked by `mock.timers` of `node:test`. It fails before the fix, because the third card's text equals the second's.
+- [ ] R1.4 Run the checks of the three scenarios below, `node plugins/lifecycle/bin/test.mjs`, and the whole `workflow-questions.spec.ts`, `workflow-agent.spec.ts`, `sub-thread-cards.spec.ts` and `epic-workflow.spec.ts`. Commit the edits under `openspec/` with the fixes, and push.
+  - New: "An answer counts as the user's only after the user answered or closed a card about it".
+  - Extended: "The workflow thread's instructions treat a merge card like any other card" and "Leaving the queue clears the approval, tells the lead, and the card comes back".
+
+Refuted:
+
+- Finding 2: closest to rule 2, but no invariant breaks. A clear typed yes is the user's answer, and `answerQuestion` takes a passed-on answer as the user's only after main saw the user close the card (R1.1). Free text that is no option approves nothing.

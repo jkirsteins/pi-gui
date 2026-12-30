@@ -90,7 +90,7 @@ test("the workflow agent is told that it stands between the user and the leads, 
     "when the work it asks about is not needed for the epic's goal, say so on your card and recommend that answer.",
     "Recommend one option, put it first and end its label with (recommended).",
     "- After the call, go on with other work or end your turn. The card stays open, and pi-gui passes the user's pick on by itself.",
-    "- When the user replies in text and picks nothing, answer what they asked from what you know. Then pass their decision on with answer_subtask_question, decided_by user, in their words, or put the question again.",
+    "- When the user replies in text and picks nothing, answer what they asked from what you know. Then pass their decision on with answer_subtask_question, decided_by user, or put the question again.",
     "Never put a question to the user in your reply text",
     "- For a question of your own, about the epic or its plan, use ask_user.",
   ])
@@ -103,6 +103,7 @@ test("the workflow agent is told that it stands between the user and the leads, 
   for (const instructions of [defaults, merging]) {
     for (const text of [
       "A lead's merge card follows the Merge setting, like any other card.",
+      "When their reply means one of the answers the card takes, give that answer exactly as the card writes it. Otherwise give their words.",
       "A merge approval puts the pull request in the merge queue, which merges it once every required check passed on a commit that holds the latest base.",
     ])
       expect(instructions, text).toContain(text);

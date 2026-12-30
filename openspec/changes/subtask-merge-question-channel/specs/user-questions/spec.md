@@ -2,7 +2,7 @@
 
 ### Requirement: An agent's answer to a choice is marked, also after a restart
 
-When an agent decides the answer to a choice card, the driver SHALL tell the extension that asked. For a card shown again, the message that carries the answer SHALL hold the mark. A user's answer, also one that an agent passes on, SHALL have no mark.
+When an agent decides the answer to a choice card, the driver SHALL tell the extension that asked. For a card shown again, the message that carries the answer SHALL hold the mark. A user's answer SHALL have no mark.
 
 #### Scenario: The mark reaches a live card and a card shown again
 

@@ -15,11 +15,12 @@ A subtask lead at monitor with a ready pull request SHALL offer the same merge c
 
 - **WHEN** the workflow agent's instructions are built with every decision type on "Ask me", and again with "Merge" on "Lead decides"
 - **THEN** both contain "A lead's merge card follows the Merge setting, like any other card." and "A merge approval puts the pull request in the merge queue, which merges it once every required check passed on a commit that holds the latest base."
+- **AND** both contain "When their reply means one of the answers the card takes, give that answer exactly as the card writes it. Otherwise give their words."
 - **AND** neither contains "You never approve a merge" or "merges a lead's pull request by itself"
 
 ### Requirement: A merge approval says when an agent gave it
 
-A Merge answer that an agent decided SHALL be recorded as an agent's approval, on a live card and on a card shown again after a restart. A user's answer that an agent passes on SHALL count as the user's. An answer that is not one of the card's options SHALL approve nothing, and SHALL reach the lead as a message that starts its turn.
+A Merge answer that an agent decided SHALL be recorded as an agent's approval, on a live card and on a card shown again after a restart. An answer SHALL count as the user's only when the user picked it on the agent's card about it, or closed that card with no pick and the agent then passes it on as the user's. An answer that is not one of the card's options SHALL approve nothing, and SHALL reach the lead as a message that starts its turn.
 
 #### Scenario: The merge card records an agent's answer, and other text reaches the lead
 
@@ -27,6 +28,12 @@ A Merge answer that an agent decided SHALL be recorded as an agent's approval, o
 - **THEN** the first and third record `{ pr: 21, archive: false, by: "agent" }`, emit one join each and send one `merge-queued` message each that contains "The workflow lead approved merging PR #21"
 - **AND** the second records `{ pr: 21, archive: false }`, and its message contains "The user approved merging PR #21"
 - **AND** the fourth records no approval and emits no join, and the lead gets one displayed message that starts a turn and contains "Wait for TASK-1.3 first." and "the merge is not approved"
+
+#### Scenario: An answer counts as the user's only after the user answered or closed a card about it
+
+- **WHEN** "Merge" is "Lead decides" for a workflow thread, and its agent answers three merge cards of its leads with "Merge, keep open" and `decided_by` "user": the first with no card put to the user, the second after the user closed the agent's card about it with no pick, and the third is answered by the user's pick on the agent's card
+- **THEN** the first lead's card gets the answer with `byAgent: true`, and the second and the third get it with no `byAgent`
+- **AND** the message that tells the agent about the closed card contains "When their reply means one of the answers the card takes, give that answer exactly as the card writes it. Otherwise give their words."
 
 ## MODIFIED Requirements
 
