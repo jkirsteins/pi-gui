@@ -260,6 +260,31 @@ type Ending =
   | { readonly kind: "completed" | "closed"; readonly reason?: string }
   | { readonly kind: "not-started"; readonly reason: string };
 
+/**
+ * Whether every subtask is merged or skipped. A subtask that ended without a merge is not counted:
+ * the workflow thread was told about it and still has to decide what to do with it.
+ */
+export function nothingLeftToRun(workflow: Pick<WorkflowRecord, "nodes">): boolean {
+  return (
+    workflow.nodes.length > 0 &&
+    workflow.nodes.every((node) => node.status === "merged" || node.status === "skipped")
+  );
+}
+
+/**
+ * The message that tells the workflow thread that no subtask is left to run. It states only what
+ * the plan shows. Whether the epic's goal is met is for the thread and the user to judge.
+ */
+export function nothingLeftNotice(workflow: WorkflowRecord): string {
+  const count = (status: WorkflowNode["status"]) =>
+    workflow.nodes.filter((node) => node.status === status).length;
+  return [
+    `No subtask of the epic workflow for ${workflow.parentTask} is left to run: ${count("merged")} merged, ${count("skipped")} skipped.`,
+    "This says nothing about the epic's goal. Read the epic's backlog task and check its goal and its acceptance criteria against what was merged.",
+    "When the goal is met, finish the epic as your instructions say. When it is not, tell the user what is missing and which subtasks would close the gap, and leave this thread open.",
+  ].join("\n");
+}
+
 /** The message that tells the workflow thread a subtask ended without a merge. */
 export function endingNotice(
   workflow: WorkflowRecord,
@@ -852,6 +877,39 @@ export function createWorkflowOwner(
       }),
     );
 
+  /**
+   * Tells the workflow thread once that no subtask is left to run. A plan change that brings a
+   * subtask back makes the next such moment count again. A thread that is archived or already
+   * done is not told.
+   */
+  async function tellNothingLeft(id: string): Promise<void> {
+    const workflow = find(id);
+    if (!workflow) return;
+    const mark = (told: boolean) =>
+      host.saveWorkflows(
+        host.workflows().map((entry) => {
+          if (entry.id !== id) return entry;
+          const { toldNothingLeft: _told, ...rest } = entry;
+          return told ? { ...rest, toldNothingLeft: true } : rest;
+        }),
+      );
+    if (!nothingLeftToRun(workflow)) {
+      if (workflow.toldNothingLeft) await mark(false);
+      return;
+    }
+    if (workflow.toldNothingLeft) return;
+    const thread = threadOf(workflow);
+    if (host.isArchived(thread) || host.isArchiving(thread)) return;
+    const path = host.workspacePath(workflow.workspaceId);
+    const ended = path !== undefined && readState(path)?.stage === "done";
+    // Saved first: a stop of the app between the two steps must not send the message twice.
+    await mark(true);
+    if (ended) return;
+    await send(thread, nothingLeftNotice(workflow), {
+      appSender: { kind: "workflow", parentTask: workflow.parentTask },
+    });
+  }
+
   async function tickOnce(): Promise<void> {
     for (const { id } of host.workflows()) {
       await postDecisions(id).catch((error: unknown) =>
@@ -860,6 +918,9 @@ export function createWorkflowOwner(
       await refreshResults(id);
       await archiveFinishedLeads(id);
       await startLeads(id);
+      await tellNothingLeft(id).catch((error: unknown) =>
+        console.error("[workflows] could not tell a workflow thread that nothing is left", error),
+      );
     }
     await relayQuestions();
     await closeStaleUserCards();
