@@ -1,12 +1,12 @@
 ---
 id: TASK-85
 title: >-
-  Never let a task stall silently: tell the workflow thread, or the lead outside
-  a workflow, when a task goes quiet
-status: To Do
+  Never let work stall silently: tell the writable thread when the read-only
+  threads under it go quiet
+status: In Progress
 assignee: []
 created_date: '2026-12-06T14:31:20Z'
-updated_date: '2026-12-30T06:50:27Z'
+updated_date: '2026-12-30T20:56:37Z'
 labels:
   - lifecycle
   - orchestration
@@ -45,15 +45,14 @@ Related tasks: TASK-22 (Done), TASK-530 (Done), TASK-228.2, TASK-345 (Done).
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 When a task is quiet as defined in the description, one message goes to the workflow thread if the task runs in an epic workflow, otherwise to the task's lead; it names how long the task has been quiet and the last activity time of each of the task's threads
-- [ ] #2 The message says it may be a false alarm and tells the recipient to check the threads and the lead's last step itself, and to do nothing when the work is moving
-- [ ] #3 The instructions of the lead and the workflow lead say a quiet-task message is a hint to investigate, not a fact to act on
-- [ ] #4 Nothing is sent while any thread of the task writes new entries, while a question card is open in any of its threads, or while the task waits in the merge queue
-- [ ] #5 A quiet-task message to an idle recipient starts a run with no user input and leaves its composer draft unchanged
-- [ ] #6 After 2 quiet-task messages for the same task with no new activity, no more are sent, a Task stalled desktop notification is shown, and the lead's sidebar row shows a stalled mark
-- [ ] #7 A user message in the recipient's thread resets the count and clears the stalled mark
-- [ ] #8 A task that was already quiet before an app restart is detected after the restart
-- [ ] #9 Each criterion has a named test, and pnpm check exits 0
+- [ ] #1 When a running workflow subtask is silent (no thread of it wrote anything for 45 minutes), its workflow thread gets one message
+- [ ] #2 When a worker or helper of a regular lead writes nothing for 45 minutes in the middle of its work, that lead gets one message; an idle finished worker and the lead itself are not reported
+- [ ] #3 The message names the silent threads and when each last wrote, says it may be a false alarm, and tells the recipient to check for itself and do nothing when work is moving; the standing instructions of leads and workflow threads say the same
+- [ ] #4 Nothing is sent while the silent work waits for an open card, a sign-in, a pause or the merge queue
+- [ ] #5 A message to an idle recipient starts a run and leaves its composer draft unchanged
+- [ ] #6 After 2 messages with no new activity no more are sent, one Task stalled desktop notification is shown, and the task's sidebar row shows a stalled mark until the work moves again
+- [ ] #7 Work that was already silent before an app restart is detected after the restart
+- [ ] #8 Each criterion has a named test, and pnpm check exits 0
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -70,4 +69,6 @@ All five were found only because the user asked.
 2026-12-30: Simplified with the user to a single quiet-task check (no new transcript entry in any thread of the task for a set time). The earlier stalled-lead and stalled-worker definitions are dropped. False alarms are accepted, provided the lead investigates before acting. Thread-to-thread loops and open cards are left to the transcript boxes from TASK-530.
 
 2026-12-30: One level only. The quiet-task message goes to the workflow thread when the task runs in a workflow, otherwise to the task's lead. The earlier lead-then-workflow escalation is dropped.
+
+2026-12-30: OpenSpec change quiet-task-check. Scope confirmed by the user, and it replaces the rule in the description where they differ: each writable thread is told about the read-only threads under it ("we message the writeable threads (leads) about the non writeable threads"). A regular lead is not watched itself (user: "We don't need to monitor a writable lead outside a workflow if that simplifies design"). Dropped: a user message in the recipient's thread clearing the stalled mark; new activity clears it.
 <!-- SECTION:NOTES:END -->
