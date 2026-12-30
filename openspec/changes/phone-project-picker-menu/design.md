@@ -22,17 +22,19 @@ A prototype of the whole change ran in a clone at e92a3bbf0, in the iOS simulato
 
 `Event::OpenNewThread` calls a new `open_new_thread` in `app.rs`. It walks `mirror.threads` in order, skips threads for which `is_archiving` is true and projects that `shown_projects()` lacks, and takes the first 3 different projects as recent. The other shown projects follow in the desktop's order. It stores in `Header`:
 
-- `new_thread_order`: the project ids in that order.
-- `new_thread_recent`: how many are recent, or 0 when 3 projects or fewer are shown.
+- `new_thread_order`: the project ids in that order, or `None` before the first `OpenNewThread`.
+- `new_thread_recent`: how many of them are recent.
 - `new_thread_project`: the given project when it is listed, otherwise the first of the order. Without threads that is the desktop's first project.
 
-`new_thread_view()` sorts the shown projects by their place in `new_thread_order`. A project that appears later goes to the end. `NewThreadView` gets one new field, `recent: u32`: how many of the first projects are recent.
+`new_thread_view()` sorts the shown projects by their place in `new_thread_order`. `NewThreadView` gets one new field, `recent: u32`: how many of the first projects are recent, or 0 when 3 projects or fewer are shown now.
+
+`follow_new_thread_projects()` adds each shown project that the order lacks to its end. It runs in `open_new_thread` and after every state snapshot and change, and does nothing before the first `OpenNewThread`. So later projects keep the order in which they came.
 
 Alternative: work out the order in every view. Rejected, because entries would move under the user's finger when a thread runs.
 
-### 2. The core asks for the icons when the sheet opens
+### 2. The core asks for the icons
 
-`open_new_thread` returns `load_images_first` with the icon keys of the shown projects. That function already skips icons that are ready, loading or failed.
+`follow_new_thread_projects()` returns `load_images_first` with the icon keys of the shown projects, so an icon that comes after the sheet opened loads too. That function already skips icons that are ready, loading or failed.
 
 ### 3. The sheet draws a `Menu`
 
@@ -43,10 +45,11 @@ Alternative: work out the order in every view. Rejected, because entries would m
 - Each entry is a `Toggle`, which gives the native checkmark, with a `Label` of the name and the icon, or the folder symbol when there is no picture.
 - "New project..." is a `Button` with `Theme.Icon.newProject`, inside the check of `newProject.available`. It does what the row does today. Menu entries have the menu's own text color, not the accent color.
 - `.menuOrder(.fixed)` keeps Recent on top wherever the menu opens.
+- `.disabled(newThread.pending)`: the pending start already holds its project, so the row must not change.
 
 ### 4. The fake desktop gets more projects
 
-`fake_desktop.rs` sends the projects Alpha, Beta, Gamma, Delta and Project, in this order. Its present threads stay in Project and stay first. After them come one thread in Beta and one in Gamma. Beta and Delta have an icon; `ImageRequest` is answered with `apps/desktop/resources/icon.png` through `include_bytes!`. `StartThread` is answered with `ok` and a new thread titled "Started in <project id>", which the next snapshot lists first.
+`fake_desktop.rs` sends the projects Alpha, Beta, Gamma, Delta and Project, in this order. Its present threads stay in Project and stay first. After them come one thread in Beta and one in Gamma. Beta and Delta have an icon; `ImageRequest` is answered with `apps/desktop/resources/icon.png` through `include_bytes!`. `StartThread` is answered with `ok` and a new thread titled "Started in <project id>", which the next snapshot lists first. The answer waits 5 seconds, so a test can see the pending start.
 
 `ProjectCommand` with `ProjectAction::Remove` is answered with `ok`, and the next snapshots leave out that project and its threads. The test for the plain list removes Project and Gamma from their headers, so Alpha, Beta and Delta are left. Each connection starts again with all five projects.
 
@@ -57,6 +60,6 @@ Alternative: work out the order in every view. Rejected, because entries would m
 
 ## Review bar
 
-The checks prove the order, the groups, the default project, the still order and the icon requests in the core, and one real pass through the menu in the simulator: order, checkmark, icons, "New project..." and a start in the picked project. A second pass proves the plain list without titles with 3 projects.
+The checks prove the order, the groups, the default project, the still order and the icon requests in the core, and one real pass through the menu in the simulator: order, checkmark, icons, "New project...", the visible name in the row, the disabled row while the start is pending, and a start in the picked project. A second pass proves the plain list without titles with 3 projects.
 
 They leave out: how the row and the menu look (task 2.5 shows screenshots), a very long menu, long project names, VoiceOver, and an icon that arrives while the menu is open. The still order is checked in the core only, not with an open menu. A finding blocks when it breaks a scenario, shows a wrong or missing project, or starts a thread in a project the row does not show.

@@ -2,7 +2,7 @@
 
 ### Requirement: The New thread sheet lists recent projects first
 
-`OpenNewThread` SHALL fix the project order until the next one: up to 3 recent projects, by their latest thread in the desktop's order, then the others in the desktop's order. Archiving threads SHALL NOT count, and a project without threads SHALL NOT be recent. The view SHALL say how many are recent, 0 with 3 projects or fewer. A new project SHALL go last. `OpenNewThread` SHALL ask for missing project icons.
+`OpenNewThread` SHALL fix the project order until the next one: up to 3 recent projects, by their latest thread in the desktop's order, then the others in the desktop's order. Archiving threads SHALL NOT count, and a project without threads SHALL NOT be recent. The view SHALL say how many are recent, 0 with 3 projects or fewer. Each new project SHALL go last. From `OpenNewThread` on, the core SHALL ask for missing project icons.
 
 #### Scenario: Recent projects come first and stay still while the sheet is open
 
@@ -10,7 +10,12 @@
 - **THEN** the New thread part lists P5, P3, P1, P2, P4, P6 with 3 recent, its project is P5, and the core asks for the icon of P6
 - **WHEN** a change adds the project P0 in first place, removes the thread of P1, and puts a new thread of P2 first and the thread of P4 second
 - **THEN** the part still lists P5, P3, P1, P2, P4, P6, then P0, with 3 recent and the project P5
-- **WHEN** the user sends `OpenNewThread` with no project
+- **WHEN** the icon of P6 is loaded, and a change adds the project P7 with an icon before P0
+- **THEN** the part lists P7 last, after P0, and the core asks for the icon of P7
+- **WHEN** a change leaves only the projects P1, P2 and P5
+- **THEN** the part lists P5, P1, P2 with 0 recent and the project P5
+- **WHEN** a change lists P0 and P1 to P6 again
+- **AND** the user sends `OpenNewThread` with no project
 - **THEN** the part lists P2, P4, P5, P0, P1, P3, P6 with 3 recent, and its project is P2
 - **WHEN** the user sends `OpenNewThread` with P6
 - **THEN** the order is the same and the project is P6

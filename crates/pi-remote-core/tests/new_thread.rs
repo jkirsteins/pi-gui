@@ -1021,6 +1021,7 @@ fn the_new_thread_sheet_lists_recent_projects_first_and_keeps_its_order() {
         icon_requests(&mut desktop, &shell),
         [(icon("P6", "i6"), 0, 1)]
     );
+    shell.deliver(&mut desktop, &icon_page("P6", "i6", 0, 3, b"abc"));
     let first = listed(&["P5", "P3", "P1", "P2", "P4", "P6"], 3, "P5");
     assert_eq!(menu(&shell), first);
 
@@ -1033,6 +1034,32 @@ fn the_new_thread_sheet_lists_recent_projects_first_and_keeps_its_order() {
     let mut same = first.clone();
     same.0.push("P0".into());
     assert_eq!(menu(&shell), same);
+
+    let mut next = change(3, 2);
+    let late = Project {
+        icon: Some("i7".into()),
+        ..project("P7", "P7")
+    };
+    next.projects = Some([vec![late, project("P0", "P0")], projects(6)].concat());
+    shell.deliver(&mut desktop, &Message::StateChange(next));
+    same.0.push("P7".into());
+    assert_eq!(menu(&shell), same);
+    assert_eq!(
+        icon_requests(&mut desktop, &shell),
+        [(icon("P7", "i7"), 0, 2)]
+    );
+
+    let mut next = change(4, 3);
+    next.projects = Some(vec![
+        project("P1", "P1"),
+        project("P2", "P2"),
+        project("P5", "P5"),
+    ]);
+    shell.deliver(&mut desktop, &Message::StateChange(next));
+    assert_eq!(menu(&shell), listed(&["P5", "P1", "P2"], 0, "P5"));
+    let mut next = change(5, 4);
+    next.projects = Some([vec![project("P0", "P0")], projects(6)].concat());
+    shell.deliver(&mut desktop, &Message::StateChange(next));
     open_sheet(&mut shell, None);
     assert_eq!(
         menu(&shell),
@@ -1060,11 +1087,11 @@ fn the_new_thread_sheet_lists_recent_projects_first_and_keeps_its_order() {
 
     shell.deliver(
         &mut desktop,
-        &snapshot(3, projects(3), vec![t("c", "P3")], None),
+        &snapshot(6, projects(3), vec![t("c", "P3")], None),
     );
     open_sheet(&mut shell, None);
     assert_eq!(menu(&shell), listed(&["P3", "P1", "P2"], 0, "P3"));
-    shell.deliver(&mut desktop, &snapshot(4, projects(4), vec![], None));
+    shell.deliver(&mut desktop, &snapshot(7, projects(4), vec![], None));
     open_sheet(&mut shell, None);
     assert_eq!(menu(&shell), listed(&["P1", "P2", "P3", "P4"], 0, "P1"));
 }

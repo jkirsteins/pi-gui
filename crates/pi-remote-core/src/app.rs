@@ -490,37 +490,44 @@ impl Model {
                 order.push(id.clone());
             }
         }
-        let recent = order.len();
-        let icons: Vec<String> = shown.iter().filter_map(|p| self.icon_key(p)).collect();
-        for project in shown {
+        self.header.new_thread_recent = order.len();
+        self.header.new_thread_project = project
+            .filter(|id| shown.iter().any(|p| p.id == *id))
+            .or_else(|| order.first().cloned())
+            .or_else(|| shown.first().map(|p| p.id.clone()));
+        self.header.new_thread_order = Some(order);
+        self.follow_new_thread_projects()
+    }
+
+    /// Puts projects the New thread sheet does not list yet last, and asks for missing icons.
+    fn follow_new_thread_projects(&mut self) -> Cmd {
+        let shown = self.shown_projects();
+        let Some(order) = self.header.new_thread_order.as_mut() else {
+            return Command::done();
+        };
+        for project in &shown {
             if !order.contains(&project.id) {
-                order.push(project.id);
+                order.push(project.id.clone());
             }
         }
-        self.header.new_thread_project = project
-            .filter(|id| order.contains(id))
-            .or_else(|| order.first().cloned());
-        self.header.new_thread_recent = if order.len() > RECENT_PROJECTS {
-            recent
-        } else {
-            0
-        };
-        self.header.new_thread_order = order;
+        let icons: Vec<String> = shown.iter().filter_map(|p| self.icon_key(p)).collect();
         self.load_images_first(&icons)
     }
 
     fn new_thread_view(&self) -> NewThreadView {
         let mut shown = self.shown_projects();
-        let order = &self.header.new_thread_order;
+        let order = self.header.new_thread_order.as_deref().unwrap_or_default();
         let place = |project: &Project| {
             let at = order.iter().position(|id| *id == project.id);
             at.unwrap_or(order.len())
         };
         shown.sort_by_key(place);
-        let recent = shown
-            .iter()
-            .filter(|p| place(p) < self.header.new_thread_recent)
-            .count();
+        let recent = if shown.len() > RECENT_PROJECTS {
+            let recent = |p: &&Project| place(p) < self.header.new_thread_recent;
+            shown.iter().filter(recent).count()
+        } else {
+            0
+        };
         let options = self
             .new_thread_options
             .as_ref()
@@ -1097,6 +1104,7 @@ impl Model {
                     .and(older)
                     .and(retry)
                     .and(self.auto_sections())
+                    .and(self.follow_new_thread_projects())
                     .and(self.ask_new_thread_options())
                     .and(self.ask_thread_model_options())
                     .and(self.send_held());
@@ -1499,7 +1507,7 @@ impl Model {
             self.merge_error = None;
         }
         if outcome != ChangeOutcome::NeedsResync {
-            return Command::done();
+            return self.follow_new_thread_projects();
         }
         let thread = self.mirror.open().map(str::to_owned);
         self.transmit(&Message::Subscribe { thread })
