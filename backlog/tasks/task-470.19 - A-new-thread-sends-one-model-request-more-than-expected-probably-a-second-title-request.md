@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-30T12:58:05Z'
+updated_date: '2026-12-30T18:48:55Z'
 labels:
   - billing
   - testing
@@ -40,4 +41,18 @@ Related tasks: TASK-470.16 (small-model requests, including the thread title, fo
 - [ ] #1 The cause of the extra request in each of the two tests is found and recorded in this task
 - [ ] #2 A new thread sends at most one successful title request
 - [ ] #3 Both tests pass on jk, or are changed with the reason recorded in this task
+- [ ] #4 No activity summary is requested for a thread that has no output yet
+- [ ] #5 The 4 tests in model-picker-billing.spec.ts pass on jk
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Added 2026-12-30 from TASK-470.7 (PR #327): one extra request is now identified. It is the thread activity summary (packages/pi-sdk-driver/src/thread-activity-summarizer.ts), not a title request.
+
+- It makes all 4 tests in apps/desktop/tests/core/model-picker-billing.spec.ts fail with one request more than expected. On jk at e92a3bbf0, 3 runs each: :202 failed 1 of 3; :221, :253 and :283 failed 3 of 3. On the TASK-470.7 branch at a00617c00: :47, :66 and :98 failed 3 of 3, :128 failed 2 of 3. The test passes only when it counts before the summary arrives (0.15 to 0.4 s after the thread's request). With the summary requests answered separately, all 4 passed 3 of 3 on both builds.
+- In the logged first run on jk, the summary was requested for a new thread with an empty <recent_output>, so that request was wasted.
+- Not checked: whether the summary is also the extra request in the 2 tests named in the description. provider-api-keys :284 is likely; auto-title-fallback :106 counts title requests, so it can have another cause.
+
+The wrong billing type of the summary is in TASK-470.16.
+<!-- SECTION:NOTES:END -->
