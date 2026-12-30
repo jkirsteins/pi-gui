@@ -1,10 +1,10 @@
 ---
 id: TASK-435.3
 title: A running thread shows a short line saying what it is doing now
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-17T10:02:28Z'
-updated_date: '2026-12-17T10:18:15Z'
+updated_date: '2026-12-30T06:47:24Z'
 labels:
   - lifecycle
   - progress
@@ -34,3 +34,9 @@ Third slice of TASK-435. Facts say whether a task progresses but not what it is 
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: thread-activity-line
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #181: https://github.com/jkirsteins/pi-gui/pull/181
+<!-- SECTION:FINAL_SUMMARY:END -->
