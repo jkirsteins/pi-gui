@@ -14,7 +14,7 @@
 - [x] 2.2 In `apps/ios/PiUITests/FakeDesktopTests.swift`, write `testTheProjectMenuPicksAProjectAndOpensNewProject` and `testTheProjectMenuIsOnePlainListWithThreeProjects` from their scenarios. Find project entries by label. Compare the labels of all buttons and titles in the menu, sorted by vertical position, with the full expected list. See both fail.
 - [x] 2.3 Implement Decision 3 in `NewThreadSheet.swift` and `Theme.swift`. Keep `Theme.Icon.chosen`; the New project form uses it. Run `node apps/ios/scripts/ios.mjs test --only PiUITests/FakeDesktopTests/testTheProjectMenuPicksAProjectAndOpensNewProject` and `node apps/ios/scripts/ios.mjs test --only PiUITests/FakeDesktopTests/testTheProjectMenuIsOnePlainListWithThreeProjects`.
 - [x] 2.4 Update `apps/ios/scripts/new-project-sheet.test.mjs` to its changed scenario: the entry no longer needs the accent color or a place after a `ForEach`. Run `node apps/ios/scripts/ios.mjs build && node --test --test-name-pattern "new project sheet" apps/ios/scripts/new-project-sheet.test.mjs`.
-- [ ] 2.5 Look at a simulator screenshot of the sheet and of the open menu, in light and dark, and put them in the pull request.
+- [x] 2.5 Look at a simulator screenshot of the sheet and of the open menu, in light and dark, and put them in the pull request.
 
 ## 3. Finish
 
