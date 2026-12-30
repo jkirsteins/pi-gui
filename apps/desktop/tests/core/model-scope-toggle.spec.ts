@@ -88,7 +88,9 @@ test("switches between app-global and per-repo model scope while worktrees inher
       ["GPT-5 (OpenAI - API key)"],
     );
     await window.getByLabel("Default model", { exact: true }).selectOption("openai:gpt-4o:api");
-    await expect(window.getByLabel("Default model", { exact: true })).toHaveValue("openai:gpt-4o:api");
+    await expect(window.getByLabel("Default model", { exact: true })).toHaveValue(
+      "openai:gpt-4o:api",
+    );
 
     await settingsWorkspacePicker(window).selectOption({ label: rootWorkspaceB.name });
     await expect(window.getByLabel("Default model", { exact: true })).toHaveValue(
