@@ -69,6 +69,7 @@ import {
   WorktreeIcon,
 } from "../../ui/icons";
 import { useTranslation } from "../../i18n";
+import { activityRows } from "../../../contracts/thread-activity-rows";
 import { describedBy, taskProgressRows } from "../../../contracts/task-progress";
 import {
   claudeCodeNeedsAttention,
@@ -2388,6 +2389,17 @@ const ThreadSessionRow = memo(
               {workersElement}
             </span>
           ) : null}
+          {activityRows(thread.session, overlay).map((activity) => (
+            <span
+              key="activity"
+              className="session-row__activity"
+              data-testid="thread-activity"
+              data-activity-source={activity.source}
+              title={activity.text}
+            >
+              {activity.text}
+            </span>
+          ))}
           {progressRows.map((row) => (
             <Fragment key={row.id}>
               <span
