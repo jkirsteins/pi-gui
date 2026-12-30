@@ -10,14 +10,14 @@ Paths are under `plugins/lifecycle/`. Write each test first and see it fail.
 
 ## 2. Instructions
 
-- [ ] 2.1 In `test/prompts.test.ts`, write the two tests named under `## Scenario checks` for `role-instructions`. Use `hasLines` with the exact lines below. For the lead, pass `section(read("lead.md"), "Merge")`. The lead's test also checks the `summary` description: move the code that loads the extension and reads it out of the test `the lead passes a short summary at monitor and done` into a function `summaryDescription(): Promise<string>`, use it in both tests, and assert that it includes `at most 800 characters; embedded images do not count.`
+- [x] 2.1 In `test/prompts.test.ts`, write the two tests named under `## Scenario checks` for `role-instructions`. Use `hasLines` with the exact lines below. For the lead, pass `section(read("lead.md"), "Merge")`. The lead's test also checks the `summary` description: move the code that loads the extension and reads it out of the test `the lead passes a short summary at monitor and done` into a function `summaryDescription(): Promise<string>`, use it in both tests, and assert that it includes `at most 800 characters; embedded images do not count.`
 - [x] 2.2 In `prompts/lead.md`, add this line right after the line that starts with "- The `summary` you pass to `set_stage`":
 
   ```text
   - For work with a visible result, put screenshots of the final code after the text of the summary, each as `![<what it shows>, <commit>, <time>](</absolute/path.png>)`. They do not count toward the 800 characters. The implementer reports them; if they are missing, ask for them before the archive message. If a live preview runs, check that it answers, then add its link after the screenshots. If no screenshot can be taken, say so in the text and go on. Work with no visible result needs none.
   ```
 
-- [ ] 2.3 In `prompts/implementer.md`, add this line right before the line that starts with "- If the brief or the change is wrong":
+- [x] 2.3 In `prompts/implementer.md`, add this line right before the line that starts with "- If the brief or the change is wrong":
 
   ```text
   - When the work has a visible result, take screenshots of it after your last code commit and before you report. Take them again after each later fix that changes what is visible. Save them in the scratch folder and never commit them. Report each file's absolute path, what it shows, the commit and the time. If you have no way to take one, report that instead.

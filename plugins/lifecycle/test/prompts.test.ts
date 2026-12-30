@@ -1274,3 +1274,9 @@ test("the prompts and gate checklists put scenario checks in tasks.md and none m
   for (const file of [...walk(new URL("prompts/", root)), ...walk(new URL("src/", root))])
     assert.ok(!readFileSync(file, "utf8").includes("Verified by"), `${file} mentions Verified by`);
 });
+
+test("the implementer takes screenshots of visible work and reports them", () => {
+  hasLines(read("implementer.md"), [
+    "- When the work has a visible result, take screenshots of it after your last code commit and before you report. Take them again after each later fix that changes what is visible. Save them in the scratch folder and never commit them. Report each file's absolute path, what it shows, the commit and the time. If you have no way to take one, report that instead.",
+  ]);
+});
