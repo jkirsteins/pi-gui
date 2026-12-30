@@ -1,6 +1,11 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import {
+  commitAllInGitRepo,
   createSessionViaIpc,
+  getDesktopState,
+  initGitRepo,
   openNewThread,
   selectSession,
   startThreadFromSurface,
@@ -62,6 +67,35 @@ test("new threads bill to the default picked in Settings", async () => {
     await createSessionViaIpc(window, app.workspacePath, "made with createSession");
     await selectSession(window, "made with createSession");
     await send(window, "from createSession");
+    await expectApiKeyRequests(window, app);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a worktree thread started with no model named bills to the default", async () => {
+  test.setTimeout(150_000);
+  const app = await setupBillingApp("default-billing-worktree", ["anthropic/claude-haiku-4-5"]);
+  try {
+    // Without OpenSpec the lifecycle setup card holds the first prompt.
+    await mkdir(join(app.workspacePath, "openspec"), { recursive: true });
+    await writeFile(join(app.workspacePath, "openspec", "config.yaml"), "schema: spec-driven\n");
+    await initGitRepo(app.workspacePath);
+    await commitAllInGitRepo(app.workspacePath, "init");
+    const { window } = await app.launch();
+    await saveKey(window);
+    await pickApiKeyDefault(window);
+
+    const rootWorkspaceId = (await getDesktopState(window)).selectedWorkspaceId;
+    await window.evaluate(
+      (id) =>
+        globalThis.window.piApp!.startThread({
+          rootWorkspaceId: id,
+          environment: "worktree",
+          prompt: "from a tool",
+        }),
+      rootWorkspaceId,
+    );
     await expectApiKeyRequests(window, app);
   } finally {
     await app.close();

@@ -185,7 +185,8 @@ async function createThreadSession(
   await step("session", async () => {
     try {
       const { billing: defaultBilling, ...createOptions } =
-        (await store.buildCreateSessionOptions(targetWorkspace.workspaceId)) ?? {};
+        // The root folder: a new worktree is not in state yet, so it has no settings owner.
+        (await store.buildCreateSessionOptions(input.rootWorkspaceId)) ?? {};
       const named =
         input.provider && input.modelId
           ? {
