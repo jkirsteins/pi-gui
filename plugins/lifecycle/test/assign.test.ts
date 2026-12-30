@@ -91,9 +91,11 @@ const blockedError = (text: string) => {
 };
 
 test("a brief that raises effort without a reason is refused and blocks the thread", () => {
-  const error = blockedError("Role: implementer | Effort: high | Task: x\n\nDo it.");
-  assert.match(error, /high/);
-  assert.match(error, /Reason:/);
+  for (const effort of ["high", "medium"]) {
+    const error = blockedError(`Role: implementer | Effort: ${effort} | Task: x\n\nDo it.`);
+    assert.match(error, new RegExp(effort));
+    assert.match(error, /Reason:/);
+  }
 });
 
 test("a brief that raises effort with a Reason line is accepted", () => {
@@ -106,7 +108,7 @@ test("a brief that raises effort with a Reason line is accepted", () => {
 
 test("an effort at or below the role's default needs no reason", () => {
   const efforts = [
-    ["Role: implementer | Effort: medium | Task: x", "medium"],
+    ["Role: babysitter | Effort: medium | Task: x", "medium"],
     ["Role: implementer | Effort: low | Task: x", "low"],
     ["Role: implementer | Task: x", undefined],
     ["Role: reviewer | Effort: high | Task: x", "high"],

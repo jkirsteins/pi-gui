@@ -24,6 +24,9 @@ const pendingPath = (root: string, sessionId: string) =>
 const modelPath = (root: string, sessionId: string) =>
   join(taskDir(root), "worker-models", `${sessionId}.json`);
 
+const raisePath = (root: string, sessionId: string) =>
+  join(taskDir(root), "effort-raises", `${sessionId}.json`);
+
 function readJson(path: string): Record<string, unknown> | undefined {
   try {
     const raw = JSON.parse(readFileSync(path, "utf8")) as unknown;
@@ -60,4 +63,14 @@ export function readWorkerModel(root: string, sessionId: string): string | undef
 
 export function writeWorkerModel(root: string, sessionId: string, model: string): void {
   writeJson(root, modelPath(root, sessionId), { model });
+}
+
+/** Why the worker's effort is raised for the rest of the task, or undefined when it is not. */
+export function readEffortRaise(root: string, sessionId: string): string | undefined {
+  const raw = readJson(raisePath(root, sessionId));
+  return typeof raw?.reason === "string" ? raw.reason : undefined;
+}
+
+export function writeEffortRaise(root: string, sessionId: string, reason: string): void {
+  writeJson(root, raisePath(root, sessionId), { reason });
 }
