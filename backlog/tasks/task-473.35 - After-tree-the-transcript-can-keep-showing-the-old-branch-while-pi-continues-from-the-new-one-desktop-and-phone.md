@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-30T01:24:56Z'
+updated_date: '2026-12-30T01:26:09Z'
 labels:
   - desktop
   - ios
@@ -31,3 +32,15 @@ Scope: after /tree the transcript on desktop and phone shows the branch pi is on
 - [ ] #2 After an app restart the thread shows the branch pi continues from
 - [ ] #3 tree-command.spec.ts passes 10 runs in a row
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-30 from TASK-473.33 (implementer's findings on the desktop app, commits 79efa467f and de7e6a931):
+- Seen with a temporary log, in every run that showed the old text: after /tree, app-store reloads the transcript, the supervisor's getTranscript finds the session file newer than its recorded baseline (shouldTailFromDisk) and reads the transcript from disk. That read returns the old branch.
+- Not found: what writes the file after the baseline is taken.
+- The code path dates to commit 4d14712c8 (2026-07-03, "Add advisory session lease and disk-tail for displayed sessions"), by git log -S. Nobody tested a commit before it.
+- Not tested: which point pi's next message continues from, and whether a reload with an unchanged file shows the right branch.
+- The failing check is tree-command.spec.ts:84, expect(transcript).not.toContainText("Branch beta"). The test's expectation is correct. It needs the test model repair of TASK-473.33 to get that far.
+- The phone was not checked.
+<!-- SECTION:NOTES:END -->
