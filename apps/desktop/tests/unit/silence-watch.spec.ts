@@ -174,7 +174,9 @@ async function rig() {
     failSaves: false,
   };
   const savedNow = (): SilenceRecord[] =>
-    existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).records : [];
+    existsSync(file)
+      ? (JSON.parse(readFileSync(file, "utf8")) as { records: SilenceRecord[] }).records
+      : [];
   const watch = () =>
     createSilenceWatch({
       now: () => START + world.minute * MINUTE,
