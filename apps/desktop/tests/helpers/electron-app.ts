@@ -2961,3 +2961,11 @@ export async function expectDefaultLine(
   await badge.click();
   await expect(scope.locator(".model-selector__dropdown")).toHaveCount(0);
 }
+
+/** Closes the first-run setup panel, which a profile with no credential and no default shows. */
+export async function skipModelSetup(window: Page): Promise<void> {
+  await window.locator(".sidebar").getByRole("button", { name: "New thread", exact: true }).click();
+  const panel = window.getByTestId("model-setup-panel");
+  await panel.getByRole("button", { name: "Skip", exact: true }).click();
+  await expect(panel).toHaveCount(0);
+}

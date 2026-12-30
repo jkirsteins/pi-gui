@@ -7,6 +7,7 @@ import { desktopIpc } from "../../contracts/ipc";
 const FILES = [
   "src/app/secondary-surfaces.tsx",
   "src/app/phone-confirm-dialog.tsx",
+  "src/features/threads/model-setup-panel.tsx",
   "src/features/settings/use-model-settings-actions.ts",
   "src/features/settings/settings-mcp-section.tsx",
   "src/features/settings/settings-custom-endpoints-section.tsx",

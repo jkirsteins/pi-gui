@@ -5,6 +5,7 @@ import {
   withDefaultBilling,
   type DefaultModelBillingRecords,
 } from "./default-model-billing";
+import { nextModelSetup, type ModelSetup } from "./model-setup";
 import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
 import type { ThreadProcess } from "../../contracts/new-thread";
 import { JsonCatalogStore } from "@pi-gui/catalogs/node";
@@ -665,6 +666,7 @@ export class DesktopAppStore {
   private readonly bundledMcpServerSwitches = new Map<string, boolean>();
   private phoneAccessEnabled = false;
   private defaultModelBilling: DefaultModelBillingRecords = {};
+  private modelSetup: ModelSetup | undefined;
   private remoteRelayUrl: string | undefined;
   private phoneAccessStatus: PhoneAccessStatus = "off";
   private phoneAccessPhones: PhoneAccessPhones | undefined;
@@ -4799,6 +4801,8 @@ export class DesktopAppStore {
     }
     this.phoneAccessEnabled = persisted.phoneAccessEnabled ?? false;
     this.defaultModelBilling = persisted.defaultModelBilling ?? {};
+    this.modelSetup = persisted.modelSetup;
+    this.state = { ...this.state, modelSetupOpen: this.modelSetup === "open" };
     this.remoteRelayUrl = persisted.remoteRelayUrl;
     this.phoneAccessStatus = this.phoneAccessEnabled ? "connecting" : "off";
     this.bundledMcpServerSwitches.clear();
@@ -6993,7 +6997,40 @@ export class DesktopAppStore {
         : shown;
     }
 
+    this.decideModelSetup(workspaces.map((workspace) => runtimeByWorkspace[workspace.id]));
     return shareEqualRuntimeParts(runtimeByWorkspace);
+  }
+
+  /** Once, when the first open project's providers are known. */
+  private decideModelSetup(runtimes: readonly (RuntimeSnapshot | undefined)[]): void {
+    if (this.modelSetup) return;
+    this.modelSetup = nextModelSetup(
+      undefined,
+      runtimes.find((runtime) => runtime && runtime.providers.length > 0),
+    );
+    if (!this.modelSetup) return;
+    this.state = { ...this.state, modelSetupOpen: this.modelSetup === "open" };
+    this.schedulePersistUiState();
+  }
+
+  async finishModelSetup(): Promise<DesktopAppState> {
+    await this.initialize();
+    if (this.modelSetup === "done") {
+      return copyStateSharingChildren(this.state);
+    }
+    const previous = this.modelSetup;
+    this.modelSetup = "done";
+    this.state = {
+      ...this.state,
+      modelSetupOpen: false,
+      lastError: undefined,
+      revision: this.state.revision + 1,
+    };
+    await this.saveSetting(() => {
+      this.modelSetup = previous;
+      this.state = { ...this.state, modelSetupOpen: previous === "open" };
+    });
+    return this.emit();
   }
 
   /**
@@ -7309,6 +7346,7 @@ export class DesktopAppStore {
       phoneAccessEnabled: this.phoneAccessEnabled || undefined,
       remoteRelayUrl: this.remoteRelayUrl,
       defaultModelBilling: nonEmptyRecord(this.defaultModelBilling),
+      modelSetup: this.modelSetup,
     };
   }
 

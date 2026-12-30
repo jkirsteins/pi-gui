@@ -200,6 +200,7 @@ type SettingsOwner = Pick<
   | "loadWorkspaceRuntime"
   | "setModelSettingsScopeMode"
   | "setDefaultModel"
+  | "finishModelSetup"
   | "setDefaultThinkingLevel"
   | "loginProvider"
   | "logoutProvider"
@@ -688,6 +689,9 @@ export function registerDesktopIpc({
           expectOptionalBilling(rawBilling, "billing"),
         ),
       ),
+  );
+  ipcMain.handle(desktopIpc.finishModelSetup, (event) =>
+    run(event, () => owners.settings.finishModelSetup()),
   );
   ipcMain.handle(
     desktopIpc.setDefaultThinkingLevel,

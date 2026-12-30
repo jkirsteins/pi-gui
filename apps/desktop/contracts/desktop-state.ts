@@ -766,6 +766,8 @@ export interface DesktopAppState {
   readonly enableTransparency: boolean;
   /** Quick answers on sidebar rows and phone notifications. Experimental, off by default. */
   readonly quickAnswers: boolean;
+  /** The first-run model setup panel takes the place of the New thread message box. */
+  readonly modelSetupOpen: boolean;
   /** Lead decision defaults per project and pins per thread; see `resolveDecisions`. */
   readonly leadDecisions: LeadDecisionSettings;
   /** Set only on macOS, where Settings shows the Phone access row. */
@@ -860,6 +862,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     collapsedWorkspaceIds: [],
     enableTransparency: false,
     quickAnswers: false,
+    modelSetupOpen: false,
     leadDecisions: { defaultsByWorkspace: {}, pinsBySession: {} },
     pausedThreadCount: 0,
     pauseAllAvailable: false,

@@ -27,6 +27,7 @@ import { readJsonWithBackup } from "./atomic-file-write";
 import { toDecisionValues, type DecisionValues } from "../../contracts/lead-decisions";
 import { decodeAttachments } from "./attachment-store";
 import type { DefaultModelBillingRecords } from "../application/default-model-billing";
+import type { ModelSetup } from "../application/model-setup";
 import { decodeTaskWorkbenchTemplate, type TaskWorkbenchTemplate } from "../../contracts/workbench";
 
 export interface PersistedUiState {
@@ -65,6 +66,7 @@ export interface PersistedUiState {
   readonly workspaceOrder?: readonly string[];
   readonly modelSettingsScopeMode?: ModelSettingsScopeMode;
   readonly defaultModelBilling?: DefaultModelBillingRecords;
+  readonly modelSetup?: ModelSetup;
   readonly appGlobalModelSettings?: ModelSettingsSnapshot;
   readonly sidebarCollapsed?: boolean;
   readonly threadGrouping?: ThreadGrouping;
@@ -162,6 +164,7 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
         : undefined,
     appGlobalModelSettings: toPersistedModelSettingsSnapshot(candidate.appGlobalModelSettings),
     defaultModelBilling: candidate.defaultModelBilling as DefaultModelBillingRecords | undefined,
+    modelSetup: candidate.modelSetup as ModelSetup | undefined,
     sidebarCollapsed:
       typeof candidate.sidebarCollapsed === "boolean" ? candidate.sidebarCollapsed : undefined,
     threadGrouping: isThreadGrouping(candidate.threadGrouping)
@@ -258,6 +261,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
       "modelSettingsScopeMode",
       "appGlobalModelSettings",
       "defaultModelBilling",
+      "modelSetup",
       "sidebarCollapsed",
       "threadGrouping",
       "collapsedWorkspaceIds",
@@ -332,6 +336,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
   ])
     optional(root, key, boolean);
   optional(root, "remoteRelayUrl", string);
+  optional(root, "modelSetup", (v) => v === "open" || v === "done");
   optional(root, "defaultModelBilling", (v) => {
     const records = objectRecord(v);
     return !!records && Object.values(records).every(isDefaultModelBilling);

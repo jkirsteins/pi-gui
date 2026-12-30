@@ -536,8 +536,18 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
   const startKey = newThreadStartKey(surfaceGenerationRef.current);
   const starting = usePendingKeys([startKey]).has(startKey);
   const submitControls = useMemo(
-    () => ({ onSubmit: startThread, starting }),
-    [startThread, starting],
+    () => ({
+      onSubmit: startThread,
+      starting,
+      setup: {
+        api: api!,
+        runStateAction,
+        shows: ({ true: "panel", false: "composer" } as const)[
+          `${snapshot?.modelSetupOpen === true}`
+        ],
+      },
+    }),
+    [api, runStateAction, snapshot?.modelSetupOpen, startThread, starting],
   );
 
   return useMemo(

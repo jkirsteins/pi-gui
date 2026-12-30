@@ -472,6 +472,11 @@ export const en = {
   "settings.provider.status.apiKey": "API key",
   "settings.provider.status.apiKeyEnding": "API key ending in {last4}",
   "settings.provider.status.builtIn": "Built in",
+  "modelSetup.title": "Set up your models",
+  "modelSetup.description":
+    "Connect Anthropic or OpenAI, then pick the model new threads start with.",
+  "modelSetup.skip": "Skip",
+  "modelSetup.done": "Done",
   "settings.provider.action.logout": "Logout",
   "settings.provider.action.login": "Login",
   "settings.provider.action.manage": "Manage",

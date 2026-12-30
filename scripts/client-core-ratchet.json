@@ -141,7 +141,7 @@
       "state": 3
     },
     "apps/desktop/src/app/secondary-surfaces.tsx": {
-      "decisions": 60,
+      "decisions": 54,
       "state": 2
     },
     "apps/desktop/src/app/topbar.tsx": {
@@ -600,6 +600,10 @@
       "decisions": 3,
       "state": 1
     },
+    "apps/desktop/src/features/settings/provider-api-key-dialog.tsx": {
+      "decisions": 19,
+      "state": 2
+    },
     "apps/desktop/src/features/settings/settings-appearance-section.tsx": {
       "decisions": 1,
       "state": 0
@@ -641,8 +645,8 @@
       "state": 4
     },
     "apps/desktop/src/features/settings/settings-providers-section.tsx": {
-      "decisions": 39,
-      "state": 4
+      "decisions": 20,
+      "state": 2
     },
     "apps/desktop/src/features/settings/settings-sections.tsx": {
       "decisions": 1,
@@ -662,6 +666,10 @@
     },
     "apps/desktop/src/features/settings/settings-view.tsx": {
       "decisions": 16,
+      "state": 0
+    },
+    "apps/desktop/src/features/settings/use-model-settings-actions.ts": {
+      "decisions": 6,
       "state": 0
     },
     "apps/desktop/src/features/skills/pup-skills.tsx": {
@@ -738,6 +746,10 @@
     },
     "apps/desktop/src/features/threads/model-mark.ts": {
       "decisions": 2,
+      "state": 0
+    },
+    "apps/desktop/src/features/threads/model-setup-panel.tsx": {
+      "decisions": 3,
       "state": 0
     },
     "apps/desktop/src/features/threads/new-thread-view.tsx": {

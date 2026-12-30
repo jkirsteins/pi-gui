@@ -33,10 +33,14 @@ export interface BillingApp {
   readonly close: () => Promise<void>;
 }
 
-/** A plan sign-in in auth.json and a fake Anthropic server that answers every request with 500. */
+/**
+ * A plan sign-in in auth.json and a fake Anthropic server that answers every request with 500.
+ * With `empty`, the profile has no credential and no default model.
+ */
 export async function setupBillingApp(
   name: string,
   enabledModels: readonly string[],
+  { empty = false }: { readonly empty?: boolean } = {},
 ): Promise<BillingApp> {
   const requests: Recorded[] = [];
   const models: string[] = [];
@@ -68,8 +72,7 @@ export async function setupBillingApp(
   await writeFile(
     join(agentDir, "settings.json"),
     JSON.stringify({
-      defaultProvider: "anthropic",
-      defaultModel: "claude-haiku-4-5",
+      ...(empty ? {} : { defaultProvider: "anthropic", defaultModel: "claude-haiku-4-5" }),
       enabledModels,
       retry: { enabled: false },
       packages: [],
@@ -77,7 +80,7 @@ export async function setupBillingApp(
   );
   await writeFile(
     join(agentDir, "auth.json"),
-    JSON.stringify({
+    JSON.stringify(empty ? {} : {
       anthropic: {
         type: "oauth",
         access: PLAN_TOKEN,

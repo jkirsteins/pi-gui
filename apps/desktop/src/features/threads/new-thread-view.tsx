@@ -23,6 +23,7 @@ import {
   type ComposerSlashOption,
   type ComposerSlashOptionEmptyState,
 } from "../conversation/composer-commands";
+import { ModelSetupPanel, type ModelSetupAccess } from "./model-setup-panel";
 import { ComposerSurface } from "../conversation/composer-surface";
 import { ModelOnboardingNoticeBanner } from "../settings/model-onboarding-notice";
 import { useTranslation } from "../../i18n";
@@ -116,6 +117,7 @@ interface NewThreadViewProps {
   readonly onRemoveAttachment: (attachmentId: string) => void;
   readonly onSubmit: () => void;
   readonly starting: boolean;
+  readonly setup: ModelSetupAccess & { readonly shows: "panel" | "composer" };
 }
 
 export function NewThreadView({
@@ -176,6 +178,7 @@ export function NewThreadView({
   onRemoveAttachment,
   onSubmit,
   starting,
+  setup,
 }: NewThreadViewProps) {
   const { t } = useTranslation();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -215,6 +218,111 @@ export function NewThreadView({
     );
   }
 
+  const composer = (
+    <div className="new-thread__composer composer">
+      <div className="conversation conversation--composer">
+        {promptRefine.dialog ? (
+          <RefineQuestionCard
+            key={promptRefine.dialog.requestId}
+            dialog={promptRefine.dialog}
+            onPick={promptRefine.answer}
+            onAnswerText={promptRefine.answer}
+            onSkip={promptRefine.skip}
+          />
+        ) : null}
+        <ComposerSurface
+          lastError={lastError}
+          activeSlashCommand={activeSlashCommand}
+          activeSlashCommandMeta={activeSlashCommandMeta}
+          topNotice={
+            <div className="new-thread__notice-slot" data-testid="new-thread-notice-slot">
+              {modelOnboarding.waitingForPi ? (
+                <div className="runtime-status" role="status" data-testid="runtime-status">
+                  <span className="runtime-status__text">{t("runtime.starting")}</span>
+                </div>
+              ) : (
+                <ModelOnboardingNoticeBanner
+                  notice={modelOnboarding.notice}
+                  onOpenSettings={onOpenModelSettings}
+                />
+              )}
+            </div>
+          }
+          queuedMessages={[]}
+          composerDraft={prompt}
+          setComposerDraft={onChangePrompt}
+          composerRef={composerRef}
+          attachments={attachments}
+          slashSections={slashSections}
+          slashOptions={slashOptions}
+          selectedSlashCommand={selectedSlashCommand}
+          selectedSlashOption={selectedSlashOption}
+          showSlashMenu={showSlashMenu}
+          showSlashOptionMenu={showSlashOptionMenu}
+          slashOptionEmptyState={slashOptionEmptyState}
+          slashOptionsDisabled={slashOptionsDisabled}
+          onClearSlashCommand={onClearSlashCommand}
+          onComposerKeyDown={onComposerKeyDown}
+          onComposerPaste={onComposerPaste}
+          onComposerDrop={onComposerDrop}
+          onEditQueuedMessage={() => undefined}
+          onCancelQueuedEdit={() => undefined}
+          onRemoveQueuedMessage={() => undefined}
+          onSteerQueuedMessage={() => undefined}
+          onRemoveAttachment={onRemoveAttachment}
+          onSelectSlashCommand={onSelectSlashCommand}
+          onSelectSlashOption={onSelectSlashOption}
+          showMentionMenu={showMentionMenu}
+          mentionOptions={mentionOptions}
+          selectedMentionIndex={selectedMentionIndex}
+          onSelectMention={onSelectMention}
+          onEnableMentionExtension={onEnableMentionExtension}
+          textareaLabel="New thread prompt"
+          textareaTestId="new-thread-composer"
+          textareaClassName="new-thread__textarea"
+          textareaPlaceholder="Ask pi anything, use / for commands and skills"
+          footer={
+            <NewThreadComposerFooter
+              runtime={runtime}
+              environment={environment}
+              canUseWorktree={canUseWorktree}
+              provider={provider}
+              modelId={modelId}
+              billing={billing}
+              thinkingLevel={thinkingLevel}
+              modelOnboarding={modelOnboarding}
+              hasContent={Boolean(prompt.trim() || attachments.length > 0)}
+              refine={promptRefine}
+              canRefine={Boolean(prompt.trim())}
+              fileInputRef={fileInputRef}
+              onSelectEnvironment={onSelectEnvironment}
+              onSetModel={onSetModel}
+              onSetThinking={onSetThinking}
+              modelIsDefault={modelIsDefault}
+              thinkingIsDefault={thinkingIsDefault}
+              onSetModelDefault={onSetModelDefault}
+              onSetThinkingDefault={onSetThinkingDefault}
+              extensionFlags={extensionFlags}
+              onSetExtensionFlag={onSetExtensionFlag}
+              lifecycleBlocked={lifecycleBlocked}
+              threadProcess={threadProcess}
+              onSelectProcess={onSelectProcess}
+              onAddAttachments={onAddAttachments}
+              onSubmit={onSubmit}
+              starting={starting}
+              actionStatuses={composerActionStatuses}
+            />
+          }
+        />
+        {composerActionStatuses.some((status) => status.phase === "failed") ? (
+          <div className="composer__action-errors" data-testid="new-thread-action-errors">
+            <ActionErrorAlert statuses={composerActionStatuses} />
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+
   return (
     <section className="canvas canvas--new-thread">
       <div className="new-thread">
@@ -233,108 +341,16 @@ export function NewThreadView({
           />
         </div>
 
-        <div className="new-thread__composer composer">
-          <div className="conversation conversation--composer">
-            {promptRefine.dialog ? (
-              <RefineQuestionCard
-                key={promptRefine.dialog.requestId}
-                dialog={promptRefine.dialog}
-                onPick={promptRefine.answer}
-                onAnswerText={promptRefine.answer}
-                onSkip={promptRefine.skip}
-              />
-            ) : null}
-            <ComposerSurface
-              lastError={lastError}
-              activeSlashCommand={activeSlashCommand}
-              activeSlashCommandMeta={activeSlashCommandMeta}
-              topNotice={
-                <div className="new-thread__notice-slot" data-testid="new-thread-notice-slot">
-                  {modelOnboarding.waitingForPi ? (
-                    <div className="runtime-status" role="status" data-testid="runtime-status">
-                      <span className="runtime-status__text">{t("runtime.starting")}</span>
-                    </div>
-                  ) : (
-                    <ModelOnboardingNoticeBanner
-                      notice={modelOnboarding.notice}
-                      onOpenSettings={onOpenModelSettings}
-                    />
-                  )}
-                </div>
-              }
-              queuedMessages={[]}
-              composerDraft={prompt}
-              setComposerDraft={onChangePrompt}
-              composerRef={composerRef}
-              attachments={attachments}
-              slashSections={slashSections}
-              slashOptions={slashOptions}
-              selectedSlashCommand={selectedSlashCommand}
-              selectedSlashOption={selectedSlashOption}
-              showSlashMenu={showSlashMenu}
-              showSlashOptionMenu={showSlashOptionMenu}
-              slashOptionEmptyState={slashOptionEmptyState}
-              slashOptionsDisabled={slashOptionsDisabled}
-              onClearSlashCommand={onClearSlashCommand}
-              onComposerKeyDown={onComposerKeyDown}
-              onComposerPaste={onComposerPaste}
-              onComposerDrop={onComposerDrop}
-              onEditQueuedMessage={() => undefined}
-              onCancelQueuedEdit={() => undefined}
-              onRemoveQueuedMessage={() => undefined}
-              onSteerQueuedMessage={() => undefined}
-              onRemoveAttachment={onRemoveAttachment}
-              onSelectSlashCommand={onSelectSlashCommand}
-              onSelectSlashOption={onSelectSlashOption}
-              showMentionMenu={showMentionMenu}
-              mentionOptions={mentionOptions}
-              selectedMentionIndex={selectedMentionIndex}
-              onSelectMention={onSelectMention}
-              onEnableMentionExtension={onEnableMentionExtension}
-              textareaLabel="New thread prompt"
-              textareaTestId="new-thread-composer"
-              textareaClassName="new-thread__textarea"
-              textareaPlaceholder="Ask pi anything, use / for commands and skills"
-              footer={
-                <NewThreadComposerFooter
-                  runtime={runtime}
-                  environment={environment}
-                  canUseWorktree={canUseWorktree}
-                  provider={provider}
-                  modelId={modelId}
-                  billing={billing}
-                  thinkingLevel={thinkingLevel}
-                  modelOnboarding={modelOnboarding}
-                  hasContent={Boolean(prompt.trim() || attachments.length > 0)}
-                  refine={promptRefine}
-                  canRefine={Boolean(prompt.trim())}
-                  fileInputRef={fileInputRef}
-                  onSelectEnvironment={onSelectEnvironment}
-                  onSetModel={onSetModel}
-                  onSetThinking={onSetThinking}
-                  modelIsDefault={modelIsDefault}
-                  thinkingIsDefault={thinkingIsDefault}
-                  onSetModelDefault={onSetModelDefault}
-                  onSetThinkingDefault={onSetThinkingDefault}
-                  extensionFlags={extensionFlags}
-                  onSetExtensionFlag={onSetExtensionFlag}
-                  lifecycleBlocked={lifecycleBlocked}
-                  threadProcess={threadProcess}
-                  onSelectProcess={onSelectProcess}
-                  onAddAttachments={onAddAttachments}
-                  onSubmit={onSubmit}
-                  starting={starting}
-                  actionStatuses={composerActionStatuses}
-                />
-              }
-            />
-            {composerActionStatuses.some((status) => status.phase === "failed") ? (
-              <div className="composer__action-errors" data-testid="new-thread-action-errors">
-                <ActionErrorAlert statuses={composerActionStatuses} />
+        {
+          {
+            composer,
+            panel: (
+              <div className="new-thread__composer">
+                <ModelSetupPanel {...setup} workspace={workspace} runtime={runtime} />
               </div>
-            ) : null}
-          </div>
-        </div>
+            ),
+          }[setup.shows]
+        }
       </div>
     </section>
   );
