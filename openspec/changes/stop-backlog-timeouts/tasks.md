@@ -9,8 +9,8 @@ Run `pnpm install --frozen-lockfile` once first. Commit and push after each grou
 
 ## 2. CI filter (design decision 3)
 
-- [ ] 2.1 In `scripts/fork-ci.test.mjs`, in the first test, change the expected `push` trigger to `{ branches: ["jk"], "paths-ignore": ["backlog/**"] }`. The expected `pull_request` trigger stays `{ branches: ["jk"] }`. Run the test and see it fail.
-- [ ] 2.2 In `.github/workflows/fork-ci.yml`, add `paths-ignore` with the one entry `"backlog/**"` under `push`. Do not change `pull_request`. The test passes, and so does `node --test scripts/workflow-action-policy.test.mjs`.
+- [x] 2.1 In `scripts/fork-ci.test.mjs`, in the first test, change the expected `push` trigger to `{ branches: ["jk"], "paths-ignore": ["backlog/**"] }`. The expected `pull_request` trigger stays `{ branches: ["jk"] }`. Run the test and see it fail.
+- [x] 2.2 In `.github/workflows/fork-ci.yml`, add `paths-ignore` with the one entry `"backlog/**"` under `push`. Do not change `pull_request`. The test passes, and so does `node --test scripts/workflow-action-policy.test.mjs`.
 
 ## Scenario checks
 
