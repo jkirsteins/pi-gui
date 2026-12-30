@@ -201,19 +201,18 @@ async function leaveEarlierRun(records: string, userDataDir: string, pids: numbe
 /usr/bin/perl ${shellQuote(strayScript)} ${file("stray.pid")} stubborn
 echo $$ > ${file("main.pid")}
 ${shellQuote(guardHelper)} watch $$ ${shellQuote(records)} > ${file("coalition")} &
-wait
+echo $! > ${file("watchdog.pid")}
+# The id is printed once the record exists. Killed from here, within the 2 s that
+# this watchdog gives the older strays before it ends them and removes their records.
+while [ ! -s ${file("coalition")} ]; do sleep 0.01; done
+kill -9 $! $$
 `,
   );
   await openBundle(app, [], await macosLaunchEnv(userDataDir));
   const stray = await readPid(join(dir, "stray.pid"));
   const main = await readPid(join(dir, "main.pid"));
-  pids.push(stray, main);
-  // The watchdog prints the id once the record exists.
-  await readPid(join(dir, "coalition"));
-  const watchdog = await watchdogPid(main);
-  if (!watchdog) throw new Error("The earlier run has no watchdog");
-  process.kill(watchdog, "SIGKILL");
-  killAll([main]);
+  const watchdog = await readPid(join(dir, "watchdog.pid"));
+  pids.push(stray, main, watchdog);
   await expectGone([watchdog, main], 10_000);
   return stray;
 }
