@@ -3,10 +3,10 @@ id: TASK-454
 title: >-
   Roll back a worktree that git created but reported as failed (new thread and
   fork)
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-22T07:23:03Z'
-updated_date: '2026-12-30T00:49:58Z'
+updated_date: '2026-12-30T01:25:29Z'
 labels:
   - desktop
   - worktree
@@ -32,8 +32,8 @@ Related tasks: TASK-281.24.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A new thread start whose git worktree add fails after creating the folder and branch leaves neither behind, checked by a test with a failing post-checkout hook
-- [ ] #2 A fork into a worktree in the same situation leaves neither behind, checked by a test
+- [x] #1 A new thread start whose git worktree add fails after creating the folder and branch leaves neither behind, checked by a test with a failing post-checkout hook
+- [x] #2 A fork into a worktree in the same situation leaves neither behind, checked by a test
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -41,3 +41,9 @@ Related tasks: TASK-281.24.
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-30: PR #310 (TASK-473.19, not merged yet) fixes this for a new thread and a fork: createWorktree now removes the folder and branch it made when git or the catalog step fails. The test with a failing post-checkout hook is in worktree-manager.spec, on the code both callers share. Do not start this task; close it when PR #310 is merged.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Fixed by PR #310 (TASK-473.19, merge commit 37f072f28). createWorktree claims the folder and the branch first, and removes them when git or the catalog step fails. New thread and fork share this code. Checked with real git and a failing post-checkout hook in worktree-manager.spec, on the shared code and not once per caller.
+<!-- SECTION:FINAL_SUMMARY:END -->
