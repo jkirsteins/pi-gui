@@ -429,9 +429,14 @@ type DisplaySource =
     }
   | { readonly kind: "question"; readonly entry: CustomEntry };
 
+const agentMark = (value: { readonly byAgent?: unknown }) =>
+  value.byAgent === true ? { byAgent: true as const } : {};
+
 /** How a question ended, from the response the host sent. */
 export function questionOutcome(response: HostUiResponse): QuestionRecordOutcome {
-  if ("value" in response) return { type: "picked", option: response.value };
+  if ("value" in response) {
+    return { type: "picked", option: response.value, ...agentMark(response) };
+  }
   if ("confirmed" in response) {
     return { type: "picked", option: response.confirmed ? "Confirm" : "Cancel" };
   }
@@ -485,7 +490,9 @@ function parseQuestionRecordSubtask(value: unknown): QuestionRecordSubtask | und
 function parseQuestionRecordOutcome(value: unknown): QuestionRecordOutcome | undefined {
   if (!isRecord(value)) return undefined;
   if (value.type === "picked") {
-    return typeof value.option === "string" ? { type: "picked", option: value.option } : undefined;
+    return typeof value.option === "string"
+      ? { type: "picked", option: value.option, ...agentMark(value) }
+      : undefined;
   }
   return value.type === "closed" || value.type === "replied" ? { type: value.type } : undefined;
 }
@@ -1267,12 +1274,17 @@ function normalQuestion(question: QuestionRecordQuestion): QuestionRecordQuestio
 export function restoredAnswerOption(
   branch: readonly BranchEntry[],
   question: QuestionRecordQuestion,
-): string | undefined {
+): { option: string; byAgent?: true } | undefined {
   const wanted = normalQuestion(question);
   if (!wanted) return undefined;
   const asked = new Map<string, QuestionRecordQuestion>();
   const askedAt: { question: QuestionRecordQuestion; index: number }[] = [];
-  const candidates: { question: QuestionRecordQuestion; option: string; index: number }[] = [];
+  const candidates: {
+    question: QuestionRecordQuestion;
+    option: string;
+    byAgent?: true;
+    index: number;
+  }[] = [];
   for (const [index, entry] of branch.entries()) {
     if (!isQuestionRecordEntry(entry)) continue;
     const data: unknown = entry.data;
@@ -1288,7 +1300,7 @@ export function restoredAnswerOption(
     const outcome = parseQuestionRecordOutcome(data.outcome);
     const question = asked.get(data.requestId);
     if (data.restored === true && outcome?.type === "picked" && question) {
-      candidates.push({ question, option: outcome.option, index });
+      candidates.push({ question, option: outcome.option, ...agentMark(outcome), index });
     }
   }
   const same = (a: QuestionRecordQuestion, b: QuestionRecordQuestion) =>
@@ -1302,7 +1314,9 @@ export function restoredAnswerOption(
     ) {
       continue;
     }
-    if (same(candidate.question, wanted)) return candidate.option;
+    if (same(candidate.question, wanted)) {
+      return { option: candidate.option, ...agentMark(candidate) };
+    }
   }
   return undefined;
 }
@@ -1314,11 +1328,12 @@ export function restoredAnswerOption(
 export function pendingRestoredAnswers(
   branch: readonly BranchEntry[],
   requestIds: readonly string[],
-): { requestId: string; title: string; option: string }[] {
-  const found: { requestId: string; title: string; option: string }[] = [];
+): { requestId: string; title: string; option: string; byAgent?: true }[] {
+  const found: { requestId: string; title: string; option: string; byAgent?: true }[] = [];
   for (const requestId of requestIds) {
     let answerAt = -1;
     let option: string | undefined;
+    let byAgent: { byAgent?: true } = {};
     for (const [index, entry] of branch.entries()) {
       if (!isQuestionRecordEntry(entry)) continue;
       const data: unknown = entry.data;
@@ -1327,6 +1342,7 @@ export function pendingRestoredAnswers(
       if (data.restored === true && outcome?.type === "picked") {
         answerAt = index;
         option = outcome.option;
+        byAgent = agentMark(outcome);
       } else {
         answerAt = -1;
         option = undefined;
@@ -1344,7 +1360,7 @@ export function pendingRestoredAnswers(
     if (delivered) continue;
     const question = askedQuestionOf(branch, requestId);
     if (!question) continue;
-    found.push({ requestId, title: question.title, option });
+    found.push({ requestId, title: question.title, option, ...byAgent });
   }
   return found;
 }

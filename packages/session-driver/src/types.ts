@@ -333,6 +333,8 @@ export type HostUiResponse =
       readonly value: string;
       /** Text the user typed with the answer, for a question that takes a note. */
       readonly note?: string;
+      /** An agent decided the answer. */
+      readonly byAgent?: true;
     }
   | {
       readonly requestId: string;

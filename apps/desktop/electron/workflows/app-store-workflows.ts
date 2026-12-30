@@ -621,7 +621,11 @@ export function createWorkflowOwner(
       await host.respond(
         owner,
         card.kind === "select"
-          ? { requestId: questionId, value: answer }
+          ? {
+              requestId: questionId,
+              value: answer,
+              ...(decision?.decidedBy === "workflow" ? { byAgent: true as const } : {}),
+            }
           : { requestId: questionId, confirmed: answer === "Confirm" },
       );
     } catch (error) {
