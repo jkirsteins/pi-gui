@@ -71,6 +71,10 @@ class FakeHost implements ThreadPauseHost {
   isRunning(thread: ThreadRef) {
     return this.running.has(key(thread));
   }
+  isStoppedForBilling(): boolean {
+    return false;
+  }
+
   queueOf(thread: ThreadRef) {
     return this.queues.get(key(thread)) ?? [];
   }

@@ -1005,6 +1005,7 @@ export class DesktopAppStore {
       sessionFromState: (sessionRef) => this.sessionFromState(sessionRef),
       isThreadPaused: (sessionRef) => this.threadPauses.isPaused(sessionRef),
       hasRestoredCard: (sessionRef) => this.hasRestoredCard(sessionRef),
+      isStoppedForBilling: (sessionRef) => this.isStoppedForBilling(sessionRef),
       diskLevel: () => this.diskMonitor.level(),
       passTurnGate: (sessionRef, starter, onHeld) => {
         const key = sessionKey(sessionRef);
@@ -1227,6 +1228,7 @@ export class DesktopAppStore {
       isHeldByPause: (ref) => this.threadPauses.isListed(ref),
       isThreadPaused: (ref) => this.threadPauses.isPaused(ref),
       hasRestoredCard: (ref) => this.hasRestoredCard(ref),
+      isStoppedForBilling: (ref) => this.isStoppedForBilling(ref),
       orchestrationChildren: () => this.state.orchestrationChildren,
       replaceOrchestrationChildren: (children) => {
         this.state = { ...this.state, ...this.orchestrationChildrenState([...children]) };
@@ -1501,6 +1503,7 @@ export class DesktopAppStore {
               .map((session) => ({ workspaceId: workspace.id, sessionId: session.id })),
           ),
         isRunning: (ref) => this.sessionFromState(ref)?.status === "running",
+        isStoppedForBilling: (ref) => this.isStoppedForBilling(ref),
         queueOf: (ref) => this.getQueuedComposerMessages(ref),
         heldThreadMessagesOf: (ref) =>
           this.sessionState.heldThreadMessagesBySession.get(sessionKey(ref)) ?? [],
@@ -5426,9 +5429,16 @@ export class DesktopAppStore {
     return snapshot;
   }
 
-  /** A paused thread's saved queue goes to the driver once its session is open. */
+  /** A paused or stopped thread's saved queue goes to the driver once its session is open. */
   private async handSavedQueueToDriver(sessionRef: SessionRef): Promise<void> {
     if (!this.threadPauses.holdsSavedQueue(sessionRef)) return;
+    if (!this.threadPauses.isPaused(sessionRef) && !this.isStoppedForBilling(sessionRef)) {
+      // Left from a stop that has since been cleared: neither shown nor sent.
+      this.sessionState.queuedComposerMessagesBySession.delete(sessionKey(sessionRef));
+      this.threadPauses.queueHandedOver(sessionRef);
+      this.threadPauses.stopChanged(sessionRef);
+      return;
+    }
     const saved = this.getQueuedComposerMessages(sessionRef);
     if (saved.length > 0) {
       await this.driver.replaceQueuedMessages(sessionRef, toSessionQueuedMessages(saved));
@@ -8016,6 +8026,8 @@ export class DesktopAppStore {
     this.sessionState.queuedComposerMessagesBySession.delete(key);
     this.sessionState.queuedComposerEditsBySession.delete(key);
     this.sessionState.endedComposerEditsBySession.delete(key);
+    // A stopped thread's saved queue must not bring back what is now in the draft.
+    if (queued.length > 0) this.threadPauses.queueChanged(sessionRef);
     this.emit();
   }
 
@@ -8531,6 +8543,12 @@ export class DesktopAppStore {
     } else {
       this.sessionState.sessionConfigBySession.delete(key);
     }
+    this.threadPauses.stopChanged(sessionRef);
+  }
+
+  private isStoppedForBilling(sessionRef: SessionRef): boolean {
+    const config = this.sessionState.sessionConfigBySession.get(sessionKey(sessionRef));
+    return config?.billingStop !== undefined;
   }
 
   private updateLastRunOutcome(snapshot: SessionSnapshot): void {

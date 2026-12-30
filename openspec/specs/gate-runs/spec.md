@@ -60,3 +60,12 @@ When the call's signal aborts, `set_stage` and `check_gate` SHALL kill the runni
 - **THEN** each call returns within 1 second with a verdict that does not pass
 - **AND** the first verdict's reason says the check timed out and the second says it was stopped
 - **AND** the signal the model call received is aborted
+
+### Requirement: A gate call uses the role table's gate model and effort
+
+Each independent check SHALL call the model in the role table's gate entry. It SHALL send that entry's effort in the `reasoning` option, which the Claude bridge reads.
+
+#### Scenario: A gate call carries the gate model and its effort
+
+- **WHEN** `set_stage` moves a task from design to build
+- **THEN** the model registry gets exactly one call, for provider `claude-bridge` and model `claude-sonnet-5-6`, with the option `reasoning` set to `low`

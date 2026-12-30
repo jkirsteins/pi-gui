@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T17:42:17Z'
-updated_date: '2026-12-30T15:00:29Z'
+updated_date: '2026-12-30T17:14:42Z'
 labels:
   - desktop
   - testing
@@ -192,4 +192,8 @@ Fail in some runs:
 2026-12-30 from TASK-473.7, cause found for the TASK-281.20 item: runtime-process.spec.ts "a family runtime crash leaves shared MCP servers and other families' calls working" fails with "No runtime process holds Shared A" because its helper sharedWhoami (line 1357) takes the last answer on screen, so the second ask returns the old answer at once and the test looks for a process that has not started. Fix: wait for the old answer to be drawn, count answers before sending, then wait for one more. A temporary version passed once. A test fault, not a product fault.
 
 2026-12-30 from TASK-473.7, for the slow-quit item (TASK-78/111/190): the diagnostic helper processGroupListing in apps/desktop/tests/helpers/electron-app.ts (line 459) runs ps with Node's default 1 MiB output limit. With about 7,500 processes on a busy Mac (mostly iOS simulator) it printed "ps failed: ... maxBuffer length exceeded", so the leftover-process listing is lost exactly when quits are slow. Raise the limit or filter to the app's process group before investigating slow quits.
+
+2026-12-30 from TASK-473.39, for two items above:
+- remote-api "a phone archives a thread with the thread it started...": cause found, being fixed in TASK-473.39. Leave it out of this task once TASK-473.39 is merged.
+- archived-schedules-removed:92 "archive_child_threads deletes the archived child's schedules": fails every time on clean jk ee4b4659b. Likely cause (not traced): the test's child has no "Role:" header, so it is archived when its report reaches the parent, before the test adds the schedule (commits f01268d45, 0db25240d). Probable fix: start the child with a role, for example "Role: implementer".
 <!-- SECTION:NOTES:END -->

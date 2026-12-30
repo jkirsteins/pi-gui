@@ -54,6 +54,7 @@ function pickHost(driver: Record<string, unknown> = {}, defaults: object = {}) {
     passTurnGate: () => Promise.resolve(),
     waitForStartingPrompt: () => Promise.resolve(),
     isThreadPaused: () => false,
+    isStoppedForBilling: () => false,
     diskLevel: () => "normal" as const,
     releaseTurn: () => undefined,
     consumeInterruptedRun: () => false,

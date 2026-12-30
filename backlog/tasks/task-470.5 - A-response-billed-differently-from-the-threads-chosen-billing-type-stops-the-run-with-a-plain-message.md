@@ -3,10 +3,10 @@ id: TASK-470.5
 title: >-
   A response billed differently from the thread's chosen billing type stops the
   run with a plain message
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-24T07:13:03Z'
-updated_date: '2026-12-30T06:12:18Z'
+updated_date: '2026-12-30T17:06:41Z'
 labels:
   - providers
   - billing
@@ -42,3 +42,9 @@ Decided in TASK-470.4 (2026-12-27): the model picker offers only Plan and API ke
 
 Change: stop-on-billing-mismatch. Confirmed scope (2026-12-30): stop rule plus an Extra usage choice in the desktop picker. Left out: a billing choice on the phone, Claude bridge threads, Extra usage as a default for new threads (TASK-470.7).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #319: https://github.com/jkirsteins/pi-gui/pull/319
+<!-- SECTION:FINAL_SUMMARY:END -->
