@@ -82,3 +82,44 @@ test("archives a hovered thread into a restorable sidebar section", async () => 
     await harness.close();
   }
 });
+
+test("archiving the only open thread shows the New thread screen", async () => {
+  const userDataDir = await makeUserDataDir("pi-app-user-data-");
+  const workspacePath = await makeWorkspace("archive-only-thread-workspace");
+  const harness = await launchDesktop(userDataDir, {
+    initialWorkspaces: [workspacePath],
+    testMode: "background",
+  });
+
+  try {
+    const window = await harness.firstWindow();
+    await createNamedThread(window, "Only thread");
+    await expect(window.locator(".chat-header__title")).toHaveText("Only thread");
+    const { selectedWorkspaceId, selectedSessionId } = await getDesktopState(window);
+
+    const row = window.locator(".session-list > .session-row").filter({ hasText: "Only thread" });
+    await row.hover();
+    acceptNextDialog(window);
+    await row.getByLabel("Archive Only thread").click();
+
+    await expect
+      .poll(
+        async () =>
+          (await getDesktopState(window)).workspaces
+            .flatMap((workspace) => workspace.sessions)
+            .find((session) => session.id === selectedSessionId)?.archivedAt,
+      )
+      .toBeTruthy();
+    await expect(window.getByTestId("new-thread-logo")).toBeVisible();
+    await expect(
+      window.locator(".chat-header__title").filter({ hasText: "Only thread" }),
+    ).toHaveCount(0);
+    expect(await getDesktopState(window)).toMatchObject({
+      activeView: "new-thread",
+      selectedWorkspaceId,
+      selectedSessionId: "",
+    });
+  } finally {
+    await harness.close();
+  }
+});
