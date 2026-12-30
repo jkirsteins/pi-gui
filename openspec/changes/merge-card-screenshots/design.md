@@ -12,22 +12,17 @@
 
 ### 1. An image counts for nothing, its caption included
 
-The limit check removes each markdown image and the white space after it, trims the rest and counts that. The stored summary keeps the images.
+The limit check removes each piece of image markup and the white space after it, trims the rest and counts that. The stored summary keeps the images.
 
 ```ts
-const TEXT_OR_IMAGE =
-  /\\.|(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)|(!\[[^[\]\n]*\]\((?:<[^<>\n]*>|[^()<>\s]*)\)\s*)/gs;
-const summaryLength = summary
-  .replace(TEXT_OR_IMAGE, (match: string, _ticks?: string, image?: string) =>
-    image ? "" : match,
-  )
-  .trim().length;
+const MARKDOWN_IMAGE = /!\[[^[\]\n]*\]\((?:<[^<>\n]*>|[^()<>\s]*)\)\s*/g;
+const summaryLength = summary.replace(MARKDOWN_IMAGE, "").trim().length;
 ```
 
+- The rule is about the markup, not about what the app draws. Image markup in code or after a backslash does not count either. To tell it from a drawn image, the check needs a markdown parser, and the plugin has none. Review fix round 1 tried it with a pattern, and that pattern refused a good summary. The cost of the simple rule is small: a recap that shows image markup as text can be longer than 800 characters by that markup.
 - The caption does not count. It must hold what the image shows, the commit and the time, so a few captions would use up much of the text.
 - The path may be in angle brackets, because the scratch folder's path has spaces.
 - A preview link is not an image, so it counts.
-- Image markup in code or after a backslash is text, so it counts. The pattern matches code and escaped characters first and keeps them.
 - Markup the pattern does not match counts as text. Examples are a caption with square brackets, and a path with spaces but no angle brackets.
 - The caption part excludes `[`. Without that, a text with many `![` takes quadratic time.
 - The refusal gives the counted length and says it is without the images.
@@ -55,7 +50,7 @@ All ran in the scratch folder, outside the worktree.
 
 - The pattern: 800 characters of text plus two images counts as 800. 801 plus an image counts as 801. A path with spaces and round brackets inside angle brackets is removed whole.
 - Speed: the first pattern allowed `[` in the caption and took 28 seconds on 100,000 characters of `![`. The pattern above took 1 ms.
-- Code and escapes (review fix round 1): image markup in inline code, in a fenced block and after a backslash stays; a real image next to it is removed. The slowest hostile text of about 100,000 characters took 142 ms.
+- Code, backticks and escapes (review fix round 2): ten texts with fenced code, an open fence, inline code, unmatched backticks, blank lines and escapes. `marked` said which images are drawn. The simple pattern removed every drawn image in all ten.
 - A copy of the plugin with this change and its tests: all 5 scenario checks pass, and all 517 plugin tests pass. With the old source files, the 3 new checks fail. So the new prompt lines break no existing rule about the prompts.
 
 ## Review bar

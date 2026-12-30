@@ -99,3 +99,44 @@ The finding is accepted. Paths are under `plugins/lifecycle/`. No scenario text 
   - Commit the fix, the test, `tasks.md` and `design.md` together, and push. The designer already updated Decision 1 and the spikes in `design.md`.
 
 No finding was refuted.
+
+## Review fix round 2
+
+The finding is accepted. The fix replaces the pattern of round 1 with a simpler rule: image markup never counts, wherever it stands. Paths are under `plugins/lifecycle/`. The scenario "Screenshots do not count toward the limit and reach the merge card unchanged" is reworded. Its name and its check command stay the same.
+
+- [x] R2.1 Finding 1 (rule 1: a run reproduces the defect). The pattern of round 1 pairs two backticks in separate paragraphs as code. It then counts a real image between them, and refuses a summary of 800 characters.
+  - Test first. In `test/lifecycle-merge-card.test.ts`, in the test `screenshots in the summary do not count toward its limit and reach the merge card unchanged`, replace everything from its first line down to the line before `const t = await setUp({ state: { summary: "old" } });` with:
+
+  ```ts
+  test("screenshots in the summary do not count toward its limit and reach the merge card unchanged", async () => {
+    const images =
+      "\n\n![Before the change, abc1234, 10:00](</tmp/scratch folder/before.png>)\n\n" +
+      "![After the change, abc1234, 10:01](/tmp/scratch/after.png)\n\n";
+    // The backtick before the images and the one after them are in separate paragraphs.
+    const tail = "[Live preview](http://localhost:5173/) `\n\n";
+    // Without the images and the white space after each, the text, `tail` and two backticks remain.
+    const summary = (length: number) => {
+      const head = `${"x".repeat(length - tail.length - 6)} \``;
+      return `${head}${images}${tail}\`![Example](/tmp/example.png)\``;
+    };
+  ```
+
+  - Keep the rest of that test as it is. Before the fix it fails: the reply to `summary(801)` gives another number than 801.
+  - In the same file, delete the whole test `image markup in code or after a backslash counts toward the summary limit`. The new rule says the opposite.
+  - In `extensions/lifecycle.ts`, replace the constant `TEXT_OR_IMAGE` and its comment with:
+
+  ```ts
+  /** An image and the white space after it, in code too. The caption excludes `[` to stay linear. */
+  const MARKDOWN_IMAGE = /!\[[^[\]\n]*\]\((?:<[^<>\n]*>|[^()<>\s]*)\)\s*/g;
+  ```
+
+  - In the same file, replace the whole statement `const summaryLength = summary.replace(TEXT_OR_IMAGE, ...).trim().length;` with:
+
+  ```ts
+      const summaryLength = summary.replace(MARKDOWN_IMAGE, "").trim().length;
+  ```
+
+  - Run all of `test/lifecycle-merge-card.test.ts` and `test/lifecycle-close.test.ts`, and `pnpm check` at the root.
+  - Commit the fix, the test, `tasks.md`, `design.md` and `specs/task-recap/spec.md` of this change together, and push. The designer already edited the spec and the design.
+
+No finding was refuted.

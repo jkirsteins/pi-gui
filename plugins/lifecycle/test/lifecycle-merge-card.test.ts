@@ -524,11 +524,12 @@ test("screenshots in the summary do not count toward its limit and reach the mer
   const images =
     "\n\n![Before the change, abc1234, 10:00](</tmp/scratch folder/before.png>)\n\n" +
     "![After the change, abc1234, 10:01](/tmp/scratch/after.png)\n\n";
-  const link = "[Live preview](http://localhost:5173/)";
-  // Without the images and the white space after each, `head` and `link` remain.
+  // The backtick before the images and the one after them are in separate paragraphs.
+  const tail = "[Live preview](http://localhost:5173/) `\n\n";
+  // Without the images and the white space after each, the text, `tail` and two backticks remain.
   const summary = (length: number) => {
-    const head = "x".repeat(length - link.length - 2);
-    return `${head}${images}${link}`;
+    const head = `${"x".repeat(length - tail.length - 6)} \``;
+    return `${head}${images}${tail}\`![Example](/tmp/example.png)\``;
   };
   const t = await setUp({ state: { summary: "old" } });
   try {
@@ -541,21 +542,6 @@ test("screenshots in the summary do not count toward its limit and reach the mer
     assert.match(ok, /Stage is now monitor/);
     await t.fire("agent_settled");
     assert.equal(t.selects[0]?.title, `${TITLE}\n\n${summary(800)}`);
-  } finally {
-    t.restore();
-  }
-});
-
-test("image markup in code or after a backslash counts toward the summary limit", async () => {
-  const image = "![Board](</tmp/scratch folder/board.png>)";
-  const t = await setUp({ state: { summary: "old" } });
-  try {
-    for (const literal of [`\`${image}\``, `\`\`\`\n${image}\n\`\`\``, `\\${image}`]) {
-      const summary = `${"x".repeat(799 - literal.length)}\n\n${literal}\n\n${image}`;
-      const reply = await t.setStage({ stage: "monitor", summary });
-      assert.match(reply, /801/, literal);
-      assert.equal(readState(t.wt)?.summary, "old", literal);
-    }
   } finally {
     t.restore();
   }
