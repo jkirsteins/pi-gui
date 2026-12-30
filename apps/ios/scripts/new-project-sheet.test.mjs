@@ -7,7 +7,24 @@ import { fileURLToPath } from "node:url";
 const iosDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // The source without its comments, so commented-out code does not count.
 const read = (name) => withoutComments(fs.readFileSync(path.join(iosDir, name), "utf8"));
-const withoutComments = (source) => source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+
+// Swift block comments nest, and a comment sign in a string is text.
+function withoutComments(source) {
+  const code = /"(?:\\.|[^"\\\n])*"|\/\/.*|\/\*|[\s\S]/y;
+  const comment = /\/\*|\*\/|[\s\S]/y;
+  let kept = "";
+  let depth = 0;
+  for (let at = 0; at < source.length;) {
+    const next = depth > 0 ? comment : code;
+    next.lastIndex = at;
+    const [token] = next.exec(source);
+    at += token.length;
+    if (token === "/*") depth += 1;
+    else if (depth > 0) depth -= token === "*/" ? 1 : 0;
+    else if (!token.startsWith("//")) kept += token;
+  }
+  return kept;
+}
 
 // The block of the first `{` after `head`, found by counting braces.
 function blockAfter(source, head) {
@@ -60,11 +77,13 @@ test("new project sheet: the entry and the form are wired to the core", () => {
     () => check({ ...sources, sheet: sources.sheet.replace("New project...", "More") }),
     "a sheet without the entry passes",
   );
-  const unsent = sources.sheet.replace("core.send(.openNewProject)", "// $&");
-  assert.throws(
-    () => check({ ...sources, sheet: withoutComments(unsent) }),
-    "an entry that does not send passes",
-  );
+  for (const comment of ["// $&", "/* $& */", "/* outer /* nested */ $& */"]) {
+    const unsent = sources.sheet.replace("core.send(.openNewProject)", comment);
+    assert.throws(
+      () => check({ ...sources, sheet: withoutComments(unsent) }),
+      `an entry with the send in "${comment}" passes`,
+    );
+  }
   assert.throws(
     () =>
       check({

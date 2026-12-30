@@ -32,6 +32,14 @@ All six findings are accepted. Every fix below was tried in a clone at e43398357
 - [x] R1.6 `FakeDesktopTests.swift:141,188`, visible name: in both menu tests, compare the labels of `row.staticTexts` with exactly the expected name, next to the accessibility value: Project and Gamma in the first test, Beta in the second. See both fail with "Wrong project" as the visible text.
 - [x] R1.7 Run every command under Scenario checks, `node apps/ios/scripts/ios.mjs test --only PiUITests/FakeDesktopTests`, `pnpm check`, `pnpm check:ios` and `pnpm check:rust`. Commit and push.
 
+## Review fix round 2
+
+The finding is accepted under rule 3: the scenario says the check ignores comments, and Swift block comments nest. Both fixes below were tried in a clone at c6a88f977. R2.1 closes every form of comment in the source check. R2.2 proves that the send really runs, which no source check can.
+
+- [x] R2.1 `apps/ios/scripts/new-project-sheet.test.mjs`: replace the one-line `withoutComments` with a function that reads the source from start to end. Outside a comment it keeps strings whole, drops `//` to the end of the line, and starts a block at `/*`. In a block it counts `/*` up and `*/` down and drops everything. Replace the one mutation of the send with a loop over `// $&`, `/* $& */` and `/* outer /* nested */ $& */`; each must fail the check. See the nested one pass the check before the change of `withoutComments`.
+- [x] R2.2 `crates/pi-remote-node/examples/fake_desktop.rs`: answer `NewProjectOptionsRequest` with `NewProjectOptions` and one folder, `/projects`. In `testTheProjectMenuPicksAProjectAndOpensNewProject`, after the form opens and before Back, wait for the element `new-project-folder-/projects`. See it fail with the send commented out in `NewThreadSheet.swift`, then restore that file.
+- [ ] R2.3 Run every command under Scenario checks, `node apps/ios/scripts/ios.mjs test --only PiUITests/FakeDesktopTests`, `pnpm check`, `pnpm check:ios` and `pnpm check:rust`. Commit and push.
+
 ## Scenario checks
 
 ### remote-client-core

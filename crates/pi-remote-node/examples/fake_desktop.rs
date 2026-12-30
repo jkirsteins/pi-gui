@@ -6,9 +6,9 @@
 
 use data_encoding::{BASE64, BASE64URL_NOPAD};
 use pi_remote_protocol::{
-    DeviceRegistry, EntryKind, Message, PauseAction, Project, ProjectAction, SUPPORTED_VERSIONS,
-    Session, StateSnapshot, StaticKeypair, ThreadAction, ThreadPause, ThreadStatus, ThreadSummary,
-    TranscriptEntry, TranscriptPage, respond,
+    BaseFolder, DeviceRegistry, EntryKind, Message, PauseAction, Project, ProjectAction,
+    SUPPORTED_VERSIONS, Session, StateSnapshot, StaticKeypair, ThreadAction, ThreadPause,
+    ThreadStatus, ThreadSummary, TranscriptEntry, TranscriptPage, respond,
 };
 use std::io::Read;
 use std::net::{TcpListener, TcpStream};
@@ -210,6 +210,13 @@ impl Desktop {
                     attempt,
                 })]
             }
+            Message::NewProjectOptionsRequest => vec![Message::NewProjectOptions {
+                folders: vec![BaseFolder {
+                    path: "/projects".into(),
+                    projects: Vec::new(),
+                    project_count: 0,
+                }],
+            }],
             _ => Vec::new(),
         }
     }

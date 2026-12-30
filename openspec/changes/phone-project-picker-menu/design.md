@@ -49,7 +49,7 @@ Alternative: work out the order in every view. Rejected, because entries would m
 
 ### 4. The fake desktop gets more projects
 
-`fake_desktop.rs` sends the projects Alpha, Beta, Gamma, Delta and Project, in this order. Its present threads stay in Project and stay first. After them come one thread in Beta and one in Gamma. Beta and Delta have an icon; `ImageRequest` is answered with `apps/desktop/resources/icon.png` through `include_bytes!`. `StartThread` is answered with `ok` and a new thread titled "Started in <project id>", which the next snapshot lists first. The answer waits 5 seconds, so a test can see the pending start.
+`fake_desktop.rs` sends the projects Alpha, Beta, Gamma, Delta and Project, in this order. Its present threads stay in Project and stay first. After them come one thread in Beta and one in Gamma. Beta and Delta have an icon; `ImageRequest` is answered with `apps/desktop/resources/icon.png` through `include_bytes!`. `StartThread` is answered with `ok` and a new thread titled "Started in <project id>", which the next snapshot lists first. The answer waits 5 seconds, so a test can see the pending start. `NewProjectOptionsRequest` is answered with one folder, `/projects`, so a test can see that the New project form asked for its locations.
 
 `ProjectCommand` with `ProjectAction::Remove` is answered with `ok`, and the next snapshots leave out that project and its threads. The test for the plain list removes Project and Gamma from their headers, so Alpha, Beta and Delta are left. Each connection starts again with all five projects.
 

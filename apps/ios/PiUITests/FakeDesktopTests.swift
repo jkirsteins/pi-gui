@@ -159,6 +159,8 @@ final class FakeDesktopTests: XCTestCase {
         }
         app.buttons["New project..."].tap()
         XCTAssertTrue(app.navigationBars["New project"].waitForExistence(timeout: 10), "the form opens")
+        XCTAssertTrue(
+            app.element("new-project-folder-/projects").waitForExistence(timeout: 10), "the locations show")
         app.buttons["new-project-back"].tap()
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
