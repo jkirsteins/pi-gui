@@ -252,6 +252,14 @@ test("excerpt holds no user text, tool input or secret", () => {
   }
 });
 
+test("a quoted secret with an escaped quote is redacted whole", () => {
+  const excerpt = activityExcerpt([
+    assistant(JSON.stringify({ password: '"' + "synthetic-tail-456" })),
+  ]);
+  expect(excerpt).toBe('Assistant: {"password":[redacted]}');
+  expect(excerpt).not.toContain("synthetic-tail-456");
+});
+
 test("null, empty and rejected summaries keep the line", async () => {
   const unhandled: unknown[] = [];
   const onUnhandled = (reason: unknown) => unhandled.push(reason);

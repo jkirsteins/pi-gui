@@ -132,6 +132,7 @@ CSS in `apps/desktop/src/styles/sidebar.css`: copy the `.session-row > .session-
 - Cost: each running thread makes one small-model request every 3 minutes, plus one per run end. With 20 running threads that is about 7 requests a minute to the cheapest model with a sign-in. Accepted for the MVP.
 - Lead threads run many short runs (one per child message), so they make one end-of-run request per run. Accepted; the requests are small.
 - The excerpt is sent to the fallback model's provider. That provider may differ from the thread's own provider. The same is already true for prompt refinement. Since review fix round 1, the excerpt holds only assistant text and tool names, never user messages or tool input, and secret-looking tokens are replaced with "[redacted]". A secret that matches none of the redaction rules and that the assistant wrote in its own text can still reach that provider. This is an accepted risk.
+- Since review fix round 3, a quoted value after a secret name is read up to its real closing quote, and escaped quotes (`\"`, `\'`) inside it are skipped. So a JSON password with an escaped quote is redacted whole. By the user's decision, any other redaction corner case found after round 3 is an accepted known risk, and it does not reopen review. Examples: a secret split over lines, unusual separators, and nested or encoded values.
 - The line is not saved, so after a restart rows have no line until a run produces output.
 
 ## Review bar
