@@ -191,7 +191,7 @@ test("a message and its image survive a killed app", async () => {
     window = await harness.firstWindow();
     await selectSession(window, "Killed send");
     await expect(window.getByTestId("send-status")).toContainText(
-      "pi-gui closed before the message was sent.",
+      "The app closed before the message was sent.",
     );
     await expect(userRows(window, "cut off")).toHaveCount(1);
     await expect(userRows(window, "cut off").locator("img")).toHaveCount(1);

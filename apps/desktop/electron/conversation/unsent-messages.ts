@@ -11,7 +11,7 @@ export interface UnsentMessage {
 
 export type UnsentMessages = Map<string, readonly UnsentMessage[]>;
 
-export const CLOSED_BEFORE_SENT_REASON = "pi-gui closed before the message was sent.";
+export const CLOSED_BEFORE_SENT_REASON = "The app closed before the message was sent.";
 
 export function findUnsent(
   unsent: UnsentMessages,
