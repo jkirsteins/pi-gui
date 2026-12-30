@@ -8,12 +8,12 @@ Which credential the requests of a thread use: each thread has a billing type, p
 
 ### Requirement: Each request of a thread uses only the credential of its billing type
 
-The system SHALL give each thread a billing type, `plan` or `api`, stored in its pi session file. For `anthropic` and `openai-codex`, every request of a `plan` thread SHALL use only the plan sign-in from `auth.json`. No request of a thread SHALL use an OAuth sign-in for `openai`. Every request of an `api` thread SHALL use only an API key: pi-gui's saved key, else an API key entry in `auth.json`, else the environment variable. Neither SHALL use the other's credential.
+The system SHALL give each thread a billing type, `plan`, `extra_usage` or `api`, stored in its pi session file. For `anthropic` and `openai-codex`, each request of a `plan` or `extra_usage` thread SHALL use only the plan sign-in from `auth.json`. No request SHALL use an OAuth sign-in for `openai`. Each request of an `api` thread SHALL use only an API key: pi-gui's saved key, else an API key entry in `auth.json`, else the environment variable. No thread SHALL use the credential of another type.
 
 #### Scenario: Plan and API threads of the same maker send with their own credential
 
-- **WHEN** `auth.json` holds plan sign-ins for `anthropic`, `openai` and `openai-codex`, pi-gui holds the API keys `sk-ant-api03-TESTKEY1111` for `anthropic` and `sk-proj-TESTKEY2222` for `openai`, and each of these threads sends one message to a local fake server: an `anthropic` thread with billing `plan`, an `anthropic` thread with billing `api`, an `openai` thread with billing `api`, and an `openai-codex` thread with billing `plan`
-- **THEN** the `anthropic` plan request carries `Authorization: Bearer` with the plan access token and no `x-api-key`
+- **WHEN** `auth.json` holds plan sign-ins for `anthropic`, `openai` and `openai-codex`, pi-gui holds the API keys `sk-ant-api03-TESTKEY1111` for `anthropic` and `sk-proj-TESTKEY2222` for `openai`, and each of these threads sends one message to a local fake server: an `anthropic` thread with billing `plan`, an `anthropic` thread with billing `extra_usage`, an `anthropic` thread with billing `api`, an `openai` thread with billing `api`, and an `openai-codex` thread with billing `plan`
+- **THEN** the `anthropic` plan request and the `anthropic` extra usage request each carry `Authorization: Bearer` with the plan access token and no `x-api-key`
 - **AND** the `anthropic` API request carries `x-api-key: sk-ant-api03-TESTKEY1111` and no `Authorization` header
 - **AND** the `openai` API request carries `Authorization: Bearer sk-proj-TESTKEY2222`, and the `openai-codex` plan request carries `Authorization: Bearer` with the `openai-codex` plan access token
 - **AND** after the `anthropic` API key is removed, the `anthropic` plan thread sends again with the plan access token; after the key is saved again and the `anthropic` plan sign-in is removed from `auth.json`, the `anthropic` API thread sends again with `x-api-key: sk-ant-api03-TESTKEY1111`
@@ -27,12 +27,13 @@ The system SHALL give each thread a billing type, `plan` or `api`, stored in its
 
 ### Requirement: A plan thread without its plan sign-in refuses to send
 
-Before it sends a message of a `plan` thread on `anthropic` or `openai-codex`, the system SHALL check that `auth.json` holds an OAuth sign-in for that provider. When it does not, the send SHALL fail with `This thread bills to your <plan> plan, but you are not signed in to it. Sign in under Settings > Providers.` (`<plan>`: `Claude Pro/Max` or `ChatGPT Plus/Pro`), and no request SHALL go out.
+Before it sends a message of a `plan` or `extra_usage` thread on `anthropic` or `openai-codex`, the system SHALL check that `auth.json` holds an OAuth sign-in for that provider. When it does not, the send SHALL fail with `This thread bills to your <plan> plan, but you are not signed in to it. Sign in under Settings > Providers.` (`<plan>`: `Claude Pro/Max` or `ChatGPT Plus/Pro`), and no request SHALL go out.
 
 #### Scenario: A plan thread without a plan sign-in sends nothing, even with an API key in the environment
 
 - **WHEN** an `anthropic` thread has billing `plan`, `auth.json` holds no `anthropic` entry, pi-gui holds the `anthropic` API key `sk-ant-api03-TESTKEY1111`, `ANTHROPIC_API_KEY=sk-ant-api03-ENVKEY3333` is set, and the thread sends a message
 - **THEN** the send fails with `This thread bills to your Claude Pro/Max plan, but you are not signed in to it. Sign in under Settings > Providers.`
+- **AND** a thread with billing `extra_usage` in the same setup fails with the same message
 - **AND** the fake server receives no request
 
 ### Requirement: A thread's billing type has a default and is kept
@@ -60,3 +61,46 @@ A thread with billing `plan` stored for `openai` SHALL refuse to send, also when
 - **WHEN** `auth.json` holds an OAuth sign-in for `openai`, pi-gui holds the `openai` API key `sk-proj-TESTKEY2222`, and two `openai` threads with billing `plan` each send a message to a local fake server
 - **THEN** both sends fail with the message above, the fake server receives no request, and both threads still have billing `plan`
 - **AND** after `openai` with billing `api` is picked in the first thread, and an `openai` model without a billing type in the second, as the phone does, the next send of each carries `Authorization: Bearer sk-proj-TESTKEY2222`
+
+### Requirement: A reply billed in another way than the thread's billing type stops the run
+
+For `anthropic`, `openai` and `openai-codex`, the system SHALL compare the reported billing of each reply below HTTP 400 with the thread's billing type. `plan` SHALL allow only plan. `extra_usage` SHALL allow plan and extra usage. `api` SHALL allow only API key. A reply with unknown billing SHALL NOT stop a run. Any other reply SHALL fail the run before its content is used, with a message that names both types. The system SHALL NOT change the thread's billing type.
+
+#### Scenario: Only a reply that does not match stops the run
+
+- **WHEN** a local fake server answers one message of each thread with HTTP 200, a tool call, and headers that report the billing, for these pairs of chosen and reported billing: on `anthropic`, plan and API key, plan and extra usage, extra usage and API key, API key and plan; on `openai-codex`, plan and extra usage; on `openai`, API key and plan
+- **THEN** each run fails after one request, also with 2 provider retries and 2 agent retries set, and the tool does not run
+- **AND** the first run's error is `This run stopped: this thread bills to Plan, but the Anthropic reply was billed to API key. Nothing more is sent until you send again or pick another model or billing type.`, and the other errors have the same form with their own maker (`Anthropic` or `OpenAI`) and types (`Plan`, `Extra usage` or `API key`)
+- **AND** each thread keeps its billing type
+- **AND** the run goes on to its second request for these pairs: on `anthropic`, plan and plan, extra usage and plan, extra usage and extra usage, API key and API key, plan and unknown
+
+### Requirement: A plan limit without extra usage stops the run and says so
+
+On a `plan` or `extra_usage` thread, a refused reply that proves both that the plan limit is reached and that extra usage is not available SHALL fail the run without a retry, with a message that says so. For `anthropic` the proof is unified status `rejected` with an overage status that is not allowed. For `openai-codex` it is HTTP 429 with a usage window at 100 percent or more and no credits. Any other refused reply SHALL keep its own error.
+
+#### Scenario: Only a proven plan limit gives the plan limit message
+
+- **WHEN** a plan thread and an extra usage thread on `anthropic`, and the same two on `openai-codex`, each send one message, 2 provider retries and 2 agent retries are set, and the fake server answers with HTTP 429 and the proof for that provider
+- **THEN** each run fails after one request with `This run stopped: your Anthropic plan limit is reached, and extra usage is not available. Nothing more is sent until you send again or pick another model or billing type.`, or the same with `OpenAI`, and each thread keeps its billing type
+- **AND** a plan thread on `anthropic` that gets HTTP 429 without unified headers does not fail with this message, and its run sends again as pi's retry settings say
+
+### Requirement: A thread stopped for its billing sends nothing until the user acts
+
+After a stop for a billing mismatch or a plan limit, the thread SHALL send no request by itself. Queued messages, messages from other threads and schedules SHALL wait in the thread's queue. The stop and the waiting messages SHALL survive a restart of the app. The thread SHALL go on when the user sends a message, or picks another model or billing type. Then the waiting messages SHALL go out as usual.
+
+#### Scenario: A stopped thread waits for a send or a pick
+
+- **WHEN** three plan threads on `anthropic` each have one queued message, a mismatch stops each run, and an extension then starts a turn in each thread
+- **THEN** the fake server has one request from each thread, and each thread still has its queued message
+- **AND** after the threads are closed and opened again, a message put in each thread's queue stays there, and the server gets no new request
+- **AND** after the user sends a message in the first thread, the server gets that message and then the queued message
+- **AND** after the user picks the same model with billing `extra_usage` in the second thread, the server gets the queued message
+- **AND** after the user picks another `anthropic` model with billing `plan` in the third thread, the server gets the queued message with that model
+
+#### Scenario: The desktop shows the stop once and holds waiting messages over a restart
+
+- **WHEN** the desktop app runs with an `anthropic` plan sign-in and a local fake Anthropic server that answers with HTTP 200, a tool call and extra usage headers, the user sends "hello" in a Plan thread and "queued 1" while that run is active, and after the run ends `send_message_to_thread` from another thread sends "note 1" to that thread
+- **THEN** the transcript shows `This run stopped: this thread bills to Plan, but the Anthropic reply was billed to Extra usage. Nothing more is sent until you send again or pick another model or billing type.`
+- **AND** the tool returns the status `queued`, and the fake server has one request from the thread
+- **AND** the notification log has one entry for the stop, which is the thread's failed run, and the sidebar has no limit strip
+- **AND** after the app restarts, "queued 1" shows as queued and the server has no new request; after the server's headers change to plan and the user sends "go on", the server gets "go on", "queued 1" and "note 1", each as a new message once

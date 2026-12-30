@@ -1,5 +1,16 @@
 import { execFile } from "node:child_process";
-import { chmod, mkdir, readFile, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  copyFile,
+  mkdir,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
@@ -323,6 +334,77 @@ test("archiving the owner removes its folder and local branch even with unsaved 
     );
     expect(await pathExists(sessionFile!)).toBe(true);
     await expectTotals(rig, 1, 1);
+  } finally {
+    await rig.close();
+  }
+});
+
+test("archiving the owner deletes a scratch folder that holds an Electron app", async () => {
+  test.setTimeout(150_000);
+  const rig = await setup();
+  try {
+    const { ref, state } = await startThread(rig, "worktree", "Say something");
+    await waitForReply(rig, ref);
+    const worktree = workspaceOf(state, ref);
+    const data = await realpath(rig.userDataDir);
+    const scratch = join(data, "scratch", worktree.path.slice(join(data, "worktrees").length + 1));
+    // Electron's own file calls treat an `.asar` file as a folder; a real one is needed to show it.
+    const electron = createRequire(__filename)("electron") as unknown as string;
+    const resources =
+      process.platform === "darwin"
+        ? join(dirname(electron), "..", "Resources")
+        : join(dirname(electron), "resources");
+    const app = join(scratch, "clone", "node_modules", "electron", "dist");
+    await mkdir(app, { recursive: true });
+    await copyFile(join(resources, "default_app.asar"), join(app, "default_app.asar"));
+    await writeFile(join(scratch, "notes.txt"), "spike\n");
+
+    await archive(rig, ref);
+
+    await expect.poll(() => pathExists(worktree.path)).toBe(false);
+    await expect.poll(() => pathExists(scratch), { timeout: 15_000 }).toBe(false);
+  } finally {
+    await rig.close();
+  }
+});
+
+test("a worktree folder removed outside the app moves under its project without a restart", async () => {
+  test.setTimeout(150_000);
+  const rig = await setup();
+  try {
+    const { ref, state } = await startThread(rig, "worktree", "Say something");
+    await waitForReply(rig, ref);
+    const worktree = workspaceOf(state, ref);
+    expect(worktree.kind).toBe("worktree");
+
+    await git(rig.project, "worktree", "remove", "--force", worktree.path);
+    expect(await pathExists(worktree.path)).toBe(false);
+    // Choosing the project again makes the app read git's worktree list.
+    await addWorkspaceViaIpc(rig.window, rig.project);
+
+    await expect
+      .poll(async () => {
+        const entry = workspaceOf(await getDesktopState(rig.window), ref);
+        return [entry.kind, entry.rootWorkspaceId, entry.worktreeRemoved];
+      })
+      .toEqual(["worktree", rig.root.id, true]);
+    const primaries = (await getDesktopState(rig.window)).workspaces.filter(
+      (entry) => entry.kind === "primary",
+    );
+    expect(primaries.map((entry) => entry.path)).toEqual([rig.project]);
+    await chooseThreadGrouping(rig.window, "workspace");
+    await expect(
+      rig.window.locator(`.workspace-group[data-workspace-id="${rig.root.id}"]`),
+    ).toHaveCount(1);
+    await expect(
+      rig.window.locator(`.workspace-group[data-workspace-id="${worktree.id}"]`),
+    ).toHaveCount(0);
+    const saved = JSON.parse(await readFile(join(rig.userDataDir, "catalogs.json"), "utf8")) as {
+      workspaces: { path: string; removedWorktreeOf?: string }[];
+    };
+    expect(saved.workspaces.find((entry) => entry.path === worktree.path)?.removedWorktreeOf).toBe(
+      rig.project,
+    );
   } finally {
     await rig.close();
   }

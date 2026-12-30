@@ -586,8 +586,10 @@ pub struct NewProjectView {
 pub struct NewThreadView {
     /// Whether a start is possible now.
     pub available: bool,
-    /// The projects with what each offers.
+    /// The projects with what each offers, in the order the sheet lists them.
     pub projects: Vec<NewThreadProjectView>,
+    /// How many of the first projects form the Recent group; 0 shows one plain list.
+    pub recent: u32,
     /// Whether a start waits for the desktop's answer.
     pub pending: bool,
     /// Why the last start failed.

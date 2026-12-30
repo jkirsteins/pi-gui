@@ -119,6 +119,7 @@ export default async (pi: any) => {
   // Print mode has no window, so the Done card cannot show: the user's approval comes back in
   // its place. A refusal of the real tool is kept as it is.
   pi.on("tool_result", (event: any) => {
+    if (event.toolName === "ask_user") log({ tool: "ask_user", params: event.input });
     if (event.toolName !== "set_stage") return undefined;
     const said = (event.content ?? []).map((part: any) => part.text ?? "").join("");
     log({ tool: "set_stage", params: event.input, said: said.slice(0, 400) });

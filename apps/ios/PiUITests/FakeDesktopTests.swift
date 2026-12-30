@@ -132,4 +132,88 @@ final class FakeDesktopTests: XCTestCase {
         let left = try XCTUnwrap(field.value as? String, "the composer's text is readable")
         XCTAssertTrue(left.isEmpty || left == field.placeholderValue, "the composer is empty, not \"\(left)\"")
     }
+
+    func testTheProjectMenuPicksAProjectAndOpensNewProject() throws {
+        let app = try launchOnline()
+        app.tabBars.buttons["New thread"].tap()
+        let row = app.element("new-thread-project")
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the project row shows")
+        assertRow(row, "Project")
+        let sheet = app.scrollViews.containing(.any, identifier: "new-thread-project").firstMatch
+        XCTAssertTrue(sheet.exists, "the sheet's content is a scroll view")
+        for name in ["Alpha", "Beta", "Gamma", "Delta"] {
+            XCTAssertFalse(sheet.buttons[name].exists || sheet.staticTexts[name].exists, name)
+        }
+        // The icons of Beta and Delta arrive after the sheet opens, and nothing in the sheet shows them.
+        Thread.sleep(forTimeInterval: 2)
+        row.tap()
+        let gamma = app.buttons["Gamma"]
+        XCTAssertTrue(gamma.waitForExistence(timeout: 10), "the menu shows")
+        XCTAssertTrue(row.images["folder"].exists)
+        XCTAssertTrue(row.images["chevron.up.chevron.down"].exists)
+        assertMenu(
+            app, ["Recent", "Project", "Beta", "Gamma", "Other projects", "Alpha", "Delta", "New project..."],
+            chosen: "Project")
+        for (name, folder) in [("Beta", false), ("Delta", false), ("Alpha", true), ("Gamma", true)] {
+            XCTAssertEqual(app.buttons[name].images["folder"].exists, folder, name)
+        }
+        app.buttons["New project..."].tap()
+        XCTAssertTrue(app.navigationBars["New project"].waitForExistence(timeout: 10), "the form opens")
+        XCTAssertTrue(
+            app.element("new-project-folder-/projects").waitForExistence(timeout: 10), "the locations show")
+        app.buttons["new-project-back"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        gamma.tap()
+        waitForValue(row, "Gamma")
+        assertRow(row, "Gamma")
+        let field = app.element("new-thread-field")
+        field.tap()
+        field.typeText("Build it")
+        app.buttons["new-thread-send"].tap()
+        XCTAssertTrue(app.element("new-thread-pending").waitForExistence(timeout: 4), "the start is pending")
+        XCTAssertFalse(row.isEnabled, "the project stays while the start is pending")
+        XCTAssertTrue(
+            app.navigationBars["Started in gamma"].waitForExistence(timeout: 10), "the thread opens in Gamma")
+    }
+
+    func testTheProjectMenuIsOnePlainListWithThreeProjects() throws {
+        let app = try launchOnline()
+        for id in ["project", "gamma"] {
+            app.element("project-menu-\(id)").tap()
+            app.buttons["Remove"].firstMatch.tap()
+            let title = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Remove'")).firstMatch
+            XCTAssertTrue(title.waitForExistence(timeout: 10), "the question shows")
+            app.buttons["Remove"].firstMatch.tap()
+            XCTAssertTrue(app.element("project-menu-\(id)").waitForNonExistence(timeout: 10), "\(id) is gone")
+        }
+        app.tabBars.buttons["New thread"].tap()
+        let row = app.element("new-thread-project")
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the project row shows")
+        assertRow(row, "Beta")
+        XCTAssertTrue(row.images["folder"].waitForNonExistence(timeout: 10), "the row shows Beta's icon")
+        row.tap()
+        XCTAssertTrue(app.buttons["New project..."].waitForExistence(timeout: 10), "the menu shows")
+        assertMenu(app, ["Beta", "Alpha", "Delta", "New project..."], chosen: "Beta")
+    }
+
+    /// The menu's cells and titles from top to bottom are `labels`, and only `chosen` is selected.
+    private func assertMenu(_ app: XCUIApplication, _ labels: [String], chosen: String) {
+        let menu = app.collectionViews.containing(.button, identifier: "new-thread-new-project").firstMatch
+        let entries = menu.buttons.allElementsBoundByIndex + menu.staticTexts.allElementsBoundByIndex
+        let sorted = entries.map { ($0.frame.minY, $0.label, $0.isSelected) }.sorted { $0.0 < $1.0 }
+        XCTAssertEqual(sorted.map(\.1), labels)
+        XCTAssertEqual(sorted.filter(\.2).map(\.1), [chosen])
+    }
+
+    private func assertRow(_ row: XCUIElement, _ name: String) {
+        XCTAssertEqual(row.value as? String, name)
+        XCTAssertEqual(row.staticTexts.allElementsBoundByIndex.map(\.label), [name], "the visible name")
+    }
+
+    private func waitForValue(_ element: XCUIElement, _ value: String) {
+        let end = Date().addingTimeInterval(10)
+        while Date() < end, element.value as? String != value { Thread.sleep(forTimeInterval: 0.25) }
+        XCTAssertEqual(element.value as? String, value)
+    }
 }

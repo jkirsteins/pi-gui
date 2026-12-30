@@ -92,6 +92,8 @@ export interface SessionConfig {
   readonly thinkingLevel?: string;
   /** The thread's billing type, when one is stored for its current provider. */
   readonly billing?: BillingType;
+  /** Why a run stopped for its billing; nothing is sent until the user sends or picks. */
+  readonly billingStop?: string;
 }
 
 export type SessionTreeNodeKind =
@@ -186,7 +188,7 @@ export interface CreateSessionOptions {
   readonly initialModel?: SessionModelSelection;
   readonly initialThinkingLevel?: string;
   /** The thread's billing type for its initial model's provider; set by the default rule when omitted. */
-  readonly billing?: "plan" | "api";
+  readonly billing?: BillingType;
   /** Values for flags the session's extensions registered, applied when pi loads them. */
   readonly extensionFlagValues?: ExtensionFlagValues;
 }
