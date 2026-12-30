@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-16T12:12:09Z'
-updated_date: '2026-12-30T12:07:55Z'
+updated_date: '2026-12-30T15:14:20Z'
 labels:
   - cost-optimization
   - lifecycle
@@ -52,4 +52,24 @@ Preferred approach when this resumes: first record every gate call locally (prom
 Lifecycle task "Haiku gate trial" was dropped: Deferred by the user; the gate trial waits until after 423.1, 423.2 and 423.3
 
 2026-12-30, lead thread "Haiku gate trial": the user chose to replay rebuilt past gate inputs now instead of adding a recording log. The earlier finding that inputs cannot be rebuilt was too pessimistic: replaying the write/edit tool calls in ~/.pi/agent/sessions up to each gate call rebuilds 140 of 823 design checks (38 FAILED, 102 passed) with every rebuilt file confirmed against a git blob. Rough cost estimate at API list prices: gate about $5 of about $550 a day (about 1%).
+
+Replay results, 2026-12-30. Reference = recorded verdict and a fresh Opus 5.6 medium run agree. Bar set before the runs: at least 90% of reference FAILED failed, at least 90% of reference passed passed, at most 1 unreadable reply.
+
+Spike 1, 106 past checks (66 design, 40 scope), reference 27 FAILED / 54 passed:
+- Haiku 5.5 medium: 26/27 and 31/54 (57%). Misses the bar.
+- Sonnet 5.6 low: 25/27 (93%) and 49/54 (91%). Meets it narrowly; one more wrong verdict on either side misses it.
+- Agreement with all recorded verdicts, FAILED / passed: Opus medium 27/46 and 54/60, Sonnet low 38/46 and 53/60, Haiku medium 42/46 and 31/60.
+
+Spike 2, 98 held-out checks, reference 22 FAILED / 51 passed, one call per check:
+- Haiku high, today's prompt, two runs: 20/22 and 29/51, then 19/22 and 33/51.
+- Haiku medium, tighter prompt, two runs: 20/22 and 40/51, then 20/22 and 47/51. Not reliable: 10 of 98 verdicts flipped.
+- Sonnet low, tighter prompt: 19/22 and 47/51. Misses the bar, so the prompt stays as it is.
+
+Mean cost per check at list prices: Opus medium $0.080, Sonnet low $0.042, Haiku medium $0.003. At about 50 checks a day Sonnet saves about $2 a day.
+
+Bug found: the gate's effort never reaches the model. The plugin passes reasoningEffort, the claude bridge reads options.reasoning.
+
+Not covered: amendment checks, and the checklist wording that reads scenario checks from tasks.md.
+
+Decision rule from the user: no extra steps in the gate; if Haiku does not perform decently, cap at Sonnet for now. OpenSpec change: gate-on-sonnet-low.
 <!-- SECTION:NOTES:END -->
