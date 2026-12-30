@@ -18,7 +18,7 @@
 
 ## 3. Finish
 
-- [ ] 3.1 Run every command under Scenario checks, `node apps/ios/scripts/ios.mjs test --only PiUITests/FakeDesktopTests`, `pnpm check`, `pnpm check:ios` and `pnpm check:rust`. Review the diff for unused code. Commit and push.
+- [x] 3.1 Run every command under Scenario checks, `node apps/ios/scripts/ios.mjs test --only PiUITests/FakeDesktopTests`, `pnpm check`, `pnpm check:ios` and `pnpm check:rust`. Review the diff for unused code. Commit and push.
 
 ## Scenario checks
 
