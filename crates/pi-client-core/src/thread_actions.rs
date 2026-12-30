@@ -106,6 +106,54 @@ pub fn pinned_order(order: Vec<String>, key: &str, pinned: bool) -> Vec<String> 
     apply_order_edit(order, &pin_order_edit(key, pinned))
 }
 
+// ---------------------------------------------------------------- pause
+
+/// What a thread's pause action reads.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each flag is a separate fact"
+)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PauseFacts {
+    /// It can be paused.
+    pub available: bool,
+    /// Its tree is paused.
+    pub paused: bool,
+    /// Its tree is pausing.
+    pub pausing: bool,
+    /// Another thread's pause holds it.
+    pub child: bool,
+    /// A full disk paused it, and the disk is still full.
+    pub disk: bool,
+}
+
+/// The pause action a thread offers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PauseAction {
+    /// Pause its tree.
+    Pause,
+    /// Resume its tree.
+    Resume,
+    /// Resume although the disk is still full.
+    ResumeAnyway,
+}
+
+/// The pause action a thread offers, or none.
+#[must_use]
+pub fn pause_action(facts: PauseFacts) -> Option<PauseAction> {
+    if facts.pausing || facts.child {
+        None
+    } else if facts.paused {
+        Some(if facts.disk {
+            PauseAction::ResumeAnyway
+        } else {
+            PauseAction::Resume
+        })
+    } else {
+        facts.available.then_some(PauseAction::Pause)
+    }
+}
+
 // ---------------------------------------------------------------- the menu
 
 /// What a thread's menu reads.
@@ -127,6 +175,8 @@ pub struct ThreadFlags {
     pub worktree_removed: bool,
     /// It has a scheduled task that is not completed.
     pub scheduled: bool,
+    /// The pause action it offers.
+    pub pause: Option<PauseAction>,
 }
 
 /// An entry of a thread's menu.
@@ -142,6 +192,12 @@ pub enum MenuEntry {
     Unpin,
     /// Archive the thread.
     Archive,
+    /// Pause the thread's tree.
+    Pause,
+    /// Resume the thread's tree.
+    Resume,
+    /// Resume although the disk is still full.
+    ResumeAnyway,
     /// Mark it as read.
     MarkRead,
     /// Add a scheduled task.
@@ -178,6 +234,11 @@ pub fn thread_menu(flags: ThreadFlags) -> Vec<MenuEntry> {
             MenuEntry::Pin
         });
         entries.extend(button);
+        entries.extend(flags.pause.map(|action| match action {
+            PauseAction::Pause => MenuEntry::Pause,
+            PauseAction::Resume => MenuEntry::Resume,
+            PauseAction::ResumeAnyway => MenuEntry::ResumeAnyway,
+        }));
     }
     if flags.unseen {
         entries.push(MenuEntry::MarkRead);
@@ -279,7 +340,8 @@ pub fn selection_after_family(
 }
 
 /// Where the window goes after one thread, with no family, is archived: the next thread of its
-/// project.
+/// project, or the New thread screen of the root project when none is left. A worktree whose root
+/// project is not in the app counts as the project.
 #[must_use]
 pub fn selection_after_archiving(
     current: &Selection,
@@ -317,11 +379,15 @@ pub fn selection_after_archiving(
             .then_with(|| right.1.updated.cmp(&left.1.updated))
             .then_with(|| left.1.title.cmp(&right.1.title))
     });
-    let next = candidates.first();
-    Selection::of(
-        next.map_or(target.workspace.as_str(), |(folder, _)| folder),
-        next.map_or("", |(_, session)| &session.id),
-        THREADS,
+    // A worktree whose root project left the app stands as its own project.
+    let project = if folders.iter().any(|folder| folder.id == *root) {
+        root
+    } else {
+        &folder.id
+    };
+    candidates.first().map_or_else(
+        || Selection::of(project, "", NEW_THREAD),
+        |(folder, session)| Selection::of(folder, &session.id, THREADS),
     )
 }
 

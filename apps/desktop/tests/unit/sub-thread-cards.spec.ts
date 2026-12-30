@@ -436,7 +436,7 @@ test("sub-thread cards are relayed once and answered only from their entry point
   expect(first).toMatchObject({ answered: true, from: "Implementer", taskId: "TASK-1.2" });
   expect(responded[0]).toEqual({
     ref: { workspaceId: E, sessionId: "I" },
-    response: { requestId: "s1", value: "Allow once" },
+    response: { requestId: "s1", value: "Allow once", byAgent: true },
   });
   const entry = first.answered ? first.entry : undefined;
   expect(entry?.details).toMatchObject({

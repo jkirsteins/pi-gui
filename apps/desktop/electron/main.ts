@@ -1585,6 +1585,8 @@ app
               hasMessage: (sessionRef, messageId) => store.hasPhoneMessage(sessionRef, messageId),
               // Not in the window action queue, which a long command can hold.
               stop: (sessionRef) => withActionErrorScope(() => store.cancelCurrentRun(sessionRef)),
+              pause: (sessionRef) => withActionErrorScope(() => store.pauseThread(sessionRef)),
+              resume: (sessionRef) => withActionErrorScope(() => store.resumeThread(sessionRef)),
               archive: (sessionRef) =>
                 withActionErrorScope(() =>
                   windowOwner.runStateAction(windowOwner.windowShowingSession(sessionRef), () =>
@@ -1802,6 +1804,7 @@ app
           runScheduledTaskRuntimeTool: (input: ScheduledTaskRuntimeToolTestInput) =>
             runScheduledTaskRuntimeToolForTest(scheduledTaskRuntimeBridge, input),
           tickWorkflows: () => store.tickWorkflows(),
+          tickTaskProgress: () => store.tickTaskProgress(),
           tickMergeQueue: () => store.tickMergeQueue(),
           fireDueScheduledTasks: (nowIso?: string) =>
             store.fireDueScheduledTasks(nowIso ? new Date(nowIso) : undefined),
@@ -1870,15 +1873,21 @@ app
         return !!window && !window.isDestroyed() && isSessionActivelyViewed(state, target, window);
       },
       showOnDesktop: (notification) => manager.showThreadNotification(notification),
+      showLimitOnDesktop: (notification) => manager.showLimitNotification(notification),
       pushToPhone: phonePushSink(() => remoteBridgeOwner),
     });
-    const stopThreadNotifier = threadNotifier.start();
+    const notifier = threadNotifier;
+    const stopThreadNotifier = notifier.start();
+    const stopLimitNotices = store.subscribeToProviderLimitStarts((status, state) => {
+      notifier.notifyProviderLimit(status, state);
+    });
     const stopPhoneBadge = watchPhoneBadge(
       store,
       phoneBadgeSink(() => remoteBridgeOwner),
     );
     stopNotifications = () => {
       stopPhoneBadge();
+      stopLimitNotices();
       stopThreadNotifier();
       threadNotifier = undefined;
       stopManager();

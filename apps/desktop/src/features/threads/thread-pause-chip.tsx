@@ -43,7 +43,7 @@ export function ThreadPauseChip({
           onClick={() => {
             runStateAction({
               key,
-              label: t("threadPause.pause"),
+              label: "Pausing...",
               run: () => api.pauseThread(target),
             }).catch(logUnexpectedActionError);
           }}
@@ -108,7 +108,7 @@ export function ThreadPauseChip({
             onClick={() => {
               runStateAction({
                 key,
-                label: disk ? t("turnSlots.resumeAnyway") : t("threadPause.resume"),
+                label: "Resuming...",
                 run: () => api.resumeThread(target),
               }).catch(logUnexpectedActionError);
             }}

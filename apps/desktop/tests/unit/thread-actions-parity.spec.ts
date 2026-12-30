@@ -10,6 +10,7 @@ import {
   selectionAfterArchiving,
   selectionAfterArchivingFamily,
   selectionAfterHeldArchive,
+  type ArchiveSelection,
 } from "../../contracts/archive-family";
 import type {
   AppView,
@@ -131,6 +132,29 @@ function later(
   };
 }
 
+/**
+ * The project whose New thread screen follows the archive of the target (its root, or its own
+ * folder when the root is not in the app), and whether no other thread of the root or its
+ * worktrees is open.
+ */
+function projectOf(state: DesktopAppState, target: WorkspaceSessionTarget) {
+  const own = state.workspaces.find((workspace) => workspace.id === target.workspaceId);
+  if (!own) return { projectId: target.workspaceId, lastOpen: false };
+  const rootId = own.rootWorkspaceId ?? own.id;
+  const lastOpen = !state.workspaces.some(
+    (workspace) =>
+      (workspace.rootWorkspaceId ?? workspace.id) === rootId &&
+      workspace.sessions.some(
+        (session) =>
+          !session.archivedAt &&
+          !session.archivePending &&
+          (workspace.id !== target.workspaceId || session.id !== target.sessionId),
+      ),
+  );
+  const projectId = state.workspaces.some((workspace) => workspace.id === rootId) ? rootId : own.id;
+  return { projectId, lastOpen };
+}
+
 const PLATFORMS = ["darwin", "linux"] as const;
 
 function menu(subject: ThreadActionSubject, platform: NodeJS.Platform, scheduled: boolean) {
@@ -150,6 +174,8 @@ function menu(subject: ThreadActionSubject, platform: NodeJS.Platform, scheduled
     markRead: record("mark-read"),
     openScheduledTask: record("scheduled"),
     copySessionId: record("copy"),
+    pause: record("pause"),
+    resume: record("resume"),
   };
   return buildThreadActions(subject, handlers).map((action: ThreadMenuAction) => {
     calls.length = 0;
@@ -174,6 +200,9 @@ function menus(workspaceId: string, session: SessionRecord): unknown {
       workspaceId,
       session: {
         ...session,
+        // The digests are of rules from before the pause entries.
+        pause: undefined,
+        pauseAvailable: undefined,
         archivedAt: flag(0) ? session.updatedAt : undefined,
         pinnedAt: flag(1) ? session.updatedAt : undefined,
         hasUnseenUpdate: flag(2),
@@ -231,9 +260,24 @@ function results({ state }: GeneratedState, seed: number) {
       ?.sessions.find((entry) => entry.id === target.sessionId);
     const family = archiveFamilyOf(state, target);
     hit("family", family.length > 0);
+    const { projectId, lastOpen } = projectOf(state, target);
 
     const selections = places(state, target, family, random).map((place) => {
       const clicked = select(state, place);
+      // The digests are of rules from before the last open thread led to the New thread screen.
+      const old = <T extends ArchiveSelection>(
+        result: T,
+        view: AppView,
+        applies = family.length === 0,
+      ): T => {
+        if (!applies || !lastOpen || result.selectedSessionId || !place.selectedSessionId) {
+          return result;
+        }
+        expect(result).toMatchObject({ selectedWorkspaceId: projectId, activeView: "new-thread" });
+        hit("next:last-open");
+        return { ...result, selectedWorkspaceId: target.workspaceId, activeView: view };
+      };
+      const view = place.activeView === "new-thread" ? "new-thread" : "threads";
       const next = selectionAfterArchive(clicked, target, family);
       hit("next:moved", next.selectedSessionId !== place.selectedSessionId);
       hit("next:new-thread", next.activeView === "new-thread");
@@ -254,15 +298,15 @@ function results({ state }: GeneratedState, seed: number) {
       const afterMoved = select(afterLater, moved);
       const gone = withoutThread(clicked, target);
       return [
-        next,
-        selectionAfterArchiving(clicked, target),
+        old(next, view),
+        old(selectionAfterArchiving(clicked, target), "threads", true),
         selectionAfterArchivingFamily(clicked, [target, ...family], target.workspaceId),
-        heldSame ?? "held: none",
+        heldSame ? old(heldSame, view) : "held: none",
         heldMoved ?? "held: none",
-        changes(clicked, onClicked),
-        changes(afterLater, archive(afterLater)),
-        changes(afterMoved, archive(afterMoved)),
-        changes(gone, archive(gone)),
+        changes(clicked, old(onClicked, view)),
+        changes(afterLater, old(archive(afterLater), view)),
+        changes(afterMoved, old(archive(afterMoved), view)),
+        changes(gone, old(archive(gone), view)),
       ];
     });
 
@@ -340,6 +384,7 @@ test("the core gives the results that the TypeScript rules gave", () => {
     "family",
     "next:moved",
     "next:new-thread",
+    "next:last-open",
     "held:moved",
     "archive:selection",
     "archive:view",

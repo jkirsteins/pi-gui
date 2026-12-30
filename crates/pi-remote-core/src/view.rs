@@ -94,6 +94,26 @@ pub enum ThreadIndicatorView {
     SleepingRolledUp,
     /// The last run failed.
     Failed,
+    /// A pause takes effect: the running steps are finishing.
+    Pausing,
+    /// The thread is paused.
+    Paused,
+    /// A full disk paused the thread, and the disk is still full.
+    PausedDisk,
+    /// A resume was asked for and the desktop's list does not show it yet.
+    Resuming,
+}
+
+/// The pause action a thread row offers.
+#[derive(Facet, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(C)]
+pub enum PauseActionView {
+    /// Pause the thread's tree.
+    Pause,
+    /// Resume it.
+    Resume,
+    /// Resume it although the disk is still full.
+    ResumeAnyway,
 }
 
 /// The colour family of a stage badge.
@@ -157,6 +177,8 @@ pub struct ThreadRow {
     pub can_archive: bool,
     /// Whether Archive asks first, because the thread is not done.
     pub archive_asks: bool,
+    /// The pause action the row offers now, when it offers one.
+    pub pause_action: Option<PauseActionView>,
 }
 
 /// A project and its threads.
@@ -564,8 +586,10 @@ pub struct NewProjectView {
 pub struct NewThreadView {
     /// Whether a start is possible now.
     pub available: bool,
-    /// The projects with what each offers.
+    /// The projects with what each offers, in the order the sheet lists them.
     pub projects: Vec<NewThreadProjectView>,
+    /// How many of the first projects form the Recent group; 0 shows one plain list.
+    pub recent: u32,
     /// Whether a start waits for the desktop's answer.
     pub pending: bool,
     /// Why the last start failed.

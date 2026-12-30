@@ -260,6 +260,39 @@ type Ending =
   | { readonly kind: "completed" | "closed"; readonly reason?: string }
   | { readonly kind: "not-started"; readonly reason: string };
 
+/**
+ * No subtask is running or waiting: each one is merged, skipped, or ended without a merge. Nothing
+ * more starts until the workflow thread acts. A workflow with no subtask has nothing to finish.
+ */
+export function nothingLeftToRun(workflow: Pick<WorkflowRecord, "nodes">): boolean {
+  return (
+    workflow.nodes.length > 0 &&
+    workflow.nodes.every((node) => node.status !== "waiting" && node.status !== "running")
+  );
+}
+
+/**
+ * The message that tells the workflow thread that no subtask is left to run. It states only what
+ * the plan shows. Whether the epic's goal is met is for the thread and the user to judge.
+ */
+export function nothingLeftNotice(workflow: WorkflowRecord): string {
+  const count = (status: WorkflowNode["status"]) =>
+    workflow.nodes.filter((node) => node.status === status).length;
+  const open = workflow.nodes.filter((node) => node.status === "failed").map((node) => node.taskId);
+  return [
+    `No subtask of the epic workflow for ${workflow.parentTask} is left to run: ${count("merged")} merged, ${count("skipped")} skipped${
+      open.length > 0 ? `, ${open.length} ended without a merge (${open.join(", ")})` : ""
+    }.`,
+    ...(open.length > 0
+      ? [
+          "A subtask that ended without a merge is still open in the plan. Find out for each one whether its work is still wanted. When the user put it off and did not drop it, ask them. Skip it with update_epic_plan only when its work is not wanted.",
+        ]
+      : []),
+    "This says nothing about the epic's goal. Read the epic's backlog task and check its goal and its acceptance criteria against what was merged.",
+    "When the goal is met, finish the epic as your instructions say. When it is not, tell the user what is missing and which subtasks would close the gap, and leave this thread open.",
+  ].join("\n");
+}
+
 /** The message that tells the workflow thread a subtask ended without a merge. */
 export function endingNotice(
   workflow: WorkflowRecord,
@@ -302,6 +335,7 @@ export function createWorkflowOwner(
   options: { readonly fetchTimeoutMs?: number } = {},
 ) {
   let chain: Promise<void> = Promise.resolve();
+  const seenWithNothingLeft = new Set<string>();
   const find = (id: string) => host.workflows().find((workflow) => workflow.id === id);
   const patch = (id: string, taskId: string, change: Partial<WorkflowNode>) =>
     host.saveWorkflows(
@@ -521,7 +555,7 @@ export function createWorkflowOwner(
     if (answer === undefined) {
       closedByUser.add(questionId);
       await tell(
-        `The user closed your card about question ${questionId} without a pick. When they replied in text, their message is in this thread: answer what they asked from what you know. Then pass their decision on with answer_subtask_question, decided_by user, in their words, or put the question to them again with ${PUT_QUESTION_TOOL}.`,
+        `The user closed your card about question ${questionId} without a pick. When they replied in text, their message is in this thread: answer what they asked from what you know. Then pass their decision on with answer_subtask_question, decided_by user, or put the question to them again with ${PUT_QUESTION_TOOL}. When their reply means one of the answers the card takes, give that answer exactly as the card writes it. Otherwise give their words.`,
       );
       return;
     }
@@ -618,10 +652,17 @@ export function createWorkflowOwner(
       };
     answering.add(questionId);
     try {
+      // The mark follows what main saw of the user, not the agent's claim.
+      const usersAnswer =
+        picked || (closedByUser.has(questionId) && decision?.decidedBy === "user");
       await host.respond(
         owner,
         card.kind === "select"
-          ? { requestId: questionId, value: answer }
+          ? {
+              requestId: questionId,
+              value: answer,
+              ...(usersAnswer ? {} : { byAgent: true as const }),
+            }
           : { requestId: questionId, confirmed: answer === "Confirm" },
       );
     } catch (error) {
@@ -852,6 +893,46 @@ export function createWorkflowOwner(
       }),
     );
 
+  /**
+   * Tells the workflow thread, once, that no subtask is running or waiting. A plan change that
+   * brings a subtask back makes the next such moment count again. A thread that is archived or
+   * already done is not told.
+   */
+  async function tellNothingLeft(id: string): Promise<void> {
+    const workflow = find(id);
+    if (!workflow) return;
+    const mark = (told: boolean) =>
+      host.saveWorkflows(
+        host.workflows().map((entry) => {
+          if (entry.id !== id) return entry;
+          const { toldNothingLeft: _told, ...rest } = entry;
+          return told ? { ...rest, toldNothingLeft: true } : rest;
+        }),
+      );
+    if (!nothingLeftToRun(workflow)) {
+      seenWithNothingLeft.delete(id);
+      if (workflow.toldNothingLeft) await mark(false);
+      return;
+    }
+    if (workflow.toldNothingLeft) return;
+    const thread = threadOf(workflow);
+    if (host.isArchived(thread) || host.isArchiving(thread)) return;
+    // A subtask that ended without a merge has its own message, and the thread may bring it back
+    // in answer. So this message waits one pass, and for an idle thread: it must not cross that turn.
+    const seen = seenWithNothingLeft.has(id);
+    seenWithNothingLeft.add(id);
+    if (!seen && workflow.nodes.some((node) => node.status === "failed")) return;
+    if (host.isRunning(thread)) return;
+    const path = host.workspacePath(workflow.workspaceId);
+    const ended = path !== undefined && readState(path)?.stage === "done";
+    // Saved first: a stop of the app between the two steps must not send the message twice.
+    await mark(true);
+    if (ended) return;
+    await send(thread, nothingLeftNotice(workflow), {
+      appSender: { kind: "workflow", parentTask: workflow.parentTask },
+    });
+  }
+
   async function tickOnce(): Promise<void> {
     for (const { id } of host.workflows()) {
       await postDecisions(id).catch((error: unknown) =>
@@ -860,6 +941,9 @@ export function createWorkflowOwner(
       await refreshResults(id);
       await archiveFinishedLeads(id);
       await startLeads(id);
+      await tellNothingLeft(id).catch((error: unknown) =>
+        console.error("[workflows] could not tell a workflow thread that nothing is left", error),
+      );
     }
     await relayQuestions();
     await closeStaleUserCards();

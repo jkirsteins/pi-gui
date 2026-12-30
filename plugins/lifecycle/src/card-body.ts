@@ -41,6 +41,8 @@ export function cardBody(
   summary: string | undefined,
   number?: number,
   waivedStage?: string,
+  leftQueue?: boolean,
+  leaves?: number,
 ): string {
   const pr =
     number === undefined
@@ -49,6 +51,14 @@ export function cardBody(
   return [
     pr ? `[#${pr.number}](${pr.url})` : "",
     summary?.trim() ?? "",
+    leftQueue
+      ? [
+          "This pull request left the merge queue before it merged: it was removed, or the queue was off. A Merge option puts it in the queue again.",
+          leaves ? `Times this task left the queue: ${leaves}.` : "",
+        ]
+          .filter(Boolean)
+          .join(" ")
+      : "",
     waivedStage ? `Local scenario checks were waived by the user in stage ${waivedStage}.` : "",
   ]
     .filter(Boolean)

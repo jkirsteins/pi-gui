@@ -322,8 +322,10 @@ export function expectStartThreadInput(value: unknown): StartThreadInput {
 }
 
 export function expectOptionalBilling(value: unknown, label: string): BillingType | undefined {
-  if (value === undefined || value === "plan" || value === "api") return value;
-  throw new TypeError(`${label} must be plan or api`);
+  if (value === undefined || value === "plan" || value === "extra_usage" || value === "api") {
+    return value;
+  }
+  throw new TypeError(`${label} must be plan, extra_usage or api`);
 }
 
 /** Flag values keyed by flag name; which names and types are valid is checked against the runtime in main. */
@@ -856,6 +858,9 @@ export function expectPhoneCommand(value: unknown): PhoneCommandInput {
       return { ...base, action: { type: "stop" } };
     case "archive":
       return { ...base, action: { type: "archive" } };
+    case "pause":
+    case "resume":
+      return { ...base, action: { type: action.type } };
     case "leave_merge_queue":
       return { ...base, action: { type: "leave_merge_queue" } };
     case "answer": {
