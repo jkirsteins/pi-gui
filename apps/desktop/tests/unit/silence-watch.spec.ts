@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { sessionKey, type SessionRef } from "@pi-gui/session-driver";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import {
   createEmptyDesktopAppState,
   type ChildThreadLink,
@@ -11,13 +11,15 @@ import {
   type SessionRecord,
   type WorkspaceRecord,
 } from "../../contracts/desktop-state";
+import { DECISION_TYPES } from "../../contracts/lead-decisions";
 import type { MergeQueueLaneView, MergeQueueStep } from "../../contracts/merge-queue";
 import type { WorkflowNodeStatus, WorkflowView } from "../../contracts/workflows";
-import { createSilenceWatch } from "../../electron/orchestration/silence-watch";
+import { createSilenceWatch, silenceMessage } from "../../electron/orchestration/silence-watch";
 import {
   readSilenceFile,
   writeSilenceFile,
 } from "../../electron/orchestration/silence-watch-store";
+import { workflowAgentInstructions } from "../../electron/workflows/workflow-agent-prompt";
 
 const START = Date.parse("2026-12-30T12:00:00.000Z");
 const MINUTE = 60_000;
@@ -427,5 +429,52 @@ test("threads that go on by themselves get time after a start or a sleep", async
       });
       expect(minutesOf(world.sent)).toEqual(writesAgain ? [] : [110]);
     }
+  }
+});
+
+test("the message and both instructions ask for a check", async () => {
+  const now = START + 60 * MINUTE;
+  const threads = [
+    { ref: inTask("L"), label: "Lead" },
+    { ref: inTask("I"), label: "Implementer" },
+  ];
+  const message = silenceMessage(
+    {
+      key: "subtask:wf:TASK-2",
+      label: "TASK-2 (Fix the list)",
+      lead: inTask("L"),
+      recipient: inMain("F"),
+      threads,
+      waiting: false,
+    },
+    [now - 50 * MINUTE, undefined],
+    now,
+    1,
+  );
+  for (const text of [
+    "TASK-2",
+    "Lead (thread L)",
+    "Implementer (thread I)",
+    "50 minutes ago",
+    "has not written yet",
+  ]) {
+    expect(message).toContain(text);
+  }
+
+  const lead = await readFile(
+    resolve(__dirname, "../../../../plugins/lifecycle/prompts/lead.md"),
+    "utf8",
+  );
+  const workflow = workflowAgentInstructions(
+    { parentTask: "TASK-1", parentTitle: "Epic" },
+    Object.fromEntries(DECISION_TYPES.map((type) => [type, "ask" as const])) as Parameters<
+      typeof workflowAgentInstructions
+    >[1],
+    false,
+  );
+  for (const text of [message, lead, workflow]) {
+    expect(text).toContain("may be a false alarm");
+    expect(text).toContain("read_thread");
+    expect(text).toContain("do nothing");
   }
 });
