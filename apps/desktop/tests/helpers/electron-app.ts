@@ -728,6 +728,7 @@ export async function seedAgentDir(
     )}\n`,
     "utf8",
   );
+  await seedGpt5Model(agentDir);
 }
 
 /** Puts "openai/gpt-5", which `seedAgentDir` names and pi's catalog no longer has, back. */
