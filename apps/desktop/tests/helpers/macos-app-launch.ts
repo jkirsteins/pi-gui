@@ -16,7 +16,7 @@ import {
 const execFileAsync = promisify(execFile);
 const require = createRequire(__filename);
 export const desktopDir = resolve(__dirname, "..", "..");
-const strayScript = resolve(__dirname, "stray-process.pl");
+export const strayScript = resolve(__dirname, "stray-process.pl");
 
 const connections: Browser[] = [];
 

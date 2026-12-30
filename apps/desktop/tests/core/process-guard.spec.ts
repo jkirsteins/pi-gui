@@ -16,6 +16,7 @@ import {
   expectGone,
   isAlive,
   killAll,
+  lockPid,
   macosLaunchEnv,
   makeScriptApp,
   openBundle,
@@ -27,8 +28,11 @@ import {
   selectNewThread,
   shellQuote,
   startStrayProcess,
+  strayScript,
   watchdogPid,
 } from "../helpers/macos-app-launch";
+
+const guardHelper = join(desktopDir, "build", "native", "pi-gui-process-guard");
 
 test.skip(process.platform !== "darwin", "macOS coalitions only");
 test.afterEach(disconnectApps);
@@ -180,6 +184,69 @@ wait`
   }
 });
 
+/** A stand-in app's run whose watchdog and main process are gone: its record and stray remain. */
+async function leaveEarlierRun(records: string, userDataDir: string, pids: number[]) {
+  const dir = await mkdtemp(join(tmpdir(), "pi-gui-earlier-"));
+  const file = (name: string) => shellQuote(join(dir, name));
+  const app = await makeScriptApp(
+    dir,
+    "Earlier Run",
+    `#!/bin/sh
+/usr/bin/perl ${shellQuote(strayScript)} ${file("stray.pid")} stubborn
+echo $$ > ${file("main.pid")}
+${shellQuote(guardHelper)} watch $$ ${shellQuote(records)} > ${file("coalition")} &
+wait
+`,
+  );
+  await openBundle(app, [], await macosLaunchEnv(userDataDir));
+  const stray = await readPid(join(dir, "stray.pid"));
+  const main = await readPid(join(dir, "main.pid"));
+  pids.push(stray, main);
+  // The watchdog prints the id once the record exists.
+  await readPid(join(dir, "coalition"));
+  const watchdog = await watchdogPid(main);
+  if (!watchdog) throw new Error("The earlier run has no watchdog");
+  process.kill(watchdog, "SIGKILL");
+  killAll([main]);
+  await expectGone([watchdog, main], 10_000);
+  return stray;
+}
+
+test("a crash during the cleanup of old leftovers still ends everything", async () => {
+  test.setTimeout(150_000);
+  const userDataDir = await makeUserDataDir();
+  const records = join(userDataDir, "process-guard");
+  await mkdir(records, { recursive: true });
+  const pids: number[] = [];
+  try {
+    const strays: number[] = [];
+    for (let run = 0; run < 6; run++) {
+      strays.push(await leaveEarlierRun(records, userDataDir, pids));
+    }
+    const earlier = await readdir(records);
+    expect(earlier, "records of the earlier runs").toHaveLength(6);
+    expect(strays.filter(isAlive), "stray processes of the earlier runs").toEqual(strays);
+
+    await openBundle(electronBundle(), [desktopDir], await macosLaunchEnv(userDataDir));
+    await expect
+      .poll(async () => (await readdir(records)).some((name) => !earlier.includes(name)), {
+        timeout: 30_000,
+        intervals: [10],
+      })
+      .toBe(true);
+    const mainPid = await lockPid(userDataDir);
+    pids.push(mainPid);
+    process.kill(mainPid, "SIGKILL");
+
+    const watchdog = await watchdogPid(mainPid);
+    if (watchdog) pids.push(watchdog);
+    expect(watchdog, "the watchdog of this run").toBeDefined();
+    await expectGone([...strays, ...(watchdog ? [watchdog] : [])], 5_000);
+  } finally {
+    killAll(pids);
+  }
+});
+
 test("the next launch ends what an earlier run left", async () => {
   test.setTimeout(150_000);
   const fixture = await makeAppFixture();
@@ -215,13 +282,15 @@ test("a watchdog that dies at its start leaves no gap", async () => {
   test.setTimeout(120_000);
   const fixture = await makeAppFixture();
   const standIn = join(fixture.dir, "stand-in-guard");
-  const died = shellQuote(join(fixture.dir, "died"));
-  const helper = shellQuote(join(desktopDir, "build", "native", "pi-gui-process-guard"));
+  const firstStart = join(fixture.dir, "first-start");
+  const secondStart = join(fixture.dir, "second-start");
+  const helper = shellQuote(guardHelper);
   await writeFile(
     standIn,
     `#!/bin/sh
-if [ ! -e ${died} ]; then : > ${died}; kill -9 $$; fi
+if [ ! -e ${shellQuote(firstStart)} ]; then : > ${shellQuote(firstStart)}; kill -9 $$; fi
 sleep 5
+: > ${shellQuote(secondStart)}
 exec ${helper} "$@"
 `,
   );
@@ -235,6 +304,10 @@ exec ${helper} "$@"
       options: { envOverrides: { PI_APP_TEST_PROCESS_GUARD: standIn } },
     });
     pids.push(app.mainPid);
+    expect([firstStart, secondStart].filter(existsSync), "starts of the stand-in").toEqual([
+      firstStart,
+      secondStart,
+    ]);
     const boot = execFileSync("/usr/sbin/sysctl", ["-n", "kern.bootsessionuuid"]).toString().trim();
     const records = await readdir(join(fixture.userDataDir, "process-guard"));
     const watchdog = await watchdogPid(app.mainPid);
