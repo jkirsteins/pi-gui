@@ -1,3 +1,4 @@
+import type { BillingType } from "./billing.js";
 import type { WorkspaceRef } from "./types.js";
 
 export type RuntimeAuthType = "oauth" | "api_key" | "none";
@@ -123,6 +124,8 @@ export function skillSlashCommand(name: string): string {
 export interface RuntimeSettingsSnapshot {
   readonly defaultProvider?: string;
   readonly defaultModelId?: string;
+  /** The default model's billing type, when pi-gui saved one for it. */
+  readonly defaultBilling?: BillingType;
   readonly defaultThinkingLevel?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
   readonly enableSkillCommands: boolean;
   readonly enabledModelPatterns: readonly string[];

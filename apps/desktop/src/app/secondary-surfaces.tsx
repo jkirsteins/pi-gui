@@ -1,3 +1,4 @@
+import type { BillingType } from "@pi-gui/session-driver/billing";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import type { AppView, DesktopAppState, WorkspaceRecord } from "../../contracts/desktop-state";
@@ -157,16 +158,16 @@ export function SecondarySurfaces({
     });
   }, [activeView, refreshNotificationPermissionStatus, settingsSection]);
 
-  const handleSetDefaultModel = (provider: string, modelId: string) => {
+  const handleSetDefaultModel = (provider: string, modelId: string, billing?: BillingType) => {
     if (!settingsWorkspace) {
       return;
     }
     void runStateAction({
       key: settingsDefaultModelKey(settingsWorkspace.id),
       label: "Saving default model...",
-      value: { provider, modelId },
+      value: { provider, modelId, billing },
       replacePending: true,
-      run: () => api.setDefaultModel(settingsWorkspace.id, provider, modelId),
+      run: () => api.setDefaultModel(settingsWorkspace.id, provider, modelId, billing),
     }).catch(logUnexpectedActionError);
   };
 

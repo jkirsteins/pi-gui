@@ -26,6 +26,7 @@ import type { ModelSettingsSnapshot } from "@pi-gui/session-driver/runtime-types
 import { readJsonWithBackup } from "./atomic-file-write";
 import { toDecisionValues, type DecisionValues } from "../../contracts/lead-decisions";
 import { decodeAttachments } from "./attachment-store";
+import type { DefaultModelBillingRecords } from "../application/default-model-billing";
 import { decodeTaskWorkbenchTemplate, type TaskWorkbenchTemplate } from "../../contracts/workbench";
 
 export interface PersistedUiState {
@@ -63,6 +64,7 @@ export interface PersistedUiState {
   readonly pinnedSessionOrder?: readonly string[];
   readonly workspaceOrder?: readonly string[];
   readonly modelSettingsScopeMode?: ModelSettingsScopeMode;
+  readonly defaultModelBilling?: DefaultModelBillingRecords;
   readonly appGlobalModelSettings?: ModelSettingsSnapshot;
   readonly sidebarCollapsed?: boolean;
   readonly threadGrouping?: ThreadGrouping;
@@ -159,6 +161,7 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
         ? candidate.modelSettingsScopeMode
         : undefined,
     appGlobalModelSettings: toPersistedModelSettingsSnapshot(candidate.appGlobalModelSettings),
+    defaultModelBilling: candidate.defaultModelBilling as DefaultModelBillingRecords | undefined,
     sidebarCollapsed:
       typeof candidate.sidebarCollapsed === "boolean" ? candidate.sidebarCollapsed : undefined,
     threadGrouping: isThreadGrouping(candidate.threadGrouping)
@@ -180,6 +183,17 @@ export function decodePersistedUiState(parsed: unknown): LegacyPersistedUiState 
     composerAttachmentsBySession: toObjectArrayRecord(candidate.composerAttachmentsBySession),
     transcripts: toObjectArrayRecord(candidate.transcripts),
   };
+}
+
+function isDefaultModelBilling(value: unknown): boolean {
+  const record = objectRecord(value);
+  return (
+    !!record &&
+    Object.keys(record).every((key) => ["provider", "modelId", "billing"].includes(key)) &&
+    typeof record.provider === "string" &&
+    typeof record.modelId === "string" &&
+    (record.billing === "plan" || record.billing === "api")
+  );
 }
 
 /** Layouts are per-task conveniences: one bad layout must not block the rest of saved UI state. */
@@ -243,6 +257,7 @@ function validateUiState(value: unknown): Record<string, unknown> {
       "workspaceOrder",
       "modelSettingsScopeMode",
       "appGlobalModelSettings",
+      "defaultModelBilling",
       "sidebarCollapsed",
       "threadGrouping",
       "collapsedWorkspaceIds",
@@ -317,6 +332,10 @@ function validateUiState(value: unknown): Record<string, unknown> {
   ])
     optional(root, key, boolean);
   optional(root, "remoteRelayUrl", string);
+  optional(root, "defaultModelBilling", (v) => {
+    const records = objectRecord(v);
+    return !!records && Object.values(records).every(isDefaultModelBilling);
+  });
   optional(root, "activeView", (v) => toAppView(v) !== undefined);
   optional(root, "threadGrouping", isThreadGrouping);
   optional(root, "themeMode", isThemeMode);

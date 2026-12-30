@@ -184,23 +184,26 @@ async function createThreadSession(
   let initialThinkingLevel: string | undefined;
   await step("session", async () => {
     try {
-      const createOptions =
+      const { billing: defaultBilling, ...createOptions } =
         (await store.buildCreateSessionOptions(targetWorkspace.workspaceId)) ?? {};
-      initialModel =
+      const named =
         input.provider && input.modelId
           ? {
               provider: input.provider,
               modelId: input.modelId,
               ...(input.billing ? { billing: input.billing } : {}),
             }
-          : createOptions.initialModel;
+          : undefined;
+      // A named model never takes the default's billing type.
+      const billing = named ? input.billing : defaultBilling;
+      initialModel = named ?? createOptions.initialModel;
       initialThinkingLevel = input.thinkingLevel ?? createOptions.initialThinkingLevel;
       session = await store.driver.createSession(targetWorkspace, {
         ...createOptions,
         ...(input.sessionId ? { sessionId: input.sessionId } : {}),
         title: input.sessionTitle ?? NEW_THREAD_PLACEHOLDER_TITLE,
         ...(initialModel ? { initialModel } : {}),
-        ...(input.provider && input.modelId && input.billing ? { billing: input.billing } : {}),
+        ...(billing ? { billing } : {}),
         ...(initialThinkingLevel ? { initialThinkingLevel } : {}),
         extensionFlagValues: { ...withoutPicks(extensionFlags.applied), ...input.appFlags },
       });

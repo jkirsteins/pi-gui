@@ -271,6 +271,23 @@ export function pickerModels(
   }));
 }
 
+/** The default model list: a line per model and billing type, and the line of the saved default. */
+export function defaultModelLines(runtime: RuntimeSnapshot | undefined, saved: ModelSelection) {
+  const lines = modelChoices(runtime, saved).map((choice) => ({
+    ...choice,
+    value: [choice.providerId, choice.modelId, choice.billing].filter(Boolean).join(":"),
+  }));
+  const ofModel = lines.filter(
+    (line) => line.providerId === saved.provider && line.modelId === saved.modelId,
+  );
+  // A saved billing type that is not offered selects nothing; without one the default rule applies.
+  const shown = saved.billing
+    ? ofModel.find((line) => line.billing === saved.billing)
+    : (ofModel.find((line) => line.billing === defaultBillingOf(runtime, line.providerId)) ??
+      ofModel[0]);
+  return { lines, value: shown?.value };
+}
+
 /** Names a selection, also one the pickers do not offer. */
 export function modelLabel(
   runtime: RuntimeSnapshot | undefined,

@@ -673,12 +673,19 @@ export function registerDesktopIpc({
   );
   ipcMain.handle(
     desktopIpc.setDefaultModel,
-    (event, rawWorkspaceId: unknown, rawProvider: unknown, rawModel: unknown) =>
+    (
+      event,
+      rawWorkspaceId: unknown,
+      rawProvider: unknown,
+      rawModel: unknown,
+      rawBilling: unknown,
+    ) =>
       run(event, () =>
         owners.settings.setDefaultModel(
           expectNonEmptyString(rawWorkspaceId, "workspaceId"),
           expectNonEmptyString(rawProvider, "provider"),
           expectNonEmptyString(rawModel, "modelId"),
+          expectOptionalBilling(rawBilling, "billing"),
         ),
       ),
   );

@@ -1,16 +1,8 @@
 import { useState, type ReactNode } from "react";
-import type {
-  RuntimeModelRecord,
-  RuntimeSettingsSnapshot,
-  RuntimeSnapshot,
-} from "@pi-gui/session-driver/runtime-types";
-import { useTranslation, type Translate } from "../../i18n";
+import type { RuntimeModelRecord } from "@pi-gui/session-driver/runtime-types";
+import { useTranslation } from "../../i18n";
 import { SearchIcon } from "../../ui/icons";
-import {
-  settingsDefaultModelKey,
-  settingsModelPatternsKey,
-  settingsThinkingLevelKey,
-} from "../../app/actions/action-keys";
+import { settingsModelPatternsKey } from "../../app/actions/action-keys";
 import {
   ActionErrorAlert,
   ActionPendingIndicator,
@@ -18,39 +10,26 @@ import {
 } from "../../app/actions/action-feedback";
 import { useShownValue } from "../../app/actions/pending-values";
 import { useActionStatuses } from "../../app/actions/use-desktop-actions";
-import { SettingsSelect, SettingsSwitch } from "./settings-controls";
+import { SettingsSwitch } from "./settings-controls";
 import {
-  filterModels,
-  labelForThinking,
-  SettingsGroup,
-  SettingsRow,
-  THINKING_LEVELS,
-} from "./settings-utils";
+  DefaultModelRows,
+  useShownDefaultModel,
+  type DefaultModelRowsProps,
+} from "./default-model-rows";
+import { filterModels, SettingsGroup } from "./settings-utils";
 import {
-  modelLabel,
-  pickerModels,
   settingsModelRows,
   withEnabledModels,
   enabledModelLists,
   type SettingsModelRow,
 } from "../../../contracts/model-options";
 
-interface SettingsModelsSectionProps {
-  readonly runtime?: RuntimeSnapshot;
-  readonly workspaceId?: string;
-  readonly onSetDefaultModel: (provider: string, modelId: string) => void;
-  readonly onSetThinkingLevel: (
-    thinkingLevel: RuntimeSettingsSnapshot["defaultThinkingLevel"],
-  ) => void;
+interface SettingsModelsSectionProps extends DefaultModelRowsProps {
   readonly onSetScopedModelPatterns: (
     patterns: readonly string[],
     enabled: readonly string[],
   ) => void;
   readonly onOpenProviders: () => void;
-}
-
-function thinkingOptions(t: Translate) {
-  return THINKING_LEVELS.map((level) => ({ value: level, label: labelForThinking(level, t) }));
 }
 
 function modelPattern(model: RuntimeModelRecord): string {
@@ -69,8 +48,6 @@ export function SettingsModelsSection({
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const [showUnconnected, setShowUnconnected] = useState(false);
-  const defaultModelStatuses = useActionStatuses([settingsDefaultModelKey(workspaceId)]);
-  const thinkingStatuses = useActionStatuses([settingsThinkingLevelKey(workspaceId)]);
   const patternsStatuses = useActionStatuses([settingsModelPatternsKey(workspaceId)]);
 
   const scoped = useShownValue(settingsModelPatternsKey(workspaceId), enabledModelLists(runtime));
@@ -78,25 +55,9 @@ export function SettingsModelsSection({
   const { connected, unconnected } = settingsModelRows(shownRuntime);
   const enabledCount = connected.filter((row) => row.enabled).length;
 
-  const { provider: defaultProvider, modelId: defaultModelId } = useShownValue(
-    settingsDefaultModelKey(workspaceId),
-    {
-      provider: runtime?.settings.defaultProvider,
-      modelId: runtime?.settings.defaultModelId,
-    },
-  );
-  const defaultValue =
-    defaultProvider && defaultModelId ? `${defaultProvider}:${defaultModelId}` : undefined;
-  const thinkingLevel = useShownValue(
-    settingsThinkingLevelKey(workspaceId),
-    runtime?.settings.defaultThinkingLevel,
-  );
-  const defaultModels = pickerModels(shownRuntime, {
-    provider: defaultProvider,
-    modelId: defaultModelId,
-  });
-  const defaultIsEnabled = defaultModels.some(
-    (model) => model.providerId === defaultProvider && model.modelId === defaultModelId,
+  const { provider: defaultProvider, modelId: defaultModelId } = useShownDefaultModel(
+    runtime,
+    workspaceId,
   );
 
   const searching = query.trim().length > 0;
@@ -117,48 +78,13 @@ export function SettingsModelsSection({
   return (
     <>
       <SettingsGroup>
-        <SettingsRow
-          title={t("ui.defaultModel")}
-          description={t("ui.usedForNewThreads")}
-          actionStatuses={defaultModelStatuses}
-        >
-          <SettingsSelect
-            label={t("ui.defaultModel")}
-            options={defaultModels.map((model) => ({
-              value: `${model.providerId}:${model.modelId}`,
-              label: model.label,
-            }))}
-            value={defaultIsEnabled ? defaultValue : undefined}
-            onChange={(value) => {
-              const [provider = "", ...modelParts] = value.split(":");
-              onSetDefaultModel(provider, modelParts.join(":"));
-            }}
-          />
-        </SettingsRow>
-        <SettingsRow
-          title={t("ui.reasoning")}
-          description={t("ui.defaultReasoningEffortForNewThreads")}
-          actionStatuses={thinkingStatuses}
-        >
-          <SettingsSelect
-            label={t("ui.reasoning")}
-            options={thinkingOptions(t)}
-            value={thinkingLevel ?? undefined}
-            onChange={onSetThinkingLevel}
-          />
-        </SettingsRow>
-        {defaultValue && !defaultIsEnabled ? (
-          <div className="settings-row">
-            <span className="settings-warning">
-              {t("ui.yourDefaultModelValueValueIsTurnedOffOrItsProviderIs", {
-                model: modelLabel(runtime, {
-                  provider: defaultProvider ?? "",
-                  modelId: defaultModelId ?? "",
-                }),
-              })}
-            </span>
-          </div>
-        ) : null}
+        <DefaultModelRows
+          runtime={runtime}
+          shownRuntime={shownRuntime}
+          workspaceId={workspaceId}
+          onSetDefaultModel={onSetDefaultModel}
+          onSetThinkingLevel={onSetThinkingLevel}
+        />
       </SettingsGroup>
 
       <section className="settings-section">

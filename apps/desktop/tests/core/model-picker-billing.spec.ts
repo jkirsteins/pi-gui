@@ -1,154 +1,25 @@
-import { createServer, type Server } from "node:http";
-import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
   desktopShortcut,
-  getDesktopState,
-  launchDesktop,
-  makeUserDataDir,
-  makeWorkspace,
   openNewThread,
-  seedAgentDir,
-  setDeferredThreadTitleMode,
   startThreadFromSurface,
-  waitForWorkspaceByPath,
-  type DesktopHarness,
   expectDefaultLine,
 } from "../helpers/electron-app";
-
-const KEY = "sk-ant-api03-TESTKEY1111";
-const PLAN_TOKEN = "sk-ant-oat01-TESTPLAN";
-const PLAN = "Anthropic - Haiku 4.5 (latest) - Plan";
-const API = "Anthropic - Haiku 4.5 (latest) - API key";
-
-interface Recorded {
-  readonly xApiKey: string | undefined;
-  readonly authorization: string | undefined;
-}
-
-interface Setup {
-  readonly requests: Recorded[];
-  readonly launch: () => Promise<{ harness: DesktopHarness; window: Page }>;
-  readonly close: () => Promise<void>;
-}
-
-/** A plan sign-in in auth.json and a fake Anthropic server that answers every request with 500. */
-async function setup(name: string, enabledModels: readonly string[]): Promise<Setup> {
-  const requests: Recorded[] = [];
-  const server: Server = createServer((req, res) => {
-    req.resume();
-    req.on("end", () => {
-      requests.push({
-        xApiKey: req.headers["x-api-key"] as string | undefined,
-        authorization: req.headers.authorization,
-      });
-      res.writeHead(500, { "content-type": "application/json" });
-      res.end(JSON.stringify({ error: { message: "test server" } }));
-    });
-  });
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  const address = server.address();
-  if (!address || typeof address === "string") throw new Error("no server address");
-
-  const userDataDir = await makeUserDataDir();
-  const agentDir = join(userDataDir, "agent");
-  const workspacePath = await makeWorkspace(name);
-  await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
-  await writeFile(
-    join(agentDir, "models.json"),
-    JSON.stringify({ providers: { anthropic: { baseUrl: `http://127.0.0.1:${address.port}` } } }),
-  );
-  await writeFile(
-    join(agentDir, "settings.json"),
-    JSON.stringify({
-      defaultProvider: "anthropic",
-      defaultModel: "claude-haiku-4-5",
-      enabledModels,
-      retry: { enabled: false },
-      packages: [],
-    }),
-  );
-  await writeFile(
-    join(agentDir, "auth.json"),
-    JSON.stringify({
-      anthropic: {
-        type: "oauth",
-        access: PLAN_TOKEN,
-        refresh: "refresh-unused",
-        expires: Date.now() + 86_400_000,
-      },
-    }),
-  );
-
-  let running: DesktopHarness | undefined;
-  return {
-    requests,
-    launch: async () => {
-      await running?.close();
-      running = await launchDesktop(userDataDir, {
-        agentDir,
-        initialWorkspaces: [workspacePath],
-        scrubProviderEnv: true,
-        testMode: "background",
-      });
-      const window = await running.firstWindow();
-      await waitForWorkspaceByPath(window, workspacePath);
-      // The thread title would be a second request to the fake server.
-      await setDeferredThreadTitleMode(running);
-      return { harness: running, window };
-    },
-    close: async () => {
-      await running?.close();
-      server.closeAllConnections();
-      await new Promise<void>((done) => server.close(() => done()));
-    },
-  };
-}
-
-async function openSettings(window: Page, section: "Providers" | "Models"): Promise<void> {
-  await window.keyboard.press(desktopShortcut(","));
-  await expect(window.getByTestId("settings-surface")).toBeVisible();
-  await window.getByRole("button", { name: section, exact: true }).click();
-  await expect(window.locator(".view-header__title")).toHaveText(section);
-}
-
-async function backToApp(window: Page): Promise<void> {
-  await window.getByRole("button", { name: "Back to app", exact: true }).click();
-  await expect(window.getByTestId("settings-surface")).toHaveCount(0);
-}
-
-function anthropicRow(window: Page): Locator {
-  return window.getByTestId("settings-surface").locator(".settings-row", {
-    has: window.locator(".settings-row__title", { hasText: /^Anthropic/ }),
-  });
-}
-
-async function openKeyDialog(window: Page): Promise<Locator> {
-  await anthropicRow(window)
-    .getByRole("button", { name: /^(Set API key|Manage)$/ })
-    .click();
-  const dialog = window.getByTestId("provider-api-key-dialog");
-  await expect(dialog).toBeVisible();
-  return dialog;
-}
-
-async function saveKey(window: Page): Promise<void> {
-  await openSettings(window, "Providers");
-  const dialog = await openKeyDialog(window);
-  await dialog.locator("input").fill(KEY);
-  await dialog.getByRole("button", { name: /^(Set API key|Save key)$/ }).click();
-  await expect(dialog).toHaveCount(0);
-  await backToApp(window);
-}
-
-async function removeKey(window: Page): Promise<void> {
-  await openSettings(window, "Providers");
-  const dialog = await openKeyDialog(window);
-  await dialog.getByRole("button", { name: "Remove saved key" }).click();
-  await expect(dialog).toHaveCount(0);
-  await backToApp(window);
-}
+import {
+  PLAN,
+  API,
+  planRequest,
+  apiRequest,
+  setupBillingApp,
+  openSettings,
+  backToApp,
+  saveKey,
+  removeKey,
+  selectedSession,
+  expectRunEnded,
+  send,
+  expectRequests,
+} from "../helpers/anthropic-billing";
 
 /** The model button of the composer on screen; the thinking button is the second badge. */
 function modelButton(window: Page): Locator {
@@ -173,35 +44,9 @@ async function pickModel(window: Page, group: string): Promise<void> {
   await pickerGroup(window, dropdown, group).getByRole("button", { name: /Haiku/ }).click();
 }
 
-async function selectedSession(window: Page) {
-  const state = await getDesktopState(window);
-  const workspace = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId);
-  return workspace?.sessions.find((entry) => entry.id === state.selectedSessionId);
-}
-
-/** The fake server's 500 ends each run as failed. */
-async function expectRunEnded(window: Page): Promise<void> {
-  await expect
-    .poll(async () => (await selectedSession(window))?.status, { timeout: 30_000 })
-    .toBe("failed");
-}
-
-async function send(window: Page, text: string): Promise<void> {
-  const composer = window.getByTestId("composer");
-  await composer.fill(text);
-  await composer.press("Enter");
-}
-
-async function expectRequests(requests: Recorded[], count: number): Promise<void> {
-  await expect.poll(() => requests.length, { timeout: 30_000 }).toBe(count);
-}
-
-const planRequest = { xApiKey: undefined, authorization: `Bearer ${PLAN_TOKEN}` };
-const apiRequest = { xApiKey: KEY, authorization: undefined };
-
 test("a thread started on the API key bills to the API key from its first request", async () => {
   test.setTimeout(120_000);
-  const app = await setup("billing-start", ["anthropic/claude-haiku-4-5"]);
+  const app = await setupBillingApp("billing-start", ["anthropic/claude-haiku-4-5"]);
   try {
     const { window } = await app.launch();
     await saveKey(window);
@@ -220,7 +65,7 @@ test("a thread started on the API key bills to the API key from its first reques
 
 test("a thread switched to the API key stays on it after a restart", async () => {
   test.setTimeout(150_000);
-  const app = await setup("billing-switch", ["anthropic/claude-haiku-4-5"]);
+  const app = await setupBillingApp("billing-switch", ["anthropic/claude-haiku-4-5"]);
   try {
     let { window } = await app.launch();
     await saveKey(window);
@@ -252,7 +97,7 @@ test("a thread switched to the API key stays on it after a restart", async () =>
 
 test("removing the API key leaves an API key thread on its choice with a notice", async () => {
   test.setTimeout(120_000);
-  const app = await setup("billing-removed", ["anthropic/claude-haiku-4-5"]);
+  const app = await setupBillingApp("billing-removed", ["anthropic/claude-haiku-4-5"]);
   try {
     const { window } = await app.launch();
     await saveKey(window);
@@ -282,7 +127,7 @@ test("removing the API key leaves an API key thread on its choice with a notice"
 
 test("the same model name shows on every desktop surface", async () => {
   test.setTimeout(150_000);
-  const app = await setup("billing-names", [
+  const app = await setupBillingApp("billing-names", [
     "anthropic/claude-haiku-4-5",
     "anthropic/claude-sonnet-4-6",
   ]);

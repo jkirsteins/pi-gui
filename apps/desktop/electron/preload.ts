@@ -431,12 +431,18 @@ contextBridge.exposeInMainWorld("piApp", {
     ipcRenderer.invoke(desktopIpc.loadWorkspaceRuntime, workspaceId) as Promise<void>,
   setModelSettingsScopeMode: (mode: "app-global" | "per-repo") =>
     ipcRenderer.invoke(desktopIpc.setModelSettingsScopeMode, mode) as Promise<DesktopAppState>,
-  setDefaultModel: (workspaceId: string, provider: string, modelId: string) =>
+  setDefaultModel: (
+    workspaceId: string,
+    provider: string,
+    modelId: string,
+    billing?: BillingType,
+  ) =>
     ipcRenderer.invoke(
       desktopIpc.setDefaultModel,
       workspaceId,
       provider,
       modelId,
+      billing,
     ) as Promise<DesktopAppState>,
   setDefaultThinkingLevel: (
     workspaceId: string,

@@ -993,7 +993,12 @@ export interface PiDesktopApi {
   refreshRuntime(workspaceId?: string): Promise<DesktopAppState>;
   loadWorkspaceRuntime(workspaceId: string): Promise<void>;
   setModelSettingsScopeMode(mode: ModelSettingsScopeMode): Promise<DesktopAppState>;
-  setDefaultModel(workspaceId: string, provider: string, modelId: string): Promise<DesktopAppState>;
+  setDefaultModel(
+    workspaceId: string,
+    provider: string,
+    modelId: string,
+    billing?: BillingType,
+  ): Promise<DesktopAppState>;
   setDefaultThinkingLevel(
     workspaceId: string,
     thinkingLevel: RuntimeSettingsSnapshot["defaultThinkingLevel"],

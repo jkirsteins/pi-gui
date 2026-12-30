@@ -576,6 +576,10 @@
       "decisions": 12,
       "state": 4
     },
+    "apps/desktop/src/features/settings/default-model-rows.tsx": {
+      "decisions": 6,
+      "state": 0
+    },
     "apps/desktop/src/features/settings/load-mark.ts": {
       "decisions": 1,
       "state": 0
@@ -625,7 +629,7 @@
       "state": 11
     },
     "apps/desktop/src/features/settings/settings-models-section.tsx": {
-      "decisions": 26,
+      "decisions": 17,
       "state": 2
     },
     "apps/desktop/src/features/settings/settings-notifications-section.tsx": {
@@ -697,7 +701,7 @@
       "state": 0
     },
     "apps/desktop/src/features/threads/hooks/use-new-thread-controller.tsx": {
-      "decisions": 68,
+      "decisions": 66,
       "state": 14
     },
     "apps/desktop/src/features/threads/hooks/use-open-in-editor.ts": {

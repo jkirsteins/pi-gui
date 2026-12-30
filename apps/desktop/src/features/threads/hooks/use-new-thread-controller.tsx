@@ -50,6 +50,7 @@ import { usePromptRefine } from "./use-prompt-refine";
 import {
   newThreadDefaults,
   pickerFlags,
+  newThreadModel,
   newThreadStartInput,
   lifecycleBlock,
   type ThreadProcess,
@@ -92,7 +93,7 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
   const [attachments, setAttachments] = useState<readonly ComposerAttachment[]>([]);
   // The user's pick: provider, model and billing type change together.
   const [picked, setPicked] = useState<ModelSelection>({});
-  const { provider, modelId, billing } = picked;
+  const { modelId } = picked;
   const setModel = useCallback(
     (provider: string, modelId: string, billing?: ModelSelection["billing"]) => {
       setPicked({ provider, modelId, billing });
@@ -116,8 +117,11 @@ export function useNewThreadController(params: UseNewThreadControllerParams) {
   const environment: NewThreadEnvironment = canUseWorktree ? environmentChoice : "local";
   const runtime = snapshot ? getEffectiveModelRuntime(snapshot, workspace) : undefined;
   const defaults = newThreadDefaults(runtime);
-  const resolvedProvider = provider ?? defaults.provider;
-  const resolvedModelId = modelId ?? defaults.modelId;
+  const {
+    provider: resolvedProvider,
+    modelId: resolvedModelId,
+    billing,
+  } = newThreadModel(picked, defaults);
   const resolvedThinkingLevel = thinkingLevel ?? defaults.thinkingLevel;
   const workspaceFlagDefaults = workspace
     ? snapshot?.extensionFlagsByWorkspace[workspace.id]
