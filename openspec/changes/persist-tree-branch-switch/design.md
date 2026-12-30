@@ -76,6 +76,7 @@ They leave out:
 - changes by another program: the existing `external-change-sync` and `transcript-staleness` tests cover them (task 3.1);
 - the existing `/tree` tests: task 1.4 runs them 10 times in a row;
 - the time on a slow machine: the check uses the median of 4 switches;
-- a command that switches the branch and then works for a long time.
+- a command that switches the branch and then works for a long time;
+- the sidebar activity line under a thread name (`session.activity`, from `ThreadActivityOwner`): after a switch it keeps the last run's text until the next run. This is accepted, because the line says what the thread did last, not which branch is shown.
 
 A finding blocks when a surface shows a branch that was not chosen, a switch is lost, or the hidden entry shows or reaches the model. Other findings do not block.
