@@ -30,7 +30,7 @@ All six findings are accepted. Every fix below was tried in a clone at e43398357
 - [x] R1.4 `NewThreadSheet.swift:263`, project change during a pending start: add `.disabled(newThread.pending)` to `projectMenu`. In `fake_desktop.rs`, wait 5 seconds before the answer to `StartThread`. In `testTheProjectMenuPicksAProjectAndOpensNewProject`, after Send, wait for `new-thread-pending` and check that the row is not enabled.
 - [x] R1.5 `new-project-sheet.test.mjs:33`, commented-out send: remove `//` and `/* */` comments from the sources before the check. Add a mutation that comments out `core.send(.openNewProject)` and must fail.
 - [x] R1.6 `FakeDesktopTests.swift:141,188`, visible name: in both menu tests, compare the labels of `row.staticTexts` with exactly the expected name, next to the accessibility value: Project and Gamma in the first test, Beta in the second. See both fail with "Wrong project" as the visible text.
-- [ ] R1.7 Run every command under Scenario checks, `node apps/ios/scripts/ios.mjs test --only PiUITests/FakeDesktopTests`, `pnpm check`, `pnpm check:ios` and `pnpm check:rust`. Commit and push.
+- [x] R1.7 Run every command under Scenario checks, `node apps/ios/scripts/ios.mjs test --only PiUITests/FakeDesktopTests`, `pnpm check`, `pnpm check:ios` and `pnpm check:rust`. Commit and push.
 
 ## Scenario checks
 
