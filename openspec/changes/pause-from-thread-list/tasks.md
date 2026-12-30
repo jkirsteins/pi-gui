@@ -21,7 +21,7 @@ In each group, write the test first and see it fail. The names of the tests are 
 
 ## 4. The desktop's side of the phone (Decision 4)
 
-- [ ] 4.1 Write the tests in `phone-projection.spec.ts` and `tests/core/remote-api.spec.ts`. Implement Decision 4. Run both scenarios, and all of `phone-commands.spec.ts`, `phone-projection.spec.ts` and `remote-api.spec.ts`.
+- [x] 4.1 Write the tests in `phone-projection.spec.ts` and `tests/core/remote-api.spec.ts`. Implement Decision 4. Run both scenarios, and all of `phone-commands.spec.ts`, `phone-projection.spec.ts` and `remote-api.spec.ts`.
 
 ## 5. The phone core (Decision 5)
 

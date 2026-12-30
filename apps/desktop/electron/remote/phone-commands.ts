@@ -14,6 +14,7 @@ import { THINKING_OPTIONS, pickerModels } from "../../contracts/model-options";
 import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
 import { hasDecisionsControl } from "../../contracts/decisions-control";
 import { isMessageId } from "../../contracts/message-id";
+import { pauseAction } from "../../contracts/thread-action-facts";
 import type { LeadDecisionPick, LeadDecisionType } from "../../contracts/lead-decisions";
 import { readOnlyEntryOf } from "../../contracts/task-threads";
 import { expectPhoneCommand } from "../ipc/request-validation";
@@ -73,6 +74,10 @@ export interface PhoneCommandHost {
   takeAttachments(command: string, thread: string, ids: readonly string[]): Promise<TakeResult>;
   /** Stops the thread and the threads below it, inside an action error scope. */
   stop(sessionRef: SessionRef): Promise<DesktopAppState>;
+  /** The sidebar's Pause, inside an action error scope. */
+  pause(sessionRef: SessionRef): Promise<DesktopAppState>;
+  /** The sidebar's Resume, inside an action error scope. */
+  resume(sessionRef: SessionRef): Promise<DesktopAppState>;
   /** Archives a thread like the sidebar's Archive, in the window action queue, inside an action error scope. */
   archive(sessionRef: SessionRef): Promise<DesktopAppState>;
   /** Takes the task out of the merge queue, like the desktop's Leave queue. */
@@ -207,7 +212,7 @@ function actOnCommand(
   if (found.session.archivedAt) return commandResult(id, "The thread is archived");
 
   const { action } = command;
-  const answerWith = (done: Promise<DesktopAppState>, what: "archive" | "stop") =>
+  const answerWith = (done: Promise<DesktopAppState>, what: "archive" | "stop" | "pause" | "resume") =>
     done.then(
       (state) => commandResult(id, state.actionError),
       (error: unknown) => {
@@ -216,6 +221,17 @@ function actOnCommand(
       },
     );
   if (action.type === "archive") return answerWith(host.archive(found.ref), "archive");
+  if (action.type === "pause" || action.type === "resume") {
+    const offered = pauseAction(found.session);
+    if (action.type === "pause") {
+      if (offered !== "pause") return commandResult(id, "This thread cannot be paused now.");
+      return answerWith(host.pause(found.ref), "pause");
+    }
+    if (offered !== "resume" && offered !== "resumeAnyway") {
+      return commandResult(id, "This thread cannot be resumed now.");
+    }
+    return answerWith(host.resume(found.ref), "resume");
+  }
   if (action.type === "leave_merge_queue") {
     const queued = state.mergeQueue.some((lane) =>
       lane.entries.some(
