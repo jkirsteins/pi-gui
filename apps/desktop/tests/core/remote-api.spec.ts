@@ -1268,3 +1268,70 @@ test("a queued message with an image leaves the queue when it is delivered", asy
     await rig.close();
   }
 });
+
+test("A phone with the thread open drops the old branch", async () => {
+  test.setTimeout(180_000);
+  const { rig, harness, window } = await launchPhoneApp({
+    workspaceName: "remote-api-branch-switch",
+    reply: (request) => ({ text: `answer to ${userMessages(request).at(-1)}` }),
+  });
+  let phone: InteractivePhone | undefined;
+  try {
+    await createNamedThread(window, "Main");
+    const composer = window.getByTestId("composer");
+    for (const text of ["one", "two"]) {
+      await composer.fill(text);
+      await composer.press("Enter");
+      await expect(window.getByTestId("transcript")).toContainText(`answer to ${text}`);
+      await expect
+        .poll(async () =>
+          (await getDesktopState(window)).workspaces
+            .flatMap((workspace) => workspace.sessions)
+            .every((session) => session.status === "idle"),
+        )
+        .toBe(true);
+    }
+    const main = await threadContext(window, "Main");
+    const thread = `${main.sessionRef.workspaceId}:${main.sessionRef.sessionId}`;
+
+    phone = await pairInteractive(harness, window);
+    const from = phone.received.length;
+    phone.send({ type: "subscribe", content: { thread } });
+    // The phone's copy: a snapshot's page, then every change, which replaces from `start` on.
+    const copy = () => {
+      let entries: string[] = [];
+      let first = 0;
+      for (const message of phone!.received.slice(from)) {
+        if (!isSnapshot(message) && !isChange(message)) continue;
+        const page = message.content.transcript;
+        if (page?.thread !== thread) continue;
+        if (isSnapshot(message)) first = page.start;
+        entries = [
+          ...entries.slice(0, page.start - first),
+          ...page.entries.map((entry) => entry.text),
+        ];
+      }
+      return entries;
+    };
+    await expect.poll(copy).toEqual(["one", "answer to one", "two", "answer to two"]);
+
+    await window.keyboard.press("Escape");
+    await clickSession(window, "Main");
+    await composer.fill("/tree");
+    await composer.press("Enter");
+    const modal = window.getByTestId("tree-modal");
+    await modal.locator(".tree-row__content", { hasText: "answer to one" }).click();
+    await modal.getByRole("button", { name: "Continue" }).click();
+    await modal.getByRole("button", { name: "No summary" }).click();
+    await modal.getByRole("button", { name: "Switch branch" }).click();
+    await expect(modal).toHaveCount(0);
+
+    await expect.poll(copy).toEqual(["one", "answer to one"]);
+    // A later read of the session file must not bring the old branch back.
+    await window.waitForTimeout(1_000);
+    expect(copy()).toEqual(["one", "answer to one"]);
+  } finally {
+    await phone?.close();
+    await rig.close();
+  }
+});

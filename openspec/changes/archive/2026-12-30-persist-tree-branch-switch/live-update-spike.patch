@@ -1,0 +1,226 @@
+diff --git a/apps/desktop/electron/application/app-store.ts b/apps/desktop/electron/application/app-store.ts
+index 19cf3e1f2..e0b60d2c8 100644
+--- a/apps/desktop/electron/application/app-store.ts
++++ b/apps/desktop/electron/application/app-store.ts
+@@ -6466,7 +6466,7 @@ export class DesktopAppStore {
+           await this.refreshSessionCommands(event.sessionRef);
+           break;
+         case "sessionUpdated":
+-          if (event.transcript && event.switchedAt) {
++          if (event.transcript && event.settledMessageIds) {
+             this.sessionState.loadedTranscriptKeys.add(key);
+             applySwitchedBranch(
+               this.sessionState.transcriptCache,
+@@ -6475,7 +6475,7 @@ export class DesktopAppStore {
+                 event.transcript,
+                 extensionToolLabels(this.runtimeByWorkspace.get(event.sessionRef.workspaceId)),
+               ),
+-              event.switchedAt,
++              event.settledMessageIds,
+             );
+           }
+           if (event.snapshot.status === "running" && knownSession?.status !== "running") {
+diff --git a/apps/desktop/electron/conversation/app-store-composer.ts b/apps/desktop/electron/conversation/app-store-composer.ts
+index 2192790ab..792277225 100644
+--- a/apps/desktop/electron/conversation/app-store-composer.ts
++++ b/apps/desktop/electron/conversation/app-store-composer.ts
+@@ -1925,10 +1925,14 @@ async function deliverBackgroundInstruction(
+     }
+     return undefined;
+   }
++  const messageId = randomUUID();
+   const optimisticMessageId = appendUserMessage(
+     store.conversationState.transcriptCache,
+     sessionRef,
+     instruction,
++    [],
++    undefined,
++    messageId,
+   );
+   store.publishSelectedTranscriptFor(sessionRef);
+   store.conversationState.sessionErrorsBySession.delete(key);
+@@ -1936,6 +1940,7 @@ async function deliverBackgroundInstruction(
+     await store.driver.sendUserMessage(sessionRef, {
+       text: instruction,
+       attachments: [],
++      messageId,
+     });
+   } catch (error) {
+     if (passedTurnGate) store.releaseTurn(sessionRef);
+@@ -1977,6 +1982,7 @@ async function sendMessageToSession(
+   } = {},
+ ): Promise<void> {
+   const key = sessionKey(sessionRef);
++  const messageId = options.messageId ?? randomUUID();
+   const rollbackOptimisticMessageOnError = options.rollbackOptimisticMessageOnError ?? true;
+   // A shell command is no chat message: the timeline shows its card instead, and the
+   // attachments stay in the composer for the next message.
+@@ -1997,7 +2003,7 @@ async function sendMessageToSession(
+         text,
+         toTranscriptAttachments(attachments),
+         options.sentFrom,
+-        options.messageId,
++        messageId,
+       );
+   if (!shell) store.publishSelectedTranscriptFor(sessionRef);
+   store.conversationState.sessionErrorsBySession.delete(key);
+@@ -2030,7 +2036,7 @@ async function sendMessageToSession(
+         ...(options.restoresArchived === true ? { restoresArchived: true } : {}),
+         ...(options.literal === true ? { literal: true } : {}),
+         ...(options.sentFrom ? { sentFrom: options.sentFrom } : {}),
+-        ...(options.messageId && !shell ? { messageId: options.messageId } : {}),
++        ...(shell ? {} : { messageId }),
+       },
+       options.onAccepted ? { onAccepted: options.onAccepted } : undefined,
+     );
+diff --git a/apps/desktop/electron/conversation/app-store-timeline.ts b/apps/desktop/electron/conversation/app-store-timeline.ts
+index 39b33a633..48c8934c1 100644
+--- a/apps/desktop/electron/conversation/app-store-timeline.ts
++++ b/apps/desktop/electron/conversation/app-store-timeline.ts
+@@ -77,26 +77,22 @@ export function timelineFromDriverTranscript(
+ }
+ 
+ /**
+- * Replaces a thread's rows with the branch that a switch installed. The report can arrive after
+- * main has added rows of its own for the new branch, so those made since the switch stay.
+- * Replies, tools and summaries come only from driver events, which keep their order, so a late
+- * one from the old branch goes however late its row was made.
++ * Replaces a thread's rows with the branch that a switch installed. Only the user messages that
++ * main adds itself do not come in the order of the driver's events. One that pi had not settled at
++ * the switch goes to the new branch, so it stays.
+  */
+ export function applySwitchedBranch(
+   transcriptCache: Map<string, readonly TranscriptMessage[]>,
+   sessionRef: SessionRef,
+   branch: readonly TranscriptMessage[],
+-  switchedAt: string,
++  settledMessageIds: readonly string[],
+ ): void {
+   const key = sessionKey(sessionRef);
+-  const branchIds = new Set(branch.map((row) => row.id));
+-  const addedSince = (transcriptCache.get(key) ?? []).filter(
+-    (row) =>
+-      (row.kind === "activity" || (row.kind === "message" && row.role === "user")) &&
+-      row.createdAt >= switchedAt &&
+-      !branchIds.has(row.id),
++  const settled = new Set(settledMessageIds);
++  const unsettled = (transcriptCache.get(key) ?? []).filter(
++    (row) => row.kind === "message" && row.messageId !== undefined && !settled.has(row.messageId),
+   );
+-  transcriptCache.set(key, [...branch, ...addedSince]);
++  transcriptCache.set(key, [...branch, ...unsettled]);
+ }
+ 
+ export function appendUserMessage(
+diff --git a/packages/pi-sdk-driver/src/session-supervisor.ts b/packages/pi-sdk-driver/src/session-supervisor.ts
+index 240128c07..e46d63cbe 100644
+--- a/packages/pi-sdk-driver/src/session-supervisor.ts
++++ b/packages/pi-sdk-driver/src/session-supervisor.ts
+@@ -1,3 +1,4 @@
++import { AsyncLocalStorage } from "node:async_hooks";
+ import { missingCredentialMessage } from "@pi-gui/session-driver/billing";
+ import { access, readFile, realpath, stat, unlink, writeFile } from "node:fs/promises";
+ import { basename, dirname, join, resolve } from "node:path";
+@@ -365,6 +366,8 @@ function refusedWhileArchived(
+ 
+ const BILLING_CUSTOM_TYPE = "pi-gui-billing";
+ const BRANCH_SWITCH_CUSTOM_TYPE = "pi-gui-branch-switch";
++/** Set while an extension's own `navigateTree` runs. The app reloads after the user's switch. */
++const extensionSwitch = new AsyncLocalStorage<true>();
+ 
+ /** pi reopens a file at its last entry, so a switch that wrote nothing is saved as one. */
+ function saveBranchSwitch(manager: SessionManager): void {
+@@ -497,6 +500,8 @@ interface ManagedSessionRecord {
+    * queue change sent from it must not queue it again.
+    */
+   startedQueuedMessageIds: Set<string>;
++  /** Messages that an extension's `input` handler took, so they are in no branch. */
++  handledMessageIds: Set<string>;
+   /** Messages pi took from its queue in this run and has not announced yet. */
+   taken: SessionQueuedMessage[];
+   /** Literal messages queued while pi was idle: pi's queue has no copy, so they are not delivered yet. */
+@@ -1112,14 +1117,17 @@ export class SessionSupervisor {
+    */
+   private sendSwitchedBranch(sessionRef: SessionRef): void {
+     const record = this.records.get(sessionKey(sessionRef));
+-    if (!record?.session) return;
++    if (!record?.session || !extensionSwitch.getStore()) return;
++    const saved = record.session.sessionManager
++      .getEntries()
++      .flatMap((entry) => (entry.type === "message" ? (messageIdOf(entry.message) ?? []) : []));
+     this.queueDriverEvents(
+       record,
+       [
+         {
+           ...sessionUpdatedEvent(record),
+           transcript: this.liveTranscript(record, record.session),
+-          switchedAt: nowIso(),
++          settledMessageIds: [...saved, ...record.handledMessageIds],
+         },
+       ],
+       { persistSnapshot: false },
+@@ -1752,6 +1760,7 @@ export class SessionSupervisor {
+     picks: Promise<void> | undefined,
+   ): Promise<void> {
+     const record = await this.ensureRecord(sessionRef);
++    if (input.messageId) record.handledMessageIds.delete(input.messageId);
+     // Counted until the send marks the session busy, so an idle-only archive cannot
+     // slip in while it waits for reloads to settle.
+     record.sendsSettling += 1;
+@@ -2113,7 +2122,8 @@ export class SessionSupervisor {
+       );
+       const promptText = injectFileAttachmentPreamble(input.text, input.attachments);
+       // Over the runtime process the callback returns a promise, which rejects when main is gone.
+-      const preflightResult = (): void => {
++      const preflightResult = (outcome: "handled" | "started" | "queued"): void => {
++        if (outcome === "handled" && input.messageId) record.handledMessageIds.add(input.messageId);
+         Promise.resolve(input.onAccepted?.()).catch(() => undefined);
+       };
+       if (isQueuedMessage) {
+@@ -3145,6 +3155,9 @@ export class SessionSupervisor {
+     saveBranchSwitch(session.sessionManager);
+     record.updatedAt = nowIso();
+     await this.syncRecordAfterSessionMutation(record, { emitUpdate: true });
++    // The app reloads next, so a branch that an extension sent earlier must reach it first.
++    // A listener must not wait for this method: the queue waits for the listener.
++    await record.eventQueue;
+     return {
+       cancelled: false,
+       ...(result.editorText ? { editorText: result.editorText } : {}),
+@@ -3440,6 +3453,7 @@ export class SessionSupervisor {
+       sendsSettling: 0,
+       queueStepsPending: 0,
+       startedQueuedMessageIds: new Set(),
++      handledMessageIds: new Set(),
+       taken: [],
+       unhandedLiteralIds: new Set(),
+       acceptedQueuedMessageIds: new Set(),
+@@ -3784,7 +3798,9 @@ export class SessionSupervisor {
+       },
+       navigateTree: async (targetId, options) => {
+         const session = this.requireSession(record);
+-        const result = await session.navigateTree(targetId, options);
++        const result = await extensionSwitch.run(true, () =>
++          session.navigateTree(targetId, options),
++        );
+         if (!result.cancelled) saveBranchSwitch(session.sessionManager);
+         await this.syncRecordAfterSessionMutation(record);
+         // Queued, so that it cannot arrive before the transcript that the switch queued.
+diff --git a/packages/session-driver/src/types.ts b/packages/session-driver/src/types.ts
+index 4e843dd32..acacfffc5 100644
+--- a/packages/session-driver/src/types.ts
++++ b/packages/session-driver/src/types.ts
+@@ -242,8 +242,11 @@ export interface SessionUpdatedEvent extends SessionEventBase {
+   readonly snapshot: SessionSnapshot;
+   /** The whole transcript, when an extension moved the thread to another branch. */
+   readonly transcript?: readonly SessionTranscriptItem[];
+-  /** When the branch was installed. Set together with `transcript`. */
+-  readonly switchedAt?: string;
++  /**
++   * The messages that pi had saved, or an extension had handled, when the branch was installed. A message
++   * sent from here that is not in the list goes to the new branch. Set together with `transcript`.
++   */
++  readonly settledMessageIds?: readonly string[];
+ }
+ 
+ export interface AssistantDeltaEvent extends SessionEventBase {
