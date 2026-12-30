@@ -138,7 +138,7 @@ final class FakeDesktopTests: XCTestCase {
         app.tabBars.buttons["New thread"].tap()
         let row = app.element("new-thread-project")
         XCTAssertTrue(row.waitForExistence(timeout: 10), "the project row shows")
-        XCTAssertEqual(row.value as? String, "Project")
+        assertRow(row, "Project")
         let sheet = app.scrollViews.containing(.any, identifier: "new-thread-project").firstMatch
         XCTAssertTrue(sheet.exists, "the sheet's content is a scroll view")
         for name in ["Alpha", "Beta", "Gamma", "Delta"] {
@@ -164,10 +164,13 @@ final class FakeDesktopTests: XCTestCase {
         row.tap()
         gamma.tap()
         waitForValue(row, "Gamma")
+        assertRow(row, "Gamma")
         let field = app.element("new-thread-field")
         field.tap()
         field.typeText("Build it")
         app.buttons["new-thread-send"].tap()
+        XCTAssertTrue(app.element("new-thread-pending").waitForExistence(timeout: 4), "the start is pending")
+        XCTAssertFalse(row.isEnabled, "the project stays while the start is pending")
         XCTAssertTrue(
             app.navigationBars["Started in gamma"].waitForExistence(timeout: 10), "the thread opens in Gamma")
     }
@@ -185,7 +188,7 @@ final class FakeDesktopTests: XCTestCase {
         app.tabBars.buttons["New thread"].tap()
         let row = app.element("new-thread-project")
         XCTAssertTrue(row.waitForExistence(timeout: 10), "the project row shows")
-        XCTAssertEqual(row.value as? String, "Beta")
+        assertRow(row, "Beta")
         XCTAssertTrue(row.images["folder"].waitForNonExistence(timeout: 10), "the row shows Beta's icon")
         row.tap()
         XCTAssertTrue(app.buttons["New project..."].waitForExistence(timeout: 10), "the menu shows")
@@ -199,6 +202,11 @@ final class FakeDesktopTests: XCTestCase {
         let sorted = entries.map { ($0.frame.minY, $0.label, $0.isSelected) }.sorted { $0.0 < $1.0 }
         XCTAssertEqual(sorted.map(\.1), labels)
         XCTAssertEqual(sorted.filter(\.2).map(\.1), [chosen])
+    }
+
+    private func assertRow(_ row: XCUIElement, _ name: String) {
+        XCTAssertEqual(row.value as? String, name)
+        XCTAssertEqual(row.staticTexts.allElementsBoundByIndex.map(\.label), [name], "the visible name")
     }
 
     private func waitForValue(_ element: XCUIElement, _ value: String) {

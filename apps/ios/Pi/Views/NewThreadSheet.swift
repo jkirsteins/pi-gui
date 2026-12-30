@@ -253,6 +253,7 @@ extension NewThreadSheet {
             .contentShape(Rectangle())
         }
         .menuOrder(.fixed)
+        .disabled(newThread.pending)
         .accessibilityLabel("Project")
         .accessibilityValue(project?.name ?? "")
         .accessibilityIdentifier("new-thread-project")

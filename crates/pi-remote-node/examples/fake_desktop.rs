@@ -152,6 +152,8 @@ impl Desktop {
                 vec![result, self.snapshot()]
             }
             Message::StartThread { id, project, .. } => {
+                // Long enough for a test to look at the sheet while the start is pending.
+                std::thread::sleep(std::time::Duration::from_secs(5));
                 self.started = Some(project);
                 let result = Message::CommandResult {
                     id,
