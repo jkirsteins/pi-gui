@@ -149,7 +149,7 @@ export function progressShort(
     parts.push(inStage ? `${stageLabel(state.stage)} ${inStage}` : stageLabel(state.stage));
   else if (inStage) parts.push(inStage);
   const s = facts.scenarios;
-  if (s && state.kind !== "plan" && STAGES.indexOf(state.stage) >= STAGES.indexOf("build"))
+  if (s && STAGES.indexOf(state.stage) >= STAGES.indexOf("build"))
     parts.push(s.known ? `${s.passing}/${s.total} pass` : "not checked yet");
   if (facts.lastCommitAt !== undefined) parts.push(`commit ${age(facts.lastCommitAt)} ago`);
   const newest = quietAt(facts);

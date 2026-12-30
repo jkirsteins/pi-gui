@@ -22,8 +22,9 @@ import {
   useActiveActionKeys,
   type RunStateAction,
 } from "../../app/actions/use-desktop-actions";
-import type { WorkflowNodeKind } from "../../../contracts/workflow-progress";
-import { TaskProgressLoop } from "../threads/task-progress-loop";
+import type { UiBySession, WorkflowNodeKind } from "../../../contracts/workflow-progress";
+import { progressByLead } from "../../../contracts/task-progress";
+import { TaskProgressLoop } from "../../ui/icons";
 import { MessageMarkdown } from "../conversation/message-markdown";
 
 interface LeadRef {
@@ -348,7 +349,7 @@ function WorkflowBoard({
                       </button>
                     </li>
                   ) : null}
-                  {visibleRows(step).map(({ node, state }) => {
+                  {visibleRows(step).map(({ node, state, loops, statusClass }) => {
                     return (
                       <li key={node.taskId}>
                         <button
@@ -368,15 +369,11 @@ function WorkflowBoard({
                           <StatusIcon kind={state.kind} />
                           <span className="workflow-board__id">{node.taskId}</span>
                           <span className="workflow-board__name">{node.title}</span>
-                          {state.loop ? (
-                            <TaskProgressLoop text={state.loop} testId="workflow-loop" />
-                          ) : null}
+                          {loops.map((text) => (
+                            <TaskProgressLoop key={text} text={text} testId="workflow-loop" />
+                          ))}
                           <span
-                            className={
-                              state.detail
-                                ? "workflow-board__status workflow-board__status--progress"
-                                : "workflow-board__status"
-                            }
+                            className={statusClass}
                             data-testid="workflow-status"
                             title={state.detail}
                           >
@@ -444,13 +441,7 @@ export function WorkflowPane({
       key={workflow.id}
       workflow={workflow}
       sessionExtensionUiBySession={snapshot.sessionExtensionUiBySession}
-      progressByLead={Object.fromEntries(
-        snapshot.workspaces.flatMap((workspace) =>
-          workspace.sessions.flatMap((session) =>
-            session.taskProgress ? [[`${workspace.id}:${session.id}`, session.taskProgress]] : [],
-          ),
-        ),
-      )}
+      progressByLead={progressByLead(snapshot.workspaces)}
       leadDecisions={snapshot.leadDecisions}
       onOpenLead={onOpen}
       onApproveDesigns={(approvals) => {

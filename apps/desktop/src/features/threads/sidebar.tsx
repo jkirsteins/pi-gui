@@ -1,6 +1,7 @@
 import {
   createContext,
   forwardRef,
+  Fragment,
   memo,
   useCallback,
   useContext,
@@ -64,10 +65,11 @@ import {
   RestoreIcon,
   SettingsIcon,
   WarningIcon,
+  TaskProgressLoop,
   WorktreeIcon,
 } from "../../ui/icons";
 import { useTranslation } from "../../i18n";
-import { TaskProgressLoop } from "./task-progress-loop";
+import { describedBy, taskProgressRows } from "../../../contracts/task-progress";
 import {
   claudeCodeNeedsAttention,
   useClaudeCodeStatus,
@@ -2133,6 +2135,7 @@ const ThreadSessionRow = memo(
       threadArchiveKey(thread.workspaceId, thread.session.id),
     ]);
     const showActionFeedback = !overlay;
+    const progressRows = taskProgressRows(thread.session, overlay);
     const stageTitle = splitStageTitle(thread.session.title);
     const workers = rolledUpWorkers(thread);
     const workersElement = workers ? (
@@ -2230,16 +2233,10 @@ const ThreadSessionRow = memo(
             </button>
           ) : null}
           <button
-            aria-describedby={
-              [
-                thread.workflowProgress ? `workflow-progress-${thread.session.id}` : undefined,
-                thread.session.taskProgress && !overlay
-                  ? `task-progress-${thread.session.id}`
-                  : undefined,
-              ]
-                .filter(Boolean)
-                .join(" ") || undefined
-            }
+            aria-describedby={describedBy(
+              thread.workflowProgress ? `workflow-progress-${thread.session.id}` : undefined,
+              progressRows,
+            )}
             className="session-row__select"
             onClick={(event) => {
               event.stopPropagation();
@@ -2388,28 +2385,23 @@ const ThreadSessionRow = memo(
               {workersElement}
             </span>
           ) : null}
-          {thread.session.taskProgress && !overlay ? (
-            <>
+          {progressRows.map((row) => (
+            <Fragment key={row.id}>
               <span
                 className="session-row__task-progress"
                 data-testid="task-progress"
-                title={thread.session.taskProgress.line}
+                title={row.line}
               >
-                {thread.session.taskProgress.loop ? (
-                  <TaskProgressLoop
-                    text={thread.session.taskProgress.loop}
-                    testId="task-progress-loop"
-                  />
-                ) : null}
-                <span className="session-row__task-progress-text">
-                  {thread.session.taskProgress.short}
-                </span>
+                {row.loops.map((text) => (
+                  <TaskProgressLoop key={text} text={text} testId="task-progress-loop" />
+                ))}
+                <span className="session-row__task-progress-text">{row.short}</span>
               </span>
-              <span id={`task-progress-${thread.session.id}`} hidden>
-                {thread.session.taskProgress.line}
+              <span id={row.id} hidden>
+                {row.line}
               </span>
-            </>
-          ) : null}
+            </Fragment>
+          ))}
           {stageTitle.backlogTask && backlogLinked ? (
             <button
               className="session-row__backlog-task session-row__backlog-task--button"
