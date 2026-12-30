@@ -191,7 +191,8 @@ test("a check that times out counts as failed and a scenario without a check doe
   ] as const;
   for (const [scenario, result, calls, shown] of cases) {
     let failed = 0;
-    const exec: Exec = async (cmd) => (cmd === "bash" ? result : { code: 1, stdout: "", stderr: "" });
+    const exec: Exec = async (cmd) =>
+      cmd === "bash" ? result : { code: 1, stdout: "", stderr: "" };
     const failures = await runChecks(root, [scenario], exec, { onCheckFailed: () => failed++ });
     assert.match(failures.join("\n"), shown);
     assert.equal(failed, calls, String(shown));
