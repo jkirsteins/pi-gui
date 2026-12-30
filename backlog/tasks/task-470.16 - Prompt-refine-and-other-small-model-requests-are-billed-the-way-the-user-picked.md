@@ -3,14 +3,15 @@ id: TASK-470.16
 title: >-
   Prompt refine and other small-model requests are billed the way the user
   picked
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-30T10:12:54Z'
-updated_date: '2026-12-30T18:56:45Z'
+updated_date: '2026-12-30T20:44:30Z'
 labels:
   - providers
   - billing
-dependencies: []
+dependencies:
+  - TASK-470.7
 references:
   - https://github.com/jkirsteins/pi-gui/pull/319
 parent_task_id: TASK-470
@@ -43,6 +44,8 @@ Related tasks: TASK-470.5 (stop rule for a thread's own requests; it does not co
 - [ ] #3 When the picked billing type has no working credential, the small request is skipped or fails; it does not move to another billing type
 - [ ] #4 The activity summary of a running thread never uses the credential of another billing type than the thread's
 - [ ] #5 The model filter in apps/desktop/tests/core/default-billing.spec.ts is removed, so the test checks the credential of every request
+- [ ] #6 A project icon request uses the billing type of the default model
+- [ ] #7 A thread stopped for its billing requests no activity summary until the user acts
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -57,4 +60,8 @@ Evidence: request logs of model-picker-billing.spec.ts, 3 runs on jk at e92a3bbf
 Prompt refine uses the same function (read, not run). The tests in default-billing.spec.ts (TASK-470.7) skip these requests by model, so they do not guard this; that filter can go when this task is done.
 
 Added 2026-12-30 from the review of TASK-470.7 (PR #327), decided on the out-of-scope card by the workflow lead: default-billing.spec.ts:43 looks only at requests for the thread's own model, because the activity summary can bill wrongly today. An extra wrong request on another model would be missed if a correct one also arrived (not reproduced). Remove the filter once the small requests follow the billing pick.
+
+OpenSpec change: small-requests-follow-billing
+
+Confirmed understanding (2026-12-30, by the user): each small request uses a small model of the same maker on the picked billing type, and is skipped when that type has no credential. The project icon follows the default model's billing. A claude-bridge thread counts as Anthropic Plan. Threads on other providers have no billing pick and keep today's behaviour. Building starts after TASK-470.7 (PR #327) is merged, because the saved default billing type and default-billing.spec.ts exist only there. Not included: stopping a small request that the provider moves from plan to extra usage; the summary for a thread with no output (TASK-470.19).
 <!-- SECTION:NOTES:END -->
