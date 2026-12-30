@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 import type { Stage } from "../src/stages.ts";
 import { readState, writeState } from "../src/state.ts";
@@ -270,6 +270,7 @@ test("leaving the queue clears the approval, tells the lead, and the card comes 
   }
 
   const subtask = await setUp({ reply: READY, workflow: true });
+  mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-30T09:18:05.123Z") });
   try {
     await subtask.fire("agent_settled");
     subtask.selects[0]?.answer("Merge, keep open");
@@ -286,7 +287,17 @@ test("leaving the queue clears the approval, tells the lead, and the card comes 
     card?.answer("Merge, keep open");
     await tick();
     assert.equal(subtask.joins().length, before.joins + 1);
+
+    mock.timers.setTime(Date.parse("2026-12-30T09:19:05.123Z"));
+    const second = await afterLeave(subtask);
+    await subtask.fire("agent_settled");
+    assert.equal(subtask.selects.length, 3);
+    assert.ok(card?.title.includes("It left the queue at 2026-12-30 09:18:05 UTC."), card?.title);
+    const third = subtask.selects[2]?.title;
+    assert.ok(third?.includes("It left the queue at 2026-12-30 09:19:05 UTC."), third);
+    assert.equal(subtask.joins().length, second.joins);
   } finally {
+    mock.timers.reset();
     subtask.restore();
   }
 });

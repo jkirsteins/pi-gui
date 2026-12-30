@@ -584,7 +584,7 @@ function lifecycle(
       note?: string;
     },
   ): void {
-    const { mergeDeclined: _declined, ...undeclined } = latest;
+    const { mergeDeclined: _declined, mergeDeclinedAt: _at, ...undeclined } = latest;
     writeState(root, {
       ...undeclined,
       mergeApproval: {
@@ -840,7 +840,11 @@ function lifecycle(
       if (!latest || !approval) return;
       const { mergeApproval: _approval, ...rest } = latest;
       const [kind, ...reason] = args.trim().split(/\s+/);
-      writeState(root, { ...rest, mergeDeclined: approval.pr });
+      writeState(root, {
+        ...rest,
+        mergeDeclined: approval.pr,
+        mergeDeclinedAt: new Date().toISOString(),
+      });
       const why = reason.join(" ");
       const content =
         kind === "off"
@@ -908,6 +912,7 @@ function lifecycle(
           number,
           (latest ?? state).checksWaived?.stage,
           declined,
+          latest?.mergeDeclinedAt,
         ),
         { url, base },
       );
@@ -1851,7 +1856,7 @@ function lifecycle(
       const url = typeof pr.url === "string" ? pr.url : undefined;
       const base = typeof pr.baseRefName === "string" ? pr.baseRefName : undefined;
       const archive = (params as { archive?: unknown }).archive === true;
-      const { mergeDeclined: _declined, ...undeclined } = latest;
+      const { mergeDeclined: _declined, mergeDeclinedAt: _at, ...undeclined } = latest;
       writeState(root, { ...undeclined, mergeApproval: { pr: pr.number, archive } });
       pi.events.emit(MERGE_QUEUE_JOIN_EVENT, {
         sessionId: ctx.sessionManager.getSessionId(),
