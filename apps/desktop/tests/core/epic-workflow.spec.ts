@@ -184,6 +184,8 @@ async function setup(
     readonly defaultThinkingLevel?: string;
     /** The workflow agent leaves the cards it is sent unanswered: it puts none to the user. */
     readonly agentIgnoresCards?: boolean;
+    /** `gh` answers that a branch has no pull request, as GitHub does for an epic's own branch. */
+    readonly noPullRequests?: boolean;
   } = {},
 ) {
   const fixture = await createBacklogFixture();
@@ -405,6 +407,20 @@ async function setup(
         args: { parent_task: "TASK-1", concurrency: 2, edges, milestones },
       };
     }
+    // Told that no subtask is left to run, the workflow agent ends the epic's own thread.
+    if (
+      last?.role === "user" &&
+      last.content.includes("No subtask of the epic workflow for TASK-1 is left to run")
+    )
+      return {
+        tool: "set_stage",
+        args: {
+          stage: "done",
+          outcome: "completed",
+          reason: "Every subtask is merged and the goal is met.",
+          summary: "The epic is finished: TASK-1.2 and TASK-1.3 are merged.",
+        },
+      };
     if (last?.role === "user" && last.content.includes("Skip TASK-1.2"))
       return { tool: "update_epic_plan", args: { skip: ["TASK-1.2"] } };
     if (last?.role === "user" && last.content.includes("Add TASK-1.4"))
@@ -451,6 +467,12 @@ async function setup(
     options.defaultThinkingLevel,
   );
   await makeBacklogMcpHealthy(fixture.fakeBinDir);
+  if (options.noPullRequests)
+    await writeFile(
+      join(fixture.fakeBinDir, "gh"),
+      "#!/bin/sh\necho 'no pull requests found for branch' >&2\nexit 1\n",
+      { mode: 0o755 },
+    );
   const launched = await launchBacklogFixture(fixture, {
     repositories: [project],
     notificationLogPath: options.notificationLogPath,
@@ -1239,6 +1261,100 @@ test("a task worktree thread runs its project's epic as a workflow", async () =>
     expect(lead.rootWorkspaceId).toBe(project.id);
     expect(dirname(lead.path)).toBe(dirname(caller.path));
     expect(await git(lead.path, "rev-parse", "HEAD")).toBe(s.originHead);
+  } finally {
+    await s.harness.close();
+    await s.server.close();
+  }
+});
+
+test("a finished epic ends its own thread on the Done card", async () => {
+  test.setTimeout(240_000);
+  const s = await setup({ noPullRequests: true });
+  try {
+    await startThreadFromSurface(s.window, {
+      environment: "worktree",
+      prompt: "Run TASK-1 as a workflow",
+    });
+    const epic = await getDesktopState(s.window);
+    const epicRef = {
+      workspaceId: epic.selectedWorkspaceId!,
+      sessionId: epic.selectedSessionId!,
+    };
+    const card = s.window.locator("[data-question-card]");
+    await expect(card).toContainText("Does this capture what you want?", { timeout: 60_000 });
+    await answerCard(s.window, "Yes, that's right", undefined, card);
+    await expect(card).toContainText("Run TASK-1 as a workflow?", { timeout: 60_000 });
+    await answerCard(s.window, "Confirm", undefined, card);
+    const finished = () =>
+      s.server.requests
+        .flatMap((request) => request.messages)
+        .filter(
+          (message) =>
+            message.role === "user" &&
+            message.content.includes("No subtask of the epic workflow for TASK-1 is left to run"),
+        );
+
+    // The first subtask merges: one is still to run, so the thread is told nothing.
+    await expect
+      .poll(async () => leadOf(await getDesktopState(s.window), "TASK-1.2"), { timeout: 60_000 })
+      .toBeTruthy();
+    await finishLead(s, "TASK-1.2");
+    await expect
+      .poll(
+        async () => {
+          await tickWorkflows(s.harness);
+          return leadOf(await getDesktopState(s.window), "TASK-1.3");
+        },
+        { timeout: 60_000 },
+      )
+      .toBeTruthy();
+    expect(finished()).toEqual([]);
+    await expect(card).toHaveCount(0);
+
+    // The last subtask merges: the thread is told once, and its agent shows the Done card.
+    await finishLead(s, "TASK-1.3");
+    await tickWorkflows(s.harness);
+    await expect(card).toContainText("End The epic as completed?", { timeout: 60_000 });
+    await tickWorkflows(s.harness);
+    expect(new Set(finished().map((message) => message.content))).toEqual(
+      new Set([
+        [
+          "No subtask of the epic workflow for TASK-1 is left to run: 3 merged, 0 skipped.",
+          "This says nothing about the epic's goal. Read the epic's backlog task and check its goal and its acceptance criteria against what was merged.",
+          "When the goal is met, finish the epic as your instructions say. When it is not, tell the user what is missing and which subtasks would close the gap, and leave this thread open.",
+        ].join("\n"),
+      ]),
+    );
+    const row = s.window.locator(`.session-row[data-session-id="${epicRef.sessionId}"]`);
+    await expect(row).toContainText("The epic");
+
+    await answerCard(s.window, "Done and archive", undefined, card);
+    await expect
+      .poll(
+        async () => {
+          const state = await getDesktopState(s.window);
+          return (
+            state.workspaces
+              .flatMap((workspace) => workspace.sessions)
+              .find((session) => session.id === epicRef.sessionId)?.archivedAt !== undefined
+          );
+        },
+        { timeout: 90_000 },
+      )
+      .toBe(true);
+    const stage = JSON.parse(
+      await readFile(
+        join(
+          epic.workspaces.find((workspace) => workspace.id === epicRef.workspaceId)!.path,
+          ".pi-gui",
+          "bundled-plugins",
+          "lifecycle",
+          "state.json",
+        ),
+        "utf8",
+      ).catch(() => '{"stage":"removed with the worktree"}'),
+    ) as { stage: string };
+    expect(["done", "removed with the worktree"]).toContain(stage.stage);
   } finally {
     await s.harness.close();
     await s.server.close();
