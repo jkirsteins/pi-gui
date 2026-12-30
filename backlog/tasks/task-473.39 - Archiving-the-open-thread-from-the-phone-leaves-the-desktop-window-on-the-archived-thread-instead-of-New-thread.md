@@ -3,10 +3,10 @@ id: TASK-473.39
 title: >-
   Archiving the open thread from the phone leaves the desktop window on the
   archived thread instead of New thread
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-30T14:59:38Z'
-updated_date: '2026-12-30T20:50:44Z'
+updated_date: '2026-12-30T20:51:16Z'
 labels:
   - desktop
   - remote
@@ -38,3 +38,9 @@ OpenSpec change: archive-last-thread-new-thread. Cause found by a run: not windo
 
 Merged in PR #330 (cb05a206a). The phone archive test passed 10 of 10 in a row on the branch before the review fix, and passed again on the fixed code; the 10 runs were not repeated on jk after the merge.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #330: https://github.com/jkirsteins/pi-gui/pull/330
+<!-- SECTION:FINAL_SUMMARY:END -->
