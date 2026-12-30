@@ -1827,7 +1827,11 @@ test("a refused follow-up and the moved queue both stay in the composer after Re
         const draft = (await getDesktopState(rig.window)).composerDraft;
         return [accepted, refused].map((text) => draft.split(text).length - 1);
       })
-      .toEqual([1, 1]);
+      .toEqual([1, 0]);
+    // The refused one stays as a failed row instead.
+    const row = rig.window.locator(".timeline-item--user", { hasText: refused });
+    await expect(row).toHaveCount(1);
+    await expect(rig.window.getByTestId("send-status")).toContainText("Failed to send");
   } finally {
     await rm(gate, { force: true });
     await tearDown(rig);

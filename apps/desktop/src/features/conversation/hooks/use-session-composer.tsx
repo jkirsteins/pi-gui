@@ -42,6 +42,7 @@ import {
   queuedMessageSteerKey,
 } from "../../../app/actions/action-keys";
 import {
+  dismissAction,
   isActionPending,
   logUnexpectedActionError,
   useStateActionRunner,
@@ -232,9 +233,14 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     run(api, sessionTarget);
   };
 
-  const runSendEffects = (result: CoreResult, undoAnnotations?: () => void) => {
+  const runSendEffects = (
+    result: CoreResult,
+    undoAnnotations?: () => void,
+    clearActionError?: () => void,
+  ) => {
     const sendEffects: Partial<Record<DesktopEffect["kind"], (() => void) | undefined>> = {
       "undo-annotations": undoAnnotations,
+      "error-on-row": clearActionError,
       "hide-attachments": renderAgain,
       "show-attachments": renderAgain,
       "jump-to-latest": onJumpToLatest,
@@ -291,8 +297,11 @@ export function useSessionComposer(params: UseSessionComposerParams) {
             text,
             Boolean(send.annotations?.()?.taken.length),
             outcome.state?.failedMessages.map((message) => message.id),
+            // A rejected call has no state; its error is the message's reason.
+            outcome.error,
           ),
           undoAnnotations,
+          () => dismissAction(composerSendKey(thread.workspaceId, thread.sessionId)),
         );
         // The core's rows changed, and the host pushed its state before this answer.
         renderAgain();

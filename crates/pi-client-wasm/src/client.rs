@@ -122,6 +122,8 @@ pub enum DesktopEffect {
     },
     /// Show the hidden attachments again.
     ShowAttachments,
+    /// The message's row shows why it was not sent, so the composer shows no error for it.
+    ErrorOnRow,
     /// Give back the annotations the send took.
     UndoAnnotations,
     /// Bring the transcript view to the bottom.
@@ -814,6 +816,9 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
             && state_draft.is_some_and(|draft| draft == settled.text);
         if command.is_some() || put_back || host_failed.contains(&settled.message_id) {
             self.outgoing.drop_failed(&settled.message_id);
+        }
+        if !ok && command.is_none() && !put_back {
+            out.effects.push(DesktopEffect::ErrorOnRow);
         }
         if self.outgoing.unhide(&id) {
             out.effects.push(DesktopEffect::ShowAttachments);

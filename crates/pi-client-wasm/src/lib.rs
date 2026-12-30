@@ -719,8 +719,13 @@ impl ClientCore {
         .to_owned()
     }
 
-    /// The host answered a send; `state_draft` is undefined when it returned no state.
+    /// The host answered a send; `state_draft` is undefined when it returned no state, and
+    /// `rejected` is the error of a call that failed.
     #[wasm_bindgen(js_name = sendSettled)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the window hands over what the host answered, one value each"
+    )]
     pub fn send_settled(
         &mut self,
         send: u32,
@@ -729,11 +734,12 @@ impl ClientCore {
         text: &str,
         annotated: bool,
         failed_ids: Option<Vec<String>>,
+        rejected: Option<String>,
     ) -> String {
         json(&self.client.send_settled(
             send,
             state_draft.as_deref(),
-            send_error.as_deref(),
+            send_error.or(rejected).as_deref(),
             text,
             annotated,
             &failed_ids.unwrap_or_default(),

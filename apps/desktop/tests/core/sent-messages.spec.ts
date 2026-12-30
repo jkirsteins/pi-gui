@@ -1,7 +1,6 @@
 import { readdir, readFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import type { RuntimeClient } from "@pi-gui/pi-sdk-driver";
 import { desktopIpc } from "../../contracts/ipc";
 import {
   createNamedThread,
@@ -9,6 +8,7 @@ import {
   makeUserDataDir,
   makeWorkspace,
   pasteTinyPng,
+  refuseSends,
   releaseMainIpc,
   selectSession,
   slowMainIpc,
@@ -22,22 +22,6 @@ const env = { scrubProviderEnv: true, testMode: "background" as const };
 
 const userRows = (window: Page, text: string) =>
   window.locator(".timeline-item--user", { hasText: text });
-
-/** pi takes no message until the app quits: every send is refused. */
-async function refuseSends(harness: DesktopHarness): Promise<void> {
-  await harness.electronApp.evaluate((_electron, entry) => {
-    const { createRequire } = process.getBuiltinModule("module");
-    const { RuntimeClient: Client } = createRequire(entry)("@pi-gui/pi-sdk-driver") as {
-      RuntimeClient: typeof RuntimeClient;
-    };
-    const forward = Client.prototype.request;
-    Client.prototype.request = function (this: RuntimeClient, method, params, options) {
-      return method === "sendUserMessage"
-        ? Promise.reject(new Error("No API key"))
-        : forward.call(this, method, params, options);
-    } as typeof forward;
-  }, resolve("apps/desktop/out/main/main.js"));
-}
 
 /** The user messages pi saved, over every session file. */
 async function savedUserMessages(agentDir: string): Promise<string[]> {
@@ -138,7 +122,7 @@ test("a failed message survives a restart and is retried or edited", async () =>
   try {
     let window = await harness.firstWindow();
     await createNamedThread(window, "Failed send");
-    await refuseSends(harness);
+    await refuseSends(harness, "No API key");
     let composer = window.getByTestId("composer");
 
     await pasteTinyPng(window);

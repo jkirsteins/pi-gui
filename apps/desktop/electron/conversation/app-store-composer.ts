@@ -1035,6 +1035,8 @@ async function sendComposerSubmit(
   // The user's submit reopens a thread whose process was lost. Only a slash command also waits
   // for the session's commands from the runtime; other text shows in the thread at once.
   const failedId = options.keepsFailed === true ? options.messageId : undefined;
+  /** Whether this send already took its text out of the saved draft. */
+  let draftCleared = false;
   /** Keeps the message with its reason, and takes what it was sent from out of the composer. */
   const failMessage = async (id: string, error: unknown): Promise<DesktopAppState> => {
     const reason = describeStoreError(error);
@@ -1046,7 +1048,8 @@ async function sendComposerSubmit(
     });
     if (!retry) {
       // Only the draft it was sent from goes: a lost process may have handed queued messages back.
-      if (store.conversationState.composerDraftsBySession.get(key)?.trim() === text) {
+      const draft = store.conversationState.composerDraftsBySession.get(key)?.trim();
+      if (!draftCleared && draft === text) {
         store.conversationState.composerDraftsBySession.delete(key);
       }
       const sentIds = new Set(attachments.map((attachment) => attachment.id));
@@ -1175,7 +1178,6 @@ async function sendComposerSubmit(
   const editingState = keepsComposer ? undefined : store.getQueuedComposerEditState(sessionRef);
   let optimisticSteerMessage: SessionQueuedMessage | undefined;
   let sentAsPrompt = false;
-  let draftCleared = false;
   let taken = false;
   const markTaken = () => {
     taken = true;

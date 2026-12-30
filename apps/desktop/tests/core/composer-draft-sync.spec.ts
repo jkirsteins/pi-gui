@@ -7,6 +7,7 @@ import {
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
+  refuseSends,
   releaseMainIpc,
   selectSession,
   slowMainIpc,
@@ -520,26 +521,26 @@ test("a failed send keeps its text when its earlier draft save is still on the w
   try {
     const window = await harness.firstWindow();
     await createNamedThread(window, "Failed send with held draft");
+    await refuseSends(harness, "No API key");
     const channel = desktopIpc.updateComposerDraft;
     await slowMainIpc(harness, { channels: [channel], hold: true });
     const composer = window.getByTestId("composer");
-    await composer.fill("/name");
+    await composer.fill("kept text");
     await waitForMainIpcCalls(harness, channel, 1);
     await window.getByTestId("send").click();
-    await expect(window.getByTestId("composer-action-errors")).toContainText(
-      "Add a thread title after /name.",
-    );
+    const row = window.locator(".timeline-item--user", { hasText: "kept text" });
+    const status = window.getByTestId("send-status");
+    await expect(status).toContainText("Failed to send");
     await releaseMainIpc(harness, channel);
     // A window action queued after the released save runs only once that save has run.
     await window.evaluate(async () => {
       const app = globalThis.window.piApp!;
       await app.setThreadGrouping((await app.getState()).threadGrouping);
     });
-    expect((await getDesktopState(window)).composerDraft).toBe("/name");
-    await expect(composer).toHaveValue("/name");
-    await expect(window.getByTestId("composer-action-errors")).toContainText(
-      "Add a thread title after /name.",
-    );
+    expect((await getDesktopState(window)).composerDraft).toBe("");
+    await expect(composer).toHaveValue("");
+    await expect(row).toHaveCount(1);
+    await expect(status).toContainText("No API key");
   } finally {
     await harness.close();
   }

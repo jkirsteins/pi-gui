@@ -191,6 +191,7 @@ export type DesktopEffect =
   | { readonly kind: "release-send"; readonly send: number }
   | { readonly kind: "hide-attachments"; readonly ids: readonly string[] }
   | { readonly kind: "show-attachments" }
+  | { readonly kind: "error-on-row" }
   | { readonly kind: "undo-annotations" }
   | { readonly kind: "jump-to-latest" }
   | StopTimer;
@@ -504,8 +505,11 @@ class WindowCore {
     text: string,
     annotated: boolean,
     failedIds: string[] | undefined,
+    rejected: string | undefined,
   ): CoreResult {
-    return parse(this.core.sendSettled(send, stateDraft, sendError, text, annotated, failedIds));
+    return parse(
+      this.core.sendSettled(send, stateDraft, sendError, text, annotated, failedIds, rejected),
+    );
   }
 
   /** `host` is the JSON of what the host shows of the thread's messages. */
