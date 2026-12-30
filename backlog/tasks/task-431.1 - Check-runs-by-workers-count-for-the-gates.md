@@ -4,7 +4,7 @@ title: Check runs by workers count for the gates
 status: To Do
 assignee: []
 created_date: '2026-12-17T07:55:02Z'
-updated_date: '2026-12-17T12:47:12Z'
+updated_date: '2026-12-30T06:17:56Z'
 labels:
   - lifecycle
   - gates
@@ -45,4 +45,6 @@ Parent TASK-431 holds the full measurements and causes.
 2026-12-17: picked up as OpenSpec change record-worker-check-runs. Flaky-test quarantine moved to TASK-431.2; no run durations in this task (user decision).
 
 2026-12-17: first attempt stopped by the user to rethink (PR #183 closed, branch kept; change record-worker-check-runs not merged). What was built: a worker tool run_check that accepts only scenario check commands or suites named in openspec/lifecycle.json, shares one function with the gates, reuses a recorded pass on the same code, and runs with CHECK_TIMEOUT_MS. Why it stopped: the ledger decides 'same code' by git-diffing tree ids outside openspec/, which made recency between equivalent trees (pass on A, failure on openspec-only commit B) hard to specify; review needed two rewrites of the failing-run scenario, and the user found the result overcomplicated. Idea considered but not chosen: key ledger entries by a fingerprint of files outside openspec/, newest result per command and fingerprint wins. The user also said check commands should not live in specs (TASK-305.16).
+
+2026-12-30 status check against origin/jk: still needed. recordRun is still called only from runChecks in src/gates.ts, so a gate re-runs checks a worker just passed on the same commit. Worker runs still have no time limit. The first attempt (change record-worker-check-runs, PR #183) was closed on 2026-12-17; the user chose to stop and rethink, because the tree-diff 'same code' logic got too convoluted. A restart should take the simplest form: one fingerprint of the files outside openspec/, newest result wins. Since PR #185 (TASK-305.16) the check commands live in each change's tasks.md under '## Scenario checks'.
 <!-- SECTION:NOTES:END -->
