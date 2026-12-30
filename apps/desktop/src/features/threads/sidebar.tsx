@@ -2273,6 +2273,12 @@ const ThreadSessionRow = memo(
                   )}
                 />
               ) : null}
+              {indicatorVariant === "stalled" ? (
+                <span
+                  className="session-row__status session-row__status--stalled"
+                  title="Task stalled: no activity"
+                />
+              ) : null}
               {indicatorVariant === "running" ? (
                 <span
                   className={`session-row__status session-row__status--running${source === "rolled-up" ? " session-row__status--rolled-up" : ""}`}

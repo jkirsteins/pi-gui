@@ -52,8 +52,14 @@ export function TaskPills({
             {indicator === "none" ? null : (
               <span
                 className={`task-pill__status task-pill__status--${indicator}`}
-                aria-hidden={quietMarkOf ? undefined : "true"}
-                title={quietMarkOf ? quietMarkTitle(quietMarkOf) : undefined}
+                aria-hidden={quietMarkOf || indicator === "stalled" ? undefined : "true"}
+                title={
+                  indicator === "stalled"
+                    ? "Task stalled: no activity"
+                    : quietMarkOf
+                      ? quietMarkTitle(quietMarkOf)
+                      : undefined
+                }
               >
                 {indicator === "sleeping" ? <MoonIcon /> : null}
               </span>

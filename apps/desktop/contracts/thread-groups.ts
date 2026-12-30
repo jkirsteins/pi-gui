@@ -91,6 +91,7 @@ export type ThreadIndicator =
   | "waiting"
   | "pausing"
   | "user-paused"
+  | "stalled"
   | "running"
   | "slot"
   | "paused"
@@ -106,6 +107,7 @@ const INDICATORS: readonly ThreadIndicator[] = [
   "waiting",
   "pausing",
   "user-paused",
+  "stalled",
   "running",
   "slot",
   "paused",
@@ -133,6 +135,7 @@ const SLEEPING = 1 << 11;
 const FAILED = 1 << 12;
 const UNSEEN = 1 << 13;
 const TASK_CI = 1 << 14;
+const STALLED = 1 << 15;
 
 function factsOf(entry: ThreadListEntry): number {
   const { session } = entry;
@@ -153,7 +156,8 @@ function factsOf(entry: ThreadListEntry): number {
     (entry.wakeAt !== undefined ? SLEEPING : 0) |
     (session.status === "failed" ? FAILED : 0) |
     (session.hasUnseenUpdate ? UNSEEN : 0) |
-    (entry.taskCiPending ? TASK_CI : 0)
+    (entry.taskCiPending ? TASK_CI : 0) |
+    (session.stalled ? STALLED : 0)
   );
 }
 

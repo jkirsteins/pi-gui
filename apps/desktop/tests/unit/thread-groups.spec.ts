@@ -704,6 +704,36 @@ test("status mark priority with nested threads", () => {
   expect(actual).toEqual(cases.map((entry) => entry.expected));
 });
 
+test("a stalled task shows above running work", () => {
+  const stalled: Partial<SessionRecord> = { stalled: true };
+  const cases: ReadonlyArray<{
+    title?: string;
+    parent: Partial<SessionRecord>;
+    child?: Partial<SessionRecord>;
+    asks?: boolean;
+    expected: string;
+  }> = [
+    { parent: { ...stalled, status: "running" }, expected: "stalled" },
+    { parent: {}, child: stalled, expected: "stalled" },
+    { parent: { status: "running" }, child: stalled, expected: "stalled" },
+    { parent: stalled, asks: true, expected: "waiting" },
+    { parent: { ...stalled, pause: { state: "paused" } }, expected: "user-paused" },
+    { title: "[Done] Ship it", parent: stalled, expected: "none" },
+  ];
+  const actual = cases.map(({ title, parent, child, asks }) => {
+    const indicators = indicatorsFor(
+      [
+        session("parent", title ?? "Parent", { updatedAt: isoDaysAgo(0), ...parent }),
+        ...(child ? [session("child", "Child", { updatedAt: isoDaysAgo(0), ...child })] : []),
+      ],
+      child ? [link("a", "parent", "child")] : [],
+      asks ? ["parent"] : [],
+    );
+    return indicators.parent;
+  });
+  expect(actual).toEqual(cases.map((entry) => entry.expected));
+});
+
 test("nested turn-gate waits mark the parent", () => {
   const slot: Partial<SessionRecord> = { turnWait: "slot" };
   const load: Partial<SessionRecord> = { turnWait: "load" };
