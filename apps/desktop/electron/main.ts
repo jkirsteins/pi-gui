@@ -1802,6 +1802,7 @@ app
           runScheduledTaskRuntimeTool: (input: ScheduledTaskRuntimeToolTestInput) =>
             runScheduledTaskRuntimeToolForTest(scheduledTaskRuntimeBridge, input),
           tickWorkflows: () => store.tickWorkflows(),
+          tickTaskProgress: () => store.tickTaskProgress(),
           tickMergeQueue: () => store.tickMergeQueue(),
           fireDueScheduledTasks: (nowIso?: string) =>
             store.fireDueScheduledTasks(nowIso ? new Date(nowIso) : undefined),

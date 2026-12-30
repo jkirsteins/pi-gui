@@ -279,6 +279,9 @@ import {
   startedByFlag,
   workflowLeadFlag,
 } from "../orchestration/child-parent-flag";
+import { splitStageTitle } from "../../contracts/stage-title";
+import { nodeExec } from "../../../../plugins/lifecycle/src/exec";
+import { PROGRESS_REFRESH_MS } from "../../../../plugins/lifecycle/src/progress";
 import { taskLeadOf, workflowLeadOf } from "../../contracts/task-threads";
 import { cardRoute, decidesPlanChanges } from "../../contracts/workflow-cards";
 import * as orchestration from "../orchestration/app-store-orchestration";
@@ -309,6 +312,7 @@ import {
 import { ThreadPauseOwner, type ThreadPauseView } from "../thread-pause/pause-owner";
 import { isTopLevel, subThreadKeys, type PauseTopology } from "../thread-pause/pause-tree";
 import { ThreadPauseStore } from "../thread-pause/pause-store";
+import { TASK_PROGRESS_EXEC_TIMEOUT_MS, TaskProgressOwner } from "../workflows/task-progress-owner";
 import { stopTree } from "../thread-pause/tree-stop";
 import { readWorkflowsFile, writeWorkflowsFile } from "../workflows/workflow-store";
 import { runGh } from "../merge-queue/gh-runner";
@@ -588,6 +592,8 @@ export class DesktopAppStore {
   private readonly archivePending = new ArchivePendingMarks();
   private workflowRecords: readonly WorkflowRecord[] = [];
   private workflowTimer: NodeJS.Timeout | undefined;
+  private progressTimer: NodeJS.Timeout | undefined;
+  private readonly taskProgress: TaskProgressOwner;
   private readonly attachmentStore: AttachmentStore;
   private readonly uiStatePersistence: UiStatePersistence;
   private readonly workspaceIcons: WorkspaceIconOwner;
@@ -672,6 +678,16 @@ export class DesktopAppStore {
   private projectedArchivePending = false;
 
   constructor(options: DesktopAppStoreOptions) {
+    this.taskProgress = new TaskProgressOwner({
+      now: () => Date.now(),
+      exec: nodeExec,
+      execTimeoutMs: TASK_PROGRESS_EXEC_TIMEOUT_MS,
+      leads: () => this.taskProgressLeads(),
+      changed: () => {
+        this.emit();
+      },
+      warn: (message, error) => console.error(`[app-store] ${message}`, error),
+    });
     this.providerApiKeys = options.providerApiKeys;
     this.turnGate = new TurnGate(this.turnGateFacts(), () => {
       this.emit();
@@ -2614,6 +2630,35 @@ export class DesktopAppStore {
 
   tickWorkflows(): Promise<void> {
     return this.workflowOwner.tick();
+  }
+
+  tickTaskProgress(): Promise<void> {
+    return this.taskProgress.refresh();
+  }
+
+  private tickTaskProgressInBackground(): void {
+    this.taskProgress.tick().catch((error: unknown) => {
+      console.error("[app-store] tickTaskProgress failed", error);
+    });
+  }
+
+  private taskProgressLeads(): { key: string; path: string }[] {
+    const leads = new Map<string, string>();
+    const ended: readonly string[] = ["Done", "Merged", "Closed"];
+    for (const workspace of this.state.workspaces)
+      for (const session of workspace.sessions) {
+        const { stage } = splitStageTitle(session.title);
+        if (stage && !ended.includes(stage))
+          leads.set(
+            sessionKey({ workspaceId: workspace.id, sessionId: session.id }),
+            workspace.path,
+          );
+      }
+    for (const record of this.workflowRecords)
+      for (const node of record.nodes)
+        if (node.status === "running" && node.lead)
+          leads.set(sessionKey(node.lead), node.lead.path);
+    return [...leads].map(([key, path]) => ({ key, path }));
   }
 
   private tickWorkflowsInBackground(): void {
@@ -4689,6 +4734,12 @@ export class DesktopAppStore {
       this.workflowTimer ??= setInterval(() => this.tickWorkflowsInBackground(), 60_000);
       this.workflowTimer.unref?.();
       this.tickWorkflowsInBackground();
+      this.progressTimer ??= setInterval(
+        () => this.tickTaskProgressInBackground(),
+        PROGRESS_REFRESH_MS,
+      );
+      this.progressTimer.unref?.();
+      this.tickTaskProgressInBackground();
       this.startMergeQueueTimer();
       const cutOffLeads = wasRunning.filter((ref) => {
         const lead = taskLeadOf(this.state, ref);
@@ -7297,14 +7348,16 @@ export class DesktopAppStore {
     // revision at the publish point instead of trusting the mutation sites.
     this.publishRevision = Math.max(this.publishRevision, this.state.revision) + 1;
     this.turnGate.update();
-    this.state = this.withThreadActivity(
-      this.withThreadPause(
-        this.withTurnWait(
-          this.withDiskSpace(
-            this.withArchivePending(
-              this.withPhoneAccess(
-                this.withRuntimeStatus(
-                  this.withTaskStateRevisions({ ...this.state, revision: this.publishRevision }),
+    this.state = this.withTaskProgress(
+      this.withThreadActivity(
+        this.withThreadPause(
+          this.withTurnWait(
+            this.withDiskSpace(
+              this.withArchivePending(
+                this.withPhoneAccess(
+                  this.withRuntimeStatus(
+                    this.withTaskStateRevisions({ ...this.state, revision: this.publishRevision }),
+                  ),
                 ),
               ),
             ),
@@ -7469,6 +7522,38 @@ export class DesktopAppStore {
       if (!sessionsChanged) {
         return workspace;
       }
+      changed = true;
+      return { ...workspace, sessions };
+    });
+    return changed ? { ...input, workspaces } : input;
+  }
+
+  /** Projects each lead's task progress onto its record; rows that did not change keep their identity. */
+  private withTaskProgress(input: DesktopAppState): DesktopAppState {
+    let changed = false;
+    const workspaces = input.workspaces.map((workspace) => {
+      let sessionsChanged = false;
+      const sessions = workspace.sessions.map((session) => {
+        const view = this.taskProgress.progressFor(
+          sessionKey({ workspaceId: workspace.id, sessionId: session.id }),
+        );
+        const old = session.taskProgress;
+        if (
+          view === old ||
+          (view &&
+            old &&
+            view.line === old.line &&
+            view.short === old.short &&
+            view.stageShort === old.stageShort &&
+            view.loop === old.loop)
+        ) {
+          return session;
+        }
+        sessionsChanged = true;
+        const { taskProgress: _previous, ...rest } = session;
+        return view ? { ...rest, taskProgress: view } : rest;
+      });
+      if (!sessionsChanged) return workspace;
       changed = true;
       return { ...workspace, sessions };
     });
