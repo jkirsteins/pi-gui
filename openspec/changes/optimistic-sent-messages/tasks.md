@@ -17,10 +17,10 @@
 
 ## 3. The window
 
-- [ ] 3.1 `crates/pi-client-wasm/src/client.rs`: give the rows, take the ids in the host's transcript and queue, and `failedMessages`, and offer Retry and Edit.
-- [ ] 3.2 Main: keep, save and restore failed messages with their images; `submitComposer` with `retry`; `editFailedMessage`; no draft and no thread error for a failed message, as design Decision 3 says. Removing a thread removes them.
-- [ ] 3.3 `conversation-timeline.tsx` and `timeline-item.tsx`: draw the rows, keyed by message id. `queued-composer-messages.tsx` stays as it is.
-- [ ] 3.4 A sent message and a failed one scroll into view when the user follows the end, as an own message does today.
+- [x] 3.1 `crates/pi-client-wasm/src/client.rs`: give the rows, take the ids in the host's transcript and queue, and `failedMessages`, and offer Retry and Edit.
+- [x] 3.2 Main: keep, save and restore failed messages with their images; `submitComposer` with `retry`; `editFailedMessage`; no draft and no thread error for a failed message, as design Decision 3 says. Removing a thread removes them.
+- [x] 3.3 `conversation-timeline.tsx` and `timeline-item.tsx`: draw the rows, keyed by message id. `queued-composer-messages.tsx` stays as it is.
+- [x] 3.4 A sent message and a failed one scroll into view when the user follows the end, as an own message does today.
 
 ## 4. The phone
 
@@ -32,8 +32,8 @@
 
 ## 5. Tests that assert the old behaviour
 
-- [ ] 5.1 Remove, because a new check replaces them: `runtime-process.spec.ts` "a send cut off before pi took it gives the text back and shows the error"; `client_core.rs` in `pi-client-wasm` `a_failed_send_is_kept_when_its_text_cannot_go_back`; `client_drafts.rs` in `pi-remote-core` `a_failed_messages_text_comes_back_and_newer_text_is_never_replaced`.
-- [ ] 5.2 Change to a failed row: in `composer-responsive-actions.spec.ts` "an older failed send and a newer rejected send" (now two failed rows; keep the title, because `desktop-test-model` names it) and "a send that fails after the thread showed running still shows its error"; in `composer-draft-sync.spec.ts` "a failed send keeps its text when its earlier draft save is still on the way"; in `composer-submit-recovery.spec.ts` "a failed queue write on a running thread hands the reply back and removes its row"; in `runtime-process.spec.ts` "a refused follow-up and the moved queue both stay in the composer after Restart pi"; `failed_messages_are_kept_per_thread_with_their_reason` (no limit).
+- [x] 5.1 Remove, because a new check replaces them: `runtime-process.spec.ts` "a send cut off before pi took it gives the text back and shows the error"; `client_core.rs` in `pi-client-wasm` `a_failed_send_is_kept_when_its_text_cannot_go_back`; `client_drafts.rs` in `pi-remote-core` `a_failed_messages_text_comes_back_and_newer_text_is_never_replaced`.
+- [x] 5.2 Change to a failed row: in `composer-responsive-actions.spec.ts` "an older failed send and a newer rejected send" (now two failed rows; keep the title, because `desktop-test-model` names it) and "a send that fails after the thread showed running still shows its error"; in `composer-draft-sync.spec.ts` "a failed send keeps its text when its earlier draft save is still on the way"; in `composer-submit-recovery.spec.ts` "a failed queue write on a running thread hands the reply back and removes its row"; in `runtime-process.spec.ts` "a refused follow-up and the moved queue both stay in the composer after Restart pi"; `failed_messages_are_kept_per_thread_with_their_reason` (no limit).
 - [x] 5.3 Change the lines about the composer in the phone core tests `waiting.rs`, `uploads.rs`, `client_drafts.rs` and `attachment_memory.rs`, as the changed scenarios say.
 
 ## 6. Checks
