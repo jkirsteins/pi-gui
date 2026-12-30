@@ -132,10 +132,14 @@ function later(
   };
 }
 
-/** The root project of the target, and whether no other thread of it or its worktrees is open. */
+/**
+ * The project whose New thread screen follows the archive of the target (its root, or its own
+ * folder when the root is not in the app), and whether no other thread of the root or its
+ * worktrees is open.
+ */
 function projectOf(state: DesktopAppState, target: WorkspaceSessionTarget) {
   const own = state.workspaces.find((workspace) => workspace.id === target.workspaceId);
-  if (!own) return { rootId: target.workspaceId, lastOpen: false };
+  if (!own) return { projectId: target.workspaceId, lastOpen: false };
   const rootId = own.rootWorkspaceId ?? own.id;
   const lastOpen = !state.workspaces.some(
     (workspace) =>
@@ -147,7 +151,8 @@ function projectOf(state: DesktopAppState, target: WorkspaceSessionTarget) {
           (workspace.id !== target.workspaceId || session.id !== target.sessionId),
       ),
   );
-  return { rootId, lastOpen };
+  const projectId = state.workspaces.some((workspace) => workspace.id === rootId) ? rootId : own.id;
+  return { projectId, lastOpen };
 }
 
 const PLATFORMS = ["darwin", "linux"] as const;
@@ -255,7 +260,7 @@ function results({ state }: GeneratedState, seed: number) {
       ?.sessions.find((entry) => entry.id === target.sessionId);
     const family = archiveFamilyOf(state, target);
     hit("family", family.length > 0);
-    const { rootId, lastOpen } = projectOf(state, target);
+    const { projectId, lastOpen } = projectOf(state, target);
 
     const selections = places(state, target, family, random).map((place) => {
       const clicked = select(state, place);
@@ -268,7 +273,7 @@ function results({ state }: GeneratedState, seed: number) {
         if (!applies || !lastOpen || result.selectedSessionId || !place.selectedSessionId) {
           return result;
         }
-        expect(result).toMatchObject({ selectedWorkspaceId: rootId, activeView: "new-thread" });
+        expect(result).toMatchObject({ selectedWorkspaceId: projectId, activeView: "new-thread" });
         hit("next:last-open");
         return { ...result, selectedWorkspaceId: target.workspaceId, activeView: view };
       };

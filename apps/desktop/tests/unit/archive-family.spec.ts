@@ -142,4 +142,15 @@ test("archiving the last open thread of a project leads to its New thread screen
     activeView: "threads",
   });
   expect(selectionAfterArchive(only(running), target("a"), [])).toEqual(newThread);
+
+  const linked = inWorktree({});
+  const [other, worktree] = linked.workspaces;
+  const orphaned = {
+    ...linked,
+    workspaces: [other!, { ...worktree!, rootWorkspaceId: "removed" }],
+  };
+  expect(selectionAfterArchive(orphaned, target("a", "wt"), [])).toEqual({
+    ...newThread,
+    selectedWorkspaceId: "wt",
+  });
 });

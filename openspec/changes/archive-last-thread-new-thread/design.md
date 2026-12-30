@@ -57,3 +57,30 @@ The checks leave out, as accepted risk:
 - a real app run with a worktree thread. Only the rule is tested.
 - the exact moment at which the screen changes, and animation
 - a second window that shows the same thread. It is out of scope.
+
+## Review fix round 1
+
+The finding is accepted. The plan is in `tasks.md` under "Review fix round 1". It corrects "Why the empty selection survives the refresh" above, which assumed that the root project is always in the app.
+
+**Cause.** Removing a project deletes its own entry but keeps the entries of its worktrees. Such an orphan worktree keeps the ID of the missing root. The rule returned that ID, and `refreshState` replaces an unknown ID with the first workspace in the list.
+
+**Two kinds of orphan.**
+
+- The archive leaves the worktree in the app. This needs a worktree with no entry in `tracked-worktrees.json`. The rule now returns the worktree itself. The New thread screen works for it: the project picker already lists an orphan as its own project, and a start from there makes a new worktree.
+- The archive takes the worktree out of the app. This is the usual case, because pi-gui retires a worktree when the thread that owns it is archived, and does not list a retired worktree without its project. Then no project of the user's is left to show. The New thread screen shows the first project that is left, as it did before this round.
+
+**Why the screen needs a fix too.** With only the rule fix, the second kind leaves an empty window. The early result puts the worktree in the New thread form. Main then removes the worktree, and the form keeps the old ID. The form must use the project that it resolved from the current list.
+
+**Spike** in the clone, with the pull request's code as the base:
+
+| Check | Pull request as it is | Rule fix only | Rule and screen fix |
+|---|---|---|---|
+| Unit test with state (e) | fails: "removed" | passes | not run again, same rule |
+| Parity test with R1.2 | fails | passes, digest file unchanged | not run again, same rule |
+| Real app, orphan stays | goes to the unrelated project | not run | New thread screen of the worktree, a start works |
+| Real app, orphan leaves | New thread screen of the first project | empty window | New thread screen of the first project, a start works |
+| Extended test in `worktrees.spec.ts` | not run | fails: no New thread screen | passes |
+
+With both fixes, `archive`, `worktrees`, `new-thread-project-picker`, `new-thread-environment` and the Rust tests also pass. `new-project` (3 tests) and `new-thread-start` (2 tests) have failures: the reply text is found twice. The same five tests fail with the same error on clean `ee4b4659b`; one of them passed there 1 time in 5. For the orphan that stays, the spike deleted `tracked-worktrees.json` and started the app again.
+
+**Accepted risk.** When the orphan leaves, the app state has the first project's open thread selected under the view "new-thread". The screen is right. The requirement does not cover this case. The orphan that stays has a unit test and a spike run, but no real app test.

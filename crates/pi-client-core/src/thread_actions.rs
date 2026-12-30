@@ -340,7 +340,8 @@ pub fn selection_after_family(
 }
 
 /// Where the window goes after one thread, with no family, is archived: the next thread of its
-/// project, or the New thread screen of the root project when none is left.
+/// project, or the New thread screen of the root project when none is left. A worktree whose root
+/// project is not in the app counts as the project.
 #[must_use]
 pub fn selection_after_archiving(
     current: &Selection,
@@ -378,8 +379,14 @@ pub fn selection_after_archiving(
             .then_with(|| right.1.updated.cmp(&left.1.updated))
             .then_with(|| left.1.title.cmp(&right.1.title))
     });
+    // A worktree whose root project left the app stands as its own project.
+    let project = if folders.iter().any(|folder| folder.id == *root) {
+        root
+    } else {
+        &folder.id
+    };
     candidates.first().map_or_else(
-        || Selection::of(root, "", NEW_THREAD),
+        || Selection::of(project, "", NEW_THREAD),
         |(folder, session)| Selection::of(folder, &session.id, THREADS),
     )
 }
