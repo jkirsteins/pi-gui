@@ -76,7 +76,9 @@ async function expectFirstBranch(window: Page) {
   await expect(transcript).not.toContainText("two");
 }
 
-async function withRig(run: (rig: () => StopWorkRig, restart: () => Promise<void>) => Promise<void>) {
+async function withRig(
+  run: (rig: () => StopWorkRig, restart: () => Promise<void>) => Promise<void>,
+) {
   const userDataDir = await makeUserDataDir();
   const workspacePath = await makeWorkspace("tree-branch-switch");
   const start = () => startStopWorkRig({ workspacePath, userDataDir, reply });
