@@ -369,7 +369,10 @@ function readBillingEntry(manager: SessionManager): ThreadBilling | undefined {
   for (const entry of manager.getBranch()) {
     if (entry.type !== "custom" || entry.customType !== BILLING_CUSTOM_TYPE) continue;
     const data = entry.data as Partial<ThreadBilling> | undefined;
-    if (typeof data?.provider === "string" && (data.billing === "plan" || data.billing === "extra_usage" || data.billing === "api")) {
+    if (
+      typeof data?.provider === "string" &&
+      (data.billing === "plan" || data.billing === "extra_usage" || data.billing === "api")
+    ) {
       found = { provider: data.provider, billing: data.billing };
     }
   }

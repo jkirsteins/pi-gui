@@ -145,8 +145,7 @@ await test("plan and API threads of the same maker send with their own credentia
   const create = (
     model: (typeof MODELS)[keyof typeof MODELS],
     billing: "plan" | "extra_usage" | "api",
-  ) =>
-    env.driver.createSession(env.workspace, { initialModel: model, billing });
+  ) => env.driver.createSession(env.workspace, { initialModel: model, billing });
 
   const anthropicPlan = await create(MODELS.anthropic, "plan");
   const anthropicExtra = await create(MODELS.anthropic, "extra_usage");
