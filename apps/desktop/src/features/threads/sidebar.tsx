@@ -67,6 +67,7 @@ import {
   WorktreeIcon,
 } from "../../ui/icons";
 import { useTranslation } from "../../i18n";
+import { activityRows } from "../../../contracts/thread-activity-rows";
 import {
   claudeCodeNeedsAttention,
   useClaudeCodeStatus,
@@ -2383,16 +2384,17 @@ const ThreadSessionRow = memo(
               {workersElement}
             </span>
           ) : null}
-          {thread.session.activity && !overlay ? (
+          {activityRows(thread.session, overlay).map((activity) => (
             <span
+              key="activity"
               className="session-row__activity"
               data-testid="thread-activity"
-              data-activity-source={thread.session.activity.source}
-              title={thread.session.activity.text}
+              data-activity-source={activity.source}
+              title={activity.text}
             >
-              {thread.session.activity.text}
+              {activity.text}
             </span>
-          ) : null}
+          ))}
           {stageTitle.backlogTask && backlogLinked ? (
             <button
               className="session-row__backlog-task session-row__backlog-task--button"

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { TranscriptMessage } from "../../contracts/desktop-state";
+import { activityRows } from "../../contracts/thread-activity-rows";
 import {
   activityExcerpt,
   activityFromTranscript,
@@ -289,4 +290,11 @@ test("null, empty and rejected summaries keep the line", async () => {
   } finally {
     process.off("unhandledRejection", onUnhandled);
   }
+});
+
+test("the row shows the activity line only for a thread with one, and not in the drag overlay", () => {
+  const activity = { text: "Ran pnpm test", source: "output" } as const;
+  expect(activityRows({ activity }, false)).toEqual([activity]);
+  expect(activityRows({ activity }, true)).toEqual([]);
+  expect(activityRows({}, false)).toEqual([]);
 });
