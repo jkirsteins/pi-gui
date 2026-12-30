@@ -42,7 +42,7 @@ These use an implementer brief at `medium` but never pass it through the plugin,
 
 ## 4. Finish
 
-- [ ] 4.1 Run all plugin tests with `node bin/test.mjs` in `plugins/lifecycle`, the unit test from 3.5, and `pnpm check` at the root. Commit and push.
+- [x] 4.1 Run all plugin tests with `node bin/test.mjs` in `plugins/lifecycle`, the unit test from 3.5, and `pnpm check` at the root. Commit and push.
 
 ## Scenario checks
 
