@@ -8,7 +8,7 @@ TBD - created by archiving change slow-work-leaves-action-queue. Update Purpose 
 
 ### Requirement: Slow work runs outside the app-wide action queue
 
-Main SHALL run the slow part of an archive, fork, skill toggle, runtime reload and worktree removal outside the app-wide action queue. While a slow part runs, other queued actions from any window and from the phone SHALL run and answer. The action SHALL queue again to apply its final state, and its answer SHALL stay the same.
+Main SHALL run the slow part of an archive, fork, skill toggle, runtime reload and worktree removal outside the app-wide action queue. While a slow part runs, other queued actions from any window and from the phone SHALL run and answer. Except for a fork, the action SHALL queue again to apply its final state, and its answer SHALL stay the same. A fork SHALL answer before its slow part starts.
 
 #### Scenario: An archive held in its run stop leaves Start thread and a model pick free
 
@@ -22,8 +22,9 @@ Main SHALL run the slow part of an archive, fork, skill toggle, runtime reload a
 
 - **WHEN** a git project has a thread with one exchange, a skill, and slow steps are held
 - **AND** each of these actions is started in turn through `piApp`: a fork of the thread into a new worktree, a skill toggle, a runtime reload, and the removal of the fork's worktree
-- **THEN** for each action, main reports that a slow step is held, and `piApp.setSessionModel` for the thread answers within 2 seconds while it is held
-- **AND** after the hold is released, the action answers: the fork thread exists, the skill shows as disabled, the reload answers without an error, and the worktree's folder no longer exists and main's state marks its row `worktreeRemoved`
+- **THEN** the fork answers while its slow step is held, with a starting thread in its state
+- **AND** for each action, main reports that a slow step is held, and `piApp.setSessionModel` for the thread answers within 2 seconds while it is held
+- **AND** after the hold is released, the fork thread exists and is no longer starting, and the other actions answer: the skill shows as disabled, the reload answers without an error, and the worktree's folder no longer exists and main's state marks its row `worktreeRemoved`
 
 #### Scenario: A phone archive of a thread that is still archiving is refused at once
 

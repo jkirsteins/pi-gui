@@ -200,7 +200,7 @@ The core SHALL hold each value the user picks, per setting, on both surfaces wit
 
 ### Requirement: The thread and project action rules live in the core
 
-`pi-client-core` SHALL hold the only copy of the rules of these actions: archive, restore, mark read, pin, fork, rename a thread or project, remove a project, remove a worktree, and Stop. The desktop window, the desktop main process and the phone core SHALL call these rules.
+`pi-client-core` SHALL hold the only copy of the rules of these actions: archive, restore, mark read, pin, fork, rename a thread or project, remove a project, remove a worktree, archive and restore a script run, pause, resume and delete a scheduled task, and Stop. It SHALL say what each shows before the desktop answers. The desktop window, the desktop main process and the phone core SHALL call these rules.
 
 #### Scenario: The core gives the results that the TypeScript rules gave
 
@@ -214,11 +214,15 @@ The core SHALL hold each value the user picks, per setting, on both surfaces wit
 - **THEN** Stop is possible only on a running thread that no other thread leads, and Fork only on a thread that is not running
 - **AND** an empty name or the same name is no change
 - **AND** the four questions have the texts `Archive "<title>"? It is not done.`, `Remove worktree <name>? This removes the git worktree from disk.`, `Remove <name> from the sidebar? This will not delete any files.` and `Remove <name> from the desktop app? This will not delete any files.`
-- **AND** mark read, fork, remove project, remove worktree and Stop give no early result
+- **AND** fork and Stop give no early result
+- **AND** mark read clears the unread mark; an archived run is archived and a restored one is not; a paused task is paused and a resumed one active, both without a next run; and a deleted task is gone
+- **AND** removing a project takes it and its removed worktrees out of the list, keeps its other worktrees, and selects the first folder that is left with its first thread
+- **AND** removing a worktree whose project is not listed takes it out, and moves the selection the same way only when the worktree was selected; when its project is listed there is no early result
+- **AND** a removal does not move the selection when the user has moved it since the click
 
 ### Requirement: Moving the action rules changes no behaviour
 
-What the desktop and the phone do and show for these actions SHALL stay as it was before the move, with the differences between them. The phone SHALL get no action that it did not have before. Mark read, fork, remove project and remove worktree SHALL still show no result before the desktop answers. Stop SHALL show only that the thread is stopping.
+What the desktop and the phone do for these actions SHALL stay as it was before the move, with the differences between them. The phone SHALL get no action that it did not have before. Fork and Stop SHALL get no early result from the core.
 
 #### Scenario: The existing action tests pass
 
