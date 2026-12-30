@@ -125,6 +125,7 @@ import {
 } from "../src/setup.ts";
 import { isStage, stageLabel, STAGES, transitionError, type Stage } from "../src/stages.ts";
 import {
+  approvedByUser,
   findCheckout,
   TASK_FOLDER,
   readBase,
@@ -580,8 +581,8 @@ function lifecycle(
     pr: { number: number; url?: string; base?: string },
     options: {
       archive: boolean;
-      origin: "card" | "workflow" | "lead";
-      by?: "lead";
+      origin: "card" | "agent" | "lead";
+      by?: "lead" | "agent";
       note?: string;
     },
   ): void {
@@ -604,9 +605,9 @@ function lifecycle(
     const who =
       options.origin === "card"
         ? `The user approved merging PR #${pr.number} from the merge card.`
-        : options.origin === "lead"
-          ? `Merging PR #${pr.number} is your decision, and you approved it.`
-          : `The epic workflow approved merging PR #${pr.number} on the user's standing approval.`;
+        : options.origin === "agent"
+          ? `The workflow lead approved merging PR #${pr.number} on its merge card.`
+          : `Merging PR #${pr.number} is your decision, and you approved it.`;
     pi.sendMessage(
       {
         customType: "merge-queued",
@@ -620,11 +621,11 @@ function lifecycle(
   }
 
   /**
-   * Asks the user whether to merge, without waiting: awaiting would keep the lead's run going
-   * until the card is answered. A Merge option records the user's approval, puts the pull request
-   * in the merge queue and adds a visible `merge-queued` message, which starts a turn only with a
-   * note. The card takes a note, which is not awaited either, so the app hands the typed text to
-   * the card itself.
+   * Asks whether to merge, without waiting: awaiting would keep the lead's run going until the
+   * card is answered. A Merge option records the approval, puts the pull request in the merge
+   * queue and adds a visible `merge-queued` message, which starts a turn only with a note. The
+   * card takes a note, which is not awaited either, so the app hands the typed text to the card
+   * itself. An answer that is no option approves nothing and goes to the lead.
    */
   function offerMerge(
     ctx: ExtensionContext,
@@ -636,10 +637,12 @@ function lifecycle(
     const card = new AbortController();
     mergeCard = card;
     let note: string | undefined;
+    let byAgent = false;
     const options: ExtensionUIDialogOptions & {
       quickAnswer: true;
       quickAnswerProgress: Record<string, string>;
       onNote: (text: string) => void;
+      onAgentAnswer: () => void;
       decisionType: DecisionType;
     } = {
       signal: card.signal,
@@ -651,6 +654,9 @@ function lifecycle(
       },
       onNote: (text) => {
         note = text;
+      },
+      onAgentAnswer: () => {
+        byAgent = true;
       },
     };
     const root = place?.checkout.root;
@@ -673,7 +679,11 @@ function lifecycle(
               root,
               latest,
               { number, ...located },
-              { archive: choice === "Merge and archive", origin: "card", note },
+              {
+                archive: choice === "Merge and archive",
+                note,
+                ...(byAgent ? { origin: "agent", by: "agent" } : { origin: "card" }),
+              },
             );
           } else if (choice === "Not yet") {
             const latest = root ? readState(root) : undefined;
@@ -691,6 +701,16 @@ function lifecycle(
                 { triggerTurn: true },
               );
             }
+          } else if (choice !== undefined) {
+            const who = byAgent ? "The workflow lead" : "The user";
+            pi.sendMessage(
+              {
+                customType: "merge-not-yet",
+                content: `${who} answered the merge card for PR #${number} with no option of it, so the merge is not approved: ${choice}`,
+                display: true,
+              },
+              { triggerTurn: true },
+            );
           }
         },
         (error: unknown) => {
@@ -709,7 +729,7 @@ function lifecycle(
       customType?: string;
       details?: {
         appSender?: { kind?: string };
-        restoredAnswer?: { title?: unknown; option?: unknown };
+        restoredAnswer?: { title?: unknown; option?: unknown; byAgent?: unknown };
       };
     };
     if (message.role !== "custom" || message.customType !== THREAD_MESSAGE_TYPE) return;
@@ -757,7 +777,10 @@ function lifecycle(
         ...(typeof pr.url === "string" ? { url: pr.url } : {}),
         ...(typeof pr.baseRefName === "string" ? { base: pr.baseRefName } : {}),
       },
-      { archive: answer.option === "Merge and archive", origin: "card" },
+      {
+        archive: answer.option === "Merge and archive",
+        ...(answer.byAgent === true ? { origin: "agent", by: "agent" } : { origin: "card" }),
+      },
     );
   });
 
@@ -819,7 +842,11 @@ function lifecycle(
       if (!latest || !approval) return;
       const { mergeApproval: _approval, ...rest } = latest;
       const [kind, ...reason] = args.trim().split(/\s+/);
-      writeState(root, { ...rest, mergeDeclined: approval.pr });
+      writeState(root, {
+        ...rest,
+        mergeDeclined: approval.pr,
+        mergeLeaves: (latest.mergeLeaves ?? 0) + 1,
+      });
       const why = reason.join(" ");
       const content =
         kind === "off"
@@ -840,7 +867,7 @@ function lifecycle(
     const state = stateOf(place);
     if (state.stage !== "monitor" || !state.taskName) return;
     // Read before the refresh generation: nothing after the refresh awaits, so the newest refresh wins.
-    const lead = workflowLead() ? undefined : await decider(ctx);
+    const lead = await decider(ctx);
     const run = runs;
     const refresh = ++refreshes;
     const current = () => refresh === refreshes;
@@ -862,16 +889,7 @@ function lifecycle(
     const declined = latest.mergeDeclined === number;
     // A merge that is approved already waits in the queue for its checks: the queue looks every
     // 30 seconds, a lead only when a turn ends.
-    if (workflowLead()) {
-      if (open && !declined && reviewClear(root).ok)
-        joinMergeQueue(
-          ctx,
-          root,
-          latest,
-          { number, url, base },
-          { archive: false, origin: "workflow" },
-        );
-    } else if (lead?.decides && lead.policy.values.merge === "lead" && !declined) {
+    if (lead.decides && lead.policy.values.merge === "lead" && !declined) {
       if (open && latest.mergeApproval?.pr !== number && reviewClear(root).ok) {
         lead.post("merge", `Approved PR #${number} for merge by the lead's decision`, {
           why: leadMergeSafe(number),
@@ -895,6 +913,8 @@ function lifecycle(
           (latest ?? state).summary,
           number,
           (latest ?? state).checksWaived?.stage,
+          declined,
+          latest?.mergeLeaves,
         ),
         { url, base },
       );
@@ -2393,8 +2413,7 @@ function lifecycle(
       !(
         doneEnding === "merged" &&
         doneBefore === undefined &&
-        current.mergeApproval !== undefined &&
-        current.mergeApproval.by !== "lead"
+        approvedByUser(current.mergeApproval)
       );
     const queuedRefusal = async () =>
       (await askPolicy(pi.events, ctx.sessionManager.getSessionId())).queued
@@ -2648,7 +2667,7 @@ function lifecycle(
         ending === "merged" &&
         mergedNumber !== undefined &&
         approval?.pr === mergedNumber &&
-        (approval.by === "lead" || workflowLead())
+        !approvedByUser(approval)
           ? mergedNumber
           : undefined;
       const claimMergeNotice = (): boolean => {
@@ -2672,7 +2691,7 @@ function lifecycle(
         mergeLine({
           pr: noticePr ?? 0,
           base: place?.base ?? "the base branch",
-          workflow: workflowLead(),
+          workflow: approval?.by === "agent",
           summary: next.summary,
           doneTask,
         });
@@ -2688,13 +2707,11 @@ function lifecycle(
       } else if (
         ending === "merged" &&
         before === undefined &&
-        approval !== undefined &&
-        approval.by !== "lead" &&
+        approvedByUser(approval) &&
         approval.pr === mergedNumber
       ) {
-        archiveOnSettle = approval.archive;
+        archiveOnSettle = approval.archive && !workflowLead();
         report.push("Done was approved on the merge card.");
-        emitMergeNotice();
       } else {
         // A message can be queued while the gates run.
         const queuedSince = await queuedRefusal();
@@ -2704,7 +2721,8 @@ function lifecycle(
         const decided = lead.decide("done", leadInputs, choices);
         if ("refusal" in decided) return refused(decided.refusal);
         let combined = false;
-        if ("decision" in decided) emitMergeNotice();
+        // The user may not see the Done card of a lead whose merge an agent approved.
+        if ("decision" in decided || approval?.by === "agent") emitMergeNotice();
         else combined = claimMergeNotice();
         const heading =
           before !== undefined
@@ -2772,10 +2790,13 @@ function lifecycle(
     try {
       const { gateTries: _tries, stageEnteredAt: _entered, ...kept } = next;
       // A waiver the user gave while the gate ran is not in `next`.
-      const rest =
-        kept.checksWaived || !latest.checksWaived
+      const rest = {
+        ...(kept.checksWaived || !latest.checksWaived
           ? kept
-          : { ...kept, checksWaived: latest.checksWaived };
+          : { ...kept, checksWaived: latest.checksWaived }),
+        // Nor is a removal from the queue, and its count must not go back.
+        ...(latest.mergeLeaves ? { mergeLeaves: latest.mergeLeaves } : {}),
+      };
       writeState(
         root,
         target !== current.stage

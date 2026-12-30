@@ -546,7 +546,7 @@ export function createWorkflowOwner(
     if (answer === undefined) {
       closedByUser.add(questionId);
       await tell(
-        `The user closed your card about question ${questionId} without a pick. When they replied in text, their message is in this thread: answer what they asked from what you know. Then pass their decision on with answer_subtask_question, decided_by user, in their words, or put the question to them again with ${PUT_QUESTION_TOOL}.`,
+        `The user closed your card about question ${questionId} without a pick. When they replied in text, their message is in this thread: answer what they asked from what you know. Then pass their decision on with answer_subtask_question, decided_by user, or put the question to them again with ${PUT_QUESTION_TOOL}. When their reply means one of the answers the card takes, give that answer exactly as the card writes it. Otherwise give their words.`,
       );
       return;
     }
@@ -643,10 +643,17 @@ export function createWorkflowOwner(
       };
     answering.add(questionId);
     try {
+      // The mark follows what main saw of the user, not the agent's claim.
+      const usersAnswer =
+        picked || (closedByUser.has(questionId) && decision?.decidedBy === "user");
       await host.respond(
         owner,
         card.kind === "select"
-          ? { requestId: questionId, value: answer }
+          ? {
+              requestId: questionId,
+              value: answer,
+              ...(usersAnswer ? {} : { byAgent: true as const }),
+            }
           : { requestId: questionId, confirmed: answer === "Confirm" },
       );
     } catch (error) {

@@ -181,7 +181,9 @@ test("every card of the workflow's own leads is relayed, once each, and answered
   expect(result).toMatchObject({ answered: true, taskId: "TASK-1.2", question: "Which database?" });
   expect(refused.answered).toBe(false);
   expect(refused).toMatchObject({ reason: expect.stringContaining("already has an answer") });
-  expect(responded).toEqual([{ ref: ref("L1"), response: { requestId: "q1", value: "Postgres" } }]);
+  expect(responded).toEqual([
+    { ref: ref("L1"), response: { requestId: "q1", value: "Postgres", byAgent: true } },
+  ]);
 });
 
 test("answer_subtask_question answers through main and records the answer, and refusals record nothing", async () => {
@@ -820,7 +822,9 @@ test("a lead's card shown again after a launch is sent only when its entry point
 
   const answered = await owner.answerQuestion(ref("wf-1"), "q1", "Postgres");
   expect(answered.answered).toBe(true);
-  expect(responded).toEqual([{ ref: ref("L1"), response: { requestId: "q1", value: "Postgres" } }]);
+  expect(responded).toEqual([
+    { ref: ref("L1"), response: { requestId: "q1", value: "Postgres", byAgent: true } },
+  ]);
 
   // The user's pick on the card shown again goes on to the lead's card, with no message.
   await owner.settleUserCard(
@@ -835,4 +839,109 @@ test("a lead's card shown again after a launch is sent only when its entry point
     response: { requestId: "d1", confirmed: true },
   });
   expect(delivered).toHaveLength(1);
+});
+
+test("an answer counts as the user's only after the user answered or closed a card about it", async () => {
+  const settings = withDecisionDefault(EMPTY_LEAD_DECISION_SETTINGS, "project", "merge", "lead");
+  const records = [workflow("W1", "wf-1", [lead("TASK-1.2", 1, "L1")])];
+  const merge = (requestId: string): SessionExtensionDialogRecord => ({
+    kind: "select",
+    requestId,
+    title: "PR #21 is ready. Merge it?",
+    options: ["Merge, keep open", "Not yet"],
+    decisionType: "merge",
+  });
+  const dialogs = ["m1", "m2", "m3", "m4"].map(merge);
+  let own: SessionExtensionDialogRecord[] = [];
+  const delivered: string[] = [];
+  const responded: HostUiResponse[] = [];
+  const host: WorkflowOwnerHost = {
+    workflows: () => records,
+    saveWorkflows: async () => undefined,
+    workspacePath: () => undefined,
+    isArchived: () => false,
+    isArchiving: () => false,
+    isRunning: () => false,
+    archiveLead: async () => undefined,
+    publishWorkflows: () => undefined,
+    threadTitle: () => "Epic thread",
+    startLead: async () => {
+      throw new Error("not expected");
+    },
+    deliver: async (_to, text) => {
+      delivered.push(text);
+    },
+    pendingDialogs: (of) => (of.sessionId === "wf-1" ? own : dialogs),
+    ...cardRoutingFake({
+      workflows: () => records,
+      openThreads: () => [ref("L1"), ref("wf-1")],
+      workspaces: () => [
+        workspace(
+          "ws",
+          "primary",
+          ["wf-1", "L1"].map((id) => session(id)),
+        ),
+      ],
+      settings: () => settings,
+    }),
+    appendNoteOnce: async () => true,
+    appendNote: async () => undefined,
+    respond: async (_of, response) => {
+      responded.push(response);
+    },
+  };
+  const owner = createWorkflowOwner(host);
+  const wf = ref("wf-1");
+  const put = (questionId: string) => {
+    const result = owner.putQuestion(wf, {
+      questionId,
+      question: "Merge it?",
+      context: "The pull request is ready.",
+      askReason: "The user wants to see this one.",
+      options: [
+        { label: "Merge (recommended)", answer: "Merge, keep open" },
+        { label: "Not yet", answer: "Not yet" },
+      ],
+    });
+    if (!result.put) throw new Error(result.reason);
+    const shown = {
+      kind: "select" as const,
+      requestId: `own-${questionId}`,
+      title: result.title,
+      options: [...result.labels],
+      passOn: result.passOn,
+    };
+    own = [shown];
+    return async (pick?: string) => {
+      own = [];
+      await owner.settleUserCard(wf, shown, pick);
+    };
+  };
+  const passOn = async (questionId: string, decidedBy: "user" | "workflow") =>
+    expect(
+      await owner.answerQuestion(wf, questionId, "Merge, keep open", {
+        decidedBy,
+        reason: "Ready.",
+        cost: "None.",
+        impact: "It merges.",
+      }),
+    ).toMatchObject({ answered: true });
+  const answer = { value: "Merge, keep open" };
+
+  await passOn("m1", "user");
+  expect(responded.at(-1)).toEqual({ requestId: "m1", ...answer, byAgent: true });
+
+  await put("m2")();
+  expect(delivered.at(-1)).toContain(
+    "When their reply means one of the answers the card takes, give that answer exactly as the card writes it. Otherwise give their words.",
+  );
+  await passOn("m2", "user");
+  expect(responded.at(-1)).toEqual({ requestId: "m2", ...answer });
+
+  await put("m3")("Merge (recommended)");
+  expect(responded.at(-1)).toEqual({ requestId: "m3", ...answer });
+
+  await put("m4")();
+  await passOn("m4", "workflow");
+  expect(responded.at(-1)).toEqual({ requestId: "m4", ...answer, byAgent: true });
 });

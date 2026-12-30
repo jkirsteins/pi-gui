@@ -242,7 +242,13 @@ test("the lead merges only at the head of the merge queue", () => {
   assert.match(monitor, /After a `merge-queue-left` message, do not merge/);
   assert.match(monitor, /"Leave queue"/);
   const workflow = read("workflow-lead.md");
-  assert.match(workflow, /puts the task in the merge queue/);
+  assert.match(workflow, /Your merge card is one of these cards/);
+  assert.match(
+    workflow,
+    /Only a Merge option on it approves the merge and puts the task in the merge queue/,
+  );
+  assert.match(workflow, /are answered in the workflow thread/);
+  assert.ok(!workflow.includes("standing approval"));
   assert.match(workflow, /Merge only when the queue says so, with the Merge section's steps/);
   assert.match(workflow, /report it to the workflow thread with `send_message_to_thread`/);
   assert.ok(!workflow.includes("merge-approved"));
@@ -364,17 +370,17 @@ test("the lead has the base merged only on the merge queue's update message, wit
   assert.doesNotMatch(decisions, /when the pull request is safe/);
 });
 
-test("a workflow lead is told that its task joins the merge queue as soon as the pull request is open", () => {
+test("a workflow lead is told that its task joins the merge queue only after a merge option", () => {
   const workflow = read("workflow-lead.md");
   assert.match(
     workflow,
-    /As soon as the pull request is open and not a draft and the review log has no open blocking finding, pi-gui puts the task in the merge queue/,
+    /Only a Merge option on it approves the merge and puts the task in the merge queue/,
   );
   assert.match(
     workflow,
     /The queue merges it only when every required check passed on a commit that holds the latest base/,
   );
-  assert.doesNotMatch(workflow, /has no conflicts/);
+  assert.doesNotMatch(workflow, /As soon as the pull request is open/);
 });
 
 test("the implementer keeps working until its scenarios pass and stops early only to report to the lead", () => {
