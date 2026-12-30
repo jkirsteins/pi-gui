@@ -9,7 +9,7 @@
 - [x] 1.1 Write `packages/pi-sdk-driver/test/branch-switch.test.mts` with the driver scenario. Use the real supervisor with a temporary agent folder, as `context-edit-transcript.test.mts` does. See it fail.
 - [x] 1.2 Add `saveBranchSwitch` and `chosenLeafId` to `packages/pi-sdk-driver/src/session-supervisor.ts`. Call them from `navigateSessionTree`, from the extension's `navigateTree` and from `getSessionTree`. See the test pass.
 - [x] 1.3 Write `apps/desktop/tests/core/tree-branch-switch.spec.ts` with the two desktop scenarios. Use `startStopWorkRig`, `timeUntil` and `rig.server.requests`. For the time, switch back and forth 4 times and compare the median with 150 ms, because one slow frame on a busy machine is not a defect.
-- [x] 1.4 Run the existing tree tests 10 times in a row. Report both results, with the cause of each failure.
+- [ ] 1.4 Run the existing tree tests 10 times in a row. Report both results, with the cause of each failure.
   - The test that switches branches must pass 10 of 10: `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE pnpm --filter @pi-gui/desktop run test:core:tree-command --grep "opens /tree from the composer" --repeat-each=10`
   - The whole `tree-command.spec.ts`: `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE pnpm --filter @pi-gui/desktop run test:core:tree-command --repeat-each=10`
 
