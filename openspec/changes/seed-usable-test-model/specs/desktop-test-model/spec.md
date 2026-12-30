@@ -10,7 +10,7 @@ A desktop test that starts the app with the shared default test setup SHALL get 
 - **THEN** the Send button is enabled and main gets the message
 - **Verified by:** `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/composer-draft-sync.spec.ts -g "a slow send that fails keeps its text and its error"`
 
-#### Scenario: Wrong model variables in the shell do not reach the test app
+#### Scenario: The default model stays GPT-5 when the shell names another model
 
 - **WHEN** the shell sets `PI_MODEL` and `PI_PROVIDER` to a model that does not exist, and a test starts the app with the default setup and creates a thread
 - **THEN** the composer's model menu shows "OpenAI - GPT-5 - API key" as the default, and the user can switch the thread to GPT-4o

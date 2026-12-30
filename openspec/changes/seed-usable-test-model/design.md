@@ -34,15 +34,18 @@
    | `composer-responsive-actions`: "a pending send does not run a command from the slash menu" | the same test (extended) |
    | `composer-responsive-actions`: "a rejected send keeps its text and shows the error under the composer" | "an older failed send and a newer rejected send" (extended) |
    | `composer-responsive-actions`: "a newer rejected send does not replace text the user retyped" | Rust test `a_failed_send_is_kept_when_its_text_cannot_go_back` in `crates/pi-client-wasm/tests/client_core.rs` |
-   | `stop-running-prompt`: the `/tmp/notes.md summarise this file` variant | `tests/unit/composer-submit-dispatch.spec.ts` |
+   | `stop-running-prompt`: the `/tmp/notes.md summarise this file` variant | `tests/unit/composer-submit-dispatch.spec.ts`, only for the function `composerSubmitNeedsSenderView`; not that main passes the thread's commands into it |
 
 5. **The prefix and Dismiss checks go into "an older failed send and a newer rejected send".** There the request to main really rejects, so Electron adds its prefix. In "a send that fails after the thread showed running still shows its error", main answers with a state that holds the error, so a prefix check there could never fail.
-6. **A search checks that the five tests are gone.** It leaves out `openspec/changes`, where this change and archived ones name them. Its patterns are written so that they do not match themselves, because the scenario becomes part of `openspec/specs`. The accepted `composer-send` spec no longer names any of the five, because `jk` has since removed its `Verified by` lines.
+6. **A search checks that the five tests are gone.** It leaves out `openspec/changes`, where this change and archived ones name them. Its patterns are written so that they do not match themselves, because the scenario becomes part of `openspec/specs`. The accepted `composer-send` spec no longer has commands that run any of the five, because `jk` has since removed its `Verified by` lines. Two of its scenario headings have nearly the same words as removed tests. "A rejected send keeps its text and shows the error under the composer" stays, because it describes what the app does. "A newer rejected send does not replace text the user retyped" goes at the archive.
 7. **No scenario counts the tests in a file.** Other tasks add tests to `composer-responsive-actions.spec.ts`.
 
 ## Risks / Trade-offs
 
 - [A case loses its check] The user changes the text and types back exactly the text that an older failed send had put back. `may_restore` in `crates/pi-client-core/src/outgoing.rs` handles it with an edit count. The Rust test covers different typed text, not this case. The user chose this cut.
+- [No longer checked] Escape in the slash menu during a pending send. The old step would have passed even if Escape did nothing.
+- [No longer checked] A send to an idle thread with an empty composer that main rejects, in the running app. A Rust test covers the text going back.
+- [No longer checked] A prompt that starts with a file path, in the running app. The unit test checks only the function `composerSubmitNeedsSenderView`, not that main passes the thread's commands into it.
 - [A core test that expected no GPT-5 changes] The spike ran the core tests that the repair reaches. See "Spike results".
 
 ## Review bar
@@ -60,6 +63,9 @@ The scenario checks prove:
 The checks leave out:
 
 - Text that the user retyped to equal an older failed send's text. See Risks.
+- Escape in the slash menu during a pending send. The old step would have passed even if Escape did nothing.
+- A send to an idle thread with an empty composer that main rejects, in the running app. A Rust test covers the text going back.
+- A prompt that starts with a file path, in the running app. The unit test checks only the function `composerSubmitNeedsSenderView`, not that main passes the thread's commands into it.
 - That no other test is removed. The reviewer reads this in the diff.
 - The other core tests on the shared setup. No scenario covers them. The spike ran those that the repair reaches, and the repair broke none (see "Spike results"). Task 3.1 runs the files that this cause broke again. The fork's CI does not run core tests.
 - Core tests that fail for another cause.

@@ -21,7 +21,7 @@ When a send fails, the composer SHALL show the sent text again under the existin
 
 #### Scenario: A rejected send keeps its text and shows the error under the composer
 
-- **WHEN** main's send handler is held and set to fail with "forced send failure", the user types "second attempt" and sends it, and the handler is released
+- **WHEN** an older send, "first attempt", to a thread that shows as running has not been answered yet, main's send handler is held and set to fail with "forced send failure", the user types "second attempt" and sends it, the older send then fails and the composer shows "first attempt", and the held send is released
 - **THEN** the composer shows "second attempt"
 - **AND** the alert area under the composer shows an alert containing "forced send failure" and not containing "Error invoking remote method"
 - **AND** clicking the alert's Dismiss button removes the alert
