@@ -21,8 +21,8 @@
 
 ## 3. Finish
 
-- [ ] 3.1 Run `external-change-sync.spec.ts`, `transcript-staleness.spec.ts` and `pnpm --filter @pi-gui/pi-sdk-driver test`.
-- [ ] 3.2 Run lint and typecheck. Check that no count in `scripts/client-core-ratchet.json` goes up.
+- [x] 3.1 Run `external-change-sync.spec.ts`, `transcript-staleness.spec.ts` and `pnpm --filter @pi-gui/pi-sdk-driver test`.
+- [x] 3.2 Run lint and typecheck. Check that no count in `scripts/client-core-ratchet.json` goes up.
 
 ## Scenario checks
 
