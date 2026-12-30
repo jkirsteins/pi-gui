@@ -14,8 +14,8 @@ Paths are under `plugins/lifecycle/` unless they start with `apps/`. Decisions a
 
 ## 2. The default and the lead's rule
 
-- [ ] 2.1 `roles.json`: set the implementer's effort to `low`.
-- [ ] 2.2 `prompts/lead.md`, Build section: replace the `medium` line and the `low` line of the effort rule with these two lines:
+- [x] 2.1 `roles.json`: set the implementer's effort to `low`.
+- [x] 2.2 `prompts/lead.md`, Build section: replace the `medium` line and the `low` line of the effort rule with these two lines:
 
   ```text
   - `low` by default. Every brief points at an approved change whose scenarios describe the work.
@@ -28,15 +28,15 @@ Paths are under `plugins/lifecycle/` unless they start with `apps/`. Decisions a
 
 An implementer brief at `medium` without a `Reason:` line is now refused.
 
-- [ ] 3.1 Change the implementer briefs from `medium` to `low`, and the efforts expected from them:
+- [x] 3.1 Change the implementer briefs from `medium` to `low`, and the efforts expected from them:
   - `test/lifecycle-role-recovery.test.ts`: three briefs, and the expected efforts in two tests
   - `test/lifecycle-workers.test.ts`: the `IMPLEMENTER` constant
   - `test/lifecycle-model-fallback.test.ts`: "an implementer whose model cannot be set is blocked and tries no fallback"
   - `test/lifecycle-setup-offer.test.ts`: "briefed threads and threads without a UI get no setup card". It passes either way, but a refused brief is not what it tests.
-- [ ] 3.2 `test/assign.test.ts`: in "an effort at or below the role's default needs no reason", use a babysitter at `medium` in place of the implementer at `medium`. In "a brief that raises effort without a reason is refused and blocks the thread", add an implementer at `medium`.
-- [ ] 3.3 `test/roles.test.ts`: in "the babysitter runs on Sonnet at medium and the other roles keep their models", expect `low` for the implementer.
-- [ ] 3.4 `test/prompts.test.ts`: replace "the lead starts implementers at medium and uses low for mechanical work" with "the lead starts implementers at low and pi-gui raises them after a failed check".
-- [ ] 3.5 `apps/desktop/tests/unit/thread-default.spec.ts`: in "each kind of thread has its own default", expect `low` for the implementer.
+- [x] 3.2 `test/assign.test.ts`: in "an effort at or below the role's default needs no reason", use a babysitter at `medium` in place of the implementer at `medium`. In "a brief that raises effort without a reason is refused and blocks the thread", add an implementer at `medium`.
+- [x] 3.3 `test/roles.test.ts`: in "the babysitter runs on Sonnet at medium and the other roles keep their models", expect `low` for the implementer.
+- [x] 3.4 `test/prompts.test.ts`: replace "the lead starts implementers at medium and uses low for mechanical work" with "the lead starts implementers at low and pi-gui raises them after a failed check".
+- [x] 3.5 `apps/desktop/tests/unit/thread-default.spec.ts`: in "each kind of thread has its own default", expect `low` for the implementer.
 
 These use an implementer brief at `medium` but never pass it through the plugin, so leave them: `apps/desktop/tests/unit/freeform-threads.spec.ts`, `apps/desktop/tests/core/sidebar-child-activity.spec.ts` and `apps/desktop/tests/core/child-parent-flag.spec.ts`.
 

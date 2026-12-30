@@ -93,7 +93,7 @@ test("the babysitter runs on Sonnet at medium and the other roles keep their mod
     const r = resolveRole(role, table);
     assert.deepEqual(
       [r.provider, r.modelId, r.effort],
-      ["claude-bridge", "claude-sonnet-5-6", "medium"],
+      ["claude-bridge", "claude-sonnet-5-6", role === "implementer" ? "low" : "medium"],
       role,
     );
   }

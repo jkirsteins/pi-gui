@@ -398,10 +398,11 @@ test("the implementer does not stop to confirm a plan or ask what it can answer 
   );
 });
 
-test("the lead starts implementers at medium and uses low for mechanical work", () => {
+test("the lead starts implementers at low and pi-gui raises them after a failed check", () => {
   const build = section(read("lead.md"), "Build");
-  assert.match(build, /^\s*- `medium` by default\./m);
-  assert.match(build, /^\s*- `low` for mechanical work/m);
+  assert.doesNotMatch(build, /`medium` by default/);
+  assert.match(build, /^\s*- `low` by default\./m);
+  assert.match(build, /pi-gui runs the implementer at `high`/);
 });
 
 test("the lead raises effort only after a worker skipped work", () => {
