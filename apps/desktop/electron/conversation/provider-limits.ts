@@ -157,23 +157,27 @@ export class ProviderLimitTracker {
     const entry = account.entry;
     switch (event.state) {
       case "refused": {
-        if (entry?.kind === "refused") {
-          adopt(entry, event);
-          if (event.resetsAt && event.resetsAt !== entry.resetsAt) {
-            entry.resetsAt = event.resetsAt;
-            this.armEntry(account, entry);
-          }
+        const resetMs = event.resetsAt ? Date.parse(event.resetsAt) : undefined;
+        if (resetMs !== undefined && resetMs <= this.now()) return undefined;
+        const current = entry?.kind === "refused" ? entry : undefined;
+        if (current) adopt(current, event);
+        const next = current ?? this.replaceEntry(account, event, "refused");
+        if (resetMs === undefined) return current ? undefined : next;
+        const shownMs = current?.resetsAt ? Date.parse(current.resetsAt) : undefined;
+        if (shownMs !== undefined && resetMs < shownMs && !samePeriod(resetMs, shownMs)) {
           return undefined;
         }
-        const next = this.replaceEntry(account, event, "refused");
-        if (!event.resetsAt) return next;
-        const resetMs = Date.parse(event.resetsAt);
+        if (current && (shownMs === undefined || resetMs > shownMs)) {
+          current.resetsAt = event.resetsAt;
+          this.armEntry(account, current);
+        }
         account.reachedResets = account.reachedResets.filter(
           (reset) => reset + RESET_TOLERANCE_MS > this.now(),
         );
         if (account.reachedResets.some((reset) => samePeriod(reset, resetMs))) return undefined;
         account.reachedResets.push(resetMs);
-        return next;
+        // A reset that only completes a line already shown is not news.
+        return current && shownMs === undefined ? undefined : next;
       }
       case "extraUsage": {
         if (entry?.kind === "extraUsage") {

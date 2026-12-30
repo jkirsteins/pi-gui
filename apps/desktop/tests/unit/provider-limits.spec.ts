@@ -170,3 +170,18 @@ test("a late refusal of a period that ended does not notify again", () => {
   expect(started).toHaveLength(1);
   tracker.dispose();
 });
+
+test("only a refusal with a new and later reset replaces the reached line and notifies", () => {
+  const { tracker, started, send } = tracked();
+  const reset = Date.now() + HOUR;
+  const refuse = (resetMs: number) =>
+    send("claude-bridge", "refused", { billing: "plan", resetsAt: iso(resetMs) });
+  const week = reset + 48 * HOUR;
+  refuse(reset);
+  refuse(week);
+  refuse(Date.now() - HOUR);
+  refuse(reset);
+  expect(tracker.statuses().map((status) => status.resetsAt)).toEqual([iso(week)]);
+  expect(started.map((status) => status.resetsAt)).toEqual([iso(reset), iso(week)]);
+  tracker.dispose();
+});
