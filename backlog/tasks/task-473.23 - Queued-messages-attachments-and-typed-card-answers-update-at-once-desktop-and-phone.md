@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-26T03:55:58Z'
-updated_date: '2026-12-28T14:20:43Z'
+updated_date: '2026-12-30T07:12:13Z'
 labels:
   - desktop
   - ios
@@ -35,10 +35,13 @@ Scope: optimistic overlays in the shared client core for the queue list and atta
 - [ ] #1 With removeQueuedComposerMessage held, the queued row is gone within 150 ms, on desktop and phone
 - [ ] #2 With delivery held, a typed card answer hides the card and shows a sending message within 150 ms
 - [ ] #3 A failure restores the previous state with a visible error
+- [ ] #4 A message queued for the next turn moves into the transcript at once, marked as queued with its queue actions, on desktop and phone, and the separate queued list above the input box goes away
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-28 from TASK-349 (PR #289, found by its designer, not reported by a user): one rare race still loses the earlier draft. The user had a draft, opened the edit of a queued message, pressed Enter on the edit at the moment the agent took the queued message, and the edit's send then failed for another reason (for example an extension command refused in the queue). The edited text stays in the composer but the earlier draft is lost. Nothing is sent twice. TASK-349 left it because a fix needs a different way to track an accepted edit, too risky in its last fix round. When this task rebuilds queue edits in the shared core, keep the earlier draft in this case too (rule P5), with a test.
+
+2026-12-30 workflow decision: TASK-473.7 was split by message state. Queued messages in the transcript (the user's SMS rule, extended to queued messages) move here from TASK-473.7, since this task already rebuilds the queue in the shared core. Remove TASK-473.7's interim sent-to-queued rule when doing it.
 <!-- SECTION:NOTES:END -->
