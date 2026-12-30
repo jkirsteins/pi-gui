@@ -20,6 +20,20 @@ All spikes ran on 2026-12-30 in a clone, with pi 1.12.0, through the real window
 | Can a retry with the same id deliver twice? | No. After the loss, two sends at once and a third with one id left one copy on disk. |
 | In which order do the pushes of a refused send arrive? | The transcript without main's row comes first, the state and the answer after it. So the window must keep its own row until the answer, or there is a gap. |
 
+The second set ran on 2026-12-30 for review fix round 1, in a clone of the pull request's head `9ba69d582`.
+
+| Question | Result |
+| --- | --- |
+| Does the user `message_end` prove that pi saved the message? | No. With a failed write (ENOSPC) pi goes on, and `sendUserMessage` resolves. pi takes the entry out of the session again. In a microtask after `message_end`, the session's leaf entry is the same message object only when the write worked. |
+| Can a saved queued message come back to the composer? | Yes. A process killed right after the save left "die saved" on disk and in the composer. With the ids read from the session file, only the unsaved message came back. |
+| Does the text move from the draft to the message in one write? | Yes. The app was killed while a message was on its way. `ui-state.json` had the message and no draft. The next start showed it once, as failed, with its image. Retry delivered it once. |
+| What if `ui-state.json` cannot be written? | Nothing is lost. The failed row shows. After a kill, the older file still has the draft, and its image is still saved: both were back in the composer. When the disk works again before the quit, the quit saves the failed row. |
+| What if the app quits during a slow write? | The quit waits. The next start had both failed rows. |
+| pi has the message, but the app died before it noted that? | The next start found the id in the session file. It showed the message once, not as failed, and dropped its saved text. |
+| Whose image is it? | Removing a composer image, and sending a new message with an image, left only the failed message's image in the thread's file, and no backup. Edit and then a kill: text and image were in the composer. Removing that image left none. |
+| A thread removed while its failure is being saved? | No text in `ui-state.json` and no attachment file. An `AttachmentStore` test with a removal during the first write also left no file. |
+| Do other tests break? | The desktop unit tests and the driver tests pass, once four test fakes know the new functions. One driver test and one unit test failed under high machine load and passed alone. The `sent-messages` tests and the crash tests of `runtime-process` pass. |
+
 ## Decisions
 
 ### 1. The core decides which own messages show after the transcript
@@ -40,23 +54,49 @@ Alternative: keep a failed row at the place where it was sent. Rejected. It need
 
 All in `packages/pi-sdk-driver/src/session-supervisor.ts`:
 
-- When pi's `preflightResult` says `started`, keep the accept callback on the record. Call it in a microtask after the user `message_end`, when pi has written the message. A message that an extension handled itself is reported at once, as today.
+- **What "saved" means, in one place.** pi writes the user message right after the user `message_end`, and takes it out of the session when the write fails. So a microtask after that event compares the session's leaf entry with the message. The same object means saved. Nothing else in the driver decides this.
+- When pi's `preflightResult` says `started`, keep the accept callback on the record. Call it when the message is saved. When pi's prompt returns and the callback was not called, the send fails with "pi could not save the message." A message that an extension handled itself is reported at once, as today.
 - At the user `message_start`, a queued message becomes `startingQueuedMessage` and its id counts as started, so Steer, Edit and Delete answer "The queued message is gone." as today.
-- The queue in every snapshot includes `startingQueuedMessage`. It leaves at the user `message_end`, together with `queuedMessageStarted`. This also covers a queued message that starts an idle thread, which today is in no list until pi starts it.
+- The queue in every snapshot includes `startingQueuedMessage`. It leaves by the table below. This also covers a queued message that starts an idle thread, which today is in no list until pi starts it.
 - When such a start fails, clear `startingQueuedMessage` before the queue is published. Otherwise the message shows twice.
+
+What ends a starting queued message:
+
+| End | What happens |
+| --- | --- |
+| pi saved it | It leaves the queue, together with `queuedMessageStarted`. |
+| An extension handled it | It leaves the queue, and the driver publishes the queue. |
+| pi could not save it | It goes back to the front of the queue. It starts again only after the user's next action, as after any failed queued start. |
+| The process died | Main reads the message ids in the session file. It moves only the messages that are not there to the composer. |
+
+Main reads the file itself, without a pi process, because after a crash no process may start until a thread is used. When the file cannot be read, all messages go to the composer: a double text is better than a lost one. When a paused thread resumes, the driver skips queued messages that the session already has, as it does for thread messages.
 
 The queued list above the composer therefore shows a starting message until pi has saved it. This half is here for the crash, not for the list: main moves to the composer only what its queue still holds.
 
 So a process that dies before the write makes a sent message an ordinary failed send on both surfaces, and leaves a queued one in the queue, which the existing crash rule moves to the composer. The desktop and the phone need no rule of their own for this case.
 
-Alternative: look for the id with `hasUserMessage` after a crash. Rejected. It needs a second path in main, and main has already dropped the text by then.
+Alternative: only look for the id after a crash, and leave the driver as it is. Rejected. Main has already dropped the text of a sent message by then.
 
-### 3. Main keeps the desktop's failed messages
+### 3. Main keeps the desktop's messages that pi has not taken
 
-Image data lives in main and not in the window, so main keeps the failed message. When a message the user sent from the window fails, main stores its id, text, reason and attachments per thread, clears the draft it was sent from, and does not record a thread error. The state gets `failedMessages` for the open thread, next to `queuedComposerMessages`. The list is saved like the drafts, and its images go into the attachment store. There is no limit on the number. Removing a thread removes them.
+Image data lives in main and not in the window, so main keeps the failed message. The rule: **a message that pi has not taken stays in the saved data that the app already has.**
 
-- Retry calls `submitComposer(text, { messageId, retry: true })`. Main takes the text and the attachments from its list, leaves the composer alone, and uses the same id. `SentMessages` already sends one id once. Retry is off while another send of the thread is pending.
-- Edit calls a new `editFailedMessage(messageId)`. Main puts the attachments before those in the composer and drops the message. The core puts the text above the composer's text, with a blank line between, by the rule for an overtaken queue edit.
+- **Text.** `ui-state.json` gets `unsentMessagesBySession`, next to the drafts: id, text, attachment ids, and the reason once it failed. When the send takes the text out of the draft, the message goes in, in the same change. So one atomic write has the text in one place or the other.
+- **Images.** They stay where the composer saved them: in the thread's file in the attachment store. The file holds the images of the composer and of the thread's unsent messages. Every write of the file writes both. Sending, failing and Edit write no image.
+- **End.** When pi or the queue has the message, main first saves `ui-state.json` without it, and then the file without its images. A write that drops an image also drops the backup that still has it.
+- **Failure.** The message gets its reason. Main does not record a thread error. When the save fails, the message stays in memory, and the next save or the quit writes it.
+- **Start.** Main reads the message ids in the session file. A message that is there is dropped. Every other one is failed. One that has no reason was on its way: "pi-gui closed before the message was sent."
+- **Removing a thread** drops its messages with its draft. The removal of the attachment file waits for the writes of that file. A failure that comes after the removal is not kept.
+
+The state gets `failedMessages` for the open thread, next to `queuedComposerMessages`: the unsent messages with a reason. There is no limit on the number.
+
+**This differs from the user's answer on 2026-12-30 in one point.** The answer was: images in the existing attachment store, and only references in the failed-message file. The references are in `ui-state.json` instead, and there is no failed-message file. With two files, one write can work and the other fail, and then the text is in neither. The rest of the answer holds. The attachment store has no cleanup per image: it only removes the file of a thread that is gone. So nothing removes an image that a failed message uses.
+
+No saved data in the old form exists, so there is no migration.
+
+- Retry calls `submitComposer(text, { messageId, retry: true })`. Main takes the text and the attachments from its list, leaves the composer alone, and uses the same id. The message stays in the list until pi has it. `SentMessages` already sends one id once. After a restart its list is empty, so main first asks whether the queue or the session has the id. Retry is off while another send of the thread is pending.
+- Edit calls a new `editFailedMessage(messageId, draft)`. The core puts the text above the composer's text, with a blank line between, by the rule for an overtaken queue edit, and gives main the result. Main sets this draft, puts the attachments before those in the composer and drops the message, in one change. Each message has its own action key, so Edit on a second message does not wait for the first.
+- Retry and Edit name the thread as well as the message. The core takes a failed message only for its own thread, so a late tap after a thread switch does nothing.
 - If the call to main itself fails, main has nothing. The core then keeps the failed message in memory with its text. The attachments are still in the composer, because main never took them.
 
 A slash command that the thread knows, a shell command and an edit of a queued message keep today's path. Main decides with the check it uses now.
@@ -89,22 +129,27 @@ Retry without a connection makes the message wait like any other.
 ## Risks
 
 - **A send stays "Sending" longer when an extension's `agent_start` or `message_end` hook is slow.** The message is not saved until then, so this is true.
+- **`ui-state.json` holds the text of a removed message in its backup until the next save.** This is so for drafts today. Images are not in that file.
 - **Extensions or tests that read the queue between `message_start` and `message_end`** now see the starting message in it. The tests show no such case. Steer, Edit and Delete answer "The queued message is gone." in that time, as they do today for a started message.
 - **A message sent while a turn runs shows at the end of the transcript and then moves to the list above the composer.** This is a visible jump until TASK-473.23 is done.
 - **A failed row at the end stays below newer messages.** The user removes it with Retry, or with Edit and an empty composer.
 
 ## Size
 
-About 2,300 changed lines, of which about 950 are tests: driver 80, core 310, window and main 580, phone core 290, iOS 110. The first version, with the queued rows, was about 2,800.
+About 2,300 changed lines, of which about 950 are tests: driver 80, core 310, window and main 580, phone core 290, iOS 110. The first version, with the queued rows, was about 2,800. The pull request before review had 2,816 lines added and 639 removed.
 
-The change has 18 scenarios: 8 are new, and 10 are existing ones whose requirement changes. That is more than 12, but it is one step already. On 2026-12-30 the workflow lead decided to split by state: sent and failed messages here, queued rows in TASK-473.23, which rebuilds the queue in the core. A further split between the desktop and the phone is not possible, because the user wants both surfaces in one merge. A split between sent and failed messages would leave a refused message with no row and no text.
+Review fix round 1 adds about 440 lines of code and removes about 280, by the spike: driver 90 added, core 15, main and window 335. The store part grows by about 110 lines net, because it now also keeps a message that is on its way. Tests: about 250 lines.
+
+The change has 20 scenarios: 10 are new, and 10 are existing ones whose requirement changes. That is more than 12, but it is one step already. On 2026-12-30 the workflow lead decided to split by state: sent and failed messages here, queued rows in TASK-473.23, which rebuilds the queue in the core. A further split between the desktop and the phone is not possible, because the user wants both surfaces in one merge. A split between sent and failed messages would leave a refused message with no row and no text.
 
 ## Review bar
 
 The scenario checks prove:
 
 - In the real desktop app: a held send shows its row within 150 ms, and the same element becomes the confirmed message, once.
-- In the real desktop app with a real pi process: a refused message with an image stays as a failed row, survives a restart, is delivered once with its image by Retry, and moves into the composer by Edit. When the pi process dies before saving a message, a sent one becomes a failed row and a queued one goes back into the composer.
+- In the real desktop app with a real pi process: a refused message with an image stays as a failed row, survives a restart, is delivered once with its image by Retry, and moves into the composer by Edit. When the pi process dies before saving a message, a sent one becomes a failed row and a queued one goes back into the composer. One that was saved does not come back.
+- In the real desktop app, killed while a message is on its way: the message is there after the start, it is delivered once, and its image is in no saved attachment file after that.
+- In the driver with real pi: a message that pi could not write, or that an extension handled, is never reported wrongly.
 - On the iOS simulator with the fake desktop: the sending and failed rows show, and Retry and Edit work.
 - In the shared core, through both adapters: no duplicate and no gap in each order of updates, also when the message goes into the queue, and the rules for Retry and Edit.
 - In the phone core: failed messages survive a restart, end with the pairing, and keep their attachments only as long as needed.
@@ -118,5 +163,7 @@ They leave out, as accepted risk:
 - The phone app being killed while a message is on its way over an open connection.
 - The text of a phone message whose upload the desktop refuses. It is lost today, and TASK-473.24 fixes it.
 - The jump of a message from the transcript to the queued list, until TASK-473.23.
+- A disk that stays full until the app is killed. The message is then back as the draft with its images, and not as a failed row.
+- A message that pi saved just before its process died, when the answer did not arrive. Its failed row hides behind the transcript's row, and its saved text and image go at the next start.
 - Failed messages of one surface on the other. Each surface shows only its own.
 - The first message of a new thread.

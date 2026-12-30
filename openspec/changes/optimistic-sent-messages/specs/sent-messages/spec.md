@@ -29,7 +29,7 @@ When the user sends a message in an open thread, the desktop window and the phon
 
 ### Requirement: A message that fails to send stays in the transcript
 
-A message that the host refuses, or that pi did not save because its process ended, SHALL stay at the end of the transcript with a red "Failed to send", the reason, Retry and Edit. It SHALL NOT go into the composer on its own. Retry SHALL send it again with its attachments and its id, and pi SHALL get it at most once. Edit SHALL move its text and attachments into the composer, above what is there. Failed messages SHALL survive an app restart, with no limit on their number.
+A message that the host refuses, or that pi did not save, SHALL stay at the end of the transcript with a red "Failed to send", the reason, Retry and Edit. It SHALL NOT go into the composer on its own. Retry SHALL send it again with its attachments and its id, and pi SHALL get it at most once. Edit SHALL move its text and attachments into the composer, above what is there. Failed messages SHALL survive an app restart, with no limit on their number.
 
 #### Scenario: A failed message survives a restart of the desktop app and is retried or edited
 
@@ -39,6 +39,8 @@ A message that the host refuses, or that pi did not save because its process end
 - **THEN** the model gets "with picture" once, with its image, and the transcript shows it once and not as failed
 - **WHEN** the user types "typed" and clicks Edit on "second try"
 - **THEN** the composer holds "second try", a blank line and "typed", and no failed message is left
+- **WHEN** pi refuses "third" and "fourth", each sent with one image, main's edit handler is held, the user clicks Edit on both, and the handler is released
+- **THEN** the composer holds both texts and both images, and no failed message is left
 
 #### Scenario: A message is failed when pi's process ends before it saved it
 
@@ -49,6 +51,8 @@ A message that the host refuses, or that pi did not save because its process end
 - **THEN** the session file has "die after accept" once
 - **WHEN** the user queues "die queued" while a reply runs, and the hook kills the process when pi starts "die queued", before pi saved it
 - **THEN** the composer holds "die queued", and the transcript has no row for it
+- **WHEN** the user clears the composer and queues "die saved" and "still waiting" while a reply runs, and the hook kills the process right after pi saved "die saved"
+- **THEN** the composer holds only "still waiting", and the session file has "die saved" once
 
 #### Scenario: The core gives failed messages the same rules on both surfaces
 
@@ -64,6 +68,21 @@ A message that the host refuses, or that pi did not save because its process end
 - **AND** "one" offers Retry and Edit, "look" offers only Edit and its reason says that the attachments are gone, and no command goes out on its own
 - **WHEN** the user unpairs
 - **THEN** no failed message is left in the core or in the stores
+
+### Requirement: The desktop saves a message until pi has it
+
+On the desktop, a message SHALL be in the saved data from the moment it leaves the draft until pi has saved it or the queue has it. One still there when the app ended SHALL be failed after the next start, unless pi has saved it. The saved attachments, with their backups, SHALL hold an image only while the composer, or a message on its way or failed, uses it.
+
+#### Scenario: A message and its image survive a killed app, and the image goes with the message
+
+- **WHEN** the user sends "on its way" with one image, pi does not answer, and the app is killed and starts again
+- **THEN** "on its way" shows once, as failed with "pi-gui closed before the message was sent.", with its image, and the composer is empty
+- **WHEN** the user pastes another image into the composer and removes it
+- **THEN** the saved attachment files of the thread, with their backups, hold only the image of "on its way"
+- **WHEN** the user clicks Retry and the reply has ended
+- **THEN** the session file has "on its way" once, and no saved attachment file or backup holds an image
+- **WHEN** the app is killed, the saved data from before the Retry is put back, and the app starts again
+- **THEN** the transcript shows "on its way" once and not as failed
 
 ### Requirement: The phone app draws sent and failed messages
 

@@ -60,6 +60,10 @@
 - The core gives failed messages the same rules on both surfaces: `node scripts/check-cargo-test.mjs pi-remote-core client_core suite_retry_and_edit_of_a_failed_message && node scripts/check-cargo-test.mjs pi-client-wasm client_core suite_retry_and_edit_of_a_failed_message`
 - Failed messages survive a restart of the phone app and end with the pairing: `node scripts/check-cargo-test.mjs pi-remote-core waiting failed_messages_survive_a_restart_and_end_with_the_pairing`
 
+#### The desktop saves a message until pi has it
+
+- A message and its image survive a killed app, and the image goes with the message: `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/sent-messages.spec.ts -g "a message and its image survive a killed app"`
+
 #### The phone app draws sent and failed messages
 
 - Sending and failed messages on the simulator: `node apps/ios/scripts/ios.mjs test --only PiUITests/FakeDesktopTests/testSentAndFailedMessagesShowInTheTranscript`
@@ -79,6 +83,7 @@
 
 #### A delivered message is not shown as queued
 
+- A starting queued message leaves the queue only when it was saved or handled: `grep -qF "a starting queued message leaves the queue only when it was saved or handled" packages/pi-sdk-driver/test/message-ids.test.mts && pnpm --filter "@pi-gui/pi-sdk-driver..." run build && env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE node --test packages/pi-sdk-driver/test/message-ids.test.mts`
 - A queued message with an image leaves the queue when it is delivered: `env -u PI_GUI_PROCESS_ROLE -u PI_GUI_RUNTIME_CONFIG -u PI_SESSION_FILE -u PI_SESSION_ID -u PI_GUI_LAG_PROBE PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/remote-api.spec.ts -g "a queued message with an image leaves the queue when it is delivered"`
 
 ### shared-client-core
@@ -105,3 +110,29 @@
 #### A message with attachments waits in memory
 
 - A message with attachments waits and uploads again after a loss: `node scripts/check-cargo-test.mjs pi-remote-core uploads a_message_with_attachments_waits_and_uploads_again_after_a_loss`
+
+## Review fix round 1
+
+All seven findings and the note are accepted. Read `design.md` Decision 2 ("What saved means", and the table under it) and Decision 3 first. Each behaviour below was seen to fail on `9ba69d582`, by a trial test or the reviewer's probe, and to work with the trial fix, unless the line says otherwise.
+
+### The driver (findings 1, 2 and 3)
+
+- [ ] R1 Finding 1, `session-supervisor.ts`: report a message as taken only when pi saved it, as Decision 2 says. When pi's prompt returns and nothing was saved, reject the send with "pi could not save the message." A queued message that was not saved goes back to the front of the queue, at the end of the run or when pi starts the next user message, and does not start on its own.
+- [ ] R2 Finding 2, `session-supervisor.ts`: when an extension handled a queued message, take it out and publish the queue. Do this in both places: after the queued start returns, and when `forgetDeliveredQueuedMessages` shortened the list and nothing starts. Test for R1 and R2: a new test in `message-ids.test.mts`, "a starting queued message leaves the queue only when it was saved or handled". It makes the append of the real session manager throw, for a direct send and for a queued one, and has an `input` hook that handles a queued message.
+- [ ] R3 Finding 3: add `savedMessageIds(sessionFile)` to `pi-message-id.ts`. It reads the user message ids without pi, and skips a line that the crash cut off. In `app-store.ts`, `onProcessLost` hands back only queued messages whose id is not in the file. If the read fails, log it and hand back all. When a paused thread resumes, the driver skips queued messages that the session has. Test: the new step in `runtime-process.spec.ts` "a message pi accepted but did not save becomes a failed message". Kill the process with `setImmediate` in the `message_end` hook: with a longer wait the bug does not show. The fake session managers in `archived-send-guard.test.mts` and `archive-session-if-idle.test.mts` need `getEntries`.
+
+### The saved messages (findings 4 and 5, and the note)
+
+- [ ] R4 Finding 4 and the note: replace `failed-message-store.ts` with `unsentMessagesBySession` in the saved UI state, as Decision 3 says. Remove the file, its folder and its line in `scripts/state-owner-boundary.test.mjs`. Put the list helpers in a file of their own, `conversation/unsent-messages.ts`: `session-state-map.ts` loads the whole driver, which breaks the unit tests that import `app-store-composer.ts`. Tests: the new core test "a message and its image survive a killed app" in `sent-messages.spec.ts`; and in `composer-submit-recovery.spec.ts`, a refused message whose save fails is still a failed message with its image, and no attachment write in that time leaves the image out (this unit test was not tried; the same case was tried in the app).
+- [ ] R5 The note, `atomic-file-write.ts` and `attachment-store.ts`: a write that drops an image also removes the backup. Main saves `ui-state.json` first, then the attachment file, and the quit waits for both. Test in `persisted-data.spec.ts`: "a write that drops an image leaves it in no file".
+- [ ] R6 Finding 5: `AttachmentStore.remove` goes through the write queue of its file, and `listKeys` also gives keys whose first write still runs. A failure that comes after the thread was removed is not kept. Tests: "a removal while the first save runs leaves no file" in `persisted-data.spec.ts`, and one in `composer-submit-recovery.spec.ts` for a failure after the removal (this one was not tried).
+
+### Retry and Edit (findings 6 and 7)
+
+- [ ] R7 Finding 6: the action key of Edit has the message id. `editFailedMessage` also takes the composer's text, so that main changes the draft, the attachments and the message together. Test: the new step in `sent-messages.spec.ts` "a failed message survives a restart and is retried or edited", with two Edits while main's handler is held.
+- [ ] R8 Finding 7: `take_for_retry` and `take_for_edit` in `outgoing.rs` take the thread, and find only a message of that thread. Both surfaces use them. Remove the later thread check in `client.rs`: it runs after the message was taken, so the message is lost. Test in `crates/pi-remote-core/tests/waiting.rs`: "a_late_tap_on_a_failed_message_leaves_the_open_thread_alone", with Retry and with Edit.
+
+### Checks of the round
+
+- [ ] R9 Run the driver tests, the desktop unit tests, `pnpm check`, `pnpm check:rust`, and these core specs: `sent-messages`, `runtime-process`, `queued-messages`, `composer-draft-sync`, `composer-image-limits` and `remote-api`. The fake hosts in `composer-submit-recovery.spec.ts` and `message-ids.spec.ts` need `unsentMessagesBySession`, `persistUiState` and `unsentMessageTaken`.
+- [ ] R10 Run the scenario checks of `sent-messages` and `message-ids` again. Then commit everything under `openspec/` with the fixes.

@@ -11,7 +11,7 @@ On the desktop and on the phone, with one set of rules in the shared Rust core:
 - A sent message shows at the end of the transcript at once, marked "Sending". The confirmed message takes its place, with no duplicate and no gap.
 - A message that fails stays in the transcript with a red "Failed to send", the reason, Retry and Edit. It no longer goes back into the composer on its own.
 - Retry sends the same message with its attachments, and never delivers it twice. Edit moves its text and attachments into the composer, above text that is already there.
-- Failed messages are still there after the app restarts.
+- Failed messages are still there after the app restarts. On the desktop, so is a message that was on its way when the app ended.
 - A message sent while a turn runs also shows as "Sending" at once. When the host has it in its queue, the list above the composer shows it instead.
 - On the phone, a message that is too long to send becomes a failed message with its text.
 - A message that pi accepted but did not save before its process died becomes a failed message. Today it is lost. A queued message in the same case goes back to the composer, like every queued message after a crash.
