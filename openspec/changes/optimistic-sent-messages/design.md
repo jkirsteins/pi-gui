@@ -85,7 +85,7 @@ Image data lives in main and not in the window, so main keeps the failed message
 - **Images.** They stay where the composer saved them: in the thread's file in the attachment store. The file holds the images of the composer and of the thread's unsent messages. Every write of the file writes both. Sending, failing and Edit write no image.
 - **End.** When pi or the queue has the message, main first saves `ui-state.json` without it, and then the file without its images. A write that drops an image also drops the backup that still has it.
 - **Failure.** The message gets its reason. Main does not record a thread error. When the save fails, the message stays in memory, and the next save or the quit writes it.
-- **Start.** Main reads the message ids in the session file. A message that is there is dropped. Every other one is failed. One that has no reason was on its way: "pi-gui closed before the message was sent."
+- **Start.** Main reads the message ids in the session file. A message that is there is dropped. Every other one is failed. One that has no reason was on its way: "The app closed before the message was sent."
 - **Removing a thread** drops its messages with its draft. The removal of the attachment file waits for the writes of that file. A failure that comes after the removal is not kept.
 
 The state gets `failedMessages` for the open thread, next to `queuedComposerMessages`: the unsent messages with a reason. There is no limit on the number.

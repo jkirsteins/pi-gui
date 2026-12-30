@@ -76,7 +76,7 @@ On the desktop, a message SHALL be in the saved data from the moment it leaves t
 #### Scenario: A message and its image survive a killed app, and the image goes with the message
 
 - **WHEN** the user sends "on its way" with one image, pi does not answer, and the app is killed and starts again
-- **THEN** "on its way" shows once, as failed with "pi-gui closed before the message was sent.", with its image, and the composer is empty
+- **THEN** "on its way" shows once, as failed with "The app closed before the message was sent.", with its image, and the composer is empty
 - **WHEN** the user pastes another image into the composer and removes it
 - **THEN** the saved attachment files of the thread, with their backups, hold only the image of "on its way"
 - **WHEN** the user clicks Retry and the reply has ended
