@@ -1,10 +1,10 @@
 ---
 id: TASK-423.6
 title: Decide whether to force the 1h prompt cache TTL for claude-bridge threads
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-16T12:26:58Z'
-updated_date: '2026-12-30T06:12:08Z'
+updated_date: '2026-12-30T06:12:57Z'
 labels:
   - cost-optimization
   - lifecycle
@@ -65,3 +65,9 @@ Not verified: that overage caused the 5m window (inferred, account state not see
 
 If this is reopened: the no-code option is "promptCacheTtl": "1h" in ~/.claude/settings.json, which the bridge loads as user settings. It would also affect terminal use of Claude Code. Reopen if 5m windows become frequent.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Completed without a merge: The user decided to change nothing. The 1-hour cache is cheaper overall, and pi-gui's Claude threads already get it almost all the time: one 5-minute window of about 25 hours between Dec 5 and Dec 29.
+<!-- SECTION:FINAL_SUMMARY:END -->
