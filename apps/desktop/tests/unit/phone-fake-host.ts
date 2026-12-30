@@ -212,6 +212,8 @@ export function fakeHost(initial: DesktopAppState, now: () => number = () => 0) 
       },
       stop: async () => undefined,
       archive: async () => current,
+      pause: async () => current,
+      resume: async () => current,
       leaveMergeQueue: async (ref) => {
         mergeLeaves.push(ref);
         return mergeQueueRoutes.leave?.(ref);

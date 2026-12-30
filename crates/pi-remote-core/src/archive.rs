@@ -167,10 +167,14 @@ impl Model {
     pub(crate) fn answer_early(&mut self, id: &str, ok: bool) {
         if !ok {
             self.early.retain(|a| a.id != id);
+            self.pauses.retain(|c| c.id != id);
             return;
         }
         if let Some(early) = self.early.iter_mut().find(|a| a.id == id) {
             early.taken = true;
+        }
+        if let Some(pause) = self.pauses.iter_mut().find(|c| c.id == id) {
+            pause.taken = true;
         }
         self.forget_settled();
     }
@@ -197,16 +201,19 @@ impl Model {
         let mirror = &self.mirror;
         self.early
             .retain_mut(|a| !a.taken || a.waits(&mirror.projects, &mirror.threads));
+        self.pauses.retain(|c| !c.taken || c.waits(&mirror.threads));
     }
 
     /// A fresh snapshot is the truth: it shows what became of every taken change.
     pub(crate) fn forget_taken(&mut self) {
         self.early.retain(|a| !a.taken);
+        self.pauses.retain(|c| !c.taken);
     }
 
     /// Ends every early change without an error; the fresh snapshot after a reconnect shows the result.
     pub(crate) fn end_early(&mut self) {
         self.early.clear();
+        self.pauses.clear();
     }
 
     /// The desktop's projects as the phone shows them: with the new names, without the removed ones.

@@ -1858,3 +1858,45 @@ test("a skipped subtask reaches the phone as a waiting row that reads Skipped", 
   expect(board).toMatchObject({ merged: 1, failed: 0 });
   expect(board.steps[0]!.rows[1]).toMatchObject({ kind: "waiting", label: "Skipped" });
 });
+
+test("each row carries its pause and its pause action", () => {
+  const root = { workspaceId: "p1", sessionId: "R", title: "R" };
+  const thread = (id: string, extra: Partial<SessionRecord>) => session(id, id, 1, extra);
+  const state: DesktopAppState = {
+    ...createEmptyDesktopAppState(),
+    workspaces: [
+      workspace("p1", "P1", [
+        thread("R", { status: "running", pauseAvailable: true }),
+        thread("G", { status: "running", pause: { state: "pausing" } }),
+        thread("P", { pause: { state: "paused" } }),
+        thread("C", { pause: { state: "paused", root } }),
+        thread("D", { pause: { state: "paused", cause: "disk" } }),
+        thread("E", { status: "running", pause: { state: "pausing", cause: "disk" } }),
+        thread("W", { pause: { state: "paused", cause: "disk-cleared" } }),
+        thread("Q", { pause: { state: "paused" } }),
+        thread("I", {}),
+      ]),
+    ],
+    workspaceOrder: ["p1"],
+    sessionExtensionUiBySession: { "p1:Q": dialogs(select("q1")) },
+  };
+  const rows = new Map(projectThreads(state).threads.map((row) => [row.title, row]));
+  const pairs = Object.fromEntries(
+    ["R", "G", "P", "C", "D", "E", "W", "Q", "I"].map((id) => [
+      id,
+      [rows.get(id)!.pause, rows.get(id)!.pause_action],
+    ]),
+  );
+  expect(pairs).toEqual({
+    R: [undefined, "pause"],
+    G: ["pausing", undefined],
+    P: ["paused", "resume"],
+    C: ["paused", undefined],
+    D: ["paused_disk", "resume_anyway"],
+    E: ["pausing", undefined],
+    W: ["paused", "resume"],
+    Q: ["paused", "resume"],
+    I: [undefined, undefined],
+  });
+  expect([...rows.values()].filter((row) => row.needs_you).map((row) => row.title)).toEqual(["Q"]);
+});
