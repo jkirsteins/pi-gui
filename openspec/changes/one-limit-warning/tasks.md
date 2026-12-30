@@ -48,6 +48,23 @@ Four reviewer repros still fail after the fixes, for known reasons: the two for 
 - Reworded: the `provider-limit-status` scenario "Old and repeated readings do not warn again, and a new period does". The second reset is R plus 2 minutes, not 1 second, and two late readings come just after R. Its name and check command are unchanged.
 - Added and removed: none. The other findings get regression tests only.
 
+## Review fix round 2
+
+Reviewed at `364b88779`. The one finding is accepted (rule 4). The fix was run in a copy: the new test fails on `364b88779` and passes with the fix, and the reviewer's three "held push" repros pass. The full diff, with the test, is `designer-r2/fix-round-2.diff` in the task's scratch folder.
+
+- [x] R2.1 (a held limit push can reach a phone that was confirmed later, or arrive after phone access went off and on) In `apps/desktop/electron/remote/remote-bridge-owner.ts`, set `this.heldLimitPushes = []` as the first statement of `confirmPhone`, before it posts `confirm`, and as the first statement of `stop`. Above the line in `confirmPhone`, add the comment "The bridge pushes to the phone confirmed last, so an older push would reach the wrong one." Do not clear in `endChild`: a relay URL change also calls it, and the phone stays the same. Test first, in `apps/desktop/tests/unit/remote-bridge-owner.spec.ts`: "a held limit push never reaches a phone confirmed later or outlives phone access". It covers the phone swap, a normal reconnect of the same phone, and phone access off and on. Mutation checks: remove each of the two lines in turn, see the test fail, and undo it.
+- [x] R2.2 Run `remote-bridge-owner.spec.ts`, `thread-notifier.spec.ts`, `phone-badge.spec.ts` and the desktop typecheck. Commit the design and tasks edits of this round with the fix.
+
+Why two places are enough:
+
+- In the Rust bridge, only `confirm` sets a new confirmed phone. Main posts `confirm` only from `confirmPhone`, and the bridge handles main's messages in order. So a push that main posted before the confirm goes to the old phone or to none, and a push still held is dropped before the confirm is posted. The order of the relay events does not matter.
+- `revokePhone` needs no clear. A revoke leaves no confirmed phone, also when it declines a waiting phone, and the bridge drops a push when there is none. The next phone needs a confirm.
+- A crash or unreadable saved phones stop the bridge until phone access goes off and on, which clears the held pushes.
+
+### Contract changes in this round
+
+- None. No scenario or check command changed.
+
 ## Scenario checks
 
 ### provider-limit-status

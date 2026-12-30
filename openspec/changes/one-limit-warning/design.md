@@ -79,7 +79,7 @@ Settings: approaching follows "Needs input or approval". Extra usage uses that s
 
 A thread key always contains `:`, so `limits` matches no thread.
 
-The bridge process drops a push while its relay connection is not ready, and a limit warns only once. So `RemoteBridgeOwner` holds a `limits` push until the bridge reports `connected` or `outdated`, for at most 5 minutes. An older one is dropped, because it may no longer be true. Pushes for threads are sent as before.
+The bridge process drops a push while its relay connection is not ready, and a limit warns only once. So `RemoteBridgeOwner` holds a `limits` push until the bridge reports `connected` or `outdated`, for at most 5 minutes. An older one is dropped, because it may no longer be true. Held pushes are also dropped when a phone is confirmed and when phone access goes off, so they reach only the phone they were meant for. Pushes for threads are sent as before.
 
 ### 6. No phone change
 

@@ -131,6 +131,8 @@ export class RemoteBridgeOwner {
   }
 
   confirmPhone(key: string): void {
+    // The bridge pushes to the phone confirmed last, so an older push would reach the wrong one.
+    this.heldLimitPushes = [];
     this.child?.postMessage({
       type: "input",
       input: { type: "confirm", content: { device: key } },
@@ -334,6 +336,7 @@ export class RemoteBridgeOwner {
   }
 
   private stop(): void {
+    this.heldLimitPushes = [];
     this.endChild();
     this.options.setStatus("off");
   }
