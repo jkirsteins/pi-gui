@@ -12,15 +12,15 @@
 
 ## 2. The stop rules in the driver
 
-- [ ] 2.1 Write the first two tests of the new file `packages/pi-sdk-driver/test/billing-stop.test.mts`. Copy the local server pattern of `thread-billing.test.mts`. Set `retry` in `settings.json` to 2 agent retries with `baseDelayMs: 50` and `provider.maxRetries: 2`.
-- [ ] 2.2 Add `packages/pi-sdk-driver/src/billing-stop.ts` with one pure function, `billingStopMessage(provider, billing, status, headers): string | undefined`. It returns the text of design Decision 6 by the rules of Decision 4, else `undefined`. It uses `classifyBilling`.
-- [ ] 2.3 In `sessionModelRuntime`, wrap `streamSimple` of the created runtime as design Decision 2 says.
-- [ ] 2.4 In `createPlanLimitsExtension`, send no `onProviderLimit` report for a reply that stopped the run for a mismatch. A plan limit stop keeps its report. `onResponseBilling` does not change.
+- [x] 2.1 Write the first two tests of the new file `packages/pi-sdk-driver/test/billing-stop.test.mts`. Copy the local server pattern of `thread-billing.test.mts`. Set `retry` in `settings.json` to 2 agent retries with `baseDelayMs: 50` and `provider.maxRetries: 2`.
+- [x] 2.2 Add `packages/pi-sdk-driver/src/billing-stop.ts` with one pure function, `billingStopMessage(provider, billing, status, headers): string | undefined`. It returns the text of design Decision 6 by the rules of Decision 4, else `undefined`. It uses `classifyBilling`.
+- [x] 2.3 In `sessionModelRuntime`, wrap `streamSimple` of the created runtime as design Decision 2 says.
+- [x] 2.4 In `createPlanLimitsExtension`, send no `onProviderLimit` report for a reply that stopped the run for a mismatch. A plan limit stop keeps its report. `onResponseBilling` does not change.
 
 ## 3. The wait after a stop
 
-- [ ] 3.1 Write the third test of `billing-stop.test.mts`.
-- [ ] 3.2 Save the stop in the billing entry (`stopped`), read it on open, and give it to the desktop as `SessionConfig.billingStop`. Hold the queue, block requests, and clear the stop, as design Decision 3 says. Include the cache warming rule.
+- [x] 3.1 Write the third test of `billing-stop.test.mts`.
+- [x] 3.2 Save the stop in the billing entry (`stopped`), read it on open, and give it to the desktop as `SessionConfig.billingStop`. Hold the queue, block requests, and clear the stop, as design Decision 3 says. Include the cache warming rule.
 - [ ] 3.3 In `deliverBackgroundInstruction` (`app-store-composer.ts`) and in the send tool's "queued at once" condition (`app-store-orchestration.ts`), treat a thread with `billingStop` as a paused thread.
 - [ ] 3.4 Save the queue of a stopped thread, as design Decision 3 says. `ThreadPauseOwner` gets a host callback that tells if a thread has `billingStop`. `queueChanged`, `flush` and `holdsSavedQueue` also accept such a thread. On load, keep the queue of a thread that is in no paused tree until its session opens. If the thread then has no stop, do not show or send that queue. Remove the file when the stop is cleared and the thread is not paused. `processLost` and the move to the composer draft do not change.
 - [ ] 3.5 Write the Electron test in the new file `apps/desktop/tests/core/billing-stop.spec.ts`. Share the fake server setup of `model-picker-billing.spec.ts` through `apps/desktop/tests/helpers/`.

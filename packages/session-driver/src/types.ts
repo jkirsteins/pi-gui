@@ -92,6 +92,8 @@ export interface SessionConfig {
   readonly thinkingLevel?: string;
   /** The thread's billing type, when one is stored for its current provider. */
   readonly billing?: BillingType;
+  /** Why a run stopped for its billing; nothing is sent until the user sends or picks. */
+  readonly billingStop?: string;
 }
 
 export type SessionTreeNodeKind =

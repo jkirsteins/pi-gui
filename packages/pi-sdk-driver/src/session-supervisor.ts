@@ -89,6 +89,7 @@ import {
   type ProviderApiKeyLookup,
   type ThreadBilling,
 } from "./billing-credentials.js";
+import { billingStopMessage } from "./billing-stop.js";
 import { createPiAuthStorage } from "./pi-auth-storage.js";
 import { buildSessionSchemaInfo, readSessionFileSchemaVersion } from "./session-schema.js";
 import {
@@ -362,6 +363,50 @@ const BILLING_CUSTOM_TYPE = "pi-gui-billing";
 /** Read by the thread's credential view; the record swaps it when its runtime is rebuilt. */
 interface BillingHolder {
   billing?: ThreadBilling | undefined;
+  /** The saved text of a stop for billing. */
+  stop?: string | undefined;
+  /** A stop seen by cache warming, when no run could show it: blocks more warming only. */
+  warmingStop?: string | undefined;
+  /** A run or compaction is active. */
+  active?: () => boolean;
+  onStop?: (text: string, billing: ThreadBilling) => void;
+  /** Set while the response that stopped a run for a mismatch reaches the extensions. */
+  stoppingReply?: boolean;
+}
+
+/** Stops a run on a reply billed in another way than the thread's billing type. */
+function stopOnBilling(runtime: ModelRuntime, holder: BillingHolder): ModelRuntime {
+  const streamSimple = runtime.streamSimple.bind(runtime);
+  runtime.streamSimple = (model, context, options) => {
+    const billing = holder.billing;
+    if (!BILLING_PROVIDER_IDS.has(model.provider)) return streamSimple(model, context, options);
+    return streamSimple(model, context, {
+      ...options,
+      // Codex repeats a request whose response callback threw.
+      ...(model.provider === "openai-codex" ? { maxRetries: 0 } : {}),
+      onPayload: async (payload, payloadModel) => {
+        const stopped = holder.stop ?? (holder.active?.() ? undefined : holder.warmingStop);
+        if (stopped) throw new Error(stopped);
+        return options?.onPayload?.(payload, payloadModel);
+      },
+      onResponse: async (response, responseModel) => {
+        const text =
+          billing?.provider === model.provider
+            ? billingStopMessage(model.provider, billing.billing, response.status, response.headers)
+            : undefined;
+        if (!text || !billing) return options?.onResponse?.(response, responseModel);
+        holder.onStop?.(text, billing);
+        holder.stoppingReply = response.status < 400;
+        try {
+          await options?.onResponse?.(response, responseModel);
+        } finally {
+          holder.stoppingReply = false;
+        }
+        throw new Error(text);
+      },
+    });
+  };
+  return runtime;
 }
 
 function readBillingEntry(manager: SessionManager): ThreadBilling | undefined {
@@ -373,7 +418,11 @@ function readBillingEntry(manager: SessionManager): ThreadBilling | undefined {
       typeof data?.provider === "string" &&
       (data.billing === "plan" || data.billing === "extra_usage" || data.billing === "api")
     ) {
-      found = { provider: data.provider, billing: data.billing };
+      found = {
+        provider: data.provider,
+        billing: data.billing,
+        ...(typeof data.stopped === "string" ? { stopped: data.stopped } : {}),
+      };
     }
   }
   return found;
@@ -393,9 +442,12 @@ function chosenModelOf(manager: SessionManager): { provider: string; modelId: st
 function sessionConfigOf(manager: SessionManager): SessionConfig | undefined {
   const config = deriveSessionConfig(manager);
   const stored = readBillingEntry(manager);
-  return config && stored && stored.provider === config.provider
-    ? { ...config, billing: stored.billing }
-    : config;
+  if (!config || !stored) return config;
+  return {
+    ...config,
+    ...(stored.provider === config.provider ? { billing: stored.billing } : {}),
+    ...(stored.stopped ? { billingStop: stored.stopped } : {}),
+  };
 }
 
 interface ManagedSessionRecord {
@@ -691,7 +743,7 @@ export class SessionSupervisor {
   /** A new runtime for each session keeps it cwd-bound; only its credential view is ours. */
   private async sessionModelRuntime(holder: BillingHolder): Promise<ModelRuntime> {
     const agentDir = this.agentDir ?? getAgentDir();
-    return ModelRuntime.create({
+    const runtime = await ModelRuntime.create({
       credentials: createBillingCredentials(
         await createPiAuthStorage(this.authPath),
         this.providerApiKey,
@@ -699,14 +751,55 @@ export class SessionSupervisor {
       ),
       modelsPath: join(agentDir, "models.json"),
     });
+    return stopOnBilling(runtime, holder);
   }
 
   private storeBilling(record: ManagedSessionRecord, billing: ThreadBilling): void {
     const manager = this.getWritableSessionManager(record);
-    manager.appendCustomEntry(BILLING_CUSTOM_TYPE, { ...billing });
+    const { provider, billing: type } = billing;
+    const stopped = record.billingHolder.stop;
+    manager.appendCustomEntry(BILLING_CUSTOM_TYPE, {
+      provider,
+      billing: type,
+      ...(stopped ? { stopped } : {}),
+    });
     forcePersistPiSession(manager);
-    record.billingHolder.billing = billing;
+    record.billingHolder.billing = { provider, billing: type };
     record.config = sessionConfigOf(manager);
+  }
+
+  private watchBillingStop(record: ManagedSessionRecord, session: AgentSession): void {
+    const holder = record.billingHolder;
+    holder.active = () => session.isStreaming || session.isCompacting;
+    holder.onStop = (text, billing) => {
+      if (!holder.active?.()) {
+        holder.warmingStop = text;
+        return;
+      }
+      // What pi delivered is noted first: a held queue counts nothing as delivered.
+      if (record.queueStepsPending === 0) forgetDeliveredQueuedMessages(record, session);
+      record.queueHeldFromPi = true;
+      holder.stop = text;
+      session.clearQueue();
+      this.queueStep(record, async (current) => {
+        current.clearQueue();
+      }).catch(() => undefined);
+      this.storeBilling(record, billing);
+    };
+    holder.stop = readBillingEntry(session.sessionManager)?.stopped;
+    if (holder.stop) record.queueHeldFromPi = true;
+  }
+
+  /** The user acts on a stopped thread. Its held queue stays out of pi until handed over. */
+  private clearBillingStop(record: ManagedSessionRecord): boolean {
+    const holder = record.billingHolder;
+    holder.warmingStop = undefined;
+    if (!holder.stop) return false;
+    holder.stop = undefined;
+    record.queuedStartFailed = false;
+    if (holder.billing) this.storeBilling(record, holder.billing);
+    if (record.queuedMessages.length === 0) record.queueHeldFromPi = false;
+    return true;
   }
 
   /** Sets the billing type by the default rule on a first send or a new provider, and refuses a plan thread without its sign-in. */
@@ -774,7 +867,10 @@ export class SessionSupervisor {
               onPlanLimits: (limits) => this.planLimitsByProvider.set(limits.provider, limits),
               onProviderLimit: (sessionRef, provider, report) => {
                 const record = this.records.get(sessionKey(sessionRef));
-                if (record) this.recordProviderLimit(record, sessionRef, provider, report);
+                // A stop for a mismatch has its own message: one notice for one event.
+                if (record && !record.billingHolder.stoppingReply) {
+                  this.recordProviderLimit(record, sessionRef, provider, report);
+                }
               },
               onResponseBilling: (sessionRef, provider, billing) => {
                 const record = this.records.get(sessionKey(sessionRef));
@@ -1708,6 +1804,22 @@ export class SessionSupervisor {
       await this.settleReloadsBeforeSend(record);
       record.queuedStartFailed = false;
       this.abortQueuedStartWait(record);
+      if (!input.threadMessage && record.billingHolder.stop) {
+        // A send that is refused for its sign-in leaves the thread stopped.
+        this.ensureSendBilling(record);
+        if (this.clearBillingStop(record) && !this.requireSession(record).isStreaming) {
+          record.handQueueOnRunStart = () => {
+            record.handQueueOnRunStart = undefined;
+            record.queueHeldFromPi = false;
+            this.changeQueue(record).catch((error: unknown) => {
+              console.warn(
+                `[pi-sdk-driver] queue hand-over failed for ${sessionKey(record.ref)}:`,
+                error,
+              );
+            });
+          };
+        }
+      }
       sending = this.sendReadyMessage(record, {
         ...input,
         revivesArchived: input.restoresArchived === true,
@@ -2489,6 +2601,7 @@ export class SessionSupervisor {
         await this.changeQueue(record, (session) => {
           // A thread archived with messages still queued starts none of them.
           if (record.queuedStartFailed || isRecordBusy(record) || record.archivedAt) return false;
+          if (record.billingHolder.stop) return false;
           if (record.reloadPending || record.reloadInFlight) {
             record.queuedStartRecheck = true;
             return false;
@@ -2578,6 +2691,7 @@ export class SessionSupervisor {
     if (record.closed || record.queuedStartFailed || isRecordBusy(record) || record.archivedAt) {
       return undefined;
     }
+    if (record.billingHolder.stop) return undefined;
     if (record.reloadPending || record.reloadInFlight) {
       record.queuedStartRecheck = true;
       return undefined;
@@ -2613,6 +2727,8 @@ export class SessionSupervisor {
     note: { readonly customType: string; readonly text: string },
   ): Promise<void> {
     const record = await this.ensureRecord(sessionRef);
+    // Resume is no send and no pick: a thread stopped for its billing stays stopped.
+    if (record.billingHolder.stop) return;
     record.sendsSettling += 1;
     let sending: Promise<void>;
     let resolveStarted!: () => void;
@@ -2719,7 +2835,7 @@ export class SessionSupervisor {
     // the SDK's own "clear the queue when the user aborts" convention.
     record.session?.clearQueue();
     if (!options.keepQueue) {
-      record.queueHeldFromPi = false;
+      record.queueHeldFromPi = record.billingHolder.stop !== undefined;
       // A thread message the stopped run did not take is not the user's to retype: it waits for
       // the thread's next run.
       await this.holdForNextRun(record, record.session, takeUnstartedThreadMessages(record));
@@ -2883,9 +2999,17 @@ export class SessionSupervisor {
       ? session.thinkingLevel
       : (session.settingsManager.getDefaultThinkingLevel() ?? DEFAULT_SESSION_THINKING_LEVEL);
 
+    const stored = record.billingHolder.billing;
+    const changesPick =
+      previousModel?.provider !== model.provider ||
+      previousModel.id !== model.id ||
+      (picked !== undefined &&
+        (picked.provider !== stored?.provider || picked.billing !== stored.billing));
+
     session.agent.state.model = model;
     session.sessionManager.appendModelChange(model.provider, model.id);
     if (picked) this.storeBilling(record, picked);
+    const cleared = changesPick && this.clearBillingStop(record);
     this.applySessionThinkingLevel(session, options.thinkingLevel ?? previousThinkingLevel);
     await this.emitModelSelection(session, model, previousModel);
     forcePersistPiSession(session.sessionManager);
@@ -2893,6 +3017,7 @@ export class SessionSupervisor {
     this.refreshUsage(record);
     await this.persistSnapshot(record);
     await this.emit(record, sessionUpdatedEvent(record));
+    if (cleared) this.startQueuedMessageWhenIdle(record);
     return record.config ?? {};
   }
 
@@ -3617,6 +3742,7 @@ export class SessionSupervisor {
     }
 
     record.session = session;
+    this.watchBillingStop(record, session);
     useSseTransport(session);
     installMessageId(session);
     installStepEnd(session, (turn) => {
@@ -4520,6 +4646,7 @@ export class SessionSupervisor {
         record.runAwaitingSettle = true;
         record.status = "running";
         this.adoptSessionNameAndConfig(record);
+        record.billingHolder.warmingStop = undefined;
         record.handQueueOnRunStart?.();
         return [sessionUpdatedEvent(record)];
       case "turn_start":

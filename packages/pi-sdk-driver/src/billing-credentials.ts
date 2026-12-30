@@ -12,6 +12,8 @@ export type { BillingType };
 export interface ThreadBilling {
   readonly provider: string;
   readonly billing: BillingType;
+  /** Set in the session file while the thread is stopped for its billing. */
+  readonly stopped?: string;
 }
 
 export const BILLING_PROVIDER_IDS: ReadonlySet<string> = new Set([

@@ -1,0 +1,489 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createServer, type Server, type ServerResponse } from "node:http";
+import { access, mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { SessionRef } from "@pi-gui/session-driver";
+import { PiSdkDriver } from "../dist/pi-sdk-driver.js";
+
+/**
+ * A local server answers each request with the billing headers a test sets, through the real
+ * driver and pi sessions.
+ */
+
+type Billing = "plan" | "extra_usage" | "api";
+
+interface Answer {
+  readonly status: number;
+  readonly headers: Readonly<Record<string, string>>;
+  /** The reply's one content: a `bash` call or a text. A refused answer has neither. */
+  readonly tool?: string;
+}
+
+interface Recorded {
+  readonly path: string;
+  readonly body: string;
+}
+
+const UNIFIED = "anthropic-ratelimit-unified-";
+const ANTHROPIC = {
+  plan: { [`${UNIFIED}status`]: "allowed", [`${UNIFIED}representative-claim`]: "five_hour" },
+  extraUsage: {
+    [`${UNIFIED}status`]: "rejected",
+    [`${UNIFIED}representative-claim`]: "overage",
+    [`${UNIFIED}overage-status`]: "allowed",
+  },
+  api: { "anthropic-ratelimit-requests-limit": "50" },
+  unknown: {},
+  limit: {
+    [`${UNIFIED}status`]: "rejected",
+    [`${UNIFIED}representative-claim`]: "five_hour",
+    [`${UNIFIED}overage-status`]: "rejected",
+  },
+} as const;
+const codex = (used: string, credits: string): Record<string, string> => ({
+  "x-codex-plan-type": "plus",
+  "x-codex-primary-window-minutes": "300",
+  "x-codex-primary-used-percent": used,
+  "x-codex-credits-has-credits": credits,
+});
+
+const planJwt = [
+  Buffer.from(JSON.stringify({ alg: "none" })).toString("base64url"),
+  Buffer.from(
+    JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "acct" } }),
+  ).toString("base64url"),
+  "sig",
+].join(".");
+
+const oauth = (access: string) => ({
+  type: "oauth",
+  access,
+  refresh: "refresh-unused",
+  expires: Date.now() + 86_400_000,
+});
+
+const MODELS = {
+  anthropic: { provider: "anthropic", modelId: "claude-haiku-4-5" },
+  openai: { provider: "openai", modelId: "gpt-5.4-mini" },
+  codex: { provider: "openai-codex", modelId: "gpt-5.6-luna" },
+} as const;
+type Maker = keyof typeof MODELS;
+
+function sse(events: readonly Record<string, unknown>[]): string {
+  return events
+    .map((event) => `event: ${String(event.type)}\ndata: ${JSON.stringify(event)}\n\n`)
+    .join("");
+}
+
+function anthropicStream(tool: string | undefined): string {
+  return sse([
+    {
+      type: "message_start",
+      message: {
+        id: "msg_1",
+        type: "message",
+        role: "assistant",
+        model: "claude-haiku-4-5",
+        content: [],
+        stop_reason: null,
+        usage: { input_tokens: 1, output_tokens: 1 },
+      },
+    },
+    {
+      type: "content_block_start",
+      index: 0,
+      content_block: tool
+        ? { type: "tool_use", id: "toolu_1", name: "bash", input: {} }
+        : { type: "text", text: "" },
+    },
+    {
+      type: "content_block_delta",
+      index: 0,
+      delta: tool
+        ? { type: "input_json_delta", partial_json: JSON.stringify({ command: tool }) }
+        : { type: "text_delta", text: "done" },
+    },
+    { type: "content_block_stop", index: 0 },
+    {
+      type: "message_delta",
+      delta: { stop_reason: tool ? "tool_use" : "end_turn" },
+      usage: { output_tokens: 1 },
+    },
+    { type: "message_stop" },
+  ]);
+}
+
+function responsesStream(tool: string | undefined): string {
+  if (!tool) {
+    return sse([
+      { type: "response.created", response: { id: "resp_2" } },
+      {
+        type: "response.completed",
+        response: {
+          id: "resp_2",
+          status: "completed",
+          usage: { input_tokens: 1, output_tokens: 1 },
+        },
+      },
+    ]);
+  }
+  const item = {
+    type: "function_call",
+    id: "fc_1",
+    call_id: "call_1",
+    name: "bash",
+    arguments: JSON.stringify({ command: tool }),
+    status: "completed",
+  };
+  return sse([
+    { type: "response.created", response: { id: "resp_1" } },
+    { type: "response.output_item.added", output_index: 0, item: { ...item, arguments: "" } },
+    { type: "response.output_item.done", output_index: 0, item },
+    {
+      type: "response.completed",
+      response: { id: "resp_1", status: "completed", usage: { input_tokens: 1, output_tokens: 1 } },
+    },
+  ]);
+}
+
+function reply(res: ServerResponse, path: string, answer: Answer): void {
+  if (answer.status >= 400) {
+    res.writeHead(answer.status, { "content-type": "application/json", ...answer.headers });
+    res.end(JSON.stringify({ error: { type: "rate_limit_error", message: "slow down" } }));
+    return;
+  }
+  res.writeHead(answer.status, { "content-type": "text/event-stream", ...answer.headers });
+  res.end(path === "/v1/messages" ? anthropicStream(answer.tool) : responsesStream(answer.tool));
+}
+
+async function setup() {
+  for (const name of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY"]) {
+    delete process.env[name];
+  }
+  delete process.env.PI_GUI_PROCESS_ROLE;
+  const root = await mkdtemp(join(tmpdir(), "pi-gui-billing-stop-"));
+  const agentDir = join(root, "agent");
+  const workspacePath = join(root, "workspace");
+  await mkdir(agentDir, { recursive: true });
+  await mkdir(workspacePath, { recursive: true });
+
+  const requests: Recorded[] = [];
+  const env = {
+    requests,
+    answer: async (_body: string): Promise<Answer> => ({ status: 200, headers: {} }),
+  };
+  const server: Server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      const path = (req.url ?? "").split("?")[0] ?? "";
+      const body = Buffer.concat(chunks).toString("utf8");
+      requests.push({ path, body });
+      void env.answer(body).then((answer) => reply(res, path, answer));
+    });
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const url = `http://127.0.0.1:${address.port}`;
+
+  await writeFile(
+    join(agentDir, "auth.json"),
+    JSON.stringify({ anthropic: oauth("sk-ant-oat01-TESTPLAN"), "openai-codex": oauth(planJwt) }),
+  );
+  await writeFile(
+    join(agentDir, "models.json"),
+    JSON.stringify({
+      providers: {
+        anthropic: { baseUrl: url },
+        openai: { baseUrl: `${url}/v1` },
+        "openai-codex": { baseUrl: `${url}/codex` },
+      },
+    }),
+  );
+  await writeFile(
+    join(agentDir, "settings.json"),
+    JSON.stringify({
+      packages: [],
+      retry: { enabled: true, maxRetries: 2, baseDelayMs: 50, provider: { maxRetries: 2 } },
+      transport: "sse",
+    }),
+  );
+  const driver = new PiSdkDriver({
+    agentDir,
+    catalogFilePath: join(root, "catalogs.json"),
+    providerApiKey: (id) => (id === "anthropic" ? "sk-ant-api03-TESTKEY" : "sk-proj-TESTKEY"),
+  });
+  const { workspace } = await driver.syncWorkspace(workspacePath);
+  const create = (maker: Maker, billing: Billing) =>
+    driver.createSession(workspace, { initialModel: MODELS[maker], billing });
+  const close = async () => {
+    await driver.closeAllSessions();
+    server.closeAllConnections();
+    await new Promise<void>((done) => server.close(() => done()));
+  };
+  return Object.assign(env, { driver, workspace, workspacePath, create, close });
+}
+
+/** One tool call, then text: a run that is not stopped still ends. */
+function toolOnce(headers: Answer["headers"], tool: string): () => Promise<Answer> {
+  let next: string | undefined = tool;
+  return async () => {
+    const answer = { status: 200, headers, ...(next ? { tool: next } : {}) };
+    next = undefined;
+    return answer;
+  };
+}
+
+type Env = Awaited<ReturnType<typeof setup>>;
+
+/** Resolves when the thread's next run ends, with its error message when it failed. */
+function runEnd(env: Env, ref: SessionRef): Promise<string | undefined> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("run did not end")), 20_000);
+    const unsubscribe = env.driver.subscribe(ref, (event) => {
+      if (event.type !== "runCompleted" && event.type !== "runFailed") return;
+      clearTimeout(timer);
+      queueMicrotask(() => unsubscribe());
+      resolve(event.type === "runFailed" ? event.error.message : undefined);
+    });
+  });
+}
+
+async function send(env: Env, ref: SessionRef, text = "hello"): Promise<string | undefined> {
+  const ended = runEnd(env, ref);
+  await env.driver.sendUserMessage(ref, { text });
+  return ended;
+}
+
+const exists = (path: string) =>
+  access(path).then(
+    () => true,
+    () => false,
+  );
+
+const billingOf = async (env: Env, ref: SessionRef) =>
+  (await env.driver.openSession(ref)).config?.billing;
+
+const STOP_TAIL =
+  "Nothing more is sent until you send again or pick another model or billing type.";
+const mismatch = (chosen: string, maker: string, reported: string) =>
+  `This run stopped: this thread bills to ${chosen}, but the ${maker} reply was billed to ${reported}. ${STOP_TAIL}`;
+const planLimit = (maker: string) =>
+  `This run stopped: your ${maker} plan limit is reached, and extra usage is not available. ${STOP_TAIL}`;
+
+await test("only a reply that does not match stops the run", async () => {
+  const env = await setup();
+  try {
+    const stops = [
+      ["anthropic", "plan", ANTHROPIC.api, mismatch("Plan", "Anthropic", "API key")],
+      ["anthropic", "plan", ANTHROPIC.extraUsage, mismatch("Plan", "Anthropic", "Extra usage")],
+      ["anthropic", "extra_usage", ANTHROPIC.api, mismatch("Extra usage", "Anthropic", "API key")],
+      ["anthropic", "api", ANTHROPIC.plan, mismatch("API key", "Anthropic", "Plan")],
+      ["codex", "plan", codex("100", "true"), mismatch("Plan", "OpenAI", "Extra usage")],
+      ["openai", "api", codex("10", "false"), mismatch("API key", "OpenAI", "Plan")],
+    ] as const;
+    for (const [maker, billing, headers, message] of stops) {
+      const marker = join(env.workspacePath, `ran-${env.requests.length}`);
+      env.answer = toolOnce(headers, `touch '${marker}'`);
+      const { ref } = await env.create(maker, billing);
+      const before = env.requests.length;
+      assert.equal(await send(env, ref), message, `${maker} ${billing}`);
+      assert.equal(env.requests.length - before, 1, `${maker} ${billing}: one request`);
+      assert.equal(await exists(marker), false, "the tool did not run");
+      assert.equal(await billingOf(env, ref), billing);
+    }
+
+    const goOn = [
+      ["plan", ANTHROPIC.plan],
+      ["extra_usage", ANTHROPIC.plan],
+      ["extra_usage", ANTHROPIC.extraUsage],
+      ["api", ANTHROPIC.api],
+      ["plan", ANTHROPIC.unknown],
+    ] as const;
+    for (const [billing, headers] of goOn) {
+      env.answer = toolOnce(headers, "true");
+      const { ref } = await env.create("anthropic", billing);
+      const before = env.requests.length;
+      assert.equal(await send(env, ref), undefined, `${billing} goes on`);
+      assert.equal(env.requests.length - before, 2);
+    }
+  } finally {
+    await env.close();
+  }
+});
+
+await test("only a proven plan limit gives the plan limit message", async () => {
+  const env = await setup();
+  try {
+    const cases = [
+      ["anthropic", ANTHROPIC.limit, "Anthropic"],
+      ["codex", codex("100", "false"), "OpenAI"],
+    ] as const;
+    for (const [maker, headers, name] of cases) {
+      env.answer = async () => ({ status: 429, headers });
+      for (const billing of ["plan", "extra_usage"] as const) {
+        const { ref } = await env.create(maker, billing);
+        const before = env.requests.length;
+        assert.equal(await send(env, ref), planLimit(name), `${maker} ${billing}`);
+        assert.equal(env.requests.length - before, 1, `${maker} ${billing}: one request`);
+        assert.equal(await billingOf(env, ref), billing);
+      }
+    }
+
+    env.answer = async () => ({ status: 429, headers: { "retry-after": "0" } });
+    const { ref } = await env.create("anthropic", "plan");
+    const before = env.requests.length;
+    const error = await send(env, ref);
+    assert.ok(error && !error.includes("plan limit"), error);
+    assert.ok(env.requests.length - before > 1, "pi retries a plain 429");
+  } finally {
+    await env.close();
+  }
+});
+
+interface LiveSession {
+  sendCustomMessage(
+    message: { customType: string; content: string; display: boolean },
+    options: { triggerTurn: boolean },
+  ): Promise<void>;
+}
+
+/** What an extension does to start a turn. */
+async function startExtensionTurn(env: Env, ref: SessionRef): Promise<void> {
+  const { supervisor } = env.driver as unknown as {
+    supervisor: { records: Map<string, { ref: SessionRef; session: LiveSession }> };
+  };
+  const record = [...supervisor.records.values()].find(
+    (entry) => entry.ref.sessionId === ref.sessionId,
+  );
+  assert.ok(record);
+  const ended = runEnd(env, ref);
+  await record.session.sendCustomMessage(
+    { customType: "test-nudge", content: "go on", display: false },
+    { triggerTurn: true },
+  );
+  await ended;
+}
+
+const queued = (id: string, text: string) => ({
+  id,
+  mode: "followUp" as const,
+  text,
+  createdAt: new Date().toISOString(),
+  updatedAt: new Date().toISOString(),
+});
+
+const queueOf = async (env: Env, ref: SessionRef) =>
+  (await env.driver.openSession(ref)).queuedMessages?.map((message) => message.text) ?? [];
+
+async function until(check: () => boolean, what: string): Promise<void> {
+  for (let tries = 0; !check(); tries += 1) {
+    assert.ok(tries < 400, what);
+    await new Promise((done) => setTimeout(done, 50));
+  }
+}
+
+const settle = () => new Promise((done) => setTimeout(done, 500));
+
+await test("a stopped thread waits for a send or a pick", async () => {
+  const env = await setup();
+  try {
+    const threads: SessionRef[] = [];
+    for (const name of ["one", "two", "three"]) {
+      let release!: () => void;
+      const held = new Promise<void>((done) => (release = done));
+      const answer = toolOnce(ANTHROPIC.extraUsage, "true");
+      env.answer = async () => {
+        await held;
+        return answer();
+      };
+      const { ref } = await env.create("anthropic", "plan");
+      const ended = runEnd(env, ref);
+      const before = env.requests.length;
+      const sent = env.driver.sendUserMessage(ref, { text: `first ${name}` });
+      await until(() => env.requests.length > before, "the request arrived");
+      await env.driver.replaceQueuedMessages(ref, [queued(`q-${name}`, `queued ${name}`)]);
+      release();
+      await sent;
+      assert.equal(await ended, mismatch("Plan", "Anthropic", "Extra usage"));
+      await startExtensionTurn(env, ref);
+      await settle();
+      assert.equal(env.requests.length - before, 1, `${name}: one request`);
+      assert.deepEqual(await queueOf(env, ref), [`queued ${name}`]);
+      threads.push(ref);
+    }
+
+    const stopped = env.requests.length;
+    env.answer = async () => ({ status: 200, headers: ANTHROPIC.plan });
+    for (const [index, ref] of threads.entries()) {
+      await env.driver.closeSession(ref);
+      await env.driver.openSession(ref);
+      await env.driver.replaceQueuedMessages(ref, [queued(`later-${index}`, `later ${index}`)]);
+      await settle();
+      assert.deepEqual(await queueOf(env, ref), [`later ${index}`]);
+    }
+    assert.equal(env.requests.length, stopped, "a reopened thread sends nothing");
+
+    const newTexts = (from: number) =>
+      env.requests.slice(from).map((request) => {
+        const { messages, model } = JSON.parse(request.body) as {
+          messages: { role: string; content: unknown }[];
+          model: string;
+        };
+        const last = messages.filter((message) => message.role === "user").at(-1);
+        return { model, text: JSON.stringify(last?.content) };
+      });
+    const goesOn = async (index: number, act: () => Promise<unknown>, expected: string[]) => {
+      const from = env.requests.length;
+      await act();
+      await until(
+        () => env.requests.length >= from + expected.length,
+        `thread ${index} goes on: ${env.requests.length - from} requests`,
+      );
+      await settle();
+      const texts = newTexts(from);
+      assert.equal(texts.length, expected.length);
+      expected.forEach((text, at) => assert.ok(texts[at]!.text.includes(text), texts[at]!.text));
+      assert.deepEqual(await queueOf(env, threads[index]!), []);
+      return texts;
+    };
+
+    await goesOn(0, () => env.driver.sendUserMessage(threads[0]!, { text: "from the user" }), [
+      "from the user",
+      "later 0",
+    ]);
+    env.answer = async () => ({ status: 200, headers: ANTHROPIC.extraUsage });
+    await goesOn(
+      1,
+      () =>
+        env.driver.setSessionModel(threads[1]!, {
+          ...MODELS.anthropic,
+          billing: "extra_usage",
+        }),
+      ["later 1"],
+    );
+    env.answer = async () => ({ status: 200, headers: ANTHROPIC.plan });
+    const [third] = await goesOn(
+      2,
+      () =>
+        env.driver.setSessionModel(threads[2]!, {
+          provider: "anthropic",
+          modelId: "claude-sonnet-4-6",
+          billing: "plan",
+        }),
+      ["later 2"],
+    );
+    assert.equal(third?.model, "claude-sonnet-4-6");
+
+    for (const ref of threads) {
+      await env.driver.closeSession(ref);
+      const snapshot = await env.driver.openSession(ref);
+      assert.equal(snapshot.config?.billingStop, undefined, "the stop stays cleared");
+    }
+  } finally {
+    await env.close();
+  }
+});
