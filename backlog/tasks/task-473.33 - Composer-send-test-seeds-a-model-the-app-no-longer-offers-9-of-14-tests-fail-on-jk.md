@@ -3,10 +3,10 @@ id: TASK-473.33
 title: >-
   Composer send test seeds a model the app no longer offers: 9 of 14 tests fail
   on jk
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-27T21:05:48Z'
-updated_date: '2026-12-30T02:53:45Z'
+updated_date: '2026-12-30T02:53:58Z'
 labels:
   - desktop
   - testing
@@ -51,3 +51,9 @@ Scope: make the test's seeded model match one the app offers (or seed it so the 
 
 2026-12-30: merged in PR #315 (merge commit 6c91e9117). The core test runs behind the acceptance criteria were done on the branch before the last merge of jk; GitHub CI passed on the merged code but does not run core tests. The count of tests left in composer-responsive-actions.spec.ts is 11, because PR #311 added one.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #315: https://github.com/jkirsteins/pi-gui/pull/315
+<!-- SECTION:FINAL_SUMMARY:END -->
