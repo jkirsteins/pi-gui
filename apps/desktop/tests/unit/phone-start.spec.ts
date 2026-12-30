@@ -398,6 +398,7 @@ test("a phone start with an image, a file, a model and a thinking level starts t
         ],
         provider: "anthropic",
         modelId: "claude-b",
+        billing: "api",
         thinkingLevel: "low",
         flags: {
           "some-flag": true,
