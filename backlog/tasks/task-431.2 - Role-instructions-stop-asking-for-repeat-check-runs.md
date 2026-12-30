@@ -4,7 +4,7 @@ title: Role instructions stop asking for repeat check runs
 status: To Do
 assignee: []
 created_date: '2026-12-17T07:55:16Z'
-updated_date: '2026-12-17T11:48:40Z'
+updated_date: '2026-12-30T06:18:40Z'
 labels:
   - lifecycle
 dependencies:
@@ -47,4 +47,6 @@ This waits on TASK-431.1, because the instructions should tell workers to run ch
 2026-12-17: in TASK-360.31 the implementer looped DemoTests/testComposerSendsSteersQueuesAndStops (composer, which is TASK-360.32's scope). It passed 2 of 4 runs, then 1 of 3, and each loop was followed by a full iOS UI suite run (6 to 8 minutes). The user approved adding the flaky-test criterion.
 
 2026-12-17, user decision: known flaky tests are always quarantined, in every project, using the test framework's standard mechanism, and the skip reason names a backlog ticket. This is generic guidance in the lifecycle role instructions. The plugin still knows nothing about any project's tests. First known case: iOS DemoTests/testComposerSendsSteersQueuesAndStops (passed 2 of 4 runs in TASK-360.31). The design decides whether the quarantine commit goes into the task's own PR (which the scope check must allow) or a separate change.
+
+2026-12-30 status check against origin/jk: all target lines are still on jk: implementer.md line 6 (baseline checks after each scenario), babysitter.md line 35 (re-run every scenario check after a push), lead.md line 128 ('every check runs once more' after review fixes). There is no flaky-test guidance yet. Partly addressed elsewhere: the reviewer no longer re-runs checks, and the merge queue's base update now runs no local checks. Most criteria do not need 431.1; only 'run checks through the recording mechanism' does.
 <!-- SECTION:NOTES:END -->
