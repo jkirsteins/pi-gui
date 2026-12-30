@@ -18,7 +18,7 @@
 // Private flavors of proc_pidinfo, from XNU's bsd/sys/proc_info_private.h.
 #define PIDUNIQIDENTIFIERINFO 17
 #define PIDCOALITIONINFO 20
-// parent_id is the process that started this one. It does not change when that process exits.
+// parent_id becomes launchd's when the parent exits before this process calls exec. parent_version does not.
 struct identity { uint8_t uuid[16]; uint64_t id, parent_id; int32_t version, parent_version; uint64_t reserved[2]; };
 struct coalition_info { uint64_t id[2]; uint64_t reserved[3]; };  // [0] resource, [1] jetsam
 
@@ -65,7 +65,9 @@ static bool is_xpc_service(pid_t pid) {
 static uint64_t owned_coalition(pid_t main_pid) {
   struct identity main_process, launchd;
   if (!identify(main_pid, &main_process) || !identify(1, &launchd)) return 0;
-  return main_process.parent_id == launchd.id ? coalition_of(main_pid) : 0;
+  bool started_by_launchd =
+      main_process.parent_id == launchd.id && main_process.parent_version == launchd.version;
+  return started_by_launchd ? coalition_of(main_pid) : 0;
 }
 
 // The kernel compares the version, so a new process that got the pid is never signalled.

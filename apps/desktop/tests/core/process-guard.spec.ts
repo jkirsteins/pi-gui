@@ -139,7 +139,13 @@ test("the terminal that started pi-gui and its other processes keep running", as
     const pids: number[] = [];
     try {
       const file = (name: string) => shellQuote(join(dir, name));
-      const startApp = `${shellQuote(electronPath)} ${shellQuote(desktopDir)} --remote-debugging-port=0 >/dev/null 2>&1 &
+      const runApp = `${shellQuote(electronPath)} ${shellQuote(desktopDir)} --remote-debugging-port=0 >/dev/null 2>&1`;
+      // A launcher that is gone before the app's exec: the worst order for the leader rule.
+      const startApp = `${
+        launcherExits
+          ? `(while kill -0 $$ 2>/dev/null; do sleep 0.1; done; exec ${runApp}) &`
+          : `${runApp} &`
+      }
 echo $! > ${file("app.pid")}
 sleep 599 & echo $! > ${file("after.pid")}`;
       const terminal = await makeScriptApp(

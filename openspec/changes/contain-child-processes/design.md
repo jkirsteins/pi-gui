@@ -19,10 +19,10 @@ pi-gui today tracks only children that a runtime process starts with `detached: 
 - `watch <mainPid> <recordsDir>`: the watchdog.
 - `end <coalitionId> <sparePid>...`: ends a coalition now, except the spared processes. Exits 0 when nothing is left, else 1.
 
-The proven source is `design-spike/process-guard-v2.c` in the task's scratch folder. It works like this:
+The proven source is `design-spike/process-guard-v3.c` in the task's scratch folder. It works like this:
 
 - **Which id.** `proc_pidinfo` flavor 20 gives two ids per process. The helper uses the second one, the jetsam coalition id. macOS uses the first one, the resource id, again when the same app is opened again. So the first id cannot tell a new run from an old one.
-- **Who leads.** Main leads its coalition when launchd itself started it. Flavor 17 gives the unique id of the process that started main. This id does not change when that process exits, so an app that lost its parent and now has parent pid 1 does not pass. launchd makes a new coalition for each app it starts. When main does not lead, the watchdog exits with code 0 and prints nothing.
+- **Who leads.** Main leads its coalition when launchd itself started it. Flavor 17 gives the unique id and the version of the process that started main. Both must be those of launchd (pid 1). The id alone is not enough: when a launcher exits before main has called `exec`, macOS records launchd's id. The version stays that of the launcher, so an app that lost its parent does not pass. launchd makes a new coalition for each app it starts. When main does not lead, the watchdog exits with code 0 and prints nothing.
 - **Watching.** `kqueue` with `EVFILT_PROC` and `NOTE_EXIT`. No polling. The watch starts before the leader test, so an early exit of main is not missed.
 - **Ending.** Every 20 ms it lists the processes. It sends SIGTERM once to each process in the coalition, and SIGKILL 2 s after that process got its SIGTERM. A process that it first sees more than 6 s after the cleanup began gets SIGKILL at once, so processes that keep starting new ones end too. It stops when nothing is left, or after 8 s. It skips itself, the spared pids and XPC services.
 - **Signalling.** It uses `proc_signal_with_audittoken` with the pid and the process version from flavor 17. The kernel refuses the signal when another process has the pid now. The version is read before the coalition id, so the check covers both. The symbol is linked weakly. On a macOS without it, the helper compares the unique id right before `kill`.
@@ -131,11 +131,11 @@ One early run did not end a leftover at the next launch. The cause is a gap betw
 
 ## Review fix round 1
 
-All seven blocking findings are accepted. Each was repeated, and each fix was proven, with small apps opened through `open -n`. "Old" is the helper of the first review, "new" is `design-spike/process-guard-v2.c`.
+All seven blocking findings are accepted. Each was repeated, and each fix was proven, with small apps opened through `open -n`. "Old" is the helper of the first review, "new" is `design-spike/process-guard-v2.c`. For finding 1, "new" is `design-spike/process-guard-v3.c`, which differs only in the rule for who leads.
 
 | Finding | Old | New |
 | --- | --- | --- |
-| 1. A launcher starts main and a `sleep`, then exits | The `sleep` was ended after SIGKILL of main | 3 of 3: no guard, the `sleep` stayed. Main opened from the Dock, with `open`, and from the packaged app has launchd as the process that started it |
+| 1. A launcher starts main and a `sleep`, then exits | The `sleep` was ended after SIGKILL of main | 120 of 120: no guard, the `sleep` stayed. See below |
 | 2. Records folder with mode 0500 | Printed an id, no record | Exit code 1, nothing printed |
 | 3. Pid reused between the check and the signal | The code does not notice it | The kernel refused a signal with the wrong version (ESRCH) and accepted one with the right version |
 | 4. Watchdog gone, its pid reused, then Restart | The code sends SIGKILL to the pid | `ChildProcess.kill()` returned false after the exit and sent nothing |
@@ -145,6 +145,17 @@ All seven blocking findings are accepted. Each was repeated, and each fix was pr
 | 7. The startup test does not check that the stand-in ran | See the review log | Test fix, see task 6.5 |
 
 The new helper also passed with the copy of the real build: a quit, SIGKILL of main, and a watchdog that dies at its start. The weakly linked fallback passed finding 5 too.
+
+**Finding 1, the rule for who leads.** The first fix compared only the parent id. It was wrong: in the test, about 2 of 5 runs still ended the `sleep`. The cause is the order of the launcher's exit and main's `exec`. The rule now compares the parent version too. Each run below was a small app opened with `open -n`, and main got SIGKILL at the end.
+
+| Launch | Runs | Parent id is launchd's | Id only (v2) | Id and version (v3) |
+| --- | --- | --- | --- | --- |
+| Launcher exits before `exec`, forced in C | 10 with v2, 50 with v3 | All | Wrong in 10 of 10 | Right in 50 of 50 |
+| The same, forced in a shell script | 20 with v2, 20 with v3 | All | Wrong in 20 of 20 | Right in 20 of 20 |
+| Launcher exits at once, order not forced | 20 with v2, 50 with v3 | 16 of 20, 41 of 50 | Wrong in 16 of 20 | Right in 50 of 50 |
+| Opened with `open -n` | 50 with v3 | All | Not run | Right in 50 of 50: guard started, `sleep` ended |
+
+"Right" for the first three rows means no guard and the `sleep` still running. The ids alone were also read for 300 more launches without the helper, 50 for each of six ways to start and exit. The id rule was wrong in 188, the new rule in none. All 47 apps with parent pid 1 that ran on the Mac, with Finder, the Dock and the user's own pi-gui, had launchd's id and version. v3 also passed one quit and one SIGKILL in the copy of the real build, and one SIGKILL in the packaged app.
 
 **Contract changes.** These need an amendment:
 
