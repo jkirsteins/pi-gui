@@ -49,11 +49,12 @@ The names `Plan`, `Extra usage` and `API key` move from `model-options.ts` to `p
 
 ### 2. The check sits in the session's model runtime
 
-`sessionModelRuntime(holder)` wraps `streamSimple` of the runtime it creates. All requests of the thread's session pass it: turns, compaction, tree summaries and cache warming. A stopped thread is blocked first, for every provider. For the three providers the wrapper then does this:
+`sessionModelRuntime(holder)` wraps `prepareRequest` of the runtime it creates. This is the one step in pi that every request passes exactly once, with the model that is really called. It reads the credential and builds the headers. Turns, compaction, tree summaries, cache warming and the side requests of extensions all pass it. The method is private in pi, so the driver tests guard it when pi is updated.
 
-1. It notes the thread's billing type, whatever provider that choice was made for. The credentials follow the same type for every provider. A thread with no choice yet has the default type of the request's provider, so a first request from an extension is checked too. The wrapper never stores a billing choice: only a send or a pick does. A pick during the request does not change what the reply is compared with. If there was such a pick, a mismatch stops only this run and saves no stop.
-2. It passes `maxRetries: 0` for `openai-codex`. pi's default is already 0. A user who set provider retries in pi loses them for this provider. The agent retry still works.
-3. In `onResponse` it classifies the response. On a stop it stores the stop, then calls the original `onResponse`, then throws the stop text.
+1. **The stop is checked until the request leaves.** The check runs before and after `prepareRequest`, after `onPayload`, and in `fetch` right before each attempt. It covers every provider. A blocked attempt gives a local reply with status 400 and the stop text, and `onResponse` then throws that text. An error thrown in `fetch` would be retried and would lose its text. Amazon Bedrock takes no `fetch`, so its last check is after `onPayload`.
+2. **The billing type is noted when the credential is read.** The thread's credential view notes the type and the pick count on the request that reads. A reply is compared with that type. The credentials follow the thread's one type for every provider. A thread with no choice has the default type of the provider that is really called. The wrapper never stores a billing choice: only a send or a pick does. If the user picked after the read, a mismatch stops only this request and saves no stop.
+3. For `openai-codex` it passes `maxRetries: 0` and `transport: "sse"`. Codex repeats a request whose `onResponse` threw, and over WebSocket it does not call `onResponse`. pi's default for retries is already 0. A user who set provider retries in pi loses them for this provider. The agent retry still works.
+4. In `onResponse` it classifies the response. On a stop it stores the stop, then calls the original `onResponse`, then throws the stop text.
 
 `onResponse` runs before the reply's content is read, so no tool runs.
 
@@ -124,6 +125,10 @@ The phone needs no new rule. It already keeps and shows a thread's own billing t
 
 - An extension can move a thread to another billed provider with `setModel`. If the user then sends there, the thread gets that provider's default billing type, and the earlier choice (API key or Extra usage) is lost when the extension moves back. -> `jk` already does this. The change does not fix it and does not add a new way to lose the choice.
 - An extension can move an OpenAI API key thread to Anthropic and start a turn itself. That turn uses the Anthropic API key, as on `jk`, and matches the thread's type, so it does not stop. Until the user sends or picks, the thread's config names no billing type for Anthropic, and the picker falls back to the default type, which can be Plan.
+- The wrapper replaces a private method of pi. A pi update can rename it. -> Then `bind` fails when a session is created, so every driver test fails. It cannot turn the check off silently.
+- An extension can read a key itself and pass it as `apiKey`. pi then reads no credential, so the reply is compared with the thread's type at the start of the request. -> A key of another type is a real mismatch and stops.
+- An extension can call a provider without the thread's runtime. The rule cannot see such a request.
+- When a virtual model of one provider routes to another, the limit strip and the failed run name the provider of the virtual model. The stop text names the right one. -> `jk` already does this in `session-usage.ts`. The change does not fix it.
 
 ## Migration Plan
 
@@ -143,6 +148,8 @@ The checks leave out these things, and the user accepts them as a risk:
 - The look of the message, and the phone.
 
 Review fix round 1 adds eight driver tests (see below). They are regression tests, not scenario checks. The desktop side of finding 4 has no test of its own: the driver test proves that the stop stays in the live snapshot, which is what the desktop reads.
+
+Review fix round 2 adds four more driver tests. They are also regression tests.
 
 ## Review fix round 1
 
@@ -179,3 +186,37 @@ A side request with a known mismatch now also counts, on any of the three provid
 The scenarios, requirements and message texts do not change. The fixed code now does what they already say.
 
 A command of an extension that starts a turn on a stopped thread fails with the stop text. The user then sends a message or picks, as the text says.
+
+## Review fix round 2
+
+Review of `5355c1e91`. All three findings are accepted. Each case of the reviewer failed there and passes with a prototype of the fix.
+
+They have one cause: the wrapper sat on `streamSimple`, the entry of a request. At that point the credential is not read, the model can still be virtual, and the request leaves only later. The corrected rule: **a request is checked against the stop until it leaves, and its reply is checked with the type its credential was read for, once, for the provider that is really called.** The layer is `prepareRequest`, plus `fetch` for each attempt. Decision 2 has the exact rule. It replaces the wrapper of round 1.
+
+| # | Finding | Why it is accepted | Fix | Test in `billing-stop.test.mts` |
+| --- | --- | --- | --- | --- |
+| 1 | A request in preparation goes out after a stop | The stop is checked only at the entry | The stop is checked at each step and before each attempt | `a stop blocks a request that is still on its way` |
+| 2 | A pick before the credential is read discards a right reply | The type is noted before the credential is read | The credential read notes the type | `a reply is checked with the type its credential was read for` |
+| 3 | A virtual model is checked twice | `streamSimple` calls itself for the real model | `prepareRequest` runs once, for the real model | `a request behind a virtual model is checked once, for the provider that sends it` |
+| 4 | Not in the review: an extension's side request is not checked when it uses Codex over WebSocket, or `stream` / `complete` | Codex defaults to WebSocket outside the agent, and only `streamSimple` was wrapped | SSE is forced for Codex, and `prepareRequest` serves all entries | `a side request is checked however the extension sends it` |
+
+All four tests fail on `5355c1e91`.
+
+**Where a stop or a pick can land:**
+
+| Step that waits | A stop lands | A pick lands |
+| --- | --- | --- |
+| Virtual model chooses its real model | Blocked at the start of `prepareRequest` | The new type is used |
+| Before the credential is read | Blocked after `prepareRequest` | The new credential is sent and checked with the new type |
+| Sign-in refresh, header hooks | Blocked after `prepareRequest` | The old credential is sent and checked with the old type. A mismatch stops only this request. |
+| Loading the provider code, payload hooks | Blocked after `onPayload` | Same |
+| Wait before a retry of the provider code | Blocked in `fetch`. Not for Bedrock, whose own SDK retries. | Same. A retry keeps the credential of its request. |
+| Agent retry, next turn, next summary | A new request: blocked at the start | A new request: the new type |
+| Request sent, reply not here yet | The request cannot be called back. Its reply is checked as usual. | Same as after the read |
+| Reply is being read | It ends. The next request is blocked. | It ends. The next request uses the new type. |
+
+If the user acts while a request waits, the stop is cleared and the request goes out. The user asked the thread to go on.
+
+`createBillingCredentials` read the type twice in one credential read. It now reads it once, before the file, so a pick cannot mix two types.
+
+The scenarios, requirements and message texts do not change.

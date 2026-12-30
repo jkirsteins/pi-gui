@@ -40,6 +40,17 @@ See `design.md`, "Review fix round 1". Only `session-supervisor.ts`, `billing-cr
 - [x] 5.5 For a mismatch, call `recordProviderLimit` with `undefined` in place of skipping it. (Finding 6)
 - [ ] 5.6 Run all of `billing-stop.test.mts`, `thread-billing.test.mts` and `session-usage.test.mts`, every command under "Scenario checks", and the baseline checks in `docs/ci-baseline.md`. Commit and push.
 
+## 6. Review fix round 2
+
+See `design.md`, "Review fix round 2" and Decision 2. This replaces the wrapper of 2.3 and 5.3. Only `session-supervisor.ts`, `billing-credentials.ts` and `billing-stop.test.mts` change.
+
+- [x] 6.1 Add the four tests named in the design's table to `billing-stop.test.mts`. All four must fail without the fix.
+- [x] 6.2 In `createBillingCredentials`, call `billing(providerId)` once per read, before the file is read, and pass the result to `stored`. (Finding 2)
+- [x] 6.3 In `stopOnBilling`, wrap the runtime's `prepareRequest` in place of `streamSimple`. Note the type and the pick count in the first credential read for the request's provider, through an `AsyncLocalStorage` that the credential view reads. Before that read, the request has the thread's type or the default of its provider. (Findings 2 and 3)
+- [x] 6.4 Check the stop before and after `prepareRequest`, after `onPayload`, and in `fetch` before each attempt. A blocked `fetch` returns a local 400 reply with the text, and `onResponse` throws the text without calling the original `onResponse`. Pass no `fetch` for the API `bedrock-converse-stream`. (Finding 1)
+- [x] 6.5 For `openai-codex`, pass `transport: "sse"` next to `maxRetries: 0`. (Row 4 of the table)
+- [ ] 6.6 Run all driver tests, every command under "Scenario checks", and the baseline checks in `docs/ci-baseline.md`. Commit and push.
+
 ## Scenario checks
 
 ### thread-billing
