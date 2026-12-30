@@ -1199,7 +1199,8 @@ export class DesktopAppStore {
       settleQuickAnswer: (sessionRef) => this.settleQuickAnswer(sessionRef),
       updateSessionConfig: (sessionRef, config) => this.updateSessionConfig(sessionRef, config),
       noteSessionCreated: (sessionRef) => this.noteSessionCreated(sessionRef),
-      buildCreateSessionOptions: (workspaceId) => this.buildCreateSessionOptions(workspaceId),
+      buildCreateSessionOptions: (workspaceId, folder) =>
+        this.buildCreateSessionOptions(workspaceId, folder),
       resolveExtensionFlags: (workspaceId, requested) =>
         this.resolveExtensionFlags(workspaceId, requested),
       isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
@@ -6774,12 +6775,20 @@ export class DesktopAppStore {
     });
   }
 
-  async buildCreateSessionOptions(workspaceId: string): Promise<CreateSessionOptions | undefined> {
+  /** `folder` is the one the thread runs in, when it is not the workspace's settings owner. */
+  async buildCreateSessionOptions(
+    workspaceId: string,
+    folder?: string,
+  ): Promise<CreateSessionOptions | undefined> {
     const perRepo = this.state.modelSettingsScopeMode === "per-repo";
     if (!perRepo && Object.keys(this.defaultModelBilling).length === 0) {
       return undefined;
     }
-    const effectiveSettings = await this.loadEffectiveModelSettingsForWorkspace(workspaceId);
+    // Pi reads the project file of the folder the thread runs in; a new worktree lacks untracked ones.
+    const effectiveSettings = await this.loadEffectiveModelSettingsForWorkspace(
+      workspaceId,
+      perRepo ? undefined : folder,
+    );
     if (!effectiveSettings) {
       return undefined;
     }
@@ -7231,6 +7240,7 @@ export class DesktopAppStore {
 
   private async loadEffectiveModelSettingsForWorkspace(
     workspaceId: string,
+    folder?: string,
   ): Promise<ModelSettingsSnapshot | undefined> {
     const ownerWorkspaceId = this.resolveModelSettingsWorkspaceId(workspaceId);
     const ownerWorkspace = this.workspaceRefFromState(ownerWorkspaceId);
@@ -7251,7 +7261,7 @@ export class DesktopAppStore {
           );
     return mergeModelSettingsSnapshot(
       globalModelSettings,
-      await readProjectModelSettingsFile(ownerWorkspace.path),
+      await readProjectModelSettingsFile(folder ?? ownerWorkspace.path),
     );
   }
 

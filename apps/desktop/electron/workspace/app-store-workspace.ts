@@ -138,7 +138,10 @@ export interface WorkspaceOwnerHost {
   settleQuickAnswer(sessionRef: SessionRef): void;
   updateSessionConfig(sessionRef: SessionRef, config: SessionConfig | undefined): void;
   noteSessionCreated(sessionRef: SessionRef): void;
-  buildCreateSessionOptions(workspaceId: string): Promise<CreateSessionOptions | undefined>;
+  buildCreateSessionOptions(
+    workspaceId: string,
+    folder?: string,
+  ): Promise<CreateSessionOptions | undefined>;
   /** Check a new thread's flag choices against the flags this workspace's extensions registered. */
   resolveExtensionFlags(
     workspaceId: string,

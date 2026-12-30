@@ -148,3 +148,42 @@ test("a default that cannot be saved is not shown as saved", async () => {
     await app.close();
   }
 });
+
+test("a worktree start ignores a default only the root folder has", async () => {
+  test.setTimeout(150_000);
+  const app = await setupBillingApp("default-root-only", [
+    "anthropic/claude-haiku-4-5",
+    "anthropic/claude-opus-5-5",
+  ]);
+  try {
+    await mkdir(join(app.workspacePath, "openspec"), { recursive: true });
+    await writeFile(join(app.workspacePath, "openspec", "config.yaml"), "schema: spec-driven\n");
+    await initGitRepo(app.workspacePath);
+    await commitAllInGitRepo(app.workspacePath, "init");
+    const { window } = await app.launch();
+    await saveKey(window);
+    await pickApiKeyDefault(window);
+    // Untracked, so a new worktree does not have it.
+    await mkdir(join(app.workspacePath, ".pi"), { recursive: true });
+    await writeFile(
+      join(app.workspacePath, ".pi", "settings.json"),
+      JSON.stringify({ defaultProvider: "anthropic", defaultModel: "claude-opus-5-5" }),
+    );
+
+    const rootWorkspaceId = (await getDesktopState(window)).selectedWorkspaceId;
+    await window.evaluate(
+      (id) =>
+        globalThis.window.piApp!.startThread({
+          rootWorkspaceId: id,
+          environment: "worktree",
+          prompt: "from a tool",
+        }),
+      rootWorkspaceId,
+    );
+    await expect.poll(() => app.requests.length, { timeout: 30_000 }).toBeGreaterThan(0);
+    expect(app.models[0]).toBe(THREAD_MODEL);
+    expect(app.requests[0]).toEqual(apiRequest);
+  } finally {
+    await app.close();
+  }
+});
