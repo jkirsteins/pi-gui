@@ -9,15 +9,15 @@ See `design.md` for the decisions. Change existing tests where one covers the be
 
 ## 2. The plugin asks before a subtask merges
 
-- [ ] 2.1 Change the tests that state the old rule and see them fail:
+- [x] 2.1 Change the tests that state the old rule and see them fail:
   - `lifecycle-merge-card.test.ts`: turn "a workflow lead's open pull request joins the merge queue with no card, ..." into "the merge card records an agent's answer, and other text reaches the lead". Extend the fake `select` so that it can call `onAgentAnswer`.
   - `lifecycle-done-approval.test.ts`: turn "a workflow lead's automatic merge approves Done, ..." into "a subtask lead's Done follows from the user's merge choice, not from the workflow lead's". Change "a workflow merge sends one merge notice".
   - `lifecycle-merge-queue.test.ts`: in "leaving the queue clears the approval, tells the lead, and the card comes back", check the exact card sentence of the scenario for the ordinary lead, the lead on "Lead decides" and the subtask lead. Replace the two workflow parts (`flow` and `off`) with the one subtask lead case of the scenario. Delete "a workflow lead's open pull request joins the merge queue before its checks pass".
   - `lifecycle-merge-check.test.ts`: delete "the merge check command merges a ready workflow lead's pull request with no card".
   - `lead-decisions.test.ts`, "only a task lead outside an epic or a workflow thread decides": a subtask lead now gets the merge card.
-- [ ] 2.2 In `extensions/lifecycle.ts`: remove the `workflowLead()` branch of `settleMonitor`, and the `origin` option and "standing approval" text of `joinMergeQueue`. Add `onAgentAnswer` and the free-text message to `offerMerge`, and `byAgent` to the restored answer in `message_end`.
-- [ ] 2.3 Add `"agent"` to `mergeApproval.by` and its reader in `src/state.ts`, and correct the comments on `mergeApproval` and `mergeDeclined`. Use `approvedByUser` for Done and the merge notice. Keep a subtask lead from archiving itself.
-- [ ] 2.4 `src/card-body.ts`: for every lead whose `mergeDeclined` is this pull request, add the sentence "This pull request left the merge queue before it merged: it was removed, or the queue was off. A Merge option puts it in the queue again." It names no decider, because the user or the workflow lead can answer the card. `settleMonitor` passes `declined` with no check on `workflowLead()`. `src/merge-notice.ts`: "by the workflow lead's decision".
+- [x] 2.2 In `extensions/lifecycle.ts`: remove the `workflowLead()` branch of `settleMonitor`, and the `origin` option and "standing approval" text of `joinMergeQueue`. Add `onAgentAnswer` and the free-text message to `offerMerge`, and `byAgent` to the restored answer in `message_end`.
+- [x] 2.3 Add `"agent"` to `mergeApproval.by` and its reader in `src/state.ts`, and correct the comments on `mergeApproval` and `mergeDeclined`. Use `approvedByUser` for Done and the merge notice. Keep a subtask lead from archiving itself.
+- [x] 2.4 `src/card-body.ts`: for every lead whose `mergeDeclined` is this pull request, add the sentence "This pull request left the merge queue before it merged: it was removed, or the queue was off. A Merge option puts it in the queue again." It names no decider, because the user or the workflow lead can answer the card. `settleMonitor` passes `declined` with no check on `workflowLead()`. `src/merge-notice.ts`: "by the workflow lead's decision".
 
 ## 3. Instructions
 

@@ -12,7 +12,7 @@ export function mergeLine(input: {
   summary: string | undefined;
   doneTask?: string;
 }): string {
-  const who = input.workflow ? "on the workflow's standing approval" : "by the lead's decision";
+  const who = input.workflow ? "by the workflow lead's decision" : "by the lead's decision";
   const line = `PR #${input.pr} merged into ${input.base} ${who}.`;
   let tail = "";
   if (input.doneTask !== undefined) {

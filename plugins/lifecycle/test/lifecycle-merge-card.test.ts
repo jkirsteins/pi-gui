@@ -26,8 +26,11 @@ interface SelectCall {
   options: string[];
   signal: AbortSignal | undefined;
   onNote: ((note: string) => void) | undefined;
-  /** Like the host: the note reaches `onNote` before `select` returns the choice. */
-  answer: (choice: string | undefined, note?: string) => void;
+  /**
+   * Like the host: the note reaches `onNote`, and an agent's mark `onAgentAnswer`, before
+   * `select` returns the choice.
+   */
+  answer: (choice: string | undefined, note?: string, byAgent?: boolean) => void;
 }
 
 interface Sent {
@@ -137,7 +140,11 @@ async function setUp(
       select: (
         title: string,
         opts: string[],
-        dialog?: { signal?: AbortSignal; onNote?: (note: string) => void },
+        dialog?: {
+          signal?: AbortSignal;
+          onNote?: (note: string) => void;
+          onAgentAnswer?: () => void;
+        },
       ) =>
         new Promise<string | undefined>((resolve) => {
           selects.push({
@@ -145,8 +152,9 @@ async function setUp(
             options: opts,
             signal: dialog?.signal,
             onNote: dialog?.onNote,
-            answer: (choice, note) => {
+            answer: (choice, note, byAgent) => {
               if (note) dialog?.onNote?.(note);
+              if (byAgent) dialog?.onAgentAnswer?.();
               resolve(choice);
             },
           });
@@ -414,75 +422,59 @@ test("the merge card shows the pull request link and the summary", async () => {
   }
 });
 
-test("a workflow lead's open pull request joins the merge queue with no card, and one with an open blocking finding does not", async () => {
+test("the merge card records an agent's answer, and other text reaches the lead", async () => {
   const flags = { "pi-gui-workflow-lead": "wf-1" };
-  const passed = { status: "COMPLETED", conclusion: "SUCCESS" };
-  const closed = "- [x] BLOCKING: fixed\n";
-
-  const ready = await setUp({ flags, checks: [passed], reviewLog: closed });
-  try {
-    await ready.fire("agent_settled");
-    await ready.fire("agent_settled");
-    assert.equal(ready.sent.length, 1);
-    await ready.reopen();
-    await ready.fire("agent_start");
-    await ready.fire("agent_settled");
-    assert.equal(ready.sent.length, 1, "no second message after the session is reopened");
-    const [only] = ready.sent;
-    assert.equal(only?.message.customType, "merge-queued");
-    assert.equal(only?.message.display, true);
-    assert.match(String(only?.message.content), /PR #21/);
-    assert.ok(!only?.options?.triggerTurn);
-    assert.equal(ready.selects.length, 0);
-    assert.equal(ready.joins().length, 1);
-    assert.equal((ready.joins()[0] as { pr: number }).pr, 21);
-    assert.deepEqual(readState(ready.wt)?.mergeApproval, { pr: 21, archive: false });
-    assert.ok(!ready.sent.some((m) => m.message.customType === "merge-approved"));
-  } finally {
-    ready.restore();
-  }
-
-  // The standing approval waits in the queue for the checks; the queue merges nothing before they pass.
-  const waiting = [
-    { checks: [{ status: "COMPLETED", conclusion: "FAILURE" }], reviewLog: closed },
-    { checks: [{ status: "IN_PROGRESS", conclusion: "" }], reviewLog: closed },
-  ];
-  for (const options of waiting) {
-    const t = await setUp({ flags, ...options });
+  const approval = { pr: 21, archive: false };
+  const run = async (answer: (t: Awaited<ReturnType<typeof setUp>>) => Promise<void>) => {
+    const t = await setUp({ flags });
     try {
-      await t.fire("agent_settled");
-      assert.equal(t.selects.length, 0, JSON.stringify(options));
-      assert.equal(t.joins().length, 1, JSON.stringify(options));
-      assert.deepEqual(
-        t.sent.map((m) => m.message.customType),
-        ["merge-queued"],
-        JSON.stringify(options),
-      );
+      await answer(t);
+      return { state: readState(t.wt), joins: t.joins(), sent: t.sent };
     } finally {
       t.restore();
     }
+  };
+  const live = (choice: string, byAgent: boolean) =>
+    run(async (t) => {
+      await t.fire("agent_settled");
+      assert.equal(t.selects.length, 1);
+      assert.equal(t.selects[0]?.title.split("\n")[0], TITLE);
+      t.selects[0]?.answer(choice, undefined, byAgent);
+      await tick();
+    });
+  const agent = await live("Merge, keep open", true);
+  const user = await live("Merge, keep open", false);
+  const restored = await run(async (t) => {
+    await t.message({
+      id: "m1",
+      kind: "message",
+      appSender: { kind: "pi-gui" },
+      restoredAnswer: { title: TITLE, option: "Merge, keep open", byAgent: true },
+    });
+  });
+  for (const [result, by, who] of [
+    [agent, "agent", "The workflow lead"],
+    [restored, "agent", "The workflow lead"],
+    [user, undefined, "The user"],
+  ] as const) {
+    assert.deepEqual(result.state?.mergeApproval, by ? { ...approval, by } : approval);
+    assert.deepEqual(result.joins, [JOIN]);
+    assert.equal(result.sent.length, 1);
+    assert.equal(result.sent[0]?.message.customType, "merge-queued");
+    assert.ok(
+      String(result.sent[0]?.message.content).includes(`${who} approved merging PR #21`),
+      String(result.sent[0]?.message.content),
+    );
   }
 
-  const blocked = await setUp({ flags, checks: [passed], reviewLog: "- [ ] BLOCKING: broken\n" });
-  try {
-    await blocked.fire("agent_settled");
-    assert.equal(blocked.sent.length, 0);
-    assert.equal(blocked.selects.length, 0);
-    assert.equal(blocked.joins().length, 0);
-  } finally {
-    blocked.restore();
-  }
-
-  const plain = await setUp({ checks: [passed], reviewLog: closed });
-  try {
-    await plain.fire("agent_settled");
-    assert.equal(plain.selects.length, 1);
-    assert.equal(plain.selects[0]?.title, TITLE);
-    assert.equal(plain.sent.length, 0);
-    assert.equal(plain.joins().length, 0);
-  } finally {
-    plain.restore();
-  }
+  const other = await live("Wait for TASK-1.3 first.", true);
+  assert.equal(other.state?.mergeApproval, undefined);
+  assert.deepEqual(other.joins, []);
+  assert.equal(other.sent.length, 1);
+  assert.equal(other.sent[0]?.message.display, true);
+  assert.equal(other.sent[0]?.options?.triggerTurn, true);
+  assert.match(String(other.sent[0]?.message.content), /Wait for TASK-1\.3 first\./);
+  assert.match(String(other.sent[0]?.message.content), /the merge is not approved/);
 });
 
 test("a merge answer on a merge card shown again joins the merge queue", async () => {

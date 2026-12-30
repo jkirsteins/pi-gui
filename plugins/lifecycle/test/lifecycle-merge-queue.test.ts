@@ -185,6 +185,9 @@ test("the tool joins only a lead at monitor with an open pull request", async ()
   }
 });
 
+const LEFT =
+  "This pull request left the merge queue before it merged: it was removed, or the queue was off. A Merge option puts it in the queue again.";
+
 test("leaving the queue clears the approval, tells the lead, and the card comes back", async () => {
   const first = await setUp({ reply: READY });
   try {
@@ -206,6 +209,8 @@ test("leaving the queue clears the approval, tells the lead, and the card comes 
     await first.fire("agent_settled");
     assert.equal(first.selects.length, 2);
     assert.equal(first.selects[1]?.title.split("\n")[0], "PR #21 is ready. Merge it?");
+    assert.ok(!first.selects[0]?.title.includes(LEFT));
+    assert.ok(first.selects[1]?.title.includes(LEFT), first.selects[1]?.title);
   } finally {
     first.restore();
   }
@@ -238,42 +243,6 @@ test("leaving the queue clears the approval, tells the lead, and the card comes 
     return before;
   };
 
-  const flow = await setUp({ reply: READY, workflow: true });
-  try {
-    await flow.fire("agent_settled");
-    assert.equal(flow.joins().length, 1);
-    const before = await afterLeave(flow);
-    const sentAfterLeave = flow.sent.length;
-    assert.equal(readState(flow.wt)?.mergeApproval, undefined);
-    await flow.fire("agent_settled");
-    await flow.fire("agent_settled");
-    assert.equal(readState(flow.wt)?.mergeApproval, undefined);
-    assert.equal(flow.joins().length, before.joins);
-    assert.equal(
-      flow.sent.slice(sentAfterLeave).filter((m) => m.message.customType === "merge-queued").length,
-      0,
-    );
-  } finally {
-    flow.restore();
-  }
-
-  const off = await setUp({ reply: READY, workflow: true });
-  try {
-    await off.fire("agent_settled");
-    assert.equal(off.joins().length, 1);
-    const joinsBefore = off.joins().length;
-    await off.command("off The merge queue is off: merge-queue.json is invalid.", true);
-    const sentAfter = off.sent.length;
-    assert.equal(off.sent.at(-1)?.options?.triggerTurn, true, "the off message starts one turn");
-    await off.fire("agent_settled");
-    await off.fire("agent_settled");
-    assert.equal(readState(off.wt)?.mergeApproval, undefined);
-    assert.equal(off.joins().length, joinsBefore);
-    assert.equal(off.sent.length, sentAfter);
-  } finally {
-    off.restore();
-  }
-
   const lead = await setUp({ reply: READY, leadDecides: true });
   try {
     await lead.fire("agent_settled");
@@ -282,10 +251,9 @@ test("leaving the queue clears the approval, tells the lead, and the card comes 
     const before = await afterLeave(lead);
     const sentAfterLeave = lead.sent.length;
     await lead.fire("agent_settled");
-    assert.equal(
-      lead.selects.filter((c) => c.title.split("\n")[0] === "PR #21 is ready. Merge it?").length,
-      1,
-    );
+    const card = lead.selects.at(-1);
+    assert.equal(card?.title.split("\n")[0], "PR #21 is ready. Merge it?");
+    assert.ok(card?.title.includes(LEFT), card?.title);
     assert.equal(lead.joins().length, before.joins);
     assert.equal(
       lead.sent
@@ -300,29 +268,25 @@ test("leaving the queue clears the approval, tells the lead, and the card comes 
   } finally {
     lead.restore();
   }
-});
 
-test("a workflow lead's open pull request joins the merge queue before its checks pass", async () => {
-  const pending = await setUp({ reply: PR, workflow: true });
+  const subtask = await setUp({ reply: READY, workflow: true });
   try {
-    await pending.fire("agent_settled");
-    assert.equal(pending.joins().length, 1);
-    assert.deepEqual(readState(pending.wt)?.mergeApproval, { pr: 21, archive: false });
-    await pending.fire("agent_settled");
-    assert.equal(pending.joins().length, 1, "one join after the second settle");
+    await subtask.fire("agent_settled");
+    subtask.selects[0]?.answer("Merge, keep open");
+    await tick();
+    assert.equal(subtask.joins().length, 1);
+    const before = await afterLeave(subtask);
+    assert.equal(readState(subtask.wt)?.mergeApproval, undefined);
+    await subtask.fire("agent_settled");
+    assert.equal(subtask.selects.length, 2);
+    const card = subtask.selects[1];
+    assert.equal(card?.title.split("\n")[0], "PR #21 is ready. Merge it?");
+    assert.ok(card?.title.includes(LEFT), card?.title);
+    assert.equal(subtask.joins().length, before.joins);
+    card?.answer("Merge, keep open");
+    await tick();
+    assert.equal(subtask.joins().length, before.joins + 1);
   } finally {
-    pending.restore();
-  }
-
-  const draft = await setUp({
-    reply: JSON.stringify({ ...JSON.parse(READY), isDraft: true }),
-    workflow: true,
-  });
-  try {
-    await draft.fire("agent_settled");
-    assert.deepEqual(draft.joins(), []);
-    assert.equal(readState(draft.wt)?.mergeApproval, undefined);
-  } finally {
-    draft.restore();
+    subtask.restore();
   }
 });
