@@ -38,10 +38,10 @@
 
 ## 6. Checks
 
-- [ ] 6.1 Run `node scripts/check-client-core-owner.mjs --area ratchet`. No count may go up.
-- [ ] 6.2 Run these core lane specs once, because CI does not run them: `sent-messages`, `runtime-process`, `remote-api`, `queued-messages`, `composer-draft-sync`, `composer-error-owner`, `composer-responsive-actions` and `inline-images`. `queued-messages` and the `remote-api` test "a queued message with an image leaves the queue when it is delivered" must pass unchanged.
-- [ ] 6.3 Run `pnpm check`, `pnpm check:rust`, `pnpm check:ios`, the driver tests, and every command below.
-- [ ] 6.4 Look at both surfaces with a held and a failed message, in light and dark. Put the pictures in the pull request.
+- [x] 6.1 Run `node scripts/check-client-core-owner.mjs --area ratchet`. No count may go up.
+- [x] 6.2 Run these core lane specs once, because CI does not run them: `sent-messages`, `runtime-process`, `remote-api`, `queued-messages`, `composer-draft-sync`, `composer-error-owner`, `composer-responsive-actions` and `inline-images`. `queued-messages` and the `remote-api` test "a queued message with an image leaves the queue when it is delivered" must pass unchanged.
+- [x] 6.3 Run `pnpm check`, `pnpm check:rust`, `pnpm check:ios`, the driver tests, and every command below.
+- [x] 6.4 Look at both surfaces with a held and a failed message, in light and dark. Put the pictures in the pull request.
 
 ## Scenario checks
 
