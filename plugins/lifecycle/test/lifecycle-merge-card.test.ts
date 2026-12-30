@@ -519,3 +519,29 @@ test("a merge answer on a merge card shown again joins the merge queue", async (
     worker.restore();
   }
 });
+
+test("screenshots in the summary do not count toward its limit and reach the merge card unchanged", async () => {
+  const images =
+    "\n\n![Before the change, abc1234, 10:00](</tmp/scratch folder/before.png>)\n\n" +
+    "![After the change, abc1234, 10:01](/tmp/scratch/after.png)\n\n";
+  const link = "[Live preview](http://localhost:5173/)";
+  // Without the images and the white space after each, `head` and `link` remain.
+  const summary = (length: number) => {
+    const head = "x".repeat(length - link.length - 2);
+    return `${head}${images}${link}`;
+  };
+  const t = await setUp({ state: { summary: "old" } });
+  try {
+    const long = await t.setStage({ stage: "monitor", summary: summary(801) });
+    assert.match(long, /801/);
+    assert.match(long, /800/);
+    assert.equal(readState(t.wt)?.summary, "old");
+
+    const ok = await t.setStage({ stage: "monitor", summary: summary(800) });
+    assert.match(ok, /Stage is now monitor/);
+    await t.fire("agent_settled");
+    assert.equal(t.selects[0]?.title, `${TITLE}\n\n${summary(800)}`);
+  } finally {
+    t.restore();
+  }
+});

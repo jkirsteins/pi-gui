@@ -4,8 +4,8 @@ Paths are under `plugins/lifecycle/`. Write each test first and see it fail.
 
 ## 1. Summary limit
 
-- [ ] 1.1 In `test/lifecycle-merge-card.test.ts`, write the test `screenshots in the summary do not count toward its limit and reach the merge card unchanged`. Use `setUp({ state: { summary: "old" } })`, `t.setStage` and `t.fire("agent_settled")`.
-- [ ] 1.2 In `extensions/lifecycle.ts`, add `MARKDOWN_IMAGE` next to `SUMMARY_LIMIT` and count as `design.md` Decision 1 says. Start the refusal with `The summary is <counted length> characters long without its images`. Update the comment on `SUMMARY_LIMIT`.
+- [x] 1.1 In `test/lifecycle-merge-card.test.ts`, write the test `screenshots in the summary do not count toward its limit and reach the merge card unchanged`. Use `setUp({ state: { summary: "old" } })`, `t.setStage` and `t.fire("agent_settled")`.
+- [x] 1.2 In `extensions/lifecycle.ts`, add `MARKDOWN_IMAGE` next to `SUMMARY_LIMIT` and count as `design.md` Decision 1 says. Start the refusal with `The summary is <counted length> characters long without its images`. Update the comment on `SUMMARY_LIMIT`.
 - [ ] 1.3 After writing the lead's test of task 2.1, in the `summary` description of `set_stage`, change `at most 800 characters.` to `at most 800 characters; embedded images do not count.`
 
 ## 2. Instructions
