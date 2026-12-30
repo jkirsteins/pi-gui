@@ -1086,13 +1086,8 @@ export class DesktopAppStore {
       persistComposerAttachments: (key, attachments) =>
         this.persistComposerAttachments(key, attachments),
       persistUiState: () => this.persistUiState(),
-      unsentMessageTaken: (sessionRef, messageId) => {
-        const save = this.unsentMessageTaken(sessionRef, messageId);
-        this.takenMessageSaves.add(save);
-        const done = () => void this.takenMessageSaves.delete(save);
-        void save.then(done, done);
-        return save;
-      },
+      unsentMessageTaken: (sessionRef, messageId) =>
+        this.unsentMessageTaken(sessionRef, messageId),
       schedulePersistUiState: () => this.schedulePersistUiState(),
       recordUserMessageRecency: (sessionRef) => this.recordUserMessageRecency(sessionRef),
       getQueuedComposerMessages: (sessionRef) => this.getQueuedComposerMessages(sessionRef),
@@ -4976,7 +4971,16 @@ export class DesktopAppStore {
     }
   }
 
-  private async unsentMessageTaken(sessionRef: SessionRef, messageId: string): Promise<void> {
+  /** The quit waits for these saves. */
+  private unsentMessageTaken(sessionRef: SessionRef, messageId: string): Promise<void> {
+    const save = this.saveTakenMessage(sessionRef, messageId);
+    this.takenMessageSaves.add(save);
+    const done = () => void this.takenMessageSaves.delete(save);
+    void save.then(done, done);
+    return save;
+  }
+
+  private async saveTakenMessage(sessionRef: SessionRef, messageId: string): Promise<void> {
     const key = sessionKey(sessionRef);
     const unsent = this.sessionState.unsentMessagesBySession;
     if (!findUnsent(unsent, key, messageId)) return;
