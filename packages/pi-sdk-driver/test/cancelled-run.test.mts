@@ -12,6 +12,7 @@ await test("requested abort emits only idle state, without completion or failure
     updatedAt: new Date().toISOString(),
     runningRunId: "run",
     cancellationRequested: true,
+    billingHolder: {},
     queuedMessages: [],
     taken: [],
   };
