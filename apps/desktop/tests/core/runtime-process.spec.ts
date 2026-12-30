@@ -689,6 +689,10 @@ export default function (pi) {
   pi.on("message_end", async (event) => {
     if (event.message.role !== "user") return;
     if (JSON.stringify(event.message.content).includes("die queued")) await die();
+    // Kills in the first turn of the loop after pi's append; any later, pi-gui hears of the save.
+    if (JSON.stringify(event.message.content).includes("die saved") && existsSync(${JSON.stringify(switchFile)})) {
+      setImmediate(() => process.kill(process.pid, "SIGKILL"));
+    }
   });
 }
 `,
@@ -746,6 +750,30 @@ test("a message pi accepted but did not save becomes a failed message", async ()
     await expect(composer).toHaveValue("die queued", { timeout: 30_000 });
     await expect(rows("die queued").filter({ hasNotText: "spin_on_signal" })).toHaveCount(0);
     expect(await savedCount(rig, "die queued")).toBe(0);
+
+    const goSaved = rig.file("saved-go");
+    await composer.fill("");
+    await send(
+      rig.window,
+      `tool spin_on_signal ${JSON.stringify({ go: goSaved, gate: rig.file("gate") })}`,
+    );
+    await expect(rig.window.getByTestId("send")).toHaveAttribute("aria-label", "Stop run", {
+      timeout: 30_000,
+    });
+    await send(rig.window, "die saved");
+    await send(rig.window, "still waiting");
+    await expect(rig.window.getByTestId("queued-composer-messages")).toContainText(
+      "still waiting",
+      {
+        timeout: 30_000,
+      },
+    );
+    await writeFile(goSaved, "");
+    await expect(rig.window.getByTestId("queued-composer-messages")).toHaveCount(0, {
+      timeout: 30_000,
+    });
+    await expect(composer).toHaveValue("still waiting", { timeout: 30_000 });
+    expect(await savedCount(rig, "die saved")).toBe(1);
   } finally {
     await tearDown(rig);
   }

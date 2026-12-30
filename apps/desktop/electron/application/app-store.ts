@@ -63,6 +63,7 @@ import {
   type SharedMcpServer,
   type SharedMcpServerRequest,
   type SharedMcpServersLost,
+  savedMessageIds,
 } from "@pi-gui/pi-sdk-driver";
 import { createCatalogHostHandlers, type HostHandler } from "@pi-gui/pi-sdk-driver/process";
 import { builtinIdentities } from "../runtime/builtin-identities";
@@ -788,7 +789,7 @@ export class DesktopAppStore {
             // Read again on next use, with the interrupted note the new process saves first.
             this.transcriptsToReload.add(sessionKey(sessionRef));
             // A pausing or paused tree keeps its queue, saved, for Resume.
-            if (!this.threadPauses.isPaused(sessionRef)) this.moveQueuedMessagesToDraft(sessionRef);
+            if (!this.threadPauses.isPaused(sessionRef)) void this.handBackQueue(sessionRef);
             if (this.sessionFromState(sessionRef)?.status === "running") {
               this.interruptedRuns.add(sessionKey(sessionRef));
               this.markSessionInterrupted(sessionRef);
@@ -7868,13 +7869,35 @@ export class DesktopAppStore {
   }
 
   /**
+   * pi can save a queued message just before it dies, with no time left to say so. The lists are
+   * taken before the file is read: the thread's next process replaces them.
+   */
+  private async handBackQueue(sessionRef: SessionRef): Promise<void> {
+    const queued = this.getQueuedComposerMessages(sessionRef);
+    const held = this.sessionState.heldThreadMessagesBySession.get(sessionKey(sessionRef)) ?? [];
+    let saved: ReadonlySet<string> = new Set();
+    if (queued.length > 0) {
+      try {
+        const file = await this.catalogStore.getSessionFile(sessionRef);
+        if (file) saved = await savedMessageIds(file);
+      } catch (error) {
+        console.warn("[app-store] reading the saved messages failed", error);
+      }
+    }
+    this.moveQueuedMessagesToDraft(sessionRef, queued, held, saved);
+  }
+
+  /**
    * Hands a lost process's queued messages back to the user: their texts go after the draft,
    * each separated by a blank line, their attachments join the composer's, and the queue empties.
    */
-  private moveQueuedMessagesToDraft(sessionRef: SessionRef): void {
-    const all = this.getQueuedComposerMessages(sessionRef);
+  private moveQueuedMessagesToDraft(
+    sessionRef: SessionRef,
+    all: readonly QueuedComposerMessage[],
+    held: readonly SessionQueuedMessage[],
+    saved: ReadonlySet<string>,
+  ): void {
     const key = sessionKey(sessionRef);
-    const held = this.sessionState.heldThreadMessagesBySession.get(key) ?? [];
     if (all.length === 0 && held.length === 0) return;
     // A thread message is not the user's: it never goes into the composer. It is held out of
     // sight and goes to the model with the thread's next run. Messages the driver already held
@@ -7893,7 +7916,7 @@ export class DesktopAppStore {
       this.runtimeRouter.holdThreadMessages(sessionRef, threadMessages);
     }
     this.sessionState.heldThreadMessagesBySession.delete(key);
-    const queued = all.filter((message) => !message.threadMessage);
+    const queued = all.filter((message) => !message.threadMessage && !saved.has(message.id));
     if (queued.length > 0) {
       const draft = [
         this.sessionState.composerDraftsBySession.get(key) ?? "",

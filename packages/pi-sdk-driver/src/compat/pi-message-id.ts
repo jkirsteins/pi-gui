@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { readFile } from "node:fs/promises";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 
 /** The field on pi's own user message object; pi saves it in the session file. */
@@ -102,4 +103,19 @@ export function installMessageId(session: AgentSession): void {
       const { [FIELD]: _id, ...rest } = message as typeof message & { [FIELD]?: string };
       return rest;
     });
+}
+
+/** The ids of the user messages in a session file, read without pi. */
+export async function savedMessageIds(sessionFile: string): Promise<Set<string>> {
+  const ids = new Set<string>();
+  for (const line of (await readFile(sessionFile, "utf8")).split("\n")) {
+    if (!line.includes(`"${FIELD}"`)) continue;
+    try {
+      const id = messageIdOf((JSON.parse(line) as { message?: unknown }).message);
+      if (id) ids.add(id);
+    } catch {
+      // The process died in the middle of this line, so pi did not save it.
+    }
+  }
+  return ids;
 }

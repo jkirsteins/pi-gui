@@ -1043,14 +1043,7 @@ export class SessionSupervisor {
       if (!sessionFile) return false;
       sessionManager = SessionManager.open(sessionFile);
     }
-    return sessionManager
-      .getEntries()
-      .some(
-        (entry) =>
-          entry.type === "message" &&
-          entry.message.role === "user" &&
-          messageIdOf(entry.message) === messageId,
-      );
+    return hasSavedUserMessage(sessionManager, messageId);
   }
 
   async getTranscript(sessionRef: SessionRef): Promise<SessionTranscriptItem[]> {
@@ -2263,7 +2256,7 @@ export class SessionSupervisor {
           .filter(
             (message) =>
               !record.startedQueuedMessageIds.has(message.id) &&
-              !takenThreadMessage(record, session, message),
+              !alreadyTaken(record, session, message),
           )
           .map((message) => {
             const taken = record.taken.find((item) => item.id === message.id);
@@ -2291,7 +2284,7 @@ export class SessionSupervisor {
           record.queuedMessages = previous.filter(
             (message) =>
               !record.startedQueuedMessageIds.has(message.id) &&
-              !takenThreadMessage(record, session, message),
+              !alreadyTaken(record, session, message),
           );
           for (const id of record.acceptedQueuedMessageIds) {
             if (!acceptedBefore.has(id)) record.acceptedQueuedMessageIds.delete(id);
@@ -5756,14 +5749,25 @@ function queuedMessageFromInput(
  * holds is the last of each kind, as many as it counts; the rest count as started. Call it only
  * when pi's queue was built from the list (no rebuild in flight).
  */
-/** A thread message pi already holds for its next run, or already has in the session. */
-function takenThreadMessage(
+function hasSavedUserMessage(sessionManager: SessionManager, messageId: string): boolean {
+  return sessionManager
+    .getEntries()
+    .some(
+      (entry) =>
+        entry.type === "message" &&
+        entry.message.role === "user" &&
+        messageIdOf(entry.message) === messageId,
+    );
+}
+
+/** A message the session already has, or a thread message pi holds for its next run. */
+function alreadyTaken(
   record: ManagedSessionRecord,
   session: AgentSession,
   message: SessionQueuedMessage,
 ): boolean {
   const id = message.threadMessage?.id;
-  if (id === undefined) return false;
+  if (id === undefined) return hasSavedUserMessage(session.sessionManager, message.id);
   return (
     record.heldThreadMessages.some((held) => held.threadMessage?.id === id) ||
     sessionHasThreadMessage(session, id)
