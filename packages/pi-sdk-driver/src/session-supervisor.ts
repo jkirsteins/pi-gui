@@ -175,8 +175,12 @@ import {
   workspaceToRef,
   type RunOutcome,
 } from "./session-supervisor-utils.js";
+import {
+  createTreeSwitchExtension,
+  TREE_SWITCH_EXTENSION,
+  treeSwitchFirst,
+} from "./tree-switch-extension.js";
 import { forcePersistPiSession } from "./compat/pi-session-persistence.js";
-import { navigateTreeReportingSwitch } from "./compat/pi-tree-switch.js";
 import { timeEndOfRunHandlers } from "./compat/pi-end-of-run-timing.js";
 import {
   givenToPi,
@@ -774,9 +778,8 @@ export class SessionSupervisor {
         ...(this.additionalSkillPaths.length > 0
           ? { additionalSkillPaths: [...this.additionalSkillPaths] }
           : {}),
-        ...(this.builtinExtensionsOverride
-          ? { extensionsOverride: this.builtinExtensionsOverride }
-          : {}),
+        extensionsOverride: (result) =>
+          treeSwitchFirst(this.builtinExtensionsOverride?.(result) ?? result),
         extensionFactories: [
           ...this.piAddons,
           ...(this.bundledMcp ? [this.bundledMcp] : []),
@@ -798,6 +801,13 @@ export class SessionSupervisor {
                   record.responseBilling = { sessionId: sessionRef.sessionId, provider, billing };
               },
             }),
+          },
+          {
+            name: TREE_SWITCH_EXTENSION,
+            hidden: true,
+            factory: createTreeSwitchExtension((sessionId) =>
+              this.sendSwitchedBranch({ workspaceId: workspace.workspaceId, sessionId }),
+            ),
           },
           {
             name: "pi-gui-transcript-identity",
@@ -1094,6 +1104,25 @@ export class SessionSupervisor {
       return this.liveTranscript(record, record.session);
     }
     return this.readTranscriptFromDisk(sessionRef);
+  }
+
+  /**
+   * Only the app's own switch reloads the window, so a switch sends the transcript. It is queued
+   * at the switch, ahead of any reply that a later `session_tree` handler starts.
+   */
+  private sendSwitchedBranch(sessionRef: SessionRef): void {
+    const record = this.records.get(sessionKey(sessionRef));
+    if (!record?.session) return;
+    this.queueDriverEvents(
+      record,
+      [
+        {
+          ...sessionUpdatedEvent(record),
+          transcript: this.liveTranscript(record, record.session),
+        },
+      ],
+      { persistSnapshot: false },
+    );
   }
 
   private liveTranscript(
@@ -3754,23 +3783,11 @@ export class SessionSupervisor {
       },
       navigateTree: async (targetId, options) => {
         const session = this.requireSession(record);
-        // Only the app's own switch reloads the window, so this one sends the transcript. It is
-        // queued at the switch, ahead of any reply that a session_tree handler starts.
-        const result = await navigateTreeReportingSwitch(session, targetId, options, () => {
-          this.queueDriverEvents(
-            record,
-            [
-              {
-                ...sessionUpdatedEvent(record),
-                transcript: this.liveTranscript(record, session),
-              },
-            ],
-            { persistSnapshot: false },
-          );
-        });
+        const result = await session.navigateTree(targetId, options);
         if (!result.cancelled) saveBranchSwitch(session.sessionManager);
-        await record.eventQueue;
-        await this.syncRecordAfterSessionMutation(record, { emitUpdate: true });
+        await this.syncRecordAfterSessionMutation(record);
+        // Queued, so that it cannot arrive before the transcript that the switch queued.
+        this.queueDriverEvents(record, [sessionUpdatedEvent(record)], { persistSnapshot: false });
         return { cancelled: result.cancelled };
       },
       switchSession: async (sessionPath, options) => {
