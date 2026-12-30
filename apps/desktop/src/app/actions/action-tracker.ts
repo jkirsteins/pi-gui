@@ -31,7 +31,12 @@ export interface ActionTracker {
   begin(
     key: string,
     label: string,
-    options?: { readonly replacePending?: boolean; readonly origin?: string },
+    options?: {
+      readonly replacePending?: boolean;
+      readonly origin?: string;
+      /** The result shows at the click, so the indicator never becomes visible. */
+      readonly quiet?: boolean;
+    },
   ): ActionTicket | null;
   settle(ticket: ActionTicket, result: ActionResult): void;
   /** Ends the ticket's pending state now; a later failed settle still records the failure. */
@@ -88,7 +93,7 @@ export function createActionTracker(
       const timer = timers.set(() => {
         const current = statuses.get(key);
         if (tickets.get(key)?.id === id && current?.phase === "pending") {
-          statuses.set(key, { ...current, indicatorVisible: true });
+          statuses.set(key, { ...current, indicatorVisible: !beginOptions?.quiet });
           notify();
         }
       }, indicatorDelayMs);

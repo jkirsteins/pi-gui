@@ -4,7 +4,8 @@ import type { PiDesktopApi } from "../../../contracts/ipc";
 import {
   formatStepDuration,
   THREAD_START_STEP_LABELS,
-  THREAD_START_TITLE,
+  threadStartPrompts,
+  threadStartTitle,
 } from "../../../contracts/thread-start";
 import { threadStartKey } from "../../app/actions/action-keys";
 import {
@@ -25,8 +26,12 @@ export function ThreadStartSurface({
   if (!start) return null;
   return (
     <section className="thread-start" data-testid="thread-start" data-state={start.status}>
-      <h2 className="thread-start__title">{THREAD_START_TITLE}</h2>
-      <div className="thread-start__prompt">{start.prompt}</div>
+      <h2 className="thread-start__title">{threadStartTitle(start)}</h2>
+      {threadStartPrompts(start).map((prompt) => (
+        <div className="thread-start__prompt" key={start.id}>
+          {prompt}
+        </div>
+      ))}
       <ol className="thread-start__steps">
         {start.steps.map((step) => (
           <li

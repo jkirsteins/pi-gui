@@ -112,6 +112,7 @@ import {
   threadStartKey,
 } from "../../app/actions/action-keys";
 import { threadGroupingRequest, workspaceCollapsedRequest } from "../../app/actions/layout-toggles";
+import { earlyPatch } from "../../app/actions/state-patches";
 import { PaneResizeHandle, type PaneWidthBounds } from "../../ui/pane-resize-handle";
 import { usePersistedPaneWidth } from "../../ui/use-persisted-pane-width";
 import { sessionLastInteractedAt } from "../../../contracts/thread-recency";
@@ -442,6 +443,8 @@ const SidebarBody = memo(function SidebarBody(props: SidebarBodyProps) {
       runStateAction({
         key: scriptRunKey(runId),
         label: archived ? "Archiving..." : "Restoring...",
+        quiet: true,
+        optimistic: earlyPatch({ kind: "archiveRun", run: runId, archived }),
         run: () => api.setScriptRunArchived(runId, archived),
       }).catch(logUnexpectedActionError);
     },

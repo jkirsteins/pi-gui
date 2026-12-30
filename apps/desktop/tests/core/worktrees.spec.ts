@@ -312,6 +312,16 @@ async function expectOrphanWorktreeRemoval(workspacePath: string): Promise<void>
 
     await expect(worktreeRow).toHaveCount(0);
     await expect(window.getByRole("alert")).toHaveCount(0);
+    // The row leaves at the click; main finishes the removal after that.
+    await expect
+      .poll(
+        async () =>
+          (await getDesktopState(window)).workspaces.some(
+            (workspace) => workspace.path === worktree.path,
+          ),
+        { timeout: 30_000 },
+      )
+      .toBe(false);
     const state = await getDesktopState(window);
     expect(state.lastError ?? "").toBe("");
     expect(state.workspaces.some((workspace) => workspace.path === worktree.path)).toBe(false);

@@ -237,7 +237,7 @@ fn step_lines(nodes: &[Node]) -> impl Iterator<Item = String> {
 }
 
 /// White space as the window's text functions count it.
-fn is_space(c: char) -> bool {
+pub(crate) fn is_space(c: char) -> bool {
     (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
 }
 
