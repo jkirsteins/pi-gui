@@ -1,9 +1,10 @@
 //! The rules of the thread and project actions.
 
 use pi_client_core::thread_actions::{
-    Action, Candidate, Change, Field, Folder, Live, MenuEntry, OrderEdit, Question, Selection, Set,
-    ThreadFlags, apply_order_edit, archive_asks, can_fork, can_stop, change_of, edit, name_changes,
-    pinned_order, question, row_button, selection_after_archive, thread_menu,
+    Action, Candidate, Change, Field, Folder, Live, MenuEntry, OrderEdit, Question, Removal,
+    RemovalKind, Selection, Set, ThreadFlags, apply_order_edit, archive_asks, can_fork, can_stop,
+    change_of, edit, name_changes, pinned_order, question, removal, row_button,
+    selection_after_archive, thread_menu,
 };
 use pi_client_core::thread_tree::ThreadRef;
 
@@ -61,16 +62,15 @@ fn the_four_questions_have_fixed_texts() {
 }
 
 #[test]
-fn mark_read_fork_the_removals_and_stop_show_nothing_early() {
-    for action in [
-        Action::MarkRead(thread()),
-        Action::Fork(thread()),
-        Action::RemoveProject("p".to_owned()),
-        Action::RemoveWorktree("w".to_owned()),
-        Action::Stop(thread()),
-    ] {
+fn fork_and_stop_show_nothing_early() {
+    for action in [Action::Fork(thread()), Action::Stop(thread())] {
         assert_eq!(change_of(action.clone()), None, "{action:?}");
     }
+    let removal = Removal {
+        folders: vec!["p".to_owned()],
+        before: Selection::default(),
+        next: Selection::default(),
+    };
     for (action, field) in [
         (
             Action::Archive {
@@ -80,6 +80,7 @@ fn mark_read_fork_the_removals_and_stop_show_nothing_early() {
             Field::ArchivePending,
         ),
         (Action::Restore(thread()), Field::NotArchived),
+        (Action::MarkRead(thread()), Field::Read),
         (
             Action::Pin {
                 thread: thread(),
@@ -89,9 +90,185 @@ fn mark_read_fork_the_removals_and_stop_show_nothing_early() {
         ),
         (Action::RenameThread(thread()), Field::Title),
         (Action::RenameProject("p".to_owned()), Field::ProjectName),
+        (Action::RemoveProject(removal.clone()), Field::Removed),
+        (Action::RemoveWorktree(removal), Field::Removed),
+        (
+            Action::ArchiveRun {
+                run: "r".to_owned(),
+                archived: true,
+            },
+            Field::RunArchived { archived: true },
+        ),
+        (
+            Action::PauseTask("t".to_owned()),
+            Field::TaskStatus { active: false },
+        ),
+        (
+            Action::ResumeTask("t".to_owned()),
+            Field::TaskStatus { active: true },
+        ),
+        (Action::DeleteTask("t".to_owned()), Field::TaskGone),
     ] {
         assert_eq!(change_of(action).map(|change| change.field), Some(field));
     }
+}
+
+fn set_of(action: Action, present: bool) -> Option<Set> {
+    let change = change_of(action).expect("shows early");
+    let live = Live {
+        selection: Selection::default(),
+        present,
+        pinned: false,
+    };
+    edit(&change, &live).map(|edit| edit.set)
+}
+
+#[test]
+fn mark_read_runs_and_tasks_set_their_result() {
+    let run = |archived| Action::ArchiveRun {
+        run: "r".to_owned(),
+        archived,
+    };
+    for (action, set) in [
+        (Action::MarkRead(thread()), Set::Read),
+        (run(true), Set::RunArchived { archived: true }),
+        (run(false), Set::RunArchived { archived: false }),
+        (
+            Action::PauseTask("t".to_owned()),
+            Set::TaskStatus { active: false },
+        ),
+        (
+            Action::ResumeTask("t".to_owned()),
+            Set::TaskStatus { active: true },
+        ),
+        (Action::DeleteTask("t".to_owned()), Set::TaskGone),
+    ] {
+        assert_eq!(set_of(action.clone(), true), Some(set), "{action:?}");
+        assert_eq!(set_of(action.clone(), false), None, "{action:?}");
+    }
+    assert_eq!(
+        change_of(run(true)).and_then(|change| change.item),
+        Some("r".to_owned())
+    );
+}
+
+fn folder(id: &str, root: Option<&str>, removed: bool, sessions: &[&str]) -> Folder {
+    Folder {
+        id: id.to_owned(),
+        worktree: root.is_some(),
+        root: root.map(str::to_owned),
+        removed,
+        sessions: sessions
+            .iter()
+            .map(|id| Candidate {
+                id: (*id).to_owned(),
+                ..Candidate::default()
+            })
+            .collect(),
+    }
+}
+
+fn on(workspace: &str, session: &str) -> Selection {
+    Selection {
+        workspace: Some(workspace.to_owned()),
+        session: Some(session.to_owned()),
+        view: Some("threads".to_owned()),
+    }
+}
+
+/// Two projects, the second with a kept and a removed worktree.
+fn folders() -> Vec<Folder> {
+    vec![
+        folder("gone", Some("p"), true, &["g"]),
+        folder("p", None, false, &["p1"]),
+        folder("kept", Some("p"), false, &["k"]),
+        folder("q", None, false, &["q1", "q2"]),
+    ]
+}
+
+#[test]
+fn removing_a_project_takes_its_removed_worktrees_and_selects_the_first_folder_left() {
+    for current in [on("p", "p1"), on("q", "q2")] {
+        let removal = removal(RemovalKind::Project, "p", &folders(), &current)
+            .expect("a project removal shows early");
+        assert_eq!(removal.folders, ["gone", "p"]);
+        assert_eq!(removal.before, current);
+        assert_eq!(removal.next, on("kept", "k"));
+    }
+    let only = [folder("p", None, false, &["p1"])];
+    let last = removal(RemovalKind::Project, "p", &only, &on("p", "p1")).expect("shows early");
+    assert_eq!(last.next, on("", ""));
+}
+
+#[test]
+fn removing_a_project_selects_as_the_desktop_does_past_a_removed_worktree() {
+    let next = |removed: &[&str], q: &[(&str, bool)], current: Selection| {
+        let mut q_folder = folder("q", None, false, &[]);
+        q_folder.sessions = q
+            .iter()
+            .map(|(id, gone)| Candidate {
+                id: (*id).to_owned(),
+                gone: *gone,
+                ..Candidate::default()
+            })
+            .collect();
+        let folders = [
+            folder("p", None, false, &["p1"]),
+            folder("w", Some("p"), true, removed),
+            q_folder,
+        ];
+        removal(RemovalKind::Project, "p", &folders, &current)
+            .expect("early")
+            .next
+    };
+    let archived = [("q1", true), ("q2", true)];
+    assert_eq!(next(&["w1"], &archived, on("p", "p1")), on("q", ""));
+    let mixed = [("q1", true), ("q2", false), ("q3", false)];
+    assert_eq!(next(&["w1"], &mixed, on("p", "p1")), on("q", "q2"));
+    assert_eq!(next(&["w1"], &mixed, on("q", "q3")), on("q", "q2"));
+    // A worktree with no thread names none, so the desktop keeps the selected one if it can.
+    assert_eq!(next(&[], &mixed, on("q", "q3")), on("q", "q3"));
+}
+
+#[test]
+fn removing_a_worktree_shows_early_only_when_its_project_is_not_listed() {
+    let orphan = [
+        folder("q", None, false, &["q1"]),
+        folder("w", Some("p"), false, &["w1"]),
+    ];
+    let selected = removal(RemovalKind::Worktree, "w", &orphan, &on("w", "w1")).expect("early");
+    assert_eq!(selected.folders, ["w"]);
+    assert_eq!(selected.next, on("q", "q1"));
+    let other = removal(RemovalKind::Worktree, "w", &orphan, &on("q", "q1")).expect("early");
+    assert_eq!(other.next, on("q", "q1"));
+    assert_eq!(
+        removal(RemovalKind::Worktree, "kept", &folders(), &on("kept", "k")),
+        None
+    );
+}
+
+#[test]
+fn a_removal_does_not_move_a_selection_the_user_moved() {
+    let removal = removal(RemovalKind::Project, "p", &folders(), &on("p", "p1")).expect("early");
+    let change = change_of(Action::RemoveProject(removal)).expect("early");
+    let after = |selection| {
+        edit(
+            &change,
+            &Live {
+                selection,
+                present: false,
+                pinned: false,
+            },
+        )
+        .expect("a removal still applies when the project is gone")
+    };
+    let held = after(on("p", "p1"));
+    assert_eq!(held.set, Set::Removed);
+    assert_eq!(held.selection, Some(on("kept", "k")));
+    assert!(held.clear_composer);
+    let moved = after(on("q", "q2"));
+    assert_eq!(moved.selection, None);
+    assert!(!moved.clear_composer);
 }
 
 #[test]
@@ -159,6 +336,7 @@ fn the_archived_thread_on_screen_gives_way_to_the_next_of_its_project() {
             worktree: true,
             root: Some("p".to_owned()),
             sessions: vec![session("s", 8, 0), session("b", 1, 1), session("a", 1, 0)],
+            ..Folder::default()
         },
     ];
     let on = Selection {

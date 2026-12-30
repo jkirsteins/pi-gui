@@ -479,3 +479,76 @@ test("a forced removal ties the saved entry even when the branch cannot be delet
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("a worktree that git makes and then fails on leaves nothing behind", async () => {
+  const root = await mkdtemp(join(tmpdir(), "wt-hook-"));
+  try {
+    const repo = await makeRepo(root);
+    const workspace: WorkspaceRef = { workspaceId: "ws", path: repo, displayName: "repo" };
+    const { manager } = makeManager();
+    const hook = join(repo, ".git", "hooks", "post-checkout");
+    await writeFile(hook, "#!/bin/sh\nexit 1\n");
+    await chmod(hook, 0o755);
+
+    const worktreePath = join(root, "worktrees", "repo", "hook-abc123");
+    const input = { path: worktreePath, branchName: "pi/hook-abc123", startPoint: "HEAD" };
+    await expect(manager.createWorktree(workspace, input)).rejects.toThrow();
+    expect(await pathExists(worktreePath)).toBe(false);
+    expect(await branchExists(repo, "pi/hook-abc123")).toBe(false);
+    expect(await git(repo, "worktree", "list")).not.toContain("hook-abc123");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a failed creation removes nothing that another creator made", async () => {
+  const root = await mkdtemp(join(tmpdir(), "wt-race-"));
+  const realPath = process.env.PATH;
+  try {
+    const repo = await makeRepo(root);
+    const workspace: WorkspaceRef = { workspaceId: "ws", path: repo, displayName: "repo" };
+    const { manager } = makeManager();
+    const realGit = (await execFileAsync("which", ["git"])).stdout.trim();
+    const shims = join(root, "shims");
+    await mkdir(shims);
+    // Another creator runs just before the call's own `worktree add`.
+    const otherRunsFirst = async (other: string) => {
+      await writeFile(
+        join(shims, "git"),
+        `#!/bin/sh\ncase "$*" in *"worktree add"*) PATH="${realPath}"; ${other};; esac\nexec "${realGit}" "$@"\n`,
+      );
+      await chmod(join(shims, "git"), 0o755);
+    };
+
+    // It owns the branch and the folder already.
+    const owned = join(root, "worktrees", "owned");
+    await git(repo, "worktree", "add", "-q", "-b", "pi/owned", owned);
+    await writeFile(join(owned, "untracked.txt"), "theirs\n");
+    for (const input of [
+      { path: join(root, "worktrees", "new"), branchName: "pi/owned" },
+      { path: owned, branchName: "pi/new" },
+    ]) {
+      await expect(manager.createWorktree(workspace, input)).rejects.toThrow();
+    }
+    expect(await pathExists(join(root, "worktrees", "new"))).toBe(false);
+    expect(await branchExists(repo, "pi/new")).toBe(false);
+    expect(await pathExists(join(owned, "untracked.txt"))).toBe(true);
+    expect(await branchExists(repo, "pi/owned")).toBe(true);
+
+    // It takes the folder after the claim.
+    const taken = join(root, "worktrees", "taken");
+    await otherRunsFirst(
+      `"${realGit}" -C "${repo}" worktree add -q -b pi/theirs "${taken}" && echo theirs > "${taken}/untracked.txt"`,
+    );
+    process.env.PATH = `${shims}:${realPath}`;
+    await expect(
+      manager.createWorktree(workspace, { path: taken, branchName: "pi/ours" }),
+    ).rejects.toThrow();
+    expect(await pathExists(join(taken, "untracked.txt"))).toBe(true);
+    expect(await branchExists(repo, "pi/theirs")).toBe(true);
+    expect(await branchExists(repo, "pi/ours")).toBe(false);
+  } finally {
+    process.env.PATH = realPath;
+    await rm(root, { recursive: true, force: true });
+  }
+});

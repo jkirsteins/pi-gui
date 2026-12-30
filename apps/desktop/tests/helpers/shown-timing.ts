@@ -1,4 +1,4 @@
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 /** What a control shows: a switch's checked state, a select's value, aria-pressed, else its text. */
 function readShown(element: Element): string {
@@ -62,4 +62,57 @@ export async function recordShown(target: Locator): Promise<() => Promise<string
       element.stopRecording = true;
       return element.shownValues ?? [];
     });
+}
+
+/** How many elements `selector` matches, counting only those whose text contains `text`. */
+export interface PageCondition {
+  readonly selector: string;
+  readonly text?: string;
+  readonly count: number;
+}
+
+type Armed = Window & { conditionsShownAfter?: Promise<number> };
+
+/**
+ * Arms a timer in the page. It starts at the next click, or when the question that click asks is
+ * answered, and ends at the first frame in which every condition holds. Call the result after that.
+ */
+export async function timeUntil(
+  window: Page,
+  conditions: readonly PageCondition[],
+): Promise<() => Promise<number>> {
+  await window.evaluate((conditions) => {
+    const page = globalThis.window as unknown as Armed;
+    page.conditionsShownAfter = new Promise((resolve) => {
+      let started: number | undefined;
+      const holds = () =>
+        conditions.every(
+          ({ selector, text, count }) =>
+            [...document.querySelectorAll(selector)].filter(
+              (element) => text === undefined || element.textContent?.includes(text),
+            ).length === count,
+        );
+      const frame = () => {
+        const elapsed = performance.now() - (started as number);
+        if (holds() || elapsed > 5_000) resolve(elapsed);
+        else requestAnimationFrame(frame);
+      };
+      const confirm = globalThis.window.confirm;
+      globalThis.window.confirm = (message) => {
+        globalThis.window.confirm = confirm;
+        const answer = confirm.call(globalThis.window, message);
+        started = performance.now();
+        return answer;
+      };
+      document.addEventListener(
+        "click",
+        () => {
+          started = performance.now();
+          requestAnimationFrame(frame);
+        },
+        { capture: true, once: true },
+      );
+    });
+  }, conditions);
+  return () => window.evaluate(() => (globalThis.window as unknown as Armed).conditionsShownAfter!);
 }

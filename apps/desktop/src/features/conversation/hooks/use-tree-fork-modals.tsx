@@ -226,7 +226,6 @@ export function useTreeForkModals(params: UseTreeForkModalsParams) {
         .then((outcome) => {
           if (outcome.kind !== "succeeded") return;
           setForkModalState({ open: false, sourceMessageIndex: -1 });
-          focusComposer();
         })
         .catch(logUnexpectedActionError);
     },
@@ -238,7 +237,6 @@ export function useTreeForkModals(params: UseTreeForkModalsParams) {
       selectedSession,
       selectedWorkspace,
       snapshot,
-      focusComposer,
     ],
   );
 

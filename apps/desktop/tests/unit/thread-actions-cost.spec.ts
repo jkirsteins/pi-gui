@@ -4,6 +4,7 @@ import { threadActionCounters } from "../../contracts/thread-action-facts";
 import {
   archiveSessionPatch,
   pinSessionPatch,
+  removalPatch,
   renameSessionPatch,
 } from "../../src/app/actions/state-patches";
 
@@ -12,6 +13,13 @@ const FAMILY = 10;
 const PINNED = "t50";
 const RENAMED = "t60";
 const ARCHIVED = Array.from({ length: FAMILY + 1 }, (_, index) => `t${index}`);
+
+const sessionsOf = (threads: number, prefix: string) =>
+  Array.from({ length: threads }, (_, index) => ({
+    id: `${prefix}${index}`,
+    title: `Thread ${index}`,
+    updatedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString(),
+  }));
 
 const at = (sessionId: string) => ({ workspaceId: "P", sessionId });
 
@@ -30,12 +38,9 @@ function stateOf(threads: number, pins: number): DesktopAppState {
         name: "P",
         path: "/p",
         kind: "primary",
-        sessions: Array.from({ length: threads }, (_, index) => ({
-          id: `t${index}`,
-          title: `Thread ${index}`,
-          updatedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString(),
-        })),
+        sessions: sessionsOf(threads, "t"),
       },
+      { id: "Q", name: "Q", path: "/q", kind: "primary", sessions: sessionsOf(threads, "q") },
     ],
     childThreadLinks: ARCHIVED.slice(1).map((childSessionId) => ({
       id: childSessionId,
@@ -56,6 +61,7 @@ function run(threads: number, pins: number) {
     archiveSessionPatch(pushed, at("t0")),
     pinSessionPatch(at(PINNED), true),
     renameSessionPatch(at(RENAMED), "New name"),
+    removalPatch(pushed, "project", "Q")!,
   ];
   Object.assign(threadActionCounters, { coreCalls: 0, sentBytes: 0, largestCallBytes: 0 });
   const results = Array.from({ length: PUSHES }, () => {
@@ -66,9 +72,9 @@ function run(threads: number, pins: number) {
   return { results, counted: { ...threadActionCounters } };
 }
 
-test("100 pushed states with three pending actions make small calls and keep row identity", () => {
+test("100 pushed states with four pending actions make small calls and keep row identity", () => {
   const large = run(1000, 25);
-  expect(large.counted.coreCalls).toBeLessThanOrEqual(3 * PUSHES);
+  expect(large.counted.coreCalls).toBeLessThanOrEqual(4 * PUSHES);
   expect(large.counted.largestCallBytes).toBeLessThanOrEqual(1024);
 
   const small = run(100, 0);
@@ -76,6 +82,7 @@ test("100 pushed states with three pending actions make small calls and keep row
 
   const touched = new Set([...ARCHIVED, PINNED, RENAMED]);
   for (const { pushed, shown } of large.results) {
+    expect(shown.workspaces.map((workspace) => workspace.id)).toEqual(["P"]);
     expect(shown.pinnedSessionOrder).toEqual([`P:${PINNED}`, ...pinnedKeys(25)]);
     const before = pushed.workspaces[0]!.sessions;
     const after = shown.workspaces[0]!.sessions;

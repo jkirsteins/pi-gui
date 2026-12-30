@@ -584,9 +584,9 @@ export default function App() {
     api,
     onEnableExtension: appActions.enableMentionExtension,
   });
-
   const wsMenu = useWorkspaceMenu({
     api,
+    snapshot,
     runStateAction,
     selectWorkspace: navigation.selectWorkspace,
   });

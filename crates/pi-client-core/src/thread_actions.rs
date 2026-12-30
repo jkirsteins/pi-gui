@@ -2,6 +2,7 @@
 //! what the user is asked, and what shows before the desktop answers.
 
 use crate::thread_tree::ThreadRef;
+use crate::workflow_order::is_space;
 
 // ---------------------------------------------------------------- small rules
 
@@ -21,6 +22,12 @@ pub fn can_fork(running: bool) -> bool {
 #[must_use]
 pub fn name_changes<T: PartialEq>(current: &[T], next: &[T]) -> bool {
     !next.is_empty() && next != current
+}
+
+/// A typed name as the desktop saves it.
+#[must_use]
+pub fn trim_name(name: &str) -> &str {
+    name.trim_matches(is_space)
 }
 
 /// A thread that is not done asks before it archives.
@@ -250,6 +257,8 @@ pub struct Folder {
     pub worktree: bool,
     /// The project of a worktree.
     pub root: Option<String>,
+    /// A worktree that was removed; it goes with its project.
+    pub removed: bool,
     /// The threads.
     pub sessions: Vec<Candidate>,
 }
@@ -360,6 +369,92 @@ pub fn selection_after_held_archive(
     (!moved).then(|| selection_after_archive(current, folders, target, family))
 }
 
+// ---------------------------------------------------------------- removals
+
+/// What a removal takes out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RemovalKind {
+    /// A project.
+    Project,
+    /// A worktree's own folder.
+    Worktree,
+}
+
+/// The folders a removal drops and where the window goes, worked out once at the click.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Removal {
+    /// The workspaces that leave the list.
+    pub folders: Vec<String>,
+    /// The selection at the click.
+    pub before: Selection,
+    /// Where it goes.
+    pub next: Selection,
+}
+
+/// What removing `folder` shows early; `None` for a worktree whose project is listed, which the
+/// desktop keeps under the project.
+#[must_use]
+pub fn removal(
+    kind: RemovalKind,
+    folder: &str,
+    folders: &[Folder],
+    current: &Selection,
+) -> Option<Removal> {
+    let target = folders.iter().find(|entry| entry.id == folder)?;
+    let dropped = |entry: &Folder| {
+        entry.id == folder
+            || (kind == RemovalKind::Project
+                && entry.removed
+                && entry.root.as_deref() == Some(folder))
+    };
+    let listed = |id: &str| folders.iter().any(|entry| entry.id == id);
+    if kind == RemovalKind::Worktree && target.root.as_deref().is_some_and(listed) {
+        return None;
+    }
+    let moves =
+        kind == RemovalKind::Project || current.workspace.as_deref() == Some(target.id.as_str());
+    let next = if moves {
+        let first = folders.iter().find(|entry| !dropped(entry));
+        // The desktop's fallback names the first folder but the removed one. When that is a
+        // removed worktree which goes too, the desktop resolves the folder left on its own.
+        let gone_too = folders
+            .iter()
+            .find(|entry| entry.id != folder)
+            .filter(|entry| dropped(entry));
+        let session = first.and_then(|first| match gone_too {
+            None => first.sessions.first(),
+            Some(left) => {
+                let preferred = left
+                    .sessions
+                    .first()
+                    .map(|session| session.id.as_str())
+                    .or(current.session.as_deref());
+                first
+                    .sessions
+                    .iter()
+                    .find(|session| Some(session.id.as_str()) == preferred)
+                    .or_else(|| first.sessions.iter().find(|session| !session.gone))
+            }
+        });
+        Selection {
+            workspace: Some(first.map_or_else(String::new, |entry| entry.id.clone())),
+            session: Some(session.map_or_else(String::new, |session| session.id.clone())),
+            view: current.view.clone(),
+        }
+    } else {
+        current.clone()
+    };
+    Some(Removal {
+        folders: folders
+            .iter()
+            .filter(|entry| dropped(entry))
+            .map(|entry| entry.id.clone())
+            .collect(),
+        before: current.clone(),
+        next,
+    })
+}
+
 // ---------------------------------------------------------------- what shows early
 
 /// An action, with the facts its early result needs.
@@ -390,10 +485,23 @@ pub enum Action {
     RenameThread(ThreadRef),
     /// Rename a project.
     RenameProject(String),
-    /// Remove a project.
-    RemoveProject(String),
-    /// Remove a worktree.
-    RemoveWorktree(String),
+    /// Remove a project, as [`removal`] worked it out.
+    RemoveProject(Removal),
+    /// Remove a worktree, as [`removal`] worked it out.
+    RemoveWorktree(Removal),
+    /// Archive or restore a script run.
+    ArchiveRun {
+        /// The run.
+        run: String,
+        /// Archive, or restore.
+        archived: bool,
+    },
+    /// Pause a scheduled task.
+    PauseTask(String),
+    /// Resume a scheduled task.
+    ResumeTask(String),
+    /// Delete a scheduled task.
+    DeleteTask(String),
     /// Stop a run.
     Stop(ThreadRef),
 }
@@ -414,6 +522,22 @@ pub enum Field {
     ArchivePending,
     /// The thread is no longer archived.
     NotArchived,
+    /// The thread's update is seen.
+    Read,
+    /// The folders leave the list.
+    Removed,
+    /// A script run is archived or restored.
+    RunArchived {
+        /// Archived, or restored.
+        archived: bool,
+    },
+    /// A scheduled task is active or paused.
+    TaskStatus {
+        /// Active, or paused.
+        active: bool,
+    },
+    /// A scheduled task is gone.
+    TaskGone,
 }
 
 /// How the selection moves with a change.
@@ -437,6 +561,10 @@ pub struct Change {
     pub threads: Vec<ThreadRef>,
     /// The project it touches.
     pub project: Option<String>,
+    /// The script run or scheduled task it touches.
+    pub item: Option<String>,
+    /// The folders it takes out of the list.
+    pub folders: Vec<String>,
     /// The field it sets.
     pub field: Field,
     /// How the selection moves.
@@ -459,8 +587,30 @@ pub fn change_of(action: Action) -> Option<Change> {
         Some(Change {
             threads,
             project: None,
+            item: None,
+            folders: Vec::new(),
             field,
             follow,
+        })
+    };
+    let item = |id, field| {
+        change(Vec::new(), field, None).map(|change| Change {
+            item: Some(id),
+            ..change
+        })
+    };
+    let removed = |removal: Removal| {
+        change(
+            Vec::new(),
+            Field::Removed,
+            Some(Follow::Move {
+                before: removal.before,
+                next: removal.next,
+            }),
+        )
+        .map(|change| Change {
+            folders: removal.folders,
+            ..change
         })
     };
     match action {
@@ -474,19 +624,21 @@ pub fn change_of(action: Action) -> Option<Change> {
             Field::NotArchived,
             Some(Follow::Open(thread)),
         ),
+        Action::MarkRead(thread) => change(vec![thread], Field::Read, None),
         Action::Pin { thread, pinned } => change(vec![thread], Field::Pin { pinned }, None),
         Action::RenameThread(thread) => change(vec![thread], Field::Title, None),
-        Action::RenameProject(project) => Some(Change {
-            threads: Vec::new(),
-            project: Some(project),
-            field: Field::ProjectName,
-            follow: None,
-        }),
-        Action::MarkRead(_)
-        | Action::Fork(_)
-        | Action::RemoveProject(_)
-        | Action::RemoveWorktree(_)
-        | Action::Stop(_) => None,
+        Action::RenameProject(project) => {
+            change(Vec::new(), Field::ProjectName, None).map(|change| Change {
+                project: Some(project),
+                ..change
+            })
+        }
+        Action::RemoveProject(removal) | Action::RemoveWorktree(removal) => removed(removal),
+        Action::ArchiveRun { run, archived } => item(run, Field::RunArchived { archived }),
+        Action::PauseTask(task) => item(task, Field::TaskStatus { active: false }),
+        Action::ResumeTask(task) => item(task, Field::TaskStatus { active: true }),
+        Action::DeleteTask(task) => item(task, Field::TaskGone),
+        Action::Fork(_) | Action::Stop(_) => None,
     }
 }
 
@@ -495,7 +647,7 @@ pub fn change_of(action: Action) -> Option<Change> {
 pub struct Live {
     /// What is selected.
     pub selection: Selection,
-    /// Whether the thread or project is in the state.
+    /// Whether the thread, project, run or task is in the state.
     pub present: bool,
     /// Whether the thread is pinned.
     pub pinned: bool,
@@ -530,6 +682,22 @@ pub enum Set {
     ArchivePending,
     /// The thread is not archived.
     NotArchived,
+    /// The thread's update is seen.
+    Read,
+    /// The change's folders leave the list.
+    Removed,
+    /// The script run is archived or not.
+    RunArchived {
+        /// Archived, or restored.
+        archived: bool,
+    },
+    /// The scheduled task is active or paused, with no next run yet.
+    TaskStatus {
+        /// Active, or paused.
+        active: bool,
+    },
+    /// The scheduled task leaves the list.
+    TaskGone,
 }
 
 /// What a change does to one pushed state.
@@ -546,8 +714,8 @@ pub struct Edit {
 /// What `change` does to the pushed state `live`; `None` leaves the state as it is.
 #[must_use]
 pub fn edit(change: &Change, live: &Live) -> Option<Edit> {
-    // An archive moves the selection even when the thread is gone already.
-    if !live.present && change.field != Field::ArchivePending {
+    // An archive or a removal moves the selection even when the target is gone already.
+    if !live.present && !matches!(change.field, Field::ArchivePending | Field::Removed) {
         return None;
     }
     let (selection, clear_composer) = follow(change.follow.as_ref(), &live.selection);
@@ -565,6 +733,11 @@ pub fn edit(change: &Change, live: &Live) -> Option<Edit> {
         },
         Field::ArchivePending => Set::ArchivePending,
         Field::NotArchived => Set::NotArchived,
+        Field::Read => Set::Read,
+        Field::Removed => Set::Removed,
+        Field::RunArchived { archived } => Set::RunArchived { archived },
+        Field::TaskStatus { active } => Set::TaskStatus { active },
+        Field::TaskGone => Set::TaskGone,
     };
     Some(Edit {
         set,

@@ -144,11 +144,10 @@ impl Model {
     pub(crate) fn run_menu_view(&self) -> Option<RunMenuView> {
         let menu = self.run_menu.as_ref()?;
         let name = self
-            .mirror
-            .projects
-            .iter()
+            .shown_projects()
+            .into_iter()
             .find(|p| p.id == menu.project)
-            .map(|p| p.name.clone())
+            .map(|p| p.name)
             .unwrap_or_default();
         let list = menu.list.as_ref();
         let subtitle = list
@@ -229,8 +228,7 @@ impl Model {
     fn menu_offers_run(&self, project: &str) -> bool {
         self.can_header()
             && self
-                .mirror
-                .projects
+                .shown_projects()
                 .iter()
                 .any(|p| p.id == project && p.offers_run)
             && self.mirror.threads.iter().any(|t| t.project_id == project)

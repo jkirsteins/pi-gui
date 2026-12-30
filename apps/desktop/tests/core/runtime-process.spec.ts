@@ -1830,6 +1830,7 @@ test("a fork made in a thread with a desktop view runs in its own family", async
       userMessageIndex: 0,
       position: "after" as const,
     });
+    await expect.poll(async () => (await getDesktopState(rig.window)).threadStarts.length).toBe(0);
     const forkId = (await getDesktopState(rig.window)).selectedSessionId;
     expect(forkId).not.toBe(sourceId);
     await expect
