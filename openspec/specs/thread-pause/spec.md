@@ -42,7 +42,7 @@ A thread message is a message from another thread, a child completion notice, or
 
 ### Requirement: Pause and Resume on a top-level thread cover its whole tree
 
-A top-level thread has no parent thread and is no workflow's lead. Its tree SHALL be the thread and, recursively, its child threads and its workflow's leads. Pause SHALL ask every running thread of the tree to pause. Resume SHALL continue each thread whose run the pause ended, as the user's start. Only the top-level thread's header SHALL offer Pause, Stop now and Resume; a child's header SHALL link to it. A run a pause ended SHALL send no completion notice until its continued run ends.
+A top-level thread has no parent thread and is no workflow's lead. Its tree SHALL be the thread and, recursively, its child threads and its workflow's leads. Pause SHALL ask every running thread of the tree to pause. Resume SHALL continue each thread whose run the pause ended, as the user's start. Only the top-level thread SHALL offer Pause, Stop now and Resume; a child's header SHALL link to it. A run a pause ended SHALL send no completion notice until its continued run ends.
 
 #### Scenario: A parent and its child pause together and resume together
 
@@ -204,3 +204,40 @@ Pause and quit SHALL pause only the trees of the working threads. After a launch
 - **WHEN** a pause owner over a fake host has top-level thread A running with its child C running, and top-level thread B running, and pause-all is asked for the threads A and C only
 - **THEN** A's tree is pausing, B is not paused, and B was not asked to pause
 - **AND** when, while A and C still run, a new owner loads the saved file (as after a quit), C is forgotten, and A's tree is resumed, the file saved after the forget lists A and not C, A's tree is still paused before the resume, and the host was asked to continue A with "Paused: the current step was stopped before it finished." and was not asked to continue C
+
+### Requirement: The thread menu offers Pause and Resume
+
+The thread menu, in the sidebar row, the header and the command palette, SHALL offer "Pause thread" or "Resume thread" when the header offers Pause or Resume, and "Resume thread anyway" for a tree paused by a full disk. It SHALL offer none of them while the tree is pausing or for an archived thread. The sidebar row SHALL show the progress and the error of these actions.
+
+#### Scenario: The sidebar's thread menu pauses and resumes a thread that is not open
+
+- **WHEN** thread A's first model reply, with one tool call, is held, thread B is selected, and the user right-clicks A's sidebar row and clicks "Pause thread"
+- **THEN** A's row has `data-sidebar-indicator="pausing"`, B is still selected, and A's row menu has no "Pause thread" and no "Resume thread"
+- **AND** after the reply is released, A's row has `data-sidebar-indicator="user-paused"`, and with A selected the header's thread menu and A's row menu have the same titles, with "Resume thread" and no "Pause thread"
+- **AND** with A still selected, the command palette with the query "Resume thread" has the option "Resume thread"
+- **AND** after the user selects B and clicks "Resume thread" in A's row menu, the model gets exactly one next request for A, and it ends with the note "Resumed after a pause."
+
+#### Scenario: A slow pause from the menu shows progress on the row, and a failed one its error
+
+- **WHEN** main's pause handler is held, and the user clicks "Pause thread" in the row menu of running thread A while thread B is selected
+- **THEN** A's row shows a status named "Pausing..."
+- **AND WHEN** the handler then fails with "Pause broke"
+- **THEN** A's row shows no such status and shows an error that contains "Pause broke", and A's row menu has "Pause thread"
+- **AND** after the user selects A, the command palette with the query "Pause thread" has the option "Pause thread"
+
+#### Scenario: The menu names the resume of a thread that a full disk paused
+
+- **WHEN** the unit test builds the thread menu of a top-level thread paused with the cause `disk`, of one with the cause `disk-cleared`, and of the first one archived
+- **THEN** the first menu has "Resume thread anyway" and no "Resume thread", the second has "Resume thread" and no "Resume thread anyway", and the third has neither
+- **AND** clicking the entry of the first and of the second each calls the resume of that thread once
+
+### Requirement: A Resume that cannot start a run fails and keeps the pause
+
+When a thread's run cannot start on Resume, Resume SHALL fail with the reason and the tree SHALL stay paused with that thread still to continue. This SHALL hold for a Resume from the desktop and from the phone.
+
+#### Scenario: The driver reports a resume that did not start
+
+- **WHEN** a pause ended a thread's run, and the driver resumes it once while the thread's provider has no credential for its billing type, and in a second case while an extension makes the start of the run fail
+- **THEN** each resume rejects with the reason, and the model gets no request
+- **AND** the first case reports no failed run, and the second reports one that is marked as a resume that did not start
+- **AND** after the cause is gone, a second resume in each case resolves, and the model gets exactly one next request, which holds "Resumed after a pause." exactly once

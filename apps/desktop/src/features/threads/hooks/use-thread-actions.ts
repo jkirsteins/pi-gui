@@ -16,6 +16,7 @@ import {
 import type { ScheduledEditorState } from "../../scheduled-tasks/scheduled-task-editor";
 import {
   threadArchiveKey,
+  threadPauseKey,
   threadPinKey,
   threadReadKey,
   threadRenameKey,
@@ -173,6 +174,22 @@ export function useThreadActions({
     setPinned: (subject, pinned) => setPinned(targetFor(subject), pinned),
     archive: (subject) => archive(targetFor(subject)),
     restore: (subject) => restore(targetFor(subject)),
+    pause: (subject) => {
+      const target = targetFor(subject);
+      start((desktopApi) => ({
+        key: threadPauseKey(target.workspaceId, target.sessionId),
+        label: "Pausing...",
+        run: () => desktopApi.pauseThread(target),
+      }));
+    },
+    resume: (subject) => {
+      const target = targetFor(subject);
+      start((desktopApi) => ({
+        key: threadPauseKey(target.workspaceId, target.sessionId),
+        label: "Resuming...",
+        run: () => desktopApi.resumeThread(target),
+      }));
+    },
     markRead: (subject) => {
       const target = targetFor(subject);
       start((desktopApi) => ({

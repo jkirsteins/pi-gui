@@ -1,14 +1,14 @@
 use crate::markdown;
 use crate::merge_queue::queue_mark;
 use crate::view::{
-    BlockView, ModelMarkView, PillView, ProjectView, StageBadgeView, StageToneView,
-    ThreadIndicatorView, ThreadRow, ThreadStatusView,
+    BlockView, ModelMarkView, PauseActionView, PillView, ProjectView, StageBadgeView,
+    StageToneView, ThreadIndicatorView, ThreadRow, ThreadStatusView,
 };
 use pi_client_core::thread_marks::{Facts, Mark, has_top_row, thread_mark};
 use pi_remote_protocol::{
-    Card, EntryKind, IntentKind, LimitLine, McpWait, MergeLane, Project, QueuedMessage, QuietKind,
-    QuietMark, SectionPage, StateChange, StateSnapshot, TaskThread, ThreadIntent, ThreadStatus,
-    ThreadSummary, TranscriptEntry, WorkflowBoard,
+    Card, EntryKind, IntentKind, LimitLine, McpWait, MergeLane, PauseAction, Project,
+    QueuedMessage, QuietKind, QuietMark, SectionPage, StateChange, StateSnapshot, TaskThread,
+    ThreadIntent, ThreadPause, ThreadStatus, ThreadSummary, TranscriptEntry, WorkflowBoard,
 };
 
 use pi_client_core::thread_cache::{RECENT_THREADS, ThreadCache};
@@ -424,6 +424,7 @@ impl Mirror {
                         needs_you: t.needs_you,
                         can_archive: false,
                         archive_asks: false,
+                        pause_action: t.pause_action.map(pause_action_view),
                     })
                     .collect(),
             })
@@ -521,9 +522,10 @@ struct MarkFacts<'a> {
     ready: bool,
     rolled_up_running: bool,
     quiet: Option<&'a QuietMark>,
+    pause: Option<ThreadPause>,
 }
 
-/// The shared mark for these facts. The phone has no pause, slot or unseen fact.
+/// The shared mark for these facts. The phone has no slot or unseen fact.
 fn shown_mark(facts: &MarkFacts<'_>) -> ThreadIndicatorView {
     let quiet = |rolled_up| match facts.quiet {
         Some(m) if m.rolled_up == rolled_up => match m.kind {
@@ -536,7 +538,13 @@ fn shown_mark(facts: &MarkFacts<'_>) -> ThreadIndicatorView {
         .with(Facts::QUESTION, facts.needs_you)
         .with(Facts::RUNNING, facts.status == ThreadStatus::Running)
         .with(Facts::READY, facts.ready)
-        .with(Facts::FAILED, facts.status == ThreadStatus::Failed);
+        .with(Facts::FAILED, facts.status == ThreadStatus::Failed)
+        .with(Facts::PAUSE, facts.pause.is_some())
+        .with(Facts::PAUSING, facts.pause == Some(ThreadPause::Pausing))
+        .with(
+            Facts::PAUSE_DISK,
+            facts.pause == Some(ThreadPause::PausedDisk),
+        );
     let nested = Facts(quiet(true)).with(Facts::RUNNING, facts.rolled_up_running);
     let found = thread_mark(own, nested);
     match (found.mark, found.rolled_up) {
@@ -549,19 +557,15 @@ fn shown_mark(facts: &MarkFacts<'_>) -> ThreadIndicatorView {
         (Mark::Sleeping, false) => ThreadIndicatorView::Sleeping,
         (Mark::Sleeping, true) => ThreadIndicatorView::SleepingRolledUp,
         (Mark::Failed, _) => ThreadIndicatorView::Failed,
-        (
-            Mark::Pausing
-            | Mark::UserPaused
-            | Mark::Slot
-            | Mark::Paused
-            | Mark::Unseen
-            | Mark::None,
-            _,
-        ) => ThreadIndicatorView::None,
+        (Mark::Pausing, _) => ThreadIndicatorView::Pausing,
+        (Mark::UserPaused, _) => ThreadIndicatorView::Paused,
+        // The phone gets no load or slot wait, so this is the disk pause.
+        (Mark::Paused, _) => ThreadIndicatorView::PausedDisk,
+        (Mark::Slot | Mark::Unseen | Mark::None, _) => ThreadIndicatorView::None,
     }
 }
 
-fn row_mark(t: &ThreadSummary) -> ThreadIndicatorView {
+pub(crate) fn row_mark(t: &ThreadSummary) -> ThreadIndicatorView {
     shown_mark(&MarkFacts {
         needs_you: t.needs_you,
         status: t.status,
@@ -571,7 +575,16 @@ fn row_mark(t: &ThreadSummary) -> ThreadIndicatorView {
             .is_some_and(|s| s.eq_ignore_ascii_case("ready")),
         rolled_up_running: t.rolled_up_running,
         quiet: t.quiet_mark.as_ref(),
+        pause: t.pause,
     })
+}
+
+fn pause_action_view(action: PauseAction) -> PauseActionView {
+    match action {
+        PauseAction::Pause => PauseActionView::Pause,
+        PauseAction::Resume => PauseActionView::Resume,
+        PauseAction::ResumeAnyway => PauseActionView::ResumeAnyway,
+    }
 }
 
 fn wakes_at(mark: Option<&QuietMark>) -> Option<String> {
@@ -594,6 +607,7 @@ fn pill_mark(p: &TaskThread) -> ThreadIndicatorView {
         ready: false,
         rolled_up_running: p.rolled_up_running,
         quiet: p.quiet_mark.as_ref(),
+        pause: None,
     })
 }
 

@@ -75,6 +75,9 @@ fn mark_of(indicator: ThreadIndicatorView) -> Mark {
         ThreadIndicatorView::CiWaiting | ThreadIndicatorView::CiWaitingRolledUp => Mark::Ci,
         ThreadIndicatorView::Sleeping | ThreadIndicatorView::SleepingRolledUp => Mark::Sleeping,
         ThreadIndicatorView::Failed => Mark::Failed,
+        ThreadIndicatorView::Pausing => Mark::Pausing,
+        ThreadIndicatorView::Paused | ThreadIndicatorView::Resuming => Mark::UserPaused,
+        ThreadIndicatorView::PausedDisk => Mark::Paused,
         ThreadIndicatorView::None => Mark::None,
     }
 }
@@ -104,6 +107,7 @@ impl Model {
     pub(crate) fn project_views(&self) -> Vec<ProjectView> {
         let can = self.can_header();
         let can_archive = self.can_archive();
+        let can_pause = self.can_pause();
         let shown = self.shown_projects();
         self.mirror
             .projects_view()
@@ -117,6 +121,9 @@ impl Model {
                 view.threads.retain(|row| !self.is_archiving(&row.id));
                 view.icon = self.icon_key(project);
                 view.folded = self.header.folded.contains(&view.id);
+                for row in &mut view.threads {
+                    self.show_pause(row, can_pause);
+                }
                 if view.folded {
                     view.active =
                         folder_activity(view.threads.iter().map(|t| mark_of(t.indicator))).count;
@@ -379,7 +386,9 @@ impl Model {
         error: Option<String>,
         run: Option<String>,
     ) -> Option<Cmd> {
-        if self.on_archive_result(id, ok, error.clone()) {
+        if self.on_archive_result(id, ok, error.clone())
+            || self.on_pause_result(id, ok, error.clone())
+        {
             return Some(Command::done());
         }
         let at = self.header.pending.iter().position(|c| c.id == id)?;

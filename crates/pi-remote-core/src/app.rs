@@ -219,6 +219,7 @@ pub struct Model {
     pub(crate) answer_conn: Option<u32>,
     pub(crate) header: Header,
     pub(crate) early: Vec<crate::archive::EarlyChange>,
+    pub(crate) pauses: Vec<crate::pause::PauseCommand>,
     pub(crate) run_menu: Option<RunMenu>,
     pub(crate) run: Option<OpenRun>,
     pub(crate) backlog: Option<OpenBacklog>,
@@ -1474,6 +1475,8 @@ impl Model {
             | ThreadAction::RemoveQueued { .. }
             | ThreadAction::SetDecision { .. }
             | ThreadAction::Archive
+            | ThreadAction::Pause
+            | ThreadAction::Resume
             | ThreadAction::Mcp { .. }
             | ThreadAction::LeaveMergeQueue => (false, None),
         };
@@ -1918,6 +1921,8 @@ impl Model {
             Event::ProjectAction { project, action } => self.header_action(&project, action),
             Event::ConfirmAction => self.confirm_action(),
             Event::ArchiveThread { thread } => self.archive_thread(&thread),
+            Event::PauseThread { thread } => self.pause_thread(&thread, true),
+            Event::ResumeThread { thread } => self.pause_thread(&thread, false),
             Event::CancelConfirm => {
                 self.header.confirm = None;
                 Command::done()
