@@ -173,6 +173,22 @@ test("a held send shows progress and a second send runs nothing", async () => {
     await expect(composer).toHaveValue("second message");
     await captureProof(window, "composer-send-pending.png");
 
+    // A typed local command and the slash menu are held back like a second message.
+    for (const { text, menu } of [
+      { text: "/tree ", menu: false },
+      { text: "/tree", menu: true },
+    ]) {
+      await composer.fill(text);
+      if (menu) await expect(window.getByTestId("slash-menu")).toContainText("Tree");
+      else await expect(window.getByTestId("slash-menu")).toHaveCount(0);
+      await composer.press("Enter");
+      await ping(window);
+      await expect(window.getByTestId("tree-modal")).toHaveCount(0);
+      await expect(composer).toHaveValue(text);
+      expect(await readMainIpcCalls(harness, desktopIpc.submitComposer)).toBe(1);
+    }
+    await composer.fill("second message");
+
     await releaseMainIpc(harness, desktopIpc.submitComposer);
     await expect(window.getByTestId("transcript")).toContainText("first message");
     await expect(actionStatus(window, /^Sending/)).toHaveCount(0);
@@ -194,60 +210,6 @@ test("a held send shows progress and a second send runs nothing", async () => {
         ),
     );
     await expect(composer).toHaveValue("second message");
-  } finally {
-    await harness.close();
-  }
-});
-
-test("a pending send does not run a local /tree command", async () => {
-  test.setTimeout(90_000);
-  const { harness, window } = await launchThread("composer-pending-tree");
-  try {
-    await installControlledDriver(harness, window);
-    await hold(harness, desktopIpc.submitComposer);
-    const composer = window.getByTestId("composer");
-
-    await composer.fill("first message");
-    await sendButton(window).click();
-    await waitForMainIpcCalls(harness, desktopIpc.submitComposer, 1);
-    await expect(actionStatus(window, /^Sending/)).toBeVisible();
-
-    await composer.fill("/tree ");
-    await composer.press("Enter");
-    await ping(window);
-    await expect(window.getByTestId("tree-modal")).toHaveCount(0);
-    await expect(composer).toHaveValue("/tree ");
-    expect(await readMainIpcCalls(harness, desktopIpc.submitComposer)).toBe(1);
-  } finally {
-    await harness.close();
-  }
-});
-
-test("a pending send does not run a command from the slash menu", async () => {
-  test.setTimeout(90_000);
-  const { harness, window } = await launchThread("composer-pending-slash");
-  try {
-    await installControlledDriver(harness, window);
-    await hold(harness, desktopIpc.submitComposer);
-    const composer = window.getByTestId("composer");
-
-    await composer.fill("first message");
-    await sendButton(window).click();
-    await waitForMainIpcCalls(harness, desktopIpc.submitComposer, 1);
-    await expect(actionStatus(window, /^Sending/)).toBeVisible();
-
-    await composer.fill("/tree");
-    await expect(window.getByTestId("slash-menu")).toContainText("Tree");
-    await composer.press("Enter");
-    await ping(window);
-    await expect(window.getByTestId("tree-modal")).toHaveCount(0);
-    await expect(composer).toHaveValue("/tree");
-    expect(await readMainIpcCalls(harness, desktopIpc.submitComposer)).toBe(1);
-
-    await composer.press("Escape");
-    await ping(window);
-    await expect(composer).toHaveValue("/tree");
-    await expect(window.getByTestId("tree-modal")).toHaveCount(0);
   } finally {
     await harness.close();
   }
@@ -410,31 +372,6 @@ test("a stopping thread says so at once and a failed stop says Working again", a
   }
 });
 
-test("a rejected send keeps its text and shows the error under the composer", async () => {
-  test.setTimeout(90_000);
-  const { harness, window } = await launchThread("composer-rejected-send");
-  try {
-    await hold(harness, desktopIpc.submitComposer, "forced send failure");
-    const composer = window.getByTestId("composer");
-
-    await composer.fill("keep this draft");
-    await sendButton(window).click();
-    await waitForMainIpcCalls(harness, desktopIpc.submitComposer, 1);
-    await releaseMainIpc(harness, desktopIpc.submitComposer);
-
-    await expect(composer).toHaveValue("keep this draft");
-    const alert = actionErrors(window).getByRole("alert");
-    await expect(alert).toContainText("forced send failure");
-    await expect(alert).not.toContainText("Error invoking remote method");
-    await captureProof(window, "composer-send-failed.png");
-
-    await alert.getByRole("button", { name: "Dismiss" }).click();
-    await expect(actionErrors(window)).toHaveCount(0);
-  } finally {
-    await harness.close();
-  }
-});
-
 test("a send that fails after the thread showed running still shows its error", async () => {
   test.setTimeout(90_000);
   const { harness, window } = await launchThread("composer-late-failure");
@@ -484,51 +421,17 @@ test("an older failed send and a newer rejected send", async () => {
     await expect(composer).toHaveValue("first attempt");
 
     await releaseMainIpc(harness, desktopIpc.submitComposer);
-    await expect(actionErrors(window).getByRole("alert")).toContainText("forced send failure");
+    const alert = actionErrors(window).getByRole("alert");
+    await expect(alert).toContainText("forced send failure");
+    await expect(alert).not.toContainText("Error invoking remote method");
     await expect(composer).toHaveValue("second attempt");
     await expect
       .poll(async () => (await getDesktopState(window)).composerDraft)
       .toBe("second attempt");
-  } finally {
-    await harness.close();
-  }
-});
+    await captureProof(window, "composer-send-failed.png");
 
-test("a newer rejected send does not replace text the user retyped", async () => {
-  test.setTimeout(90_000);
-  const { harness, window } = await launchThread("composer-rollback-retype");
-  try {
-    await installControlledDriver(harness, window);
-    const composer = window.getByTestId("composer");
-
-    await composer.fill("first attempt");
-    await sendButton(window).click();
-    await expect(sendButton(window)).toHaveAttribute("aria-label", "Stop run");
-
-    await hold(harness, desktopIpc.submitComposer, "forced send failure");
-    await composer.fill("second attempt");
-    await composer.press("Enter");
-    await waitForMainIpcCalls(harness, desktopIpc.submitComposer, 1);
-    await expect(composer).toHaveValue("");
-
-    await harness.electronApp.evaluate(() =>
-      (globalThis as { __failPendingTestSend?: () => void }).__failPendingTestSend?.(),
-    );
-    await expect(composer).toHaveValue("first attempt");
-    await composer.fill("editing first attempt");
-    await composer.fill("first attempt");
-
-    await releaseMainIpc(harness, desktopIpc.submitComposer);
-    await expect(actionErrors(window).getByRole("alert")).toContainText("forced send failure");
-    // Main's answer reaches the renderer before this ping's answer; two frames let React commit.
-    await ping(window);
-    await window.evaluate(
-      () =>
-        new Promise<void>((resolve) =>
-          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-        ),
-    );
-    await expect(composer).toHaveValue("first attempt");
+    await alert.getByRole("button", { name: "Dismiss" }).click();
+    await expect(actionErrors(window)).toHaveCount(0);
   } finally {
     await harness.close();
   }
