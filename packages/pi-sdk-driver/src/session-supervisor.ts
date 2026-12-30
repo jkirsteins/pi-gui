@@ -44,6 +44,7 @@ import type {
   ResponseBilling,
   SessionPlanLimits,
   SessionSnapshot,
+  SessionUpdatedEvent,
   SessionUsageSnapshot,
   SessionSchemaInfo,
   SessionStatus,
@@ -1089,16 +1090,23 @@ export class SessionSupervisor {
           ...liveShellItems(record),
         ];
       }
-      return [
-        ...transcriptFromSession(
-          record.session.sessionManager,
-          record.updatedAt,
-          new Set(record.pendingHostUiRequests.keys()),
-        ),
-        ...liveShellItems(record),
-      ];
+      return this.liveTranscript(record, record.session);
     }
     return this.readTranscriptFromDisk(sessionRef);
+  }
+
+  private liveTranscript(
+    record: ManagedSessionRecord,
+    session: AgentSession,
+  ): SessionTranscriptItem[] {
+    return [
+      ...transcriptFromSession(
+        session.sessionManager,
+        record.updatedAt,
+        new Set(record.pendingHostUiRequests.keys()),
+      ),
+      ...liveShellItems(record),
+    ];
   }
 
   /**
@@ -3747,7 +3755,12 @@ export class SessionSupervisor {
         const session = this.requireSession(record);
         const result = await session.navigateTree(targetId, options);
         if (!result.cancelled) saveBranchSwitch(session.sessionManager);
-        await this.syncRecordAfterSessionMutation(record, { emitUpdate: true });
+        await this.syncRecordAfterSessionMutation(record);
+        // Only the app's own switch reloads the window, so this one brings the transcript.
+        await this.emit(record, {
+          ...sessionUpdatedEvent(record),
+          ...(result.cancelled ? {} : { transcript: this.liveTranscript(record, session) }),
+        });
         return { cancelled: result.cancelled };
       },
       switchSession: async (sessionPath, options) => {
@@ -5928,7 +5941,7 @@ function withCurrentQueue(
   };
 }
 
-function sessionUpdatedEvent(record: ManagedSessionRecord): SessionDriverEvent {
+function sessionUpdatedEvent(record: ManagedSessionRecord): SessionUpdatedEvent {
   return {
     type: "sessionUpdated",
     sessionRef: record.ref,

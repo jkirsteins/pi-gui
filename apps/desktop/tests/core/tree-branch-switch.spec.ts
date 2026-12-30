@@ -5,6 +5,7 @@ import {
   getDesktopState,
   makeUserDataDir,
   makeWorkspace,
+  writeProjectExtension,
 } from "../helpers/electron-app";
 import {
   isTitleRequest,
@@ -18,6 +19,37 @@ import type { ScriptedChatRequest } from "../helpers/scripted-openai-server";
 const reply = (request: ScriptedChatRequest) => ({
   text: `answer to ${userMessages(request).at(-1)}`,
 });
+
+/** `/jump` switches to the answer to "one"; `/jump send` then also sends a message. */
+const JUMP_EXTENSION = `export default function (pi) {
+  pi.registerCommand("jump", {
+    description: "Jump to the first answer",
+    handler: async (args, ctx) => {
+      const answer = ctx.sessionManager
+        .getEntries()
+        .find((entry) => entry.type === "message" && entry.message.role === "assistant");
+      await ctx.navigateTree(answer.id);
+      if (args.trim() === "send") pi.sendUserMessage("from the extension");
+    },
+  });
+}
+`;
+
+async function runCommand(window: Page, text: string) {
+  const composer = window.getByTestId("composer");
+  await composer.fill(text);
+  await composer.press("Enter");
+  await expect(composer).toHaveValue("");
+}
+
+/** The roles and texts the model got with the latest message of a thread. */
+function lastModelInput(rig: StopWorkRig) {
+  return rig.server.requests
+    .filter((request) => !isTitleRequest(request))
+    .at(-1)!
+    .messages.filter((message) => message.role !== "system")
+    .map((message) => [message.role, message.content]);
+}
 
 async function expectIdle(window: Page) {
   await expect
@@ -81,6 +113,7 @@ async function withRig(
 ) {
   const userDataDir = await makeUserDataDir();
   const workspacePath = await makeWorkspace("tree-branch-switch");
+  await writeProjectExtension(workspacePath, "jump.ts", JUMP_EXTENSION);
   const start = () => startStopWorkRig({ workspacePath, userDataDir, reply });
   let rig = await start();
   try {
@@ -153,17 +186,48 @@ test("The chosen branch survives a restart", async () => {
     await window.getByRole("button", { name: "Close tree modal" }).click();
 
     await send(window, "three");
-    const request = rig()
-      .server.requests.filter((entry) => !isTitleRequest(entry))
-      .at(-1)!;
-    expect(
-      request.messages
-        .filter((message) => message.role !== "system")
-        .map((message) => [message.role, message.content]),
-    ).toEqual([
+    expect(lastModelInput(rig())).toEqual([
       ["user", "one"],
       ["assistant", "answer to one"],
       ["user", "three"],
     ]);
+  });
+});
+
+test("An extension switches the branch and sends a message", async () => {
+  test.setTimeout(120_000);
+  await withRig(async (rig) => {
+    const window = rig().window;
+    await seedThread(window);
+
+    await runCommand(window, "/jump send");
+
+    const transcript = window.getByTestId("transcript");
+    await expect(transcript).toContainText("answer to from the extension");
+    await expectIdle(window);
+    await expect(transcript).not.toContainText("two");
+    const shown = await transcript.innerText();
+    expect(shown.match(/^one$/gm)).toHaveLength(1);
+    expect(shown.match(/answer to one/g)).toHaveLength(1);
+    expect(shown.match(/answer to from the extension/g)).toHaveLength(1);
+    expect(lastModelInput(rig())).toEqual([
+      ["user", "one"],
+      ["assistant", "answer to one"],
+      ["user", "from the extension"],
+    ]);
+  });
+});
+
+test("A switch by an extension survives a restart", async () => {
+  test.setTimeout(120_000);
+  await withRig(async (rig, restart) => {
+    await seedThread(rig().window);
+
+    await runCommand(rig().window, "/jump ");
+    await expectFirstBranch(rig().window);
+    await restart();
+
+    await openThread(rig().window, "Main");
+    await expectFirstBranch(rig().window);
   });
 });

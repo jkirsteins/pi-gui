@@ -6465,6 +6465,16 @@ export class DesktopAppStore {
           await this.refreshSessionCommands(event.sessionRef);
           break;
         case "sessionUpdated":
+          if (event.transcript) {
+            this.sessionState.loadedTranscriptKeys.add(key);
+            this.sessionState.transcriptCache.set(
+              key,
+              timelineFromDriverTranscript(
+                event.transcript,
+                extensionToolLabels(this.runtimeByWorkspace.get(event.sessionRef.workspaceId)),
+              ),
+            );
+          }
           if (event.snapshot.status === "running" && knownSession?.status !== "running") {
             this.threadPauses.runStarted(event.sessionRef);
             this.activityRefs.set(key, event.sessionRef);
