@@ -3,10 +3,10 @@ id: TASK-423.4
 title: >-
   Try Haiku 5.5 for the lifecycle gate check, shadow-tested against past gate
   verdicts
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-16T12:12:09Z'
-updated_date: '2026-12-30T15:14:20Z'
+updated_date: '2026-12-30T17:18:29Z'
 labels:
   - cost-optimization
   - lifecycle
@@ -73,3 +73,9 @@ Not covered: amendment checks, and the checklist wording that reads scenario che
 
 Decision rule from the user: no extra steps in the gate; if Haiku does not perform decently, cap at Sonnet for now. OpenSpec change: gate-on-sonnet-low.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #329: https://github.com/jkirsteins/pi-gui/pull/329
+<!-- SECTION:FINAL_SUMMARY:END -->
