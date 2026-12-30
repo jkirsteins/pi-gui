@@ -52,7 +52,7 @@ In one silent period the app SHALL send at most 2 messages, 45 minutes apart. Wh
 
 ### Requirement: A restart neither repeats a message nor loses a silent period
 
-The app SHALL save each watched silent period, its message count and its stalled mark, and SHALL save the count before it sends. The first check SHALL come 10 minutes after the app starts, and 10 minutes after the Mac wakes from sleep, so that threads that go on by themselves can write first.
+The app SHALL save each watched silent period, its message count and its stalled mark, and SHALL save the count before it sends and the mark before it notifies. The first check SHALL come 10 minutes after the app starts, and 10 minutes after the Mac wakes from sleep, so that threads that go on by themselves can write first.
 
 #### Scenario: The watch goes on after a restart
 
@@ -63,6 +63,15 @@ The app SHALL save each watched silent period, its message count and its stalled
 
 - **WHEN** a workflow subtask last wrote at minute 0, no check runs between minute 20 and minute 100, and checks then run every minute; once with a new watch on the same saved file, and once with the same watch
 - **THEN** in both cases nothing is sent up to minute 109 and one message is sent at minute 110; and when the lead writes at minute 105, nothing is sent at minute 110
+
+### Requirement: One failing part does not stop the watch
+
+The watch SHALL go on with all work, and with the later steps for the same work, when a delivery does not end, when a thread's file cannot be read, or when its own file cannot be saved. A thread whose file cannot be read SHALL count as a thread with no known entry. When a save fails, the message or notification SHALL still go out, and the next check SHALL save again.
+
+#### Scenario: One failing part does not stop the watch
+
+- **WHEN** the watch checks every minute with a fake clock, a workflow subtask and a regular worker are silent from minute 0, no delivery to the workflow thread ever ends, the file of the subtask's lead can never be read, and every save at the minutes 45 and 135 fails; and the app then starts again at minute 200 on the same saved file
+- **THEN** the workflow thread and the regular lead each get messages at the minutes 45 and 90 only, the user is notified once about each of the two at minute 135, both are marked as stalled at once after the restart, and nothing more is sent up to minute 400
 
 ### Requirement: The message tells the recipient to judge for itself
 

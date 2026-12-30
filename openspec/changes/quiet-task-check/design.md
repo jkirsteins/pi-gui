@@ -17,7 +17,9 @@
 | Does a restart write entries that look like activity? | No. In the pi library, `appendMessage` is called only from `agent-session.js`: for a live message event (line 873) and for a bash command of the user (lines 3401 and 3429). Nothing writes a tool result when a session is loaded. | Read by the lead, calls confirmed with grep |
 | Can a core test make a real subtask silent, with and without a card? | Yes. With `setup({ storeTool: true })` in `epic-workflow.spec.ts`, the lead of TASK-1.2 has one entry in `pendingDialogs` while its card is open, also when another thread is selected. After the answer the lead is idle, has no dialog, and its node keeps the status "running" after a workflow tick. The lead has its own sidebar row under the workflow. The notification log records the target thread. | Spike test on the built app, in a copy in the scratch folder. It passed in 30 seconds |
 | Can the selection be a pure function over the app state? | Yes. A spike of `watchedWork` ran on real `DesktopAppState` data with the real `taskThreadsOf`, `taskLeadOf` and `workflowLeadOf`. Its test passed. Then 11 faults were put in one at a time, and the test failed for each: the node status filter, `noticeDue`, the running status, the lead, each of the four waits, the step "fixing", archived threads, and subtask leads taken as regular leads. | Spike in a copy in the scratch folder |
-| Does delivery wait for the recipient's run? | No. `deliverBackgroundInstruction` with `alwaysQueue` returns once the message is queued. The workflow owner already uses it this way. It does not touch the draft. | Read |
+| Does delivery wait for the recipient? | It does not wait for the recipient's run, but it does wait for the recipient's runtime: `ensureSessionReady` and `replaceQueuedMessages` are calls to that process, with no deadline. So the watch must not wait for a delivery. It does not touch the draft. | Read, and the reproduction "hung delivery" of the review |
+| Can two deliveries to one recipient run at the same time? | Yes. `serializeQueueWrite` in `app-store-composer.ts` puts the queue writes of one thread in a row, so that no message is dropped. | Read |
+| Do the fixes of review round 1 work? | Yes. With all three changes in `silence-watch.ts` the unit file passed, with a new test for them. The new test failed for each of four faults: waiting for the delivery, a read error that is not caught, a save error that stops the pass, and a failed save that is not repeated. The restart test, with a look at the saved file at each delivery, failed without the save before the delivery. | Spike in a copy in the scratch folder |
 
 ## Decisions
 
@@ -67,8 +69,16 @@ export interface SilenceWatchHost {
 3. The record waits but the work does not: replace it with `{ from: now, sent: 0 }`.
 4. `last` is the newest `lastOwnWrite` of the threads. When `sentAt` is set and `last > sentAt`: replace the record with `{ from: last, sent: 0 }`.
 5. `silentSince` is the later of `from` and `last`. `due` is the later of `silentSince` and `sentAt`, plus `SILENCE_MS` (45 minutes). When `now < due` or the record is stalled: done.
-6. `sent < 2`: set `sent + 1` and `sentAt: now`, save, then deliver. Log a failed delivery and do not try again.
+6. `sent < 2`: set `sent + 1` and `sentAt: now`, save, then start the delivery and go on without waiting for it. Log a failed delivery and do not try again.
 7. `sent === 2`: set `stalled: true`, save, then `notifyStalled`.
+
+One failing part does not stop the pass:
+
+- **A delivery that never settles.** The pass does not wait for deliveries, so other work and the later notification about the same work go on.
+- **A read that fails.** The error of one `lastOwnWrite` is caught and logged, and the thread counts as one with no known entry. This can give a false alarm, which the user accepts. Leaving the work out would let it stall silently.
+- **A save that fails.** The error is caught and logged, and the message or notification still goes out. "Not saved" is kept between checks, so the next check saves again.
+
+*Rejected:* hold the message until a save works. A full disk, or a saved file that cannot be read, would then keep the watch silent for as long as it lasts. The price of the choice is a possible repeat after a restart that comes before a save works.
 
 Records of work that is no longer watched are dropped. The file is written only when a record changes, so it is not written every minute. `changed()` runs when the set of stalled leads changes. A second `check()` does nothing while one is running.
 
@@ -106,6 +116,8 @@ The host in `app-store.ts` passes `this.state` as it is and two lookups:
 
 - `hasOpenCard`: `sessionState.extensionUiBySession` has `pendingDialogs` for the thread. Do not read `state.sessionExtensionUiBySession`: it is set only when the whole state is refreshed, so it can be old.
 - `isPaused`: `threadPauses.isPaused(ref)`. The `pause` field of a session is added when the state is published.
+
+For `lastOwnWrite` the host finds the file in the main process: `catalogStore.sessions.getSession(ref)` and its `sessionFilePath`, else `catalogStore.getSessionFile(ref)`. No call of the watch waits for a runtime process. A thread with no file in the catalog has no known entry.
 
 A thread that waits for a turn slot or for a provider limit is not in this list, because the confirmed rule names only the four waits. The recipient then sees the reason and does nothing.
 
@@ -157,6 +169,8 @@ The workflow text is a template string, so it has no backticks around `read_thre
 
 `ThreadNotifier.notifyStalled(work: WatchedWork, silentMs: number, state)`, next to `notifyMerge`. It picks the target itself: `work.recipient`, because a workflow lead is muted. It returns early when the target is viewed or muted, or when `notificationPreferences.backgroundFailure` is false. The title is the target's thread title. The body is `Task stalled: <label> has written nothing for 2 h 15 min.` The phone push goes the same way as every other pick. The notification counts as given even when it is not shown, because the mark is there.
 
+The listener for stalled tasks in `main.ts` stays until the process ends. `stopNotifications` does not remove it. A check can wait for its save when the user quits, and the saved record then says that the notification was given.
+
 ### 9. The mark
 
 - `SessionRecord.stalled?: true`, set when the state is published, like `pause`, from `stalledLeads()`. It is on the lead's record only.
@@ -175,19 +189,22 @@ The workflow text is a template string, so it has no backticks around `read_thre
 - [False alarms] A test run or a command of more than 45 minutes gives a message. The user accepts this. The recipient checks and does nothing.
 - [A lost message] The app can stop between the save and the delivery. Then one message is missing. The second one or the notification still comes.
 - [Late after a restart] Work that is already silent is reported up to 10 minutes later than without the pause.
-- [A stuck recipient] A message to a recipient that hangs waits in its queue. The notification still reaches the user.
+- [A stuck recipient] A message to a recipient whose runtime hangs waits until the runtime answers, or is lost with it. The watch does not wait. The notification still reaches the user.
+- [A lost notification] The app can end between the save and the notification. This takes a few milliseconds. The stalled mark is still there after the restart. A phone push can also be lost during a quit, because the phone bridge stops first.
+- [A disk that cannot be written] Messages and the notification still go out. A restart before a save works can repeat them.
 - [A card that nobody answers] An open card keeps the watch quiet without a limit. That is the confirmed rule.
 
 ## Size
 
-The change has 17 scenarios. Four of them are unchanged copies, because OpenSpec needs the whole requirement when its text changes. The 13 new ones cover one rule. The message, the count, the notification and the mark depend on the same record, so a split gives no slice that is useful alone. Keep one change.
+The change has 18 scenarios. Four of them are unchanged copies, because OpenSpec needs the whole requirement when its text changes. The 14 new ones cover one rule. The message, the count, the notification and the mark depend on the same record, so a split gives no slice that is useful alone. Keep one change.
 
 ## Review bar
 
 The checks prove:
 
 - The selection and the rule together, with a fake clock, on raw app state: node statuses, running and idle threads, a report that is owed, archived threads, the four waits, the count, the notification, the mark, a restart and a sleep. The test replaces only the clock, the two lookups for cards and pauses, the time of the last write, the delivery and the notification.
-- That the records survive a restart in the real `silence-watch.json`.
+- That the records survive a restart in the real `silence-watch.json`, and that the count or the mark is in that file at the moment of each message and notification.
+- That a delivery that never settles, a file that cannot be read and a save that fails do not stop the watch.
 - That the reader finds the last own entry in a real file.
 - The text of the message and of both instructions.
 - The notification's target, picked from the watched work, and its three exceptions.
@@ -200,4 +217,5 @@ The checks leave out:
 - Whether a model follows the instructions. Only the text is checked.
 - A real 45 minutes, a real sleep of the Mac and the 60-second timer.
 - That `app-store.ts` passes the right raw facts: `this.state` as it is, `isPaused` from `threadPauses`, and `load()` before the first state is published. This is read in review. It decides nothing. The open card lookup is proven in the running app.
+- That the path lookup in `app-store.ts` uses only the catalog, and that `stopNotifications` in `main.ts` leaves the stalled listener. Both are read in review. The running app proves only that the lookup finds the file.
 - The colour and shape of the mark. The implementer looks at a screenshot in light and dark mode.
