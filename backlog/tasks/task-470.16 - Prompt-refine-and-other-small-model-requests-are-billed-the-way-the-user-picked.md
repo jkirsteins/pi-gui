@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-30T10:12:54Z'
-updated_date: '2026-12-30T18:48:54Z'
+updated_date: '2026-12-30T18:56:45Z'
 labels:
   - providers
   - billing
@@ -42,6 +42,7 @@ Related tasks: TASK-470.5 (stop rule for a thread's own requests; it does not co
 - [ ] #2 A small-model request made for a thread (its title) never uses the credential of another billing type than the thread's
 - [ ] #3 When the picked billing type has no working credential, the small request is skipped or fails; it does not move to another billing type
 - [ ] #4 The activity summary of a running thread never uses the credential of another billing type than the thread's
+- [ ] #5 The model filter in apps/desktop/tests/core/default-billing.spec.ts is removed, so the test checks the credential of every request
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -54,4 +55,6 @@ What happens: packages/pi-sdk-driver/src/thread-activity-summarizer.ts calls com
 Evidence: request logs of model-picker-billing.spec.ts, 3 runs on jk at e92a3bbf0 and 3 on the TASK-470.7 branch at a00617c00. Example from the first jk run: the thread's request has model claude-haiku-4-5 and x-api-key TESTKEY1111; 0.4 s later the summary request has model claude-haiku-5-5 and "Authorization: Bearer sk-ant-oat01-TESTPLAN". The threads' own requests had the right credential in every run. No summary went out on the API key.
 
 Prompt refine uses the same function (read, not run). The tests in default-billing.spec.ts (TASK-470.7) skip these requests by model, so they do not guard this; that filter can go when this task is done.
+
+Added 2026-12-30 from the review of TASK-470.7 (PR #327), decided on the out-of-scope card by the workflow lead: default-billing.spec.ts:43 looks only at requests for the thread's own model, because the activity summary can bill wrongly today. An extra wrong request on another model would be missed if a correct one also arrived (not reproduced). Remove the filter once the small requests follow the billing pick.
 <!-- SECTION:NOTES:END -->
