@@ -32,3 +32,15 @@ Read design.md first. Work in this order. Until task 1 passes, start the desktop
 
 - [x] 5.1 Run `openspec validate contain-child-processes --strict` and `pnpm check`, and see both pass
 - [x] 5.2 Run every scenario's Verified by command from `openspec/changes/contain-child-processes/specs/process-containment/spec.md`, and see each pass. After the last one, check with `ps` that no test app, stray process or `pi-gui-process-guard` of the test runs is left
+
+## 6. Review fix round 1
+
+See "Review fix round 1" in design.md. Do 6.1 before you open the app for any other test.
+
+- [x] 6.1 Add the third run to the test "the terminal that started pi-gui and its other processes keep running": the script starts the app, then `sleep 599`, writes the pids and exits without waiting. Check first that the shell is gone and that the app's parent pid is 1. Run it against the old helper and see the third run fail (finding 1)
+- [ ] 6.2 Replace `apps/desktop/resources/process-guard.c` with `design-spike/process-guard-v2.c` from the task's scratch folder. Build it without warnings and see the test from 6.1 pass (findings 1, 2, 3, 5 and 6)
+- [x] 6.3 In `apps/desktop/electron/platform/process-guard.ts`, keep the `ChildProcess` of the watchdog that printed the id instead of its pid. `relaunchOptions` calls `kill("SIGKILL")` on it. `endOtherProcesses` spares its pid only while its `exitCode` and `signalCode` are both `null` (finding 4)
+- [x] 6.4 Add the late process to `stray-process.pl` as a third kind, and use it as the tidy process in "a killed app leaves no stray process". Take the order from `design-spike/stray-process-v2.pl`: do not fork inside the signal handler, and block SIGTERM around the fork. If not, the late process can miss its SIGTERM. See the test fail with the old helper and pass with the new one (finding 5)
+- [ ] 6.5 In "a watchdog that dies at its start leaves no gap", let the stand-in write a file at its second start, after the 5 s wait. When the window is ready, check that the files of both starts exist, before the checks of the record and the watchdog. See the test fail in two scratch edits, one without the stand-in override in `main.ts` and one without `await processGuard?.ready` (finding 7)
+- [ ] 6.6 Write the test "a crash during the cleanup of old leftovers still ends everything". Make the earlier runs with `makeScriptApp`: the script starts a stubborn stray process and runs `pi-gui-process-guard watch $$ <userData>/process-guard`. Wait for its record, then end the watchdog and the script with SIGKILL. No earlier run needs the desktop app. Open the app without waiting for its window, and take the pid of main from `lockPid`. See the test fail with the old helper and pass with the new one (finding 6)
+- [ ] 6.7 Run `openspec validate contain-child-processes --strict`, `pnpm check` and every Verified by command in the spec, build the packaged app again before its test, and see all pass. Commit and push

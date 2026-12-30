@@ -9,10 +9,10 @@ The user wants these leaks gone, not reduced.
 ## What Changes
 
 - macOS puts every process that pi-gui starts, directly or through agents, in one group that a process cannot leave by itself. macOS calls this group a coalition. pi-gui uses it to find every leftover.
-- On a normal quit, pi-gui ends every other process in its coalition before it exits. It asks first (SIGTERM), so that a dev server can clean up, and forces after 2 s (SIGKILL). It shows no prompt.
+- On a normal quit, pi-gui ends every other process in its coalition before it exits. It asks first (SIGTERM), so that a dev server can clean up, and forces a process that still runs 2 s later (SIGKILL). It shows no prompt.
 - A small helper program, the watchdog, starts with pi-gui. It sleeps until pi-gui is gone for any reason: quit, crash or force quit. Then it ends what is left in the coalition, and exits.
 - At launch, the watchdog also ends leftovers of earlier runs whose watchdog was killed too. To make this certain, pi-gui starts nothing else until the watchdog has recorded the run. In normal use this wait is about 20 ms.
-- pi-gui and the watchdog do this only when pi-gui leads its coalition, that is, when macOS started it (Dock, Finder, Spotlight, `open`). When a terminal, a test runner or `pnpm dev` starts pi-gui, they do nothing, and today's behaviour stays.
+- pi-gui and the watchdog do this only when pi-gui leads its coalition, that is, when macOS itself started it (Dock, Finder, Spotlight, `open`). When a terminal, a test runner or `pnpm dev` starts pi-gui, they do nothing, and today's behaviour stays.
 - Apps that macOS starts for pi-gui, such as an editor from "Open in editor", are in their own coalition. They keep running.
 - "Restart" in the error screen opens the new pi-gui through macOS, so that the new pi-gui leads its own coalition.
 

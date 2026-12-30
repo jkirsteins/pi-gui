@@ -67,6 +67,14 @@ async function openStandInEditor(
   return readPid(pidFile);
 }
 
+function parentPid(pid: number): number {
+  return Number(
+    execFileSync("/bin/ps", ["-o", "ppid=", "-p", String(pid)])
+      .toString()
+      .trim(),
+  );
+}
+
 /** The first catalog editor this Mac does not have, so that no real editor opens. */
 function standInEditor() {
   const editor = EDITOR_CATALOG.find(
@@ -96,7 +104,7 @@ test("a killed app leaves no stray process", async () => {
     const app = await openApp(fixture.userDataDir, fixture.workspace, fixture.home);
     pids.push(app.mainPid);
     const stubborn = await startStrayProcess(app.window, fixture.dir, "stubborn");
-    const tidy = await startStrayProcess(app.window, fixture.dir, "tidy");
+    const tidy = await startStrayProcess(app.window, fixture.dir, "parent", "tidy");
     const editor = await openStandInEditor(app, fixture);
     const watchdog = await watchdogPid(app.mainPid);
     pids.push(stubborn.pid, tidy.pid, editor, ...(watchdog ? [watchdog] : []));
@@ -104,7 +112,11 @@ test("a killed app leaves no stray process", async () => {
     process.kill(app.mainPid, "SIGKILL");
 
     await expectGone([stubborn.pid, tidy.pid, ...(watchdog ? [watchdog] : [])], 5_000);
+    const latePid = await readPid(tidy.lateFile, 1_000);
+    pids.push(latePid);
+    expect(isAlive(latePid), "the late process").toBe(false);
     expect(existsSync(tidy.doneFile), "the tidy process finished its cleanup").toBe(true);
+    expect(existsSync(`${tidy.lateFile}.done`), "the late process finished its cleanup").toBe(true);
     expect(watchdog, "a watchdog ran").toBeDefined();
     expect(isAlive(editor), "editor").toBe(true);
   } finally {
@@ -116,39 +128,51 @@ test("the terminal that started pi-gui and its other processes keep running", as
   test.setTimeout(120_000);
   const electronPath = createRequire(__filename)("electron") as string;
 
-  for (const ending of ["quit", "kill"] as const) {
+  for (const ending of ["quit", "kill", "kill after the launcher exited"] as const) {
+    const launcherExits = ending === "kill after the launcher exited";
     const dir = await mkdtemp(join(tmpdir(), "pi-gui-terminal-"));
     const userDataDir = await makeUserDataDir();
     const pids: number[] = [];
     try {
       const file = (name: string) => shellQuote(join(dir, name));
+      const startApp = `${shellQuote(electronPath)} ${shellQuote(desktopDir)} --remote-debugging-port=0 >/dev/null 2>&1 &
+echo $! > ${file("app.pid")}
+sleep 599 & echo $! > ${file("after.pid")}`;
       const terminal = await makeScriptApp(
         dir,
         "Stand-in Terminal",
         `#!/bin/sh
 echo $$ > ${file("shell.pid")}
-sleep 600 & echo $! > ${file("before.pid")}
-${shellQuote(electronPath)} ${shellQuote(desktopDir)} --remote-debugging-port=0 >/dev/null 2>&1 &
-echo $! > ${file("app.pid")}
-sleep 599 & echo $! > ${file("after.pid")}
-wait
+${
+  launcherExits
+    ? startApp
+    : `sleep 600 & echo $! > ${file("before.pid")}
+${startApp}
+wait`
+}
 `,
       );
       await openBundle(terminal, [], await macosLaunchEnv(userDataDir));
+      const shell = await readPid(join(dir, "shell.pid"));
       const bystanders: number[] = [];
-      for (const name of ["shell", "before", "after"]) {
+      for (const name of launcherExits ? ["after"] : ["before", "after"]) {
         bystanders.push(await readPid(join(dir, `${name}.pid`)));
       }
+      if (!launcherExits) bystanders.unshift(shell);
       pids.push(...bystanders, await readPid(join(dir, "app.pid")));
       const { mainPid } = await connectToApp(userDataDir);
       pids.push(mainPid);
+      if (launcherExits) {
+        await expectGone([shell], 5_000);
+        expect(parentPid(mainPid), "launchd adopted the app").toBe(1);
+      }
 
       if (ending === "quit") await requestQuit(mainPid);
       else process.kill(mainPid, "SIGKILL");
       await expectGone([mainPid], 20_000);
       await delay(4_000);
 
-      expect(bystanders.filter(isAlive), `${ending}: shell and sleeps`).toEqual(bystanders);
+      expect(bystanders.filter(isAlive), `${ending}: the other processes`).toEqual(bystanders);
       expect(await watchdogPid(mainPid), `${ending}: watchdog`).toBeUndefined();
     } finally {
       killAll(pids);

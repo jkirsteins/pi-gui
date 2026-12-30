@@ -19,14 +19,15 @@ pi-gui today tracks only children that a runtime process starts with `detached: 
 - `watch <mainPid> <recordsDir>`: the watchdog.
 - `end <coalitionId> <sparePid>...`: ends a coalition now, except the spared processes. Exits 0 when nothing is left, else 1.
 
-The proven source is `design-spike/process-guard.c` in the task's scratch folder. The implementer copies it. It works like this:
+The proven source is `design-spike/process-guard-v2.c` in the task's scratch folder. It works like this:
 
 - **Which id.** `proc_pidinfo` flavor 20 gives two ids per process. The helper uses the second one, the jetsam coalition id. macOS uses the first one, the resource id, again when the same app is opened again. So the first id cannot tell a new run from an old one.
-- **Who leads.** Main leads its coalition when its parent pid is 1 and no process in the coalition is older. Age comes from the unique process id (flavor 17), which only grows. When main does not lead, the watchdog exits with code 0 and prints nothing.
+- **Who leads.** Main leads its coalition when launchd itself started it. Flavor 17 gives the unique id of the process that started main. This id does not change when that process exits, so an app that lost its parent and now has parent pid 1 does not pass. launchd makes a new coalition for each app it starts. When main does not lead, the watchdog exits with code 0 and prints nothing.
 - **Watching.** `kqueue` with `EVFILT_PROC` and `NOTE_EXIT`. No polling. The watch starts before the leader test, so an early exit of main is not missed.
-- **Ending.** Every 20 ms it lists the coalition. It sends SIGTERM once to each process, and SIGKILL after 2 s. It stops when nothing is left, or after 4 s. It skips itself, the spared pids and XPC services.
+- **Ending.** Every 20 ms it lists the processes. It sends SIGTERM once to each process in the coalition, and SIGKILL 2 s after that process got its SIGTERM. A process that it first sees more than 6 s after the cleanup began gets SIGKILL at once, so processes that keep starting new ones end too. It stops when nothing is left, or after 8 s. It skips itself, the spared pids and XPC services.
+- **Signalling.** It uses `proc_signal_with_audittoken` with the pid and the process version from flavor 17. The kernel refuses the signal when another process has the pid now. The version is read before the coalition id, so the check covers both. The symbol is linked weakly. On a macOS without it, the helper compares the unique id right before `kill`.
 - **XPC services.** These are processes with parent pid 1 and a path that contains `.xpc/Contents/MacOS/`. launchd runs and ends them. Signalling them made each quit take the full 2 s.
-- **Records.** The watchdog writes one empty file per run, named `<boot session id>-<coalition id>`. Then it prints the coalition id on stdout. Then it ends the coalition of every other record of the same boot, and deletes the record. It deletes records of other boots without signalling, because ids start again after a boot. It deletes its own record after its cleanup.
+- **Records.** The watchdog writes one empty file per run, named `<boot session id>-<coalition id>`. When it cannot, it exits with code 1 and prints nothing. Then it prints the coalition id on stdout. Then it ends the coalitions of all other records of the same boot together, in the same passes, and deletes each record when its coalition is empty. While it does this, it also waits for main to exit, and then adds main's coalition to the same passes. It deletes records of other boots without signalling, because ids start again after a boot.
 - **Signals.** The watchdog ignores SIGTERM, SIGHUP, SIGINT and SIGPIPE.
 
 ### 2. Main starts the watchdog
@@ -62,7 +63,7 @@ export function startProcessGuard(options: {
 
 ### 3. Normal quit
 
-In the `before-quit` handler, `flush` gets one more step after the flush and the runtime shutdown, also when these failed: `processGuard.endOtherProcesses(app.getAppMetrics().map((metric) => metric.pid))`. The metrics list main and Electron's own helpers, which must stay until Electron exits. The module adds the watchdog's pid to the spared pids. It does nothing when there is no coalition id.
+In the `before-quit` handler, `flush` gets one more step after the flush and the runtime shutdown, also when these failed: `processGuard.endOtherProcesses(app.getAppMetrics().map((metric) => metric.pid))`. The metrics list main and Electron's own helpers, which must stay until Electron exits. The module adds the watchdog's pid to the spared pids while the watchdog runs. It does nothing when there is no coalition id.
 
 This step is inside the existing race with `QUIT_FLUSH_TIMEOUT_MS` (5 s). So it adds no new limit. If the limit ends the wait first, main exits and the watchdog finishes the work.
 
@@ -76,7 +77,7 @@ Quits that skip this handler, such as `app.exit(1)` after a failed start, are co
 
 `requestApplicationRelaunch` now only sets `applicationRelaunchRequested` and calls `app.quit()`. A `will-quit` handler calls `app.relaunch(processGuard?.relaunchOptions())` when the flag is set. It must be `will-quit`: `app.relaunch()` starts its own helper process at once, and the quit step of decision 3 would end that process.
 
-When main leads its coalition, `relaunchOptions()` ends the watchdog with SIGKILL and returns `{ execPath: "/usr/bin/open", args: ["-n", ...(background ? ["-g"] : []), appBundle, "--args", ...process.argv.slice(1)] }`. The watchdog must go first, or it could end `open` before the new app starts. Its record stays, so the new app's watchdog ends anything left. `open` passes the environment on. When main does not lead, `relaunchOptions()` returns `undefined`, and the restart works as today.
+When main leads its coalition, `relaunchOptions()` ends the watchdog with `watchdog.kill("SIGKILL")` on its `ChildProcess`, which sends nothing when the watchdog is gone already, and returns `{ execPath: "/usr/bin/open", args: ["-n", ...(background ? ["-g"] : []), appBundle, "--args", ...process.argv.slice(1)] }`. The watchdog must go first, or it could end `open` before the new app starts. Its record stays, so the new app's watchdog ends anything left. `open` passes the environment on. When main does not lead, `relaunchOptions()` returns `undefined`, and the restart works as today.
 
 ### 5. Editors need no change
 
@@ -84,7 +85,7 @@ On macOS, `detect-editors.ts` returns only app bundles, and `buildEditorLaunchCo
 
 ### 6. Tests open the app through macOS
 
-Playwright's `electron.launch` starts the app as its own child, so the app does not lead a coalition. The tests use `open -n` with `--remote-debugging-port=0` and connect with `chromium.connectOverCDP`. The port is in `<userData>/DevToolsActivePort`. The pid of main is in the target of the `<userData>/SingletonLock` link. Six of the seven tests use the dev build, so they need no packaging and run in the core lane.
+Playwright's `electron.launch` starts the app as its own child, so the app does not lead a coalition. The tests use `open -n` with `--remote-debugging-port=0` and connect with `chromium.connectOverCDP`. The port is in `<userData>/DevToolsActivePort`. The pid of main is in the target of the `<userData>/SingletonLock` link. Seven of the eight tests use the dev build, so they need no packaging and run in the core lane.
 
 New helper `apps/desktop/tests/helpers/macos-app-launch.ts`, for both spec files:
 
@@ -128,21 +129,50 @@ All on macOS 27.0.1, arm64, with Electron 37.10.3. "Child" is a process with its
 
 One early run did not end a leftover at the next launch. The cause is a gap between the start of the watchdog and its record. That run used a helper that was built 2 s earlier, so its first start was slow, and the test killed it before it wrote the record. The next launch in that run found no record. The same steps with newly built helpers gave the same result in 2 of 3 runs. A user could have this gap at the first start after an update, because the helper is then new to macOS too. Decision 2 closes it: pi-gui waits for the record, and starts the watchdog again when it dies before that.
 
+## Review fix round 1
+
+All seven blocking findings are accepted. Each was repeated, and each fix was proven, with small apps opened through `open -n`. "Old" is the helper of the first review, "new" is `design-spike/process-guard-v2.c`.
+
+| Finding | Old | New |
+| --- | --- | --- |
+| 1. A launcher starts main and a `sleep`, then exits | The `sleep` was ended after SIGKILL of main | 3 of 3: no guard, the `sleep` stayed. Main opened from the Dock, with `open`, and from the packaged app has launchd as the process that started it |
+| 2. Records folder with mode 0500 | Printed an id, no record | Exit code 1, nothing printed |
+| 3. Pid reused between the check and the signal | The code does not notice it | The kernel refused a signal with the wrong version (ESRCH) and accepted one with the right version |
+| 4. Watchdog gone, its pid reused, then Restart | The code sends SIGKILL to the pid | `ChildProcess.kill()` returned false after the exit and sent nothing |
+| 5. A process that starts 1 s into the cleanup and needs 1.5 s after SIGTERM | Ended without its cleanup | 4 of 4 finished it. All gone after 2.8 to 3.3 s |
+| 5. A process that starts a new one each time it gets SIGTERM | Not tried | All gone, watchdog gone after 8.7 s |
+| 6. Five old coalitions with a process that ignores SIGTERM, then SIGKILL of main at once | Main's own stray process gone after 12.4 s | 2.05 s, and all five old ones gone |
+| 7. The startup test does not check that the stand-in ran | See the review log | Test fix, see task 6.5 |
+
+The new helper also passed with the copy of the real build: a quit, SIGKILL of main, and a watchdog that dies at its start. The weakly linked fallback passed finding 5 too.
+
+**Contract changes.** These need an amendment:
+
+- Requirement "No process pi-gui starts outlives pi-gui on macOS": the 2 s count for each process, and a limit of 6 s for processes that keep starting new ones.
+- Scenario "A killed app leaves no stray process": the tidy process also starts a late process.
+- New scenario: "A crash during the cleanup of old leftovers still ends everything".
+- Requirement "pi-gui never ends processes it did not start": the rule for who leads. Its scenario gets a run in which the launcher exits first.
+
+Not changed: the scenario for the watchdog that dies at its start. Its test must only check what the scenario already says.
+
 ## Review bar
 
-The checks prove, on macOS: a stray process with its own session that ignores SIGTERM ends on a normal quit before main exits, after SIGKILL, at the next launch when the watchdog was killed too, and after a restart. They prove that a process which needs 1.5 s after SIGTERM can finish its cleanup, on a quit and after SIGKILL of main. They do not measure the 2 s exactly. They prove that the run is recorded before the window opens, also when the first watchdog dies at once. They prove that the watchdog exits after its work, that an editor from "Open in editor" stays, that a terminal which started pi-gui and its processes stay, and that the helper works from the packaged app.
+The checks prove, on macOS: a stray process with its own session that ignores SIGTERM ends on a normal quit before main exits, after SIGKILL, at the next launch when the watchdog was killed too, and after a restart. They prove that a process which needs 1.5 s after SIGTERM can finish its cleanup, on a quit and after SIGKILL of main. They prove the same for a process that starts during the cleanup, and that old leftovers do not delay the cleanup after a crash. They do not measure the 2 s exactly. They prove that the run is recorded before the window opens, also when the first watchdog dies at once. They prove that the watchdog exits after its work, that an editor from "Open in editor" stays, that a terminal which started pi-gui and its processes stay, also when the terminal is gone before pi-gui, and that the helper works from the packaged app.
 
 They do not prove:
 
 - That macOS never shows the background prompt. No test can trigger it on demand. The checks prove that its known cause is gone.
 - The rule for records of an earlier boot, the choice of the jetsam id, and that the watchdog stays out of the Dock. Only the spikes show these.
+- The limit of 6 s for processes that keep starting new ones. Only a spike shows it.
 - A process that runs as another user, for example through `sudo`. pi-gui may not signal it, so it can stay.
 - A process that a tool starts through launchd or LaunchServices, such as `open` or `launchctl`. It is not in pi-gui's coalition and keeps running, as decided for editors.
+- That a signal never reaches a process that got a reused pid. A test cannot force a reused pid. A spike shows that the kernel refuses such a signal.
+- A records folder that cannot be written. A spike shows that the helper then fails instead of reporting a record. This leads to the next point.
 - A helper that fails 3 times or needs more than 10 s to start. pi-gui then opens without a record, and works as today until the watchdog is up.
 
 These are accepted risks.
 
-**CI.** All seven tests skip on other systems. Pull requests run the core lane on Linux, so CI does not run these tests before a merge. The core lane on macOS runs the six dev build tests on pushes to `main`. No CI job runs the packaged test. The scenario checks in this task run on the user's Mac.
+**CI.** All eight tests skip on other systems. Pull requests run the core lane on Linux, so CI does not run these tests before a merge. The core lane on macOS runs the seven dev build tests on pushes to `main`. No CI job runs the packaged test. The scenario checks in this task run on the user's Mac.
 
 ## Risks / Trade-offs
 

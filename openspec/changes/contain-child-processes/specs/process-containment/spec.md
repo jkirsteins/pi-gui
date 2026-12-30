@@ -2,7 +2,7 @@
 
 ### Requirement: No process pi-gui starts outlives pi-gui on macOS
 
-On macOS, when pi-gui leads its coalition, every process in that coalition SHALL end with pi-gui, also a process in its own process group or session. On a normal quit, pi-gui SHALL end them before it exits, without a prompt. After a crash or a force quit, a watchdog SHALL end them and then exit. Each process SHALL get SIGTERM first, and SIGKILL only when it still runs after 2 s. Apps that macOS starts for pi-gui SHALL keep running.
+On macOS, when pi-gui leads its coalition, every process in it SHALL end with pi-gui, also one in its own process group or session. On a normal quit, pi-gui SHALL end them before it exits, without a prompt. After a crash or a force quit, a watchdog SHALL end them, then exit. Each process SHALL get SIGTERM first, and SIGKILL if it still runs 2 s later; one that appears over 6 s into the cleanup gets SIGKILL at once. Apps that macOS starts for pi-gui SHALL keep running.
 
 #### Scenario: A normal quit ends stray processes and keeps the editor
 
@@ -14,9 +14,9 @@ On macOS, when pi-gui leads its coalition, every process in that coalition SHALL
 
 #### Scenario: A killed app leaves no stray process
 
-- **GIVEN** the desktop app was opened with `open -n`, a thread's `!` command started a stray process (own session, parent pid 1, ignores SIGTERM) and a tidy process (the same, but on SIGTERM it works for 1.5 s, then writes a file and exits), and "Open in editor" opened a stand-in editor app
+- **GIVEN** the desktop app was opened with `open -n`, a thread's `!` command started a stray process (own session, parent pid 1, ignores SIGTERM) and a tidy process (the same, but on SIGTERM it works for 1.5 s, then writes a file and exits; 1 s into this work it starts a late process, which on its own SIGTERM works for 1.5 s, then writes a file and exits), and "Open in editor" opened a stand-in editor app
 - **WHEN** the app's main process gets SIGKILL
-- **THEN** both processes and the watchdog are gone within 5 s, the tidy process has written its file, and the editor is still running
+- **THEN** all three processes and the watchdog are gone within 5 s, the tidy and the late process have each written their file, and the editor is still running
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/process-guard.spec.ts -g "a killed app leaves no stray process"`
 
 #### Scenario: A restarted app is guarded too
@@ -52,13 +52,21 @@ On macOS, when pi-gui leads its coalition, a launch SHALL end every process left
 - **THEN** when its window is ready, the record of this run exists and the watchdog is running
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/process-guard.spec.ts -g "a watchdog that dies at its start leaves no gap"`
 
+#### Scenario: A crash during the cleanup of old leftovers still ends everything
+
+- **GIVEN** six earlier runs with the same user data folder, each a stand-in app opened with `open -n` whose watchdog and main process got SIGKILL, and each left its record and a stray process (own session, parent pid 1, ignores SIGTERM)
+- **WHEN** the desktop app is opened with `open -n`, and its main process gets SIGKILL as soon as the record of its own run exists
+- **THEN** its watchdog and all six stray processes are gone within 5 s
+- **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/process-guard.spec.ts -g "a crash during the cleanup of old leftovers still ends everything"`
+
 ### Requirement: pi-gui never ends processes it did not start
 
-When pi-gui does not lead its coalition, for example because a terminal or a test runner started it, pi-gui and the watchdog SHALL signal no process of that coalition, at launch, at quit and after a crash. pi-gui leads its coalition only when its parent pid is 1 and no process in the coalition is older than pi-gui.
+When pi-gui does not lead its coalition, for example because a terminal or a test runner started it, pi-gui and the watchdog SHALL signal no process of that coalition, at launch, at quit and after a crash. pi-gui leads its coalition only when launchd itself started it. An app that another process started does not lead, also when that process is gone.
 
 #### Scenario: The terminal that started pi-gui and its other processes keep running
 
 - **GIVEN** a stand-in terminal app, opened with `open -n`, whose shell starts one `sleep`, then the desktop app, then a second `sleep`
 - **WHEN** the app quits normally in one run, and its main process gets SIGKILL in another run
 - **THEN** in both runs, 4 s after the app's main process is gone, the shell and both `sleep` processes are still running, and no watchdog is running
+- **AND** in a third run, where the shell starts only the app and then one `sleep`, and exits at once, that `sleep` is still running 4 s after the app's main process got SIGKILL
 - **Verified by:** `PI_APP_TEST_LANE=core PI_APP_REAL_AUTH=0 PI_APP_TEST_MODE=background pnpm --dir apps/desktop run test:e2e:runner -- apps/desktop/tests/core/process-guard.spec.ts -g "the terminal that started pi-gui and its other processes keep running"`

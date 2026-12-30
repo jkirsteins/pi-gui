@@ -134,7 +134,7 @@ export async function selectNewThread(app: MacosApp, workspace: string): Promise
   return id;
 }
 
-export type StrayKind = "stubborn" | "tidy";
+export type StrayKind = "stubborn" | "tidy" | "parent";
 
 /** Starts a stray process from the selected thread with a `!` command. */
 export async function startStrayProcess(
@@ -142,14 +142,12 @@ export async function startStrayProcess(
   dir: string,
   kind: StrayKind,
   name: string = kind,
-): Promise<{ readonly pid: number; readonly doneFile: string }> {
+): Promise<{ readonly pid: number; readonly doneFile: string; readonly lateFile: string }> {
   const pidFile = join(dir, `${name}.pid`);
   const composer = window.getByTestId("composer");
-  await composer.fill(
-    `!/usr/bin/perl ${shellQuote(strayScript)} ${shellQuote(pidFile)} ${kind === "tidy" ? "tidy" : ""}`,
-  );
+  await composer.fill(`!/usr/bin/perl ${shellQuote(strayScript)} ${shellQuote(pidFile)} ${kind}`);
   await composer.press("Enter");
-  return { pid: await readPid(pidFile), doneFile: `${pidFile}.done` };
+  return { pid: await readPid(pidFile), doneFile: `${pidFile}.done`, lateFile: `${pidFile}.late` };
 }
 
 export async function readPid(pidFile: string, timeoutMs = 30_000): Promise<number> {

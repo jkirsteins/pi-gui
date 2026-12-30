@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync } from "node:fs";
 
 const MAX_STARTS = 3;
@@ -33,7 +33,7 @@ export function startProcessGuard(options: {
   });
 
   let coalitionId: string | undefined;
-  let watchdogPid: number | undefined;
+  let guard: ChildProcess | undefined;
 
   // The watchdog prints its coalition id once the record exists.
   const start = (attempt: number): void => {
@@ -62,7 +62,7 @@ export function startProcessGuard(options: {
         const id = /^(\d+)\n/.exec(output)?.[1];
         if (!coalitionId && id) {
           coalitionId = id;
-          watchdogPid = watchdog.pid;
+          guard = watchdog;
           settle();
         }
       });
@@ -88,7 +88,9 @@ export function startProcessGuard(options: {
   const endOtherProcesses = async (sparePids: readonly number[]): Promise<void> => {
     const id = coalitionId;
     if (!id) return;
-    const spared = [...sparePids, ...(watchdogPid ? [watchdogPid] : [])];
+    // The pid of a watchdog that is gone can belong to another process by now.
+    const running = guard?.exitCode === null && guard.signalCode === null ? guard.pid : undefined;
+    const spared = [...sparePids, ...(running ? [running] : [])];
     try {
       await new Promise<void>((resolve, reject) => {
         const helper = spawn(options.helperPath, ["end", id, ...spared.map(String)], {
@@ -106,13 +108,7 @@ export function startProcessGuard(options: {
   const relaunchOptions = () => {
     if (!coalitionId) return undefined;
     // It would otherwise end `open` before the new app starts. Its record stays for the new one.
-    if (watchdogPid) {
-      try {
-        process.kill(watchdogPid, "SIGKILL");
-      } catch {
-        // Already gone.
-      }
-    }
+    guard?.kill("SIGKILL");
     return {
       execPath: "/usr/bin/open",
       args: [
