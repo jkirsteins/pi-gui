@@ -129,6 +129,7 @@ The phone needs no new rule. It already keeps and shows a thread's own billing t
 - An extension can read a key itself and pass it as `apiKey`. pi then reads no credential, so the reply is compared with the thread's type at the start of the request. -> A key of another type is a real mismatch and stops.
 - An extension can call a provider without the thread's runtime. The rule cannot see such a request.
 - When a virtual model of one provider routes to another, the limit strip and the failed run name the provider of the virtual model. The stop text names the right one. -> `jk` already does this in `session-usage.ts`. The change does not fix it.
+- Known gap, accepted by the user and not fixed: in a Plan thread, an extension makes a side request with its own Anthropic API key, and while that request is prepared, its header hook looks up the sign-in of another thread that is set to API key. The reply is then compared with that other thread's type, because the billing type note is matched by provider only, not by thread. The call is billed to the API key and the Plan thread does not stop, so the user can pay for API calls with no warning. It needs an extension that does all of this; messages the user sends are not affected. The reviewer reproduced it with a fake server.
 
 ## Migration Plan
 
