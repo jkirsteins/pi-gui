@@ -5,7 +5,9 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const iosDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const read = (name) => fs.readFileSync(path.join(iosDir, name), "utf8");
+// The source without its comments, so commented-out code does not count.
+const read = (name) => withoutComments(fs.readFileSync(path.join(iosDir, name), "utf8"));
+const withoutComments = (source) => source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
 
 // The block of the first `{` after `head`, found by counting braces.
 function blockAfter(source, head) {
@@ -57,6 +59,11 @@ test("new project sheet: the entry and the form are wired to the core", () => {
   assert.throws(
     () => check({ ...sources, sheet: sources.sheet.replace("New project...", "More") }),
     "a sheet without the entry passes",
+  );
+  const unsent = sources.sheet.replace("core.send(.openNewProject)", "// $&");
+  assert.throws(
+    () => check({ ...sources, sheet: withoutComments(unsent) }),
+    "an entry that does not send passes",
   );
   assert.throws(
     () =>
