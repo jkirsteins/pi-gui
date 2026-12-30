@@ -181,6 +181,24 @@ test("a check killed by its timeout fails and says it timed out", async () => {
   assert.match(r.failures.join("\n"), /timed out after 30 minutes/);
 });
 
+test("a check that times out counts as failed and a scenario without a check does not", async () => {
+  const root = worktree(twoChecks);
+  const [one] = parseChange(changeDir(root, "c1")).requirements.flatMap((r) => r.scenarios);
+  const cases = [
+    [one!, { code: 124, stdout: "", stderr: "", killed: "timeout" }, 1, /timed out/],
+    [one!, { code: 0, stdout: "", stderr: "", killed: "timeout" }, 1, /timed out/],
+    [{ ...one!, verifiedBy: undefined }, { code: 0, stdout: "", stderr: "" }, 0, /has no check/],
+  ] as const;
+  for (const [scenario, result, calls, shown] of cases) {
+    let failed = 0;
+    const exec: Exec = async (cmd) =>
+      cmd === "bash" ? result : { code: 1, stdout: "", stderr: "" };
+    const failures = await runChecks(root, [scenario], exec, { onCheckFailed: () => failed++ });
+    assert.match(failures.join("\n"), shown);
+    assert.equal(failed, calls, String(shown));
+  }
+});
+
 test("a stopped check runs no git command after it", async () => {
   const root = worktree(twoChecks);
   const controller = new AbortController();

@@ -611,3 +611,76 @@ await test("a card that passes its pick on is shown again with its link, and its
   assert.deepEqual(second.queue(), []);
   assert.equal(f.modelRequests(), requestsBefore);
 });
+
+await test("an agent's answer to a choice is marked, live and after a restart", async (t) => {
+  const f = await fixture(t);
+  for (const byAgent of [true, false]) {
+    const mark = byAgent ? { byAgent: true as const } : {};
+
+    const live = await f.open();
+    await live.run("first");
+    let calls = 0;
+    const choice = live.ui().select("Merge?", ["Yes", "No"], {
+      onAgentAnswer: () => {
+        calls += 1;
+      },
+    } as ExtensionUIDialogOptions);
+    await live.until("the card", () => live.requests().length === 1);
+    await live.driver.respondToHostUiRequest(live.ref, {
+      requestId: (live.requests()[0] as { requestId: string }).requestId,
+      value: "Yes",
+      ...mark,
+    });
+    assert.equal(await choice, "Yes");
+    assert.equal(calls, byAgent ? 1 : 0);
+
+    const first = await f.open();
+    await first.run("first");
+    void first
+      .ui()
+      .select("Merge?", ["Yes", "No"])
+      .catch(() => {});
+    await first.until("the card", () => first.requests().length === 1);
+    await f.untilMarks(first.ref, "a mark", (ids) => ids.length === 1);
+    await first.driver.closeSession(first.ref);
+
+    const second = await f.open(first.ref, { queuedStartGate: holdingGate });
+    await second.driver.restoreQuestions(second.ref, await f.marks(second.ref));
+    await second.until("the card again", () => second.requests().length === 1);
+    const requestId = (second.requests()[0] as { requestId: string }).requestId;
+    await second.driver.respondToHostUiRequest(second.ref, { requestId, value: "Yes", ...mark });
+    const answerOf = () => second.queue().find((m) => m.threadMessage?.restoredAnswer);
+    await second.until("the answer queued", () => answerOf() !== undefined);
+    assert.deepEqual(answerOf()!.threadMessage!.restoredAnswer, {
+      requestId,
+      title: "Merge?",
+      option: "Yes",
+      ...mark,
+    });
+    await second.driver.closeSession(second.ref);
+
+    // Queued again from the record when the app stopped before the message reached the thread.
+    const third = await f.open(first.ref, { queuedStartGate: holdingGate });
+    await third.driver.restoreQuestions(third.ref, await f.marks(third.ref));
+    const again = () => third.queue().find((m) => m.threadMessage?.restoredAnswer);
+    await third.until("the answer queued again", () => again() !== undefined);
+    assert.deepEqual(again()!.threadMessage!.restoredAnswer, {
+      requestId,
+      title: "Merge?",
+      option: "Yes",
+      ...mark,
+    });
+
+    // The same card asked again takes the answer, with its mark.
+    let replayed = 0;
+    assert.equal(
+      await third.ui().select("Merge?", ["Yes", "No"], {
+        onAgentAnswer: () => {
+          replayed += 1;
+        },
+      } as ExtensionUIDialogOptions),
+      "Yes",
+    );
+    assert.equal(replayed, byAgent ? 1 : 0);
+  }
+});

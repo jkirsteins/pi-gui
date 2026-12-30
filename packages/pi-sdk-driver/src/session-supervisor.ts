@@ -1200,9 +1200,7 @@ export class SessionSupervisor {
     const queued = answers.filter((answer) => !holds(answer.requestId));
     if (queued.length > 0) {
       record.queuedMessages = answersFirst([
-        ...queued.map((answer) =>
-          restoredAnswerMessage(answer.requestId, answer.title, answer.option),
-        ),
+        ...queued.map((answer) => restoredAnswerMessage(answer.requestId, answer.title, answer)),
         ...record.queuedMessages,
       ]);
       record.updatedAt = nowIso();
@@ -1262,8 +1260,9 @@ export class SessionSupervisor {
   ): HostUiResponse | undefined {
     try {
       const manager = this.requireSession(record).sessionManager;
-      const option = restoredAnswerOption(manager.getBranch(), question);
-      if (option === undefined) return undefined;
+      const answer = restoredAnswerOption(manager.getBranch(), question);
+      if (answer === undefined) return undefined;
+      const { option } = answer;
       const askedAt = nowIso();
       const entryTime = this.recordQuestion(
         record,
@@ -1284,12 +1283,12 @@ export class SessionSupervisor {
         entryTime ?? askedAt,
         {
           type: "picked",
-          option,
+          ...answer,
         },
         { markOpen: false },
       );
       return question.kind === "select"
-        ? { requestId, value: option }
+        ? { requestId, value: option, ...(answer.byAgent ? { byAgent: true } : {}) }
         : { requestId, confirmed: option === "Confirm" };
     } catch (error) {
       console.warn("[pi-sdk-driver] restored answer failed:", error);
@@ -1328,7 +1327,7 @@ export class SessionSupervisor {
     if (outcome.type === "picked" && picked) {
       // The answer goes before every message that waited behind the card.
       record.queuedMessages = answersFirst([
-        restoredAnswerMessage(requestId, question.title, outcome.option),
+        restoredAnswerMessage(requestId, question.title, outcome),
         ...record.queuedMessages,
       ]);
       record.updatedAt = nowIso();
@@ -2203,6 +2202,7 @@ export class SessionSupervisor {
         timestamp: nowIso(),
         error: toSessionErrorInfo(error, "SEND_FAILED"),
         ...(runId ? { runId } : {}),
+        ...(record.handQueueOnRunStart ? { resumeNotStarted: true as const } : {}),
       });
       await this.emit(record, sessionUpdatedEvent(record));
       throw error;
@@ -2666,9 +2666,9 @@ export class SessionSupervisor {
     } finally {
       record.sendsSettling -= 1;
     }
+    // A send that ends before its run starts must reject through `done`.
     const done = sending.finally(() => {
       record.handQueueOnRunStart = undefined;
-      resolveStarted();
     });
     done.catch(() => undefined);
     await Promise.race([started, done]);
@@ -3855,6 +3855,8 @@ export class SessionSupervisor {
       select: (title, options, opts) => {
         const onNote = (opts as { readonly onNote?: unknown } | undefined)?.onNote as
           ((note: string) => void) | undefined;
+        const onAgentAnswer = (opts as { readonly onAgentAnswer?: unknown } | undefined)
+          ?.onAgentAnswer as (() => void) | undefined;
         return createDialogPromise(
           opts,
           undefined,
@@ -3887,6 +3889,13 @@ export class SessionSupervisor {
                 onNote(response.note);
               } catch (error) {
                 console.error("A question's onNote failed", error);
+              }
+            }
+            if (typeof onAgentAnswer === "function" && response.byAgent) {
+              try {
+                onAgentAnswer();
+              } catch (error) {
+                console.error("A question's onAgentAnswer failed", error);
               }
             }
             return response.value;
@@ -5835,7 +5844,7 @@ function takeUnstartedThreadMessages(record: ManagedSessionRecord): SessionQueue
 function restoredAnswerMessage(
   requestId: string,
   title: string,
-  option: string,
+  { option, byAgent }: { readonly option: string; readonly byAgent?: true },
 ): SessionQueuedMessage {
   const at = nowIso();
   return {
@@ -5846,7 +5855,7 @@ function restoredAnswerMessage(
       id: crypto.randomUUID(),
       kind: "message",
       appSender: { kind: "pi-gui" },
-      restoredAnswer: { requestId, title, option },
+      restoredAnswer: { requestId, title, option, ...(byAgent ? { byAgent } : {}) },
     },
     createdAt: at,
     updatedAt: at,

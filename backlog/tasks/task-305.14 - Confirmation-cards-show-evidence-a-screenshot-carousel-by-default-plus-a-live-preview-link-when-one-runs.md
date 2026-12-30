@@ -3,10 +3,10 @@ id: TASK-305.14
 title: >-
   Confirmation cards show evidence: a screenshot carousel by default, plus a
   live preview link when one runs
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-12T12:37:16Z'
-updated_date: '2026-12-30T06:22:17Z'
+updated_date: '2026-12-30T08:44:40Z'
 labels:
   - lifecycle
   - approval-card
@@ -54,11 +54,11 @@ Related: TASK-142 (merge card, Done), TASK-342 (unified card behavior), TASK-305
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The lead's instructions say: for work with a visible result, put screenshots of the final code in the merge summary as markdown images, each with a caption that says what it shows, which commit and when it was taken; optional for work without a visible result
-- [ ] #2 The lead's instructions say: when a live preview runs, check that it answers and add its link after the screenshots
-- [ ] #3 The instructions for the worker that takes the screenshots say when to take them, where to keep them and to report their paths to the lead
-- [ ] #4 Embedded images do not count toward the 800 character limit of the set_stage summary; longer text is still refused
-- [ ] #5 The merge card gets the summary with its screenshots and preview link unchanged
+- [x] #1 The lead's instructions say: for work with a visible result, put screenshots of the final code in the merge summary as markdown images, each with a caption that says what it shows, which commit and when it was taken; optional for work without a visible result
+- [x] #2 The lead's instructions say: when a live preview runs, check that it answers and add its link after the screenshots
+- [x] #3 The instructions for the worker that takes the screenshots say when to take them, where to keep them and to report their paths to the lead
+- [x] #4 Embedded images do not count toward the 800 character limit of the set_stage summary; longer text is still refused
+- [x] #5 The merge card gets the summary with its screenshots and preview link unchanged
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -66,3 +66,9 @@ Related: TASK-142 (merge card, Done), TASK-342 (unified card behavior), TASK-305
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: merge-card-screenshots. On 2026-12-30 the user chose to use the inline images and full-size viewer the app already has, instead of a new evidence carousel. Dropped: a new carousel component, automatic outdated marks, automatic unavailable marks for previews, and new Electron end-to-end tests for them. They come back when an old screenshot misleads someone or dead preview links prove to be a problem.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #321: https://github.com/jkirsteins/pi-gui/pull/321
+<!-- SECTION:FINAL_SUMMARY:END -->

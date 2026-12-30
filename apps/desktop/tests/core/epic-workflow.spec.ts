@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test, type Page } from "@playwright/test";
 import type { SessionRef } from "@pi-gui/session-driver";
+import { graphqlAnswer } from "../../../../plugins/lifecycle/test/support/checks";
 import type { DesktopAppState } from "../../contracts/desktop-state";
 import { desktopIpc } from "../../contracts/ipc";
 import { createBacklogFixture, launchBacklogFixture } from "../helpers/backlog-fixtures";
@@ -157,6 +158,50 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   );
 }
 
+// Puts TASK-1.2's lead in monitor, and a fake `gh` shows it an open, mergeable PR #21.
+async function readyPullRequest(project: string, fakeBinDir: string): Promise<void> {
+  await writeProjectExtension(
+    project,
+    "ready-pr.ts",
+    `import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+export default function readyPr(pi) {
+  pi.on("before_agent_start", (event, ctx) => {
+    const prompt = event.prompt ?? event.message?.content ?? "";
+    if (!prompt.includes("Work on backlog task TASK-1.2")) return;
+    const folder = join(ctx.cwd, ".pi-gui", "bundled-plugins", "lifecycle");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "state.json"), JSON.stringify({ stage: "monitor", taskName: "Second", change: "second" }));
+  });
+}
+`,
+  );
+  const pr = {
+    number: 21,
+    state: "OPEN",
+    isDraft: false,
+    mergeable: "MERGEABLE",
+    url: "https://github.com/acme/widgets/pull/21",
+    baseRefName: "main",
+    statusCheckRollup: [],
+  };
+  const list = [{ number: 21, url: pr.url, state: "OPEN", isDraft: false }];
+  await writeFile(
+    join(fakeBinDir, "gh"),
+    [
+      "#!/bin/sh",
+      'case "$*" in',
+      `  "api repos/"*) exit 1 ;;`,
+      `  "pr list"*) echo '${JSON.stringify(list)}' ;;`,
+      `  "api graphql"*) echo '${graphqlAnswer(JSON.stringify(pr))}' ;;`,
+      `  *) echo '${JSON.stringify(pr)}' ;;`,
+      "esac",
+      "",
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+}
+
 const isLifecycleNote = (content: string) =>
   content.startsWith("Lifecycle:") ||
   content.startsWith("# Task state") ||
@@ -184,6 +229,8 @@ async function setup(
     readonly defaultThinkingLevel?: string;
     /** The workflow agent leaves the cards it is sent unanswered: it puts none to the user. */
     readonly agentIgnoresCards?: boolean;
+    /** TASK-1.2's lead is at monitor with a ready PR #21; the agent may answer its merge card. */
+    readonly readyPr?: boolean;
     /** `gh` answers that a branch has no pull request, as GitHub does for an epic's own branch. */
     readonly noPullRequests?: boolean;
   } = {},
@@ -249,6 +296,7 @@ async function setup(
 }
 `,
     );
+  if (options.readyPr) await readyPullRequest(project, fixture.fakeBinDir);
   await git(project, "add", "-A");
   await git(project, "commit", "-q", "-m", "epic project");
   await git(project, "push", "-q", "origin", "main");
@@ -342,6 +390,22 @@ async function setup(
     if (put) return put;
     if (last?.role === "tool" && last.content.includes("The card is open for the user"))
       return { text: "I put it to you." };
+    if (
+      options.readyPr &&
+      last?.role === "user" &&
+      last.content.includes("Merge is set to Lead decides")
+    )
+      return {
+        tool: "answer_subtask_question",
+        args: {
+          question_id: /Question id: (\S+)/.exec(last.content)![1],
+          answer: "Merge, keep open",
+          decided_by: "workflow",
+          reason: "The pull request is ready.",
+          cost: "None.",
+          impact: "PR #21 joins the merge queue.",
+        },
+      };
     if (options.questionGate) {
       if (
         last?.role === "user" &&
@@ -1362,18 +1426,18 @@ test("a finished epic ends its own thread on the Done card", async () => {
 });
 
 /** Sets the project's "Intent and scope" to Lead decides, so the workflow lead answers the questions its leads ask in discuss. */
-async function leadsDecideQuestions(window: Page): Promise<void> {
+async function leadsDecide(window: Page, type: "understanding" | "merge"): Promise<void> {
   const state = await getDesktopState(window);
   const workspace = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId)!;
   const rootId = workspace.rootWorkspaceId ?? workspace.id;
   await window.evaluate(
-    (id) => globalThis.window.piApp.setLeadDecisionDefault(id, "understanding", "lead"),
-    rootId,
+    ([id, decisionType]) =>
+      globalThis.window.piApp.setLeadDecisionDefault(id, decisionType, "lead"),
+    [rootId, type] as const,
   );
   await expect
     .poll(
-      async () =>
-        (await getDesktopState(window)).leadDecisions.defaultsByWorkspace[rootId]?.understanding,
+      async () => (await getDesktopState(window)).leadDecisions.defaultsByWorkspace[rootId]?.[type],
     )
     .toBe("lead");
 }
@@ -1452,7 +1516,7 @@ test("a lead's question is answered through the workflow thread", async () => {
   const gate = new Promise<void>((resolve) => (release = resolve));
   const s = await setup({ questionGate: gate });
   try {
-    await leadsDecideQuestions(s.window);
+    await leadsDecide(s.window, "understanding");
     const workflowRef = await approveWorkflow(s.window);
     const workflowRow = s.window
       .locator(".session-row")
@@ -1603,6 +1667,67 @@ test("a lead's question is answered through the workflow thread", async () => {
     release();
     await s.harness.close();
     await s.server.close();
+  }
+});
+
+test("a subtask lead's merge card goes through the workflow thread, to the user or the workflow lead", async () => {
+  test.setTimeout(300_000);
+  for (const decider of ["user", "lead"] as const) {
+    const s = await setup({ readyPr: true });
+    try {
+      if (decider === "lead") await leadsDecide(s.window, "merge");
+      await approveWorkflow(s.window);
+      await s.window.locator(".session-row").filter({ hasText: "Epic workflow" }).first().click();
+      const approval = async () => {
+        const state = await getDesktopState(s.window);
+        if (!leadOf(state, "TASK-1.2")) return undefined;
+        const path = join(
+          leadPath(state, "TASK-1.2"),
+          ".pi-gui",
+          "bundled-plugins",
+          "lifecycle",
+          "state.json",
+        );
+        const saved = await readFile(path, "utf8").catch(() => "{}");
+        return (JSON.parse(saved) as { mergeApproval?: unknown }).mergeApproval;
+      };
+      const queued = async () => {
+        const state = await getDesktopState(s.window);
+        const lead = leadOf(state, "TASK-1.2");
+        return state.mergeQueue
+          .flatMap((lane) => lane.entries)
+          .filter((entry) => entry.sessionId === lead?.sessionId)
+          .map((entry) => entry.pr);
+      };
+      const card = s.window.locator("[data-question-card]");
+      const decision = s.window.getByTestId("timeline-decision");
+      if (decider === "user") {
+        await expect(card).toContainText("About: PR #21 is ready. Merge it?", { timeout: 60_000 });
+        await expect(card.getByTestId("question-card-subtask")).toHaveText("TASK-1.2 Second");
+        expect(await approval()).toBeUndefined();
+        expect(await queued()).toEqual([]);
+        await answerCard(s.window, "Pick Merge, keep open", undefined, card);
+      }
+      await expect.poll(queued, { timeout: 60_000 }).toEqual([21]);
+      expect(await approval()).toEqual({
+        pr: 21,
+        archive: false,
+        ...(decider === "lead" ? { by: "agent" } : {}),
+      });
+      await expect(card).toHaveCount(0);
+      if (decider === "lead") {
+        await expect(decision).toHaveCount(1);
+        await expect(decision).toHaveAttribute("data-decided-by", "workflow-lead");
+        expect(
+          s.server.requests
+            .flatMap((request) => request.messages)
+            .some((message) => message.content.includes("put_subtask_question_to_user and this")),
+        ).toBe(false);
+      } else await expect(decision).toHaveCount(0);
+    } finally {
+      await s.harness.close();
+      await s.server.close();
+    }
   }
 });
 
@@ -2932,6 +3057,106 @@ test("the phone gets the workflow lead's card about a subtask card raised after 
   } finally {
     await phone?.close();
     await harness.close().catch(() => undefined);
+    await s.server.close();
+  }
+});
+
+const tickTaskProgress = (harness: DesktopHarness) =>
+  harness.electronApp.evaluate(async () => {
+    const hooks = (
+      globalThis as { __PI_APP_TEST_HOOKS?: { tickTaskProgress?: () => Promise<void> } }
+    ).__PI_APP_TEST_HOOKS;
+    if (!hooks?.tickTaskProgress) throw new Error("tickTaskProgress hook is unavailable");
+    await hooks.tickTaskProgress();
+  });
+
+test("a running subtask shows its lead's progress and loop mark", async () => {
+  test.setTimeout(180_000);
+  const s = await setup();
+  const w = s.window;
+  try {
+    await approveWorkflow(w);
+    await expect.poll(async () => leadOf(await getDesktopState(w), "TASK-1.2")).toBeTruthy();
+    await expect(row(w, "TASK-1.2")).toContainText("Running");
+    const state = await getDesktopState(w);
+    const root = leadPath(state, "TASK-1.2");
+    const taskDir = join(root, ".pi-gui", "bundled-plugins", "lifecycle");
+    const now = Date.now();
+    await mkdir(join(root, "openspec", "changes", "roll-up", "specs", "x"), { recursive: true });
+    await writeFile(
+      join(root, "openspec", "changes", "roll-up", "specs", "x", "spec.md"),
+      "## ADDED Requirements\n\n### Requirement: R\n\n#### Scenario: Third scenario\n\n- **WHEN** a\n- **THEN** b\n",
+    );
+    await writeFile(
+      join(root, "openspec", "changes", "roll-up", "tasks.md"),
+      "## Scenario checks\n\n### x\n\n#### R\n\n- Third scenario: `check-C`\n",
+    );
+    await mkdir(taskDir, { recursive: true });
+    await writeFile(
+      join(taskDir, "state.json"),
+      JSON.stringify({ stage: "build", change: "roll-up", stageEnteredAt: now - 125 * 60_000 }),
+    );
+    await writeFile(
+      join(taskDir, "checks.json"),
+      JSON.stringify({
+        runs: [1, 2, 3].map((n) => ({
+          command: "check-C",
+          exitCode: 1,
+          tree: `tree-${n}`,
+          at: now - (40 - n * 10) * 60_000,
+        })),
+      }),
+    );
+    await tickTaskProgress(s.harness);
+
+    const loop = "Failed on 3 code versions, no pass since: Third scenario";
+    const status = rowStatus(w, "TASK-1.2");
+    await expect(row(w, "TASK-1.2")).toHaveAttribute("data-status", "running");
+    await expect(status).toHaveText(
+      /^Build 2h 0\dm - not checked yet - commit \d+m ago - quiet \d+m$/,
+    );
+    const title = await status.getAttribute("title");
+    expect(title).toMatch(/^Stage: Build 2h 0/);
+    expect(title!.endsWith(loop)).toBe(true);
+    const metrics = await status.evaluate((el) => ({
+      height: el.getBoundingClientRect().height,
+      fontSize: parseFloat(getComputedStyle(el).fontSize),
+    }));
+    expect(metrics.height).toBeLessThan(2 * metrics.fontSize);
+
+    const mark = row(w, "TASK-1.2").getByTestId("workflow-loop");
+    await expect(mark).toHaveCount(1);
+    await expect(mark).toHaveAttribute("title", loop);
+    const warning = await w.evaluate(() => {
+      const probe = document.createElement("span");
+      probe.style.color = "var(--warning)";
+      document.body.append(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    });
+    expect(await mark.evaluate((el) => getComputedStyle(el).color)).toBe(warning);
+    await expect(row(w, "TASK-1.3")).toContainText("Waiting on TASK-1.2");
+    await expect(row(w, "TASK-1.3").getByTestId("workflow-loop")).toHaveCount(0);
+
+    const lead = leadOf(state, "TASK-1.2")!;
+    await emitTestSessionEvent(s.harness, {
+      type: "hostUiRequest",
+      sessionRef: lead,
+      timestamp: new Date().toISOString(),
+      request: { kind: "input", requestId: "q1", title: "Which one?" },
+    });
+    await expect(status).toHaveText("Needs you");
+    await expect(row(w, "TASK-1.2").getByTestId("workflow-loop")).toHaveCount(1);
+    await expect(epicRow(w).getByTestId("workflow-progress")).toHaveText(
+      "1 of 3 merged - 1 needs you",
+    );
+    const dialog = w.getByRole("dialog", { name: "Which one?" });
+    await dialog.getByRole("textbox").fill("The first");
+    await dialog.getByTestId("extension-dialog-submit").click();
+    await expect(status).not.toHaveText("Needs you");
+  } finally {
+    await s.harness.close();
     await s.server.close();
   }
 });

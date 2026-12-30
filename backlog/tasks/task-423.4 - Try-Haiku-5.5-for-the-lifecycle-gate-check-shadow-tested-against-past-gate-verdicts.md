@@ -3,10 +3,10 @@ id: TASK-423.4
 title: >-
   Try Haiku 5.5 for the lifecycle gate check, shadow-tested against past gate
   verdicts
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-16T12:12:09Z'
-updated_date: '2026-12-16T12:25:22Z'
+updated_date: '2026-12-30T12:07:55Z'
 labels:
   - cost-optimization
   - lifecycle
@@ -50,4 +50,6 @@ Findings from discuss:
 Preferred approach when this resumes: first record every gate call locally (prompt, model, effort, raw reply, verdict), then replay at least 30 recorded calls on Haiku 5.5 medium and Sonnet 5.5 low and compare agreement split by pass and fail.
 
 Lifecycle task "Haiku gate trial" was dropped: Deferred by the user; the gate trial waits until after 423.1, 423.2 and 423.3
+
+2026-12-30, lead thread "Haiku gate trial": the user chose to replay rebuilt past gate inputs now instead of adding a recording log. The earlier finding that inputs cannot be rebuilt was too pessimistic: replaying the write/edit tool calls in ~/.pi/agent/sessions up to each gate call rebuilds 140 of 823 design checks (38 FAILED, 102 passed) with every rebuilt file confirmed against a git blob. Rough cost estimate at API list prices: gate about $5 of about $550 a day (about 1%).
 <!-- SECTION:NOTES:END -->

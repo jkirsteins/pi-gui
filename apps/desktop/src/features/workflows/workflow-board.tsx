@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { DesktopAppState } from "../../../contracts/desktop-state";
+import type { DesktopAppState, TaskProgressView } from "../../../contracts/desktop-state";
 import type { LeadDecisionSettings } from "../../../contracts/lead-decisions";
 import type { WorkflowView } from "../../../contracts/workflows";
 import { relatedTasks } from "../../../contracts/workflow-order";
@@ -23,6 +23,8 @@ import {
   type RunStateAction,
 } from "../../app/actions/use-desktop-actions";
 import type { UiBySession, WorkflowNodeKind } from "../../../contracts/workflow-progress";
+import { progressByLead } from "../../../contracts/task-progress";
+import { TaskProgressLoop } from "../../ui/icons";
 import { MessageMarkdown } from "../conversation/message-markdown";
 
 interface LeadRef {
@@ -163,17 +165,19 @@ function ProgressBar({
 function WorkflowBoard({
   workflow,
   sessionExtensionUiBySession,
+  progressByLead,
   leadDecisions,
   onOpenLead,
   onApproveDesigns,
 }: {
   readonly workflow: WorkflowView;
   readonly sessionExtensionUiBySession: UiBySession;
+  readonly progressByLead: Readonly<Record<string, TaskProgressView>>;
   readonly leadDecisions: LeadDecisionSettings | undefined;
   readonly onOpenLead: (lead: LeadRef) => void;
   readonly onApproveDesigns: (approvals: readonly DesignApproval[]) => void;
 }) {
-  const board = workflowBoard(workflow, sessionExtensionUiBySession, leadDecisions);
+  const board = workflowBoard(workflow, sessionExtensionUiBySession, leadDecisions, progressByLead);
   const { approvals } = board;
   const approvalKey = (a: DesignApproval) =>
     hostUiResponseKey(a.lead.workspaceId, a.lead.sessionId, a.requestId);
@@ -345,7 +349,7 @@ function WorkflowBoard({
                       </button>
                     </li>
                   ) : null}
-                  {visibleRows(step).map(({ node, state }) => {
+                  {visibleRows(step).map(({ node, state, loops, statusClass }) => {
                     return (
                       <li key={node.taskId}>
                         <button
@@ -365,7 +369,14 @@ function WorkflowBoard({
                           <StatusIcon kind={state.kind} />
                           <span className="workflow-board__id">{node.taskId}</span>
                           <span className="workflow-board__name">{node.title}</span>
-                          <span className="workflow-board__status" data-testid="workflow-status">
+                          {loops.map((text) => (
+                            <TaskProgressLoop key={text} text={text} testId="workflow-loop" />
+                          ))}
+                          <span
+                            className={statusClass}
+                            data-testid="workflow-status"
+                            title={state.detail}
+                          >
                             {state.label}
                           </span>
                         </button>
@@ -430,6 +441,7 @@ export function WorkflowPane({
       key={workflow.id}
       workflow={workflow}
       sessionExtensionUiBySession={snapshot.sessionExtensionUiBySession}
+      progressByLead={progressByLead(snapshot.workspaces)}
       leadDecisions={snapshot.leadDecisions}
       onOpenLead={onOpen}
       onApproveDesigns={(approvals) => {
