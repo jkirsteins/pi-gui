@@ -3,10 +3,10 @@ id: TASK-305.14
 title: >-
   Confirmation cards show evidence: a screenshot carousel by default, plus a
   live preview link when one runs
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-12T12:37:16Z'
-updated_date: '2026-12-30T08:44:14Z'
+updated_date: '2026-12-30T08:44:40Z'
 labels:
   - lifecycle
   - approval-card
@@ -66,3 +66,9 @@ Related: TASK-142 (merge card, Done), TASK-342 (unified card behavior), TASK-305
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: merge-card-screenshots. On 2026-12-30 the user chose to use the inline images and full-size viewer the app already has, instead of a new evidence carousel. Dropped: a new carousel component, automatic outdated marks, automatic unavailable marks for previews, and new Electron end-to-end tests for them. They come back when an old screenshot misleads someone or dead preview links prove to be a problem.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #321: https://github.com/jkirsteins/pi-gui/pull/321
+<!-- SECTION:FINAL_SUMMARY:END -->
