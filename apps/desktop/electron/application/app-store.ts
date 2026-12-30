@@ -149,7 +149,6 @@ import type { PullRequestRecord } from "../../contracts/pull-requests";
 import {
   applyTimelineEvent,
   appendAssistantDelta,
-  applySwitchedBranch,
   clearActiveAssistantMessage,
   timelineFromDriverTranscript,
 } from "../conversation/app-store-timeline";
@@ -6466,18 +6465,6 @@ export class DesktopAppStore {
           await this.refreshSessionCommands(event.sessionRef);
           break;
         case "sessionUpdated":
-          if (event.transcript && event.switchedAt) {
-            this.sessionState.loadedTranscriptKeys.add(key);
-            applySwitchedBranch(
-              this.sessionState.transcriptCache,
-              event.sessionRef,
-              timelineFromDriverTranscript(
-                event.transcript,
-                extensionToolLabels(this.runtimeByWorkspace.get(event.sessionRef.workspaceId)),
-              ),
-              event.switchedAt,
-            );
-          }
           if (event.snapshot.status === "running" && knownSession?.status !== "running") {
             this.threadPauses.runStarted(event.sessionRef);
             this.activityRefs.set(key, event.sessionRef);

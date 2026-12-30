@@ -44,7 +44,6 @@ import type {
   ResponseBilling,
   SessionPlanLimits,
   SessionSnapshot,
-  SessionUpdatedEvent,
   SessionUsageSnapshot,
   SessionSchemaInfo,
   SessionStatus,
@@ -175,11 +174,6 @@ import {
   workspaceToRef,
   type RunOutcome,
 } from "./session-supervisor-utils.js";
-import {
-  createTreeSwitchExtension,
-  TREE_SWITCH_EXTENSION,
-  treeSwitchFirst,
-} from "./tree-switch-extension.js";
 import { forcePersistPiSession } from "./compat/pi-session-persistence.js";
 import { timeEndOfRunHandlers } from "./compat/pi-end-of-run-timing.js";
 import {
@@ -778,8 +772,9 @@ export class SessionSupervisor {
         ...(this.additionalSkillPaths.length > 0
           ? { additionalSkillPaths: [...this.additionalSkillPaths] }
           : {}),
-        extensionsOverride: (result) =>
-          treeSwitchFirst(this.builtinExtensionsOverride?.(result) ?? result),
+        ...(this.builtinExtensionsOverride
+          ? { extensionsOverride: this.builtinExtensionsOverride }
+          : {}),
         extensionFactories: [
           ...this.piAddons,
           ...(this.bundledMcp ? [this.bundledMcp] : []),
@@ -801,13 +796,6 @@ export class SessionSupervisor {
                   record.responseBilling = { sessionId: sessionRef.sessionId, provider, billing };
               },
             }),
-          },
-          {
-            name: TREE_SWITCH_EXTENSION,
-            hidden: true,
-            factory: createTreeSwitchExtension((sessionId) =>
-              this.sendSwitchedBranch({ workspaceId: workspace.workspaceId, sessionId }),
-            ),
           },
           {
             name: "pi-gui-transcript-identity",
@@ -1101,43 +1089,16 @@ export class SessionSupervisor {
           ...liveShellItems(record),
         ];
       }
-      return this.liveTranscript(record, record.session);
+      return [
+        ...transcriptFromSession(
+          record.session.sessionManager,
+          record.updatedAt,
+          new Set(record.pendingHostUiRequests.keys()),
+        ),
+        ...liveShellItems(record),
+      ];
     }
     return this.readTranscriptFromDisk(sessionRef);
-  }
-
-  /**
-   * Only the app's own switch reloads the window, so a switch sends the transcript. It is queued
-   * at the switch, ahead of any reply that a later `session_tree` handler starts.
-   */
-  private sendSwitchedBranch(sessionRef: SessionRef): void {
-    const record = this.records.get(sessionKey(sessionRef));
-    if (!record?.session) return;
-    this.queueDriverEvents(
-      record,
-      [
-        {
-          ...sessionUpdatedEvent(record),
-          transcript: this.liveTranscript(record, record.session),
-          switchedAt: nowIso(),
-        },
-      ],
-      { persistSnapshot: false },
-    );
-  }
-
-  private liveTranscript(
-    record: ManagedSessionRecord,
-    session: AgentSession,
-  ): SessionTranscriptItem[] {
-    return [
-      ...transcriptFromSession(
-        session.sessionManager,
-        record.updatedAt,
-        new Set(record.pendingHostUiRequests.keys()),
-      ),
-      ...liveShellItems(record),
-    ];
   }
 
   /**
@@ -3786,9 +3747,7 @@ export class SessionSupervisor {
         const session = this.requireSession(record);
         const result = await session.navigateTree(targetId, options);
         if (!result.cancelled) saveBranchSwitch(session.sessionManager);
-        await this.syncRecordAfterSessionMutation(record);
-        // Queued, so that it cannot arrive before the transcript that the switch queued.
-        this.queueDriverEvents(record, [sessionUpdatedEvent(record)], { persistSnapshot: false });
+        await this.syncRecordAfterSessionMutation(record, { emitUpdate: true });
         return { cancelled: result.cancelled };
       },
       switchSession: async (sessionPath, options) => {
@@ -5969,7 +5928,7 @@ function withCurrentQueue(
   };
 }
 
-function sessionUpdatedEvent(record: ManagedSessionRecord): SessionUpdatedEvent {
+function sessionUpdatedEvent(record: ManagedSessionRecord): SessionDriverEvent {
   return {
     type: "sessionUpdated",
     sessionRef: record.ref,

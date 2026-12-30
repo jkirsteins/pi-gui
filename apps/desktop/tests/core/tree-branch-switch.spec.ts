@@ -5,6 +5,7 @@ import {
   getDesktopState,
   makeUserDataDir,
   makeWorkspace,
+  triggerWindowActivation,
   writeProjectExtension,
 } from "../helpers/electron-app";
 import {
@@ -20,16 +21,16 @@ const reply = (request: ScriptedChatRequest) => ({
   text: `answer to ${userMessages(request).at(-1)}`,
 });
 
-/** `/jump` switches to the answer to "one"; `/jump send` then also sends a message. */
+/** `/jump` switches to the answer to "one". */
 const JUMP_EXTENSION = `export default function (pi) {
   pi.registerCommand("jump", {
     description: "Jump to the first answer",
-    handler: async (args, ctx) => {
+    handler: async (_args, ctx) => {
       const answer = ctx.sessionManager
         .getEntries()
         .find((entry) => entry.type === "message" && entry.message.role === "assistant");
       await ctx.navigateTree(answer.id);
-      if (args.trim() === "send") pi.sendUserMessage("from the extension");
+      ctx.ui.notify("Jump done", "info");
     },
   });
 }
@@ -194,40 +195,26 @@ test("The chosen branch survives a restart", async () => {
   });
 });
 
-test("An extension switches the branch and sends a message", async () => {
-  test.setTimeout(120_000);
-  await withRig(async (rig) => {
-    const window = rig().window;
-    await seedThread(window);
-
-    await runCommand(window, "/jump send");
-
-    const transcript = window.getByTestId("transcript");
-    await expect(transcript).toContainText("answer to from the extension");
-    await expectIdle(window);
-    await expect(transcript).not.toContainText("two");
-    const shown = await transcript.innerText();
-    expect(shown.match(/^one$/gm)).toHaveLength(1);
-    expect(shown.match(/answer to one/g)).toHaveLength(1);
-    expect(shown.match(/answer to from the extension/g)).toHaveLength(1);
-    expect(lastModelInput(rig())).toEqual([
-      ["user", "one"],
-      ["assistant", "answer to one"],
-      ["user", "from the extension"],
-    ]);
-  });
-});
-
 test("A switch by an extension survives a restart", async () => {
   test.setTimeout(120_000);
   await withRig(async (rig, restart) => {
     await seedThread(rig().window);
 
     await runCommand(rig().window, "/jump ");
+    await expect(rig().window.getByText("Jump done")).toBeVisible();
+    await expectIdle(rig().window);
+    await triggerWindowActivation(rig().harness);
     await expectFirstBranch(rig().window);
     await restart();
 
-    await openThread(rig().window, "Main");
-    await expectFirstBranch(rig().window);
+    const window = rig().window;
+    await openThread(window, "Main");
+    await expectFirstBranch(window);
+    await send(window, "three");
+    expect(lastModelInput(rig())).toEqual([
+      ["user", "one"],
+      ["assistant", "answer to one"],
+      ["user", "three"],
+    ]);
   });
 });
