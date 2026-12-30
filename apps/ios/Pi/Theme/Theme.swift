@@ -97,6 +97,7 @@ enum Theme {
         static let folder = "folder"
         static let newThread = "square.and.pencil"
         static let newProject = "folder.badge.plus"
+        static let menu = "chevron.up.chevron.down"
         static let chosen = "checkmark.circle.fill"
         static let ready = "checkmark"
         static let scan = "qrcode.viewfinder"
