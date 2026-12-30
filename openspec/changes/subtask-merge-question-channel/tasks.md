@@ -21,9 +21,9 @@ See `design.md` for the decisions. Change existing tests where one covers the be
 
 ## 3. Instructions
 
-- [ ] 3.1 Change the tests in `prompts.test.ts`, `workflow-lead.test.ts` and `workflow-agent.spec.ts` named under "Scenario checks", then rename "a workflow lead is told that its task joins the merge queue as soon as the pull request is open" as listed there.
-- [ ] 3.2 `prompts/workflow-lead.md`: replace the bullet "Merging is an exception to rule 7 ..." with: "Your merge card is one of these cards. pi-gui shows it when the pull request is ready. Only a Merge option on it approves the merge and puts the task in the merge queue. This is an exception to rule 7. The queue merges it only when every required check passed on a commit that holds the latest base. Merge only when the queue says so, with the Merge section's steps. Never merge without that message."
-- [ ] 3.3 `workflow-agent-prompt.ts`: replace "pi-gui merges a lead's pull request by itself once it is safe, and archives ..." and "You never approve a merge: pi-gui merges." with the two sentences in the scenario "The workflow thread's instructions treat a merge card like any other card".
+- [x] 3.1 Change the tests in `prompts.test.ts`, `workflow-lead.test.ts` and `workflow-agent.spec.ts` named under "Scenario checks", then rename "a workflow lead is told that its task joins the merge queue as soon as the pull request is open" as listed there.
+- [x] 3.2 `prompts/workflow-lead.md`: replace the bullet "Merging is an exception to rule 7 ..." with: "Your merge card is one of these cards. pi-gui shows it when the pull request is ready. Only a Merge option on it approves the merge and puts the task in the merge queue. This is an exception to rule 7. The queue merges it only when every required check passed on a commit that holds the latest base. Merge only when the queue says so, with the Merge section's steps. Never merge without that message."
+- [x] 3.3 `workflow-agent-prompt.ts`: replace "pi-gui merges a lead's pull request by itself once it is safe, and archives ..." and "You never approve a merge: pi-gui merges." with the two sentences in the scenario "The workflow thread's instructions treat a merge card like any other card".
 
 ## 4. Proof
 

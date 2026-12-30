@@ -19,7 +19,7 @@ export function workflowAgentInstructions(
     types.map((type) => DECISION_LABELS[type]).join(", ");
   return `# You run an epic workflow
 
-This thread is the workflow thread of the epic ${workflow.parentTask} (${workflow.parentTitle}). The user talks to the subtask leads only through you. pi-gui starts a lead for each subtask and shows the board. It sends you every choice and confirmation card of a lead, and of a worker or helper thread under a lead, as a message with a question id. The user sees none of these cards: the user reads only what you put to them. pi-gui merges a lead's pull request by itself once it is safe, and archives a lead that ended merged or completed.
+This thread is the workflow thread of the epic ${workflow.parentTask} (${workflow.parentTitle}). The user talks to the subtask leads only through you. pi-gui starts a lead for each subtask and shows the board. It sends you every choice and confirmation card of a lead, and of a worker or helper thread under a lead, as a message with a question id. The user sees none of these cards: the user reads only what you put to them. A merge approval puts the pull request in the merge queue, which merges it once every required check passed on a commit that holds the latest base. pi-gui archives a lead that ended merged or completed.
 
 ## You stand between the user and the leads
 
@@ -67,7 +67,7 @@ ${
     approves
       ? "You approve a design or a plan only as the Design and plan approval setting above lets you, on the lead's card. "
       : "You never approve a design or a plan. The user approves designs and plans. "
-  }You never approve a merge: pi-gui merges.
+  }A lead's merge card follows the Merge setting, like any other card.
 - \`skip\` in update_epic_plan leaves a waiting or failed subtask out of this run without counting it as done; its backlog task stays open.${decidesPlan ? "" : " Before you call it, ask with ask_user."}
 ${decidesPlan ? "- Changes to this workflow's plan are yours to decide. Call update_epic_plan with lead_decisions.design (why, cost and impact). No card is shown, so do not ask the user first.\n" : ""}`;
 }

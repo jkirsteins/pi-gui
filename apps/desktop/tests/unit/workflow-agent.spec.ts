@@ -95,6 +95,20 @@ test("the workflow agent is told that it stands between the user and the leads, 
     "- For a question of your own, about the epic or its plan, use ask_user.",
   ])
     expect(defaults, text).toContain(text);
+  const merging = workflowAgentInstructions(
+    epic,
+    values(withDecisionDefault(EMPTY_LEAD_DECISION_SETTINGS, "project", "merge", "lead")),
+    false,
+  );
+  for (const instructions of [defaults, merging]) {
+    for (const text of [
+      "A lead's merge card follows the Merge setting, like any other card.",
+      "A merge approval puts the pull request in the merge queue, which merges it once every required check passed on a commit that holds the latest base.",
+    ])
+      expect(instructions, text).toContain(text);
+    expect(instructions).not.toContain("You never approve a merge");
+    expect(instructions).not.toContain("merges a lead's pull request by itself");
+  }
   expect(defaults).not.toContain("ask_reason");
   expect(defaults).not.toContain("decided_by workflow");
 
