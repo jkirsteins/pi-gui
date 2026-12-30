@@ -39,6 +39,30 @@ export interface PhoneStartHost {
   startThread(input: StartThreadInput): Promise<SessionRef>;
   takeAttachments(command: string, project: string, ids: readonly string[]): Promise<TakeResult>;
   dropAttachments(command: string): void;
+  /** Sends the project's New thread options again, after a start that was checked against old ones. */
+  sendOptions(project: string): void;
+}
+
+type PhoneModel = NonNullable<ReturnType<typeof expectPhoneStartThread>["model"]>;
+
+// What each project's last sent list showed. The phone's form outlives a connection, so this does too.
+const sentOptions = new Map<string, ReturnType<typeof optionsOf>>();
+
+function optionsOf(runtime: Parameters<typeof newThreadDefaults>[0]) {
+  const defaults = newThreadDefaults(runtime);
+  return { defaults, models: pickerModels(runtime, defaults) };
+}
+
+/** The provider, model and billing type a start uses, with a pick or without one. */
+function startsOn(
+  { defaults, models }: ReturnType<typeof optionsOf>,
+  picked: PhoneModel | undefined,
+): string {
+  if (!picked) return [defaults.provider, defaults.modelId, defaults.billing].join("/");
+  const model = models.find(
+    (entry) => entry.providerId === picked.provider && entry.modelId === picked.model,
+  );
+  return [model?.providerId, model?.modelId, model?.billing].join("/");
 }
 
 /** A project's New thread options as the desktop New thread picker lists them. */
@@ -48,8 +72,10 @@ export function newThreadOptionsMessage(raw: unknown, state: DesktopAppState): M
   const folder = buildThreadSidebarModel(state).folders.find((entry) => entry.id === project);
   if (!folder) return undefined;
   const runtime = getEffectiveModelRuntime(state, folder);
-  const defaults = newThreadDefaults(runtime);
-  const models = pickerModels(runtime, defaults).map((model) => ({
+  const options = optionsOf(runtime);
+  sentOptions.set(project, options);
+  const { defaults } = options;
+  const models = options.models.map((model) => ({
     provider: model.providerId,
     model: model.modelId,
     label: cutChars(model.label, MODEL_LABEL_MAX_CHARS),
@@ -143,20 +169,31 @@ export function handlePhoneStart(
     );
   }
   const picked = start.model;
+  const current = optionsOf(runtime);
   // The entry the phone's list showed, whose billing type the thread must use.
   const offered =
     picked &&
-    pickerModels(runtime, newThreadDefaults(runtime)).find(
+    current.models.find(
       (model) => model.providerId === picked.provider && model.modelId === picked.model,
     );
   if (picked && !offered) {
     return refuse("This model is not enabled on the desktop.");
   }
+  const shown = sentOptions.get(folder.id);
+  // Older phones never ask for options, so only a pick needs a list to check against.
+  if (shown ? startsOn(shown, picked) !== startsOn(current, picked) : picked) {
+    const refusal = refuse(
+      "The model or its billing changed on the desktop. Check it and start again.",
+    );
+    if (retry) remember(id, Promise.resolve(refusal));
+    host.sendOptions(folder.id);
+    return refusal;
+  }
   const thinkingLevel = start.thinking_level;
   if (thinkingLevel !== undefined && !THINKING_OPTIONS.some((o) => o.value === thinkingLevel)) {
     return refuse("Unknown thinking level.");
   }
-  const defaults = newThreadDefaults(runtime);
+  const { defaults } = current;
   const launch = async (): Promise<Message> => {
     let attachments: readonly ComposerAttachment[] = [];
     if (attachmentIds.length > 0) {
@@ -191,12 +228,15 @@ export function handlePhoneStart(
     );
   };
   const answer = launch();
-  if (!retry) return answer;
+  if (retry) remember(id, answer);
+  return answer;
+}
+
+function remember(id: string, answer: Promise<Message>): void {
   answers.set(id, answer);
   while (answers.size > MAX_REMEMBERED_STARTS) {
     answers.delete(answers.keys().next().value as string);
   }
-  return answer;
 }
 
 /** The New project form's suggested base folders: the desktop form's default first, then the other parent folders of projects. */

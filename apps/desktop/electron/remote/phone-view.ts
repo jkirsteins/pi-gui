@@ -79,7 +79,7 @@ export interface PhoneViewHost {
     readonly measure: (bytes: Buffer) => ImageSize | undefined;
   };
   readonly commands: Omit<PhoneCommandHost, "takeAttachments" | "dropAttachments">;
-  readonly start: Omit<PhoneStartHost, "takeAttachments" | "dropAttachments">;
+  readonly start: Omit<PhoneStartHost, "takeAttachments" | "dropAttachments" | "sendOptions">;
   readonly create: PhoneCreateHost;
   readonly mergeQueue: PhoneMergeHost;
   /** The protocol version of the phone's session; the newest when it is not known. */
@@ -360,6 +360,10 @@ export class PhoneView {
           takeAttachments: (command, project, ids) =>
             this.uploads.takeForStart(command, project, ids),
           dropAttachments: (command) => this.uploads.drop(command),
+          sendOptions: (project) => {
+            const options = newThreadOptionsMessage({ project }, this.host.snapshot());
+            if (options) this.host.send(options);
+          },
         });
         if (result instanceof Promise) {
           result

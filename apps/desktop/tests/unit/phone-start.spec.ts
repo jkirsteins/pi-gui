@@ -104,6 +104,7 @@ function fakeStart(reject?: Error) {
     },
     takeAttachments: async () => ({ attachments: [] }),
     dropAttachments: () => undefined,
+    sendOptions: () => undefined,
   };
   return { host, starts };
 }
@@ -354,6 +355,7 @@ test("new thread options list the desktop picker's models and thinking levels", 
 
 test("a phone start with an image, a file, a model and a thinking level starts the thread with all of them", async () => {
   const rig = await phoneRig();
+  rig.view.receive({ type: "new_thread_options_request", content: { project: "P1" } });
   const note = Buffer.from("note one");
   await rig.upload("c1-0", "c1", "a.png", "image", PNG);
   await rig.upload("c1-1", "c1", "n.txt", "file", note);
@@ -497,6 +499,7 @@ test("a repeated start id starts one thread and every repeat gets its answer", a
       },
       takeAttachments: async () => ({ attachments: [] }),
       dropAttachments: () => undefined,
+      sendOptions: () => undefined,
     };
     return { host, starts, release };
   };
@@ -574,4 +577,52 @@ test("a phone start bills to the type its label shows", async () => {
   await answer(start("other", { model: { provider: "anthropic", model: "claude-b" } }), host.host);
   await answer(start("codex", { model: { provider: "openai-codex", model: "gpt-x" } }), host.host);
   expect(host.starts.map((input) => input.billing)).toEqual(["api", "api", "plan"]);
+});
+
+test("a phone start is refused when its billing changed after the list was sent", async () => {
+  const base = stateOf();
+  const at = (plan: boolean, defaultModelId = "claude-x") => {
+    const runtime = base.runtimeByWorkspace.P1!;
+    const billed = {
+      ...runtime,
+      providers: [{ id: "anthropic", hasAuth: true, billing: { plan: true, api: !plan } }],
+      settings: { ...runtime.settings, defaultModelId, defaultBilling: "api" },
+    } as unknown as RuntimeSnapshot;
+    return { ...base, runtimeByWorkspace: { P2: billed } };
+  };
+  let state = at(false);
+  const sent: (Message | undefined)[] = [];
+  const { host, starts } = fakeStart();
+  host.snapshot = () => state;
+  host.sendOptions = (project) => sent.push(newThreadOptionsMessage({ project }, state));
+  const go = (id: string, extra: Record<string, unknown> = {}) =>
+    answer(start(R(id), { project: "P2", ...extra }), host);
+  const pick = { model: { provider: "anthropic", model: "claude-b" } };
+  const refused = (id: string) => ({
+    type: "command_result",
+    content: {
+      id: R(id),
+      ok: false,
+      error: "The model or its billing changed on the desktop. Check it and start again.",
+    },
+  });
+
+  // Nothing was sent for this project yet: a pick cannot be checked, a start without one can.
+  expect(await go("unasked", pick)).toEqual(refused("unasked"));
+  expect(sent).toHaveLength(1);
+  expect(await go("first", pick)).toMatchObject({ content: { ok: true } });
+
+  state = at(true);
+  expect(await go("picked", pick)).toEqual(refused("picked"));
+  expect(sent).toHaveLength(2);
+  expect(await go("picked", pick)).toEqual(refused("picked"));
+  expect(sent).toHaveLength(2);
+  expect(await go("again", pick)).toMatchObject({ content: { ok: true } });
+  expect(starts.map((input) => input.billing)).toEqual(["api", "plan"]);
+
+  state = at(true, "claude-b");
+  expect(await go("default")).toEqual(refused("default"));
+  expect(await go("default-again")).toMatchObject({ content: { ok: true } });
+  expect(starts.map((input) => input.billing)).toEqual(["api", "plan", "api"]);
+  expect(starts.at(-1)?.modelId).toBe("claude-b");
 });
