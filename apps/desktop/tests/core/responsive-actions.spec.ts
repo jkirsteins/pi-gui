@@ -3,6 +3,7 @@ import { desktopIpc } from "../../contracts/ipc";
 import {
   createWorktreeThread,
   chooseThreadGrouping,
+  clearSlowMainIpc,
   createNamedThread,
   expectThreadGrouping,
   desktopShortcut,
@@ -12,6 +13,7 @@ import {
   makeUserDataDir,
   makeWorkspace,
   readMainIpcCalls,
+  readMainIpcReplies,
   releaseMainIpc,
   slowMainIpc,
   stubNextOpenDialog,
@@ -28,7 +30,8 @@ import {
   selectSessionByTitle,
   setSessionVisibilityOverride,
 } from "../helpers/session-event-test-helpers";
-import { mkdir, stat } from "node:fs/promises";
+import { timeUntil } from "../helpers/shown-timing";
+import { mkdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const proofDir = process.env.PI_APP_RESPONSIVE_PROOF_DIR;
@@ -64,6 +67,13 @@ async function hold(harness: DesktopHarness, channel: string, failWith?: string)
 
 async function release(harness: DesktopHarness, channel: string) {
   await releaseMainIpc(harness, channel);
+}
+
+async function selectFolder(window: Page, workspaceId: string) {
+  await folderRow(window, workspaceId).locator(".workspace-row__name").click();
+  await expect
+    .poll(async () => (await getDesktopState(window)).selectedWorkspaceId)
+    .toBe(workspaceId);
 }
 
 async function openThreadMenu(row: Locator) {
@@ -349,27 +359,47 @@ test("a failed restore goes back to archived with the error", async () => {
   }
 });
 
-test("mark as read shows progress on the thread row", async () => {
+async function makeUnreadThread(harness: DesktopHarness, window: Page, title: string) {
+  const unread = await createThread(window, title);
+  await setSessionVisibilityOverride(harness, "active");
+  await selectSessionByTitle(window, title);
+  return async () => {
+    const runId = await emitRunningEvent(harness, unread, title);
+    await emitCompletedEvent(harness, unread, title, runId);
+    await expect(threadRow(window, title)).toHaveAttribute("data-sidebar-indicator", "unseen");
+  };
+}
+
+test("a thread marked as read shows as read at once", async () => {
   test.setTimeout(120_000);
   const { harness, window } = await launchWith([await makeWorkspace("responsive-mark-read")]);
   try {
     await createNamedThread(window, "Current");
-    const unread = await createThread(window, "Unread thread");
-    await setSessionVisibilityOverride(harness, "active");
-    await selectSessionByTitle(window, "Unread thread");
+    const finishRun = await makeUnreadThread(harness, window, "Unread thread");
     await selectSessionByTitle(window, "Current");
-    const runId = await emitRunningEvent(harness, unread, "Unread");
-    await emitCompletedEvent(harness, unread, "Unread", runId);
+    await finishRun();
     const unreadRow = threadRow(window, "Unread thread");
-    await expect(unreadRow).toHaveAttribute("data-sidebar-indicator", "unseen");
 
     await hold(harness, desktopIpc.markSessionRead);
     const menu = await openThreadMenu(unreadRow);
+    const shown = await timeUntil(window, [
+      {
+        selector: '.session-row[data-sidebar-indicator="unseen"]',
+        text: "Unread thread",
+        count: 0,
+      },
+    ]);
     await menu.getByRole("button", { name: "Mark as read" }).click();
     await waitForMainIpcCalls(harness, desktopIpc.markSessionRead, 1);
-    await expect(unreadRow.getByRole("status", { name: /^Marking as read/ })).toBeVisible();
+    expect(await shown()).toBeLessThan(150);
+    await expect(unreadRow).toHaveAttribute("data-sidebar-indicator", "none");
+    await window.waitForTimeout(400);
+    await expect(unreadRow.getByRole("status", { name: /^Marking as read/ })).toHaveCount(0);
+
     await release(harness, desktopIpc.markSessionRead);
-    await expect(window.getByRole("status", { name: /^Marking as read/ })).toHaveCount(0);
+    await expect
+      .poll(async () => (await stateThread(window, "Unread thread"))?.hasUnseenUpdate)
+      .toBeFalsy();
     await expect(unreadRow).toHaveAttribute("data-sidebar-indicator", "none");
   } finally {
     await harness.close();
@@ -538,18 +568,46 @@ test("project actions show progress on the folder row", async () => {
       dialog.accept().catch(() => undefined);
     });
 
+    const shownList = async () => ({
+      folders: await window.locator(".workspace-row__name").allTextContents(),
+      selected: await window.locator(".session-row--active").allTextContents(),
+      title: await window.locator(".chat-header__title").allTextContents(),
+    });
+    const removeAtOnce = async (
+      channel: string,
+      folder: Locator,
+      folderId: string,
+      choose: () => Promise<void>,
+    ) => {
+      await hold(harness, channel);
+      const shown = await timeUntil(window, [
+        { selector: `.workspace-group[data-workspace-id="${folderId}"] .workspace-row`, count: 0 },
+      ]);
+      await choose();
+      expect(await shown()).toBeLessThan(150);
+      await waitForMainIpcCalls(harness, channel, 1);
+      await window.waitForTimeout(400);
+      await expect(window.getByRole("status", { name: /^Removing/ })).toHaveCount(0);
+      await expect(folder).toHaveCount(0);
+      const before = await shownList();
+      await release(harness, channel);
+      await expect.poll(() => readMainIpcReplies(harness, channel)).toBe(1);
+      await window.waitForTimeout(400);
+      expect(await shownList()).toEqual(before);
+    };
+
     // A linked worktree gets its own folder row only once its project is gone.
-    await holdAndCheck(desktopIpc.removeWorkspace, row, /^Removing\.\.\./, () =>
-      choose(workspace.name, "Remove"),
-    );
-    await expect(row).toHaveCount(0);
     const worktreeRow = folderRow(window, worktreeWorkspace.id);
+    const projectMenu = await openFolderMenu(window, workspace.name);
+    await removeAtOnce(desktopIpc.removeWorkspace, row, workspace.id, () =>
+      projectMenu.getByRole("button", { name: "Remove", exact: true }).click(),
+    );
     await expect(worktreeRow).toBeVisible();
 
-    await holdAndCheck(desktopIpc.removeWorktree, worktreeRow, /^Removing worktree/, () =>
-      choose(worktreeWorkspace.name, "Remove worktree"),
+    const worktreeMenu = await openFolderMenu(window, worktreeWorkspace.name);
+    await removeAtOnce(desktopIpc.removeWorktree, worktreeRow, worktreeWorkspace.id, () =>
+      worktreeMenu.getByRole("button", { name: "Remove worktree", exact: true }).click(),
     );
-    await expect(worktreeRow).toHaveCount(0);
     await expect(window.getByRole("alert")).toHaveCount(0);
     expect(
       (await getDesktopState(window)).workspaces.some(
@@ -558,6 +616,251 @@ test("project actions show progress on the folder row", async () => {
     ).toBe(false);
     await expect(stat(worktreeWorkspace.path)).rejects.toThrow();
   } finally {
+    await harness.close();
+  }
+});
+
+/** A project whose `quick` script ends at once and whose `serve` script keeps running. */
+async function makeScriptWorkspace(name: string) {
+  const project = await makeWorkspace(name);
+  await writeFile(
+    join(project, "package.json"),
+    JSON.stringify({
+      scripts: { quick: "node -e 0", serve: 'node -e "setInterval(()=>{},1000)"' },
+    }),
+  );
+  return project;
+}
+
+async function startRun(window: Page, workspaceId: string, script: string) {
+  await window.evaluate(
+    async ([id, scriptId]) => {
+      await globalThis.window.piApp!.startScriptRun(id!, scriptId!);
+    },
+    [workspaceId, `root:${script}`],
+  );
+  const run = async () =>
+    (await getDesktopState(window)).scriptRuns.find((entry) => entry.scriptName === script);
+  await expect
+    .poll(async () => (await run())?.state, { timeout: 30_000 })
+    .toBe(script === "serve" ? "running" : "succeeded");
+  return (await run())!.id;
+}
+
+function runRows(window: Page, runId: string) {
+  const row = window.locator(`[data-testid="run-row"][data-run-id="${runId}"]`);
+  return {
+    row,
+    archived: window.locator(`.session-list--archived [data-run-id="${runId}"]`),
+    all: `[data-testid="run-row"][data-run-id="${runId}"]`,
+    inArchive: `.session-list--archived [data-run-id="${runId}"]`,
+  };
+}
+
+/** Archives a thread so the project has an open Archived section for runs to move to. */
+async function openArchivedSection(window: Page) {
+  await createNamedThread(window, "Parked");
+  const row = threadRow(window, "Parked");
+  await row.hover();
+  acceptNextDialog(window);
+  await row.getByLabel("Archive Parked").click();
+  await window.locator(".archived-thread-group__toggle").click();
+  await expect(window.locator(".session-list--archived")).toBeVisible();
+}
+
+async function clickRunAction(row: Locator, label: "Archive" | "Restore" | "Stop") {
+  await row.scrollIntoViewIfNeeded();
+  await row.hover();
+  await row.getByRole("button", { name: new RegExp(`^${label} `) }).click();
+}
+
+test("a held archive and restore of a run move its row at once", async () => {
+  test.setTimeout(150_000);
+  const project = await makeScriptWorkspace("responsive-run-archive");
+  const { harness, window } = await launchWith([project]);
+  try {
+    const workspace = await waitForWorkspaceByPath(window, project);
+    await chooseThreadGrouping(window, "workspace");
+    await createNamedThread(window, "Current");
+    await openArchivedSection(window);
+    const run = runRows(window, await startRun(window, workspace.id, "quick"));
+    await expect(run.row).toHaveCount(1);
+
+    const move = async (label: "Archive" | "Restore", archived: boolean) => {
+      await hold(harness, desktopIpc.setScriptRunArchived);
+      await run.row.hover();
+      const shown = await timeUntil(window, [
+        { selector: run.all, count: 1 },
+        { selector: run.inArchive, count: archived ? 1 : 0 },
+      ]);
+      await clickRunAction(run.row, label);
+      expect(await shown()).toBeLessThan(150);
+      await window.waitForTimeout(400);
+      await expect(run.row.getByRole("status", { name: /^(Archiving|Restoring)/ })).toHaveCount(0);
+      await release(harness, desktopIpc.setScriptRunArchived);
+      await expect
+        .poll(async () =>
+          Boolean(
+            (await getDesktopState(window)).scriptRuns.find((entry) => entry.scriptName === "quick")
+              ?.archivedAt,
+          ),
+        )
+        .toBe(archived);
+      await expect(run.row).toHaveCount(1);
+      await expect(run.archived).toHaveCount(archived ? 1 : 0);
+    };
+
+    await move("Archive", true);
+    await move("Restore", false);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("failed list and project actions restore the row and show the error", async () => {
+  test.setTimeout(240_000);
+  const first = await makeScriptWorkspace("responsive-fail-first");
+  const second = await makeWorkspace("responsive-fail-second");
+  const orphaned = await makeGitWorkspace("responsive-fail-orphan");
+  const { harness, window } = await launchWith([first, second, orphaned]);
+  try {
+    const firstProject = await waitForWorkspaceByPath(window, first);
+    const secondProject = await waitForWorkspaceByPath(window, second);
+    const orphanedProject = await waitForWorkspaceByPath(window, orphaned);
+    await chooseThreadGrouping(window, "workspace");
+    const worktree = await createWorktreeThread(window, orphanedProject);
+    await window.evaluate(async (id) => {
+      await globalThis.window.piApp!.removeWorkspace(id);
+    }, orphanedProject.id);
+    const worktreeRow = folderRow(window, worktree.id);
+    await expect(worktreeRow).toBeVisible();
+
+    await selectFolder(window, firstProject.id);
+    await createNamedThread(window, "Current");
+    const finishRun = await makeUnreadThread(harness, window, "Unread thread");
+    await openArchivedSection(window);
+    const ended = runRows(window, await startRun(window, firstProject.id, "quick"));
+    const running = runRows(window, await startRun(window, firstProject.id, "serve"));
+    await selectFolder(window, secondProject.id);
+    await createNamedThread(window, "Second thread");
+    await finishRun();
+    const selected = window.locator(".chat-header__title");
+    await expect(selected).toHaveText("Second thread");
+    const unreadRow = threadRow(window, "Unread thread");
+    window.on("dialog", (dialog) => {
+      dialog.accept().catch(() => undefined);
+    });
+
+    const failing = async (
+      channel: string,
+      failure: string,
+      start: () => Promise<void>,
+      early: () => Promise<void>,
+      row: Locator,
+      restored: () => Promise<void>,
+    ) => {
+      await hold(harness, channel, failure);
+      await start();
+      await waitForMainIpcCalls(harness, channel, 1);
+      await early();
+      await release(harness, channel);
+      await restored();
+      await expect(alertUnder(row)).toContainText(failure);
+    };
+
+    await failing(
+      desktopIpc.markSessionRead,
+      "forced mark read failure",
+      async () => {
+        const menu = await openThreadMenu(unreadRow);
+        await menu.getByRole("button", { name: "Mark as read" }).click();
+      },
+      () => expect(unreadRow).toHaveAttribute("data-sidebar-indicator", "none"),
+      unreadRow,
+      () => expect(unreadRow).toHaveAttribute("data-sidebar-indicator", "unseen"),
+    );
+
+    await failing(
+      desktopIpc.setScriptRunArchived,
+      "forced archive failure",
+      () => clickRunAction(ended.row, "Archive"),
+      () => expect(ended.archived).toHaveCount(1),
+      ended.row,
+      async () => {
+        await expect(ended.archived).toHaveCount(0);
+        await expect(ended.row).toHaveCount(1);
+      },
+    );
+
+    const secondRow = folderRow(window, secondProject.id);
+    await failing(
+      desktopIpc.removeWorkspace,
+      "forced remove project failure",
+      async () => {
+        const menu = await openFolderMenu(window, secondProject.name);
+        await menu.getByRole("button", { name: "Remove", exact: true }).click();
+      },
+      async () => {
+        await expect(secondRow).toHaveCount(0);
+        await expect(selected).not.toHaveText("Second thread");
+      },
+      secondRow,
+      async () => {
+        await expect(secondRow).toBeVisible();
+        await expect(selected).toHaveText("Second thread");
+      },
+    );
+
+    await failing(
+      desktopIpc.removeWorktree,
+      "forced remove worktree failure",
+      async () => {
+        const menu = await openFolderMenu(window, worktree.name);
+        await menu.getByRole("button", { name: "Remove worktree", exact: true }).click();
+      },
+      () => expect(worktreeRow).toHaveCount(0),
+      worktreeRow,
+      () => expect(worktreeRow).toBeVisible(),
+    );
+
+    await clearSlowMainIpc(harness);
+    await clickRunAction(ended.row, "Archive");
+    await expect(ended.archived).toHaveCount(1);
+    await expect
+      .poll(async () =>
+        Boolean(
+          (await getDesktopState(window)).scriptRuns.find((entry) => entry.scriptName === "quick")
+            ?.archivedAt,
+        ),
+      )
+      .toBe(true);
+    await failing(
+      desktopIpc.setScriptRunArchived,
+      "forced restore failure",
+      () => clickRunAction(ended.row, "Restore"),
+      async () => {
+        await expect(ended.row).toHaveCount(1);
+        await expect(ended.archived).toHaveCount(0);
+      },
+      ended.row,
+      () => expect(ended.archived).toHaveCount(1),
+    );
+
+    await failing(
+      desktopIpc.stopScriptRun,
+      "forced stop failure",
+      () => clickRunAction(running.row, "Stop"),
+      () => expect(running.row).toHaveAttribute("data-run-state", "running"),
+      running.row,
+      () => expect(running.row).toHaveAttribute("data-run-state", "running"),
+    );
+  } finally {
+    // The kept running script makes quitting ask first.
+    await harness.electronApp
+      .evaluate(({ dialog }) => {
+        dialog.showMessageBox = (async () => ({ response: 0, checkboxChecked: false })) as never;
+      })
+      .catch(() => undefined);
     await harness.close();
   }
 });

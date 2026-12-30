@@ -21,6 +21,7 @@ import {
   usePendingKeys,
   type RunStateAction,
 } from "../../app/actions/use-desktop-actions";
+import { earlyPatch, taskStatusPatch } from "../../app/actions/state-patches";
 import type { ScheduledEditorState } from "./scheduled-task-editor";
 
 interface ScheduledTasksViewProps {
@@ -195,6 +196,8 @@ function ScheduledTaskRow({
     void runStateAction({
       key: statusKey,
       label,
+      quiet: true,
+      optimistic: taskStatusPatch(task.id, status),
       run: () => api.updateScheduledTask(task.id, { status }),
     }).catch(logUnexpectedActionError);
   };
@@ -269,6 +272,8 @@ function ScheduledTaskRow({
                   void runStateAction({
                     key: deleteKey,
                     label: "Deleting...",
+                    quiet: true,
+                    optimistic: earlyPatch({ kind: "deleteTask", task: task.id }),
                     run: () => api.deleteScheduledTask(task.id),
                   }).catch(logUnexpectedActionError);
                 }}

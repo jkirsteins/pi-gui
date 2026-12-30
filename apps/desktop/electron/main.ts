@@ -63,6 +63,7 @@ import { loadOrCreateRemoteIdentity, readRemoteIdentity } from "./remote/remote-
 import { readRemotePhones, writeRemotePhones } from "./remote/remote-phones-file";
 import { projectOf } from "./mcp/project-dir";
 import { SharedMcpServers } from "./mcp/shared-mcp-servers";
+import { startProcessGuard, type ProcessGuard } from "./platform/process-guard";
 import { installPupSkills } from "./skills/pup-skills";
 import { PendingComposerDraftFlusher } from "./windows/pending-draft-flush";
 import { windowChromeArguments, windowChromeOptions } from "./windows/window-chrome";
@@ -196,7 +197,6 @@ function requestApplicationRelaunch(): void {
     return;
   }
   applicationRelaunchRequested = true;
-  app.relaunch();
   app.quit();
 }
 
@@ -1132,6 +1132,21 @@ if (!hasSingleInstanceLock) {
   app.exit(0);
 }
 
+let processGuard: ProcessGuard | undefined;
+if (hasSingleInstanceLock && process.platform === "darwin") {
+  const standIn = appTestMode ? process.env.PI_APP_TEST_PROCESS_GUARD : undefined;
+  processGuard = startProcessGuard({
+    helperPath:
+      standIn ||
+      (app.isPackaged
+        ? path.join(process.resourcesPath, "..", "MacOS", "pi-gui-process-guard")
+        : path.join(app.getAppPath(), "build", "native", "pi-gui-process-guard")),
+    recordsDir: path.join(configuredUserDataDir, "process-guard"),
+    appBundle: path.resolve(process.execPath, "..", "..", ".."),
+    background: appTestMode === "background",
+  });
+}
+
 // The pinned openspec and backlog stay out of tests, which keep the stand-ins on their PATH, unless one asks for them.
 let bundledTools: BundledTools | undefined;
 if (
@@ -1173,6 +1188,8 @@ app
     if (!hasSingleInstanceLock) {
       return;
     }
+    // Nothing that could be left behind runs before the watchdog has recorded this run.
+    await processGuard?.ready;
     dockVisibleAtReady = app.dock?.isVisible();
     startLagProbe();
     milestone("app-ready");
@@ -1720,6 +1737,7 @@ app
           failNextRuntimeAnswer: (message: string) => store.failNextRuntimeAnswerForTest(message),
           failArchive: (sessionId: string, message: string) =>
             store.failArchiveForTest(sessionId, message),
+          failNextFork: (message: string) => store.failNextForkForTest(message),
           holdHubRestarts: () => {
             hubRestartGate = new Promise<void>((resolve) => {
               releaseHubRestarts = () => {
@@ -2145,6 +2163,11 @@ async function askToStopScriptRuns(quittingStore: DesktopAppStore): Promise<void
   }
 }
 
+// Not earlier: app.relaunch() starts a helper process that the quit step would end.
+app.on("will-quit", () => {
+  if (applicationRelaunchRequested) app.relaunch(processGuard?.relaunchOptions());
+});
+
 app.on("before-quit", (event) => {
   if (quitRuns === "asking" || quitRuns === "stopping") {
     event.preventDefault();
@@ -2219,7 +2242,9 @@ app.on("before-quit", (event) => {
     )
     .catch((error: unknown) => {
       console.error("pi-gui: persistence flush failed during quit:", error);
-    });
+    })
+    // After the runtimes, so that no running command is signalled while its thread saves.
+    .then(() => processGuard?.endOtherProcesses(app.getAppMetrics().map((metric) => metric.pid)));
   // Never let a hung flush block quit forever — quit after a bounded wait.
   const flushDeadline = new Promise<void>((resolve) => {
     setTimeout(() => {

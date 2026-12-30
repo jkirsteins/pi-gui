@@ -223,7 +223,10 @@ fn header_actions_send_one_command_per_project_and_show_the_answer() {
             command_message("c2", "P2", ProjectAction::DetectIcon),
         ]
     );
-    assert!(project_view(&shell, "P1").pending && project_view(&shell, "P2").pending);
+    let p1 = project_view(&shell, "P1");
+    assert!(!p1.pending);
+    assert_eq!(p1.name, "New");
+    assert!(project_view(&shell, "P2").pending);
 
     shell.deliver(
         &mut desktop,
@@ -231,6 +234,7 @@ fn header_actions_send_one_command_per_project_and_show_the_answer() {
     );
     let p1 = project_view(&shell, "P1");
     assert!(!p1.pending);
+    assert_eq!(p1.name, "P1");
     assert_eq!(p1.error.as_deref(), Some("Workspace name cannot be empty."));
     assert!(project_view(&shell, "P2").pending);
 
@@ -333,4 +337,171 @@ fn removes_ask_first_and_header_actions_need_an_online_version_5_desktop() {
     v4.deliver(&mut old, &header_snapshot());
     old.read(&v4);
     nothing_possible(&mut v4, &mut old);
+}
+
+fn listed_names(shell: &Shell) -> Vec<String> {
+    shell.view().projects.into_iter().map(|p| p.name).collect()
+}
+
+fn new_thread_names(shell: &Shell) -> Vec<String> {
+    let projects = shell.view().new_thread.projects;
+    projects.into_iter().map(|p| p.name).collect()
+}
+
+fn remove(shell: &mut Shell, project: &str, action: HeaderAction) {
+    act(shell, project, action);
+    shell.send(Event::ConfirmAction);
+}
+
+fn three_projects(seq: u32, p1: &str, with_p2: bool) -> Message {
+    let mut projects = vec![project("P1", p1)];
+    if with_p2 {
+        projects.push(Project {
+            offers_remove_worktree: true,
+            ..project("P2", "P2")
+        });
+    }
+    projects.push(project("P3", "P3"));
+    let threads = projects
+        .iter()
+        .map(|p| {
+            let id = format!("t-{}", p.id);
+            thread(&id, &p.id, "T", ThreadStatus::Idle)
+        })
+        .collect();
+    snapshot(seq, projects, threads, None)
+}
+
+/// The change that leaves P1 with this name, and P3, after the state numbered `base`.
+fn without_p2(base: u32, p1: &str) -> Message {
+    Message::StateChange(StateChange {
+        projects: Some(vec![project("P1", p1), project("P3", "P3")]),
+        removed_threads: vec!["t-P2".into()],
+        ..change(base + 1, base)
+    })
+}
+
+#[test]
+fn phone_project_actions_show_their_result_at_once() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    shell.deliver(&mut desktop, &three_projects(1, "P1", true));
+    desktop.read(&shell);
+
+    rename(&mut shell, "P1", "New");
+    remove(&mut shell, "P2", HeaderAction::RemoveWorktree);
+    remove(&mut shell, "P3", HeaderAction::Remove);
+    assert_eq!(listed_names(&shell), ["New"]);
+    assert_eq!(new_thread_names(&shell), ["New"]);
+    let p1 = project_view(&shell, "P1");
+    assert!(!p1.pending && p1.error.is_none());
+    assert_eq!(desktop.read(&shell).len(), 3);
+
+    shell.deliver(&mut desktop, &answer("c1", Some("no rename")));
+    shell.deliver(&mut desktop, &answer("c3", Some("no removal")));
+    assert_eq!(listed_names(&shell), ["P1", "P3"]);
+    assert_eq!(
+        project_view(&shell, "P1").error.as_deref(),
+        Some("no rename")
+    );
+    let p3 = project_view(&shell, "P3");
+    assert_eq!(p3.error.as_deref(), Some("no removal"));
+    assert_eq!(p3.threads.len(), 1);
+
+    shell.deliver(&mut desktop, &answer("c2", Some("no worktree removal")));
+    let p2 = project_view(&shell, "P2");
+    assert_eq!(p2.error.as_deref(), Some("no worktree removal"));
+    assert_eq!(p2.threads.len(), 1);
+
+    remove(&mut shell, "P2", HeaderAction::RemoveWorktree);
+    assert_eq!(listed_names(&shell), ["P1", "P3"]);
+    shell.deliver(&mut desktop, &answer("c4", None));
+    assert_eq!(listed_names(&shell), ["P1", "P3"]);
+    shell.deliver(&mut desktop, &without_p2(1, "P1"));
+    assert_eq!(listed_names(&shell), ["P1", "P3"]);
+
+    rename(&mut shell, "P1", "Again");
+    assert_eq!(listed_names(&shell), ["Again", "P3"]);
+    shell.deliver(&mut desktop, &answer("c5", None));
+    assert_eq!(listed_names(&shell), ["Again", "P3"]);
+    shell.deliver(&mut desktop, &without_p2(2, "Again"));
+    assert_eq!(listed_names(&shell), ["Again", "P3"]);
+    shell.deliver(&mut desktop, &without_p2(3, "Other"));
+    assert_eq!(listed_names(&shell), ["Other", "P3"]);
+
+    rename(&mut shell, "P1", "Lost");
+    remove(&mut shell, "P3", HeaderAction::Remove);
+    assert_eq!(listed_names(&shell), ["Lost"]);
+    desktop.read(&shell);
+    shell.closed(1006);
+    shell.advance(500);
+    shell.connect_and_handshake(&mut desktop).unwrap();
+    desktop.read(&shell);
+    shell.deliver(&mut desktop, &three_projects(5, "Lost", false));
+    assert_eq!(listed_names(&shell), ["Lost", "P3"]);
+    assert!(shell.view().projects.iter().all(|p| p.error.is_none()));
+    let resent = desktop.read(&shell);
+    assert!(
+        !resent
+            .iter()
+            .any(|m| matches!(m, Message::ProjectCommand { .. }))
+    );
+}
+
+/// The change that leaves P1 with this name among three projects.
+fn p1_named(base: u32, p1: &str) -> Message {
+    Message::StateChange(StateChange {
+        projects: Some(vec![
+            project("P1", p1),
+            Project {
+                offers_remove_worktree: true,
+                ..project("P2", "P2")
+            },
+            project("P3", "P3"),
+        ]),
+        ..change(base + 1, base)
+    })
+}
+
+#[test]
+fn early_project_changes_wait_for_the_desktop_list_to_show_them() {
+    let mut desktop = FakeDesktop::new();
+    let mut shell = paired_online(&mut desktop);
+    shell.deliver(&mut desktop, &three_projects(1, "A", true));
+    desktop.read(&shell);
+    let p1 = |shell: &Shell| project_view(shell, "P1").name;
+
+    // Two renames taken before the list shows either: the later one stays.
+    rename(&mut shell, "P1", "B");
+    shell.deliver(&mut desktop, &answer("c1", None));
+    rename(&mut shell, "P1", "C");
+    shell.deliver(&mut desktop, &answer("c2", None));
+    assert_eq!(p1(&shell), "C");
+    shell.deliver(&mut desktop, &p1_named(1, "B"));
+    assert_eq!(p1(&shell), "C");
+    shell.deliver(&mut desktop, &p1_named(2, "C"));
+    shell.deliver(&mut desktop, &p1_named(3, "B"));
+    assert_eq!(p1(&shell), "B");
+
+    // The desktop trims U+FEFF, so this is no change and sends nothing.
+    desktop.read(&shell);
+    rename(&mut shell, "P1", "B\u{feff}");
+    assert!(desktop.read(&shell).is_empty());
+    assert_eq!(p1(&shell), "B");
+
+    // A rename from the desktop does not bring a removed project back.
+    remove(&mut shell, "P2", HeaderAction::RemoveWorktree);
+    let renamed = Message::StateChange(StateChange {
+        projects: Some(vec![
+            project("P1", "B"),
+            project("P2", "Renamed"),
+            project("P3", "P3"),
+        ]),
+        ..change(5, 4)
+    });
+    shell.deliver(&mut desktop, &renamed);
+    shell.deliver(&mut desktop, &answer("c3", None));
+    assert_eq!(listed_names(&shell), ["B", "P3"]);
+    shell.deliver(&mut desktop, &without_p2(5, "B"));
+    assert_eq!(listed_names(&shell), ["B", "P3"]);
 }

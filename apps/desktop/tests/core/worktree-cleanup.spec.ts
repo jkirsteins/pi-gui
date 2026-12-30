@@ -234,7 +234,7 @@ test("a thread forked into a worktree owns its worktree", async () => {
   try {
     const source = await startThread(rig, "local", "Say something");
     await waitForReply(rig, source.ref);
-    const forked = await rig.window.evaluate((input) => globalThis.window.piApp.forkThread(input), {
+    await rig.window.evaluate((input) => globalThis.window.piApp.forkThread(input), {
       sourceWorkspaceId: source.ref.workspaceId,
       sourceSessionId: source.ref.sessionId,
       rootWorkspaceId: rig.root.id,
@@ -242,6 +242,12 @@ test("a thread forked into a worktree owns its worktree", async () => {
       userMessageIndex: 0,
       position: "after" as const,
     });
+    await expect
+      .poll(async () => (await getDesktopState(rig.window)).threadStarts.length, {
+        timeout: 30_000,
+      })
+      .toBe(0);
+    const forked = await getDesktopState(rig.window);
     const ref = { workspaceId: forked.selectedWorkspaceId, sessionId: forked.selectedSessionId };
     const worktree = workspaceOf(forked, ref);
     expect(worktree.kind).toBe("worktree");

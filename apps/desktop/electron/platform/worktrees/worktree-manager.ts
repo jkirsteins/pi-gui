@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, readdir, realpath, rm, stat } from "node:fs/promises";
+import { mkdir, readdir, realpath, rm, rmdir, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import type {
@@ -173,14 +173,62 @@ export class GitWorktreeManager {
     const worktreePath = resolve(normalizedPath);
 
     await mkdir(dirname(worktreePath), { recursive: true });
-
-    const args = ["-C", repoRoot, "worktree", "add"];
-    if (input.branchName) {
-      args.push("-b", input.branchName);
+    // Claim the folder and the branch: each fails when it exists, so a rollback takes only
+    // what this call made.
+    await mkdir(worktreePath);
+    const branch = input.branchName;
+    const startPoint = input.startPoint?.trim() || "HEAD";
+    if (branch) {
+      try {
+        await runGit(["-C", repoRoot, "branch", branch, startPoint]);
+      } catch (error) {
+        await rmdir(worktreePath).catch(() => undefined);
+        throw error;
+      }
     }
-    args.push(worktreePath, input.startPoint?.trim() || "HEAD");
-    await runGit(args);
 
+    try {
+      // A failing post-checkout hook fails the command after the checkout is made.
+      await runGit(["-C", repoRoot, "worktree", "add", worktreePath, branch ?? startPoint]);
+      return await this.catalogCreatedWorktree(workspace, worktreePath, input.displayName);
+    } catch (error) {
+      await this.releaseClaims(workspace, repoRoot, await canonicalPath(worktreePath), branch);
+      await this.refreshWorktrees(workspace).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  /** Removes what a failed `createWorktree` claimed. Never throws. */
+  private async releaseClaims(
+    workspace: WorkspaceRef,
+    repoRoot: string,
+    path: string,
+    branch: string | undefined,
+  ) {
+    // Another creator may have used the claimed folder: a checkout is ours only on our branch.
+    const checkout = (await confirmPathMissing(join(path, ".git")).catch(() => true))
+      ? undefined
+      : await inspectLinkedWorktree(path).catch(() => undefined);
+    if (checkout && checkout.branchName === branch) {
+      await this.removeAppWorktree({
+        projectPath: workspace.path,
+        path,
+        branchName: branch,
+        force: Boolean(branch?.startsWith("pi/")),
+        forceDirty: true,
+      }).catch(() => undefined);
+    } else {
+      await rmdir(path).catch(() => undefined);
+    }
+    // Git refuses to delete a branch that a checkout still has.
+    if (branch) await runGit(["-C", repoRoot, "branch", "-D", branch]).catch(() => undefined);
+  }
+
+  private async catalogCreatedWorktree(
+    workspace: WorkspaceRef,
+    worktreePath: string,
+    displayName: string | undefined,
+  ): Promise<WorktreeCatalogEntry> {
     const canonicalWorktreePath = await canonicalPath(worktreePath);
     const snapshot = await this.refreshWorktrees(workspace, { claimPath: canonicalWorktreePath });
     const created = snapshot.worktrees.find((entry) => entry.worktreeId === canonicalWorktreePath);
@@ -189,8 +237,8 @@ export class GitWorktreeManager {
         `Worktree ${canonicalWorktreePath} was created but is missing from the catalog.`,
       );
     }
-    if (input.displayName?.trim()) {
-      const next = { ...created, displayName: input.displayName.trim() };
+    if (displayName?.trim()) {
+      const next = { ...created, displayName: displayName.trim() };
       await this.options.catalogStorage.worktrees.upsertWorktree(next);
       return next;
     }

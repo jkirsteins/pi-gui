@@ -4,10 +4,10 @@ title: >-
   Thread list and project actions show their result at once: restore, mark read,
   fork, remove project or worktree, script runs, scheduled tasks, rename
   (desktop and phone)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-26T03:54:01Z'
-updated_date: '2026-12-29T16:37:13Z'
+updated_date: '2026-12-30T01:25:22Z'
 labels:
   - desktop
   - ios
@@ -36,9 +36,9 @@ Scope: the same optimistic mechanism as the archive fix (TASK-473.16), in the sh
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 For each listed action the surface offers, with its answer held, the row or name changes within 150 ms (desktop: mark read, remove project or worktree, script run archive or restore, scheduled task pause, resume or delete; phone: rename project, remove project, remove worktree)
-- [ ] #2 With the worktree step slowed 2 s, the fork dialog closes and a starting row shows within 150 ms
-- [ ] #3 A failure restores the row or name with a visible error; a failed fork shows its error in the starting thread
+- [x] #1 For each listed action the surface offers, with its answer held, the row or name changes within 150 ms (desktop: mark read, remove project or worktree, script run archive or restore, scheduled task pause, resume or delete; phone: rename project, remove project, remove worktree)
+- [x] #2 With the worktree step slowed 2 s, the fork dialog closes and a starting row shows within 150 ms
+- [x] #3 A failure restores the row or name with a visible error; a failed fork shows its error in the starting thread
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -48,3 +48,9 @@ OpenSpec change: instant-list-and-project-actions
 
 2026-12-29 understanding confirmed. Restore, thread rename and desktop project rename already show at once and need no work. The phone gets instant rename project, remove project and remove worktree only; it has none of the other actions and gets no new buttons. A failed fork shows its error in the starting thread instead of the dialog.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in PR #310 (merge commit 37f072f28). Desktop: mark read, remove project or worktree, script run archive and restore, and scheduled task pause, resume and delete show their result at the click; a failure brings the old row back with its error. Fork closes its dialog at once and shows its setup in a starting thread; a failed fork leaves no worktree. Phone: project rename and both removals show at once. The rules are in the shared Rust core. Not tried on a real iPhone. Known gap: quitting the app or removing the project during a fork's setup can leave its worktree, as with New thread.
+<!-- SECTION:FINAL_SUMMARY:END -->
