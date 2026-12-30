@@ -25,10 +25,11 @@ const userRows = (window: Page, text: string) =>
 
 /** The user messages pi saved, over every session file. */
 async function savedUserMessages(agentDir: string): Promise<string[]> {
-  const files = await readdir(agentDir, { recursive: true });
+  const sessions = join(agentDir, "sessions");
+  const files = await readdir(sessions, { recursive: true });
   const saved: string[] = [];
   for (const file of files.filter((name) => name.endsWith(".jsonl"))) {
-    for (const line of (await readFile(join(agentDir, file), "utf8")).split("\n")) {
+    for (const line of (await readFile(join(sessions, file), "utf8")).split("\n")) {
       if (!line) continue;
       const entry = JSON.parse(line) as { type?: string; message?: { role?: string } };
       if (entry.type === "message" && entry.message?.role === "user") {
@@ -143,7 +144,8 @@ async function holdSends(harness: DesktopHarness): Promise<void> {
 /** Holds what the window asks of main on this channel until the returned function is called. */
 async function holdIpc(harness: DesktopHarness, channel: string): Promise<() => Promise<void>> {
   await harness.electronApp.evaluate(({ ipcMain }, name) => {
-    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Function> })
+    type Handler = (...args: unknown[]) => unknown;
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })
       ._invokeHandlers;
     const forward = handlers.get(name)!;
     const gate = new Promise<void>((release) => {

@@ -386,9 +386,11 @@ await test("a starting queued message leaves the queue only when it was saved or
     const hold = calls === 2 ? earlierHeld : calls === 3 ? replyHeld : undefined;
     if (!hold) return reply(model, "ok");
     const out = createAssistantMessageEventStream();
-    void hold.then(async () => {
-      for await (const event of reply(model, "ok")) out.push(event);
-    });
+    void hold
+      .then(async () => {
+        for await (const event of reply(model, "ok")) out.push(event);
+      })
+      .catch((error: unknown) => console.error(error));
     return out;
   });
   const ref = await create(driver, workspace);

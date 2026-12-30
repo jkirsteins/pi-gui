@@ -799,7 +799,11 @@ export class DesktopAppStore {
             // Read again on next use, with the interrupted note the new process saves first.
             this.transcriptsToReload.add(sessionKey(sessionRef));
             // A pausing or paused tree keeps its queue, saved, for Resume.
-            if (!this.threadPauses.isPaused(sessionRef)) void this.handBackQueue(sessionRef);
+            if (!this.threadPauses.isPaused(sessionRef)) {
+              void this.handBackQueue(sessionRef).catch((error: unknown) =>
+                console.error("[app-store] handing back the queue failed", error),
+              );
+            }
             if (this.sessionFromState(sessionRef)?.status === "running") {
               this.interruptedRuns.add(sessionKey(sessionRef));
               this.markSessionInterrupted(sessionRef);
