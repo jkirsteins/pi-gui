@@ -73,6 +73,8 @@ async function makeHost(options: {
       retired.push(ref);
     },
     buildCreateSessionOptions: async () => ({}),
+    workspaceState: () => ({ workspaces: [] }),
+    roleStartModel: () => undefined,
     seedSession: () => undefined,
     recordWorktree: async () => undefined,
     recordExtensionFlags: () => undefined,
