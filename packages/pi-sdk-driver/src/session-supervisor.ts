@@ -176,6 +176,7 @@ import {
   type RunOutcome,
 } from "./session-supervisor-utils.js";
 import { forcePersistPiSession } from "./compat/pi-session-persistence.js";
+import { navigateTreeReportingSwitch } from "./compat/pi-tree-switch.js";
 import { timeEndOfRunHandlers } from "./compat/pi-end-of-run-timing.js";
 import {
   givenToPi,
@@ -3753,14 +3754,23 @@ export class SessionSupervisor {
       },
       navigateTree: async (targetId, options) => {
         const session = this.requireSession(record);
-        const result = await session.navigateTree(targetId, options);
-        if (!result.cancelled) saveBranchSwitch(session.sessionManager);
-        await this.syncRecordAfterSessionMutation(record);
-        // Only the app's own switch reloads the window, so this one brings the transcript.
-        await this.emit(record, {
-          ...sessionUpdatedEvent(record),
-          ...(result.cancelled ? {} : { transcript: this.liveTranscript(record, session) }),
+        // Only the app's own switch reloads the window, so this one sends the transcript. It is
+        // queued at the switch, ahead of any reply that a session_tree handler starts.
+        const result = await navigateTreeReportingSwitch(session, targetId, options, () => {
+          this.queueDriverEvents(
+            record,
+            [
+              {
+                ...sessionUpdatedEvent(record),
+                transcript: this.liveTranscript(record, session),
+              },
+            ],
+            { persistSnapshot: false },
+          );
         });
+        if (!result.cancelled) saveBranchSwitch(session.sessionManager);
+        await record.eventQueue;
+        await this.syncRecordAfterSessionMutation(record, { emitUpdate: true });
         return { cancelled: result.cancelled };
       },
       switchSession: async (sessionPath, options) => {

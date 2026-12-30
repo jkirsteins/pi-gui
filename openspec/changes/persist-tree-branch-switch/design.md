@@ -46,6 +46,10 @@ The window already reloads after its own switch. An extension's switch only send
 
 `SessionUpdatedEvent` gets an optional `transcript`. The extension's `navigateTree` sends it, from memory. `handleSessionEvent` replaces the cached transcript with it. No renderer code changes.
 
+It is sent at the moment pi installs the branch, before any `session_tree` handler runs, and in the same queue as the reply's events (`compat/pi-tree-switch.ts`). pi lets a handler start a reply. A transcript sent after the handlers would replace the words already received, because it holds only saved messages. pi has no public event at that moment, so the helper wraps `extensionRunner.emit` for the length of the call. The test is `branch-switch-reply.test.mts`.
+
+The user's own switch reloads after the handlers and can still replace such a reply. This change does not alter that.
+
 A plain reload after the command is smaller, and it passed on screen in the spike. It is not chosen, for these reasons from reading the code:
 
 - It runs when the command ends. A command that switches and then works for a minute shows the old branch for that minute.
