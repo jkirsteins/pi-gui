@@ -153,3 +153,14 @@ test("Default for the effort stores and shows the level the driver set", async (
   expect(owned.config()).toMatchObject({ thinkingLevel: "high" });
   expect(JSON.stringify(owned.transcript())).toContain("Thinking set to Default (high)");
 });
+
+test("Default uses the saved billing type of the default model", () => {
+  const saved = {
+    ...base,
+    runtime: { ...runtime, settings: { ...runtime.settings, defaultBilling: "api" as const } },
+  };
+  expect(threadDefault({ ...saved, workspace: undefined }).models).toEqual([
+    { provider: "anthropic", modelId: "claude-haiku-4-5", billing: "api" },
+  ]);
+  expect(threadDefault(saved).models).toEqual(threadDefault(base).models);
+});

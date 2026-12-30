@@ -18,6 +18,7 @@ import { MAX_PLAINTEXT_BYTES, messageBytes } from "../../electron/remote/phone-p
 import {
   MODEL_LABEL_MAX_CHARS,
   handlePhoneStart,
+  newThreadOptionsMessage,
   type PhoneStartHost,
 } from "../../electron/remote/phone-start";
 import { cutChars } from "../../electron/remote/phone-questions";
@@ -543,4 +544,33 @@ test("a repeated start id starts one thread and every repeat gets its answer", a
   });
   expect(legacyA.starts).toHaveLength(1);
   expect(legacyB.starts).toHaveLength(1);
+});
+
+test("a phone start bills to the type its label shows", async () => {
+  const state = stateOf([model("openai-codex", "gpt-x", "GPT X")]);
+  const runtime = state.runtimeByWorkspace.P1!;
+  const billed = {
+    ...runtime,
+    providers: [
+      { id: "anthropic", hasAuth: true, billing: { plan: true, api: true } },
+      { id: "openai-codex", hasAuth: true, billing: { plan: true, api: false } },
+    ],
+    settings: { ...runtime.settings, defaultBilling: "api" },
+  } as unknown as RuntimeSnapshot;
+  const host = fakeStart();
+  const billedState = { ...state, runtimeByWorkspace: { P1: billed } };
+  host.host.snapshot = () => billedState;
+
+  const labels = newThreadOptionsMessage({ project: "P1" }, billedState);
+  if (labels?.type !== "new_thread_options") throw new Error("no options");
+  expect(labels.content.models?.map((entry) => [entry.provider, entry.label])).toEqual([
+    ["anthropic", "Anthropic - B - API key"],
+    ["anthropic", "Anthropic - X - API key"],
+    ["openai-codex", "OpenAI - GPT X - Plan"],
+  ]);
+
+  await answer(start("none", {}), host.host);
+  await answer(start("other", { model: { provider: "anthropic", model: "claude-b" } }), host.host);
+  await answer(start("codex", { model: { provider: "openai-codex", model: "gpt-x" } }), host.host);
+  expect(host.starts.map((input) => input.billing)).toEqual(["api", "api", "plan"]);
 });

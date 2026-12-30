@@ -46,9 +46,12 @@ export function threadDefault(facts: {
     }
   }
 
-  const { provider, modelId, thinkingLevel } = newThreadDefaults(runtime);
+  const { provider, modelId, billing, thinkingLevel } = newThreadDefaults(runtime);
   return {
-    models: provider && modelId ? [billed({ provider, modelId })] : [],
+    models:
+      provider && modelId
+        ? [billing ? { provider, modelId, billing } : billed({ provider, modelId })]
+        : [],
     ...(thinkingLevel ? { thinkingLevel } : {}),
   };
 }

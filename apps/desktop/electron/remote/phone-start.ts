@@ -143,12 +143,13 @@ export function handlePhoneStart(
     );
   }
   const picked = start.model;
-  if (
+  // The entry the phone's list showed, whose billing type the thread must use.
+  const offered =
     picked &&
-    !pickerModels(runtime, newThreadDefaults(runtime)).some(
+    pickerModels(runtime, newThreadDefaults(runtime)).find(
       (model) => model.providerId === picked.provider && model.modelId === picked.model,
-    )
-  ) {
+    );
+  if (picked && !offered) {
     return refuse("This model is not enabled on the desktop.");
   }
   const thinkingLevel = start.thinking_level;
@@ -170,6 +171,7 @@ export function handlePhoneStart(
       attachments,
       provider: picked?.provider ?? defaults.provider,
       modelId: picked?.model ?? defaults.modelId,
+      billing: offered ? offered.billing : defaults.billing,
       thinkingLevel: thinkingLevel ?? defaults.thinkingLevel,
       flags: {
         ...(state.extensionFlagsByWorkspace[folder.id] ?? {}),
