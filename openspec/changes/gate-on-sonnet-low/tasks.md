@@ -7,7 +7,7 @@
 - [x] 1.3 In `plugins/lifecycle/test/lifecycle-gate-runs.test.ts`, write the test `a gate call uses the role table's gate model and effort`. It moves a task from design to build and compares the whole `gateCalls` list. See it fail.
 - [x] 1.4 In `plugins/lifecycle/test/roles.test.ts`, change the gate's expected values in `the babysitter runs on Sonnet at medium and the other roles keep their models` to `claude-sonnet-5-6` and `low`. See it fail.
 - [x] 1.5 In `plugins/lifecycle/roles.json`, set the `gate` entry to `claude-bridge/claude-sonnet-5-6` and `low`. In `gateAgent` in `plugins/lifecycle/extensions/lifecycle.ts`, replace `reasoningEffort: target.effort` with `reasoning: target.effort`. See both tests pass. Commit and push.
-- [ ] 1.6 Run `node --test "plugins/lifecycle/test/*.test.ts"` and `pnpm check`. Both pass.
+- [x] 1.6 Run `node --test "plugins/lifecycle/test/*.test.ts"` and `pnpm check`. Both pass.
 
 ## Scenario checks
 
