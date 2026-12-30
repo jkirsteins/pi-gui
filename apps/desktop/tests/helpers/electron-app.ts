@@ -510,7 +510,7 @@ const INHERITED_APP_ENV_VARS = [
   "PI_REASONING_LEVEL",
 ] as const;
 
-function buildDesktopLaunchEnv(
+export function buildDesktopLaunchEnv(
   userDataDir: string,
   agentDir: string,
   options: LaunchDesktopOptions,
