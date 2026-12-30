@@ -1670,3 +1670,12 @@ When the session ends, the core SHALL drop every held stop and SHALL NOT send it
 - **THEN** the composer view is not stopping and has the error "Not confirmed: the connection was lost."
 - **WHEN** the core is online again and the snapshot has T running
 - **THEN** the composer view is running and not stopping, `can_stop` is true, and the desktop reads no second stop
+
+### Requirement: A tap on a push that names no thread opens the thread list
+
+When the user taps a push whose thread value matches no thread, the core SHALL show the thread list, on a cold launch and while a thread is open.
+
+#### Scenario: A tap on a limit push opens the thread list
+
+- **WHEN** a paired core gets `NotificationOpened` for `limits` before it starts, then connects and gets a snapshot with two threads; then opens thread `w1:s1`; then gets `NotificationOpened` for `limits` again
+- **THEN** after the snapshot, and again after the second tap, the screen is the thread list and the view has no open thread
