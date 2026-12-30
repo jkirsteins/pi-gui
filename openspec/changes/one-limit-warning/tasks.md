@@ -25,7 +25,7 @@
 
 ## 5. Close
 
-- [ ] 5.1 Run every scenario check, `pnpm --dir apps/desktop run typecheck`, all of `limit-status.spec.ts`, `quiet-notifications.spec.ts`, `context-meter-plan-limits.spec.ts`, `phone-view.spec.ts` and `session-usage.test.mts`, and the baseline checks in `docs/ci-baseline.md`.
+- [x] 5.1 Run every scenario check, `pnpm --dir apps/desktop run typecheck`, all of `limit-status.spec.ts`, `quiet-notifications.spec.ts`, `context-meter-plan-limits.spec.ts`, `phone-view.spec.ts` and `session-usage.test.mts`, and the baseline checks in `docs/ci-baseline.md`.
 
 ## Scenario checks
 
