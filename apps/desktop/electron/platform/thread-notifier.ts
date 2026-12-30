@@ -32,7 +32,7 @@ export interface LimitNotification {
 }
 
 /** A thread key always holds ":", so this matches no thread and a tap opens the thread list. */
-const LIMIT_PUSH_THREAD = "limits";
+export const LIMIT_PUSH_THREAD = "limits";
 
 /** What the phone push carries: the thread id and the desktop notification's text. */
 export interface PhonePush {

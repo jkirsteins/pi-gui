@@ -4,7 +4,7 @@ import type {
   PhoneRecord,
   RelayStatus,
 } from "../../../../crates/pi-remote-node/generated/pi-remote-node";
-import type { PhonePush } from "../platform/thread-notifier";
+import { LIMIT_PUSH_THREAD, type PhonePush } from "../platform/thread-notifier";
 import type { PhoneBadgeUpdate } from "./phone-badge";
 import type { BridgeToMain } from "./bridge-messages";
 import type { BridgeProcess } from "./bridge-process";
@@ -18,6 +18,9 @@ const RELAY_STATUS_TO_PHONE_ACCESS: Record<`${RelayStatus}`, PhoneAccessStatus> 
   unreachable: "unreachable",
   outdated: "outdated",
 };
+
+/** A limit warns once, so its push waits this long for the relay instead of getting lost. */
+const HELD_PUSH_MAX_AGE_MS = 5 * 60_000;
 
 /** The phone records main shows, and whether the paired phone's session is connected. */
 export interface ShownPhones {
@@ -75,6 +78,9 @@ export class RemoteBridgeOwner {
   private disposed = false;
   private phoneConnected = false;
   private badgeCount: number | undefined;
+  /** The bridge drops a push while its relay connection is not ready. */
+  private relayReady = false;
+  private heldLimitPushes: { readonly push: PhonePush; readonly at: number }[] = [];
   private runningRelayUrl: string | undefined;
   private records: { phone?: PhoneRecord; awaiting?: PhoneRecord } | undefined;
   private saveQueue: Promise<void> = Promise.resolve();
@@ -132,7 +138,12 @@ export class RemoteBridgeOwner {
   }
 
   /** Asks the bridge to push a notification for the thread to the confirmed phone. */
-  pushToPhone({ thread, title, body, quick }: PhonePush): void {
+  pushToPhone(push: PhonePush): void {
+    if (push.thread === LIMIT_PUSH_THREAD && !this.relayReady) {
+      if (this.options.settings().enabled) this.heldLimitPushes.push({ push, at: Date.now() });
+      return;
+    }
+    const { thread, title, body, quick } = push;
     this.child?.postMessage({
       type: "input",
       input: {
@@ -232,6 +243,9 @@ export class RemoteBridgeOwner {
     switch (output.type) {
       case "status":
         this.options.setStatus(RELAY_STATUS_TO_PHONE_ACCESS[output.content.status]);
+        this.relayReady =
+          output.content.status === "connected" || output.content.status === "outdated";
+        if (this.relayReady) this.sendHeldLimitPushes();
         return;
       case "phone":
         this.setPhoneConnected(output.content.connected, output.content.version);
@@ -249,6 +263,12 @@ export class RemoteBridgeOwner {
       case "received":
         this.receive(output.content.message);
         return;
+    }
+  }
+
+  private sendHeldLimitPushes(): void {
+    for (const { push, at } of this.heldLimitPushes.splice(0)) {
+      if (Date.now() - at <= HELD_PUSH_MAX_AGE_MS) this.pushToPhone(push);
     }
   }
 
@@ -328,6 +348,7 @@ export class RemoteBridgeOwner {
   }
 
   private clearPhones(): void {
+    this.relayReady = false;
     if (this.phoneConnected) {
       this.phoneConnected = false;
       this.options.phone?.disconnected();
