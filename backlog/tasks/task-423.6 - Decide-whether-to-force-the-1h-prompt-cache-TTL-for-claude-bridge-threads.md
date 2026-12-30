@@ -4,6 +4,7 @@ title: Decide whether to force the 1h prompt cache TTL for claude-bridge threads
 status: To Do
 assignee: []
 created_date: '2026-12-16T12:26:58Z'
+updated_date: '2026-12-30T06:12:08Z'
 labels:
   - cost-optimization
   - lifecycle
@@ -36,6 +37,31 @@ Related tasks: TASK-423, TASK-423.3
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The gap distribution between turns per role is measured and the expected cost of 1h vs 5m TTL is compared
-- [ ] #2 Either the bridge threads get the TTL that measured cheaper, or the task records why nothing changes
+- [x] #1 The gap distribution between turns per role is measured and the expected cost of 1h vs 5m TTL is compared
+- [x] #2 Either the bridge threads get the TTL that measured cheaper, or the task records why nothing changes
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Decision (user, 2026-12-30, passed on by the workflow thread): change nothing, record the numbers. No code, no pull request.
+
+Why nothing changes: 1h is the cheaper TTL overall, and pi-gui's claude-bridge threads already get it almost all the time. In Claude Code transcripts from Dec 5 to 29, bridge writes used 5m in one window only, about 22:00 UTC Dec 15 to 23:00 UTC Dec 16. Later 5m writes (Dec 27-29) came only from Claude Code CLI subagents, not from pi-gui.
+
+Gap distribution between turn starts, Dec 17-26 (all 1h, after TASK-423.3), from ~/.pi/agent/sessions. Columns: turns | gap <=5 min | 5-60 min | >60 min | cache cost of 1h compared with 5m:
+- all: 28,620 | 25,659 | 2,130 | 423 | 16 to 26% cheaper
+- implementer: 10,142 | 9,377 | 600 | 61 | 26 to 32% cheaper
+- designer: 8,889 | 8,557 | 144 | 85 | 1% cheaper to 2% dearer
+- lead: 6,609 | 5,546 | 681 | 264 | 17 to 30% cheaper
+- babysitter: 2,944 | 2,149 | 704 | 11 | 36 to 65% cheaper
+- reviewer: 8 turns, too few to judge
+The rest are first turns of a thread.
+
+Method: price weights 0.1x read, 1.25x 5m write, 2x 1h write. For 5m, a gap of 5-60 min was modelled as a full rewrite except a shared prefix of 0 to 40k tokens; that assumption gives the ranges. Input and output tokens are not included.
+
+Replay of the real 5m window: 1h would have saved an estimated $42 of about $635 at assumed API list prices (Opus $5, Sonnet $3 per million input tokens), about 7%.
+
+Not verified: that overage caused the 5m window (inferred, account state not seen), and that an override works during overage (not tested; the precedence comes from this task's description).
+
+If this is reopened: the no-code option is "promptCacheTtl": "1h" in ~/.claude/settings.json, which the bridge loads as user settings. It would also affect terminal use of Claude Code. Reopen if 5m windows become frequent.
+<!-- SECTION:NOTES:END -->
