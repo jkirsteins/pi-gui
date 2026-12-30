@@ -203,7 +203,6 @@ struct RootView: View {
         NavigationSplitView(columnVisibility: $columns) {
             ThreadListView(core: core, composing: $composing) { tab = .backlog }
                 .navigationTitle("Threads")
-                .navigationSubtitle(shownBanner.title)
                 .navigationBarTitleDisplayMode(.large)
         } detail: {
             if let thread = core.view.thread {

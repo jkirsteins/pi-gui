@@ -28,6 +28,12 @@ final class GlassTests: XCTestCase {
         XCTAssertTrue(threads.isSelected, "Threads is selected")
     }
 
+    private func unreachableStatuses(_ app: XCUIApplication) -> Int {
+        app.staticTexts.matching(
+            NSPredicate(format: "label BEGINSWITH 'Connecting' OR label BEGINSWITH 'Reconnecting'")
+        ).count
+    }
+
     func testHeaderWhileTheDesktopIsUnreachable() throws {
         let app = XCUIApplication()
         try launchUnreachable(app)
@@ -57,6 +63,8 @@ final class GlassTests: XCTestCase {
         XCTAssertTrue(settings.exists, "tab-settings shows")
         XCTAssertTrue(threads.isSelected, "Threads is selected")
         XCTAssertTrue(app.staticTexts["Select a thread"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.otherElements["banner"].exists, "the banner shows")
+        XCTAssertEqual(unreachableStatuses(app), 1, "the status shows once")
 
         settings.tap()
         XCTAssertTrue(app.element("settings-connection").waitForExistence(timeout: 10))

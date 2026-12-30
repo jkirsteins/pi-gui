@@ -2,8 +2,8 @@
 
 ## 1. iPad: one status
 
-- [ ] 1.1 In `GlassTests.testTabsAndSplitOnIPad`, after "Select a thread" shows for the first time and before the test opens Settings, assert that `app.otherElements["banner"]` exists and that exactly one static text of the app has a label that starts with "Connecting" or "Reconnecting". See it fail.
-- [ ] 1.2 In `RootView.split`, remove `.navigationSubtitle(shownBanner.title)`.
+- [x] 1.1 In `GlassTests.testTabsAndSplitOnIPad`, after "Select a thread" shows for the first time and before the test opens Settings, assert that `app.otherElements["banner"]` exists and that exactly one static text of the app has a label that starts with "Connecting" or "Reconnecting". See it fail.
+- [x] 1.2 In `RootView.split`, remove `.navigationSubtitle(shownBanner.title)`.
 
 ## 2. iPhone: status and detail in the header
 
