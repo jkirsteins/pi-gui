@@ -271,7 +271,7 @@ import {
   workflowTreeOf,
 } from "../../contracts/archive-family";
 import { picksOf, withPick, type PickerKind } from "../../contracts/extension-flags";
-import { threadDefault, type ThreadDefault } from "../orchestration/thread-default";
+import { roleStartModel, threadDefault, type ThreadDefault } from "../orchestration/thread-default";
 import { resolveExtensionFlags, type ResolvedExtensionFlags } from "../workspace/extension-flags";
 import {
   createConversationOwner,
@@ -1201,6 +1201,7 @@ export class DesktopAppStore {
       noteSessionCreated: (sessionRef) => this.noteSessionCreated(sessionRef),
       buildCreateSessionOptions: (workspaceId, folder) =>
         this.buildCreateSessionOptions(workspaceId, folder),
+      roleStartModel: (workspaceId, workspace) => this.roleStartModelFor(workspaceId, workspace),
       resolveExtensionFlags: (workspaceId, requested) =>
         this.resolveExtensionFlags(workspaceId, requested),
       isBuiltinExtensionEnabled: (name) => !this.disabledBuiltinExtensions.has(name),
@@ -1253,7 +1254,8 @@ export class DesktopAppStore {
       ensureSessionSubscription: (sessionRef) => this.ensureSessionSubscription(sessionRef),
       subscribeToSessionEvents: (listener) => this.subscribeToSessionEvents(listener),
       updateSessionConfig: (sessionRef, config) => this.updateSessionConfig(sessionRef, config),
-      buildCreateSessionOptions: (workspaceId) => this.buildCreateSessionOptions(workspaceId),
+      buildCreateSessionOptions: (workspaceId, folder, childGoal) =>
+        this.buildCreateSessionOptions(workspaceId, folder, childGoal),
       startThread: async (input) => {
         const enabled = (name: string) => !this.disabledBuiltinExtensions.has(name);
         const flags = startedByFlag(input.startedBy, enabled);
@@ -6775,10 +6777,14 @@ export class DesktopAppStore {
     });
   }
 
-  /** `folder` is the one the thread runs in, when it is not the workspace's settings owner. */
+  /**
+   * `folder` is the one the thread runs in, when it is not the workspace's settings owner.
+   * `childGoal` is a child thread's brief.
+   */
   async buildCreateSessionOptions(
     workspaceId: string,
     folder?: string,
+    childGoal?: string,
   ): Promise<CreateSessionOptions | undefined> {
     const perRepo = this.state.modelSettingsScopeMode === "per-repo";
     if (!perRepo && Object.keys(this.defaultModelBilling).length === 0) {
@@ -6793,19 +6799,27 @@ export class DesktopAppStore {
       return undefined;
     }
     const { defaultProvider: provider, defaultModelId: modelId } = effectiveSettings;
-    const billing = savedDefaultBilling(
-      this.defaultModelBilling,
-      this.defaultBillingKey(this.resolveModelSettingsWorkspaceId(workspaceId)),
-      effectiveSettings,
+    // A role thread never takes the default's billing type: a missing credential would stop it.
+    const role = this.roleStartModelFor(
+      workspaceId,
+      this.state.workspaces.find((entry) => entry.id === workspaceId),
+      childGoal,
     );
-    const model =
-      provider && modelId
-        ? { initialModel: { provider, modelId, ...(billing ? { billing } : {}) } }
-        : {};
+    const billing = role
+      ? role.billing
+      : savedDefaultBilling(
+          this.defaultModelBilling,
+          this.defaultBillingKey(this.resolveModelSettingsWorkspaceId(workspaceId)),
+          effectiveSettings,
+        );
+    const initialModel =
+      role ??
+      (provider && modelId ? { provider, modelId, ...(billing ? { billing } : {}) } : undefined);
+    const model = initialModel ? { initialModel } : {};
     const billed = billing ? { ...model, billing } : model;
     // Shared settings are pi's own default, so only a saved billing type needs the model named.
     if (!perRepo) {
-      return billing ? billed : undefined;
+      return billing || role ? billed : undefined;
     }
     return {
       ...billed,
@@ -6813,6 +6827,19 @@ export class DesktopAppStore {
         ? { initialThinkingLevel: effectiveSettings.defaultThinkingLevel }
         : {}),
     };
+  }
+
+  private roleStartModelFor(
+    workspaceId: string,
+    workspace: Pick<WorkspaceRecord, "kind" | "usesOpenSpec" | "freeform"> | undefined,
+    childGoal?: string,
+  ) {
+    return roleStartModel({
+      workspace,
+      childGoal,
+      lifecycleEnabled: this.isBuiltinExtensionEnabled(LIFECYCLE_BUILTIN),
+      runtime: this.runtimeByWorkspace.get(workspaceId),
+    });
   }
 
   private defaultBillingKey(ownerWorkspaceId: string): string {

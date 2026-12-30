@@ -149,7 +149,11 @@ interface OrchestrationOwnerHost {
     listener: (event: SessionDriverEvent, state: DesktopAppState) => void | Promise<void>,
   ): () => void;
   updateSessionConfig(sessionRef: SessionRef, config: SessionConfig | undefined): void;
-  buildCreateSessionOptions(workspaceId: string): Promise<CreateSessionOptions | undefined>;
+  buildCreateSessionOptions(
+    workspaceId: string,
+    folder?: string,
+    childGoal?: string,
+  ): Promise<CreateSessionOptions | undefined>;
   /** Starts an unselected thread of the project, in a new worktree or in its folder. */
   startThread(input: {
     readonly rootWorkspaceId: string;
@@ -362,7 +366,11 @@ async function createChildThreadRecord(
     pendingCreateChildThreadToolCalls.add(pendingKey);
   }
   try {
-    const createOptions = await store.buildCreateSessionOptions(input.parentWorkspaceId);
+    const createOptions = await store.buildCreateSessionOptions(
+      input.parentWorkspaceId,
+      undefined,
+      prompt,
+    );
     const parentFlags = parentFlag(input.parentSessionId, (name) =>
       store.isBuiltinExtensionEnabled(name),
     );

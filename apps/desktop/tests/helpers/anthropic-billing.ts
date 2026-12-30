@@ -40,7 +40,10 @@ export interface BillingApp {
 export async function setupBillingApp(
   name: string,
   enabledModels: readonly string[],
-  { empty = false }: { readonly empty?: boolean } = {},
+  {
+    empty = false,
+    envOverrides,
+  }: { readonly empty?: boolean; readonly envOverrides?: Readonly<Record<string, string>> } = {},
 ): Promise<BillingApp> {
   const requests: Recorded[] = [];
   const models: string[] = [];
@@ -106,6 +109,7 @@ export async function setupBillingApp(
         initialWorkspaces: [workspacePath],
         scrubProviderEnv: true,
         testMode: "background",
+        ...(envOverrides ? { envOverrides: { ...envOverrides } } : {}),
       });
       const window = await running.firstWindow();
       await waitForWorkspaceByPath(window, workspacePath);

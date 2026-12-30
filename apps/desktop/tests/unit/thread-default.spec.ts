@@ -2,7 +2,11 @@ import { expect, test } from "@playwright/test";
 import type { SessionModelSelection, SessionRef } from "@pi-gui/session-driver";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import { createConversationOwner } from "../../electron/conversation/app-store-composer";
-import { threadDefault, type ThreadDefault } from "../../electron/orchestration/thread-default";
+import {
+  roleStartModel,
+  threadDefault,
+  type ThreadDefault,
+} from "../../electron/orchestration/thread-default";
 
 const runtime = {
   providers: [{ id: "anthropic", hasAuth: true, billing: { plan: true, api: true } }],
@@ -163,4 +167,26 @@ test("Default uses the saved billing type of the default model", () => {
     { provider: "anthropic", modelId: "claude-haiku-4-5", billing: "api" },
   ]);
   expect(threadDefault(saved).models).toEqual(threadDefault(base).models);
+});
+
+test("a role thread starts on its role model", () => {
+  const model = (providerId: string, modelId: string) => ({ available: true, providerId, modelId });
+  const facts = {
+    ...base,
+    runtime: {
+      ...runtime,
+      models: [
+        model("anthropic", "claude-haiku-4-5"),
+        model("claude-bridge", "claude-opus-5-6"),
+        { ...model("openai-codex", "gpt-6.2-sol"), available: false },
+      ],
+    } as unknown as RuntimeSnapshot,
+  };
+  const opus = { provider: "claude-bridge", modelId: "claude-opus-5-6", billing: "plan" };
+  expect(roleStartModel(facts)).toEqual(opus);
+  expect(roleStartModel({ ...facts, childGoal: REVIEWER })).toEqual(opus);
+  expect(roleStartModel({ ...facts, childGoal: "Look something up" })).toBeUndefined();
+  expect(roleStartModel({ ...facts, workspace: { ...worktree, freeform: true } })).toBeUndefined();
+  // No role model is available, so the thread starts as before.
+  expect(roleStartModel(base)).toBeUndefined();
 });

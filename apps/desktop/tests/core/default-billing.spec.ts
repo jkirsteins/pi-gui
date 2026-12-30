@@ -1,11 +1,12 @@
 import { chmod, mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import {
   commitAllInGitRepo,
   createSessionViaIpc,
   getDesktopState,
   initGitRepo,
+  makeUserDataDir,
   openNewThread,
   selectSession,
   startThreadFromSurface,
@@ -183,6 +184,71 @@ test("a worktree start ignores a default only the root folder has", async () => 
     await expect.poll(() => app.requests.length, { timeout: 30_000 }).toBeGreaterThan(0);
     expect(app.models[0]).toBe(THREAD_MODEL);
     expect(app.requests[0]).toEqual(apiRequest);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a lifecycle thread runs on its role model when the default's key is gone", async () => {
+  test.setTimeout(150_000);
+  // A signed-in `claude` offers the Claude bridge's models.
+  const bin = await makeUserDataDir();
+  await writeFile(join(bin, "claude"), `#!/bin/sh\necho '{"loggedIn": true}'\nexit 0\n`);
+  await chmod(join(bin, "claude"), 0o755);
+  const app = await setupBillingApp(
+    "default-role-model",
+    ["anthropic/claude-haiku-4-5", "claude-bridge/claude-opus-5-6"],
+    {
+      envOverrides: {
+        PATH: `${bin}${delimiter}/usr/bin${delimiter}/bin`,
+        PI_APP_TEST_EXACT_PATH: "1",
+        PI_APP_TEST_CLAUDE_BRIDGE: "1",
+      },
+    },
+  );
+  try {
+    await mkdir(join(app.workspacePath, "openspec"), { recursive: true });
+    await writeFile(join(app.workspacePath, "openspec", "config.yaml"), "schema: spec-driven\n");
+    await initGitRepo(app.workspacePath);
+    await commitAllInGitRepo(app.workspacePath, "init");
+    const { window } = await app.launch();
+    await saveKey(window);
+    await pickApiKeyDefault(window);
+    await removeKey(window);
+
+    const rootWorkspaceId = (await getDesktopState(window)).selectedWorkspaceId;
+    await expect
+      .poll(
+        async () =>
+          (await getDesktopState(window)).runtimeByWorkspace[rootWorkspaceId]?.models.some(
+            (model) => model.providerId === "claude-bridge" && model.available,
+          ),
+        { timeout: 30_000 },
+      )
+      .toBe(true);
+    // As New thread does without a pick: the default goes along as the model.
+    await window.evaluate(
+      (id) =>
+        globalThis.window.piApp!.startThread({
+          rootWorkspaceId: id,
+          environment: "worktree",
+          prompt: "hello",
+          provider: "anthropic",
+          modelId: "claude-haiku-4-5",
+          billing: "api",
+        }),
+      rootWorkspaceId,
+    );
+    const thread = async () =>
+      (await getDesktopState(window)).workspaces
+        .filter((workspace) => workspace.kind === "worktree")
+        .flatMap((workspace) => workspace.sessions)[0];
+    await expect
+      .poll(async () => (await thread())?.config?.modelId, { timeout: 30_000 })
+      .toBe("claude-opus-5-6");
+    expect((await thread())?.config?.provider).toBe("claude-bridge");
+    await window.waitForTimeout(3_000);
+    expect(app.models).not.toContain(THREAD_MODEL);
   } finally {
     await app.close();
   }
