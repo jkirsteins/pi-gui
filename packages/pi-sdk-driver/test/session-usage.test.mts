@@ -472,3 +472,29 @@ await test("provider responses are classified for limits", () => {
     assert.deepEqual(classifyProviderResponse(status, headers, now), expected);
   }
 });
+
+await test("a model's weekly limit is not reported as the plan's weekly window", async () => {
+  const P = "anthropic-ratelimit-unified-";
+  const base = Date.parse("2026-12-14T14:45:00.000Z");
+  const week = base / 1000 + 86400;
+  const opus = base / 1000 + 2 * 86400;
+  const driver = await driveExtension();
+  driver.send(
+    base,
+    200,
+    {
+      [`${P}status`]: "rejected",
+      [`${P}representative-claim`]: "seven_day_opus",
+      [`${P}reset`]: String(opus),
+      [`${P}7d-utilization`]: "0.85",
+      [`${P}7d-reset`]: String(week),
+    },
+    { provider: "claude-bridge", id: "opus" },
+  );
+  assert.deepEqual(driver.reports[0]?.limits, [
+    { windowMinutes: 10080, usedPercent: 85, resetsAt: new Date(week * 1000).toISOString() },
+  ]);
+  assert.deepEqual(driver.published[0]?.limits, [
+    { windowMinutes: 10080, usedPercent: 100, resetsAt: new Date(opus * 1000).toISOString() },
+  ]);
+});

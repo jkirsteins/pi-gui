@@ -200,6 +200,7 @@ export function createPlanLimitsExtension(options: {
         model ? context.modelRegistry.isUsingOAuth(model) : false,
       );
       const limits = parsePlanLimitHeaders(event.headers);
+      const accountLimits = parsePlanLimitHeaders(event.headers, undefined, false);
       options.onProviderLimit(
         {
           workspaceId: options.workspace.workspaceId,
@@ -213,7 +214,7 @@ export function createPlanLimitsExtension(options: {
               modelName: context.model?.name || context.model?.id || "",
               ...(billing ? { billing } : {}),
               ...classified,
-              ...(limits.length > 0 ? { limits } : {}),
+              ...(accountLimits.length > 0 ? { limits: accountLimits } : {}),
             }
           : undefined,
       );
@@ -308,6 +309,7 @@ export function classifyProviderResponse(
 export function parsePlanLimitHeaders(
   rawHeaders: Readonly<Record<string, string>>,
   nowMs = Date.now(),
+  modelWeekAsWeekly = true,
 ): SessionPlanLimit[] {
   const headers = new Map(
     Object.entries(rawHeaders).map(([name, value]) => [name.toLowerCase(), value]),
@@ -355,7 +357,10 @@ export function parsePlanLimitHeaders(
 
   const claimed =
     headers.get("anthropic-ratelimit-unified-status")?.trim() === "rejected"
-      ? claimWindowMinutes(headers.get("anthropic-ratelimit-unified-representative-claim")?.trim())
+      ? claimWindowMinutes(
+          headers.get("anthropic-ratelimit-unified-representative-claim")?.trim(),
+          modelWeekAsWeekly,
+        )
       : undefined;
   if (claimed !== undefined) {
     const unifiedReset = epochSeconds("anthropic-ratelimit-unified-reset");
@@ -382,9 +387,13 @@ function isoTime(ms: number): string | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
-function claimWindowMinutes(claim: string | undefined): number | undefined {
+function claimWindowMinutes(
+  claim: string | undefined,
+  modelWeekAsWeekly: boolean,
+): number | undefined {
   if (claim === "five_hour") return 5 * 60;
-  if (claim?.startsWith("seven_day")) return 7 * 24 * 60;
+  if (claim === "seven_day" || (modelWeekAsWeekly && claim?.startsWith("seven_day")))
+    return 7 * 24 * 60;
   return undefined;
 }
 
