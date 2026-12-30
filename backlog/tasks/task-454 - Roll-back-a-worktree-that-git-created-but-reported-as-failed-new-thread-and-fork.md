@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-22T07:23:03Z'
+updated_date: '2026-12-30T00:49:58Z'
 labels:
   - desktop
   - worktree
@@ -34,3 +35,9 @@ Related tasks: TASK-281.24.
 - [ ] #1 A new thread start whose git worktree add fails after creating the folder and branch leaves neither behind, checked by a test with a failing post-checkout hook
 - [ ] #2 A fork into a worktree in the same situation leaves neither behind, checked by a test
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-30: PR #310 (TASK-473.19, not merged yet) fixes this for a new thread and a fork: createWorktree now removes the folder and branch it made when git or the catalog step fails. The test with a failing post-checkout hook is in worktree-manager.spec, on the code both callers share. Do not start this task; close it when PR #310 is merged.
+<!-- SECTION:NOTES:END -->
