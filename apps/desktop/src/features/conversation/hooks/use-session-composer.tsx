@@ -294,6 +294,8 @@ export function useSessionComposer(params: UseSessionComposerParams) {
           ),
           undoAnnotations,
         );
+        // The core's rows changed, and the host pushed its state before this answer.
+        renderAgain();
       })
       .catch(logUnexpectedActionError);
   };
