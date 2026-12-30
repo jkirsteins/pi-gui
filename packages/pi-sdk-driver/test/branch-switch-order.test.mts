@@ -15,8 +15,11 @@ interface Gate {
 }
 
 function gate(): Gate {
-  const { promise, resolve } = Promise.withResolvers<void>();
-  return { promise, open: () => resolve() };
+  let open: () => void = () => undefined;
+  const promise = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { promise, open };
 }
 
 const assistant = (text: string) => ({
