@@ -267,6 +267,8 @@ pub struct DesktopClient<C, V> {
     /// The sends in flight that are not messages, with what the composer held: a failed one
     /// goes back there.
     commands: HashMap<u32, String>,
+    /// The sends in flight that Retry started: they leave the composer alone.
+    retries: Vec<u32>,
     composer: Composer,
     viewport: Viewport,
     next_send: u32,
@@ -292,6 +294,7 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
             drafts: DraftSync::default(),
             outgoing: Outgoing::default(),
             commands: HashMap::new(),
+            retries: Vec::new(),
             composer: Composer::default(),
             viewport: Viewport::new(),
             next_send: 0,
@@ -705,6 +708,7 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
         );
         self.outgoing
             .attach(&send.to_string(), failed.attachments.clone());
+        self.retries.push(send);
         effects.push(DesktopEffect::Submit {
             send,
             text: failed.text,
@@ -781,13 +785,16 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
     ) -> Out {
         let id = send.to_string();
         let command = self.commands.remove(&send);
+        let retry = self.retries.contains(&send);
+        self.retries.retain(|other| *other != send);
         let ok = state_draft.is_some() && send_error.is_none();
         let Some(settled) = self.outgoing.settle(&id, ok, send_error) else {
             return Out::default();
         };
         let mut out = Out::default();
-        let back = match (state_draft, &command) {
+        let back = match (state_draft.filter(|_| !retry), &command) {
             // A failed command goes back into the composer; a failed message stays in the core.
+            // A retry never held the composer's text.
             (None, Some(previous)) => Some((previous.as_str(), annotated)),
             (None, None) => None,
             // The host handed the sent payload back, so its annotations come back too.

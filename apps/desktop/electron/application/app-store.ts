@@ -1,3 +1,4 @@
+import type { DesktopSubmitOptions } from "../../contracts/ipc";
 import type { BillingType } from "@pi-gui/session-driver/billing";
 import { getEffectiveModelRuntime } from "../../contracts/model-runtime";
 import type { ThreadProcess } from "../../contracts/new-thread";
@@ -165,6 +166,7 @@ import type {
   LegacyPersistedUiState,
   PersistedUiState,
 } from "../persistence/app-store-persistence";
+import { FailedMessageStore } from "../persistence/failed-message-store";
 import { AttachmentStore } from "../persistence/attachment-store";
 import { UiStatePersistence } from "../persistence/ui-state-persistence";
 import { decodeWithElectron } from "../workspace/workspace-icons/electron-raster";
@@ -589,6 +591,7 @@ export class DesktopAppStore {
   private workflowRecords: readonly WorkflowRecord[] = [];
   private workflowTimer: NodeJS.Timeout | undefined;
   private readonly attachmentStore: AttachmentStore;
+  private readonly failedMessageStore: FailedMessageStore;
   private readonly uiStatePersistence: UiStatePersistence;
   private readonly workspaceIcons: WorkspaceIconOwner;
   private readonly pullRequests: PullRequestOwner;
@@ -854,6 +857,7 @@ export class DesktopAppStore {
       },
     );
     this.attachmentStore = new AttachmentStore(options.userDataDir);
+    this.failedMessageStore = new FailedMessageStore(options.userDataDir);
     this.uiStatePersistence = new UiStatePersistence(options.userDataDir, () => ({
       uiState: this.uiStatePayload(),
       children:
@@ -1066,6 +1070,7 @@ export class DesktopAppStore {
       clearExtensionUiForSession: (sessionRef) => this.clearExtensionUiForSession(sessionRef),
       persistComposerAttachments: (key, attachments) =>
         this.persistComposerAttachments(key, attachments),
+      failedMessages: this.failedMessageStore,
       schedulePersistUiState: () => this.schedulePersistUiState(),
       recordUserMessageRecency: (sessionRef) => this.recordUserMessageRecency(sessionRef),
       getQueuedComposerMessages: (sessionRef) => this.getQueuedComposerMessages(sessionRef),
@@ -1741,6 +1746,7 @@ export class DesktopAppStore {
         selectedWorkspaceId,
         selectedSessionId,
       ),
+      failedMessages: this.resolveFailedMessages(selectedWorkspaceId, selectedSessionId),
       editingQueuedMessageId: this.resolveEditingQueuedMessageId(
         selectedWorkspaceId,
         selectedSessionId,
@@ -2190,9 +2196,16 @@ export class DesktopAppStore {
   async submitComposer(
     sessionRef: SessionRef | undefined,
     textInput: string,
-    options?: { readonly deliverAs?: "steer" | "followUp"; readonly messageId?: string },
+    options?: DesktopSubmitOptions,
   ): Promise<DesktopAppState> {
     return this.conversationOwner.submitComposer(sessionRef, textInput, options);
+  }
+
+  async editFailedMessage(
+    sessionRef: SessionRef | undefined,
+    messageId: string,
+  ): Promise<DesktopAppState> {
+    return this.conversationOwner.editFailedMessage(sessionRef, messageId);
   }
 
   /** The text from the paired phone, sent like a user message that leaves the composer alone. */
@@ -4474,6 +4487,7 @@ export class DesktopAppStore {
       return;
     }
     try {
+      await this.failedMessageStore.load();
       const skippedSavedAttachments = await this.validatePersistedAttachments();
       if (skippedSavedAttachments > 0) {
         startupDiagnostics.push({
@@ -5145,6 +5159,7 @@ export class DesktopAppStore {
           selection.workspaceId,
           selection.sessionId,
         ),
+        failedMessages: this.resolveFailedMessages(selection.workspaceId, selection.sessionId),
         editingQueuedMessageId: this.resolveEditingQueuedMessageId(
           selection.workspaceId,
           selection.sessionId,
@@ -5219,6 +5234,7 @@ export class DesktopAppStore {
     }
     this.pruneOrphanedUiState(activeKeys, persistedUiChanged);
     await this.pruneOrphanedAttachmentFiles(activeKeys);
+    await this.failedMessageStore.prune(activeKeys);
   }
 
   /** Drop ui-state entries for sessions that no longer exist in the catalog. */
@@ -6957,6 +6973,10 @@ export class DesktopAppStore {
         state.selectedWorkspaceId,
         state.selectedSessionId,
       ),
+      failedMessages: this.resolveFailedMessages(
+        state.selectedWorkspaceId,
+        state.selectedSessionId,
+      ),
       editingQueuedMessageId: this.resolveEditingQueuedMessageId(
         state.selectedWorkspaceId,
         state.selectedSessionId,
@@ -8333,6 +8353,16 @@ export class DesktopAppStore {
       this.sessionState.composerAttachmentsBySession
         .get(sessionKey({ workspaceId: selectedWorkspaceId, sessionId: selectedSessionId }))
         ?.map(cloneComposerAttachment) ?? []
+    );
+  }
+
+  private resolveFailedMessages(
+    selectedWorkspaceId: string,
+    selectedSessionId: string,
+  ): DesktopAppState["failedMessages"] {
+    if (!selectedWorkspaceId || !selectedSessionId) return [];
+    return this.failedMessageStore.list(
+      sessionKey({ workspaceId: selectedWorkspaceId, sessionId: selectedSessionId }),
     );
   }
 

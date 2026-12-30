@@ -1,3 +1,4 @@
+import type { DesktopSubmitOptions } from "../contracts/ipc";
 import type { BillingType } from "@pi-gui/session-driver/billing";
 import type { PickerKind } from "../contracts/extension-flags";
 import type {
@@ -833,14 +834,9 @@ contextBridge.exposeInMainWorld("piApp", {
       pendingDraftFlushHandlers.delete(handler);
     };
   },
-  submitComposer: (
-    text: string,
-    options?: {
-      readonly deliverAs?: "steer" | "followUp";
-      readonly messageId?: string;
-      readonly editedMessageId?: string;
-    },
-  ) =>
+  editFailedMessage: (messageId: string) =>
+    ipcRenderer.invoke(desktopIpc.editFailedMessage, messageId) as Promise<DesktopAppState>,
+  submitComposer: (text: string, options?: DesktopSubmitOptions) =>
     ipcRenderer.invoke(
       desktopIpc.submitComposer,
       text,

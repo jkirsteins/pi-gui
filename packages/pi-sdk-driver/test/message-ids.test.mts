@@ -320,7 +320,7 @@ await test("a message is taken once written, and queued until then", async (t) =
   const events: SessionDriverEvent[] = [];
   driver.subscribe(ref, (event) => events.push(event));
   const queuedIds = () => {
-    const last = events.findLast((event) => event.type === "sessionUpdated");
+    const last = [...events].reverse().find((event) => event.type === "sessionUpdated");
     return (last?.snapshot.queuedMessages ?? []).map((message) => message.id);
   };
 

@@ -151,6 +151,7 @@ type ConversationOwner = Pick<
   | "addComposerAttachments"
   | "removeComposerAttachment"
   | "editQueuedComposerMessage"
+  | "editFailedMessage"
   | "cancelQueuedComposerEdit"
   | "removeQueuedComposerMessage"
   | "steerQueuedComposerMessage"
@@ -1379,6 +1380,15 @@ export function registerDesktopIpc({
       return dispatch(event, () => owners.conversation.submitComposer(target, text, options));
     },
   );
+  ipcMain.handle(desktopIpc.editFailedMessage, (event, rawMessageId: unknown) => {
+    const target = windows.targetForSender(event.sender);
+    return run(event, () =>
+      owners.conversation.editFailedMessage(
+        target,
+        expectNonEmptyString(rawMessageId, "messageId"),
+      ),
+    );
+  });
   // Card buttons carry extension-authored data, so only the app's own frame may send them.
   handleMainFrame(
     desktopIpc.runExtensionAction,

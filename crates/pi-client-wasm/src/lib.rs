@@ -27,6 +27,22 @@ fn json<T: Serialize>(value: &T) -> String {
 }
 
 /// A failed message as the host keeps it.
+/// What the host shows of a thread's messages, as the window reads it from the state.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct HostMessages {
+    /// The message ids in the host's transcript.
+    shown: Vec<String>,
+    queued: Vec<HostQueued>,
+    failed: Vec<HostFailed>,
+}
+
+#[derive(Deserialize)]
+struct HostQueued {
+    id: String,
+    mode: String,
+}
+
 #[derive(Deserialize)]
 struct HostFailed {
     id: String,
@@ -38,18 +54,35 @@ struct HostFailed {
     attachment_ids: Vec<String>,
 }
 
-fn host_failed(workspace: &str, session: &str, failed: &str) -> Vec<Failed> {
-    let kept: Vec<HostFailed> = serde_json::from_str(failed).unwrap_or_default();
-    kept.into_iter()
-        .map(|f| Failed {
-            id: f.id,
-            thread: format!("{workspace}:{session}"),
-            text: f.text,
-            reason: f.reason,
-            attachments: f.attachment_ids,
-            retryable: true,
-        })
-        .collect()
+impl HostMessages {
+    fn parse(host: &str) -> Self {
+        serde_json::from_str(host).unwrap_or_default()
+    }
+
+    /// The ids that need no row of their own. A steer is not in the list above the composer; the
+    /// host puts it in the transcript.
+    fn shown_ids(&self) -> Vec<String> {
+        self.queued
+            .iter()
+            .filter(|queued| queued.mode == "followUp")
+            .map(|queued| queued.id.clone())
+            .chain(self.shown.iter().cloned())
+            .collect()
+    }
+
+    fn failed(&self, workspace: &str, session: &str) -> Vec<Failed> {
+        self.failed
+            .iter()
+            .map(|f| Failed {
+                id: f.id.clone(),
+                thread: format!("{workspace}:{session}"),
+                text: f.text.clone(),
+                reason: f.reason.clone(),
+                attachments: f.attachment_ids.clone(),
+                retryable: true,
+            })
+            .collect()
+    }
 }
 
 /// A row after the transcript, for the window.
@@ -59,28 +92,50 @@ struct MessageRow {
     id: String,
     text: String,
     attachment_ids: Vec<String>,
+    /// The line under the message. A list, so the window draws it without a branch.
+    status: [SendStatus; 1],
+}
+
+#[derive(Serialize)]
+struct SendStatus {
     /// "sending" or "failed".
     state: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    reason: Option<String>,
-    can_retry: bool,
-    can_edit: bool,
+    label: &'static str,
+    reasons: Vec<String>,
+    actions: Vec<SendAction>,
+}
+
+#[derive(Serialize)]
+struct SendAction {
+    /// "retry" or "edit".
+    kind: &'static str,
+    label: &'static str,
 }
 
 impl From<Row> for MessageRow {
     fn from(row: Row) -> Self {
-        let (state, reason) = match row.state {
-            RowState::Failed(reason) => ("failed", Some(reason)),
-            RowState::Sending | RowState::Waiting { .. } => ("sending", None),
+        let (state, label, reason) = match row.state {
+            RowState::Failed(reason) => ("failed", "Failed to send", Some(reason)),
+            RowState::Sending | RowState::Waiting { .. } => ("sending", "Sending", None),
         };
+        let actions = [
+            (row.can_retry, "retry", "Retry"),
+            (row.can_edit, "edit", "Edit"),
+        ]
+        .into_iter()
+        .filter(|(offered, ..)| *offered)
+        .map(|(_, kind, label)| SendAction { kind, label })
+        .collect();
         Self {
             id: row.id,
             text: row.text,
             attachment_ids: row.attachments,
-            state,
-            reason,
-            can_retry: row.can_retry,
-            can_edit: row.can_edit,
+            status: [SendStatus {
+                state,
+                label,
+                reasons: reason.into_iter().filter(|r| !r.is_empty()).collect(),
+                actions,
+            }],
         }
     }
 }
@@ -561,54 +616,64 @@ impl ClientCore {
         Ok(json(&SendOut { send, out }))
     }
 
-    /// The messages of a thread that show after its transcript, as JSON. `shown_ids` are the
-    /// message ids in the host's transcript and queue, `failed` the JSON of the failed messages
-    /// the host keeps for the thread.
+    /// The messages of a thread that show after its transcript, as JSON. `host` is the JSON of
+    /// what the host shows of the thread's messages.
     #[wasm_bindgen(js_name = messageRows)]
     #[must_use]
     #[allow(
         clippy::needless_pass_by_value,
-        reason = "wasm-bindgen passes a list of strings by value"
+        reason = "wasm-bindgen passes an optional string by value"
     )]
     pub fn message_rows(
         &self,
-        workspace_id: &str,
-        session_id: &str,
-        shown_ids: Vec<String>,
-        failed: &str,
+        workspace_id: Option<String>,
+        session_id: Option<String>,
+        host: &str,
     ) -> String {
-        let failed = host_failed(workspace_id, session_id, failed);
-        let rows: Vec<MessageRow> = self
-            .client
-            .rows(workspace_id, session_id, &shown_ids, &failed)
+        let host = HostMessages::parse(host);
+        let rows: Vec<MessageRow> = thread(workspace_id.as_deref(), session_id.as_deref())
+            .map(|(workspace, session)| {
+                self.client.rows(
+                    workspace,
+                    session,
+                    &host.shown_ids(),
+                    &host.failed(workspace, session),
+                )
+            })
+            .unwrap_or_default()
             .into_iter()
             .map(MessageRow::from)
             .collect();
         json(&rows)
     }
 
-    /// The user pressed Retry on a failed message; returns the send and its effects, or undefined
-    /// when it cannot be sent now.
+    /// The user pressed Retry on a failed message; returns the send and its effects.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the message cannot be sent now.
     #[wasm_bindgen(js_name = retryFailed)]
     pub fn retry_failed(
         &mut self,
         workspace_id: &str,
         session_id: &str,
         message_id: &str,
-        failed: &str,
+        host: &str,
         started_running: bool,
-        deliver_as: Option<String>,
-    ) -> Option<String> {
-        let failed = host_failed(workspace_id, session_id, failed);
-        let (send, out) = self.client.retry_failed(
-            workspace_id,
-            session_id,
-            message_id,
-            &failed,
-            started_running,
-            deliver_as,
-        )?;
-        Some(json(&SendOut { send, out }))
+    ) -> Result<String, JsError> {
+        let failed = HostMessages::parse(host).failed(workspace_id, session_id);
+        let (send, out) = self
+            .client
+            .retry_failed(
+                workspace_id,
+                session_id,
+                message_id,
+                &failed,
+                started_running,
+                None,
+            )
+            .ok_or_else(|| JsError::new("This message cannot be sent now."))?;
+        Ok(json(&SendOut { send, out }))
     }
 
     /// The user pressed Edit on a failed message; returns the composer text and the effects.
@@ -618,9 +683,9 @@ impl ClientCore {
         workspace_id: &str,
         session_id: &str,
         message_id: &str,
-        failed: &str,
+        host: &str,
     ) -> String {
-        let failed = host_failed(workspace_id, session_id, failed);
+        let failed = HostMessages::parse(host).failed(workspace_id, session_id);
         json(
             &self
                 .client
@@ -663,7 +728,7 @@ impl ClientCore {
         send_error: Option<String>,
         text: &str,
         annotated: bool,
-        failed_ids: Vec<String>,
+        failed_ids: Option<Vec<String>>,
     ) -> String {
         json(&self.client.send_settled(
             send,
@@ -671,7 +736,7 @@ impl ClientCore {
             send_error.as_deref(),
             text,
             annotated,
-            &failed_ids,
+            &failed_ids.unwrap_or_default(),
         ))
     }
 

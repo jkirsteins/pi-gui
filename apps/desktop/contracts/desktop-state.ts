@@ -177,6 +177,14 @@ export type ComposerAttachment = ComposerImageAttachment | ComposerFileAttachmen
 
 export type QueuedComposerMessageMode = "steer" | "followUp";
 
+/** A message the user sent from the window that was not sent. */
+export interface FailedComposerMessage {
+  readonly id: string;
+  readonly text: string;
+  readonly reason: string;
+  readonly attachments: readonly ComposerAttachment[];
+}
+
 export interface QueuedComposerMessage {
   readonly id: string;
   readonly mode: QueuedComposerMessageMode;
@@ -687,6 +695,8 @@ export interface DesktopAppState {
   readonly composerDraftSyncNonce: number;
   readonly composerAttachments: readonly ComposerAttachment[];
   readonly queuedComposerMessages: readonly QueuedComposerMessage[];
+  /** The selected thread's messages that were not sent, oldest first. */
+  readonly failedMessages: readonly FailedComposerMessage[];
   readonly editingQueuedMessageId?: string;
   /** The last edit of the selected thread that a delivery overtook. */
   readonly overtakenQueuedEdit?: {
@@ -804,6 +814,7 @@ export function createEmptyDesktopAppState(): DesktopAppState {
     composerDraftSyncNonce: 0,
     composerAttachments: [],
     queuedComposerMessages: [],
+    failedMessages: [],
     runtimeByWorkspace: {},
     sessionCommandsBySession: {},
     sessionUsageBySession: {},

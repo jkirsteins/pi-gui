@@ -12,7 +12,14 @@ import {
   useRef,
   useState,
 } from "react";
-import { windowCore, type CoreResult, type DesktopEffect } from "../../../../contracts/client-core";
+import {
+  windowCore,
+  type CoreResult,
+  type DesktopEffect,
+  type SendBeginResult,
+} from "../../../../contracts/client-core";
+import { hostMessages } from "./use-timeline-rows";
+import { useStableProps } from "../../../lib/stable-props";
 import { earlyPatch } from "../../../app/actions/state-patches";
 import {
   type ComposerImageAttachment,
@@ -27,6 +34,7 @@ import {
   composerPickAttachmentsKey,
   composerRemoveAttachmentKey,
   composerSendKey,
+  composerEditFailedKey,
   composerStopKey,
   queuedEditCancelKey,
   queuedMessageDeleteKey,
@@ -215,6 +223,81 @@ export function useSessionComposer(params: UseSessionComposerParams) {
       .catch(logUnexpectedActionError);
   };
 
+  // For the actions that need the host and a thread to act on.
+  const withHost = (run: (host: PiDesktopApi, thread: WorkspaceSessionTarget) => void) => {
+    const sessionTarget = target();
+    if (!api || !sessionTarget) {
+      return;
+    }
+    run(api, sessionTarget);
+  };
+
+  const runSendEffects = (result: CoreResult, undoAnnotations?: () => void) => {
+    const sendEffects: Partial<Record<DesktopEffect["kind"], (() => void) | undefined>> = {
+      "undo-annotations": undoAnnotations,
+      "hide-attachments": renderAgain,
+      "show-attachments": renderAgain,
+      "jump-to-latest": onJumpToLatest,
+    };
+    applyComposerDraftResult(result);
+    for (const effect of result.effects) sendEffects[effect.kind]?.();
+  };
+
+  // One send of a thread. `begin` asks the core, whose submit effect goes to main.
+  const runSend = (
+    host: PiDesktopApi,
+    thread: WorkspaceSessionTarget,
+    send: {
+      readonly begin: () => SendBeginResult;
+      readonly annotations?: () => ReturnType<TranscriptAnnotations["take"]> | null;
+      readonly attachmentIds?: readonly string[];
+    },
+  ) => {
+    let text = "";
+    let sendId: number | undefined;
+    const undoAnnotations = () => send.annotations?.()?.undo();
+    // Everything that changes the composer happens inside run, so a skipped start changes nothing.
+    void runStateAction({
+      key: composerSendKey(thread.workspaceId, thread.sessionId),
+      label: "Sending...",
+      run: (release) => {
+        const begin = send.begin();
+        renderAgain();
+        sendId = begin.send;
+        // The core asks for the release only of a send to a thread that was not running.
+        releasesBySend.current.set(begin.send, release);
+        runSendEffects(begin, undoAnnotations);
+        const submit = begin.effects.find(
+          (effect): effect is Extract<typeof effect, { kind: "submit" }> =>
+            effect.kind === "submit",
+        );
+        text = String(submit?.text);
+        // The effect carries the delivery mode and the message id.
+        return host.submitComposer(text, { ...submit, attachmentIds: send.attachmentIds });
+      },
+    })
+      .then((outcome) => {
+        if (outcome.kind === "skipped" || sendId === undefined) {
+          return;
+        }
+        releasesBySend.current.delete(sendId);
+        // A failed send hands the text back as the draft; the core puts it back unless the user
+        // typed meanwhile or a newer send's text is back, and gives back the annotations.
+        runSendEffects(
+          windowCore.sendSettled(
+            sendId,
+            outcome.state?.composerDraft,
+            outcome.state?.sendError,
+            text,
+            Boolean(send.annotations?.()?.taken.length),
+            outcome.state?.failedMessages.map((message) => message.id),
+          ),
+          undoAnnotations,
+        );
+      })
+      .catch(logUnexpectedActionError);
+  };
+
   const submitComposerDraft = (options: { readonly deliverAs?: "steer" | "followUp" } = {}) => {
     const sessionTarget = target();
     if (!api || !selectedSession || !sessionTarget) {
@@ -310,33 +393,19 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     const startedRunning = selectedSession.status === "running";
     const sendAttachments = composerAttachments;
     let sentAnnotations: ReturnType<TranscriptAnnotations["take"]> | null = null;
-    let text = previousDraft;
-    let sendId: number | undefined;
-    const sendEffects: Partial<Record<DesktopEffect["kind"], () => void>> = {
-      "undo-annotations": () => sentAnnotations?.undo(),
-      "hide-attachments": renderAgain,
-      "show-attachments": renderAgain,
-      "jump-to-latest": onJumpToLatest,
-    };
-    const runSendEffects = (result: CoreResult) => {
-      applyComposerDraftResult(result);
-      for (const effect of result.effects) sendEffects[effect.kind]?.();
-    };
-    // Everything that changes the composer happens inside run, so a skipped start changes nothing.
-    void runStateAction({
-      key,
-      label: "Sending...",
-      run: (release) => {
+    runSend(api, sessionTarget, {
+      annotations: () => sentAnnotations,
+      begin: () => {
         // A slash command or a shell command keeps the annotations for the next message rather
         // than breaking the command.
         sentAnnotations =
           previousDraft.trimStart().startsWith("/") || isShellCommand ? null : annotations.take();
-        text = sentAnnotations?.taken.length
+        const text = sentAnnotations?.taken.length
           ? formatAnnotatedPrompt(sentAnnotations.taken, previousDraft)
           : previousDraft;
         clearComposerDraftForSubmit();
         // A shell command leaves the attachments for the next message.
-        const begin = windowCore.sendBegin(
+        return windowCore.sendBegin(
           sessionTarget.workspaceId,
           sessionTarget.sessionId,
           previousDraft,
@@ -344,38 +413,49 @@ export function useSessionComposer(params: UseSessionComposerParams) {
           isShellCommand ? [] : sendAttachments.map((attachment) => attachment.id),
           startedRunning,
           options.deliverAs,
+          isShellCommand || previousDraft.trimStart().startsWith("/"),
         );
-        sendId = begin.send;
-        if (!startedRunning) {
-          releasesBySend.current.set(begin.send, release);
-        }
-        runSendEffects(begin);
-        const submit = begin.effects.find(
-          (effect): effect is Extract<typeof effect, { kind: "submit" }> =>
-            effect.kind === "submit",
-        );
-        // The effect carries the delivery mode and the message id the core made.
-        return api.submitComposer(submit?.text ?? text, submit);
       },
-    })
-      .then((outcome) => {
-        if (outcome.kind === "skipped" || sendId === undefined) {
-          return;
-        }
-        releasesBySend.current.delete(sendId);
-        // A failed send hands the text back as the draft; the core puts it back unless the user
-        // typed meanwhile or a newer send's text is back, and gives back the annotations.
-        runSendEffects(
-          windowCore.sendSettled(
-            sendId,
-            outcome.state?.composerDraft,
-            outcome.state?.sendError,
-            text,
-            Boolean(sentAnnotations?.taken.length),
+    });
+  };
+
+  const retryFailedMessage = (messageId: string, attachmentIds: readonly string[]) => {
+    withHost((host, thread) => {
+      runSend(host, thread, {
+        attachmentIds,
+        begin: () =>
+          windowCore.retryFailed(
+            thread.workspaceId,
+            thread.sessionId,
+            messageId,
+            hostMessages(snapshot),
+            selectedSession?.status === "running",
           ),
-        );
-      })
-      .catch(logUnexpectedActionError);
+      });
+    });
+  };
+
+  const editFailedMessage = (messageId: string) => {
+    withHost((host, thread) => {
+      const result = windowCore.editFailed(
+        thread.workspaceId,
+        thread.sessionId,
+        messageId,
+        hostMessages(snapshot),
+      );
+      applyComposerDraftResult(result);
+      result.effects
+        .filter((effect) => effect.kind === "edit-failed")
+        .forEach((effect) => {
+          void runStateAction({
+            key: composerEditFailedKey(thread.workspaceId, thread.sessionId),
+            label: "Editing...",
+            run: () => host.editFailedMessage(effect.messageId),
+          }).catch(logUnexpectedActionError);
+        });
+      renderAgain();
+      composerRef.current?.focus();
+    });
   };
 
   const handlePickAttachments = () => {
@@ -401,19 +481,13 @@ export function useSessionComposer(params: UseSessionComposerParams) {
   };
 
   const handleRemoveAttachment = (attachmentId: string) => {
-    const sessionTarget = target();
-    if (!api || !sessionTarget) {
-      return;
-    }
-    void runStateAction({
-      key: composerRemoveAttachmentKey(
-        sessionTarget.workspaceId,
-        sessionTarget.sessionId,
-        attachmentId,
-      ),
-      label: "Removing attachment...",
-      run: () => api.removeComposerAttachment(attachmentId),
-    }).catch(logUnexpectedActionError);
+    withHost((host, thread) => {
+      void runStateAction({
+        key: composerRemoveAttachmentKey(thread.workspaceId, thread.sessionId, attachmentId),
+        label: "Removing attachment...",
+        run: () => host.removeComposerAttachment(attachmentId),
+      }).catch(logUnexpectedActionError);
+    });
   };
 
   const handleEditQueuedMessage = (messageId: string) => {
@@ -645,6 +719,8 @@ export function useSessionComposer(params: UseSessionComposerParams) {
       ? answering.get(`${workspaceId}:${selectedSessionId}`)
       : undefined;
 
+  // One object for the timeline, so it does not render again with each keystroke.
+  const messageActions = useStableProps({ retry: retryFailedMessage, edit: editFailedMessage });
   return {
     answerKey,
     composerAttachments,
@@ -661,5 +737,6 @@ export function useSessionComposer(params: UseSessionComposerParams) {
     handleComposerDrop,
     handlePastedClipboardImage,
     handleComposerKeyDown,
+    messageActions,
   };
 }

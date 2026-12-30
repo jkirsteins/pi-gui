@@ -13,6 +13,7 @@ import type {
   TimelineTurnMarker,
   TimelineWorkingIndicator,
 } from "../../../contracts/timeline-types";
+import type { TimelineOutgoingMessage } from "../../../contracts/timeline-types";
 import type { ScheduledTaskOrigin } from "../../../contracts/scheduled-tasks";
 import { extensionToolRowLabel } from "../../../contracts/tool-labels";
 import { useExtensionToolLabel } from "../extensions/extension-tool-labels";
@@ -51,6 +52,14 @@ import {
 import { extensionToLanguage } from "../../ui/syntax-highlight";
 
 /** Whether the shown thread's run is being stopped; a context, so it reaches the memoised rows. */
+/** Retry and Edit of a message that was not sent. */
+export interface MessageActions {
+  readonly retry: (messageId: string, attachmentIds: readonly string[]) => void;
+  readonly edit: (messageId: string) => void;
+}
+
+export const MessageActionsContext = createContext<MessageActions | null>(null);
+
 export const StoppingContext = createContext(false);
 
 export function TimelineItem({
@@ -206,6 +215,34 @@ function TimelineCustomMessage({ item }: { readonly item: SessionTranscriptCusto
   );
 }
 
+function SendStatus({ item }: { readonly item: TimelineOutgoingMessage }) {
+  const actions = useContext(MessageActionsContext);
+  return item.sendStatus?.map((status) => (
+    <div
+      key={status.state}
+      className={`timeline-item__send-status timeline-item__send-status--${status.state}`}
+      data-testid="send-status"
+    >
+      <span className="timeline-item__send-label">{status.label}</span>
+      {status.reasons.map((reason) => (
+        <span key={reason} className="timeline-item__send-reason">
+          {reason}
+        </span>
+      ))}
+      {status.actions.map(({ kind, label }) => (
+        <button
+          key={kind}
+          type="button"
+          className="timeline-item__send-action"
+          onClick={() => actions?.[kind](item.id, item.attachmentIds)}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  ));
+}
+
 function TimelineMessage({
   item,
   sourceMessageIndex,
@@ -285,6 +322,7 @@ function TimelineMessage({
               <MessageMarkdown annotationRoot pathImages text={body} />
             )}
           </div>
+          <SendStatus item={item as TimelineOutgoingMessage} />
         </div>
         {markers}
       </article>
