@@ -599,6 +599,8 @@ export class DesktopAppStore {
   private workflowRecords: readonly WorkflowRecord[] = [];
   private workflowTimer: NodeJS.Timeout | undefined;
   private readonly attachmentStore: AttachmentStore;
+  /** The saves after pi took a message; the quit waits for them. */
+  private readonly takenMessageSaves = new Set<Promise<void>>();
   /** The threads whose composer attachments are in memory; the file is not read again. */
   private readonly composerAttachmentsRead = new Set<string>();
   private readonly uiStatePersistence: UiStatePersistence;
@@ -1080,7 +1082,13 @@ export class DesktopAppStore {
       persistComposerAttachments: (key, attachments) =>
         this.persistComposerAttachments(key, attachments),
       persistUiState: () => this.persistUiState(),
-      unsentMessageTaken: (sessionRef, messageId) => this.unsentMessageTaken(sessionRef, messageId),
+      unsentMessageTaken: (sessionRef, messageId) => {
+        const save = this.unsentMessageTaken(sessionRef, messageId);
+        this.takenMessageSaves.add(save);
+        const done = () => void this.takenMessageSaves.delete(save);
+        void save.then(done, done);
+        return save;
+      },
       schedulePersistUiState: () => this.schedulePersistUiState(),
       recordUserMessageRecency: (sessionRef) => this.recordUserMessageRecency(sessionRef),
       getQueuedComposerMessages: (sessionRef) => this.getQueuedComposerMessages(sessionRef),
@@ -1774,6 +1782,7 @@ export class DesktopAppStore {
   async flushPersistence(): Promise<void> {
     this.streamingUiPublisher.clear();
     await this.initialize();
+    await Promise.allSettled(this.takenMessageSaves);
     await this.persistUiState();
     await this.persistScheduledTasks();
     await this.scriptRuns.flush();

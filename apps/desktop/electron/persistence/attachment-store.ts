@@ -27,11 +27,17 @@ export class AttachmentStore {
   }
 
   async write(sessionKey: string, data: readonly ComposerAttachment[]): Promise<void> {
-    decodeAttachments(data);
+    const kept = new Set(decodeAttachments(data).map((attachment) => attachment.id));
     await writeFileAtomicQueued(
       this.filePath(sessionKey),
       `${JSON.stringify(data, null, 2)}\n`,
       decodeAttachments,
+      {
+        removeBackupWhen: (saved) =>
+          (saved as ComposerAttachment[]).some(
+            (attachment) => attachment.kind === "image" && !kept.has(attachment.id),
+          ),
+      },
     );
   }
 

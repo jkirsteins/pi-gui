@@ -189,6 +189,7 @@ test("a message and its image survive a killed app", async () => {
     );
     expect(saved).toHaveLength(1);
     expect(saved[0]).toContain('"type":"image"');
+    await expect.poll(() => savedAttachmentIds(userDataDir)).toEqual([]);
   } finally {
     await harness.close();
     await model.close();

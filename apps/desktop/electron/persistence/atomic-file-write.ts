@@ -22,6 +22,8 @@ export async function writeFileAtomicQueued(
     readonly preserveExistingAs?: (validatedValue: unknown) => string | undefined;
     /** After the first successful write of this path in the process, skip reading and validating the saved file. */
     readonly validateExistingOnce?: boolean;
+    /** True when the new bytes drop something the backup must not keep either. */
+    readonly removeBackupWhen?: (validatedValue: unknown) => boolean;
   },
 ): Promise<void> {
   await enqueueWrite(filePath, async () => {
@@ -69,6 +71,9 @@ export async function writeFileAtomicQueued(
       throw error;
     }
 
+    if (validated !== undefined && options?.removeBackupWhen?.(validated)) {
+      await cleanupTempFile(`${filePath}.bak`);
+    }
     await fsyncDir(dir);
     if (options?.validateExistingOnce) validatedPaths.add(filePath);
   });
