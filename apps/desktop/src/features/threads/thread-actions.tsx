@@ -4,6 +4,7 @@ import { formatShortcut } from "../../../contracts/ipc";
 import { threadMenu, type ThreadMenuName } from "../../../contracts/thread-action-facts";
 import {
   threadArchiveKey,
+  threadPauseKey,
   threadPinKey,
   threadReadKey,
   threadRenameKey,
@@ -14,8 +15,10 @@ import {
   CheckIcon,
   ClockIcon,
   CopyIcon,
+  PauseIcon,
   PencilIcon,
   PinIcon,
+  PlayIcon,
   RestoreIcon,
 } from "../../ui/icons";
 
@@ -28,6 +31,8 @@ export type ThreadActionId =
   | "rename-thread"
   | "pin-thread"
   | "archive-thread"
+  | "pause-thread"
+  | "resume-thread"
   | "restore-thread"
   | "mark-read"
   | "scheduled-task"
@@ -60,6 +65,8 @@ export interface ThreadActionHandlers {
   readonly setPinned: (subject: ThreadActionSubject, pinned: boolean) => void;
   readonly archive: (subject: ThreadActionSubject) => void;
   readonly restore: (subject: ThreadActionSubject) => void;
+  readonly pause: (subject: ThreadActionSubject) => void;
+  readonly resume: (subject: ThreadActionSubject) => void;
   readonly markRead: (subject: ThreadActionSubject) => void;
   readonly openScheduledTask: (subject: ThreadActionSubject) => void;
   readonly copySessionId: (subject: ThreadActionSubject) => void;
@@ -99,6 +106,16 @@ const scheduledEntry =
     run: () => handlers.openScheduledTask(subject),
   });
 
+const resumeEntry =
+  (title: string): MenuEntry =>
+  (subject, handlers) => ({
+    id: "resume-thread",
+    title,
+    icon: <PlayIcon />,
+    busyKey: threadKey(threadPauseKey, subject),
+    run: () => handlers.resume(subject),
+  });
+
 /** What each entry that the core names shows and does. */
 const MENU_ENTRIES: Record<ThreadMenuName, MenuEntry> = {
   rename: (subject, handlers) => ({
@@ -126,6 +143,15 @@ const MENU_ENTRIES: Record<ThreadMenuName, MenuEntry> = {
     busyKey: threadKey(threadArchiveKey, subject),
     run: () => handlers.archive(subject),
   }),
+  pause: (subject, handlers) => ({
+    id: "pause-thread",
+    title: "Pause thread",
+    icon: <PauseIcon />,
+    busyKey: threadKey(threadPauseKey, subject),
+    run: () => handlers.pause(subject),
+  }),
+  resume: resumeEntry("Resume thread"),
+  resumeAnyway: resumeEntry("Resume thread anyway"),
   markRead: (subject, handlers) => ({
     id: "mark-read",
     title: "Mark as read",
@@ -155,6 +181,7 @@ export function buildThreadActions(
     taskMember: Boolean(subject.taskMember),
     worktreeRemoved: Boolean(subject.worktreeRemoved),
     scheduled: handlers.hasScheduledTask(subject),
+    session,
   }).map((name) => MENU_ENTRIES[name](subject, handlers));
 }
 

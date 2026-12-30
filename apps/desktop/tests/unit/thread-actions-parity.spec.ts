@@ -150,6 +150,8 @@ function menu(subject: ThreadActionSubject, platform: NodeJS.Platform, scheduled
     markRead: record("mark-read"),
     openScheduledTask: record("scheduled"),
     copySessionId: record("copy"),
+    pause: record("pause"),
+    resume: record("resume"),
   };
   return buildThreadActions(subject, handlers).map((action: ThreadMenuAction) => {
     calls.length = 0;
@@ -174,6 +176,9 @@ function menus(workspaceId: string, session: SessionRecord): unknown {
       workspaceId,
       session: {
         ...session,
+        // The digests are of rules from before the pause entries.
+        pause: undefined,
+        pauseAvailable: undefined,
         archivedAt: flag(0) ? session.updatedAt : undefined,
         pinnedAt: flag(1) ? session.updatedAt : undefined,
         hasUnseenUpdate: flag(2),

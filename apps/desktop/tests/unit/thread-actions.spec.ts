@@ -36,6 +36,8 @@ function handlers(
     markRead: record("mark-read"),
     openScheduledTask: record("scheduled"),
     copySessionId: record("copy"),
+    pause: record("pause"),
+    resume: record("resume"),
   };
 }
 
@@ -86,4 +88,32 @@ test("state changes the list: pinned, unseen, scheduled and archived threads", (
     "Copy session ID",
   ]);
   expect(archived.some((action) => action.id === "archive-thread")).toBe(false);
+});
+
+test("the menu names the resume of a thread that a full disk paused", () => {
+  const menuOf = (cause: "disk" | "disk-cleared", archivedAt?: string) => {
+    const recorder = handlers("linux");
+    const actions = buildThreadActions(
+      {
+        workspaceId: "ws",
+        session: session({ pause: { state: "paused", cause }, ...(archivedAt ? { archivedAt } : {}) }),
+      },
+      recorder,
+    );
+    return { recorder, actions };
+  };
+  const full = menuOf("disk");
+  expect(titles(full.actions)).toContain("Resume thread anyway");
+  expect(titles(full.actions)).not.toContain("Resume thread");
+  const cleared = menuOf("disk-cleared");
+  expect(titles(cleared.actions)).toContain("Resume thread");
+  expect(titles(cleared.actions)).not.toContain("Resume thread anyway");
+  const archived = menuOf("disk", "x");
+  expect(titles(archived.actions)).not.toContain("Resume thread anyway");
+  expect(titles(archived.actions)).not.toContain("Resume thread");
+
+  for (const { recorder, actions } of [full, cleared]) {
+    actions.find((action) => action.id === "resume-thread")?.run();
+    expect(recorder.calls).toEqual(["resume"]);
+  }
 });

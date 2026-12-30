@@ -773,7 +773,7 @@
       "state": 0
     },
     "apps/desktop/src/features/threads/thread-pause-chip.tsx": {
-      "decisions": 15,
+      "decisions": 14,
       "state": 0
     },
     "apps/desktop/src/features/threads/thread-shortcut-hints.ts": {

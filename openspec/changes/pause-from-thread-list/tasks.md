@@ -7,12 +7,12 @@ In each group, write the test first and see it fail. The names of the tests are 
 ## 1. The shared rule (Decision 1)
 
 - [x] 1.1 Write the test in `crates/pi-client-core/tests/thread_actions.rs`. Implement `pause_action`, the menu entries and the wasm exports. Run the scenario of `shared-client-core`.
-- [ ] 1.2 Add the facts function, the menu flags and the names to `contracts/thread-action-facts.ts`. Run `thread-actions-parity.spec.ts`; its stored digests must not change.
+- [x] 1.2 Add the facts function, the menu flags and the names to `contracts/thread-action-facts.ts`. Run `thread-actions-parity.spec.ts`; its stored digests must not change.
 
 ## 2. The Mac's menu (Decision 2)
 
-- [ ] 2.1 Write the two new tests in `apps/desktop/tests/core/thread-pause.spec.ts` with its rig. Hold and fail the pause by replacing main's handler through `ipcMain._invokeHandlers`, as `stop-running-prompt.spec.ts` does.
-- [ ] 2.2 Implement Decision 2. Write the test of the full disk in `tests/unit/thread-actions.spec.ts`. For the palette, open it as `tests/core/command-palette.spec.ts` does. Run all scenarios of `thread-pause`, all of `thread-menu.spec.ts` and `thread-actions.spec.ts`, and `node scripts/check-client-core-owner.mjs`.
+- [x] 2.1 Write the two new tests in `apps/desktop/tests/core/thread-pause.spec.ts` with its rig. Hold and fail the pause by replacing main's handler through `ipcMain._invokeHandlers`, as `stop-running-prompt.spec.ts` does.
+- [x] 2.2 Implement Decision 2. Write the test of the full disk in `tests/unit/thread-actions.spec.ts`. For the palette, open it as `tests/core/command-palette.spec.ts` does. Run all scenarios of `thread-pause`, all of `thread-menu.spec.ts` and `thread-actions.spec.ts`, and `node scripts/check-client-core-owner.mjs`.
 
 ## 3. The protocol (Decision 3)
 
