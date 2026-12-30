@@ -1,3 +1,4 @@
+import type { BillingType } from "./billing.js";
 import type { SessionUsageSnapshot } from "./usage.js";
 import type { ThreadMessageDetails } from "./thread-message.js";
 import type {
@@ -89,6 +90,8 @@ export interface SessionConfig {
   readonly provider?: string;
   readonly modelId?: string;
   readonly thinkingLevel?: string;
+  /** The thread's billing type, when one is stored for its current provider. */
+  readonly billing?: BillingType;
 }
 
 export type SessionTreeNodeKind =
@@ -142,6 +145,14 @@ export interface NavigateSessionTreeResult {
 export interface SessionModelSelection {
   readonly provider: string;
   readonly modelId: string;
+  readonly billing?: BillingType;
+}
+
+export interface SessionModelPickOptions {
+  /** Tried in order when the selection is refused. */
+  readonly fallbacks?: readonly SessionModelSelection[];
+  /** The effort to set with the model; absent keeps the thread's. */
+  readonly thinkingLevel?: string;
 }
 
 export interface SessionMessageInput {
@@ -164,12 +175,18 @@ export interface SessionMessageInput {
   readonly literal?: boolean;
   /** Set when the message came from the paired phone; the driver marks it in the session file. */
   readonly sentFrom?: "phone";
+  /** The sender's id for this message, saved with it and used as its queue entry's id. */
+  readonly messageId?: string;
 }
 
 export interface CreateSessionOptions {
+  /** The new session's id, when the caller needs it before the session exists. */
+  readonly sessionId?: string;
   readonly title?: string;
   readonly initialModel?: SessionModelSelection;
   readonly initialThinkingLevel?: string;
+  /** The thread's billing type for its initial model's provider; set by the default rule when omitted. */
+  readonly billing?: "plan" | "api";
   /** Values for flags the session's extensions registered, applied when pi loads them. */
   readonly extensionFlagValues?: ExtensionFlagValues;
 }
@@ -182,6 +199,8 @@ export type ForkPosition = "before" | "at" | "after";
 export interface ForkSessionOptions {
   /** Target workspace for the forked session (the source workspace, or a new worktree). */
   readonly targetWorkspace: WorkspaceRef;
+  /** The fork's session id, chosen before the fork runs. */
+  readonly sessionId?: string;
   /** ID of the rendered source message selected as the fork point, when it maps to a session entry. */
   readonly sourceMessageId?: string;
   /** 0-based index of the rendered source message selected as the fork point. */
@@ -304,6 +323,8 @@ export interface ExtensionCompatibilityIssue {
 export interface RunFailedEvent extends SessionEventBase {
   readonly type: "runFailed";
   readonly error: SessionErrorInfo;
+  /** The provider whose refusal ended this run: the run's last provider response was refused. */
+  readonly limitProvider?: string;
 }
 
 export type HostUiResponse =
@@ -321,6 +342,8 @@ export type HostUiResponse =
   | {
       readonly requestId: string;
       readonly cancelled: true;
+      /** The user answered in text, which reaches the thread as a message. */
+      readonly replied?: true;
     };
 
 export interface HostUiTab {
@@ -381,7 +404,11 @@ export type HostUiRequest =
       readonly message: string;
       /** Shown in place of the message by hosts that can draw tabs. */
       readonly tabs?: readonly HostUiTab[];
+      /** The lead decision type this card covers, set by the lifecycle plugin. */
+      readonly decisionType?: string;
       readonly defaultValue?: boolean;
+      /** Shown again after pi-gui stopped, from its record. */
+      readonly restored?: boolean;
       readonly timeoutMs?: number;
     }
   | {
@@ -400,12 +427,28 @@ export type HostUiRequest =
       readonly allowMultiple?: boolean;
       /** The sender marked the card safe to answer from the thread's sidebar row. */
       readonly quickAnswer?: boolean;
+      /** The card notifies whatever the user's notification settings are. */
+      readonly alwaysNotify?: boolean;
       /** The sender takes the text typed with the answer (`onNote`). */
       readonly takesNote?: boolean;
       /** Progress text per option, shown in the sidebar row until that answer's outcome lands. */
       readonly quickAnswerProgress?: Readonly<Record<string, string>>;
       /** The lifecycle's ask_user question. */
       readonly askUser?: boolean;
+      /** The lead decision type this card covers, set by the lifecycle plugin. */
+      readonly decisionType?: string;
+      /**
+       * Set on a card an entry point's agent wrote about a card of a thread under it. `subtask` and
+       * `from` label the card's record. `aboutThread` is that thread, as workspace id and session
+       * id: the open card gets its labels from it. `passOn` names that thread's card and, for each
+       * option of this card in order, the answer pi-gui sends to it when the user picks the option.
+       */
+      readonly subtask?: { readonly taskId: string; readonly title: string };
+      readonly from?: string;
+      readonly aboutThread?: readonly [workspaceId: string, sessionId: string];
+      readonly passOn?: { readonly card: string; readonly answers: readonly string[] };
+      /** Shown again after pi-gui stopped, from its record. */
+      readonly restored?: boolean;
       readonly timeoutMs?: number;
     }
   | {
@@ -468,6 +511,35 @@ export interface SessionClosedEvent extends SessionEventBase {
   readonly reason: "manual" | "ended" | "failed";
 }
 
+export type ProviderLimitState = "refused" | "extraUsage" | "plan" | "served";
+
+export type LimitBilling = "plan" | "apiKey";
+
+export interface ProviderLimitEvent extends SessionEventBase {
+  readonly type: "providerLimit";
+  readonly provider: string;
+  readonly model: string;
+  /** pi's model display name, or the model id when the name is empty. */
+  readonly modelName: string;
+  /** Anthropic and OpenAI providers only. */
+  readonly billing?: LimitBilling;
+  readonly state: ProviderLimitState;
+  /** Refused only, when known. */
+  readonly resetsAt?: Timestamp;
+}
+
+/** The merge queue took the task's head place away: it stays approved and is fixed outside the queue. */
+export interface MergeQueueEjectedEvent extends SessionEventBase {
+  readonly type: "mergeQueueEjected";
+  readonly reason: string;
+}
+
+/** A thread's run started to wait for MCP servers it did not wait for before. */
+export interface McpWaitStartedEvent extends SessionEventBase {
+  readonly type: "mcpWaitStarted";
+  readonly servers: readonly string[];
+}
+
 export type SessionDriverEvent =
   | SessionOpenedEvent
   | SessionUpdatedEvent
@@ -483,23 +555,40 @@ export type SessionDriverEvent =
   | RunFailedEvent
   | HostUiRequestEvent
   | ExtensionCompatibilityIssueEvent
+  | ProviderLimitEvent
+  | MergeQueueEjectedEvent
+  | McpWaitStartedEvent
   | SessionClosedEvent;
 
 export type SessionEventListener = (event: SessionDriverEvent) => void | Promise<void>;
 export type Unsubscribe = () => void;
 
+/** `replaceQueuedMessages` refused: the edited message is delivered or removed. */
+export const QUEUED_MESSAGE_GONE_ERROR = "The queued message is gone.";
+
+export interface SendMessageOptions {
+  /** Called once pi took the message. With it, a message pi would defer is refused as busy. */
+  readonly onAccepted?: () => void;
+}
+
 export interface SessionDriver {
+  /** Whether the session file holds a user message with this id, on any branch. */
+  hasUserMessage(sessionRef: SessionRef, messageId: string): Promise<boolean>;
   createSession(workspace: WorkspaceRef, options?: CreateSessionOptions): Promise<SessionSnapshot>;
   validateForkSession(sourceRef: SessionRef, options: ForkSessionOptions): Promise<void>;
   forkSession(sourceRef: SessionRef, options: ForkSessionOptions): Promise<ForkSessionResult>;
   openSession(sessionRef: SessionRef): Promise<SessionSnapshot>;
   archiveSession(sessionRef: SessionRef): Promise<void>;
   unarchiveSession(sessionRef: SessionRef): Promise<void>;
-  sendUserMessage(sessionRef: SessionRef, input: SessionMessageInput): Promise<void>;
+  sendUserMessage(
+    sessionRef: SessionRef,
+    input: SessionMessageInput,
+    options?: SendMessageOptions,
+  ): Promise<void>;
   replaceQueuedMessages(
     sessionRef: SessionRef,
     messages: readonly SessionQueuedMessage[],
-    options?: { readonly restoresArchived?: boolean },
+    options?: { readonly restoresArchived?: boolean; readonly editedMessageId?: string },
   ): Promise<void>;
   cancelCurrentRun(
     sessionRef: SessionRef,
@@ -512,9 +601,26 @@ export interface SessionDriver {
     sessionRef: SessionRef,
     note: { readonly customType: string; readonly text: string },
   ): Promise<void>;
-  setSessionModel(sessionRef: SessionRef, selection: SessionModelSelection): Promise<void>;
-  setSessionThinkingLevel(sessionRef: SessionRef, thinkingLevel: string): Promise<void>;
-  renameSession(sessionRef: SessionRef, title: string): Promise<void>;
+  /** Returns the thread's config after the change. */
+  setSessionModel(
+    sessionRef: SessionRef,
+    selection: SessionModelSelection,
+    options?: SessionModelPickOptions,
+  ): Promise<SessionConfig>;
+  /** Without a level, sets what a new thread starts on. Returns the level really set. */
+  setSessionThinkingLevel(
+    sessionRef: SessionRef,
+    thinkingLevel: string | undefined,
+  ): Promise<string>;
+  /**
+   * With `overPlaceholders`, the title applies only while the session's live name is one of these
+   * titles, and keeps the text in front of "New thread".
+   */
+  renameSession(
+    sessionRef: SessionRef,
+    title: string,
+    options?: { readonly overPlaceholders?: readonly string[] },
+  ): Promise<void>;
   compactSession(sessionRef: SessionRef, customInstructions?: string): Promise<void>;
   reloadSession(sessionRef: SessionRef): Promise<void>;
   getSessionTree(sessionRef: SessionRef): Promise<SessionTreeSnapshot>;
@@ -527,6 +633,14 @@ export interface SessionDriver {
     sessionRef: SessionRef,
   ): Promise<readonly import("./runtime-types.js").RuntimeCommandRecord[]>;
   respondToHostUiRequest(sessionRef: SessionRef, response: HostUiResponse): Promise<void>;
+  /**
+   * Shows again the marked questions of the thread that no user message follows, from their
+   * records, and clears the other marks. Returns the ids shown again.
+   */
+  restoreQuestions(
+    sessionRef: SessionRef,
+    requestIds: readonly string[],
+  ): Promise<readonly string[]>;
   subscribe(sessionRef: SessionRef, listener: SessionEventListener): Unsubscribe;
   closeSession(sessionRef: SessionRef): Promise<void>;
 }

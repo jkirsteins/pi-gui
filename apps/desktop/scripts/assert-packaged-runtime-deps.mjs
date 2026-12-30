@@ -7,6 +7,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { fileURLToPath } from "node:url";
 import semver from "semver";
+import { parse } from "yaml";
 
 const requiredPackages = [
   // Keep packaging-sensitive runtime transitive deps explicit; electron-builder
@@ -93,20 +94,16 @@ const packagePlatform = (process.env.PI_APP_PACKAGE_PLATFORM ?? process.platform
   .toLowerCase();
 const releaseDir = path.resolve(desktopDir, process.env.PI_APP_TEST_RELEASE_DIR ?? "release");
 const asarPath = resolveAsarPath(releaseDir, packagePlatform);
-const notificationHelperPath =
+const macExecutablesDir =
   packagePlatform === "darwin"
-    ? path.join(
-        releaseDir,
-        "mac-arm64",
-        "pi-gui.app",
-        "Contents",
-        "MacOS",
-        "pi-gui-notification-status-helper",
-      )
+    ? path.join(releaseDir, "mac-arm64", "pi-gui.app", "Contents", "MacOS")
     : undefined;
+const notificationHelperPath =
+  macExecutablesDir && path.join(macExecutablesDir, "pi-gui-notification-status-helper");
+const processGuardPath = macExecutablesDir && path.join(macExecutablesDir, "pi-gui-process-guard");
 const pnpmBinary = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 const piCodingAgentPackageName = "@earendil-works/pi-coding-agent";
-const requiredPiCodingAgentVersion = "1.8.0";
+const requiredPiCodingAgentVersion = readLockedPiCodingAgentVersion();
 const modelChecks = [
   ...["openai", "openai-codex", "github-copilot"].flatMap((provider) =>
     ["sol", "luna"].map((variant) => ({
@@ -213,7 +210,19 @@ try {
 // Preserve a verification failure if cleanup also failed.
 if (cleanupError) throw cleanupError;
 
+if (processGuardPath && !existsSync(processGuardPath)) {
+  throw new Error(`Packaged app is missing the process guard: ${processGuardPath}`);
+}
+
 console.log(`Verified packaged runtime dependencies in ${asarPath}`);
+
+// The lockfile holds the exact version the desktop app depends on. package.json only holds a range.
+function readLockedPiCodingAgentVersion() {
+  const lockfile = parse(readFileSync(path.resolve(desktopDir, "../../pnpm-lock.yaml"), "utf8"));
+  const locked = lockfile.importers["apps/desktop"].dependencies[piCodingAgentPackageName].version;
+  // pnpm appends the resolved peer dependencies in parentheses.
+  return locked.split("(")[0];
+}
 
 function resolveAsarPath(releaseDir, packagePlatform) {
   if (packagePlatform === "darwin") {

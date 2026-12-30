@@ -184,7 +184,7 @@ test("children nest under their parent; the archive tool archives idle own child
       "child-1",
       "child-3",
     ]);
-    const notOwn = "Only direct child threads of this thread can be archived.";
+    const notOwn = "Only threads under this thread can be archived.";
     expect(result.details?.skipped).toEqual([
       { threadId: "child-2", reason: notOwn },
       { threadId: parent.sessionId, reason: notOwn },
@@ -209,7 +209,7 @@ test("children nest under their parent; the archive tool archives idle own child
     });
     expect(repeat.details?.archived).toEqual([]);
     const before = await getDesktopState(window);
-    expect(before.orchestrationChildren).toHaveLength(4);
+    expect(before.childThreadLinks).toHaveLength(4);
     expect(
       before.workspaces
         .flatMap((ws) => ws.sessions)
@@ -257,7 +257,7 @@ test("children nest under their parent; the archive tool archives idle own child
       await expect(window.getByTestId("composer")).toHaveValue(other.draft);
       expect(await getSelectedTranscript(window)).toEqual(other.history);
     }
-    expect((await getDesktopState(window)).orchestrationChildren).toHaveLength(4);
+    expect((await getDesktopState(window)).childThreadLinks).toHaveLength(4);
   } finally {
     await harness.close();
   }

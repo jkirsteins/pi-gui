@@ -66,7 +66,6 @@ function raceHost(status: "idle" | "running") {
       title: "Target",
       status,
     }),
-    mcpSendBlock: () => undefined,
     hasPendingQuestion: () => dialogs.size > 0,
     pendingDialog: (_ref: SessionRef, requestId: string) => dialogs.get(requestId) as never,
     sendHostUiResponse: async (_ref: SessionRef, response: { requestId: string }) => {
@@ -80,6 +79,8 @@ function raceHost(status: "idle" | "running") {
     passTurnGate: () => Promise.resolve(),
     waitForStartingPrompt: () => Promise.resolve(),
     isThreadPaused: () => false,
+    hasRestoredCard: () => false,
+    diskLevel: () => "normal" as const,
     releaseTurn: () => undefined,
     consumeInterruptedRun: () => false,
     noteQueuedTurn: () => undefined,
@@ -87,6 +88,7 @@ function raceHost(status: "idle" | "running") {
     setQueuedComposerEditState: () => undefined,
     persistComposerAttachments: async () => undefined,
     closePendingQuestions: async () => undefined,
+    closeQuestionsForStop: async () => undefined,
     recordUserMessageRecency: () => true,
     publishSelectedTranscriptFor: () => undefined,
     publishComposerAttachments: () => undefined,
@@ -162,7 +164,7 @@ test("the first answer wins and a later one changes nothing", async () => {
   await new Promise((resolve) => setImmediate(resolve));
   expect(await text.owner.answerCardFromPhone(ref, { requestId: "c3", option: 0 })).toEqual({
     ok: false,
-    error: "Closed on the desktop without an answer.",
+    error: "Answered on the desktop in text.",
   });
   textHeld.release();
   await deskText;

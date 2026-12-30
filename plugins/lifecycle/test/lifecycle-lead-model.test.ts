@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 
-const OPUS = "claude-bridge/claude-opus-5-5";
+const OPUS = "claude-bridge/claude-opus-5-6";
 
 interface Opts {
   flags?: Record<string, unknown>;
@@ -15,6 +15,8 @@ interface Opts {
   refused?: string[];
   where?: "worktree" | "primary" | "no-openspec";
   savedLead?: boolean;
+  savedRole?: string;
+  picks?: { model: boolean; effort?: string };
 }
 
 function setup(opts: Opts = {}) {
@@ -46,7 +48,14 @@ function setup(opts: Opts = {}) {
       customType: "lifecycle-role",
       data: { kind: "role", role: "lead", task: "x", effort: "medium" },
     });
+  if (opts.savedRole)
+    entries.push({
+      type: "custom",
+      customType: "lifecycle-role",
+      data: { kind: "role", role: opts.savedRole, task: "x", effort: "medium" },
+    });
   const state = { level: opts.level ?? "high" };
+  const picks = opts.picks ?? { model: false };
   const fakePi = {
     on: (event: string, handler: (event: unknown, ctx: unknown) => Promise<unknown>) =>
       handlers.set(event, handler),
@@ -70,11 +79,21 @@ function setup(opts: Opts = {}) {
     registerTool: () => {},
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
+    registerCommand: () => {},
     registerFlag: (name: string, o: { type: string }) => {
       flagTypes[name] = o.type;
     },
     getFlag: (name: string) => opts.flags?.[name],
-    events: { on: () => () => {}, emit: () => true },
+    events: {
+      on: () => () => {},
+      emit: (channel: string, data: unknown) => {
+        if (channel === "pi-gui:decision-policy")
+          (data as { reply: (answer: Promise<unknown>) => void }).reply(
+            Promise.resolve({ values: {}, picks: { ...picks } }),
+          );
+        return true;
+      },
+    },
   };
   const ctx = {
     cwd: opts.where === "primary" ? main : wt,
@@ -113,6 +132,21 @@ function setup(opts: Opts = {}) {
       ctx,
     );
   };
+  const toolResult = async (details: unknown) => {
+    await handlers.get("session_start")?.({}, ctx);
+    await handlers.get("tool_result")?.(
+      {
+        type: "tool_result",
+        toolName: "propose_epic_plan",
+        toolCallId: "c",
+        input: {},
+        content: [],
+        details,
+        isError: false,
+      },
+      ctx,
+    );
+  };
   const role = () =>
     saved.filter((s) => s.customType === "lifecycle-role").at(-1)?.data as
       { kind?: string; role?: string } | undefined;
@@ -120,6 +154,7 @@ function setup(opts: Opts = {}) {
     handlers,
     ctx,
     state,
+    picks,
     flagTypes,
     models,
     efforts,
@@ -128,6 +163,7 @@ function setup(opts: Opts = {}) {
     input,
     threadMessage,
     laterRun,
+    toolResult,
     role,
   };
 }
@@ -138,19 +174,19 @@ test("a lead started with untouched pickers runs on the table's lead model and e
   assert.deepEqual(t.models, [OPUS]);
   assert.equal(t.state.level, "medium");
   assert.equal(t.role()?.role, "lead");
-  assert.equal(t.flagTypes["pi-gui-model-picked"], "boolean");
-  assert.equal(t.flagTypes["pi-gui-effort-picked"], "string");
+  assert.equal(t.flagTypes["pi-gui-model-picked"], undefined);
+  assert.equal(t.flagTypes["pi-gui-effort-picked"], undefined);
 });
 
 test("a lead whose model was picked in the composer keeps it and takes the table effort", async () => {
-  const t = setup({ flags: { "pi-gui-model-picked": true } });
+  const t = setup({ picks: { model: true } });
   await t.input("Fix the sidebar");
   assert.deepEqual(t.models, []);
   assert.equal(t.state.level, "medium");
 });
 
 test("a lead whose effort was picked in the composer keeps it and takes the table model", async () => {
-  const t = setup({ flags: { "pi-gui-effort-picked": "low" }, level: "off" });
+  const t = setup({ picks: { model: false, effort: "low" }, level: "off" });
   await t.input("Fix the sidebar");
   assert.deepEqual(t.models, [OPUS]);
   assert.equal(t.state.level, "low");
@@ -209,4 +245,54 @@ test("a lead whose table model is not available keeps its model, leads, and says
     assert.equal(t.messages[0]?.display, true);
     assert.ok(String(t.messages[0]?.content).includes(OPUS));
   }
+});
+
+test("a lead whose epic plan is approved runs its next request at high effort", async () => {
+  const t = setup();
+  await t.laterRun("Fix the sidebar");
+  assert.equal(t.state.level, "medium");
+  const before = t.efforts.length;
+  await t.toolResult({ workflowApproved: true });
+  assert.deepEqual(t.efforts.slice(before), ["high"]);
+  assert.equal(t.state.level, "high");
+});
+
+test("a lead with a picked effort keeps it when its epic plan is approved", async () => {
+  const t = setup();
+  await t.laterRun("Fix the sidebar");
+  assert.equal(t.state.level, "medium");
+  // The user picks an effort in the running thread.
+  t.picks.effort = "low";
+  t.state.level = "low";
+  const before = t.efforts.length;
+  await t.toolResult({ workflowApproved: true });
+  assert.equal(t.efforts.length, before);
+  assert.equal(t.state.level, "low");
+});
+
+test("an effort the user sets after the epic plan is approved is left alone", async () => {
+  const t = setup();
+  await t.laterRun("Fix the sidebar");
+  await t.toolResult({ workflowApproved: true });
+  t.state.level = "low";
+  const before = t.efforts.length;
+  await t.laterRun("Continue");
+  assert.equal(t.efforts.length, before);
+  assert.equal(t.state.level, "low");
+});
+
+test("results without an approval and threads that are not the lead change no effort", async () => {
+  const lead = setup();
+  await lead.laterRun("Fix the sidebar");
+  const before = lead.efforts.length;
+  await lead.toolResult({});
+  assert.equal(lead.efforts.length, before);
+
+  const primary = setup({ where: "primary", savedRole: "lead" });
+  await primary.toolResult({ workflowApproved: true });
+  assert.deepEqual(primary.efforts, []);
+
+  const designer = setup({ savedRole: "designer" });
+  await designer.toolResult({ workflowApproved: true });
+  assert.deepEqual(designer.efforts, []);
 });

@@ -15,7 +15,8 @@ import type { ScheduledTaskRuntimeBridge } from "../../electron/scheduled-tasks/
 import { createWorkflowOwner } from "../../electron/workflows/app-store-workflows";
 import { createProposeEpicPlanTool } from "../../electron/workflows/workflow-runtime";
 import type { WorkflowRecord } from "../../contracts/workflows";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { createOrchestrationRuntimeExtension } from "../../electron/orchestration/orchestration-runtime";
 import type { ScheduledTaskSchedule } from "../../contracts/scheduled-tasks";
 
 function threadContext(cwd: string, sessionId: string): ExtensionContext {
@@ -183,11 +184,16 @@ test("two plans proposed at once through the runtime bridge store one workflow",
     },
     workspacePath: () => undefined,
     isArchived: () => false,
+    isArchiving: () => false,
     isRunning: () => false,
     archiveLead: async () => undefined,
     publishWorkflows: () => undefined,
     pendingDialogs: () => [],
-    appendQuestionRecord: async () => undefined,
+    openDialogThreads: () => [],
+    decidesPlanChanges: () => false,
+    cardRoute: () => undefined,
+    appendNote: async () => undefined,
+    appendNoteOnce: async () => true,
     respond: async () => undefined,
     threadTitle: () => "",
     startLead: () => Promise.reject(new Error("unused")),
@@ -213,6 +219,7 @@ test("two plans proposed at once through the runtime bridge store one workflow",
         loadBacklog: async () => backlog as never,
         workflowOf: () => null,
         changeWorkflow: async () => ({ saved: false, reason: "not expected" }),
+        decidesPlanChanges: () => false,
         answerQuestion: async () => ({ answered: false, reason: "not expected" }),
         // main's `addWorkflow` awaits initialization, then checks and saves in one step
         approve: async (caller, workflow) => {
@@ -247,4 +254,45 @@ test("two plans proposed at once through the runtime bridge store one workflow",
   expect(saved).toHaveLength(1);
   expect(saved[0]).toMatchObject({ workspaceId: "workspace-1", sessionId: "session-7" });
   expect(replies.filter((text) => text.includes("already runs a workflow"))).toHaveLength(1);
+});
+
+test("a merge notice event reaches main for the thread that sent it", async () => {
+  const seen: { cwd: string; sessionId: string; body: string }[] = [];
+  const bridge = {
+    mergeNotice: (ctx: ExtensionContext, body: string) => {
+      seen.push({
+        cwd: ctx.sessionManager.getCwd?.() ?? ctx.cwd,
+        sessionId: ctx.sessionManager.getSessionId(),
+        body,
+      });
+    },
+  } as unknown as OrchestrationRuntimeBridge;
+  const link = channel(createOrchestrationHostHandlers(bridge));
+  const handlers = new Map<string, ((data: unknown) => void)[]>();
+  let sessionStart: ((event: unknown, ctx: ExtensionContext) => void) | undefined;
+  const pi = {
+    registerTool: () => undefined,
+    on: (name: string, handler: typeof sessionStart) => {
+      if (name === "session_start") sessionStart = handler;
+    },
+    events: {
+      on: (name: string, handler: (data: unknown) => void) => {
+        handlers.set(name, [...(handlers.get(name) ?? []), handler]);
+      },
+      emit: (name: string, data: unknown) => {
+        for (const handler of handlers.get(name) ?? []) handler(data);
+      },
+    },
+  } as unknown as ExtensionAPI;
+  await createOrchestrationRuntimeExtension(
+    createRuntimeOrchestrationBridge(link.callMain, link.notifyMain),
+  )(pi);
+  sessionStart?.({ type: "session_start" }, threadContext("/work/project", "session-7"));
+
+  pi.events.emit("pi-gui:merge-notice", { sessionId: "another", body: "PR #1 merged." });
+  pi.events.emit("pi-gui:merge-notice", { body: "PR #2 merged." });
+  pi.events.emit("pi-gui:merge-notice", { sessionId: "session-7", body: "PR #21 merged." });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  expect(seen).toEqual([{ cwd: "/work/project", sessionId: "session-7", body: "PR #21 merged." }]);
 });

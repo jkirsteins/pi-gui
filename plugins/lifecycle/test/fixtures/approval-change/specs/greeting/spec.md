@@ -8,4 +8,3 @@ The system SHALL greet.
 
 - **WHEN** Ann opens the app
 - **THEN** it says hello
-- **Verified by:** `node --test greeting`

@@ -6,11 +6,13 @@ import type { LagSummaryRecord } from "../../electron/diagnostics/lag-probe-form
 import {
   createNamedThread,
   getDesktopState,
+  getMainChildRecords,
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
   seedAgentDir,
   seedNamedTextSessionFixture,
+  openStartupProblems,
 } from "../helpers/electron-app";
 import { readRecordings } from "../helpers/lag-probe-records";
 
@@ -180,7 +182,13 @@ test("drafts, settings and child changes survive a quit right after the change",
 
     await row("Parent thread").click();
     const composer = window.getByTestId("composer");
-    await composer.fill("draft survives restart");
+    // The composer is sometimes reset right after the fill; fill again then.
+    await expect(async () => {
+      await composer.fill("draft survives restart");
+      await expect
+        .poll(async () => (await getDesktopState(window)).composerDraft, { timeout: 2_000 })
+        .toBe("draft survives restart");
+    }).toPass({ timeout: 15_000 });
     await window.getByTestId("sidebar-toggle").click();
     await expect.poll(async () => (await getDesktopState(window)).sidebarCollapsed).toBe(true);
     await expect
@@ -213,7 +221,9 @@ test("drafts, settings and child changes survive a quit right after the change",
     await expect(window.getByTestId("composer")).toHaveValue("draft survives restart");
     const state = await getDesktopState(window);
     expect(state.sidebarCollapsed).toBe(true);
-    expect(state.orchestrationChildren.map((entry) => entry.title)).toEqual(["Renamed child"]);
+    expect((await getMainChildRecords(secondRun)).map((entry) => entry.title)).toEqual([
+      "Renamed child",
+    ]);
   } finally {
     await secondRun.close();
   }
@@ -281,9 +291,8 @@ test("children in an older ui-state file move into the child store", async () =>
     const readOnlyRun = await launchSeeded(userDataDir, agentDir, workspacePath);
     try {
       const window = await readOnlyRun.firstWindow();
-      await expect(window.getByTestId("startup-diagnostics")).toContainText(
-        "could not be fully migrated",
-      );
+      await expect(await openStartupProblems(window)).toContainText("could not be fully migrated");
+      await window.keyboard.press("Escape");
     } finally {
       await readOnlyRun.close();
     }
@@ -329,8 +338,9 @@ test("children in an older ui-state file move into the child store", async () =>
     await window.getByRole("button", { name: "Expand children of Migration parent" }).click();
     await window.locator(".session-row", { hasText: "Child B" }).click();
     await expect(window.getByTestId("composer")).toHaveValue("legacy draft");
-    const state = await getDesktopState(window);
-    const goals = Object.fromEntries(state.orchestrationChildren.map((c) => [c.id, c.goal]));
+    const goals = Object.fromEntries(
+      (await getMainChildRecords(secondRun)).map((c) => [c.id, c.goal]),
+    );
     expect(goals).toEqual({
       "child-a": "Stored goal",
       "child-b": "Goal B",

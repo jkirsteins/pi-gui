@@ -78,7 +78,7 @@ test("one icon and keyboard shortcuts toggle the selected workspace tool", async
     await expect(terminal).toBeVisible();
     await expect(
       window.getByRole("tablist", { name: "Workspace tools" }).getByRole("tab"),
-    ).toHaveCount(3);
+    ).toHaveCount(4);
 
     // Cmd+R reaches Review from the terminal on macOS; Ctrl+R stays with the shell elsewhere.
     await terminal.locator(".xterm").click();

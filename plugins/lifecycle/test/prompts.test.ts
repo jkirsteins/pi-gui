@@ -1,10 +1,22 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import lifecycle from "../extensions/lifecycle.ts";
 import { marked } from "marked";
+import { buildGatePrompt } from "../src/gate-agent.ts";
 import { SIZE_NOTE_THRESHOLD } from "../src/gates.ts";
+import { readCheckRetries } from "../src/check-retries.ts";
+import { taskDir } from "../src/state.ts";
 
 const dir = new URL("../prompts/", import.meta.url);
 const read = (name: string) => readFileSync(new URL(name, dir), "utf8");
@@ -21,7 +33,7 @@ const BLOCKING_RULES = [
   "- A finding is BLOCKING only if it is on lines this pull request changed and it meets one of these rules:",
   "  1. A demonstrated defect: a failing test, or a run that reproduces it.",
   "  2. A precise code argument that names a reachable trigger, the invariant it breaks and the material consequence. This covers defects such as races and data loss that a run cannot show.",
-  "  3. A check that misses a failure the review bar covers, shown by running the check against that failure. A Plan task has no review bar, so this rule does not apply there.",
+  "  3. A check that misses a failure the review bar covers, shown by running the check against that failure.",
   "  4. A security problem.",
   "  5. A rule from the repository's instructions that the change breaks. Name the rule.",
   "- Everything else is a NOTE, including a mutation outside the review bar.",
@@ -31,6 +43,9 @@ function hasLines(text: string, lines: string[]) {
   const all = text.split("\n");
   for (const l of lines) assert.ok(all.includes(l), `missing line: ${l.slice(0, 80)}`);
 }
+
+const DESIGNER_MAPPING =
+  "- Map every scenario to its check in the `## Scenario checks` section of the change's `tasks.md`, as rule 2 shows. Put no check commands in the specs. The command needs no human and exits non-zero when the behaviour is wrong. Prefer a named test. Name the test file even though it does not exist yet; the implementer writes it first.";
 
 function section(text: string, heading: string): string {
   const start = text.indexOf(`## ${heading}\n`);
@@ -83,7 +98,7 @@ test("the reviewer, the lead and the designer state the same blocking rules", ()
 
 test("the reviewer judges each check against the review bar", () => {
   hasLines(firstPass(), [
-    "- Judge each scenario's \"Verified by\" check against the review bar in the change's `design.md`. The bar says what the checks prove and what they leave out. What they leave out is an accepted risk. A check gap is BLOCKING only under rule 3: you ran the check against a failure the bar covers, and it still passed.",
+    "- Judge each scenario's check, mapped in the `## Scenario checks` section of the change's `tasks.md`, against the review bar in the change's `design.md`. The bar says what the checks prove and what they leave out. What they leave out is an accepted risk. A check gap is BLOCKING only under rule 3: you ran the check against a failure the bar covers, and it still passed.",
   ]);
 });
 
@@ -122,13 +137,14 @@ test("the lead is told to record the backlog task id with set_stage", () => {
   const discuss = section(read("lead.md"), "Discuss");
   assert.match(discuss, /`backlog_task`/);
   assert.match(discuss, /`set_stage`/);
-  assert.match(read("backlog.md"), /`backlog_task`/);
-  assert.match(read("backlog.md"), /`set_stage`/);
+  assert.match(read("lead-backlog.md"), /`backlog_task`/);
+  assert.match(read("lead-backlog.md"), /`set_stage`/);
+  assert.doesNotMatch(read("backlog.md"), /`backlog_task`|`set_stage`/);
 });
 
 test("the lead is told how to answer the backlog task offer", () => {
   const discuss = section(read("lead.md"), "Discuss");
-  for (const text of [discuss, read("backlog.md")]) {
+  for (const text of [discuss, read("lead-backlog.md")]) {
     for (const word of ["File a backlog task", "task_create", "dependencies", "Related tasks:"])
       assert.ok(text.includes(word), word);
   }
@@ -156,19 +172,29 @@ test("the lead has the implementer write the PR description and archive the chan
   );
 });
 
-test("the designer instructions cover spikes, verified-by lines, check_gate build and reporting to the lead", () => {
+test("scratch files go in the task's scratch folder, never under /tmp", () => {
+  const text = read("always.md");
+  const rule = text.split("\n").find((line) => line.startsWith("12. ")) ?? "";
+  assert.match(rule, /go in the scratch folder named under Task state/);
+  assert.match(rule, /pi-gui deletes it when the task's worktree is removed/);
+  assert.match(rule, /Never put them under `\/tmp` or `\/private\/tmp`/);
+  assert.match(rule, /When Task state names no scratch folder/);
+  assert.match(rule, /delete it when you are done/);
+});
+
+test("the designer instructions cover spikes, scenario checks in tasks.md, check_gate build and reporting to the lead", () => {
   const text = read("designer.md");
   assert.match(text, /^# Your role: designer/);
   assert.match(text, /spikes in a throwaway folder outside the worktree/i);
   assert.match(text, /openspec new change/);
-  assert.match(text, /\*\*Verified by:\*\*/);
+  hasLines(text, [DESIGNER_MAPPING]);
   assert.match(text, /Edit only files under `openspec\/`/);
   assert.match(text, /Do not run git commit/);
   assert.match(text, /`check_gate` with `stage: "build"`/);
   assert.match(text, /report the question to the lead/i);
   assert.match(text, /`send_message_to_thread`/);
   hasLines(text, [
-    "- In a Spec task, `design.md` has a `## Review bar` section. It says what the scenario checks prove and what they leave out, for example: logic and state only, rendering and animation not verified. What they leave out is an accepted risk. The user approves the bar with the design, and review blocks on a check gap only inside the bar.",
+    "- `design.md` has a `## Review bar` section. It says what the scenario checks prove and what they leave out, for example: logic and state only, rendering and animation not verified. What they leave out is an accepted risk. The user approves the bar with the design, and review blocks on a check gap only inside the bar.",
   ]);
 });
 
@@ -184,10 +210,171 @@ test("the shared rules say the lead edits no files and the designer edits only t
 test("the lead treats the merge card as the go-ahead and does not ask in prose", () => {
   const monitor = section(read("lead.md"), "Merge");
   assert.match(monitor, /merge card/i);
-  assert.match(monitor, /`merge-approved` message is the user telling you to merge/);
+  assert.match(monitor, /A Merge choice on the card puts the task in the merge queue/);
+  assert.match(monitor, /types "merge"[^\n]*`join_merge_queue`/);
   assert.match(monitor, /do not ask in prose whether to merge/i);
-  assert.match(monitor, /typing "merge" still counts/i);
-  assert.match(monitor, /merge only when the user says so/);
+  assert.match(monitor, /merge only after a pi-gui message says the task is at the head/);
+  assert.ok(!monitor.includes("merge-approved"));
+});
+
+test("the lead merges only at the head of the merge queue", () => {
+  const monitor = section(read("lead.md"), "Merge");
+  assert.match(
+    monitor,
+    /merge only after a pi-gui message says the task is at the head of the merge queue/,
+  );
+  assert.match(monitor, /never merge on the user's word alone/i);
+  assert.match(monitor, /merge `origin\/<base>` into the branch \(never a rebase/);
+  assert.match(monitor, /A behaviour fix goes to the implementer/);
+  assert.match(monitor, /Tell the user in this thread which conflicts were fixed/);
+  const lsRemote = monitor.indexOf("git ls-remote origin refs/heads/");
+  const merge = monitor.indexOf("gh pr merge <number> --merge --match-head-commit <sha>");
+  assert.notEqual(lsRemote, -1);
+  assert.ok(merge > lsRemote, "the base tip is checked before the merge");
+  assert.match(monitor, /does not print the base tip the message names, do not merge/);
+  assert.match(monitor, /ejects the task from the head[^\n]*stays approved/);
+  assert.match(
+    monitor,
+    /PR Babysitter fix the cause, or re-run the check when its cause is outside the code \(a behaviour fix goes to the implementer\)/,
+  );
+  assert.match(monitor, /do not ask the user to approve again/);
+  assert.match(monitor, /puts the task back at the end of the queue by itself/);
+  assert.match(monitor, /After a `merge-queue-left` message, do not merge/);
+  assert.match(monitor, /"Leave queue"/);
+  const workflow = read("workflow-lead.md");
+  assert.match(workflow, /puts the task in the merge queue/);
+  assert.match(workflow, /Merge only when the queue says so, with the Merge section's steps/);
+  assert.match(workflow, /report it to the workflow thread with `send_message_to_thread`/);
+  assert.ok(!workflow.includes("merge-approved"));
+});
+
+test("the babysitter recovers from a check that needs only a new run", () => {
+  const text = read("babysitter.md");
+  const start = text.indexOf("4. CI.");
+  const ci = text.slice(start, text.indexOf("5. Review feedback."));
+  for (const words of [
+    "gh pr checks --required",
+    "mergeApproval",
+    "treat it as a cause in the code",
+    "at most 3 attempts per distinct failure",
+  ])
+    assert.ok(ci.includes(words), words);
+  const from = text.indexOf("A check that needs only a new run:");
+  assert.notEqual(from, -1);
+  const retry = text.slice(from, text.indexOf("\nRules:", from));
+  for (const words of [
+    "check-retries.json",
+    "gh run rerun <run id> --failed",
+    "git commit --allow-empty",
+    "After 3 tries",
+    "Never use it for a failed test, build or lint",
+  ])
+    assert.ok(retry.includes(words), words);
+  assert.ok(text.includes("except the merge queue's update and an empty commit"));
+  assert.ok(text.includes("When nothing changed since your last report, send no message"));
+
+  // The record the instructions show is one the merge queue reads.
+  const shown = /`(\{"<check name>".*?\}\})`/.exec(retry)?.[1];
+  assert.ok(shown, "the record's example");
+  const record = shown
+    .replace("<check name>", "Vercel")
+    .replace("<full sha of the failed commit>", "abc")
+    .replace("<ISO time in UTC>", "2026-12-29T15:29:48Z")
+    .replace("<new runs you started so far>", "0")
+    .replace("<short cause>", "rate limit");
+  assert.deepEqual(Object.keys((JSON.parse(record) as { Vercel: object }).Vercel), [
+    "head",
+    "retryAt",
+    "tries",
+    "reason",
+  ]);
+  const root = mkdtempSync(join(tmpdir(), "lifecycle-retries-"));
+  mkdirSync(taskDir(root), { recursive: true });
+  writeFileSync(join(taskDir(root), "check-retries.json"), record);
+  assert.deepEqual([...readCheckRetries(root)], [["Vercel", { head: "abc" }]]);
+});
+
+test("the lead leaves re-runs of failed checks to the babysitter", () => {
+  assert.ok(
+    section(read("lead.md"), "Merge").includes(
+      "It re-runs a failed check by its own rules, with an empty commit when that is the only way. Never tell it not to re-run a check or not to push for one, also not when the check is optional or rate limited.",
+    ),
+  );
+});
+
+test("the babysitter merges the base only for the merge queue's update, with no local checks", () => {
+  const text = read("babysitter.md");
+  const line = (start: string) => text.split("\n").find((entry) => entry.startsWith(start)) ?? "";
+  const branch = line("3. Branch.");
+  assert.match(branch, /Only when the lead passes on the merge queue's update/);
+  assert.match(branch, /merge the base branch into this branch, resolve the conflicts and push/);
+  assert.match(branch, /Run no local checks/);
+  assert.match(branch, /Never merge the base branch in at any other time, also not for conflicts/);
+  assert.match(branch, /Never rebase, never force-push/);
+  assert.doesNotMatch(branch, /If there are conflicts, or the lead asks/);
+  assert.doesNotMatch(branch, /run the task's checks/);
+  assert.match(
+    branch,
+    /An update the queue asked for is finished also after the task left the head/,
+  );
+  assert.doesNotMatch(line("6. Ready."), /no conflicts/);
+  assert.match(line("- After anything you push"), /except the merge queue's update/);
+});
+
+test("the lead asks only for the archive and ready when the review is over", () => {
+  const text = read("lead.md");
+  const review = text.slice(text.indexOf("## Review"), text.indexOf("## Findings in scope"));
+  const line = review.split("\n").find((entry) => entry.includes("gh pr ready"))!;
+  assert.match(line, /Ask for nothing else in that message\./);
+  assert.match(
+    line,
+    /Do not have the base branch merged in, also when it moved, when the pull request shows a conflict, or when the base was merged in earlier in this task/,
+  );
+  assert.match(line, /Do not ask for another run of the checks: the `set_stage` call runs them\./);
+  const rule = read("always.md")
+    .split("\n")
+    .find((entry) => entry.startsWith("7. "))!;
+  assert.match(
+    rule,
+    /Once the pull request is open, that happens only when the merge queue asks for it/,
+  );
+  assert.doesNotMatch(rule, /Bring a branch up to date/);
+});
+
+test("the lead has the base merged only on the merge queue's update message, with no local checks", () => {
+  const text = read("lead.md");
+  const merge = text.slice(text.indexOf("## Merge"));
+  assert.match(
+    merge,
+    /resolve conflicts and push, with no local checks: CI on the pushed commit is the check/,
+  );
+  assert.match(
+    merge,
+    /A conflict with the base branch is fixed only on the merge queue's update message/,
+  );
+  assert.match(
+    merge,
+    /After an eject for the update with the base, have the PR Babysitter finish that update/,
+  );
+  const decisions = text.slice(text.indexOf("## Decisions you make"));
+  assert.match(
+    decisions,
+    /as soon as the pull request is open and not a draft and the review log has no open blocking finding, pi-gui puts the task in the merge queue by your decision/,
+  );
+  assert.doesNotMatch(decisions, /when the pull request is safe/);
+});
+
+test("a workflow lead is told that its task joins the merge queue as soon as the pull request is open", () => {
+  const workflow = read("workflow-lead.md");
+  assert.match(
+    workflow,
+    /As soon as the pull request is open and not a draft and the review log has no open blocking finding, pi-gui puts the task in the merge queue/,
+  );
+  assert.match(
+    workflow,
+    /The queue merges it only when every required check passed on a commit that holds the latest base/,
+  );
+  assert.doesNotMatch(workflow, /has no conflicts/);
 });
 
 test("the implementer keeps working until its scenarios pass and stops early only to report to the lead", () => {
@@ -263,6 +450,7 @@ test("ask guidance tells agents to embed screenshots as local markdown images", 
     appendEntry: () => {},
     registerTool: (tool: { name: string; parameters: never }) => tools.set(tool.name, tool),
     registerFlag: () => {},
+    registerCommand: () => {},
     setModel: async () => true,
     getThinkingLevel: () => "medium",
     setThinkingLevel: () => {},
@@ -446,129 +634,46 @@ test("the shared rules say a message from another thread is not the user's appro
   assert.doesNotMatch(always, /\u2014/);
 });
 
-test("the shared rules describe the Spec and Plan contracts", () => {
+test("the prompts know one kind of task and no Plan", () => {
+  const dir = new URL("../prompts/", import.meta.url);
+  const files = readdirSync(dir);
+  assert.ok(!files.includes("passive.md"));
+  for (const file of files) {
+    const text = read(file);
+    for (const phrase of [
+      "Plan task",
+      "Spec task",
+      "plan file",
+      "plan approval card",
+      "Task kind",
+      "Kind:",
+      "its kind",
+      "switch_task_kind",
+    ]) {
+      assert.ok(!text.includes(phrase), `${file} mentions ${phrase}`);
+    }
+  }
   const rules = read("always.md")
     .split("\n")
     .filter((l) => /^\d+\. /.test(l));
-  const one = rules[0] ?? "";
-  const four = rules[3] ?? "";
-  for (const word of ["Spec task", "OpenSpec change", "Plan task", "plan file", "Task state"]) {
-    assert.ok(one.includes(word), `rule 1 lacks ${word}`);
+  for (const word of ["OpenSpec change", "`openspec/changes/<name>/`", "acceptance criteria"]) {
+    assert.ok(rules[0]?.includes(word), `rule 1 lacks ${word}`);
   }
-  assert.ok(four.includes("The designer edits only files under `openspec/`"));
-  assert.ok(four.includes("in a Plan task the plan file"));
-});
-
-test("the lead knows when Plan fits, never pushes back on it, and how to switch", () => {
-  const kind = section(read("lead.md"), "Task kind");
-  for (const phrase of [
-    "changes no product behaviour",
-    "fixing failing tests",
-    "Never push back on a Plan the user chose",
-    "`switch_task_kind`",
-    '`kind: "plan"`',
-    '`kind: "spec"`',
-    "discuss or design",
-    "do not ask again",
-  ]) {
-    assert.ok(kind.includes(phrase), `Task kind lacks ${phrase}`);
-  }
-  const line = kind
-    .split("\n")
-    .find(
-      (l) => l.includes("`change`") && l.includes("`set_stage`") && l.includes("current stage"),
-    );
-  assert.ok(line, "no line with change, set_stage and current stage");
-  assert.match(kind, /send the switch to the existing designer/);
-  assert.match(kind, /Do not start a second designer/);
-});
-
-test("the lead runs a Plan task without a change name, checks or an archive step", () => {
-  const lead = read("lead.md");
-  const kind = section(lead, "Task kind");
-  assert.ok(kind.includes("read-only") && kind.includes("approves"));
-  assert.match(section(lead, "Discuss"), /A Plan task has no change name/);
-  assert.match(section(lead, "Design"), /in a Plan task the card shows the whole plan/);
-  const pr = section(lead, "PR");
-  assert.match(pr, /in a Plan task the gate checks only that the work is pushed/);
-  assert.match(pr, /the description holds the whole plan/);
-  const line = section(lead, "Review")
-    .split("\n")
-    .find((l) => l.includes("In a Plan task there is no change to archive"));
-  assert.ok(line?.includes("`gh pr ready`"));
-});
-
-test("the designer writes the plan in a Plan task and the change after a switch to Spec", () => {
-  const text = read("designer.md");
-  for (const phrase of [
-    "In a Plan task",
-    "read-only",
-    "plan file named under Task state",
-    "planning the work",
-    "Never ask what the repository can answer",
-    "decision complete",
-    "Context",
-    "Approach",
-    "Key changes",
-    "Verification",
-    "Assumptions",
-    "approval card",
-    "do not argue for a Spec",
-    "delete the draft",
-    "openspec new change",
-  ]) {
-    assert.ok(text.includes(phrase), `designer.md lacks ${phrase}`);
-  }
-  const line = text.split("\n").find((l) => l.includes("After a switch to Spec"));
-  assert.ok(line);
-  for (const phrase of [
-    "OpenSpec change named under Task state",
-    "only as input",
-    "leave the plan file",
-  ]) {
-    assert.ok(line.includes(phrase), `line lacks ${phrase}`);
-  }
-});
-
-test("the designer's OpenSpec steps are for Spec tasks", () => {
-  const lines = read("designer.md").split("\n");
-  const line = (text: string) => lines.find((l) => l.includes(text)) ?? "";
-  assert.ok(line("openspec new change").startsWith("- In a Spec task,"));
-  assert.ok(line("gets its check as a line").startsWith("- In a Spec task,"));
-  assert.ok(line("Run spikes").includes("in a Plan task record them in the plan"));
-});
-
-test("the implementer follows the plan and puts it in the pull request", () => {
-  const text = read("implementer.md");
-  for (const phrase of ["In a Plan task", "follow the plan", "whole plan"]) {
-    assert.ok(text.includes(phrase), `implementer.md lacks ${phrase}`);
-  }
-});
-
-test("the reviewer reviews a Plan task against its plan", () => {
-  const text = read("reviewer.md");
-  const first = text.slice(text.indexOf("First pass"), text.indexOf("Second pass"));
-  assert.ok(
-    first
+  assert.ok(rules[3]?.includes("The designer edits only files under `openspec/`"));
+  const line = (file: string, ...phrases: string[]) =>
+    read(file)
       .split("\n")
-      .some((l) => l.startsWith("- In a Plan task, review the diff against the plan")),
-  );
-  assert.ok(text.includes("should have been a Spec is not a finding"));
-});
-
-test("the babysitter and the backlog instructions cover Plan tasks", () => {
-  const babysitter = read("babysitter.md");
-  assert.ok(babysitter.includes("In a Plan task"));
-  assert.ok(!babysitter.includes("the change's"));
-  const backlog = read("backlog.md");
-  assert.ok(!backlog.includes("means starting its OpenSpec change"));
-  assert.ok(backlog.includes("Plan task"));
+      .some((l) => phrases.every((phrase) => l.includes(phrase)));
+  assert.ok(line("babysitter.md", "re-run the check commands"));
+  for (const text of ["`set_stage`", "`backlog_task`", "OpenSpec change"])
+    assert.ok(!read("backlog.md").includes(text), `backlog.md mentions ${text}`);
+  assert.ok(line("lead-backlog.md", "change name"));
 });
 
 test("the lead sends blocking findings through the designer and points the implementer at its plan", () => {
   const lead = read("lead.md");
   hasLines(section(lead, "Review"), [
-    "- Blocking findings go to the designer first, never straight to the implementer. Send every BLOCKING line word for word, with the fix round number, to the existing designer thread with `send_message_to_thread`. The designer checks each finding and writes a fix plan in a `## Review fix round <N>` section. If the designer was archived, start a new one. Its brief names the change folder (or the plan file), the review log, the BLOCKING lines and the fix round number.",
+    "- Blocking findings go to the designer first, never straight to the implementer. Send every BLOCKING line word for word, with the fix round number, to the existing designer thread with `send_message_to_thread`. The designer checks each finding and writes a fix plan in a `## Review fix round <N>` section. If the designer was archived, start a new one. Its brief names the change folder, the review log, the BLOCKING lines and the fix round number.",
     "- Send the implementer the findings the designer accepted, and point it at the `Review fix round <N>` section. Add no design choices of your own. If the designer accepted no finding, skip the implementer.",
     "- At most 2 fix rounds, and each round goes through the designer. After that, stop and give the user the remaining list. Never lower the bar to finish.",
   ]);
@@ -588,7 +693,7 @@ test("the designer checks each review finding and writes a decision-complete fix
     "- Refute a finding only with evidence: the file and line, the command you ran and its result, or the scenario or repository rule that settles it.",
     "- For each finding you accept, first look for a simpler design that removes the problem instead of patching it. Check that a fix is needed at all. Remove code nobody uses instead of hardening it.",
     '- Write a decision-complete fix plan for each accepted finding. Write it for an engineer who has never seen the code. Name the files and functions to change, the approach, the names and signatures, and the test that proves the fix: its file, its name, and why it fails before the fix. Leave no choice open: no "decide whether", no "either ... or", no "if needed".',
-    "- Write the plans in a section `## Review fix round <N>` at the end of the change's `tasks.md` (in a Plan task, at the end of the plan file). Add one checkbox task per accepted finding, then one line per refuted finding with its reason. Do not change earlier sections.",
+    "- Write the plans in a section `## Review fix round <N>` at the end of the change's `tasks.md`. Add one checkbox task per accepted finding, then one line per refuted finding with its reason. Do not change earlier sections.",
     "- Report to the lead with `send_message_to_thread`. Give each finding in one line, accepted or refuted, with the reason. Name the section to point the implementer at, and any scenario that must change. Then stop.",
   ]);
 });
@@ -597,12 +702,12 @@ test("review fixes are amended in review and re-checked at monitor", () => {
   const lead = read("lead.md");
   const designer = read("designer.md");
   hasLines(section(designer, "Review findings"), [
-    "- Fixing a test, adding a regression test, or changing code so a check passes is not a contract change, as long as every scenario's text and its `Verified by` command stay the same. Such fixes go only into the fix plan.",
-    '- If a fix changes what a scenario says (in a Plan task, what the approved plan does), change the contract yourself in the review stage: edit the change\'s delta specs (in a Plan task, the plan file above its `Review fix round` sections). Give every new or changed scenario a "Verified by" line, and put its test in the fix plan, with a task to commit your spec edits with the fix. Report each added, removed or reworded scenario to the lead. The task does not go back to design: the lead records the change with `amend_contract` after the fixes are pushed.',
+    "- Fixing a test, adding a regression test, or changing code so a check passes is not a contract change, as long as every scenario's text and the check command `tasks.md` maps to it stay the same. Such fixes go only into the fix plan.",
+    "- If a fix changes what a scenario says, change the contract yourself in the review stage: edit the change's delta specs. Map every new or changed scenario to its check in the `## Scenario checks` section of `tasks.md`, and put its test in the fix plan, with a task to commit your spec edits with the fix. Report each added, removed or reworded scenario to the lead. The task does not go back to design: the lead records the change with `amend_contract` after the fixes are pushed.",
   ]);
   hasLines(section(lead, "Review"), [
-    "- If the designer reports that it changed the contract (added, removed or reworded scenarios; in a Plan task, changed what the plan does), the task stays in review and does not go back to design. Send the implementer the fix round as usual. When it reports the fixes pushed, call `amend_contract` with a `reason` before the second pass. It runs an independent check of the amendment and only the checks of the added and changed scenarios, then asks the user on a card that shows only the changes since approval; in a Plan task it asks with the plan diff. If it refuses, send its output to the designer for a contract problem or a failed amendment check, or to the implementer for a failing scenario check. This stays the same fix round.",
-    '- In a Spec task, the `set_stage` call with `stage: "monitor"` runs every scenario check on the final code, and skips a check that already passed on the same code. If nothing changed since the PR gate, it runs nothing. After code changes from review fixes, every check runs once more. If a check fails, send the gate\'s full output to the implementer, and call `set_stage` with `stage: "monitor"` again when it reports.',
+    "- If the designer reports that it changed the contract (added, removed or reworded scenarios), the task stays in review and does not go back to design. Send the implementer the fix round as usual. When it reports the fixes pushed, call `amend_contract` with a `reason` before the second pass. It runs an independent check of the amendment and only the checks of the added and changed scenarios, then asks the user on a card that shows only the changes since approval. If it refuses, send its output to the designer for a contract problem or a failed amendment check, or to the implementer for a failing scenario check. This stays the same fix round.",
+    '- The `set_stage` call with `stage: "monitor"` runs every scenario check on the final code, and skips a check that already passed on the same code. If nothing changed since the PR gate, it runs nothing. After code changes from review fixes, every check runs once more. If a check fails, send the gate\'s full output to the implementer, and call `set_stage` with `stage: "monitor"` again when it reports.',
   ]);
   const pr = section(lead, "PR");
   const line = pr
@@ -634,7 +739,7 @@ test("the reviewer withdraws or keeps a refuted finding in its second pass", () 
 
 test("the implementer follows the designer's review fix plan", () => {
   hasLines(read("implementer.md"), [
-    "- Review fixes follow the designer's plan in the `Review fix round <N>` section your brief names. Fix one finding at a time, and write its test first. Do not choose another approach. If the plan does not work, report the problem to the lead. Tick each task of the section when its fix is pushed. In a Spec task, commit `tasks.md` with the fix.",
+    "- Review fixes follow the designer's plan in the `Review fix round <N>` section your brief names. Fix one finding at a time, and write its test first. Do not choose another approach. If the plan does not work, report the problem to the lead. Tick each task of the section when its fix is pushed. Commit `tasks.md` with the fix.",
   ]);
 });
 
@@ -642,14 +747,14 @@ test("the designer writes a minimum viable contract in simplified technical Engl
   const text = read("designer.md");
   hasLines(text, [
     "- Write the minimum viable contract. Use the fewest requirements and scenarios that cover the change: one scenario per behaviour, not one per sentence of a prompt. Merge scenarios that check the same behaviour. Add no scenario for behaviour that already exists and is already covered, or for a guard nobody asked for. Give each behaviour one test, not a unit test plus a thread-level test of the same rule.",
-    "- Write everything you produce in simplified technical English: the proposal, the design, the tasks, the specs and their scenarios, and in a Plan task the plan file. Use short sentences, common words, one idea per sentence and the active voice. Never use em dashes, and use only characters you can type on a standard keyboard.",
+    "- Write everything you produce in simplified technical English: the proposal, the design, the tasks, the specs and their scenarios. Use short sentences, common words, one idea per sentence and the active voice. Never use em dashes, and use only characters you can type on a standard keyboard.",
   ]);
   assert.doesNotMatch(text, /\u2014/);
 });
 
 test("the designer cuts scope to the MVP, reports every cut and writes a size note above the size threshold", () => {
   hasLines(read("designer.md"), [
-    "- Cut scope to the MVP. Binding scope is the user's explicit words in your brief plus the backlog task's acceptance criteria. A backlog task's description is context, not requirements. Leave out everything else without asking: polish, extension points or hooks for later, redundant ways to do the same thing, cases nobody asked for, guards nobody asked for, and your own ideas. If a binding item looks non-MVP, keep it and flag it in your report.",
+    "- Cut scope to the MVP. Binding scope is the user's confirmed understanding plus the user's explicit words in your brief. A backlog task's description and acceptance criteria are context, not requirements: the lead challenged them in discuss, and what holds is in the understanding. Leave out everything else without asking: polish, extension points or hooks for later, redundant ways to do the same thing, cases nobody asked for, guards nobody asked for, and your own ideas. If a binding item looks non-MVP, keep it and flag it in your report.",
     `- If the change has more than ${SIZE_NOTE_THRESHOLD} scenarios, add a \`## Size\` section to \`design.md\`. Either justify keeping one change, or propose epic slices as backlog subtasks. Each slice ships something usable on its own, not one layer. The user decides.`,
     "- When the gate is clean, or when you are blocked, report to your parent thread: find it with `list_threads` (its title starts with a stage in square brackets), then `send_message_to_thread` with what the change contains, each scenario in one line, the spikes you ran and their results, everything you left out (one line each with the reason), and anything left open. Then stop. The lead may send you gate failures or the user's rejections later; fix them in the same way and report again.",
   ]);
@@ -705,15 +810,27 @@ test("only threads that talk to the user get the out-of-scope instructions", asy
     assert.ok(line?.includes(`Give the options ${options}.`), "ask_user line");
   };
   for (const text of [withBacklog, without]) assert.ok(text.includes("one card per finding"));
-  callLine(withBacklog, '"File a backlog task" and "Start a new thread"');
+  callLine(
+    withBacklog,
+    '"File a backlog task", "Start a new thread", "Accept, no backlog task" and "Fix it in current scope"',
+  );
+  for (const text of [withBacklog, without])
+    assert.ok(
+      text
+        .split("\n")
+        .includes(
+          '- On "Fix it in current scope", if you lead a task, follow the Findings in scope section. Otherwise make it part of the work you are doing.',
+        ),
+    );
+  assert.ok(linesOf(withBacklog).includes("- Do nothing before the user picks."));
   assert.ok(
     linesOf(withBacklog).includes(
-      "- Do neither before the user picks. If the user closes the card, do nothing more for that finding.",
+      '- On "Accept, no backlog task", or if the user closes the card, do nothing more for that finding.',
     ),
   );
   onlyIn(withBacklog, "task_create", '- On "File a backlog task", create it with `task_create`');
   onlyIn(withBacklog, "start_thread", '- On "Start a new thread", call `start_thread`');
-  callLine(without, '"Start a new thread" and "Not now"');
+  callLine(without, '"Start a new thread", "Fix it in current scope" and "Not now"');
   assert.ok(
     linesOf(without).includes(
       '- On "Not now", or if the user closes the card, do nothing more for that finding.',
@@ -721,6 +838,7 @@ test("only threads that talk to the user get the out-of-scope instructions", asy
   );
   onlyIn(without, "start_thread", '- On "Start a new thread", call `start_thread`');
   assert.ok(!without.includes("File a backlog task"));
+  assert.ok(!without.includes("Accept, no backlog task"));
 
   const { harness } = await import("./support/harness.ts");
   const systemPrompt = async (
@@ -788,10 +906,34 @@ test("the lead keeps the backlog in step with the task", async () => {
   assert.ok(closedLine, "closed-ending line");
   assert.doesNotMatch(closedLine, /\bask\b/i);
   assert.ok(!upkeep.includes("ask the user when you find it"));
+  assert.ok(!upkeep.includes("without that card"));
+  assert.ok(
+    upkeep
+      .split("\n")
+      .includes(
+        "- When you or a worker find an issue that is out of scope, or the reviewer reports a NOTE, offer it to the user as the Out-of-scope findings section says.",
+      ),
+  );
 
   const lead = read("lead.md");
   assert.ok(!lead.includes("\n## Backlog\n"), "lead.md has no Backlog section");
-  assert.ok(section(lead, "Review").includes("turn it into a backlog task"));
+  const review = section(lead, "Review");
+  assert.ok(
+    review
+      .split("\n")
+      .includes(
+        '- For each NOTE, show the user one card as the Out-of-scope findings section says. Fix a NOTE only after the user picks "Fix it in current scope".',
+      ),
+  );
+  assert.ok(!review.includes("turn it into a backlog task"));
+  assert.ok(
+    read("backlog.md")
+      .split("\n")
+      .includes(
+        'Ideas, follow-ups, review notes and anything outside the current change never go into a loose file. They go into the current change only when the user picks "Fix it in current scope". The ones the user keeps for later go to the project backlog.',
+      ),
+  );
+  assert.ok(!read("backlog.md").includes("never go into the current change"));
 
   const { harness } = await import("./support/harness.ts");
   const systemPrompt = async (role: "lead" | "implementer", backlog: boolean) => {
@@ -806,6 +948,23 @@ test("the lead keeps the backlog in step with the task", async () => {
   assert.ok(hasUpkeep(await systemPrompt("lead", true)), "lead with a backlog");
   assert.ok(!hasUpkeep(await systemPrompt("lead", false)), "lead without a backlog");
   assert.ok(!hasUpkeep(await systemPrompt("implementer", true)), "implementer with a backlog");
+});
+
+test("the lead brings a finding picked for the current scope into the contract", () => {
+  const scope = section(read("lead.md"), "Findings in scope");
+  hasLines(scope, [
+    'When the user picks "Fix it in current scope" on an out-of-scope card, the finding joins this task. Nothing is built outside the approved contract.',
+    "- In discuss, add the finding to your understanding summary and to the designer's brief.",
+    "- In design, send the finding to the designer with `send_message_to_thread`. The user approves it with the rest of the contract.",
+    '- In build, pr, review and monitor (Merge), call `set_stage` with `stage: "design"` and a `reason` that names the finding, then send it to the designer, in review together with the BLOCKING lines of the current fix round. The user approves the changed contract on the next approval card, before anything is built.',
+    "- If the change is already archived, tell the designer to restore it. If the pull request is already ready, tell the implementer to turn it back into a draft with `gh pr ready --undo`, because the review gate needs a draft.",
+  ]);
+  assert.ok(!scope.includes("amend_contract"));
+  const designer = read("designer.md");
+  hasLines(designer, [
+    "- If design is reopened after the change was archived, restore it first: move `openspec/changes/archive/<date>-<name>/` back to `openspec/changes/<name>/`, and reset each main spec under `openspec/specs/` that the archive changed to its text on the base branch (`git show origin/<base>:<path>`), and delete each main spec the archive created that the base branch does not have. The final archive then applies the change once.",
+  ]);
+  assert.ok(!designer.includes("A finding the user picked for the current scope"));
 });
 
 test("the lead passes a short summary at monitor and done", async () => {
@@ -875,20 +1034,68 @@ test("the shared rules point to helper threads and forbid other agent CLIs throu
     assert.ok(always.includes(text), text);
 });
 
+test("the lead narrows the request, checks simpler options and cuts it to an MVP", () => {
+  const discuss = section(read("lead.md"), "Discuss");
+  for (const phrase of [
+    "the real problem",
+    "the situation and the pain",
+    'one "why"',
+    "Split a request",
+    "Read the code before you ask",
+    "an existing feature",
+    "smallest end-to-end slice",
+    "has this actually happened?",
+    "the trigger that would bring it back",
+    "premortem",
+    "at most 3",
+    "as backlog suggestions, not as scope",
+    "only if the user agrees",
+    "about 5 questions at most",
+    "one at a time",
+    "scope, security or the user experience",
+    "never how to build it",
+    "your recommended option first",
+    "why the answer matters",
+    "list them under Assumptions",
+  ])
+    assert.ok(discuss.includes(phrase), phrase);
+  assert.ok(!discuss.includes("Find out what the user wants and why"));
+  assert.ok(!discuss.includes("simpler path"));
+  assert.ok(!discuss.includes("as your own call"));
+});
+
+test("the lead challenges the named solution before any detail question", () => {
+  const discuss = section(read("lead.md"), "Discuss");
+  const bullets = [
+    '- Find the real problem first: the need, which is the situation and the pain today. Everything else in the request is the solution the user named. Platform, technology and look are part of that solution unless the user says why they need them. When the need is not plain, ask one "why". Split a request that holds several unrelated problems, and keep one problem per task.',
+    "- Challenge the named solution before any detail question. Read the code before you ask. Then find the cheapest different solution that meets the need: another kind of solution, not a smaller version of the same one. It can be an existing feature, a config change, no code at all, or another platform or technology. Compare the two on code to write, setup and admin work, and who can use it.",
+    "- When the cheaper one meets the need, make the choice between the two your first `ask_user` question, with your recommendation. It is a question of scope, not of how to build it. Never skip this question or make the choice only in the summary. A question you ask in discuss follows the Intent and scope setting. When Intent and scope is yours to decide, call `ask_user` the same way and pass your decision in `lead_decisions.understanding`. When you or the workflow lead made this choice, the summary says so, because the user has not seen the question. When there is no real alternative, or the request is so small that the other choice saves little work, such as a small bug fix or one new option, ask nothing extra: say it in the summary.",
+    "- Judge an alternative only against the need. Never reject it because the user asked for the named solution, because it lacks a feature of that solution, or because of an existing scaffold or an earlier plan. This also holds when the user raises an alternative later: compare it again, do not defend the plan. Once the user picks on a card, gives a reason or repeats the choice, accept it and move on.",
+  ].join("\n");
+  const expected = `## Discuss\n\n${bullets}\n`;
+  assert.equal(discuss.slice(0, expected.length), expected);
+});
+
 test("the lead writes an understanding summary and the user confirms it on a card", () => {
   const lead = read("lead.md");
   const discuss = section(lead, "Discuss");
   for (const phrase of [
     "**Here's my understanding of what you want:**",
+    "**Problem**",
+    "**Requirements**",
+    "**Simpler options considered**",
+    "**MVP scope**",
     "Not changing:",
-    "Why:",
     "mermaid",
+    "**Dropped or deferred**",
+    "back when",
+    "**Assumptions**",
+    "**Backlog suggestions**",
     "**Validation**",
-    "3 to 5",
     "2 to 4",
+    "not a second spec",
     "no commands, file paths or scenario syntax",
     "`understanding`",
-    "Spec and Plan",
     "Does this capture what you want?",
     "Yes, that's right",
     "No, needs changes",
@@ -896,18 +1103,39 @@ test("the lead writes an understanding summary and the user confirms it on a car
     "call `set_stage` again",
   ])
     assert.ok(discuss.includes(phrase), phrase);
-  assert.ok(section(lead, "Design").includes("word for word"));
-  assert.ok(
-    !discuss.includes("pass only the `task_name`"),
-    "Plan leads must still pass understanding",
+  assert.ok(!discuss.includes("Why:"));
+  const between = (from: string, to: string) =>
+    discuss.slice(discuss.indexOf(from), discuss.indexOf(to));
+  assert.equal(
+    between("**Problem**", "**Requirements**"),
+    [
+      "**Problem**",
+      'For <who it is for>. <The need: the situation and the pain today, in one or two sentences. Not "there is no <the solution>".>',
+      "",
+      "",
+    ].join("\n"),
   );
+  assert.equal(
+    between("**Simpler options considered**", "**MVP scope**"),
+    [
+      "**Simpler options considered**",
+      '- <Only when the user did not make this choice: "I chose <this> over <that>. You can still pick <that>.">',
+      "- <The solution the user named: its code, its setup and admin work, and who can use it>",
+      "- <The cheapest different solution: the same three points>",
+      "- <The chosen one, and why it wins against the problem, not against the features of the named solution>",
+      "",
+      "",
+    ].join("\n"),
+  );
+  assert.ok(section(lead, "Design").includes("word for word"));
   const card = read("workflow-lead.md")
     .split("\n")
     .find((line) => line.includes("Does this capture what you want?"));
   assert.ok(card, "workflow-lead.md names the understanding card");
   for (const phrase of [
-    "go to the user in the workflow thread",
-    "Only the user's answer",
+    "are answered in the workflow thread",
+    "by the user or",
+    "by the workflow lead",
     "confirms an understanding",
   ])
     assert.ok(card.includes(phrase), phrase);
@@ -931,4 +1159,105 @@ test("the lead starts designers at medium and raises them to high only with a re
     "    `high` needs a second line, `Reason: <why the design needs it>`. The plugin refuses a brief without it.",
   ]);
   assert.doesNotMatch(lead, /Choose the effort from the difficulty of the design/);
+});
+
+test("the lead and the reviewer say the review log is local and never committed", () => {
+  for (const name of ["lead.md", "reviewer.md"]) {
+    const ok = read(name)
+      .split("\n")
+      .some(
+        (line) =>
+          line.includes(".pi-gui/bundled-plugins/lifecycle/review-log.md") &&
+          line.includes("This file is local to this machine and is never committed or pushed."),
+      );
+    assert.ok(ok, name);
+  }
+});
+
+test("the lead confirms an epic's understanding before the workflow plan", () => {
+  const discuss = section(read("lead.md"), "Discuss");
+  const line = discuss
+    .split("\n")
+    .find((l) => l.includes("epic") && l.includes("propose_epic_plan"));
+  assert.ok(line, "no epic line in Discuss");
+  for (const part of [
+    "set_stage",
+    'stage: "discuss"',
+    "understanding",
+    "the stage stays discuss",
+    "refused until the understanding is confirmed",
+  ])
+    assert.ok(line.includes(part), `missing: ${part}`);
+  const confirm = line.indexOf("confirm the understanding of the whole epic first");
+  const file = line.indexOf("Then file the backlog parent task");
+  const plan = line.indexOf("call `propose_epic_plan`");
+  assert.ok(
+    confirm !== -1 && file > confirm && plan > file,
+    "order: confirm, then file, then plan",
+  );
+  assert.doesNotMatch(line.slice(0, confirm), /file|backlog|subtask/i);
+});
+
+test("a ticket gives the lead the problem, not the solution", () => {
+  hasLines(section(read("lead.md"), "Discuss"), [
+    "- A backlog task, an epic's subtask and a brief from another thread give you the problem, not the solution. An agent wrote them. Only the problem in them and the user's own words they quote are binding. Their solution, their acceptance criteria and their scope are a named solution: challenge them once, when the task starts, against the code as it is now. Do not reopen which slices an epic has after the user confirmed the epic's understanding.",
+  ]);
+  hasLines(read("backlog.md"), [
+    "- A task's description states the problem first and quotes the user's own words where they set the scope. Only those bind the lead that picks the task up: the solution and the acceptance criteria in a task are a proposal.",
+  ]);
+  hasLines(read("lead-backlog.md"), [
+    "- When discuss drops or changes an acceptance criterion of the source task, change the task with `task_edit` to match the confirmed understanding, and add a note that says what was dropped and why. A dropped piece becomes its own task only if the user agrees.",
+  ]);
+});
+
+test("a side remark of the user gets no requirement, scenario or check", () => {
+  hasLines(section(read("lead.md"), "Discuss"), [
+    '- A side remark from the user, such as "keep the drafts in the codebase", is done the cheapest way that does what they said. Give it one line under MVP scope. It gets no requirement, no scenario and no check of its own unless the user asks to protect it. Say so in the designer\'s brief.',
+  ]);
+  hasLines(read("designer.md"), [
+    "- A side remark of the user that your brief names as one becomes a task in `tasks.md`. It gets no requirement, no scenario and no check.",
+  ]);
+});
+
+test("a lead asks the user against Lead decides only with a reason, never in its reply", () => {
+  hasLines(section(read("lead.md"), "Decisions you make"), [
+    "- Ask the user anyway only when the answer is the user's own to give: their taste, such as a look, a name or a wording, or something they said they want to decide or confirm themselves. Call `ask_user` with `ask_reason`, one sentence on why the user must answer. The card then shows with your reason on it. Never put such a question in your reply text: the user gets no card and no mark for it.",
+  ]);
+});
+
+test("the prompts and gate checklists put scenario checks in tasks.md and none mentions Verified by", () => {
+  const rule2 = read("always.md")
+    .split("\n")
+    .find((l) => l.startsWith("2. "));
+  assert.equal(
+    rule2,
+    "2. Specs describe behaviour and carry no check commands. Every scenario has a check: a command that needs no human and exits non-zero when the behaviour is wrong. The change's `tasks.md` maps each scenario to its check in a `## Scenario checks` section: a `### <capability>` heading, a `#### <requirement>` heading, then one line per scenario, exactly `- <scenario name>: \\`<command>\\``. A scenario that cannot be given such a command is reworded into something measurable or cut from scope with the user's agreement. \"Verified manually\" does not exist.",
+  );
+  hasLines(read("implementer.md"), [
+    "- Work one scenario at a time. Write the test or script that the change's `tasks.md` maps to the scenario under `## Scenario checks` first, run it and see it fail, then make it pass.",
+  ]);
+  hasLines(read("babysitter.md"), [
+    "- After anything you push, except the merge queue's update and an empty commit, re-run the check commands in the `## Scenario checks` section of the change's `tasks.md`, so a fix cannot break acceptance.",
+  ]);
+  const design = buildGatePrompt("design", []);
+  assert.ok(
+    design.includes(
+      "Every scenario's check command in the `## Scenario checks` section of tasks.md could actually fail if the behaviour were wrong.",
+    ),
+  );
+  const amendment = buildGatePrompt("amendment", []);
+  assert.ok(
+    amendment.includes(
+      'has a check command on its "Check:" line that could actually fail if the behaviour were wrong.',
+    ),
+  );
+  const root = new URL("../", import.meta.url);
+  const walk = (folder: URL): string[] =>
+    readdirSync(folder, { withFileTypes: true }).flatMap((entry) =>
+      entry.isDirectory()
+        ? walk(new URL(`${entry.name}/`, folder))
+        : [fileURLToPath(new URL(entry.name, folder))],
+    );
+  for (const file of [...walk(new URL("prompts/", root)), ...walk(new URL("src/", root))])
+    assert.ok(!readFileSync(file, "utf8").includes("Verified by"), `${file} mentions Verified by`);
 });

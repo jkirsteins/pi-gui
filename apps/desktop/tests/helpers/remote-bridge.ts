@@ -177,6 +177,8 @@ interface Hooks {
   holdPhoneCommands(): void;
   heldPhoneCommands(): number;
   releasePhoneCommands(): void;
+  delayPhoneSubscribes(ms: number): void;
+  resyncPhone(): void;
 }
 
 export function remoteBridge(harness: DesktopHarness): Promise<RemoteBridgeInfo> {
@@ -212,6 +214,20 @@ export function holdPhoneCommands(harness: DesktopHarness): Promise<void> {
     (
       globalThis as unknown as { __PI_APP_TEST_HOOKS: Hooks }
     ).__PI_APP_TEST_HOOKS.holdPhoneCommands(),
+  );
+}
+
+export function delayPhoneSubscribes(harness: DesktopHarness, ms: number): Promise<void> {
+  return harness.electronApp.evaluate((_electron, delay) => {
+    (
+      globalThis as unknown as { __PI_APP_TEST_HOOKS: Hooks }
+    ).__PI_APP_TEST_HOOKS.delayPhoneSubscribes(delay);
+  }, ms);
+}
+
+export function resyncPhone(harness: DesktopHarness): Promise<void> {
+  return harness.electronApp.evaluate(() =>
+    (globalThis as unknown as { __PI_APP_TEST_HOOKS: Hooks }).__PI_APP_TEST_HOOKS.resyncPhone(),
   );
 }
 
@@ -340,6 +356,8 @@ export async function startTestPhone(options: {
   holdMs?: number;
   timeoutMs?: number;
   name?: string;
+  /** Sends the relay `unpair` after the proof and does no handshake. */
+  unpair?: boolean;
 }): Promise<RunningTestPhone> {
   await buildTestPhone();
   const args = [
@@ -351,6 +369,7 @@ export async function startTestPhone(options: {
     String(options.timeoutMs ?? 60_000),
   ];
   if (options.pair) args.push("--pair");
+  if (options.unpair) args.push("--unpair");
   if (options.name !== undefined) args.push("--name", options.name);
   if (options.holdMs) args.push("--hold-ms", String(options.holdMs));
   const child = spawn(testPhonePath, args, { stdio: ["ignore", "pipe", "pipe"] });

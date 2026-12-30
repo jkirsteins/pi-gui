@@ -36,6 +36,7 @@ test("the Rust toolchain is pinned to the workspace rust-version", () => {
     "aarch64-apple-darwin",
     "aarch64-apple-ios",
     "aarch64-apple-ios-sim",
+    "wasm32-unknown-unknown",
     "x86_64-apple-darwin",
   ]);
   assert.equal(root.match(/^rust-version\s*=\s*"([^"]+)"/m)?.[1], channel);

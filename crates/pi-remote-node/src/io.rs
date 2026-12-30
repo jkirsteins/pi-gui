@@ -37,6 +37,9 @@ pub struct PhoneRecord {
     /// The phone's relay id, derived from its pairing secret. None for older records.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relay_id: Option<String>,
+    /// The phone's APNs device token, lowercase hex, when it sent one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push_token: Option<String>,
 }
 
 /// How far the relay connection has got.
@@ -118,6 +121,37 @@ pub enum BridgeInput {
         /// The key of the phone.
         device: String,
     },
+    /// Ask the relay to push a notification for a thread to the confirmed phone.
+    Push {
+        /// The thread id.
+        thread: String,
+        /// The notification title.
+        title: String,
+        /// The notification body.
+        body: String,
+        /// The card the notification can answer, if any.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        quick: Option<PushQuickAnswer>,
+    },
+    /// Tell the bridge the current badge count and the threads that stopped waiting.
+    Badge {
+        /// The number of threads waiting for the user.
+        count: u32,
+        /// The ids of threads that stopped waiting, to dismiss from the phone.
+        done: Vec<String>,
+    },
+}
+
+/// The card a push can answer: the thread that owns it, its request id and its options.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct PushQuickAnswer {
+    /// The owner thread id.
+    pub thread: String,
+    /// The request id of the card.
+    pub card: String,
+    /// The options, in order.
+    pub options: Vec<String>,
 }
 
 /// What the bridge wants done. The first five are for the JS shell, the rest go to main.
@@ -167,6 +201,9 @@ pub enum BridgeOutput {
     Phone {
         /// Whether connected.
         connected: bool,
+        /// The protocol version of the phone's session; set only while connected.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        version: Option<u16>,
     },
     /// The JSON of the decrypted `pi_remote_protocol::Message`.
     Received {

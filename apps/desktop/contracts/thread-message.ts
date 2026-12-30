@@ -72,7 +72,7 @@ export function threadMessageBody(details: ThreadMessageDetails, text: string): 
 }
 
 function appSenderLabel(sender: NonNullable<ThreadMessageDetails["appSender"]>): string {
-  if (sender.kind === "pi-gui") return "From pi-gui";
+  if (sender.kind === "pi-gui") return "From the app";
   return sender.subtask === undefined
     ? `From epic workflow ${sender.parentTask}`
     : `From epic workflow ${sender.parentTask}, subtask ${sender.subtask}`;

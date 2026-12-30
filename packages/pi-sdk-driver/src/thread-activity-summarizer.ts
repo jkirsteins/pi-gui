@@ -1,3 +1,4 @@
+import type { ProviderApiKeyLookup } from "./billing-credentials.js";
 import { completeWithFallbackModel } from "./small-model-session.js";
 
 const SYSTEM_PROMPT =
@@ -6,7 +7,7 @@ const SYSTEM_PROMPT =
 /** One request to the first small fallback model with credentials; never the thread's own model. */
 export async function summarizeThreadActivity(
   input: { readonly title: string; readonly excerpt: string },
-  deps: { readonly agentDir: string },
+  deps: { readonly agentDir: string; readonly providerApiKey?: ProviderApiKeyLookup },
 ): Promise<string | null> {
   const completion = await completeWithFallbackModel(
     {

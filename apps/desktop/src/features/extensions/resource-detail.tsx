@@ -5,6 +5,7 @@ import {
   ActionPendingIndicator,
   isActionBusy,
 } from "../../app/actions/action-feedback";
+import { useShownValue } from "../../app/actions/pending-values";
 import { SettingsSwitch } from "../settings/settings-controls";
 
 /** Drill-in page for one skill or extension, in the style of Codex's Hooks detail. */
@@ -14,6 +15,7 @@ export function ResourceDetail({
   title,
   subtitle,
   enabled,
+  toggleKey,
   onToggle,
   actions,
   actionStatuses = [],
@@ -25,6 +27,7 @@ export function ResourceDetail({
   readonly title: string;
   readonly subtitle: string;
   readonly enabled: boolean;
+  readonly toggleKey: string;
   /** Undefined when pi cannot change this item. */
   readonly onToggle?: (enabled: boolean) => void;
   readonly actions?: ReactNode;
@@ -33,6 +36,7 @@ export function ResourceDetail({
   readonly onBack: () => void;
   readonly children: ReactNode;
 }) {
+  const shownEnabled = useShownValue(toggleKey, enabled);
   const backButtonRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     // The row that opened this page is gone, so keyboard focus starts here instead of the body.
@@ -73,8 +77,8 @@ export function ResourceDetail({
           <ActionPendingIndicator statuses={actionStatuses} />
           {actions}
           <SettingsSwitch
-            checked={enabled}
-            disabled={!onToggle || isActionBusy(actionStatuses)}
+            checked={shownEnabled}
+            disabled={!onToggle}
             label="Enabled"
             onChange={(next) => onToggle?.(next)}
           />

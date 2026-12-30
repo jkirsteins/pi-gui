@@ -9,6 +9,7 @@ import {
   seedAgentDir,
   createNamedThread,
   getDesktopState,
+  openStartupProblems,
 } from "../helpers/electron-app";
 
 for (const legacyMigration of [false, true]) {
@@ -46,7 +47,8 @@ for (const legacyMigration of [false, true]) {
     const second = await launchDesktop(userDataDir, { testMode: "background" });
     try {
       const window = await second.firstWindow();
-      await expect(window.getByTestId("startup-diagnostics")).toContainText(/attachment/i);
+      await expect(await openStartupProblems(window)).toContainText(/attachment/i);
+      await window.keyboard.press("Escape");
       expect(await readFile(attachmentPath, "utf8")).toBe(original);
     } finally {
       await second.close();
@@ -84,8 +86,10 @@ test("invalid catalog reports recovery trouble without pruning attachments acros
     const harness = await launchDesktop(userDataDir, { testMode: "background" });
     try {
       const window = await harness.firstWindow();
-      await expect(window.getByTestId("startup-diagnostics")).toContainText(/catalog|sessions/i);
-      await expect(window.getByTestId("startup-diagnostics")).toBeVisible();
+      const problems = await openStartupProblems(window);
+      await expect(problems).toContainText(/catalog|sessions/i);
+      await expect(problems).toBeVisible();
+      await window.keyboard.press("Escape");
       expect(await readFile(catalogPath, "utf8")).toBe(original);
       expect(await readFile(attachmentPath, "utf8")).toBe(retainedAttachment);
     } finally {

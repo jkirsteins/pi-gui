@@ -1,3 +1,4 @@
+import type { ProviderApiKeyLookup } from "./billing-credentials.js";
 import type { WorkspaceRef } from "@pi-gui/session-driver";
 import { runSmallModelPrompt } from "./small-model-session.js";
 import {
@@ -13,6 +14,7 @@ export interface PickWorkspaceIconOptions {
 
 interface WorkspaceIconPickerDeps {
   readonly agentDir: string;
+  readonly providerApiKey?: ProviderApiKeyLookup;
 }
 
 /** Sends only the project name and candidate paths; resolves to one of the candidates or null. */

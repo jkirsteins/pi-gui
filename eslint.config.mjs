@@ -30,6 +30,7 @@ export default [
       "spikes/remote-foundation/crux-ios/apple/generated/**",
       "crates/pi-remote-protocol/generated/**",
       "crates/pi-remote-node/generated/**",
+      "crates/pi-client-wasm/pkg/**",
       "examples/desktop-extensions/*/dist/**",
       // Generated output lives at repository/workspace roots, never anywhere
       // named "release" or "build" inside product source.

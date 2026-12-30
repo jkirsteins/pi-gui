@@ -4,10 +4,11 @@ import type { Element } from "hast";
 import remarkGfm from "remark-gfm";
 import { MermaidBlock } from "./mermaid-block";
 import { remarkMermaidFences } from "./mermaid-fences";
+import { hasImagePathText, remarkPathImages } from "./path-images";
+import { imageShow } from "../../../contracts/client-core";
 import {
   localImageDisplaySource,
   localImageName,
-  localImageSource,
   localImageUrl,
 } from "../../../contracts/local-images";
 import { ImageViewer, type ViewerImage } from "./image-attachment-thumb";
@@ -25,32 +26,50 @@ function markdownUrlTransform(url: string, key: string, node: Element): string {
   return key === "src" && node.tagName === "img" ? url : defaultUrlTransform(url);
 }
 
-function MarkdownImage({ src, alt }: { readonly src: string; readonly alt: string }) {
+function MarkdownImage({
+  src,
+  alt,
+  named,
+}: {
+  readonly src: string;
+  readonly alt: string;
+  /** The text names the image by its path: it takes no room until it loads, and none when it fails. */
+  readonly named: boolean;
+}) {
   const openImage = useContext(OpenImageContext);
   const [failed, setFailed] = useState(false);
-  const source = localImageSource(src);
-  if (source === null || failed) {
-    return (
+  const draw = {
+    nothing: () => null,
+    missing: () => (
       <span className="message__image-missing" data-testid="inline-image-missing">
-        {alt} <code>{source === null ? src : localImageDisplaySource(source)}</code>
+        {alt} <code>{localImageDisplaySource(src)}</code>
       </span>
-    );
-  }
-  const url = localImageUrl(source);
-  const name = localImageName(source);
-  return (
-    <button
-      aria-label={`View ${name}`}
-      className="message__image"
-      data-image-name={name}
-      data-image-src={url}
-      data-testid="inline-image"
-      type="button"
-      onClick={(event) => openImage(event.currentTarget)}
-    >
-      <img alt={alt} src={url} onError={() => setFailed(true)} />
-    </button>
-  );
+    ),
+    image: () => {
+      const url = localImageUrl(src);
+      const name = localImageName(src);
+      return (
+        <button
+          aria-label={`View ${name}`}
+          className="message__image"
+          data-image-name={name}
+          data-image-src={url}
+          data-path-image={String(named)}
+          data-testid="inline-image"
+          type="button"
+          onClick={(event) => openImage(event.currentTarget)}
+        >
+          <img
+            alt={alt}
+            src={url}
+            onError={() => setFailed(true)}
+            onLoad={(event) => event.currentTarget.setAttribute("data-loaded", "")}
+          />
+        </button>
+      );
+    },
+  };
+  return draw[imageShow(src, failed, named)]();
 }
 
 function markdownComponents(
@@ -94,8 +113,12 @@ function markdownComponents(
         </a>
       );
     },
-    img: ({ src, alt }) => (
-      <MarkdownImage alt={alt ?? ""} src={typeof src === "string" ? src : ""} />
+    img: ({ node, src, alt }) => (
+      <MarkdownImage
+        alt={alt ?? ""}
+        named={node?.properties.dataPathImage !== undefined}
+        src={typeof src === "string" ? src : ""}
+      />
     ),
     table: ({ children }) => (
       <div className="message__table-scroll">
@@ -115,10 +138,13 @@ export const MessageMarkdown = memo(function MessageMarkdown({
   workspacePath,
   onOpenWorkspaceFileLine,
   annotationRoot = false,
+  pathImages = false,
 }: {
   readonly text: string;
   /** Marks this text as what transcript annotations anchor to. */
   readonly annotationRoot?: boolean;
+  /** Shows the image of each image path that the text names. */
+  readonly pathImages?: boolean;
   readonly workspacePath?: string;
   readonly onOpenWorkspaceFileLine?: (target: WorkspaceFileLine) => void;
 }) {
@@ -130,11 +156,15 @@ export const MessageMarkdown = memo(function MessageMarkdown({
     [onOpenWorkspaceFileLine],
   );
   const remarkPlugins = useMemo(
-    () =>
-      onOpenWorkspaceFileLine
-        ? [remarkGfm, remarkMermaidFences, remarkWorkspaceFileLines(workspacePath ?? null)]
-        : REMARK_PLUGINS,
-    [onOpenWorkspaceFileLine, workspacePath],
+    () => [
+      ...REMARK_PLUGINS,
+      // Before the file link plugin, which splits text and clears link targets.
+      ...[remarkPathImages].filter(() => pathImages).filter(() => hasImagePathText(text)),
+      ...[workspacePath ?? null]
+        .filter(() => Boolean(onOpenWorkspaceFileLine))
+        .map(remarkWorkspaceFileLines),
+    ],
+    [pathImages, text, onOpenWorkspaceFileLine, workspacePath],
   );
   const rootRef = useRef<HTMLDivElement | null>(null);
   const openerRef = useRef<HTMLElement | null>(null);

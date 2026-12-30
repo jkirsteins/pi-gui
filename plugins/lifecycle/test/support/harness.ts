@@ -9,17 +9,24 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
-import lifecycle from "../../extensions/lifecycle.ts";
-import { planPath, readState, writeState, type TaskState } from "../../src/state.ts";
+import { delimiter, dirname, join, resolve } from "node:path";
+import lifecycle, { createLifecycle } from "../../extensions/lifecycle.ts";
+import type { Exec } from "../../src/exec.ts";
+import { markFreeform } from "../../src/freeform.ts";
+import { fileURLToPath } from "node:url";
+import type { DecisionType } from "../../src/decisions.ts";
+import { readState, writeState, type TaskState } from "../../src/state.ts";
+import { splitChecks } from "./scenario-checks.ts";
 import { writeWorkers } from "../../src/workers.ts";
 
 type Handler = (event: unknown, ctx: unknown) => unknown;
-type Tool = { execute: (...args: unknown[]) => Promise<{ content: { text: string }[] }> };
+type ToolResult = { content: { text: string }[]; details?: { error?: string } };
+type Tool = { execute: (...args: unknown[]) => Promise<ToolResult> };
 
 export interface Options {
+  /** Runs every command the plugin runs, in place of the real one. */
+  exec?: Exec;
   state?: TaskState;
-  flag?: string;
   /** The role saved in the session: lead by default; "none" saves nothing. */
   role?: "lead" | "designer" | "implementer" | "none";
   hasUI?: boolean;
@@ -32,51 +39,59 @@ export interface Options {
   pushed?: boolean;
   /** With `pushed`, the fake `gh` reports a pull request that is marked ready instead of a draft. */
   ready?: boolean;
-  plan?: string;
   /** Files written into the worktree, by relative path. */
   files?: Record<string, string>;
-  /** Flag values returned by `getFlag`, on top of the task kind. */
+  /** Flag values returned by `getFlag`. */
   flags?: Record<string, unknown>;
+  /** Adds the task worktree to this repository, instead of making a new one. */
+  repository?: string;
+  /** Marks the task worktree Freeform. */
+  freeform?: boolean;
   /** Runs the thread in the primary checkout instead of the task worktree. */
   inPrimary?: boolean;
   /** Picks the answer of a `select` card; the first option by default. */
   select?: (title: string, options: string[]) => string | undefined;
+  /** Seeds the session name; without it the session has no name. */
+  sessionName?: string;
+  /** The host's answer to `pi-gui:decision-policy`; no host answers when it is missing. */
+  decisions?: {
+    all?: "ask" | "lead";
+    values?: Partial<Record<DecisionType, "ask" | "lead">>;
+    workflowThread?: boolean;
+    /** The app's queue of the thread holds a message. */
+    queued?: boolean;
+  };
+  /** The state the fake `gh` reports for the pull request; OPEN by default. */
+  ghState?: "OPEN" | "MERGED";
   /** Runs while a card is open, before `select` returns. */
   onSelect?: (title: string, options: string[]) => Promise<void> | void;
 }
 
-export const PASS = '{"pass":true,"failures":[]}';
-
-export function goodPlan(): string {
-  return `# Speed up the suite
-
-## Context
-
-The unit suite takes too long.
-
-## Approach
-
-Parallelise the slow files.
-
-## Verification
-
-Run the unit suite.
-`;
+/** The task state without the time fields, which differ on every run. */
+export function withoutTimes(state: TaskState | undefined): TaskState | undefined {
+  if (!state) return state;
+  const { stageEnteredAt: _entered, gateTries: _tries, ...rest } = state;
+  return rest;
 }
+
+export const PASS = '{"pass":true,"failures":[]}';
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
 
 /** A task worktree of a repository with OpenSpec, a fake `pi`, and a fake `openspec` on PATH. */
 export function harness(options: Options = {}) {
-  const main = realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-kind-")));
-  git(main, "init", "-q", "-b", "main");
-  mkdirSync(join(main, "openspec", "changes"), { recursive: true });
-  writeFileSync(join(main, "openspec", "config.yaml"), "schema: spec-driven\n");
-  writeFileSync(join(main, "README.md"), "x\n");
-  git(main, "add", ".");
-  git(main, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "i");
-  const root = `${main}-wt`;
-  git(main, "worktree", "add", "-q", root, "-b", "pi/kind");
+  const main = options.repository ?? realpathSync(mkdtempSync(join(tmpdir(), "lifecycle-kind-")));
+  const root = `${main}-wt${options.repository ? "2" : ""}`;
+  if (!options.repository) {
+    git(main, "init", "-q", "-b", "main");
+    mkdirSync(join(main, "openspec", "changes"), { recursive: true });
+    writeFileSync(join(main, "openspec", "config.yaml"), "schema: spec-driven\n");
+    writeFileSync(join(main, "README.md"), "x\n");
+    git(main, "add", ".");
+    git(main, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "i");
+  }
+  git(main, "worktree", "add", "-q", root, "-b", options.repository ? "pi/kind2" : "pi/kind");
+  if (options.freeform) markFreeform(root);
   if (options.pushed) {
     const remote = `${main}-origin`;
     git(main, "init", "-q", "--bare", remote);
@@ -98,10 +113,26 @@ export function harness(options: Options = {}) {
       },
     });
   const write = (rel: string, text: string) => {
+    const spec = /^(openspec\/changes\/[^/]+)\/specs\/([^/]+)\/spec\.md$/.exec(rel);
+    if (spec && text.includes("Verified by")) {
+      const split = splitChecks({ [spec[2]!]: text });
+      text = split.specs[spec[2]!]!;
+      const tasks = join(root, spec[1]!, "tasks.md");
+      const old = existsSync(tasks) ? readFileSync(tasks, "utf8") : "";
+      mkdirSync(dirname(tasks), { recursive: true });
+      const others = old.includes("## Scenario checks")
+        ? old.replace(new RegExp(`\\n### ${spec[2]}\\n[\\s\\S]*?(?=\\n### |$)`), "")
+        : "";
+      writeFileSync(
+        tasks,
+        others
+          ? `${others.trimEnd()}\n${split.tasks.replace("## Scenario checks\n", "")}`
+          : split.tasks,
+      );
+    }
     mkdirSync(dirname(join(root, rel)), { recursive: true });
     writeFileSync(join(root, rel), text);
   };
-  if (options.plan !== undefined) write(planPath(root).slice(root.length + 1), options.plan);
   if (options.state?.change)
     write(`openspec/changes/${options.state.change}/design.md`, "## Review bar\n\nLogic only.\n");
   for (const [rel, text] of Object.entries(options.files ?? {})) write(rel, text);
@@ -112,7 +143,7 @@ export function harness(options: Options = {}) {
   chmodSync(join(bin, "openspec"), 0o755);
   writeFileSync(
     join(bin, "gh"),
-    `#!/bin/sh\necho '{"number":7,"state":"OPEN","isDraft":${options.ready ? "false" : "true"},"url":"u"}'\n`,
+    `#!/bin/sh\necho '{"number":7,"state":"${options.ghState ?? "OPEN"}","isDraft":${options.ready ? "false" : "true"},"url":"u"}'\n`,
   );
   chmodSync(join(bin, "gh"), 0o755);
 
@@ -121,13 +152,37 @@ export function harness(options: Options = {}) {
   const messages: unknown[] = [];
   const taskStates: { content: string; display: unknown; deliverAs: unknown }[] = [];
   const sessionMessages: unknown[] = [];
-  const flags: Record<string, unknown> = { "pi-gui-task-kind": options.flag, ...options.flags };
+  const flags: Record<string, unknown> = { ...options.flags };
+  let sessionName = options.sessionName;
+  let workflowThreadNow = options.decisions?.workflowThread ?? false;
+  let nameSets = 0;
   const fakePi = {
     on: (event: string, handler: Handler) =>
       handlers.set(event, [...(handlers.get(event) ?? []), handler]),
-    events: { emit: () => true, on: () => () => {} },
-    getSessionName: () => undefined,
-    setSessionName: () => {},
+    events: {
+      emit: (channel: string, data: { reply?: (answer: Promise<unknown>) => void }) => {
+        if (channel === "pi-gui:decision-policy" && options.decisions) {
+          const { all = "ask", values = {} } = options.decisions;
+          const workflowThread = workflowThreadNow;
+          const queued = options.decisions.queued ?? false;
+          const resolved = (type: string) => (values as Record<string, string>)[type] ?? all;
+          data.reply?.(
+            Promise.resolve({
+              values: new Proxy({}, { get: (_t, type) => resolved(String(type)) }),
+              workflowThread,
+              queued,
+            }),
+          );
+        }
+        return true;
+      },
+      on: () => () => {},
+    },
+    getSessionName: () => sessionName,
+    setSessionName: (name: string) => {
+      sessionName = name;
+      nameSets++;
+    },
     appendEntry: () => {},
     sendMessage: (
       message: { customType?: string; content?: string; display?: unknown },
@@ -149,6 +204,7 @@ export function harness(options: Options = {}) {
     },
     registerTool: (tool: { name: string } & Tool) => tools.set(tool.name, tool),
     registerFlag: () => {},
+    registerCommand: () => {},
     getFlag: (name: string) => flags[name],
     setModel: async () => true,
     getThinkingLevel: () => "medium",
@@ -161,6 +217,7 @@ export function harness(options: Options = {}) {
   const selected: { title: string; options: string[]; opts: { askUser?: boolean } | undefined }[] =
     [];
   const prompts: string[] = [];
+  const statuses: (string | undefined)[] = [];
   const gateSignals: AbortSignal[] = [];
   const role = options.role ?? "lead";
   const ctx = {
@@ -179,6 +236,7 @@ export function harness(options: Options = {}) {
     },
     modelRegistry: {
       find: () => ({ id: "gate" }),
+      hasConfiguredAuth: () => true,
       complete: async (
         _model: unknown,
         request: { messages: { content: { text: string }[] }[] },
@@ -199,7 +257,9 @@ export function harness(options: Options = {}) {
       },
     },
     ui: {
-      setStatus: () => {},
+      setStatus: (_key: string, text: string | undefined) => {
+        statuses.push(text);
+      },
       confirm: async (
         title: string,
         message: string,
@@ -219,7 +279,11 @@ export function harness(options: Options = {}) {
   let started: Promise<void> | undefined;
   const start = () =>
     (started ??= (async () => {
-      lifecycle(fakePi as never);
+      if (options.exec)
+        createLifecycle(resolve(dirname(fileURLToPath(import.meta.url)), "../.."), {
+          setupExec: options.exec,
+        })(fakePi as never);
+      else lifecycle(fakePi as never);
       for (const handler of handlers.get("session_start") ?? []) await handler({}, ctx);
     })());
 
@@ -236,9 +300,19 @@ export function harness(options: Options = {}) {
   return {
     root,
     main,
+    /** The current session name. */
+    name: () => sessionName,
+    /** Sets the session name as a user rename would. */
+    rename: (name: string) => {
+      sessionName = name;
+    },
+    /** How many times the plugin set the session name. */
+    nameSets: () => nameSets,
     asked,
     selected,
     prompts,
+    /** Every text the thread set on its status line, in order. */
+    statuses,
     gateSignals,
     messages,
     taskStates,
@@ -251,8 +325,19 @@ export function harness(options: Options = {}) {
       started = undefined;
     },
     write,
+    writePrimary: (rel: string, text: string) => {
+      mkdirSync(dirname(join(main, rel)), { recursive: true });
+      writeFileSync(join(main, rel), text);
+    },
     openspecCalls: () => (existsSync(openspecLog) ? readFileSync(openspecLog, "utf8") : ""),
-    state: () => readState(root),
+    state: () => withoutTimes(readState(root)),
+    /** Runs the tool and returns its whole result. */
+    async result(name: string, params: unknown) {
+      await start();
+      return withPath(() =>
+        tools.get(name)!.execute("call", params, new AbortController().signal, undefined, ctx),
+      );
+    },
     /** Runs the tool and returns its reply text. */
     async call(
       name: string,
@@ -306,6 +391,11 @@ export function harness(options: Options = {}) {
       );
       return reply.content.map((part) => part.text).join("\n");
     },
+    /** Runs the session_shutdown handlers, as pi does before it replaces or closes a session. */
+    async shutdown() {
+      await start();
+      for (const handler of handlers.get("session_shutdown") ?? []) await handler({}, ctx);
+    },
     hasTool: async (name: string) => {
       await start();
       return tools.has(name);
@@ -356,6 +446,31 @@ export function harness(options: Options = {}) {
           )) as typeof result) ?? result;
       }
       return result;
+    },
+    /** Changes the `workflowThread` the host's decision-policy answer returns. */
+    setWorkflowThread: (value: boolean) => {
+      workflowThreadNow = value;
+    },
+    /** Runs every tool_call handler and returns the last block decision, or undefined. */
+    async toolCall(
+      toolName: string,
+      input: unknown,
+    ): Promise<{ block: boolean; reason: string } | undefined> {
+      await start();
+      let out: { block: boolean; reason: string } | undefined;
+      for (const handler of handlers.get("tool_call") ?? []) {
+        out = ((await handler({ toolName, toolCallId: "c", input }, ctx)) as typeof out) ?? out;
+      }
+      return out;
+    },
+    /** Runs every tool_result handler. */
+    async toolResult(toolName: string, input: unknown, details: unknown = {}) {
+      await start();
+      for (const handler of handlers.get("tool_result") ?? [])
+        await handler(
+          { toolName, toolCallId: "c", input, details, isError: false, content: [] },
+          ctx,
+        );
     },
     /** Returns the block decision of the edit guard for a write to `rel`, or undefined. */
     async guard(

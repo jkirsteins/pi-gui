@@ -53,6 +53,7 @@ async function setup(backlogTask?: string) {
     registerMcpServer: () => {},
     unregisterMcpServer: () => {},
     registerFlag: () => {},
+    registerCommand: () => {},
     getFlag: () => undefined,
     events: { on: () => () => {}, emit: () => {} },
   };

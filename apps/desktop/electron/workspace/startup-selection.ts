@@ -9,12 +9,14 @@ export interface StartupSelection {
 
 /**
  * The preferred thread when it exists, even if archived (the user may have opened it from the
- * Archived section). Otherwise the first thread in the workspace that is not archived, or "".
+ * Archived section). Otherwise the first thread in the workspace that is not archived and not
+ * waiting to be archived, or "".
  */
 export function resolveSelectedSessionIdFromCatalog(
   workspaceId: string,
   preferredSessionId: string,
   sessions: readonly SessionCatalogEntry[],
+  isPendingArchive: (sessionId: string) => boolean = () => false,
 ): string {
   const workspaceSessions = sessions.filter((session) => session.workspaceId === workspaceId);
   if (
@@ -23,7 +25,11 @@ export function resolveSelectedSessionIdFromCatalog(
   ) {
     return preferredSessionId;
   }
-  return workspaceSessions.find((session) => !session.archivedAt)?.sessionRef.sessionId ?? "";
+  return (
+    workspaceSessions.find(
+      (session) => !session.archivedAt && !isPendingArchive(session.sessionRef.sessionId),
+    )?.sessionRef.sessionId ?? ""
+  );
 }
 
 /**

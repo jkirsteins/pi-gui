@@ -120,6 +120,12 @@ function restarted(
     replaceOrchestrationChildren: (next: readonly OrchestrationChildThread[]) => {
       current = next;
     },
+    archiveOrderUnder: (ref: SessionRef) =>
+      current
+        .filter((entry) => entry.parentSessionId === ref.sessionId)
+        .map((entry) => ({ workspaceId: entry.childWorkspaceId, sessionId: entry.childSessionId })),
+    beginArchiving: () => undefined,
+    endArchiving: () => undefined,
     sessionFromState: (ref: SessionRef) => sessions.find((entry) => entry.id === ref.sessionId),
     ensureSessionReady: async () => undefined,
     lastRunOutcome: () => undefined,

@@ -5,6 +5,7 @@ import {
   launchDesktop,
   makeUserDataDir,
   makeWorkspace,
+  acceptNextDialog,
 } from "../helpers/electron-app";
 
 test("archives a hovered thread into a restorable sidebar section", async () => {
@@ -32,6 +33,7 @@ test("archives a hovered thread into a restorable sidebar section", async () => 
     await expect(timeLabel).toHaveCSS("opacity", "1");
 
     await activeRow.hover();
+    acceptNextDialog(window);
     await archiveButton.click();
     await expect(window.locator(".chat-header__title")).toHaveText("Thread one");
     const archivedGroup = window.locator(".archived-thread-group");

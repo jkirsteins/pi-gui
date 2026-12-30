@@ -10,6 +10,7 @@ import {
   ExtensionIcon,
   FileIcon,
   FolderIcon,
+  FolderPlusIcon,
   ModelIcon,
   PlusIcon,
   SearchIcon,
@@ -54,6 +55,7 @@ export interface PaletteActionContext {
   readonly canToggleSidebar: boolean;
   readonly newThread: () => void;
   readonly openFolder: () => void;
+  readonly newProject: () => void;
   readonly openSettings: (section: SettingsSection) => void;
   readonly openSkills: () => void;
   readonly openExtensions: () => void;
@@ -89,6 +91,12 @@ export function buildPaletteActions(context: PaletteActionContext): readonly Pal
     title: "Open folder…",
     icon: <FolderIcon />,
     run: context.openFolder,
+  });
+  actions.push({
+    id: "new-project",
+    title: "New project",
+    icon: <FolderPlusIcon />,
+    run: context.newProject,
   });
   if (thread) {
     actions.push(

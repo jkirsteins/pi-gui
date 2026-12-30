@@ -21,6 +21,7 @@ import {
   usePendingKeys,
   type RunStateAction,
 } from "../../app/actions/use-desktop-actions";
+import { earlyPatch, taskStatusPatch } from "../../app/actions/state-patches";
 import type { ScheduledEditorState } from "./scheduled-task-editor";
 
 interface ScheduledTasksViewProps {
@@ -143,7 +144,7 @@ export function ScheduledTasksView({
           <h2>{filter === "active" ? "No active scheduled tasks" : "No scheduled tasks"}</h2>
           <p>
             {filter === "active"
-              ? "Scheduled tasks run on this device while pi-gui is open. They do not run in the cloud or after you quit."
+              ? "Scheduled tasks run on this device while the app is open. They do not run in the cloud or after you quit."
               : "Create a task manually or ask pi to set one up."}
           </p>
         </div>
@@ -195,6 +196,8 @@ function ScheduledTaskRow({
     void runStateAction({
       key: statusKey,
       label,
+      quiet: true,
+      optimistic: taskStatusPatch(task.id, status),
       run: () => api.updateScheduledTask(task.id, { status }),
     }).catch(logUnexpectedActionError);
   };
@@ -269,6 +272,8 @@ function ScheduledTaskRow({
                   void runStateAction({
                     key: deleteKey,
                     label: "Deleting...",
+                    quiet: true,
+                    optimistic: earlyPatch({ kind: "deleteTask", task: task.id }),
                     run: () => api.deleteScheduledTask(task.id),
                   }).catch(logUnexpectedActionError);
                 }}

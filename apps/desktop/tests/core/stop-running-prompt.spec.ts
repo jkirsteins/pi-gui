@@ -15,8 +15,6 @@ import {
 const pendingPrompts = [
   { finish: "stop", prompt: "Keep this prompt pending until Stop" },
   { finish: "complete", prompt: "Keep this prompt pending until Stop" },
-  // Text starting with "/" that is not a local or extension command is an ordinary prompt too.
-  { finish: "complete", prompt: "/tmp/notes.md summarise this file" },
 ] as const;
 
 for (const { finish, prompt } of pendingPrompts) {

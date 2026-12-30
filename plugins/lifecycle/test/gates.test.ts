@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { createHash } from "node:crypto";
@@ -9,7 +17,8 @@ import { nodeExec, type Exec, type ExecResult } from "../src/exec.ts";
 import { readLedger } from "../src/ledger.ts";
 import { parseChange } from "../src/spec.ts";
 import { approvedCopyDir, saveApprovedCopy } from "../src/design-changes.ts";
-import { keepOutOfGit, planPath } from "../src/state.ts";
+import { keepOutOfGit } from "../src/state.ts";
+import { splitChecks } from "./support/scenario-checks.ts";
 import {
   buildToPr,
   changeDir,
@@ -17,7 +26,6 @@ import {
   SIZE_NOTE_THRESHOLD,
   merged,
   monitorEntry,
-  planToBuild,
   pushedState,
   reviewClear,
   reviewEntry,
@@ -38,10 +46,16 @@ function fake(answers: Record<string, Partial<ExecResult>>, calls: string[] = []
   };
 }
 
-function worktree(spec?: string): string {
+function worktree(spec?: string, tasks?: string): string {
   const root = mkdtempSync(join(tmpdir(), "lifecycle-gate-"));
   if (spec !== undefined) {
     mkdirSync(join(root, "openspec/changes/c1/specs/a"), { recursive: true });
+    if (tasks === undefined) {
+      const split = splitChecks({ a: spec });
+      spec = split.specs.a!;
+      tasks = split.tasks;
+    }
+    if (tasks) writeFileSync(join(root, "openspec/changes/c1/tasks.md"), tasks);
     writeFileSync(join(root, "openspec/changes/c1/specs/a/spec.md"), spec);
     writeFileSync(join(root, "openspec/changes/c1/design.md"), "## Review bar\n\nLogic only.\n");
   }
@@ -63,7 +77,7 @@ The system SHALL a.
 - **THEN** z
 - **Verified by:** \`npm test -- two\`
 `;
-const missingCheck = twoChecks.replace("- **Verified by:** `npm test -- two`\n", "");
+const twoSpec = splitChecks({ a: twoChecks }).specs.a!;
 const pushed = {
   "git status": { stdout: "" },
   "git rev-parse --abbrev-ref": { stdout: "origin/pi/x\n" },
@@ -71,19 +85,51 @@ const pushed = {
   "gh pr view": { stdout: '{"number":7,"state":"OPEN","isDraft":true}' },
 };
 
-test("design passes when the spec validates and every scenario has a check", async () => {
+test("design passes when the spec validates and tasks.md maps every scenario once", async () => {
   assert.deepEqual(await designToBuild(worktree(twoChecks), "c1", fake({})), {
     ok: true,
     failures: [],
   });
 });
 
-test("design fails with one line per scenario that has no check, naming file and line", async () => {
-  const r = await designToBuild(worktree(missingCheck), "c1", fake({}));
+test("design fails on a missing, a duplicate and an orphan scenario check, naming file and line", async () => {
+  const spec = `## ADDED Requirements
+
+### Requirement: A
+The system SHALL a.
+
+#### Scenario: one
+- **WHEN** x
+- **THEN** y
+- **Verified by:** \`npm test -- one\`
+
+#### Scenario: two
+- **WHEN** x
+- **THEN** z
+
+#### Scenario: three
+- **WHEN** x
+- **THEN** z
+`;
+  const tasks = [
+    "## Scenario checks",
+    "",
+    "### a",
+    "",
+    "#### A",
+    "",
+    "- two: `npm test -- two`",
+    "- two: `npm test -- two b`",
+    "- three: `npm test -- three`",
+    "- gone: `npm test -- gone`",
+    "",
+  ].join("\n");
+  const r = await designToBuild(worktree(spec, tasks), "c1", fake({}));
   assert.equal(r.ok, false);
-  assert.equal(r.failures.length, 1);
-  assert.match(r.failures[0], /specs\/a\/spec\.md:11/);
-  assert.match(r.failures[0], /two/);
+  assert.equal(r.failures.length, 3);
+  assert.ok(r.failures.some((f) => /specs\/a\/spec\.md:6\b/.test(f) && f.includes('"one"')));
+  assert.ok(r.failures.some((f) => /tasks\.md:8\b/.test(f) && f.includes('"two"')));
+  assert.ok(r.failures.some((f) => /tasks\.md:10\b/.test(f) && f.includes('"gone"')));
 });
 
 test("design fails when openspec validation fails, and says why", async () => {
@@ -235,34 +281,52 @@ test("build fails when the change folder is missing or has no scenarios", async 
   assert.match(empty.failures.join("\n"), /no scenarios/);
 });
 
-test("build fails when the spec changed after the design was approved", async () => {
+test("build fails when a mapped check command changed after the design was approved", async () => {
   const root = worktree(twoChecks);
   const approved = specFingerprint(root, "c1");
   assert.equal((await buildToPr(root, "c1", fake(pushed), approved)).ok, true);
-  writeFileSync(
-    join(root, "openspec/changes/c1/specs/a/spec.md"),
-    twoChecks.replace("npm test -- two", "true"),
-  );
+  const tasks = join(root, "openspec/changes/c1/tasks.md");
+  writeFileSync(tasks, readFileSync(tasks, "utf8").replace("npm test -- two", "true"));
+  assert.notEqual(specFingerprint(root, "c1"), approved);
   const r = await buildToPr(root, "c1", fake(pushed), approved);
   assert.equal(r.ok, false);
-  assert.match(r.failures.join("\n"), /changed after .*approved/i);
+  assert.match(r.failures.join("\n"), /specs changed after the design was approved/);
+
+  const head = "## Scenario checks\n\n### a\n\n#### A\n\n- one: `npm test -- one`\n\n";
+  const tasksA = `${head}- two: \`npm test -- two\`\n\n    - two: \`true\`\n`;
+  const tasksB = `${head}    - two: \`npm test -- two\`\n\n- two: \`true\`\n`;
+  const root2 = worktree(twoSpec, tasksA);
+  const approved2 = specFingerprint(root2, "c1");
+  writeFileSync(join(root2, "openspec/changes/c1/tasks.md"), tasksB);
+  assert.notEqual(specFingerprint(root2, "c1"), approved2);
+  const r2 = await buildToPr(root2, "c1", fake(pushed), approved2);
+  assert.equal(r2.ok, false);
+  assert.match(r2.failures.join("\n"), /specs changed after the design was approved/);
 });
 
-test("the spec fingerprint ignores files outside the delta specs", () => {
-  const root = worktree(twoChecks);
+test("the spec fingerprint ignores tasks.md outside its scenario checks", () => {
+  const checks =
+    "## Scenario checks\n\n### a\n\n#### A\n\n- one: `npm test -- one`\n- two: `npm test -- two`\n";
+  const root = worktree(twoSpec, `## 1. Build\n\n- [ ] 1.1 Do it\n\n${checks}`);
   const before = specFingerprint(root, "c1");
-  writeFileSync(join(root, "openspec/changes/c1/tasks.md"), "- [x] done\n");
+  const tasks = join(root, "openspec/changes/c1/tasks.md");
+  writeFileSync(
+    tasks,
+    `## 1. Build\n\n- [x] 1.1 Do it\n- [ ] 1.2 More\n\n${checks}\n## Review fix round 1\n\n- [ ] 1.1 Fix it\n\n- one: \`true\`\n`,
+  );
   assert.equal(specFingerprint(root, "c1"), before);
+  writeFileSync(tasks, readFileSync(tasks, "utf8").replace("npm test -- one", "true"));
+  assert.notEqual(specFingerprint(root, "c1"), before);
 });
 
 test("the spec fingerprint ignores whitespace and blank lines", async () => {
   const root = worktree(twoChecks);
   const approved = specFingerprint(root, "c1");
-  const formatted = twoChecks
+  const formatted = twoSpec
     .replace(/^(#+ .*)$/gm, "$1\n")
     .replace("- **WHEN** x", "- **WHEN**   x   ")
     .replace("The system SHALL a.", "The system\nSHALL a.");
-  assert.notEqual(formatted, twoChecks);
+  assert.notEqual(formatted, twoSpec);
   writeFileSync(join(root, "openspec/changes/c1/specs/a/spec.md"), formatted);
   assert.equal(specFingerprint(root, "c1"), approved);
   assert.equal((await buildToPr(root, "c1", fake(pushed), approved)).ok, true);
@@ -273,7 +337,7 @@ test("the spec fingerprint changes when a scenario's wording changes", async () 
   const approved = specFingerprint(root, "c1");
   writeFileSync(
     join(root, "openspec/changes/c1/specs/a/spec.md"),
-    twoChecks.replace("- **THEN** z", "- **THEN** w"),
+    twoSpec.replace("- **THEN** z", "- **THEN** w"),
   );
   assert.notEqual(specFingerprint(root, "c1"), approved);
   const r = await buildToPr(root, "c1", fake(pushed), approved);
@@ -360,29 +424,6 @@ test("an unreadable draft state fails the review and monitor gates", async () =>
   assert.equal((await reviewEntry("/r", fake(text))).ok, false);
 });
 
-test("the plan gate fails when the plan file is missing or blank", () => {
-  const root = worktree();
-  const missing = planToBuild(root);
-  assert.equal(missing.ok, false);
-  assert.equal(missing.failures.length, 1);
-  assert.ok(missing.failures[0]?.includes(relative(root, planPath(root))));
-  mkdirSync(join(planPath(root), ".."), { recursive: true });
-  writeFileSync(planPath(root), "   \n\n  \n");
-  const blank = planToBuild(root);
-  assert.equal(blank.ok, false);
-  assert.equal(blank.failures.length, 1);
-  assert.ok(blank.failures[0]?.includes(relative(root, planPath(root))));
-});
-
-test("any written plan passes the plan gate", () => {
-  const root = worktree();
-  mkdirSync(join(root, "openspec/changes/greeting"), { recursive: true });
-  writeFileSync(join(root, "openspec/changes/greeting/proposal.md"), "draft\n");
-  mkdirSync(join(planPath(root), ".."), { recursive: true });
-  writeFileSync(planPath(root), "Delete the flaky retry helper.\n");
-  assert.deepEqual(planToBuild(root), { ok: true, failures: [] });
-});
-
 function manyScenarios(n: number): string {
   const body = Array.from(
     { length: n },
@@ -436,6 +477,7 @@ test("design fails without a review bar and passes with one", async () => {
 
 test("the fingerprint covers the review bar and nothing else in design.md", async () => {
   const root = worktree(twoChecks);
+  rmSync(join(root, "openspec/changes/c1/tasks.md"));
   const d = join(root, "openspec/changes/c1/design.md");
   writeFileSync(
     d,
@@ -453,7 +495,7 @@ test("the fingerprint covers the review bar and nothing else in design.md", asyn
   assert.equal(r.ok, false);
   assert.match(r.failures.join("\n"), /specs changed after the design was approved/);
   const expected = createHash("sha256")
-    .update(`specs/a/spec.md\n${twoChecks.replace(/\s+/g, " ").trim()}\n`)
+    .update(`specs/a/spec.md\n${twoSpec.replace(/\s+/g, " ").trim()}\n`)
     .digest("hex");
   rmSync(d);
   assert.equal(specFingerprint(root, "c1"), expected);
@@ -516,6 +558,15 @@ function gitTask() {
     return nodeExec(cmd, args, options);
   };
   const write = (rel: string, text: string) => {
+    const spec = /^(openspec\/changes\/[^/]+)\/specs\/([^/]+)\/spec\.md$/.exec(rel);
+    if (spec) {
+      const split = splitChecks({ [spec[2]!]: text });
+      text = split.specs[spec[2]!]!;
+      if (split.tasks) {
+        mkdirSync(join(root, spec[1]!), { recursive: true });
+        writeFileSync(join(root, spec[1]!, "tasks.md"), split.tasks);
+      }
+    }
     mkdirSync(join(root, rel, ".."), { recursive: true });
     writeFileSync(join(root, rel), text);
   };
@@ -543,6 +594,27 @@ test("a check that passed on the same tree is not run again by the pr or monitor
   assert.deepEqual(t.runs, ["grep -q ok src/a.ts"]);
 });
 
+test("monitor runs the mapped check of an archived change when the code changed", async () => {
+  const t = gitTask();
+  t.write("openspec/changes/x/specs/a/spec.md", oneScenario("grep -q ok src/a.ts"));
+  t.commit("spec");
+  gitIn(t.root, "mv", "openspec/changes/x", "openspec/changes/x-moved");
+  mkdirSync(join(t.root, "openspec/changes/archive"), { recursive: true });
+  gitIn(t.root, "mv", "openspec/changes/x-moved", "openspec/changes/archive/2026-01-01-x");
+  t.commit("archive");
+  t.write("src/a.ts", "ok again\n");
+  t.commit("code");
+  t.pr.draft = false;
+  assert.deepEqual(await monitorEntry(t.root, t.exec, { change: "x" }), { ok: true, failures: [] });
+  assert.deepEqual(t.runs, ["grep -q ok src/a.ts"]);
+  t.write("src/a.ts", "bad\n");
+  t.commit("break");
+  const broken = await monitorEntry(t.root, t.exec, { change: "x" });
+  assert.equal(broken.ok, false);
+  assert.equal(broken.failures.length, 1);
+  assert.match(broken.failures[0]!, /Scenario "still holds" fails/);
+});
+
 test("check runs are recorded with their tree only when the worktree is clean", async () => {
   const t = gitTask();
   gitIn(t.root, "config", "status.showUntrackedFiles", "no");
@@ -554,10 +626,13 @@ test("check runs are recorded with their tree only when the worktree is clean", 
   const tree = gitIn(t.root, "rev-parse", "HEAD^{tree}");
   const failures = await runChecks(t.root, scenarios, t.exec);
   assert.equal(failures.length, 1);
-  assert.deepEqual(readLedger(t.root), [
-    { command: "true", exitCode: 0, tree },
-    { command: "exit 3", exitCode: 3, tree },
-  ]);
+  assert.deepEqual(
+    readLedger(t.root).map(({ at, ...run }) => (typeof at === "number" ? run : { ...run, at })),
+    [
+      { command: "true", exitCode: 0, tree },
+      { command: "exit 3", exitCode: 3, tree },
+    ],
+  );
   const recorded = readLedger(t.root);
   writeFileSync(join(t.root, "junk.txt"), "x\n");
   await runChecks(t.root, scenarios.slice(0, 1), t.exec);
@@ -606,4 +681,90 @@ test("monitor refuses when an unchanged scenario's check now fails", async () =>
   assert.equal(gate.ok, false);
   assert.match(gate.failures.join("\n"), /still holds/);
   assert.match(gate.failures.join("\n"), /grep -q ok src\/a\.ts/);
+});
+
+/** A clean one-commit repository and one scenario whose check touches a marker outside it and fails. */
+function waiverRace() {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "gates-waive-")));
+  gitIn(root, "init", "-q", "-b", "main");
+  writeFileSync(join(root, "a.txt"), "x\n");
+  gitIn(root, "add", "-A");
+  gitIn(root, "commit", "-q", "-m", "i");
+  keepOutOfGit(root);
+  const marker = join(realpathSync(mkdtempSync(join(tmpdir(), "gates-waive-mark-"))), "ran");
+  const scenarios = [
+    {
+      requirement: "R",
+      name: "S",
+      verifiedBy: `touch ${JSON.stringify(marker)}; exit 1`,
+      file: "spec.md",
+      line: 1,
+    },
+  ];
+  return { root, marker, scenarios };
+}
+
+test("a waiver recorded while the code state is read starts no check", async () => {
+  const t = waiverRace();
+  let waived = false;
+  const exec: Exec = (cmd, args, options) => {
+    if (cmd === "git" && args[0] === "status") waived = true;
+    return nodeExec(cmd, args, options);
+  };
+  const failures = await runChecks(t.root, t.scenarios, exec, { waived: () => waived });
+  assert.deepEqual(failures, []);
+  assert.equal(existsSync(t.marker), false);
+  assert.deepEqual(readLedger(t.root), []);
+});
+
+test("a waiver recorded after a check ends publishes no result", async () => {
+  const t = waiverRace();
+  let waived = false;
+  let statuses = 0;
+  const exec: Exec = (cmd, args, options) => {
+    if (cmd === "git" && args[0] === "status" && ++statuses === 2) waived = true;
+    return nodeExec(cmd, args, options);
+  };
+  const failures = await runChecks(t.root, t.scenarios, exec, { waived: () => waived });
+  assert.deepEqual(failures, []);
+  assert.equal(existsSync(t.marker), true);
+  assert.deepEqual(readLedger(t.root), []);
+});
+
+test("a waiver recorded while a check runs kills the check's process group even when bash exits first", async () => {
+  const t = waiverRace();
+  const tmp = realpathSync(mkdtempSync(join(tmpdir(), "gates-waive-pg-")));
+  const pidFile = join(tmp, "pid");
+  const release = join(tmp, "release");
+  const scenarios = [
+    {
+      ...t.scenarios[0]!,
+      verifiedBy: `sleep 300 >/dev/null 2>&1 </dev/null & echo $! > ${pidFile}; while [ ! -f ${release} ]; do sleep 0.05; done; exit 0`,
+    },
+  ];
+  let waived = false;
+  let pid = 0;
+  try {
+    const done = runChecks(t.root, scenarios, nodeExec, { waived: () => waived });
+    const end = Date.now() + 5000;
+    while (!pid) {
+      if (Date.now() > end) throw new Error("the check never wrote its pid");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const n = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8").trim()) : 0;
+      if (Number.isInteger(n) && n > 0) pid = n;
+    }
+    waived = true;
+    writeFileSync(release, "");
+    assert.deepEqual(await done, []);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.throws(() => process.kill(pid, 0));
+  } finally {
+    if (pid) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // already gone
+      }
+    }
+  }
 });

@@ -13,6 +13,7 @@ import {
   type ActionStatus,
   type ActionTracker,
 } from "./action-tracker";
+import { settleValue, startValue } from "./pending-values";
 
 export const desktopActionTracker: ActionTracker = createActionTracker();
 
@@ -28,10 +29,16 @@ export interface StateActionRequest {
   readonly run: (release: () => void) => Promise<DesktopAppState>;
   /** Shown on top of the live state until the action settles. Must be pure. */
   readonly optimistic?: OptimisticPatch;
+  /** No spinner or pending text: the result already shows. */
+  readonly quiet?: boolean;
   /** A start while one is pending replaces it instead of being skipped. */
   readonly replacePending?: boolean;
   /** Which of several controls sharing the key started it; kept on its pending and failed status. */
   readonly origin?: string;
+  /** The picked value, shown by `useShownValue(key)` until main has answered. */
+  readonly value?: unknown;
+  /** Main's state does not carry the value: it stays held until `confirmReadValues`. */
+  readonly readBack?: boolean;
 }
 
 export type RunStateAction = (request: StateActionRequest) => Promise<ActionOutcome>;
@@ -47,11 +54,14 @@ export function createStateActionRunner(
   deps: StateActionDeps,
   tracker: ActionTracker = desktopActionTracker,
 ): RunStateAction {
-  return async ({ key, label, run, optimistic, replacePending, origin }) => {
-    const ticket = tracker.begin(key, label, { replacePending, origin });
+  return async (request) => {
+    const { key, label, run, optimistic, replacePending, origin, quiet, value, readBack } = request;
+    const ticket = tracker.begin(key, label, { replacePending, origin, quiet });
     if (!ticket) {
       return { kind: "skipped" };
     }
+    // Both do nothing for a request without a value.
+    startValue(key, ticket.id, value);
     const optimisticId = optimistic ? deps.addOptimistic(optimistic) : undefined;
     const applyAnswer = (state?: DesktopAppState) => {
       if (optimisticId !== undefined) {
@@ -63,6 +73,7 @@ export function createStateActionRunner(
     try {
       const state = await run(() => tracker.release(ticket));
       applyAnswer(state);
+      settleValue(key, ticket.id, state.actionError === undefined, readBack);
       if (state.actionError !== undefined) {
         tracker.settle(ticket, { ok: false, error: state.actionError });
         return { kind: "failed", error: state.actionError, state };
@@ -71,6 +82,7 @@ export function createStateActionRunner(
       return { kind: "succeeded", state };
     } catch (error) {
       applyAnswer();
+      settleValue(key, ticket.id, false, readBack);
       tracker.settle(ticket, { ok: false, error });
       return { kind: "failed", error: describeActionError(error) };
     }

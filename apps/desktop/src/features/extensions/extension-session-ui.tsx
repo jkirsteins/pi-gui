@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { HostUiResponse } from "@pi-gui/session-driver";
+import { questionLabelLines } from "../../../contracts/question-dialogs";
 import type { ThreadCard } from "../../../contracts/workflow-cards";
 import { trapDialogFocus } from "../../ui/dialog-focus";
 import {
@@ -159,11 +160,13 @@ export function ExtensionDock({
 export function ExtensionDialog({
   dialog,
   subtask,
+  from,
   onRespond,
   statuses = [],
 }: {
   readonly dialog: SessionExtensionDialogRecord;
   readonly subtask?: ThreadCard["subtask"];
+  readonly from?: string;
   readonly onRespond: (response: HostUiResponse) => void;
   readonly statuses?: readonly ActionStatus[];
 }) {
@@ -229,11 +232,15 @@ export function ExtensionDialog({
         onKeyDown={handleKeyDown}
       >
         <div className="extension-dialog__content">
-          {subtask ? (
-            <div className="question-card__subtask" data-testid="question-card-subtask">
-              {subtask.taskId} {subtask.title}
+          {questionLabelLines(subtask, from).map((line) => (
+            <div
+              key={line.kind}
+              className={`question-card__${line.kind}`}
+              data-testid={`question-card-${line.kind}`}
+            >
+              {line.text}
             </div>
-          ) : null}
+          ))}
           <div className="extension-dialog__title" id={titleId}>
             {dialog.title}
           </div>

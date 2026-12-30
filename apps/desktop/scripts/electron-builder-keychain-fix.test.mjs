@@ -19,9 +19,17 @@ const requireFromAppBuilderLib = createRequire(path.join(appBuilderLibDir, "pack
 // Returns the value that follows `flag`. The flag must appear exactly once and be followed by a real value.
 function flagValue(args, flag) {
   const positions = args.flatMap((arg, index) => (arg === flag ? [index] : []));
-  assert.equal(positions.length, 1, `${args[0]} must pass ${flag} exactly once: ${JSON.stringify(args)}`);
+  assert.equal(
+    positions.length,
+    1,
+    `${args[0]} must pass ${flag} exactly once: ${JSON.stringify(args)}`,
+  );
   const value = args[positions[0] + 1];
-  assert.equal(typeof value, "string", `${args[0]} passes ${flag} with no value: ${JSON.stringify(args)}`);
+  assert.equal(
+    typeof value,
+    "string",
+    `${args[0]} passes ${flag} with no value: ${JSON.stringify(args)}`,
+  );
   assert.ok(
     value.length > 0 && !value.startsWith("-"),
     `${args[0]} passes ${flag} with no real value: ${JSON.stringify(args)}`,
@@ -48,15 +56,24 @@ test("electron-builder sets the key partition list with the signing keychain pas
     cscKeyPassword: "certificate-password",
     currentDir: scratch,
   });
-  const security = calls.filter(([file]) => file === "/usr/bin/security").map(([, ...args]) => args);
+  const security = calls
+    .filter(([file]) => file === "/usr/bin/security")
+    .map(([, ...args]) => args);
   const created = security.filter(([command]) => command === "create-keychain");
   const partitionLists = security.filter(([command]) => command === "set-key-partition-list");
   assert.equal(created.length, 1, `expected one create-keychain call: ${JSON.stringify(security)}`);
   // One certificate is imported, so its key partition list is set once.
-  assert.equal(partitionLists.length, 1, `expected one set-key-partition-list call: ${JSON.stringify(security)}`);
+  assert.equal(
+    partitionLists.length,
+    1,
+    `expected one set-key-partition-list call: ${JSON.stringify(security)}`,
+  );
   const keychainPassword = flagValue(created[0], "-p");
   const keychainFile = created[0].at(-1);
-  assert.ok(keychainFile.endsWith(".keychain"), `create-keychain does not end with the keychain file: ${JSON.stringify(created[0])}`);
+  assert.ok(
+    keychainFile.endsWith(".keychain"),
+    `create-keychain does not end with the keychain file: ${JSON.stringify(created[0])}`,
+  );
   assert.equal(flagValue(partitionLists[0], "-k"), keychainPassword);
   assert.equal(partitionLists[0].at(-1), keychainFile);
 });

@@ -23,20 +23,31 @@ import {
 import {
   BACKLOG_GROUPINGS,
   BACKLOG_SORTS,
+  NO_FILTERS,
+  activeFilters,
+  applyFilters,
   boardColumns,
   doneStatus,
+  filterOptions,
   filterTasks,
   groupTasks,
   hideDone,
   isBlocked,
+  subtaskProgress,
   threadsByTaskId,
+  titleCase,
+  typeChoiceLabels,
+  type BacklogFilters,
   type BacklogGroup,
-} from "./backlog-view-model";
+  filterChoices,
+  FILTER_GROUPS,
+  type FilterChoice,
+} from "../../../contracts/backlog-view-model";
 import {
   useBacklogTask,
   useBacklogTasks,
   type BacklogListState,
-  type BacklogProblem,
+  type BacklogLoadProblem,
 } from "./use-backlog-data";
 
 /** Asks the view to show a repository and select a task, as the sidebar and top bar do. */
@@ -128,6 +139,7 @@ function PriorityMarker({ priority }: { readonly priority: string | undefined })
 
 interface TaskMeta {
   readonly blocked: boolean;
+  readonly progress: ReturnType<typeof subtaskProgress>;
   readonly stage: ReturnType<typeof splitStageTitle>["stage"];
 }
 
@@ -185,6 +197,17 @@ function TaskRow({
       </span>
       <span className="backlog-row__meta">
         {meta.blocked ? <span className="backlog-row__blocked">Blocked</span> : null}
+        {task.type ? <span className="backlog-row__type">{titleCase(task.type)}</span> : null}
+        {task.parentTaskId ? (
+          <span className="backlog-row__parent" title="Parent epic">
+            {task.parentTaskId}
+          </span>
+        ) : null}
+        {meta.progress ? (
+          <span className="backlog-row__subtasks" title="Subtasks done">
+            {meta.progress.done}/{meta.progress.total} subtasks
+          </span>
+        ) : null}
         <Labels labels={task.labels} limit={2} />
         <Criteria task={task} />
         {meta.stage ? <StageBadge stage={meta.stage} /> : null}
@@ -230,7 +253,7 @@ function TaskCard({
   );
 }
 
-function ProblemPanel({ problem }: { readonly problem: BacklogProblem }) {
+function ProblemPanel({ problem }: { readonly problem: BacklogLoadProblem }) {
   if (problem.kind === "cli-missing") {
     return (
       <div className="backlog-empty" role="alert" data-testid="backlog-problem">
@@ -268,6 +291,7 @@ export function BacklogView({
   const [notice, setNotice] = useState<string | undefined>();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [sortOpen, setSortOpen] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
   const listRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -319,6 +343,9 @@ export function BacklogView({
    * Selects a task opened from outside its row (sidebar, top bar, a dependency), first undoing
    * whatever hides that row: a search that does not match it, or done tasks being hidden.
    */
+  const options = useMemo(() => filterOptions(tasks), [tasks]);
+  const active = useMemo(() => activeFilters(prefs.filters, options), [prefs.filters, options]);
+
   const reveal = useCallback(
     (taskId: string) => {
       const found = tasks.find((task) => task.id.toLowerCase() === taskId.toLowerCase());
@@ -329,10 +356,13 @@ export function BacklogView({
       }
       setNotice(undefined);
       if (filterTasks([found], query).length === 0) setQuery("");
+      if (applyFilters([found], active, tasks, statuses).length === 0) {
+        updatePrefs({ filters: NO_FILTERS });
+      }
       if (found.status === done && !prefs.showDone) updatePrefs({ showDone: true });
       setSelectedTaskId(found.id);
     },
-    [tasks, repository?.name, query, done, prefs.showDone, updatePrefs],
+    [tasks, statuses, active, repository?.name, query, done, prefs.showDone, updatePrefs],
   );
 
   useEffect(() => {
@@ -350,15 +380,20 @@ export function BacklogView({
   );
 
   const searched = useMemo(
-    () => hideDone(filterTasks(tasks, query), statuses, prefs.showDone),
-    [tasks, query, statuses, prefs.showDone],
+    () =>
+      hideDone(
+        applyFilters(filterTasks(tasks, query), active, tasks, statuses),
+        statuses,
+        prefs.showDone,
+      ),
+    [tasks, query, active, statuses, prefs.showDone],
   );
   const groups: readonly BacklogGroup[] = useMemo(
     () =>
       prefs.layout === "board"
         ? boardColumns(searched, statuses, prefs.sort, prefs.showDone)
-        : groupTasks(searched, prefs.grouping, statuses, prefs.sort),
-    [searched, statuses, prefs],
+        : groupTasks(searched, prefs.grouping, statuses, prefs.sort, tasks),
+    [searched, tasks, statuses, prefs],
   );
   const order = useMemo(
     () => groups.flatMap((group) => group.tasks.map((task) => task.id)),
@@ -368,6 +403,7 @@ export function BacklogView({
   const metaFor = useCallback(
     (task: BacklogTaskSummary): TaskMeta => ({
       blocked: isBlocked(task, tasks, statuses),
+      progress: subtaskProgress(task, tasks, statuses),
       stage: splitStageTitle(threadsByTask.get(task.id.toLowerCase())?.[0]?.title ?? "").stage,
     }),
     [tasks, statuses, threadsByTask],
@@ -408,8 +444,10 @@ export function BacklogView({
   };
   const closePicker = useCallback(() => setPickerOpen(false), []);
   const closeSort = useCallback(() => setSortOpen(false), []);
+  const closeFilter = useCallback(() => setFilterOpen(false), []);
   const pickerRef = useDismiss(pickerOpen, closePicker);
   const sortRef = useDismiss(sortOpen, closeSort);
+  const filterRef = useDismiss(filterOpen, closeFilter);
 
   const chooseRepository = (id: string) => {
     setPickerOpen(false);
@@ -425,6 +463,10 @@ export function BacklogView({
     if (!selectedTask || !repositoryId) return;
     onStartThread(repositoryId, `Pick up ${selectedTask.id}: ${selectedTask.title}`);
   };
+
+  const choices = useMemo(() => filterChoices(active, options), [active, options]);
+  const activeChoices = choices.filter((choice) => choice.active);
+  const toggleChoice = (choice: FilterChoice) => updatePrefs({ filters: choice.toggle(active) });
 
   const sortLabel = BACKLOG_SORTS.find((sort) => sort.id === prefs.sort)?.label ?? "Sort";
   const inProgress = tasks.filter((task) => task.status.toLowerCase() === "in progress").length;
@@ -605,6 +647,57 @@ export function BacklogView({
               onChange={(event) => setQuery(event.target.value)}
             />
           </label>
+          <div
+            className="backlog-filter"
+            ref={filterRef}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") closeFilter();
+            }}
+          >
+            <button
+              className="backlog-sort__button"
+              type="button"
+              data-testid="backlog-filter"
+              aria-haspopup="menu"
+              aria-expanded={filterOpen}
+              onClick={() => setFilterOpen((open) => !open)}
+            >
+              <span>Filter</span>
+              <ChevronDownIcon />
+            </button>
+            {filterOpen ? (
+              <div
+                className="workspace-menu review-menu__popover review-menu__popover--start backlog-menu"
+                role="menu"
+                aria-label="Filter"
+              >
+                {FILTER_GROUPS.map((group) => {
+                  const groupChoices = choices.filter((choice) => choice.group === group);
+                  if (groupChoices.length === 0) return null;
+                  return (
+                    <div key={group}>
+                      <MenuLabel>{group}</MenuLabel>
+                      <div role="group" aria-label={group}>
+                        {groupChoices.map((choice) => (
+                          <button
+                            key={choice.key}
+                            className="workspace-menu__item review-menu__item backlog-menu__item"
+                            type="button"
+                            role="menuitemcheckbox"
+                            aria-checked={choice.active}
+                            onClick={() => toggleChoice(choice)}
+                          >
+                            <span>{choice.label}</span>
+                            {choice.active ? <CheckIcon /> : null}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
           <div className="backlog-sort" ref={sortRef}>
             <button
               className="backlog-sort__button"
@@ -705,6 +798,29 @@ export function BacklogView({
             )}
           </div>
         </div>
+
+        {activeChoices.length > 0 ? (
+          <div className="backlog-filter-chips" data-testid="backlog-filter-chips">
+            {activeChoices.map((choice) => (
+              <button
+                key={choice.key}
+                className="backlog-filter-chip"
+                type="button"
+                aria-label={`Remove filter ${choice.group}: ${choice.label}`}
+                onClick={() => toggleChoice(choice)}
+              >
+                {choice.group}: {choice.label}
+              </button>
+            ))}
+            <button
+              className="backlog-filter-chips__clear"
+              type="button"
+              onClick={() => updatePrefs({ filters: NO_FILTERS })}
+            >
+              Clear all
+            </button>
+          </div>
+        ) : null}
 
         {notice ? (
           <p className="backlog-notice" role="status" data-testid="backlog-notice">

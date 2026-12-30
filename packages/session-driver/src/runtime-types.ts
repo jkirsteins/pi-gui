@@ -22,6 +22,10 @@ export interface RuntimeProviderRecord {
   readonly authSource: RuntimeProviderAuthSource;
   readonly oauthSupported: boolean;
   readonly apiKeySetupSupported: boolean;
+  /** The last 4 characters of the API key the app keeps in secure storage. */
+  readonly apiKeyLast4?: string;
+  /** Which billing types have a working credential. Set for Anthropic and OpenAI providers only. */
+  readonly billing?: { readonly plan: boolean; readonly api: boolean };
 }
 
 /**

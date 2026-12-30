@@ -14,7 +14,7 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { promisify } from "node:util";
 import { deflateSync } from "node:zlib";
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { _electron as electron, type ElectronApplication } from "playwright";
 import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
 import type { PiDesktopApi } from "../../contracts/ipc";
@@ -300,7 +300,10 @@ function createDesktopHarness(electronApp: ElectronApplication): DesktopHarness 
   let reachedWillQuit = false;
   electronApp.process().stderr?.on("data", (chunk: Buffer) => {
     const text = chunk.toString("utf8");
-    if (text.includes(WILL_QUIT_MARKER)) reachedWillQuit = true;
+    if (!reachedWillQuit && text.includes(WILL_QUIT_MARKER)) {
+      reachedWillQuit = true;
+      allowElectronTeardown();
+    }
     outputTail.push(...text.split("\n").filter(Boolean));
     outputTail.splice(0, Math.max(0, outputTail.length - APP_OUTPUT_TAIL_LINES));
   });
@@ -434,6 +437,22 @@ function createDesktopHarness(electronApp: ElectronApplication): DesktopHarness 
   };
 }
 
+/**
+ * Gives the running test the time the harness itself allows Electron's teardown, once the app
+ * reached will-quit. The app's own work is done there, and the harness still kills the app and
+ * fails at its own bound, so the test's time covers only what the test itself does.
+ */
+function allowElectronTeardown(): void {
+  let info: ReturnType<typeof test.info>;
+  try {
+    info = test.info();
+  } catch {
+    // The app quits outside a test, for example in a worker fixture.
+    return;
+  }
+  if (info.timeout > 0) info.setTimeout(info.timeout + APP_EXIT_TIMEOUT_MS + APP_TEARDOWN_GRACE_MS);
+}
+
 async function processGroupListing(groupId: number | undefined): Promise<string> {
   if (!groupId || process.platform === "win32") return "(not listed on this platform)";
   try {
@@ -491,7 +510,7 @@ const INHERITED_APP_ENV_VARS = [
   "PI_REASONING_LEVEL",
 ] as const;
 
-function buildDesktopLaunchEnv(
+export function buildDesktopLaunchEnv(
   userDataDir: string,
   agentDir: string,
   options: LaunchDesktopOptions,
@@ -709,6 +728,16 @@ export async function seedAgentDir(
     )}\n`,
     "utf8",
   );
+  await seedGpt5Model(agentDir);
+}
+
+/** Puts "openai/gpt-5", which `seedAgentDir` names and pi's catalog no longer has, back. */
+export async function seedGpt5Model(agentDir: string): Promise<void> {
+  await writeFile(
+    join(agentDir, "models.json"),
+    `${JSON.stringify({ providers: { openai: { models: [{ id: "gpt-5", name: "GPT-5", reasoning: true }] } } })}\n`,
+    "utf8",
+  );
 }
 
 export async function seedBranchedTreeSessionFixture(
@@ -918,7 +947,8 @@ export async function seedNamedTextSessionFixture(
   workspacePath: string,
   session: {
     readonly title: string;
-    readonly userText: string;
+    /** Left out: the session has no user message. */
+    readonly userText?: string;
     readonly assistantText: string;
     /** Saved as the session's last model selection. */
     readonly model?: { readonly provider: string; readonly modelId: string };
@@ -949,11 +979,13 @@ export async function seedNamedTextSessionFixture(
       timestamp += 1_000;
       return timestamp;
     };
-    sessionManager.appendMessage({
-      role: "user",
-      content: session.userText,
-      timestamp: nextTimestamp(),
-    });
+    if (session.userText !== undefined) {
+      sessionManager.appendMessage({
+        role: "user",
+        content: session.userText,
+        timestamp: nextTimestamp(),
+      });
+    }
     sessionManager.appendMessage({
       role: "assistant",
       content: session.assistantText,
@@ -1317,6 +1349,12 @@ export async function writeSolidPng(
 
 export async function writeTextFile(filePath: string, contents: string): Promise<void> {
   await writeFile(filePath, contents, "utf8");
+}
+
+export async function openStartupProblems(window: Page): Promise<Locator> {
+  await window.getByTestId("sidebar-startup-problems").click();
+  await expect(window.getByTestId("startup-problems-dialog")).toBeVisible();
+  return window.getByTestId("startup-problems-list");
 }
 
 export async function getDesktopState(window: Page): Promise<DesktopAppState> {
@@ -1978,37 +2016,37 @@ export async function waitForWorkspaceByPath(
 }
 
 /**
- * Creates a pi-gui worktree of `root` the way a user does: the folder's actions menu in the
- * sidebar, then "Create permanent worktree". Switches the sidebar to workspace grouping first when
- * needed. Resolves with the new worktree, which is selected.
+ * Starts a thread in the Worktree environment of `root`, with no prompt so no model request is
+ * sent, and resolves with the new worktree workspace, which is selected.
  */
-export async function createPermanentWorktreeFromSidebar(
+export async function createWorktreeThread(
   window: Page,
   root: WorkspaceRecord,
 ): Promise<WorkspaceRecord> {
-  const initial = await getDesktopState(window);
-  const before = new Set(initial.workspaces.map((entry) => entry.id));
-  // The folder's actions menu sits on its header, which only the workspace grouping shows.
-  if (initial.threadGrouping !== "workspace") await chooseThreadGrouping(window, "workspace");
-  await window.getByRole("button", { name: `Workspace actions for ${root.name}` }).click();
-  await window.getByRole("button", { name: "Create permanent worktree" }).click();
+  const before = new Set((await getDesktopState(window)).workspaces.map((entry) => entry.id));
+  await window.evaluate(
+    (rootWorkspaceId) =>
+      globalThis.window.piApp.startThread({ rootWorkspaceId, environment: "worktree" }),
+    root.id,
+  );
   await expect
     .poll(
       async () => {
         const state = await getDesktopState(window);
-        const selected = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId);
-        return (
-          selected?.kind === "worktree" &&
-          selected.rootWorkspaceId === root.id &&
-          !before.has(selected.id)
+        return state.workspaces.some(
+          (entry) =>
+            entry.kind === "worktree" && entry.rootWorkspaceId === root.id && !before.has(entry.id),
         );
       },
       { timeout: 30_000 },
     )
     .toBe(true);
   const state = await getDesktopState(window);
-  const worktree = state.workspaces.find((entry) => entry.id === state.selectedWorkspaceId);
-  assertExists(worktree, "Expected the new worktree to be selected");
+  const worktree = state.workspaces.find(
+    (entry) =>
+      entry.kind === "worktree" && entry.rootWorkspaceId === root.id && !before.has(entry.id),
+  );
+  assertExists(worktree, "Expected the new worktree workspace");
   return worktree;
 }
 
@@ -2182,17 +2220,37 @@ export async function startThreadFromSurface(
     await window.getByLabel("New thread prompt").fill(prompt);
   }
   await expect(startButton).toBeEnabled({ timeout: 15_000 });
+  // Right after launch the composer drops its "Starting pi..." line and can flash a model notice,
+  // which moves the button by up to 27 px. A press that lands before the move releases outside
+  // the button, so no click fires. Click only once the button has stopped moving.
+  await expect
+    .poll(
+      async () => {
+        const boxes: string[] = [];
+        for (let read = 0; read < 3; read += 1) {
+          if (read > 0) await window.waitForTimeout(100);
+          boxes.push(JSON.stringify(await startButton.boundingBox()));
+        }
+        return new Set(boxes).size === 1;
+      },
+      { message: "The Start thread button kept moving", timeout: 10_000 },
+    )
+    .toBe(true);
   await startButton.click();
   const pending = window.getByRole("button", { name: "Starting thread...", exact: true });
   const composer = window.getByTestId("composer");
   const startError = window.getByTestId("composer-error-banner");
-  // A registered click shows the start as pending, opens the thread, or shows why it failed.
+  const startView = window.getByTestId("thread-start");
+  // A registered click shows the start as pending, shows the starting thread, opens the thread, or shows why it failed.
   await expect(
-    pending.or(composer).or(startError),
+    pending.or(startView).or(composer).or(startError).first(),
     "The Start thread click did not register: the button never showed the start as pending",
   ).toBeVisible();
+  const failedStart = startView.locator('[role="alert"]');
   try {
-    await expect(composer.or(startError)).toBeVisible({ timeout: 15_000 });
+    await expect(composer.or(startError).or(failedStart).first()).toBeVisible({
+      timeout: 15_000,
+    });
   } catch (error) {
     if (await pending.isVisible()) {
       throw new Error(
@@ -2200,10 +2258,17 @@ export async function startThreadFromSurface(
         { cause: error },
       );
     }
+    if (await startView.isVisible()) {
+      throw new Error(
+        "The thread is still being set up 15 s after clicking Start thread (the starting thread is still shown)",
+        { cause: error },
+      );
+    }
     throw error;
   }
   if (!(await composer.isVisible())) {
-    throw new Error(`The thread start failed: ${(await startError.innerText()).trim()}`);
+    const failure = (await startError.isVisible()) ? startError : failedStart;
+    throw new Error(`The thread start failed: ${(await failure.innerText()).trim()}`);
   }
   await expect(composer).toBeFocused({ timeout: 15_000 });
 }
@@ -2829,4 +2894,70 @@ export async function openSkillsViaPalette(window: Page): Promise<void> {
 export async function openExtensionsViaPalette(window: Page): Promise<void> {
   await runPaletteAction(window, "Extensions");
   await expect(window.getByTestId("extensions-surface")).toBeVisible();
+}
+
+/** Test mode: main's full child records, which the window no longer receives. */
+export async function getMainChildRecords(
+  harness: DesktopHarness,
+): Promise<DesktopAppState["orchestrationChildren"]> {
+  await harness.firstWindow();
+  return harness.electronApp.evaluate(() => {
+    const hooks = (
+      globalThis as {
+        __PI_APP_TEST_HOOKS?: {
+          orchestrationChildren?: () => DesktopAppState["orchestrationChildren"];
+        };
+      }
+    ).__PI_APP_TEST_HOOKS;
+    if (!hooks?.orchestrationChildren) throw new Error("Child-record hook is unavailable");
+    return hooks.orchestrationChildren();
+  });
+}
+
+/** Test mode: main's whole queue of a thread, thread messages included. */
+export async function getMainQueuedMessages(
+  harness: DesktopHarness,
+  sessionRef: SessionRef,
+): Promise<DesktopAppState["queuedComposerMessages"]> {
+  return harness.electronApp.evaluate((_, ref) => {
+    const hooks = (
+      globalThis as {
+        __PI_APP_TEST_HOOKS?: {
+          queuedMessages?: (ref: SessionRef) => DesktopAppState["queuedComposerMessages"];
+        };
+      }
+    ).__PI_APP_TEST_HOOKS;
+    if (!hooks?.queuedMessages) throw new Error("Queue hook is unavailable");
+    return hooks.queuedMessages(ref);
+  }, sessionRef);
+}
+
+/** Accepts the next native dialog (window.confirm) the page opens. */
+export function acceptNextDialog(window: Page): void {
+  window.once("dialog", async (dialog) => {
+    await dialog.accept();
+  });
+}
+
+/** Accepts every native dialog (window.confirm) the page opens from now on. */
+export function acceptDialogs(window: Page): void {
+  window.on("dialog", async (dialog) => {
+    await dialog.accept();
+  });
+}
+
+/** A running thread's picker reads Default, and its Default line names the value in use. */
+export async function expectDefaultLine(
+  window: Page,
+  value: string,
+  picker: "model" | "effort" = "model",
+): Promise<void> {
+  const scope = window.locator(".composer__bar");
+  const badge = scope.locator(".model-selector__badge").nth(picker === "model" ? 0 : 1);
+  await expect(badge).toHaveText("Default");
+  await badge.click();
+  const line = scope.locator(".model-selector__dropdown .model-selector__item").first();
+  await expect(line.locator("span")).toHaveText(["Default", value]);
+  await badge.click();
+  await expect(scope.locator(".model-selector__dropdown")).toHaveCount(0);
 }

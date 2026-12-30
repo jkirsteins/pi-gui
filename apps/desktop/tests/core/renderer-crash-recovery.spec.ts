@@ -75,7 +75,7 @@ test("a fourth crash within a minute shows the error page, and reload brings the
       harness.electronApp.evaluate(
         () => (globalThis as unknown as { __piLoadedUrls: string[] }).__piLoadedUrls,
       );
-    const crashText = "pi-gui's window crashed several times in a row.";
+    const crashText = "The app window crashed several times in a row.";
     await expect.poll(pageText, { timeout: 30_000 }).toContain(crashText);
     // An automatic reload would land in this time; the check is that none does.
     await new Promise((resolve) => setTimeout(resolve, 5_000));

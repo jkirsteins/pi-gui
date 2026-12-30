@@ -22,7 +22,8 @@ export function splitQuestionTitle(title: string): {
 
 /** How a recorded question ended, as the timeline words it. */
 export function questionOutcomeLabel(outcome: QuestionRecordOutcome): string {
-  return outcome.type === "picked" ? outcome.option : "Not answered";
+  if (outcome.type === "picked") return outcome.option;
+  return outcome.type === "replied" ? "Answered in text" : "Not answered";
 }
 
 /** The request ids of the open question cards, which the timeline leaves out of its records. */
@@ -87,4 +88,20 @@ export function composerDelivery(input: {
     return { deliverAs: "steer", closesQuestions: true };
   }
   return { deliverAs: input.requested ?? "followUp", closesQuestions: false };
+}
+
+export interface QuestionLabelLine {
+  readonly kind: "subtask" | "from";
+  readonly text: string;
+}
+
+/** The label lines over a card or a question record: the subtask, then the raising thread. */
+export function questionLabelLines(
+  subtask: { readonly taskId: string; readonly title: string } | undefined,
+  from: string | undefined,
+): QuestionLabelLine[] {
+  const lines: QuestionLabelLine[] = [];
+  if (subtask) lines.push({ kind: "subtask", text: `${subtask.taskId} ${subtask.title}` });
+  if (from) lines.push({ kind: "from", text: from });
+  return lines;
 }

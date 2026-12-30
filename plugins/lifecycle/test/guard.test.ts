@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { join } from "node:path";
 import { editAllowed } from "../src/guard.ts";
-import { planPath, taskDir } from "../src/state.ts";
 
 const root = "/repo/wt";
 const ALL_ROLES = ["lead", "designer", "implementer", "reviewer", "babysitter", undefined] as const;
@@ -142,16 +140,6 @@ test("the worker record can never be edited directly, at any stage", () => {
   }
 });
 
-test("in a Plan task the designer may edit the plan file and nothing else in the task folder", () => {
-  const plan = planPath(root);
-  const review = join(taskDir(root), "review-log.md");
-  assert.equal(editAllowed("design", plan, root, "designer", "plan"), true);
-  assert.equal(editAllowed("design", review, root, "designer", "plan"), false);
-  assert.equal(editAllowed("design", plan, root, "designer"), false);
-  assert.equal(editAllowed("design", review, root, "designer"), false);
-  assert.equal(editAllowed("design", "/repo/wt/src/a.ts", root, "designer", "plan"), false);
-});
-
 test("after approval the designer may edit the change's specs only in review, and may always write a fix plan", () => {
   const spec = "/repo/wt/openspec/changes/x/specs/a/spec.md";
   const stages = ["discuss", "design", "build", "pr", "review", "monitor", "done"] as const;
@@ -176,7 +164,6 @@ test("after approval the designer may edit the change's specs only in review, an
       ),
       true,
     );
-    assert.equal(editAllowed(stage, planPath(root), root, "designer", "plan"), true);
     if (frozen) {
       assert.equal(
         editAllowed(stage, "/repo/wt/openspec/CHANGES/x/SPECS/a/spec.md", root, "designer"),
