@@ -1347,8 +1347,7 @@ test("a slow pause from the row menu shows progress on the row, and a failed one
   test.setTimeout(120_000);
   const hold = deferred();
   const rig = await startRig({
-    reply: (request) =>
-      firstUser(request) === "Ask A" ? heldTool(hold.promise) : undefined,
+    reply: (request) => (firstUser(request) === "Ask A" ? heldTool(hold.promise) : undefined),
   });
   try {
     const a = await newThread(rig, "Thread A");

@@ -96,7 +96,10 @@ test("the menu names the resume of a thread that a full disk paused", () => {
     const actions = buildThreadActions(
       {
         workspaceId: "ws",
-        session: session({ pause: { state: "paused", cause }, ...(archivedAt ? { archivedAt } : {}) }),
+        session: session({
+          pause: { state: "paused", cause },
+          ...(archivedAt ? { archivedAt } : {}),
+        }),
       },
       recorder,
     );
