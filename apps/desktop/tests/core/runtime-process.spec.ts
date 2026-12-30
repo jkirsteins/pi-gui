@@ -1745,7 +1745,7 @@ test("a thread message steers past a queued shell command", async () => {
   }
 });
 
-test("a follow-up that Restart pi cut off goes back to the composer", async () => {
+test("a follow-up that Restart pi cut off becomes a failed message", async () => {
   test.setTimeout(150_000);
   let gate = "";
   const rig = await setUp({
@@ -1775,8 +1775,9 @@ test("a follow-up that Restart pi cut off goes back to the composer", async () =
     await expect.poll(async () => (await getDesktopState(rig.window)).composerDraft).toBe("");
     await rig.window.getByRole("button", { name: "Restart pi", exact: true }).click();
     await starter.catch(() => undefined);
-    await expect(rig.window.getByTestId("composer")).toHaveValue(unsent);
-    await expect.poll(async () => (await getDesktopState(rig.window)).composerDraft).toBe(unsent);
+    const row = rig.window.locator(".timeline-item--user", { hasText: unsent });
+    await expect(row.getByTestId("send-status")).toContainText("Failed to send");
+    await expect(rig.window.getByTestId("composer")).toHaveValue("");
   } finally {
     await rm(gate, { force: true });
     await tearDown(rig);
@@ -1838,7 +1839,7 @@ test("a refused follow-up and the moved queue both stay in the composer after Re
   }
 });
 
-test("two identical follow-ups both stay in the composer after Restart pi", async () => {
+test("two identical follow-ups are both kept after Restart pi", async () => {
   test.setTimeout(150_000);
   let gate = "";
   let go = "";
@@ -1877,9 +1878,12 @@ test("two identical follow-ups both stay in the composer after Restart pi", asyn
     await expect.poll(async () => (await getDesktopState(rig.window)).composerDraft).toBe("");
     await rig.window.getByRole("button", { name: "Restart pi", exact: true }).click();
     await starter.catch(() => undefined);
-    await expect
-      .poll(async () => (await getDesktopState(rig.window)).composerDraft)
-      .toBe(`${accepted}\n\n${refused}`);
+    await expect.poll(async () => (await getDesktopState(rig.window)).composerDraft).toBe(accepted);
+    const row = rig.window.locator(".timeline-item--user", { hasText: refused });
+    await expect(row).toHaveCount(1);
+    await expect(row.getByTestId("send-status")).toContainText("Failed to send", {
+      timeout: 30_000,
+    });
   } finally {
     await rm(gate, { force: true });
     await tearDown(rig);

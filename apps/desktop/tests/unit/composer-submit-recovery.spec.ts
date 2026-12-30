@@ -107,8 +107,16 @@ function deliveryHost(options: { archived: boolean; status: "idle" | "running" }
   return { host, calls, sessionErrors };
 }
 
-test("a failed queue write on a running thread hands the reply back and removes its row", async () => {
+test("a failed queue write on a running thread keeps the reply as failed and removes its row", async () => {
   const { host } = deliveryHost({ archived: false, status: "running" });
+  const saved: { id: string; text: string; reason: string }[] = [];
+  Object.assign(host, {
+    failedMessages: {
+      save: async (_key: string, message: (typeof saved)[number]) => {
+        saved.push(message);
+      },
+    },
+  });
   const key = "ws:sess";
   host.conversationState.composerDraftsBySession.set(key, "my reply");
   host.hasPendingQuestion = () => true;
@@ -116,8 +124,9 @@ test("a failed queue write on a running thread hands the reply back and removes 
     throw new Error("runtime went away");
   };
   const owner = createConversationOwner(host as never);
-  await owner.submitComposer(sessionRef, "my reply");
-  expect(host.conversationState.composerDraftsBySession.get(key)).toBe("my reply");
+  await owner.submitComposer(sessionRef, "my reply", { messageId: `m-${"1".repeat(32)}` });
+  expect(saved).toMatchObject([{ text: "my reply", reason: "runtime went away" }]);
+  expect(host.conversationState.composerDraftsBySession.get(key) ?? "").toBe("");
   expect(host.conversationState.transcriptCache.get(key)).toEqual([]);
 });
 
