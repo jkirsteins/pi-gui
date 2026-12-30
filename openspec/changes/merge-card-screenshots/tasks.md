@@ -25,7 +25,7 @@ Paths are under `plugins/lifecycle/`. Write each test first and see it fail.
 
 ## 3. Finish
 
-- [ ] 3.1 Run all plugin tests with `node bin/test.mjs` in `plugins/lifecycle`, and `pnpm check` at the root. Commit and push.
+- [x] 3.1 Run all plugin tests with `node bin/test.mjs` in `plugins/lifecycle`, and `pnpm check` at the root. Commit and push.
 
 ## Scenario checks
 
