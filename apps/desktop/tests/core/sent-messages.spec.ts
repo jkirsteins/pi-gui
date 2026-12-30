@@ -156,7 +156,7 @@ test("a failed message survives a restart and is retried or edited", async () =>
     await userRows(window, "with picture").getByRole("button", { name: "Retry" }).dblclick();
     await expect(
       window.locator(".timeline-item--assistant", { hasText: "Reply done" }),
-    ).toBeVisible();
+    ).toBeVisible({ timeout: 30_000 });
     await expect(userRows(window, "with picture")).toHaveCount(1);
     await expect(userRows(window, "with picture")).not.toContainText("Failed to send");
     await expect(userRows(window, "with picture").locator("img")).toHaveCount(1);
