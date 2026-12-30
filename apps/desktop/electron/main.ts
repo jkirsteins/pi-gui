@@ -1806,6 +1806,7 @@ app
           tickWorkflows: () => store.tickWorkflows(),
           tickTaskProgress: () => store.tickTaskProgress(),
           tickMergeQueue: () => store.tickMergeQueue(),
+          checkSilence: (at: number) => store.checkSilence(at),
           fireDueScheduledTasks: (nowIso?: string) =>
             store.fireDueScheduledTasks(nowIso ? new Date(nowIso) : undefined),
           setDeferredThreadTitleMode: () => {
@@ -1881,6 +1882,9 @@ app
     const stopLimitNotices = store.subscribeToProviderLimitStarts((status, state) => {
       notifier.notifyProviderLimit(status, state);
     });
+    const stopStalledNotices = store.subscribeToStalledTasks((work, silentMs, state) => {
+      notifier.notifyStalled(work, silentMs, state);
+    });
     const stopPhoneBadge = watchPhoneBadge(
       store,
       phoneBadgeSink(() => remoteBridgeOwner),
@@ -1888,6 +1892,7 @@ app
     stopNotifications = () => {
       stopPhoneBadge();
       stopLimitNotices();
+      stopStalledNotices();
       stopThreadNotifier();
       threadNotifier = undefined;
       stopManager();
