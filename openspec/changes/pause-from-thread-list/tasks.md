@@ -16,8 +16,8 @@ In each group, write the test first and see it fail. The names of the tests are 
 
 ## 3. The protocol (Decision 3)
 
-- [ ] 3.1 Write the test in `crates/pi-remote-protocol/tests/summary.rs`. Add the fields, the actions and version 19. Change the tests that name version 18 as the highest (`grep -rn "18" crates/pi-remote-protocol/tests crates/pi-remote-core/tests`). In `large_images.rs`, check that the range includes 18.
-- [ ] 3.2 Update the README: the versions, the two fields and the two actions. Regenerate the types with `PI_REMOTE_UPDATE_GENERATED=1 cargo test -p pi-remote-protocol --test generated`. Run `cargo test --locked -p pi-remote-protocol`.
+- [x] 3.1 Write the test in `crates/pi-remote-protocol/tests/summary.rs`. Add the fields, the actions and version 19. Change the tests that name version 18 as the highest (`grep -rn "18" crates/pi-remote-protocol/tests crates/pi-remote-core/tests`). In `large_images.rs`, check that the range includes 18.
+- [x] 3.2 Update the README: the versions, the two fields and the two actions. Regenerate the types with `PI_REMOTE_UPDATE_GENERATED=1 cargo test -p pi-remote-protocol --test generated`. Run `cargo test --locked -p pi-remote-protocol`.
 
 ## 4. The desktop's side of the phone (Decision 4)
 

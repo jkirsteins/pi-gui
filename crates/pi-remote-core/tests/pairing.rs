@@ -144,7 +144,7 @@ fn ending_answers_stop_retrying() {
     assert_eq!(
         shell.state(),
         ConnectionView::Incompatible {
-            phone: VersionView { min: 1, max: 18 },
+            phone: VersionView { min: 1, max: 19 },
             desktop: VersionView { min: 19, max: 19 }
         }
     );

@@ -1474,6 +1474,8 @@ impl Model {
             | ThreadAction::RemoveQueued { .. }
             | ThreadAction::SetDecision { .. }
             | ThreadAction::Archive
+            | ThreadAction::Pause
+            | ThreadAction::Resume
             | ThreadAction::Mcp { .. }
             | ThreadAction::LeaveMergeQueue => (false, None),
         };
