@@ -164,7 +164,7 @@ import {
 } from "../../app/actions/action-feedback";
 import {
   quickAnswerKey,
-  threadActionKeys,
+  threadRowActionKeys,
   PICK_WORKSPACE_KEY,
   SIDEBAR_REORDER_KEY,
   THREAD_GROUPING_KEY,
@@ -1301,7 +1301,7 @@ function WorkspaceFolderContent(
   const activeActionKeys = useActiveActionKeys();
   const hasActionFeedback = (row: SidebarListRow) =>
     row.kind === "thread" &&
-    threadActionKeys(row.entry.workspaceId, row.entry.session.id).some((key) =>
+    threadRowActionKeys(row.entry.workspaceId, row.entry.session.id).some((key) =>
       activeActionKeys.has(key),
     );
   const history = rows
@@ -2132,7 +2132,7 @@ const ThreadSessionRow = memo(
     const onSelect = () => onSelectSession?.(target);
     const rowActive = active && Boolean(tree?.threadsViewActive);
     const actionStatuses = useActionStatuses(
-      threadActionKeys(thread.workspaceId, thread.session.id),
+      threadRowActionKeys(thread.workspaceId, thread.session.id),
     );
     const pendingActions = usePendingKeys([
       threadPinKey(thread.workspaceId, thread.session.id),

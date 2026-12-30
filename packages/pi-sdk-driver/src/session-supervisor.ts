@@ -2185,6 +2185,7 @@ export class SessionSupervisor {
         timestamp: nowIso(),
         error: toSessionErrorInfo(error, "SEND_FAILED"),
         ...(runId ? { runId } : {}),
+        ...(record.handQueueOnRunStart ? { resumeNotStarted: true as const } : {}),
       });
       await this.emit(record, sessionUpdatedEvent(record));
       throw error;
@@ -2648,9 +2649,9 @@ export class SessionSupervisor {
     } finally {
       record.sendsSettling -= 1;
     }
+    // A send that ends before its run starts must reject through `done`.
     const done = sending.finally(() => {
       record.handQueueOnRunStart = undefined;
-      resolveStarted();
     });
     done.catch(() => undefined);
     await Promise.race([started, done]);

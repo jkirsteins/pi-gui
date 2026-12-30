@@ -442,6 +442,11 @@ impl Surface for Phone {
                     ThreadIndicatorView::Sleeping => (Mark::Sleeping, false),
                     ThreadIndicatorView::SleepingRolledUp => (Mark::Sleeping, true),
                     ThreadIndicatorView::Failed => (Mark::Failed, false),
+                    ThreadIndicatorView::Pausing => (Mark::Pausing, false),
+                    ThreadIndicatorView::Paused | ThreadIndicatorView::Resuming => {
+                        (Mark::UserPaused, false)
+                    }
+                    ThreadIndicatorView::PausedDisk => (Mark::Paused, false),
                     ThreadIndicatorView::None => (Mark::None, false),
                 };
                 ListRow {
