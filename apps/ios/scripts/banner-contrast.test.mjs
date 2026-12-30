@@ -48,3 +48,27 @@ test("the banner detail is readable", () => {
     }
   }
 });
+
+test("the list status colours are readable", () => {
+  const source = fs.readFileSync(path.join(iosDir, "Pi", "Views", "ListStatus.swift"), "utf8");
+  const mapping = /private var color: Color \{\s*switch banner\.tone \{([^}]*)\}/.exec(source);
+  assert.ok(mapping, "ListStatus.swift maps the banner tone to a colour");
+  const colors = {};
+  for (const [, tones, name] of mapping[1].matchAll(
+    /case ([.\w, ]+): Theme\.Palette\.(\w+)/g,
+  )) {
+    for (const tone of tones.split(",")) colors[tone.trim().slice(1)] = name;
+  }
+  assert.deepEqual(Object.keys(colors).sort(), ["error", "good", "neutral", "warning"]);
+  assert.equal(colors.good, "mutedStrong");
+  assert.equal(colors.neutral, "mutedStrong");
+  assert.equal(new Set([colors.good, colors.warning, colors.error]).size, 3);
+  const background = palette("sidebar");
+  for (const name of new Set(Object.values(colors))) {
+    const text = palette(name);
+    for (const mode of ["light", "dark"]) {
+      const ratio = contrast(text[mode], background[mode]);
+      assert.ok(ratio >= 4.5, `${name} on sidebar in ${mode} is ${ratio.toFixed(2)}, below 4.5`);
+    }
+  }
+});
