@@ -697,7 +697,7 @@
       "state": 0
     },
     "apps/desktop/src/features/threads/hooks/use-new-thread-controller.tsx": {
-      "decisions": 68,
+      "decisions": 67,
       "state": 14
     },
     "apps/desktop/src/features/threads/hooks/use-open-in-editor.ts": {
