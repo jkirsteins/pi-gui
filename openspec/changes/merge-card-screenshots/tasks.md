@@ -6,12 +6,12 @@ Paths are under `plugins/lifecycle/`. Write each test first and see it fail.
 
 - [x] 1.1 In `test/lifecycle-merge-card.test.ts`, write the test `screenshots in the summary do not count toward its limit and reach the merge card unchanged`. Use `setUp({ state: { summary: "old" } })`, `t.setStage` and `t.fire("agent_settled")`.
 - [x] 1.2 In `extensions/lifecycle.ts`, add `MARKDOWN_IMAGE` next to `SUMMARY_LIMIT` and count as `design.md` Decision 1 says. Start the refusal with `The summary is <counted length> characters long without its images`. Update the comment on `SUMMARY_LIMIT`.
-- [ ] 1.3 After writing the lead's test of task 2.1, in the `summary` description of `set_stage`, change `at most 800 characters.` to `at most 800 characters; embedded images do not count.`
+- [x] 1.3 After writing the lead's test of task 2.1, in the `summary` description of `set_stage`, change `at most 800 characters.` to `at most 800 characters; embedded images do not count.`
 
 ## 2. Instructions
 
 - [ ] 2.1 In `test/prompts.test.ts`, write the two tests named under `## Scenario checks` for `role-instructions`. Use `hasLines` with the exact lines below. For the lead, pass `section(read("lead.md"), "Merge")`. The lead's test also checks the `summary` description: move the code that loads the extension and reads it out of the test `the lead passes a short summary at monitor and done` into a function `summaryDescription(): Promise<string>`, use it in both tests, and assert that it includes `at most 800 characters; embedded images do not count.`
-- [ ] 2.2 In `prompts/lead.md`, add this line right after the line that starts with "- The `summary` you pass to `set_stage`":
+- [x] 2.2 In `prompts/lead.md`, add this line right after the line that starts with "- The `summary` you pass to `set_stage`":
 
   ```text
   - For work with a visible result, put screenshots of the final code after the text of the summary, each as `![<what it shows>, <commit>, <time>](</absolute/path.png>)`. They do not count toward the 800 characters. The implementer reports them; if they are missing, ask for them before the archive message. If a live preview runs, check that it answers, then add its link after the screenshots. If no screenshot can be taken, say so in the text and go on. Work with no visible result needs none.

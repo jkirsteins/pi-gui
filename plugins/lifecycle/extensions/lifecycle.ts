@@ -1917,7 +1917,7 @@ function lifecycle(
         summary: {
           type: "string",
           description:
-            'Recap for the user, shown under the pull request link on the merge card (stage "monitor") and the Done card (stage "done"): what was achieved, the backlog task, and every backlog change. Markdown, at most 800 characters. Required when entering monitor and when entering done. Any call with a summary replaces the stored one.',
+            'Recap for the user, shown under the pull request link on the merge card (stage "monitor") and the Done card (stage "done"): what was achieved, the backlog task, and every backlog change. Markdown, at most 800 characters; embedded images do not count. Required when entering monitor and when entering done. Any call with a summary replaces the stored one.',
         },
         understanding: {
           type: "string",
