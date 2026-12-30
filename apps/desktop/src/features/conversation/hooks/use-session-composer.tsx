@@ -225,7 +225,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
   };
 
   // For the actions that need the host and a thread to act on.
-  const withHost = (run: (host: PiDesktopApi, thread: WorkspaceSessionTarget) => void) => {
+  const withHost = (run: (api: PiDesktopApi, thread: WorkspaceSessionTarget) => void) => {
     const sessionTarget = target();
     if (!api || !sessionTarget) {
       return;
@@ -251,7 +251,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
 
   // One send of a thread. `begin` asks the core, whose submit effect goes to main.
   const runSend = (
-    host: PiDesktopApi,
+    api: PiDesktopApi,
     thread: WorkspaceSessionTarget,
     send: {
       readonly begin: () => SendBeginResult;
@@ -279,7 +279,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
         );
         text = String(submit?.text);
         // The effect carries the delivery mode and the message id.
-        return host.submitComposer(text, { ...submit, attachmentIds: send.attachmentIds });
+        return api.submitComposer(text, { ...submit, attachmentIds: send.attachmentIds });
       },
     })
       .then((outcome) => {
@@ -431,8 +431,8 @@ export function useSessionComposer(params: UseSessionComposerParams) {
   };
 
   const retryFailedMessage = (messageId: string, attachmentIds: readonly string[]) => {
-    withHost((host, thread) => {
-      runSend(host, thread, {
+    withHost((api, thread) => {
+      runSend(api, thread, {
         attachmentIds,
         begin: () =>
           windowCore.retryFailed(
@@ -447,7 +447,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
   };
 
   const editFailedMessage = (messageId: string) => {
-    withHost((host, thread) => {
+    withHost((api, thread) => {
       const result = windowCore.editFailed(
         thread.workspaceId,
         thread.sessionId,
@@ -461,7 +461,7 @@ export function useSessionComposer(params: UseSessionComposerParams) {
           void runStateAction({
             key: composerEditFailedKey(thread.workspaceId, thread.sessionId),
             label: "Editing...",
-            run: () => host.editFailedMessage(effect.messageId),
+            run: () => api.editFailedMessage(effect.messageId),
           }).catch(logUnexpectedActionError);
         });
       renderAgain();
@@ -492,11 +492,11 @@ export function useSessionComposer(params: UseSessionComposerParams) {
   };
 
   const handleRemoveAttachment = (attachmentId: string) => {
-    withHost((host, thread) => {
+    withHost((api, thread) => {
       void runStateAction({
         key: composerRemoveAttachmentKey(thread.workspaceId, thread.sessionId, attachmentId),
         label: "Removing attachment...",
-        run: () => host.removeComposerAttachment(attachmentId),
+        run: () => api.removeComposerAttachment(attachmentId),
       }).catch(logUnexpectedActionError);
     });
   };
