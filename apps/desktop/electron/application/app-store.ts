@@ -484,6 +484,8 @@ async function waitOnTestHold(hold: TestHold | undefined): Promise<void> {
   await hold.promise;
 }
 
+type ProviderLimitStartListener = (status: ProviderLimitStatus, state: DesktopAppState) => void;
+
 export class DesktopAppStore {
   private state = createEmptyDesktopAppState();
   private readonly listeners = new Set<StateListener>();
@@ -496,14 +498,14 @@ export class DesktopAppStore {
   private readonly selectedTranscriptListeners = new Set<SelectedTranscriptListener>();
   private readonly extensionUiListeners = new Set<(update: SessionExtensionUiUpdate) => void>();
   private readonly sessionEventListeners = new Set<SessionEventListener>();
-  private readonly providerLimitStartListeners = new Set<(status: ProviderLimitStatus) => void>();
+  private readonly providerLimitStartListeners = new Set<ProviderLimitStartListener>();
   private readonly providerLimits = new ProviderLimitTracker({
     changed: (providerLimits) => {
       this.state = { ...this.state, providerLimits, revision: this.state.revision + 1 };
       this.emit();
     },
     started: (status) => {
-      for (const listener of this.providerLimitStartListeners) listener(status);
+      for (const listener of this.providerLimitStartListeners) listener(status, this.state);
     },
   });
   private readonly sessionEventQueues = new Map<string, Promise<void>>();
@@ -1864,7 +1866,7 @@ export class DesktopAppStore {
     };
   }
 
-  subscribeToProviderLimitStarts(listener: (status: ProviderLimitStatus) => void): () => void {
+  subscribeToProviderLimitStarts(listener: ProviderLimitStartListener): () => void {
     this.providerLimitStartListeners.add(listener);
     return () => {
       this.providerLimitStartListeners.delete(listener);

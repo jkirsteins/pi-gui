@@ -1862,15 +1862,21 @@ app
         return !!window && !window.isDestroyed() && isSessionActivelyViewed(state, target, window);
       },
       showOnDesktop: (notification) => manager.showThreadNotification(notification),
+      showLimitOnDesktop: (notification) => manager.showLimitNotification(notification),
       pushToPhone: phonePushSink(() => remoteBridgeOwner),
     });
-    const stopThreadNotifier = threadNotifier.start();
+    const notifier = threadNotifier;
+    const stopThreadNotifier = notifier.start();
+    const stopLimitNotices = store.subscribeToProviderLimitStarts((status, state) => {
+      notifier.notifyProviderLimit(status, state);
+    });
     const stopPhoneBadge = watchPhoneBadge(
       store,
       phoneBadgeSink(() => remoteBridgeOwner),
     );
     stopNotifications = () => {
       stopPhoneBadge();
+      stopLimitNotices();
       stopThreadNotifier();
       threadNotifier = undefined;
       stopManager();
