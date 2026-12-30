@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
+import { defaultModelReady } from "../../contracts/new-thread";
 import { nextModelSetup } from "../../electron/application/model-setup";
 
 type Billing = { readonly plan: boolean; readonly api: boolean };
@@ -45,4 +46,24 @@ test("the credentials and the saved default decide whether setup opens", () => {
 
   expect(nextModelSetup("done", runtime({}))).toBe("done");
   expect(nextModelSetup("open", runtime({ anthropic: API }))).toBe("open");
+});
+
+test("Done needs a default that can send", () => {
+  const withDefault = (billing: Billing, model: { available: boolean; scope: string }) =>
+    ({
+      providers: [{ id: "anthropic", billing }],
+      models: [{ providerId: "anthropic", modelId: "claude-haiku-4-5", ...model }],
+      settings: {
+        defaultProvider: "anthropic",
+        defaultModelId: "claude-haiku-4-5",
+        defaultBilling: "api",
+      },
+    }) as unknown as RuntimeSnapshot;
+  const on = { available: true, scope: "all" };
+
+  expect(defaultModelReady(withDefault({ plan: true, api: true }, on))).toBe(true);
+  expect(defaultModelReady(withDefault(PLAN, on))).toBe(false);
+  expect(defaultModelReady(withDefault(NONE, { available: false, scope: "off" }))).toBe(false);
+  expect(defaultModelReady(withDefault(API, { available: true, scope: "off" }))).toBe(false);
+  expect(defaultModelReady(undefined)).toBe(false);
 });

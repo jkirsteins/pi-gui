@@ -1,7 +1,7 @@
 import type { RuntimeProviderRecord, RuntimeSnapshot } from "@pi-gui/session-driver/runtime-types";
 import type { WorkspaceRecord } from "../../../contracts/desktop-state";
 import type { PiDesktopApi } from "../../../contracts/ipc";
-import { newThreadDefaults } from "../../../contracts/new-thread";
+import { defaultModelReady } from "../../../contracts/new-thread";
 import { MODEL_SETUP_KEY } from "../../app/actions/action-keys";
 import {
   ActionErrorAlert,
@@ -104,7 +104,7 @@ export function ModelSetupPanel({
         </button>
         <button
           className="button button--primary"
-          disabled={finishing || !newThreadDefaults(runtime).modelId}
+          disabled={finishing || !defaultModelReady(runtime)}
           type="button"
           onClick={finish}
         >
