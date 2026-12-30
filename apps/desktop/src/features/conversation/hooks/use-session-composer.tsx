@@ -459,9 +459,9 @@ export function useSessionComposer(params: UseSessionComposerParams) {
         .filter((effect) => effect.kind === "edit-failed")
         .forEach((effect) => {
           void runStateAction({
-            key: composerEditFailedKey(thread.workspaceId, thread.sessionId),
+            key: composerEditFailedKey(thread.workspaceId, thread.sessionId, effect.messageId),
             label: "Editing...",
-            run: () => api.editFailedMessage(effect.messageId),
+            run: () => api.editFailedMessage(effect.messageId, effect.draft),
           }).catch(logUnexpectedActionError);
         });
       renderAgain();

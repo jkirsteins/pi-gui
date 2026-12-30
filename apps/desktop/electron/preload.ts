@@ -834,8 +834,8 @@ contextBridge.exposeInMainWorld("piApp", {
       pendingDraftFlushHandlers.delete(handler);
     };
   },
-  editFailedMessage: (messageId: string) =>
-    ipcRenderer.invoke(desktopIpc.editFailedMessage, messageId) as Promise<DesktopAppState>,
+  editFailedMessage: (messageId: string, draft: string) =>
+    ipcRenderer.invoke(desktopIpc.editFailedMessage, messageId, draft) as Promise<DesktopAppState>,
   submitComposer: (text: string, options?: DesktopSubmitOptions) =>
     ipcRenderer.invoke(
       desktopIpc.submitComposer,

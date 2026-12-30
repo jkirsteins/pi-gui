@@ -187,7 +187,7 @@ export type DesktopEffect =
       readonly editedMessageId?: string;
       readonly retry?: boolean;
     }
-  | { readonly kind: "edit-failed"; readonly messageId: string }
+  | { readonly kind: "edit-failed"; readonly messageId: string; readonly draft: string }
   | { readonly kind: "release-send"; readonly send: number }
   | { readonly kind: "hide-attachments"; readonly ids: readonly string[] }
   | { readonly kind: "show-attachments" }

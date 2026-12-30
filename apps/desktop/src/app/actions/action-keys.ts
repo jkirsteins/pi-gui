@@ -60,8 +60,8 @@ export const workspaceCollapseKey = (workspaceId: string) => `workspace-collapse
 
 export const composerSendKey = (workspaceId: string, sessionId: string) =>
   `composer-send:${workspaceId}:${sessionId}`;
-export const composerEditFailedKey = (workspaceId: string, sessionId: string) =>
-  `composer-edit-failed:${workspaceId}:${sessionId}`;
+export const composerEditFailedKey = (workspaceId: string, sessionId: string, messageId: string) =>
+  `composer-edit-failed:${workspaceId}:${sessionId}:${messageId}`;
 export const composerStopKey = (workspaceId: string, sessionId: string) =>
   `composer-stop:${workspaceId}:${sessionId}`;
 export const composerClearAnsweredDraftKey = (workspaceId: string, sessionId: string) =>

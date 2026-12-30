@@ -2223,8 +2223,9 @@ export class DesktopAppStore {
   async editFailedMessage(
     sessionRef: SessionRef | undefined,
     messageId: string,
+    draft: string,
   ): Promise<DesktopAppState> {
-    return this.conversationOwner.editFailedMessage(sessionRef, messageId);
+    return this.conversationOwner.editFailedMessage(sessionRef, messageId, draft);
   }
 
   /** The text from the paired phone, sent like a user message that leaves the composer alone. */

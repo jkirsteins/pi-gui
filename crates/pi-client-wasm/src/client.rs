@@ -105,10 +105,13 @@ pub enum DesktopEffect {
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         retry: bool,
     },
-    /// The failed message went into the composer: the host moves its attachments there and drops it.
+    /// The failed message went into the composer: the host saves that draft, moves its attachments
+    /// there and drops it, in one change.
     EditFailed {
         /// The id of the message.
         message_id: String,
+        /// The composer's text with the message's above it.
+        draft: String,
     },
     /// End the pending state of a send: its thread shows running.
     ReleaseSend {
@@ -744,10 +747,11 @@ impl<C: Clone, V: Clone> DesktopClient<C, V> {
         };
         let text = above(&failed.text, self.drafts.text());
         let mut out: Out = self.drafts.edit(&text).into();
-        out.show = Some(text);
+        out.show = Some(text.clone());
         if host.iter().any(|f| f.id == message_id) {
             out.effects.push(DesktopEffect::EditFailed {
                 message_id: message_id.to_owned(),
+                draft: text,
             });
         }
         out

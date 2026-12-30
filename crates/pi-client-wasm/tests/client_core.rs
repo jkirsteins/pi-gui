@@ -607,7 +607,7 @@ impl Surface for Window {
             .client
             .edit_failed(&workspace, &session, &id, &self.kept);
         for effect in out.effects {
-            if let DesktopEffect::EditFailed { message_id } = effect {
+            if let DesktopEffect::EditFailed { message_id, .. } = effect {
                 self.kept.retain(|f| f.id != message_id);
             }
         }

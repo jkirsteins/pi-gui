@@ -255,6 +255,7 @@ export interface ConversationOwner {
   editFailedMessage(
     sessionRef: SessionRef | undefined,
     messageId: string,
+    draft: string,
   ): Promise<DesktopAppState>;
   /** True when the thread has this message: being sent, accepted, queued or in its session. */
   hasMessage(sessionRef: SessionRef, messageId: string): Promise<boolean>;
@@ -375,7 +376,8 @@ export function createConversationOwner(store: ConversationOwnerHost): Conversat
     replaceQueuedMessageText: (sessionRef, messageId, text) =>
       replaceQueuedMessageText(store, sessionRef, messageId, text),
     submitComposer: (sessionRef, text, options) => submitComposer(store, sessionRef, text, options),
-    editFailedMessage: (sessionRef, messageId) => editFailedMessage(store, sessionRef, messageId),
+    editFailedMessage: (sessionRef, messageId, draft) =>
+      editFailedMessage(store, sessionRef, messageId, draft),
     hasMessage: (sessionRef, messageId) => hasMessage(store, sessionRef, messageId),
     runExtensionCommand: (sessionRef, command) => runExtensionCommand(store, sessionRef, command),
     answerQuestionCard: (sessionRef, answer, attachmentsFrom) =>
@@ -872,11 +874,12 @@ async function retryFailedMessage(
   });
 }
 
-/** The core puts the text into the composer; main puts the attachments before those there. */
+/** The core gives the draft with the text in it; main puts the attachments before those there. */
 async function editFailedMessage(
   store: ComposerStore,
   sessionRef: SessionRef | undefined,
   messageId: string,
+  draft: string,
 ): Promise<DesktopAppState> {
   await store.initialize();
   if (!sessionRef || !store.sessionFromState(sessionRef)) return store.emit();
@@ -892,6 +895,7 @@ async function editFailedMessage(
   if (next.length > 0) {
     store.conversationState.composerAttachmentsBySession.set(key, cloneComposerAttachments(next));
   }
+  store.conversationState.composerDraftsBySession.set(key, draft);
   dropUnsent(unsent, key, messageId);
   store.publishComposerAttachments(sessionRef, next);
   await store.persistUiState();

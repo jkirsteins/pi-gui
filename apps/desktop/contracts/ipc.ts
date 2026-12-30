@@ -1222,7 +1222,7 @@ export interface PiDesktopApi {
   onPendingComposerDraftFlush(handler: () => Promise<void>): () => void;
   submitComposer(text: string, options?: DesktopSubmitOptions): Promise<DesktopAppState>;
   /** Moves a failed message of the selected thread into the composer's attachments and drops it. */
-  editFailedMessage(messageId: string): Promise<DesktopAppState>;
+  editFailedMessage(messageId: string, draft: string): Promise<DesktopAppState>;
   getSessionTree(target: WorkspaceSessionTarget): Promise<SessionTreeSnapshot>;
   navigateSessionTree(
     target: WorkspaceSessionTarget,

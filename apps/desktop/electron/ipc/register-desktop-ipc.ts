@@ -1380,15 +1380,19 @@ export function registerDesktopIpc({
       return dispatch(event, () => owners.conversation.submitComposer(target, text, options));
     },
   );
-  ipcMain.handle(desktopIpc.editFailedMessage, (event, rawMessageId: unknown) => {
-    const target = windows.targetForSender(event.sender);
-    return run(event, () =>
-      owners.conversation.editFailedMessage(
-        target,
-        expectNonEmptyString(rawMessageId, "messageId"),
-      ),
-    );
-  });
+  ipcMain.handle(
+    desktopIpc.editFailedMessage,
+    (event, rawMessageId: unknown, rawDraft: unknown) => {
+      const target = windows.targetForSender(event.sender);
+      return run(event, () =>
+        owners.conversation.editFailedMessage(
+          target,
+          expectNonEmptyString(rawMessageId, "messageId"),
+          expectString(rawDraft, "draft"),
+        ),
+      );
+    },
+  );
   // Card buttons carry extension-authored data, so only the app's own frame may send them.
   handleMainFrame(
     desktopIpc.runExtensionAction,

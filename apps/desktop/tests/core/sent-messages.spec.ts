@@ -140,6 +140,24 @@ async function holdSends(harness: DesktopHarness): Promise<void> {
   }, resolve("apps/desktop/out/main/main.js"));
 }
 
+/** Holds what the window asks of main on this channel until the returned function is called. */
+async function holdIpc(harness: DesktopHarness, channel: string): Promise<() => Promise<void>> {
+  await harness.electronApp.evaluate(({ ipcMain }, name) => {
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Function> })
+      ._invokeHandlers;
+    const forward = handlers.get(name)!;
+    const gate = new Promise<void>((release) => {
+      (globalThis as { releaseIpc?: () => void }).releaseIpc = release;
+    });
+    handlers.set(name, async (...args: unknown[]) => {
+      await gate;
+      return forward(...args);
+    });
+  }, channel);
+  return () =>
+    harness.electronApp.evaluate(() => (globalThis as { releaseIpc?: () => void }).releaseIpc!());
+}
+
 test("a message and its image survive a killed app", async () => {
   test.setTimeout(150_000);
   const userDataDir = await makeUserDataDir();
@@ -259,11 +277,25 @@ test("a failed message survives a restart and is retried or edited", async () =>
       ),
     ).toHaveLength(1);
 
+    await refuseSends(harness, "Still no key");
+    await composer.fill("third try");
+    await window.getByTestId("send").click();
+    await expect(userRows(window, "third try").locator("..")).toContainText("Still no key");
+
+    // The second Edit is pressed while main still works on the first.
+    const release = await holdIpc(harness, "pi-gui:edit-failed-message");
     await composer.fill("typed");
     await userRows(window, "second try").getByRole("button", { name: "Edit" }).click();
     await expect(composer).toHaveValue("second try\n\ntyped");
+    await userRows(window, "third try").getByRole("button", { name: "Edit" }).click();
+    await expect(composer).toHaveValue("third try\n\nsecond try\n\ntyped");
+    await release();
     await expect(window.getByTestId("send-status")).toHaveCount(0);
     await expect(userRows(window, "second try")).toHaveCount(0);
+    await expect(userRows(window, "third try")).toHaveCount(0);
+    await expect
+      .poll(async () => readFile(join(userDataDir, "ui-state.json"), "utf8"))
+      .not.toContain('"unsentMessagesBySession"');
   } finally {
     await harness.close();
     await model.close();
