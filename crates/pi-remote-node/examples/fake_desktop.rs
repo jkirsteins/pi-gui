@@ -2,12 +2,13 @@
 //!
 //! It prints one line, the pairing for `PI_TEST_LEGACY_PAIRING`, and ends when its stdin closes.
 //! Every connection starts from the same threads, so a test never sees what another test sent.
+//! "running" pauses and resumes; "idle-2" stays pausing and "idle-3" paused by a full disk.
 
 use data_encoding::{BASE64, BASE64URL_NOPAD};
 use pi_remote_protocol::{
-    DeviceRegistry, EntryKind, Message, Project, SUPPORTED_VERSIONS, Session, StateSnapshot,
-    StaticKeypair, ThreadAction, ThreadStatus, ThreadSummary, TranscriptEntry, TranscriptPage,
-    respond,
+    DeviceRegistry, EntryKind, Message, PauseAction, Project, SUPPORTED_VERSIONS, Session,
+    StateSnapshot, StaticKeypair, ThreadAction, ThreadPause, ThreadStatus, ThreadSummary,
+    TranscriptEntry, TranscriptPage, respond,
 };
 use std::io::Read;
 use std::net::{TcpListener, TcpStream};
@@ -98,6 +99,7 @@ struct Desktop {
     seq: u32,
     open: Option<String>,
     transcript: Vec<TranscriptEntry>,
+    paused: bool,
 }
 
 impl Desktop {
@@ -115,6 +117,7 @@ impl Desktop {
             seq: 0,
             open: None,
             transcript,
+            paused: false,
         }
     }
 
@@ -142,6 +145,21 @@ impl Desktop {
                 };
                 vec![result, self.snapshot()]
             }
+            Message::Command {
+                id,
+                action: action @ (ThreadAction::Pause | ThreadAction::Resume),
+                ..
+            } => {
+                self.paused = action == ThreadAction::Pause;
+                let result = Message::CommandResult {
+                    id,
+                    ok: true,
+                    error: None,
+                    thread: None,
+                    run: None,
+                };
+                vec![result, self.snapshot()]
+            }
             _ => Vec::new(),
         }
     }
@@ -152,9 +170,23 @@ impl Desktop {
             thread("running", "Running thread"),
             thread("waiting", "Waiting thread"),
         ];
-        threads[0].status = ThreadStatus::Running;
+        if self.paused {
+            threads[0].pause = Some(ThreadPause::Paused);
+            threads[0].pause_action = Some(PauseAction::Resume);
+        } else {
+            threads[0].status = ThreadStatus::Running;
+            threads[0].pause_action = Some(PauseAction::Pause);
+        }
         threads[1].needs_you = true;
         threads.extend((1..=30).map(|i| thread(&format!("idle-{i}"), &format!("Thread {i}"))));
+        for t in &mut threads {
+            if t.id == "idle-2" {
+                t.pause = Some(ThreadPause::Pausing);
+            } else if t.id == "idle-3" {
+                t.pause = Some(ThreadPause::PausedDisk);
+                t.pause_action = Some(PauseAction::ResumeAnyway);
+            }
+        }
         Message::StateSnapshot(StateSnapshot {
             seq: self.seq,
             projects: vec![Project {

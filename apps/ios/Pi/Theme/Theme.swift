@@ -104,5 +104,7 @@ enum Theme {
         static let terminal = "terminal"
         static let file = "doc.text"
         static let spark = "sparkle"
+        static let paused = "pause.fill"
+        static let resume = "play.fill"
     }
 }

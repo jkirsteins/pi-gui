@@ -173,7 +173,8 @@ struct TaskPillRow: View {
         case .ciWaitingRolledUp: "ci-waiting-rolled-up"
         case .sleeping: "sleeping"
         case .sleepingRolledUp: "sleeping-rolled-up"
-        case .none: "none"
+        // A pill carries no pause.
+        case .none, .pausing, .paused, .pausedDisk, .resuming: "none"
         }
     }
 
@@ -196,7 +197,8 @@ struct TaskPillRow: View {
             Circle().fill(Theme.Palette.warning).frame(width: 8, height: 8)
         case .failed:
             Circle().fill(Theme.Palette.error).frame(width: 8, height: 8)
-        case .none, .ready:
+        // A pill carries no pause.
+        case .none, .ready, .pausing, .paused, .pausedDisk, .resuming:
             EmptyView()
         }
     }
