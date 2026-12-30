@@ -219,6 +219,7 @@ export function harness(options: Options = {}) {
   const prompts: string[] = [];
   const statuses: (string | undefined)[] = [];
   const gateSignals: AbortSignal[] = [];
+  const gateCalls: { model: unknown; reasoning: unknown }[] = [];
   const role = options.role ?? "lead";
   const ctx = {
     cwd: options.inPrimary ? main : root,
@@ -235,13 +236,14 @@ export function harness(options: Options = {}) {
       buildSessionProjection: () => ({ messages: sessionMessages }),
     },
     modelRegistry: {
-      find: () => ({ id: "gate" }),
+      find: (provider: string, id: string) => ({ provider, id }),
       hasConfiguredAuth: () => true,
       complete: async (
-        _model: unknown,
+        model: unknown,
         request: { messages: { content: { text: string }[] }[] },
-        callOptions?: { signal?: AbortSignal },
+        callOptions?: { signal?: AbortSignal; reasoning?: unknown },
       ) => {
+        gateCalls.push({ model, reasoning: callOptions?.reasoning });
         const prompt = request.messages[0]?.content[0]?.text ?? "";
         prompts.push(prompt);
         if (options.gateHang) {
@@ -314,6 +316,7 @@ export function harness(options: Options = {}) {
     /** Every text the thread set on its status line, in order. */
     statuses,
     gateSignals,
+    gateCalls,
     messages,
     taskStates,
     sessionMessages,
