@@ -25,7 +25,7 @@ In each group, write the test first and see it fail. The names of the tests are 
 
 ## 5. The phone core (Decision 5)
 
-- [ ] 5.1 Write the test in `crates/pi-remote-core/tests/mirror.rs` and the two in `tests/archive.rs`. Implement Decision 5. Run the scenarios of `remote-client-core` and `cargo test --locked -p pi-client-core -p pi-client-wasm -p pi-remote-core`.
+- [x] 5.1 Write the test in `crates/pi-remote-core/tests/mirror.rs` and the two in `tests/archive.rs`. Implement Decision 5. Run the scenarios of `remote-client-core` and `cargo test --locked -p pi-client-core -p pi-client-wasm -p pi-remote-core`.
 
 ## 6. The phone's screen (Decisions 6 and 7)
 

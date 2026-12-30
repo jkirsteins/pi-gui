@@ -280,3 +280,130 @@ fn a_refusal_after_the_desktop_took_the_thread_out_still_shows_its_error() {
     assert!(row(&shell, "D").is_some_and(|r| r.can_archive));
     assert_eq!(project_error(&shell).as_deref(), Some("Disk full"));
 }
+
+fn runner(pause: Option<ThreadPause>, action: PauseAction) -> ThreadSummary {
+    let status = match pause {
+        Some(ThreadPause::Paused) => ThreadStatus::Idle,
+        _ => ThreadStatus::Running,
+    };
+    ThreadSummary {
+        pause,
+        pause_action: Some(action),
+        ..thread("R", "P1", "Runner", status)
+    }
+}
+
+fn runner_snapshot(seq: u32) -> Message {
+    snapshot(
+        seq,
+        vec![project("P1", "P1")],
+        vec![runner(None, PauseAction::Pause)],
+        None,
+    )
+}
+
+fn runner_changes(shell: &mut Shell, desktop: &mut FakeDesktop, seq: u32, row: ThreadSummary) {
+    let mut next = change(seq, seq - 1);
+    next.threads = vec![row];
+    shell.deliver(desktop, &Message::StateChange(next));
+}
+
+fn with_runner(desktop: &mut FakeDesktop) -> Shell {
+    let mut shell = paired_online(desktop);
+    shell.deliver(desktop, &runner_snapshot(1));
+    desktop.read(&shell);
+    shell
+}
+
+fn pause(shell: &mut Shell) {
+    shell.send(Event::PauseThread { thread: "R".into() });
+}
+
+fn resume(shell: &mut Shell) {
+    shell.send(Event::ResumeThread { thread: "R".into() });
+}
+
+fn shown(shell: &Shell) -> (ThreadIndicatorView, Option<PauseActionView>) {
+    let row = row(shell, "R").expect("the row");
+    (row.indicator, row.pause_action)
+}
+
+fn actions(messages: &[Message]) -> Vec<ThreadAction> {
+    messages
+        .iter()
+        .map(|m| match m {
+            Message::Command { thread, action, .. } if thread == "R" => action.clone(),
+            other => panic!("not a command of R: {other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn a_tapped_pause_shows_pausing_until_the_desktop_answers_with_its_state() {
+    use ThreadIndicatorView as I;
+    let mut desktop = FakeDesktop::new();
+    let mut shell = with_runner(&mut desktop);
+
+    pause(&mut shell);
+    pause(&mut shell);
+    let sent = desktop.read(&shell);
+    assert_eq!(actions(&sent), [ThreadAction::Pause]);
+    assert!(shell.view().confirm.is_none());
+    assert_eq!(shown(&shell), (I::Pausing, None));
+
+    answer(&mut shell, &mut desktop, &sent, None);
+    assert_eq!(shown(&shell), (I::Pausing, None));
+    let paused = runner(Some(ThreadPause::Paused), PauseAction::Resume);
+    runner_changes(&mut shell, &mut desktop, 2, paused);
+    assert_eq!(shown(&shell), (I::Paused, Some(PauseActionView::Resume)));
+
+    pause(&mut shell);
+    assert!(desktop.read(&shell).is_empty());
+
+    resume(&mut shell);
+    let sent = desktop.read(&shell);
+    assert_eq!(actions(&sent), [ThreadAction::Resume]);
+    assert_eq!(shown(&shell), (I::Resuming, None));
+    answer(&mut shell, &mut desktop, &sent, None);
+    assert_eq!(shown(&shell), (I::Resuming, None));
+    runner_changes(
+        &mut shell,
+        &mut desktop,
+        3,
+        runner(None, PauseAction::Pause),
+    );
+    assert_eq!(shown(&shell), (I::Running, Some(PauseActionView::Pause)));
+}
+
+#[test]
+fn a_refused_pause_shows_why_and_a_lost_connection_ends_the_early_mark() {
+    use ThreadIndicatorView as I;
+    let mut desktop = FakeDesktop::new();
+    let mut shell = with_runner(&mut desktop);
+    let offers_pause = (I::Running, Some(PauseActionView::Pause));
+    let why = "This thread cannot be paused now.";
+
+    pause(&mut shell);
+    let sent = desktop.read(&shell);
+    answer(&mut shell, &mut desktop, &sent, Some(why));
+    assert_eq!(shown(&shell), offers_pause);
+    assert_eq!(project_error(&shell).as_deref(), Some(why));
+
+    pause(&mut shell);
+    assert_eq!(project_error(&shell), None);
+    assert_eq!(shown(&shell), (I::Pausing, None));
+    desktop.read(&shell);
+
+    shell.closed(1006);
+    shell.advance(500);
+    shell.connect_and_handshake(&mut desktop).unwrap();
+    shell.deliver(&mut desktop, &runner_snapshot(2));
+    assert_eq!(shown(&shell), offers_pause);
+    assert_eq!(project_error(&shell), None);
+    assert!(
+        desktop
+            .read(&shell)
+            .iter()
+            .all(|m| !matches!(m, Message::Command { .. }))
+    );
+}
