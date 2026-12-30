@@ -369,7 +369,7 @@ function readBillingEntry(manager: SessionManager): ThreadBilling | undefined {
   for (const entry of manager.getBranch()) {
     if (entry.type !== "custom" || entry.customType !== BILLING_CUSTOM_TYPE) continue;
     const data = entry.data as Partial<ThreadBilling> | undefined;
-    if (typeof data?.provider === "string" && (data.billing === "plan" || data.billing === "api")) {
+    if (typeof data?.provider === "string" && (data.billing === "plan" || data.billing === "extra_usage" || data.billing === "api")) {
       found = { provider: data.provider, billing: data.billing };
     }
   }
@@ -723,7 +723,7 @@ export class SessionSupervisor {
   /** Reads the credential files only, never a live session's view. */
   private requireBillingCredential(provider: string, billing: BillingType): void {
     if (
-      (billing === "plan" && (provider === "openai" || !hasPlanSignIn(provider, this.authPath))) ||
+      (billing !== "api" && (provider === "openai" || !hasPlanSignIn(provider, this.authPath))) ||
       (billing === "api" &&
         SECURE_API_KEY_PROVIDER_IDS.has(provider) &&
         !hasApiKey(provider, this.authPath, this.providerApiKey))
@@ -2911,7 +2911,7 @@ export class SessionSupervisor {
     const stored = record.billingHolder.billing;
     const billing =
       selection.billing ??
-      (model.provider === "openai" && stored?.provider === "openai" && stored.billing === "plan"
+      (model.provider === "openai" && stored?.provider === "openai" && stored.billing !== "api"
         ? "api"
         : undefined);
     const picked =

@@ -53,7 +53,7 @@ export function createBillingCredentials(
     const entry = await file.read(providerId, options);
     const mode = billing(providerId);
     // "Sign in with ChatGPT" on openai is never a plan: its billing is not proven.
-    if (mode === "plan") {
+    if (mode === "plan" || mode === "extra_usage") {
       return providerId !== "openai" && entry?.type === "oauth" ? entry : undefined;
     }
     if (mode === undefined && entry?.type === "oauth" && providerId !== "openai") return entry;

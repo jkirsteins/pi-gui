@@ -142,10 +142,14 @@ await test("plan and API threads of the same maker send with their own credentia
   });
   env.keys.set("anthropic", KEY_ANTHROPIC);
   env.keys.set("openai", KEY_OPENAI);
-  const create = (model: (typeof MODELS)[keyof typeof MODELS], billing: "plan" | "api") =>
+  const create = (
+    model: (typeof MODELS)[keyof typeof MODELS],
+    billing: "plan" | "extra_usage" | "api",
+  ) =>
     env.driver.createSession(env.workspace, { initialModel: model, billing });
 
   const anthropicPlan = await create(MODELS.anthropic, "plan");
+  const anthropicExtra = await create(MODELS.anthropic, "extra_usage");
   const anthropicApi = await create(MODELS.anthropic, "api");
   const openaiApi = await create(MODELS.openai, "api");
   const codexPlan = await create(MODELS.codex, "plan");
@@ -154,6 +158,11 @@ await test("plan and API threads of the same maker send with their own credentia
   assert.equal(planReq?.path, "/v1/messages");
   assert.equal(planReq?.authorization, `Bearer ${PLAN_ANTHROPIC}`);
   assert.equal(planReq?.xApiKey, undefined);
+
+  const [extraReq] = await sendRecording(env, anthropicExtra.ref);
+  assert.equal(extraReq?.path, "/v1/messages");
+  assert.equal(extraReq?.authorization, `Bearer ${PLAN_ANTHROPIC}`);
+  assert.equal(extraReq?.xApiKey, undefined);
 
   const [apiReq] = await sendRecording(env, anthropicApi.ref);
   assert.equal(apiReq?.path, "/v1/messages");
@@ -236,6 +245,17 @@ await test("a plan thread without a plan sign-in sends nothing, even with an API
     });
     await assert.rejects(
       send(env, thread.ref),
+      new Error(
+        "This thread bills to your Claude Pro/Max plan, but you are not signed in to it. Sign in under Settings > Providers.",
+      ),
+    );
+    assert.equal(env.requests.length, 0);
+    const extra = await env.driver.createSession(env.workspace, {
+      initialModel: MODELS.anthropic,
+      billing: "extra_usage",
+    });
+    await assert.rejects(
+      send(env, extra.ref),
       new Error(
         "This thread bills to your Claude Pro/Max plan, but you are not signed in to it. Sign in under Settings > Providers.",
       ),
@@ -373,6 +393,7 @@ await test("a thread title request uses the thread's billing credential", async 
     { maker: "anthropic", billing: "api" },
     { maker: "openai", billing: "api" },
     { maker: "openai", billing: undefined },
+    { maker: "anthropic", billing: "extra_usage" },
   ] as const;
   for (const { maker, billing } of cases) {
     const env = await setup({
@@ -388,7 +409,10 @@ await test("a thread title request uses the thread's billing credential", async 
       });
       assert.ok(env.requests.length > 0);
       for (const request of env.requests) {
-        if (maker === "anthropic") {
+        if (billing === "extra_usage") {
+          assert.equal(request.authorization, `Bearer ${PLAN_ANTHROPIC}`);
+          assert.equal(request.xApiKey, undefined);
+        } else if (maker === "anthropic") {
           assert.equal(request.xApiKey, KEY_ANTHROPIC);
           assert.equal(request.authorization, undefined);
         } else {
