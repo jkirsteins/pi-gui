@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T17:42:17Z'
-updated_date: '2026-12-30T00:27:25Z'
+updated_date: '2026-12-30T00:28:13Z'
 labels:
   - desktop
   - testing
@@ -153,4 +153,6 @@ The "unseen" sign of review-turns is the same as in extension-custom-messages an
 The new-thread-process failure noted above also still happens: no "Archive task" button.
 
 Method: a slow app quit (TASK-466) makes the test helper throw, and that error hides the test's own result. To see the real results, the designer logged slow quits and did not throw.
+
+2026-12-30 correction from TASK-473.33: the sidebar-model-mark failure in the list above is probably not an app fault. The test replaces the shared model list with its own, which has no GPT-5, so it looks like the same cause as TASK-473.33. TASK-473.33 is checking this now; do not start on it before a new note here.
 <!-- SECTION:NOTES:END -->
