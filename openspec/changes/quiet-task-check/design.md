@@ -16,6 +16,7 @@
 | Can main find the file of a thread that is not loaded? | Yes, from the catalog in the main process (`sessionFilePath`, or the catalog's session file entry). Do not use `driver.getSessionFilePath`: it asks the runtime process, which can be the stuck part. | Read, and the spike used the same data |
 | Does a restart write entries that look like activity? | No. In the pi library, `appendMessage` is called only from `agent-session.js`: for a live message event (line 873) and for a bash command of the user (lines 3401 and 3429). Nothing writes a tool result when a session is loaded. | Read by the lead, calls confirmed with grep |
 | Can a core test make a real subtask silent, with and without a card? | Yes. With `setup({ storeTool: true })` in `epic-workflow.spec.ts`, the lead of TASK-1.2 has one entry in `pendingDialogs` while its card is open, also when another thread is selected. After the answer the lead is idle, has no dialog, and its node keeps the status "running" after a workflow tick. The lead has its own sidebar row under the workflow. The notification log records the target thread. | Spike test on the built app, in a copy in the scratch folder. It passed in 30 seconds |
+| Can the selection be a pure function over the app state? | Yes. A spike of `watchedWork` ran on real `DesktopAppState` data with the real `taskThreadsOf`, `taskLeadOf` and `workflowLeadOf`. Its test passed. Then 11 faults were put in one at a time, and the test failed for each: the node status filter, `noticeDue`, the running status, the lead, each of the four waits, the step "fixing", archived threads, and subtask leads taken as regular leads. | Spike in a copy in the scratch folder |
 | Does delivery wait for the recipient's run? | No. `deliverBackgroundInstruction` with `alwaysQueue` returns once the message is queued. The workflow owner already uses it this way. It does not touch the draft. | Read |
 
 ## Decisions
@@ -49,7 +50,7 @@ export interface SilenceRecord {
 
 export interface SilenceWatchHost {
   now(): number;
-  watched(): readonly WatchedWork[];
+  facts(): SilenceFacts;
   lastOwnWrite(ref: SessionRef): Promise<number | undefined>;
   read(): Promise<readonly SilenceRecord[]>;
   save(records: readonly SilenceRecord[]): Promise<void>;
@@ -59,7 +60,7 @@ export interface SilenceWatchHost {
 }
 ```
 
-`check()` takes `now` once, at its start, and does this for each watched piece of work:
+`check()` takes `now` once, at its start, and calls `watchedWork(host.facts())` (Decision 2). It does this for each piece of work:
 
 1. No record: add `{ from: now, sent: 0 }`.
 2. `waiting`: replace the record with `{ from: now, waiting: true, sent: 0 }`, unless it is waiting already.
@@ -73,13 +74,42 @@ Records of work that is no longer watched are dropped. The file is written only 
 
 *Rejected:* a timer per thread. It needs its own restart logic. *Rejected:* a field on `noticeDue` and one on the workflow record. The same count would then live in two places.
 
-### 2. What is watched (host wiring in `app-store.ts`)
+### 2. What is watched: a pure function in the same file
 
-- **Subtask.** Each node with the status "running" and a `lead`, in a workflow whose thread is not archived. The threads are `taskThreadsOf(state, lead)`, without archived ones. The recipient is the workflow thread.
-- **Regular.** Each entry of `taskThreadsOf` with a role other than "lead", when `workflowLeadOf(workflows, lead)` is undefined and neither the lead nor the thread is archived. The thread must have the status "running", or its orchestration child record must have `noticeDue`. The recipient is the lead. This covers the helpers of a workflow thread that runs in a task worktree.
-- **`waiting`.** For any of the piece's threads: `pendingDialogs` is not empty, `state.mcpWaitsBySession` has an entry, or `threadPauses.isPaused(ref)`. Or a merge queue lane has an entry for `lead` whose step is not "fixing".
+`silence-watch.ts` also exports the selection. The host passes raw facts and decides nothing, so the unit tests run the real selection and the real rule together.
+
+```ts
+export interface SilenceFacts {
+  readonly state: Pick<
+    DesktopAppState,
+    | "workspaces"
+    | "childThreadLinks"
+    | "orchestrationChildren"
+    | "workflows"
+    | "mcpWaitsBySession"
+    | "mergeQueue"
+  >;
+  hasOpenCard(ref: SessionRef): boolean;
+  isPaused(ref: SessionRef): boolean;
+}
+
+export function watchedWork(facts: SilenceFacts): readonly WatchedWork[];
+```
+
+A thread is live when its session is in `workspaces` and has no `archivedAt`.
+
+- **Subtask.** Each node with the status "running" and a live `lead`, in a workflow whose thread is live. The threads are `taskThreadsOf(state, lead)`, or the lead alone when that is undefined. The recipient is the workflow thread. `taskThreadsOf` leaves out archived workers and helpers, but it keeps an archived lead, so check that the lead is live first.
+- **Regular.** For each live session that is its own `taskLeadOf` and has no `workflowLeadOf`: each entry of `taskThreadsOf` with a role other than "lead". The thread must have the status "running", or a record in `orchestrationChildren` for it must have `noticeDue`. The recipient is the lead. `workflowLeadOf` finds a subtask's lead whatever the node's status, so the workers of a merged subtask are not watched. This covers the helpers of a workflow thread that runs in a task worktree.
+- **`waiting`.** For any of the piece's threads: `hasOpenCard`, `isPaused`, or an entry in `mcpWaitsBySession` that is not empty. Or a lane of `mergeQueue` has an entry for `lead` whose step is not "fixing".
+
+The host in `app-store.ts` passes `this.state` as it is and two lookups:
+
+- `hasOpenCard`: `sessionState.extensionUiBySession` has `pendingDialogs` for the thread. Do not read `state.sessionExtensionUiBySession`: it is set only when the whole state is refreshed, so it can be old.
+- `isPaused`: `threadPauses.isPaused(ref)`. The `pause` field of a session is added when the state is published.
 
 A thread that waits for a turn slot or for a provider limit is not in this list, because the confirmed rule names only the four waits. The recipient then sees the reason and does nothing.
+
+*Rejected:* the selection in `app-store.ts` behind a `watched()` host call. The unit tests would replace it, so a wrong status filter or a wrong wait would pass every check.
 
 ### 3. The last own entry: `electron/orchestration/last-own-write.ts`
 
@@ -125,7 +155,7 @@ The workflow text is a template string, so it has no backticks around `read_thre
 
 ### 8. The notification
 
-`ThreadNotifier.notifyStalled(target, body, state)`, next to `notifyMerge`. It returns early when the target is viewed or muted, or when `notificationPreferences.backgroundFailure` is false. The title is the target's thread title. The body is `Task stalled: <label> has written nothing for 2 h 15 min.` The target is `work.recipient`, because a workflow lead is muted. The phone push goes the same way as every other pick. The notification counts as given even when it is not shown, because the mark is there.
+`ThreadNotifier.notifyStalled(work: WatchedWork, silentMs: number, state)`, next to `notifyMerge`. It picks the target itself: `work.recipient`, because a workflow lead is muted. It returns early when the target is viewed or muted, or when `notificationPreferences.backgroundFailure` is false. The title is the target's thread title. The body is `Task stalled: <label> has written nothing for 2 h 15 min.` The phone push goes the same way as every other pick. The notification counts as given even when it is not shown, because the mark is there.
 
 ### 9. The mark
 
@@ -156,18 +186,18 @@ The change has 17 scenarios. Four of them are unchanged copies, because OpenSpec
 
 The checks prove:
 
-- The rule, with a fake clock and a fake host: what is watched, what counts as silence, the four waits, the count, the notification, the mark, a restart and a sleep.
+- The selection and the rule together, with a fake clock, on raw app state: node statuses, running and idle threads, a report that is owed, archived threads, the four waits, the count, the notification, the mark, a restart and a sleep. The test replaces only the clock, the two lookups for cards and pauses, the time of the last write, the delivery and the notification.
+- That the records survive a restart in the real `silence-watch.json`.
 - That the reader finds the last own entry in a real file.
 - The text of the message and of both instructions.
-- The notification's target and its three exceptions.
+- The notification's target, picked from the watched work, and its three exceptions.
 - The place of the mark in the order.
 - In the running app, for a regular task: a helper in a command that hangs gives the messages, one notification and the mark, and the mark goes away.
-- In the running app, for a workflow subtask: an open card on the lead keeps the watch quiet. After the answer, the workflow thread gets the messages and is the target of the one notification, the lead gets no message, and the lead's row gets the mark.
+- In the running app, for a workflow subtask: an open card on the lead keeps the watch quiet. After the answer, the workflow thread gets the messages and is the target of the one notification, the lead gets no message, and the lead's row gets the mark. The message says when the lead last wrote, so the app found its session file.
 
 The checks leave out:
 
 - Whether a model follows the instructions. Only the text is checked.
 - A real 45 minutes, a real sleep of the Mac and the 60-second timer.
-- An MCP sign-in, a pause and the merge queue in the running app. The unit tests cover the rule. The host wiring for these three waits is read in review.
-- A worker or helper inside a workflow subtask in the running app. The unit tests cover the group.
+- That `app-store.ts` passes the right raw facts: `this.state` as it is, `isPaused` from `threadPauses`, and `load()` before the first state is published. This is read in review. It decides nothing. The open card lookup is proven in the running app.
 - The colour and shape of the mark. The implementer looks at a screenshot in light and dark mode.

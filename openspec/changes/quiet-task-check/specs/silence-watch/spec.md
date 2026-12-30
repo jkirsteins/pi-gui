@@ -15,7 +15,7 @@ The app SHALL watch each workflow subtask with the status "running" as one group
 
 #### Scenario: A subtask is silent only when its whole group is
 
-- **WHEN** the watch checks every minute with a fake clock, and subtask TASK-2 has a lead and an implementer: the lead last writes at minute 0, the implementer last writes at minute 30, and both show as running all the time; and subtasks TASK-3 (merged), TASK-4 (failed) and TASK-5 (skipped) have leads that never write
+- **WHEN** the watch checks every minute with a fake clock, and subtask TASK-2 has a lead and an implementer: the lead last writes at minute 0, the implementer last writes at minute 30, both show as running all the time, and an archived helper of the lead writes at minute 40; and subtasks TASK-3 (merged), TASK-4 (failed) and TASK-5 (skipped) have leads that show as running and never write
 - **THEN** no message is sent up to minute 74, one message about TASK-2 goes to the workflow thread at minute 75, no message goes to the lead of TASK-2, and none is about TASK-3, TASK-4 or TASK-5
 
 ### Requirement: A silent worker of a regular task is reported to the task's lead
@@ -24,8 +24,8 @@ In a task that is not a workflow subtask, the app SHALL watch each unarchived wo
 
 #### Scenario: A stuck worker is reported, and an idle worker and the lead are not
 
-- **WHEN** the watch checks every minute with a fake clock, and a regular task has a running lead, a running implementer, an idle reviewer whose report is still owed, and an idle designer that owes nothing; the designer and the implementer last wrote 3 hours before minute 0, and none of the four writes after minute 0
-- **THEN** nothing is sent up to minute 44, at minute 45 the lead gets one message about the implementer and one about the reviewer, and no message is about the designer or the lead
+- **WHEN** the watch checks every minute with a fake clock, and a regular task has a running lead, a running implementer, an idle reviewer whose report is still owed, an idle designer that owes nothing, and an archived helper that shows as running; the designer and the implementer last wrote 3 hours before minute 0, and none of them writes after minute 0
+- **THEN** nothing is sent up to minute 44, at minute 45 the lead gets one message about the implementer and one about the reviewer, and no message is about the designer, the helper or the lead
 
 ### Requirement: Work that waits on purpose is not reported
 
@@ -47,8 +47,8 @@ In one silent period the app SHALL send at most 2 messages, 45 minutes apart. Wh
 
 #### Scenario: Work that ends loses its stalled mark
 
-- **WHEN** a workflow subtask and a regular worker are both marked as stalled, and then the subtask becomes "merged" and the worker becomes idle and owes nothing
-- **THEN** after the next check neither task is marked as stalled
+- **WHEN** a workflow subtask and a regular worker are both marked as stalled, and then the subtask becomes "merged" and the worker becomes idle and owes nothing; and once more from the same start, when both leads are archived instead
+- **THEN** in both cases neither task is marked as stalled after the next check
 
 ### Requirement: A restart neither repeats a message nor loses a silent period
 
@@ -85,4 +85,4 @@ In the running app the message SHALL arrive as a thread message from pi-gui, SHA
 #### Scenario: A silent workflow subtask is reported in the running app
 
 - **WHEN** in the desktop app a workflow runs the subtask TASK-1.2, whose lead has an open card, another thread is selected, and the check is run for every minute of the next 200 minutes through the test hook; and then the user answers the card, the lead's run ends, the other thread is selected again, and the check is run for every minute of the 150 minutes after that
-- **THEN** after the first 200 minutes the workflow thread has no silence message; after the next 150 minutes the workflow thread's transcript holds two messages from pi-gui that name TASK-1.2 and its lead, the lead's transcript holds none, the notification log holds exactly one entry with "Task stalled" and its thread is the workflow thread, and the lead's row has `data-sidebar-indicator="stalled"`
+- **THEN** after the first 200 minutes the workflow thread has no silence message; after the next 150 minutes the workflow thread's transcript holds two messages from pi-gui that name TASK-1.2 and its lead and say when the lead last wrote, the lead's transcript holds none, the notification log holds exactly one entry with "Task stalled" and its thread is the workflow thread, and the lead's row has `data-sidebar-indicator="stalled"`

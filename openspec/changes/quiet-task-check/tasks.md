@@ -1,12 +1,12 @@
 ## 0. Start
 
-- [ ] 0.1 Read `design.md` first and use its names. Run `git fetch origin jk && git merge origin/jk`. Never rebase. Run `pnpm install` once, because the worktree has no `node_modules`. Open a draft pull request with `--base jk` at the first push. Commit and push after every scenario that passes.
+- [ ] 0.1 Read `design.md` first and use its names. Run `git fetch origin jk && git merge origin/jk`. Never rebase. Run `pnpm install` once, then `pnpm --filter @pi-gui/desktop run build:deps`, because the unit tests need the wasm package. Open a draft pull request with `--base jk` at the first push. Commit and push after every scenario that passes.
 
-## 1. The rule (Decisions 1, 3, 4 and 5)
+## 1. The selection and the rule (Decisions 1 to 6)
 
 - [ ] 1.1 Write `apps/desktop/tests/unit/last-own-write.spec.ts`. See it fail. Implement Decision 3.
-- [ ] 1.2 Write the tests of `apps/desktop/tests/unit/silence-watch.spec.ts` that "Scenario checks" names, with a fake host, a fake clock that starts 11 minutes before minute 0 with a check every minute, and records kept in memory. Make the watched work first appear at minute 0. For a restart, make a second watch on the same records. See them fail.
-- [ ] 1.3 Implement Decisions 1, 4 and 6 in `silence-watch.ts`, and Decision 5 in `silence-watch-store.ts`.
+- [ ] 1.2 Write the tests of `apps/desktop/tests/unit/silence-watch.spec.ts` that "Scenario checks" names, Give `createSilenceWatch` a host whose `facts()` returns raw facts built in the test: a `DesktopAppState` made from `createEmptyDesktopAppState()` with workspaces, sessions, child links, orchestration children, workflows, MCP waits and merge queue lanes, and the two lookups. Never build a `WatchedWork` in these tests, so that each one runs the real `watchedWork`. `apps/desktop/tests/unit/thread-groups.spec.ts` shows how to build a task worktree and a workflow ("a workflow's subtask lead nests under the workflow and has its own pills"). Change a status, `noticeDue`, `archivedAt`, an MCP wait or a queue step in that state, not in a result. The clock is fake. It starts 11 minutes before minute 0, with a check every minute, and the watched work first appears in the state at minute 0. `read` and `save` use the real `silence-watch-store.ts` on a file in a new temporary folder. For a restart, make a second watch on the same file. See them fail.
+- [ ] 1.3 Implement Decisions 1, 2, 4 and 6 in `silence-watch.ts`, and Decision 5 in `silence-watch-store.ts`.
 
 ## 2. The instructions (Decision 7)
 
@@ -19,13 +19,13 @@
 
 ## 4. The notification (Decision 8)
 
-- [ ] 4.1 In `apps/desktop/tests/unit/thread-notifier.spec.ts`, write "a stalled task notifies the thread the user can write in". See it fail, then implement Decision 8.
+- [ ] 4.1 In `apps/desktop/tests/unit/thread-notifier.spec.ts`, write "a stalled task notifies the thread the user can write in". Pass a `WatchedWork` whose lead and recipient differ for the subtask. See it fail, then implement Decision 8.
 
 ## 5. The running app (Decisions 2, 4 and 10)
 
 - [ ] 5.1 Write `apps/desktop/tests/core/silence-watch.spec.ts` with `startStopWorkRig`, `makeLifecycleTaskWorktree`, `createChild` and `blockingCommand` from `apps/desktop/tests/helpers/stop-work-rig.ts`, and `PI_APP_NOTIFICATION_LOG_PATH`. Add the hook of Decision 10 and its helper. Add a `test:core:silence-watch` script to `apps/desktop/package.json`, like the one of `thread-activity-line`. See the test fail.
 - [ ] 5.2 In `apps/desktop/tests/core/epic-workflow.spec.ts`, write "a silent workflow subtask is reported in the running app". Its setup is in that file: `setup({ storeTool: true, notificationLogPath })`, `approveWorkflow`, `expandWorkflow` and `leadOf`. Wait for the card "About: Which store?", then select another thread with `createNamedThread`. To answer, select the workflow thread and pick "Pick Disk" with `answerCard`. Go on with the check from the time of the last one. In the notification log, count only the entries with "Task stalled". See the test fail.
-- [ ] 5.3 Wire the host in `app-store.ts` and `main.ts` as Decisions 2, 4 and 5 say. Run both scenarios.
+- [ ] 5.3 Wire the host in `app-store.ts` and `main.ts` as Decisions 2, 4 and 5 say. Pass raw facts only: no status, wait, role or archive check goes in `app-store.ts`. Run both scenarios.
 - [ ] 5.4 Look at a screenshot of the stalled mark on the row and on the pill, in light and dark mode.
 
 ## 6. Finish
