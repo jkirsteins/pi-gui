@@ -2,6 +2,7 @@ import { sessionKey } from "@pi-gui/session-driver";
 import type { SessionDriverEvent, SessionRef } from "@pi-gui/session-driver";
 import type { DesktopAppStore } from "../application/app-store";
 import type { DesktopAppState } from "../../contracts/desktop-state";
+import type { WatchedWork } from "../orchestration/silence-watch";
 import { limitStatusLines, type ProviderLimitStatus } from "../../contracts/limit-status";
 import { quickAnswerDialog, splitQuestionTitle } from "../../contracts/question-dialogs";
 import { workflowLeadOf } from "../../contracts/task-threads";
@@ -78,6 +79,26 @@ export class ThreadNotifier {
       return;
     }
     this.send({ target, title: titleForSession(state, target), body });
+  }
+
+  /** Names the thread the user can write in, since a workflow subtask's lead is muted. */
+  notifyStalled(work: WatchedWork, silentMs: number, state: DesktopAppState): void {
+    const target = work.recipient;
+    if (
+      this.options.isActivelyViewed(state, target) ||
+      this.options.isMuted(target.sessionId) ||
+      state.notificationPreferences?.backgroundFailure === false
+    ) {
+      return;
+    }
+    const minutes = Math.floor(silentMs / 60_000);
+    const hours = Math.floor(minutes / 60);
+    const silent = hours > 0 ? `${hours} h ${minutes % 60} min` : `${minutes} min`;
+    this.send({
+      target,
+      title: titleForSession(state, target),
+      body: `Task stalled: ${work.label} has written nothing for ${silent}.`,
+    });
   }
 
   /** Plan limits are the app's news, not a thread's: no thread mutes or hides them. */

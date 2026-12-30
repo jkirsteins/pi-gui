@@ -479,3 +479,71 @@ test("limit notifications reach both devices and follow the settings", () => {
   ]);
   expect(phone).toEqual(desktop.map(({ title, body }) => ({ thread: "limits", title, body })));
 });
+
+test("a stalled task notifies the thread the user can write in", () => {
+  const { store } = fakeStore();
+  const desktop: ThreadNotification[] = [];
+  const phone: PhonePush[] = [];
+  let viewed = false;
+  const notifier = new ThreadNotifier({
+    store,
+    isMuted: (id) => id === L.sessionId,
+    isActivelyViewed: () => viewed,
+    showOnDesktop: async (notification) => {
+      desktop.push(notification);
+    },
+    showLimitOnDesktop: async () => undefined,
+    pushToPhone: (push) => phone.push(push),
+  });
+  const state = {
+    ...createEmptyDesktopAppState(),
+    workspaces: [
+      {
+        id: "w1",
+        sessions: [
+          { id: "a", title: "Regular lead" },
+          { id: "f", title: "Epic" },
+        ],
+      },
+    ],
+  } as unknown as DesktopAppState;
+  const work = (label: string, lead: SessionRef, recipient: SessionRef) => ({
+    key: label,
+    label,
+    lead,
+    recipient,
+    threads: [],
+    waiting: false,
+  });
+  const silentMs = 135 * 60_000;
+
+  notifier.notifyStalled(work("Implementer", A, A), silentMs, state);
+  notifier.notifyStalled(work("TASK-1.1 (Sub)", L, F), silentMs, state);
+  viewed = true;
+  notifier.notifyStalled(work("Implementer", A, A), silentMs, state);
+  viewed = false;
+  notifier.notifyStalled(work("Implementer", A, A), silentMs, {
+    ...state,
+    notificationPreferences: { ...state.notificationPreferences, backgroundFailure: false },
+  });
+
+  expect(desktop).toEqual([
+    {
+      target: A,
+      title: "Regular lead",
+      body: "Task stalled: Implementer has written nothing for 2 h 15 min.",
+    },
+    {
+      target: F,
+      title: "Epic",
+      body: "Task stalled: TASK-1.1 (Sub) has written nothing for 2 h 15 min.",
+    },
+  ]);
+  expect(phone).toEqual(
+    desktop.map(({ title, body }, index) => ({
+      thread: ["w1:a", "w1:f"][index],
+      title,
+      body,
+    })),
+  );
+});
