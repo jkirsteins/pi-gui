@@ -137,6 +137,12 @@ const UNSEEN = 1 << 13;
 const TASK_CI = 1 << 14;
 const STALLED = 1 << 15;
 
+const STATUS_FACTS: Readonly<Record<SessionRecord["status"], number>> = {
+  idle: 0,
+  running: RUNNING,
+  failed: FAILED,
+};
+
 function factsOf(entry: ThreadListEntry): number {
   const { session } = entry;
   const { stage, ciPending } = splitStageTitle(session.title);
@@ -147,14 +153,13 @@ function factsOf(entry: ThreadListEntry): number {
     (session.pause ? PAUSE : 0) |
     (session.pause?.cause === "disk" ? PAUSE_DISK : 0) |
     (session.pause?.state === "pausing" ? PAUSING : 0) |
-    (session.status === "running" ? RUNNING : 0) |
+    STATUS_FACTS[session.status] |
     (wait === "load" || wait === "disk-low" || wait === "disk-critical" ? PAUSED_WAIT : 0) |
     (wait ? SLOT_WAIT : 0) |
     (stage === "Ready" ? READY : 0) |
     (entry.mergeStatus !== undefined ? IN_MERGE_QUEUE : 0) |
     (ciPending ? CI : 0) |
     (entry.wakeAt !== undefined ? SLEEPING : 0) |
-    (session.status === "failed" ? FAILED : 0) |
     (session.hasUnseenUpdate ? UNSEEN : 0) |
     (entry.taskCiPending ? TASK_CI : 0) |
     (session.stalled ? STALLED : 0)

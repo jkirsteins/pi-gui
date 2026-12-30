@@ -17,6 +17,10 @@ export interface TaskPillsProps {
   readonly onSelect: (target: { workspaceId: string; sessionId: string }) => void;
 }
 
+const STATUS_TITLES: Partial<Record<ThreadIndicator, string>> = {
+  stalled: "Task stalled: no activity",
+};
+
 export function TaskPills({
   threads,
   selected,
@@ -52,14 +56,8 @@ export function TaskPills({
             {indicator === "none" ? null : (
               <span
                 className={`task-pill__status task-pill__status--${indicator}`}
-                aria-hidden={quietMarkOf || indicator === "stalled" ? undefined : "true"}
-                title={
-                  indicator === "stalled"
-                    ? "Task stalled: no activity"
-                    : quietMarkOf
-                      ? quietMarkTitle(quietMarkOf)
-                      : undefined
-                }
+                aria-hidden={quietMarkOf ? undefined : "true"}
+                title={quietMarkOf ? quietMarkTitle(quietMarkOf) : STATUS_TITLES[indicator]}
               >
                 {indicator === "sleeping" ? <MoonIcon /> : null}
               </span>
