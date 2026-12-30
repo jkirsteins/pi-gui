@@ -1882,7 +1882,8 @@ app
     const stopLimitNotices = store.subscribeToProviderLimitStarts((status, state) => {
       notifier.notifyProviderLimit(status, state);
     });
-    const stopStalledNotices = store.subscribeToStalledTasks((work, silentMs, state) => {
+    // Never removed: a check can still be saving at quit, and the save says the notification was given.
+    store.subscribeToStalledTasks((work, silentMs, state) => {
       notifier.notifyStalled(work, silentMs, state);
     });
     const stopPhoneBadge = watchPhoneBadge(
@@ -1892,7 +1893,6 @@ app
     stopNotifications = () => {
       stopPhoneBadge();
       stopLimitNotices();
-      stopStalledNotices();
       stopThreadNotifier();
       threadNotifier = undefined;
       stopManager();

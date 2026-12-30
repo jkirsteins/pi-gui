@@ -174,6 +174,8 @@ export function createSilenceWatch(host: SilenceWatchHost) {
   let lastCheck: number | undefined;
   let activeFrom = 0;
   let checking = false;
+  // Kept between checks, so that a failed save is repeated.
+  let unsaved = false;
 
   const stalledLeads = (): ReadonlySet<string> =>
     new Set(
@@ -185,14 +187,17 @@ export function createSilenceWatch(host: SilenceWatchHost) {
   const run = async (now: number): Promise<void> => {
     const work = watchedWork(host.facts());
     const watched = new Set(work.map((entry) => entry.key));
-    let unsaved = false;
     const put = (record: SilenceRecord) => {
       records.set(record.key, record);
       unsaved = true;
     };
     const save = async () => {
-      await host.save([...records.values()]);
-      unsaved = false;
+      try {
+        await host.save([...records.values()]);
+        unsaved = false;
+      } catch (error) {
+        console.error("[silence-watch] watch not saved", error);
+      }
     };
     for (const key of records.keys()) {
       if (watched.has(key)) continue;
@@ -211,7 +216,14 @@ export function createSilenceWatch(host: SilenceWatchHost) {
       }
       if (record.waiting) put((record = fresh(nowIso)));
 
-      const lastWrites = await Promise.all(piece.threads.map(({ ref }) => host.lastOwnWrite(ref)));
+      const lastWrites = await Promise.all(
+        piece.threads.map(({ ref }) =>
+          host.lastOwnWrite(ref).catch((error) => {
+            console.error("[silence-watch] last write not read", ref.sessionId, error);
+            return undefined;
+          }),
+        ),
+      );
       const last = Math.max(0, ...lastWrites.map((time) => time ?? 0));
       if (record.sentAt && last > Date.parse(record.sentAt)) {
         put((record = fresh(new Date(last).toISOString())));
@@ -224,11 +236,10 @@ export function createSilenceWatch(host: SilenceWatchHost) {
         const sent = (record.sent + 1) as 1 | 2;
         put({ ...record, sent, sentAt: nowIso });
         await save();
-        try {
-          await host.deliver(piece.recipient, silenceMessage(piece, lastWrites, now, sent));
-        } catch (error) {
-          console.error("[silence-watch] message not delivered", error);
-        }
+        // Not awaited: a recipient that hangs must not hold up the other work.
+        host
+          .deliver(piece.recipient, silenceMessage(piece, lastWrites, now, sent))
+          .catch((error) => console.error("[silence-watch] message not delivered", error));
       } else {
         put({ ...record, stalled: true });
         await save();

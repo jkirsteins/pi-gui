@@ -1990,7 +1990,9 @@ export class DesktopAppStore {
 
   /** The time of the thread's own newest entry; its file is read again only after it changed. */
   private async lastOwnWriteOf(ref: SessionRef): Promise<number | undefined> {
-    const path = await this.driver.getSessionFilePath(ref);
+    // The catalog of this process, not the runtime: a hung runtime must not stop the watch.
+    const entry = await this.catalogStore.sessions.getSession(ref);
+    const path = entry?.sessionFilePath ?? (await this.catalogStore.getSessionFile(ref));
     const file = path ? await stat(path).catch(() => undefined) : undefined;
     if (!path || !file) return undefined;
     const stamp = `${file.size}:${file.mtimeMs}`;

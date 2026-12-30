@@ -3210,8 +3210,8 @@ test("a silent workflow subtask is reported in the running app", async () => {
     expect(stalled).toHaveLength(1);
     expect(stalled[0]!.sessionRef.sessionId).toBe(workflowRef.sessionId);
 
+    await expect.poll(async () => (await silenceMessages(workflowRef)).length).toBe(2);
     const reported = await silenceMessages(workflowRef);
-    expect(reported).toHaveLength(2);
     for (const message of reported) {
       expect(message).toContain("TASK-1.2");
       expect(message).toContain(lead.sessionId);

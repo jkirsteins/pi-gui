@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { sessionKey, type SessionRef } from "@pi-gui/session-driver";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -14,7 +15,11 @@ import {
 import { DECISION_TYPES } from "../../contracts/lead-decisions";
 import type { MergeQueueLaneView, MergeQueueStep } from "../../contracts/merge-queue";
 import type { WorkflowNodeStatus, WorkflowView } from "../../contracts/workflows";
-import { createSilenceWatch, silenceMessage } from "../../electron/orchestration/silence-watch";
+import {
+  createSilenceWatch,
+  silenceMessage,
+  type SilenceRecord,
+} from "../../electron/orchestration/silence-watch";
 import {
   readSilenceFile,
   writeSilenceFile,
@@ -155,10 +160,21 @@ async function rig() {
     writes: new Map<string, number>(),
     cards: new Set<string>(),
     paused: new Set<string>(),
-    sent: [] as { minute: number; to: SessionRef; text: string }[],
-    notified: [] as { minute: number; label: string; silentMs: number; recipient: SessionRef }[],
+    sent: [] as { minute: number; to: SessionRef; text: string; saved: SilenceRecord[] }[],
+    notified: [] as {
+      minute: number;
+      label: string;
+      silentMs: number;
+      recipient: SessionRef;
+      saved: SilenceRecord[];
+    }[],
     failDeliveries: 0,
+    unreadable: undefined as string | undefined,
+    hangToWorkflow: undefined as Promise<never> | undefined,
+    failSaves: false,
   };
+  const savedNow = (): SilenceRecord[] =>
+    existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).records : [];
   const watch = () =>
     createSilenceWatch({
       now: () => START + world.minute * MINUTE,
@@ -167,11 +183,18 @@ async function rig() {
         hasOpenCard: (ref) => world.cards.has(ref.sessionId),
         isPaused: (ref) => world.paused.has(ref.sessionId),
       }),
-      lastOwnWrite: async (ref) => world.writes.get(ref.sessionId),
+      lastOwnWrite: async (ref) => {
+        if (ref.sessionId === world.unreadable) throw new Error("EACCES");
+        return world.writes.get(ref.sessionId);
+      },
       read: () => readSilenceFile(file),
-      save: (records) => writeSilenceFile(file, records),
+      save: async (records) => {
+        if (world.failSaves) throw new Error("ENOSPC");
+        await writeSilenceFile(file, records);
+      },
       deliver: async (to, text) => {
-        world.sent.push({ minute: world.minute, to, text });
+        world.sent.push({ minute: world.minute, to, text, saved: savedNow() });
+        if (to.sessionId === "F") await world.hangToWorkflow;
         if (world.failDeliveries-- > 0) throw new Error("not delivered");
       },
       notifyStalled: (work, silentMs) => {
@@ -180,6 +203,7 @@ async function rig() {
           label: work.label,
           silentMs,
           recipient: work.recipient,
+          saved: savedNow(),
         });
       },
       changed: () => undefined,
@@ -402,6 +426,8 @@ test("the watch goes on after a restart", async () => {
   await run(await restart(), 60, 140);
   expect(minutesOf(world.sent)).toEqual([45, 90]);
   expect(minutesOf(world.notified)).toEqual([135]);
+  expect(world.sent.map((entry) => entry.saved[0]?.sent)).toEqual([1, 2]);
+  expect(world.notified[0]?.saved[0]?.stalled).toBe(true);
 
   const restarted = await restart();
   expect([...restarted.stalledLeads()]).toEqual([sessionKey(inTask("L"))]);
@@ -430,6 +456,30 @@ test("threads that go on by themselves get time after a start or a sleep", async
       expect(minutesOf(world.sent)).toEqual(writesAgain ? [] : [110]);
     }
   }
+});
+
+test("one failing part does not stop the watch", async () => {
+  const { world, watch, restart, run } = await rig();
+  world.unreadable = "L";
+  world.hangToWorkflow = new Promise<never>(() => undefined);
+  await run(watch(), -11, 199, (minute) => {
+    if (minute === 0) world.state = stateOf(bothKinds);
+    world.failSaves = minute === 45 || minute === 135;
+  });
+  const restarted = await restart();
+  expect([...restarted.stalledLeads()].sort()).toEqual(
+    [sessionKey(inTask("A")), sessionKey(inTask("L"))].sort(),
+  );
+  await run(restarted, 200, 400);
+
+  for (const to of [inMain("F"), inTask("A")]) {
+    const sent = world.sent.filter((entry) => entry.to.sessionId === to.sessionId);
+    expect(minutesOf(sent), to.sessionId).toEqual([45, 90]);
+    const notified = world.notified.filter((entry) => entry.recipient.sessionId === to.sessionId);
+    expect(minutesOf(notified), to.sessionId).toEqual([135]);
+  }
+  expect(world.sent).toHaveLength(4);
+  expect(world.notified).toHaveLength(2);
 });
 
 test("the message and both instructions ask for a check", async () => {

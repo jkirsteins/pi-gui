@@ -485,9 +485,10 @@ test("a stalled task notifies the thread the user can write in", () => {
   const desktop: ThreadNotification[] = [];
   const phone: PhonePush[] = [];
   let viewed = false;
+  const muted = new Set([L.sessionId]);
   const notifier = new ThreadNotifier({
     store,
-    isMuted: (id) => id === L.sessionId,
+    isMuted: (id) => muted.has(id),
     isActivelyViewed: () => viewed,
     showOnDesktop: async (notification) => {
       desktop.push(notification);
@@ -522,6 +523,9 @@ test("a stalled task notifies the thread the user can write in", () => {
   viewed = true;
   notifier.notifyStalled(work("Implementer", A, A), silentMs, state);
   viewed = false;
+  muted.add(A.sessionId);
+  notifier.notifyStalled(work("Implementer", A, A), silentMs, state);
+  muted.delete(A.sessionId);
   notifier.notifyStalled(work("Implementer", A, A), silentMs, {
     ...state,
     notificationPreferences: { ...state.notificationPreferences, backgroundFailure: false },

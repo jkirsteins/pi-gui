@@ -76,9 +76,12 @@ test("a worker stuck in a command is reported in the running app", async () => {
     await expect(window.getByTestId("composer")).toHaveValue("half a thought");
     const items = async () =>
       ((await getSelectedTranscript(window))?.transcript ?? []).map((item) => JSON.stringify(item));
-    const reported = (await items()).filter((item) => item.includes("[Silence check]"));
-    expect(reported).toHaveLength(2);
-    for (const message of reported) expect(message).toContain(child.childSessionId);
+    const reported = async () => (await items()).filter((item) => item.includes("[Silence check]"));
+    await expect.poll(async () => (await reported()).length).toBe(2);
+    for (const message of await reported()) {
+      expect(message).toContain(child.childSessionId);
+      expect(message).toContain("last wrote");
+    }
     await expect
       .poll(async () => (await items()).some((item) => item.includes("Looked at the helper")))
       .toBe(true);
