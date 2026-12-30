@@ -51,6 +51,12 @@ export class PushScheduler<S, C> {
     this.schedule();
   }
 
+  /** Sends what is pending now, ahead of the interval. */
+  flushNow(): void {
+    this.cancelTimer();
+    this.flush();
+  }
+
   requestFull(): void {
     this.needsFull = true;
   }

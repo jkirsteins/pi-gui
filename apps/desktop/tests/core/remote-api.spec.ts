@@ -330,6 +330,51 @@ test("the app answers the phone when pi takes the message, and a crash before th
   }
 });
 
+test("the phone gets a message before its answer", async () => {
+  test.setTimeout(180_000);
+  let release!: () => void;
+  const pause = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const { rig, harness, window } = await launchPhoneApp({
+    workspaceName: "remote-api-order",
+    reply: (request) =>
+      userMessages(request).at(-1) === "run on"
+        ? { chunks: ["part one", " part two"], pause }
+        : { text: "Scripted reply" },
+  });
+  let phone: InteractivePhone | undefined;
+  try {
+    await createNamedThread(window, "Alpha");
+    const alpha = await threadContext(window, "Alpha");
+    const alphaId = `${alpha.sessionRef.workspaceId}:${alpha.sessionRef.sessionId}`;
+    phone = await pairInteractive(harness, window);
+    await freshSnapshot(phone, alphaId);
+    /** Where the first update with the id is, against where the answer is. */
+    const order = async (id: string, type: "send" | "queue", text: string) => {
+      phone!.send(sendCommand(id, alphaId, say(type, text)));
+      expect((await resultOf(phone!, id)).content).toEqual({ id, ok: true });
+      const update = phone!.received.findIndex(
+        (message) =>
+          (isSnapshot(message) || isChange(message)) && JSON.stringify(message).includes(id),
+      );
+      const answer = phone!.received.findIndex(
+        (message) => message.type === "command_result" && message.content.id === id,
+      );
+      expect(update).toBeGreaterThanOrEqual(0);
+      expect(update).toBeLessThan(answer);
+    };
+
+    await order(`m-${"c".repeat(32)}`, "send", "run on");
+    await expect(window.getByTestId("transcript")).toContainText("part one");
+    await order(`m-${"d".repeat(32)}`, "queue", "queued one");
+  } finally {
+    release();
+    await phone?.close();
+    await rig.close();
+  }
+});
+
 test("phone commands drive a thread and invalid ones change nothing", async () => {
   test.setTimeout(240_000);
   let release!: () => void;

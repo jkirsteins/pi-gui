@@ -195,6 +195,8 @@ export class PhoneView {
   private openKey: string | undefined;
   private lastProjection: PhoneProjection | undefined;
   private refreshId = 0;
+  /** Settles when the newest projection is with the scheduler. */
+  private refreshing: Promise<unknown> = Promise.resolve();
   private readonly uploads: PhoneUploads;
   private readonly runWatch: PhoneRunWatch;
   private readonly backlog: PhoneBacklog;
@@ -328,8 +330,12 @@ export class PhoneView {
           dropAttachments: (command) => this.uploads.drop(command),
         });
         if (result instanceof Promise) {
+          const { type } = (message.content as { action?: { type?: unknown } }).action ?? {};
+          const isMessage = type === "send" || type === "steer" || type === "queue";
           result
-            .then((answer) => {
+            .then(async (answer) => {
+              // The phone drops its sending row at the answer, so the message goes out first.
+              if (isMessage) await this.pushDueUpdate();
               if (!this.disposed) this.host.send(answer);
             })
             .catch((error: unknown) => console.error("[phone] command result failed", error));
@@ -439,6 +445,16 @@ export class PhoneView {
       .catch((error: unknown) => console.error("[phone] uploads dispose failed", error));
   }
 
+  private async pushDueUpdate(): Promise<void> {
+    this.refresh();
+    let awaited: Promise<unknown>;
+    do {
+      awaited = this.refreshing;
+      await awaited;
+    } while (awaited !== this.refreshing);
+    if (!this.disposed) this.scheduler.flushNow();
+  }
+
   private push(projection: PhoneProjection): void {
     this.lastProjection = projection;
     this.scheduler.update(projection);
@@ -516,7 +532,7 @@ export class PhoneView {
         return undefined;
       },
     );
-    Promise.all([this.host.getThreadTranscript(open), intent])
+    this.refreshing = Promise.all([this.host.getThreadTranscript(open), intent])
       .then(([transcript, projectedIntent]) => {
         if (id !== this.refreshId || this.disposed) return;
         this.push({
