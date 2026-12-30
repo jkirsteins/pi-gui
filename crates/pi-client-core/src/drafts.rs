@@ -1,5 +1,6 @@
 //! Drafts: the text of each thread's composer, and the window's sync of its draft with the host.
 
+use crate::outgoing::above;
 use crate::thread_cache::{RECENT_THREADS, ThreadCache};
 use std::collections::HashMap;
 
@@ -133,11 +134,7 @@ impl Overtaken {
         } else {
             text
         };
-        [typed, &self.earlier_draft]
-            .into_iter()
-            .filter(|part| !part.trim().is_empty())
-            .collect::<Vec<_>>()
-            .join("\n\n")
+        above(typed, &self.earlier_draft)
     }
 }
 
@@ -275,6 +272,13 @@ impl DraftSync {
             self.edited = None;
             self.overtaken = Some(overtaken);
         }
+    }
+
+    /// Whether the composer is in use for a queued message of the shown thread.
+    #[must_use]
+    pub fn editing(&self) -> bool {
+        let shown = self.selected_key();
+        self.edited.as_ref().is_some_and(|e| e.thread == shown)
     }
 
     /// The queued message a send to `thread` is an edit of, once: the send ends the edit.

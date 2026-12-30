@@ -1,8 +1,7 @@
 //! Outgoing messages: the sends waiting for the host, the messages waiting for a connection, the
-//! messages the host did not take, what a failed send puts back, and the attachments hidden while a
-//! send is in flight.
+//! messages the host did not take, which of them show after the transcript, what a failed command
+//! puts back, and the attachments hidden while a send is in flight.
 
-const MAX_FAILED: usize = 50;
 const NOT_SENT: &str = "The message was not sent.";
 
 /// A message the host did not take.
@@ -16,18 +15,53 @@ pub struct Failed {
     pub text: String,
     /// Why it was not taken.
     pub reason: String,
-    /// Whether it had waited for a connection; such a message is never dropped for a newer one.
-    pub waited: bool,
+    /// The ids of its attachments, as the surface knows them.
+    pub attachments: Vec<String>,
+    /// Whether it can be sent again as it was; not when its attachments are gone.
+    pub retryable: bool,
 }
 
-/// What a failed send does on this surface.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub enum SendFailure {
-    /// The window puts the text back into the composer.
-    RestoreText,
-    /// The phone shows the host's error under the composer.
-    #[default]
-    ShowError,
+/// Where a message stands that the host does not show yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RowState {
+    /// The host did not take it, for this reason.
+    Failed(String),
+    /// It is on its way.
+    Sending,
+    /// It waits for a connection.
+    Waiting {
+        /// Whether it may have reached the host before.
+        left: bool,
+    },
+}
+
+/// A message that shows after the transcript.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    /// The message id.
+    pub id: String,
+    /// The text.
+    pub text: String,
+    /// The ids of its attachments, as the surface knows them.
+    pub attachments: Vec<String>,
+    /// Where it stands.
+    pub state: RowState,
+    /// Whether Retry is offered.
+    pub can_retry: bool,
+    /// Whether Edit is offered.
+    pub can_edit: bool,
+    /// Whether Cancel is offered.
+    pub can_cancel: bool,
+}
+
+/// `top` above `bottom` with a blank line between; the blank one of the two is left out.
+#[must_use]
+pub fn above(top: &str, bottom: &str) -> String {
+    [top, bottom]
+        .into_iter()
+        .filter(|part| !part.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
 /// How a waiting message is meant to reach its thread.
@@ -69,6 +103,8 @@ pub struct Pending {
     /// The text sent.
     pub text: String,
     message_id: String,
+    attachments: Vec<String>,
+    shows_row: bool,
     watch: Option<(String, String)>,
 }
 
@@ -81,10 +117,6 @@ pub struct Settled {
     pub thread: String,
     /// The text sent.
     pub text: String,
-    /// The host's error to show, when it refused and this surface shows it.
-    pub error: Option<String>,
-    /// The text to put back into the composer, when it refused and this surface puts it back.
-    pub restore: Option<String>,
 }
 
 #[derive(Debug)]
@@ -98,7 +130,8 @@ struct Rollback {
 /// The sends in flight.
 #[derive(Debug, Default)]
 pub struct Outgoing {
-    failure: SendFailure,
+    /// The host's failed messages that went into the composer and the host may still list.
+    edited: Vec<String>,
     pending: Vec<Pending>,
     waiting: Vec<Waiting>,
     failed: Vec<Failed>,
@@ -106,34 +139,56 @@ pub struct Outgoing {
     hidden: Option<(String, Vec<String>)>,
 }
 
-impl Outgoing {
-    /// An empty list for a surface with the given failure rule.
-    #[must_use]
-    pub fn new(failure: SendFailure) -> Self {
+impl Row {
+    fn on_its_way(id: &str, text: &str, attachments: Vec<String>, state: RowState) -> Self {
         Self {
-            failure,
-            pending: Vec::new(),
-            waiting: Vec::new(),
-            failed: Vec::new(),
-            rollback: None,
-            hidden: None,
+            id: id.to_owned(),
+            text: text.to_owned(),
+            attachments,
+            state,
+            can_retry: false,
+            can_edit: false,
+            can_cancel: false,
         }
     }
+}
 
+impl Outgoing {
     /// Records a send of `text` for `thread` under `id`; the message carries `message_id`.
     pub fn begin(&mut self, thread: &str, id: &str, message_id: &str, text: &str) {
+        self.edited.retain(|id| id != message_id);
         self.pending.push(Pending {
             id: id.to_owned(),
             thread: thread.to_owned(),
             text: text.to_owned(),
             message_id: message_id.to_owned(),
+            attachments: Vec::new(),
+            shows_row: true,
             watch: None,
         });
     }
 
-    /// Whether the message `id` waits, or waits for the host's answer.
+    /// The attachments the send `id` carries.
+    pub fn attach(&mut self, id: &str, attachments: Vec<String>) {
+        if let Some(p) = self.pending.iter_mut().find(|p| p.id == id) {
+            p.attachments = attachments;
+        }
+    }
+
+    /// The send `id` is not a message, so it gets no row while it is on its way.
+    pub fn without_row(&mut self, id: &str) {
+        if let Some(p) = self.pending.iter_mut().find(|p| p.id == id) {
+            p.shows_row = false;
+        }
+    }
+
+    /// Whether the message `id` waits, waits for the host's answer or failed.
     #[must_use]
     pub fn holds(&self, id: &str) -> bool {
+        self.in_flight(id) || self.failed.iter().any(|f| f.id == id)
+    }
+
+    fn in_flight(&self, id: &str) -> bool {
         self.waiting.iter().any(|w| w.id == id) || self.pending.iter().any(|p| p.message_id == id)
     }
 
@@ -142,46 +197,152 @@ impl Outgoing {
         self.pending.retain(|p| p.id != id);
     }
 
-    /// Ends the send `id` with the host's answer. None when no such send is waiting.
-    pub fn settle(&mut self, id: &str, ok: bool, error: Option<String>) -> Option<Settled> {
+    /// Ends the send `id` with the host's answer. None when no such send is waiting. A refused
+    /// one is kept as failed; a surface whose host keeps it, or for which it is no message, drops
+    /// it again.
+    pub fn settle(&mut self, id: &str, ok: bool, error: Option<&str>) -> Option<Settled> {
         let at = self.pending.iter().position(|p| p.id == id)?;
         let pending = self.pending.remove(at);
-        let shows = !ok && self.failure == SendFailure::ShowError;
-        let restores = !ok && self.failure == SendFailure::RestoreText;
         if !ok {
-            self.add_failed(
+            self.fail(
                 &pending.message_id,
                 &pending.thread,
                 &pending.text,
-                error.as_deref().unwrap_or(NOT_SENT),
-                false,
+                error.unwrap_or(NOT_SENT),
+                pending.attachments,
             );
         }
         Some(Settled {
             message_id: pending.message_id,
             thread: pending.thread,
-            restore: restores.then(|| pending.text.clone()),
             text: pending.text,
-            error: if shows { error } else { None },
         })
     }
 
-    fn add_failed(&mut self, id: &str, thread: &str, text: &str, reason: &str, waited: bool) {
-        if text.trim().is_empty() {
-            return;
-        }
+    /// Keeps a message the host did not take.
+    pub fn fail(
+        &mut self,
+        id: &str,
+        thread: &str,
+        text: &str,
+        reason: &str,
+        attachments: Vec<String>,
+    ) {
+        self.failed.retain(|f| f.id != id);
         self.failed.push(Failed {
             id: id.to_owned(),
             thread: thread.to_owned(),
             text: text.to_owned(),
             reason: reason.to_owned(),
-            waited,
+            attachments,
+            retryable: true,
         });
-        if self.failed.iter().filter(|f| !f.waited).count() > MAX_FAILED
-            && let Some(oldest) = self.failed.iter().position(|f| !f.waited)
-        {
-            self.failed.remove(oldest);
+    }
+
+    /// Puts the failed messages saved before a restart in front of the newer ones.
+    pub fn restore_failed(&mut self, saved: Vec<Failed>) {
+        let newer = std::mem::take(&mut self.failed);
+        self.failed.extend(
+            saved
+                .into_iter()
+                .filter(|s| !newer.iter().any(|f| f.id == s.id)),
+        );
+        self.failed.extend(newer);
+    }
+
+    /// Every failed message the core keeps, oldest first.
+    #[must_use]
+    pub fn all_failed(&self) -> &[Failed] {
+        &self.failed
+    }
+
+    /// The messages of `thread` that show after the transcript: the failed ones, then those being
+    /// sent or waiting, each oldest first. A message whose id the host shows, in the transcript or
+    /// in the queue, has no row. `host` holds the failed messages the host keeps; `editing` says
+    /// that the composer is in use for a queued message.
+    #[must_use]
+    pub fn rows(
+        &self,
+        thread: &str,
+        shown: impl Fn(&str) -> bool,
+        host: &[Failed],
+        editing: bool,
+    ) -> Vec<Row> {
+        let pending = self.is_pending(thread);
+        let own = self
+            .failed
+            .iter()
+            .filter(|f| !host.iter().any(|h| h.id == f.id));
+        let failed = host
+            .iter()
+            .filter(|f| !self.edited.contains(&f.id))
+            .chain(own)
+            .filter(|f| f.thread == thread && !self.in_flight(&f.id) && !shown(&f.id))
+            .map(|f| Row {
+                id: f.id.clone(),
+                text: f.text.clone(),
+                attachments: f.attachments.clone(),
+                state: RowState::Failed(f.reason.clone()),
+                can_retry: f.retryable && !pending,
+                can_edit: !editing,
+                can_cancel: false,
+            });
+        let sending = self
+            .pending
+            .iter()
+            .filter(|p| p.thread == thread && p.shows_row && !shown(&p.message_id))
+            .map(|p| {
+                Row::on_its_way(
+                    &p.message_id,
+                    &p.text,
+                    p.attachments.clone(),
+                    RowState::Sending,
+                )
+            });
+        let waiting = self
+            .waiting
+            .iter()
+            .filter(|w| w.thread == thread && !shown(&w.id))
+            .map(|w| {
+                let state = if w.sending {
+                    RowState::Sending
+                } else {
+                    RowState::Waiting { left: w.left }
+                };
+                let mut row = Row::on_its_way(&w.id, &w.text, Vec::new(), state);
+                row.can_cancel = !w.left && !w.sending;
+                row
+            });
+        failed.chain(sending).chain(waiting).collect()
+    }
+
+    /// Takes the failed message `id` to send it again. None while another send of its thread
+    /// waits for the host, and when it cannot be sent as it was.
+    pub fn take_for_retry(&mut self, id: &str, host: &[Failed]) -> Option<Failed> {
+        let failed = self.find_failed(id, host)?;
+        if !failed.retryable || self.is_pending(&failed.thread) || self.in_flight(id) {
+            return None;
         }
+        self.drop_failed(id);
+        Some(failed)
+    }
+
+    /// Takes the failed message `id` to move it into the composer.
+    pub fn take_for_edit(&mut self, id: &str, host: &[Failed]) -> Option<Failed> {
+        let failed = self.find_failed(id, host)?;
+        self.drop_failed(id);
+        if host.iter().any(|h| h.id == id) {
+            self.edited.push(id.to_owned());
+        }
+        Some(failed)
+    }
+
+    fn find_failed(&self, id: &str, host: &[Failed]) -> Option<Failed> {
+        host.iter()
+            .filter(|f| !self.edited.iter().any(|e| e == id && f.id == id))
+            .chain(&self.failed)
+            .find(|f| f.id == id)
+            .cloned()
     }
 
     /// Adds a message behind the waiting ones.
@@ -272,7 +433,13 @@ impl Outgoing {
 
     /// Records that a message taken out of the waiting ones was not taken.
     pub fn fail_waiting(&mut self, waiting: &Waiting, reason: &str) {
-        self.add_failed(&waiting.id, &waiting.thread, &waiting.text, reason, true);
+        self.fail(
+            &waiting.id,
+            &waiting.thread,
+            &waiting.text,
+            reason,
+            Vec::new(),
+        );
     }
 
     /// Ends the session. With `repeatable`, the sends the host did not answer wait again under

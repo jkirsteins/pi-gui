@@ -12,8 +12,8 @@
 
 ## 2. The shared core
 
-- [ ] 2.1 `crates/pi-client-core/src/outgoing.rs`: the sending and failed rows after the transcript, hidden by the ids in the host's transcript and queue, attachments of failed messages, retry with the same id, edit above the typed text, no `MAX_FAILED`, as design Decision 1 says. Remove `SendFailure::RestoreText` for messages; commands keep it.
-- [ ] 2.2 `testing/suite.rs` and its `Surface` trait: rows, Retry and Edit; the two new cases. `suite_failed_send_ends_pending_with_the_surface_outcome` keeps its name and now expects a failed row on both surfaces.
+- [x] 2.1 `crates/pi-client-core/src/outgoing.rs`: the sending and failed rows after the transcript, hidden by the ids in the host's transcript and queue, attachments of failed messages, retry with the same id, edit above the typed text, no `MAX_FAILED`, as design Decision 1 says. Remove `SendFailure::RestoreText` for messages; commands keep it.
+- [x] 2.2 `testing/suite.rs` and its `Surface` trait: rows, Retry and Edit; the two new cases. `suite_failed_send_ends_pending_with_the_surface_outcome` keeps its name and now expects a failed row on both surfaces.
 
 ## 3. The window
 
@@ -24,7 +24,7 @@
 
 ## 4. The phone
 
-- [ ] 4.1 `pi-remote-core`: `failed` in the thread view, sending rows on an open connection, Retry and Edit events, failed messages in the store of the waiting messages, and "Too long to send." as a failed message, as design Decision 4 says. Remove `put_back_failed`.
+- [x] 4.1 `pi-remote-core`: `failed` in the thread view, sending rows on an open connection, Retry and Edit events, failed messages in the store of the waiting messages, and "Too long to send." as a failed message, as design Decision 4 says. Remove `put_back_failed`.
 - [ ] 4.2 The desktop's phone view sends a due update before the answer, as design Decision 5 says.
 - [ ] 4.3 `ThreadScreen.swift` and `WaitingRow.swift`: draw failed and waiting rows in one style. `QueuedMessages.swift` stays as it is.
 - [ ] 4.4 Remove the dead slide transition in `MessageView.swift`.
@@ -34,7 +34,7 @@
 
 - [ ] 5.1 Remove, because a new check replaces them: `runtime-process.spec.ts` "a send cut off before pi took it gives the text back and shows the error"; `client_core.rs` in `pi-client-wasm` `a_failed_send_is_kept_when_its_text_cannot_go_back`; `client_drafts.rs` in `pi-remote-core` `a_failed_messages_text_comes_back_and_newer_text_is_never_replaced`.
 - [ ] 5.2 Change to a failed row: in `composer-responsive-actions.spec.ts` "an older failed send and a newer rejected send" (now two failed rows; keep the title, because `desktop-test-model` names it) and "a send that fails after the thread showed running still shows its error"; in `composer-draft-sync.spec.ts` "a failed send keeps its text when its earlier draft save is still on the way"; in `composer-submit-recovery.spec.ts` "a failed queue write on a running thread hands the reply back and removes its row"; in `runtime-process.spec.ts` "a refused follow-up and the moved queue both stay in the composer after Restart pi"; `failed_messages_are_kept_per_thread_with_their_reason` (no limit).
-- [ ] 5.3 Change the lines about the composer in the phone core tests `waiting.rs`, `uploads.rs`, `client_drafts.rs` and `attachment_memory.rs`, as the changed scenarios say.
+- [x] 5.3 Change the lines about the composer in the phone core tests `waiting.rs`, `uploads.rs`, `client_drafts.rs` and `attachment_memory.rs`, as the changed scenarios say.
 
 ## 6. Checks
 

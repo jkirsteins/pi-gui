@@ -17,12 +17,72 @@ pub use client::{DesktopClient, DesktopEffect, Flush, Out, PayloadDecision, Show
 
 use pi_client_core::image_paths::{ImageShow, NamedImages, PathText};
 use pi_client_core::merge_queue::MergeQueueRow;
+use pi_client_core::outgoing::{Failed, Row, RowState};
 use pi_client_core::viewport::JumpButton;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use wasm_bindgen::{JsError, JsValue, prelude::wasm_bindgen};
 
 fn json<T: Serialize>(value: &T) -> String {
     serde_json::to_string(value).unwrap_or_default()
+}
+
+/// A failed message as the host keeps it.
+#[derive(Deserialize)]
+struct HostFailed {
+    id: String,
+    #[serde(default)]
+    text: String,
+    #[serde(default)]
+    reason: String,
+    #[serde(default, rename = "attachmentIds")]
+    attachment_ids: Vec<String>,
+}
+
+fn host_failed(workspace: &str, session: &str, failed: &str) -> Vec<Failed> {
+    let kept: Vec<HostFailed> = serde_json::from_str(failed).unwrap_or_default();
+    kept.into_iter()
+        .map(|f| Failed {
+            id: f.id,
+            thread: format!("{workspace}:{session}"),
+            text: f.text,
+            reason: f.reason,
+            attachments: f.attachment_ids,
+            retryable: true,
+        })
+        .collect()
+}
+
+/// A row after the transcript, for the window.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MessageRow {
+    id: String,
+    text: String,
+    attachment_ids: Vec<String>,
+    /// "sending" or "failed".
+    state: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<String>,
+    can_retry: bool,
+    can_edit: bool,
+}
+
+impl From<Row> for MessageRow {
+    fn from(row: Row) -> Self {
+        let (state, reason) = match row.state {
+            RowState::Failed(reason) => ("failed", Some(reason)),
+            RowState::Sending | RowState::Waiting { .. } => ("sending", None),
+        };
+        Self {
+            id: row.id,
+            text: row.text,
+            attachment_ids: row.attachments,
+            state,
+            reason,
+            can_retry: row.can_retry,
+            can_edit: row.can_edit,
+        }
+    }
 }
 
 fn thread<'a>(workspace: Option<&'a str>, session: Option<&'a str>) -> Option<(&'a str, &'a str)> {
@@ -481,6 +541,7 @@ impl ClientCore {
         attachment_ids: Vec<String>,
         started_running: bool,
         deliver_as: Option<String>,
+        command: bool,
         random: &[u8],
     ) -> Result<String, JsError> {
         let random: [u8; 16] = random
@@ -494,9 +555,77 @@ impl ClientCore {
             attachment_ids,
             started_running,
             deliver_as,
+            command,
             random,
         );
         Ok(json(&SendOut { send, out }))
+    }
+
+    /// The messages of a thread that show after its transcript, as JSON. `shown_ids` are the
+    /// message ids in the host's transcript and queue, `failed` the JSON of the failed messages
+    /// the host keeps for the thread.
+    #[wasm_bindgen(js_name = messageRows)]
+    #[must_use]
+    #[allow(
+        clippy::needless_pass_by_value,
+        reason = "wasm-bindgen passes a list of strings by value"
+    )]
+    pub fn message_rows(
+        &self,
+        workspace_id: &str,
+        session_id: &str,
+        shown_ids: Vec<String>,
+        failed: &str,
+    ) -> String {
+        let failed = host_failed(workspace_id, session_id, failed);
+        let rows: Vec<MessageRow> = self
+            .client
+            .rows(workspace_id, session_id, &shown_ids, &failed)
+            .into_iter()
+            .map(MessageRow::from)
+            .collect();
+        json(&rows)
+    }
+
+    /// The user pressed Retry on a failed message; returns the send and its effects, or undefined
+    /// when it cannot be sent now.
+    #[wasm_bindgen(js_name = retryFailed)]
+    pub fn retry_failed(
+        &mut self,
+        workspace_id: &str,
+        session_id: &str,
+        message_id: &str,
+        failed: &str,
+        started_running: bool,
+        deliver_as: Option<String>,
+    ) -> Option<String> {
+        let failed = host_failed(workspace_id, session_id, failed);
+        let (send, out) = self.client.retry_failed(
+            workspace_id,
+            session_id,
+            message_id,
+            &failed,
+            started_running,
+            deliver_as,
+        )?;
+        Some(json(&SendOut { send, out }))
+    }
+
+    /// The user pressed Edit on a failed message; returns the composer text and the effects.
+    #[wasm_bindgen(js_name = editFailed)]
+    pub fn edit_failed(
+        &mut self,
+        workspace_id: &str,
+        session_id: &str,
+        message_id: &str,
+        failed: &str,
+    ) -> String {
+        let failed = host_failed(workspace_id, session_id, failed);
+        json(
+            &self
+                .client
+                .edit_failed(workspace_id, session_id, message_id, &failed),
+        )
     }
 
     /// A card answer from the composer starts; returns the effects to run.
@@ -534,6 +663,7 @@ impl ClientCore {
         send_error: Option<String>,
         text: &str,
         annotated: bool,
+        failed_ids: Vec<String>,
     ) -> String {
         json(&self.client.send_settled(
             send,
@@ -541,6 +671,7 @@ impl ClientCore {
             send_error.as_deref(),
             text,
             annotated,
+            &failed_ids,
         ))
     }
 
