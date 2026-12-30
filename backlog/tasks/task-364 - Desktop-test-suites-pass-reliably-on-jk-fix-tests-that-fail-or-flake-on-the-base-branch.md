@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T17:42:17Z'
-updated_date: '2026-12-30T00:47:15Z'
+updated_date: '2026-12-30T00:50:07Z'
 labels:
   - desktop
   - testing
@@ -163,4 +163,6 @@ Method: a slow app quit (TASK-466) makes the test helper throw, and that error h
 - task-pills, the four failures noted by TASK-423.9: they fail with and without a GPT-5 entry. "the pills follow the task's live threads": two helper pills missing. "a running worker's pill shows the spinner": Lead reads "unseen" (TASK-505). "a worker and a helper are read-only, and chat with lead returns": helper pill missing. "pills show each thread's vendor mark": the helper's pill mark is missing.
 
 2026-12-30 from TASK-473.33, limit of the lists above: that task did not run every core file. 39 core files that use their own model list or their own agent folder were not run, so nobody knows if they pass on jk today. The lists of failures are therefore not complete.
+
+2026-12-30 from TASK-473.19 (PR #310): new-thread-start "a start that fails after New thread was reopened..." failed on unchanged jk (de7e6a931) and in some runs of the branch, and passed in the last branch run. Cause not found; the machine load was several hundred.
 <!-- SECTION:NOTES:END -->
