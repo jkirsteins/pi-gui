@@ -3,10 +3,10 @@ id: TASK-423.8
 title: >-
   Fix the compaction step wording in the task-state spec ("the first one" should
   be the latest Task state)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-16T13:13:32Z'
-updated_date: '2026-12-30T07:50:53Z'
+updated_date: '2026-12-30T07:51:27Z'
 labels:
   - lifecycle
 dependencies: []
@@ -36,3 +36,9 @@ Related tasks: TASK-423.3, TASK-423
 <!-- SECTION:NOTES:BEGIN -->
 OpenSpec change: fix-task-state-compaction-wording
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #317: https://github.com/jkirsteins/pi-gui/pull/317
+<!-- SECTION:FINAL_SUMMARY:END -->
