@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { mkdir, readdir, realpath, rm, rmdir, stat } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import type {
@@ -332,7 +333,7 @@ export class GitWorktreeManager {
     // app's own check accepted above: the scratch path is worked out from the worktree path alone.
     const scratch = this.options.isAppWorktreePath ? scratchDirOf(targetPath) : undefined;
     if (scratch) {
-      await rm(scratch, { recursive: true, force: true }).catch((error: unknown) =>
+      await removeTree(scratch).catch((error: unknown) =>
         console.warn(`pi-gui: kept the scratch folder ${scratch}:`, error),
       );
     }
@@ -535,6 +536,17 @@ async function inspectLinkedWorktree(
 }
 
 /** True only when the path is confirmed absent (ENOENT); any other error is rethrown. */
+/**
+ * Deletes a folder with everything in it. Electron's own file calls treat an `.asar` file as a
+ * folder and cannot delete it, so inside Electron this uses the file module Electron left alone.
+ */
+async function removeTree(path: string): Promise<void> {
+  const remove = process.versions.electron
+    ? (createRequire(__filename)("original-fs") as typeof import("node:fs")).promises.rm
+    : rm;
+  await remove(path, { recursive: true, force: true });
+}
+
 export async function confirmPathMissing(path: string): Promise<boolean> {
   try {
     await stat(path);

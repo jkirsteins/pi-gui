@@ -8,7 +8,7 @@ TBD - created by archiving change global-limit-status. Update Purpose after arch
 
 ### Requirement: Every provider response is classified for limits
 
-The SDK driver SHALL report every classified provider response of a thread to the desktop as a `providerLimit` event with the provider, model id, state and, for a refusal, the known reset time. A response is `refused` on HTTP 429, or on a `rejected` unified status while overage is not allowed. Else it is `extraUsage` by the usage-warning rules, `plan` with other unified headers, `served` below status 400, and gives no event otherwise.
+The SDK driver SHALL report each classified response of a thread as a `providerLimit` event with the provider, model id, state and, for a refusal, the known reset time. A response is `refused` on HTTP 429, or on a `rejected` unified status while overage is not allowed. Else it is `extraUsage` by the usage-warning rules, `plan` with other unified headers, `served` below status 400, and gives no event otherwise. A reply that stops a run for a billing mismatch SHALL give no event.
 
 #### Scenario: Responses are classified
 

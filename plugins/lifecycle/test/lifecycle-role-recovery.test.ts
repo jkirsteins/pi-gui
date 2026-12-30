@@ -107,7 +107,7 @@ async function lateInput(firstMessage: unknown, laterText: string, opts: Opts = 
 
 test("a thread whose first message was a brief takes that role at a later message", async () => {
   const { name, models, efforts, saved } = await lateInput(
-    "Role: implementer | Effort: medium | Task: Ship it\n\nBuild the thing.",
+    "Role: implementer | Effort: low | Task: Ship it\n\nBuild the thing.",
     "Review fix round 1",
   );
   assert.equal(name, "Implementer: Ship it");
@@ -119,13 +119,13 @@ test("a thread whose first message was a brief takes that role at a later messag
   ).implementer;
   const [provider, ...id] = implementer.model.split("/");
   assert.deepEqual(models, [{ provider, id: id.join("/") }]);
-  assert.deepEqual(efforts, ["medium"]);
+  assert.deepEqual(efforts, ["low"]);
   assert.equal(saved.at(-1)?.customType, "lifecycle-role");
   assert.deepEqual(saved.at(-1)?.data, {
     kind: "role",
     role: "implementer",
     task: "Ship it",
-    effort: "medium",
+    effort: "low",
   });
 });
 
@@ -142,7 +142,7 @@ test("a thread whose first message was plain leads even if a later message is a 
   assert.ok(!name?.startsWith("Reviewer"));
 });
 
-const BRIEF = "Role: implementer | Effort: medium | Task: Merge card\n\nBuild it.";
+const BRIEF = "Role: implementer | Effort: low | Task: Merge card\n\nBuild it.";
 
 test("a child thread without a brief becomes a helper and never leads", async () => {
   const { saved, models, efforts, name } = await lateInput(
@@ -173,12 +173,12 @@ test("a child thread saved as lead takes the role from its first brief", async (
   ).implementer;
   const [provider, ...id] = implementer.model.split("/");
   assert.deepEqual(models, [{ provider, id: id.join("/") }]);
-  assert.deepEqual(efforts, ["medium"]);
+  assert.deepEqual(efforts, ["low"]);
   assert.deepEqual(saved.at(-1)?.data, {
     kind: "role",
     role: "implementer",
     task: "Merge card",
-    effort: "medium",
+    effort: "low",
   });
 });
 
@@ -199,7 +199,7 @@ test("a helper keeps its helper assignment after a restart and later messages", 
     {
       parent: "parent-1",
       saved: { kind: "helper" },
-      laterTexts: ["Role: implementer | Effort: medium | Task: Ship it\n\nBuild it."],
+      laterTexts: ["Role: implementer | Effort: low | Task: Ship it\n\nBuild it."],
     },
   );
   assert.equal(saved.length, 0);

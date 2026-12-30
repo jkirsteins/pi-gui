@@ -210,7 +210,11 @@ export interface WorkspaceOwner {
   }) => Promise<{ readonly ref: SessionRef; readonly path: string }>;
   forkThread(input: ForkThreadInput): Promise<DesktopAppState>;
   reconcileWorktrees(): Promise<void>;
-  tieLeftoverWorktreeEntries(): Promise<void>;
+  tieLeftoverWorktreeEntries(): Promise<number>;
+  tieUnlistedWorktreeEntries(
+    workspaces: Parameters<typeof worktree.tieUnlistedWorktreeEntries>[1],
+    worktrees: Parameters<typeof worktree.tieUnlistedWorktreeEntries>[2],
+  ): Promise<boolean>;
   syncAndListWorktrees(
     workspaces: Parameters<typeof worktree.syncAndListWorktrees>[1],
   ): ReturnType<typeof worktree.syncAndListWorktrees>;
@@ -245,6 +249,8 @@ export function createWorkspaceOwner(store: WorkspaceOwnerHost): WorkspaceOwner 
     forkThread: (input) => worktree.forkThread(store, input),
     reconcileWorktrees: () => worktree.reconcileWorktrees(store),
     tieLeftoverWorktreeEntries: () => worktree.tieLeftoverWorktreeEntries(store),
+    tieUnlistedWorktreeEntries: (workspaces, worktrees) =>
+      worktree.tieUnlistedWorktreeEntries(store, workspaces, worktrees),
     syncAndListWorktrees: (workspaces) =>
       section("workspace.sync", () => worktree.syncAndListWorktrees(store, workspaces)),
   };

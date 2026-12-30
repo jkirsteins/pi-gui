@@ -190,6 +190,8 @@ interface ConversationOwnerHost {
   isThreadPaused(sessionRef: SessionRef): boolean;
   /** True while a card shown again after the app stopped is open in the thread. */
   hasRestoredCard(sessionRef: SessionRef): boolean;
+  /** A run stopped the thread for its billing: only the user's send or pick starts it. */
+  isStoppedForBilling(sessionRef: SessionRef): boolean;
   /** The disk level; at "critical" a user message to an idle thread waits in the queue. */
   diskLevel(): "normal" | "low" | "critical";
   /** A granted start that did not start a turn. */
@@ -1858,6 +1860,7 @@ async function deliverBackgroundInstruction(
   let queueOnly =
     options.alwaysQueue === true ||
     store.isThreadPaused(sessionRef) ||
+    store.isStoppedForBilling(sessionRef) ||
     store.hasRestoredCard(sessionRef);
   if (session.status !== "running" && !queueOnly && startedBy !== "user") {
     try {

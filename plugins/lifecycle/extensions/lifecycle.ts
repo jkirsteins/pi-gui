@@ -83,8 +83,10 @@ import { pushGuard } from "../src/push-guard.ts";
 import {
   clearPendingSwitch,
   parseModelRef,
+  readEffortRaise,
   readPendingSwitch,
   readWorkerModel,
+  writeEffortRaise,
   writePendingSwitch,
   writeWorkerModel,
 } from "../src/model-switch.ts";
@@ -1168,6 +1170,24 @@ function lifecycle(
     if (ctx.model) writeWorkerModel(root, id, `${ctx.model.provider}/${ctx.model.id}`);
   }
 
+  /** Runs the implementer at high once a scenario check failed, unless the user picked its effort. */
+  async function applyEffortRaise(ctx: ExtensionContext, p: Place): Promise<void> {
+    if (!p.active || assignment.kind !== "role" || assignment.role !== "implementer") return;
+    const id = ctx.sessionManager.getSessionId();
+    const reason = readEffortRaise(p.checkout.root, id);
+    const before = pi.getThinkingLevel();
+    if (!reason || EFFORTS.indexOf(before) >= EFFORTS.indexOf("high")) return;
+    if (knownEffort((await askPolicy(pi.events, id)).picks.effort)) return;
+    pi.setThinkingLevel("high");
+    const now = pi.getThinkingLevel();
+    if (now === before) return;
+    pi.sendMessage({
+      customType: "lifecycle-effort-raise",
+      content: `This thread's effort was raised from ${before} to ${now}. Reason: ${reason}.`,
+      display: true,
+    });
+  }
+
   pi.on("model_select", async (event, ctx) => {
     place ??= await locate(ctx);
     if (!place?.active || !isWorkerRole()) return;
@@ -1255,6 +1275,7 @@ function lifecycle(
       await assignRole(ctx, place, firstUserText(ctx) ?? customMessageText(event.message.content));
     }
     await applyModelSwitch(ctx, place);
+    await applyEffortRaise(ctx, place);
     {
       const { policy, decides } = await decider(ctx);
       taskStatePolicy = { policy, decides };
@@ -1535,7 +1556,7 @@ function lifecycle(
             ],
           },
           {
-            reasoningEffort: target.effort,
+            reasoning: target.effort,
             cacheRetention: "none",
             sessionId: randomUUID(),
             signal: callSignal,
@@ -2510,8 +2531,22 @@ function lifecycle(
       if (unconfirmed) return unconfirmed;
     }
     if (forward) {
-      const gate = await scriptGate(place, target, next, { signal, onProgress });
+      let checkFailed = false;
+      const gate = await scriptGate(place, target, next, {
+        signal,
+        onProgress,
+        onCheckFailed: () => {
+          checkFailed = true;
+        },
+      });
       if (signal?.aborted) return refused(`The run was stopped. Stage stays ${current.stage}.`);
+      const implementer = readWorkers(root).implementer;
+      if (checkFailed && implementer && !readState(root)?.checksWaived)
+        writeEffortRaise(
+          root,
+          implementer.sessionId,
+          `a scenario check failed at the gate into ${target}`,
+        );
       try {
         const tried = stateOf(place);
         if (tried.stage === current.stage && tried.stageEnteredAt === current.stageEnteredAt)

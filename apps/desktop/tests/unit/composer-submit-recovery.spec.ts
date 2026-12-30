@@ -82,6 +82,7 @@ function deliveryHost(options: { archived: boolean; status: "idle" | "running" }
     passTurnGate: () => Promise.resolve(),
     waitForStartingPrompt: () => Promise.resolve(),
     isThreadPaused: () => false,
+    isStoppedForBilling: () => false,
     hasRestoredCard: () => false,
     diskLevel: () => "normal" as const,
     releaseTurn: () => undefined,

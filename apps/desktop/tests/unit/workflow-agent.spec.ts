@@ -151,9 +151,9 @@ test("the workflow agent is told how to finish the epic", () => {
   );
   for (const line of [
     "## Finishing the epic",
-    "- pi-gui tells you when every subtask is merged or skipped, so that none is left to run. It cannot tell whether the epic's goal is met: that is for you to check, against the epic's backlog task, and for the user to confirm.",
+    "- pi-gui tells you when no subtask is running or waiting any more: each one is merged, skipped, or ended without a merge. It cannot tell whether the epic's goal is met: that is for you to check, against the epic's backlog task, and for the user to confirm.",
     '- The epic is over when its goal is met and no subtask is left to run, or when the user says to close it. Then end this thread: bring the backlog up to date as your backlog rules say, and call set_stage with stage "done", a reason, a summary, and the outcome "completed" when the goal was reached or "closed" when the user dropped the rest. That call shows the user the Done card.',
-    "- A subtask that is not finished stops the call from being true. First skip each waiting or failed subtask with update_epic_plan, and have each running lead end its task.",
+    "- A subtask that is not finished stops the call from being true. First skip each waiting subtask with update_epic_plan, and have each running lead end its task. For a subtask that ended without a merge, find out whether its work is still wanted: ask the user when they put it off and did not drop it, and skip it only when it is not wanted.",
     "- Never tell the user that the epic is done, closed or finished without that set_stage call. Words alone leave this thread open in Discuss, with its worktree, and the user has to clean up by hand.",
     "- When the goal is not met, do not end the thread. Tell the user what is missing and which subtasks would close the gap.",
     "- When set_stage says that the task lifecycle is not active in this folder, this thread has no stage to end. Bring the backlog up to date, tell the user that the epic is finished, and say that they can archive this thread.",

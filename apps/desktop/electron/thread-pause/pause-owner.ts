@@ -28,6 +28,8 @@ export interface ThreadPauseHost {
   /** Every thread that has a run active. */
   runningThreads(): readonly ThreadRef[];
   isRunning(ref: ThreadRef): boolean;
+  /** A run stopped the thread for its billing: its queue is saved as a paused thread's is. */
+  isStoppedForBilling(ref: ThreadRef): boolean;
   queueOf(ref: ThreadRef): readonly QueuedComposerMessage[];
   /** Thread messages a Stop held in pi for the thread's next run. */
   heldThreadMessagesOf(ref: ThreadRef): readonly SessionQueuedMessage[];
@@ -71,6 +73,8 @@ export class ThreadPauseOwner {
   private queueErrors: ReadonlyMap<string, string> = new Map();
   /** Threads whose saved queue the driver does not hold yet. */
   private readonly unhanded = new Set<string>();
+  /** Threads in no paused tree whose queue file is kept for a stop. */
+  private readonly stopQueues = new Set<string>();
   private resumeInProgress: Promise<unknown> = Promise.resolve();
   private diskCritical = false;
   private treesSaveFailed = false;
@@ -81,7 +85,10 @@ export class ThreadPauseOwner {
     private readonly store: ThreadPauseStore,
   ) {}
 
-  /** Loads saved trees; every one of them comes back paused. Returns the saved queues. */
+  /**
+   * Loads saved trees; every one of them comes back paused. Returns the saved queues; one of
+   * a thread in no tree belongs to a stop, which its session confirms when it opens.
+   */
   async load(): Promise<LoadedPauses> {
     const loaded = await this.store.load();
     this.trees.clear();
@@ -112,11 +119,10 @@ export class ThreadPauseOwner {
       typeof loaded.queues extends ReadonlyMap<string, infer V> ? V : never
     >();
     const queueErrors = new Map<string, string>();
-    const drop = (key: string) =>
-      console.warn(`[thread-pause] ${key} belongs to no saved pause; left alone`);
+    this.stopQueues.clear();
     for (const [key, messages] of loaded.queues) {
-      if (members.has(key)) queues.set(key, messages);
-      else drop(key);
+      queues.set(key, messages);
+      if (!members.has(key)) this.stopQueues.add(key);
     }
     for (const [key, error] of loaded.queueErrors) queueErrors.set(key, error);
     this.queueErrors = queueErrors;
@@ -353,8 +359,9 @@ export class ThreadPauseOwner {
     // A write that failed is tried again, so a quit does not leave the pause unsaved.
     if (this.treesSaveFailed) this.saveTrees().catch(() => undefined);
     for (const [key, ref] of [...this.queueSaveFailed]) {
-      if (this.treeOf(ref)) this.saveQueue(ref, this.savedQueueOf(ref)).catch(() => undefined);
-      else this.queueSaveFailed.delete(key);
+      if (this.treeOf(ref) || this.host.isStoppedForBilling(ref)) {
+        this.saveQueue(ref, this.savedQueueOf(ref)).catch(() => undefined);
+      } else this.queueSaveFailed.delete(key);
     }
     await this.store.flush();
   }
@@ -395,7 +402,13 @@ export class ThreadPauseOwner {
     }
     if (firstError === undefined) {
       for (const ref of threads) {
+        // A stopped thread did not resume: it keeps its saved queue.
+        if (this.host.isStoppedForBilling(ref)) {
+          this.stopQueues.add(sessionKey(ref));
+          continue;
+        }
         this.unhanded.delete(sessionKey(ref));
+        this.stopQueues.delete(sessionKey(ref));
         await this.store.writeQueue(sessionKey(ref), []).catch((error: unknown) => {
           console.warn("[thread-pause] removing a saved queue failed", error);
         });
@@ -416,12 +429,26 @@ export class ThreadPauseOwner {
     if (firstError !== undefined) throw firstError;
   }
 
-  /** The thread's queue changed: a pausing or paused tree saves it at once. */
+  /** The thread's queue changed: a paused tree, or a stopped thread, saves it at once. */
   queueChanged(ref: ThreadRef): void {
-    if (!this.treeOf(ref)) return;
+    const stopped = this.host.isStoppedForBilling(ref);
+    if (!stopped && !this.treeOf(ref)) return;
     const messages = this.savedQueueOf(ref);
     if (this.unhanded.has(sessionKey(ref)) && this.host.queueOf(ref).length === 0) return;
+    if (stopped) this.stopQueues.add(sessionKey(ref));
     this.saveQueue(ref, messages).catch(() => undefined);
+  }
+
+  /** The thread's stop for billing may have started or ended. */
+  stopChanged(ref: ThreadRef): void {
+    if (this.host.isStoppedForBilling(ref)) {
+      this.queueChanged(ref);
+      return;
+    }
+    const key = sessionKey(ref);
+    // Not before the thread's session has said whether it is still stopped.
+    if (this.unhanded.has(key) || !this.stopQueues.delete(key) || this.treeOf(ref)) return;
+    this.saveQueue(ref, []).catch(() => undefined);
   }
 
   /** What a thread's queue file holds: held thread messages first, then the queue, no id twice. */
@@ -448,7 +475,8 @@ export class ThreadPauseOwner {
 
   /** The thread holds a saved queue the driver does not have; an empty snapshot is not the queue. */
   holdsSavedQueue(ref: ThreadRef): boolean {
-    return this.unhanded.has(sessionKey(ref)) && this.treeOf(ref) !== undefined;
+    const key = sessionKey(ref);
+    return this.unhanded.has(key) && (this.stopQueues.has(key) || this.treeOf(ref) !== undefined);
   }
 
   /** The thread's session was opened and its queue given to the driver. */

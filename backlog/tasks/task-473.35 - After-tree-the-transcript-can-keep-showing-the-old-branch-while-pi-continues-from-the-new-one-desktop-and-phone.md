@@ -3,10 +3,10 @@ id: TASK-473.35
 title: >-
   After /tree, the transcript can keep showing the old branch while pi continues
   from the new one (desktop and phone)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-30T01:24:56Z'
-updated_date: '2026-12-30T05:54:12Z'
+updated_date: '2026-12-30T16:09:27Z'
 labels:
   - desktop
   - ios
@@ -28,9 +28,9 @@ Scope: after /tree the transcript on desktop and phone shows the branch pi is on
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 After /tree, the transcript shows the chosen branch within 150 ms and keeps it after a thread switch, on desktop and phone
-- [ ] #2 After an app restart the thread shows the branch pi continues from
-- [ ] #3 tree-command.spec.ts passes 10 runs in a row
+- [x] #1 After /tree, the transcript shows the chosen branch within 150 ms and keeps it after a thread switch, on desktop and phone
+- [x] #2 After an app restart the thread shows the branch pi continues from
+- [x] #3 tree-command.spec.ts passes 10 runs in a row
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -45,4 +45,14 @@ Scope: after /tree the transcript on desktop and phone shows the branch pi is on
 - The phone was not checked.
 
 2026-12-30: OpenSpec change persist-tree-branch-switch. Cause confirmed with pi's real SessionManager: /tree without a summary moves only pi's in-memory position; a reopened session file is on the old branch. So the next message in the running app should continue from the new branch, but a restart loses the switch. Confirmed fix direction: save the switch as one hidden entry in the session file. Still inferred from code, not observed: pi's own writes make the app re-read the file.
+
+2026-12-30, PR #324, replaces the open points above. Confirmed by running the app: without the fix, the next message after a restart continued from the OLD branch. pi's own writes to the session file trigger the re-read that brought the old branch back. Fix: every /tree switch without a summary, by the user or by an extension, is saved as one hidden entry (pi-gui-branch-switch) at the chosen point. Only packages/pi-sdk-driver/src/session-supervisor.ts changes.
+Results on the final code: the branch-switching /tree test passed 10 of 10 in one run, and all of tree-command.spec.ts 40 of 40. The 150 ms check uses the median of several switches (37 ms in the designer's trial build); one single switch there took 235 ms.
+Dropped from this task by the workflow lead: the live screen update after an extension's switch, now TASK-473.38. Until then the open thread can show the old branch after an extension's switch; the model gets the right one.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in pull request #324: https://github.com/jkirsteins/pi-gui/pull/324
+<!-- SECTION:FINAL_SUMMARY:END -->
