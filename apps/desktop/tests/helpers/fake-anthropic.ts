@@ -122,13 +122,16 @@ export async function setupFakeAnthropic(
         authorization: req.headers.authorization,
       });
       bodies.push(body);
-      void Promise.resolve(fake.answer(body)).then((answer) => {
-        res.writeHead(answer.status, {
-          "content-type": "application/json",
-          ...answer.headers,
-        });
-        res.end(answer.body);
-      });
+      Promise.resolve(fake.answer(body)).then(
+        (answer) => {
+          res.writeHead(answer.status, {
+            "content-type": "application/json",
+            ...answer.headers,
+          });
+          res.end(answer.body);
+        },
+        () => res.destroy(),
+      );
     });
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));

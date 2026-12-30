@@ -118,6 +118,7 @@ async function conversation() {
     waitForStartingPrompt: async () => undefined,
     consumeInterruptedRun: () => false,
     isThreadPaused: () => false,
+    isStoppedForBilling: () => false,
     hasRestoredCard: () => false,
     diskLevel: () => "ok",
     hasPendingQuestion: () => false,

@@ -27,7 +27,7 @@
 
 ## 4. Check
 
-- [ ] 4.1 Run every command under "Scenario checks", then the baseline checks in `docs/ci-baseline.md`. Commit and push.
+- [x] 4.1 Run every command under "Scenario checks", then the baseline checks in `docs/ci-baseline.md`. Commit and push.
 
 ## Scenario checks
 

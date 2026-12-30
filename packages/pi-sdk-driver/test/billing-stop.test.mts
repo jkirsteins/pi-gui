@@ -181,7 +181,10 @@ async function setup() {
       const path = (req.url ?? "").split("?")[0] ?? "";
       const body = Buffer.concat(chunks).toString("utf8");
       requests.push({ path, body });
-      void env.answer(body).then((answer) => reply(res, path, answer));
+      env.answer(body).then(
+        (answer) => reply(res, path, answer),
+        () => res.destroy(),
+      );
     });
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
