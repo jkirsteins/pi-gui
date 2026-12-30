@@ -178,6 +178,9 @@ struct ThreadScreen<Header: View>: View {
                         CardBar(core: core, card: card, stale: composer.stale)
                             .id(card.id)
                     }
+                    ForEach(thread.failed, id: \.id) { message in
+                        FailedRow(core: core, message: message)
+                    }
                     ForEach(thread.waiting, id: \.id) { message in
                         WaitingRow(core: core, message: message)
                     }

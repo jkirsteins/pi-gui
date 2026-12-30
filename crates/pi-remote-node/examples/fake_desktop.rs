@@ -2,6 +2,7 @@
 //!
 //! It prints one line, the pairing for `PI_TEST_LEGACY_PAIRING`, and ends when its stdin closes.
 //! Every connection starts from the same threads, so a test never sees what another test sent.
+//! A sent "hold me" is answered after 3 seconds, "refuse me" is refused once and "change me" always.
 
 use data_encoding::{BASE64, BASE64URL_NOPAD};
 use pi_remote_protocol::{
@@ -98,6 +99,7 @@ struct Desktop {
     seq: u32,
     open: Option<String>,
     transcript: Vec<TranscriptEntry>,
+    refused: bool,
 }
 
 impl Desktop {
@@ -115,6 +117,7 @@ impl Desktop {
             seq: 0,
             open: None,
             transcript,
+            refused: false,
         }
     }
 
@@ -129,6 +132,19 @@ impl Desktop {
                 action: ThreadAction::Send { text, .. },
                 ..
             } => {
+                if text == "change me" || (text == "refuse me" && !self.refused) {
+                    self.refused |= text == "refuse me";
+                    return vec![Message::CommandResult {
+                        id,
+                        ok: false,
+                        error: Some("No API key".into()),
+                        thread: None,
+                        run: None,
+                    }];
+                }
+                if text == "hold me" {
+                    std::thread::sleep(std::time::Duration::from_secs(3));
+                }
                 let index = u32::try_from(self.transcript.len()).expect("a short transcript");
                 // The phone shows its message as waiting until an entry carries the command's id.
                 self.transcript

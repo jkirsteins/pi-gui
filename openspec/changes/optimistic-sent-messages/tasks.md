@@ -26,9 +26,9 @@
 
 - [x] 4.1 `pi-remote-core`: `failed` in the thread view, sending rows on an open connection, Retry and Edit events, failed messages in the store of the waiting messages, and "Too long to send." as a failed message, as design Decision 4 says. Remove `put_back_failed`.
 - [x] 4.2 The desktop's phone view sends a due update before the answer, as design Decision 5 says.
-- [ ] 4.3 `ThreadScreen.swift` and `WaitingRow.swift`: draw failed and waiting rows in one style. `QueuedMessages.swift` stays as it is.
-- [ ] 4.4 Remove the dead slide transition in `MessageView.swift`.
-- [ ] 4.5 `fake_desktop.rs`: hold, refuse once and refuse always, by the text of the message.
+- [x] 4.3 `ThreadScreen.swift` and `WaitingRow.swift`: draw failed and waiting rows in one style. `QueuedMessages.swift` stays as it is.
+- [x] 4.4 Remove the dead slide transition in `MessageView.swift`.
+- [x] 4.5 `fake_desktop.rs`: hold, refuse once and refuse always, by the text of the message.
 
 ## 5. Tests that assert the old behaviour
 
