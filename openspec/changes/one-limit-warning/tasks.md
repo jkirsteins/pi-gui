@@ -10,7 +10,7 @@
 - [x] 2.3 Change `ProviderLimitTracker` to the account key, the window rules and the notify-once rules.
 - [x] 2.4 In `apps/desktop/tests/core/limit-status.spec.ts`, give the `served` event of "entries update and clear on reset or on a served response" billing `apiKey`.
 - [x] 2.5 In the same file, "providers that share a label keep one entry each" expects two entries for `anthropic` and `claude-bridge`, which are now one account. Use `openai` and `openai-codex` as the pair that shares a label, and `anthropic` as the third provider.
-- [ ] 2.6 Add "the approaching line reaches the phone updates and clears at the reset" to `apps/desktop/tests/unit/phone-view.spec.ts`. Connect a real `ProviderLimitTracker` to the fake host: its `changed` hook sets `providerLimits` in the host's state with a new revision. The tracker uses the real clock and the phone view the fake one, so advance the fake clock after each tracker change. The test needs 1.2 and 2.3, and no change in the phone view.
+- [x] 2.6 Add "the approaching line reaches the phone updates and clears at the reset" to `apps/desktop/tests/unit/phone-view.spec.ts`. Connect a real `ProviderLimitTracker` to the fake host: its `changed` hook sets `providerLimits` in the host's state with a new revision. The tracker uses the real clock and the phone view the fake one, so advance the fake clock after each tracker change. The test needs 1.2 and 2.3, and no change in the phone view.
 
 ## 3. Notifications (design decision 5)
 
