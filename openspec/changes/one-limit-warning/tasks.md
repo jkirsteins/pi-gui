@@ -16,7 +16,7 @@
 
 - [x] 3.1 Add "limit notifications reach both devices and follow the settings" to `apps/desktop/tests/unit/thread-notifier.spec.ts`. See it fail.
 - [x] 3.2 Add `notifyProviderLimit` to `ThreadNotifier`, reduce `NotificationManager` to `showLimitNotification`, and connect them in `main.ts`.
-- [ ] 3.3 Add "a tap on a limit push opens the thread list" as `a_tap_on_a_limit_push_opens_the_thread_list` to `crates/pi-remote-core/tests/push.rs`. It passes without a code change; it protects the behaviour this change relies on.
+- [x] 3.3 Add "a tap on a limit push opens the thread list" as `a_tap_on_a_limit_push_opens_the_thread_list` to `crates/pi-remote-core/tests/push.rs`. It passes without a code change; it protects the behaviour this change relies on.
 
 ## 4. Bridge notices (design decision 4)
 
