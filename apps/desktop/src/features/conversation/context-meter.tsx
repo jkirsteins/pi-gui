@@ -1,12 +1,8 @@
 import { Fragment, useEffect, useId, useState } from "react";
-import type {
-  SessionPlanLimit,
-  SessionPromptCache,
-  SessionUsageSnapshot,
-} from "@pi-gui/session-driver";
+import type { SessionPromptCache, SessionUsageSnapshot } from "@pi-gui/session-driver";
 import { estimatePlanLimit, type PlanLimitEstimate } from "./plan-limit-estimate";
 import { threadCostRows } from "../../../contracts/client-core";
-import { formatDuration } from "../../../contracts/limit-status";
+import { formatDuration, planWindowLabel } from "../../../contracts/limit-status";
 
 interface ContextMeterProps {
   readonly usage: SessionUsageSnapshot | undefined;
@@ -96,7 +92,7 @@ export function ContextMeter({ usage }: ContextMeterProps) {
               {planLimits.limits.map((limit) => (
                 <Fragment key={limit.windowMinutes}>
                   <Row
-                    label={`${formatPercent(limit.usedPercent)} of ${windowLabel(limit)} limit`}
+                    label={`${formatPercent(limit.usedPercent)} of ${planWindowLabel(limit.windowMinutes)} limit`}
                     value={
                       limit.resetsAt
                         ? `resets in ${formatDuration(Date.parse(limit.resetsAt) - now)}`
@@ -203,13 +199,6 @@ function useNow(ticking: boolean): number {
 function cacheHitPercent(turn: NonNullable<SessionUsageSnapshot["lastTurn"]>): number {
   const prompt = turn.input + turn.cacheRead + turn.cacheWrite;
   return prompt > 0 ? (turn.cacheRead / prompt) * 100 : 0;
-}
-
-function windowLabel(limit: SessionPlanLimit): string {
-  if (limit.windowMinutes === 7 * 24 * 60) return "weekly";
-  if (limit.windowMinutes === 24 * 60) return "daily";
-  if (limit.windowMinutes % 60 === 0) return `${limit.windowMinutes / 60}-hour`;
-  return `${limit.windowMinutes}-minute`;
 }
 
 function formatTokens(count: number): string {

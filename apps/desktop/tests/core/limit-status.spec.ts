@@ -222,7 +222,10 @@ test("entries update and clear on reset or on a served response", async () => {
     const openAi = window.getByTestId("limit-status-entry").last().locator(".limit-status__detail");
     await expect(openAi).toHaveText(/\(in 2 min\)\.$/);
 
-    await emitTestSessionEvent(harness, limitEvent(ref, "anthropic", "served"));
+    await emitTestSessionEvent(
+      harness,
+      limitEvent(ref, "anthropic", "served", { billing: "apiKey" }),
+    );
     await expect(titles).toHaveText(["OpenAI plan limit reached"]);
     await expect(openAi).toHaveText(/\(in 1 min\)\.$/, { timeout: 45_000 });
     await expect(window.getByTestId("limit-status")).toHaveCount(0, {
@@ -376,14 +379,14 @@ test("providers that share a label keep one entry each", async () => {
   const { harness, window, threads } = await launchWithThread("limit-status-shared-label");
   try {
     const ref = threads[0].sessionRef;
-    await emitTestSessionEvent(harness, limitEvent(ref, "anthropic", "refused"));
-    await emitTestSessionEvent(harness, limitEvent(ref, "claude-bridge", "refused"));
+    await emitTestSessionEvent(harness, limitEvent(ref, "openai", "refused"));
+    await emitTestSessionEvent(harness, limitEvent(ref, "openai-codex", "refused"));
     const entries = window.getByTestId("limit-status-entry");
     await expect(entries).toHaveCount(2);
-    await emitTestSessionEvent(harness, limitEvent(ref, "openai-codex", "refused"));
+    await emitTestSessionEvent(harness, limitEvent(ref, "anthropic", "refused"));
     await expect(entries.locator(".limit-status__title")).toHaveText([
       "Anthropic limit reached",
-      "Anthropic limit reached",
+      "OpenAI limit reached",
       "OpenAI limit reached",
     ]);
     await expect(entries).toHaveCount(3);
@@ -425,6 +428,196 @@ test("a failure that names a refusing provider sends no notification after the s
     const forThread = (id: string) => entries.filter((entry) => entry.sessionRef?.sessionId === id);
     expect(forThread(threadA.sessionRef.sessionId)).toEqual([]);
     expect(forThread(threadB.sessionRef.sessionId)).toHaveLength(1);
+  } finally {
+    await harness.close();
+  }
+});
+
+const BRIDGE_NOTICES = [
+  "Claude rate limit warning: 85% used (seven_day)",
+  "Claude rate limit warning: 85% used ()",
+  "Claude subscription rate limit reached (five_hour) — resets at 5:00:00 PM",
+  "Claude subscription rate limit reached (five_hour) — requests are now billed to Extra Usage until 5:00:00 PM",
+  "Claude Code request billed to Extra Usage: the system prompt may read as a third-party app, or this model needs usage credits on your plan",
+];
+
+function warningNotice(sessionRef: SessionRef, requestId: string, message: string) {
+  return {
+    type: "hostUiRequest" as const,
+    sessionRef,
+    timestamp: new Date().toISOString(),
+    request: { kind: "notify" as const, requestId, level: "warning" as const, message },
+  };
+}
+
+async function noticeMessages(window: Page, ref: SessionRef): Promise<string[]> {
+  const state = await getDesktopState(window);
+  const ui = state.sessionExtensionUiBySession[`${ref.workspaceId}:${ref.sessionId}`];
+  return (ui?.notices ?? []).map((notice) => notice.message);
+}
+
+test("every limit notice text of the bridge is taken over", async () => {
+  test.setTimeout(120_000);
+  const { harness, window, notificationLogPath, threads } =
+    await launchWithThread("limit-status-notices");
+  try {
+    await setSessionVisibilityOverride(harness, "inactive");
+    // The last thread is the selected one.
+    for (const [threadIndex, thread] of threads.entries()) {
+      for (const [index, message] of BRIDGE_NOTICES.entries()) {
+        await emitTestSessionEvent(
+          harness,
+          warningNotice(thread.sessionRef, `bridge-${threadIndex}-${index}`, message),
+        );
+      }
+      expect(await noticeMessages(window, thread.sessionRef)).toEqual([]);
+    }
+
+    const entries = window.getByTestId("limit-status-entry");
+    await expect(entries).toHaveCount(1);
+    await expect(entries.locator(".limit-status__title")).toHaveText(
+      "Anthropic extra usage is billed",
+    );
+    await window.waitForTimeout(3_000);
+    const log = await readLog(notificationLogPath);
+    expect(log.filter((entry) => entry.sessionRef)).toEqual([]);
+    expect(log.map((entry) => entry.title)).toEqual(["Anthropic extra usage is billed"]);
+  } finally {
+    await harness.close();
+  }
+});
+
+// Stands for pi-claude-bridge: the unified headers of a plan response, and its warning notice.
+const nearLimitProviderSource = String.raw`
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
+
+export default function nearLimitProvider(pi) {
+  let prompt = "";
+  pi.on("before_agent_start", async (event, ctx) => {
+    prompt = event.prompt ?? "";
+    const used = /^USE (\d+)/m.exec(prompt);
+    if (used) ctx.ui.notify("Claude rate limit warning: " + used[1] + "% used (five_hour)", "warning");
+  });
+  pi.registerProvider("claude-bridge", {
+    baseUrl: "http://127.0.0.1:9/never-contact",
+    apiKey: "LOCAL_TEST_CANARY",
+    api: "near-limit-test",
+    models: [{
+      id: "scripted",
+      name: "Scripted",
+      reasoning: false,
+      input: ["text"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 128000,
+      maxTokens: 4096,
+    }],
+    streamSimple(model, _context, options) {
+      const [, used, reset] = /^USE (\d+) RESET (\d+)/m.exec(prompt);
+      options?.onResponse?.(
+        {
+          status: 200,
+          headers: {
+            "anthropic-ratelimit-unified-status": "allowed",
+            "anthropic-ratelimit-unified-5h-utilization": String(Number(used) / 100),
+            "anthropic-ratelimit-unified-5h-reset": reset,
+            "anthropic-ratelimit-unified-7d-utilization": "0.4",
+            "anthropic-ratelimit-unified-7d-reset": String(Number(reset) + 3 * 86400),
+          },
+        },
+        model,
+      );
+      const message = {
+        role: "assistant",
+        content: [{ type: "text", text: "Served " + used }],
+        api: model.api,
+        provider: model.provider,
+        model: model.id,
+        usage: {
+          input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+        stopReason: "stop",
+        timestamp: Date.now(),
+      };
+      const stream = createAssistantMessageEventStream();
+      queueMicrotask(() => {
+        stream.push({ type: "start", partial: { ...message, content: [] } });
+        stream.push({ type: "text_delta", contentIndex: 0, delta: message.content[0].text, partial: message });
+        stream.push({ type: "done", reason: "stop", message });
+      });
+      return stream;
+    },
+  });
+}
+`;
+
+test("threads of different families near the limit give one line and one notification", async () => {
+  test.setTimeout(240_000);
+  const userDataDir = await makeUserDataDir();
+  const agentDir = join(userDataDir, "agent");
+  const notificationLogPath = join(userDataDir, "notifications.jsonl");
+  const workspacePath = await makeWorkspace("limit-status-near");
+  await writeProjectExtension(workspacePath, "a-provider.ts", nearLimitProviderSource);
+  await seedAgentDir(agentDir, { withOpenAiAuth: false, withDefaultModel: false });
+  await writeFile(
+    join(agentDir, "settings.json"),
+    JSON.stringify({
+      defaultProvider: "claude-bridge",
+      defaultModel: "scripted",
+      enabledModels: ["claude-bridge/scripted"],
+      packages: [],
+      retry: { enabled: false },
+      cacheWarming: "off",
+      compaction: { enabled: false },
+    }),
+  );
+  const harness = await launchDesktop(userDataDir, {
+    agentDir,
+    initialWorkspaces: [workspacePath],
+    notificationLogPath,
+    scrubProviderEnv: true,
+    testMode: "background",
+  });
+  try {
+    const window = await harness.firstWindow();
+    await setSessionVisibilityOverride(harness, "inactive");
+    const reset = Math.floor(Date.now() / 1000) + 3 * 3600;
+    const refs: SessionRef[] = [];
+    for (const [title, used, resetsAt] of [
+      ["Near limit A", 82, reset],
+      ["Near limit B", 84, reset + 1],
+      ["Near limit C", 81, reset],
+    ] as const) {
+      const thread = await createThread(window, title);
+      refs.push(thread.sessionRef);
+      await window.getByTestId("composer").click();
+      await window.keyboard.type(`USE ${used} RESET ${resetsAt}`);
+      await window.keyboard.press("Enter");
+      await expect(window.getByTestId("transcript")).toContainText(`Served ${used}`, {
+        timeout: 60_000,
+      });
+      expect(await noticeMessages(window, thread.sessionRef)).toEqual([]);
+    }
+
+    await emitTestSessionEvent(harness, warningNotice(refs[0]!, "disk", "Disk almost full 7M"));
+    expect(await Promise.all(refs.map((ref) => noticeMessages(window, ref)))).toEqual([
+      ["Disk almost full 7M"],
+      [],
+      [],
+    ]);
+    const entries = window.getByTestId("limit-status-entry");
+    await expect(entries).toHaveCount(1);
+    await expect(entries.locator(".limit-status__title")).toHaveText(
+      "Anthropic plan: 84% of 5-hour limit used",
+    );
+    await window.waitForTimeout(3_000);
+    const log = await readLog(notificationLogPath);
+    expect(log.filter((entry) => !entry.sessionRef).map((entry) => entry.title)).toEqual([
+      "Anthropic plan: 82% of 5-hour limit used",
+    ]);
+    const threadEntries = log.filter((entry) => entry.sessionRef);
+    expect(threadEntries.map((entry) => entry.sessionRef?.sessionId)).toEqual([refs[0]!.sessionId]);
+    expect(threadEntries[0]?.body).toContain("Disk almost full 7M");
   } finally {
     await harness.close();
   }

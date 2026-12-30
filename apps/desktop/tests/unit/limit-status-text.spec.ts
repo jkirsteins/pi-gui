@@ -5,6 +5,24 @@ test("the status lines read plainly", () => {
   const now = Date.parse("2026-12-14T14:45:00.000Z");
   const statuses: ProviderLimitStatus[] = [
     {
+      provider: "anthropic",
+      kind: "approaching",
+      billing: "plan",
+      resetsAt: "2026-12-16T09:00:00.000Z",
+      windowMinutes: 7 * 24 * 60,
+      usedPercent: 91.4,
+      stoppedThreads: 0,
+    },
+    {
+      provider: "claude-bridge",
+      kind: "approaching",
+      billing: "plan",
+      resetsAt: "2026-12-14T17:00:00.000Z",
+      windowMinutes: 300,
+      usedPercent: 82,
+      stoppedThreads: 0,
+    },
+    {
       provider: "claude-bridge",
       kind: "refused",
       billing: "plan",
@@ -45,6 +63,16 @@ test("the status lines read plainly", () => {
       tone: "warning",
       title: "Anthropic extra usage is billed",
       detail: "Model: Claude Opus 5.5. Responses cost money beyond your plan.",
+    },
+    {
+      tone: "warning",
+      title: "Anthropic plan: 82% of 5-hour limit used",
+      detail: "Resets at 17:00 (in 2 hr 15 min).",
+    },
+    {
+      tone: "warning",
+      title: "Anthropic plan: 91% of weekly limit used",
+      detail: "Resets on Wednesday at 09:00 (in 1 d 18 h).",
     },
   ]);
 });
